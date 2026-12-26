@@ -1,0 +1,200 @@
+# E16--melee — plan of record
+
+mode: resumable
+status: blocked — row 19 (P28) needs the owner's wording, below
+read at: 1641350c
+branch: claude/sharp-pascal-lv5utu
+
+Every source symbol Decisions and Path cite was re-read at `1641350c`, 575 commits after the brief's read. Row numbers count the brief's Acceptance rows in order: 1–80 automated, 81–86 manual. All four briefs behind the **[timings]**, **[clips]**, **[surfaces]** and **[melee]** tags have landed, and so has slope following. No row waits for another brief.
+
+## Block: a clip file cannot reload while a level runs
+
+The Lifecycle Decision and P28 say a hot reload can change a clip's timing. The engine never re-reads a model during a level. The watcher stages script descriptors only. Models enter `HitZoneStore` at level install (`startup/lifecycle_model_sweep.rs`), and `boot_sequence.md` keeps weapon model paths at their installed values until the next level load. So P28's scenario, "host reloads a strike's view clip with a longer span", cannot happen. What can happen is a descriptor reload that points the strike at another clip of the same loaded model.
+
+The Decision's rule stands for every reload the engine has: when a reload changes a strike's resolved timing, running swings are cut and the payload resends.
+
+**Proposed wording (recommended).** Only these two texts change. Row 19 keeps its text, and P28 its outcome.
+- P28, ordering: "a host descriptor reload points a strike's `view` at another clip of the loaded viewmodel, with a longer span; host and client are each mid-swing".
+- Lifecycle, added at the end: "An edit to the clip file itself takes effect at the next level load, as every model edit does."
+
+**The alternative** is to reload model files during a level. It reaches the renderer's uploads, hit zones, body clips and every link into them, so it would be its own brief.
+
+Rows 16 and 86 are unaffected: a new headless run reads the edited clip.
+
+## Corrections
+
+Versions and names
+- `WIRE_VERSION` 51, `SNAPSHOT_VERSION` 32, tuning epoch 22 → 52, 33 and 23. This build takes 53, 34 and 24.
+- `spacingRadius` on `behavior` → on `movement`, for players and NPCs alike.
+- The attack gate and target ranking in `compute.rs` → `compute/attack.rs` and `compute/target.rs`.
+- "At promotion `context/lib` takes this contract" → done. Landing drops the markers.
+- `StrikeDecl` and `Catalog.strikes` in behavior lowering already mean "an attack with a stance" → they are renamed, so "strike" has one meaning in source.
+
+Weapon machine
+- "Recovery always runs" on the quick slot → recovery ticks only inside `advance_weapon_activation`, for the weapon in hand. The quick weapon gets its own advance each tick, on every role.
+- "While it is live a pawn starts nothing else" → every gate today belongs to one weapon instance. A pawn-level gate spans the quick weapon and the one in hand.
+- The chain memory as a `WieldableState` variant → `cancel_activation` returns early with no cursor, so a chain would outlive a death, a drop or a descriptor refresh. Every cut path resets it, and the two writes back to `Idle` keep it.
+- A program must end on a `Shot`, and becomes idle there → a strike stays live to its chain's opening, so the machine gains that phase.
+- Ending a magazine reload → `Cancel` does nothing to one; only `BeginLower` abandons it. Quick melee gets its own transition.
+- `VaultSparedCharges` packs slot and lane as `slot*2 + lane` in 32 bits → a third lane and an eleventh slot need a wider layout.
+- A slot outside the ten → it must join the reverse ownership index, or a held `fists` becomes hittable and visible in the world.
+- `visual_deferral.rs` falls back to `Hitscan` when it defers a projectile's assets → melee is kept.
+
+Sweep
+- "After that tick's movement" → NPC weapons advance ahead of agent steering, and movers move bodies again after it. NPC sweeps run after the steering and mover stage of the same tick, so start ticks stay as they are and every body has moved.
+- `enemy_eye` is private to the AI crate, above sim → it moves down, so one helper gives feet and eye for every body.
+- `predict_client_weapon_command` runs before remote bodies are sampled for the frame → the client sweeps in the post-loop fire path, with each tick's own aim.
+- `xtask`'s mover-shot gate lists the shot query sites → it gains the sweep.
+
+Co-op
+- The action record rejects an action with no `active_weapon_archetype`, reads only the weapon in hand, and for a client's pawn reads only reloads → a strike on the quick lane is valid with empty hands, and strikes are recorded for every pawn. An observer finds the quick weapon through the pawn's class in its own content.
+- A recorded action never lasts 0 ms → a strike of length 0 sends no record. Its cue still shows.
+- The client drops a predicted shot only on a verdict or a refusal → a swing that hits nothing declares nothing, so the client drops that record itself once the swing can declare no more (row 38).
+- The owner projection describes one slot, and two samples of different slots cancel out → the quick slot travels as its own field.
+- "A declaration for a strike's start tick is ingested one tick late" → a second drain after the tick already lands it on the same tick. The rule that a declaration waits for its tick is unchanged.
+- Only commands that carry a start keep their yaw at intake → every command's yaw is kept with its teleport stamp, bounded by the oldest open melee window.
+
+NPCs
+- `cancel_actor` cancels every weapon of an NPC, and one slot holds the active one → strikes run beside it with their own cancel, and `executing_attack` reports each.
+- A later `repeat` pass is gated by the weapon's own recovery today, which settles a "Not verified" item → a strike's pass closes the last window and skips that gate (P38).
+- `update_wield_rate_scales` covers equipped NPCs only and writes 1 to every other state each tick → attack speed composes inside that pass, and it runs for every NPC with a brain.
+- With no target, the surface test reads "blocked" and the NPC's aim is empty → a release that outlives its target must neither count a hold nor cancel its swing (P47).
+- A target that despawns is replaced on the same decide today → the kept target removes that. Seven tests pin the old rule and change with it: `target_switch_mid_burst_cancels_execution_and_releases`, four in `stance_pose_tests.rs` on a hold or release whose target switches, `a_switch_past_the_margin_between_grant_and_hold_moves_the_turn_to_the_new_target`, and `a_target_switch_after_the_first_hit_whiffs_the_passes_left_under_no_new_turn`.
+- `warn_unreachable_contact_attacks` returns early with no authored `spacingRadius` → it always runs, over every declared player.
+- The list of contact users misses `sdk/type-tests/staggered-knockdown.ts`, its Luau twin, and `docs/weapon-mounts.md`. `shadow-hunter.ts` has no Luau twin.
+
+Clips and presentation
+- "Whether a headless run preloads viewmodels" could change the plan → it does. The headless install loads every declared viewmodel's clips with no GPU, so the plan stands.
+- The boot pawn spawns before models load → strikes resolve once the models are bound, into one table that live and later weapons read.
+- "The fire kick always plays" (`entity_model.md`, Weapon clips) → a strike whose view entry resolved is the exception row 79 asks for. Landing records it.
+- A weapon with no clip for a strike would still play its `fire` clip → a strike never drives `fire`, since an omitted entry means no clip.
+- "The pose fades in as any change of action does" → a changed `idle` continues with no fade today. A mode change becomes its own cue to start the new pose.
+- Weapon `clips.view` with no `viewmodel` fails load → a strike's `view` and a mode's `clips` do not take that rule.
+- The clips brief's entries also carry `crossfadeMs` and `events` → a strike's `view` and `body` accept them too, as "the entry shapes the clips brief defines".
+- The action track plays clips of the weapon in hand only → a track action names its weapon, and `drawn_viewmodel` and the view track switch together for a quick swing.
+
+Scripting and input
+- `InventoryDescriptor` ignores unknown keys → `quickMelee` typos fail load, so the block refuses unknown keys.
+- No engine-provided entity exists. `defaultToken` is the precedent: an SDK value plus a reserved name in Rust → `fists` follows it, and enters the descriptor registry at first load and at every reload.
+- An unbound relevant command in the controls panel, "not verified" → it is listed and takes a rebind.
+
+## Delegated answers
+
+- `fists` — damage 15, reach 2.0 m, arc 90°, swing 350 ms, window 80–160 ms, one strike, recovery 450 ms, knockback speed 2. About half the dev pistol's damage per second, so it finishes rather than replaces. The owner settles it at the playtest.
+- Press buffer — 150 ms, rounded to ticks. Longer than a human's early press on a visible rhythm, shorter than the example's shortest recovery.
+- Arc tolerance — 5° each side, and a point counts as inside when a spot within 0.25 m of it is. The yaw is exact, so the slack covers the gap between the client's predicted position and the host's, which shifts the bearing most at close range. Task 1 tests it.
+- Overlap test — exact. The victim's box is cut to the wedge on the ground plane, the nearest remaining point is taken, and the height gap to the feet-to-eye line is added. An arc over 180° is tested as two wedges.
+- 32 victims — kept. Row 80 reports the measured swing.
+- 250 ms of injected delay — read as one way, which is what the harness's `delay` sets. That is the harsher reading. Jitter and loss stay as the conditioned profile has them.
+- A player with no `inventory` block — has no quick melee. The slot belongs to that block.
+- A melee press refused only by a fire-blocking vault — keeps the rule every weapon has: it fires on the first open tick while still held (`entity_model.md`, Weapon activations).
+
+## AC-to-proof
+
+Tests are named for what they show; task 1's harness is `host_activations/conditioned_tests/`. "Both links" means the conditioned profile and 250 ms.
+
+| AC | Proof | Task | Status |
+|---|---|---|---|
+| 1 | melee surface example, TS and Luau to equal descriptors, then driven on a host | 3, 6, 8 | achievable as stated |
+| 2 | field-table accept/refuse cases in both parsers, first load and reload | 3, 6, 8 | achievable as stated |
+| 3 | string strike refused; shared handles and shared names load | 3, 6 | achievable as stated |
+| 4 | tombstone error per field; grep gate test over content, SDK, type tests, docs | 10 | achievable as stated |
+| 5 | unread-field warning, exactly once, and silent when a weapon lists the strike | 6 | achievable as stated |
+| 6 | unreachable-strike warning at bind and reload, both sides of the limit | 6 | achievable as stated |
+| 7 | sweep shape: behind, past reach, outside arc, a floor above, a low step | 2 | achievable as stated |
+| 8 | wall, closed mover, pane, fence, body between | 2 | achievable as stated |
+| 9 | allegiance rows and corpse `shots` rule through a swing | 2 | achievable as stated |
+| 10 | P1, P2 at 30, 60, 240 Hz | 2 | achievable as stated |
+| 11 | P3, P4, P5 | 2 | achievable as stated |
+| 12 | 40 bodies, nearest 32 | 2 | achievable as stated |
+| 13 | head zone on the aim ray, unzoned off it | 2 | achievable as stated |
+| 14 | property test against a full walk; 500-body visit count; moved, spawned, displaced and dead bodies | 2, 6 | achievable as stated |
+| 15 | clip with span, without span, unresolved, no numbers; body clip's last frame | 9 | achievable as stated |
+| 16 | headless dump of the example, each `source`; span edit changes one row | 4, 9 | achievable as stated |
+| 17 | speeds below and above 1 per baseline; P8 on host and joined client | 4, 5 | achievable as stated |
+| 18 | P49 | 5 | achievable as stated |
+| 19 | P28 by a descriptor reload, P29 by unequal clips | 9 | **needs restatement** (Block, above) |
+| 20 | late span warnings and the press after each | 9 | achievable as stated |
+| 21 | shipped payload row, epoch, teammate's payload | 5, 9 | achievable as stated |
+| 22 | P6, P7 | 4 | achievable as stated |
+| 23 | P53 and a cross-action press, host and joined client | 4, 5 | achievable as stated |
+| 24 | `rangeScale` and `damageType` against inherited and authored strikes | 4 | achievable as stated |
+| 25 | hold trigger loops the combo after recovery | 4 | achievable as stated |
+| 26 | P39, both links | 1 | achievable as stated |
+| 27 | chain shorter than a tick at three rates | 4 | achievable as stated |
+| 28 | charged strike, host and joined client | 4, 5 | achievable as stated |
+| 29 | kept press on three seats; hitscan consumes | 4, 5 | achievable as stated |
+| 30 | kept press across `modeSwitchMs` and a stance change | 4, 5 | achievable as stated |
+| 31 | P37 | 4 | achievable as stated |
+| 32 | combo at each opening tick, lossless link | 5 | achievable as stated |
+| 33 | one refused and one permitted record per host check | 5 | achievable as stated |
+| 34 | P11, P12 | 1 | achievable as stated |
+| 35 | P13 | 5 | achievable as stated |
+| 36 | P14 | 5 | achievable as stated |
+| 37 | P36 | 5 | achievable as stated |
+| 38 | verdict count; client record store empty after each kind of swing | 5 | achievable as stated |
+| 39 | P44 | 5 | achievable as stated |
+| 40 | first-tick stamp on the last open tick; stamp with no command | 5 | achievable as stated |
+| 41 | real-`App` wrapper: declarations sent per tick | 5 | achievable as stated |
+| 42 | impact on the contact tick before any verdict; health and push on the host's | 5 | achievable as stated |
+| 43 | P15, P16 | 5 | achievable as stated |
+| 44 | P9, P10, P45, P46 | 5 | achievable as stated |
+| 45 | quick and primary starts on one client tick | 8 | achievable as stated |
+| 46 | codec round trips and refusals; version assertions | 1, 5, 8, 9 | achievable as stated |
+| 47 | quick swing with rifle, blade, nothing; cycle, number row, drop | 8 | achievable as stated |
+| 48 | P17–P22, P52 | 8 | achievable as stated |
+| 49 | shells kept; holstered recovery frozen, in-hand recovery not | 8 | achievable as stated |
+| 50 | two quick presses one recovery apart, joined client | 8 | achievable as stated |
+| 51 | blocked life state and vault, host and client, armed and empty-handed | 8 | achievable as stated |
+| 52 | drawn viewmodel through a quick swing; kick with none | 9 | achievable as stated |
+| 53 | omitted and `false` in both languages | 8 | achievable as stated |
+| 54 | unbound listing, rebind, per-class warning, `hold` refused | 8 | achievable as stated |
+| 55 | engine defaults unchanged; dev mod bindings and conflict report | 8 | achievable as stated |
+| 56 | direction frames; hitscan impulse bit-equal | 2 | achievable as stated |
+| 57 | P23, P24 | 6 | achievable as stated |
+| 58 | moment kinds, `release.at`, `at: false`; dev brute ticks against the recorded table | 6, 10 | achievable as stated |
+| 59 | P33 | 6 | achievable as stated |
+| 60 | catwalk, with and without a clip moment | 6 | achievable as stated |
+| 61 | P50 | 6 | achievable as stated |
+| 62 | standoff on a ramp, tall NPC over a crouched player, target 5 m up | 6 | achievable as stated |
+| 63 | `queueRange` and `standoffDistance` defaults | 6 | achievable as stated |
+| 64 | P25, P26, P38 | 6 | achievable as stated |
+| 65 | five-tick window in one dormant run | 6 | achievable as stated |
+| 66 | P34, P35 | 6 | achievable as stated |
+| 67 | P40–P43, P47 | 7 | achievable as stated |
+| 68 | no-tell attack on a long cooldown; ungranted wind-up switches | 7 | achievable as stated |
+| 69 | budget of one held to the window's close | 6 | achievable as stated |
+| 70 | P30–P32 | 6 | achievable as stated |
+| 71 | strikes under equipment sets, mid-switch; melee `weapon` readiness | 6 | achievable as stated |
+| 72 | kill credit, one attack sound per swing, two archetypes sharing a name | 6 | achievable as stated |
+| 73 | P27, host clock and client rate | 9 | achievable as stated |
+| 74 | cue counts per strike and per victim's tick, host and observer | 5 | achievable as stated |
+| 75 | observer and mid-swing joiner | 9 | achievable as stated |
+| 76 | P48 | 9 | achievable as stated |
+| 77 | P51 | 9 | achievable as stated |
+| 78 | mode `idle` per view, fallback, no viewmodel, no resend | 9 | achievable as stated |
+| 79 | one kick or none by view entry | 9 | achievable as stated |
+| 80 | payload and declaration bytes, lookup upkeep, tick time; run in this container, so absolute times are this machine's | 11 | measure and report |
+| 81–84 | owner, in-engine | — | manual |
+| 85 | owner, in-engine; needs a dev blade with a swing clip (task 10) | — | manual |
+| 86 | owner, from a bundle; `sdk-check` and a docs-command pass run first | — | manual |
+
+## Tasks
+
+Order follows the brief's phases. The integrating executor owns shared contracts, every Cargo run and every commit. Workers get the whole brief, this file and the routed docs, and self-review their diff before reporting. Tasks 6 and 7 touch the AI crate, so they may run beside task 5's netcode work; nothing else overlaps. New code goes in new modules, not in the files §Path lists as large.
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| 1 | First slice: a milliseconds-timed blade on the host/client harness under 250 ms of delay. It tests that the yaw the client sent admits the leading edge of a fast turning sweep, and that both peers agree on the chain after the host refuses a start mid-combo (rows 26, 34) | integrating executor | — | |
+| 2 | Sweep and lookup: one spatial lookup for the sweep and splash, occlusion, corpses, zones, the 32 bound, knockback direction, host and NPC sweep stages | worker, sim | 1 | |
+| 3 | `defineStrike` and melee weapons in both languages: parsers, field table, shape errors, `weaponSpeed.attack`, SDK types, type tests, parity test | worker, scripting | 1 | |
+| 4 | Host strikes complete: speed, charge, stances, buffer, chain edges, every cut, and the `strikes` dump timed in milliseconds | worker, sim | 2, 3 | |
+| 5 | Co-op complete: declared speed and index, every host check, verdict and record lifetime, payload rows, speed resend, cues, the shipped-`App` proof. Ends with a build ready for the row 81 playtest | integrating executor | 4 | |
+| 6 | NPC strikes: record the dev brute's contact start ticks first; then the `strike` form, built-in weapons, gates, height-aware queue, holds, swings beside bursts, warnings; and one brute chain (charge, cock, jab) beside the remaining contact attacks | worker, AI | 4 | |
+| 7 | The target kept through an attack, and the tests that pinned the old rule | worker, AI | 6 | |
+| 8 | Quick melee: slot, third lane, interrupts, `fists`, command, relevance, warnings, dev binding | integrating executor | 5 | |
+| 9 | Clips: `hit` spans resolved on the host, the strike in the action record, owner, observer and joiner views, mode poses, the quick viewmodel, NPC attack rate | worker, presentation | 5, 6, 8 | |
+| 10 | Remaining conversions, removal of contact attacks, a dev blade with a swing clip, docs and changelog | worker, content and docs | 7, 9 | |
+| 11 | Measurements for row 80 | integrating executor | 10 | |
+
+One content gap for row 85: no dev model has a player swing. The only blade-like prop, `melee_baton`, has no skeleton, and the player's body library has no melee clip. Task 10 builds a skinned baton view with a swing and a `hit` span. The third-person body swing needs an owner-supplied Mixamo clip, or the body shows no swing in the dev mod.

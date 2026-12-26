@@ -99,6 +99,13 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
   - *A miss picks the read.* The stored distance at the corrected lookup is 0: read the same capture by plain direction. Nothing else chooses, and no other source is read.
   - *Where the plain direction lands on a wall texel,* the corrected read's colour stands. That is sky too, only out of place, and a wall's colour there would be wrong.
 - **Tracks 8 and 9.** Settle together whether a probe's baked light shares count sky light, since the ratio divides by them. The sky must never make a lamp's share look smaller or larger.
+- **Tracks 8 and 9, read before starting.** `colour_in_direction` (`render-cpu`) gives the sky's colour from its anchor, but is not ready to bake through:
+  - It uses std `sin_cos`, `atan2` and `powf`. Bakes need `libm` (`development_guide.md` §3.7), and `render-cpu` has no clippy list to catch it.
+  - `level-compiler` has `render-cpu` as a dev-dependency only. A normal edge must pass `layering_invariants_hold`.
+  - It packs a sky frame on every call. Split that out: a bake calls it per ray.
+  - It reads the clock at 0, so blinks bake in their opening state.
+  - The cache key needs `tilt`, `dither`, `emissive`, a blink's `share` and a control's transition, beside the list in `living-sky/research.md` §6.
+  - `SKY_COLOR` also answers a ray that hits nothing. Only a ray that ends on a sky face has a sky to read.
 - **Known and left.** A shot that hits a mover within about 1 mm of a sky face leaves no impact.
 
 ## Draw
@@ -114,6 +121,7 @@ On a test map, one view filled by a single face, at 1920×1080, on the GTX 1660 
 - Over 3 in either: stop, and report the per-layer cost and the options.
 - **Result, 2026-12-25:** 1.13 at rest and 1.16 mid-collapse. Without skipping, about 2.2. Re-measured 2026-12-26 on the compiled, drifting sky with its 256-texel bolt images: 1.11 at rest and 1.17 mid-collapse. The 8-texel skip tile stays: it halves the full sky's cost and adds about 0.01 ms to one layer. With both decks tilted 20 degrees the pass is no dearer. Blending the drift under each cell, with `dither`, doubled the pass (2026-12-26, GTX 1660 Super, 1080p, two rounds): 2.24 and 2.25 at rest, 2.36 and 2.34 mid-collapse, 3.6 and 3.8 ms against 1.6. Within the gate, with little left for a heavier sky. Later tracks keep `tools/measure_sky.py` running and stay under the gate.
 - **Mac result, 2026-12-26** (Radeon Pro 5300M, Metal System Trace, median of two runs, commit 8e1e1fa97): at 3840×2160, 1.53 at rest and 1.59 mid-collapse, 25.9 and 26.8 ms against 16.9. At 1920×1080, 1.93 and 2.00, 8.5 and 8.8 ms against 4.4; the sky ran at a core clock about 12% higher there, so at equal clocks it is nearer 2.2. The 1080p brick's mid-collapse runs idled at a low clock, so both 1080p ratios divide by the brick at rest, which is the same view. Within the gate. Fewer layers and skipping off were not timed on the Mac.
+- **Next saving** (owner agreed, 2026-12-26; its own change after the first stride): draw each drifting image, already slid, into a small texture once a frame, so a cell reads one texel again. Time drift and `dither` apart first, and check it against the patent rules. The brief's idea of caching every lit cell does not pay for clouds: the near deck alone spans over 5 million.
 
 ## Tracks
 Sequential, on this branch in this worktree, except Track 0, which compiles nothing and runs beside Track 1. Builds never overlap: the machine is disk-bound. Tracks leave their work uncommitted and list the files they changed; the orchestrator commits. No track stashes, resets or checks out. Files stay LF.

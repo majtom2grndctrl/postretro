@@ -141,18 +141,24 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// per region) and the default `nav_max_slope` of 70: with id 36 alone
 /// rewritten as v3 with a maximum of 45, every row reproduced its previous
 /// digest, so no other byte moved.
+/// Recaptured on `living-sky` (owner-approved) for SurfaceClass (id 64) v2,
+/// which adds the sky class: with its two version words, in the section and in
+/// the table entry, set back to 1, the four build rows reproduced their previous
+/// digests, so no other byte moved. `TRACER_EPOCH` 10 changes the keys, which
+/// name another first `high` pose, and serving that one from `low` moves the
+/// corrupt-high row.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "58a2d101adcb2aafec5eaed3ef5f6815f45a61a6eb851ef2641a12e43e815b5e",
-        ("closet", "high") => "4c1377573eebdc9d4bc4750c04770f5bc4f1c50478a1dd930ffe71979e4f0a39",
+        ("closet", "low") => "bb31e6304b90c42ffed857cad1a9ec75f03a3cd0f893c3275d10d37c32d82526",
+        ("closet", "high") => "4239c1927feb1c70e3b7cdab4ea5e366228a8a9c9c5996fba4013a2bb21d9c10",
         ("closet-two-doors", "low") => {
-            "3dae47dc32e14a1055b484939a72c035eae36d4c0eacef2c981e4f8597b0122e"
+            "cb51efa904f725ddc03c677fad4e12fce83dc350dd72b97c6ea55cd01b44d7ab"
         }
         ("closet-two-doors", "high") => {
-            "356b24dae8c39838887314d83d8531352b940a39d0bc8fa98e10c1cf579c24a4"
+            "4118d23dfbc7a0b10ccbf973a5e4646f4340eab6a9b20f31d35cb979f9ce6468"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "c96ad7d12bba6838b78f826d875d97bae2d1d3b84cac594223277ff6cb470438"
+            "e5990f2a0771e6380880333de2a2474a26364f1db4a076a279679b0f8c38d0d0"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

@@ -20,6 +20,7 @@ pub mod movement;
 pub mod owner_tokens;
 pub mod pose;
 pub mod presentation;
+pub mod script_sandbox;
 pub mod seat;
 pub mod status;
 pub mod value_types;

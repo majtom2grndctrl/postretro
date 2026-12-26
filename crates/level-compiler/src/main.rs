@@ -895,6 +895,8 @@ fn compiler_freshness_roots(workspace_root: &Path) -> Vec<PathBuf> {
         // scripts-build links the shared consequential-step validator from
         // here; a rule change alters which steps reserve a light.
         workspace_root.join("crates/foundation/src"),
+        // scripts-build stamps the sky document with this crate's version.
+        workspace_root.join("crates/sky/src"),
     ]
 }
 
@@ -1386,6 +1388,10 @@ mod tests {
         assert!(
             roots.contains(&workspace.join("crates/foundation/src")),
             "the consequential-step validator scripts-build links must participate in production freshness"
+        );
+        assert!(
+            roots.contains(&workspace.join("crates/sky/src")),
+            "the sky document version scripts-build writes must participate in production freshness"
         );
     }
 

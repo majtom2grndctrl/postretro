@@ -3575,6 +3575,9 @@ impl App {
                     // dropped on a connected client (the host's fields replicate).
                     self.queue_ghost_audio(targets);
                 }
+                // Parsed and classed; nothing draws a sky control yet.
+                SystemReactionCommand::SetSkyControl(_)
+                | SystemReactionCommand::PlaySkyControl(_) => {}
                 SystemReactionCommand::AdjustSentiment { from, to, delta } => {
                     if let Err(error) = scripting_systems::system_reactions::apply_adjust_sentiment(
                         script_ctx, &from, &to, delta,

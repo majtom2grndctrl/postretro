@@ -20,6 +20,7 @@ mod fields;
 mod figures;
 mod helper;
 mod layer;
+mod module;
 pub mod place;
 pub mod skip;
 pub mod streak;
@@ -37,6 +38,7 @@ pub use descriptor::{
     OrderPlace, SkyDescriptor, StreakHelper, TransitionDescriptor,
 };
 pub use figures::SkyFigures;
+pub use module::sky_module;
 pub use warning::SkyWarning;
 
 #[cfg(feature = "png")]

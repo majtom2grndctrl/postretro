@@ -4821,8 +4821,9 @@ declare function wields(weapon: WeaponEntityDescriptor): RuntimeGuardNode
 -- structural aliases describe the read-only engine-owned singletons returned by
 -- literal `require` calls. Root `postretro` excludes UI, audio and allegiance
 -- authoring APIs; `postretro/audio` holds audio subsystem builders;
--- `postretro/combat` holds factions, sentiment and friendly fire; `postretro/ui`
--- is typed directly from SDK function signatures instead of bare globals.
+-- `postretro/combat` holds factions, sentiment and friendly fire; `postretro/sky`
+-- holds sky declarations; `postretro/ui` is typed directly from SDK function
+-- signatures instead of bare globals.
 
 --- Accessibility toggles a menu button may cycle.
 export type AccessibilityToggleField = "reduceMotion" | "flashLimiter" | "monoAudio"
@@ -4997,6 +4998,104 @@ export type PostretroCombatModule = {
   setFriendlyFire: (from: string, to: string, values: FriendlyFireRow) -> SystemReactionStep,
 }
 
+--- Linear RGB.
+export type SkyColor = {number}
+
+--- How a texel switches as a control passes it: `"stutter"` relights it twice on the way, `"fade"` eases it, `"cut"` switches it once.
+export type SkyTransition = "stutter" | "fade" | "cut"
+
+--- A number from 0 to 1 that level scripts move: 1 is whole, 0 is gone. Declare with `defineSkyControl`.
+export type SkyControl = {
+  kind: "skyControl",
+  name: string,
+  start: number,
+  --- Ramp from the current value to `value` (0 to 1) over `periodMs` (0 or more); with none, at once. A step outside those bounds warns and is dropped.
+  set: (value: number, options: { periodMs: number? }?) -> {SequenceStep},
+  --- Run from 0 to 1 over `periodMs` (0 or more) once, and rest at 0.
+  play: (options: { periodMs: number }) -> {SequenceStep},
+}
+
+--- An order map under `textures/`, no extension: black goes first, white last. `span` (metres, overhead layers) and `facing` (degrees) place it.
+export type DrivenByOptions = { order: string?, span: number?, facing: number?, transition: SkyTransition? }
+
+--- `order` is a map or a list giving one per play; `width` is the share of the control's travel lit at once, above 0 to 1.
+export type StreakOptions = { order: string | {string}, width: number, color: SkyColor?, span: number?, facing: number? }
+
+--- `seconds` is the length of one loop; `share` (default 0.8) the part of it a texel is on.
+export type BlinkOptions = { seconds: number, share: number?, order: string?, span: number?, facing: number? }
+
+--- What `drivenBy`, `streak` and `blink` return. One type for all three, so that a list may mix them: the build refuses a `streak` on `visible`.
+export type SkyHelper = { bind: "drivenBy" | "streak" | "blink", control: SkyControl? }
+export type DrivenByHelper = SkyHelper
+export type StreakHelper = SkyHelper
+export type BlinkHelper = SkyHelper
+--- A number that follows a control: `from` with it at 0, `to` with it at 1.
+export type SkyDrivenNumber = { bind: "drivenNumber", control: SkyControl, from: number, to: number }
+
+--- What decides which texels glow. A list is on where all of its helpers are.
+export type SkyGlow = SkyHelper | {SkyHelper}
+--- What decides which texels show. A list is on where all of its helpers are.
+export type SkyVisible = SkyHelper | {SkyHelper}
+
+--- A flat sheet of the image overhead: `height` and `texel` in metres, `tilt` (0 to 80) toward `facing`, `speed` in metres a second along the sky's wind.
+export type OverheadLayer = {
+  image: string,
+  height: number,
+  texel: number,
+  tilt: number?,
+  facing: number?,
+  speed: (number | SkyDrivenNumber)?,
+  emissive: number?,
+  glow: SkyGlow?,
+  visible: SkyVisible?,
+}
+
+--- The image standing round the horizon: `distance` in metres for parallax, `arc` the degrees it spans (default 360), `facing` its centre's bearing.
+export type HorizonLayer = {
+  image: string,
+  distance: number?,
+  arc: number?,
+  facing: number?,
+  speed: (number | SkyDrivenNumber)?,
+  emissive: number?,
+  glow: SkyGlow?,
+  visible: SkyVisible?,
+}
+
+--- One layer of a sky, as `overheadLayer` and `horizonLayer` make it.
+export type SkyLayer = { kind: "overhead" | "horizon" | "failed", image: string? }
+
+--- Layers farthest first. Lists nest at any depth.
+export type SkyLayers = SkyLayer | {SkyLayers}
+
+export type SkyDeclaration = {
+  zenith: SkyColor,
+  horizon: SkyColor,
+  wind: number,
+  moon: { angles: {number}, color: SkyColor },
+  cityGlow: { color: SkyColor, strength: number | SkyDrivenNumber },
+  layers: {SkyLayers},
+}
+
+export type Sky = SkyDeclaration & { kind: "sky", name: string }
+
+export type PostretroSkyModule = {
+  --- Declare a control. `start` (0 to 1, default 1) is its value when a level loads.
+  defineSkyControl: (name: string, options: { start: number? }?) -> SkyControl,
+  --- Declare a sky. `materials.toml` names it.
+  defineSky: (name: string, sky: SkyDeclaration) -> Sky,
+  --- Wrap a function that builds one layer or a list of them. The name may be left out. An error inside it costs that layer alone.
+  defineSkyLayer: (<P>(name: string, build: (P) -> SkyLayers) -> ((P) -> SkyLayers)) & (<P>(build: (P) -> SkyLayers) -> ((P) -> SkyLayers)),
+  overheadLayer: (layer: OverheadLayer) -> SkyLayer,
+  horizonLayer: (layer: HorizonLayer) -> SkyLayer,
+  --- With `{ from, to }`, on `speed` and light `strength`: a number that follows the control. Otherwise, on `glow` and `visible`: a texel is on while the control has not fallen past its place in the order.
+  drivenBy: ((control: SkyControl, range: { from: number, to: number }) -> SkyDrivenNumber) & ((control: SkyControl, options: DrivenByOptions?) -> DrivenByHelper),
+  --- On `glow`: only the texels the control is passing are lit.
+  streak: (control: SkyControl, options: StreakOptions) -> StreakHelper,
+  --- On `glow` and `visible`: a texel is on for `share` of each loop, from its place in the order.
+  blink: (options: BlinkOptions) -> BlinkHelper,
+}
+
 export type PostretroModule = {
   runtime: Runtime,
   --- Pure bounded weapon-action data builders with read-only normalized charge.
@@ -5119,4 +5218,5 @@ declare require: ((path: "postretro") -> PostretroModule)
   & ((path: "postretro/ui") -> PostretroUiModule)
   & ((path: "postretro/audio") -> PostretroAudioModule)
   & ((path: "postretro/combat") -> PostretroCombatModule)
+  & ((path: "postretro/sky") -> PostretroSkyModule)
   & ((path: string) -> any)

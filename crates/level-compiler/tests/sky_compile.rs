@@ -38,25 +38,27 @@ const MIXED: &str =
 
 /// One sky of one overhead layer and one ring, the ring shared with a second
 /// sky no face wears.
-const SKIES: &str = r#"{
-  "version": 1,
-  "skies": [
-    {
-      "name": "rooftop",
-      "zenith": [0.01, 0.02, 0.03], "horizon": [0.1, 0.04, 0.02], "wind": 90,
-      "moon": { "angles": [-40, 200, 0], "color": [0.1, 0.16, 0.17] },
-      "cityGlow": { "color": [0.62, 0.2, 0.075], "strength": 1 },
-      "layers": [
-        { "kind": "overhead", "image": "skies/clouds", "height": 300, "texel": 4.5, "speed": 8 },
-        { "kind": "horizon", "image": "skies/city", "arc": 180,
-          "visible": { "bind": "drivenBy", "order": "skies/city_order",
-                       "control": { "kind": "skyControl", "name": "tower", "start": 1 } } }
-      ]
-    },
-    { "name": "unworn", "layers": "not a list" }
-  ]
-}"#;
+const SKIES: &str = r#"
+// The mod's skies.
+import { defineSky, defineSkyControl, drivenBy, horizonLayer, overheadLayer } from "postretro/sky";
+import { night } from "./skies/tokens";
 
+const tower = defineSkyControl();
+const rooftop = defineSky({
+  zenith: night.zenith, horizon: [0.1, 0.04, 0.02], wind: 90,
+  moon: { angles: [-40, 200, 0], color: [0.1, 0.16, 0.17] },
+  cityGlow: { color: [0.62, 0.2, 0.075], strength: 1 },
+  layers: [
+    overheadLayer({ image: "skies/clouds", height: 300, texel: 4.5, speed: 8 }),
+    horizonLayer({ image: "skies/city", arc: 180,
+      visible: drivenBy(tower, { order: "skies/city_order" }) }),
+  ],
+});
+const unworn = defineSky({ layers: "not a list" } as any);
+export default [rooftop, unworn];
+"#;
+
+const TOKENS: &str = "export const night = { zenith: [0.01, 0.02, 0.03] } as const;\n";
 /// The room, lit by one point light, under `ceiling`.
 fn room(ceiling: &str) -> String {
     let brick = box_brush([-144, -144, 128], [144, 144, 144], WALL);
@@ -88,12 +90,15 @@ fn fixture(map: &str) -> Fixture {
     });
     write_png(&skies.join("city_order.png"), |texel| [texel as u8; 4]);
     write(&fixture, "materials.toml", SKY_TOML);
-    write(&fixture, "skies.json", SKIES);
+    write(&fixture, "skies.ts", SKIES);
+    write(&fixture, "skies/tokens.ts", TOKENS);
     fixture
 }
 
 fn write(fixture: &Fixture, name: &str, text: &str) {
-    std::fs::write(fixture.root().join(name), text).unwrap();
+    let path = fixture.root().join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
 }
 
 fn run(fixture: &Fixture, label: &str, flags: &[&str]) -> Run {
@@ -224,7 +229,7 @@ fn a_room_under_a_sky_face_is_the_room_under_a_wall_with_a_sky() {
 
     // With its sky missing the texture is a wall: one warning, no section, and
     // every other byte as it was.
-    write(&fixture, "skies.json", r#"{ "version": 1, "skies": [] }"#);
+    write(&fixture, "skies.ts", "export default [];");
     let without = sealed(&fixture, "missing");
     assert_eq!(warned(&without.log, MISSING), 1, "{}", without.log);
     assert_eq!(surface(&without, ROOF), TextureSurface::Opaque);
@@ -331,11 +336,18 @@ fn a_warm_build_serves_the_sky_and_an_edit_rebuilds_it_alone() {
     let warm = cached(&fixture);
     assert_eq!(tally(&warm).get("sky"), Some(&(1, 0)), "{}", warm.log);
 
-    write(
-        &fixture,
-        "skies.json",
-        &SKIES.replace("\"wind\": 90", "\"wind\": 45"),
-    );
+    // A comment, and a sky no face wears: nothing bakes again.
+    for skies in [
+        format!("// Edited.\n{SKIES}"),
+        SKIES.replace("\"not a list\"", "\"still not a list\""),
+    ] {
+        write(&fixture, "skies.ts", &skies);
+        let same = cached(&fixture);
+        assert_eq!(unlike(&warm, &same), BTreeSet::new(), "{skies}");
+        assert_eq!(tally(&same), tally(&warm), "{}", same.log);
+    }
+
+    write(&fixture, "skies/tokens.ts", &TOKENS.replace("0.03", "0.3"));
     let turned = cached(&fixture);
     assert_eq!(unlike(&warm, &turned), ids(&[SectionId::Sky]));
     let mut expected = tally(&warm);
@@ -343,17 +355,90 @@ fn a_warm_build_serves_the_sky_and_an_edit_rebuilds_it_alone() {
     assert_eq!(tally(&turned), expected, "no other stage bakes again");
 }
 
+#[test]
+fn what_is_wrong_with_one_layer_is_named_and_costs_that_layer_alone() {
+    let fixture = fixture(&room(&sky_ceiling()));
+    write(
+        &fixture,
+        "skies.ts",
+        r#"
+        import { defineSky, defineSkyLayer, overheadLayer } from "postretro/sky";
+        const cloud = { image: "skies/clouds", height: 300, texel: 4.5 };
+        const broken = defineSkyLayer(() => { throw new Error("no clouds"); });
+        const rooftop = defineSky({
+          zenith: [0, 0, 0], horizon: [0, 0, 0], wind: 0,
+          moon: { angles: [-40, 200, 0], color: [0.1, 0.1, 0.1] },
+          cityGlow: { color: [0.6, 0.2, 0.1], strength: 1 },
+          layers: [
+            overheadLayer(cloud),
+            broken(),
+            { kind: "dome", image: "skies/clouds" } as any,
+            overheadLayer({ ...cloud, image: "skies/nowhere" }),
+            overheadLayer({ ...cloud, height: -1 }),
+          ],
+        });
+        export default [rooftop];
+        "#,
+    );
+    let built = sealed(&fixture, "layers");
+    assert_eq!(surface(&built, ROOF), TextureSurface::Sky);
+    assert_eq!(sky(&built).expect("a sky").skies[0].layers.len(), 1);
+    for named in [
+        "sky 'rooftop', layer 2 'broken': the function that makes it failed: ",
+        "sky 'rooftop', layer 3 (skies/clouds), `kind`: ",
+        "skies/nowhere",
+        "sky 'rooftop', layer 5 (skies/clouds), `height`: ",
+    ] {
+        assert!(warned(&built.log, named) >= 1, "{named}\n{}", built.log);
+    }
+
+    // A sky takes its `const`'s name, so renaming only that unnames the texture.
+    let renamed = SKIES
+        .replace("const rooftop", "const roof")
+        .replace("[rooftop, unworn]", "[roof, unworn]");
+    write(&fixture, "skies.ts", &renamed);
+    let unnamed = sealed(&fixture, "renamed");
+    assert_eq!(warned(&unnamed.log, MISSING), 1, "{}", unnamed.log);
+}
+
+/// The sky module is evaluated alone, and a fault in it costs the sky, never
+/// the build.
+#[test]
+fn a_broken_start_script_leaves_the_sky_and_a_broken_sky_module_leaves_a_wall() {
+    let fixture = fixture(&room(&sky_ceiling()));
+    write(&fixture, "start-script.ts", "throw new Error(\"broken mod\");");
+    let skied = sealed(&fixture, "broken-start");
+    assert_eq!(warned(&skied.log, "sky"), 0, "{}", skied.log);
+    assert_eq!(surface(&skied, ROOF), TextureSurface::Sky);
+    assert!(sky(&skied).is_some());
+
+    write(&fixture, "skies.ts", "throw new Error(\"no sky today\");");
+    let walled = sealed(&fixture, "broken-sky");
+    assert_eq!(surface(&walled, ROOF), TextureSurface::Opaque);
+    assert!(sky(&walled).is_none());
+    assert_eq!(warned(&walled.log, MISSING), 1, "{}", walled.log);
+    assert_eq!(warned(&walled.log, "cannot read the mod's skies"), 1, "{}", walled.log);
+
+    // The same sky from Luau, which a mod writes instead.
+    std::fs::remove_file(fixture.root().join("skies.ts")).unwrap();
+    write(&fixture, "skies.luau", "return { { name = \"rooftop\" } }");
+    let named = sealed(&fixture, "luau");
+    assert_eq!(warned(&named.log, MISSING), 0, "{}", named.log);
+}
+
 /// What a mod says of skies reaches no level that shows none: neither its bytes
 /// nor what it caches.
 #[test]
 fn a_level_with_no_sky_keeps_no_trace_of_its_mods_skies() {
     let fixture = fixture(&without_fluid(room_map(Appearance::RedWall, true, false)));
+    // A module that would warn if the build ran it.
+    write(&fixture, "skies.ts", "throw new Error(\"sky module ran\");");
     let bake = |label: &str| {
         let cache = fixture.root().join(format!("{label}-cache"));
         run(&fixture, label, &["--cache-dir", cache.to_str().unwrap()]).into_bake()
     };
     let beside = bake("beside");
-    std::fs::remove_file(fixture.root().join("skies.json")).unwrap();
+    std::fs::remove_file(fixture.root().join("skies.ts")).unwrap();
     std::fs::remove_file(fixture.root().join("materials.toml")).unwrap();
     let without = bake("without");
 

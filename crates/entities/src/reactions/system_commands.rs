@@ -222,6 +222,10 @@ pub enum SystemReactionCommand {
     /// field targets. The host applies it at its next fixed tick, in call
     /// order; a connected client drops it (the bus state is the host's).
     SetGhostAudio(postretro_foundation::GhostAudioTargets),
+    /// `setSkyControl` from a sky control: ramp it from its current value.
+    SetSkyControl(postretro_foundation::SkyControlSet),
+    /// `playSkyControl` from a sky control: run it from 0 to 1 once.
+    PlaySkyControl(postretro_foundation::SkyControlPlay),
     CellWrite {
         scope: String,
         cell: String,
@@ -645,6 +649,8 @@ pub enum SystemReactionKind {
     AdjustSentiment,
     SetFriendlyFire,
     SetGhostAudio,
+    SetSkyControl,
+    PlaySkyControl,
     CellWrite,
     AppendText,
     BackspaceText,
@@ -683,6 +689,8 @@ impl SystemReactionKind {
         Self::AdjustSentiment,
         Self::SetFriendlyFire,
         Self::SetGhostAudio,
+        Self::SetSkyControl,
+        Self::PlaySkyControl,
         Self::CellWrite,
         Self::AppendText,
         Self::BackspaceText,
@@ -718,6 +726,8 @@ impl SystemReactionKind {
             Self::AdjustSentiment => "adjustSentiment",
             Self::SetFriendlyFire => "setFriendlyFire",
             Self::SetGhostAudio => postretro_foundation::SET_GHOST_AUDIO,
+            Self::SetSkyControl => postretro_foundation::SET_SKY_CONTROL,
+            Self::PlaySkyControl => postretro_foundation::PLAY_SKY_CONTROL,
             Self::CellWrite => "cellWrite",
             Self::AppendText => "appendText",
             Self::BackspaceText => "backspaceText",
@@ -763,7 +773,9 @@ impl SystemReactionKind {
             | Self::SetSentiment
             | Self::AdjustSentiment
             | Self::SetFriendlyFire
-            | Self::SetGhostAudio => SystemReactionClass::HostConsequence,
+            | Self::SetGhostAudio
+            | Self::SetSkyControl
+            | Self::PlaySkyControl => SystemReactionClass::HostConsequence,
             Self::SetState => SystemReactionClass::SlotWrite,
         }
     }
@@ -833,6 +845,8 @@ impl SystemReactionCommand {
             | Self::AdjustSentiment { .. }
             | Self::SetFriendlyFire { .. }
             | Self::SetGhostAudio(..)
+            | Self::SetSkyControl(..)
+            | Self::PlaySkyControl(..)
             | Self::CellWrite { .. }
             | Self::AppendText { .. }
             | Self::BackspaceText { .. }
@@ -872,7 +886,9 @@ impl SystemReactionCommand {
             | Self::SetSentiment { .. }
             | Self::AdjustSentiment { .. }
             | Self::SetFriendlyFire { .. }
-            | Self::SetGhostAudio(_) => SystemReactionClass::HostConsequence,
+            | Self::SetGhostAudio(_)
+            | Self::SetSkyControl(_)
+            | Self::PlaySkyControl(_) => SystemReactionClass::HostConsequence,
             Self::SetState { .. } => SystemReactionClass::SlotWrite,
         }
     }

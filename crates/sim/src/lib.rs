@@ -19,6 +19,7 @@ pub mod emission;
 mod fx;
 pub mod ghost_audio_command;
 pub mod ghost_link_commands;
+pub mod sky_control_command;
 mod grant;
 #[cfg(not(feature = "test-support"))]
 pub(crate) mod health;

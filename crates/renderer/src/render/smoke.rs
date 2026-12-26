@@ -441,12 +441,12 @@ fn sprite_frame_count_fits_device(frame_count: u32, max_texture_array_layers: u3
     frame_count <= max_texture_array_layers
 }
 
-fn warn_sprite_frame_count_exceeds_device_limit(
+fn log_sprite_frame_count_past_device_limit(
     collection: &str,
     frame_count: u32,
     max_texture_array_layers: u32,
 ) {
-    log::warn!(
+    log::error!(
         "[Smoke] Collection '{collection}' requires {frame_count} sprite frame array layers, \
          exceeding device maxTextureArrayLayers {max_texture_array_layers}; falling back to frame 0 as one array layer"
     );
@@ -1249,13 +1249,26 @@ impl SmokePass {
         };
         match plan.fallback {
             Some(SpriteArrayFallback::FrameLayerLimit) => {
-                warn_sprite_frame_count_exceeds_device_limit(
+                log_sprite_frame_count_past_device_limit(
                     asset,
                     plan.requested_frame_count,
                     max_texture_array_layers,
                 );
+                device.withhold("sprite animation frames");
             }
-            Some(SpriteArrayFallback::InvalidInput) => warn_sprite_array_invalid_input(asset),
+            Some(SpriteArrayFallback::InvalidInput) => {
+                warn_sprite_array_invalid_input(asset);
+                let edge = limits.max_texture_dimension_2d;
+                if frames
+                    .iter()
+                    .any(|frame| frame.width > edge || frame.height > edge)
+                {
+                    log::error!(
+                        "[Smoke] Asset '{asset}' is wider or taller than device maxTextureDimension2D {edge}; it draws as plain white"
+                    );
+                    device.withhold("sprite images");
+                }
+            }
             None => {}
         }
         let frames = plan.frames;
@@ -2211,14 +2224,14 @@ mod tests {
     }
 
     #[test]
-    fn oversized_sprite_collection_warns_before_gpu_upload() {
+    fn oversized_sprite_collection_logs_an_error_before_gpu_upload() {
         use log::Level;
         use postretro_test_log_capture::LogCapture;
 
         let capture = LogCapture::start();
-        warn_sprite_frame_count_exceeds_device_limit("test", 257, 256);
+        log_sprite_frame_count_past_device_limit("test", 257, 256);
         capture.assert_logged_once(
-            Level::Warn,
+            Level::Error,
             "[Smoke] Collection 'test' requires 257 sprite frame array layers, exceeding device maxTextureArrayLayers 256; falling back to frame 0 as one array layer",
         );
     }

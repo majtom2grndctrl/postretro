@@ -49,7 +49,7 @@ pub const SPLASH_CLEAR_COLOR: ClearColor = ClearColor {
     a: 1.0,
 };
 
-/// Adapter identity retained as plain data for capture measurement reports.
+/// Adapter identity retained as plain data for captures and their reports.
 ///
 /// The renderer obtains this while it still owns the `wgpu::Adapter`; callers
 /// never receive a GPU handle or descriptor.
@@ -58,6 +58,10 @@ pub struct CaptureAdapterIdentity {
     pub name: String,
     pub backend: String,
     pub device_type: String,
+    /// Driver name and version, as the backend words them.
+    pub driver: String,
+    /// The adapter draws on the CPU.
+    pub software: bool,
 }
 
 /// Why capture can or cannot collect timestamp-query windows.

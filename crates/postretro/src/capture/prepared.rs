@@ -29,6 +29,7 @@ use super::lightmap::{
 use super::model_glow::resolve_capture_glows;
 use super::planar::{CapturePlanar, CapturePlanarReport};
 use super::probes::{CaptureProbeResidency, preload_capture_probes};
+use super::publish::note_software_adapter;
 use super::receivers::{
     CaptureCullViews, capture_mesh_models, collect_capture_receiver_draws_with_mirror,
     spawn_capture_receiver_registry,
@@ -161,6 +162,7 @@ impl PreparedCapture {
         let [width, height] = scene.resolution;
         let mut renderer = Renderer::new_offscreen(width, height)
             .context("failed to initialize offscreen frame capture renderer")?;
+        note_software_adapter(renderer.capture_adapter_identity());
         crate::telemetry::settle_gpu_timing(renderer.gpu_timing_support());
         renderer.set_force_full_resident_sh_compose(scene.force_full_resident_sh_compose);
         if let Some(mask) = scene.light_term_mask() {
@@ -437,6 +439,11 @@ impl PreparedCapture {
         self.capture_frame_at(self.measurement_animation.time_seconds())
     }
 
+    /// What drew the capture.
+    pub(super) fn renderer(&self) -> &Renderer {
+        &self.renderer
+    }
+
     /// The prepared renderer, for a test's live changes between frames.
     #[cfg(test)]
     pub(super) fn renderer_mut(&mut self) -> &mut Renderer {
@@ -478,8 +485,8 @@ impl PreparedCapture {
         self.renderer.reset_capture_measurement_timing();
     }
 
-    pub(super) fn measurement_adapter_identity(&self) -> CaptureAdapterIdentity {
-        self.renderer.capture_measurement_adapter_identity().clone()
+    pub(super) fn adapter(&self) -> &CaptureAdapterIdentity {
+        self.renderer.capture_adapter_identity()
     }
 
     pub(super) fn measurement_timing_state(&self) -> CaptureGpuTimingState {

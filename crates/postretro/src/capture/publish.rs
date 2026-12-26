@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use image::ImageEncoder as _;
+
+use crate::render::{CaptureAdapterIdentity, Renderer};
 
 const MAX_UNIQUE_FILE_ATTEMPTS: usize = 1024;
 static NEXT_UNIQUE_FILE_ID: AtomicU64 = AtomicU64::new(0);
@@ -179,16 +180,99 @@ fn probe_atomic_publication(parent: &Path, output: &Path, replacing: bool) -> Re
     Ok(())
 }
 
+/// Writes `rgba`, which `renderer` drew, as the capture at `output`. Refuses a
+/// picture that lacks content the renderer had to leave out.
+pub(crate) fn publish_capture(
+    output: &Path,
+    rgba: &[u8],
+    [width, height]: [u32; 2],
+    renderer: &Renderer,
+) -> Result<()> {
+    require_whole_level(renderer)?;
+    write_capture_png(
+        output,
+        rgba,
+        width,
+        height,
+        renderer.capture_adapter_identity(),
+    )
+}
+
+/// Fails, naming the content, where `renderer` had to leave some out.
+pub(super) fn require_whole_level(renderer: &Renderer) -> Result<()> {
+    refuse_incomplete(&renderer.withheld_content())
+}
+
+fn refuse_incomplete(withheld: &[&str]) -> Result<()> {
+    if withheld.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "the renderer left out part of the level, so the picture would lack: {}; \
+         the error log says why",
+        withheld.join(", ")
+    )
+}
+
+fn encode_png(
+    file: &mut fs::File,
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    adapter: &CaptureAdapterIdentity,
+) -> Result<(), png::EncodingError> {
+    let mut encoder = png::Encoder::new(file, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    encoder.set_filter(png::Filter::Adaptive);
+    for (key, value) in adapter_text(adapter) {
+        encoder.add_itxt_chunk(key.to_string(), value.to_string())?;
+    }
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(rgba)?;
+    writer.finish()
+}
+
+/// Says on stderr that a software driver draws the captures. The log's default
+/// filter hides the renderer's adapter line, and a caller that takes the times
+/// or the last bit of colour for a GPU's needs to know.
+pub(crate) fn note_software_adapter(adapter: &CaptureAdapterIdentity) {
+    if adapter.software {
+        eprintln!(
+            "[Capture] drawing in software on {} ({}): times and exact pixels differ from a GPU's",
+            adapter.name, adapter.driver
+        );
+    }
+}
+
+/// The text keys a capture PNG names its adapter under. Adapters round
+/// differently and a software one is no GPU, so a picture says what drew it.
+/// See: context/lib/rendering_pipeline.md §7.8
+fn adapter_text(adapter: &CaptureAdapterIdentity) -> [(&'static str, &str); 4] {
+    [
+        ("postretro.adapter", &adapter.name),
+        ("postretro.backend", &adapter.backend),
+        ("postretro.device_type", &adapter.device_type),
+        ("postretro.driver", &adapter.driver),
+    ]
+}
+
 /// Encode the complete PNG into a sibling file, then atomically replace the
 /// requested output. The sibling placement makes the rename atomic and keeps
 /// a failed encode from truncating an existing capture.
-pub(crate) fn write_capture_png(output: &Path, rgba: &[u8], width: u32, height: u32) -> Result<()> {
+fn write_capture_png(
+    output: &Path,
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    adapter: &CaptureAdapterIdentity,
+) -> Result<()> {
     let mut temporary = create_capture_temp_file(output)?;
     let temporary_path = temporary.path().to_owned();
     {
         let file = temporary.file_mut();
-        image::codecs::png::PngEncoder::new(&mut *file)
-            .write_image(rgba, width, height, image::ColorType::Rgba8.into())
+        encode_png(&mut *file, rgba, width, height, adapter)
             .with_context(|| format!("failed to encode capture PNG `{}`", output.display()))?;
         file.flush().with_context(|| {
             format!("failed to flush capture PNG `{}`", temporary_path.display())
@@ -509,7 +593,7 @@ mod tests {
         let output = directory.path().join("capture.png");
         fs::write(&output, b"old capture").expect("existing capture");
 
-        write_capture_png(&output, &[1, 2, 3, 4], 1, 1).expect("write capture");
+        write_capture_png(&output, &[1, 2, 3, 4], 1, 1, &adapter()).expect("write capture");
 
         let decoded = image::open(&output).expect("decode capture").to_rgba8();
         assert_eq!(decoded.as_raw(), &[1, 2, 3, 4]);
@@ -520,5 +604,91 @@ mod tests {
             1,
             "successful capture removes its temporary sibling"
         );
+    }
+
+    // An adapter name is the driver's own text, so it need not be Latin-1.
+    #[test]
+    fn capture_png_names_the_adapter_that_drew_it() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let output = directory.path().join("capture.png");
+        write_capture_png(&output, &[1, 2, 3, 4], 1, 1, &adapter()).expect("write capture");
+
+        let file = std::io::BufReader::new(fs::File::open(&output).expect("open capture"));
+        let reader = png::Decoder::new(file).read_info().expect("read header");
+        let text: Vec<_> = reader
+            .info()
+            .utf8_text
+            .iter()
+            .map(|chunk| (chunk.keyword.as_str(), chunk.get_text().expect("text")))
+            .collect();
+        let expected = [
+            ("postretro.adapter", "llvmpipe № 1"),
+            ("postretro.backend", "Vulkan"),
+            ("postretro.device_type", "Cpu"),
+            ("postretro.driver", "llvmpipe Mesa 25.2.8"),
+        ];
+        assert_eq!(text, expected.map(|(key, value)| (key, value.to_string())));
+    }
+
+    #[test]
+    fn a_picture_that_lacks_content_is_refused_by_name() {
+        assert!(refuse_incomplete(&[]).is_ok());
+        let refusal = refuse_incomplete(&["animated lightmaps", "baked indirect light"])
+            .expect_err("content is missing")
+            .to_string();
+        assert!(
+            refusal.contains("animated lightmaps, baked indirect light"),
+            "{refusal}"
+        );
+    }
+
+    // Through a real renderer: it withholds a sprite wider than the device
+    // takes, and one that fits costs the picture nothing.
+    #[test]
+    fn content_past_a_device_limit_fails_the_capture_and_content_within_it_does_not() {
+        let test = "content_past_a_device_limit_fails_the_capture_and_content_within_it_does_not";
+        let directory = tempfile::tempdir().expect("temporary directory");
+        for (width, fits) in [(64, true), (9000, false)] {
+            let Some(mut renderer) =
+                crate::level_load::test_support::offscreen_renderer_or_skip(test)
+            else {
+                return;
+            };
+            image::RgbaImage::new(width, 1)
+                .save(directory.path().join("sprite.png"))
+                .expect("write sprite");
+            renderer.register_smoke_collection(
+                "sprite",
+                "sprite.png",
+                directory.path(),
+                directory.path(),
+                crate::render::SpriteCollectionRegistration {
+                    baked_sidecar_eligible: false,
+                    spec_intensity: 0.0,
+                    spec_exponent: 16.0,
+                    lifetime: 1.0,
+                    emissive: 0.0,
+                },
+            );
+            let output = directory.path().join(format!("{width}.png"));
+            let published = publish_capture(&output, &[1, 2, 3, 4], [1, 1], &renderer);
+            assert_eq!(output.exists(), fits);
+            if fits {
+                published.expect("nothing is missing");
+            } else {
+                let refusal = published.expect_err("the sprite is missing").to_string();
+                assert!(refusal.contains("sprite images"), "{refusal}");
+            }
+        }
+    }
+
+    fn adapter() -> CaptureAdapterIdentity {
+        CaptureAdapterIdentity {
+            name: "llvmpipe № 1".into(),
+            backend: "Vulkan".into(),
+            device_type: "Cpu".into(),
+            driver: "llvmpipe Mesa 25.2.8".into(),
+            software: true,
+        }
     }
 }

@@ -17,6 +17,7 @@ use super::list::CaptureList;
 use super::residency::RunResidency;
 use super::settle::mount_weapons;
 use super::{CaptureRun, CaptureSection, render_options};
+use crate::capture::note_software_adapter;
 use crate::fluid_presentation::{local_terminal_velocity, reflecting_volumes, surface_drift};
 use crate::render::Renderer;
 use crate::scene_presentation::{PresentationCpu, PresentationState, PresentationWorld};
@@ -66,6 +67,7 @@ impl CaptureRun {
         let [width, height] = resolution;
         let mut renderer = Renderer::new_offscreen(width, height)
             .context("failed to initialize the capture run's offscreen renderer")?;
+        note_software_adapter(renderer.capture_adapter_identity());
         hold_gpu_errors(&renderer);
         crate::telemetry::settle_gpu_timing(renderer.gpu_timing_support());
         render_options::apply(&mut renderer, inputs.capture, inputs.render_profile);

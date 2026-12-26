@@ -424,6 +424,8 @@ mod tests {
             name: "Test Adapter".into(),
             backend: "Metal".into(),
             device_type: "IntegratedGpu".into(),
+            driver: "Test Driver 1.0".into(),
+            software: false,
         }
     }
 

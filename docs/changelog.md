@@ -102,6 +102,13 @@ someone holding the previous version's bundle takes.
   walls would hide what is behind them. Seen square on, its holes stay open at any
   distance. A grate with no height map is never filled. See "Depth in holes and
   cracks" in `docs/level_design.md`.
+- Captures work on a machine with no GPU. Install Mesa's software Vulkan driver
+  (`mesa-vulkan-drivers` on Debian and Ubuntu) and `--capture` and a runspec's
+  `capture` section draw on it, with nothing to set up. Every capture PNG now
+  names the adapter that drew it. A capture of a level too big for the device
+  fails and names what the picture would lack, where it used to leave that out
+  with only a logged error. See "Machines without a GPU" in
+  `docs/agent-runs.md`.
 - A capture scene takes `surface_depth_range`, a number from 0.25 to 10: how
   far off height maps keep their depth, as a multiple of each material's own
   fade distance. Without it a capture renders at 1, as before. See

@@ -166,6 +166,32 @@ impl ShResidencyController {
         }
     }
 
+    /// Settle-set targets the renderer refused for the device's limits. None
+    /// lands while the view that wants it holds still: a refused target reads
+    /// again only after it leaves.
+    #[cfg(feature = "capture")]
+    pub(crate) fn settle_targets_past_device_limit(&self) -> usize {
+        self.targets
+            .iter()
+            .filter(|&&cluster_id| {
+                self.states[cluster_id as usize]
+                    .class
+                    .is_some_and(TargetClass::is_settle_target)
+                    && self.miss_cause(cluster_id) == MissCause::DeviceLimited
+            })
+            .count()
+    }
+
+    /// The clusters of the latest frame's drawn set that the renderer refused
+    /// for the device's limits.
+    #[cfg(all(feature = "capture", feature = "observability"))]
+    pub(crate) fn drawn_past_device_limit(&self) -> usize {
+        self.open_misses
+            .keys()
+            .filter(|&&cluster_id| self.miss_cause(cluster_id) == MissCause::DeviceLimited)
+            .count()
+    }
+
     fn failure_miss_cause(&self, cluster_id: u32) -> MissCause {
         match self.states[cluster_id as usize]
             .failure

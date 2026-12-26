@@ -90,6 +90,8 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
 - **Track 6.** The 500 ms blink floor is written in both `crates/sky` and `render-cpu`. Give it one home.
 - **Track 7.** Release builds name the engine package, so `sky` compiles without `png`. A whole-workspace build turns it on for everyone. Prove the shipped binary with the release row, not a workspace build.
 - **Track 7.** Luau's checker refuses neither an unknown prop nor a `streak` on `visible`; only the build warns. In a `--!strict` file, a `defineSkyLayer` function whose props carry no type fails at its second use, so the docs' Luau examples annotate them.
+- **Track 7.** The docs say: a sun with `_shadow_type sdf` never comes in by a sky; a scripted sun changes baked light only in a level that shows a sky and has some static light.
+- **Track 8.** The bounce colour of a sky face has one home, `SKY_COLOR` in the SH bake. Later-bounce gathers read nothing on a sky face, and the reflection-probe key does not fold the colour: both need work with it.
 - **Known and left.** A shot that hits a mover within about 1 mm of a sky face leaves no impact.
 
 ## Draw
@@ -122,7 +124,7 @@ Sequential, on this branch in this worktree, except Track 0, which compiles noth
 | 8 | Second stride: sky light in probes | `level-compiler` bounce | Second stride, rows 1, 3–5 | opus |
 | 9 | Second stride: reflections by direction | `level-compiler` capture, `renderer` probe read | Second stride, rows 2, 3 | opus |
 
-Tracks 0, 1 and 2 are done.
+Tracks 0, 1, 2 and 4 are done.
 
 Review runs once before each pull request. Track 9 starts only when its patent screen is recorded in `ip-check.md`.
 

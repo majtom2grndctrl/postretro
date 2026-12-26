@@ -87,6 +87,9 @@ pub struct LayerDescriptor {
     #[serde(flatten)]
     pub kind: LayerKindDescriptor,
     pub image: String,
+    /// A tile that says which cells of soft paint go first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dither: Option<String>,
     /// Metres a second, along the sky's wind.
     pub speed: NumberDescriptor,
     /// Scales the `_e` image, clamped to what a texture's `emissive` may be;

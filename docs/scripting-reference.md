@@ -8118,6 +8118,7 @@ Both kinds take:
 | Field | Default | Meaning |
 |---|---|---|
 | `image` | required | An image under `textures/`, named with no extension. `name_n.png` beside it holds its normals, which the moon and city glow light it by. `name_e.png` holds its glow. Both are the image's size. |
+| `dither` | none | A small grayscale tile, named like an image. It stays still in the sky while the image drifts beneath, and frays its soft edges: where paint is partly clear, black cells go first and white ones last. Clear paint stays clear and solid paint stays solid. |
 | `speed` | `0` | Metres a second along the sky's `wind`, or `drivenBy(control, { from, to })`. |
 | `emissive` | `1` | Scales the `_e` image, from 0 to 64. With no `_e` image it is ignored, with a warning. |
 | `glow` | none | A helper, or a list: which texels glow. |

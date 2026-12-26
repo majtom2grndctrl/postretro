@@ -193,6 +193,7 @@ pub fn every_rule(leans: f32) -> Authored {
             {
                 "kind": "overhead", "image": "puff", "height": 400, "texel": 14,
                 "tilt": 38, "facing": leans, "speed": 9, "visible": opening,
+                "dither": "speck",
             },
             {
                 "kind": "overhead", "image": "puff", "height": 200, "texel": 12, "speed": 5,
@@ -202,7 +203,10 @@ pub fn every_rule(leans: f32) -> Authored {
                 },
                 "visible": opening,
             },
-            { "kind": "horizon", "image": "puff", "arc": 180, "facing": 210, "speed": 30 },
+            {
+                "kind": "horizon", "image": "puff", "arc": 180, "facing": 210, "speed": 30,
+                "dither": "speck",
+            },
             {
                 "kind": "horizon", "image": "city", "distance": 120, "emissive": 2.4,
                 "glow": [
@@ -253,6 +257,8 @@ fn paint_clouds(sky: &mut Authored) {
         let part = |value: f32| (127.5 + value * 100.0) as u8;
         [part(wave(x, y, 32)), part(wave(y, x, 16)), 255, 255]
     });
+    // At no whole step of the image it frays.
+    sky.paint("speck", [7, 5], |x, y| painted((x * 5 + y * 11) % 35 * 7));
     // First off its middle, clear at its corners.
     sky.paint("opening", [24, 24], |x, y| {
         let away = (x as f32 - 9.0).hypot(y as f32 - 13.0) * 18.0;

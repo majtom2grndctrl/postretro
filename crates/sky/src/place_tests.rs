@@ -41,6 +41,7 @@ fn sky_of(kinds: &[SkyLayerKind]) -> SkyRecord {
         colour: 0,
         normal: None,
         glow_image: None,
+        dither: None,
         glow: Vec::new(),
         visible: Vec::new(),
         skip: Vec::new(),

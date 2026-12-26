@@ -9,6 +9,9 @@ use super::place;
 
 /// A drifting horizon layer with no `distance` moves as if it were this far.
 pub const UNPLACED_DISTANCE: f32 = 1000.0;
+/// Parts of a texel a slide is held to. The shares of the texels a cell stands
+/// over then add up to exactly 1, so a solid layer hides exactly everything.
+pub const SLIDE_PARTS: f64 = 256.0;
 
 /// Slides move by speed times time, never by time alone: a speed that changes
 /// must not make the pattern jump.
@@ -43,12 +46,17 @@ impl SkyMotion {
         }
     }
 
-    /// Whole texels: a sky's cells stay still and its pattern steps beneath.
-    pub(super) fn slide(&self, sky: usize, layer: usize) -> [i32; 2] {
-        self.slides
-            .get(sky)
-            .and_then(|slides| slides.get(layer))
-            .map_or([0, 0], |slide| [slide.x as i32, slide.y as i32])
+    /// Whole texels right and down, then the 256ths beyond them: a sky's cells
+    /// stay still and its pattern passes beneath.
+    pub(super) fn slide(&self, sky: usize, layer: usize) -> [i32; 4] {
+        let Some(slide) = self.slides.get(sky).and_then(|slides| slides.get(layer)) else {
+            return [0; 4];
+        };
+        // To the nearest, so a wind along one axis leaves the other at 0. A
+        // slide rounded up to its whole image wraps when read.
+        let [right, down] = [slide.x, slide.y].map(|at| (at * SLIDE_PARTS).round() as i32);
+        let parts = SLIDE_PARTS as i32;
+        [right / parts, down / parts, right % parts, down % parts]
     }
 }
 

@@ -8,7 +8,7 @@ mod wire;
 pub use image::{ImageDamage, SkyImage, SkyImageFormat, StoredBytes, StoredSkyImage};
 
 /// Section-internal format epoch; any other version is refused as stale.
-pub const SKY_VERSION: u16 = 1;
+pub const SKY_VERSION: u16 = 2;
 
 /// Controls one level's skies may use between them.
 pub const MAX_SKY_CONTROLS: usize = 16;
@@ -136,6 +136,9 @@ pub struct SkyLayer {
     pub colour: u16,
     pub normal: Option<u16>,
     pub glow_image: Option<u16>,
+    /// A tile fixed to the layer's cells: where paint is partly clear, its
+    /// first texels are the first to go.
+    pub dither: Option<u16>,
     pub glow: Vec<SkyHelper>,
     pub visible: Vec<SkyHelper>,
     /// One class per [`SKIP_TILE`] tile of the colour image, row by row from
@@ -218,13 +221,14 @@ impl SkySection {
 }
 
 impl SkyLayer {
-    /// Every image the layer needs: its colour, then its normals and glow, then
-    /// its helpers' order maps.
+    /// Every image the layer needs: its colour, then its normals, glow and
+    /// dither, then its helpers' order maps.
     pub fn images(&self) -> impl Iterator<Item = (u16, SkyImageFormat)> + '_ {
         let beside = [
             (Some(self.colour), SkyImageFormat::Colour),
             (self.normal, SkyImageFormat::Normal),
             (self.glow_image, SkyImageFormat::Colour),
+            (self.dither, SkyImageFormat::Order),
         ];
         let orders = self.glow.iter().chain(&self.visible);
         beside

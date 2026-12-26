@@ -48,7 +48,7 @@ fn speed_by(name: &str) -> Value {
 #[test]
 fn a_sky_bakes_to_a_section_that_reads_back_equal() {
     let deck = with(overhead(), "glow", streak(json!(["o", "clear"])));
-    let deck = with(deck, "speed", speed_by("storm"));
+    let deck = with(with(deck, "speed", speed_by("storm")), "dither", json!("o"));
     let city = with(horizon(), "visible", hidden_by("tower", "o"));
     let city = with(with(city, "arc", json!(180)), "speed", json!(5));
     let baked = bake(json!([sky("rooftop", json!([deck, city]))]));
@@ -68,6 +68,8 @@ fn a_sky_bakes_to_a_section_that_reads_back_equal() {
     assert!(deck.normal.is_some() && deck.glow_image.is_none());
     assert!(city.normal.is_none() && city.glow_image.is_some());
     assert_eq!((deck.emissive, city.emissive), (0.0, 1.0));
+    assert_eq!(deck.dither, Some(deck.glow[0].orders[0]), "one image, once");
+    assert_eq!(city.dither, None);
     let SkyHelperRule::Streak { lights, .. } = &deck.glow[0].rule else {
         panic!("a streak");
     };
@@ -185,6 +187,11 @@ fn a_missing_or_damaged_image_costs_its_layer_and_leaves_nothing_of_it() {
         (image("locked"), "image", "locked"),
         (image("wide"), "image", "a side is at most 8192"),
         (image("skewed"), "image", "skewed_e.png is 8 by 8"),
+        (
+            with(horizon(), "dither", json!("gone")),
+            "dither",
+            "there is no textures/gone.png",
+        ),
         (glow, "glow[1].order", "there is no textures/gone.png"),
         (
             with(horizon(), "visible", hidden_by("t", "cut")),

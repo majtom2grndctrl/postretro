@@ -15,7 +15,7 @@ use super::frame::{
 };
 use super::images::{BLOCK, NO_IMAGE, PackedImages};
 use super::light::{self, smoothstep};
-use super::motion::SkyMotion;
+use super::motion::{SLIDE_PARTS, SkyMotion};
 use super::plan::PackedSky;
 use super::skip;
 use super::texel::{self, LAST, OUTSIDE};
@@ -25,6 +25,9 @@ const BANDS: f32 = 11.0;
 /// Steps a pixel's place between two texels is held to: their shares then add
 /// up to exactly 1, so a solid layer hides exactly everything.
 const SHARES: f32 = 256.0;
+/// How far a dither's first cells run ahead of its last, as a share of the way
+/// from clear to solid. Fixed: the tile says which cells go first, and no more.
+const FRAY: f32 = 0.62;
 
 /// The way from the eye to a point on the sky's face, and how it changes over
 /// one pixel right and one down.
@@ -47,6 +50,16 @@ struct Meeting {
 #[derive(Clone, Copy)]
 struct Lit {
     colour: Vec3,
+    hides: f32,
+}
+
+/// The share of its image under one cell: paint and slope weighed by how much
+/// each texel hides, so clear ones lend no colour.
+#[derive(Clone, Copy, Default)]
+struct Painted {
+    paint: Vec3,
+    slope: Vec2,
+    glow: Vec3,
     hides: f32,
 }
 
@@ -160,97 +173,180 @@ impl Shader<'_> {
         blended
     }
 
+    /// One cell: the texels its pattern has slid under it, blended by how much
+    /// of each lies there, then lit once. The cell itself never moves.
     fn texel(&self, layer: &LayerRecord, cell: Vec2) -> Lit {
-        let [width, height, tiles, _] = layer.size;
-        let [mut column, mut row] = [cell.x as i32, cell.y as i32];
-        if layer.is_horizon() {
-            // Clear above the image; below it, its bottom row goes on down.
-            if row < 0 || (!layer.has(GOES_ROUND) && (column < 0 || column >= width as i32)) {
-                return NOTHING;
-            }
-            row = row.min(height as i32 - 1);
-        } else {
-            row = texel::wrapped(row - layer.slide[1], height as i32);
+        let [width, height, ..] = layer.size;
+        let [column, row] = [cell.x as i32, cell.y as i32];
+        // Clear above a horizon image and beside one that is no ring.
+        if layer.is_horizon()
+            && (row < 0 || (!layer.has(GOES_ROUND) && (column < 0 || column >= width as i32)))
+        {
+            return NOTHING;
         }
-        column = texel::wrapped(column - layer.slide[0], width as i32);
-        let [x, y] = [column as u32, row as u32];
+        let [right, down, part_right, part_down] = layer.slide;
+        let part = Vec2::new(part_right as f32, part_down as f32) / SLIDE_PARTS as f32;
+        let mut under = Painted::default();
+        for step in 0..4 {
+            let back = [step & 1, step >> 1];
+            let side = Vec2::new(back[0] as f32, back[1] as f32);
+            let weight = (1.0 - side + (2.0 * side - 1.0) * part).element_product();
+            if weight <= 0.0 {
+                continue;
+            }
+            let x = texel::wrapped(column - right - back[0], width as i32);
+            let y = if layer.is_horizon() {
+                // Below the image, its bottom row goes on down.
+                row.min(height as i32 - 1)
+            } else {
+                texel::wrapped(row - down - back[1], height as i32)
+            };
+            self.add_painted(layer, cell, [x as u32, y as u32], weight, &mut under);
+        }
+        let mut lit = Lit {
+            colour: under.glow,
+            hides: under.hides,
+        };
+        // Still in the sky, so they act on what the cell shows.
+        if !layer.is_horizon() {
+            self.switch(layer, cell, [0, 0], &mut lit);
+        }
+        lit.hides = self.frayed(layer, [column, row], lit.hides);
+        if lit.hides <= 0.0 {
+            return Lit { hides: 0.0, ..lit };
+        }
+        let light = if layer.first[1] == NO_IMAGE {
+            layer.flat.xyz()
+        } else {
+            light::on_texel(layer, cell, under.slope / under.hides)
+        };
+        Lit {
+            colour: under.paint / under.hides * light * lit.hides + lit.colour,
+            hides: lit.hides,
+        }
+    }
 
+    /// What a cell hides once its place in the dither, still in the sky, has
+    /// thinned it. Clear stays clear and solid stays solid.
+    fn frayed(&self, layer: &LayerRecord, [column, row]: [i32; 2], hides: f32) -> f32 {
+        let [first, width, height, _] = layer.dither;
+        if first == NO_IMAGE || hides <= 0.0 || hides >= 1.0 {
+            return hides;
+        }
+        // The cells either side of a ring's seam are one.
+        let column = if layer.is_horizon() {
+            texel::wrapped(column, layer.size[0] as i32)
+        } else {
+            column
+        };
+        let at = [
+            texel::wrapped(column, width as i32) as u32,
+            texel::wrapped(row, height as i32) as u32,
+        ];
+        let order = self.images.fetch(SkyImageFormat::Order, first, width, at)[0];
+        let early = 1.0 - texel::place(order.min(LAST));
+        (hides * (1.0 + FRAY) - early * FRAY).clamp(0.0, 1.0)
+    }
+
+    /// Adds `weight` of the image texel at `at`. A horizon layer's helpers lie
+    /// on its image, so each of its texels is switched before it is blended.
+    fn add_painted(
+        &self,
+        layer: &LayerRecord,
+        cell: Vec2,
+        at: [u32; 2],
+        weight: f32,
+        under: &mut Painted,
+    ) {
+        let [width, _, tiles, _] = layer.size;
         let class = if self.skipping() {
-            let tile = layer.first[3] + y / BLOCK * tiles + x / BLOCK;
+            let tile = layer.first[3] + at[1] / BLOCK * tiles + at[0] / BLOCK;
             skip::class_at(self.skip, tile)
         } else {
             skip::MIXED
         };
         // An overhead streak is fixed in the sky, so it can cross clear image.
         if class == skip::EMPTY && !layer.lights_streak() {
-            return NOTHING;
+            return;
         }
-        let fetch = |format, first| self.images.fetch(format, first, width, [x, y]);
+        let fetch = |format, first| self.images.fetch(format, first, width, at);
         let paint = fetch(SkyImageFormat::Colour, layer.first[0]);
-        let mut hides = f32::from(paint[3]) / 255.0;
-        let mut glow = self.glow(layer, cell, [x, y]);
-        let [first, glows, shows, _] = layer.helpers;
-        if class != skip::SOLID || !layer.is_horizon() {
-            for at in first + glows..first + glows + shows {
-                let helper = &self.frame.helpers[at as usize];
-                let order = self.order(layer, helper, cell, [x, y]);
-                let left = if layer.has(SOFT) && matches!(helper.map[3], FADE | CUT) {
-                    let gone = if order == OUTSIDE {
-                        0.0
-                    } else {
-                        texel::progress(helper.shift.w, texel::place(order)).clamp(0.0, 1.0)
-                    };
-                    hides = (hides - gone).max(0.0);
-                    1.0 - gone
-                } else {
-                    let kept = helper_keeps(helper, order);
-                    hides *= kept;
-                    kept
-                };
-                glow *= left;
+        let mut lit = Lit {
+            colour: self.painted_glow(layer, at),
+            hides: f32::from(paint[3]) / 255.0,
+        };
+        if layer.is_horizon() {
+            self.switch_glow(layer, cell, at, &mut lit);
+            if class != skip::SOLID {
+                self.switch_shown(layer, cell, at, &mut lit);
             }
         }
-        if hides <= 0.0 {
-            return Lit {
-                colour: glow,
-                hides: 0.0,
-            };
+        under.glow += lit.colour * weight;
+        let covers = lit.hides * weight;
+        if covers <= 0.0 {
+            return;
         }
-        let light = if layer.first[1] == NO_IMAGE {
-            layer.flat.xyz()
-        } else {
+        under.hides += covers;
+        under.paint += linear(paint) * covers;
+        if layer.first[1] != NO_IMAGE {
             let normal = fetch(SkyImageFormat::Normal, layer.first[1]);
             let part = |byte: u8| f32::from(byte) / 255.0 * 2.0 - 1.0;
-            light::on_texel(layer, cell, Vec2::new(part(normal[0]), part(normal[1])))
-        };
-        Lit {
-            colour: linear(paint) * light * hides + glow,
-            hides,
+            under.slope += Vec2::new(part(normal[0]), part(normal[1])) * covers;
         }
     }
 
-    fn glow(&self, layer: &LayerRecord, cell: Vec2, texel: [u32; 2]) -> Vec3 {
-        let mut glow = if layer.first[2] != NO_IMAGE {
+    fn painted_glow(&self, layer: &LayerRecord, at: [u32; 2]) -> Vec3 {
+        if layer.first[2] != NO_IMAGE {
             let (first, width) = (layer.first[2], layer.size[0]);
-            let painted = self
-                .images
-                .fetch(SkyImageFormat::Colour, first, width, texel);
+            let painted = self.images.fetch(SkyImageFormat::Colour, first, width, at);
             linear(painted) * layer.flat.w
         } else if layer.has(PLAIN_GLOW) && layer.has(STREAK_LIVE) {
             Vec3::ONE
         } else {
-            return Vec3::ZERO;
-        };
+            Vec3::ZERO
+        }
+    }
+
+    fn switch(&self, layer: &LayerRecord, cell: Vec2, at: [u32; 2], lit: &mut Lit) {
+        self.switch_glow(layer, cell, at, lit);
+        self.switch_shown(layer, cell, at, lit);
+    }
+
+    /// The helpers on `glow`. `lit.colour` holds glow alone.
+    fn switch_glow(&self, layer: &LayerRecord, cell: Vec2, at: [u32; 2], lit: &mut Lit) {
         let [first, glows, ..] = layer.helpers;
-        for at in first..first + glows {
-            if glow.max_element() <= 0.0 {
+        for index in first..first + glows {
+            // Most of a glow image is dark, and asks its helpers nothing.
+            if lit.colour.max_element() <= 0.0 {
                 break;
             }
-            let helper = &self.frame.helpers[at as usize];
-            let order = self.order(layer, helper, cell, texel);
-            glow *= helper.colour.xyz() * helper_keeps(helper, order);
+            let helper = &self.frame.helpers[index as usize];
+            let order = self.order(layer, helper, cell, at);
+            lit.colour *= helper.colour.xyz() * helper_keeps(helper, order);
         }
-        glow
+    }
+
+    /// The helpers on `visible`, which take a texel's glow with it.
+    fn switch_shown(&self, layer: &LayerRecord, cell: Vec2, at: [u32; 2], lit: &mut Lit) {
+        let [first, glows, shows, _] = layer.helpers;
+        for index in first + glows..first + glows + shows {
+            let helper = &self.frame.helpers[index as usize];
+            let order = self.order(layer, helper, cell, at);
+            let left = if layer.has(SOFT) && matches!(helper.map[3], FADE | CUT) {
+                let gone = if order == OUTSIDE {
+                    0.0
+                } else {
+                    texel::progress(helper.shift.w, texel::place(order)).clamp(0.0, 1.0)
+                };
+                lit.hides = (lit.hides - gone).max(0.0);
+                1.0 - gone
+            } else {
+                let kept = helper_keeps(helper, order);
+                lit.hides *= kept;
+                kept
+            };
+            lit.colour *= left;
+        }
     }
 
     /// The painted value of the map texel under the middle of a layer's texel.

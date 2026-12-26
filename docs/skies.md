@@ -133,6 +133,28 @@ warns and reads neither.
 Layers are listed farthest first. Colours are linear RGB, as UI theme colours
 are.
 
+### Add drifting clouds
+
+Paint `skies/clouds.png`, 128 × 128 and tiling, with soft alpha: solid in the
+middle of a cloud and fading out over several texels at its edge. The sky's
+cells stay still while the image slides beneath them, so edges form and
+dissolve cell by cell.
+
+For ragged edges, paint `skies/cloud_dither.png` too: a 64 × 64 grayscale tile
+of evenly mixed grays. Where a cloud is partly clear, its black cells go first
+and its white ones last. Keep that grain out of `clouds.png`, or it drifts with
+the cloud and the edges pulse between crisp and blurred.
+
+```typescript
+overheadLayer({
+  image: "skies/clouds",
+  dither: "skies/cloud_dither",
+  height: 300,
+  texel: 4.5,
+  speed: 8,
+}),
+```
+
 ## 4. Move the control from a level script
 
 The level script imports the control, not the sky. Here it is for a map saved

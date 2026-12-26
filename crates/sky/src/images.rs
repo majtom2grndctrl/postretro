@@ -45,7 +45,7 @@ pub fn image_files(skies: &[CheckedSky]) -> BTreeSet<String> {
             let own = ["", NORMALS, GLOW].map(|beside| format!("{}{beside}", layer.image));
             let helpers = layer.glow.iter().chain(&layer.visible);
             let orders = helpers.flat_map(|helper| helper.orders().iter().cloned());
-            own.into_iter().chain(orders)
+            own.into_iter().chain(layer.dither.clone()).chain(orders)
         })
         .collect()
 }

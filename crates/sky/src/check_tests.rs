@@ -59,6 +59,7 @@ fn a_layer_value_out_of_its_bounds_costs_that_layer_and_names_the_field() {
         (with(horizon(), "image", json!("C:\\x")), "image"),
         (with(horizon(), "image", json!("skies/city.png")), "image"),
         (with(horizon(), "speed", json!(1e300)), "speed"),
+        (with(horizon(), "dither", json!("tile.png")), "dither"),
         (glow(with(streak(), "width", json!(0))), "glow.width"),
         (glow(with(streak(), "width", json!(1.5))), "glow.width"),
         (glow(with(streak(), "order", json!([]))), "glow.order"),

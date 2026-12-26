@@ -14,6 +14,7 @@ type CloudDeckProps = { clear: SkyControl } & Partial<Pick<OverheadLayer, "heigh
 export const cloudDeck = defineSkyLayer(({ clear, height = 300, texel = 4.5, speed = 8, glow }: CloudDeckProps) =>
   overheadLayer({
     image: "skies/clouds",
+    dither: "skies/cloud_dither",
     height,
     texel,
     speed,
@@ -22,7 +23,7 @@ export const cloudDeck = defineSkyLayer(({ clear, height = 300, texel = 4.5, spe
   }));
 
 export const cloudBank = defineSkyLayer(({ image, speed }: { image: string; speed: number }) =>
-  horizonLayer({ image, arc: 180, speed }));
+  horizonLayer({ image, dither: "skies/cloud_dither", arc: 180, speed }));
 
 // Both skylines and the bank between them, farthest first. The signs hang on the
 // near one, so they darken and fall with it.

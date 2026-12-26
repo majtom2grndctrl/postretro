@@ -58,6 +58,7 @@ fn layer(colour: u16, normal: Option<u16>, order: Option<u16>) -> SkyLayer {
         colour,
         normal,
         glow_image: None,
+        dither: None,
         glow: Vec::new(),
         visible: order
             .map(|order| SkyHelper {

@@ -61,8 +61,8 @@ fn origin(value: &Value) -> Option<LayerOrigin> {
     })
 }
 
-const SHARED_FIELDS: [&str; 8] = [
-    "kind", "from", "image", "speed", "emissive", "glow", "visible", "facing",
+const SHARED_FIELDS: [&str; 9] = [
+    "kind", "from", "image", "dither", "speed", "emissive", "glow", "visible", "facing",
 ];
 
 pub(crate) fn read(
@@ -77,6 +77,10 @@ pub(crate) fn read(
         from: origin(value),
         kind,
         image: image_name(fields.need("image")?, "image")?,
+        dither: fields
+            .get("dither")
+            .map(|name| image_name(name, "dither"))
+            .transpose()?,
         speed: match fields.get("speed") {
             Some(_) => driven_number(&fields, "speed", bounds::FINITE, notes)?,
             None => NumberDescriptor::Fixed(0.0),

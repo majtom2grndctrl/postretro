@@ -17,6 +17,7 @@ struct SkyLayer {
     first: vec4<u32>,
     helpers: vec4<u32>,
     slide: vec4<i32>,
+    dither: vec4<u32>,
     moon: vec4<f32>,
     glow: vec4<f32>,
     flat_light: vec4<f32>,
@@ -71,6 +72,7 @@ const STRETCH: f32 = 1.0 / 12.0;
 const TONES: f32 = 11.0;
 const BANDS: f32 = 11.0;
 const SHARES: f32 = 256.0;
+const FRAY: f32 = 0.62;
 
 struct VertexOutput {
     // Invariant, as the pre-pass declares it: the sweep tests depth Equal.
@@ -212,99 +214,190 @@ fn light_on_texel(index: u32, flags: u32, cell: vec2<f32>, slope: vec2<f32>) -> 
     return stepped(light);
 }
 
-fn glow_of_texel(index: u32, flags: u32, cell: vec2<f32>, texel: vec2<u32>) -> vec3<f32> {
+// Glow as painted, before its helpers.
+fn painted_glow(index: u32, flags: u32, texel: vec2<u32>) -> vec3<f32> {
     let image = sky.layers[index].first.z;
-    var glow = vec3<f32>(1.0);
     if image != NO_IMAGE {
         let address = texel_address(image, sky.layers[index].size.x, texel.x, texel.y);
         let painted = textureLoad(colour_blocks, address.xy, address.z, 0).rgb;
-        glow = painted * sky.layers[index].flat_light.w;
-    } else if (flags & (PLAIN_GLOW | STREAK_LIVE)) != (PLAIN_GLOW | STREAK_LIVE) {
-        return vec3<f32>(0.0);
+        return painted * sky.layers[index].flat_light.w;
     }
+    let plain = (flags & (PLAIN_GLOW | STREAK_LIVE)) == (PLAIN_GLOW | STREAK_LIVE);
+    return select(vec3<f32>(0.0), vec3<f32>(1.0), plain);
+}
+
+// The helpers on `glow`. `lit.colour` holds glow alone.
+fn switch_glow(index: u32, cell: vec2<f32>, texel: vec2<u32>, lit: Lit) -> Lit {
+    var left = lit;
     let helpers = sky.layers[index].helpers;
     for (var at = helpers.x; at < helpers.x + helpers.y; at++) {
         // Most of a glow image is dark, and asks its helpers nothing.
-        if max(glow.r, max(glow.g, glow.b)) <= 0.0 {
+        if max(left.colour.r, max(left.colour.g, left.colour.b)) <= 0.0 {
             break;
         }
         let order = order_at(index, at, cell, texel);
         let shift = sky.helpers[at].shift;
         let rule = sky.helpers[at].map.w;
-        glow *= sky.helpers[at].colour.rgb * helper_keeps(rule, shift.z, shift.w, order);
+        left.colour *= sky.helpers[at].colour.rgb * helper_keeps(rule, shift.z, shift.w, order);
     }
-    return glow;
+    return left;
 }
 
-fn shade_texel(index: u32, cell: vec2<f32>) -> Lit {
-    let nothing = Lit(vec3<f32>(0.0), 0.0);
+// The helpers on `visible`, which take a texel's glow with it.
+fn switch_shown(index: u32, flags: u32, cell: vec2<f32>, texel: vec2<u32>, lit: Lit) -> Lit {
+    var left = lit;
+    let helpers = sky.layers[index].helpers;
+    let shows = helpers.x + helpers.y;
+    for (var at = shows; at < shows + helpers.z; at++) {
+        let order = order_at(index, at, cell, texel);
+        let shift = sky.helpers[at].shift;
+        let rule = sky.helpers[at].map.w;
+        if (flags & SOFT) != 0u && (rule == FADE || rule == CUT) {
+            // Soft alpha thins before it goes, so clouds go from their
+            // edges inward.
+            let gone = select(
+                clamp(progress(shift.w, f32(order) / f32(LAST)), 0.0, 1.0),
+                0.0,
+                order == OUTSIDE,
+            );
+            left.hides = max(left.hides - gone, 0.0);
+            left.colour *= 1.0 - gone;
+        } else {
+            let kept = helper_keeps(rule, shift.z, shift.w, order);
+            left.hides *= kept;
+            left.colour *= kept;
+        }
+    }
+    return left;
+}
+
+// The share of its image under one cell: paint and slope weighed by how much
+// each texel hides, so clear ones lend no colour.
+struct Painted {
+    paint: vec3<f32>,
+    slope: vec2<f32>,
+    glow: vec3<f32>,
+    hides: f32,
+};
+
+// Adds `weight` of one image texel. A horizon layer's helpers lie on its image,
+// so each of its texels is switched before it is blended.
+fn add_painted(
+    index: u32,
+    flags: u32,
+    cell: vec2<f32>,
+    texel: vec2<u32>,
+    weight: f32,
+    before: Painted,
+) -> Painted {
+    var under = before;
     let size = sky.layers[index].size;
     let first = sky.layers[index].first;
-    let slide = sky.layers[index].slide.xy;
-    let flags = size.w;
     let horizon = (flags & HORIZON) != 0u;
-    var column = i32(cell.x);
-    var row = i32(cell.y);
-    if horizon {
-        // Clear above the image; below it, its bottom row goes on down.
-        if row < 0 || ((flags & GOES_ROUND) == 0u && (column < 0 || column >= i32(size.x))) {
-            return nothing;
-        }
-        row = min(row, i32(size.y) - 1);
-    } else {
-        row = wrapped(row - slide.y, i32(size.y));
-    }
-    column = wrapped(column - slide.x, i32(size.x));
-    let texel = vec2<u32>(vec2<i32>(column, row));
-
-    let streaks = !horizon && (flags & STREAK_LIVE) != 0u;
     var tile_class = MIXED;
     if sky.counts.y != 0u {
         let tile = first.w + (texel.y >> 3u) * size.z + (texel.x >> 3u);
         tile_class = (skip_map[tile >> 4u] >> ((tile & 15u) * 2u)) & 3u;
         // An overhead streak is fixed in the sky, so it can cross clear image.
-        if tile_class == EMPTY && !streaks {
-            return nothing;
+        if tile_class == EMPTY && (horizon || (flags & STREAK_LIVE) == 0u) {
+            return under;
         }
     }
     let address = texel_address(first.x, size.x, texel.x, texel.y);
     let paint = textureLoad(colour_blocks, address.xy, address.z, 0);
-    var hides = paint.a;
-    var glow = glow_of_texel(index, flags, cell, texel);
-    if tile_class != SOLID || !horizon {
-        let helpers = sky.layers[index].helpers;
-        let shows = helpers.x + helpers.y;
-        for (var at = shows; at < shows + helpers.z; at++) {
-            let order = order_at(index, at, cell, texel);
-            let shift = sky.helpers[at].shift;
-            let rule = sky.helpers[at].map.w;
-            if (flags & SOFT) != 0u && (rule == FADE || rule == CUT) {
-                // Soft alpha thins before it goes, so clouds go from their
-                // edges inward.
-                let gone = select(
-                    clamp(progress(shift.w, f32(order) / f32(LAST)), 0.0, 1.0),
-                    0.0,
-                    order == OUTSIDE,
-                );
-                hides = max(hides - gone, 0.0);
-                glow *= 1.0 - gone;
-            } else {
-                let kept = helper_keeps(rule, shift.z, shift.w, order);
-                hides *= kept;
-                glow *= kept;
-            }
+    var lit = Lit(painted_glow(index, flags, texel), paint.a);
+    if horizon {
+        lit = switch_glow(index, cell, texel, lit);
+        if tile_class != SOLID {
+            lit = switch_shown(index, flags, cell, texel, lit);
         }
     }
-    if hides <= 0.0 {
-        return Lit(glow, 0.0);
+    under.glow += lit.colour * weight;
+    let covers = lit.hides * weight;
+    if covers <= 0.0 {
+        return under;
     }
-    var light = sky.layers[index].flat_light.rgb;
+    under.hides += covers;
+    under.paint += paint.rgb * covers;
     if first.y != NO_IMAGE {
         let slope_address = texel_address(first.y, size.x, texel.x, texel.y);
         let slope = textureLoad(normal_blocks, slope_address.xy, slope_address.z, 0).rg;
-        light = light_on_texel(index, flags, cell, slope * 2.0 - 1.0);
+        under.slope += (slope * 2.0 - 1.0) * covers;
     }
-    return Lit(paint.rgb * light * hides + glow, hides);
+    return under;
+}
+
+// What a cell hides once its place in the dither, still in the sky, has thinned
+// it. Clear stays clear and solid stays solid, so the skip map holds.
+fn frayed(index: u32, column: i32, row: i32, hides: f32) -> f32 {
+    let tile = sky.layers[index].dither;
+    if tile.x == NO_IMAGE || hides <= 0.0 || hides >= 1.0 {
+        return hides;
+    }
+    let size = sky.layers[index].size;
+    // The cells either side of a ring's seam are one.
+    let across = select(column, wrapped(column, i32(size.x)), (size.w & HORIZON) != 0u);
+    let address = texel_address(
+        tile.x,
+        tile.y,
+        u32(wrapped(across, i32(tile.y))),
+        u32(wrapped(row, i32(tile.z))),
+    );
+    let order = min(textureLoad(order_blocks, address.xy, address.z, 0).r, LAST);
+    let early = 1.0 - f32(order) / f32(LAST);
+    return clamp(hides * (1.0 + FRAY) - early * FRAY, 0.0, 1.0);
+}
+
+// One cell: the texels its pattern has slid under it, blended by how much of
+// each lies there, then lit once. The cell itself never moves.
+fn shade_texel(index: u32, cell: vec2<f32>) -> Lit {
+    let size = sky.layers[index].size;
+    let slide = sky.layers[index].slide;
+    let flags = size.w;
+    let horizon = (flags & HORIZON) != 0u;
+    let column = i32(cell.x);
+    let row = i32(cell.y);
+    // Clear above a horizon image and beside one that is no ring.
+    if horizon && (row < 0
+        || ((flags & GOES_ROUND) == 0u && (column < 0 || column >= i32(size.x)))) {
+        return Lit(vec3<f32>(0.0), 0.0);
+    }
+    let part = vec2<f32>(slide.zw) / SHARES;
+    var under = Painted(vec3<f32>(0.0), vec2<f32>(0.0), vec3<f32>(0.0), 0.0);
+    for (var step = 0; step < 4; step++) {
+        let back = vec2<i32>(step & 1, step >> 1u);
+        let side = vec2<f32>(back);
+        let shares = 1.0 - side + (2.0 * side - 1.0) * part;
+        let weight = shares.x * shares.y;
+        if weight <= 0.0 {
+            continue;
+        }
+        // Below a horizon image, its bottom row goes on down.
+        let texel = vec2<i32>(
+            wrapped(column - slide.x - back.x, i32(size.x)),
+            select(
+                wrapped(row - slide.y - back.y, i32(size.y)),
+                min(row, i32(size.y) - 1),
+                horizon,
+            ),
+        );
+        under = add_painted(index, flags, cell, vec2<u32>(texel), weight, under);
+    }
+    var lit = Lit(under.glow, under.hides);
+    // Still in the sky, so they act on what the cell shows.
+    if !horizon {
+        lit = switch_glow(index, cell, vec2<u32>(0u), lit);
+        lit = switch_shown(index, flags, cell, vec2<u32>(0u), lit);
+    }
+    lit.hides = frayed(index, column, row, lit.hides);
+    if lit.hides <= 0.0 {
+        return Lit(lit.colour, 0.0);
+    }
+    var light = sky.layers[index].flat_light.rgb;
+    if sky.layers[index].first.y != NO_IMAGE {
+        light = light_on_texel(index, flags, cell, under.slope / under.hides);
+    }
+    return Lit(under.paint / under.hides * light * lit.hides + lit.colour, lit.hides);
 }
 
 // The engine's texel-grid reconstruction: flat texels, antialiased across the seam.

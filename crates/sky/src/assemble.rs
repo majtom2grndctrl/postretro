@@ -118,6 +118,7 @@ enum Role {
     Colour,
     Normals,
     Glow,
+    Dither,
     /// An order map: of a streak or not, and what it can say of a tile.
     Order {
         streak: bool,
@@ -216,7 +217,7 @@ impl Level<'_> {
         let wants = self.measured(layer)?;
 
         let mut skip = None;
-        let mut beside = [None; 2];
+        let mut beside = [None; 3];
         let mut colour = 0;
         let mut orders = Vec::new();
         let glows = wants.iter().any(|want| want.role == Role::Glow);
@@ -232,6 +233,9 @@ impl Level<'_> {
                     beside[1] = Some(index);
                     skip.glow(&image);
                 }
+                // It leaves clear paint clear and solid paint solid, so the
+                // skip map holds.
+                (Role::Dither, _) => beside[2] = Some(index),
                 (
                     Role::Order {
                         streak,
@@ -267,7 +271,7 @@ impl Level<'_> {
             skip.hides_all();
         }
 
-        let [normal, glow_image] = beside;
+        let [normal, glow_image, dither] = beside;
         if layer.emissive.is_some() && glow_image.is_none() {
             let dark = Fault::at(
                 "emissive",
@@ -284,6 +288,7 @@ impl Level<'_> {
             colour,
             normal,
             glow_image,
+            dither,
             glow: self.helpers(&layer.glow, &mut orders)?,
             visible: self.helpers(&layer.visible, &mut orders)?,
             skip: skip.classes(),
@@ -483,7 +488,7 @@ fn damaged(want: &Want, reason: impl std::fmt::Display) -> Fault {
     Fault::at(&want.field, problem)
 }
 
-/// Its colour, what may lie beside it, then `glow`'s order maps and `visible`'s.
+/// Its colour, what may lie beside it, its dither, then `glow`'s order maps and `visible`'s.
 fn wants_of(layer: &LayerDescriptor) -> Vec<Want> {
     let lies_on_image = matches!(layer.kind, LayerKindDescriptor::Horizon { .. });
     let own = |beside: &str, format, role| Want {
@@ -496,6 +501,11 @@ fn wants_of(layer: &LayerDescriptor) -> Vec<Want> {
         own(NORMALS, SkyImageFormat::Normal, Role::Normals),
         own(GLOW, SkyImageFormat::Colour, Role::Glow),
     ];
+    wants.extend(layer.dither.iter().map(|tile| Want {
+        key: (tile.clone(), SkyImageFormat::Order),
+        field: "dither".to_owned(),
+        role: Role::Dither,
+    }));
     for (property, helpers) in [("glow", &layer.glow), ("visible", &layer.visible)] {
         for (at, helper) in helpers.iter().enumerate() {
             let field = match helpers.len() {

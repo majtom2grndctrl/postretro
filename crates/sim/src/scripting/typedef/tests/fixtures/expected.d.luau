@@ -5166,8 +5166,10 @@ export type SkyGlow = SkyHelper | {SkyHelper}
 export type SkyVisible = SkyHelper | {SkyHelper}
 
 --- A flat sheet of the image overhead: `height` and `texel` in metres, `tilt` (0 to 80) toward `facing`, `speed` in metres a second along the sky's wind.
+--- `dither` names a small grayscale tile, still in the sky, that frays the image's soft edges: black cells go first.
 export type OverheadLayer = {
   image: string,
+  dither: string?,
   height: number,
   texel: number,
   tilt: number?,
@@ -5179,8 +5181,10 @@ export type OverheadLayer = {
 }
 
 --- The image standing round the horizon: `distance` in metres for parallax, `arc` the degrees it spans (default 360), `facing` its centre's bearing.
+--- `dither` names a small grayscale tile, still in the sky, that frays the image's soft edges: black cells go first.
 export type HorizonLayer = {
   image: string,
+  dither: string?,
   distance: number?,
   arc: number?,
   facing: number?,

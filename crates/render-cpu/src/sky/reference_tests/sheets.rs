@@ -141,11 +141,11 @@ fn a_horizon_map_moves_with_its_image() {
     sky.paint("bank", [32, 16], |_, _| [255; 4]);
     let mut looker = Looker::new(&sky);
     looker.controls[0] = 0.0;
-    for (seconds, first) in [(0.0, 8), (3.5, 11), (9.5, 17)] {
+    let way = |column: i32| look((15.5 - column as f32) * 180.0 / 32.0, 0.5);
+    for (seconds, first) in [(0.0, 8), (3.0, 11), (9.0, 17)] {
         looker.at(seconds);
         for column in 0..32 {
-            let way = look((15.5 - column as f32) * 180.0 / 32.0, 0.5);
-            let gone = same(looker.sees(way), looker.backdrop(way));
+            let gone = same(looker.sees(way(column)), looker.backdrop(way(column)));
             assert_eq!(
                 gone,
                 (first..first + 8).contains(&column),
@@ -153,10 +153,30 @@ fn a_horizon_map_moves_with_its_image() {
             );
         }
     }
+    // Half a texel on, each end's cell stands over one that went and one that
+    // stays: each was decided whole, so half shows.
+    let whole = looker.sees(way(4));
+    looker.at(9.5);
+    for (column, stays) in [
+        (16, 1.0),
+        (17, 0.5),
+        (18, 0.0),
+        (24, 0.0),
+        (25, 0.5),
+        (26, 1.0),
+    ] {
+        let expected = looker.backdrop(way(column)).lerp(whole, stays);
+        let seen = looker.sees(way(column));
+        assert!(
+            (seen - expected).length() < 1.0e-3,
+            "{column}: {seen}, not {expected}"
+        );
+    }
 }
 
-#[test]
-fn cells_stand_still_and_the_pattern_steps_beneath_them_a_whole_cell_at_a_time() {
+/// A sheet of hard-edged paint, blown one cell down its image every two
+/// seconds.
+fn drifting_patches() -> Authored {
     let mut sky = sheet(json!({ "speed": 5 }));
     // Straight down the image.
     sky.sky["wind"] = json!(180);
@@ -168,17 +188,124 @@ fn cells_stand_still_and_the_pattern_steps_beneath_them_a_whole_cell_at_a_time()
             if (x + y) % 5 == 0 { 0 } else { 255 },
         ]
     });
-    let mut looker = Looker::new(&sky);
-    let still = looker.sees_all();
-    assert!(looker.at(1.0).sees_all() == still, "half a cell on");
-    assert!(looker.at(1.9).sees_all() == still);
-    assert!(looker.at(2.1).sees_all() != still, "a whole one");
+    sky
+}
+
+#[test]
+fn a_pattern_slid_a_whole_cell_shows_one_cell_on() {
+    let sky = drifting_patches();
     let before = Looker::new(&sky);
+    let mut looker = Looker::new(&sky);
+    looker.at(2.0);
     for at in cells() {
         let [Some(from), Some(to)] = [at, at + Vec2::Y * TEXEL].map(|at| onto(0.0, 0.0, at)) else {
             continue;
         };
         assert_eq!(before.sees(from), looker.sees(to), "{at}");
+    }
+}
+
+#[test]
+fn half_a_cell_on_the_cell_edges_have_not_moved() {
+    let sky = drifting_patches();
+    let before = Looker::new(&sky);
+    let mut looker = Looker::new(&sky);
+    looker.at(1.0);
+    let mut changed = 0;
+    for at in cells() {
+        let Some(middle) = onto(0.0, 0.0, at).map(|way| looker.sees(way)) else {
+            continue;
+        };
+        for corner in [-0.45, 0.45].map(|side| at + Vec2::splat(side * TEXEL)) {
+            let Some(way) = onto(0.0, 0.0, corner) else {
+                continue;
+            };
+            assert_eq!(looker.sees(way), middle, "one colour across {at}");
+            changed += usize::from(before.sees(way) != middle);
+        }
+    }
+    assert!(changed > 100, "{changed} changed");
+}
+
+// Holding the slide to whole cells also keeps their edges still, and then the
+// whole sheet hops at once.
+#[test]
+fn a_drifting_pattern_passes_through_its_cells_and_never_hops() {
+    const STEPS: u32 = 32; // To a cell.
+    let sky = drifting_patches();
+    let mut looker = Looker::new(&sky);
+    let ways: Vec<Vec3> = cells().filter_map(|at| onto(0.0, 0.0, at)).collect();
+    let look =
+        |looker: &Looker| -> Vec<Vec3> { ways.iter().map(|&way| looker.sees(way)).collect() };
+    let mut last = look(&looker);
+    let brightest = last.iter().map(|c| c.max_element()).fold(0.0, f32::max);
+    for step in 1..=2 * STEPS {
+        let now = look(looker.at(2.0 * f64::from(step) / f64::from(STEPS)));
+        let moves = || {
+            now.iter()
+                .zip(&last)
+                .map(|(a, b)| (*a - *b).abs().max_element())
+        };
+        let most = moves().fold(0.0, f32::max);
+        assert!(
+            most <= brightest * 1.2 / STEPS as f32,
+            "step {step}: a cell jumps by {most} of {brightest}"
+        );
+        assert!(moves().any(|by| by > 0.0), "step {step}: nothing moves");
+        last = now;
+    }
+}
+
+/// How much each cell near the pivot hides of a white sky, by its place in a
+/// tile whose left half goes first.
+fn frayed(alpha: u8, seconds: f64) -> Vec<(bool, f32)> {
+    let mut sky = sheet(json!({ "speed": 5, "dither": "halves" }));
+    for colour in ["zenith", "horizon"] {
+        sky.sky[colour] = json!([1, 1, 1]);
+    }
+    sky.paint("sheet", [SIDE; 2], |_, _| [0, 0, 0, alpha]);
+    sky.paint("halves", [6, 3], |x, _| {
+        if x < 3 { painted(0) } else { painted(254) }
+    });
+    let mut looker = Looker::new(&sky);
+    looker.at(seconds);
+    cells()
+        .filter_map(|at| Some((at, onto(0.0, 0.0, at)?)))
+        .map(|(at, way)| {
+            // The pivot is at the image's middle, 16 cells in.
+            let column = (at.x / TEXEL).floor() as i32 + SIDE as i32 / 2;
+            (column.rem_euclid(6) < 3, 1.0 - looker.sees(way).x)
+        })
+        .collect()
+}
+
+#[test]
+fn a_dither_thins_its_first_cells_of_soft_paint_and_leaves_clear_and_solid_alone() {
+    for (alpha, first, last) in [
+        (0, 0.0, 0.0),
+        (51, 0.0, 0.324),
+        (128, 0.193, 0.813),
+        (255, 1.0, 1.0),
+    ] {
+        let cells = frayed(alpha, 0.0);
+        assert!(cells.len() > 100);
+        for (is_first, hides) in cells {
+            let expected = if is_first { first } else { last };
+            assert!(
+                (hides - expected).abs() < 2.0e-3,
+                "alpha {alpha}, first {is_first}: {hides}, not {expected}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_dither_stays_in_the_sky_while_its_clouds_drift() {
+    let still = frayed(128, 0.0);
+    for seconds in [0.7, 2.0, 9.3] {
+        for (now, before) in frayed(128, seconds).iter().zip(&still) {
+            assert!((now.1 - before.1).abs() < 1.0e-4, "after {seconds} s");
+        }
     }
 }
 

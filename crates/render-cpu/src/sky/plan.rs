@@ -109,6 +109,11 @@ fn plan_layer(
         layout.first_block(layer.glow_image),
         first_tile,
     ];
+    let [wide, high] = layer.dither.map_or([0; 2], |tile| {
+        let tile = images[usize::from(tile)];
+        [tile.width, tile.height]
+    });
+    record.dither = [layout.first_block(layer.dither), wide, high, 0];
     record.helpers = [0, layer.glow.len() as u32, layer.visible.len() as u32, 0];
     record.flat.w = layer.emissive;
     let place = |helper: &SkyHelper| HelperPlan {

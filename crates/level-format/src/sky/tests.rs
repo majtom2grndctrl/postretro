@@ -47,6 +47,7 @@ fn section(codec: BlockCodec) -> SkySection {
         colour: 0,
         normal: Some(1),
         glow_image: Some(0),
+        dither: Some(3),
         glow: vec![helper(
             SkyHelperRule::Streak {
                 control: 1,
@@ -75,6 +76,7 @@ fn section(codec: BlockCodec) -> SkySection {
         emissive: 0.0,
         normal: None,
         glow_image: None,
+        dither: None,
         glow: vec![SkyHelper {
             rule: SkyHelperRule::Blink {
                 seconds: 280.0,
@@ -181,7 +183,7 @@ fn a_sky_section_lays_out_the_wire_format_little_endian() {
         textures: vec![worn(3, 0)],
     };
     let one = 1.0f32.to_le_bytes();
-    let mut expected = vec![1, 0, 1, 1, b'p'];
+    let mut expected = vec![2, 0, 1, 1, b'p'];
     expected.extend(0.5f32.to_le_bytes());
     expected.extend([1, 0, 1, b's']);
     expected.extend([0; 9 * 4]);
@@ -208,6 +210,7 @@ fn a_sky_section_lays_out_the_wire_format_little_endian() {
         colour: 0,
         normal: None,
         glow_image: None,
+        dither: None,
         glow: vec![SkyHelper {
             rule: SkyHelperRule::DrivenBy {
                 control: 0,
@@ -227,7 +230,7 @@ fn a_sky_section_lays_out_the_wire_format_little_endian() {
     layer.extend(one);
     layer.extend(one);
     layer.extend([0; 4]);
-    layer.extend([0, 0, 255, 255, 255, 255]);
+    layer.extend([0, 0, 255, 255, 255, 255, 255, 255]);
     layer.extend([1, 0, 0, 1, 0, 0, 0, 0]);
     layer.extend(one);
     layer.push(0);
@@ -241,7 +244,7 @@ fn a_sky_section_lays_out_the_wire_format_little_endian() {
 #[test]
 fn a_sky_section_refuses_what_the_build_never_writes_by_name() {
     type Break = fn(&mut SkySection);
-    let broken: [(Break, &str); 14] = [
+    let broken: [(Break, &str); 15] = [
         (|s| s.skies[0].layers[0].skip[1] = 3, "skip value 3"),
         (|s| s.skies.clear(), "holds no sky"),
         (|s| s.skies[0].wind = f32::NAN, "wind"),
@@ -252,6 +255,7 @@ fn a_sky_section_refuses_what_the_build_never_writes_by_name() {
         (|s| s.skies[0].layers[1].emissive = 1.0, "no glow image"),
         (|s| s.skies[0].layers[0].normal = Some(0), "reads image 0"),
         (|s| s.skies[0].layers[0].colour = 9, "reads image 9"),
+        (|s| s.skies[0].layers[0].dither = Some(1), "reads image 1"),
         (|s| s.controls[1].name = "power".into(), "twice"),
         (|s| s.controls[1].start = 1.5, "start"),
         (|s| s.textures[1].texture = 2, "does not follow"),
@@ -279,9 +283,10 @@ fn a_sky_section_refuses_another_version_trailing_bytes_and_every_cut() {
     let error = SkySection::from_bytes(trailing).unwrap_err().to_string();
     assert!(error.contains("trailing"), "{error}");
     let mut stale = bytes;
-    stale[0] = 2;
+    let next = SKY_VERSION + 1;
+    stale[..2].copy_from_slice(&next.to_le_bytes());
     let error = SkySection::from_bytes(stale).unwrap_err().to_string();
-    assert!(error.contains("version 2"), "{error}");
+    assert!(error.contains(&format!("version {next}")), "{error}");
 }
 
 #[test]

@@ -62,8 +62,11 @@ pub struct LayerRecord {
     pub first: [u32; 4],
     /// First helper, how many on `glow`, how many on `visible`.
     pub helpers: [u32; 4],
-    /// Whole texels the pattern has slid, right and down.
+    /// How far the pattern has slid: whole texels right and down, then 256ths
+    /// of one right and down.
     pub slide: [i32; 4],
+    /// The dither's first block, width and height.
+    pub dither: [u32; 4],
     /// Colour, and the way to the moon along image right.
     pub moon: Vec4,
     /// The city's colour here, and the way to the moon along image down.
@@ -138,8 +141,7 @@ impl SkyFrame {
         for (index, layer) in plan.layers.iter().enumerate() {
             let record = &mut frame.layers[index];
             *record = placed(layer, &plan.sky, glow, view.eye);
-            let [right, down] = motion.slide(sky, index);
-            record.slide = [right, down, 0, 0];
+            record.slide = motion.slide(sky, index);
             record.helpers[0] = next as u32;
             let limits = if view.controls.limited {
                 layer.limits

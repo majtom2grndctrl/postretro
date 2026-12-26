@@ -59,6 +59,7 @@ Dates are release or publication years, some from general knowledge. Confirm bef
 | S11 | No cloud pass blends depth and weight into a buffer and lights from the result. |
 | S12 | No normal, edge light or edge thickness is derived from an order map. A lit edge on parting clouds is painted into the cloud normals. |
 | S13 | No shipped tool fills an order map by window, or finds windows in an image. |
+| S23 | A `dither` tile is a painted image that stores order alone, fixed to the grid. How far it frays is one engine constant (S9), and no code generates the tile (S1). |
 | S14 | Order maps drive flat sky images only. Using one on a building's walls in the level needs a new check. |
 | S8 | A bake treats a sky face as the end of a ray, with a colour, as Half-Life and Quake III did. |
 

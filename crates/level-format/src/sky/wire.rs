@@ -17,7 +17,7 @@
 //!          or distance (0 absent), arc, facing (horizon)
 //!     driven number: speed
 //!     f32  emissive, 0 with no glow image
-//!     u16  colour, normals, glow image (65535 absent)
+//!     u16  colour, normals, glow image, dither (65535 absent)
 //!     helper list: glow
 //!     helper list: visible
 //!     u32  tile count; u8 per tile: 0 mixed, 1 empty, 2 solid
@@ -257,7 +257,12 @@ impl Writer<'_> {
         }
         self.driven(layer.speed)?;
         self.f32s(&[layer.emissive])?;
-        for image in [Some(layer.colour), layer.normal, layer.glow_image] {
+        for image in [
+            Some(layer.colour),
+            layer.normal,
+            layer.glow_image,
+            layer.dither,
+        ] {
             self.put(&image.unwrap_or(NO_IMAGE).to_le_bytes())?;
         }
         for helpers in [&layer.glow, &layer.visible] {
@@ -497,6 +502,7 @@ impl Reader<'_> {
         };
         let normal = beside("normals")?;
         let glow_image = beside("glow image")?;
+        let dither = beside("dither")?;
         if glow_image.is_none() && emissive != 0.0 {
             return Err(invalid(format!(
                 "Sky {what} has no glow image but an emissive of {emissive}"
@@ -518,6 +524,7 @@ impl Reader<'_> {
             colour,
             normal,
             glow_image,
+            dither,
             glow,
             visible,
             skip,

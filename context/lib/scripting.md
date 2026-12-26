@@ -98,10 +98,11 @@ Validation follows the fluid policy above: a rule broken drops that fluid with a
 
 **Equipment set and gear declarations.** `defineEquipment` and `defineGear` are named by binding as damage types are: TS inserts the name at build and may pass it, and Luau passes it first. A set name is a deliberate exception to the ghost-style explicit-name rule, since a map's `equipment` key names it, as `crush_damage_type` names a damage type. Neither needs `defineMod` registration: load learns sets from the archetypes listing them and gear from those sets. A set body rides inlined in each listing descriptor, so one name is one body mod-wide, and differing bodies fail load naming both archetypes. A set names weapons by handle, an optional `wield`, gear and capacity overrides of declared literal layers. Contract: `entity_model.md` §2 (Equipment sets).
 
-**Sky declarations (decided, not yet built).** `postretro/sky` holds `defineSky`, `defineSkyLayer` and `defineSkyControl`, named by binding as damage types are. `skies.ts` (or `.luau`) at the mod root exports the mod's skies, and `materials.toml` names one. The build evaluates that module alone, in the script evaluator, with the clock and `Math.random` pinned; a development engine evaluates it the same way for live preview. One validator serves both.
+**Sky declarations.** `postretro/sky` holds `defineSky`, `defineSkyLayer` and `defineSkyControl`, named by binding as damage types are. `skies.ts` (or `.luau`) at the mod root exports the mod's skies, and `materials.toml` names one. The build evaluates that module alone, in the script evaluator, with the clock and `Math.random` pinned. A development engine can evaluate it the same way, for live preview (not yet wired). One validator serves both. A mod with both files warns and gets no skies, as two start scripts are refused.
 - `defineSkyLayer` takes a function and catches its error, returning a failed-layer note that costs one layer. Without that, a broken sky would throw in every level script that imports it, and the level would lose all its reactions.
 - A control is mod-shared and separate from any sky, so a level script imports only the controls. One name is one control; two start values warn and the first stands.
 - A property says what changes and a helper on it says what decides it: `glow: drivenBy(power)`. A new effect adds a property or a helper, never a flat key for each pairing.
+- TypeScript refuses an unknown property and a `streak` outside `glow`. Luau's checker refuses neither, so there the build's warning is the only guard.
 - Contract: `resource_management.md` §4.9.
 
 **Status declarations.** `defineStatus` declares a status kind, damage over time or a zero-damage marker, named by its binding as a damage type is. `defineMod({ statuses })` registers it; load fails past 64. A bad reference fails per surface as a bad damage-type reference does. Parameters are literals. `stacking: "refresh"`, the default, resets an instance's time left; `"stack"` also adds a stack up to `maxStacks`, and each tick deals `damage × stacks`. Impact policies apply and clear statuses through `impact.target.applyStatus(h)` and `impact.target.clearStatus(h)`; reaction subjects carry host-only `.applyStatus(h)` and `.clearStatus(h)`. A clear removes every instance of the kind, whoever applied it. Either verb skips a subject without health. A fluid applies its `status` each tick to a player pawn inside it. An application made outside a fixed tick takes effect at the next tick's start. `impact.target.hasStatus(h)` and a brain guard's `hasStatus(h)` hold while the entity carries `h`; `impact.status(h)` holds when the impact is a tick of `h`. An optional `presentation` attaches an emitter to each afflicted entity but the local pawn and plays a one-shot `tickSound` every `tickMs`. A handle's `.active` reads the local pawn's presence through the local-only slot `player.status.<name>`; it takes no `byPlayer`, and a player event rejects it as it does the other local-only slots (§12).
@@ -353,7 +354,8 @@ authoring: `defineFaction`, `sentiment` and `friendlyFire` rows, the built-in
 faction names `playerFaction` and `defaultEnemyFaction`, and the live verbs
 `setSentiment`, `adjustSentiment` and `setFriendlyFire`. None of them is on
 `"postretro"`, `"postretro/ui"` or a Luau bare global; damage types and impact
-policies stay in `"postretro"`. A mod-root
+policies stay in `"postretro"`. A fifth, `"postretro/sky"`, holds sky
+declarations (§2) and is likewise found nowhere else. A mod-root
 `tsconfig.json` covers `start-script.ts` and every script below it, and
 resolves every module ID to the same generated declaration file. The dev mod's
 config is a byte copy of `sdk/templates/tsconfig.json`; a script-compiler test
@@ -362,8 +364,8 @@ tool writes, and `sdk-check` resolves them in a project made from a bundle. A co
 `scripts/` alone leaves the start script in an inferred editor project with no
 SDK types. Luau exposes the same split through literal
 `require("postretro")`, `require("postretro/ui")`,
-`require("postretro/audio")` and `require("postretro/combat")` overloads in
-`postretro.d.luau`. Each new module
+`require("postretro/audio")`, `require("postretro/combat")` and
+`require("postretro/sky")` overloads in `postretro.d.luau`. Each new module
 ID also joins the script compiler's specifier allowlist and build-side Luau
 `require`.
 
@@ -558,7 +560,7 @@ trigger fires included, so it lands the next tick with no same-tick visibility.
 from `postretro/audio`. Like ghost-link handle steps, it applies on the host
 at its next tick and replicates (`networking.md` §Current contract).
 
-**Sky control steps (decided, not yet built).** `control.set(value, { periodMs? })`
+**Sky control steps (parsed and checked; applying them is not yet built).** `control.set(value, { periodMs? })`
 ramps from the current value; `control.play({ periodMs })` runs 0 to 1 once and
 rests at 0. Both are target-less system reactions, applied on the host at its
 next tick. Unlike `setGhostAudio`, each call in a tick starts from what the

@@ -409,7 +409,7 @@ A texture's class decides whether the brush wearing it is see-through. A static 
 
 ### 4.9 Skies
 
-Partly built. A build bakes skies and the loader reads them back; script cannot define one yet, no compiled level draws one, and sunlight, controls and live preview wait. Until then a sky texture draws its own PNG.
+Partly built. Script defines skies, a build bakes them and the loader reads them back; no compiled level draws one yet, and sunlight, controls and live preview wait. Until then a sky texture draws its own PNG.
 
 A texture's `sky` key in `materials.toml` makes every static brush face wearing it a window onto a named sky. The rule is per face: a brush can wear sky on one side and brick on the rest. A mover wearing one draws the texture's own PNG and warns.
 

@@ -43,14 +43,15 @@ POOL_FLOOR = -16
 
 # (x0, x1, y0, y1)
 OPEN_POOL = (640, 1024, 128, 384)
-LOW_POOL = (576, 768, 768, 960)
-HIGH_POOL = (896, 1088, 768, 960)
+LOW_POOL = (896, 1088, 768, 960)
+HIGH_POOL = (576, 768, 768, 960)
 POOLS = (OPEN_POOL, LOW_POOL, HIGH_POOL)
 WET_GROUND = ((512, 1152, 64, 448), (512, 1152, 704, NORTH))
 
-# The roofed bays, side by side and open to the south: the low one, then the high.
-LOW_ROOF = (512, 832, 704, NORTH, 112, 128)
-HIGH_ROOF = (832, 1152, 704, NORTH, 288, 304)
+# The roofed bays, side by side and open to the south: the high one, then the low.
+# The high one is west so that from the console it stands clear of the signs.
+LOW_ROOF = (832, 1152, 704, NORTH, 112, 128)
+HIGH_ROOF = (512, 832, 704, NORTH, 288, 304)
 
 # The switches, from the north end of the console to the south.
 SWITCHES = (
@@ -81,13 +82,16 @@ def roof():
         for x0, x1 in zip(xs, xs[1:]):
             pool = any(within(rect, x0, y0) for rect in POOLS)
             wet = pool or any(within(rect, x0, y0) for rect in WET_GROUND)
-            look = (WET if wet else DRY, POOL_FLOOR if pool else 0)
+            look = (PARAPET if pool else WET if wet else DRY, POOL_FLOOR if pool else 0)
             if cells and cells[-1][2] == look:
                 cells[-1] = (cells[-1][0], x1, look)
             else:
                 cells.append((x0, x1, look))
         for x0, x1, (texture, top) in cells:
-            brushes.append(box(f"roof at {x0} {y0}", (x0, x1, y0, y1, -SLAB, top), texture))
+            brushes.append(box(
+                f"roof at {x0} {y0}", (x0, x1, y0, y1, -SLAB, top), texture,
+                # A pool's walls and floor lie under water, where no reflection probe can stand.
+                sides={side: PARAPET for side in "wesn"}))
     return brushes
 
 

@@ -1,5 +1,5 @@
 // What script last told each of a level's sky controls, and what this peer draws of it each frame.
-// See: context/plans/in-progress/living-sky/index.md (Decisions, Control)
+// See: context/lib/scripting.md §10.4 · context/lib/networking.md §Current contract
 
 use postretro_foundation::{SkyControlMove, SkyControlPath, SkyControlPlay, SkyControlSet};
 use postretro_level_format::sky::SkySection;

@@ -1,5 +1,5 @@
 // How the moon, the city's glow and a streak light one sky texel, in stepped tones.
-// See: context/plans/in-progress/living-sky-contract.md (Conventions)
+// See: context/lib/rendering_pipeline.md §7.3b · context/lib/resource_management.md §4.9
 
 //! One result per texel, from its normal and its place on the sheet. Nothing
 //! here follows light through a cloud: a texel is a painted chip of a flat sheet.

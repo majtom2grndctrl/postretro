@@ -1,5 +1,5 @@
 // A freshly assembled sky section put where the level's own stands: its anchors, textures and controls.
-// See: context/plans/in-progress/living-sky/index.md (Decisions, Authoring)
+// See: context/lib/resource_management.md §4.9, Live preview
 
 use postretro_level_format::sky::{
     MAX_SKY_CONTROLS, SkyControl, SkyHelperRule, SkySection, SkyTexture,

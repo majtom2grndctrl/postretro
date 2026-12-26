@@ -1,5 +1,5 @@
 // One read of a mod's skies for a running level: the compiler's check and assembly, or why the sky stays.
-// See: context/plans/in-progress/living-sky/index.md (Decisions, Authoring)
+// See: context/lib/resource_management.md §4.9, Live preview
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

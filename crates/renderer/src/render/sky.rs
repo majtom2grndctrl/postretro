@@ -1,6 +1,6 @@
 // Sky faces' own forward sweep: its shader, layouts and one pipeline for each
 // set of colour targets forward has.
-// See: context/plans/in-progress/living-sky-contract.md (Draw)
+// See: context/lib/rendering_pipeline.md §7.3b · context/lib/resource_management.md §4.9
 
 mod level;
 

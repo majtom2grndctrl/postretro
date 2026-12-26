@@ -1,7 +1,7 @@
 // A sky face: its layers of pixel art, each texel switched and lit whole, then blended.
 // CPU reference: crates/render-cpu/src/sky/reference.rs, step for step.
-// See: context/plans/in-progress/living-sky-contract.md (Conventions, Draw)
-//      context/plans/in-progress/living-sky/ip-check.md (Design rules)
+// See: context/lib/rendering_pipeline.md §7.3b
+//      context/lib/resource_management.md §4.9, Patent-avoidance rules
 
 struct Uniforms {
     view_proj: mat4x4<f32>,

@@ -1,5 +1,5 @@
 // A connected client's side of the sky controls: the host's record, moved onto this client's script clock.
-// See: context/plans/in-progress/living-sky/index.md (Decisions, Control) · context/lib/networking.md §Current contract
+// See: context/lib/networking.md §Current contract
 
 use postretro_foundation::{SkyControlMove, SkyControlPath};
 

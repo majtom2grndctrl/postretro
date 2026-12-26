@@ -1,5 +1,5 @@
 // The CPU form of the sky shader, and a sky's colour in a direction for the light bake.
-// See: context/plans/in-progress/living-sky-contract.md (Conventions)
+// See: context/lib/rendering_pipeline.md §7.3b · context/lib/resource_management.md §4.9
 
 //! Written to be read against `shaders/sky.wgsl`: the same steps on the same
 //! bytes, so a readback can hold the shader to it. No GPU is needed.

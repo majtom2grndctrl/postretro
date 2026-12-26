@@ -1,5 +1,5 @@
 // The level's sky controls as one frame draws them, which a limiter may hold back from what a script asked.
-// See: context/plans/in-progress/living-sky/index.md (Limits)
+// See: context/lib/rendering_pipeline.md §7.8, Sky controls
 
 /// Every list is in the order of the level's controls. One left short reads as
 /// a control at rest.

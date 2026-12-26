@@ -1,5 +1,5 @@
 // Where a sky's directions, sheets and order maps lie in the engine's space.
-// See: context/plans/in-progress/living-sky-contract.md (Conventions)
+// See: context/lib/rendering_pipeline.md §7.3b · context/lib/resource_management.md §4.9
 
 use glam::{Vec2, Vec3};
 

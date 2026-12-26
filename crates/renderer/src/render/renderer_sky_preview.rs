@@ -1,5 +1,5 @@
 // Live preview's swap of the installed level's skies for freshly assembled ones.
-// See: context/plans/in-progress/living-sky/index.md (Decisions, Authoring)
+// See: context/lib/resource_management.md §4.9, Live preview
 
 use postretro_level_format::sky::SkySection;
 

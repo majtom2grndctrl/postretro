@@ -1,5 +1,5 @@
 // Live preview of a level's skies: a saved sky script or image reaches the running level.
-// See: context/plans/in-progress/living-sky/index.md (Decisions, Authoring) · context/lib/resource_management.md §9
+// See: context/lib/resource_management.md §4.9, Live preview · §9
 
 //! A development engine's alone, compiled out of a release one. A thread of its
 //! own polls the files the level's skies are read from, evaluates the sky module
@@ -81,14 +81,16 @@ fn changed_since(seen: &Seen, since: SystemTime) -> bool {
         .any(|&(modified, _)| modified > since)
 }
 
-/// The next look to compare with: the files read this time as they were before
-/// the read, so a save made while reading is still seen, and files the read
-/// found for the first time as they are now.
-fn after_read(before: Seen, mut now: Seen) -> Seen {
-    for (path, state) in before {
-        if let Some(held) = now.get_mut(&path) {
-            *held = state;
-        }
+/// The next look to compare with, after a read that `began` then, so a save
+/// made while reading is still seen: the files looked at `before` it as they
+/// were, and one it found for the first time as it is `now`, unless saved since.
+/// That one is held as missing, which reads it once more.
+fn after_read(before: &Seen, began: SystemTime, mut now: Seen) -> Seen {
+    for (path, state) in &mut now {
+        *state = match before.get(path) {
+            Some(&seen) => seen,
+            None => state.filter(|&(modified, _)| modified < began),
+        };
     }
     now
 }
@@ -98,9 +100,9 @@ fn watch(mut reader: Reader, since: SystemTime, reads: &Sender<SkyRead>, stop: &
 
     // The first read learns which files to watch and what the mod's skies are.
     // It changes nothing unless a save is newer than the engine's run.
-    let before = look(&reader);
+    let (before, began) = (look(&reader), SystemTime::now());
     let first = reader.read();
-    let mut seen = after_read(before, look(&reader));
+    let mut seen = after_read(&before, began, look(&reader));
     if changed_since(&seen, since) {
         if reads.send(first).is_err() {
             return;
@@ -127,8 +129,9 @@ fn watch(mut reader: Reader, since: SystemTime, reads: &Sender<SkyRead>, stop: &
             }
             now = next;
         }
+        let began = SystemTime::now();
         let read = reader.read();
-        seen = after_read(now, look(&reader));
+        seen = after_read(&now, began, look(&reader));
         if reads.send(read).is_err() {
             return;
         }

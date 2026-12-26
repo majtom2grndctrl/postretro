@@ -1,5 +1,5 @@
 // One sky as one eye sees it: the uniform record the shader and its reference read.
-// See: context/plans/in-progress/living-sky-contract.md (Draw)
+// See: context/lib/rendering_pipeline.md §7.3b · context/lib/resource_management.md §4.9
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat2, Vec2, Vec3, Vec4};

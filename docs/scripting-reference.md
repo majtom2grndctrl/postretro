@@ -8309,8 +8309,9 @@ three streaks start in one. A stutter's two relightings count toward the three.
 Fewer may show than you asked for: strikes that follow each other closely lose
 their light on the clouds, a layer whose blink is quick cuts instead of
 stuttering, and a control that drives a streak and the same layer's texels
-shows fewer streaks. The limiter changes only what a player sees, never what a
-script set.
+shows fewer streaks. A slow blink is not counted: beside a control that never
+rests it can add a fourth flash, so let a control settle between changes. The
+limiter changes only what a player sees, never what a script set.
 
 A blink under 500 ms runs at 500 ms, always.
 

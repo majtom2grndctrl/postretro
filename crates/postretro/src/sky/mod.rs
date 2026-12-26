@@ -1,5 +1,5 @@
 // A level's sky controls on this peer, and where the frame loop reaches them.
-// See: context/plans/in-progress/living-sky/index.md (Decisions, Control) · context/lib/scripting.md §10.4
+// See: context/lib/scripting.md §10.4 · context/lib/networking.md §Current contract
 
 //! The host applies script's calls at its next tick and replicates what each
 //! control was last told, by name. A client draws that, on its own estimate of

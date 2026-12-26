@@ -6,10 +6,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use postretro_level_format::sky::{SkyControl, SkyHelperRule, SkySection, SkyTexture};
+use postretro_level_format::surface_class::TextureSurface;
+use postretro_render_cpu::sky::test_fixtures::every_rule;
+use postretro_test_log_capture::LogCapture;
 
 use super::*;
+use crate::level_load::test_support::test_pool;
 use crate::sky::SkyControls;
 use crate::sky::test_fixtures::{limiter, set};
+use crate::startup::lifecycle::tests::{CommitCase, commit_case, frame_hash, gpu_app};
 
 const ANCHOR: [f32; 3] = [4.0, 30.0, -2.0];
 const TEXTURE: u32 = 7;
@@ -326,6 +331,87 @@ fn the_watch_hands_over_a_save_and_stops_with_its_preview() {
     let read = wait(Duration::from_secs(20)).expect("the save is read");
     let section = read.section.expect("a sound save is taken");
     assert_eq!(section.skies[0].zenith, [0.25, 0.0, 0.0]);
+}
+
+// A read cannot tell which side of a save it fell on, so a file it had never
+// looked at counts as unread if it was saved since the read began.
+#[test]
+fn a_file_saved_during_the_read_that_found_it_is_read_again() {
+    let began = SystemTime::now();
+    let earlier = Some((began - Duration::from_secs(9), 10));
+    let during = Some((began + Duration::from_millis(5), 12));
+    let seen = |files: &[(&str, Option<(SystemTime, u64)>)]| -> Seen {
+        let files = files.iter();
+        files
+            .map(|&(name, state)| (PathBuf::from(name), state))
+            .collect()
+    };
+    let before = seen(&[("skies.ts", earlier), ("skies/tokens.ts", earlier)]);
+    let now = seen(&[
+        ("skies.ts", earlier),
+        ("skies/tokens.ts", during),
+        ("skies/layers.ts", during),
+        ("skies/controls.ts", earlier),
+    ]);
+
+    let next = after_read(&before, began, now.clone());
+
+    // Compared with the same files again, only the two saved ones differ.
+    let differ = now.iter().filter(|(path, state)| next[*path] != **state);
+    let differ: Vec<_> = differ.map(|(path, _)| path.clone()).collect();
+    assert_eq!(
+        differ,
+        ["skies/layers.ts", "skies/tokens.ts"].map(PathBuf::from)
+    );
+    // The read that follows has looked at every file, so the watch rests.
+    let again = SystemTime::now();
+    assert_eq!(after_read(&now, again, now.clone()), now);
+}
+
+// The whole way through the engine: a committed level's drawn sky changes on a
+// save, and script's hold on its controls does not.
+#[test]
+fn a_save_reaches_the_frame_of_a_running_level() {
+    let test = "a_save_reaches_the_frame_of_a_running_level";
+    let mut case = CommitCase::textured();
+    case.edit_world = Some(|world| {
+        let mut sky = every_rule(0.0).level();
+        sky.textures = vec![SkyTexture { texture: 0, sky: 0 }];
+        world.surface_classes.textures = vec![TextureSurface::Sky];
+        world.sky = Some(sky);
+    });
+    let Some(mut app) = gpu_app(test, &case.content_root) else {
+        return;
+    };
+    commit_case(&mut app, &test_pool(), &case);
+    app.queue_sky_control(set("power", 0.25, 0.0));
+    app.apply_pending_sky_controls();
+    let record = app.presentation.sky_controls.record().to_vec();
+    assert_eq!(record.len(), 1);
+    let level = app.level.as_ref().map(PreviewLevel::of);
+    let level = level.expect("the level is committed");
+    assert!(level.shows_a_sky());
+    let running = frame_hash(&mut app);
+    assert_eq!(
+        frame_hash(&mut app),
+        running,
+        "nothing else moves the frame"
+    );
+
+    let held = Mod::new();
+    app.presentation.sky_controls.preview =
+        SkyPreview::start(held.root(), level, SystemTime::now());
+    held.write("skies.luau", &module("night", "{ city, deck }"));
+    let log = LogCapture::start();
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while frame_hash(&mut app) == running {
+        assert!(std::time::Instant::now() < deadline, "{:?}", log.records());
+        std::thread::sleep(POLL / 4);
+        app.poll_sky_preview();
+    }
+
+    log.assert_logged(log::Level::Info, "[SkyPreview] the running sky is updated");
+    assert_eq!(app.presentation.sky_controls.record(), record);
 }
 
 #[test]

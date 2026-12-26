@@ -1,6 +1,5 @@
 // The rules that decide one sky texel: order, transitions, streaks, blinks and stepped tones.
-// See: context/plans/in-progress/living-sky-contract.md (Conventions)
-//      context/plans/in-progress/living-sky/ip-check.md (Rules S4, S9)
+// See: context/lib/resource_management.md §4.9, Order maps and Patent-avoidance rules
 
 //! Mirrored by `shaders/sky.wgsl`, name for name. Every rule takes a texel's
 //! painted place and a control, and nothing else about where the texel is.

@@ -1,5 +1,5 @@
 // A level's skies made ready to draw: skip maps packed, and each layer's fixed facts.
-// See: context/plans/in-progress/living-sky-contract.md (Draw)
+// See: context/lib/rendering_pipeline.md §7.3b · context/lib/resource_management.md §4.9
 
 use bytemuck::Zeroable;
 use glam::{Mat2, Vec2, Vec4};

@@ -1,5 +1,5 @@
 // The living sky on the CPU: its data, packing for the GPU, per-frame record and texel rules.
-// See: context/plans/in-progress/living-sky-contract.md (Conventions, Draw)
+// See: context/lib/rendering_pipeline.md §7.3b · context/lib/resource_management.md §4.9
 
 //! `shaders/sky.wgsl` in the renderer draws what [`reference`] computes, from
 //! the same bytes: images laid out by [`images::ImageLayout`] and a

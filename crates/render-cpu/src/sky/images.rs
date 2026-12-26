@@ -1,5 +1,5 @@
 // Where a level's sky images lie on the GPU: 8 by 8 blocks in shared texture arrays, by format.
-// See: context/plans/in-progress/living-sky-contract.md (Draw)
+// See: context/lib/rendering_pipeline.md §7.3b · context/lib/resource_management.md §4.9
 
 //! Sixteen layers of several images each cannot bind a texture apiece, and no
 //! one texture holds an 8192-wide image beside an 8192-tall one without a page

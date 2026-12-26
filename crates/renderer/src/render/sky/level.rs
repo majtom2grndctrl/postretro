@@ -1,5 +1,5 @@
 // One level's skies on the GPU: shared image blocks, the skip map, and a record for each sky and eye.
-// See: context/plans/in-progress/living-sky-contract.md (Draw)
+// See: context/lib/rendering_pipeline.md §7.3b · context/lib/resource_management.md §4.9
 
 use glam::Vec3;
 use postretro_level_format::sky::{SkyImageFormat, SkySection};

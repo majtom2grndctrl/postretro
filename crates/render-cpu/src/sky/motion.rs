@@ -1,5 +1,5 @@
 // How far each layer's pattern has slid, kept in f64 and wrapped to its image.
-// See: context/plans/in-progress/living-sky-contract.md (Clocks and time)
+// See: context/lib/rendering_pipeline.md §7.3b · context/lib/resource_management.md §4.9
 
 use glam::DVec2;
 use postretro_level_format::sky::{SkyLayer, SkyLayerKind};

@@ -1,5 +1,5 @@
 // The sky controls across a seamless seam: what the next level takes over from the one before it.
-// See: context/plans/in-progress/living-sky/index.md (Decisions, Control; Non-binding path, The carry)
+// See: context/lib/entity_model.md §7e, Sky controls at a seam
 
 use postretro_foundation::{SkyControlMove, SkyControlPath};
 

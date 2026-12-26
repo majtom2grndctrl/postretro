@@ -56,5 +56,6 @@ pub(crate) use setup::{capture_camera, capture_camera_at};
 pub(crate) use sh::{open_capture_sh, preload_capture_sh};
 #[cfg(feature = "observability")]
 pub(crate) use view::{
-    CameraPose, CaptureReflectionQuality, ViewError, validate_camera, validate_resolution,
+    CameraPose, CaptureReflectionQuality, ViewError, default_fov_deg, validate_camera,
+    validate_resolution,
 };

@@ -2,25 +2,33 @@
 // See: context/lib/rendering_pipeline.md §7.8
 
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
 /// Frames per second of the file, one for each tick of the sim.
 const FRAME_RATE: &str = "60";
-const PROGRAM: &str = "ffmpeg";
+/// Looked up on `PATH`, where the launch names no other.
+const DEFAULT_PROGRAM: &str = "ffmpeg";
 
 /// A running encoder. Dropped unfinished, it is stopped.
 pub(super) struct Encoder {
+    /// Names it in errors.
+    program: PathBuf,
     child: Child,
 }
 
 impl Encoder {
-    /// Starts encoding frames of `resolution` into the file at `output`, over
-    /// what it holds.
-    pub(super) fn start(output: &Path, [width, height]: [u32; 2]) -> Result<Self> {
-        let child = Command::new(PROGRAM)
+    /// Starts `program`, or the `ffmpeg` on `PATH`, encoding frames of
+    /// `resolution` into the file at `output`, over what it holds.
+    pub(super) fn start(
+        program: Option<&Path>,
+        output: &Path,
+        [width, height]: [u32; 2],
+    ) -> Result<Self> {
+        let program = program.unwrap_or(Path::new(DEFAULT_PROGRAM));
+        let child = Command::new(program)
             .args(["-hide_banner", "-loglevel", "error", "-y"])
             .args(["-f", "rawvideo", "-pixel_format", "rgba"])
             .arg("-video_size")
@@ -40,8 +48,11 @@ impl Encoder {
             // The run's own stdout carries nothing but its document.
             .stdout(Stdio::null())
             .spawn()
-            .with_context(|| format!("failed to start `{PROGRAM}`"))?;
-        Ok(Self { child })
+            .with_context(|| format!("failed to start `{}`", program.display()))?;
+        Ok(Self {
+            program: program.to_path_buf(),
+            child,
+        })
     }
 
     /// Hands over one frame of tightly packed RGBA8.
@@ -51,7 +62,7 @@ impl Encoder {
             .as_mut()
             .context("the encoder has already been told the video ended")?
             .write_all(rgba)
-            .with_context(|| format!("`{PROGRAM}` stopped taking frames"))
+            .with_context(|| format!("`{}` stopped taking frames", self.program.display()))
     }
 
     /// Ends the video and waits for the file to be whole.
@@ -60,9 +71,9 @@ impl Encoder {
         let status = self
             .child
             .wait()
-            .with_context(|| format!("failed to wait for `{PROGRAM}`"))?;
+            .with_context(|| format!("failed to wait for `{}`", self.program.display()))?;
         if !status.success() {
-            bail!("`{PROGRAM}` failed: {status}");
+            bail!("`{}` failed: {status}", self.program.display());
         }
         Ok(())
     }

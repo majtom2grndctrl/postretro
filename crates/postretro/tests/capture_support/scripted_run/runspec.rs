@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use glam::{EulerRot, Quat};
 use serde_json::{Value, json};
 
+use super::video::Video;
 use super::{MapPoint, document::of_player, engine_point, room_y};
 
 /// One runspec.
@@ -17,13 +18,7 @@ pub(crate) struct Run {
     reflection_quality: Option<&'static str>,
     pub(super) env: Vec<(&'static str, &'static str)>,
     pub(super) config_home: Option<PathBuf>,
-    video: Option<Video>,
-}
-
-/// A run's `capture.video`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Video {
-    pub(crate) resolution: [u32; 2],
+    pub(super) video: Option<Video>,
 }
 
 /// How the run's captures stand to each other.
@@ -116,6 +111,9 @@ impl Run {
     }
 
     pub(super) fn outputs(&self, folder: &Path) -> Vec<PathBuf> {
+        if self.video.is_some() {
+            return vec![folder.join("take.mp4")];
+        }
         (0..self.frames.len())
             .map(|index| folder.join(format!("{index}.png")))
             .collect()
@@ -131,13 +129,14 @@ impl Run {
         let Some(outputs) = outputs else {
             return spec;
         };
-        let frames: Vec<Value> = self
-            .frames
-            .iter()
-            .zip(outputs)
-            .map(|(frame, output)| frame.json(output))
-            .collect();
-        spec["capture"] = json!({ "frames": frames });
+        spec["capture"] = match &self.video {
+            Some(video) => json!({ "video": video.json(&outputs[0]) }),
+            None => {
+                let frames = self.frames.iter().zip(outputs);
+                let frames: Vec<Value> = frames.map(|(frame, output)| frame.json(output)).collect();
+                json!({ "frames": frames })
+            }
+        };
         if self.mode != Mode::Isolated {
             spec["capture"]["mode"] = json!("continuous");
         }
@@ -154,21 +153,6 @@ impl Run {
     pub(crate) fn video(mut self, video: Video) -> Self {
         self.video = Some(video);
         self
-    }
-
-    /// The runspec on `map` of a run that records a video to `output`.
-    pub(super) fn video_json(&self, map: &Path, output: &Path) -> Value {
-        let video = self.video.expect("the run records a video");
-        let mut spec = self.json(map, None);
-        spec["capture"] = json!({
-            "video": { "output": output, "resolution": video.resolution },
-        });
-        spec
-    }
-
-    /// The size of the video's pictures.
-    pub(super) fn video_resolution(&self) -> [u32; 2] {
-        self.video.expect("the run records a video").resolution
     }
 
     /// Where the engine looks for this machine's saved options.
@@ -255,20 +239,9 @@ impl Frame {
         });
         match self.view {
             View::Camera(camera) => {
-                frame["camera"] = json!({
-                    "position": engine_point(camera.position),
-                    "yaw_deg": 0.0,
-                    "pitch_deg": camera.pitch_deg,
-                    "fov_deg": camera.fov_deg,
-                });
+                frame["camera"] = Eye::from(camera).json();
             }
-            View::Eye(eye) => {
-                frame["camera"] = json!({
-                    "position": eye.position,
-                    "yaw_deg": eye.yaw_deg,
-                    "pitch_deg": eye.pitch_deg,
-                });
-            }
+            View::Eye(eye) => frame["camera"] = eye.json(),
             View::Player => {}
             View::PlayerWithWeapon => frame["viewmodel"] = json!(true),
         }
@@ -324,18 +297,39 @@ impl Camera {
     }
 }
 
-/// An override pose in the engine's own axes and units, at the default field of
-/// view.
+/// A camera's pose in the engine's own axes and units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Eye {
     pub(crate) position: [f32; 3],
     pub(crate) yaw_deg: f32,
     pub(crate) pitch_deg: f32,
+    /// Horizontal.
+    pub(crate) fov_deg: f32,
+}
+
+impl From<Camera> for Eye {
+    fn from(camera: Camera) -> Self {
+        Self {
+            position: engine_point(camera.position),
+            yaw_deg: 0.0,
+            pitch_deg: camera.pitch_deg,
+            fov_deg: camera.fov_deg,
+        }
+    }
 }
 
 impl Eye {
-    /// Horizontal, as the engine defaults it.
-    pub(super) const FOV_DEG: f32 = 100.0;
+    /// The player's.
+    const FOV_DEG: f32 = 100.0;
+
+    pub(super) fn json(&self) -> Value {
+        json!({
+            "position": self.position,
+            "yaw_deg": self.yaw_deg,
+            "pitch_deg": self.pitch_deg,
+            "fov_deg": self.fov_deg,
+        })
+    }
 
     /// The eye of the player `document` dumps, looking the way its body faces,
     /// pitched to the engine angle `pitch`. Fails where the pose would not
@@ -368,6 +362,7 @@ impl Eye {
             position: [x, y + height, z],
             yaw_deg: yaw.to_degrees(),
             pitch_deg: pitch.to_degrees(),
+            fov_deg: Self::FOV_DEG,
         };
         (eye, yaw)
     }

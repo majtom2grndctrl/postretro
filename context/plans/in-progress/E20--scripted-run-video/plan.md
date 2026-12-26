@@ -101,7 +101,7 @@ Task 1 is the brief's named first slice, with nothing added. Tasks 1–4 are the
 |---|---|---|---|---|
 | 1 | First slice: a rocket take at factor 1, on a fixture map, through ffmpeg | integrating executor | — | done: `rocket_take_reaches_the_file_through_ffmpeg`; H.264, BT.709, 60 fps, 81 frames for 80 ticks |
 | 2 | Commands: aim from the eye, the teleporter's turn, spawn facing, `select_slot`, the dump's facing; every runspec and fuse moves. Rows 30–32, 33 at factor 1; the stills suite stays green | worker | 1 | done: 12 `scripted_*` binaries (47 tests), headless suites and unit tests pass; row 33's slow half left to task 6 |
-| 3 | The take: the `video` vocabulary but `slow`, `from`/`to`, fixed and flying cameras, no-pawn runs, held reflection probes. Rows 1–2, 4–9 at factor 1, 29 but its slow rules, 36 | worker | 2 | |
+| 3 | The take: the `video` vocabulary but `slow`, `from`/`to`, fixed and flying cameras, no-pawn runs, held reflection probes. Rows 1–2, 4–9 at factor 1, 29 but its slow rules, 36 | worker | 2 | done: `scripted_run_video{,_camera,_frames}` (10 tests), every other `scripted_*` binary, unit tests with and without `capture` |
 | 4 | Outputs: `--ffmpeg` and its probe, path checks, the bounded queue, colour tags, the sheet, two-phase publishing. Rows 3 at factor 1, 23–28 | worker | 3 | |
 | 5 | Between-ticks prototype on particles and one animated fog volume. Pick the method and record its cost | integrating executor | 3 | |
 | 6 | `slow`, and everything that has a pose: entities, clips, movers and doors, rockets and removals, eye, viewmodel, cuts. Rows 1, 6, 11, 12, 14, 17–21, 29's slow rules, 33 | integrating executor; worker for fixtures | 4, 5 | |

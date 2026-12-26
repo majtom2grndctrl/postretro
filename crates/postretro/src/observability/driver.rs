@@ -43,13 +43,15 @@ use super::{
 /// never returns a `BootSession`, so `main` never drives a windowless event loop.
 /// Success prints the JSON document to stdout and exits 0; any failure prints a
 /// diagnostic to stderr and exits non-zero with no stdout output. `baked_root`
-/// is `--baked-root`'s directory, which only a capture run reads.
+/// is `--baked-root`'s directory and `ffmpeg` is `--ffmpeg`'s program, which only
+/// a capture run reads.
 pub(crate) fn run_headless(
     runspec_arg: Option<&str>,
     trigger_pool_policy: TriggerPoolSeedPolicy,
     baked_root: Option<&Path>,
+    ffmpeg: Option<&Path>,
 ) -> ! {
-    match run_headless_inner(runspec_arg, trigger_pool_policy, baked_root) {
+    match run_headless_inner(runspec_arg, trigger_pool_policy, baked_root, ffmpeg) {
         Ok(json) => {
             // stdout carries ONLY the document; a single write after the full
             // build guarantees no partial JSON on any earlier failure.
@@ -76,6 +78,11 @@ fn run_headless_inner(
         allow(unused_variables, reason = "a run without a renderer reads no bake")
     )]
     baked_root: Option<&Path>,
+    #[cfg_attr(
+        not(feature = "capture"),
+        allow(unused_variables, reason = "a run without a renderer records nothing")
+    )]
+    ffmpeg: Option<&Path>,
 ) -> Result<String> {
     let runspec_path =
         runspec_arg.ok_or_else(|| anyhow!("`--headless` requires a runspec JSON path argument"))?;
@@ -213,6 +220,8 @@ fn run_headless_inner(
                 capture,
                 content_root: &content_root,
                 baked_root,
+                ffmpeg,
+                ticks: runspec.ticks,
                 render_profile: session
                     .scripting
                     .script_runtime

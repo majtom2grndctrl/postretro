@@ -23,7 +23,7 @@ pub(crate) struct CameraPose {
     pub(crate) fov_deg: f32,
 }
 
-const fn default_fov_deg() -> f32 {
+pub(crate) const fn default_fov_deg() -> f32 {
     DEFAULT_FOV_DEG
 }
 

@@ -35,8 +35,8 @@ pub(super) struct DrawnView<'a> {
     pub(super) poses_viewmodel: bool,
     /// Whether the frame shows the weapon. Only one read back can.
     pub(super) first_person: FirstPersonPass,
-    /// Whether a PNG holds the frame. If none does, it is submitted and never
-    /// read.
+    /// Whether a PNG or a video holds the frame. If none does, it is submitted
+    /// and never read.
     pub(super) read_back: bool,
 }
 

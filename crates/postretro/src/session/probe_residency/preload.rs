@@ -38,6 +38,24 @@ pub(crate) struct ProbePreloadSummary {
     pub(crate) undemanded_without_cell: usize,
 }
 
+/// What one preload of a load's pools leaves for the next.
+#[derive(Debug, Default)]
+pub(crate) struct PreloadedProbes {
+    /// The probes it landed, per class.
+    resident: PerClass<Vec<u32>>,
+    /// The cell whose probes a view with no camera cell keeps, as play's do: the
+    /// last its views stood in, `None` before any.
+    held_cell: Option<u32>,
+}
+
+impl PreloadedProbes {
+    /// For a view that owes nothing to those before it. What is resident stays
+    /// named: the pools still hold it.
+    pub(crate) fn forget_cell(&mut self) {
+        self.held_cell = None;
+    }
+}
+
 impl ProbePreloadSummary {
     pub(crate) fn total_refused(&self) -> usize {
         self.refused.water + self.refused.world
@@ -53,17 +71,17 @@ impl ProbePreloadSummary {
 /// than leave an admitted probe not landed: a capture never renders a partial
 /// set.
 ///
-/// `resident` names the probes an earlier preload of `set` landed. Those
-/// `frame` does not want leave their slots in this batch, ahead of its
-/// installs, so one view's probes never shrink the next one's; the rest stay
-/// where they are, unread. A frame that changes nothing calls no `install`.
-/// `resident` names this frame's landed probes on return.
+/// `preloaded` is what earlier preloads of `set` left. The probes `frame` does
+/// not want leave their slots in this batch, ahead of its installs, so one
+/// view's probes never shrink the next one's; the rest stay where they are,
+/// unread. A frame that changes nothing calls no `install`. On return
+/// `preloaded` holds what this one leaves.
 pub(crate) fn preload_probes(
     data: ProbeLevelData,
     records: &[ReflectionProbeRecord],
     set: LevelSetId,
     frame: ProbeDemandFrame<'_>,
-    resident: &mut PerClass<Vec<u32>>,
+    preloaded: &mut PreloadedProbes,
     install: impl FnOnce(
         ReflectionProbeDrainBatch,
     ) -> Result<ReflectionProbeDrainReport, ReflectionProbeStreamFailed>,
@@ -71,10 +89,13 @@ pub(crate) fn preload_probes(
     let ProbeLevelData { source, tables } = data;
     let mut controller = ProbeResidencyController::new(tables);
     controller.set_full_demand(true);
+    controller.hold_cell(preloaded.held_cell, frame.cells.lead);
     controller
         .update(frame, 0.0)
         .map_err(anyhow::Error::new)
         .context("[Probe streaming] capture preload demand")?;
+    preloaded.held_cell = controller.held_cell();
+    let resident = &mut preloaded.resident;
     let mut summary = ProbePreloadSummary {
         undemanded_without_cell: controller.undemanded_without_cell(),
         ..ProbePreloadSummary::default()

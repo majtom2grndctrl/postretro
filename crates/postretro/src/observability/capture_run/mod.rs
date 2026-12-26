@@ -29,3 +29,4 @@ pub(crate) use section::{CaptureRequest, CaptureSection};
 pub(crate) use session::CaptureRun;
 pub(crate) use settle::SimulatedTick;
 pub(crate) use streaming::load_capture_level;
+pub(crate) use video::VideoTickError;

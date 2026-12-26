@@ -19,9 +19,11 @@ pub(crate) use fixture_mod::{
     Captured, Failure, FixtureMod, STREAMING_VARIABLES, Variant, assert_same_pngs,
 };
 #[allow(unused_imports)]
-pub(crate) use runspec::{Aim, Camera, Eye, Frame, Input, Mode, Run, Target, Video, View};
+pub(crate) use runspec::{Aim, Camera, Eye, Frame, Input, Mode, Run, Target, View};
 #[allow(unused_imports)]
-pub(crate) use shot::{Hue, Shot, centroid, differing_pixels, shown_weights};
+pub(crate) use shot::{Hue, Shot, centroid, differing_pixels, pixels_apart, shown_weights};
+#[allow(unused_imports)]
+pub(crate) use video::{Recorded, STAND_IN_MODE, Take, Video};
 
 /// Metres per map unit.
 pub(crate) const UNIT: f32 = 0.0254;

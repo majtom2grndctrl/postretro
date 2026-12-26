@@ -413,6 +413,7 @@ fn batch_runspec_rejects_the_live_only_memory_section_by_name() {
 fn capture_section_without_the_feature_is_refused_whatever_it_holds() {
     for section in [
         r#"{ "frames": [{ "tick": 0, "output": "a.png", "resolution": [64, 64] }] }"#,
+        r#"{ "video": { "output": "a.mp4", "resolution": [64, 64] } }"#,
         r#"{ "bogus": [1, "x"] }"#,
         "3",
         "null",

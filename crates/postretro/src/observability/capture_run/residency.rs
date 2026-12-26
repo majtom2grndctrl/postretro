@@ -18,7 +18,6 @@ use crate::capture::{
     preload_capture_sh, preload_view_lightmap, submit_frame,
 };
 use crate::cpu_timing::StreamingStage;
-use crate::probe_streaming::tables::PerClass;
 use crate::render::{FrameScene, Renderer};
 use crate::scene_presentation::BeforeDraws;
 use crate::session::level_streaming::settle::SettleReport;
@@ -27,6 +26,7 @@ use crate::session::level_streaming::{
     decode_streaming_level_data, prepare_level_streaming,
 };
 use crate::session::lightmap_residency::{LightmapLevelView, LightmapStreamingSession};
+use crate::session::probe_residency::PreloadedProbes;
 use crate::session::sh_residency::ShStreamingSession;
 use crate::streaming::cluster_hints::{ClusterHints, decode_level_hints};
 
@@ -88,6 +88,7 @@ impl RunResidency {
                     .restore_streamed_pools()
                     .context("[Capture] empty the streamed pools for a view of its own")?;
                 views.open_sessions(level, renderer)?;
+                views.probes.forget_cell();
                 views.preload(level, renderer, view, script_time as f32)
             }
             Self::Kept(views) => views.preload(level, renderer, view, script_time as f32),
@@ -166,8 +167,8 @@ pub(super) struct SettledViews {
     lightmap: Option<LightmapStreamingSession>,
     /// `None` where its SH does not stream.
     sh: Option<ShStreamingSession>,
-    /// What the last preload left in the reflection-probe pools.
-    probes: PerClass<Vec<u32>>,
+    /// What the last preload left of the reflection probes.
+    probes: PreloadedProbes,
 }
 
 impl SettledViews {
@@ -177,7 +178,7 @@ impl SettledViews {
                 .context("[Capture] id-49 cluster hints")?,
             lightmap: None,
             sh: None,
-            probes: PerClass::default(),
+            probes: PreloadedProbes::default(),
         })
     }
 
@@ -191,7 +192,8 @@ impl SettledViews {
     }
 
     /// Reads whatever `view` settles on and does not find. Its probes come out
-    /// alike whatever was resident: only its own are left.
+    /// alike whatever was resident: only its own are left. From inside a wall or
+    /// outside the hull those are the ones of the last cell a view stood in.
     fn preload(
         &mut self,
         level: &LevelWorld,

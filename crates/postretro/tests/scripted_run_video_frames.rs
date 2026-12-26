@@ -1,0 +1,205 @@
+// GPU proof of the frames a video run hands its encoder: one for each tick of
+// the span, each the still of its tick, whatever the drawing costs. A stand-in
+// for ffmpeg keeps them.
+// See: context/lib/rendering_pipeline.md §7.8
+
+#[path = "capture_support/scripted_run/mod.rs"]
+#[allow(dead_code)]
+mod scripted_run;
+#[path = "capture_support/mod.rs"]
+#[allow(dead_code)]
+mod support;
+
+use std::time::{Duration, Instant};
+
+use scripted_run::{
+    Aim, Camera, Eye, FixtureMod, Frame, Hue, Input, Mode, Run, STAND_IN_MODE, Shot, Variant,
+    Video, View, shown_weights,
+};
+
+const RANGE: &str = "scripted-run-range";
+
+/// A run of the range in which the player looks up a little, walks from tick 4
+/// on and fires a rocket on tick 8.
+fn acting(ticks: u32) -> Run {
+    let walking = Input {
+        forward: true,
+        ..Input::default()
+    };
+    Run::new(ticks)
+        .input(
+            0,
+            Input {
+                aim: Some(Aim::new(12.0, 4.0)),
+                ..Input::default()
+            },
+        )
+        .input(4, walking)
+        .input(
+            8,
+            Input {
+                fire: true,
+                ..walking
+            },
+        )
+        .input(9, walking)
+}
+
+// `assert_eq` would print both pictures.
+#[track_caller]
+fn assert_same_frames(first: &[Shot], second: &[Shot], why: &str) {
+    assert_eq!(first.len(), second.len(), "{why}: the number of frames");
+    for (first, second) in first.iter().zip(second) {
+        assert!(
+            first.image == second.image,
+            "{why}: the frames of ticks {} and {} differ",
+            first.frame.tick,
+            second.frame.tick
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video_frames -- --ignored`"]
+fn video_sends_one_frame_per_tick() {
+    const TICKS: u32 = 60;
+    let fixture = FixtureMod::bake(RANGE);
+    let Some(whole) = fixture.take(&acting(TICKS).video(Video::default())) else {
+        return;
+    };
+    assert_eq!(whole.shots.len(), 61);
+    let still = fixture
+        .capture(&acting(TICKS).frames([Frame::new(0, View::Player)]))
+        .expect("the first run's adapter");
+    assert!(
+        whole.shots[0].image == still.shots[0].image,
+        "the first frame is not the level as installed"
+    );
+    assert!(
+        whole.shots[10].image != whole.shots[11].image,
+        "a tick must show"
+    );
+
+    let span = fixture
+        .take(&acting(TICKS).video(Video::default().from(20).to(34)))
+        .expect("the first run's adapter");
+    assert_same_frames(
+        &whole.shots[20..=34],
+        &span.shots,
+        "a span of the run shows other frames",
+    );
+}
+
+#[test]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video_frames -- --ignored`"]
+fn video_frame_equals_the_continuous_still() {
+    const TICKS: u32 = 24;
+    // Here the weapon has a model, and lags and kicks as it is used.
+    let fixture = FixtureMod::bake("scripted-run-player");
+    fixture.set_variant(Variant {
+        weapon_feel: true,
+        ..Variant::default()
+    });
+    let shoot = |view, video| {
+        let stills = (0..=TICKS).map(|tick| Frame::new(tick, view));
+        let stills = fixture.capture(&acting(TICKS).mode(Mode::Settled).frames(stills))?;
+        let take = fixture
+            .take(&acting(TICKS).video(video))
+            .expect("the first run's adapter");
+        assert_same_frames(&stills.shots, &take.shots, &format!("{view:?}"));
+        Some(take)
+    };
+    let Some(bare) = shoot(View::Player, Video::default()) else {
+        return;
+    };
+    let armed = shoot(View::PlayerWithWeapon, Video::default().with_weapon())
+        .expect("the first run's adapter");
+    for tick in 0..=TICKS {
+        let [bare, armed] = [&bare, &armed].map(|take| take.at(tick).hue(Hue::Blue).len());
+        assert!(bare == 0 && armed > 0, "tick {tick}: {bare} and {armed}");
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video_frames -- --ignored`"]
+fn dump_ignores_video() {
+    const TICKS: u32 = 20;
+    let fixture = FixtureMod::bake(RANGE);
+    let stills = [0, TICKS].map(|tick| Frame::new(tick, View::Player));
+    let Some(stills) = fixture.capture(&acting(TICKS).mode(Mode::Settled).frames(stills)) else {
+        return;
+    };
+    let above = Eye::from(Camera::new([200.0, 128.0, 140.0], -80.0));
+    let behind = Eye {
+        yaw_deg: 170.0,
+        ..above
+    };
+    for video in [
+        Video::default(),
+        Video::default().from(5).to(9).with_weapon(),
+        Video::default().camera(above),
+        Video::default().path(&[(2, above), (TICKS, behind)]),
+    ] {
+        let take = fixture
+            .take(&acting(TICKS).video(video.clone()))
+            .expect("the first run's adapter");
+        // `assert_eq` would print both documents.
+        assert!(take.dump == stills.dump, "{video:?} shows in the dump");
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video_frames -- --ignored`"]
+fn slowed_drawing_sends_the_same_frames() {
+    const TICKS: u32 = 16;
+    let fixture = FixtureMod::bake(RANGE);
+    let run = acting(TICKS).video(Video::default());
+    let Some(free) = fixture.take(&run) else {
+        return;
+    };
+    // It takes 0.4 s over each frame, and the next does not fit the pipe before.
+    let begun = Instant::now();
+    let slowed = fixture
+        .take(&run.env(STAND_IN_MODE, "slow"))
+        .expect("the first run's adapter");
+    assert!(begun.elapsed() > Duration::from_millis(400) * TICKS);
+    assert_same_frames(&free.shots, &slowed.shots, "a slow encoder shows");
+}
+
+#[test]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video_frames -- --ignored`"]
+fn ticks_before_the_span_are_drawn() {
+    /// On this tick the player turns to a room whose light then promotes.
+    const TURN: u32 = 10;
+    const SIZE: [u32; 2] = [320, 240];
+    let look = |yaw_deg| Input {
+        aim: Some(Aim::new(yaw_deg, 0.0)),
+        ..Input::default()
+    };
+    let turning = |ticks| Run::new(ticks).input(0, look(0.0)).input(TURN, look(180.0));
+    let fixture = FixtureMod::bake("scripted-run-pools");
+    let eye = Eye::near_player(&fixture.batch(&turning(TURN + 2)), 0.0);
+    // A promotion takes 0.3 s, 18 ticks, and the light first shows on the tick
+    // after the turn: these are its sixth frame, and one 0.3 s after its first.
+    let mut first_frames = Vec::new();
+    for from in [TURN + 6, TURN + 1 + 18] {
+        let video = Video::default().sized(SIZE).from(from);
+        let Some(take) = fixture.take(&turning(from + 1).video(video)) else {
+            return;
+        };
+        assert_eq!(take.shots.len(), 2);
+        first_frames.push(take.at(from).clone());
+    }
+    let [baked, promoted] = [0.0, 1.0].map(|weight| {
+        fixture
+            .pinned(Frame::large(0, eye), &["turned"], weight)
+            .expect("the first run's adapter")
+    });
+    let shown = shown_weights(&baked, &promoted, [&first_frames[0], &first_frames[1]]);
+    for (weight, due) in shown.into_iter().zip([1.0 / 3.0, 1.0]) {
+        assert!(
+            (weight - due).abs() < 0.1,
+            "the first recorded frames show weights {shown:?}, one of them due at {due}"
+        );
+    }
+}

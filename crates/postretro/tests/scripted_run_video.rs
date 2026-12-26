@@ -29,9 +29,7 @@ fn rocket_take_reaches_the_file_through_ffmpeg() {
     let run = Run::new(TICKS)
         .input(FIRED, fire)
         .input(FIRED + 1, Input::default())
-        .video(Video {
-            resolution: [320, 240],
-        });
+        .video(Video::default().sized([320, 240]));
     let Some(take) = fixture.record(&run) else {
         return;
     };
@@ -105,7 +103,7 @@ fn command_shows_on_the_next_frame() {
     assert!(!after.hue(Hue::Green).is_empty(), "nor the shot");
 
     let take = fixture
-        .record(&run.video(Video { resolution: SIZE }))
+        .record(&run.video(Video::default().sized(SIZE)))
         .expect("the first run's adapter");
     let shots = take.shots();
     assert_eq!(shots.len(), TICK as usize + 2);

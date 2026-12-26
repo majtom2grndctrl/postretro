@@ -310,7 +310,7 @@ it and puts it in the arrival room. What stands in either room differs from any
 one place to the next, so no two poses give one picture. A crawl hole joins the
 rooms, so the level has portals and streams.
 """,
-        "Tests: scripted_run_view.rs,\nscripted_run_continuous.rs.",
+        "Tests: scripted_run_view.rs,\nscripted_run_continuous.rs, scripted_run_video_frames.rs.",
         **DARK,
     )
     m.shell(
@@ -355,7 +355,7 @@ The mirror room, y 416 to 608: a pool, and a light throwing its receiver's shado
   on the far wall. Its door leads to the side room, y 624 to 800, whose light and
   receiver only a camera at the near end sees.
 """,
-        "Tests: scripted_run_promotion.rs,\nscripted_run_view.rs, scripted_run_continuous.rs, scripted_run_dump.rs.",
+        "Tests: scripted_run_promotion.rs,\nscripted_run_view.rs, scripted_run_continuous.rs, scripted_run_dump.rs,\nscripted_run_video_camera.rs.",
         **{**DARK, "_lightmap_density": "0.5"},
         entity_shadow_min_range=2,
     )
@@ -398,7 +398,7 @@ The room behind, x -294 to -16, which the player sees into once it turns: a bake
 The corridor leads from the deep room to the far room, x 2016 to 2296, with a
   mirror pool of its own. The twin room has a red panel and the far room a blue one.
 """,
-        "Tests: scripted_run_isolated.rs,\nscripted_run_continuous.rs.",
+        "Tests: scripted_run_isolated.rs,\nscripted_run_continuous.rs, scripted_run_video_frames.rs.",
         **DARK,
     )
     m.shell(
@@ -466,13 +466,14 @@ The entered room, y 176 to 400, on the hall's left, where the player sees into i
   once it turns: a mirror pool, a blue panel and an actor under a baked light. A
   glow panel on its far wall is dark until the fuse blows.
 The unseen room, y -448 to -48, on the hall's right: the same with a red panel,
-  its actor hung over the pool.
+  its actor hung over the pool, and a gloss panel on the right wall, past the
+  light, that mirrors the red one.
 In each room one surface shows by the lightmap alone, one by SH alone and one by
 the room's reflection probe alone.
 The closet, y 112 to 240, beside the start and joined to it by a crawl hole, holds
 the fuse: a one-hit NPC. The player sees it through the hole, behind them.
 """,
-        "Tests: scripted_run_residency.rs,\nscripted_run_limiter.rs.",
+        "Tests: scripted_run_residency.rs,\nscripted_run_limiter.rs, scripted_run_video_camera.rs.",
         data_script="../scripts/scripted-run/approach.luau",
         **DARK,
     )
@@ -500,6 +501,7 @@ the fuse: a one-hit NPC. The player sees it through the hole, behind them.
         pools=[(2072, 2232, -424, -264, -34)],
     )
     m.solid("unseen panel", (2272, -376, 40), (2280, -312, 104), "red")
+    m.solid("unseen gloss", (2060, -448, 24), (2256, -440, 120), "gloss")
     m.entity("player_spawn", origin="32 64 24", angles="0 0 0", entity_class="runner")
     m.entity("fuse", origin="-20 176 0", _tags="fuse fuse_glow", **ENABLED)
     m.volume("emissive_volume", "glow volume", (2280, 212, 36), (2296, 252, 76), _tags="glow_entered")
@@ -525,7 +527,7 @@ rocket is a green sprite with a blue light, and a hit flashes red; nothing else 
 the room has a colour. A crawl hole behind the player leads to a dark closet, so
 the level has a portal and streams.
 """,
-        "Tests: scripted_run_video.rs.",
+        "Tests: scripted_run_video.rs,\nscripted_run_video_frames.rs, scripted_run_video_camera.rs.",
         **DARK,
     )
     grey = {wall: "grey" for wall in ("near", "far", "right", "left")}

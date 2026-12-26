@@ -40,6 +40,10 @@ pub(crate) struct RendererInstall<'a> {
     pub(crate) content_root: &'a Path,
     /// `--baked-root`: the directory holding the project's baked `materials/`.
     pub(crate) baked_root: Option<&'a Path>,
+    /// `--ffmpeg`: the program that encodes a video.
+    pub(crate) ffmpeg: Option<&'a Path>,
+    /// How many ticks the run has.
+    pub(crate) ticks: u32,
     /// The mod's own, from its manifest.
     pub(crate) render_profile: ModRenderProfile,
     pub(crate) script_ctx: &'a ScriptCtx,
@@ -82,7 +86,10 @@ impl CaptureRun {
         let residency = or_raised(residency, &renderer)?;
         let (captures, video) = match request {
             CaptureRequest::Frames(frames) => (frames.clone(), None),
-            CaptureRequest::Video(video) => (Vec::new(), Some(VideoTake::start(video)?)),
+            CaptureRequest::Video(video) => (
+                Vec::new(),
+                Some(VideoTake::start(video, inputs.ticks, inputs.ffmpeg)?),
+            ),
         };
         Ok(Self {
             mode: *mode,

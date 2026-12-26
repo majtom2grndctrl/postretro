@@ -19,7 +19,7 @@ use postretro_entities::ComponentKind;
 use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
 
 #[cfg(all(feature = "observability", feature = "capture"))]
-use super::capture_run::{CaptureRequest, CaptureSection};
+use super::capture_run::{CaptureRequest, CaptureSection, VideoTickError};
 use super::{DumpError, parse_component_kind};
 #[cfg(feature = "observability")]
 use crate::camera::{LookError, validate_look};
@@ -341,6 +341,9 @@ pub(crate) enum RunSpecError {
         "invalid runspec: capture.frames[{index}].tick = {tick} is past the run's end; ticks is {ticks}"
     )]
     CaptureTickPastEnd { index: usize, tick: u32, ticks: u32 },
+    #[cfg(feature = "capture")]
+    #[error("invalid runspec: {0}")]
+    VideoTick(#[from] VideoTickError),
 }
 
 /// Parse a runspec from JSON text. Malformed JSON, unknown fields, out-of-order
@@ -382,8 +385,9 @@ pub(crate) fn parse_runspec(json: &str) -> Result<RunSpec, RunSpecError> {
 
 #[cfg(all(feature = "observability", feature = "capture"))]
 fn validate_capture_ticks(capture: &CaptureSection, ticks: u32) -> Result<(), RunSpecError> {
-    let CaptureRequest::Frames(frames) = &capture.request else {
-        return Ok(());
+    let frames = match &capture.request {
+        CaptureRequest::Frames(frames) => frames,
+        CaptureRequest::Video(video) => return Ok(video.check_ticks(ticks)?),
     };
     for (index, frame) in frames.iter().enumerate() {
         if frame.tick > ticks {

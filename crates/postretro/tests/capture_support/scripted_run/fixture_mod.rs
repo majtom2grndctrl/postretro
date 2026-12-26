@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::runspec::{Camera, Frame, Mode, Run, View};
 use super::shot::Shot;
-use super::video::Recorded;
+use super::video::{Recorded, Take};
 use crate::support::{
     capture_command, output_or_skip_without_adapter, prl_build, run_or_skip_without_adapter,
     run_prl_build, workspace_root,
@@ -33,6 +33,16 @@ pub(crate) struct FixtureMod {
 impl FixtureMod {
     /// Assembles the mod and bakes `content/dev/maps/<map_name>.map` in it.
     pub(crate) fn bake(map_name: &str) -> Self {
+        Self::bake_with(map_name, &[])
+    }
+
+    /// As [`Self::bake`], for a test that also loads the level whole, with
+    /// [`Self::all_resident`]. Its runs stream as any other's.
+    pub(crate) fn bake_loadable_whole(map_name: &str) -> Self {
+        Self::bake_with(map_name, &["--whole-load-sh"])
+    }
+
+    fn bake_with(map_name: &str, flags: &[&str]) -> Self {
         let workspace = workspace_root();
         let dev = workspace.join("content/dev");
         let root = tempfile::tempdir().expect("create the fixture project");
@@ -58,7 +68,7 @@ impl FixtureMod {
 
         let mut compile = prl_build();
         compile.arg("--baked-root").arg(root.path().join("baked"));
-        run_prl_build(compile, &workspace, &source, &map, &[]);
+        run_prl_build(compile, &workspace, &source, &map, flags);
         Self { root, map }
     }
 
@@ -138,11 +148,15 @@ impl FixtureMod {
         Some(whole)
     }
 
-    /// Plays `run`, which must fail. `None` without an adapter.
+    /// Plays `run`, which must fail. A video's goes to the stand-in encoder.
+    /// `None` without an adapter.
     pub(crate) fn failure(&self, run: &Run) -> Option<Failure> {
         let folder = tempfile::tempdir().expect("create the run's folder");
         let outputs = run.outputs(folder.path());
-        let command = self.command(run, folder.path(), Some(&outputs));
+        let mut command = self.command(run, folder.path(), Some(&outputs));
+        if run.video.is_some() {
+            command.arg("--ffmpeg").arg(stand_in_encoder());
+        }
         let played = output_or_skip_without_adapter(command)?;
         assert!(!played.status.success(), "the run succeeded");
         Some(Failure {
@@ -156,38 +170,80 @@ impl FixtureMod {
     /// camera with the promotion of each tagged light held at `weight`. Fails
     /// where one of them holds no shadow slot in that view.
     pub(crate) fn pinned(&self, frame: Frame, tags: &[&str], weight: f32) -> Option<Shot> {
-        let folder = tempfile::tempdir().expect("create the capture's folder");
-        let output = folder.path().join("pinned.png");
         let pins: Vec<Value> = tags
             .iter()
             .map(|tag| json!({ "tag": tag, "weight": weight }))
             .collect();
+        self.installed(frame, "force_promotion", json!(pins), &[])
+    }
+
+    /// The level as it was installed, drawn by static capture from `frame`'s
+    /// camera at `reflection_quality` with all of it loaded, whatever the
+    /// camera sees. Needs [`Self::bake_loadable_whole`].
+    pub(crate) fn all_resident(&self, frame: Frame, reflection_quality: &str) -> Option<Shot> {
+        let modes = [
+            ("POSTRETRO_SH_STREAMING", "off"),
+            ("POSTRETRO_LIGHTMAP_STREAMING", "all-resident"),
+            ("POSTRETRO_REFLECTION_PROBE_STREAMING", "all-resident"),
+        ];
+        let quality = json!(reflection_quality);
+        self.installed(frame, "reflection_quality", quality, &modes)
+    }
+
+    /// A static capture from `frame`'s camera whose scene gives `key` as
+    /// `value`.
+    fn installed(
+        &self,
+        frame: Frame,
+        key: &str,
+        value: Value,
+        env: &[(&str, &str)],
+    ) -> Option<Shot> {
+        let folder = tempfile::tempdir().expect("create the capture's folder");
+        let output = folder.path().join("installed.png");
         let mut scene = frame.json(&output);
         let fields = scene.as_object_mut().expect("a frame is an object");
         fields.remove("tick");
         fields.insert("map".into(), json!(self.map));
-        fields.insert("force_promotion".into(), json!(pins));
+        fields.insert(key.into(), value);
         let path = folder.path().join("scene.json");
         fs::write(&path, scene.to_string()).expect("write the capture scene");
-        run_or_skip_without_adapter(capture_command(&workspace_root(), &path))?;
+        let mut command = capture_command(&workspace_root(), &path);
+        command.envs(env.iter().copied());
+        run_or_skip_without_adapter(command)?;
         Some(Shot::read(frame, &output))
     }
 
     /// Plays `run`, which must record a video, through the machine's ffmpeg.
     /// `None` without an adapter.
     pub(crate) fn record(&self, run: &Run) -> Option<Recorded> {
+        let video = run.video.as_ref().expect("the run records a video");
         let folder = tempfile::tempdir().expect("create the run's folder");
-        let video = folder.path().join("take.mp4");
-        let spec = run.video_json(&self.map, &video);
-        run_or_skip_without_adapter(self.launch(run, folder.path(), &spec))?;
-        Some(Recorded::new(folder, video, run.video_resolution()))
+        let outputs = run.outputs(folder.path());
+        run_or_skip_without_adapter(self.command(run, folder.path(), Some(&outputs)))?;
+        let [path] = <[PathBuf; 1]>::try_from(outputs).expect("a video has one output");
+        Some(Recorded::new(folder, path, video.resolution))
     }
 
+    /// Plays `run`, which must record a video, and collects the frames it hands
+    /// its encoder, a stand-in for ffmpeg. `None` without an adapter.
+    pub(crate) fn take(&self, run: &Run) -> Option<Take> {
+        let video = run.video.as_ref().expect("the run records a video");
+        let folder = tempfile::tempdir().expect("create the run's folder");
+        let outputs = run.outputs(folder.path());
+        let mut command = self.command(run, folder.path(), Some(&outputs));
+        command.arg("--ffmpeg").arg(stand_in_encoder());
+        let played = run_or_skip_without_adapter(command)?;
+        assert!(outputs[0].exists(), "the video has its own name");
+        Some(Take {
+            dump: played.stdout,
+            shots: video.pictures(&sent_frames(folder.path())),
+        })
+    }
+
+    /// The runspec names no output where `outputs` is `None`.
     fn command(&self, run: &Run, folder: &Path, outputs: Option<&[PathBuf]>) -> Command {
-        self.launch(run, folder, &run.json(&self.map, outputs))
-    }
-
-    fn launch(&self, run: &Run, folder: &Path, spec: &Value) -> Command {
+        let spec = run.json(&self.map, outputs);
         let runspec = folder.join("run.json");
         fs::write(&runspec, spec.to_string()).expect("write the runspec");
         let mut command = Command::new(env!("CARGO_BIN_EXE_postretro-engine"));
@@ -207,6 +263,24 @@ impl FixtureMod {
         }
         command
     }
+}
+
+fn stand_in_encoder() -> PathBuf {
+    postretro_test_built_binary::built_binary("stand-in-encoder")
+}
+
+/// What the stand-in kept in `folder`, beside the name the engine gave it: a
+/// temporary one.
+fn sent_frames(folder: &Path) -> Vec<u8> {
+    let kept: Vec<PathBuf> = fs::read_dir(folder)
+        .expect("read the run's folder")
+        .map(|entry| entry.expect("read an entry").path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "raw"))
+        .collect();
+    let [kept] = &kept[..] else {
+        panic!("one encoder ran: {kept:?}");
+    };
+    fs::read(kept).expect("read the frames")
 }
 
 /// What a test may replace of the mod.

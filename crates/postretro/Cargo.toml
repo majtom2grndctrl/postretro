@@ -280,6 +280,21 @@ path = "tests/scripted_run_residency.rs"
 required-features = ["capture", "observability"]
 
 [[test]]
+name = "scripted_run_video"
+path = "tests/scripted_run_video.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_video_camera"
+path = "tests/scripted_run_video_camera.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_video_frames"
+path = "tests/scripted_run_video_frames.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
 name = "scripted_run_view"
 path = "tests/scripted_run_view.rs"
 required-features = ["capture", "observability"]

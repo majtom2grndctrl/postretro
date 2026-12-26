@@ -89,6 +89,7 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
 - **Track 5.** A horizon layer's speed is already the signed scroll across its centre, and 0 past 180° of arc. The skip map ignores an overhead layer's `visible` maps and streaks, which are fixed in the sky: test them when drawing.
 - **Track 6.** The 500 ms blink floor is written in both `crates/sky` and `render-cpu`. Give it one home.
 - **Track 7.** Release builds name the engine package, so `sky` compiles without `png`. A whole-workspace build turns it on for everyone. Prove the shipped binary with the release row, not a workspace build.
+- **Track 7.** Luau's checker refuses neither an unknown prop nor a `streak` on `visible`; only the build warns. In a `--!strict` file, a `defineSkyLayer` function whose props carry no type fails at its second use, so the docs' Luau examples annotate them.
 - **Known and left.** A shot that hits a mover within about 1 mm of a sky face leaves no impact.
 
 ## Draw

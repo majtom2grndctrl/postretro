@@ -419,6 +419,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -535,6 +536,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -1380,7 +1382,10 @@ mod tests {
                 network_id: postretro_net::wire::NetworkId(9),
                 entity_id: id,
                 entity_class: "brute".to_string(),
-                initial_animation_state: Some("jab_quick".to_string()),
+                initial_animation_state: Some(postretro_net::wire::WireMeshAnimationState {
+                    current_state: "jab_quick".to_string(),
+                    rate_scale: 1.0,
+                }),
                 active_weapon_archetype: None,
                 weapon_attachment_changed: false,
                 npc_equipment: None,

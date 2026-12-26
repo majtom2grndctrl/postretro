@@ -222,5 +222,6 @@ impl App {
             }
             session.refresh_descriptor_sounds();
         }
+        self.check_weapon_clips();
     }
 }

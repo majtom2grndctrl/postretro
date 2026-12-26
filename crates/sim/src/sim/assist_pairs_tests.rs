@@ -106,6 +106,7 @@ impl World {
                 table_revision: 0,
             }),
             equipment: None,
+            arms: None,
         };
         ctx.data_registry
             .borrow_mut()

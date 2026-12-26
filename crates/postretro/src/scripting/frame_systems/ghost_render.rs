@@ -9,6 +9,8 @@ use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::{EntityId, EntityRegistry, SlotTable};
 use postretro_level_loader::LevelWorld;
 use postretro_model::ModelHandle;
+use postretro_model::fade_store::{FadeOwner, FadePoseStore};
+use postretro_model::sample_params::FadeCaptures;
 use postretro_render_cpu::flash_clamp::GhostLookClamp;
 use postretro_render_cpu::flash_limiter::{
     FLASH_LIMITER_SLOT, LimiterFrameInput, LimiterFrameUniform, flash_limiter_enabled_value,
@@ -22,7 +24,7 @@ use postretro_render_cpu::mesh_instances::{
 use postretro_render_cpu::mesh_pass::mesh_model_visible;
 use postretro_visibility::VisibleCells;
 
-use super::attachments::{self, SocketPoseResolver};
+use super::attachments::{self, HolderPose, SocketPoseResolver};
 use super::mesh_anim::MeshClipTables;
 use super::mesh_render::{resolve_sample, should_resample, state_fingerprint};
 use crate::ghost_links::GhostMember;
@@ -129,8 +131,8 @@ pub(crate) struct GhostView<'a> {
 /// never the real entity's. A live ghost samples the same pose as its real
 /// draw, but a fading ghost must keep showing its last in-volume pose while
 /// the real entity moves on; a shared key would serve it the live pose. The
-/// snapshot store, keyed by entity and tag, is shared safely: a ghost forwards
-/// the real draw's idempotent capture and samples the same fade.
+/// captured fades, keyed by entity and tag, are shared safely: the first
+/// of a ghost and its real draw to come captures, and the other samples the same fade.
 #[derive(Debug, Default)]
 pub(crate) struct GhostRenderCollector {
     instances: Vec<MeshInstanceInput>,
@@ -162,13 +164,15 @@ impl GhostRenderCollector {
 
     /// Settle what each ghost presents this frame: its group and its limited
     /// look. `members` is the frame's ghost set (`GhostLinks::members`), each
-    /// carrying its own look. Reads no view, so what a ghost shows never
+    /// carrying its own look. `fades` takes in the poses every ghost fades out
+    /// of, a frozen one's kept. Reads no view, so what a ghost shows never
     /// depends on which views draw it, or how many. No allocation once every
     /// ghost's group and model handle exist.
     pub(crate) fn judge(
         &mut self,
         registry: &EntityRegistry,
         members: &[GhostMember],
+        fades: &mut FadePoseStore,
         frame: &GhostJudgeFrame<'_>,
     ) {
         self.judged.clear();
@@ -178,7 +182,7 @@ impl GhostRenderCollector {
         for member in members {
             let key = (member.link, member.entity);
             if !member.frozen {
-                self.rebuild_group(registry, member, frame);
+                self.rebuild_group(registry, member, fades, frame);
             }
             // A ghost whose entity draws no mesh has no group: another kind's
             // collector presents it, or nothing does.
@@ -186,6 +190,12 @@ impl GhostRenderCollector {
                 continue;
             };
             group.seen = true;
+            if member.frozen {
+                // No live body captures the poses again for it.
+                for instance in &group.instances {
+                    fades.keep(instance.fade_owner, &instance.sample);
+                }
+            }
             self.judged.push(JudgedGhost {
                 key,
                 look: presented_look(&mut self.clamp, member),
@@ -224,10 +234,9 @@ impl GhostRenderCollector {
                     drawn.resample = resample_holder;
                 }
                 if ghost.frozen {
-                    // Hold the cached pose: never resample a departed pose, and
-                    // never replay a one-time capture.
+                    // Hold the cached pose: never resample a departed pose. One
+                    // out of the cache reads the fade its group was built on.
                     drawn.resample = false;
-                    drawn.capture = None;
                 }
                 self.instances.push(drawn);
             }
@@ -255,6 +264,7 @@ impl GhostRenderCollector {
         &mut self,
         registry: &EntityRegistry,
         member: &GhostMember,
+        fades: &mut FadePoseStore,
         frame: &GhostJudgeFrame<'_>,
     ) {
         let key = (member.link, member.entity);
@@ -279,13 +289,16 @@ impl GhostRenderCollector {
             source.position + mesh.origin_offset,
         );
         let seed = member.entity.to_raw();
-        let (sample, capture) = resolve_sample(
+        let (sample, captures) = resolve_sample(
             mesh.animation.as_ref(),
             &handle,
             frame.tables,
             frame.anim_time,
             seed,
         );
+        let fade_owner = FadeOwner::Entity(seed);
+        let posed = frame.socket_poses.posed(&handle);
+        fades.collect(fade_owner, &sample, &captures, posed);
         let state_changed = state_fingerprint(mesh.animation.as_ref()).is_some_and(|stamp| {
             last_state_scratch.insert(key, stamp);
             last_state.get(&key) != Some(&stamp)
@@ -297,11 +310,10 @@ impl GhostRenderCollector {
             model: handle.clone(),
             transform: holder_transform,
             shadow_bias_scale: mesh.shadow_bias_scale,
-            phase_seed: seed,
+            fade_owner,
             palette_cache_key: MeshPaletteCacheKey::Entity(seed),
             sample,
             pose_inputs: mesh.pose_inputs,
-            capture,
             resample: false,
             forward_visible: true,
             dynamic_shadow_visible: false,
@@ -316,10 +328,14 @@ impl GhostRenderCollector {
             world_pose,
             attachment_handles,
             frame.socket_poses,
-            &handle,
+            HolderPose {
+                model: &handle,
+                sample,
+                pose_inputs: mesh.pose_inputs,
+                owner: fade_owner,
+                fades,
+            },
             holder_transform,
-            sample,
-            mesh.pose_inputs,
             mesh.shadow_bias_scale,
             seed,
             true,
@@ -337,7 +353,7 @@ impl GhostRenderCollector {
 
         group.force_resample = state_changed
             || sample.fade.is_some()
-            || capture.is_some()
+            || captures != FadeCaptures::default()
             || has_skinned_attachment
             || (frame.force_resample_model)(&handle);
     }

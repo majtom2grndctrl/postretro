@@ -490,6 +490,13 @@ pub struct TickEvents {
     /// descriptor, as `weapon` emissions are. The frame drain reads these, so a
     /// pawn or weapon gone by then still sounds its reload.
     pub reload: Vec<crate::emission::WeaponEmission>,
+    /// The switch the local pawn's press began or re-targeted this tick. A lower
+    /// no longer than the tick has already ended by its close, so nothing else
+    /// tells presentation that it ran.
+    pub accepted_switch: Option<AcceptedSwitch>,
+    /// The weapon the local pawn fired this tick. The one in its hand can change on
+    /// either side of the shot, and its emission names no more than the archetype.
+    pub local_shot_weapon: Option<EntityId>,
     /// Pawns whose active inventory slot repointed this tick. Presentation drains
     /// this after simulation so the mounted weapon follows committed ownership,
     /// never a pending selection.
@@ -640,6 +647,8 @@ pub use pose_inputs::*;
 mod rider_feet;
 pub use rider_feet::{PresentedMoverPoses, RiderFeet, update_rider_foot_probes};
 pub use tick::*;
+mod wield_pace;
+pub use wield_pace::update_wield_rate_scales;
 
 mod host_movement;
 mod movement_overlap;
@@ -1062,6 +1071,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -1107,6 +1117,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
@@ -1785,6 +1796,8 @@ mod tests {
                 derived_bound: None,
                 legs: Vec::new(),
                 pose_stack: Default::default(),
+                action_mask: Default::default(),
+                skinned: true,
             },
         );
         // `air_ticks` 0 is grounded; otherwise airborne that many ticks, with the

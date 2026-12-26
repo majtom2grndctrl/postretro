@@ -47,7 +47,7 @@ fn envelope(controls: Option<Vec<WireSkyControl>>) -> RawSnapshotMessage {
 
 #[test]
 fn the_record_rides_the_envelope_absent_empty_and_full() {
-    const { assert!(SNAPSHOT_VERSION >= 33) };
+    const { assert!(SNAPSHOT_VERSION >= 34) };
     let longest = "n".repeat(MAX_WIRE_SKY_CONTROL_NAME_BYTES);
     let full = (0..MAX_WIRE_SKY_CONTROLS)
         .map(|index| match index {

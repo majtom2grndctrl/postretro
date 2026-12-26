@@ -1,8 +1,11 @@
-// Weapon descriptor, placement and eye fixtures shared by first-person weapon tests.
+// Weapon descriptor, placement, clip and eye fixtures shared by first-person weapon
+// tests.
 // See: context/lib/testing_guide.md
 
 use glam::Vec3;
+use postretro_entities::components::mesh::ActionClip;
 use postretro_foundation::WeaponPlacementDescriptor;
+use postretro_model::skeleton::AnimationClip;
 
 use crate::frame_eye::FrameEye;
 
@@ -48,6 +51,7 @@ pub(crate) fn weapon_viewmodel_descriptor(
             viewmodel: viewmodel.map(str::to_owned),
             placement,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -65,6 +69,7 @@ pub(crate) fn weapon_viewmodel_descriptor(
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 
@@ -109,4 +114,13 @@ pub(crate) fn swaying_eye() -> (FrameEye, WeaponPlacementDescriptor) {
     placement.rotation.pitch = -25.0;
     placement.rotation.roll = 30.0;
     (eye, placement)
+}
+
+/// The one of `clips` named `name`, `time` seconds in.
+pub(crate) fn clip_at(clips: &[AnimationClip], name: &str, time: f32) -> ActionClip {
+    ActionClip {
+        clip_index: clips.iter().position(|clip| clip.name == name).unwrap(),
+        time,
+        looping: false,
+    }
 }

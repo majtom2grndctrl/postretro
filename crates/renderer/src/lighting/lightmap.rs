@@ -380,6 +380,14 @@ impl LightmapResources {
         self.stream.as_ref().map(LightmapStreamState::counters)
     }
 
+    /// Whether a streamed pool leaves wanted blocks out for want of device
+    /// room; `None` when the level does not stream.
+    pub(crate) fn stream_past_device_limit(&self) -> Option<bool> {
+        self.stream
+            .as_ref()
+            .map(LightmapStreamState::past_device_limit)
+    }
+
     /// Staging buffers the streamed drain's pool has created; `None` when
     /// the level does not stream its blocks.
     #[cfg(feature = "dev-tools")]

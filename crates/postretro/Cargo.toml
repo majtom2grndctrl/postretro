@@ -23,6 +23,8 @@ gilrs.workspace = true
 
 # Image loading
 image.workspace = true
+# Capture PNGs, whose text chunks `image` does not write. `image` already builds it.
+png.workspace = true
 
 # Content hashing for stable data signatures.
 blake3.workspace = true

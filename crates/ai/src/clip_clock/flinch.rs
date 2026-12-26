@@ -14,7 +14,7 @@ use super::{CLIP_TIME_SLACK, ClipSource, clip_facts, drawn_state, read_clip, res
 /// ends its clip sooner or later in game time, but the cap stays game time.
 pub(super) fn advance(clock: &mut ClipClock, mesh: Option<&MeshAnimation>, tick_dt: f32) {
     if let Some(flinch) = clock.flinch.as_mut() {
-        let rate = mesh.map_or(1.0, |animation| f64::from(animation.rate));
+        let rate = mesh.map_or(1.0, |animation| f64::from(animation.drawn_rate()));
         let dt = f64::from(tick_dt.max(0.0));
         flinch.elapsed += dt * rate;
         flinch.game_elapsed += dt;

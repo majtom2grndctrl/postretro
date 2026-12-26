@@ -95,16 +95,15 @@ impl Renderer {
             .create_surface(window.clone())
             .context("failed to create wgpu surface")?;
 
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::default(),
-            compatible_surface: Some(&surface),
-            force_fallback_adapter: false,
-            // Bucketing is browser anti-fingerprinting; it would clamp the
-            // adapter limits the device request below relies on. False is
-            // wgpu's default, spelled out because the struct literal needs it.
-            apply_limit_buckets: false,
-        }))
-        .context("no suitable GPU adapter found")?;
+        let adapter =
+            request_adapter(&instance, Some(&surface)).context("no suitable GPU adapter found")?;
+        let info = adapter.get_info();
+        if info.device_type == wgpu::DeviceType::Cpu {
+            log::error!(
+                "[Renderer] No GPU found: drawing in software on {}, far slower than on a GPU",
+                info.name
+            );
+        }
 
         let (
             device,
@@ -241,14 +240,7 @@ impl Renderer {
         pipeline_build_gate: Option<super::install_pipelines::PipelineBuildGate>,
     ) -> Result<Self> {
         validate_offscreen_capture_dimensions(capture_width, capture_height)?;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::default(),
-            compatible_surface: None,
-            force_fallback_adapter: false,
-            // See `Renderer::new`.
-            apply_limit_buckets: false,
-        }))
-        .context("frame capture requires a GPU adapter")?;
+        let adapter = request_adapter(instance, None).context(NO_CAPTURE_ADAPTER)?;
         let (
             device,
             queue,
@@ -410,6 +402,39 @@ impl Renderer {
     }
 }
 
+/// Callers match its first clause to tell a machine without an adapter apart.
+const NO_CAPTURE_ADAPTER: &str = if cfg!(target_os = "linux") {
+    "frame capture requires a GPU adapter; on a machine with no GPU, install Mesa's \
+     software Vulkan driver (`mesa-vulkan-drivers` on Debian and Ubuntu)"
+} else {
+    "frame capture requires a GPU adapter"
+};
+
+/// The platform's first adapter, unless that one draws in software and the
+/// machine also has a GPU: drivers enumerate in no promised order.
+fn request_adapter(
+    instance: &wgpu::Instance,
+    compatible_surface: Option<&wgpu::Surface<'_>>,
+) -> Result<wgpu::Adapter, wgpu::RequestAdapterError> {
+    let request = |power_preference| {
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference,
+            compatible_surface,
+            force_fallback_adapter: false,
+            // Bucketing is browser anti-fingerprinting; it would clamp the
+            // adapter limits the device request relies on. False is wgpu's
+            // default, spelled out because the struct literal needs it.
+            apply_limit_buckets: false,
+        }))
+    };
+    let first = request(wgpu::PowerPreference::default())?;
+    if first.get_info().device_type != wgpu::DeviceType::Cpu {
+        return Ok(first);
+    }
+    // This preference ranks every GPU above a software adapter.
+    Ok(request(wgpu::PowerPreference::HighPerformance).unwrap_or(first))
+}
+
 fn offscreen_instance_from_env() -> Result<wgpu::Instance> {
     let backends = renderer_backends_from_env()?;
     log::info!("[Renderer] wgpu backend selection: {backends:?}");
@@ -492,6 +517,10 @@ fn request_renderer_device_with_capabilities(
         name: adapter_info.name.clone(),
         backend: format!("{:?}", adapter_info.backend),
         device_type: format!("{:?}", adapter_info.device_type),
+        driver: format!("{} {}", adapter_info.driver, adapter_info.driver_info)
+            .trim()
+            .to_string(),
+        software: adapter_info.device_type == wgpu::DeviceType::Cpu,
     };
     let adapter_features = adapter.features();
     let gpu_timing_requested = std::env::var("POSTRETRO_GPU_TIMING").ok().as_deref() == Some("1");

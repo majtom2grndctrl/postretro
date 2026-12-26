@@ -52,6 +52,7 @@ fn rifle(modes: &[&str]) -> EntityTypeDescriptor {
         behavior: None,
         life_states: None,
         equipment: None,
+        arms: None,
     }
 }
 

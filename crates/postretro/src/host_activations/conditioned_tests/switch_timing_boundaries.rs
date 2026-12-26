@@ -146,7 +146,7 @@ fn conditioned_received_owner_and_observer_selections_follow_the_repoint_snapsho
             let Some((_, resolved)) = fixture
                 .resolved_commands
                 .iter()
-                .find(|(host_tick, _)| *host_tick == source_tick)
+                .find(|(host_tick, _)| netcode::stamp_of_running_tick(*host_tick) == source_tick)
             else {
                 continue;
             };

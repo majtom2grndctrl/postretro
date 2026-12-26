@@ -407,6 +407,18 @@ impl ShStreamingSession {
         self.controller.unsettled_targets()
     }
 
+    /// See the controller's `settle_targets_past_device_limit`.
+    #[cfg(feature = "capture")]
+    pub(crate) fn settle_targets_past_device_limit(&self) -> usize {
+        self.controller.settle_targets_past_device_limit()
+    }
+
+    /// See the controller's `drawn_past_device_limit`.
+    #[cfg(all(feature = "capture", feature = "observability"))]
+    pub(crate) fn drawn_past_device_limit(&self) -> usize {
+        self.controller.drawn_past_device_limit()
+    }
+
     /// Settle-set targets, Sampleable or not; `None` before the first target
     /// update. See the controller's `settle_set_targets`.
     pub(crate) fn settle_set_targets(&self) -> Option<usize> {

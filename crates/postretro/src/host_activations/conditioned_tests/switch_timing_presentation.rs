@@ -25,12 +25,8 @@ fn resolutions(fixture: &Fixture) -> &[netcode::CurrentSwitchResolution] {
     &fixture.switch_receive.as_ref().unwrap().resolutions
 }
 
-/// Four evenly paced frames a tick, as `read` finds the layer after each.
-pub(super) fn present_frames<T>(
-    fixture: &Fixture,
-    motion: &mut ViewmodelMotion,
-    read: impl Fn(&ViewmodelMotion) -> T,
-) -> [T; ALPHAS.len()] {
+/// The lowered weights the client draws between this tick and the next.
+fn present_tick(fixture: &Fixture, motion: &mut ViewmodelMotion) -> [f32; ALPHAS.len()] {
     let registry = fixture.local.borrow();
     let mut content = postretro_entities::DataRegistry::default();
     content.entities = fixture.client_descriptors().to_vec();
@@ -38,29 +34,18 @@ pub(super) fn present_frames<T>(
         motion.advance(
             &registry,
             &content,
-            FrameInputs {
-                host_reload: crate::sound_events::ReloadReading::for_local_pawn(
-                    &fixture.projection,
-                    &registry,
-                ),
-                ..FrameInputs::quiet(
-                    Some(fixture.local_actors.pawn),
-                    FrameClock {
-                        tick_dt: DT,
-                        ticks: u32::from(frame == 0),
-                        alpha: ALPHAS[frame],
-                        frame_dt: FRAME_DT,
-                    },
-                )
-            },
+            FrameInputs::quiet(
+                Some(fixture.local_actors.pawn),
+                FrameClock {
+                    tick_dt: DT,
+                    ticks: u32::from(frame == 0),
+                    alpha: ALPHAS[frame],
+                    frame_dt: FRAME_DT,
+                },
+            ),
         );
-        read(motion)
+        motion.lowered_weight()
     })
-}
-
-/// The lowered weights the client draws between this tick and the next.
-fn present_tick(fixture: &Fixture, motion: &mut ViewmodelMotion) -> [f32; ALPHAS.len()] {
-    present_frames(fixture, motion, ViewmodelMotion::lowered_weight)
 }
 
 /// The most a smoothstep over `duration_s` moves in one frame.

@@ -129,6 +129,7 @@ fn build_animated_lightmap(
     animated_lightmap::with_dummy_fallback(
         built,
         || {
+            device.withhold("animated lightmaps");
             (
                 animated_lightmap::AnimatedLightmapResources::dummy(
                     device,
@@ -141,6 +142,23 @@ fn build_animated_lightmap(
         },
         "animated lightmap install",
     )
+}
+
+/// The lightmap plan logs why it rejected a pool; the device records what the
+/// level lost by it.
+fn withhold_rejected_pools(
+    device: &GpuDevice,
+    pool: &crate::lighting::lightmap::StaticPool,
+    has_shadowmask: bool,
+) {
+    use crate::lighting::lightmap::StaticPool;
+    match pool {
+        StaticPool::Rejected => device.withhold("static lightmaps"),
+        StaticPool::Blocks(plan) if has_shadowmask && plan.masks.is_none() => {
+            device.withhold("static light shadow masks");
+        }
+        _ => {}
+    }
 }
 
 pub(super) fn install_lightmap(
@@ -160,6 +178,7 @@ pub(super) fn install_lightmap(
         animated_block_table,
     } = plan;
     animated_lightmap.zero_new(writes);
+    withhold_rejected_pools(device, &static_pool, geometry.shadowmask_atlas.is_some());
     let lightmap_resources = LightmapResources::new(
         device,
         writes,

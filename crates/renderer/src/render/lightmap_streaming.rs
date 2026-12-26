@@ -162,6 +162,15 @@ impl Renderer {
             .ok_or(LevelSetMiss::NotStreaming(set))
     }
 
+    /// Whether a lightmap pool of `set` leaves wanted blocks out for want of
+    /// device room.
+    pub fn lightmap_past_device_limit(&self, set: LevelSetId) -> Result<bool, LevelSetMiss> {
+        self.level_set(set)?
+            .lightmap_resources
+            .stream_past_device_limit()
+            .ok_or(LevelSetMiss::NotStreaming(set))
+    }
+
     fn streamed_lightmap(
         &mut self,
         set: LevelSetId,

@@ -126,6 +126,7 @@ export const referenceRocketEntity = defineEntity({
       viewmodel: ROCKET_LAUNCHER_MODEL,
       placement: rocketLauncherPlacement,
       muzzleOffset: [0.0, -0.05, -0.834],
+      clips: { body: { reload: { state: "rifle_reload" } } },
       resource: {
         kind: "ammo",
         type: "rockets",

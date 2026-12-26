@@ -47,6 +47,7 @@ use owner_source::{WeaponSlotProjection, owner_private_source_value, shared_sour
 use owner_source::{descriptor_ammo_for_pawn, descriptor_weapon_cooldown_for_pawn};
 use resource_projection::{ResourceSlotProjection, record_resource_sample};
 use sparse_overlay::{RefusedOverlayBaseline, SparseOverlayReplication, accept_overlay_record};
+pub(crate) use timed_slot_targets::HOLD_CAP_TICKS;
 
 /// Version prefix folded into the schema fingerprint. Bump when the canonical byte
 /// stream's *shape* changes (a new field, a reordered tag) so an old client's

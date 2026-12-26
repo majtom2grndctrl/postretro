@@ -27,6 +27,7 @@ pub(super) fn register_entitytypecomponents(registry: &mut PrimitiveRegistry) {
         .field("inventory?", "Option<InventoryDescriptor>", "Pawn-owned ordered wieldable loadout. Input cursor and dwell state are never stored here.")
         .field("weapon?", "Option<WeaponDescriptor>", "Weapon tuning preset. Weapon archetypes are instantiated as wieldable entities when named by `components.inventory.loadout`.")
         .field("weaponSpeed?", "Option<WeaponSpeedDescriptor>", "How fast this player or NPC switches and reloads whatever weapon it wields. Valid only beside `movement` or `behavior`; omit for the weapon's authored durations.")
+        .field("arms?", "Option<ArmsDescriptor>", "First-person arms this player shows while the weapon in hand has a grip socket. Valid only beside `movement`.")
         .field("touchable?", "Option<TouchableDescriptor>", "Host-authoritative touch interaction tuning. Its presence makes a descriptor directly map-placeable and permits its weapon component to attach to that world instance.")
         .field("mesh?", "Option<MeshDescriptor>", "Mesh preset: model handle plus an optional per-state animation map. A descriptor carrying this is directly map-placeable by canonicalName.")
         .field("health?", "Option<HealthDescriptor>", "Hit points plus an optional hitscan hitbox. A descriptor carrying this is directly map-placeable by canonicalName.")
@@ -63,7 +64,7 @@ pub(super) fn register_weaponspeeddescriptor(registry: &mut PrimitiveRegistry) {
     registry
         .register_type("WeaponSpeedDescriptor")
         .doc("Multipliers on a wielder's weapon timings, authored on the player or NPC and applied to every weapon it holds. A duration is the weapon's authored one divided by the multiplier, so 1.25 is 25% faster. Each entry is a literal in [0.1, 10] or a Number expression over global store values, the entity's own per-entity state and, on the player entity only, its seat's per-owner store values; results clamp into that range. An omitted entry is 1.")
-        .field("switch?", "NumberValue", "Weapon switch speed: scales the weapon's `lowerMs` and `raiseMs` alike. Defaults to 1.")
+        .field("switch?", "NumberValue", "Weapon switch speed: scales the weapon's `lowerMs` and `raiseMs` alike, and the clip of an NPC's `wield` activity when that clip times the swap. Defaults to 1.")
         .field("reload?", "NumberValue", "Reload speed: scales the weapon's `reloadMs`. Defaults to 1. An NPC never reloads, so authoring it beside `behavior` without `movement` warns once per load.")
         .finish();
 }

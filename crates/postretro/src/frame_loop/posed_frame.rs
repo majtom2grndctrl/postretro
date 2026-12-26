@@ -25,6 +25,7 @@ pub(super) fn run(
 ) -> PosedFrame {
     let FrameTimes {
         frame_dt,
+        tick_dt,
         alpha,
         frame_anim_time,
         ..
@@ -50,6 +51,7 @@ pub(super) fn run(
     // No-op for single-player and the host.
     app.net_sample_remote_interpolation(frame_dt, frame_anim_time, alpha);
     app.release_observer_weapon_cues();
+    app.present_body_weapons(alpha, tick_dt);
     app.update_repointed_weapon_attachments(script_ctx, &outcome.repointed_pawns);
     // Connected clients skip the authoritative `simulate_tick`, so
     // generate renderer-facing pose inputs here from the freshly
@@ -74,6 +76,9 @@ pub(super) fn run(
     if app.is_connected_client() {
         app.spawn_observer_impact_bursts(&mut script_ctx.registry.borrow_mut());
     }
+
+    // After the frame's ticks, and ahead of its sounds and the motion layer.
+    app.present_weapon_view(times.weapon_clock());
 
     PosedFrame {
         presented_aim,

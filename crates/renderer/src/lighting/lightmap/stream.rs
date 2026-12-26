@@ -554,16 +554,24 @@ impl LightmapStreamState {
     /// live layers after a given-up growth defers the same way, and its
     /// give-up was logged instead.
     fn warn_device_limit_once(&mut self) {
-        let limited = PerPool::from_fn(|kind| {
-            self.model.plan().pools[kind].device_limited && !self.model.growth_abandoned(kind)
-        });
         for kind in PoolKind::ALL {
-            if !limited[kind] || self.device_limit_warned[kind] {
+            let limited =
+                self.model.plan().pools[kind].device_limited && !self.model.growth_abandoned(kind);
+            if !limited || self.device_limit_warned[kind] {
                 continue;
             }
             self.device_limit_warned[kind] = true;
             self.log_device_limit(kind);
         }
+    }
+
+    /// Whether a pool can grow no further on this device while blocks wait
+    /// for it: at the array-layer limit, or its growth given up. The gate
+    /// says so between plans, when the last plan's own flag may not.
+    pub(super) fn past_device_limit(&self) -> bool {
+        PoolKind::ALL.into_iter().any(|kind| {
+            self.model.gated_at_device_limit(kind) || self.model.plan().pools[kind].device_limited
+        })
     }
 
     fn log_device_limit(&self, kind: PoolKind) {

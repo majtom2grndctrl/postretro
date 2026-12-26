@@ -36,7 +36,7 @@ impl Fixture {
         self.retired_pawn_network = Some(self.pawn_network());
         self.server.set_level_parity(None);
         if unload {
-            self.reset_host_level_through_endpoint();
+            self.reset_host_level_through_endpoint(&mut Default::default());
         }
         self.idle(next, 70);
         assert!(

@@ -55,7 +55,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use postretro_net::wire::{
     AckMessage, BaselineRefreshRequest, COMPONENT_KIND_PLAYER_MOVEMENT_STATE, ClientMessage,
     ComponentPayload, EntityRecord, NetworkId, SnapshotMessage, WireGroundRef,
-    WireKinematicMoverState, WirePlayerMovementState,
+    WireKinematicMoverState, WireMeshAnimationState, WirePlayerMovementState,
 };
 
 use postretro_entities::components::brain::TravelVariant;
@@ -84,6 +84,7 @@ pub(crate) mod attachments;
 mod bindings;
 mod emergence;
 mod enemy_presentation;
+mod enemy_rate_scale;
 #[cfg(test)]
 mod ghost_link_tests;
 mod ghost_links;
@@ -98,6 +99,7 @@ mod mover_history;
 mod near_bodies;
 #[cfg(test)]
 mod near_bodies_tests;
+mod pawn_weapons;
 mod presentation_gate;
 #[cfg(test)]
 mod presentation_tests;
@@ -474,6 +476,9 @@ pub struct ClientReplication {
     /// is presentation state only: it detects shared-visible equip changes without
     /// deriving a weapon from owner-private data or mutating gameplay components.
     active_weapon_archetypes: HashMap<NetworkId, Option<String>>,
+    /// Every pawn's weapon and what it does, held until the tick the pawn is drawn
+    /// at reaches each change ([`Self::present_pawn_weapons`]).
+    pawn_weapons: pawn_weapons::PawnWeapons,
     /// Authoritative identities, including explicit absence for NPCs without an
     /// `equipment` block.
     npc_equipment: HashMap<NetworkId, Option<postretro_net::wire::WireNpcEquipment>>,
@@ -652,7 +657,7 @@ pub(crate) struct LocalReconcileInput {
 /// changes can also request an update.
 /// The local predicted pawn is excluded: it has its own `armed_local_pawn`
 /// movement-path materialization.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RemoteEntityMaterialize {
     /// Host-assigned identity for the mapped remote entity. The descriptor-aware
     /// receive glue uses this to cache its immutable locomotion reference data.
@@ -667,7 +672,7 @@ pub(crate) struct RemoteEntityMaterialize {
     /// Optional current mesh-animation state carried by the spawn baseline. It is
     /// applied after descriptor mesh materialization so a client joining an already
     /// active enemy does not miss the initial non-default animation state.
-    pub(crate) initial_animation_state: Option<String>,
+    pub(crate) initial_animation_state: Option<WireMeshAnimationState>,
     /// A changed shared-visible active-weapon archetype, including an initial
     /// unarmed `None`, requires the descriptor-aware caller to recompose the
     /// pawn's weapon-mount attachments after it materializes the mesh.
@@ -863,6 +868,7 @@ impl ClientReplication {
         self.reverse_map.clear();
         self.baselines.clear();
         self.active_weapon_archetypes.clear();
+        self.pawn_weapons.clear();
         self.npc_equipment.clear();
         self.remote_entity_classes.clear();
         self.projectile_presentations.clear();
@@ -930,6 +936,7 @@ impl ClientReplication {
         self.reverse_map.clear();
         self.baselines.clear();
         self.active_weapon_archetypes.clear();
+        self.pawn_weapons.clear();
         self.npc_equipment.clear();
         self.remote_entity_classes.clear();
         self.projectile_presentations.clear();
@@ -1494,6 +1501,7 @@ impl ClientReplication {
         if self.latest_sequence == Some(snapshot.sequence) {
             return ApplyOutcome::default();
         }
+        let last_accepted = self.acked_server_tick;
         let accepted_newest_snapshot = self
             .latest_sequence
             .is_none_or(|latest| snapshot.sequence > latest);
@@ -1549,6 +1557,7 @@ impl ClientReplication {
                     presentation_binding,
                     rays_pass,
                     takes_up_space,
+                    weapon_action: _,
                 } => {
                     let nid = NetworkId(*network_id);
                     if self.bindings.is_presentation_rejected(nid) {
@@ -1619,6 +1628,8 @@ impl ClientReplication {
                             components,
                             &mut outcome,
                         );
+                        self.pawn_weapons
+                            .observe(record, snapshot.server_tick, last_accepted);
                         self.maybe_surface_npc_equipment(
                             NetworkId(*network_id),
                             snapshot.server_tick,
@@ -1646,6 +1657,8 @@ impl ClientReplication {
                             *local_player,
                             assist_facts.as_ref(),
                         );
+                    } else {
+                        self.pawn_weapons.miss(nid, last_accepted);
                     }
                 }
                 EntityRecord::Delta {
@@ -1663,6 +1676,7 @@ impl ClientReplication {
                     presentation_binding,
                     rays_pass,
                     takes_up_space,
+                    weapon_action: _,
                 } => {
                     let nid = NetworkId(*network_id);
                     if self.bindings.is_presentation_rejected(nid) {
@@ -1720,6 +1734,7 @@ impl ClientReplication {
                         &mut outcome,
                     );
                     if disposition == DeltaApply::Rejected {
+                        self.pawn_weapons.miss(nid, last_accepted);
                         continue;
                     }
                     if disposition == DeltaApply::Applied {
@@ -1749,6 +1764,8 @@ impl ClientReplication {
                         components,
                         &mut outcome,
                     );
+                    self.pawn_weapons
+                        .observe(record, snapshot.server_tick, last_accepted);
                     self.maybe_surface_npc_equipment(
                         nid,
                         snapshot.server_tick,
@@ -2190,13 +2207,13 @@ impl ClientReplication {
                 .local_weapon_attachments
                 .iter()
                 .any(|update| update.entity_id == entity_id)
-            && let Some(cached_weapon) = self.active_weapon_archetypes.get(&network_id)
+            && let Some(drawn_weapon) = self.pawn_weapons.drawn(network_id)
         {
             outcome
                 .local_weapon_attachments
                 .push(LocalWeaponAttachmentUpdate {
                     entity_id,
-                    active_weapon_archetype: cached_weapon.clone(),
+                    active_weapon_archetype: drawn_weapon,
                 });
         }
         // Mark the mapped entity as the local player pawn so camera follow, the
@@ -2355,6 +2372,7 @@ impl ClientReplication {
             .heading_yaws
             .remove(&network_id);
         self.active_weapon_archetypes.remove(&network_id);
+        self.pawn_weapons.forget(network_id);
         self.npc_equipment.remove(&network_id);
         self.remote_entity_classes.remove(&network_id);
         self.drop_projectile_presentation(network_id);
@@ -2378,6 +2396,7 @@ impl ClientReplication {
                 self.bindings.forget_presentation_identity(network_id);
                 self.remote_presentation_complete.remove(&network_id);
                 self.active_weapon_archetypes.remove(&network_id);
+                self.pawn_weapons.forget(network_id);
                 self.npc_equipment.remove(&network_id);
             }
         }
@@ -2389,6 +2408,7 @@ impl ClientReplication {
             self.bindings.forget_presentation_identity(previous_network);
             self.remote_presentation_complete.remove(&previous_network);
             self.active_weapon_archetypes.remove(&previous_network);
+            self.pawn_weapons.forget(previous_network);
             self.npc_equipment.remove(&previous_network);
             self.remote_entity_classes.remove(&previous_network);
             self.drop_projectile_presentation(previous_network);
@@ -2402,6 +2422,7 @@ impl ClientReplication {
         let entity_id = self.map.remove(&network_id)?;
         self.reverse_map.remove(&entity_id);
         self.active_weapon_archetypes.remove(&network_id);
+        self.pawn_weapons.forget(network_id);
         self.npc_equipment.remove(&network_id);
         self.remote_entity_classes.remove(&network_id);
         self.drop_projectile_presentation(network_id);
@@ -2681,7 +2702,7 @@ impl ClientReplication {
                     // A host enemy's state waits for the render tick, as a
                     // remote avatar's does; any other mesh applies now.
                     let switched = queued_as_avatar
-                        || self.queue_enemy_state(network_id, server_tick, &wire.current_state)
+                        || self.queue_enemy_state(network_id, server_tick, wire)
                         || apply_mesh_animation_state(registry, id, &wire.current_state, true);
                     if !switched {
                         log::trace!(
@@ -3009,9 +3030,9 @@ fn unknown_ground_mover_id(
     None
 }
 
-fn first_mesh_animation_state(components: &[ComponentPayload]) -> Option<String> {
+fn first_mesh_animation_state(components: &[ComponentPayload]) -> Option<WireMeshAnimationState> {
     components.iter().find_map(|payload| match payload {
-        ComponentPayload::MeshAnimationState(wire) => Some(wire.current_state.clone()),
+        ComponentPayload::MeshAnimationState(wire) => Some(wire.clone()),
         _ => None,
     })
 }
@@ -3160,6 +3181,7 @@ mod tests {
     fn mesh_animation_payload(state: &str) -> ComponentPayload {
         ComponentPayload::MeshAnimationState(WireMeshAnimationState {
             current_state: state.to_string(),
+            rate_scale: 1.0,
         })
     }
 
@@ -3328,6 +3350,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components,
         }
     }
@@ -3354,6 +3377,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components,
         }
     }
@@ -4467,6 +4491,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![
                 transform_payload(x),
                 movement_payload_with_velocity_and_pitch([12.0, 0.0, 4.0], aim_pitch),
@@ -7314,6 +7339,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components,
         }
     }
@@ -7339,6 +7365,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components,
         }
     }
@@ -7572,6 +7599,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components,
         }
     }
@@ -7597,6 +7625,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components,
         }
     }
@@ -7679,7 +7708,10 @@ mod tests {
                 network_id: NetworkId(7),
                 entity_id: id,
                 entity_class: "decraniated_mob".to_string(),
-                initial_animation_state: Some("attack".to_string()),
+                initial_animation_state: Some(WireMeshAnimationState {
+                    current_state: "attack".to_string(),
+                    rate_scale: 1.0,
+                }),
                 active_weapon_archetype: None,
                 weapon_attachment_changed: false,
                 npc_equipment: None,
@@ -7797,19 +7829,18 @@ mod tests {
         };
         *active_weapon_archetype = None;
         let unequipped = client.apply_snapshot(&mut registry, &snapshot(1, 11, vec![remote_delta]));
+        assert!(
+            unequipped
+                .remote_entities
+                .iter()
+                .all(|remote| remote.active_weapon_archetype.is_some()),
+            "a later remote change waits for the tick drawn: {:?}",
+            unequipped.remote_entities
+        );
         assert_eq!(
-            unequipped.remote_entities,
-            vec![RemoteEntityMaterialize {
-                network_id: NetworkId(7),
-                entity_id: remote_id,
-                entity_class: "player".to_string(),
-                initial_animation_state: None,
-                active_weapon_archetype: None,
-                weapon_attachment_changed: true,
-                npc_equipment: None,
-                npc_equipment_changed: false,
-            }],
-            "a change to None explicitly clears the remote hand attachment"
+            client.active_weapon_archetypes.get(&NetworkId(7)),
+            Some(&None),
+            "what the snapshot said is known on receipt"
         );
 
         let mut local_baseline =
@@ -8253,7 +8284,10 @@ mod tests {
                 network_id: NetworkId(7),
                 entity_id: id,
                 entity_class: "decraniated_mob".to_string(),
-                initial_animation_state: Some("attack".to_string()),
+                initial_animation_state: Some(WireMeshAnimationState {
+                    current_state: "attack".to_string(),
+                    rate_scale: 1.0,
+                }),
                 active_weapon_archetype: None,
                 weapon_attachment_changed: false,
                 npc_equipment: None,

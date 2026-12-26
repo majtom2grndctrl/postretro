@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result, anyhow};
 use glam::{Mat4, Vec3};
+use postretro_model::fade_store::FadePoseStore;
 
 use crate::probe_streaming::tables::PerClass;
 use crate::render::{
@@ -28,6 +29,7 @@ use super::lightmap::{
 use super::model_glow::resolve_capture_glows;
 use super::planar::{CapturePlanar, CapturePlanarReport};
 use super::probes::{CaptureProbeResidency, preload_capture_probes};
+use super::publish::note_software_adapter;
 use super::receivers::{
     CaptureCullViews, capture_mesh_models, collect_capture_receiver_draws_with_mirror,
     spawn_capture_receiver_registry,
@@ -84,6 +86,8 @@ pub(super) struct PreparedCapture {
     visible_render: VisibleRenderPreparation,
     /// The planar mirror at the scene's tier; inert below very high.
     planar: CapturePlanar,
+    /// The poses the collected receivers' interrupted fades blend out of.
+    fades: FadePoseStore,
     view_proj: Mat4,
     eye: Vec3,
     forced_promotion_weights: Vec<CapturePromotionPin>,
@@ -159,6 +163,7 @@ impl PreparedCapture {
         let [width, height] = scene.resolution;
         let mut renderer = Renderer::new_offscreen(width, height)
             .context("failed to initialize offscreen frame capture renderer")?;
+        note_software_adapter(renderer.capture_adapter_identity());
         crate::telemetry::settle_gpu_timing(renderer.gpu_timing_support());
         renderer.set_force_full_resident_sh_compose(scene.force_full_resident_sh_compose);
         if let Some(mask) = scene.light_term_mask() {
@@ -318,6 +323,7 @@ impl PreparedCapture {
         }
         let mut ghost_collector = GhostRenderCollector::new();
         let mut mover_ghost_collector = MoverGhostRenderCollector::new();
+        let mut fades = FadePoseStore::default();
         let glows = resolve_capture_glows(&mut registry, scene.model_glow.as_ref(), &|model| {
             renderer.skinned_model_glow_source(model)
         })?;
@@ -335,6 +341,7 @@ impl PreparedCapture {
             &mut ghost_links,
             &mut ghost_collector,
             &mut mover_ghost_collector,
+            &mut fades,
             &glows,
         );
         renderer.set_kinematic_mover_draws(
@@ -381,6 +388,7 @@ impl PreparedCapture {
             sh_streaming,
             visible_render,
             planar,
+            fades,
             view_proj,
             eye,
             forced_promotion_weights,
@@ -424,6 +432,7 @@ impl PreparedCapture {
                 visible: &self.visible_render,
                 planar: self.planar.render(),
                 mover_sample_regions: &self.mover_sample_regions,
+                fades: &self.fades,
                 view_proj: self.view_proj,
                 eye: self.eye,
             },
@@ -441,6 +450,11 @@ impl PreparedCapture {
     /// as its completed warmup/sample sequence. Ordinary capture remains at 0.
     pub(super) fn capture_measurement_output_frame(&mut self) -> Result<Vec<u8>> {
         self.capture_frame_at(self.measurement_animation.time_seconds())
+    }
+
+    /// What drew the capture.
+    pub(super) fn renderer(&self) -> &Renderer {
+        &self.renderer
     }
 
     /// The prepared renderer, for a test's live changes between frames.
@@ -484,8 +498,8 @@ impl PreparedCapture {
         self.renderer.reset_capture_measurement_timing();
     }
 
-    pub(super) fn measurement_adapter_identity(&self) -> CaptureAdapterIdentity {
-        self.renderer.capture_measurement_adapter_identity().clone()
+    pub(super) fn adapter(&self) -> &CaptureAdapterIdentity {
+        self.renderer.capture_adapter_identity()
     }
 
     pub(super) fn measurement_timing_state(&self) -> CaptureGpuTimingState {

@@ -1,7 +1,7 @@
 //! Foundation owns transient, VM-free inputs for CPU-side skeletal pose modifiers.
 //! See: context/lib/rendering_pipeline.md §9.
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 
 /// Maximum number of foot probes carried per pose evaluation.
 ///
@@ -34,6 +34,16 @@ pub struct FootProbe {
     pub hit: bool,
 }
 
+/// Where one hand's palm is asked to be, in **model space** like [`FootProbe`].
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct HandTarget {
+    pub position: Vec3,
+    pub rotation: Quat,
+    /// How far the arm goes from its sampled pose to the target, `0..=1`. At `0`
+    /// the other fields are unused.
+    pub weight: f32,
+}
+
 /// Game-logic-authored inputs consumed while sampling a model pose.
 ///
 /// All angles are radians. This is transient per-frame data rather than authored
@@ -50,6 +60,8 @@ pub struct PoseInputs {
     pub feet: [FootProbe; MAX_FEET],
     /// Number of populated entries in `feet`.
     pub foot_count: u8,
+    /// Left hand, then right. Only the first-person arms are given any.
+    pub hands: [HandTarget; 2],
 }
 
 #[cfg(test)]

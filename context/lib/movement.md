@@ -42,7 +42,7 @@ A real constraint solver may eventually earn a *scoped, opt-in* place (e.g. a de
 
 **Viewmodel motion.** A render-rate layer beside view feel moves the first-person weapon with weapon state, look, shots and landings, and writes nothing back. Its state lives engine-side. Only the local pawn drives it, with or without a `viewFeel` block.
 
-- **Two kinds.** Weapon actions (lower, raise, reload dip) show what the weapon is doing and always play in full. View-feel channels (look lag, fire kick, landing kick, idle drift) follow the view-feel scale and reduce motion (`player_options.md` §5).
+- **Two kinds.** Weapon actions (lower, raise, reload dip) show what the weapon is doing and always play in full. A weapon's authored clip replaces its action's motion (`entity_model.md` §Components, Weapon clips). View-feel channels (look lag, fire kick, landing kick, idle drift) follow the view-feel scale and reduce motion (`player_options.md` §5).
 - **Lockouts show.** The weapon lowers and raises on a switch, and lowers while a vault blocks fire (§4, Firing). Both durations default non-zero, so an unauthored switch shows; an authored 0 is instant. The engine supplies a fallback lowered pose; view-feel channels have none, because view feel is opt-in.
 - **Profile.** `viewmodelMotion` on a weapon over `defaultViewmodelMotion` on the mod over the engine, resolved per group; `false` turns a group off.
 - **Timing.** Motion runs over the duration the transition began with, never the authored one, so a change mid-switch moves nothing.

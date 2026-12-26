@@ -271,16 +271,24 @@ fn is_directly_map_placeable(descriptor: &EntityTypeDescriptor) -> bool {
         || descriptor.touchable.is_some()
 }
 
-/// Collect every movement descriptor's holder and attachment models. A listen
-/// host may select any such descriptor for an accepted net-slot pawn, while a
-/// connected client receives those pawns through snapshots. Neither path may
-/// upload models during gameplay, so install preloads the full descriptor set.
+/// Collect every movement descriptor's holder and attachment models, then its
+/// first-person arms, which no entity's mesh names. A listen host may select any
+/// such descriptor for an accepted net-slot pawn, while a connected client
+/// receives those pawns through snapshots. Neither path may upload models during
+/// gameplay, so install preloads the full descriptor set.
 pub fn movement_descriptor_mesh_models(descriptors: &[EntityTypeDescriptor]) -> Vec<String> {
-    distinct_descriptor_mesh_models(
+    let players = || {
         descriptors
             .iter()
-            .filter(|descriptor| descriptor.movement.is_some()),
-    )
+            .filter(|descriptor| descriptor.movement.is_some())
+    };
+    let mut models = distinct_descriptor_mesh_models(players());
+    for arms in players().filter_map(|descriptor| descriptor.arms.as_ref()) {
+        if !models.contains(&arms.model) {
+            models.push(arms.model.clone());
+        }
+    }
+    models
 }
 
 /// The models a descriptor's mesh draws: its holder model, then its
@@ -917,6 +925,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -1148,6 +1157,7 @@ mod tests {
             }),
             behavior: None,
             equipment: None,
+            arms: None,
         }];
         let placements = vec![placement("target_dummy", &[])];
         let handled = apply_data_archetype_dispatch(
@@ -1601,6 +1611,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
         let placements = vec![placement(
             "campfire",
@@ -1653,6 +1664,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
         let placements = vec![placement("campfire", &[("velocity", "9.0 9.0 9.0")])];
         apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
@@ -1702,6 +1714,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
         let placements = vec![placement("campfire", &[("initial_rate", "20.5")])];
         apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
@@ -1748,6 +1761,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
         let placements = vec![placement("burstfire", &[("initial_burst", "24")])];
         apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
@@ -1796,6 +1810,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
         let placements = vec![placement(
             "smolder",
@@ -1854,6 +1869,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
 
         let placements = vec![placement("billboard_emitter", &[])];
@@ -1929,6 +1945,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
         let placements = vec![placement("ghost", &[]), placement("ghost", &[])];
         let handled = apply_data_archetype_dispatch(
@@ -2048,6 +2065,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -2089,6 +2107,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                clips: None,
                 glow: None,
                 muzzle_offset: None,
                 resource: None,
@@ -2106,6 +2125,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -2147,6 +2167,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -2284,6 +2305,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -2913,6 +2935,33 @@ mod tests {
                 "models/smg/model.gltf".to_string(),
             ],
             "only movement descriptors contribute and attachments retain deterministic socket order"
+        );
+    }
+
+    #[test]
+    fn movement_descriptor_mesh_models_preloads_each_arms_model_once() {
+        use postretro_entities::data_descriptors::ArmsDescriptor;
+
+        let arms = |model: &str| {
+            Some(ArmsDescriptor {
+                model: model.to_string(),
+                placement: Default::default(),
+            })
+        };
+        // No mesh: its arms still draw in its own view.
+        let mut bodiless = player_with_movement("bodiless");
+        bodiless.arms = arms("models/exo_red/arms.gltf");
+        let mut avatar = player_with_movement("avatar");
+        avatar.mesh = mesh_descriptor("avatar", false).mesh;
+        avatar.mesh.as_mut().unwrap().model = "models/exo_red/model.gltf".to_string();
+        avatar.arms = arms("models/exo_red/arms.gltf");
+
+        assert_eq!(
+            movement_descriptor_mesh_models(&[bodiless, avatar]),
+            vec![
+                "models/exo_red/model.gltf".to_string(),
+                "models/exo_red/arms.gltf".to_string(),
+            ],
         );
     }
 

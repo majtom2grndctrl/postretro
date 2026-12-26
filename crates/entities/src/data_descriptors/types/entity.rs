@@ -9,7 +9,7 @@ use crate::components::billboard_emitter::BillboardEmitterComponent;
 use crate::components::brain::TravelVariant;
 use crate::components::mesh::{AnimationState, InterruptPolicy, RATE_MAX};
 use crate::data_descriptors::{
-    BehaviorGraphDescriptor, DescriptorError, GlowDescriptor, HealthDescriptor,
+    ArmsDescriptor, BehaviorGraphDescriptor, DescriptorError, GlowDescriptor, HealthDescriptor,
     NpcMovementDescriptor, PlayerMovementDescriptor, SharedMovementParams, TouchableDescriptor,
     WeaponDescriptor, WeaponSpeedDescriptor,
 };
@@ -461,6 +461,9 @@ pub struct EntityTypeDescriptor {
     /// `None` carries the attacks' weapons instead; `Some` is never empty, and
     /// a placement's `equipment` key may name a set in place of the draw.
     pub equipment: Option<Vec<super::equipment::EquipmentEntryDescriptor>>,
+    /// The first-person arms this player shows. Only a descriptor with
+    /// `movement` may declare them.
+    pub arms: Option<ArmsDescriptor>,
 }
 
 /// How load errors locate a descriptor: its canonical name, or a stand-in for
@@ -484,19 +487,28 @@ impl EntityTypeDescriptor {
 
     /// The cross-component checks both entity readers run once each has
     /// parsed its own block: [`Self::validate_wieldable_weapons`], then
-    /// `weaponSpeed` sits only on a player or an NPC, which can wield, then a
-    /// stance release that repeats (`passes`) plays a looping state, in its
-    /// own state and every travel variant the mesh declares. A client replays
-    /// each pass from the replicated state name alone, which a one-shot cannot
-    /// do. A state the mesh does not declare is left to spawn validation's
-    /// warning. Equipment sets get their mount and socket rules in the
-    /// mod-wide pass, which needs every descriptor.
+    /// `weaponSpeed` sits only on a player or an NPC, which can wield, `arms`
+    /// only on a player, whose first-person view draws them, then a stance
+    /// release that repeats (`passes`) plays a looping state, in its own state
+    /// and every travel variant the mesh declares. A client replays each pass
+    /// from the replicated state name alone, which a one-shot cannot do. A
+    /// state the mesh does not declare is left to spawn validation's warning.
+    /// Equipment sets get their mount and socket rules in the mod-wide pass,
+    /// which needs every descriptor.
     pub fn validate_across_components(&self) -> Result<(), DescriptorError> {
         self.validate_wieldable_weapons()?;
         if self.weapon_speed.is_some() && self.movement.is_none() && self.behavior.is_none() {
             return Err(DescriptorError::InvalidShape {
                 reason: format!(
                     "{}: `components.weaponSpeed` belongs on the wielder, a descriptor with `movement` or `behavior`",
+                    descriptor_label(self.canonical_name.as_deref())
+                ),
+            });
+        }
+        if self.arms.is_some() && self.movement.is_none() {
+            return Err(DescriptorError::InvalidShape {
+                reason: format!(
+                    "{}: `components.arms` belongs on a player, a descriptor with `movement` and no `behavior`",
                     descriptor_label(self.canonical_name.as_deref())
                 ),
             });

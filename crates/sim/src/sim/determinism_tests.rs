@@ -1562,6 +1562,7 @@ fn spawn_weapon(registry: &mut EntityRegistry) -> EntityId {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                clips: None,
                 glow: None,
                 muzzle_offset: None,
                 resource: None,
@@ -2209,6 +2210,8 @@ fn reference_enemy_walking_hit_zones() -> Option<(String, usize, HitZoneStore)> 
             derived_bound: None,
             legs: model.legs,
             pose_stack: Arc::new(model.pose_stack),
+            action_mask: Default::default(),
+            skinned: true,
         },
     );
     Some((model_key, walking_index, store))
@@ -2514,6 +2517,8 @@ fn hit_zone_store_with_clip_travel_speeds(
             derived_bound: None,
             legs: Vec::new(),
             pose_stack: Arc::new(postretro_model::pose_modifier::PoseModifierStack::default()),
+            action_mask: Default::default(),
+            skinned: true,
         },
     );
     store
@@ -2896,6 +2901,8 @@ fn spawner_path_first_rate_pass_uses_derived_clip_calibration_before_index_resol
             derived_bound: None,
             legs: Vec::new(),
             pose_stack: Arc::new(postretro_model::pose_modifier::PoseModifierStack::default()),
+            action_mask: Default::default(),
+            skinned: true,
         },
     );
 
@@ -3323,6 +3330,8 @@ fn leg_model() -> crate::scripting_systems::hit_zones::ModelHitZones {
         pose_stack: std::sync::Arc::new(
             postretro_model::pose_modifier::PoseModifierStack::default(),
         ),
+        action_mask: Default::default(),
+        skinned: true,
     }
 }
 

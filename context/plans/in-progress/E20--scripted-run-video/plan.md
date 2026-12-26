@@ -107,9 +107,43 @@ Task 1 is the brief's named first slice, with nothing added. Tasks 1–4 are the
 | 5 | Between-ticks prototype on particles and one animated fog volume. Pick the method and record its cost | integrating executor | 3 | done: `slow_frames_move_and_leave_the_ticks_as_they_were`; the scratch copy. The engine half of tasks 6 and 7 came with it, still to be proven there |
 | 6 | `slow`, and everything that has a pose: entities, clips, movers and doors, rockets and removals, eye, viewmodel, cuts. Rows 1, 6, 11, 12, 14, 17–21, 29's slow rules, 33 | integrating executor; worker for fixtures | 4, 5 | done: `scripted_run_video_{rocket,poses,cuts}` (7 tests) on a new map, `scripted-run-slow`; slow halves in `scripted_run_video{,_frames,_camera}`; row 21 is `a_sprite_projectile_its_light_and_its_ghost_hold_the_tick_pose_at_any_alpha`. All 19 `scripted_*` binaries pass |
 | 7 | Slow motion of light and history: lights, fog, glow, ghosts, fades, pose cache, mirror, streaming. Rows 3–4, 10, 13, 15, 16, 22 | integrating executor; renderer worker | 6 | done: `scripted_run_video_{history,light}` (4 tests) on two new maps, `scripted-run-history` and `scripted-run-trigger`; `clocks_tests.rs`; slow halves in `scripted_run_video_frames` and `scripted_run_residency`. Nine deliberate breaks of the engine each fail a test. All 21 `scripted_*` binaries pass |
-| 8 | Bundle and docs: `sdk-check` video step, `docs/agent-runs.md`, fixture README, `docs/changelog.md` (0.4.0 shipped the old aim, so it needs an upgrade step). Rows 34, 35 | worker | 7 |  done: `documented_video_runspec_runs`, both runspecs at 1280x720; `sdk-check` passes in 14 min with its new step 6, sheet without ffmpeg and MP4 with it |
-| 9 | Evidence for rows 37–39 | integrating executor | 8 | |
+| 8 | Bundle and docs: `sdk-check` video step, `docs/agent-runs.md`, fixture README, `docs/changelog.md` (0.4.0 shipped the old aim, so it needs an upgrade step). Rows 34, 35 | worker | 7 | done: `documented_video_runspec_runs`, both runspecs at 1280x720; `sdk-check` passes in 14 min with its new step 6, sheet without ffmpeg and MP4 with it |
+| 9 | Evidence for rows 37–39 | integrating executor | 8 | done: *Evidence* below. The owner's viewing and the owner's figures are outstanding |
 
 Highest-risk points, in order: byte-equal tick frames in task 7, the copied state in task 5, and the moved fuses in task 2, which touch most of the stills suite.
 
 Merge risk: `in-progress/living-sky` and `ready/E16--particle-effects` both reach the presentation step, and `ready/movement--eye-easing` changes the pawn eye that aim and camera read. Main merges in after task 4 and again before the review.
+
+## Evidence
+
+### Row 37: takes to watch
+`takes/rocket-normal.json`, `takes/rocket-slow.json` (4x from tick 88 to 136) and `takes/rocket-fly.json` (4x, a camera beside the rocket's path), on `campaign-test`. The rocket leaves at tick 90, hits at 114, and its light is gone at 135. From the workspace root, with the level baked and the model textures of `sci_fi_weapon`, `rocket` and `exo_red` baked:
+
+```bash
+cargo run --profile profiling -p postretro-engine --features capture,observability -- --headless context/plans/in-progress/E20--scripted-run-video/takes/rocket-slow.json
+```
+
+Each writes an MP4 and a sheet to `target/captures/`. The container's takes went to the owner on 2026-12-26.
+
+### Row 38: a sheet read by an agent that did not script it
+A fresh agent got the sheet of `rocket-slow` and nothing else. Its answers, against the run:
+
+| Moment | Between the tiles | The run |
+|---|---|---|
+| Launch | 90 1/4 and 93 1/4 | 90 |
+| Hit | 111 3/4 and 114 3/4 | 114 |
+| Light gone | 133 1/4 and 138 | 135 |
+
+It also said that it could not see the rocket or what it hit: from behind, smoke hides both. The sheet of `rocket-fly` shows the rocket, its trail and the hit.
+
+### Row 39: what a take costs
+`tools/measure_scripted_run_video.py`, ten seconds at 1280x720 on `campaign-test`, settled residency, 601 frames:
+
+| Machine | Take | Wall time | Drawing | Readback | Waiting for ffmpeg | Peak memory | Files |
+|---|---|---|---|---|---|---|---|
+| Container: 4 cores, software driver, debug build | MP4 and sheet | 190 s | 176 s | 0.8 s | 0.0 s | 2.4 GiB | 1.7 MiB, 2.1 MiB |
+| | sheet alone | 186 s | 173 s | 0.9 s | 0.0 s | 2.4 GiB | 2.1 MiB |
+| macOS | | outstanding | | | | | |
+| Windows | | outstanding | | | | | |
+
+The rest of the wall time, 13 s, is mostly loading. A software driver draws so slowly that its shares say nothing about a GPU's. Its memory includes what a GPU would hold itself.

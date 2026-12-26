@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §7.8
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use anyhow::{Context, Result};
 
@@ -109,7 +110,15 @@ impl VideoTake {
             sheet.page.show(frame.label(), &rgba);
         }
         match &mut self.movie {
-            Some(movie) => movie.encoder.send(rgba).with_context(|| movie.failure()),
+            Some(movie) => {
+                let begun = Instant::now();
+                movie.encoder.send(rgba).with_context(|| movie.failure())?;
+                log::trace!(
+                    "[Capture] waited for the encoder for {:.3} ms",
+                    begun.elapsed().as_secs_f64() * 1000.0
+                );
+                Ok(())
+            }
             None => Ok(()),
         }
     }

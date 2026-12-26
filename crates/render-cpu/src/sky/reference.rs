@@ -8,6 +8,7 @@ use glam::{Mat2, UVec2, Vec2, Vec3, Vec3Swizzles, Vec4Swizzles};
 use postretro_level_format::sky::{SkyHelperRule, SkyImageFormat};
 
 use super::description::{LevelSky, Transition};
+use super::drawn::DrawnControls;
 use super::frame::{
     BLINK, CUT, FADE, GOES_ROUND, HelperRecord, LayerRecord, PLAIN_GLOW, SOFT, STREAK, STREAK_LIVE,
     STUTTER, SkyFrame, SkyView,
@@ -81,11 +82,11 @@ pub fn colour_in_direction(
             controls[usize::from(control)] = 0.0;
         }
     }
+    let controls = DrawnControls::standing_at(controls);
     let view = SkyView {
         eye: plan.sky.anchor.into(),
         seconds: 0.0,
         controls: &controls,
-        plays: &[],
         skipping: true,
     };
     let frame = SkyFrame::pack(plan, sky, &SkyMotion::default(), &view);

@@ -54,6 +54,8 @@ mod ghost_audio_wire;
 pub use ghost_audio_wire::{ghost_audio_from_wire, ghost_audio_to_wire};
 mod ghost_link_wire;
 pub use ghost_link_wire::{ghost_color_filter_from_wire, ghost_link_state_to_wire};
+mod sky_control_wire;
+pub use sky_control_wire::{sky_controls_from_wire, sky_controls_to_wire};
 // The ordered frame stages of the replicated-state → presentation path (snapshot apply,
 // then state-crossing detection). Owns the order via a witness value so `App` and the
 // headless co-op harness cannot each invent their own sequencing.
@@ -169,6 +171,10 @@ mod client_tuning_install_tests;
 // Ghost-link records across a participation reset, over the real relay transport.
 #[cfg(test)]
 mod ghost_link_relay_tests;
+
+// The sky-control record, sent as the host sends it, over the real relay transport.
+#[cfg(test)]
+mod sky_control_relay_tests;
 
 // The integrated in-memory prediction/reconciliation harnesses and their shared test
 // scaffolding. All are test-only: they drive the real seams end to end over a renet
@@ -4149,6 +4155,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             server_script_time: 0.0,
             level_tick: 0,
         }
@@ -4349,6 +4356,7 @@ mod tests {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &[],
             &ReplicatedSlotIdentity::default(),
             &mut server,
             &mut allocator,
@@ -4390,6 +4398,7 @@ mod tests {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &[],
             &ReplicatedSlotIdentity::default(),
             &mut server,
             &mut allocator,
@@ -4448,6 +4457,7 @@ mod tests {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &[],
             &ReplicatedSlotIdentity::default(),
             &mut server,
             &mut allocator,
@@ -7991,6 +8001,7 @@ mod tests {
                     faction_sentiment_record: None,
                     friendly_fire_record: None,
                     ghost_audio: None,
+                    sky_controls: None,
                     server_script_time: 0.0,
                     level_tick: 0,
                 },
@@ -8073,6 +8084,7 @@ mod tests {
                 faction_sentiment_record: None,
                 friendly_fire_record: None,
                 ghost_audio: None,
+                sky_controls: None,
                 server_script_time: 0.0,
                 level_tick: 0,
             },
@@ -8209,6 +8221,7 @@ mod tests {
                 faction_sentiment_record: None,
                 friendly_fire_record: None,
                 ghost_audio: None,
+                sky_controls: None,
                 server_script_time: 0.0,
                 level_tick: 0,
             },
@@ -8224,6 +8237,7 @@ mod tests {
                 faction_sentiment_record: None,
                 friendly_fire_record: None,
                 ghost_audio: None,
+                sky_controls: None,
                 server_script_time: 0.0,
                 level_tick: 0,
             },
@@ -8555,6 +8569,7 @@ mod tests {
                 faction_sentiment_record: None,
                 friendly_fire_record: None,
                 ghost_audio: None,
+                sky_controls: None,
                 server_script_time: 0.0,
                 level_tick: 0,
             },
@@ -8839,6 +8854,7 @@ mod tests {
                     faction_sentiment_record: None,
                     friendly_fire_record: None,
                     ghost_audio: None,
+                    sky_controls: None,
                     server_script_time: 0.0,
                     level_tick: 0,
                 },

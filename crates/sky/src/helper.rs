@@ -1,6 +1,7 @@
 // Checking the helpers on a layer's `glow` and `visible`: what decides each texel.
 // See: context/lib/resource_management.md §4.9
 
+use postretro_level_format::sky::bounds::SHORTEST_BLINK_SECONDS;
 use postretro_level_format::sky::{MAX_SKY_HELPERS, bounds};
 use serde_json::Value;
 
@@ -11,8 +12,6 @@ use crate::fields::{Fields, Read, shown};
 use crate::layer::{Notes, control, image_name};
 use crate::warning::Fault;
 
-/// The shortest a blink's loop may be: the flash limit nothing turns off.
-const SHORTEST_BLINK_SECONDS: f32 = 0.5;
 /// A streak's order maps are counted in a byte.
 const MOST_STREAK_MAPS: usize = u8::MAX as usize;
 

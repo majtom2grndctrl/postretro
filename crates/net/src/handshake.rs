@@ -82,7 +82,9 @@ pub const PROTOCOL_ID: u32 = 0x_5052_4C48; // "PRLH"
 /// (`SNAPSHOT_VERSION` 32).
 /// The switch declaration's lower and raise durations advance it to 51;
 /// `SNAPSHOT_VERSION` holds, since declarations ride Input.
-pub const WIRE_VERSION: u32 = 51;
+/// The snapshot envelope's sky-control record advances it to 52
+/// (`SNAPSHOT_VERSION` 33).
+pub const WIRE_VERSION: u32 = 52;
 
 #[must_use]
 pub const fn transport_protocol_id() -> u64 {
@@ -1451,6 +1453,31 @@ mod switch_tick_epoch_tests {
         );
     }
 
+    // A wire-51 peer's snapshot envelope has no sky-control record: both gates
+    // refuse it before decode.
+    #[test]
+    fn sky_controls_refuse_wire_51_peers() {
+        const PRE_SKY_CONTROLS_WIRE_VERSION: u32 = 51;
+        const { assert!(WIRE_VERSION > PRE_SKY_CONTROLS_WIRE_VERSION) };
+        let old_peer = ProtocolVersion {
+            app_protocol_id: PROTOCOL_ID,
+            wire_version: PRE_SKY_CONTROLS_WIRE_VERSION,
+        };
+        for (local, peer) in [
+            (protocol_version(), old_peer),
+            (old_peer, protocol_version()),
+        ] {
+            assert!(matches!(
+                validate_handshake(local, peer),
+                Err(ClosingCause::Protocol { .. })
+            ));
+        }
+        assert_ne!(
+            transport_protocol_id(),
+            ((PROTOCOL_ID as u64) << 32) | u64::from(PRE_SKY_CONTROLS_WIRE_VERSION)
+        );
+    }
+
     // A wire-43 peer encodes observer weapon cues without the host tick their
     // presentation waits on: both gates refuse it, and the shipped prefix no
     // longer decodes as the current cue.
@@ -1842,7 +1869,7 @@ mod server_vocabulary_tests {
         );
 
         assert_eq!(PROTOCOL_ID, 0x_5052_4C48, "PROTOCOL_ID is \"PRLH\"");
-        assert_eq!(WIRE_VERSION, 51);
-        assert_eq!(crate::wire::SNAPSHOT_VERSION, 32);
+        assert_eq!(WIRE_VERSION, 52);
+        assert_eq!(crate::wire::SNAPSHOT_VERSION, 33);
     }
 }

@@ -7,7 +7,7 @@ use postretro_level_format::sky::{SkySection, SkyTexture};
 use postretro_level_loader::MapLight;
 use postretro_render_cpu::sky::reference::{Ray, shade};
 use postretro_render_cpu::sky::{
-    LevelSky, PackedImages, PackedSky, SkyFrame, SkyMotion, SkyView,
+    DrawnControls, LevelSky, PackedImages, PackedSky, SkyFrame, SkyMotion, SkyView,
 };
 use postretro_render_data::influence::LightInfluence;
 
@@ -138,11 +138,11 @@ impl SkyReference {
     pub fn frame(&mut self, eye: Vec3, seconds: f32, controls: &[f32]) -> SkyFrame {
         let seconds = f64::from(seconds);
         self.motion.advance_to(seconds, &self.level, controls);
+        let controls = DrawnControls::standing_at(controls.to_vec());
         let view = SkyView {
             eye,
             seconds,
-            controls,
-            plays: &vec![0; controls.len()],
+            controls: &controls,
             skipping: true,
         };
         SkyFrame::pack(&self.packed.plans[0], 0, &self.motion, &view)

@@ -132,6 +132,7 @@ use postretro_sim::scripting;
 // held on `App` as `Option<Session>` and built after the first visible frame.
 // See: context/lib/boot_sequence.md §1
 mod session;
+mod sky;
 // App-side session policy for streamed SH targets, bounded loader batches, and
 // renderer outcomes. It never owns GPU objects.
 mod sh_streaming;
@@ -359,6 +360,7 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
                 // Received link state is dropped with every other replicated
                 // state; links ramp back to local spawn state.
                 app.presentation.ghost_links.reset_received_state();
+                app.presentation.sky_controls.reset_received();
                 // So are the Ghost bus script fields: the bus returns to this
                 // peer's manifest profile, and the ghost voices that state
                 // admitted are released, as unload releases them.
@@ -3575,9 +3577,9 @@ impl App {
                     // dropped on a connected client (the host's fields replicate).
                     self.queue_ghost_audio(targets);
                 }
-                // Parsed and classed; nothing draws a sky control yet.
-                SystemReactionCommand::SetSkyControl(_)
-                | SystemReactionCommand::PlaySkyControl(_) => {}
+                // Host consequences too, and the host's state replicates.
+                SystemReactionCommand::SetSkyControl(set) => self.queue_sky_control(set),
+                SystemReactionCommand::PlaySkyControl(play) => self.queue_sky_control(play),
                 SystemReactionCommand::AdjustSentiment { from, to, delta } => {
                     if let Err(error) = scripting_systems::system_reactions::apply_adjust_sentiment(
                         script_ctx, &from, &to, delta,
@@ -4881,6 +4883,7 @@ impl App {
                 &friendly_fire,
                 &data_registry.defense,
                 self.ghost_bus.script_fields(),
+                self.presentation.sky_controls.record(),
                 &replication_identity,
                 server,
                 allocator,

@@ -143,6 +143,7 @@ impl App {
         self.seam_stage = Default::default();
         self.seam_bindings = Default::default();
         self.presentation.ghost_links = Default::default();
+        self.presentation.sky_controls = Default::default();
         self.presentation.ghost_render.clear();
         self.presentation.mover_ghost_render.clear();
         self.presentation.billboard_ghost_render.clear();
@@ -163,7 +164,7 @@ impl App {
     /// |---|---|
     /// | `self.level` (LevelWorld) | renderer device/queue, window |
     /// | per-level GPU resources (textures, geometry) | `script_ctx`, `ScriptRuntime` |
-    /// | light bridge, fog bridge, trigger-volume bridge, trigger system, trigger bindings, collision world | slot table (engine-global; unload only zeroes the session counts and rows and drops level-only `occupancy` families) |
+    /// | light bridge, fog bridge, sky controls, trigger-volume bridge, trigger system, trigger bindings, collision world | slot table (engine-global; unload only zeroes the session counts and rows and drops level-only `occupancy` families) |
     /// | level sounds (world-anchored voices fade out), sprite collections, `emitter_bridge`, `mesh_render`, `model_glow`, `mesh_clip_tables`, `hit_zone_store`, seat pawn bindings | entity-type registry (`data_registry.entities`), mod map catalog (`data_registry.maps`), carried per-seat health and inventory |
     /// | `data_registry` reactions + crossings, accumulator bindings, presentation cells | persisted-state save path |
     /// | level-scope UI trees (`modal_stack` `ScopeTier::Level`) | |

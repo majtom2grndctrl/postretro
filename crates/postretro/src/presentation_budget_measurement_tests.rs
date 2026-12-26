@@ -334,6 +334,7 @@ fn presentation_budget_fresh_stress_map_cpu_install_and_host_capture_measurement
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &[],
             &identity,
             &mut server,
             &mut allocator,

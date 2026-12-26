@@ -48,6 +48,7 @@ const PINNED_STAGES: &str = "
       teleporters              -
       mover_navigation         -
       ghost_links              -
+      sky_controls             -
       accessibility_entry      -
       carried_lights           -
       tick_state               -

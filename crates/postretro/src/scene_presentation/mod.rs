@@ -77,12 +77,14 @@ impl PresentationCpu {
 
 /// Tells the flash clamps [`advance`] stepped whether the frame was shown. A frame
 /// whose surface acquire failed never consumes its presented time: the ghost
-/// look, emissive volume and model glow clamps, run before rendering, return to
-/// where they began and carry its time forward, as the resolve's limiter does.
+/// look, emissive volume, model glow and sky control clamps, run before
+/// rendering, return to where they began and carry its time forward, as the
+/// resolve's limiter does.
 pub(crate) fn finish_presentation(state: &mut PresentationState, presented: bool) {
     state.ghost_render.finish_presentation(presented);
     state.mover_ghost_render.finish_presentation(presented);
     state.billboard_ghost_render.finish_presentation(presented);
     state.emissive_volume_bridge.finish_presentation(presented);
     state.model_glow.finish_presentation(presented);
+    state.sky_controls.finish_presentation(presented);
 }

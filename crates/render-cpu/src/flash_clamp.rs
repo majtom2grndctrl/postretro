@@ -6,7 +6,9 @@
 // keys one per glowing model instance. `ghost_look.rs` limits what each ghost
 // draws over any background, tracked at edge points (`ghost_trackers.rs`) on
 // one flash window per ghost (`ghost_window.rs`), and `ghost_look_clamp.rs`
-// keys it per ghost.
+// keys it per ghost. `sky_control_clamp.rs` limits each control of a level's
+// skies: its value (`sky_control_travel.rs`) and its streaks' starts
+// (`sky_control_streaks.rs`).
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter)
 
 mod ghost_look;
@@ -18,10 +20,14 @@ mod keyed;
 mod model_glow_clamp;
 mod red;
 mod settled;
+mod sky_control_clamp;
+mod sky_control_streaks;
+mod sky_control_travel;
 mod value;
 
 pub use ghost_look_clamp::GhostLookClamp;
 pub use model_glow_clamp::ModelGlowClamp;
+pub use sky_control_clamp::{SkyControlClamp, SkyControlInput, SkyPlay};
 pub use value::{INTENSITY_RATE_PER_SECOND, ValueClamp};
 
 use crate::flash_limiter::{LimiterFrameInput, LimiterFrameUniform, pack_limiter_frame};

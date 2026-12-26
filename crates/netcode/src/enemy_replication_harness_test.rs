@@ -1465,6 +1465,7 @@ fn remote_enemy_spawn_baseline_applies_initial_mesh_animation_state() {
         faction_sentiment_record: None,
         friendly_fire_record: None,
         ghost_audio: None,
+        sky_controls: None,
         server_script_time: 0.0,
         level_tick: 0,
         records: vec![EntityRecord::FullBaseline {
@@ -2037,6 +2038,7 @@ fn remote_enemy_rebaseline_does_not_resurface_materialize_or_reset_animation() {
         faction_sentiment_record: None,
         friendly_fire_record: None,
         ghost_audio: None,
+        sky_controls: None,
         server_script_time: 0.0,
         level_tick: 0,
         records: vec![EntityRecord::FullBaseline {
@@ -2180,6 +2182,7 @@ fn despawn_for_unmapped_network_id_is_a_clean_noop() {
         faction_sentiment_record: None,
         friendly_fire_record: None,
         ghost_audio: None,
+        sky_controls: None,
         server_script_time: 0.0,
         level_tick: 0,
         records: vec![EntityRecord::Despawn {

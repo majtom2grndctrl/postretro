@@ -5,7 +5,7 @@ use glam::Vec3;
 use postretro_level_format::sky::{SkyImageFormat, SkySection};
 use postretro_render_cpu::sky::images::{BlockRun, FORMATS};
 use postretro_render_cpu::sky::{
-    ImageLayout, LevelSky, PackedSky, SkyFrame, SkyMotion, SkyPlan, SkyView,
+    DrawnControls, ImageLayout, LevelSky, PackedSky, SkyFrame, SkyMotion, SkyPlan, SkyView,
 };
 
 use crate::render::gpu_create::GpuCreate;
@@ -28,8 +28,7 @@ pub(in crate::render) struct SkyLevel {
     /// Parallel to `plans`, one an eye in [`SkyEye`]'s order.
     views: Vec<[SkyRecord; 2]>,
     motion: SkyMotion,
-    controls: Vec<f32>,
-    plays: Vec<u32>,
+    controls: DrawnControls,
     /// Off only where a capture or a test asks: skipping changes no pixel.
     skipping: bool,
     _images: [GpuTexture; FORMATS.len()],
@@ -107,8 +106,7 @@ impl SkyLevel {
             .map(|_| ["Sky Record", "Sky Mirror Record"].map(record))
             .collect();
         Self {
-            controls: level.start_values(),
-            plays: vec![0; level.controls.len()],
+            controls: DrawnControls::standing_at(level.start_values()),
             level,
             plans: packed.plans,
             views: records,
@@ -134,9 +132,11 @@ impl SkyLevel {
 
     /// Values in the order of the level's controls; any it lacks keep theirs.
     pub(in crate::render) fn set_controls(&mut self, values: &[f32]) {
-        for (control, &value) in self.controls.iter_mut().zip(values) {
-            *control = value;
-        }
+        self.controls.set_values(values);
+    }
+
+    pub(in crate::render) fn draw_controls(&mut self, drawn: &DrawnControls) {
+        self.controls.clone_from(drawn);
     }
 
     /// Colour, normal and order blocks.
@@ -159,7 +159,8 @@ impl SkyLevel {
         mirror: Option<Vec3>,
         seconds: f64,
     ) {
-        self.motion.advance_to(seconds, &self.level, &self.controls);
+        self.motion
+            .advance_to(seconds, &self.level, &self.controls.values);
         for (index, (plan, views)) in self.plans.iter().zip(&self.views).enumerate() {
             for (view, eye) in views.iter().zip([Some(eye), mirror]) {
                 let Some(eye) = eye else {
@@ -173,7 +174,6 @@ impl SkyLevel {
                         eye,
                         seconds,
                         controls: &self.controls,
-                        plays: &self.plays,
                         skipping: self.skipping,
                     },
                 );

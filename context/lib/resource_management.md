@@ -409,7 +409,7 @@ A texture's class decides whether the brush wearing it is see-through. A static 
 
 ### 4.9 Skies
 
-Partly built. Script defines skies, a build bakes them and the loader reads them back; sunlight enters by them. No compiled level draws one yet, and controls and live preview wait. Until then a sky texture draws its own PNG.
+Built: bake, load, drawing and sunlight. Not yet proven: controls and live preview. Not built: the second stride.
 
 A texture's `sky` key in `materials.toml` makes every static brush face wearing it a window onto a named sky. The rule is per face: a brush can wear sky on one side and brick on the rest. A mover wearing one draws the texture's own PNG and warns.
 
@@ -419,7 +419,7 @@ A texture's `sky` key in `materials.toml` makes every static brush face wearing 
 - **Failure never stops a build.** A missing or broken sky draws the texture's PNG as a wall. A bad layer is dropped alone. Both warn. A shipped level follows the same rule: a damaged image costs its layers, not the level.
 - **One validator.** `crates/sky` holds the descriptors, their bounds, the skip map and section assembly, and runs no script. The compiler reads a mod's skies through it, and so must a development engine, or preview and bake would disagree. PNG decoding sits behind a feature a release engine leaves off.
 - **Glow** is a layer's `_e` image scaled by its `emissive`, under the rules of a world texture's strength (§4.5).
-- **Order maps.** A grayscale image holds when each texel switches, black first, white last, transparent never. On and off are decided per texel, then blended, so no filter invents a time nobody painted. Sky images therefore stay lossless and uncompressed on the GPU, outside `.prm`.
+- **Order maps.** A grayscale image holds when each texel switches, black first, white last, transparent never. On and off are decided per texel, then blended, so no filter invents a time nobody painted. Sky images therefore stay lossless and uncompressed on the GPU, outside `.prm`. A horizon order map of any size stretches over its image; bake and shader pick its texel by the same integer arithmetic, or the skip map would lie.
 - **Patent-avoidance rules.** Clouds are flat sheets or images: no ray march, volume or runtime noise. Switch times come only from painted maps. No code finds or generates windows, floors or facades, and none switches texels at random. Order maps drive sky images only; using one on a level surface needs a new check.
 - **Sunlight enters through a sky face; every other light meets a wall** (`build_pipeline.md` §Ray traversal). A capture ray that meets one stores a miss, distance 0 (§5.2). A light probe stores the real distance, or light would leak into rooms beyond the sky.
 - **Second stride: the sky lights the level.** Baked once, with every control at its start value. No control changes it: baked bounce is never scaled by a live value.

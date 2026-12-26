@@ -75,7 +75,7 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
 ## Where code lives
 - **`crates/sky`, new, over `level-format` alone.** Descriptors, the one validator, image checks, skip map and section assembly. Compiler and development engine both call it, so they cannot disagree. PNG decode sits behind a feature a release engine leaves off. It is its own crate because `level-format` and `foundation` have over ten dependents each.
 - **The seam between Tracks 2 and 3 is one versioned JSON document**, the brief's Boundary inventory: a mod's skies, controls, layers and failed layers. `crates/sky` owns its Rust types and reads it. Track 2 feeds it from fixtures through one function in the compiler, "this mod's skies"; Track 3 makes that function run the script evaluator, and adds nothing to the types.
-- **The seam between Tracks 2 and 5 is the decoded section.** Track 2's loader hands over checked, decoded sky data. Track 5 turns it into `render-cpu`'s `LevelSky`, installs it, and deletes the PNG source behind `sky-source`.
+- **The seam between Tracks 2 and 5 is the decoded section.** Track 2's loader hands over checked, decoded sky data. Track 5 turns it into `render-cpu`'s `LevelSky` and installs it. No engine build reads sky PNGs to draw a compiled level; only a development build's live preview does.
 - **The seam between Tracks 3 and 6 is a parsed, checked command.** `control.set` returns a list of one step, `{ primitive: "setSkyControl", args: { control, value, periodMs? } }`, and `control.play` a list of one `{ primitive: "playSkyControl", args: { control, periodMs } }`, with `control` the control's name. Track 3 owns the constructors and one parser each, shaped as `setGhostAudio`'s is: a bad argument warns and drops that step. Both are host consequences. Until Track 6, applying one does nothing.
 - **The seam between Tracks 3 and 7 is one function in `crates/scripting-core`** that evaluates a mod's sky module and returns the same document the build gets. It is compiled out of a release engine. The clock and random pins both evaluators run are one text in `foundation`, and which file is the sky module is one function in `crates/sky`; a mod with both `skies.ts` and `skies.luau` warns and shows neither, as two start scripts are refused. Track 3 builds it and tests the two against each other; Track 7 calls it.
 - **`crates/level-format`:** the id 65 section and class 3. Bytes only.
@@ -105,7 +105,7 @@ On a test map, one view filled by a single face, at 1920×1080, on the GTX 1660 
 
 - At or under 3 in both: continue.
 - Over 3 in either: stop, and report the per-layer cost and the options.
-- **Result, 2026-12-25:** 1.13 at rest and 1.16 mid-collapse. Without skipping, about 2.2. With both decks tilted 20 degrees the pass is no dearer. Later tracks keep `tools/measure_sky.py` running and stay under the gate.
+- **Result, 2026-12-25:** 1.13 at rest and 1.16 mid-collapse. Without skipping, about 2.2. Re-measured 2026-12-26 on the compiled, drifting sky: 1.11 at rest and 1.16 mid-collapse. The 8-texel skip tile stays: it halves the full sky's cost and adds about 0.01 ms to one layer. With both decks tilted 20 degrees the pass is no dearer. Later tracks keep `tools/measure_sky.py` running and stay under the gate.
 - The Mac repeats it when the owner starts an agent there. The same gate holds. Later tracks do not wait for it.
 
 ## Tracks
@@ -124,7 +124,7 @@ Sequential, on this branch in this worktree, except Track 0, which compiles noth
 | 8 | Second stride: sky light in probes | `level-compiler` bounce | Second stride, rows 1, 3–5 | opus |
 | 9 | Second stride: reflections by direction | `level-compiler` capture, `renderer` probe read | Second stride, rows 2, 3 | opus |
 
-Tracks 0, 1, 2 and 4 are done.
+Tracks 0 to 5 are done. Tracks 6 and 7 are written and merged here, not yet compiled.
 
 Review runs once before each pull request. Track 9 starts only when its patent screen is recorded in `ip-check.md`.
 
@@ -142,6 +142,5 @@ Set `CARGO_INCREMENTAL=0`; build in this worktree's own `target/`.
 Each brief row a track owns has a test that fails without the work, named in its report. A row it cannot close is reported open, with the reason.
 
 ## Open
-- Skip-map tile size: 8 is assumed; Track 5's on/off measurement settles it.
 - The horizon fade and a streak's reach: tuned in Track 7 against the manual rows.
 - `E25--seamless-seam` checkpoint 2 is being built elsewhere and edits the section registry, `pack.rs` and the loader. Merge `main` before Tracks 2, 5 and 8.

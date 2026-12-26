@@ -1010,15 +1010,14 @@ Bind groups and budgets: §10.
 
 ### 7.3b Sky Faces
 
-The sweep is built; no compiled level carries a sky yet, so today only a capture draws one. Contract: `resource_management.md` §4.9. Sky faces are their own forward sweep with their own pipeline layout, since the forward fragment stage has no texture slot to spare. It is a pass right after forward, with its own GPU timing pair, and writes every colour target forward does. Each face writes its own depth in the pre-pass, so fog and every depth reader treat it as a wall, and a hidden sky costs nothing. It takes no lightmap, probe, dynamic light, decal or reflection.
+Contract: `resource_management.md` §4.9. Sky faces are their own forward sweep with their own pipeline layout, since the forward fragment stage has no texture slot to spare. It is a pass right after forward, with its own GPU timing pair, and writes every colour target forward does. Each face writes its own depth in the pre-pass, so fog and every depth reader treat it as a wall, and a hidden sky costs nothing. It takes no lightmap, probe, dynamic light, decal or reflection.
 
 - **Images share textures.** Sixteen layers cannot bind one texture each, so a level's sky images are cut into blocks, packed in array pages by format, and read by integer fetch. A texel's address is arithmetic.
 - **One rule, two forms.** `render-cpu` `sky` holds the CPU reference the shader is tested against. It also gives a sky's colour by direction.
 - **Nearest first.** A pixel stops at the first layer that covers it fully.
-
 - **One lit result per texel**, in stepped tones, on a grid fixed in space: clouds slide beneath it. No smooth style exists (`render.specular.style` does not apply).
 - **Skipping never changes a pixel.** The bake marks where each layer's image is empty or solid. Only a test can turn skipping off.
-- **Reflections.** The planar mirror draws the sky from its own eye, so it is exact (not built yet: it draws the face's own PNG). Screen-space reflections show the sky as if painted on the wall: accepted.
+- **Reflections.** The planar mirror draws the sky from its own eye, so it is exact. One motion feeds both eyes: the frame packs drift and controls once, then a record per eye. Screen-space reflections show the sky as if painted on the wall: accepted.
 - **Second stride.** A baked reflection whose stored distance is a miss reads the capture by direction, with no box correction. Not built yet.
 
 ### 7.4 Billboard Sprite Pass

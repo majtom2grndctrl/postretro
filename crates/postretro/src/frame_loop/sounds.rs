@@ -6,7 +6,7 @@ use postretro_entities::ScriptCtx;
 
 use super::FrameTimes;
 use super::fixed_ticks::TickOutcome;
-use crate::{App, netcode, sound_events};
+use crate::{App, netcode, pawn_weapons, sound_events};
 
 /// Plays every sound the frame's events and presentation raise. Returns the
 /// resolved mover edges, whose reactions the script drain dispatches.
@@ -58,6 +58,7 @@ pub(super) fn run(
             .filter_map(sound_events::MoverEdge::sound_request)
             .map(Into::into)
             .collect();
+        let weapon_actions = &mut app.presentation.weapon_actions;
         if let Some(session) = app.session.as_ref() {
             let table = &session.scripting.descriptor_sounds;
             // Swim edges resolve their fluid by name in this machine's own
@@ -80,7 +81,26 @@ pub(super) fn run(
                         .map(Into::into),
                 );
             }
+            // A clip's sound stands in for a weapon's own key only where it can play.
+            let audio = session.audio.as_ref();
+            let is_loaded = |key: &str| audio.is_some_and(|audio| audio.has_sound(key));
             for emission in &outcome.weapon_script_events {
+                if weapon_actions.view_voices(emission, is_loaded) {
+                    continue;
+                }
+                if let Some(netcode::NetEndpoint::Host { owners, .. }) = &session.net_endpoint
+                    && pawn_weapons::body_sounds_reload(
+                        emission,
+                        owners,
+                        weapon_actions,
+                        &registry,
+                        &session.scripting.script_ctx.data_registry.borrow(),
+                        &session.hit_zone_store,
+                        is_loaded,
+                    )
+                {
+                    continue;
+                }
                 if let Some(request) =
                     sound_events::weapon_emission_sound(table, emission, &mut scene)
                 {
@@ -95,6 +115,12 @@ pub(super) fn run(
                     });
                 }
             }
+            requests.extend(pawn_weapons::body_sounds(weapon_actions, &mut scene).map(Into::into));
+            requests.extend(weapon_actions.view_sounds().map(|(pawn, key)| {
+                let emitter = postretro_sim::emission::entity_emitter(&registry, pawn);
+                let request = sound_events::frozen_sound(key, &emitter, &mut scene);
+                crate::ghost_links::LocalSound::from(request)
+            }));
         }
         for cue in &app.observer_weapon_cues {
             let shot_owner = (cue.kind == netcode::weapon_cues::WeaponCueKind::Impact)

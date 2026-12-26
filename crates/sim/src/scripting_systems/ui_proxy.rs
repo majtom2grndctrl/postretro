@@ -666,8 +666,8 @@ mod tests {
     use postretro_foundation::Seat;
     use postretro_scripting_core::data_descriptors::{
         AirParams, AmmoResource, CapsuleParams, FallParams, GroundParams, HealthDescriptor,
-        PlayerMovementDescriptor, ReloadStyle, ResolutionMode, SpeedParams, WeaponDescriptor,
-        WeaponResource,
+        PlayerMovementDescriptor, ReloadStyle, ResolutionMode, SlopeParams, SpeedParams,
+        WeaponDescriptor, WeaponResource,
     };
 
     /// A minimal movement descriptor so a spawned entity qualifies as the pawn
@@ -676,12 +676,11 @@ mod tests {
     fn movement_descriptor() -> PlayerMovementDescriptor {
         PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             capsule: CapsuleParams {
                 radius: 0.35,
                 half_height: 0.9,
                 eye_height: 1.1,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -691,7 +690,6 @@ mod tests {
                 },
                 accel: 12.0,
                 step_height: 0.35,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -702,6 +700,7 @@ mod tests {
                 bunny_hop: true,
                 jumps: 1,
                 jump_velocity: 5.0,
+                climb_jump_cap: 5.0,
                 jump_ceiling: 2.0,
             },
             fall: FallParams {
@@ -788,6 +787,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
@@ -1532,6 +1532,7 @@ mod tests {
                         viewmodel: None,
                         placement: None,
                         viewmodel_motion: None,
+                        clips: None,
                         glow: None,
                         muzzle_offset: None,
                         resource: None,

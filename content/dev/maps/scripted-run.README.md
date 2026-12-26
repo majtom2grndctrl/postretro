@@ -39,7 +39,7 @@ Each map's header comment gives its layout. The last column names the
 - **Aim and movement.** The runspec turns the player or walks it.
 - **Variant.** A test may replace `scripts/scripted-run/variant.luau` in its
   copy of the mod: the render profile, an unarmed player, a weapon with look lag
-  and kicks.
+  and kicks, or one with a reload clip, held in arms.
 
 `crates/postretro/tests/capture_support/scripted_run/` copies the mod to a
 temporary folder, bakes one map there, writes the runspecs and measures the

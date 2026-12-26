@@ -812,6 +812,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -820,6 +821,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 

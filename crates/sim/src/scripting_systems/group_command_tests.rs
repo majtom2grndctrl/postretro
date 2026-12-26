@@ -291,7 +291,6 @@ fn claim(player: u8) -> ConnectClaim {
 fn brain() -> BrainComponent {
     let mut brain = BrainComponent::from_graph(&postretro_foundation::BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: postretro_foundation::BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "idle".to_string(),
@@ -299,7 +298,8 @@ fn brain() -> BrainComponent {
                 "idle".to_string(),
                 postretro_foundation::BehaviorActivityDescriptor {
                     pose: None,
-                    stagger_to: None,
+                    flinch_to: None,
+                    staggered: false,
                     passes: None,
                     sound: None,
                     animation: None,

@@ -42,6 +42,8 @@ mod damaged_enemy_overlay;
 #[cfg(test)]
 mod defense_read_tests;
 #[cfg(test)]
+mod effect_order_tests;
+#[cfg(test)]
 mod grant_layer_tests;
 mod source_life_state;
 #[cfg(test)]
@@ -76,8 +78,9 @@ pub struct ImpactPolicyRuntime {
     active_level_tags: Vec<String>,
     scope: EntityScope,
     policies: Vec<BoundImpactPolicy>,
-    consequential: Vec<PlannedEffect>,
-    presentation: Vec<PlannedEffect>,
+    /// One dispatch's effects in the order they apply. Empty between
+    /// dispatches; kept for its storage.
+    planned: Vec<PlannedEffect>,
 }
 
 impl ImpactPolicyRuntime {
@@ -95,8 +98,7 @@ impl ImpactPolicyRuntime {
             level_events: Vec::new(),
             active_level_tags: Vec::new(),
             policies: Vec::new(),
-            consequential: Vec::new(),
-            presentation: Vec::new(),
+            planned: Vec::new(),
         }
     }
 
@@ -375,9 +377,6 @@ impl ImpactPolicyRuntime {
             return overlay_damage;
         }
 
-        self.consequential.clear();
-        self.presentation.clear();
-
         // A later matching variant replaces an earlier one with the same
         // author id. Removing then appending also makes cross-event execution
         // follow the selected descriptors' registration order.
@@ -407,51 +406,33 @@ impl ImpactPolicyRuntime {
                 if !eligible {
                     continue;
                 }
-                for effect in &group.effects {
-                    let planned = plan_effect(effect, &self.scope);
-                    match effect {
-                        BoundEffect::PlayAnimation { .. } | BoundEffect::Present { .. } => {
-                            self.presentation.push(planned)
-                        }
-                        BoundEffect::Write(_)
-                        | BoundEffect::SetOwnerSlot { .. }
-                        | BoundEffect::SetHealth { .. }
-                        | BoundEffect::Despawn { .. }
-                        | BoundEffect::GrantHealth { .. }
-                        | BoundEffect::GrantAmmo { .. }
-                        | BoundEffect::GrantLayer { .. }
-                        | BoundEffect::AdjustSentiment { .. }
-                        | BoundEffect::SetLifeState { .. }
-                        | BoundEffect::SetNpcLifeState { .. }
-                        | BoundEffect::ApplyStatus { .. }
-                        | BoundEffect::ClearStatus { .. } => self.consequential.push(planned),
-                    }
-                }
+                self.planned.extend(
+                    group
+                        .effects
+                        .iter()
+                        .map(|effect| plan_effect(effect, &self.scope)),
+                );
             }
         }
 
-        self.apply_planned(registry, &dispatch, false);
-        self.apply_planned(registry, &dispatch, true);
+        self.apply_planned(registry, &dispatch);
         overlay_damage
     }
 
+    /// Apply the planned effects as authored: policy by policy, group by
+    /// group, each group's list from its first. A later effect meets the world
+    /// the earlier ones left, so a clip played after a heal lands on a living
+    /// enemy and one played before it on a dead one.
     fn apply_planned(
         &mut self,
         registry: &mut postretro_entities::EntityRegistry,
         dispatch: &ImpactDispatch,
-        presentation: bool,
     ) {
         let ctx = self.ctx.clone();
-        // Drain this lane before executing it: presentation application needs
-        // an immutable template lookup while the lane itself is otherwise a
-        // mutable borrow of `self`.
-        let mut effects = if presentation {
-            std::mem::take(&mut self.presentation)
-        } else {
-            std::mem::take(&mut self.consequential)
-        };
-        effects.reverse();
-        while let Some(effect) = effects.pop() {
+        // Taken for the loop, which borrows `self` for the scope and the
+        // template lookup, and handed back empty.
+        let mut planned = std::mem::take(&mut self.planned);
+        for effect in planned.drain(..) {
             match effect {
                 PlannedEffect::Write {
                     recipient: CommandRecipient::Target,
@@ -541,6 +522,7 @@ impl ImpactPolicyRuntime {
                 }
             }
         }
+        self.planned = planned;
     }
 
     fn apply_owner_slot(
@@ -654,7 +636,7 @@ impl ImpactPolicyRuntime {
     }
 
     /// Presentation's numeric fact was frozen by `plan_effect` before any
-    /// consequences applied. The anchor is the dispatch's finite contact point,
+    /// effect applied. The anchor is the dispatch's finite contact point,
     /// else the live target's Transform: staged scripted despawn preserves
     /// Transform until the app-owned frame-end removal pass.
     fn apply_presentation_spawn(
@@ -737,7 +719,7 @@ mod tests {
     use postretro_entities::components::player_movement::PlayerMovementComponent;
     use postretro_entities::data_descriptors::{
         AirParams, CapsuleParams, FallParams, GroundParams, HealthDescriptor,
-        PlayerMovementDescriptor, SpeedParams,
+        PlayerMovementDescriptor, SlopeParams, SpeedParams,
     };
     use postretro_entities::slot_table::{
         NumericRange, ReplicationScope, SlotOwnership, SlotRecord, SlotSchema, SlotType, SlotValue,
@@ -940,12 +922,11 @@ mod tests {
     fn mark_as_local_player(ctx: &ScriptCtx, target: EntityId) {
         let movement = PlayerMovementComponent::from_descriptor(&PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             capsule: CapsuleParams {
                 radius: 0.35,
                 half_height: 0.9,
                 eye_height: 1.1,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -955,7 +936,6 @@ mod tests {
                 },
                 accel: 12.0,
                 step_height: 0.35,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -966,6 +946,7 @@ mod tests {
                 bunny_hop: true,
                 jumps: 1,
                 jump_velocity: 5.0,
+                climb_jump_cap: 5.0,
                 jump_ceiling: 2.0,
             },
             fall: FallParams {

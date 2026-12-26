@@ -7,9 +7,11 @@ use parry3d::shape::Capsule;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::{CollisionCapsule, SKIN_DISTANCE, STEP_UP_LIFT_MARGIN};
 use crate::movement::SubstrateResult;
+use crate::movement::grade::WallClimb;
 use crate::movement::mover_carry::{
     apply_mover_carry, displace_from_movers, ground_ref_from_hit, mover_release_velocity,
 };
+use crate::movement::surface_follow;
 use crate::movement::swept::{self, StepParams};
 use postretro_foundation::{GroundRef, MovementState, PlayerMovementComponent};
 
@@ -29,17 +31,6 @@ const NORMAL_NUDGE: f32 = 1.0e-4;
 // `SKIN_DISTANCE` over the step so the lifted hemisphere clears the step's top
 // edge without parry reporting an immediate skin-contact hit.
 const _: () = assert!(STEP_UP_LIFT_MARGIN > SKIN_DISTANCE);
-
-/// Tallest ledge, metres above the feet, that step-up climbs with room to
-/// spare: the lift, `step_height + STEP_UP_LIFT_MARGIN`, leaves at least one
-/// skin width over such a top beyond the skin the feet already rest at. The
-/// vault probe refuses tops at or below it, so no height falls between the two.
-/// Foundation's `STEP_UP_LIMIT_MARGIN` restates `STEP_UP_LIFT_MARGIN - 2 ·
-/// SKIN_DISTANCE` for descriptor validation, which cannot depend on physics; a
-/// vault test pins the two together.
-pub(super) fn step_up_limit(step_height: f32) -> f32 {
-    step_height + STEP_UP_LIFT_MARGIN - 2.0 * SKIN_DISTANCE
-}
 
 /// The player's step tuning for the shared step-up and snap-to-floor
 /// primitives: the descriptor's step height and walkable slope, and the
@@ -124,6 +115,9 @@ pub(super) fn wish_dir_from_input(input: Vec2, facing_yaw: f32) -> Vec3 {
 /// `spacing` is this tick's body-spacing motion (`body_spacing::space_player`):
 /// swept and clipped with the rest of the velocity, then taken out again, so
 /// being shoved leaves no momentum.
+///
+/// `wall_climb` limits the climb a wall may turn the body's own speed into, on a
+/// tick-start slope that takes a share of it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn integrate_collision(
     component: &mut PlayerMovementComponent,
@@ -134,6 +128,7 @@ pub(super) fn integrate_collision(
     carry_ground: GroundRef,
     jumped: bool,
     mut spacing: Vec3,
+    wall_climb: Option<WallClimb>,
 ) -> (Vec3, SubstrateResult) {
     let spaced = spacing != Vec3::ZERO;
     if spaced {
@@ -151,6 +146,7 @@ pub(super) fn integrate_collision(
     let mut current_pos = apply_mover_carry(position, carry_ground, collision);
     current_pos = displace_from_movers(carry_ground, collision, &capsule, current_pos);
     let checked_start = current_pos;
+    let start_y = current_pos.y;
     let mut remaining_dt = dt;
     let mut hit_floor_this_tick = false;
     // Each of the substrate's walkable-contact paths overwrites this with its
@@ -164,15 +160,34 @@ pub(super) fn integrate_collision(
     // obstacle is in front AND a walkable surface sits beneath the lifted
     // position. Pure walls skip the lift to avoid intra-tick camera jitter.
     let horiz_vel = Vec3::new(component.velocity.x, 0.0, component.velocity.z);
+    // Motion keeps to the floor it meets, landing included. A swimmer's floor
+    // and a vault's path are not footing.
+    let keeps_to_floor = !matches!(
+        component.movement_state,
+        MovementState::Swim { .. } | MovementState::Vault { .. }
+    );
+    // The face the body is following, from the tick-start pose until the sweep
+    // meets another floor. A body leaving the ground follows nothing.
+    let mut followed =
+        (keeps_to_floor && previous_ground.is_grounded() && component.is_grounded() && !jumped)
+            .then(|| {
+                surface_follow::carrying_slope(collision, body, current_pos, component.cos_walkable)
+            })
+            .flatten()
+            .map(|face| face.normal);
     if component.is_grounded()
         && let Some(lifted) =
             swept::step_up(collision, body, current_pos, horiz_vel, remaining_dt, step)
     {
         current_pos = lifted;
+        followed = None;
     }
 
     if component.is_grounded() && component.velocity.y.abs() < 1e-3 {
         component.velocity.y = 0.0;
+    }
+    if let Some(face) = followed {
+        component.velocity = surface_follow::along(component.velocity, face);
     }
 
     // Stuck-stop deadzone bookkeeping. `slide_start_xz` lets the post-loop
@@ -221,22 +236,47 @@ pub(super) fn integrate_collision(
 
                 let normal = h.normal;
                 let consumed;
-                if normal.y >= component.cos_walkable {
+                // On the ground the body rises only along the face it follows.
+                let rising = keeps_to_floor && followed.is_none() && velocity.y > 0.0;
+                if surface_follow::meets_floor(
+                    collision,
+                    body,
+                    current_pos + dir * toi,
+                    normal,
+                    component.cos_walkable,
+                    rising,
+                ) {
                     hit_floor_this_tick = true;
                     last_floor_normal = Some(normal);
                     ground_ref_this_tick = ground_ref_from_hit(h);
                     current_pos += dir * toi;
-                    // Project velocity tangent to the surface FIRST, then
-                    // enforce velocity.y = 0 as a hard rail. Zeroing y
-                    // before the projection lets the dot product
-                    // re-introduce a small non-zero y component
-                    // (= -normal.y * (vx*nx + vz*nz)) on the next iteration.
-                    let v_dot_n = component.velocity.dot(normal);
-                    component.velocity -= normal * v_dot_n;
-                    super::knockback::project(&mut component.knockback_velocity, normal);
-                    super::push::project_drift(&mut component.push_velocity, normal, drift_is_3d);
-                    super::knockback::project(&mut spacing, normal);
-                    component.velocity.y = 0.0;
+                    if keeps_to_floor {
+                        // The body turns onto the new floor instead, and no
+                        // layer loses horizontal speed to it. A straight drop
+                        // has none to turn, so it gains none.
+                        component.velocity.y = 0.0;
+                        followed = surface_follow::is_sloped(normal).then_some(normal);
+                        if let Some(face) = followed {
+                            component.velocity = surface_follow::along(component.velocity, face);
+                        }
+                        component.push_velocity.y = 0.0;
+                    } else {
+                        // Project velocity tangent to the surface FIRST, then
+                        // enforce velocity.y = 0 as a hard rail. Zeroing y
+                        // before the projection lets the dot product
+                        // re-introduce a small non-zero y component
+                        // (= -normal.y * (vx*nx + vz*nz)) on the next iteration.
+                        let v_dot_n = component.velocity.dot(normal);
+                        component.velocity -= normal * v_dot_n;
+                        super::knockback::project(&mut component.knockback_velocity, normal);
+                        super::push::project_drift(
+                            &mut component.push_velocity,
+                            normal,
+                            drift_is_3d,
+                        );
+                        super::knockback::project(&mut spacing, normal);
+                        component.velocity.y = 0.0;
+                    }
                     component.knockback_velocity.y = 0.0;
                     spacing.y = 0.0;
                     if toi <= 1e-6 {
@@ -261,10 +301,10 @@ pub(super) fn integrate_collision(
                             // Already pushed this tick — no further lift is
                             // safe. Advance tangentially and exit the loop;
                             // ground-stick at end of tick re-establishes
-                            // contact. The advance is swept: against a tilted
-                            // walkable contact (a ramp, a chamfered lip) the
-                            // y-zeroed velocity closes on the surface, and an
-                            // unswept advance carried the capsule into it.
+                            // contact. The advance is swept, since the velocity
+                            // may close on the contact: a swimmer's or a
+                            // vault's is y-zeroed, and a second floor can meet
+                            // a body following the first.
                             current_pos = swept::swept_move(
                                 collision,
                                 current_pos,
@@ -308,17 +348,44 @@ pub(super) fn integrate_collision(
                         last_wall_normal = Some(horiz_n);
                     }
 
-                    let v_dot_n = component.velocity.dot(normal);
-                    component.velocity -= normal * v_dot_n;
-                    super::knockback::project(&mut component.knockback_velocity, normal);
-                    super::push::project_drift(&mut component.push_velocity, normal, drift_is_3d);
-                    super::knockback::project(&mut spacing, normal);
+                    followed = surface_follow::after_contact(
+                        collision,
+                        body,
+                        current_pos,
+                        followed,
+                        normal,
+                    );
+                    let turned = |v: Vec3| surface_follow::turned_by_contact(v, followed, normal);
+                    let own = |component: &PlayerMovementComponent, spacing: Vec3| {
+                        let layers =
+                            component.knockback_velocity + component.push_velocity + spacing;
+                        let own = component.velocity - layers;
+                        Vec3::new(own.x, 0.0, own.z)
+                    };
+                    let before = own(component, spacing);
+                    component.velocity = turned(component.velocity);
+                    component.knockback_velocity = turned(component.knockback_velocity);
+                    let drift = component.push_velocity;
+                    component.push_velocity = turned(drift);
+                    component.push_velocity.y = if drift_is_3d { drift.y } else { 0.0 };
+                    spacing = turned(spacing);
+                    if let Some(face) = followed {
+                        if let Some(limit) = wall_climb {
+                            let after = own(component, spacing);
+                            component.velocity += limit.held(before, after) - after;
+                        }
+                        component.velocity = surface_follow::along(component.velocity, face);
+                    }
                     if toi <= 1e-6 {
                         // Separation nudge, not a physics step: see floor
                         // branch above for rationale. Zero remaining_dt
                         // consumption keeps `target_distance` separation
                         // alone from being double-counted.
-                        current_pos += normal * NORMAL_NUDGE;
+                        // Under a ceiling a body on a slope has no room for
+                        // it: nudged into the ramp, it could not move across.
+                        if followed.is_none() || !surface_follow::is_overhead(normal) {
+                            current_pos += normal * NORMAL_NUDGE;
+                        }
                         consumed = 0.0;
                     } else {
                         consumed = natural_consumed;
@@ -381,20 +448,27 @@ pub(super) fn integrate_collision(
         component.velocity.y = 0.0;
         spacing.y = 0.0;
     }
+    // Following is this tick's path, never momentum: a crest launches nobody,
+    // and running off a downhill edge falls from rest.
+    if followed.is_some() {
+        component.velocity.y = 0.0;
+    }
 
     // Ground-stick also fires when the slide loop applied a floor_push this
     // tick: that push lifts y by one skin width and must be snapped back to
     // keep a wall-pinned player at the floor. Without this branch a tick that
     // clears `is_grounded` (wall-only contact, no floor) followed by a tick
     // that re-acquires floor via the push would leave the player latched at
-    // settle_y + skin permanently.
+    // settle_y + skin permanently. A body that landed this tick has a floor to
+    // keep to as well: it may have followed a curb's edge up past it.
     let floor_push_fired = floor_push_remaining < max_floor_push;
     // `velocity.y <= 1e-3` rather than `<= 0`: the slide loop's per-iteration
     // velocity projection can leave a sub-millimetre positive y from
     // floating-point round-off even when the player is plainly grounded.
-    if (previous_ground.is_grounded() || floor_push_fired)
+    if (previous_ground.is_grounded() || floor_push_fired || keeps_to_floor && hit_floor_this_tick)
         && component.velocity.y <= 1.0e-3
-        && let Some((snapped, floor)) = swept::snap_to_floor(collision, body, current_pos, step)
+        && let Some((snapped, floor)) =
+            swept::snap_to_floor(collision, body, current_pos, step, current_pos.y - start_y)
     {
         current_pos = snapped;
         hit_floor_this_tick = true;

@@ -43,6 +43,7 @@ fn entity(name: &str) -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         weapon_speed: None,
@@ -51,6 +52,7 @@ fn entity(name: &str) -> EntityTypeDescriptor {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 

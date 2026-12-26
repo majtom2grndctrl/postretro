@@ -634,7 +634,7 @@ PRL header `version` is 4. Loading a file with any other version fails.
 | SdfAtlas | 33 | When the map has SDF static occluder data |
 | OctahedralShVolume | 34 | When compiled with lighting; base indirect irradiance as layer-aware octahedral atlas tiles (body: Whole-load SH bodies, below) |
 | DirectShVolume | 35 | When the map has static baked lights; metadata-derived stored static-direct layer-aware octahedral irradiance for movers, skinned meshes, and fluid; BC6H at rest; no depth moments (read from id 34); same id 34 node set, slot order, geometry, format, and payload contract as OctahedralShVolume; section-internal `DIRECT_SH_VOLUME_VERSION` (body: Whole-load SH bodies, below) |
-| NavMesh | 36 | When the map has walkable navigation; baked regions/portals for runtime pathfinding, then mover gate and link tables (§Navigation bake). Version 3; a version 2 section still loads, with no mover records and a rebake warning |
+| NavMesh | 36 | When the map has walkable navigation; baked regions/portals for runtime pathfinding, then mover gate and link tables (§Navigation bake). Version 4 records each region's steepness; versions 2 and 3 still decode, with a rebake warning |
 | CellDrawIndex | 37 | When the BVH has non-empty leaves (omitted for zero-leaf maps); independent of portal presence. Per-cell CSR of owned BVH-leaf spans driving the runtime candidate cull (`rendering_pipeline.md` §7.1) |
 | Cells | 38 | Always; runtime visibility units, each grouping one or more compiler BSP leaves; one cell id space for portal endpoints, fog masks, BVH leaf `cell_id`, and diagnostics |
 | CellLocator | 39 | Always; point-to-cell decision tree used by runtime visibility and object placement diagnostics |
@@ -930,7 +930,7 @@ Walkable navigation is baked offline into a `NavMesh` PRL section (SectionId 36)
 
 Lift links count both as walls.
 
-**Scope.** One graph per map, one canonical agent. The section records the agent parameters it was baked with (radius, height, step, slope), so multi-agent support is an explicit migration, not a silent reinterpretation. Slope is the first to migrate (decided, not yet built): each region records its steepest walkable face, each NPC applies its own limit at query time, and a new NPC needs no rebake. Radius, height and step stay one per map. `nav_max_slope` becomes the map's ceiling and defaults to 70°, where default footing ends. Neighbouring cells join along a face's rise, so cell size never cuts a ramp. A section without steepness still loads, routes as before and warns to rebake.
+**Scope.** One graph per map, one canonical agent. The section records the agent parameters it was baked with (radius, height, step, slope), so multi-agent support is an explicit migration, not a silent reinterpretation. Slope has migrated: each region records its steepest walkable face, each NPC applies its own limit at query time, and a new NPC needs no rebake. Radius, height and step stay one per map. `nav_max_slope` is the map's ceiling; an NPC that climbs steeper routes only up to it.
 
 **Agent defaults (worldspawn KVPs).**
 
@@ -939,12 +939,25 @@ Lift links count both as walls.
 | `nav_agent_radius` | 0.4 m |
 | `nav_agent_height` | 1.8 m |
 | `nav_step_height` | 0.5 m (matches the player's `stepHeight`) |
-| `nav_max_slope` | 45.0° |
+| `nav_max_slope` | 70.0° (where default footing ends) |
 | `nav_cell_size` | 0.25 m |
 
 **Region decomposition.** Each region covers a single floor level. Every climbable step (floor delta ≤ `nav_step_height`) becomes a region boundary joined by a portal rather than being absorbed into one multi-level region. This increases region count (logged at bake time) and is a defensible reading of the "merge ≤ step\_height" rule — the rule bounds what may merge; it does not mandate merging.
 
-**Mover records.** Each non-spinning mover is posed alone at every waypoint of its resolved path, as the mover light gate poses its termini (§Compiler pipeline step 12); a record's waypoint index is the runtime's segment index. Spinner-capable movers (any non-zero spin axis, authored rate or not) get no records, having no single pose; collision and block policy still handle them. Records carry identity, not behavior. Both tables are sorted and unique, so two cold bakes are byte-identical, and a map with no movers bakes the regions and portals it did before, with empty tables. A version 2 section loads with no mover records and one rebake warning.
+**Slopes in the bake.**
+
+- **Steepness.** A region records the steepest face taller than a step, in degrees; `0` for ground no taller than one. Height counts across touching coplanar triangles, so a split face reads whole. Regions of different steepness never merge, so the level floor at a ramp's foot stays level.
+- **Join.** Two cells join when their faces' planes meet within a step, so cell size and heading never cut a ramp, and a drop beside one never joins. Erosion, portals and hull cuts share this one test.
+- **Which surface.** Where a ramp passes over a floor too close for a body between them, the upper surface is the floor. Headroom ends at the underside of what is overhead.
+- **Older sections.** Versions 2 and 3 of the section still decode, with every region at `0` and one rebake warning.
+
+**Slopes in routes.** The search costs a climb by the time it takes at the NPC's own scale, and refuses ground where that scale is 0 or less, up or down. `entity_model.md` §7c holds the NPC contract.
+
+- **Early refusal.** A goal no climb can reach is answered without a search, from regions grouped by steepness. It only rules a route out; the search decides the rest.
+- **Ends.** A route's ends resolve by the NPC's own slopes: ground it refuses counts as off its mesh. A body standing on a refused face starts from that face.
+- **Corners.** Erosion leaves steps at a corner. A path that cannot keep its clearance there bends clear of the walls, still crossing every portal in order, rather than failing.
+
+**Mover records.** Each non-spinning mover is posed alone at every waypoint of its resolved path, as the mover light gate poses its termini (§Compiler pipeline step 12); a record's waypoint index is the runtime's segment index. Spinner-capable movers (any non-zero spin axis, authored rate or not) get no records, having no single pose; collision and block policy still handle them. Records carry identity, not behavior. Both tables are sorted and unique, so two cold bakes are byte-identical, and a map with no movers bakes the regions and portals it did before, with empty tables. A version 2 section loads with no mover records.
 
 - **Region split.** Spans merge into a region only under an identical pose list. A pose covers a span when a posed brush reaches its cell square across the agent band [floor + step height, floor + agent height], so a posed footprint edge lies on a region boundary at cell granularity, and a lift top flush with the floor splits nothing.
 - **Mover gate** (mover, waypoint, portal): the portal is closed while the mover is docked at that waypoint. A portal is gated when no lane across it passes: one lane per cell along it, the agent band swept from cell centre to cell centre against posed brushes inflated by agent radius. A hollow mover's doorway stays open. Inflation is horizontal only; the band already gives the vertical allowance, and full inflation would lift a lift top into it and drop a raised door's underside into it.

@@ -341,13 +341,15 @@ pub fn apply_damage_with_context(
 /// latch and discards all credit from a recovered player or non-corpse NPC. A
 /// corpse keeps its latch and credit at positive health; its NPC state change
 /// governs leaving corpse status. Zero, negative, or NaN preserves the latch.
-/// Raising a depleted entity restarts its brain's damage clock as if never hit.
+/// Raising a depleted entity restarts its brain's damage clock as if never hit,
+/// and hands a brain it brings back its mesh.
 pub fn set_health_absolute(registry: &mut EntityRegistry, id: EntityId, value: f32) {
     let Ok(health) = registry.get_component::<HealthComponent>(id) else {
         return;
     };
     let was_depleted = is_depleted(health);
     let mut updated = health.clone();
+    let was_quiescent = is_quiescent(registry, id);
     updated.set_current_absolute(value);
     let alive = updated.current.is_finite() && updated.current > 0.0;
     if alive && registry.npc_body(id) != crate::NpcBody::Corpse {
@@ -362,6 +364,7 @@ pub fn set_health_absolute(registry: &mut EntityRegistry, id: EntityId, value: f
     if was_depleted && alive {
         super::damage_perception::restart_damage_clock(registry, id);
     }
+    super::brain::note_brain_recovered(registry, id, was_quiescent);
 }
 
 /// One health predicate shared by the pre-sweep simulation gates and the death
@@ -1178,18 +1181,17 @@ mod tests {
         use crate::components::player_movement::PlayerMovementComponent;
         use crate::data_descriptors::{
             AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor,
-            SpeedParams,
+            SlopeParams, SpeedParams,
         };
 
         fn movement_descriptor() -> PlayerMovementDescriptor {
             PlayerMovementDescriptor {
                 sounds: None,
-                knockback: Default::default(),
+                shared: SlopeParams::footing_only(45.0).into(),
                 capsule: CapsuleParams {
                     radius: 0.35,
                     half_height: 0.9,
                     eye_height: 1.1,
-                    spacing_radius: None,
                 },
                 ground: GroundParams {
                     speed: SpeedParams {
@@ -1199,7 +1201,6 @@ mod tests {
                     },
                     accel: 12.0,
                     step_height: 0.35,
-                    max_slope: 45.0,
                     friction: GroundParams::DEFAULT_FRICTION,
                     stop_speed: GroundParams::DEFAULT_STOP_SPEED,
                 },
@@ -1210,6 +1211,7 @@ mod tests {
                     bunny_hop: true,
                     jumps: 1,
                     jump_velocity: 5.0,
+                    climb_jump_cap: 5.0,
                     jump_ceiling: 2.0,
                 },
                 fall: FallParams {

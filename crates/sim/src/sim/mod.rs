@@ -490,6 +490,13 @@ pub struct TickEvents {
     /// descriptor, as `weapon` emissions are. The frame drain reads these, so a
     /// pawn or weapon gone by then still sounds its reload.
     pub reload: Vec<crate::emission::WeaponEmission>,
+    /// The switch the local pawn's press began or re-targeted this tick. A lower
+    /// no longer than the tick has already ended by its close, so nothing else
+    /// tells presentation that it ran.
+    pub accepted_switch: Option<AcceptedSwitch>,
+    /// The weapon the local pawn fired this tick. The one in its hand can change on
+    /// either side of the shot, and its emission names no more than the archetype.
+    pub local_shot_weapon: Option<EntityId>,
     /// Pawns whose active inventory slot repointed this tick. Presentation drains
     /// this after simulation so the mounted weapon follows committed ownership,
     /// never a pending selection.
@@ -640,6 +647,8 @@ pub use pose_inputs::*;
 mod rider_feet;
 pub use rider_feet::{PresentedMoverPoses, RiderFeet, update_rider_foot_probes};
 pub use tick::*;
+mod wield_pace;
+pub use wield_pace::update_wield_rate_scales;
 
 mod host_movement;
 mod movement_overlap;
@@ -805,7 +814,6 @@ mod tests {
     pub(super) fn idle_brain() -> BrainComponent {
         BrainComponent::from_graph(&BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "idle".to_string(),
@@ -813,7 +821,8 @@ mod tests {
                     "idle".to_string(),
                     BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: None,
@@ -842,7 +851,6 @@ mod tests {
     fn alert_brain(move_speed: f32) -> BrainComponent {
         let graph = BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "idle".to_string(),
@@ -851,7 +859,8 @@ mod tests {
                         "idle".to_string(),
                         BehaviorActivityDescriptor {
                             pose: None,
-                            stagger_to: None,
+                            flinch_to: None,
+                            staggered: false,
                             passes: None,
                             sound: None,
                             animation: Some("idle".to_string()),
@@ -869,7 +878,8 @@ mod tests {
                         "alert".to_string(),
                         BehaviorActivityDescriptor {
                             pose: None,
-                            stagger_to: None,
+                            flinch_to: None,
+                            staggered: false,
                             passes: None,
                             sound: None,
                             animation: Some("walk".to_string()),
@@ -916,8 +926,8 @@ mod tests {
     };
     use postretro_foundation::{
         AirParams, AmmoResource, CapsuleParams, FallParams, GroundParams, PlayerMovementComponent,
-        PlayerMovementDescriptor, ReloadStyle, ResolutionMode, SpeedParams, WeaponDescriptor,
-        WeaponResource,
+        PlayerMovementDescriptor, ReloadStyle, ResolutionMode, SlopeParams, SpeedParams,
+        WeaponDescriptor, WeaponResource,
     };
     use postretro_net::wire::NetworkId;
     use postretro_scripting_core::reaction_dispatch::{
@@ -1061,6 +1071,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -1106,6 +1117,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
@@ -1198,12 +1210,11 @@ mod tests {
     pub(super) fn trigger_movement() -> PlayerMovementComponent {
         PlayerMovementComponent::from_descriptor(&PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             capsule: CapsuleParams {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -1213,7 +1224,6 @@ mod tests {
                 },
                 accel: 10.0,
                 step_height: 0.3,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -1224,6 +1234,7 @@ mod tests {
                 bunny_hop: false,
                 jumps: 0,
                 jump_velocity: 5.5,
+                climb_jump_cap: 5.5,
                 jump_ceiling: 0.0,
             },
             fall: FallParams {
@@ -1785,6 +1796,8 @@ mod tests {
                 derived_bound: None,
                 legs: Vec::new(),
                 pose_stack: Default::default(),
+                action_mask: Default::default(),
+                skinned: true,
             },
         );
         // `air_ticks` 0 is grounded; otherwise airborne that many ticks, with the

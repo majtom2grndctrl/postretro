@@ -108,8 +108,9 @@ pub fn plan_mesh_frame(
 /// instances, into plans that share one dense palette/instance allocation. The
 /// structural split means callers pass only [`MeshFramePlans::world`] into
 /// shadow-depth recording; no depth filter has to recognize a viewmodel or
-/// ghost group. `ghosts` holds only [`MeshPresentation::Ghost`] instances, and
-/// `instances` none.
+/// ghost group. The viewmodel is admitted first and drawn after the world.
+/// `ghosts` holds only [`MeshPresentation::Ghost`] instances, and `instances`
+/// none.
 pub fn plan_mesh_frame_plans(
     instances: &[MeshInstanceInput],
     ghosts: &[MeshInstanceInput],
@@ -141,57 +142,42 @@ pub fn plan_mesh_frame_plans(
             .all(|instance| instance.presentation.is_viewmodel())
     });
     let world_split = viewmodels_are_a_suffix.then(|| first_viewmodel.unwrap_or(instances.len()));
-    let plan_world = |visibility_priority: u8,
-                      palette_cursor: &mut usize,
-                      instance_cursor: &mut usize,
-                      world: &mut MeshFramePlan| {
-        match world_split {
-            Some(split) => plan_mesh_priority(
-                &instances[..split],
-                joints,
-                &|_| true,
-                visibility_priority,
-                palette_cursor,
-                instance_cursor,
-                world,
-            ),
-            None => plan_mesh_priority(
-                instances,
-                joints,
-                &|instance| !instance.presentation.is_viewmodel(),
-                visibility_priority,
-                palette_cursor,
-                instance_cursor,
-                world,
-            ),
-        }
-    };
-    for visibility_priority in 0..MIRROR_ONLY_PRIORITY {
-        plan_world(
+    let plan_partition = |viewmodels: bool,
+                          visibility_priority: u8,
+                          palette_cursor: &mut usize,
+                          instance_cursor: &mut usize,
+                          plan: &mut MeshFramePlan| {
+        let (partition, unsplit) = match world_split {
+            Some(split) if viewmodels => (&instances[split..], false),
+            Some(split) => (&instances[..split], false),
+            None => (instances, true),
+        };
+        plan_mesh_priority(
+            partition,
+            joints,
+            &|instance| !unsplit || instance.presentation.is_viewmodel() == viewmodels,
             visibility_priority,
-            &mut palette_cursor,
-            &mut instance_cursor,
-            &mut world,
+            palette_cursor,
+            instance_cursor,
+            plan,
         );
-        match world_split {
-            Some(split) => plan_mesh_priority(
-                &instances[split..],
-                joints,
-                &|_| true,
+    };
+    // The first-person group plans before any world instance, so a crowd that
+    // fills the pool never takes the weapon out of the player's hands.
+    for viewmodels in [true, false] {
+        let plan = if viewmodels {
+            &mut viewmodel
+        } else {
+            &mut world
+        };
+        for visibility_priority in 0..MIRROR_ONLY_PRIORITY {
+            plan_partition(
+                viewmodels,
                 visibility_priority,
                 &mut palette_cursor,
                 &mut instance_cursor,
-                &mut viewmodel,
-            ),
-            None => plan_mesh_priority(
-                instances,
-                joints,
-                &|instance| instance.presentation.is_viewmodel(),
-                visibility_priority,
-                &mut palette_cursor,
-                &mut instance_cursor,
-                &mut viewmodel,
-            ),
+                plan,
+            );
         }
     }
 
@@ -220,7 +206,8 @@ pub fn plan_mesh_frame_plans(
     if instances.iter().any(|instance| instance.mirror.is_only()) {
         let dropped_before_mirror = world.dropped;
         let planned_before_mirror = instance_cursor;
-        plan_world(
+        plan_partition(
+            false,
             MIRROR_ONLY_PRIORITY,
             &mut palette_cursor,
             &mut instance_cursor,
@@ -394,12 +381,11 @@ fn plan_instance_group(
             transform: instance.transform,
             shadow_bias_scale: instance.shadow_bias_scale,
             palette_base,
-            phase_seed: instance.phase_seed,
+            fade_owner: instance.fade_owner,
             palette_cache_key: instance.palette_cache_key,
             bounds: joints.model_bounds(&instance.model),
             sample: instance.sample,
             pose_inputs: instance.pose_inputs,
-            capture: instance.capture,
             resample: instance.resample,
             // Holder visibility is a group contract. Normalize every member so
             // forward and shadow draws cannot split malformed mixed inputs.

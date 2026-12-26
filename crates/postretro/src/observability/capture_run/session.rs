@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use postretro_ai::AiRuntime;
 use postretro_entities::ScriptCtx;
 
-use super::advance::{ViewmodelStep, glow_inputs, step_viewmodel_motion};
+use super::advance::{WeaponStep, glow_inputs, step_weapon};
 use super::list::CaptureList;
 use super::residency::RunResidency;
 use super::section::CaptureMode;
@@ -16,7 +16,8 @@ use super::settle::SimulatedTick;
 use crate::model_glow::FrameShots;
 use crate::render::Renderer;
 use crate::scene_presentation::{
-    GlowInputs, PresentationCpu, PresentationState, PresentationWorld, finish_presentation,
+    GlowInputs, PresentationCpu, PresentationState, PresentationWorld, end_collection,
+    finish_presentation,
 };
 use crate::sim::PresentedMoverPoses;
 
@@ -55,7 +56,12 @@ impl CaptureRun {
         self.or_raised(Ok(()))
             .context("the capture run's renderer refused the level's models or sprites")?;
         Self::present_statuses(0.0, presentation, world.script_ctx);
-        step_viewmodel_motion(ViewmodelStep::default(), presentation, world.script_ctx);
+        step_weapon(
+            WeaponStep::default(),
+            presentation,
+            world.script_ctx,
+            world.hit_zone_store,
+        );
         let glow = glow_inputs(ai_runtime, FrameShots::default());
         self.present(0, 0.0, glow, presentation, world)
     }
@@ -84,13 +90,8 @@ impl CaptureRun {
     ) -> Result<()> {
         self.aim_pitch = simulated.aim_pitch;
         self.settle_tick(simulated, presentation, world);
-        let step = ViewmodelStep {
-            ticks: 1,
-            dt: simulated.dt,
-            weapon_events: simulated.weapon_events,
-            movement_events: simulated.movement_events,
-        };
-        step_viewmodel_motion(step, presentation, world.script_ctx);
+        let step = WeaponStep::of(simulated);
+        step_weapon(step, presentation, world.script_ctx, world.hit_zone_store);
         let shots = FrameShots {
             weapon: simulated.weapon_events,
             ai: simulated.ai_events,
@@ -108,6 +109,10 @@ impl CaptureRun {
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
     ) -> Result<()> {
+        if self.mode == CaptureMode::Isolated {
+            // A pose that an earlier capture stored must not show.
+            presentation.forget_fades();
+        }
         self.advance_presentation(elapsed, glow, presentation, world);
         self.residency.advance_clock(elapsed);
         self.or_raised(Ok(()))
@@ -118,6 +123,7 @@ impl CaptureRun {
                 self.draw_continuous(completed_ticks, elapsed, presentation, world)?;
             }
         }
+        end_collection(presentation);
         finish_presentation(presentation, true);
         Ok(())
     }

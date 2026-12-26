@@ -13,7 +13,8 @@ use postretro_entities::components::health::HealthComponent;
 use postretro_entities::{EntityTypeDescriptor, LifeStatesDescriptor, ScriptCtx, Transform};
 use postretro_foundation::{
     Capability, CrouchParams, HealthDescriptor, IrNode, LifeStatePosture, LifeStateProfile,
-    MovementState, PlayerMovementDescriptor, Seat, UNDECLARED_LIFE_STATE, player_capability,
+    MovementState, PlayerMovementDescriptor, Seat, SharedMovementParams, UNDECLARED_LIFE_STATE,
+    player_capability,
 };
 use postretro_scripting_core::data_descriptors::PlayerEventEdge;
 use serde_json::json;
@@ -42,7 +43,11 @@ fn descriptor(initial: &str, rejoin_target: Option<&str>) -> EntityTypeDescripto
         vault: m.vault,
         view_feel: m.view_feel,
         sounds: m.sounds,
-        knockback: m.knockback,
+        shared: SharedMovementParams {
+            slopes: m.slopes,
+            knockback: m.knockback,
+            spacing_radius: m.spacing_radius,
+        },
         forgiveness: None,
         stuck_stop_enabled: m.stuck_stop_enabled,
         stuck_stop_threshold: m.stuck_stop_threshold,
@@ -79,6 +84,7 @@ fn descriptor(initial: &str, rejoin_target: Option<&str>) -> EntityTypeDescripto
             ..Default::default()
         }),
         behavior: None,
+        npc_movement: None,
         movement: Some(movement),
         life_states: Some(LifeStatesDescriptor {
             initial: initial.into(),
@@ -96,6 +102,7 @@ fn descriptor(initial: &str, rejoin_target: Option<&str>) -> EntityTypeDescripto
             table_revision: 0,
         }),
         equipment: None,
+        arms: None,
     }
 }
 
@@ -568,8 +575,7 @@ fn spawned_body_is_the_one_either_route_spawns() {
         (cannot_crouch, None, 0.8),
     ];
     for (mut descriptor, left_in, half_height) in cases {
-        let movement_descriptor = descriptor.movement.as_mut().unwrap();
-        movement_descriptor.capsule.spacing_radius = Some(0.6);
+        descriptor.movement.as_mut().unwrap().shared.spacing_radius = Some(0.6);
         for route in ROUTES {
             let ctx = context(descriptor.clone());
             let carried = record(left_in, None);
@@ -578,8 +584,8 @@ fn spawned_body_is_the_one_either_route_spawns() {
             let class = ctx.data_registry.borrow().entities[0].clone();
             let body = SpawnedBody::of(&class, Some(&carried)).expect("the class moves");
             assert_eq!(body.capsule.half_height, half_height);
-            assert_eq!(body.capsule.spacing_radius, Some(0.6));
             assert_eq!(body.capsule, movement(&ctx, pawn).capsule);
+            assert_eq!(movement(&ctx, pawn).spacing_radius, Some(0.6));
             let standing = crate::scripting::builtins::player_spawn::standing_position(
                 &placement(foot),
                 std::slice::from_ref(&class),

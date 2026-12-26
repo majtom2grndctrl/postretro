@@ -34,6 +34,8 @@ extern crate self as netcode;
 use std::collections::VecDeque;
 
 mod client;
+mod client_accepts;
+pub use client_accepts::{ActivationAccept, ClientAccepts};
 mod client_attack_mode;
 pub use client_attack_mode::ClientAttackModeSelections;
 mod client_clock;
@@ -72,6 +74,10 @@ pub use host_loadout::{answer_final_character_requests, send_character_loadouts}
 mod host_switch;
 mod host_switch_timing;
 pub use host_switch_timing::{host_resolve_remote_commands_with_switches, host_settle_switches};
+mod host_ticks;
+pub use host_ticks::{
+    stamp_of_completed_ticks, stamp_of_host_presented_tick, stamp_of_running_tick,
+};
 // Fix B: host-side delay-buffered presentation of connected-client pawns. New logic
 // lives here; `main.rs`/`interpolation.rs`/`endpoint.rs` carry only thin wiring.
 mod host_presentation;
@@ -138,14 +144,22 @@ mod snapshot_apply;
 mod splash_march;
 pub use splash_march::{MarchRelease, host_step_splash_marches};
 pub use tuning_resend::{SentTuning, host_resend_changed_tuning, host_send_tuning_if_changed};
+mod pawn_weapons;
 #[cfg(test)]
 mod teleport_tests;
+pub use pawn_weapons::{
+    HostPawnWeapons, PawnWeaponState, PawnWeaponTimeline, PresentedPawnWeapon, PresentedReload,
+    host_present_pawn_weapons, host_record_pawn_weapons,
+};
+mod weapon_action_records;
+pub use weapon_action_records::host_record_weapon_actions;
 pub mod weapon_cues;
 // Third-person weapon mounts: the one writer, its host and single-player
 // synchronizers, and the connected client's own-pawn apply.
 mod weapon_mounts;
 pub use weapon_mounts::{
-    synchronize_weapon_attachment_for_pawn, synchronize_weapon_owner_attachments,
+    DEFAULT_WIELDER_CLASS, synchronize_weapon_attachment_for_pawn,
+    synchronize_weapon_owner_attachments,
 };
 // M15 Phase 3.5: the replicated-slot schema/fingerprint/lowering, the engine
 // production (`HostStateReplication`) and client apply (`ClientStateApply`) glue. The
@@ -237,6 +251,9 @@ mod predict_reconcile_harness_landing;
 mod predict_reconcile_harness_riders;
 #[cfg(test)]
 mod predict_reconcile_harness_vault;
+// Co-op parity on ramps: feet, crests and changes of face inside a replay.
+#[cfg(test)]
+mod predict_reconcile_harness_slopes;
 // A client's press on one copy of a map group moves that copy on both peers.
 #[cfg(test)]
 mod predict_reconcile_harness_map_groups;
@@ -2002,6 +2019,32 @@ pub fn client_present_due_npc_equipment(
     );
 }
 
+/// Move every pawn's weapon to the tick the pawn is drawn at and mount what it then
+/// holds, so a switch draws with the pose it belongs to. Call once a frame after
+/// [`client_sample_interpolation`] and
+/// [`ClientStateApply::advance_timed_slot_targets`], which name those ticks, and ahead
+/// of whatever follows [`ClientReplication::presented_pawn_weapons`] or reads the
+/// timed slots' targets.
+/// See: context/lib/networking.md §Host-side remote-pawn presentation
+pub fn client_present_pawn_weapons(
+    registry: &mut EntityRegistry,
+    replication: &mut ClientReplication,
+    state_slots: &mut state_slots::ClientStateApply,
+    descriptors: &[EntityTypeDescriptor],
+    hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
+    mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
+) {
+    replication.present_pawn_weapons(
+        state_slots.timed_slot_clock(),
+        registry,
+        descriptors,
+        hit_zone_store,
+        mesh_clip_tables,
+    );
+    let own = replication.presented_own_weapon();
+    state_slots.show_recorded_reload(own.map(|own| own.timeline));
+}
+
 /// Sample every remote at a caller-chosen render tick, as
 /// [`client_sample_interpolation`] does once time sync names one. Binary-level
 /// harnesses drive a deterministic render clock through it; production derives
@@ -3586,6 +3629,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
                 secondary_route: None,
@@ -3613,6 +3657,7 @@ mod tests {
                 viewmodel: None,
                 placement: Some(authored.clone()),
                 viewmodel_motion: None,
+                clips: None,
                 glow: None,
                 muzzle_offset: None,
                 resource: None,
@@ -3630,6 +3675,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         };
         let overridden = tuning_payload_for_pawn(
             &registry,
@@ -3708,6 +3754,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -4155,6 +4202,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -7729,6 +7777,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![ComponentPayload::Transform(sample_wire_transform())],
         });
         let classless = snapshot_with_record(EntityRecord::FullBaseline {
@@ -7744,6 +7793,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![ComponentPayload::Transform(sample_wire_transform())],
         });
 
@@ -7943,6 +7993,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![ComponentPayload::Transform(WireTransform {
                 position: [x, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],
@@ -8036,6 +8087,7 @@ mod tests {
                     presentation_binding: None,
                     rays_pass: false,
                     takes_up_space: None,
+                    weapon_action: None,
                     components: vec![ComponentPayload::Transform(WireTransform {
                         position: [4.0, 0.0, 0.0],
                         rotation: [0.0, 0.0, 0.0, 1.0],
@@ -8160,6 +8212,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![
                 ComponentPayload::Transform(WireTransform {
                     position: [transform_x, 0.0, 0.0],
@@ -8236,8 +8289,8 @@ mod tests {
     use postretro_entities::components::mesh::MeshComponent;
     use postretro_entities::{EntityTypeDescriptor, MeshDescriptor};
     use postretro_foundation::{
-        AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor, SpeedParams,
-        ViewFeelParams,
+        AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor, SlopeParams,
+        SpeedParams, ViewFeelParams,
     };
     use postretro_net::replication::{ServerReplication, typed_records};
     use postretro_net::wire::EntityRecord;
@@ -8255,14 +8308,14 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: Some(PlayerMovementDescriptor {
                 sounds: None,
-                knockback: Default::default(),
+                shared: SlopeParams::footing_only(45.0).into(),
                 capsule: CapsuleParams {
                     radius: 0.4,
                     half_height: 0.8,
                     eye_height: 0.5,
-                    spacing_radius: None,
                 },
                 ground: GroundParams {
                     speed: SpeedParams {
@@ -8272,7 +8325,6 @@ mod tests {
                     },
                     accel: 10.0,
                     step_height: 0.3,
-                    max_slope: 45.0,
                     friction: GroundParams::DEFAULT_FRICTION,
                     stop_speed: GroundParams::DEFAULT_STOP_SPEED,
                 },
@@ -8283,6 +8335,7 @@ mod tests {
                     bunny_hop: false,
                     jumps: 0,
                     jump_velocity: 5.5,
+                    climb_jump_cap: 5.5,
                     jump_ceiling: 0.0,
                 },
                 fall: FallParams {
@@ -8315,6 +8368,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -8757,6 +8811,7 @@ mod tests {
                             presentation_binding: None,
                             rays_pass: false,
                             takes_up_space: None,
+                            weapon_action: None,
                             components: vec![
                                 ComponentPayload::Transform(WireTransform {
                                     position: [3.0, 0.0, 0.0],
@@ -8801,6 +8856,7 @@ mod tests {
                             presentation_binding: None,
                             rays_pass: false,
                             takes_up_space: None,
+                            weapon_action: None,
                             components: vec![ComponentPayload::Transform(WireTransform {
                                 position: [9.0, 0.0, 0.0],
                                 rotation: [0.0, 0.0, 0.0, 1.0],

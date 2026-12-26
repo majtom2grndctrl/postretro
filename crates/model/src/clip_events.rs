@@ -1,4 +1,4 @@
-// Clip events: named moments a glTF animation carries in `extras.events`.
+// Clip events: named moments and spans a glTF animation carries in `extras.events`.
 // See: context/lib/resource_management.md §7 (Clip events)
 
 use serde_json::Value;
@@ -6,27 +6,42 @@ use serde_json::Value;
 // One name rule for the loader and descriptor `action.at` alike.
 pub use postretro_foundation::is_clip_event_name;
 
-/// A named moment in a clip.
+/// A named moment in a clip, or a named span of one. Either fires at `time`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClipEvent {
     /// Unique within its clip; matches [`is_clip_event_name`].
     pub name: String,
     /// Seconds from the clip's start, within `0..=duration`.
     pub time: f32,
+    /// Where a span ends, in seconds from the clip's start: after `time`, at most
+    /// `duration`. `None` for a moment.
+    pub end: Option<f32>,
 }
 
-/// Slack on the `time ≤ duration` bound: exporters write key times through
-/// `f32`, and an event on a clip's last key must not read as past its end.
+impl ClipEvent {
+    /// How far through this span `time` is, `0..=1`. `None` outside it, and always
+    /// for a moment. Both ends count as inside, so a span that runs to the clip's
+    /// end reads 1 on the last frame.
+    pub fn span_progress(&self, time: f32) -> Option<f32> {
+        let end = self.end?;
+        (self.time..=end)
+            .contains(&time)
+            .then_some((time - self.time) / (end - self.time))
+    }
+}
+
+/// Slack on the `time ≤ duration` and `end ≤ duration` bounds: exporters write
+/// key times through `f32`, and an event on a clip's last key must not read as
+/// past its end.
 const DURATION_SLACK: f32 = 1.0e-4;
 
-/// Read an animation's `extras.events`: a list of `{ name, time }`, `time` in
-/// seconds from the clip's start. An `end` field, reserved for span events, is
-/// accepted and ignored.
+/// Read an animation's `extras.events`: a list of `{ name, time }`, or
+/// `{ name, time, end }` for a span, both in seconds from the clip's start.
 ///
 /// Events are author metadata, not load-critical data. Any malformed list warns
 /// once and the clip loads with its keys and no events: not a list, an entry
-/// without a valid name or a finite time, a time outside `0..=duration`, or a
-/// duplicate name.
+/// without a valid name or a finite time, a time outside `0..=duration`, an `end`
+/// that is not finite, not after `time` or past the clip, or a duplicate name.
 pub(crate) fn read_clip_events(
     extras: &gltf::json::Extras,
     duration: f32,
@@ -67,9 +82,7 @@ fn parse_events(events: &Value, duration: f32) -> Result<Vec<ClipEvent>, String>
             .ok_or_else(|| format!("event {index} needs a name matching [A-Za-z_][A-Za-z0-9_]*"))?;
         let time = entry
             .get("time")
-            .and_then(Value::as_f64)
-            .map(|time| time as f32)
-            .filter(|time| time.is_finite())
+            .and_then(finite_seconds)
             .ok_or_else(|| format!("event '{name}' needs a numeric time"))?;
         if time < 0.0 || time > duration + DURATION_SLACK {
             return Err(format!(
@@ -79,16 +92,49 @@ fn parse_events(events: &Value, duration: f32) -> Result<Vec<ClipEvent>, String>
         if parsed.iter().any(|event| event.name == name) {
             return Err(format!("event '{name}' is named twice"));
         }
+        let time = time.min(duration);
+        let end = entry
+            .get("end")
+            .map(|end| parse_span_end(end, name, time, duration))
+            .transpose()?;
         parsed.push(ClipEvent {
             name: name.to_string(),
-            time: time.min(duration),
+            time,
+            end,
         });
     }
     Ok(parsed)
 }
 
+fn parse_span_end(end: &Value, name: &str, time: f32, duration: f32) -> Result<f32, String> {
+    let end = finite_seconds(end).ok_or_else(|| format!("event '{name}' needs a numeric end"))?;
+    if end > duration + DURATION_SLACK {
+        return Err(format!(
+            "event '{name}' ends at {end} s, outside the clip (0 to {duration} s)"
+        ));
+    }
+    // Checked as it will be stored, so no span loads empty.
+    let end = end.min(duration);
+    if end <= time {
+        return Err(format!(
+            "event '{name}' ends at {end} s, not after its start at {time} s"
+        ));
+    }
+    Ok(end)
+}
+
+fn finite_seconds(value: &Value) -> Option<f32> {
+    value
+        .as_f64()
+        .map(|seconds| seconds as f32)
+        .filter(|seconds| seconds.is_finite())
+}
+
 #[cfg(test)]
 mod tests {
+    use log::Level;
+    use postretro_test_log_capture::LogCapture;
+
     use super::*;
 
     fn extras(json: &str) -> gltf::json::Extras {
@@ -96,28 +142,60 @@ mod tests {
     }
 
     #[test]
-    fn read_clip_events_loads_name_and_time_and_ignores_span_end() {
+    fn read_clip_events_keeps_a_span_end() {
         let events = read_clip_events(
             &extras(
-                r#"{"events":[{"name":"hit","time":0.3},{"name":"lift","time":0.1,"end":0.4}]}"#,
+                r#"{"events":[
+                    {"name":"hit","time":0.3},
+                    {"name":"lift","time":0.1,"end":0.4},
+                    {"name":"rest","time":0.6,"end":1.00001}
+                ]}"#,
             ),
             1.0,
             "punch",
             "lib.gltf",
         );
+        let event = |name: &str, time, end| ClipEvent {
+            name: name.into(),
+            time,
+            end,
+        };
         assert_eq!(
             events,
             vec![
-                ClipEvent {
-                    name: "hit".into(),
-                    time: 0.3
-                },
-                ClipEvent {
-                    name: "lift".into(),
-                    time: 0.1
-                },
+                event("hit", 0.3, None),
+                event("lift", 0.1, Some(0.4)),
+                event("rest", 0.6, Some(1.0)),
             ]
         );
+    }
+
+    #[test]
+    fn a_bad_span_end_drops_the_clips_events() {
+        for (label, time, end) in [
+            ("at its start", "0.5", "0.5"),
+            ("before its start", "0.5", "0.4"),
+            ("past the clip", "0.5", "1.5"),
+            ("empty once held to the clip", "1.0", "1.00005"),
+            ("not finite as f32", "0.5", "1e300"),
+            ("not a number", "0.5", "\"late\""),
+            ("null", "0.5", "null"),
+        ] {
+            let capture = LogCapture::start();
+            let events = read_clip_events(
+                &extras(&format!(
+                    r#"{{"events":[
+                        {{"name":"hit","time":0.3}},
+                        {{"name":"lift","time":{time},"end":{end}}}
+                    ]}}"#
+                )),
+                1.0,
+                "punch",
+                "lib.gltf",
+            );
+            assert!(events.is_empty(), "{label}: no events load");
+            capture.assert_logged_once(Level::Warn, "malformed extras.events on clip 'punch'");
+        }
     }
 
     #[test]
@@ -132,8 +210,34 @@ mod tests {
             events,
             vec![ClipEvent {
                 name: "done".into(),
-                time: 0.5
+                time: 0.5,
+                end: None,
             }]
         );
+    }
+
+    #[test]
+    fn span_progress_runs_from_its_start_to_its_end_and_is_none_elsewhere() {
+        let span = ClipEvent {
+            name: "release_l".into(),
+            time: 0.5,
+            end: Some(1.5),
+        };
+        for (time, expected) in [
+            (0.49, None),
+            (0.5, Some(0.0)),
+            (0.75, Some(0.25)),
+            (1.5, Some(1.0)),
+            (1.51, None),
+        ] {
+            let progress = span.span_progress(time);
+            assert_eq!(progress.is_some(), expected.is_some(), "at {time} s");
+            if let (Some(progress), Some(expected)) = (progress, expected) {
+                assert!((progress - expected).abs() < 1.0e-6, "at {time} s");
+            }
+        }
+
+        let moment = ClipEvent { end: None, ..span };
+        assert_eq!(moment.span_progress(0.5), None);
     }
 }

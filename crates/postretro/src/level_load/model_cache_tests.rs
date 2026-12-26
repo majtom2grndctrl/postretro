@@ -188,9 +188,12 @@ fn presentation_summary(model: &PreparedModel) -> String {
             joint_zones,
             derived_bound,
             pose_stack,
+            action_mask,
             ..
         } = &parsed.hit_zones;
-        format!("{skeleton:?}|{clips:?}|{joint_zones:?}|{derived_bound:?}|{pose_stack:?}")
+        format!(
+            "{skeleton:?}|{clips:?}|{joint_zones:?}|{derived_bound:?}|{pose_stack:?}|{action_mask:?}"
+        )
     });
     format!("{:?}|{zones:?}", model.clip_entry)
 }

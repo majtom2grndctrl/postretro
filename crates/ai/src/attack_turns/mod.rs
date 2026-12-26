@@ -17,7 +17,7 @@ mod token_remap;
 mod tests;
 
 pub(crate) use budget::AttackBudgets;
-pub(crate) use draws::{ATTACK_DRAW_WARNING, live_behavior, resolve_graph_draws};
+pub(crate) use draws::{ATTACK_DRAW_WARNING, live_behavior, live_descriptor, resolve_graph_draws};
 pub(crate) use facts::{AttackTurnRead, LineEntry, PreviousTickLine, TurnFactReader};
 pub(crate) use lifecycle::{admit, arbitrate_attack_turns, returns_to_set};
 pub(crate) use pools::RunningPool;
@@ -289,8 +289,13 @@ pub(crate) fn attack_name(graph: &BehaviorGraphDescriptor, attack: u16) -> Optio
 }
 
 /// The attack marked on the active path. Load guarantees every mark on one
-/// path names the same attack.
+/// path names the same attack. A staggered path is under none: a mark around
+/// the staggered activity asks for no turn and holds none until the enemy
+/// leaves it.
 pub(crate) fn path_mark(brain: &BrainComponent) -> Option<u16> {
+    if brain.is_staggered() {
+        return None;
+    }
     (0..brain.active_depth())
         .filter_map(|depth| brain.activity_at_depth(depth))
         .find_map(|(_, activity)| activity.attack_turn.as_deref())

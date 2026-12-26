@@ -4,6 +4,7 @@
 
 use anyhow::{Context, Result};
 use glam::{Mat4, Vec3};
+use postretro_model::fade_store::FadePoseStore;
 
 use crate::render::{
     CaptureGpuTimingWindow, CapturePromotionPin, ClearColor, FirstPersonPass, FrameResult,
@@ -25,6 +26,8 @@ pub(crate) struct CaptureView<'a> {
     pub(crate) visible: &'a VisibleRenderPreparation,
     pub(crate) planar: &'a PlanarRenderPreparation,
     pub(crate) mover_sample_regions: &'a [ShSampleRegion],
+    /// The poses its bodies fade out of.
+    pub(crate) fades: &'a FadePoseStore,
     pub(crate) view_proj: Mat4,
     pub(crate) eye: Vec3,
 }
@@ -71,7 +74,7 @@ pub(crate) fn read_back_frame(
         inputs.promotion_pins,
         inputs.time_seconds,
         CLEAR_COLOR,
-        true,
+        FrameScene::World(view.fades),
         first_person,
     )
 }
@@ -85,7 +88,7 @@ pub(crate) fn submit_without_readback(
     inputs: CaptureFrameInputs<'_>,
 ) -> Result<Option<CaptureGpuTimingWindow>> {
     drain_capture_sh(renderer, sh_streaming)?;
-    submit_frame(renderer, view, inputs, FrameScene::World).frame
+    submit_frame(renderer, view, inputs, FrameScene::World(view.fades)).frame
 }
 
 /// [`submit_without_readback`] of a frame whose SH the caller has drained, or
@@ -94,7 +97,7 @@ pub(crate) fn submit_frame(
     renderer: &mut Renderer,
     view: CaptureView<'_>,
     inputs: CaptureFrameInputs<'_>,
-    scene: FrameScene,
+    scene: FrameScene<'_>,
 ) -> FrameResult<Option<CaptureGpuTimingWindow>> {
     set_mirror_light_reach(renderer, view);
     renderer.capture_measurement_frame_indirect(
@@ -110,7 +113,7 @@ pub(crate) fn submit_frame(
         inputs.promotion_pins,
         inputs.time_seconds,
         CLEAR_COLOR,
-        scene.draws_world(),
+        scene,
     )
 }
 

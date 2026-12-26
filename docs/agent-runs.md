@@ -272,7 +272,7 @@ At tick 0 the player faces the way their spawn does. From tick 1 they face the l
 
 The player's view needs a player: with none, the run fails and tells you to give the capture a `camera`.
 
-With `viewmodel`, the held weapon draws where its author placed it. Lowering, raising and a reload dip move it as in play; look lag, kicks and idle drift don't. With no weapon in hand, `viewmodel` changes nothing.
+With `viewmodel`, the held weapon draws where its author placed it, with the player's `arms` on it if it has grips for them. It plays its `clips` as in play, at the time they have reached on that tick. Where it has no clip, lowering, raising and a reload dip move it as in play; look lag, kicks and idle drift don't. With no weapon in hand, `viewmodel` changes nothing.
 
 #### What a capture run draws and plays
 

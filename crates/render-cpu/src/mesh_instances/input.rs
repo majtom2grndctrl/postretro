@@ -5,7 +5,8 @@ use glam::Mat4;
 
 use postretro_entities::PoseInputs;
 use postretro_model::ModelHandle;
-use postretro_model::sample_params::{CaptureInstruction, MeshSampleParams};
+use postretro_model::fade_store::FadeOwner;
+use postretro_model::sample_params::MeshSampleParams;
 
 use crate::ghost_instance::GhostInstanceLook;
 use crate::model_glow::PresentedGlow;
@@ -14,7 +15,7 @@ use crate::model_glow::PresentedGlow;
 ///
 /// An attachment has no animation/snapshot identity of its own, but it still
 /// needs a cache slot distinct from every entity body. Keeping this separate
-/// from `phase_seed` prevents an attached rigid prop from overwriting a
+/// from `fade_owner` prevents an attached rigid prop from overwriting a
 /// time-sliced entity palette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MeshPaletteCacheKey {
@@ -22,6 +23,14 @@ pub enum MeshPaletteCacheKey {
     Attachment {
         holder: u32,
         attachment_index: usize,
+    },
+    /// The first-person weapon, or what is drawn with it, by the weapon's seed.
+    /// One seed can draw several models at once, or another one from the next
+    /// frame on, so the key names the model too (by the collector's number for
+    /// it): a cached run never outlives the skeleton it was sampled for.
+    Viewmodel {
+        holder: u32,
+        model: u32,
     },
     /// A ghost's copy of a holder (`attachment_index` `None`) or of one of its
     /// attachments, seen through `link` (`rendering_pipeline.md` §7.9). Its own
@@ -44,12 +53,13 @@ impl MeshPaletteCacheKey {
     pub fn holder_group(self) -> (u32, u32) {
         match self {
             Self::Entity(entity) => (0, entity),
-            Self::Attachment { holder, .. } => (0, holder),
+            Self::Attachment { holder, .. } | Self::Viewmodel { holder, .. } => (0, holder),
             Self::Ghost { link, holder, .. } => (u32::from(link) + 1, holder),
         }
     }
 
-    /// This real key's ghost twin through `link`. A ghost key maps to itself.
+    /// This real key's ghost twin through `link`. A ghost key maps to itself, and
+    /// so does a viewmodel's, which no ghost shows.
     pub fn ghost_through(self, link: u16) -> Self {
         match self {
             Self::Entity(holder) => Self::Ghost {
@@ -65,7 +75,7 @@ impl MeshPaletteCacheKey {
                 holder,
                 attachment_index: Some(attachment_index),
             },
-            ghost @ Self::Ghost { .. } => ghost,
+            own @ (Self::Viewmodel { .. } | Self::Ghost { .. }) => own,
         }
     }
 }
@@ -142,9 +152,8 @@ impl MeshPresentation {
 }
 
 /// One skinned-mesh instance to consider for this frame: which model it draws,
-/// its final interpolated world transform, a deterministic phase seed (the raw
-/// `EntityId`) used to de-sync animation across a wave, the resolved per-frame
-/// sample parameters, and an optional one-time capture instruction. Produced by
+/// its final interpolated world transform, whose captured fades it reads, and the
+/// resolved per-frame sample parameters. Produced by
 /// the render-frame collector (game side) after forward visibility and selected
 /// static-light shadow relevance are classified; consumed by the frame
 /// planner.
@@ -154,12 +163,11 @@ pub struct MeshInstanceInput {
     pub transform: Mat4,
     /// Per-model multiplier for the skinned receiver-side pool-shadow bias.
     pub shadow_bias_scale: f32,
-    /// Deterministic per-instance animation-phase seed (raw `EntityId`). Folded
-    /// into a phase offset so a spawned wave does not animate lock-step, and the
-    /// key into the snapshot store.
-    pub phase_seed: u32,
+    /// Whose captured poses the sample's snapshot fades read. The collector puts
+    /// them in the frame's `FadePoseStore` before the plan is drawn.
+    pub fade_owner: FadeOwner,
     /// Stable renderer-side palette-cache identity. This differs from
-    /// [`phase_seed`](Self::phase_seed) for attachment props, which never own
+    /// [`fade_owner`](Self::fade_owner) for attachment props, which never own
     /// animation snapshots but must not alias their holder's cached palette.
     pub palette_cache_key: MeshPaletteCacheKey,
     /// Resolved pose selection: explicit rest pose, primary clip leg, or an
@@ -168,10 +176,6 @@ pub struct MeshInstanceInput {
     pub sample: MeshSampleParams,
     /// Same-tick presentation inputs for the model's pose-modifier stack.
     pub pose_inputs: Option<PoseInputs>,
-    /// One-time `"smooth"`-interrupt snapshot-capture instruction for this frame,
-    /// if the entity crossed an interrupt this frame. Evaluated by the pass into
-    /// the per-entity snapshot store before sampling (idempotent by tag).
-    pub capture: Option<CaptureInstruction>,
     /// Animation time-slicing decision: `true` → re-sample this
     /// instance's pose this frame; `false` → the pass may re-upload its cached
     /// palette run and skip sampling. Decided game-side from the instance's

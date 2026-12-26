@@ -98,7 +98,7 @@ use postretro_entities::{
 };
 use postretro_foundation::{
     AirParams, BRAIN_TARGET_DISTANCE_INPUT, CapsuleParams, FallParams, GroundParams, IrNode,
-    IrValue, PlayerMovementComponent, PlayerMovementDescriptor, SpeedParams,
+    IrValue, PlayerMovementComponent, PlayerMovementDescriptor, SlopeParams, SpeedParams,
 };
 
 use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
@@ -145,7 +145,6 @@ fn perfect_link() -> LinkConfig {
 fn brain() -> BrainComponent {
     BrainComponent::from_graph(&BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "idle".to_string(),
@@ -153,7 +152,8 @@ fn brain() -> BrainComponent {
                 "idle".to_string(),
                 BehaviorActivityDescriptor {
                     pose: None,
-                    stagger_to: None,
+                    flinch_to: None,
+                    staggered: false,
                     passes: None,
                     sound: None,
                     animation: Some("idle".to_string()),
@@ -212,8 +212,13 @@ fn materialize_remote_enemy_presentation(
         materialize_armed_remote_enemy(remote, descriptors, registry, Some(agent_params()))
     };
     replication.cache_remote_presentation_complete(remote.network_id, materialized);
-    if materialized && let Some(state) = remote.initial_animation_state.as_deref() {
-        super::client::apply_mesh_animation_state(registry, remote.entity_id, state, true);
+    if materialized && let Some(state) = &remote.initial_animation_state {
+        super::client::apply_mesh_animation_state(
+            registry,
+            remote.entity_id,
+            &state.current_state,
+            true,
+        );
     }
 }
 
@@ -366,6 +371,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         weapon_speed: None,
@@ -384,13 +390,13 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
         health: None,
         behavior: Some(enemy_behavior_graph()),
         equipment: None,
+        arms: None,
     }
 }
 
 fn enemy_behavior_graph() -> BehaviorGraphDescriptor {
     BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "idle".to_string(),
@@ -399,7 +405,8 @@ fn enemy_behavior_graph() -> BehaviorGraphDescriptor {
                     "idle".to_string(),
                     BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("idle".to_string()),
@@ -417,7 +424,8 @@ fn enemy_behavior_graph() -> BehaviorGraphDescriptor {
                     "attack".to_string(),
                     BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("attack".to_string()),
@@ -523,6 +531,7 @@ fn prop_descriptor(class: &str) -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         weapon_speed: None,
@@ -541,6 +550,7 @@ fn prop_descriptor(class: &str) -> EntityTypeDescriptor {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 
@@ -1336,12 +1346,11 @@ fn host_armed_trap_pool_spawn_reaches_client() {
             player,
             PlayerMovementComponent::from_descriptor(&PlayerMovementDescriptor {
                 sounds: None,
-                knockback: Default::default(),
+                shared: SlopeParams::footing_only(45.0).into(),
                 capsule: CapsuleParams {
                     radius: 0.4,
                     half_height: 0.8,
                     eye_height: 0.5,
-                    spacing_radius: None,
                 },
                 ground: GroundParams {
                     speed: SpeedParams {
@@ -1351,7 +1360,6 @@ fn host_armed_trap_pool_spawn_reaches_client() {
                     },
                     accel: 10.0,
                     step_height: 0.3,
-                    max_slope: 45.0,
                     friction: GroundParams::DEFAULT_FRICTION,
                     stop_speed: GroundParams::DEFAULT_STOP_SPEED,
                 },
@@ -1362,6 +1370,7 @@ fn host_armed_trap_pool_spawn_reaches_client() {
                     bunny_hop: false,
                     jumps: 0,
                     jump_velocity: 5.5,
+                    climb_jump_cap: 5.5,
                     jump_ceiling: 0.0,
                 },
                 fall: FallParams {
@@ -1478,6 +1487,7 @@ fn remote_enemy_spawn_baseline_applies_initial_mesh_animation_state() {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![
                 ComponentPayload::Transform(WireTransform {
                     position: [0.0, 0.0, 0.0],
@@ -1486,6 +1496,7 @@ fn remote_enemy_spawn_baseline_applies_initial_mesh_animation_state() {
                 }),
                 ComponentPayload::MeshAnimationState(WireMeshAnimationState {
                     current_state: "attack".to_string(),
+                    rate_scale: 1.0,
                 }),
             ],
         }],
@@ -2051,6 +2062,7 @@ fn remote_enemy_rebaseline_does_not_resurface_materialize_or_reset_animation() {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![ComponentPayload::Transform(WireTransform {
                 position: [5.0, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],

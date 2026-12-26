@@ -350,6 +350,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
                 secondary_route: None,
@@ -377,6 +378,7 @@ mod tests {
                 viewmodel: None,
                 placement: Some(placement),
                 viewmodel_motion: None,
+                clips: None,
                 glow: None,
                 muzzle_offset: None,
                 resource: None,
@@ -394,6 +396,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -450,6 +453,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {

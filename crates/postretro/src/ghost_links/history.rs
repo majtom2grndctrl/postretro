@@ -53,9 +53,11 @@ impl LinkState {
 
 /// A link's state over host time, look included, so a `setColorFilter` takes
 /// effect at its stamp as an arm does. Each change is stamped with the host tick
-/// whose end it describes, in snapshot-stamp units: a change applied during the
-/// fixed tick labelled `N` is stamped `N + 1`, the post-increment tick a snapshot
-/// of that state carries. A member presented at fractional tick `f` reads the
+/// whose end it describes. A machine that simulates stamps one applied during the
+/// fixed tick labelled `N` with `N + 1`, the post-increment tick. A connected client
+/// stamps it with the tick of the snapshot that carried it, `N + 2`
+/// ([`crate::netcode::stamp_of_running_tick`]), and its members present in that unit
+/// too. A member presented at fractional tick `f` reads the
 /// latest change stamped at or before `ceil(f)`, so a state and the first frame
 /// of motion toward the same stamp present together.
 ///

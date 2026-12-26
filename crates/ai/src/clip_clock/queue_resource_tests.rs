@@ -68,7 +68,7 @@ fn command() -> SimCommand {
     }
 }
 
-fn full_tick(scene: &mut Scene, after_ai: Vec<NpcEquipmentRequest>) -> TickEvents {
+pub(super) fn full_tick(scene: &mut Scene, after_ai: Vec<NpcEquipmentRequest>) -> TickEvents {
     full_tick_with_after_ai_effect(scene, after_ai, |_| {})
 }
 

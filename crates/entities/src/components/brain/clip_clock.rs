@@ -1,15 +1,19 @@
 // Per-brain clip clock: game-time clip time for the animation an enemy's path
-// selects, and the per-entry moment latch of a clip-timed attack. Storage, plus
-// the one hand-off a held enemy's drop makes; `postretro-ai` owns every rule
-// that reads it.
-// See: context/lib/entity_model.md §7c (Clip-timed attacks)
+// selects, the per-entry moment latch of a clip-timed attack, and the flinch
+// playing over either. Storage, plus what decides who draws the mesh outside an
+// AI run: the two hand-offs that give a brain back its mesh (a held enemy's
+// drop, a stopped brain's recovery) and the switch a script asks for.
+// `postretro-ai` owns every rule that reads it.
+// See: context/lib/entity_model.md §7c (Clip-timed attacks, Pose ownership and
+// stagger)
 
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
 use super::BrainComponent;
-use crate::components::mesh::MeshComponent;
+use crate::components::health::is_quiescent;
+use crate::components::mesh::{MeshComponent, SwitchResult, switch_animation_state};
 use crate::registry::{EntityId, EntityRegistry};
 
 /// The clip time an enemy's AI tick accumulates for its drawn animation state.
@@ -36,8 +40,8 @@ pub struct ClipClock {
     #[serde(default)]
     pub previous_time: f64,
     /// Open while the active `at` attack's moment is still pending this entry.
-    /// Reaching the moment, leaving the activity, a knockback launch or a
-    /// foreign animation switch closes it.
+    /// Reaching the moment, leaving the activity, a knockback launch, a foreign
+    /// animation switch or a recovery closes it.
     #[serde(default)]
     pub moment_open: bool,
     /// This entry drew a clip that times its moment. Once it has, a closed
@@ -59,11 +63,13 @@ pub struct ClipClock {
     /// or one saved before the count was kept, which binds to the mesh's count.
     #[serde(default)]
     pub mesh_switches: Option<u32>,
-    /// A fresh mesh replaced the one the brain drew (a held enemy's drop), so
-    /// it shows its default state: the first AI apply after its clip indices
-    /// fill draws the brain's state on it again, which restarts the clock.
-    /// Until then the clock holds, reaches no moment and reads not done. A
-    /// foreign switch first (a flinch) drops the request.
+    /// The mesh does not draw what the brain asks for, and the brain owes it a
+    /// draw: a fresh mesh replaced the one it drew (a held enemy's drop), or
+    /// it came back from being stopped. The first AI apply that can draws the
+    /// brain's state from its clip's start, which restarts the clock. Until
+    /// then the clock holds, reaches no moment and reads not done, and the
+    /// enemy is not aiming. A foreign switch first (a flinch) drops the
+    /// request: the flinch ends in a redraw of its own.
     #[serde(default)]
     pub redraw: bool,
     /// Clip time advanced since the active path's last entry, summed across
@@ -73,61 +79,55 @@ pub struct ClipClock {
     pub release_elapsed: f64,
     /// The entered release's moment resolved (fired, whiffed or cancelled),
     /// or with no moment its clip played one pass; a repeating release's
-    /// moments all resolved and its passes played: its `afterMoment` rows
-    /// open on the next evaluation. Cleared by every entry.
+    /// moments all resolved and its passes played; or a recovery ended it: its
+    /// `afterMoment` rows open on the next evaluation. Cleared by every entry.
     #[serde(default)]
     pub release_resolved: bool,
     /// The entered release's moments resolved so far (fired or whiffed), one
     /// per pass of a release that repeats (`passes`). Cleared by every entry.
     #[serde(default)]
     pub release_moments: u32,
-    /// An impact flinch during an activity with a flinch route (`staggerTo`):
-    /// its reaction plays out before the enemy takes the route. Cleared by
-    /// every entry.
+    /// A recovery ended the entered release: leaving it is no whiff, so it
+    /// starts no cooldown. Cleared by every entry.
     #[serde(default)]
-    pub stagger: Option<Stagger>,
-    /// The interim record of a drawn state the brain does not own, read at an
-    /// NPC's launch: until the brain's next own draw, a living enemy is not
-    /// aiming under a switch it did not make, and has no pose after its own
-    /// switch failed. Interim until the pose and stagger rules land
-    /// (`entity_model.md` §7c).
+    pub release_cut_short: bool,
+    /// The reaction to a switch the brain did not make, in any activity: it
+    /// plays out, then the enemy takes the activity's flinch route (`flinchTo`)
+    /// or redraws its own state. Entering an activity that draws an animation
+    /// ends it early.
     #[serde(default)]
-    pub interruption: Interruption,
+    pub flinch: Option<Flinch>,
+    /// The brain's last own draw failed (an undeclared or unresolved state) and
+    /// the mesh kept its prior state: the enemy is not aiming until one lands.
+    /// The clock runs on meanwhile, so an enemy whose model never binds still
+    /// strikes. The AI draws again once the mesh can draw the tracked state.
+    #[serde(default)]
+    pub own_switch_failed: bool,
+    /// The brain was stopped and came back since its last AI run. The next run
+    /// takes the mark and cancels the burst the enemy was firing; inside an
+    /// apply pass it also voids the outcome decided before the stop.
+    #[serde(default)]
+    pub recovered: bool,
     /// The tracked state's resolved clip, cached on first use. `None` when not
     /// yet looked up or when the clip did not resolve, which is looked up again.
     #[serde(skip)]
     pub clip: Option<ClipFacts>,
 }
 
-/// A flinch playing out over a release or recover, since the first switch
-/// that started it: the reaction's end in clip time, the cap in game time.
+/// A flinch playing out, since the first switch that started it: the
+/// reaction's end in clip time, the cap in game time.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-pub struct Stagger {
+pub struct Flinch {
     /// Clip time since the first switch, in seconds.
     pub elapsed: f64,
     /// The latest reaction's end, in clip time since the first switch. `None`
     /// for a loop or a clip that did not resolve, which only the cap ends.
     pub until: Option<f64>,
-    /// Game time since the first switch, in seconds. The route is taken once
-    /// it reaches the default recovery duration, whatever rate the reaction
-    /// plays at, if the reaction has not ended first.
+    /// Game time since the first switch, in seconds. The flinch ends once it
+    /// reaches the default recovery duration, whatever rate the reaction plays
+    /// at, if the reaction has not ended first.
     #[serde(default)]
     pub game_elapsed: f64,
-}
-
-/// What the mesh draws in place of the brain's own state, since the brain's
-/// last own draw.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum Interruption {
-    /// The mesh draws what the brain last drew.
-    #[default]
-    None,
-    /// A switch the brain did not make (a script reaction, an impact effect)
-    /// stays drawn.
-    Foreign,
-    /// The brain's own switch failed (an undeclared or unresolved state) and
-    /// the mesh kept its prior state.
-    FailedOwnSwitch,
 }
 
 /// What the clock caches of the tracked state's resolved clip.
@@ -170,28 +170,130 @@ impl PartialEq for ClipClock {
             && self.release_elapsed == other.release_elapsed
             && self.release_resolved == other.release_resolved
             && self.release_moments == other.release_moments
-            && self.stagger == other.stagger
-            && self.interruption == other.interruption
+            && self.release_cut_short == other.release_cut_short
+            && self.flinch == other.flinch
+            && self.own_switch_failed == other.own_switch_failed
+            && self.recovered == other.recovered
     }
 }
 
 /// A fresh mesh now stands in for the one `id`'s brain drew: a held enemy's
 /// drop attaches one drawing its default state, its switch count back at zero.
-/// The brain accounts for that count, so only a switch on the fresh mesh is
-/// foreign (a flinch before the next AI tick still cancels the swing), and asks
-/// the AI to draw its state again. The drop calls this right after attaching
-/// the mesh; it does nothing for an entity without a brain.
+/// The drop calls this right after attaching the mesh; it does nothing for an
+/// entity without a brain.
 pub fn note_replaced_mesh(registry: &mut EntityRegistry, id: EntityId) {
+    reclaim_mesh(registry, id);
+}
+
+/// Switch `id`'s animation state for a script. A staggered enemy takes no
+/// script switch, so a hurt clip on every hit can neither stand a seated body
+/// up nor restart its get-up: `None`, and nothing changed. A brain that has
+/// stopped (zero health, a body life state, a queued despawn) owns no pose, so
+/// a death clip still draws whatever the enemy was doing. Every script route
+/// comes through here; the engine's own draws do not.
+pub fn script_switch_animation_state(
+    registry: &mut EntityRegistry,
+    id: EntityId,
+    target: &str,
+) -> Option<SwitchResult> {
+    let staggered = registry
+        .get_component::<BrainComponent>(id)
+        .is_ok_and(BrainComponent::is_staggered);
+    if staggered && !is_quiescent(registry, id) {
+        return None;
+    }
+    Some(switch_animation_state(registry, id, target))
+}
+
+/// Give the mesh back to a brain that was stopped and no longer is: health
+/// rose from zero, or its body came back to life. Every write that can do
+/// either reads [`is_quiescent`] first and passes it as `was_quiescent`, so the
+/// brain is handed back at that moment and not on the next AI run: a script
+/// switch made before it belonged to the body and is dropped, and one made
+/// after it, even in the same policy, is a flinch. It does nothing for an
+/// entity without a brain.
+///
+/// A mesh left drawing something the brain did not draw (a death clip, a
+/// running flinch) goes to the graph's rest animation at once, so the body
+/// does not hold its death pose until the brain next runs.
+///
+/// Whatever attack was in progress is over: a moment still pending is spent,
+/// a release's own rows open, and the next AI run cancels a burst. An entry
+/// the AI has yet to consume has begun no attack and goes ahead.
+pub(crate) fn note_brain_recovered(
+    registry: &mut EntityRegistry,
+    id: EntityId,
+    was_quiescent: bool,
+) {
+    if !was_quiescent || is_quiescent(registry, id) {
+        return;
+    }
+    let Ok(brain) = registry.get_component::<BrainComponent>(id) else {
+        return;
+    };
+    let foreign_drawn = brain.clip_clock.flinch.is_some()
+        || brain.clip_clock.mesh_switches != mesh_switches(registry, id);
+    if foreign_drawn
+        && let Some(rest) = postretro_foundation::rest_animation(&brain.graph).map(str::to_string)
+    {
+        let _ = switch_animation_state(registry, id, &rest);
+    }
+    reclaim_mesh(registry, id);
+    let draws = draws_any_state(registry, id);
     let Ok(mut brain) = registry.get_component::<BrainComponent>(id).cloned() else {
         return;
     };
-    brain.clip_clock.mesh_switches = registry
+    let entry_pending = brain.entry_pending;
+    let clock = &mut brain.clip_clock;
+    clock.recovered = true;
+    if !entry_pending {
+        clock.moment_open = false;
+        clock.release_resolved = true;
+        clock.release_cut_short = true;
+    }
+    if !draws {
+        // The mesh's model never bound, so the redraw could never land and the
+        // clock would hold for good. It stands as a failed draw instead.
+        clock.redraw = false;
+        clock.own_switch_failed = true;
+    }
+    let _ = registry.set_component(id, brain);
+}
+
+/// Whether `id`'s mesh can draw any of its states, or has none to draw.
+fn draws_any_state(registry: &EntityRegistry, id: EntityId) -> bool {
+    registry
         .get_component::<MeshComponent>(id)
         .ok()
         .and_then(|mesh| mesh.animation.as_ref())
-        .map(|animation| animation.switches.get());
+        .is_none_or(|animation| {
+            animation
+                .states
+                .values()
+                .any(|state| state.clip_index.is_some())
+        })
+}
+
+/// The brain accounts for every switch its mesh has made, so only a later one
+/// is foreign, drops the flinch that was playing, and asks the AI to draw its
+/// state again.
+fn reclaim_mesh(registry: &mut EntityRegistry, id: EntityId) {
+    let Ok(mut brain) = registry.get_component::<BrainComponent>(id).cloned() else {
+        return;
+    };
+    brain.clip_clock.mesh_switches = mesh_switches(registry, id);
+    brain.clip_clock.flinch = None;
     brain.clip_clock.redraw = true;
     let _ = registry.set_component(id, brain);
+}
+
+/// How many switches `id`'s mesh has made; `None` with no animated mesh.
+fn mesh_switches(registry: &EntityRegistry, id: EntityId) -> Option<u32> {
+    registry
+        .get_component::<MeshComponent>(id)
+        .ok()
+        .and_then(|mesh| mesh.animation.as_ref())
+        .map(|animation| animation.switches.get())
 }
 
 #[cfg(test)]
@@ -213,12 +315,14 @@ mod tests {
             release_elapsed: 0.5,
             release_resolved: true,
             release_moments: 2,
-            stagger: Some(Stagger {
+            release_cut_short: true,
+            flinch: Some(Flinch {
                 elapsed: 0.1,
                 until: Some(0.4),
                 game_elapsed: 0.05,
             }),
-            interruption: Interruption::Foreign,
+            own_switch_failed: true,
+            recovered: true,
             clip: Some(ClipFacts {
                 duration: 2.0,
                 looping: true,
@@ -232,10 +336,9 @@ mod tests {
         let restored: ClipClock = serde_json::from_value(json).expect("clip clock loads");
         assert_eq!(restored, clock, "the serialized half round-trips");
         assert_eq!(restored.mesh_switches, Some(7), "the switch count survives");
-        assert_eq!(
-            restored.interruption,
-            Interruption::Foreign,
-            "the interim not-aiming record survives a restore"
+        assert!(
+            restored.own_switch_failed,
+            "the failed-switch record survives a restore"
         );
         assert_eq!(restored.clip, None, "clip facts rebind lazily");
 
@@ -245,10 +348,10 @@ mod tests {
         assert_eq!(old.mesh_switches, None, "and binds to the mesh's count");
         assert!(!old.redraw && !old.late_restart);
         assert!(
-            !old.release_resolved && old.release_moments == 0 && old.stagger.is_none(),
+            !old.release_resolved && old.release_moments == 0 && old.flinch.is_none(),
             "a clock saved before the release exit holds no gate and no flinch"
         );
-        assert_eq!(old.interruption, Interruption::None);
+        assert!(!old.own_switch_failed && !old.recovered && !old.release_cut_short);
     }
 
     #[test]

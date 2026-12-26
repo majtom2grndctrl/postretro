@@ -178,6 +178,9 @@ pub(super) fn run(
     }
     app.host_advance_projectile_presentations(&script_ctx.registry, tick_dt, &mut remote_impacts);
     app.publish_observer_weapon_cues(&tick_events);
+    // Each tick, ahead of the drain that takes its weapon events: a state that
+    // begins and ends inside one frame leaves no trace after it.
+    app.observe_weapon_tick(&tick_events, tick_dt);
     outcome.movement_events.extend(tick_events.movement);
     outcome
         .movement_edges
@@ -247,7 +250,7 @@ pub(super) fn run(
         &mut app.pending_teleport_sounds,
     );
     app.host_advance_fixed_sim_tick(&mut outcome.host_snapshot_due);
-    // Stamp link state with the post-increment tick, as snapshots do.
+    // Link history is stamped with the post-increment tick.
     app.record_ghost_link_history();
     // Unconditional per-tick registration sweeps, not gated on "did a spawn
     // happen this tick": they catch runtime enemies and component-driven

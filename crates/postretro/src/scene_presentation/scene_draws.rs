@@ -10,6 +10,7 @@ use super::{FrameView, PresentationState, PresentationWorld};
 use crate::followed_player_pawn;
 use crate::render::Renderer;
 use crate::render_preparation::PlanarRenderPreparation;
+use crate::scripting_systems::viewmodel_render::ViewmodelDraw;
 use crate::viewmodel::asset::drawn_viewmodel;
 use crate::viewmodel::transform::viewmodel_world_transform;
 
@@ -46,13 +47,13 @@ pub(super) fn collect_scene(
 
 /// What every collector of an installed level reads.
 #[derive(Clone, Copy)]
-struct SceneInputs<'a> {
-    world: PresentationWorld<'a>,
-    level: &'a LevelWorld,
-    registry: &'a EntityRegistry,
-    view: FrameView<'a>,
-    alpha: f32,
-    poses_viewmodel: bool,
+pub(crate) struct SceneInputs<'a> {
+    pub(crate) world: PresentationWorld<'a>,
+    pub(crate) level: &'a LevelWorld,
+    pub(crate) registry: &'a EntityRegistry,
+    pub(crate) view: FrameView<'a>,
+    pub(crate) alpha: f32,
+    pub(crate) poses_viewmodel: bool,
 }
 
 /// Mesh render — emits per-instance inputs (model handle +
@@ -66,6 +67,13 @@ struct SceneInputs<'a> {
 /// `render_frame_indirect`, while the visible cells are still live
 /// (they are reclaimed into scratch after).
 fn collect_meshes(state: &mut PresentationState, renderer: &mut Renderer, scene: SceneInputs<'_>) {
+    collect_mesh_instances(state, scene);
+    renderer.set_mesh_draws(state.mesh_render.instances());
+}
+
+/// Fills the mesh collector with every body `scene` draws, the first-person weapon and
+/// its arms among them.
+pub(crate) fn collect_mesh_instances(state: &mut PresentationState, scene: SceneInputs<'_>) {
     // Same frame alpha the player camera reads from
     // `frame_timing` — interpolate each mesh between its
     // previous- and current-tick transforms.
@@ -82,6 +90,7 @@ fn collect_meshes(state: &mut PresentationState, renderer: &mut Renderer, scene:
         // animation time-slicing distance bucket.
         scene.view.eye.camera.eye_position,
         scene.world.hit_zone_store,
+        &mut state.fade_poses,
         &state.model_glow,
     );
 
@@ -99,17 +108,27 @@ fn collect_meshes(state: &mut PresentationState, renderer: &mut Renderer, scene:
         )
     {
         state.mesh_render.collect_viewmodel(
-            viewmodel.model,
-            viewmodel_world_transform(
-                scene.view.eye,
-                &viewmodel.placement,
-                state.viewmodel_motion.offset(),
-            ),
-            viewmodel.seed.to_raw(),
-            state.model_glow.first_person(),
+            ViewmodelDraw {
+                model: viewmodel.model,
+                transform: viewmodel_world_transform(
+                    scene.view.eye,
+                    &viewmodel.placement,
+                    state.viewmodel_motion.offset(),
+                ),
+                seed: viewmodel.seed.to_raw(),
+                action: state.weapon_actions.view_layer(viewmodel.seed),
+                glow: state.model_glow.first_person(),
+                arms: state.weapon_actions.arms(
+                    scene.registry,
+                    &descriptors,
+                    local_pawn,
+                    &viewmodel.placement,
+                ),
+            },
+            scene.world.hit_zone_store,
+            &mut state.fade_poses,
         );
     }
-    renderer.set_mesh_draws(state.mesh_render.instances());
 }
 
 /// The mirror's visible cells on a frame it draws, for the mesh collector's

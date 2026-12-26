@@ -12,6 +12,7 @@ fn descriptor(name: &str) -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         life_states: None,
         weapon: None,
@@ -21,6 +22,7 @@ fn descriptor(name: &str) -> EntityTypeDescriptor {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 fn rifle(name: &str) -> EntityTypeDescriptor {

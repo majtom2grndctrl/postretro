@@ -1,7 +1,7 @@
 // Game: Postretro
 // Format: Standard
-// E10 NPC equipment: two keyed copies, with use switches near the player spawn.
-// West-wall switches from lower to higher Y: rearm, draw rifle, disarm squad_b.
+// NPC equipment: keyed copies, with use switches near the player spawn.
+// West-wall switches from lower to higher Y: rearm, draw rifle, disarm plasma_squad.
 // Disarm then rearm makes gear/capacity changes repeatable; equip preserves a carried hand.
 {
 "classname" "worldspawn"
@@ -90,12 +90,20 @@
 "origin" "576 512 16"
 "angles" "0 180 0"
 "equipment" "plasmaKit"
-"_tags" "squad_b"
+"_tags" "squad_b plasma_squad"
+"enabled_on_spawn" "true"
+}
+{
+"classname" "equipment_surface_quickdraw"
+"origin" "640 384 16"
+"angles" "0 180 0"
+"equipment" "plasmaKit"
+"_tags" "squad_c plasma_squad"
 "enabled_on_spawn" "true"
 }
 {
 "classname" "switch"
-"name" "Rearm squad B"
+"name" "Rearm plasma squads"
 "on_fire" "equipment.rearm"
 "use_reach" "32"
 "fire_mode" "multiple"
@@ -111,7 +119,7 @@
 }
 {
 "classname" "switch"
-"name" "Draw squad B rifle"
+"name" "Draw plasma squad rifles"
 "on_fire" "equipment.sling"
 "use_reach" "32"
 "fire_mode" "multiple"
@@ -127,7 +135,7 @@
 }
 {
 "classname" "switch"
-"name" "Disarm squad B"
+"name" "Disarm plasma squads"
 "on_fire" "equipment.disarm"
 "use_reach" "32"
 "fire_mode" "multiple"

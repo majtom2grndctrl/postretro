@@ -3,7 +3,9 @@
 //! Screen-space reflection correctness cases live in `fluid_reflection_frame_test.rs`.
 //! See: context/lib/rendering_pipeline.md §7.3a
 
-use super::{ClearColor, FirstPersonPass, FluidSurfaceDraw, Renderer, ShSampleRegionSets};
+use super::{
+    ClearColor, FirstPersonPass, FluidSurfaceDraw, FrameScene, Renderer, ShSampleRegionSets,
+};
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use postretro_level_format::environment_volumes::{
     EnvironmentSurfaceFace, EnvironmentSurfaceVertex, EnvironmentVolumeRecord,
@@ -148,7 +150,7 @@ pub(super) fn capture_through(renderer: &mut Renderer, view_proj: Mat4, camera: 
             &[],
             1.0,
             WHITE,
-            true,
+            FrameScene::World(&Default::default()),
             FirstPersonPass::Omit,
         )
         .frame

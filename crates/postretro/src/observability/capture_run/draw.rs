@@ -186,7 +186,12 @@ impl CaptureRun {
             (rendered.frame.map(Some), rendered.sh_withdrawn)
         } else {
             // The GPU timing it answers is a measurement's.
-            let rendered = submit_frame(&mut self.renderer, view, inputs, FrameScene::World);
+            let rendered = submit_frame(
+                &mut self.renderer,
+                view,
+                inputs,
+                FrameScene::World(view.fades),
+            );
             (rendered.frame.map(|_| None), rendered.sh_withdrawn)
         };
         let withdrawn = self.residency.withdraw(&withdrawn);
@@ -207,6 +212,7 @@ fn capture_view<'a>(
         visible,
         planar: &presentation.planar_render,
         mover_sample_regions: presentation.kinematic_mover_render.sh_sample_regions(),
+        fades: &presentation.fade_poses,
         view_proj: camera.view_projection,
         eye: camera.eye_position,
     }

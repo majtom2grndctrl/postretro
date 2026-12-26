@@ -13,30 +13,38 @@ use postretro_entities::{
 };
 use postretro_foundation::attack_budget::AttackBudgetVocabulary;
 use postretro_foundation::{
-    AwarenessDescriptor, BakedIr, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
-    BehaviorLayerDescriptor, BehaviorSelectorEntry, BoundProgram, CURRENT_IR_VERSION, GuardedRow,
-    IrType, bind,
+    AwarenessDescriptor, BakedIr, BehaviorActivityDescriptor, BehaviorGraphDescriptor,
+    BehaviorGraphEnvelope, BehaviorLayerDescriptor, BehaviorSelectorEntry, BoundProgram,
+    CURRENT_IR_VERSION, GuardedRow, IrType, bind,
 };
 use postretro_physics::movement::body_spacing::{BodySize, min_body_distance};
 
-use super::attack_turns::{ATTACK_DRAW_WARNING, live_behavior, resolve_graph_draws};
+use super::attack_turns::{
+    ATTACK_DRAW_WARNING, live_behavior, live_descriptor, resolve_graph_draws,
+};
 use super::brain_scope::BrainScope;
 use super::candidate_scope::CandidateScope;
 
+mod attack_rows;
 pub(crate) mod equipment;
 mod projectile_attacks;
+pub(crate) use attack_rows::RowLead;
+use attack_rows::row_leads;
 pub(crate) use projectile_attacks::ResolvedProjectileAttack;
 use projectile_attacks::resolve_projectile_attacks;
 
 /// Guards for one descriptor envelope. `wildcard` and every activity's `rows`
-/// remain in their authored declaration order. `None` is a disabled edge.
+/// remain in their authored declaration order. `None` is a disabled edge. Each
+/// list's `leads` say, row for row, what a flinch holds.
 pub(crate) struct BoundEnvelope {
     pub(crate) wildcard: Vec<Option<BoundProgram<BrainScope>>>,
+    pub(crate) wildcard_leads: Vec<RowLead>,
     pub(crate) activities: Vec<BoundActivity>,
 }
 
 pub(crate) struct BoundActivity {
     pub(crate) rows: Vec<Option<BoundProgram<BrainScope>>>,
+    pub(crate) leads: Vec<RowLead>,
     /// Parallel to the descriptor activity's `layers` BTreeMap. Selector guards
     /// bind here for the AI-owned `move`/`offense` names; other selectors keep
     /// `None` slots for alignment. A nested graph stores its flattened
@@ -344,7 +352,14 @@ pub(super) fn bind_graph(
     warned: &mut HashSet<String>,
 ) -> BrainEntityPrograms {
     let mut envelopes = Vec::new();
-    bind_envelope(scope, &graph.envelope, &mut envelopes, warned);
+    bind_envelope(
+        scope,
+        &graph,
+        &graph.envelope,
+        &mut Vec::new(),
+        &mut envelopes,
+        warned,
+    );
     let candidate_filter = graph
         .candidate_filter
         .as_ref()
@@ -412,7 +427,8 @@ fn tactical_range_m(
 const SPACING_REACH_WARNING: &str = "spacing-reach:";
 
 /// Warns of each contact attack that cannot reach a player, because the
-/// archetype's `spacingRadius` holds them farther apart than its `maxRange`.
+/// archetype's `movement.spacingRadius` holds them farther apart than its
+/// `maxRange`.
 fn warn_unreachable_contact_attacks(
     registry: &EntityRegistry,
     entity: postretro_entities::EntityId,
@@ -421,10 +437,16 @@ fn warn_unreachable_contact_attacks(
     descriptor_generation: u64,
     warned: &mut HashSet<String>,
 ) {
-    let behavior = live_behavior(registry, entity, descriptors).unwrap_or(graph);
-    let Some(authored) = behavior.ai.spacing_radius else {
+    let descriptor = live_descriptor(registry, entity, descriptors);
+    let Some(authored) = descriptor
+        .and_then(|descriptor| descriptor.npc_movement.as_ref())
+        .and_then(|movement| movement.shared.spacing_radius)
+    else {
         return;
     };
+    let behavior = descriptor
+        .and_then(|descriptor| descriptor.behavior.as_ref())
+        .unwrap_or(graph);
     let size = registry
         .get_component::<postretro_entities::components::agent::AgentComponent>(entity)
         .map_or(BodySize::npc(0.0), |agent| BodySize::npc(agent.radius))
@@ -449,37 +471,37 @@ fn warn_unreachable_contact_attacks(
     }
 }
 
-fn bind_envelope(
+/// Bind `envelope` and everything nested in it. `enclosing` is every activity
+/// around it, root first.
+fn bind_envelope<'g>(
     scope: &BrainScope,
-    envelope: &BehaviorGraphEnvelope,
+    graph: &BehaviorGraphDescriptor,
+    envelope: &'g BehaviorGraphEnvelope,
+    enclosing: &mut Vec<&'g BehaviorActivityDescriptor>,
     envelopes: &mut Vec<BoundEnvelope>,
     warned: &mut HashSet<String>,
 ) -> usize {
     let index = envelopes.len();
+    let wildcard = envelope
+        .transitions
+        .get("*")
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     envelopes.push(BoundEnvelope {
-        wildcard: bind_rows(
-            scope,
-            envelope
-                .transitions
-                .get("*")
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
-            warned,
-        ),
+        wildcard: bind_rows(scope, wildcard, warned),
+        wildcard_leads: row_leads(graph, enclosing, envelope, wildcard),
         activities: Vec::new(),
     });
 
     let mut activities = Vec::with_capacity(envelope.activities.len());
     for (name, activity) in &envelope.activities {
-        let rows = bind_rows(
-            scope,
-            envelope
-                .transitions
-                .get(name)
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
-            warned,
-        );
+        let local = envelope
+            .transitions
+            .get(name)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let rows = bind_rows(scope, local, warned);
+        let leads = row_leads(graph, enclosing, envelope, local);
         let mut layers = Vec::with_capacity(activity.layers.len());
         for (layer_name, layer) in &activity.layers {
             match layer {
@@ -503,13 +525,19 @@ fn bind_envelope(
                     layers.push(BoundLayer::Selector(programs));
                 }
                 BehaviorLayerDescriptor::Graph(child) => {
+                    enclosing.push(activity);
                     layers.push(BoundLayer::Graph(bind_envelope(
-                        scope, child, envelopes, warned,
+                        scope, graph, child, enclosing, envelopes, warned,
                     )));
+                    enclosing.pop();
                 }
             }
         }
-        activities.push(BoundActivity { rows, layers });
+        activities.push(BoundActivity {
+            rows,
+            leads,
+            layers,
+        });
     }
     envelopes[index].activities = activities;
     index
@@ -633,7 +661,6 @@ mod tests {
     fn graph_with_attacks(attacks: BTreeMap<String, AttackParams>) -> BehaviorGraphDescriptor {
         BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "idle".to_string(),
@@ -641,7 +668,8 @@ mod tests {
                     "idle".to_string(),
                     BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: None,
@@ -704,6 +732,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
                 secondary_route: None,
@@ -731,6 +760,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                clips: None,
                 glow: None,
                 muzzle_offset: None,
                 resource: None,
@@ -748,6 +778,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -760,20 +791,48 @@ mod tests {
         (registry, enemy)
     }
 
+    /// The same, materialized from `descriptor` by its canonical name.
+    fn registry_with_archetype(descriptor: &EntityTypeDescriptor) -> (EntityRegistry, EntityId) {
+        let graph = descriptor.behavior.as_ref().expect("an NPC descriptor");
+        let (mut registry, enemy) = registry_with_brain(graph);
+        registry
+            .set_component(
+                enemy,
+                postretro_entities::provenance::DescriptorProvenance {
+                    canonical_name: descriptor.canonical_name.clone().expect("a named NPC"),
+                    owned_components: Default::default(),
+                    map_overrides: Default::default(),
+                    spawn_path: postretro_entities::provenance::DescriptorSpawnPath::MapPlacement,
+                },
+            )
+            .unwrap();
+        (registry, enemy)
+    }
+
     #[test]
     fn a_contact_attack_inside_the_spacing_distance_warns_once_per_generation() {
-        use postretro_sim::scripting::builtins::data_archetype_test_fixtures::repeating_release_graph;
+        use postretro_sim::scripting::builtins::data_archetype_test_fixtures::{
+            behavior_enemy_descriptor, repeating_release_graph,
+        };
 
         // One 2.5 m attack.
-        let mut graph = repeating_release_graph("jab");
+        let mut descriptor = behavior_enemy_descriptor("jabber");
+        descriptor.behavior = Some(repeating_release_graph("jab"));
         let mut count = |radius: Option<f32>, generations: &[u64]| {
-            graph.ai.spacing_radius = radius;
-            let (registry, _) = registry_with_brain(&graph);
+            let mut movement = postretro_foundation::NpcMovementDescriptor::default();
+            movement.shared.spacing_radius = radius;
+            descriptor.npc_movement = Some(movement);
+            let registry = registry_with_archetype(&descriptor).0;
             let mut programs = BrainPrograms::new();
             let mut warned = HashSet::new();
             let capture = LogCapture::start();
             for &generation in generations {
-                programs.sync(&registry, &[], generation, &mut warned);
+                programs.sync(
+                    &registry,
+                    std::slice::from_ref(&descriptor),
+                    generation,
+                    &mut warned,
+                );
             }
             capture
                 .records()
@@ -806,18 +865,7 @@ mod tests {
             .tactical_line()
             .floor
             .expect("the fixture has attacks");
-        let (mut registry, enemy) = registry_with_brain(descriptor.behavior.as_ref().unwrap());
-        registry
-            .set_component(
-                enemy,
-                postretro_entities::provenance::DescriptorProvenance {
-                    canonical_name: "tactician".to_string(),
-                    owned_components: Default::default(),
-                    map_overrides: Default::default(),
-                    spawn_path: postretro_entities::provenance::DescriptorSpawnPath::MapPlacement,
-                },
-            )
-            .unwrap();
+        let (registry, enemy) = registry_with_archetype(&descriptor);
         let mut programs = BrainPrograms::new();
         let mut warned = HashSet::new();
         let capture = LogCapture::start();

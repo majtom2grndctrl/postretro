@@ -10,7 +10,7 @@ use postretro_entities::data_descriptors::{
     ReactionDescriptor,
 };
 use postretro_foundation::{
-    Capability, IrNode, IrValue, LifeStateProfile, Seat, player_capability,
+    Capability, IrNode, IrValue, LifeStateProfile, Seat, SharedMovementParams, player_capability,
 };
 use postretro_sim::player_events::PlayerEventTable;
 
@@ -42,9 +42,11 @@ fn entity(canonical: &str) -> EntityTypeDescriptor {
         mesh: None,
         health: None,
         behavior: None,
+        npc_movement: None,
         movement: None,
         life_states: None,
         equipment: None,
+        arms: None,
     }
 }
 
@@ -62,11 +64,53 @@ fn movement_descriptor() -> PlayerMovementDescriptor {
         vault: component.vault,
         view_feel: component.view_feel,
         sounds: component.sounds,
-        knockback: component.knockback,
+        shared: SharedMovementParams {
+            slopes: component.slopes,
+            knockback: component.knockback,
+            spacing_radius: component.spacing_radius,
+        },
         forgiveness: None,
         stuck_stop_enabled: component.stuck_stop_enabled,
         stuck_stop_threshold: component.stuck_stop_threshold,
     }
+}
+
+/// Bring every player whose health reaches zero `down`, as a mod's own event does.
+pub(super) fn downs_at_zero_health(ctx: &ScriptCtx) -> PlayerEventTable {
+    {
+        let mut data = ctx.data_registry.borrow_mut();
+        data.set_level_reactions(vec![NamedReaction {
+            name: "enter-down".into(),
+            unnamed: false,
+            descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
+                primitive: "setLifeState".into(),
+                target: Some("@player".into()),
+                kind: None,
+                tag: None,
+                on_complete: None,
+                args: json!({"state":"down"}),
+            }),
+        }]);
+        data.set_level_player_events(vec![PlayerEventDescriptor {
+            trigger: PlayerEventTrigger::Edge {
+                edge: PlayerEventEdge::Becomes,
+                condition: IrNode::Le {
+                    a: Box::new(IrNode::Input {
+                        name: "player.health".into(),
+                        owner: None,
+                    }),
+                    b: Box::new(IrNode::Const {
+                        value: IrValue::Number(0.0),
+                    }),
+                },
+            },
+            fire: vec!["enter-down".into()],
+            levels: Vec::new(),
+            authored_index: 0,
+        }]);
+        data.recompose(&[]);
+    }
+    PlayerEventTable::build(ctx, Default::default(), Default::default(), None)
 }
 
 impl LifeFixture {
@@ -171,40 +215,7 @@ impl LifeFixture {
                 states.state("down").unwrap().0,
             )
         };
-        {
-            let mut data = ctx.data_registry.borrow_mut();
-            data.set_level_reactions(vec![NamedReaction {
-                name: "enter-down".into(),
-                unnamed: false,
-                descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
-                    primitive: "setLifeState".into(),
-                    target: Some("@player".into()),
-                    kind: None,
-                    tag: None,
-                    on_complete: None,
-                    args: json!({"state":"down"}),
-                }),
-            }]);
-            data.set_level_player_events(vec![PlayerEventDescriptor {
-                trigger: PlayerEventTrigger::Edge {
-                    edge: PlayerEventEdge::Becomes,
-                    condition: IrNode::Le {
-                        a: Box::new(IrNode::Input {
-                            name: "player.health".into(),
-                            owner: None,
-                        }),
-                        b: Box::new(IrNode::Const {
-                            value: IrValue::Number(0.0),
-                        }),
-                    },
-                },
-                fire: vec!["enter-down".into()],
-                levels: Vec::new(),
-                authored_index: 0,
-            }]);
-            data.recompose(&[]);
-        }
-        let events = PlayerEventTable::build(&ctx, Default::default(), Default::default(), None);
+        let events = downs_at_zero_health(&ctx);
         // Admission and the first baseline finish on a clean link. Gameplay,
         // state changes and outcomes then cross 75 ms in each direction.
         let link = LinkConfig {
@@ -240,7 +251,10 @@ impl LifeFixture {
             residuals.is_empty(),
             "setLifeState is an in-tick player command"
         );
-        self.fixture.publish_receive_snapshots();
+        // The ticks the fixture itself leaves unpublished, with their events' effects.
+        let completed = self.fixture.tick;
+        let due = !completed.is_multiple_of(2);
+        self.fixture.publish_snapshot(completed, due);
     }
 
     fn zero_shooter(&mut self, local_too: bool) {
@@ -706,4 +720,4 @@ fn conditioned_zero_hp_fire_true_charge_survives_sweeps_and_fires_its_release() 
 mod late_baseline_tests;
 mod life_state_clock_trim_tests;
 mod look_receipt_tests;
-mod respawn;
+pub(super) mod respawn;

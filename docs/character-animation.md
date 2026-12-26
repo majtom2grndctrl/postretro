@@ -68,6 +68,10 @@ Three options edit clips as the library is written, so a rebuild repeats them:
   in a windup ending on that key, so a windup keeps only the events before its
   last pose.
 
+  An event can also be a span, from `time` to `end`. The converter does not write
+  one: add `end` to the event in the glTF by hand, after `time` and inside the
+  clip. See [Weapon viewmodels and arms](#weapon-viewmodels-and-arms).
+
 All three apply to a library or to a character that keeps its own clips, never
 with `--clip-library`.
 
@@ -139,6 +143,52 @@ holds the gun toward the target at the moment it fires: a clip that swings the
 gun through the aim fires wherever the gun is at that tick. A held windup like
 `smash_windup` cut with `--trim` is the simplest way to get a steady aim. Watch
 the shots in the level, and see [Weapon mounts](weapon-mounts.md) for the `muzzle` socket.
+
+## Weapon viewmodels and arms
+
+A weapon's first-person model and a player's first-person arms can both be
+animated. What they play and hold is written in script: see
+[Weapon clips](scripting-reference.md#weapon-clips) and
+[First-person arms](scripting-reference.md#first-person-arms). What the files must
+carry goes in the glTF's `extras`, which Blender writes from custom properties:
+
+| Asset | Carries |
+|---|---|
+| Any clip | `events`: `{ name, time }`, or `{ name, time, end }` for a span. Times are seconds from the clip's start, inside the clip. |
+| Weapon viewmodel | One mesh: skinned with its clips inside, or rigid with none. Nodes tagged `"socket": "grip_r"` and `"socket": "grip_l"` for the hands, each optional. |
+| Arms model | One skinned mesh with its clips inside, among them a looping `hold` that poses the fingers. For the left arm, `"poseMask": "armL"` on the upper arm and on the forearm, `"poseMask": "handL"` on the hand, and a joint with no children under the hand tagged `"socket": "palm_l"`. The right arm takes `armR`, `handR` and `palm_r`. |
+
+- **A palm and a grip share one frame.** Its origin is the centre of the palm, −Z
+  points toward the fingertips, and +Y out of the back of the hand. The hand is
+  placed so the two frames meet, position and turn alike.
+- **Turn a grip to suit the forearm.** The hand takes the grip's turn exactly and
+  the arm only follows it, so a grip turned away from the way the arm comes in
+  bends the wrist. Point its −Z the way the forearm points, and check it through
+  the whole reload.
+- **Put a grip on the joint that moves it.** With `grip_l` under the magazine's
+  joint, the left hand carries the magazine through the reload. On a skinned
+  viewmodel the tagged node must itself be a joint of the skin, so add a bone for
+  the grip. Any other node warns `[Model] socket … on non-joint node …`, and the
+  hand has no grip to hold.
+- **Move the weapon on a joint below the root.** The engine takes out a clip's
+  net sideways and forward travel on the root joint, as it does for a walking
+  character.
+- **Start `draw` and end `putAway` out of view.** The model changes on those
+  frames.
+- **A span named `release_l` or `release_r` frees that hand.** The hand leaves
+  over the first quarter of the span and returns over the last, so make the span
+  a little longer than the time it is away.
+
+A malformed `events` list warns, and the clip loads with none of its events: an
+`end` at or before its `time` or past the clip's end, a time outside the clip, or
+one name used twice.
+
+Keep the clips inside both models. A clip library drops translation on every joint
+but the root, and a sliding magazine needs it.
+
+The clips a weapon plays on the player's body are ordinary character clips, and
+may come from the library. They move the joints tagged `"poseMask": "upperBody"`,
+or every joint on a model with no such tag.
 
 ## Override a clip
 

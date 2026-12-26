@@ -107,7 +107,6 @@ impl Fixture {
         if networked_npc {
             let graph = postretro_foundation::BehaviorGraphDescriptor {
                 ai: Default::default(),
-                knockback: Default::default(),
                 envelope: postretro_foundation::BehaviorGraphEnvelope {
                     rest_exits: Default::default(),
                     initial: "idle".into(),
@@ -115,7 +114,8 @@ impl Fixture {
                         "idle".into(),
                         postretro_foundation::BehaviorActivityDescriptor {
                             pose: None,
-                            stagger_to: None,
+                            flinch_to: None,
+                            staggered: false,
                             passes: None,
                             sound: None,
                             animation: None,

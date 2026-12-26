@@ -8,6 +8,8 @@ mod queue_resources;
 mod reload;
 #[path = "npc_switch_speed_tests.rs"]
 mod speeds;
+#[path = "npc_switch_stagger_tests.rs"]
+mod stagger;
 use crate::ai_host::{AiRun, AiSchedule};
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::data_descriptors::{MeshDescriptor, MountDescriptor};
@@ -686,38 +688,6 @@ fn npc_equipment_runtime_skipped_tier_advances_switch_and_passive_without_recove
         (recovery(&scene, enemy, FIRST) - 950.0).abs() < 0.01,
         "now-holstered recovery stays frozen"
     );
-}
-
-fn life_states() -> postretro_entities::LifeStatesDescriptor {
-    use postretro_entities::{NpcBody, NpcLifeStateProfile};
-    postretro_entities::LifeStatesDescriptor {
-        initial: "living".into(),
-        states: BTreeMap::new(),
-        rejoin: BTreeMap::new(),
-        npc_states: std::sync::Arc::new(BTreeMap::from([
-            ("living".into(), NpcLifeStateProfile::default()),
-            (
-                "down".into(),
-                NpcLifeStateProfile {
-                    body: NpcBody::Down,
-                    ..Default::default()
-                },
-            ),
-            (
-                "corpse".into(),
-                NpcLifeStateProfile {
-                    body: NpcBody::Corpse,
-                    ..Default::default()
-                },
-            ),
-        ])),
-        state_ids: std::sync::Arc::new(BTreeMap::from([
-            ("living".into(), 0),
-            ("down".into(), 1),
-            ("corpse".into(), 2),
-        ])),
-        table_revision: 1,
-    }
 }
 
 #[test]

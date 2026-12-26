@@ -70,6 +70,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: Some(weapon),
             weapon_speed: None,
@@ -79,6 +80,7 @@ mod tests {
             behavior: None,
             life_states: None,
             equipment: None,
+            arms: None,
         }
     }
 

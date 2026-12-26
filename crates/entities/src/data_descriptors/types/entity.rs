@@ -9,8 +9,9 @@ use crate::components::billboard_emitter::BillboardEmitterComponent;
 use crate::components::brain::TravelVariant;
 use crate::components::mesh::{AnimationState, InterruptPolicy, RATE_MAX};
 use crate::data_descriptors::{
-    BehaviorGraphDescriptor, DescriptorError, GlowDescriptor, HealthDescriptor,
-    PlayerMovementDescriptor, TouchableDescriptor, WeaponDescriptor, WeaponSpeedDescriptor,
+    ArmsDescriptor, BehaviorGraphDescriptor, DescriptorError, GlowDescriptor, HealthDescriptor,
+    NpcMovementDescriptor, PlayerMovementDescriptor, SharedMovementParams, TouchableDescriptor,
+    WeaponDescriptor, WeaponSpeedDescriptor,
 };
 use crate::provenance::DescriptorComponentKind;
 
@@ -416,7 +417,9 @@ impl MeshDescriptor {
 /// component presets. The level-load spawn path materializes these into a
 /// fresh ECS entity per matching placement.
 ///
-/// `behavior` is the sole authoring surface for an enemy brain.
+/// `behavior` is the sole authoring surface for an enemy brain, and makes the
+/// descriptor an NPC: the readers then parse its authored `movement` block into
+/// `npc_movement`, so no descriptor carries both `movement` and `behavior`.
 ///
 /// `equipment` lists the weighted sets an NPC archetype may spawn carrying;
 /// the readers drop it beside no `behavior`.
@@ -440,7 +443,12 @@ pub struct EntityTypeDescriptor {
     pub inventory: Option<InventoryDescriptor>,
     pub light: Option<LightDescriptor>,
     pub emitter: Option<BillboardEmitterComponent>,
+    /// A player's movement block, never an NPC's: its presence is what makes a
+    /// descriptor a player class.
     pub movement: Option<PlayerMovementDescriptor>,
+    /// The `movement` block of a descriptor with `behavior`. `None` moves the
+    /// NPC by the defaults.
+    pub npc_movement: Option<NpcMovementDescriptor>,
     pub life_states: Option<crate::data_descriptors::LifeStatesDescriptor>,
     pub weapon: Option<WeaponDescriptor>,
     /// How fast this player or NPC switches and reloads whatever weapon it
@@ -453,6 +461,9 @@ pub struct EntityTypeDescriptor {
     /// `None` carries the attacks' weapons instead; `Some` is never empty, and
     /// a placement's `equipment` key may name a set in place of the draw.
     pub equipment: Option<Vec<super::equipment::EquipmentEntryDescriptor>>,
+    /// The first-person arms this player shows. Only a descriptor with
+    /// `movement` may declare them.
+    pub arms: Option<ArmsDescriptor>,
 }
 
 /// How load errors locate a descriptor: its canonical name, or a stand-in for
@@ -465,21 +476,39 @@ pub fn descriptor_label(canonical_name: Option<&str>) -> String {
 }
 
 impl EntityTypeDescriptor {
+    /// How an NPC of this archetype moves: its `movement` block, or the
+    /// defaults without one.
+    pub fn npc_shared_movement(&self) -> SharedMovementParams {
+        self.npc_movement
+            .as_ref()
+            .map(|movement| movement.shared.clone())
+            .unwrap_or_default()
+    }
+
     /// The cross-component checks both entity readers run once each has
     /// parsed its own block: [`Self::validate_wieldable_weapons`], then
-    /// `weaponSpeed` sits only on a player or an NPC, which can wield, then a
-    /// stance release that repeats (`passes`) plays a looping state, in its
-    /// own state and every travel variant the mesh declares. A client replays
-    /// each pass from the replicated state name alone, which a one-shot cannot
-    /// do. A state the mesh does not declare is left to spawn validation's
-    /// warning. Equipment sets get their mount and socket rules in the
-    /// mod-wide pass, which needs every descriptor.
+    /// `weaponSpeed` sits only on a player or an NPC, which can wield, `arms`
+    /// only on a player, whose first-person view draws them, then a stance
+    /// release that repeats (`passes`) plays a looping state, in its own state
+    /// and every travel variant the mesh declares. A client replays each pass
+    /// from the replicated state name alone, which a one-shot cannot do. A
+    /// state the mesh does not declare is left to spawn validation's warning.
+    /// Equipment sets get their mount and socket rules in the mod-wide pass,
+    /// which needs every descriptor.
     pub fn validate_across_components(&self) -> Result<(), DescriptorError> {
         self.validate_wieldable_weapons()?;
         if self.weapon_speed.is_some() && self.movement.is_none() && self.behavior.is_none() {
             return Err(DescriptorError::InvalidShape {
                 reason: format!(
                     "{}: `components.weaponSpeed` belongs on the wielder, a descriptor with `movement` or `behavior`",
+                    descriptor_label(self.canonical_name.as_deref())
+                ),
+            });
+        }
+        if self.arms.is_some() && self.movement.is_none() {
+            return Err(DescriptorError::InvalidShape {
+                reason: format!(
+                    "{}: `components.arms` belongs on a player, a descriptor with `movement` and no `behavior`",
                     descriptor_label(self.canonical_name.as_deref())
                 ),
             });

@@ -24,7 +24,8 @@ use postretro_net::harness::{LinkConfig, PacketConditioner};
 use postretro_net::replication::ServerReplication;
 use postretro_net::transport::NetClient;
 use postretro_scripting_core::data_descriptors::{
-    AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor, SpeedParams,
+    AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor, SlopeParams,
+    SpeedParams,
 };
 use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 use serde_json::{Value, json};
@@ -124,12 +125,11 @@ fn held(lane: ActivationLane, pressed: bool) -> sim::SimCommand {
 fn movement() -> PlayerMovementComponent {
     PlayerMovementComponent::from_descriptor(&PlayerMovementDescriptor {
         sounds: None,
-        knockback: Default::default(),
+        shared: SlopeParams::footing_only(45.0).into(),
         capsule: CapsuleParams {
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
-            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -139,7 +139,6 @@ fn movement() -> PlayerMovementComponent {
             },
             accel: 10.0,
             step_height: 0.3,
-            max_slope: 45.0,
             friction: GroundParams::DEFAULT_FRICTION,
             stop_speed: GroundParams::DEFAULT_STOP_SPEED,
         },
@@ -150,6 +149,7 @@ fn movement() -> PlayerMovementComponent {
             bunny_hop: false,
             jumps: 0,
             jump_velocity: 5.5,
+            climb_jump_cap: 5.5,
             jump_ceiling: 0.0,
         },
         fall: FallParams {
@@ -305,6 +305,8 @@ fn actors(registry: &mut EntityRegistry, descriptor: &WeaponDescriptor, host: bo
 }
 
 struct Fixture {
+    /// The shooter's own view and body, once a scenario draws them.
+    owner: Option<owner_seat::OwnerSeat>,
     /// The host's own script context, for scenarios whose host reads its store
     /// or respawn queue. With one, the tick prelude runs ahead of command
     /// admission, as production's does.
@@ -411,6 +413,10 @@ struct Fixture {
     /// Opt-in composition coverage: ordinary tests intentionally leave snapshot
     /// receive outside their transport/activation seam.
     receive: Option<receive_alternate::SnapshotReceive>,
+    /// The last host tick's weapon emissions.
+    weapon_events: Vec<postretro_entities::WeaponEmission>,
+    /// Opt-in: publish each host tick's weapon cues to every client but the shooter.
+    weapon_cues: Option<netcode::HostProjectilePresentations>,
     switch_receive: Option<switch_timing::SwitchReceive>,
     /// Client ticks the host's copy of the pawn starts vaulting with fire
     /// blocked, set at each resolution as its movement would have left it.
@@ -461,6 +467,7 @@ impl Fixture {
         let mut down_link = link;
         down_link.seed ^= 0x5a5a;
         let mut fixture = Self {
+            owner: None,
             host_ctx: None,
             shooter_seat: None,
             join_seed: None,
@@ -535,6 +542,8 @@ impl Fixture {
             touch: Default::default(),
             descriptors: Vec::new(),
             receive: None,
+            weapon_events: Vec::new(),
+            weapon_cues: None,
             switch_receive: None,
             vault_ticks: None,
             host_pose: None,
@@ -814,8 +823,8 @@ impl Fixture {
     }
 
     /// Declare a switch made on `tick`'s command; `send_input` sends it just
-    /// before that command. The content is what production declares.
-    fn declare_switch(&mut self, declaration: Option<SwitchDeclaration>, tick: u32) {
+    /// before that command. The content is what production declares. Returns its id.
+    fn declare_switch(&mut self, declaration: Option<SwitchDeclaration>, tick: u32) -> u32 {
         let declaration = declaration.expect("inventory slots fit a u8");
         self.register_switch_pending(declaration.slot, declaration.rollback_slot);
         self.unsent_switches.insert(
@@ -830,6 +839,7 @@ impl Fixture {
             },
         );
         self.next_switch_id += 1;
+        self.next_switch_id - 1
     }
 
     /// Put one switch declaration on the client's framed Input now.
@@ -884,9 +894,8 @@ impl Fixture {
         );
         // Production declares an accepted switch on Input just before the
         // command it was made on, stamped with that command's tick.
-        if let Some(switch) = accepted_switch {
-            self.declare_switch(SwitchDeclaration::accepted(switch), tick);
-        }
+        let declaration = accepted_switch
+            .map(|switch| self.declare_switch(SwitchDeclaration::accepted(switch), tick));
         let pawn_network = self.pawn_network();
         self.frame.predict(
             &mut self.local.borrow_mut(),
@@ -897,6 +906,7 @@ impl Fixture {
             WeaponPlacementDescriptor::default(),
             &self.projection,
         );
+        self.observe_owner_tick(accepted_switch, declaration);
         for queued in std::mem::take(&mut self.frame.due) {
             let id = queued.shot.activation.shot_id;
             let resolution = weapon::resolve_client_shot(
@@ -1078,6 +1088,7 @@ impl Fixture {
             &mut self.weapon_owners,
             false,
             DT,
+            self.tick,
         );
         let started = pending_start.map(|pending| {
             let (started, turns) =
@@ -1228,6 +1239,16 @@ impl Fixture {
             |_| {},
             sim::TimingGate::OFF,
         );
+        if let Some(presentations) = &self.weapon_cues {
+            netcode::weapon_cues::publish_host_tick_cues(
+                &mut self.server,
+                &mut self.allocator,
+                &self.owners,
+                presentations,
+                self.tick,
+                &events,
+            );
+        }
         let facing = self
             .host
             .borrow()
@@ -1241,6 +1262,8 @@ impl Fixture {
                 .iter()
                 .map(|delivery| (self.tick, delivery.weapon(), delivery.outcome)),
         );
+        self.weapon_events = events.weapon;
+        self.weapon_events.extend(events.reload);
         for progress in events.remote_activation_progress {
             record_activation_progress(&mut self.allocator, &mut self.queues, &progress, |fact| {
                 match fact {
@@ -1293,6 +1316,17 @@ impl Fixture {
             &mut self.weapon_owners,
         );
         self.resend_switch_tuning();
+        if let Some(receive) = self.receive.as_mut() {
+            netcode::host_record_weapon_actions(
+                &self.host.borrow(),
+                &self.owners,
+                &self.queues,
+                self.host.borrow().local_player_pawn(),
+                &mut receive.set,
+                self.tick,
+                DT,
+            );
+        }
         self.publish_receive_snapshots();
         self.tick = self.tick.wrapping_add(1);
     }
@@ -3761,6 +3795,7 @@ fn conditioned_cancel_mid_burst_keeps_every_round_fired_before_it_after_a_stall(
 // Late tuning payloads on join: composition waits, then lands on the host slot.
 mod late_join;
 mod life_states;
+mod owner_seat;
 mod receive_alternate;
 // Reload, use and drop edges and switches delivered once, in client-tick order,
 // across a lost datagram and a two-second outage.
@@ -3770,6 +3805,8 @@ mod switch_order;
 mod switch_timing;
 // A suspension cancel latched on a zero-tick frame rides the next ticked command.
 mod zero_tick_cancel;
+// The shooter's pawn as every other peer draws and hears it.
+mod watched;
 
 // --- Vault fire gate on the host's remote path ---------------------------------
 

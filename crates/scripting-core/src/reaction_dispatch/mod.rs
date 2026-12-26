@@ -1,6 +1,7 @@
 // Reaction dispatch: named events and per-tag kill progress.
 // See: context/lib/scripting.md §12 (Reaction Dispatch Model)
 
+mod clip_mark;
 mod group_dispatch;
 pub mod presentation_capture;
 mod primitive_dispatch;
@@ -95,7 +96,9 @@ pub fn fire_named_event_with_sequences(
         match &named.descriptor {
             ReactionDescriptor::Progress(_) => {}
             ReactionDescriptor::Primitive(p) => {
-                if client_landing_drops(event_name, &p.primitive, &p.args, script_ctx) {
+                if clip_mark::skips_body(event_name, p, script_ctx)
+                    || client_landing_drops(event_name, &p.primitive, &p.args, script_ctx)
+                {
                     if let Some(on_complete) = &p.on_complete {
                         chained.push(on_complete.clone());
                     }
@@ -225,7 +228,13 @@ pub fn fire_prepartitioned_reactions_with_sequences(
                     "trigger residual contains consequential primitive `{}`; binding must execute it in the fixed tick",
                     primitive.primitive,
                 );
-                if !client_landing_drops(address, &primitive.primitive, &primitive.args, script_ctx)
+                if !clip_mark::skips_body(address, primitive, script_ctx)
+                    && !client_landing_drops(
+                        address,
+                        &primitive.primitive,
+                        &primitive.args,
+                        script_ctx,
+                    )
                 {
                     dispatch_primitive(primitive, reaction_registry, system_registry, script_ctx);
                 }

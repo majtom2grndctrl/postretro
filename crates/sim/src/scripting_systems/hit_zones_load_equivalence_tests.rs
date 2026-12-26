@@ -41,8 +41,10 @@ fn insert_from_load_two_parse_oracle(
         clips,
         joint_zones,
         sockets,
+        pose_masks,
         pose_stack,
         legs,
+        skinned,
         ..
     } = model;
 
@@ -67,6 +69,8 @@ fn insert_from_load_two_parse_oracle(
             derived_bound,
             legs,
             pose_stack: Arc::new(pose_stack),
+            action_mask: ActionLayerMask::from_upper_body(pose_masks.upper_body),
+            skinned,
         },
     );
 }
@@ -140,6 +144,8 @@ fn assert_stores_equal(old: &HitZoneStore, new: &HitZoneStore, context: &str) {
             "{}",
             at("pose_stack")
         );
+        assert_eq!(a.action_mask, b.action_mask, "{}", at("action_mask"));
+        assert_eq!(a.skinned, b.skinned, "{}", at("skinned"));
     }
     assert_eq!(
         old.pose_modified_models, new.pose_modified_models,

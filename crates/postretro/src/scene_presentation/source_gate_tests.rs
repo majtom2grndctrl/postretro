@@ -31,6 +31,7 @@ const CALLS: &[&str] = &[
     "mesh_render.collect_with_mirror(",
     ".collect_viewmodel(",
     ".set_mesh_draws(",
+    "fade_poses.end_collection(",
     ".ghost_render.judge(",
     ".ghost_render.collect(",
     ".set_ghost_mesh_draws(",

@@ -42,6 +42,8 @@ pub(in crate::render) struct UploadedModel {
     /// CPU-only presentation modifiers resolved beside the skeleton at palette
     /// sampling time. Never copied into the per-instance payload.
     pub(super) pose_stack: postretro_model::pose_modifier::PoseModifierStack,
+    /// The joints a body action covers at palette sampling.
+    pub(super) action_mask: postretro_model::anim::ActionLayerMask,
 }
 
 /// CPU animation assets moved into the mesh cache together at model install.
@@ -51,6 +53,7 @@ pub(in crate::render) struct ModelAnimationData {
     pub(in crate::render) skeleton: Skeleton,
     pub(in crate::render) clips: Vec<AnimationClip>,
     pub(in crate::render) pose_stack: postretro_model::pose_modifier::PoseModifierStack,
+    pub(in crate::render) action_mask: postretro_model::anim::ActionLayerMask,
 }
 
 /// One uploaded skinned model with its CPU-side companions: the conservative
@@ -299,6 +302,7 @@ impl MeshPass {
             skeleton,
             clips,
             pose_stack,
+            action_mask,
         } = animation;
         let vertex_buffer = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Skinned Mesh Vertex Buffer"),
@@ -319,6 +323,7 @@ impl MeshPass {
                 material_uniforms: Vec::new(),
                 skeleton,
                 pose_stack,
+                action_mask,
             },
             bounds: mesh.bounds(),
             clips,
@@ -334,14 +339,11 @@ impl MeshPass {
     /// single per-level reset seam, so any future per-level state lands here
     /// rather than scattered.
     ///
-    /// Empties both per-entity caches keyed by entity seed — the `"smooth"`-
-    /// interrupt snapshot store and the time-slicing palette cache. Entity seeds
-    /// are not stable across levels, so a stale snapshot or cached palette run
-    /// from a prior level must not survive: a new level's instance reusing a prior
-    /// seed would otherwise blend against (or re-upload) a pose from a different
-    /// model.
+    /// Empties the time-slicing palette cache. Its instance identities are not
+    /// stable across levels, so a cached palette run from a prior level must not
+    /// survive: a new level's instance reusing a prior seed would otherwise
+    /// re-upload a pose from a different model.
     pub fn clear_for_level_load(&mut self) {
-        self.snapshot_store.clear();
         self.palette_cache.clear();
     }
 
@@ -349,7 +351,6 @@ impl MeshPass {
     /// drop with their level set; renderer-lifetime buffers and pipelines
     /// stay resident so the next load can rebuild.
     pub fn release_level_resources(&mut self) {
-        self.capture_scratch.clear();
         self.clear_for_level_load();
     }
 }

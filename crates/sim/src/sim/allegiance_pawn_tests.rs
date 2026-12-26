@@ -21,7 +21,9 @@ use postretro_entities::{
     GroupTarget, ImpactEventDescriptor, LiveFriendlyFire, PLAYER_FACTION_INDEX,
     PLAYER_FACTION_NAME, ScriptCtx, Transform,
 };
-use postretro_foundation::{HealthDescriptor, HitboxDescriptor, PlayerMovementDescriptor};
+use postretro_foundation::{
+    HealthDescriptor, HitboxDescriptor, PlayerMovementDescriptor, SharedMovementParams,
+};
 use postretro_scripting_core::data_descriptors::EntityTypeDescriptor;
 use postretro_scripting_core::group_resolution::resolve_group;
 use postretro_scripting_core::reaction_dispatch::ProgressTracker;
@@ -56,12 +58,11 @@ use crate::weapon::{
 const HITSCAN_DAMAGE: f32 = 10.0;
 const PELLETS: u32 = 8;
 
-/// A player descriptor that also authors a `behavior`, which a pawn spawn
-/// must not read as an NPC's default enemy faction.
 fn pawn_descriptor() -> EntityTypeDescriptor {
     let movement = trigger_movement();
     let mut descriptor = behavior_enemy_descriptor("player");
     descriptor.mesh = None;
+    descriptor.behavior = None;
     descriptor.movement = Some(PlayerMovementDescriptor {
         capsule: movement.capsule,
         ground: movement.ground_params,
@@ -74,7 +75,11 @@ fn pawn_descriptor() -> EntityTypeDescriptor {
         vault: movement.vault,
         view_feel: movement.view_feel,
         sounds: movement.sounds,
-        knockback: movement.knockback,
+        shared: SharedMovementParams {
+            slopes: movement.slopes,
+            knockback: movement.knockback,
+            spacing_radius: movement.spacing_radius,
+        },
         forgiveness: None,
         stuck_stop_enabled: movement.stuck_stop_enabled,
         stuck_stop_threshold: movement.stuck_stop_threshold,
@@ -243,8 +248,8 @@ fn teammate_hits(
 }
 
 // The host's own pawn, a joining client's net-slot pawn, and each of
-// them again after a level change carry `@postretro.player`, though their
-// descriptor authors a `behavior`. Under the engine's same-faction row a
+// them again after a level change carry `@postretro.player`, though a player
+// descriptor authors no faction. Under the engine's same-faction row a
 // teammate's hitscan, pellets, rocket and blast take nothing from each; under
 // a player → player row of 1 each lands in full. A scripted respawn keeps the
 // faction (`respawn::tests::scripted_respawn_keeps_the_player_faction`).

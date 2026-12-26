@@ -175,6 +175,44 @@ impl Range {
     }
 }
 
+/// Open a block whose unknown keys are reported as not a `kind`, listing what
+/// it takes.
+pub(crate) fn open_listed(
+    value: RawValue,
+    path: String,
+    kind: &str,
+    allowed: &[&str],
+) -> Result<Fields, DescriptorError> {
+    let at = path.clone();
+    let unknown = |key: &str| {
+        let expected = match allowed {
+            [rest @ .., last] if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+            _ => allowed.concat(),
+        };
+        format!("`{at}.{key}` is not a {kind}; expected {expected}")
+    };
+    Fields::open(value, path, unknown, allowed)
+}
+
+/// [`open_listed`], taking an empty JS array as the empty block that the same
+/// Luau spelling, `{}`, reads as.
+pub(crate) fn open_listed_or_empty(
+    value: RawValue,
+    path: String,
+    kind: &str,
+    allowed: &[&str],
+) -> Result<Fields, DescriptorError> {
+    open_listed(value.empty_list_as_block(), path, kind, allowed)
+}
+
+/// `value` at `path` as a number whose range is not checked yet.
+pub(crate) fn unchecked_number(value: RawValue, path: &str) -> Result<f32, DescriptorError> {
+    match value {
+        RawValue::Number(value) => Ok(value as f32),
+        _ => Err(invalid(format!("`{path}` must be a number"))),
+    }
+}
+
 /// One block's own fields, after its shape, inheritance and key set passed.
 pub(crate) struct Fields {
     path: String,
@@ -227,9 +265,39 @@ impl Fields {
         }
     }
 
+    /// A number the caller range-checks with the descriptor it belongs to.
+    pub fn unchecked(&mut self, key: &str) -> Result<Option<f32>, DescriptorError> {
+        match self.take(key) {
+            None => Ok(None),
+            Some((value, path)) => unchecked_number(value, &path).map(Some),
+        }
+    }
+
+    pub fn required_unchecked(&mut self, key: &str) -> Result<f32, DescriptorError> {
+        self.unchecked(key)?
+            .ok_or_else(|| invalid(format!("`{}` is required", self.path_of(key))))
+    }
+
     pub fn required(&mut self, key: &str, range: Range) -> Result<f32, DescriptorError> {
         self.number(key, range)?
             .map(|value| value as f32)
+            .ok_or_else(|| invalid(format!("`{}` is required", self.path_of(key))))
+    }
+
+    /// Text that names something: a string of only whitespace is refused.
+    pub fn name(&mut self, key: &str) -> Result<Option<String>, DescriptorError> {
+        match self.take(key) {
+            None => Ok(None),
+            Some((RawValue::Text(text), path)) if text.trim().is_empty() => {
+                Err(invalid(format!("`{path}` must not be empty")))
+            }
+            Some((RawValue::Text(text), _)) => Ok(Some(text)),
+            Some((_, path)) => Err(invalid(format!("`{path}` must be a string"))),
+        }
+    }
+
+    pub fn required_name(&mut self, key: &str) -> Result<String, DescriptorError> {
+        self.name(key)?
             .ok_or_else(|| invalid(format!("`{}` is required", self.path_of(key))))
     }
 

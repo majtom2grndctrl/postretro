@@ -13,6 +13,7 @@ use super::tests::{
     mounted, pairs, select, spawn_pawn, store,
 };
 use super::*;
+use crate::HostPawnWeapons;
 use crate::netcode::{HostCommandQueues, MovementOwners, NetworkIdAllocator};
 use crate::replication::{ReplicableSet, produce_owned_snapshots};
 
@@ -33,6 +34,7 @@ struct Session {
     replicable: ReplicableSet,
     owners: MovementOwners,
     weapon_owners: WeaponOwners,
+    client_pawns: HostPawnWeapons,
     server: ServerReplication,
     tick: u32,
     client: EntityRegistry,
@@ -52,6 +54,7 @@ impl Session {
             replicable: ReplicableSet::new(),
             owners: MovementOwners::new(),
             weapon_owners: WeaponOwners::new(),
+            client_pawns: HostPawnWeapons::default(),
             server,
             tick: 0,
             client: EntityRegistry::new(),
@@ -89,11 +92,13 @@ impl Session {
         self.weapon_owners.mark_attachment_dirty(pawn);
     }
 
-    /// One host tick and its snapshot through the client's apply.
+    /// One host tick and its snapshot through the client's apply, then a frame on
+    /// each peer that draws other pawns late enough to show that tick.
     fn step(&mut self) {
         let changed = synchronize_weapon_owner_attachments(
             &mut self.host,
             &mut self.weapon_owners,
+            &self.client_pawns,
             &self.descriptors,
             &self.host_store,
         );
@@ -104,7 +109,23 @@ impl Session {
             changed,
         );
 
+        crate::host_record_pawn_weapons(
+            &self.host,
+            &self.owners,
+            &self.replicable,
+            &mut self.client_pawns,
+            self.tick,
+        );
         self.tick += 1;
+        crate::host_present_pawn_weapons(
+            &mut self.host,
+            &mut self.client_pawns,
+            &self.descriptors,
+            &self.host_store,
+            &Default::default(),
+            self.tick + 8,
+            0.0,
+        );
         let owned = produce_owned_snapshots(
             &self.host,
             &self.replicable,
@@ -131,6 +152,14 @@ impl Session {
             None,
             false,
             &Default::default(),
+            &Default::default(),
+        );
+        crate::client_present_pawn_weapons(
+            &mut self.client,
+            &mut self.replication,
+            &mut crate::state_slots::ClientStateApply::new(),
+            &self.descriptors,
+            &self.client_store,
             &Default::default(),
         );
         if let Some(ack) = outcome.ack {

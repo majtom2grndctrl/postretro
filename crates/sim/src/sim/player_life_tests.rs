@@ -407,6 +407,7 @@ fn life_state_o16_o35_trigger_transition_blocks_weapons_but_keeps_stage_pickup_p
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -440,6 +441,7 @@ fn life_state_o16_o35_trigger_transition_blocks_weapons_but_keeps_stage_pickup_p
                 table_revision: 0,
             }),
             equipment: None,
+            arms: None,
         };
         {
             let mut data = ctx.data_registry.borrow_mut();

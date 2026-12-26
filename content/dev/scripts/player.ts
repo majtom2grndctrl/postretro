@@ -1,4 +1,4 @@
-import { defineEntity, read, runtime } from "postretro";
+import { defineEntity, defineWeaponPlacement, read, runtime } from "postretro";
 import { progression } from "./combat-lifecycle";
 import { shield } from "./defenses";
 import { referencePistolEntity } from "./reference-pistol";
@@ -89,6 +89,12 @@ export const playerEntity = defineEntity({
         selectorRifleEntity,
       ],
     },
+    // First-person arms, for every weapon with a grip to hold. Lowered so the
+    // left arm always reaches the rifle's: at the eye it falls short of the draw.
+    arms: {
+      model: "models/exo_red/arms.gltf",
+      placement: defineWeaponPlacement({ positionFromCenter: { up: -0.25 } }),
+    },
     mesh: {
       model: "models/exo_red/model.gltf",
       shadowOnly: true,
@@ -152,14 +158,22 @@ export const playerEntity = defineEntity({
         jump_up: { clip: "jump_up", loop: false, crossfadeMs: 60 },
         jump_loop: { clip: "jump_loop", loop: true, crossfadeMs: 60 },
         jump_down: { clip: "jump_down", loop: false, crossfadeMs: 60 },
+        // What a weapon's `clips.body` entries name.
+        rifle_hold: { clip: "idle_aiming" },
+        rifle_fire: { clip: "firing_rifle", crossfadeMs: 40 },
+        rifle_reload: { clip: "reloading" },
+        // Stand-ins until the library has a draw and a holster clip.
+        rifle_draw: { clip: "reloading" },
+        rifle_put_away: { clip: "reloading" },
       },
       defaultState: "idle",
       locomotion: { speedScale: true },
     },
     movement: {
+      capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5 },
       // The model's face leads the slim capsule, most of all in a crouched
       // walk; a teammate's camera stays out of it.
-      capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5, spacingRadius: 0.6 },
+      spacingRadius: 0.6,
       ground: {
         speed: { walk: 7.0, run: 11.0, crouch: 3.0 },
         // Accel sets how fast the player reaches speed and turns onto a new
@@ -171,7 +185,6 @@ export const playerEntity = defineEntity({
         friction: 8.0,
         stopSpeed: 2.5,
         stepHeight: 0.5,
-        maxSlope: 45.0,
       },
       air: {
         forwardSteer: 0.5,
@@ -179,8 +192,9 @@ export const playerEntity = defineEntity({
         maxControlSpeed: 2,
         bunnyHop: true,
         jumps: 0,
-        // Quake's 270 u/s: under the default -20.32 m/s² gravity the jump peaks
-        // at 1.16 m and lands in 0.675 s.
+        // Quake's 270 u/s: under the default -20.32 m/s² gravity a jump on flat
+        // ground peaks at 1.16 m and lands in 0.675 s. One taken running uphill
+        // goes higher: `climbJumpCap`, left at this same speed, caps the extra.
         jumpVelocity: 6.86,
         jumpCeiling: 0.0,
       },

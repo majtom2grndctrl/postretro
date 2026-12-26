@@ -10,6 +10,7 @@ use std::{borrow::Cow, cell::RefCell};
 use glam::{Quat, Vec3};
 
 mod apply;
+mod attack_cut;
 mod attack_turns;
 mod brain_programs;
 mod brain_scope;
@@ -183,14 +184,14 @@ pub(crate) struct EnemyOutcome {
     pub(crate) enemy_eye_offset: Vec3,
     pub(crate) target_aim: Option<Vec3>,
     pub(crate) brain: BrainComponent,
-    /// This tick's resolved motion verb, after a flinch's stagger plants it.
+    /// This tick's resolved motion verb, after a flinch plants it.
     pub(crate) motion: Option<postretro_foundation::MotionVerb>,
     steering: SteeringIntent,
     /// A `leap` travelling to its spot: its `MoveTo` is paced to the clip
     /// moment. `None` for any other steering.
     leap: Option<leap::LeapTravel>,
-    /// A leap entered this tick whose spot no route query resolves, near it
-    /// or on its line back to the enemy: apply warns.
+    /// A leap entered this tick whose spot, and whole line back to the enemy,
+    /// holds no ground it can climb: apply warns.
     leap_spot_off_mesh: bool,
     /// `true` when the selected state is ENGAGED with the target — it chases it
     /// or acts on it (`graph_eval::engages`). Drives facing and combat-slot
@@ -245,10 +246,15 @@ pub(crate) struct EnemyOutcome {
     /// This tick's attack reached its turn with its shot line blocked: apply
     /// holds it there, and no turn was taken for it.
     turnless_hold: bool,
-    /// A flinch played over an activity routing flinches (`staggerTo`) as
-    /// this tick began, even one a transition this tick then left: apply
-    /// cancels the burst in flight.
-    flinched: bool,
+    /// What cuts the attack in progress this tick: a flinch that played as
+    /// the tick began, even one a transition then left, or a staggered path.
+    attack_cut: attack_cut::AttackCut,
+    /// The flinch reached its end with no route to take: apply redraws the
+    /// brain's own state over the reaction.
+    flinch_ends: bool,
+    /// This tick's entry ended a flinch: the entry's own draw starts its clip
+    /// over, whichever state the reaction left on the mesh.
+    entry_over_flinch: bool,
 }
 
 /// An activity the brain entered this tick: its authored `on_enter` address,

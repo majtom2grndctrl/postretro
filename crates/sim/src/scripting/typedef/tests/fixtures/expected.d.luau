@@ -281,7 +281,7 @@ export type LifeStateProfile = {
   assistable: LifeStateAssistable?,
 }
 
---- Author-named player life states; requires components.movement. Names use the engine ASCII identifier syntax. At most 255 distinct names may appear across the mod. Unknown profile keys reject content.
+--- Author-named player life states; requires a player's components.movement. Names use the engine ASCII identifier syntax. At most 255 distinct names may appear across the mod. Unknown profile keys reject content.
 export type LifeStatesDescriptor = {
   --- Declared state entered on spawn, level restart and ordinary respawn.
   initial: string,
@@ -299,14 +299,12 @@ export type NpcLifeStatesDescriptor = {
   states: { [string]: NpcLifeStateProfile },
 }
 
---- Component presets carried by `EntityTypeDescriptor.components`. Each key is optional and independent; present values are validated when the mod manifest loads.
-export type EntityTypeComponents = {
+--- The component presets any descriptor may carry, whatever it is. Each key is optional and independent; present values are validated when the mod manifest loads.
+export type EntityCommonComponents = {
   --- Dynamic-light preset materialized on each spawned instance.
   light: LightDescriptor?,
   --- Billboard-particle emitter preset materialized on each spawned instance.
   emitter: BillboardEmitterComponent?,
-  --- Player movement, collision capsule, and first-person view-feel preset.
-  movement: PlayerMovementDescriptor?,
   --- Author-named life states. Players use capability profiles and may define rejoin policy. Brain-bearing NPCs use body profiles.
   lifeStates: (LifeStatesDescriptor | NpcLifeStatesDescriptor)?,
   --- Pawn-owned ordered wieldable loadout. Input cursor and dwell state are never stored here.
@@ -315,6 +313,8 @@ export type EntityTypeComponents = {
   weapon: WeaponDescriptor?,
   --- How fast this player or NPC switches and reloads whatever weapon it wields. Valid only beside `movement` or `behavior`; omit for the weapon's authored durations.
   weaponSpeed: WeaponSpeedDescriptor?,
+  --- First-person arms this player shows while the weapon in hand has a grip socket. Valid only beside `movement`.
+  arms: ArmsDescriptor?,
   --- Host-authoritative touch interaction tuning. Its presence makes a descriptor directly map-placeable and permits its weapon component to attach to that world instance.
   touchable: TouchableDescriptor?,
   --- Mesh preset: model handle plus an optional per-state animation map. A descriptor carrying this is directly map-placeable by canonicalName.
@@ -327,9 +327,26 @@ export type EntityTypeComponents = {
   tolerance: number?,
   --- Named equipment choices for brain-bearing NPCs. Weights default to one, zero is explicit-only, and a missing placement key draws once from the behavior seed. Without behavior this block warns and drops. Sets need no separate mod registration.
   equipment: {EquipmentEntry}?,
-  --- Authored hierarchical enemy behavior statechart: recursive envelopes hold named activities and source-keyed guarded rows; composites own orthogonal layers. It materializes a brain plus a navigation agent at spawn.
-  behavior: BehaviorGraphDescriptor?,
 }
+
+--- The rest of a descriptor without `behavior`: a player class when it carries `movement`, otherwise a weapon, prop or other plain entity.
+export type PlayerBodyComponents = {
+  --- Absent. With `behavior` the descriptor is an NPC, and `movement` takes an NPC's fields.
+  behavior: nil?,
+  --- Player movement, collision capsule, and first-person view-feel preset.
+  movement: PlayerMovementDescriptor?,
+}
+
+--- The rest of a descriptor with `behavior`, which makes it an NPC.
+export type NpcBodyComponents = {
+  --- Authored hierarchical enemy behavior statechart: recursive envelopes hold named activities and source-keyed guarded rows; composites own orthogonal layers. It materializes a brain plus a navigation agent at spawn.
+  behavior: BehaviorGraphDescriptor,
+  --- How the NPC's body moves: `slopes`, `knockback` and `spacingRadius`, each optional.
+  movement: NpcMovementDescriptor?,
+}
+
+--- Component presets carried by `EntityTypeDescriptor.components`. A descriptor with `behavior` is an NPC everywhere: its `movement`, `lifeStates`, faction and equipment are an NPC's.
+export type EntityTypeComponents = EntityCommonComponents & { behavior: BehaviorGraphDescriptor?, movement: (PlayerMovementDescriptor | NpcMovementDescriptor)? }
 
 --- Ordered weapon descriptor references composed beside a player pawn at spawn. The SDK lowers them to canonical wieldable archetype names before the manifest crosses FFI. The ten-slot engine capacity truncates longer authored lists.
 export type InventoryDescriptor = {
@@ -732,6 +749,82 @@ export type ViewmodelMotionDescriptor = {
   idleDrift: ViewmodelIdleDriftGroup?,
 }
 
+--- What the first-person view does when a clip reaches one of its events. Set `sound`, `emits` or both.
+export type ViewClipEvent = {
+  --- Sound key under the mod's `sounds/` directory, without its extension. It plays as this weapon's own sounds do, for its wielder alone. In a `reload` entry it replaces the weapon's `reloadStart`, `reloadShell` and `reloadComplete` for the wielder; elsewhere it adds to the weapon's sounds.
+  sound: string?,
+  --- Name of a reaction to run on this player's machine alone, whatever audience its commands name. Only its `playSound`, `rumble`, `flashScreen`, `vignette` and `screenShake` steps run. Non-empty, at most 256 UTF-8 bytes.
+  emits: string?,
+}
+
+--- The clip one weapon action plays in the first-person view.
+export type ViewClipEntry = {
+  --- Name of a clip in this weapon's own `viewmodel`. Required.
+  clip: string,
+  --- Fade into this clip, in milliseconds. Finite, at least 0; 0 cuts. Omit for the default of an animation state.
+  crossfadeMs: number?,
+  --- What the clip's events do, keyed by event name.
+  events: { [string]: ViewClipEvent }?,
+}
+
+--- What the clip playing on a wielder's body does when it reaches one of its events. It takes no `emits`: those commands act on the watching player's own screen and controller.
+export type BodyClipEvent = {
+  --- Sound key under the mod's `sounds/` directory, without its extension. Every other machine plays it at the wielder. In a `reload` entry it replaces the weapon's `reloadStart`, `reloadShell` and `reloadComplete` where the host hears a client reload. Required.
+  sound: string,
+}
+
+--- The animation state one weapon action plays on a player's body. The state's own `clip` and `crossfadeMs` apply.
+export type BodyClipEntry = {
+  --- Name of a state the wielder's `mesh.animations` declares, so weapons of one kind can share it. Required.
+  state: string,
+  --- What the clip's events do, keyed by event name.
+  events: { [string]: BodyClipEvent }?,
+}
+
+--- First-person clips by weapon action. An action with no entry keeps the motion layer's procedural stand-in.
+export type WeaponViewClips = {
+  --- Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry.
+  idle: ViewClipEntry?,
+  --- Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it.
+  fire: ViewClipEntry?,
+  --- Stretches to the reload's length, so the reload ends the clip. A per-shell reload plays it once per shell.
+  reload: ViewClipEntry?,
+  --- Stretches to this weapon's raise.
+  draw: ViewClipEntry?,
+  --- Stretches to this weapon's lower.
+  putAway: ViewClipEntry?,
+}
+
+--- Body states by weapon action, played over the wielder's locomotion on player pawns only.
+export type WeaponBodyClips = {
+  --- Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry.
+  idle: BodyClipEntry?,
+  --- Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it.
+  fire: BodyClipEntry?,
+  --- Stretches to the reload's length, so the reload ends the clip. A per-shell reload plays it once per shell.
+  reload: BodyClipEntry?,
+  --- Stretches to this weapon's raise.
+  draw: BodyClipEntry?,
+  --- Stretches to this weapon's lower.
+  putAway: BodyClipEntry?,
+}
+
+--- Clips a weapon plays by what it is doing. The weapon's state picks the action and ends it; a clip never changes when the weapon may fire. Unknown keys are rejected.
+export type WeaponClips = {
+  --- Clips of this weapon's own `viewmodel`, for the local first-person view. Requires `viewmodel`.
+  view: WeaponViewClips?,
+  --- States of the wielder's `mesh.animations`, for its third-person body.
+  body: WeaponBodyClips?,
+}
+
+--- A player's first-person arms: one model for every weapon it holds. Unknown keys are rejected.
+export type ArmsDescriptor = {
+  --- Content-relative arms model with its clips embedded. Must be non-empty, use forward slashes, and contain neither an absolute path nor parent traversal. An edit waits for the next level load on hot reload. Required.
+  model: string,
+  --- Where the arms sit before the offsets the weapon in hand takes. Position uses metres from screen center and rotation uses degrees. Omit it to put the model's origin at the eye; no weapon or mod default placement applies. An edit applies at once on hot reload.
+  placement: WeaponPlacementDescriptor?,
+}
+
 --- One glow brightness and tint. Unknown keys reject content.
 export type GlowLevel = {
   --- Multiplies the material's `extras.emissive`: 1 is as authored, 0 is dark. Finite, at least 0. The product stops at the renderer's emissive ceiling.
@@ -1002,9 +1095,11 @@ export type WeaponDescriptor = {
   placement: WeaponPlacementDescriptor?,
   --- Optional first-person motion for this weapon, built with `defineViewmodelMotion`. Unlike `placement` each group resolves on its own: a group set here replaces the mod `defaultViewmodelMotion` group whole, an omitted one inherits it, and `false` turns it off. Presentation only; it never changes when the weapon may fire.
   viewmodelMotion: ViewmodelMotionDescriptor?,
+  --- Optional clips for what this weapon is doing: idle, fire, reload, draw and putAway, in the first-person view and on the wielder's body. Every entry is optional. Presentation only: each peer reads it from its own content.
+  clips: WeaponClips?,
   --- Optional glow of the weapon model's glowing materials, held, mounted or lying in the world: any `glow` form, including `glow.byHeat`, `glow.byCharge` and `glow.byCell`, which only a weapon takes. A weapon lying in the world shows its `mesh.glow` instead when it has one. Omit it to leave the materials as authored. Presentation only; a hot reload applies it at once.
   glow: WeaponGlow?,
-  --- Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the viewmodel rigid `muzzle` socket read.
+  --- Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the `muzzle` socket of a rigid model of the weapon: the viewmodel itself, or one with its origin and scale when the viewmodel is skinned. No clip moves it.
   muzzleOffset: {number}?,
   --- Optional weapon resource tuning. Omit to preserve unlimited-fire behavior.
   resource: WeaponResource?,
@@ -1025,7 +1120,7 @@ export type WeaponDescriptor = {
 --- A weapon's or attack mode's alt-fire: an activation, or a route from `attackMode.cycle()` or `attackMode.select(mode)`.
 export type WeaponSecondary = WeaponActivationDescriptor | AttackModeRoute
 
---- Sound keys for a weapon's events. Every field is optional; an absent one plays nothing. Unknown keys are rejected. Fire, dry fire, overheat and reload play at the firing pawn; impact plays once per shot per tick, at the contact nearest the listener. An unknown sound key warns once when the level installs.
+--- Sound keys for a weapon's events. Every field is optional; an absent one plays nothing. Unknown keys are rejected. Fire, dry fire, overheat and reload play at the firing pawn; impact plays once per shot per tick, at the contact nearest the listener. Sounds on the events of `clips.view.reload` replace the three reload sounds for the wielding player, and sounds on those of `clips.body.reload` replace them where the host hears a client reload. An unknown sound key warns once when the level installs.
 export type WeaponSounds = {
   --- Played on `activate`.
   fire: string?,
@@ -1033,11 +1128,11 @@ export type WeaponSounds = {
   dryFire: string?,
   --- Played on `impact`, hitscan and projectile alike.
   impact: string?,
-  --- Played on `reload_started`.
+  --- Played on `reload_started`, unless the reload's clip has its own sounds.
   reloadStart: string?,
-  --- Played on `reload_shell_loaded`, per shell of a per-shell reload.
+  --- Played on `reload_shell_loaded`, per shell of a per-shell reload, unless the reload's clip has its own sounds.
   reloadShell: string?,
-  --- Played on `reload_completed`.
+  --- Played on `reload_completed`, unless the reload's clip has its own sounds.
   reloadComplete: string?,
   --- Played on `overheat`, once when a heat weapon's shot overheats it. Pulls during the lockout are silent.
   overheat: string?,
@@ -1091,7 +1186,7 @@ export type DefenseLayerEntry = {
 
 --- Multipliers on a wielder's weapon timings, authored on the player or NPC and applied to every weapon it holds. A duration is the weapon's authored one divided by the multiplier, so 1.25 is 25% faster. Each entry is a literal in [0.1, 10] or a Number expression over global store values, the entity's own per-entity state and, on the player entity only, its seat's per-owner store values; results clamp into that range. An omitted entry is 1.
 export type WeaponSpeedDescriptor = {
-  --- Weapon switch speed: scales the weapon's `lowerMs` and `raiseMs` alike. Defaults to 1.
+  --- Weapon switch speed: scales the weapon's `lowerMs` and `raiseMs` alike, and the clip of an NPC's `wield` activity when that clip times the swap. Defaults to 1.
   switch: NumberValue?,
   --- Reload speed: scales the weapon's `reloadMs`. Defaults to 1. An NPC never reloads, so authoring it beside `behavior` without `movement` warns once per load.
   reload: NumberValue?,
@@ -1111,11 +1206,11 @@ export type MotionVerb =
   | "hold"
   --- Touch neither destination nor steering — terminal presentation.
   | "freeze"
-  --- Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable, occupied, out of sight or behind glass. Faces the target by default. Takes no parameters.
+  --- Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable by this enemy's own `slopes`, occupied, out of sight or behind glass. Faces the target by default. Takes no parameters.
   | "strafe"
-  --- Engaged: claim a combat slot at least one slot spacing from the slot held at entry, within the activity's `reposition` bounds, and hold on arrival or when none qualifies. Never backs straight off. Faces the target by default.
+  --- Engaged: claim a combat slot this enemy's own `slopes` reach, at least one slot spacing from the slot held at entry, within the activity's `reposition` bounds, and hold on arrival or when none qualifies. Never backs straight off. Faces the target by default.
   | "reposition"
-  --- Engaged: fix a landing spot on entry (or on the first tick with a target), the attack's standoff short of where the target stands then, and travel there to arrive by the activity's own clip moment, pacing each tick by the path and time left, never faster than the activity's `speed`; then stand. Never re-aims, so a target that moves off the spot is missed. A leaf's own motion beside an attack with `at`; not a selector's.
+  --- Engaged: fix a landing spot on entry (or on the first tick with a target), the attack's standoff short of where the target stands then, and travel there to arrive by the activity's own clip moment, pacing each tick by the path and time left, never faster than the activity's `speed`; then stand. The spot is ground this enemy's own `slopes` climb, and with no route to it the enemy stands. Never re-aims, so a target that moves off the spot is missed. A leaf's own motion beside an attack with `at`; not a selector's.
   | "leap"
 
 --- Which heading an enemy faces while an activity is active. Valid values: `target`, `travel`.
@@ -1196,14 +1291,16 @@ export type BehaviorActivityDescriptor = {
   onEnter: string?,
   --- Optional sound key played at the enemy when a leaf activity is entered, whether or not it authors `onEnter`.
   sound: string?,
-  --- Which heading the enemy faces while this activity is active, covering the motion its own `move` layer supplies. Omitted, the motion's default applies: `strafe` and `reposition` face the target, and other verbs keep their usual rule.
+  --- Which heading the enemy faces while this activity is active, covering the motion its own `move` layer supplies. Omitted, the motion's default applies: `strafe` and `reposition` face the target, and other verbs keep their usual rule; in a staggered activity it is `travel`, whatever an activity around it authors.
   facing: FacingPolicy?,
   --- Bounds for this activity's own `reposition` motion. Valid only when `motion` is `"reposition"`; a `move` selector's `reposition` uses the defaults.
   reposition: RepositionParams?,
-  --- Marks this activity for one of the behavior's attacks, by its handle: one attack turn is held while any activity marked for that attack is on the active path, so a windup, commit and recover chain holds one turn. Checked at load: a mark for an attack an explicit `attacks` list leaves out, a mark nested inside a mark for another attack, or an action under a mark that fires another attack rejects.
+  --- Marks this activity for one of the behavior's attacks, by its handle: one attack turn is held while any activity marked for that attack is on the active path (never while the enemy is staggered), so a windup, commit and recover chain holds one turn. Checked at load: a mark for an attack an explicit `attacks` list leaves out, a mark nested inside a mark for another attack, or an action under a mark that fires another attack rejects.
   attackTurn: Attack?,
   --- Multiplier on the archetype's `moveSpeed` while this is the innermost active activity that sets one: an inner activity's `speed` overrides an outer one's, and one without inherits its nearest ancestor's. Omitted everywhere, it is 1. Scales the enemy's own steered travel only; knockback is unaffected. Must be finite and > 0.
   speed: number?,
+  --- `true` makes the enemy staggered while this activity, or anything inside it, is active: entering ends the attack in progress, and until it leaves the enemy attacks nothing, keeps its target and ignores a script's animation switch. Nothing inside it may attack, take a stance or carry an `attackTurn` mark; load warns when no row leads out. Defaults to false.
+  staggered: boolean?,
   --- Composite-only orthogonal layers.
   layers: BehaviorLayers?,
 }
@@ -1252,14 +1349,10 @@ export type BehaviorGraphDescriptor = {
   patrol: PatrolDescriptor?,
   --- Optional list of attack handles from `defineAttack`. Omitted, the behavior has the attacks its actions, marks and rows reference; present, the list is exhaustive: a row to an unlisted attack is dropped with a log, and an action or mark naming one rejects load.
   attacks: {Attack}?,
-  --- Optional enemy impulse response. Omit for default scale 1, groundDrag 8, airDrag 0, control 1.
-  knockback: KnockbackResponse?,
   --- Graph navigation movement speed in metres/sec, seeding the navigation agent for `chaseTarget`, `moveToAnchor`, `moveToLastKnown`, and `patrol`. Must be finite and > 0.
   moveSpeed: number,
   --- Default radius of the ring of combat slots the engine spreads engaged agents around their target, in metres. Must be finite and > 0 when present. Attack-firing states use the named attack's `standoffDistance` when present, otherwise that action's resolved engagement radius; non-attack states use this value or the engine default.
   engagementRadius: number?,
-  --- Optional metres; finite and > 0. How far this enemy's head and chest reach from its centre while it stands and runs. Players and this enemy stop at least 0.3 m past it, and never closer than their capsules touch. Set it for a hunched or bulky enemy, or a player can press into its face. Omitted, or smaller than the level's navigation agent, the navigation agent's radius applies. It changes no hitbox, collision or path. A contact attack needs a `maxRange` greater than that whole distance to land.
-  spacingRadius: number?,
   --- Optional; default false. True keeps this archetype's NPCs out of the dormant tier: they keep full-rate AI whether or not a player can perceive them, so an unseen escort, race or scripted walker reaches its triggers on time. Costs full rate for those NPCs only. A placed NPC's `always_active` map key (0 or 1) overrides it; NPCs a spawner releases take this value. A reload moves live NPCs placed without the key.
   alwaysActive: boolean?,
   --- Optional metres, default 100; finite and > 0. An engaged NPC whose target is farther than this (horizontal distance) heads straight for it under `chaseTarget`, `strafe` and `reposition` instead of claiming a combat slot, and claims slots again once the target is 10 m inside. A value below the archetype's largest attack standoff plus 10 m is raised to that, with a warning at load and on each reload.
@@ -1268,18 +1361,48 @@ export type BehaviorGraphDescriptor = {
   awareness: AwarenessDescriptor?,
 }
 
+--- One point of `slopes.falloff`. Both fields are required.
+export type SlopeFalloffPoint = {
+  --- Degrees steeper than `climbAngle`. Must be finite; 0 on the first point, and more than the point before it on every later one. `climbAngle` plus the last point's `degreesPast` must be 80 or less.
+  degreesPast: number,
+  --- Share of full speed kept uphill there, in [-1, 1]; 1 on the first point. At 0 the character stands but cannot climb. Below 0 it slips downhill at that share of its walk speed (an NPC, of its `moveSpeed`). Moving across, downhill or not at all is unscaled at 0 and above.
+  speedScale: number,
+}
+
+--- How steep a slope a character climbs, and what happens past that. Both fields are optional. A face no taller than the step height never slows anyone, so curbs and stairs are unaffected.
+export type SlopesDescriptor = {
+  --- Steepest slope climbed at full speed, in degrees from level. Must be finite and ≥ 0. Defaults to 50. Raising it moves the whole falloff, which must still end at 80 degrees or less: with the default falloff, that allows up to 60.
+  climbAngle: number?,
+  --- What happens past `climbAngle`: at least one point, from the climb angle outward, linear between them. A surface any steeper than the last point is not floor for this character, and gravity slides it down. Defaults to `{ degreesPast: 0, speedScale: 1 }`, `{ degreesPast: 19, speedScale: 0 }`, `{ degreesPast: 20, speedScale: -0.1 }`.
+  falloff: {SlopeFalloffPoint}?,
+}
+
+--- The `movement` block of a descriptor with `behavior`: how the NPC's body moves, while `behavior` decides what it does. Every field is optional, and an NPC without the block moves by the defaults. Any other key, a player's `capsule` or `ground` included, rejects the descriptor.
+export type NpcMovementDescriptor = {
+  --- Optional. How steep a slope this character climbs, and what happens past that. Omit for full speed to 50 degrees, standing still at 69 and slipping by 70.
+  slopes: SlopesDescriptor?,
+  --- Optional impulse response. Omit for default scale 1, groundDrag 8, airDrag 0, control 1.
+  knockback: KnockbackResponse?,
+  --- Optional metres; finite and > 0. How far this character's head and chest reach from its centre while it stands and moves. Teammates stop at least 0.3 m past the longer reach of the two, and a player and an NPC at least 0.3 m past the NPC's, never closer than their capsules touch. Set it for a hunched or bulky model, or a player can press into its face. Omitted, or smaller than the capsule's radius (for an NPC, the level's navigation agent's), that radius applies. It changes no hitbox, collision or path. An NPC's contact attack needs a `maxRange` greater than that whole distance to land.
+  spacingRadius: number?,
+}
+
 --- Authored player-movement preset. `capsule`, `ground`, `air`, and `fall` are required. `dash`, `crouch`, `slide`, and `viewFeel` are opt-in features; `forgiveness` has engine defaults when omitted. Distances use metres and time uses seconds unless a key is suffixed `Ms`.
 export type PlayerMovementDescriptor = {
   --- Required collision capsule and camera attachment geometry, in metres.
   capsule: CapsuleParams,
-  --- Required on-ground speed, acceleration, stepping, and slope limits.
+  --- Required on-ground speed, acceleration and stepping.
   ground: GroundParams,
   --- Required jump and mid-air steering parameters.
   air: AirParams,
   --- Required terminal falling-speed limit.
   fall: FallParams,
-  --- Optional player impulse response. Omit for default scale 1, groundDrag 8, airDrag 0, control 1.
+  --- Optional. How steep a slope this character climbs, and what happens past that. Omit for full speed to 50 degrees, standing still at 69 and slipping by 70.
+  slopes: SlopesDescriptor?,
+  --- Optional impulse response. Omit for default scale 1, groundDrag 8, airDrag 0, control 1.
   knockback: KnockbackResponse?,
+  --- Optional metres; finite and > 0. How far this character's head and chest reach from its centre while it stands and moves. Teammates stop at least 0.3 m past the longer reach of the two, and a player and an NPC at least 0.3 m past the NPC's, never closer than their capsules touch. Set it for a hunched or bulky model, or a player can press into its face. Omitted, or smaller than the capsule's radius (for an NPC, the level's navigation agent's), that radius applies. It changes no hitbox, collision or path. An NPC's contact attack needs a `maxRange` greater than that whole distance to land.
+  spacingRadius: number?,
   --- Optional dash tuning. When omitted, dash is disabled. When present, all of its fields are required.
   dash: DashParams?,
   --- Optional input-forgiveness tuning (coyote time + jump buffer). When the whole object is omitted, the documented engine defaults apply (~100ms each). When present, each field is itself optional and falls back to its engine default; 0 disables that grace.
@@ -1318,11 +1441,9 @@ export type CapsuleParams = {
   halfHeight: number,
   --- Camera attachment point measured upward from the capsule center in metres. Must be finite and lie in (0, halfHeight + radius].
   eyeHeight: number,
-  --- Optional metres; finite and > 0. How far this player model's head and chest reach from its centre while it stands, runs and crouch-walks. Teammates stop at least 0.3 m past the longer reach of the two, so neither camera ends up in the other's face. Omitted, or smaller than `radius`, `radius` applies. It changes no collision, nor how near enemies come.
-  spacingRadius: number?,
 }
 
---- On-ground locomotion parameters. `maxSlope` is in degrees on the wire and converted to a cosine at materialization.
+--- On-ground locomotion parameters. How steep a slope the player climbs is `movement.slopes`.
 export type GroundParams = {
   --- Horizontal walk, run, and crouch target speeds in metres/sec.
   speed: SpeedParams,
@@ -1330,8 +1451,6 @@ export type GroundParams = {
   accel: number,
   --- Maximum automatic step-up height in metres. Must be finite and ≥ 0; 0 disables stepping.
   stepHeight: number,
-  --- Steepest walkable surface angle in degrees. Must be finite and lie in [0, 90].
-  maxSlope: number,
   --- Ground friction rate per second, applied each tick the player walks, runs or crouches on ground (not while sliding or dashing), before acceleration: how quickly the player stops, and how fast speed banked above the target (a dash or slide exit) bleeds away. With `accel` below `friction`, ground speed settles at `accel / friction` of the target instead of reaching it; knockback `control` scales `accel` the same way while a shove lasts. Grounded wind drift settles at push / friction, and grows to terminal velocity at 0. At 60 or more (the tick rate) every tick stops ground motion dead. Defaults to 8. Must be finite and ≥ 0.
   friction: number?,
   --- Speed in metres/sec below which friction, with no movement input, brakes as if moving at this speed, so a stop ends at exactly zero instead of creeping. 0 leaves pure exponential decay. Defaults to 2.5. Must be finite and ≥ 0.
@@ -1360,8 +1479,10 @@ export type AirParams = {
   bunnyHop: boolean,
   --- Additional jumps allowed in air after the initial ground jump. 0 disables air jumps.
   jumps: number,
-  --- Upward velocity in metres/sec applied by a ground jump. Must be finite and ≥ 0.
+  --- Upward velocity in metres/sec a ground jump launches at from level ground. Up a slope `climbJumpCap` adds to it. Must be finite and ≥ 0.
   jumpVelocity: number,
+  --- Most upward speed in metres/sec that a ground jump adds from running uphill. A jump up a slope launches at `jumpVelocity` plus the pawn's climb rate, up to this cap; running downhill takes nothing off, and coyote and air jumps add none. Must be finite and ≥ 0; 0 turns it off. Defaults to `jumpVelocity`.
+  climbJumpCap: number?,
   --- Air-jump activation threshold in metres/sec: an air jump may fire only while current vertical velocity is ≤ this value, after which velocity is set to `jumpVelocity`. Required when `jumps > 0`; 0 is conventional when air jumps are disabled.
   jumpCeiling: number,
 }
@@ -2892,11 +3013,12 @@ export type ProgressReactionDescriptor = {
 --- `"@teleporter"` or `"@player"`. A raw descriptor with
 --- only a non-empty `tag` resolves over every entity carrying it — the form for fog,
 --- emitter and animation primitives (`setFogGlow`, `setEmitterRate`,
---- `setAnimationState`), which have no typed builder. True system reactions
---- carry neither and enqueue typed engine commands such as `playSound`,
---- `rumble`, `flashScreen`, and the UI-stack reactions. `args` carries the
---- primitive's typed payload (e.g. `{ rate = 0 }` for `setEmitterRate`,
---- `{ sound = "alarm" }` for `playSound`).
+--- `setAnimationState`), which have no typed builder. `setAnimationState` on a
+--- living enemy is a short flinch, as an impact's `playAnim` is; on a staggered
+--- one it does nothing. True system reactions carry neither and enqueue typed
+--- engine commands such as `playSound`, `rumble`, `flashScreen`, and the
+--- UI-stack reactions. `args` carries the primitive's typed payload (e.g.
+--- `{ rate = 0 }` for `setEmitterRate`, `{ sound = "alarm" }` for `playSound`).
 export type PrimitiveReactionDescriptor = {
   primitive: string,
   kind: GroupKind?,
@@ -3415,6 +3537,11 @@ export type TargetHandle = {
   healthAfter: NumberRef,
   maxHealth: NumberRef,
   despawn: (self: TargetHandle, opts: { afterMs: number? }?) -> Effect,
+  --- Draw the mesh animation state `clip`. On a living enemy it is a short
+  --- flinch: the enemy stands still and attacks nothing until the clip has
+  --- played through or 600 ms have passed, whichever is sooner, then draws its
+  --- own animation again. On a staggered enemy it does nothing. A dead one
+  --- keeps it.
   playAnim: (self: TargetHandle, clip: string) -> Effect,
   --- Clamp to the health range. A positive stored result re-arms HP death
   --- detection; zero preserves its latch. A settled stateless NPC refuses revival.
@@ -4105,8 +4232,9 @@ export type Stance = { kind: "stance", name: string } & StanceOptions
 --- an optional `motion` and `speed` multiplier replacing the planted hold
 --- (`"leap"` fixes a landing spot the attack's standoff short of the target on
 --- entry (or on the first tick with a target) and arrives there by the clip
---- moment, `speed` capping its pace; it never re-aims, so a target that moves
---- off the spot is missed, and it needs a moment, so not `at = false` or a
+--- moment, `speed` capping its pace; the spot is ground the enemy's own
+--- `slopes` climb, and with no route to it the enemy stands; it never re-aims,
+--- so a target that moves off the spot is missed, and it needs a moment, so not `at = false` or a
 --- `["repeat"]` above 1), and
 --- `["repeat"]` (a Luau keyword, so the key is quoted): how many passes of its
 --- clip it plays back to back, striking at `at` on each, a whole number from
@@ -4710,7 +4838,7 @@ export type BrainInputs = {
   distanceFromAnchor: RuntimeGuardNode,
   --- `true` when directional sentiment from this enemy's faction toward its selected target is negative; false with no target (boolean).
   targetHostile: RuntimeGuardNode,
-  --- `true` when the nav pathfinder can route this enemy to its selected target; false with no target or no navmesh. It reflects the pathfinder's current capability rather than ground-truth reachability (boolean).
+  --- `true` when the nav pathfinder can route this enemy to its selected target by the enemy's own `slopes`; false with no target or no navmesh. It answers for walking there, not for a jump or a shot (boolean).
   targetReachable: RuntimeGuardNode,
   --- Successful attack fires since the currently-evaluated activity was entered. It is scope-relative and a fire becomes visible on the next tick's guard refresh (number).
   attacksFiredInActivity: RuntimeGuardNode,
@@ -4730,7 +4858,7 @@ export type BrainInputs = {
   damageSourceKnown: RuntimeGuardNode,
   --- `true` while the enemy holds an attack turn, for any attack, as of the previous tick: it reads true from the tick after the grant (boolean).
   hasAttackTurn: RuntimeGuardNode,
-  --- `true` from the tick after the selected non-looping animation's clip reaches its duration; false on a looping state; true for a non-looping state whose clip did not resolve. Entity-wide: parent and nested rows read one value, unlike `timeInActivityMs` (boolean).
+  --- `true` from the tick after the selected non-looping animation's clip reaches its duration; false on a looping state; true for a non-looping state whose clip did not resolve. A flinch starts the clip over, so it is false until that plays through. Entity-wide: parent and nested rows read one value, unlike `timeInActivityMs` (boolean).
   animationDone: RuntimeGuardNode,
   --- A per-entry roll, uniform in [0, 1): drawn when the currently-evaluated activity was entered and fixed until it is left. Scope-relative like `timeInActivityMs`: each level, and its selectors, read their own roll, and every row at one level reads the same value (number).
   activityRoll: RuntimeGuardNode,
@@ -4768,7 +4896,7 @@ export type CandidateInputs = {
 --- Pre-wrapped leaves for graph candidate eligibility.
 declare candidate: CandidateInputs
 
---- Read a per-entity state field as a guard input: `state("staggered")` is the `@state.staggered` leaf. Unset fields read as `0`. Impact policies and reactions write these; guards only read them.
+--- Read a per-entity state field as a guard input: `state("poise")` is the `@state.poise` leaf. Unset fields read as `0`. Impact policies and reactions write these; guards only read them. To send an enemy into an activity from a hit or a level script, read a marker status instead: `hasStatus(broken)`.
 declare function state(name: string): RuntimeGuardNode
 
 --- Read the brain entity's own defense layer as guard inputs, as `state(name)` reads its own state: `defense(armor).current:le(0)`. An entity without the layer reads `0`; a bad reference fails load.

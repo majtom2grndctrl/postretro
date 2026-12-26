@@ -53,6 +53,11 @@ impl SpanKey {
         self.viewport = viewport;
         self.font_generation = font_generation;
     }
+
+    #[cfg(test)]
+    pub(super) fn texts(&self) -> &[UiText] {
+        &self.texts
+    }
 }
 
 fn clip_bits(clip: Option<[f32; 4]>) -> Option<[u32; 4]> {

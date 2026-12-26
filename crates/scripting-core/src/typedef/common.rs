@@ -170,6 +170,8 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "EntityTypeDescriptor" => "EntityTypeDescriptor".to_string(),
         "EntityTypeComponents" => "EntityTypeComponents".to_string(),
         "LifeStatesDescriptor" => "LifeStatesDescriptor".to_string(),
+        // An optional field a value may only leave out.
+        "Nil" => "null".to_string(),
         "DescriptorLifeStates" => "LifeStatesDescriptor | NpcLifeStatesDescriptor".to_string(),
         "NpcLifeStatesDescriptor" => "NpcLifeStatesDescriptor".to_string(),
         "NpcLifeStateProfiles" => "{ readonly [state: string]: NpcLifeStateProfile }".to_string(),
@@ -202,6 +204,9 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "ProjectileTrailVisual" => "ProjectileTrailVisual".to_string(),
         "ProjectileTrailSpinAnimation" => "ProjectileTrailSpinAnimation".to_string(),
         "PlayerMovementDescriptor" => "PlayerMovementDescriptor".to_string(),
+        "NpcMovementDescriptor" => "NpcMovementDescriptor".to_string(),
+        "SlopesDescriptor" => "SlopesDescriptor".to_string(),
+        "SlopeFalloffPoint" => "SlopeFalloffPoint".to_string(),
         "KnockbackDescriptor" => "KnockbackDescriptor".to_string(),
         "SplashKnockbackDescriptor" => "SplashKnockbackDescriptor".to_string(),
         "KnockbackResponse" => "KnockbackResponse".to_string(),
@@ -244,6 +249,12 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         | "ViewmodelKickGroup"
         | "ViewmodelReloadDipGroup"
         | "ViewmodelIdleDriftGroup") => name.to_string(),
+        name @ ("WeaponClips" | "WeaponViewClips" | "WeaponBodyClips" | "ViewClipEntry"
+        | "ViewClipEvent" | "BodyClipEntry" | "BodyClipEvent" | "ArmsDescriptor") => {
+            name.to_string()
+        }
+        "ViewClipEvents" => "{ readonly [event: string]: ViewClipEvent }".to_string(),
+        "BodyClipEvents" => "{ readonly [event: string]: BodyClipEvent }".to_string(),
         "BobParams" => "BobParams".to_string(),
         "TiltParams" => "TiltParams".to_string(),
         "SwayParams" => "SwayParams".to_string(),
@@ -411,6 +422,7 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "EntityTypeDescriptor" => "EntityTypeDescriptor".to_string(),
         "EntityTypeComponents" => "EntityTypeComponents".to_string(),
         "LifeStatesDescriptor" => "LifeStatesDescriptor".to_string(),
+        "Nil" => "nil".to_string(),
         "DescriptorLifeStates" => "(LifeStatesDescriptor | NpcLifeStatesDescriptor)".to_string(),
         "NpcLifeStatesDescriptor" => "NpcLifeStatesDescriptor".to_string(),
         "NpcLifeStateProfiles" => "{ [string]: NpcLifeStateProfile }".to_string(),
@@ -443,6 +455,9 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "ProjectileTrailVisual" => "ProjectileTrailVisual".to_string(),
         "ProjectileTrailSpinAnimation" => "ProjectileTrailSpinAnimation".to_string(),
         "PlayerMovementDescriptor" => "PlayerMovementDescriptor".to_string(),
+        "NpcMovementDescriptor" => "NpcMovementDescriptor".to_string(),
+        "SlopesDescriptor" => "SlopesDescriptor".to_string(),
+        "SlopeFalloffPoint" => "SlopeFalloffPoint".to_string(),
         "KnockbackDescriptor" => "KnockbackDescriptor".to_string(),
         "SplashKnockbackDescriptor" => "SplashKnockbackDescriptor".to_string(),
         "KnockbackResponse" => "KnockbackResponse".to_string(),
@@ -484,6 +499,12 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         | "ViewmodelKickGroup"
         | "ViewmodelReloadDipGroup"
         | "ViewmodelIdleDriftGroup") => name.to_string(),
+        name @ ("WeaponClips" | "WeaponViewClips" | "WeaponBodyClips" | "ViewClipEntry"
+        | "ViewClipEvent" | "BodyClipEntry" | "BodyClipEvent" | "ArmsDescriptor") => {
+            name.to_string()
+        }
+        "ViewClipEvents" => "{ [string]: ViewClipEvent }".to_string(),
+        "BodyClipEvents" => "{ [string]: BodyClipEvent }".to_string(),
         "BobParams" => "BobParams".to_string(),
         "TiltParams" => "TiltParams".to_string(),
         "SwayParams" => "SwayParams".to_string(),

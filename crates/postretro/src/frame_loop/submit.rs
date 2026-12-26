@@ -143,7 +143,7 @@ pub(super) fn render_and_present(
             b: 0.08,
             a: 1.0,
         },
-        render::FrameScene::World,
+        render::FrameScene::World(&app.presentation.fade_poses),
     );
     // The surface request is where a vsync block lands: wait, not render.
     if let Some(acquire) = rendered.acquire_nanos {

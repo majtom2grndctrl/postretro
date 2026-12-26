@@ -1,7 +1,7 @@
 // Connected-client reload edges, derived from the replicated owner-private
-// reload and ammo slots so a client hears its own reloads. The first-person
-// weapon's reload dip reads the same per-frame state. Presentation only; both
-// lag the host by one round trip.
+// reload and ammo slots so a client hears its own reloads. Its view reads there
+// which weapon they describe. Presentation only; both lag the host by one round
+// trip.
 // See: context/lib/audio.md §4 · context/lib/networking.md §Combat authority
 
 use postretro_entities::{EntityId, EntityRegistry};
@@ -22,8 +22,7 @@ pub(crate) struct ProjectedWeapon {
     pub(crate) capacity: u32,
 }
 
-/// One frame's replicated reload state, as the sounds and the reload dip read
-/// it.
+/// One frame's replicated reload state, as the sounds read it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum ReloadReading {
     /// Every value describes one reload-capable weapon.
@@ -39,9 +38,7 @@ pub(crate) enum ReloadReading {
 }
 
 impl ReloadReading {
-    /// Read the projection against what the local pawn holds. Everything that
-    /// presents a host reload on a client reads it here, so sound and motion
-    /// trust the same samples.
+    /// Read the projection against what the local pawn holds.
     pub(crate) fn for_local_pawn(
         projection: &ReplicatedWeaponProjection,
         registry: &EntityRegistry,

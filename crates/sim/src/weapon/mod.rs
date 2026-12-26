@@ -111,6 +111,7 @@ pub mod test_fixtures {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -1389,6 +1390,7 @@ pub(crate) mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -1444,6 +1446,7 @@ pub(crate) mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -3242,6 +3245,8 @@ pub(crate) mod tests {
             }),
             legs: Vec::new(),
             pose_stack: Arc::new(postretro_model::pose_modifier::PoseModifierStack::default()),
+            action_mask: Default::default(),
+            skinned: true,
         };
         let mut store = HitZoneStore::new();
         store.insert_for_test(postretro_model::ModelHandle::from(handle), model);

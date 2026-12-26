@@ -30,7 +30,7 @@ fn instance(key: MeshPaletteCacheKey, feet: Vec3) -> PlannedInstance {
         transform: Mat4::from_translation(feet),
         shadow_bias_scale: 1.0,
         palette_base: 0,
-        phase_seed: 0,
+        fade_owner: postretro_model::fade_store::FadeOwner::Entity(0),
         palette_cache_key: key,
         bounds: Aabb {
             min: Vec3::splat(-POSE_RADIUS),
@@ -38,7 +38,6 @@ fn instance(key: MeshPaletteCacheKey, feet: Vec3) -> PlannedInstance {
         },
         sample: MeshSampleParams::rigid(),
         pose_inputs: None,
-        capture: None,
         resample: true,
         forward_visible: true,
         dynamic_shadow_visible: false,

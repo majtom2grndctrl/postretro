@@ -168,21 +168,20 @@ fn npcs_animate_in_a_headless_run() {
         found.into_iter().next().expect("one NPC")
     };
 
-    // `squad_b` spawns drawing its rifle, on the run's first tick.
-    assert_eq!(
-        animation(1, "squad_b"),
-        (Some("draw_rifle".to_string()), Some(0.0))
-    );
-    assert_eq!(
-        animation(1, "squad_a"),
-        (Some("idle".to_string()), Some(0.0))
-    );
-    let document = components_after(&map, 1, "mesh", shot.clone());
+    // Both spawn in the state their first fade leaves from.
+    for squad in ["squad_a", "squad_b"] {
+        assert_eq!(animation(1, squad), (Some("idle".to_string()), Some(0.0)));
+    }
+    // `squad_b` draws its rifle once it notices the player, a second into the run.
+    let (state, entered_at) = animation(64, "squad_b");
+    assert_eq!(state.as_deref(), Some("draw_rifle"));
+    assert!(entered_at > Some(1.0), "entered at {entered_at:?}");
+    let document = components_after(&map, 64, "mesh", shot.clone());
     let drawing = components_tagged(&document, "squad_b").next();
     assert_eq!(
         drawing.expect("one squad_b NPC")["animation"]["previous_state"],
         "idle",
-        "a switch on the first tick fades out of the spawn state"
+        "the draw fades out of the spawn state"
     );
     let (state, entered_at) = animation(6, "squad_a");
     assert_ne!(state.as_deref(), Some("idle"), "the hit NPC reacts");

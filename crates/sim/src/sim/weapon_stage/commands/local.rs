@@ -514,6 +514,7 @@ fn run_local_weapon_command_inner(
         on_impact(&mut registry);
     }
     LocalWeaponCommandResult {
+        shot_weapon: events.activate.as_ref().map(|_| weapon_id),
         reload_deliveries: machine.deliveries,
         reload_emissions,
         weapon_events: {

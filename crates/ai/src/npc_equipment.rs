@@ -5,11 +5,13 @@ use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::{
     EnemyOutcome,
     ai_host::AiHost,
+    attack_cut::AttackCut,
     clip_clock::{self, ClipSource, WieldEvent},
+    graph_eval::animation_for_path,
     launch,
     weapon_controller::AiWeaponControllers,
 };
-use postretro_entities::components::brain::{BrainComponent, Interruption};
+use postretro_entities::components::brain::{BrainComponent, TravelVariant};
 use postretro_entities::{EntityRegistry, NpcWieldSource};
 use postretro_foundation::ActionVerb;
 
@@ -26,6 +28,15 @@ pub(crate) fn wield_action(brain: &BrainComponent) -> Option<(usize, &str, Optio
         }
     }
     None
+}
+
+/// The animation behind the state the clip clock tracks: the path's own, whose
+/// travel variants share it, or the drawn state itself at a locomotion rest.
+fn paced_state(brain: &BrainComponent) -> Option<&str> {
+    let drawn = brain.clip_clock.state.as_deref()?;
+    let base = animation_for_path(brain, true)
+        .filter(|base| TravelVariant::of_state(base, drawn).is_some());
+    Some(base.unwrap_or(drawn))
 }
 
 pub(crate) fn apply_switches<H: AiHost + ?Sized>(
@@ -55,13 +66,25 @@ pub(crate) fn apply_switches<H: AiHost + ?Sized>(
                     || outcome
                         .entry_depth
                         .is_some_and(|entry| entry <= source.depth)
-                    || outcome.flinched
+                    || outcome.attack_cut == AttackCut::Flinch
                     || thrown
-                    || outcome.brain.clip_clock.interruption != Interruption::None
+                    || outcome.brain.clip_clock.own_switch_failed
             });
         if invalidated {
             // Retire the old entry before a new request can own this switch.
             registry.clear_npc_wield_source(id);
+        }
+        // The activity's pace outlasts its hold on the swap: a flinch or a
+        // launch leaves the NPC in the activity, so only an entry ends it.
+        let left = registry
+            .npc_equipment(id)
+            .and_then(|equipment| equipment.wield_pace())
+            .is_some_and(|pace| {
+                outcome.graph_reseated
+                    || outcome.entry_depth.is_some_and(|entry| entry <= pace.depth)
+            });
+        if left {
+            registry.end_npc_wield_pace(id);
         }
         let mut new_event = None;
         if let Some((depth, name, at)) = wield_action(&outcome.brain)
@@ -90,11 +113,18 @@ pub(crate) fn apply_switches<H: AiHost + ?Sized>(
                 tick_dt.max(0.0) * 1000.0,
             ) {
                 // An entry made while thrown is timed by the lower's timer.
-                new_event = Some(if thrown {
+                let timing = if thrown {
                     WieldEvent::Unavailable
                 } else {
                     timing
-                });
+                };
+                // Only a clip that times the swap plays at the switch speed.
+                if timing != WieldEvent::Unavailable
+                    && let Some(state) = paced_state(&outcome.brain)
+                {
+                    registry.begin_npc_wield_pace(id, depth, state);
+                }
+                new_event = Some(timing);
             }
         }
         let timing = new_event.or_else(|| {

@@ -66,6 +66,7 @@ fn client_predicted_shots_each_kick_once_whatever_the_host_answers() {
     let accepted = O::InitiationAccepted {
         token,
         weapon: NetworkId(3),
+        host_tick: 0,
     };
     for projectile in [false, true] {
         for answers in [
@@ -131,6 +132,7 @@ fn a_remote_players_shot_on_a_client_kicks_nothing() {
     app.observer_weapon_cues = vec![ObserverWeaponCueDelivery {
         shot_id: postretro_foundation::ShotId::from_parts(9, 40, ActivationLane::Primary, 0),
         kind: WeaponCueKind::Activate,
+        tick: 0,
         sound: None,
         additional_sound: None,
         alias: None,

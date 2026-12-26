@@ -48,6 +48,7 @@ pub fn tile_grid_section(
                     z1: (tz + 1) * TILE,
                     floor_y_min: 0.0,
                     floor_y_max: 0.25,
+                    slope_deg: 0.0,
                 });
             }
         }

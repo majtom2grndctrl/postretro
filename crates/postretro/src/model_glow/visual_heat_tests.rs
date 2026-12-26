@@ -329,6 +329,7 @@ fn cue(holder: EntityId, kind: WeaponCueKind) -> ObserverWeaponCueDelivery {
     ObserverWeaponCueDelivery {
         shot_id: shot_id(),
         kind,
+        tick: 0,
         sound: None,
         additional_sound: None,
         alias: None,

@@ -876,7 +876,7 @@ mod tests {
     use postretro_scripting_core::data_descriptors::{
         AirParams, AmmoResource, BehaviorActivityDescriptor, BehaviorGraphDescriptor,
         BehaviorGraphEnvelope, CapsuleParams, FallParams, GroundParams, MeshDescriptor, MotionVerb,
-        PlayerMovementDescriptor, ReloadStyle, ResolutionMode, SpeedParams, TouchMode,
+        PlayerMovementDescriptor, ReloadStyle, ResolutionMode, SlopeParams, SpeedParams, TouchMode,
         TouchableDescriptor, WeaponDescriptor, WeaponResource,
     };
     use postretro_test_log_capture::LogCapture;
@@ -941,6 +941,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -959,6 +960,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -1028,7 +1030,6 @@ mod tests {
         });
         descriptor.behavior = Some(BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "idle".to_string(),
@@ -1036,7 +1037,8 @@ mod tests {
                     "idle".to_string(),
                     BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("idle".to_string()),
@@ -1338,7 +1340,6 @@ mod tests {
         let mut descriptor = enemy_mesh_descriptor("decraniated_mob", true);
         descriptor.behavior = Some(BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "idle".to_string(),
@@ -1346,7 +1347,8 @@ mod tests {
                     "idle".to_string(),
                     BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("idle".to_string()),
@@ -1535,12 +1537,11 @@ mod tests {
     fn movement_descriptor() -> PlayerMovementDescriptor {
         PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             capsule: CapsuleParams {
                 radius: 0.35,
                 half_height: 0.9,
                 eye_height: 1.1,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -1550,7 +1551,6 @@ mod tests {
                 },
                 accel: 12.0,
                 step_height: 0.35,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -1561,6 +1561,7 @@ mod tests {
                 bunny_hop: true,
                 jumps: 1,
                 jump_velocity: 5.0,
+                climb_jump_cap: 5.0,
                 jump_ceiling: 2.0,
             },
             fall: FallParams {
@@ -1588,6 +1589,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: Some(movement_descriptor()),
             weapon: None,
             weapon_speed: None,
@@ -1596,6 +1598,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -1611,6 +1614,7 @@ mod tests {
             }),
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: Some(movement_descriptor()),
             weapon: None,
             weapon_speed: None,
@@ -1619,6 +1623,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -1632,6 +1637,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
                 secondary_route: None,
@@ -1659,6 +1665,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                clips: None,
                 glow: None,
                 muzzle_offset: None,
                 resource: None,
@@ -1676,6 +1683,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 

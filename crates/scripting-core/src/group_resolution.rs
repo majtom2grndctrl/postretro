@@ -83,7 +83,6 @@ mod tests {
     fn brain() -> BrainComponent {
         BrainComponent::from_graph(&postretro_foundation::BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: postretro_foundation::BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "idle".to_string(),
@@ -91,7 +90,8 @@ mod tests {
                     "idle".to_string(),
                     postretro_foundation::BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: None,

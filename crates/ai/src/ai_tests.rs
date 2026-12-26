@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
 use log::Level;
@@ -60,7 +61,7 @@ use postretro_foundation::{
     BRAIN_TARGET_DIED_INPUT, BRAIN_TARGET_DISTANCE_INPUT, BRAIN_TARGET_HOSTILE_INPUT,
     BRAIN_TARGET_REACHABLE_INPUT, BRAIN_TARGET_VISIBLE_INPUT, BRAIN_TIME_IN_ACTIVITY_MS_INPUT,
     BRAIN_TIME_SINCE_DAMAGE_MS_INPUT, BRAIN_TIME_SINCE_TARGET_VISIBLE_INPUT, BakedIr,
-    BehaviorActivityDescriptor, BehaviorAiTuning, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
+    BehaviorActivityDescriptor, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
     BehaviorLayerDescriptor, BehaviorSelectorEntry, BehaviorSelectorRow, BindingScope,
     BoundProgram, CANDIDATE_DAMAGE_DEALT_TO_ME_INPUT, CANDIDATE_DIED_INPUT,
     CANDIDATE_DISTANCE_INPUT, CANDIDATE_TIME_SINCE_DAMAGE_FROM_CANDIDATE_INPUT, CURRENT_IR_VERSION,
@@ -70,7 +71,7 @@ use postretro_foundation::{
 };
 use postretro_scripting_core::data_descriptors::{
     AirParams, CapsuleParams, EntityTypeDescriptor, FallParams, ForgivenessParams, GroundParams,
-    PlayerMovementDescriptor, SpeedParams,
+    PlayerMovementDescriptor, SlopeParams, SpeedParams,
 };
 use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 use postretro_test_log_capture::LogCapture;
@@ -106,7 +107,6 @@ macro_rules! test_behavior_graph {
     }) => {
         BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: $initial,
@@ -286,12 +286,11 @@ fn enemy_mesh() -> MeshComponent {
 fn player_movement_descriptor() -> PlayerMovementDescriptor {
     PlayerMovementDescriptor {
         sounds: None,
-        knockback: Default::default(),
+        shared: SlopeParams::footing_only(45.0).into(),
         capsule: CapsuleParams {
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
-            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -301,7 +300,6 @@ fn player_movement_descriptor() -> PlayerMovementDescriptor {
             },
             accel: 10.0,
             step_height: 0.3,
-            max_slope: 45.0,
             friction: GroundParams::DEFAULT_FRICTION,
             stop_speed: GroundParams::DEFAULT_STOP_SPEED,
         },
@@ -312,6 +310,7 @@ fn player_movement_descriptor() -> PlayerMovementDescriptor {
             bunny_hop: false,
             jumps: 0,
             jump_velocity: 5.5,
+            climb_jump_cap: 5.5,
             jump_ceiling: 0.0,
         },
         fall: FallParams {
@@ -783,6 +782,10 @@ fn target_is_unreachable() -> IrNode {
 }
 
 fn reachability_nav_graph(regions: Vec<NavRegion>) -> NavGraph {
+    joined_nav_graph(regions, Vec::new())
+}
+
+fn joined_nav_graph(regions: Vec<NavRegion>, portals: Vec<NavPortal>) -> NavGraph {
     NavGraph::from_section(&NavMeshSection {
         version: NAVMESH_VERSION,
         origin: [0.0, 0.0, 0.0],
@@ -792,12 +795,82 @@ fn reachability_nav_graph(regions: Vec<NavRegion>) -> NavGraph {
         agent_radius: 0.35,
         agent_height: 1.8,
         step_height: 0.4,
-        max_slope_deg: 45.0,
+        max_slope_deg: 70.0,
         regions,
-        portals: Vec::new(),
+        portals,
         gates: Vec::new(),
         links: Vec::new(),
     })
+}
+
+// Two enemies side by side, one target up a 60 degree ramp, one tick: each reads
+// the answer for its own `slopes`, in whichever order they think.
+#[test]
+fn target_reachability_follows_each_enemys_own_slopes() {
+    let region = |x0, x1, y: [f32; 2], slope_deg| NavRegion {
+        x0,
+        z0: 0,
+        x1,
+        z1: 8,
+        floor_y_min: y[0],
+        floor_y_max: y[1],
+        slope_deg,
+    };
+    let top = 2.0 * 60.0_f32.to_radians().tan();
+    let portal = |region_a, region_b, x, y| NavPortal {
+        region_a,
+        region_b,
+        left: [x, y, 0.0],
+        right: [x, y, 8.0],
+    };
+    let nav_graph = joined_nav_graph(
+        vec![
+            region(0, 6, [0.0, 0.0], 0.0),
+            region(6, 8, [0.0, top], 60.0),
+            region(8, 14, [top, top], 0.0),
+        ],
+        vec![portal(0, 1, 6.0, 0.0), portal(1, 2, 8.0, top)],
+    );
+    let poor = SlopeParams::validated(Some(35.0), None).unwrap();
+    let graph = reachability_graph();
+    for poor_first in [true, false] {
+        let mut registry = EntityRegistry::new();
+        spawn_player(&mut registry, Vec3::new(10.0, top + 0.9, 4.0));
+        let mut enemy = |z: f32, slopes: &SlopeParams| {
+            let id = spawn_enemy(
+                &mut registry,
+                Vec3::new(3.0, 0.9, z),
+                BrainComponent::from_graph(&graph),
+                50.0,
+            );
+            let mut agent = registry
+                .get_component::<AgentComponent>(id)
+                .unwrap()
+                .clone();
+            agent.slopes = Arc::new(slopes.clone());
+            registry.set_component(id, agent).unwrap();
+            id
+        };
+        let default = SlopeParams::default();
+        let (limps, climbs) = if poor_first {
+            let limps = enemy(3.0, &poor);
+            (limps, enemy(5.0, &default))
+        } else {
+            let climbs = enemy(5.0, &default);
+            (enemy(3.0, &poor), climbs)
+        };
+        let mut runtime = AiRuntime::deciding_every_tick();
+        run_ai_tick_with_navigation(&mut registry, &mut runtime, 0.016, Some(&nav_graph), None);
+
+        for (id, reachable, state) in [(climbs, true, "chase"), (limps, false, "hold")] {
+            let brain = registry.get_component::<BrainComponent>(id).unwrap();
+            assert_eq!(
+                brain.target_reachable, reachable,
+                "poor first: {poor_first}"
+            );
+            assert_eq!(brain.state_name(), Some(state));
+        }
+    }
 }
 
 #[test]
@@ -853,6 +926,7 @@ fn target_reachability_uses_the_nav_pathfinder_verdict() {
         z1: 8,
         floor_y_min: 0.0,
         floor_y_max: 0.25,
+        slope_deg: 0.0,
     }]);
     let disconnected_regions = reachability_nav_graph(vec![
         NavRegion {
@@ -862,6 +936,7 @@ fn target_reachability_uses_the_nav_pathfinder_verdict() {
             z1: 4,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         },
         NavRegion {
             x0: 5,
@@ -870,6 +945,7 @@ fn target_reachability_uses_the_nav_pathfinder_verdict() {
             z1: 4,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         },
     ]);
 
@@ -916,6 +992,7 @@ fn target_reachability_reads_the_door_that_cuts_the_only_route() {
         z1: 4,
         floor_y_min: 0.0,
         floor_y_max: 0.25,
+        slope_deg: 0.0,
     };
     let mut nav_graph = NavGraph::from_section(&NavMeshSection {
         version: NAVMESH_VERSION,
@@ -1038,6 +1115,7 @@ fn a_riders_target_reachability_holds_its_boarding_value_and_recomputes_after_ex
         z1: 4,
         floor_y_min: 0.0,
         floor_y_max: 0.25,
+        slope_deg: 0.0,
     }]);
     let mut registry = EntityRegistry::new();
     spawn_player(&mut registry, Vec3::new(6.0, 0.0, 1.0));
@@ -1113,6 +1191,7 @@ fn reachability_carried_between_docks(wait_ms: f32) -> (bool, bool) {
         z1: 4,
         floor_y_min: 0.0,
         floor_y_max: 0.25,
+        slope_deg: 0.0,
     };
     let link = |waypoint| NavMoverLink {
         mover_id: LIFT,
@@ -1235,6 +1314,7 @@ fn target_reachability_cache_holds_until_the_next_acquisition_tick() {
             z1: 10,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         },
         NavRegion {
             x0: 0,
@@ -1243,6 +1323,7 @@ fn target_reachability_cache_holds_until_the_next_acquisition_tick() {
             z1: 50,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         },
     ]);
     let mut registry = EntityRegistry::new();
@@ -3946,24 +4027,33 @@ fn same_batch_recovered_actor_waits_for_fresh_ai_evaluation_before_firing() {
             .contains_key("attack"),
     );
 
-    let next_tick = run_ai_tick_with_navigation_and_impact(
-        &mut registry,
-        &mut runtime,
-        0.016,
-        AiTickInputs {
-            mover_nav: crate::nav::MoverNav::none(),
-            nav_graph: None,
-            collision_world: Some(&CollisionWorld::new()),
-            descriptors: &descriptors,
-            descriptor_generation: 1,
-            factions: &FactionRegistry::default(),
-            faction_sentiment: &RefCell::new(FactionSentimentState::default()),
-            clips: None,
-            schedule: Default::default(),
-            cpu: None,
-        },
-        |registry| policies.evaluate_pending_in_registry(registry),
-    );
+    let mut tick = |registry: &mut EntityRegistry| {
+        run_ai_tick_with_navigation_and_impact(
+            registry,
+            &mut runtime,
+            0.016,
+            AiTickInputs {
+                mover_nav: crate::nav::MoverNav::none(),
+                nav_graph: None,
+                collision_world: Some(&CollisionWorld::new()),
+                descriptors: &descriptors,
+                descriptor_generation: 1,
+                factions: &FactionRegistry::default(),
+                faction_sentiment: &RefCell::new(FactionSentimentState::default()),
+                clips: None,
+                schedule: Default::default(),
+                cpu: None,
+            },
+            |registry| policies.evaluate_pending_in_registry(registry),
+        )
+    };
+
+    // Its first run back redraws the state it was revived in and fires nothing.
+    let redraw_tick = tick(&mut registry);
+    assert!(redraw_tick.events.is_empty());
+    assert!(redraw_tick.projectile_spawns.is_empty());
+
+    let next_tick = tick(&mut registry);
 
     assert_eq!(
         event_addresses(&next_tick.events),
@@ -5449,13 +5539,15 @@ fn elapsed_health_recovery_reactivates_downed_brain() {
     );
 
     let events = run_ai_tick(&mut reg, &mut warned, 0.016);
-    assert_eq!(events, vec![ENEMY_ATTACK_EVENT]);
-    assert_eq!(player_hp(&reg, pawn), 92.0);
+    assert!(events.is_empty(), "the first run back only redraws");
     assert_eq!(
         enemy_animation(&reg, enemy),
         "attack",
         "the resumed Attack brain must replace the recovery idle pose",
     );
+    let events = run_ai_tick(&mut reg, &mut warned, 0.016);
+    assert_eq!(events, vec![ENEMY_ATTACK_EVENT]);
+    assert_eq!(player_hp(&reg, pawn), 92.0);
 }
 
 #[test]
@@ -5553,6 +5645,7 @@ impl OpenFloor {
                 z1: self.extent as u32,
                 floor_y_min: 0.0,
                 floor_y_max: 0.25,
+                slope_deg: 0.0,
             }],
             portals: vec![],
             gates: Vec::new(),
@@ -5644,6 +5737,7 @@ impl JumpableCorral {
                     z1: 12,
                     floor_y_min: 0.0,
                     floor_y_max: 0.25,
+                    slope_deg: 0.0,
                 },
                 NavRegion {
                     x0: 4,
@@ -5652,6 +5746,7 @@ impl JumpableCorral {
                     z1: 8,
                     floor_y_min: 0.0,
                     floor_y_max: 0.25,
+                    slope_deg: 0.0,
                 },
             ],
             portals: vec![],
@@ -6164,6 +6259,7 @@ fn ai_combat_positioning_scarce_slots_leave_extras_on_raw_target_chase() {
         z1: 2,
         floor_y_min: 0.0,
         floor_y_max: 0.25,
+        slope_deg: 0.0,
     }]);
 
     let mut reg = EntityRegistry::new();
@@ -7063,6 +7159,7 @@ impl CornerArena {
                     z1: 11,
                     floor_y_min: 0.0,
                     floor_y_max: 0.25,
+                    slope_deg: 0.0,
                 },
                 NavRegion {
                     x0: 0,
@@ -7071,6 +7168,7 @@ impl CornerArena {
                     z1: 24,
                     floor_y_min: 0.0,
                     floor_y_max: 0.25,
+                    slope_deg: 0.0,
                 },
             ],
             portals: vec![NavPortal {
@@ -7310,7 +7408,8 @@ fn authored_state(
 ) -> BehaviorActivityDescriptor {
     BehaviorActivityDescriptor {
         pose: None,
-        stagger_to: None,
+        flinch_to: None,
+        staggered: false,
         passes: None,
         sound: None,
         animation: Some(animation.to_string()),
@@ -7595,8 +7694,8 @@ fn same_tick_contact_damage_survives_a_later_brain_outcome_publish() {
         BrainComponent::from_graph(&damage_recency_graph()),
         50.0,
     );
-    // `movement` and `behavior` are independent descriptor components, so this
-    // is a valid targetable brain-bearing entity, with the required Transform.
+    // No descriptor makes a pawn with a brain. One stands in here for any
+    // target that remembers who hit it.
     registry
         .set_component(
             victim,
@@ -8211,7 +8310,8 @@ fn an_immediate_child_transition_preserves_a_fresh_parent_selector_action_once()
                 "first".to_string(),
                 BehaviorActivityDescriptor {
                     pose: None,
-                    stagger_to: None,
+                    flinch_to: None,
+                    staggered: false,
                     passes: None,
                     sound: None,
                     animation: Some("idle".to_string()),
@@ -8229,7 +8329,8 @@ fn an_immediate_child_transition_preserves_a_fresh_parent_selector_action_once()
                 "second".to_string(),
                 BehaviorActivityDescriptor {
                     pose: None,
-                    stagger_to: None,
+                    flinch_to: None,
+                    staggered: false,
                     passes: None,
                     sound: None,
                     animation: Some("idle".to_string()),
@@ -8270,7 +8371,8 @@ fn an_immediate_child_transition_preserves_a_fresh_parent_selector_action_once()
             "engage".to_string(),
             BehaviorActivityDescriptor {
                 pose: None,
-                stagger_to: None,
+                flinch_to: None,
+                staggered: false,
                 passes: None,
                 sound: None,
                 animation: Some("idle".to_string()),
@@ -9130,7 +9232,8 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
     // hold, release and recover stands its ground unless its release moves.
     let activity = |animation: &str, motion: Option<MotionVerb>| BehaviorActivityDescriptor {
         pose: None,
-        stagger_to: None,
+        flinch_to: None,
+        staggered: false,
         passes: None,
         sound: None,
         animation: Some(animation.to_string()),
@@ -9161,13 +9264,15 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
             at_default: true,
         }),
         attack_turn: Some(attack.to_string()),
-        stagger_to: Some(ending.to_string()),
+        flinch_to: Some(ending.to_string()),
+        staggered: false,
         passes: None,
         ..activity(animation, Some(MotionVerb::Hold))
     };
     let recover = |animation: &str, attack: &str, ending: &str| BehaviorActivityDescriptor {
         attack_turn: Some(attack.to_string()),
-        stagger_to: Some(ending.to_string()),
+        flinch_to: Some(ending.to_string()),
+        staggered: false,
         passes: None,
         ..activity(animation, Some(MotionVerb::Hold))
     };
@@ -9543,11 +9648,7 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
     };
 
     BehaviorGraphDescriptor {
-        ai: BehaviorAiTuning {
-            spacing_radius: Some(0.8),
-            ..Default::default()
-        },
-        knockback: Default::default(),
+        ai: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "idle".to_string(),
@@ -10351,8 +10452,10 @@ fn reference_enemy_startles_only_for_recent_side_or_rear_damage() {
 fn statecharts_keep_the_wire_animation_mirror_as_one_current_state_string() {
     let payload = ComponentPayload::MeshAnimationState(WireMeshAnimationState {
         current_state: "engage/offense/commit".to_string(),
+        rate_scale: 1.0,
     });
-    let ComponentPayload::MeshAnimationState(WireMeshAnimationState { current_state }) = payload
+    let ComponentPayload::MeshAnimationState(WireMeshAnimationState { current_state, .. }) =
+        payload
     else {
         panic!("the mesh animation payload keeps its established wire variant");
     };
@@ -11017,9 +11120,9 @@ fn reference_alert_prioritizes_leash_retreat_when_attack_range_is_also_true() {
 // Acceptance: impact policy writes `@state.*`, an authored interrupt reads it
 // ---------------------------------------------------------------------------
 
-/// The stagger shape: `pursuit_graph` plus a `flinch` state and the any-state
-/// interrupt that enters it when a per-entity `staggered` field is set.
-fn staggerable_graph() -> BehaviorGraphDescriptor {
+/// The flinch shape: `pursuit_graph` plus a `flinch` state and the any-state
+/// interrupt that enters it when a per-entity `flinched` field is set.
+fn flinchable_graph() -> BehaviorGraphDescriptor {
     let mut graph = pursuit_graph();
     graph.envelope.activities.insert(
         "flinch".to_string(),
@@ -11030,7 +11133,7 @@ fn staggerable_graph() -> BehaviorGraphDescriptor {
         vec![edge(
             "flinch",
             IrNode::Ge {
-                a: Box::new(brain_input("@state.staggered")),
+                a: Box::new(brain_input("@state.flinched")),
                 b: Box::new(IrNode::Const {
                     value: IrValue::Number(1.0),
                 }),
@@ -11040,20 +11143,20 @@ fn staggerable_graph() -> BehaviorGraphDescriptor {
     graph
 }
 
-/// An impact policy that sets `@state.staggered` on any `staggerable` entity
-/// the damage chokepoint reports a hit on — the authored half of the stagger
+/// An impact policy that sets `@state.flinched` on any `flinchable` entity
+/// the damage chokepoint reports a hit on — the authored half of the flinch
 /// shape, exactly as a mod would declare it.
-fn stagger_impact_policy() -> ImpactEventDescriptor {
+fn flinch_impact_policy() -> ImpactEventDescriptor {
     ImpactEventDescriptor {
-        id: "reference_stagger".to_string(),
+        id: "reference_flinch".to_string(),
         is_override: false,
         levels: Vec::new(),
-        filter_tag: Some("staggerable".to_string()),
+        filter_tag: Some("flinchable".to_string()),
         policy: vec![serde_json::json!({
             "primitive": "setState",
             "target": "@impact.target",
             "args": {
-                "name": "staggered",
+                "name": "flinched",
                 "value": { "op": "const", "value": 1.0 },
             },
         })],
@@ -11062,16 +11165,16 @@ fn stagger_impact_policy() -> ImpactEventDescriptor {
 
 #[test]
 fn an_impact_policy_write_fires_an_authored_state_interrupt_on_the_next_tick() {
-    let graph = staggerable_graph();
+    let graph = flinchable_graph();
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
     spawn_player(&mut reg, Vec3::new(5.0, 0.0, 0.0));
     let enemy = spawn_enemy(&mut reg, Vec3::ZERO, authored_brain(&graph, "rest"), 50.0);
-    reg.set_tags(enemy, vec!["staggerable".to_string()])
+    reg.set_tags(enemy, vec!["flinchable".to_string()])
         .expect("enemy is live");
 
     let mut policies = ImpactPolicyRuntime::new(ScriptCtx::new());
-    policies.replace_global_events(vec![stagger_impact_policy()]);
+    policies.replace_global_events(vec![flinch_impact_policy()]);
 
     // Baseline: nothing has written the field, so the interrupt stays false and
     // the state-local edge decides the tick.
@@ -11079,7 +11182,7 @@ fn an_impact_policy_write_fires_an_authored_state_interrupt_on_the_next_tick() {
     assert_eq!(enemy_state_name(&reg, enemy), "charge");
 
     // A weapon lands on the enemy. The chokepoint publishes the dispatch and
-    // the policy writes `@state.staggered` inside the same tick.
+    // the policy writes `@state.flinched` inside the same tick.
     apply_damage_with_context(
         &mut reg,
         enemy,
@@ -11094,7 +11197,7 @@ fn an_impact_policy_write_fires_an_authored_state_interrupt_on_the_next_tick() {
     assert_eq!(
         reg.get_component::<EntityStateComponent>(enemy)
             .expect("spawn seeds entity state")
-            .get("staggered"),
+            .get("flinched"),
         1.0,
         "the impact policy wrote the per-entity field the guard reads"
     );
@@ -11124,7 +11227,7 @@ fn an_armed_enemy_with_no_target_still_fires_its_interrupts() {
     // The monster-closet shape: a sealed enemy nobody is standing in front of
     // takes a hit and must still flinch. Before guards ran without a target this
     // was unreachable — the aggro gate is open, there is simply nobody to chase.
-    let graph = staggerable_graph();
+    let graph = flinchable_graph();
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
     // Deliberately no player pawn: nothing for the engine floor to acquire.
@@ -11139,7 +11242,7 @@ fn an_armed_enemy_with_no_target_still_fires_its_interrupts() {
 
     reg.entity_state_mut(enemy)
         .expect("spawn seeds entity state")
-        .set("staggered", 1.0);
+        .set("flinched", 1.0);
     run_ai_tick(&mut reg, &mut runtime, 0.016);
 
     assert_eq!(
@@ -11347,6 +11450,7 @@ fn projectile_weapon_descriptor(
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: Some(WeaponDescriptor {
             secondary_route: None,
@@ -11393,6 +11497,7 @@ fn projectile_weapon_descriptor(
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -11410,6 +11515,7 @@ fn projectile_weapon_descriptor(
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 
@@ -11480,7 +11586,8 @@ fn committed_aim_graph(aim_ms: f32, fire_ms: f32) -> BehaviorGraphDescriptor {
             "engage".to_string(),
             BehaviorActivityDescriptor {
                 pose: None,
-                stagger_to: None,
+                flinch_to: None,
+                staggered: false,
                 passes: None,
                 sound: None,
                 animation: Some("idle_aiming".to_string()),
@@ -13432,7 +13539,8 @@ fn composite_move_to_last_known_suppresses_target_slot_and_action_at_runtime() {
             "composite".to_string(),
             BehaviorActivityDescriptor {
                 pose: None,
-                stagger_to: None,
+                flinch_to: None,
+                staggered: false,
                 passes: None,
                 sound: None,
                 animation: Some("locomotion".to_string()),

@@ -9,7 +9,7 @@ use crate::render::fluid_reflection_frame_test_fixtures::{
 };
 use crate::render::fluid_surface_frame_test::look_draw;
 use crate::render::rigid_occluder_depth::MoverOccluderAabb;
-use crate::render::{ClearColor, FirstPersonPass, Renderer, ShSampleRegionSets};
+use crate::render::{ClearColor, FirstPersonPass, FrameScene, Renderer, ShSampleRegionSets};
 use glam::{Mat4, UVec2, Vec3};
 use postretro_level_loader::{CellData, FalloffModel, LightType, MapLight, ShadowType};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
@@ -309,7 +309,7 @@ pub(super) fn capture_lit_at(
                 b: 1.0,
                 a: 1.0,
             },
-            true,
+            FrameScene::World(&Default::default()),
             FirstPersonPass::Omit,
         )
         .frame

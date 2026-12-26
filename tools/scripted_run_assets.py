@@ -59,6 +59,16 @@ def write_textures(content):
 
 FLOAT, U16, U8 = 5126, 5123, 5121
 
+# What a joint of each name is to the engine.
+JOINT_EXTRAS = {
+    "hand": {"socket": "hand"},
+    "grip_r": {"socket": "grip_r"},
+    "palm_r": {"socket": "palm_r"},
+    "upper_arm": {"poseMask": "armR"},
+    "forearm": {"poseMask": "armR"},
+    "arm_hand": {"poseMask": "handR"},
+}
+
 
 def box_mesh(lo, hi):
     """Positions, normals, UVs and indices of an axis-aligned box."""
@@ -118,7 +128,7 @@ def write_model(content, name, boxes, joints=(), clips=()):
     """Writes one model of solid boxes.
 
     boxes:  (lo, hi, texture, joint) each.
-    joints: (name, translation, parent index or None) each. `hand` is a socket.
+    joints: (name, translation, parent index or None) each; `JOINT_EXTRAS` tags some.
     clips:  (name, joint, times, angles in degrees about +Z) each.
     """
     buffer = Buffer()
@@ -158,8 +168,8 @@ def write_model(content, name, boxes, joints=(), clips=()):
         first = len(nodes)
         for joint_name, translation, _ in joints:
             node = {"name": joint_name, "translation": list(translation)}
-            if joint_name == "hand":
-                node["extras"] = {"socket": joint_name}
+            if joint_name in JOINT_EXTRAS:
+                node["extras"] = JOINT_EXTRAS[joint_name]
             nodes.append(node)
         world, inverse_binds = [], []
         for index, (_, translation, parent) in enumerate(joints):
@@ -251,5 +261,31 @@ MODELS = {
     },
     "red-weapon": cube(0.2, "red"),
     "blue-weapon": cube(0.2, "blue"),
+    # Its reload clip alone takes the cube from the right of its origin to the left,
+    # with the grip behind it.
+    "clip-weapon": {
+        "boxes": [((0.1, -0.2, -0.2), (0.5, 0.2, 0.2), "blue", 1)],
+        "joints": [
+            ("weapon", (0, 0, 0), None),
+            ("receiver", (0, 0, 0), 0),
+            ("grip_r", (0.3, 0, 0.2), 1),
+        ],
+        "clips": [("reload", 1, [0, 0.5, 1], [0, 170, 0])],
+    },
+    # One right arm, reaching ahead from beside the eye.
+    "arms": {
+        "boxes": [
+            ((0.15, -0.35, -0.8), (0.25, -0.25, 0), "magenta", 1),
+            ((0.15, -0.35, -1.6), (0.25, -0.25, -0.8), "magenta", 2),
+        ],
+        "joints": [
+            ("shoulders", (0, 0, 0), None),
+            ("upper_arm", (0.2, -0.3, 0), 0),
+            ("forearm", (0, 0, -0.8), 1),
+            ("arm_hand", (0, 0, -0.8), 2),
+            ("palm_r", (0, 0, -0.05), 3),
+        ],
+        "clips": [("hold", 0, [0, 1], [0, 0])],
+    },
     "slab": cube(0.4, "body"),
 }

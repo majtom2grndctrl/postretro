@@ -175,16 +175,17 @@ middle of the opening, and (132, 996) at the opening's west end. The riders'
 points lie outside the room, on the arena floor south of the shaft, so they
 leave the room whenever it is up.
 
-Patrol has two known defects, held for the enemy AI sprint (roadmap, Epic 10,
+Patrol has a known defect, held for the enemy AI sprint (roadmap, Epic 10,
 Enemy AI playtest defects):
 
 - **An enemy stops just short of its next point** and never moves on. The
   chaser stands just south of the wall after its first pass; the riders stop
   short of their first point.
-- **No route rounds the shaft hole's south-west corner.** The riders' route
-  out of the risen room needs it, so on the first rise they stay inside. They
-  leave on the second rise, pause at the doorway until the room lowers, then
-  cross its roof.
+
+The riders' route out of the risen room rounds the shaft hole's south-west
+corner. The pathfinder used to find no route round it; a test now covers that
+(`a_route_rounds_a_stepped_eroded_corner`), but the riders have not been checked
+in the engine since.
 
 | Enemy | Origin | Tag | Where |
 |---|---|---|---|

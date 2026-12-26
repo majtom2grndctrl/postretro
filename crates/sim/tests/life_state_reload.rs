@@ -35,7 +35,7 @@ const EPS: f32 = 1.0e-5;
 fn manifest(declared: bool, crouch_height: Option<f32>, forced: bool) -> Value {
     let mut movement = json!({
         "capsule": { "radius": 0.35, "halfHeight": if crouch_height.is_some() { 2.0 } else { 0.9 }, "eyeHeight": 1.1 },
-        "ground": { "speed": { "walk": 7, "run": 11, "crouch": 3 }, "accel": if crouch_height.is_some() { 50 } else { 12 }, "stepHeight": 0.35, "maxSlope": 45 },
+        "ground": { "speed": { "walk": 7, "run": 11, "crouch": 3 }, "accel": if crouch_height.is_some() { 50 } else { 12 }, "stepHeight": 0.35 },
         "air": { "forwardSteer": 0.3, "accel": 2, "maxControlSpeed": 4, "bunnyHop": true, "jumps": 1, "jumpVelocity": 5, "jumpCeiling": 2 },
         "fall": { "terminalVelocity": 50 }
     });
@@ -140,6 +140,20 @@ impl World {
         }
         assert!(world.movement().is_grounded());
         world
+    }
+
+    /// Movement the descriptor does not own is kept through a reload, which
+    /// still adopts the life states.
+    fn keep_movement_on_reload(&mut self) {
+        let mut registry = self.ctx.registry.borrow_mut();
+        let mut provenance = registry
+            .get_component::<DescriptorProvenance>(self.pawn)
+            .unwrap()
+            .clone();
+        provenance
+            .owned_components
+            .remove(&DescriptorComponentKind::Movement);
+        registry.set_component(self.pawn, provenance).unwrap();
     }
 
     fn staged(&mut self, manifest: &Value) -> StagedManifestBuildResult {
@@ -283,6 +297,7 @@ fn assert_next_tick_crouches(world: &mut World, before: &PlayerMovementComponent
 #[test]
 fn life_state_reload_kept_movement_installs_safe_crouch_and_preserves_reload_continuity() {
     let mut world = World::new(true);
+    world.keep_movement_on_reload();
     let before = world.movement();
     assert!(before.crouch.is_none());
     assert!(matches!(
@@ -348,6 +363,7 @@ fn life_state_reload_skipped_movement_adds_initial_forced_crouch_before_next_phy
 #[test]
 fn life_state_reload_prepares_retained_support_for_future_crouch_state_entry() {
     let mut world = World::new(true);
+    world.keep_movement_on_reload();
     let before = world.movement();
     assert!(matches!(
         world.reload(&manifest(true, Some(0.4), false)),
@@ -367,6 +383,7 @@ fn life_state_reload_prepares_retained_support_for_future_crouch_state_entry() {
 #[test]
 fn life_state_reload_unsafe_retained_crouch_support_rejects_before_any_commit_mutation() {
     let mut world = World::new(true);
+    world.keep_movement_on_reload();
     let before = world.movement();
     let descriptors = world.ctx.data_registry.borrow().entities.clone();
     let names = world.ctx.data_registry.borrow().life_state_names.clone();
@@ -419,8 +436,7 @@ fn life_state_reload_unsafe_retained_crouch_support_rejects_before_any_commit_mu
     assert!(!world.runtime.install_deferred_mesh_descriptors(&world.ctx));
 }
 
-/// A crouch-capable pawn whose standing capsule passes the refresh's
-/// floor-plane check, so a reload replaces its movement in full.
+/// A crouch-capable pawn whose standing capsule a reload leaves the same size.
 fn crouch_capable_manifest(accel: f32) -> Value {
     let mut manifest = manifest(true, Some(0.4), false);
     let movement = &mut manifest["entities"][0]["components"]["movement"];

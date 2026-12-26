@@ -20,7 +20,7 @@ Decisions:
   - Wanted (owner, 2026-12-23), as its own brief that depends on animated model glow.
 To settle:
   - Shape and rate. A glow needs a coarse fraction, not a meter's precision. Recommend one quantized field for the weapon in hand, sent only for weapons that declare a glow by state.
-  - Its place beside the action record in `ready/E21--weapon-clips-and-hands`. Both add a field to entity records. Recommend one version step if both are open at once.
+  - Its place beside the action record in `done/E21--weapon-clips-and-hands`. Both add a field to entity records. Recommend one version step if both are open at once.
   - The overheat latch: a bit beside the fraction, since a fraction of 1 is not the latch.
 Non-goals:
   - Showing a teammate's numbers on the HUD.

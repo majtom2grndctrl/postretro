@@ -439,11 +439,12 @@ export type ProgressReactionDescriptor = {
 --- `"@teleporter"` or `"@player"`. A raw descriptor with
 --- only a non-empty `tag` resolves over every entity carrying it — the form for fog,
 --- emitter and animation primitives (`setFogGlow`, `setEmitterRate`,
---- `setAnimationState`), which have no typed builder. True system reactions
---- carry neither and enqueue typed engine commands such as `playSound`,
---- `rumble`, `flashScreen`, and the UI-stack reactions. `args` carries the
---- primitive's typed payload (e.g. `{ rate = 0 }` for `setEmitterRate`,
---- `{ sound = "alarm" }` for `playSound`).
+--- `setAnimationState`), which have no typed builder. `setAnimationState` on a
+--- living enemy is a short flinch, as an impact's `playAnim` is; on a staggered
+--- one it does nothing. True system reactions carry neither and enqueue typed
+--- engine commands such as `playSound`, `rumble`, `flashScreen`, and the
+--- UI-stack reactions. `args` carries the primitive's typed payload (e.g.
+--- `{ rate = 0 }` for `setEmitterRate`, `{ sound = "alarm" }` for `playSound`).
 export type PrimitiveReactionDescriptor = {
   primitive: string,
   kind: GroupKind?,
@@ -962,6 +963,11 @@ export type TargetHandle = {
   healthAfter: NumberRef,
   maxHealth: NumberRef,
   despawn: (self: TargetHandle, opts: { afterMs: number? }?) -> Effect,
+  --- Draw the mesh animation state `clip`. On a living enemy it is a short
+  --- flinch: the enemy stands still and attacks nothing until the clip has
+  --- played through or 600 ms have passed, whichever is sooner, then draws its
+  --- own animation again. On a staggered enemy it does nothing. A dead one
+  --- keeps it.
   playAnim: (self: TargetHandle, clip: string) -> Effect,
   --- Clamp to the health range. A positive stored result re-arms HP death
   --- detection; zero preserves its latch. A settled stateless NPC refuses revival.
@@ -1860,8 +1866,9 @@ export type Stance = { kind: "stance", name: string } & StanceOptions
 --- an optional `motion` and `speed` multiplier replacing the planted hold
 --- (`"leap"` fixes a landing spot the attack's standoff short of the target on
 --- entry (or on the first tick with a target) and arrives there by the clip
---- moment, `speed` capping its pace; it never re-aims, so a target that moves
---- off the spot is missed, and it needs a moment, so not `at = false` or a
+--- moment, `speed` capping its pace; the spot is ground the enemy's own
+--- `slopes` climb, and with no route to it the enemy stands; it never re-aims,
+--- so a target that moves off the spot is missed, and it needs a moment, so not `at = false` or a
 --- `["repeat"]` above 1), and
 --- `["repeat"]` (a Luau keyword, so the key is quoted): how many passes of its
 --- clip it plays back to back, striking at `at` on each, a whole number from
@@ -2513,7 +2520,7 @@ export type BrainInputs = {
   distanceFromAnchor: RuntimeGuardNode,
   --- `true` when directional sentiment from this enemy's faction toward its selected target is negative; false with no target (boolean).
   targetHostile: RuntimeGuardNode,
-  --- `true` when the nav pathfinder can route this enemy to its selected target; false with no target or no navmesh. It reflects the pathfinder's current capability rather than ground-truth reachability (boolean).
+  --- `true` when the nav pathfinder can route this enemy to its selected target by the enemy's own `slopes`; false with no target or no navmesh. It answers for walking there, not for a jump or a shot (boolean).
   targetReachable: RuntimeGuardNode,
   --- Successful attack fires since the currently-evaluated activity was entered. It is scope-relative and a fire becomes visible on the next tick's guard refresh (number).
   attacksFiredInActivity: RuntimeGuardNode,
@@ -2533,7 +2540,7 @@ export type BrainInputs = {
   damageSourceKnown: RuntimeGuardNode,
   --- `true` while the enemy holds an attack turn, for any attack, as of the previous tick: it reads true from the tick after the grant (boolean).
   hasAttackTurn: RuntimeGuardNode,
-  --- `true` from the tick after the selected non-looping animation's clip reaches its duration; false on a looping state; true for a non-looping state whose clip did not resolve. Entity-wide: parent and nested rows read one value, unlike `timeInActivityMs` (boolean).
+  --- `true` from the tick after the selected non-looping animation's clip reaches its duration; false on a looping state; true for a non-looping state whose clip did not resolve. A flinch starts the clip over, so it is false until that plays through. Entity-wide: parent and nested rows read one value, unlike `timeInActivityMs` (boolean).
   animationDone: RuntimeGuardNode,
   --- A per-entry roll, uniform in [0, 1): drawn when the currently-evaluated activity was entered and fixed until it is left. Scope-relative like `timeInActivityMs`: each level, and its selectors, read their own roll, and every row at one level reads the same value (number).
   activityRoll: RuntimeGuardNode,
@@ -2571,7 +2578,7 @@ export type CandidateInputs = {
 --- Pre-wrapped leaves for graph candidate eligibility.
 declare candidate: CandidateInputs
 
---- Read a per-entity state field as a guard input: `state("staggered")` is the `@state.staggered` leaf. Unset fields read as `0`. Impact policies and reactions write these; guards only read them.
+--- Read a per-entity state field as a guard input: `state("poise")` is the `@state.poise` leaf. Unset fields read as `0`. Impact policies and reactions write these; guards only read them. To send an enemy into an activity from a hit or a level script, read a marker status instead: `hasStatus(broken)`.
 declare function state(name: string): RuntimeGuardNode
 
 --- Read the brain entity's own defense layer as guard inputs, as `state(name)` reads its own state: `defense(armor).current:le(0)`. An entity without the layer reads `0`; a bad reference fails load.

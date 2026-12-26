@@ -67,6 +67,7 @@ impl FixtureMod {
             render,
             player_armed,
             weapon_feel,
+            weapon_clips,
         } = variant;
         let source = self
             .root
@@ -76,7 +77,7 @@ impl FixtureMod {
             source,
             format!(
                 "--!strict\nreturn {{ render = {render}, playerArmed = {player_armed}, \
-                 weaponFeel = {weapon_feel} }}\n"
+                 weaponFeel = {weapon_feel}, weaponClips = {weapon_clips} }}\n"
             ),
         )
         .expect("write the mod variant");
@@ -204,6 +205,8 @@ pub(crate) struct Variant<'a> {
     /// Whether the weapon the player sees authors look lag, kicks and idle
     /// drift beside its reload dip.
     pub(crate) weapon_feel: bool,
+    /// Whether the player holds, in arms, a weapon with a reload clip.
+    pub(crate) weapon_clips: bool,
 }
 
 impl Default for Variant<'_> {
@@ -212,6 +215,7 @@ impl Default for Variant<'_> {
             render: "nil",
             player_armed: true,
             weapon_feel: false,
+            weapon_clips: false,
         }
     }
 }

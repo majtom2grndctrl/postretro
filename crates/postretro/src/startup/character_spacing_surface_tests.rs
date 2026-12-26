@@ -106,10 +106,14 @@ fn a_player_pressed_into_any_dev_character_sees_its_head_and_torso_whole() {
         let Some(mesh) = &entity.mesh else {
             continue;
         };
-        let size = if let Some(behavior) = &entity.behavior {
-            BodySize::npc(NAV_AGENT_RADIUS).reaching(behavior.ai.spacing_radius)
+        let size = if entity.behavior.is_some() {
+            let reach = entity
+                .npc_movement
+                .as_ref()
+                .and_then(|movement| movement.shared.spacing_radius);
+            BodySize::npc(NAV_AGENT_RADIUS).reaching(reach)
         } else if let Some(movement) = &entity.movement {
-            BodySize::player(movement.capsule.radius).reaching(movement.capsule.spacing_radius)
+            BodySize::player(movement.capsule.radius).reaching(movement.shared.spacing_radius)
         } else {
             continue;
         };
@@ -190,6 +194,7 @@ fn a_player_pressed_into_any_dev_character_sees_its_head_and_torso_whole() {
         "player",
         "reference_enemy",
         "cannon_brute",
+        "cannon_champion",
         "shadow_hunter",
         "limitator",
     ] {

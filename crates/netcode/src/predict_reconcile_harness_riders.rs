@@ -214,7 +214,9 @@ fn worst_apply_step(legacy: bool) -> (f32, f32) {
     h.client_replication.set_legacy_mover_corrections(legacy);
     let host_mover = h.host_mover.unwrap();
     let client_mover = h.client_mover.unwrap();
-    let commands = [(200, 0.0), (300, -171.9), (420, 171.9), (520, -90.0)];
+    // The reversals stay slow enough that a snapshot lost on one still corrects
+    // the deck by less than the distance that snaps instead of gliding.
+    let commands = [(200, 0.0), (300, -110.0), (420, 110.0), (520, -90.0)];
     let drawn = |h: &LoopbackHarness, alpha: f32| {
         let pose = h
             .client_registry

@@ -31,7 +31,8 @@ fn hold(name: &str) -> (String, BehaviorActivityDescriptor) {
         name.to_string(),
         BehaviorActivityDescriptor {
             pose: None,
-            stagger_to: None,
+            flinch_to: None,
+            staggered: false,
             passes: None,
             sound: None,
             animation: None,
@@ -77,7 +78,6 @@ fn graph(activities: &[&str], rows: &[(&str, &str, f32)]) -> BehaviorGraphDescri
     }
     BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: activities[0].to_string(),

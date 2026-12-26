@@ -47,6 +47,18 @@ M.heldGun = gun("held_gun", nil, {
     else { reloadDip = dip, lookLag = false, fireKick = false, landingKick = false, idleDrift = false }),
 })
 
+-- Seen where `heldGun` is: its cube sits 0.3 m right of its origin. Its reload
+-- clip alone takes it to the left.
+M.clipGun = gun("clip_gun", nil, {
+  viewmodel = MODELS .. "clip-weapon.gltf",
+  placement = { positionFromCenter = { right = 0.15, up = -0.3, forward = 1.2 } },
+  resource = { kind = "ammo", type = "cell", magazine = 4, reserve = 8, reloadMs = 1000 },
+  clips = { view = { reload = { clip = "reload", crossfadeMs = 0 } } },
+  viewmodelMotion = Postretro.defineViewmodelMotion({
+    reloadDip = false, lookLag = false, fireKick = false, landingKick = false, idleDrift = false,
+  }),
+})
+
 M.redKit = Postretro.defineEquipment("red_kit", { weapons = { M.redGun } })
 M.blueKit = Postretro.defineEquipment("blue_kit", { weapons = { M.blueGun } })
 

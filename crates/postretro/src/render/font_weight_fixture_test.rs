@@ -316,7 +316,7 @@ fn a_reload_that_adds_font_files_keeps_the_boot_faces_until_restart() {
             style: FontStyle::Normal,
         };
         let fonts = &mut app.session.as_mut().expect("a session").font_system;
-        measure_run(fonts, "Reactor core breach", 40.0, face).0
+        measure_run(fonts, "Reactor core breach", 40.0, face, 1.0).0
     };
     let added_is_registered = |app: &App| {
         let session = app.session.as_ref().expect("a session");

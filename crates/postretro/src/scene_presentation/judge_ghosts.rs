@@ -46,6 +46,7 @@ pub(super) fn judge_ghosts(
     state.ghost_render.judge(
         &registry,
         members,
+        &mut state.fade_poses,
         &GhostJudgeFrame {
             anim_time: state.anim_time,
             tables: world.mesh_clip_tables,

@@ -16,8 +16,7 @@ pub const DEFAULT_CROSSFADE_MS: f32 = 150.0;
 /// [`switch_animation_state`] when a switch interrupts an active fade; the
 /// per-frame *capture inputs* (the in-flight blend the snapshot freezes) are
 /// computed downstream by the render-frame collector
-/// (`scripting/systems/mesh_anim.rs`), which the renderer's snapshot store
-/// evaluates.
+/// (`scripting/systems/mesh_anim.rs`), which the fade pose store evaluates.
 ///
 /// [`switch_animation_state`]: super::switch_animation_state
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -185,9 +184,9 @@ pub enum InterruptedOutgoing {
         rebase_elapsed: f64,
     },
     /// The interrupted fade was itself a `"smooth"` snapshot fade: the prior
-    /// snapshot, referenced by its store tag (the renderer's `SnapshotTag` — an
+    /// snapshot, referenced by its fade store tag (the model crate's `SnapshotTag` — an
     /// `entered_at` bit pattern; kept as a plain `u64` here so this component
-    /// stays free of any renderer dependency). The capture blends against that
+    /// stays free of any model dependency). The capture blends against that
     /// stored pose (a store hit), or degrades to the carried incoming fallback if
     /// its capture frame was culled.
     Snapshot { tag: u64 },

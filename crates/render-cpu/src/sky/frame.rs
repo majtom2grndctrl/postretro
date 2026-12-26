@@ -31,6 +31,9 @@ pub const SOFT: u32 = 1 << 2;
 pub const STREAK_LIVE: u32 = 1 << 3;
 /// Glow with no glow image: a streak's own colour.
 pub const PLAIN_GLOW: u32 = 1 << 4;
+/// A horizon layer that drifts and is no ring: its image slides past ends that
+/// stay put, so it thins out before them.
+pub const THIN_ENDS: u32 = 1 << 5;
 
 /// `HelperRecord` rules. The first three are `Transition`'s.
 pub const STUTTER: u32 = 0;

@@ -8146,7 +8146,9 @@ above its top there is nothing.
 
 A horizon layer drifts by the part of the wind that crosses its centre. One
 with an `arc` over 180 cannot drift: it stands still, and the build warns if it
-has a `speed` across the wind.
+has a `speed` across the wind. One that drifts thins out over the last tenth of
+its width at each end, since its image slides past ends that stay put. Its
+`dither` frays that too. One that never drifts is drawn to its ends.
 
 **Where a sky is measured from.** Distances, heights and overhead order maps
 are measured from the centre of the bounds of the faces that wear the sky.

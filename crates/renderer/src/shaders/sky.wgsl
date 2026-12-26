@@ -55,6 +55,7 @@ const GOES_ROUND: u32 = 2u;
 const SOFT: u32 = 4u;
 const STREAK_LIVE: u32 = 8u;
 const PLAIN_GLOW: u32 = 16u;
+const THIN_ENDS: u32 = 32u;
 
 const STUTTER: u32 = 0u;
 const FADE: u32 = 1u;
@@ -73,6 +74,7 @@ const TONES: f32 = 11.0;
 const BANDS: f32 = 11.0;
 const SHARES: f32 = 256.0;
 const FRAY: f32 = 0.62;
+const END_SHARE: f32 = 0.1;
 
 struct VertexOutput {
     // Invariant, as the pre-pass declares it: the sweep tests depth Equal.
@@ -348,6 +350,16 @@ fn frayed(index: u32, column: i32, row: i32, hides: f32) -> f32 {
     return clamp(hides * (1.0 + FRAY) - early * FRAY, 0.0, 1.0);
 }
 
+// How much of a drifting horizon layer is left in `column`. Its image slides
+// past ends that stay put, and would be cut off there.
+fn left_at_end(flags: u32, width: u32, column: i32) -> f32 {
+    if (flags & THIN_ENDS) == 0u {
+        return 1.0;
+    }
+    let along = (f32(column) + 0.5) / f32(width);
+    return smoothstep(0.0, END_SHARE, min(along, 1.0 - along));
+}
+
 // One cell: the texels its pattern has slid under it, blended by how much of
 // each lies there, then lit once. The cell itself never moves.
 fn shade_texel(index: u32, cell: vec2<f32>) -> Lit {
@@ -389,7 +401,9 @@ fn shade_texel(index: u32, cell: vec2<f32>) -> Lit {
         lit = switch_glow(index, cell, vec2<u32>(0u), lit);
         lit = switch_shown(index, flags, cell, vec2<u32>(0u), lit);
     }
-    lit.hides = frayed(index, column, row, lit.hides);
+    let left = left_at_end(flags, size.x, column);
+    lit.colour *= left;
+    lit.hides = frayed(index, column, row, lit.hides * left);
     if lit.hides <= 0.0 {
         return Lit(lit.colour, 0.0);
     }

@@ -11,7 +11,7 @@ use super::description::{LevelSky, Transition};
 use super::drawn::DrawnControls;
 use super::frame::{
     BLINK, CUT, FADE, GOES_ROUND, HelperRecord, LayerRecord, PLAIN_GLOW, SOFT, STREAK, STREAK_LIVE,
-    STUTTER, SkyFrame, SkyView,
+    STUTTER, SkyFrame, SkyView, THIN_ENDS,
 };
 use super::images::{BLOCK, NO_IMAGE, PackedImages};
 use super::light::{self, smoothstep};
@@ -28,6 +28,9 @@ const SHARES: f32 = 256.0;
 /// How far a dither's first cells run ahead of its last, as a share of the way
 /// from clear to solid. Fixed: the tile says which cells go first, and no more.
 const FRAY: f32 = 0.62;
+/// The share of its width over which a drifting horizon layer thins out toward
+/// each end.
+const END_SHARE: f32 = 0.1;
 
 /// The way from the eye to a point on the sky's face, and how it changes over
 /// one pixel right and one down.
@@ -211,7 +214,9 @@ impl Shader<'_> {
         if !layer.is_horizon() {
             self.switch(layer, cell, [0, 0], &mut lit);
         }
-        lit.hides = self.frayed(layer, [column, row], lit.hides);
+        let left = left_at_end(layer, column);
+        lit.colour *= left;
+        lit.hides = self.frayed(layer, [column, row], lit.hides * left);
         if lit.hides <= 0.0 {
             return Lit { hides: 0.0, ..lit };
         }
@@ -408,6 +413,17 @@ fn meet(layer: &LayerRecord, ray: &Ray) -> Option<Meeting> {
     } else {
         meet_sheet(layer, ray)
     }
+}
+
+/// How much of a drifting horizon layer is left in `column`. Its image slides
+/// past ends that stay put, and would be cut off there.
+fn left_at_end(layer: &LayerRecord, column: i32) -> f32 {
+    if !layer.has(THIN_ENDS) {
+        return 1.0;
+    }
+    let width = layer.size[0] as f32;
+    let along = (column as f32 + 0.5) / width;
+    smoothstep(0.0, END_SHARE, along.min(1.0 - along))
 }
 
 fn meet_sheet(layer: &LayerRecord, ray: &Ray) -> Option<Meeting> {

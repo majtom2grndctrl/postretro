@@ -346,6 +346,7 @@ end)
 - [ ] A `tilt` of 0 draws the same frame as none, whatever its `facing`. A tilted sheet meets the horizon on the side it faces, for facings all round the compass, and leaves the sky clear below its angle on the other. Its cells, its order maps and its streak's light stay on the sheet, and no pixel below the horizon shows it.
 - [ ] A tilted layer passes the skipping row and the fixed-grid row above, and shows in the water mirror where the screen shows it.
 - [ ] A drifting horizon layer scrolls with the wind at its centre for facings all round the compass, and stands still where the wind blows straight along its facing. One over 180° warns and stands still.
+- [ ] A drifting horizon layer thins to nothing at both ends, and the thinning stays put while its image drifts. One that never drifts is drawn to its ends.
 
 **Control**
 - [ ] The Scripting surface example builds and runs, in TypeScript and in Luau. A misspelled control, a string for a control, an unknown prop and a missing prop each fail the type tests.

@@ -6,7 +6,9 @@ use glam::{Mat2, Vec2, Vec4};
 use postretro_level_format::sky::{SkyHelper, SkyHelperRule, SkyLayer, SkyLayerKind, SkyRecord};
 
 use super::description::{ImageFacts, LevelSky};
-use super::frame::{GOES_ROUND, HORIZON, HelperPlan, LayerRecord, PLAIN_GLOW, PlacedMap, SOFT};
+use super::frame::{
+    GOES_ROUND, HORIZON, HelperPlan, LayerRecord, PLAIN_GLOW, PlacedMap, SOFT, THIN_ENDS,
+};
 use super::images::{BLOCK, ImageLayout};
 use super::place::MapPlace;
 use super::skip;
@@ -81,6 +83,7 @@ fn plan_layer(
     let mut flags = match layer.kind {
         SkyLayerKind::Overhead { .. } => GOES_ROUND,
         SkyLayerKind::Horizon { arc, .. } if arc >= 360.0 => HORIZON | GOES_ROUND,
+        SkyLayerKind::Horizon { .. } if drifts(layer) => HORIZON | THIN_ENDS,
         SkyLayerKind::Horizon { .. } => HORIZON,
     };
     if colour.soft {
@@ -127,6 +130,12 @@ fn plan_layer(
         helpers,
         limits: LayerLimits::of(sky, layer),
     }
+}
+
+/// Whether any value of its control moves the layer: one that starts and stops
+/// must not change shape as it does.
+fn drifts(layer: &SkyLayer) -> bool {
+    layer.speed.from != 0.0 || layer.speed.to != 0.0
 }
 
 fn place_maps(

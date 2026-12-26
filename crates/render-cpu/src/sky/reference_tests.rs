@@ -8,6 +8,8 @@ use super::super::place::{bearing, right_of};
 use super::super::test_fixtures::{self as fixtures, Authored, CLOUDS, STRIKE, painted};
 use super::*;
 
+#[path = "reference_tests/ends.rs"]
+mod ends;
 #[path = "reference_tests/helpers.rs"]
 mod helpers;
 #[path = "reference_tests/sheets.rs"]

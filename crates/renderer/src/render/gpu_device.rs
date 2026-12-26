@@ -1,8 +1,9 @@
-// The renderer's device: a wgpu device carrying its memory ledger, surplus staging and open level work, and the per-frame epoch close.
+// The renderer's device: a wgpu device carrying its memory ledger, surplus staging, open level work and withheld content, and the per-frame epoch close.
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
+use std::collections::BTreeSet;
 use std::ops::Deref;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use postretro_memory::Ledger;
 
@@ -18,9 +19,10 @@ use super::uploads::surplus_staging::SurplusStaging;
 /// identity to key on: it compares by its wgpu-core id, which each instance
 /// numbers from zero, so devices from two instances (every GPU test makes
 /// its own) compare equal. The staging its pools gave up rides it for the
-/// same reason, as does the count of each level's open work. Clones share all
-/// three: the upload thread's clone records into the main thread's ledger, and
-/// a device made apart (another test, another renderer) never shares rows.
+/// same reason, as do the count of each level's open work and what the device
+/// withheld. Clones share all of it: the upload thread's clone records into
+/// the main thread's ledger, and a device made apart (another test, another
+/// renderer) never shares rows.
 #[derive(Clone, Debug)]
 pub(crate) struct GpuDevice {
     device: wgpu::Device,
@@ -28,6 +30,8 @@ pub(crate) struct GpuDevice {
     /// The staging buffers its pools gave up, for its stream thread to free.
     surplus_staging: Arc<SurplusStaging>,
     level_work: Arc<LevelWork>,
+    /// Content levels asked for and this device could not take.
+    withheld: Arc<Mutex<BTreeSet<&'static str>>>,
 }
 
 impl GpuDevice {
@@ -38,6 +42,7 @@ impl GpuDevice {
             ledger: Arc::new(Ledger::new()),
             surplus_staging: Arc::default(),
             level_work: Arc::default(),
+            withheld: Arc::default(),
         }
     }
 
@@ -51,6 +56,23 @@ impl GpuDevice {
 
     pub(crate) fn level_work(&self) -> &Arc<LevelWork> {
         &self.level_work
+    }
+
+    /// Records that `content` draws as a stand-in because its resources were
+    /// refused. The caller logs why. Play draws on without it; frame capture
+    /// fails, since nothing in a picture shows what it lacks.
+    /// See: context/lib/rendering_pipeline.md §7.8
+    pub(crate) fn withhold(&self, content: &'static str) {
+        self.withheld
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(content);
+    }
+
+    /// Everything [`Self::withhold`] recorded, sorted.
+    pub(crate) fn withheld(&self) -> Vec<&'static str> {
+        let withheld = self.withheld.lock().unwrap_or_else(PoisonError::into_inner);
+        withheld.iter().copied().collect()
     }
 }
 

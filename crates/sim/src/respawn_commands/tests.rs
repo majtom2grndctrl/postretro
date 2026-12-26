@@ -5,7 +5,9 @@ use crate::player_events::tests::{World, input, lt, number, on_player, player_ev
 use postretro_entities::data_descriptors::{EntityTypeDescriptor, LifeStatesDescriptor};
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_entities::{NamedReaction, ReactionDescriptor, SequenceStep, SequenceTarget};
-use postretro_foundation::{LifeStateProfile, PlayerMovementDescriptor, Seat};
+use postretro_foundation::{
+    LifeStateProfile, PlayerMovementDescriptor, Seat, SharedMovementParams,
+};
 use postretro_scripting_core::data_descriptors::PlayerEventEdge;
 use postretro_test_log_capture::LogCapture;
 use serde_json::json;
@@ -26,6 +28,7 @@ fn install_states(world: &World, pawns: &[EntityId]) {
         mesh: None,
         health: None,
         behavior: None,
+        npc_movement: None,
         movement: Some(PlayerMovementDescriptor {
             capsule: movement.capsule,
             ground: movement.ground_params,
@@ -38,7 +41,11 @@ fn install_states(world: &World, pawns: &[EntityId]) {
             vault: movement.vault,
             view_feel: movement.view_feel,
             sounds: movement.sounds,
-            knockback: movement.knockback,
+            shared: SharedMovementParams {
+                slopes: movement.slopes,
+                knockback: movement.knockback,
+                spacing_radius: movement.spacing_radius,
+            },
             forgiveness: None,
             stuck_stop_enabled: movement.stuck_stop_enabled,
             stuck_stop_threshold: movement.stuck_stop_threshold,
@@ -63,6 +70,7 @@ fn install_states(world: &World, pawns: &[EntityId]) {
             table_revision: 0,
         }),
         equipment: None,
+        arms: None,
     };
     world
         .script_ctx

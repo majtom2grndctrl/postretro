@@ -28,7 +28,7 @@ const SAME_NORMAL: f64 = 1e-6;
 /// Refuse each copy `copier` made that exactly duplicates another object of
 /// the result, one line per object copied: its first such copy, and what
 /// that lands on.
-pub(super) fn refuse(session: &mut Session<'_>, copier: &Copier, sizes: &TextureSizes) {
+pub(super) fn refuse(session: &mut Session<'_>, copier: &Copier<'_>, sizes: &TextureSizes) {
     let view = View::of(&session.run.doc);
     let placed = objects(&view);
     let mut nodes: Vec<(ObjectId, NodeId)> = placed
@@ -168,8 +168,9 @@ impl Compare<'_> {
             &one.faces.clone().collect::<Vec<_>>(),
             &other.faces.clone().collect::<Vec<_>>(),
             |a, b| {
+                let planes = (self.view.plane(a), self.view.plane(b));
                 let (a, b) = (&self.view.faces[a], &self.view.faces[b]);
-                let same_plane = match (a.plane, b.plane) {
+                let same_plane = match planes {
                     (Some(a), Some(b)) => {
                         apart(a.normal, b.normal) <= SAME_NORMAL
                             && (a.distance - b.distance).abs() <= SAME_PLACE

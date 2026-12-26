@@ -217,8 +217,8 @@ fn a_linked_reset_writes_trenchbrooms_axes_offset_and_rotation() {
     let lines = ours
         .entities
         .iter_mut()
-        .flat_map(|entity| &mut entity.brushes)
-        .flat_map(|brush| &mut brush.faces);
+        .flat_map(|entity| &mut entity.edit().brushes)
+        .flat_map(|brush| &mut brush.edit().faces);
     for (face, read) in lines.zip(&read) {
         if face.surface == *read {
             continue;

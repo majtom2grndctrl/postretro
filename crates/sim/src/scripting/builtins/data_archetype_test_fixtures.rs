@@ -86,6 +86,7 @@ pub fn mesh_descriptor(classname: &str, animated: bool) -> EntityTypeDescriptor 
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         weapon_speed: None,
@@ -104,6 +105,7 @@ pub fn mesh_descriptor(classname: &str, animated: bool) -> EntityTypeDescriptor 
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 
@@ -115,7 +117,6 @@ pub fn mesh_descriptor(classname: &str, animated: bool) -> EntityTypeDescriptor 
 fn sample_behavior_graph() -> BehaviorGraphDescriptor {
     BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "idle".to_string(),
@@ -124,7 +125,8 @@ fn sample_behavior_graph() -> BehaviorGraphDescriptor {
                     "idle".to_string(),
                     BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("idle".to_string()),
@@ -142,7 +144,8 @@ fn sample_behavior_graph() -> BehaviorGraphDescriptor {
                     "attack".to_string(),
                     BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("attack".to_string()),
@@ -225,11 +228,11 @@ pub fn repeating_release_graph(state: &str) -> BehaviorGraphDescriptor {
             "combo_release": {
                 "animation": state, "motion": "hold", "attackTurn": "combo",
                 "action": { "attack": "combo", "at": "hit", "atDefault": true },
-                "staggerTo": "coil", "passes": 3
+                "flinchTo": "coil", "passes": 3
             },
             "combo_recover": {
                 "animation": "idle", "motion": "hold", "attackTurn": "combo",
-                "staggerTo": "coil"
+                "flinchTo": "coil"
             }
         },
         "transitions": {

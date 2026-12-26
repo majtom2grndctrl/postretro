@@ -25,7 +25,7 @@ import {
   plasma,
   shock,
 } from "./scripts/damage-types";
-import { burning, corroding, scalding, wet } from "./scripts/statuses";
+import { broken, burning, corroding, posed, scalding, wet } from "./scripts/statuses";
 import {
   burnTrapFire,
   burnTraps,
@@ -40,7 +40,7 @@ import { playerEntity } from "./scripts/player";
 import { setupPlayerDeath } from "./scripts/player-death";
 import { coopPresentationEntities, coopDummyLifecycle, coopWeaponLifecycle } from "./scripts/coop-presentation-entities";
 import { referencePistolEntity } from "./scripts/reference-pistol";
-import { referenceRifleEntity } from "./scripts/reference-rifle";
+import { magSeated, referenceRifleEntity } from "./scripts/reference-rifle";
 import { referenceShotgunEntity } from "./scripts/reference-shotgun";
 import {
   referencePlasmaBoltEntity,
@@ -59,7 +59,9 @@ import { stanceSurfaceEntity } from "./scripts/stance-surface";
 import { enemyRifleEntity, squadRifleEntity } from "./scripts/enemy-rifle";
 import { limitatorEntity } from "./scripts/limitator";
 import { armCannonEntity, cannonBruteEntity } from "./scripts/arm-cannon";
+import { cannonChampionEntity, closetChampionEntity, poise } from "./scripts/cannon-champion";
 import { shadowHunterEntity } from "./scripts/shadow-hunter";
+import { climberPlayerEntity, slopeBruteEntity } from "./scripts/slope-course";
 import {
   RIFLE_TOLERANCE,
   RIFLE_TROOPERS_FACTION,
@@ -255,6 +257,8 @@ export default defineMod({
     ...positionalSoundReactions,
     markSwimming,
     splashSound,
+    // The mark the reference rifle's reload clip emits (scripts/reference-rifle.ts).
+    magSeated,
     booster,
     overload,
     cure,
@@ -290,6 +294,8 @@ export default defineMod({
     ignite,
     // A mend hit on a protected ally heals it (scripts/mend-weapon.ts).
     mending,
+    // Poise for enemies tagged `champion` (scripts/cannon-champion.ts).
+    poise,
   ],
   triggerEvents: [...factionSentimentTriggerEvents, boosterPads, burnTraps],
   stores: [runCounter, progression, closetStore, leveling, a11yStrobeStore, swimStats, kingHill, waves],
@@ -299,8 +305,8 @@ export default defineMod({
   damageTypes: [ballistic, plasma, explosive, shock, corrosive, flechette, fireDamage, acid, mend],
   defaultDamageType: ballistic,
   // Damage over time and markers (scripts/statuses.ts), applied by `ignite`,
-  // the burn trap and lava.
-  statuses: [burning, scalding, corroding, wet],
+  // the burn trap and lava; `broken` by `poise`, `posed` by the closet reveal.
+  statuses: [burning, scalding, corroding, wet, broken, posed],
   // Attack tokens: three melee draws, two rifle bursts and one heavy attack
   // per target at once (scripts/attack-tokens.ts). An `ai_attack_pool` whose
   // `budget_profile` is `arena` gives its members one melee and one ranged
@@ -469,8 +475,16 @@ export default defineMod({
     // A mutant with a built-in modal cannon: `"classname" "cannon_brute"`.
     armCannonEntity,
     cannonBruteEntity,
+    // The brute with poise and a knockdown: `"classname" "cannon_champion"`,
+    // and the same on the closet residents' side.
+    cannonChampionEntity,
+    closetChampionEntity,
     // Fast melee skirmisher: `"classname" "shadow_hunter"`.
     shadowHunterEntity,
+    // DEV FIXTURE: a player class and an enemy with their own `slopes`
+    // (scripts/slope-course.ts), placed in maps/slope-course.map.
+    climberPlayerEntity,
+    slopeBruteEntity,
     // Rifle squads: `"classname" "rifle_trooper"` / `"rifle_warrior"`.
     rifleTrooperEntity,
     rifleWarriorEntity,

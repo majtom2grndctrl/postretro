@@ -530,8 +530,7 @@ pub(super) fn update_pose_inputs(
             aim_pitch,
             aim_yaw,
             heading_yaw,
-            feet: previous.feet,
-            foot_count: previous.foot_count,
+            ..previous
         };
         if current.pose_inputs == Some(new_pose_inputs) {
             continue;
@@ -859,8 +858,10 @@ pub(super) fn foot_probe_rotation(
 /// Probe one foot: transform its animated model-space origin to world, cast a
 /// bounded downward ray, and convert a walkable hit back to model space for the
 /// solver. Returns a miss (`FootProbe::default`) when the foot joint is absent,
-/// no ground lies within `reach` below the foot, or the surface is too steep to
-/// stand on (the same `COS_WALKABLE` floor threshold movement ground-stick uses).
+/// no ground lies within `reach` below the foot, or the surface is steeper than
+/// `COS_WALKABLE`. That limit is the same for every character: movement's own
+/// footing (`SlopeParams::cos_footing`) can hold a body on steeper ground, and
+/// its feet are not planted there.
 #[allow(clippy::too_many_arguments)] // a flat parameter list keeps this a leaf helper.
 pub(super) fn probe_foot(
     foot_joint: usize,

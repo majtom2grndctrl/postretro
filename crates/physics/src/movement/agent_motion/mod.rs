@@ -13,7 +13,9 @@
 use glam::Vec3;
 use parry3d::shape::Capsule;
 
+mod climb;
 mod spacing;
+pub use climb::{AgentClimb, HeldSteering, steering_held_on_slope};
 pub use spacing::space_from_players;
 
 use crate::collision::moving::{
@@ -27,23 +29,18 @@ use crate::movement::mover_carry::{
 };
 use crate::movement::overlap_check::check_own_movement;
 use crate::movement::shove_ledge::{Swept, sweep_held_at_ledge};
+use crate::movement::surface_follow;
 use crate::movement::swept::{
     StepParams, floor_below, ground_stick_reach, resting_floor, snap_to_floor, step_up,
 };
 use postretro_collision::{EnvironmentView, resolve_gravity};
+use postretro_entities::components::agent::AgentComponent;
 use postretro_foundation::GroundRef;
 
 /// Iteration cap for the slide loop — bounds work when a capsule wedges into a
 /// corner. Matches the player substrate's budget; four projections resolve any
 /// realistic concave-wall contact within one tick.
 const SLIDE_ITERATIONS: u32 = 4;
-
-/// A surface counts as walkable (floor, not wall) when its contact normal's Y
-/// component is at least this. cos(50°) ≈ 0.643; the navmesh bake's default
-/// `max_slope_deg` is in this neighborhood. A fixed threshold keeps the controller
-/// self-contained — it does not read the per-agent slope budget (the navmesh
-/// already eroded unwalkable slopes out of the agent's corridor).
-const COS_WALKABLE: f32 = postretro_foundation::WALKABLE_SURFACE_MIN_UP_DOT;
 
 /// Vertical lift margin added on top of `step_height` when the step-up probe
 /// commits, so the engine-owned collision capsule clears the step's top edge
@@ -75,6 +72,34 @@ pub struct AgentCapsule {
     pub half_height: f32,
     /// Maximum vertical step the agent climbs in one tick.
     pub step_height: f32,
+    /// A surface is floor to this agent when its contact normal's Y component
+    /// is at least this (`SlopeParams::cos_footing`).
+    pub cos_footing: f32,
+}
+
+/// What moves an agent horizontally over one step, m/s. Any Y is ignored.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AgentMotion<'a> {
+    /// The agent's own drive, before the slope takes its share.
+    pub steering: Vec3,
+    /// Knockback's travel, and any other velocity no slope slows.
+    pub thrown: Vec3,
+    /// Moves the agent with the rest of the step but leaves no momentum: the
+    /// returned velocity excludes it ([`space_from_players`]). Each part holds
+    /// it at a ledge the agent stands above.
+    pub shove: Vec3,
+    /// `None` for a body no slope slows.
+    pub climb: Option<AgentClimb<'a>>,
+}
+
+impl AgentMotion<'_> {
+    /// Steering alone, on a body no slope slows.
+    pub fn steered(steering: Vec3) -> Self {
+        Self {
+            steering,
+            ..Self::default()
+        }
+    }
 }
 
 impl AgentCapsule {
@@ -86,14 +111,23 @@ impl AgentCapsule {
         CollisionCapsule::new(self.radius, self.half_height)
     }
 
+    /// The capsule steering moves a living agent with.
+    pub fn of(agent: &AgentComponent) -> Self {
+        Self {
+            radius: agent.radius,
+            half_height: agent.half_height(),
+            step_height: agent.step_height,
+            cos_footing: agent.slopes.cos_footing(),
+        }
+    }
+
     /// The agent's step tuning for the shared step-up and snap-to-floor
-    /// primitives: its baked step height, its own lift margin and the fixed
-    /// agent walkable slope.
+    /// primitives: its baked step height, its own lift margin and its footing.
     fn step_params(&self) -> StepParams {
         StepParams {
             step_height: self.step_height,
             lift_margin: STEP_UP_LIFT_MARGIN,
-            cos_walkable: COS_WALKABLE,
+            cos_walkable: self.cos_footing,
         }
     }
 }
@@ -117,9 +151,14 @@ pub struct SlideResult {
     /// moved or turned this tick. Steering decides whether it will clear the
     /// way by itself (a door that rests at its stops) and the stall is a wait.
     pub walled_by_moving_mover: Option<u32>,
+    /// The horizontal velocity the slope took from the agent's steering, the
+    /// mean over the step. Steering expects that much less progress.
+    pub lost_to_slope: Vec3,
+    /// The step's last part began on a face the agent gains nothing up.
+    pub on_unclimbable: bool,
 }
 
-/// Resolve one tick of agent motion: take a desired horizontal velocity, the
+/// Resolve one tick of agent motion: take what moves it horizontally, the
 /// current capsule-center position, the ground it stood on, the carried vertical
 /// velocity, and dt. In the player substrate's order: mover carry, mover
 /// displacement, combined sweep (gravity, step-up, slide, ground-stick), ground
@@ -130,8 +169,7 @@ pub struct SlideResult {
 /// whose total includes knockback, so it survives steering's horizontal
 /// replacement and decays with knockback drag.
 ///
-/// `desired_horizontal` is the steering velocity (XZ; any Y is ignored). The
-/// vertical channel is owned by the controller: `vertical_velocity` carries the
+/// The vertical channel is owned by the controller: `vertical_velocity` carries the
 /// fall speed in from the previous tick (0 when freshly grounded). Gravity is
 /// resolved from `environment` once, at the tick-start `position`
 /// ([`agent_gravity`]).
@@ -141,7 +179,7 @@ pub fn collide_and_slide(
     capsule: &AgentCapsule,
     position: Vec3,
     previous_ground: GroundRef,
-    desired_horizontal: Vec3,
+    motion: &AgentMotion<'_>,
     vertical_velocity: f32,
     knockback_velocity: &mut Vec3,
     environment: EnvironmentView<'_>,
@@ -152,8 +190,7 @@ pub fn collide_and_slide(
         capsule,
         position,
         previous_ground,
-        desired_horizontal,
-        Vec3::ZERO,
+        motion,
         vertical_velocity,
         knockback_velocity,
         environment,
@@ -169,18 +206,13 @@ pub fn collide_and_slide(
 /// land once, in the first part; the rest sweep against movers at rest in
 /// their tick-end poses. Release velocity is judged once, across the whole
 /// step. One part is [`collide_and_slide`] exactly.
-///
-/// `shove` moves the agent with the rest of the step but leaves no momentum: the
-/// returned velocity excludes it ([`space_from_players`]). Each part holds it at
-/// a ledge the agent stands above.
 #[allow(clippy::too_many_arguments)]
 pub fn collide_and_slide_in_parts(
     collision: &CombinedCollisionWorld<'_>,
     capsule: &AgentCapsule,
     position: Vec3,
     previous_ground: GroundRef,
-    desired_horizontal: Vec3,
-    shove: Vec3,
+    motion: &AgentMotion<'_>,
     vertical_velocity: f32,
     knockback_velocity: &mut Vec3,
     environment: EnvironmentView<'_>,
@@ -194,8 +226,7 @@ pub fn collide_and_slide_in_parts(
         capsule,
         position,
         previous_ground,
-        desired_horizontal,
-        shove,
+        motion,
         vertical_velocity,
         knockback_velocity,
         environment,
@@ -216,8 +247,7 @@ pub fn collide_and_slide_in_parts(
             capsule,
             result.position,
             result.ground,
-            desired_horizontal,
-            shove,
+            motion,
             result.velocity.y,
             knockback_velocity,
             environment,
@@ -228,9 +258,11 @@ pub fn collide_and_slide_in_parts(
             walled_by_moving_mover: result
                 .walled_by_moving_mover
                 .or(part.walled_by_moving_mover),
+            lost_to_slope: result.lost_to_slope + part.lost_to_slope,
             ..part
         };
     }
+    result.lost_to_slope /= substeps as f32;
     if let Some(release) =
         mover_release_velocity(previous_ground, result.ground, collision, result.position)
     {
@@ -256,7 +288,7 @@ impl MoverPoseSource for PosesAtRest<'_> {
     }
 }
 
-/// [`collide_and_slide`] for a body walking out of `mover_id`'s course. A body
+/// [`collide_and_slide_in_parts`] for a body walking out of `mover_id`'s course. A body
 /// embedded in that mover walks as if it were not there: every sweep from inside
 /// it stops at once, so the walk would never start. A body merely touching it, or
 /// riding it, keeps it solid and keeps its floor.
@@ -267,11 +299,12 @@ pub fn escape_slide(
     position: Vec3,
     previous_ground: GroundRef,
     mover_id: u32,
-    desired_horizontal: Vec3,
+    motion: &AgentMotion<'_>,
     vertical_velocity: f32,
     knockback_velocity: &mut Vec3,
     environment: EnvironmentView<'_>,
     dt: f32,
+    substeps: u32,
 ) -> SlideResult {
     let embedded = previous_ground != GroundRef::Mover(mover_id)
         && embedded_in_mover(
@@ -281,23 +314,24 @@ pub fn escape_slide(
             position,
         );
     if !embedded {
-        return collide_and_slide(
+        return collide_and_slide_in_parts(
             collision,
             capsule,
             position,
             previous_ground,
-            desired_horizontal,
+            motion,
             vertical_velocity,
             knockback_velocity,
             environment,
             dt,
+            substeps,
         );
     }
     let poses = PosesWithout {
         poses: collision.poses,
         mover_id,
     };
-    collide_and_slide(
+    collide_and_slide_in_parts(
         &CombinedCollisionWorld::new(
             collision.static_world,
             collision.movers,
@@ -307,11 +341,12 @@ pub fn escape_slide(
         capsule,
         position,
         previous_ground,
-        desired_horizontal,
+        motion,
         vertical_velocity,
         knockback_velocity,
         environment,
         dt,
+        substeps,
     )
 }
 
@@ -355,8 +390,7 @@ pub fn settle_corpse(
         capsule,
         position,
         previous_ground,
-        Vec3::ZERO,
-        Vec3::ZERO,
+        &AgentMotion::default(),
         vertical_velocity,
         &mut knockback,
         environment,
@@ -418,7 +452,7 @@ fn still_held_by_mover(
         capsule.collision_shape(),
         carried,
         ground_stick_reach(capsule.step_params()),
-        COS_WALKABLE,
+        capsule.cos_footing,
     )
     .is_some_and(|floor| matches!(floor.ground, GroundRef::Mover(_)))
 }
@@ -444,8 +478,7 @@ fn slide_held_at_ledge(
     capsule: &AgentCapsule,
     position: Vec3,
     previous_ground: GroundRef,
-    desired_horizontal: Vec3,
-    shove: Vec3,
+    motion: &AgentMotion<'_>,
     vertical_velocity: f32,
     knockback_velocity: &mut Vec3,
     environment: EnvironmentView<'_>,
@@ -459,14 +492,14 @@ fn slide_held_at_ledge(
             capsule,
             position,
             previous_ground,
-            desired_horizontal,
-            shove,
+            &AgentMotion { shove, ..*motion },
             vertical_velocity,
             knockback_velocity,
             environment,
             dt,
         )
     };
+    let shove = motion.shove;
     if shove == Vec3::ZERO || !previous_ground.is_grounded() {
         return sweep(shove).outcome;
     }
@@ -474,7 +507,7 @@ fn slide_held_at_ledge(
         collision,
         capsule.collision_shape(),
         capsule.step_params(),
-        desired_horizontal,
+        motion.steering + motion.thrown,
         shove,
         dt,
         sweep,
@@ -488,8 +521,7 @@ fn slide(
     capsule: &AgentCapsule,
     position: Vec3,
     previous_ground: GroundRef,
-    desired_horizontal: Vec3,
-    mut shove: Vec3,
+    motion: &AgentMotion<'_>,
     vertical_velocity: f32,
     knockback_velocity: &mut Vec3,
     environment: EnvironmentView<'_>,
@@ -500,14 +532,6 @@ fn slide(
     let step = capsule.step_params();
     let gravity = agent_gravity(environment, position);
 
-    // Compose the tick velocity: steering and shove horizontal + integrated
-    // gravity. The horizontal Y is dropped — steering never authors vertical motion.
-    let mut velocity = Vec3::new(
-        desired_horizontal.x + shove.x,
-        vertical_velocity + gravity * dt,
-        desired_horizontal.z + shove.z,
-    );
-
     let mut current_pos = carry_and_displace(collision, &parry_shape, position, previous_ground);
     // Mover policy polices carry and displacement; the tick overlap check covers
     // the agent's own movement from here.
@@ -516,11 +540,50 @@ fn slide(
     let mut ground = GroundRef::Airborne;
     let mut walled_by_moving_mover = None;
     let mut met_wall = false;
+    let mut steep_face = None;
+
+    // Motion keeps to the floor it meets, landing included. A body thrown
+    // upward leaves the floor it stood on.
+    let face = (vertical_velocity <= 0.0 && previous_ground.is_grounded())
+        .then(|| {
+            surface_follow::carrying_slope(
+                collision,
+                collision_shape,
+                current_pos,
+                capsule.cos_footing,
+            )
+        })
+        .flatten();
+
+    // Compose the tick velocity: what the slope leaves of the steering, what
+    // throws and shoves the body, and integrated gravity.
+    let horizontal = |v: Vec3| Vec3::new(v.x, 0.0, v.z);
+    let wanted = horizontal(motion.steering);
+    let HeldSteering {
+        mut steering,
+        mut on_unclimbable,
+        mut grade,
+    } = match (face, motion.climb) {
+        (Some(face), Some(climb)) => climb.hold(collision, face, capsule.step_height, wanted),
+        _ => HeldSteering::free(wanted),
+    };
+    let mut lost_to_slope = wanted - steering;
+    // The slope that has had its share of the steering.
+    let mut graded = face.map(|face| face.normal);
+    let mut shove = motion.shove;
+    let mut velocity = steering
+        + horizontal(motion.thrown)
+        + horizontal(shove)
+        + Vec3::Y * (vertical_velocity + gravity * dt);
 
     // Step-up probe before the slide loop: lift only commits when a wall-like
     // obstacle blocks horizontal motion AND a walkable surface sits within the
     // step beneath the lifted position. Pure walls skip the lift.
-    let horiz = Vec3::new(velocity.x, 0.0, velocity.z);
+    let horiz = horizontal(velocity);
+    // The face the body is following, from the start pose until the sweep meets
+    // another floor.
+    let mut followed = face.map(|face| face.normal);
+    let mut falling = velocity.y;
     if velocity.y <= 0.0
         && let Some(lifted) = step_up(
             collision,
@@ -532,6 +595,10 @@ fn slide(
         )
     {
         current_pos = lifted;
+        followed = None;
+    }
+    if let Some(face) = followed {
+        velocity = surface_follow::along(velocity, face);
     }
 
     // Iterative project-and-advance slide.
@@ -560,7 +627,15 @@ fn slide(
                     remaining_dt
                 };
 
-                if normal.y >= COS_WALKABLE {
+                let is_floor = surface_follow::meets_floor(
+                    collision,
+                    collision_shape,
+                    current_pos + dir * toi,
+                    normal,
+                    capsule.cos_footing,
+                    followed.is_none() && velocity.y > 0.0,
+                );
+                if is_floor {
                     ground = ground_ref_from_hit(h);
                 } else if !met_wall {
                     // Only the first wall met: a later one is brushed in the
@@ -574,17 +649,84 @@ fn slide(
                     }
                 }
                 current_pos += dir * toi;
-                // Project velocity onto the contact plane (slide along surface).
-                let v_dot_n = velocity.dot(normal);
-                velocity -= normal * v_dot_n;
-                crate::movement::knockback::project(knockback_velocity, normal);
-                crate::movement::knockback::project(&mut shove, normal);
+                if is_floor {
+                    // The body turns onto the new floor, and no layer loses
+                    // horizontal speed to it.
+                    velocity.y = 0.0;
+                    falling = 0.0;
+                    knockback_velocity.y = 0.0;
+                    shove.y = 0.0;
+                    followed = surface_follow::is_sloped(normal).then_some(normal);
+                    // A slope met on the way takes its share from here on, or a
+                    // long step would run up a face the body cannot climb.
+                    if let Some(climb) = motion.climb
+                        && followed.is_some()
+                        && !graded.is_some_and(|face| surface_follow::is_same_face(face, normal))
+                        && let Some(met) = surface_follow::touched_face(
+                            collision,
+                            collision_shape,
+                            current_pos,
+                            normal,
+                        )
+                    {
+                        graded = Some(met.normal);
+                        let held = climb.hold(collision, met, capsule.step_height, steering);
+                        lost_to_slope += steering - held.steering;
+                        velocity += held.steering - steering;
+                        steering = held.steering;
+                        on_unclimbable = held.on_unclimbable;
+                        grade = held.grade;
+                    }
+                } else {
+                    followed = surface_follow::after_contact(
+                        collision,
+                        collision_shape,
+                        current_pos,
+                        followed,
+                        normal,
+                    );
+                    let turned = |v: Vec3| surface_follow::turned_by_contact(v, followed, normal);
+                    let before = steering;
+                    if normal.y > 0.0 {
+                        let off = climb::off_steep_face(steering, normal);
+                        velocity += off - steering;
+                        steering = off;
+                        steep_face = Some(normal);
+                    } else {
+                        steering = turned(steering);
+                    }
+                    velocity = turned(velocity);
+                    *knockback_velocity = turned(*knockback_velocity);
+                    shove = turned(shove);
+                    // The slope takes its share of the climb a wall turns
+                    // steering into.
+                    if followed.is_some()
+                        && let Some(grade) = grade
+                    {
+                        let held = grade
+                            .wall_climb(horizontal(before).length())
+                            .held(before, horizontal(steering));
+                        let lost = horizontal(steering) - held;
+                        lost_to_slope += lost;
+                        velocity -= lost;
+                        steering -= lost;
+                    }
+                }
+                if let Some(face) = followed {
+                    velocity = surface_follow::along(velocity, face);
+                }
 
                 if toi <= 1e-6 {
                     // Resting contact: nudge off the surface (zero-dt) so the
                     // next iteration's sweep makes tangential progress, rather
-                    // than re-reporting TOI=0 in place.
-                    current_pos += normal * NORMAL_NUDGE;
+                    // than re-reporting TOI=0 in place. Off a slope the body
+                    // stands on it goes straight up: along the normal, a body
+                    // at rest would creep downhill a nudge a tick.
+                    let off = if is_floor { Vec3::Y } else { normal };
+                    // Under a ceiling a body on a slope has no room for it.
+                    if followed.is_none() || !surface_follow::is_overhead(off) {
+                        current_pos += off * NORMAL_NUDGE;
+                    }
                 } else {
                     remaining_dt = (remaining_dt - consumed).max(0.0);
                 }
@@ -592,11 +734,19 @@ fn slide(
         }
     }
 
+    // Following is this step's path, never momentum: a crest launches nobody,
+    // and running off a downhill edge falls as from level ground.
+    if followed.is_some() {
+        velocity.y = falling.min(0.0);
+    }
+
+    let climbed = current_pos.y - checked_start.y;
     // Ground-stick: snap the capsule down onto a walkable floor within the step
     // envelope so it does not float a tick after cresting a step or sliding off
     // a wall corner. Only when not climbing (vertical velocity non-positive).
     if velocity.y <= 1e-3
-        && let Some((snapped, floor)) = snap_to_floor(collision, collision_shape, current_pos, step)
+        && let Some((snapped, floor)) =
+            snap_to_floor(collision, collision_shape, current_pos, step, climbed)
     {
         current_pos = snapped;
         ground = floor.ground;
@@ -612,6 +762,9 @@ fn slide(
     );
 
     velocity -= shove;
+    if let Some(normal) = steep_face {
+        climb::shed_lost_climb(knockback_velocity, velocity - steering, normal);
+    }
 
     // Once resting on the floor, stop accumulating downward speed so the next
     // tick's gravity integration starts from rest (no runaway fall while
@@ -621,12 +774,26 @@ fn slide(
         knockback_velocity.y = 0.0;
     }
 
+    // A body carried past the face's top or foot stands on it no more, and routes
+    // must not start from there.
+    let on_unclimbable = on_unclimbable
+        && !(ground.is_grounded()
+            && surface_follow::carrying_slope(
+                collision,
+                collision_shape,
+                current_pos,
+                capsule.cos_footing,
+            )
+            .is_none());
+
     let outcome = SlideResult {
         position: current_pos,
         ground,
         velocity,
         overlap: check_own_movement(collision, checked_start, current_pos, collision_shape),
         walled_by_moving_mover,
+        lost_to_slope,
+        on_unclimbable,
     };
     Swept {
         from: checked_start,
@@ -707,10 +874,12 @@ mod blocking_volume_tests;
 mod overlap_tests;
 
 #[cfg(test)]
+mod slope_edge_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collision::CollisionWorld;
-    use crate::collision::MovingBody;
+    use crate::collision::{COS_WALKABLE, CollisionWorld, MovingBody};
     use glam::Vec3;
 
     /// Agent capsule fixture: 0.35 m radius, 1.8 m total height, 0.4 m step.
@@ -720,6 +889,7 @@ mod tests {
             radius: 0.35,
             half_height: 0.55,
             step_height: 0.4,
+            cos_footing: COS_WALKABLE,
         }
     }
 
@@ -804,7 +974,7 @@ mod tests {
                 &capsule,
                 pos,
                 GroundRef::World,
-                desired,
+                &AgentMotion::steered(desired),
                 vertical,
                 &mut knockback,
                 postretro_collision::EnvironmentView::level_only(gravity),
@@ -861,7 +1031,7 @@ mod tests {
                 &capsule,
                 pos,
                 GroundRef::World,
-                Vec3::ZERO,
+                &AgentMotion::default(),
                 vertical,
                 &mut knockback,
                 postretro_collision::EnvironmentView::level_only(gravity),

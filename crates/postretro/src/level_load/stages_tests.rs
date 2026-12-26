@@ -149,7 +149,7 @@ fn capture(renderer: &mut Renderer) -> Vec<u8> {
                 b: 0.2,
                 a: 1.0,
             },
-            true,
+            crate::render::FrameScene::World(&Default::default()),
             crate::render::FirstPersonPass::Omit,
         )
         .frame

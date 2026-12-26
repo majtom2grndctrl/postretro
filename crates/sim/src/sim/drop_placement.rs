@@ -134,7 +134,6 @@ impl Dropped {
                     radius: capsule.radius,
                     half_height: capsule.half_height,
                     eye_height: capsule.half_height,
-                    spacing_radius: None,
                 },
             ),
         }

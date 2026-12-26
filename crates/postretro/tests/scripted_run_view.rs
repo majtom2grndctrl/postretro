@@ -330,3 +330,73 @@ fn viewmodel_shows_weapon_actions_and_no_view_feel() {
     }
     assert_same_pngs(&felt, &still, "the weapon's view feel shows");
 }
+
+#[test]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_view -- --ignored`"]
+fn viewmodel_draws_the_reload_clip_and_the_arms_at_its_tick() {
+    /// Far fewer than the weapon or the arm covers of 160 x 120.
+    const MIN_PIXELS: usize = 100;
+    // The reload lasts 60 ticks, its clip furthest over at the middle.
+    const RELOAD: u32 = 20;
+    const EARLY: u32 = RELOAD + 6;
+    const MID: u32 = RELOAD + 30;
+    let fixture = FixtureMod::bake(MAP);
+    fixture.set_variant(Variant {
+        weapon_clips: true,
+        ..Variant::default()
+    });
+    let run = Run::new(MID)
+        .input(0, look(AHEAD))
+        .input(
+            5,
+            Input {
+                fire: true,
+                muzzle: [140.0, 128.0, 64.0],
+                ..look(AHEAD)
+            },
+        )
+        .input(6, look(AHEAD))
+        .input(
+            RELOAD,
+            Input {
+                reload: true,
+                ..look(AHEAD)
+            },
+        )
+        .input(RELOAD + 1, look(AHEAD))
+        .frames([RELOAD, EARLY, MID].map(|tick| Frame::new(tick, View::Player)))
+        .frames([RELOAD, EARLY, MID].map(|tick| Frame::new(tick, View::PlayerWithWeapon)));
+    // Alone or after others, a capture shows the clip where its tick has it.
+    let Some(first) = fixture.capture_isolated(&run) else {
+        return;
+    };
+    let [rest, early, mid] = [RELOAD, EARLY, MID].map(|tick| {
+        let armed = first.at(tick, View::PlayerWithWeapon);
+        // The room holds some of the arm's magenta too.
+        let bare = first.at(tick, View::Player).hue(Hue::Magenta).len();
+        let arm = armed.hue(Hue::Magenta).len();
+        assert!(
+            arm >= bare + MIN_PIXELS,
+            "tick {tick}: {arm} magenta pixels with the arm, {bare} without"
+        );
+        let weapon = armed.hue(Hue::Blue);
+        assert!(weapon.len() >= MIN_PIXELS, "tick {tick}: the weapon draws");
+        centroid(&weapon)
+    });
+    // The clip swings the weapon up and over, from 0.45 m right of the middle to
+    // 0.15 m left of it.
+    assert!(
+        early[1] < rest[1] - 5.0,
+        "early in the reload it rises from row {} to {}",
+        rest[1],
+        early[1]
+    );
+    assert!(
+        rest[0] > 80.0 && mid[0] < 80.0,
+        "the reload takes it from column {} to {} of 160",
+        rest[0],
+        mid[0]
+    );
+    let again = fixture.capture(&run).expect("the first run's adapter");
+    assert_same_pngs(&first, &again, "a second run of the reload");
+}

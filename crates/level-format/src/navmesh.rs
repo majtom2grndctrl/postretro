@@ -16,6 +16,10 @@ pub struct NavRegion {
     pub z1: u32,
     pub floor_y_min: f32,
     pub floor_y_max: f32,
+    /// The steepest walkable face in the region, in degrees from level. `0`
+    /// where no face is taller than the step height, and in every region of a
+    /// section baked before version 4.
+    pub slope_deg: f32,
 }
 
 /// One portal: a shared traversable edge between two regions. `left`/`right`
@@ -75,7 +79,7 @@ pub struct NavMoverLink {
 /// NavMesh section: one navigation graph per map, baked for the canonical agent.
 ///
 /// On-disk layout (all little-endian), in body order:
-///   u16 version                (section-internal; current version 3)
+///   u16 version                (section-internal; current version 4)
 ///   f32 origin[3]              (grid min corner, world space)
 ///   f32 cell_size
 ///   u32 dim_x
@@ -85,7 +89,7 @@ pub struct NavMoverLink {
 ///   f32 step_height
 ///   f32 max_slope_deg
 ///   u32 region_count
-///   NavRegion * region_count   (24 bytes each; see `REGION_STRIDE`)
+///   NavRegion * region_count   (28 bytes each; see `REGION_STRIDE`)
 ///   u32 portal_count
 ///   NavPortal * portal_count   (32 bytes each; see `PORTAL_STRIDE`)
 ///   u32 gate_count
@@ -110,7 +114,8 @@ pub struct NavMeshSection {
     /// Section-internal serialized-version gate, distinct from the container
     /// `SectionEntry` version. In memory it is always [`NAVMESH_VERSION`]:
     /// `to_bytes` writes that constant whatever this holds, and `from_bytes`
-    /// reports it even for a version 2 body (the tables are simply empty).
+    /// reports it even for an older body (what that body lacks reads as level
+    /// ground and empty tables).
     /// Bump the constant when the body layout or a serialized-data semantic
     /// contract changes.
     pub version: u16,
@@ -135,15 +140,19 @@ pub struct NavMeshSection {
 
 /// Current section-internal version emitted by [`NavMeshSection::to_bytes`].
 ///
-/// Version 3 appends the mover gate and link tables. Version 2 pinned the
-/// [`NavPortal`] handedness convention; its body is version 3's without the
-/// tables, so `from_bytes` still reads it, as a mesh with no mover records.
+/// Version 4 appends `slope_deg` to each region. Version 3 added the mover gate
+/// and link tables. Version 2 pinned the [`NavPortal`] handedness convention.
+/// `from_bytes` still reads both older bodies, as a mesh of level regions, and
+/// for version 2 with no mover records.
 /// Version 1 emitted constant-X portal endpoints in a fixed z-ascending order
 /// regardless of `region_a`, so its portals disagree with the runtime funnel on
 /// which jamb is "left"; `from_bytes` rejects it and any unknown version so a
 /// stale section degrades loudly (warn-and-ignore → no navigation) rather than
 /// pathing on wrong-handed portals.
-pub const NAVMESH_VERSION: u16 = 3;
+pub const NAVMESH_VERSION: u16 = 4;
+
+/// The last version without region slopes: still decodes, with a rebake warning.
+const NAVMESH_VERSION_WITHOUT_SLOPES: u16 = 3;
 
 /// The last version without mover tables: still decodes, with a rebake warning.
 const NAVMESH_VERSION_WITHOUT_MOVER_TABLES: u16 = 2;
@@ -151,7 +160,9 @@ const NAVMESH_VERSION_WITHOUT_MOVER_TABLES: u16 = 2;
 /// Header bytes before the region array: version(2) + origin(12) + cell_size(4)
 /// + dim_x(4) + dim_z(4) + agent params(16) + region_count(4).
 pub const HEADER_SIZE: usize = 2 + 12 + 4 + 4 + 4 + 16 + 4;
-pub const REGION_STRIDE: usize = 24;
+pub const REGION_STRIDE: usize = 28;
+/// A region record's bytes before version 4, which ends at `floor_y_max`.
+const REGION_STRIDE_WITHOUT_SLOPE: usize = 24;
 /// Bytes for the `portal_count` u32 that precedes the portal array.
 pub const PORTAL_COUNT_SIZE: usize = 4;
 pub const PORTAL_STRIDE: usize = 32;
@@ -171,7 +182,7 @@ impl NavMeshSection {
     }
 
     /// Always writes the current version, whatever `version` holds: a section
-    /// decoded from version 2 re-encodes as version 3 with empty tables.
+    /// decoded from an older version re-encodes as a current one.
     pub fn to_bytes(&self) -> Vec<u8> {
         let region_count = self.regions.len() as u32;
         let portal_count = self.portals.len() as u32;
@@ -206,6 +217,7 @@ impl NavMeshSection {
             buf.extend_from_slice(&region.z1.to_le_bytes());
             buf.extend_from_slice(&region.floor_y_min.to_le_bytes());
             buf.extend_from_slice(&region.floor_y_max.to_le_bytes());
+            buf.extend_from_slice(&region.slope_deg.to_le_bytes());
         }
 
         buf.extend_from_slice(&portal_count.to_le_bytes());
@@ -252,11 +264,18 @@ impl NavMeshSection {
         // wrong-handed constant-X portals) must report the version mismatch, not
         // a downstream structural error. The runtime loader turns this rejection
         // into warn-and-ignore → no navigation, the intended loud degradation.
-        if version != NAVMESH_VERSION && version != NAVMESH_VERSION_WITHOUT_MOVER_TABLES {
+        if !(NAVMESH_VERSION_WITHOUT_MOVER_TABLES..=NAVMESH_VERSION).contains(&version) {
             return Err(invalid(format!(
-                "navmesh section version {version}, expected {NAVMESH_VERSION_WITHOUT_MOVER_TABLES} or {NAVMESH_VERSION} — recompile the map"
+                "navmesh section version {version}, expected {NAVMESH_VERSION_WITHOUT_MOVER_TABLES} to {NAVMESH_VERSION} — recompile the map"
             )));
         }
+        let has_slopes = version > NAVMESH_VERSION_WITHOUT_SLOPES;
+        let has_mover_tables = version > NAVMESH_VERSION_WITHOUT_MOVER_TABLES;
+        let region_stride = if has_slopes {
+            REGION_STRIDE
+        } else {
+            REGION_STRIDE_WITHOUT_SLOPE
+        };
         let origin = read_vec3(data, 2);
         let cell_size = read_f32(data, 14);
         let dim_x = read_u32(data, 18);
@@ -274,7 +293,7 @@ impl NavMeshSection {
             ));
         }
 
-        let regions_end = HEADER_SIZE + region_count * REGION_STRIDE;
+        let regions_end = HEADER_SIZE + region_count * region_stride;
         let portal_count_end = regions_end + PORTAL_COUNT_SIZE;
         if data.len() < portal_count_end {
             return Err(short(format!(
@@ -293,8 +312,13 @@ impl NavMeshSection {
                 z1: read_u32(data, offset + 12),
                 floor_y_min: read_f32(data, offset + 16),
                 floor_y_max: read_f32(data, offset + 20),
+                slope_deg: if has_slopes {
+                    read_f32(data, offset + REGION_STRIDE_WITHOUT_SLOPE)
+                } else {
+                    0.0
+                },
             });
-            offset += REGION_STRIDE;
+            offset += region_stride;
         }
 
         let portal_count = read_u32(data, regions_end) as usize;
@@ -332,14 +356,21 @@ impl NavMeshSection {
             offset += PORTAL_STRIDE;
         }
 
-        let (gates, links) = if version == NAVMESH_VERSION {
+        let (gates, links) = if has_mover_tables {
             read_mover_tables(data, offset)?
         } else {
-            log::warn!(
-                "[NavMesh] section version {version} has no mover gates or links, so enemy routes ignore doors and lifts — rebake the map"
-            );
             (Vec::new(), Vec::new())
         };
+        // One warning, naming all that the body lacks.
+        if !has_mover_tables {
+            log::warn!(
+                "[NavMesh] section version {version} has no mover gates or links and no slopes, so enemy routes ignore doors and lifts and treat every slope as level ground — rebake the map"
+            );
+        } else if !has_slopes {
+            log::warn!(
+                "[NavMesh] section version {version} has no slopes, so enemy routes treat every slope as level ground — rebake the map"
+            );
+        }
 
         Ok(Self {
             version: NAVMESH_VERSION,
@@ -503,6 +534,7 @@ mod tests {
                 z1: 8,
                 floor_y_min: 0.0,
                 floor_y_max: 0.25,
+                slope_deg: 50.0,
             }],
             portals: Vec::new(),
             gates: Vec::new(),
@@ -531,6 +563,7 @@ mod tests {
                     z1: 4,
                     floor_y_min: 0.0,
                     floor_y_max: 0.1,
+                    slope_deg: 0.0,
                 },
                 NavRegion {
                     x0: 0,
@@ -539,6 +572,7 @@ mod tests {
                     z1: 8,
                     floor_y_min: 0.5,
                     floor_y_max: 0.6,
+                    slope_deg: 0.0,
                 },
             ],
             portals: vec![NavPortal {
@@ -587,16 +621,40 @@ mod tests {
         section
     }
 
-    /// `section`'s body as version 2 wrote it: no mover tables, version field 2.
+    /// `section`'s body as version 3 wrote it: 24-byte regions, version field 3.
+    fn version_3_bytes(section: &NavMeshSection) -> Vec<u8> {
+        let current = section.to_bytes();
+        let regions_end = HEADER_SIZE + section.regions.len() * REGION_STRIDE;
+        let mut bytes = current[..HEADER_SIZE].to_vec();
+        for region in current[HEADER_SIZE..regions_end].chunks(REGION_STRIDE) {
+            bytes.extend_from_slice(&region[..24]);
+        }
+        bytes.extend_from_slice(&current[regions_end..]);
+        bytes[0..2].copy_from_slice(&3u16.to_le_bytes());
+        bytes
+    }
+
+    /// `section`'s body as version 2 wrote it: version 3's with no mover tables,
+    /// version field 2.
     fn version_2_bytes(section: &NavMeshSection) -> Vec<u8> {
-        let portals_end = HEADER_SIZE
-            + section.regions.len() * REGION_STRIDE
-            + PORTAL_COUNT_SIZE
-            + section.portals.len() * PORTAL_STRIDE;
-        let mut bytes = section.to_bytes();
-        bytes.truncate(portals_end);
+        let mut bytes = version_3_bytes(section);
+        bytes.truncate(
+            HEADER_SIZE
+                + section.regions.len() * 24
+                + PORTAL_COUNT_SIZE
+                + section.portals.len() * PORTAL_STRIDE,
+        );
         bytes[0..2].copy_from_slice(&2u16.to_le_bytes());
         bytes
+    }
+
+    /// `section` with every region level, as an older body decodes.
+    fn leveled(section: &NavMeshSection) -> NavMeshSection {
+        let mut leveled = section.clone();
+        for region in &mut leveled.regions {
+            region.slope_deg = 0.0;
+        }
+        leveled
     }
 
     #[test]
@@ -608,10 +666,17 @@ mod tests {
     }
 
     #[test]
-    fn mover_tables_round_trip_at_version_3() {
-        let section = mover_record_section();
+    fn region_slopes_and_mover_tables_round_trip_at_version_4() {
+        let mut section = mover_record_section();
+        section.regions[1].slope_deg = 62.5;
         let bytes = section.to_bytes();
-        assert_eq!(&bytes[0..2], &3u16.to_le_bytes());
+        assert_eq!(&bytes[0..2], &4u16.to_le_bytes());
+        let slope_at = HEADER_SIZE + REGION_STRIDE + 24;
+        assert_eq!(
+            &bytes[slope_at..slope_at + 4],
+            &62.5f32.to_le_bytes(),
+            "the slope closes its region's record"
+        );
         assert_eq!(section.byte_len(), bytes.len());
         assert_eq!(NavMeshSection::from_bytes(&bytes).unwrap(), section);
     }
@@ -656,19 +721,30 @@ mod tests {
     }
 
     #[test]
-    fn version_2_body_loads_with_empty_tables_and_one_rebake_warning() {
-        let section = stacked_region_section();
-        let bytes = version_2_bytes(&section);
-        let capture = LogCapture::start();
+    fn version_2_and_3_bodies_decode_level_with_one_rebake_warning() {
+        let mut section = mover_record_section();
+        section.regions[1].slope_deg = 60.0;
+        let level = leveled(&section);
+        let level_without_movers = NavMeshSection {
+            gates: Vec::new(),
+            links: Vec::new(),
+            ..level.clone()
+        };
+        for (bytes, expected) in [
+            (version_2_bytes(&section), level_without_movers),
+            (version_3_bytes(&section), level),
+        ] {
+            let capture = LogCapture::start();
 
-        let restored = NavMeshSection::from_bytes(&bytes).unwrap();
+            let restored = NavMeshSection::from_bytes(&bytes).unwrap();
 
-        assert_eq!(restored, section, "decodes as version 3, tables empty");
-        capture.assert_logged_once(log::Level::Warn, "rebake the map");
+            assert_eq!(restored, expected);
+            capture.assert_logged_once(log::Level::Warn, "rebake the map");
+        }
     }
 
     #[test]
-    fn version_3_section_loads_without_a_rebake_warning() {
+    fn version_4_section_loads_without_a_rebake_warning() {
         let bytes = mover_record_section().to_bytes();
         let capture = LogCapture::start();
 
@@ -678,10 +754,12 @@ mod tests {
     }
 
     #[test]
-    fn version_2_section_re_encodes_as_version_3() {
+    fn older_sections_re_encode_as_version_4() {
         let section = stacked_region_section();
-        let decoded = NavMeshSection::from_bytes(&version_2_bytes(&section)).unwrap();
-        assert_eq!(decoded.to_bytes(), section.to_bytes());
+        for bytes in [version_2_bytes(&section), version_3_bytes(&section)] {
+            let decoded = NavMeshSection::from_bytes(&bytes).unwrap();
+            assert_eq!(decoded.to_bytes(), section.to_bytes());
+        }
     }
 
     #[test]
@@ -776,7 +854,7 @@ mod tests {
             + 2 * MOVER_TABLE_COUNT_SIZE;
         assert_eq!(bytes.len(), expected);
         assert_eq!(HEADER_SIZE, 46);
-        assert_eq!(REGION_STRIDE, 24);
+        assert_eq!(REGION_STRIDE, 28);
         assert_eq!(PORTAL_STRIDE, 32);
         assert_eq!(GATE_STRIDE, 12);
         assert_eq!(LINK_STRIDE, 36);

@@ -175,6 +175,30 @@ fn a_player_events_flash_reaches_only_its_players_machine() {
     );
 }
 
+/// The host's own weapon clip presents to the host, whomever its commands name.
+#[test]
+fn a_clip_marks_commands_reach_no_client() {
+    let mut session = Session::new();
+    let host_queue = SystemCommandQueue::new();
+    host_queue.replace_fire_context(SystemCommandFireContext {
+        origin: FireOrigin::ClipMark,
+        ..SystemCommandFireContext::default()
+    });
+    for audience in [None, Some(Audience::Everyone), Some(Audience::Player)] {
+        host_queue.push(SystemReactionCommand::FlashScreen {
+            audience,
+            color: [1.0, 0.9, 0.3, 0.4],
+            duration_ms: 300.0,
+        });
+    }
+
+    route_player_presentation(&host_queue, Some(&mut session.server), Some(&session.seats));
+    assert_eq!(host_queue.take(), [flash(), flash(), flash()]);
+    session.relay_to_clients();
+    let frames = session.client_frames();
+    assert!(frames.iter().all(|(_, commands)| commands.is_empty()));
+}
+
 #[test]
 fn a_remote_seat_with_no_client_bound_presents_nothing() {
     let mut session = Session::new();

@@ -114,6 +114,7 @@ fn entity_type(name: &str, weapon: Option<WeaponDescriptor>) -> EntityTypeDescri
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon,
         weapon_speed: None,
@@ -122,6 +123,7 @@ fn entity_type(name: &str, weapon: Option<WeaponDescriptor>) -> EntityTypeDescri
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 

@@ -1396,6 +1396,7 @@ mod tests {
             viewmodel: viewmodel.map(str::to_string),
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -1458,6 +1459,7 @@ mod tests {
             }),
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1466,6 +1468,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -2060,3 +2063,7 @@ mod viewmodel_motion_reload_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "glow_reload_tests.rs"]
 mod glow_reload_tests;
+
+#[cfg(all(test, debug_assertions))]
+#[path = "weapon_clips_reload_tests.rs"]
+mod weapon_clips_reload_tests;

@@ -1,13 +1,18 @@
 // Data-context descriptors: JS movement-descriptor converters.
 // See: context/lib/scripting.md
 
+use super::super::strict_block::unchecked_number;
 use super::super::*;
+use super::strict_block::field_from_js;
 
 pub fn movement_descriptor_from_js<'js>(
     ctx: &Ctx<'js>,
     obj: &Object<'js>,
 ) -> Result<PlayerMovementDescriptor, DescriptorError> {
     let capsule_obj: Object = get_required_object_js(obj, "capsule")?;
+    if field_from_js(&capsule_obj, "spacingRadius", 0)?.is_some() {
+        return Err(moved_capsule_spacing_radius());
+    }
     let radius = validate_positive_finite(
         get_required_f32_js(&capsule_obj, "radius")?,
         "movement.capsule.radius",
@@ -22,17 +27,16 @@ pub fn movement_descriptor_from_js<'js>(
         half_height + radius,
         "movement.capsule.eyeHeight",
     )?;
-    let spacing_radius = get_optional_f32_js(&capsule_obj, "spacingRadius")?
-        .map(|reach| validate_positive_finite(reach, "movement.capsule.spacingRadius"))
-        .transpose()?;
     let capsule = CapsuleParams {
         radius,
         half_height,
         eye_height,
-        spacing_radius,
     };
 
     let ground_obj: Object = get_required_object_js(obj, "ground")?;
+    if field_from_js(&ground_obj, "maxSlope", 0)?.is_some() {
+        return Err(moved_max_slope());
+    }
     let speed_obj: Object = get_required_object_js(&ground_obj, "speed")?;
     let speed = SpeedParams {
         walk: validate_non_negative_finite(
@@ -57,12 +61,6 @@ pub fn movement_descriptor_from_js<'js>(
         step_height: validate_non_negative_finite(
             get_required_f32_js(&ground_obj, "stepHeight")?,
             "movement.ground.stepHeight",
-        )?,
-        max_slope: validate_in_range_finite(
-            get_required_f32_js(&ground_obj, "maxSlope")?,
-            0.0,
-            90.0,
-            "movement.ground.maxSlope",
         )?,
         friction: match get_optional_f32_js(&ground_obj, "friction")? {
             Some(v) => validate_non_negative_finite(v, "movement.ground.friction")?,
@@ -90,6 +88,10 @@ pub fn movement_descriptor_from_js<'js>(
             field: "jumpCeiling",
         });
     }
+    let jump_velocity = validate_non_negative_finite(
+        get_required_f32_js(&air_obj, "jumpVelocity")?,
+        "movement.air.jumpVelocity",
+    )?;
     let air = AirParams {
         forward_steer: validate_in_range_finite(
             get_required_f32_js(&air_obj, "forwardSteer")?,
@@ -107,10 +109,14 @@ pub fn movement_descriptor_from_js<'js>(
         )?,
         bunny_hop: get_required_bool_js(&air_obj, "bunnyHop")?,
         jumps,
-        jump_velocity: validate_non_negative_finite(
-            get_required_f32_js(&air_obj, "jumpVelocity")?,
-            "movement.air.jumpVelocity",
-        )?,
+        jump_velocity,
+        climb_jump_cap: match field_from_js(&air_obj, "climbJumpCap", 0)? {
+            Some(v) => validate_non_negative_finite(
+                unchecked_number(v, "movement.air.climbJumpCap")?,
+                "movement.air.climbJumpCap",
+            )?,
+            None => jump_velocity,
+        },
         jump_ceiling: if jumps > 0 || jump_ceiling_present {
             get_required_f32_js(&air_obj, "jumpCeiling")?
         } else {
@@ -257,21 +263,7 @@ pub fn movement_descriptor_from_js<'js>(
         None
     };
 
-    let knockback = if obj.contains_key("knockback").map_err(js_err)? {
-        let raw: JsValue = obj.get("knockback").map_err(js_err)?;
-        if raw.is_null() || raw.is_undefined() {
-            KnockbackResponse::default()
-        } else {
-            let json = conv::js_to_json(ctx, raw).map_err(js_err)?;
-            validate_knockback_object(&json, "movement.knockback")?;
-            serde_json::from_value(json).map_err(|e| DescriptorError::InvalidShape {
-                reason: format!("`movement.knockback` invalid: {e}"),
-            })?
-        }
-    } else {
-        KnockbackResponse::default()
-    };
-    knockback.validate("movement.knockback")?;
+    let shared = shared_movement_from_entries(|key| field_from_js(obj, key, SHARED_ENTRY_DEPTH))?;
 
     // `sounds` is optional presentation data: landing and jumping keys.
     let sounds = if obj.contains_key("sounds").map_err(js_err)? {
@@ -287,7 +279,7 @@ pub fn movement_descriptor_from_js<'js>(
     };
 
     Ok(PlayerMovementDescriptor {
-        knockback,
+        shared,
         capsule,
         ground,
         air,

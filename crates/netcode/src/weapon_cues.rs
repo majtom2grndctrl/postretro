@@ -290,6 +290,8 @@ pub fn send_observer_weapon_cue_to_server(
 pub struct ObserverWeaponCueDelivery {
     pub shot_id: ShotId,
     pub kind: WeaponCueKind,
+    /// The host tick of the event, in the snapshot stamp's unit.
+    pub tick: u32,
     pub sound: Option<String>,
     pub additional_sound: Option<String>,
     pub alias: Option<String>,
@@ -336,6 +338,7 @@ pub fn materialize_observer_weapon_cue(
     Some(ObserverWeaponCueDelivery {
         shot_id: super::wire_convert::shot_id_from_wire(cue.shot_id),
         kind: cue.kind,
+        tick: cue.tick,
         sound: cue.sound,
         additional_sound: cue.additional_sound,
         alias: cue.alias,

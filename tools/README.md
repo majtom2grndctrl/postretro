@@ -180,6 +180,7 @@ After rebuilding `mixamo_brute`, or to retune the poses, run
 `blender -b --factory-startup --python-exit-code 1 -P tools/mutant_stagger.py`
 from the checkout root. The script adds the following clips to the library
 shared by the mutant and cannon brute. Both models keep their existing rigs.
+`content/dev/scripts/cannon-champion.ts` declares a state for each.
 
 | Clip | Seconds | Playback |
 | --- | ---: | --- |

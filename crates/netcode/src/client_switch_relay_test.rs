@@ -347,6 +347,7 @@ impl SwitchRelay {
             &mut self.weapon_owners,
             false,
             FRAME.as_secs_f32(),
+            0,
         ) {
             if resolved.source == ResolutionSource::Real {
                 self.resolved_real.push(resolved.client_tick);

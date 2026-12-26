@@ -26,6 +26,7 @@ local function sentimentEnemy(canonicalName: string, faction: string)
       tolerance = M.SENTIMENT_TOLERANCE,
       health = ReferenceEnemy.referenceEnemyEntity.components.health,
       mesh = ReferenceEnemy.referenceEnemyEntity.components.mesh,
+      movement = ReferenceEnemy.referenceEnemyEntity.components.movement,
       behavior = ReferenceEnemy.referenceEnemyEntity.components.behavior,
     },
   })

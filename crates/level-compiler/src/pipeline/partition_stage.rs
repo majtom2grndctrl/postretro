@@ -9,7 +9,7 @@ use std::time::Instant;
 use super::{StageId, begin_stage, finish_stage, runtime_cells, stage_units};
 use crate::reporter::{Reporter, Timings, UnitKind, WallSpan};
 use crate::surface_classes::SurfaceClasses;
-use crate::{leaks, map_data, partition};
+use crate::{Args, door_gaps, leaks, map_data, partition};
 
 /// Resolve an open-edge sample to its assembly provenance, when the source
 /// brush came from a recognized static editor group. A name two groups share
@@ -50,13 +50,13 @@ pub(crate) fn watertight_open_edge_provenance(
 /// warns, naming by `surface_classes` any see-through brush its way out
 /// crosses, and `fail_on_leak` fails the build on one. A map whose every brush
 /// is see-through has no solid to build cells from, so it stops here, its leaks
-/// told.
+/// told. Each closed door with a narrow gap at its edge warns too, in the source
+/// format's units.
 pub(super) fn run_partitioning(
     map_data: &map_data::MapData,
     see_through: &[bool],
     surface_classes: &SurfaceClasses,
-    verbose: bool,
-    fail_on_leak: bool,
+    args: &Args,
     reporter: &Arc<dyn Reporter>,
     timings: &mut Timings,
 ) -> anyhow::Result<runtime_cells::OccluderPartition> {
@@ -77,7 +77,7 @@ pub(super) fn run_partitioning(
         stage_start,
         true,
     );
-    if verbose {
+    if args.verbose {
         partition::log_stats(&partition.result.tree, &partition.result.faces);
     }
     let leaks = leaks::check(
@@ -95,7 +95,7 @@ pub(super) fn run_partitioning(
         }
     };
     leaks::warn_leaks(&leaks, &map_data.leak_seeds, &brush_name);
-    if fail_on_leak {
+    if args.fail_on_leak {
         leaks::fail_on_leak(&leaks, &map_data.leak_seeds, &brush_name)?;
     }
     if !see_through.is_empty() && see_through.iter().all(|&brush| brush) {
@@ -104,6 +104,12 @@ pub(super) fn run_partitioning(
              has no solid to build: close it with opaque brushes"
         );
     }
+    let doors = door_gaps::check(
+        &map_data.brush_volumes,
+        &map_data.kinematic_movers,
+        |brush| surface_classes.see_through_texture(brush).is_some(),
+    );
+    door_gaps::warn(&doors, &map_data.kinematic_movers, args.format);
     Ok(partition)
 }
 

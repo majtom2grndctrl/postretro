@@ -166,6 +166,7 @@ fn brute(graph: &BehaviorGraphDescriptor) -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         weapon_speed: None,
@@ -174,6 +175,7 @@ fn brute(graph: &BehaviorGraphDescriptor) -> EntityTypeDescriptor {
         health: None,
         behavior: Some(graph.clone()),
         equipment: None,
+        arms: None,
     }
 }
 

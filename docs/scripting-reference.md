@@ -212,6 +212,8 @@ levels.
 | `components.mesh` | `MeshDescriptor` (optional) | The entity's model, plus optional socket `attachments`, per-weapon `mounts`, animation states and a [`glow`](#model-glow). Unknown keys fail the load. See [Character weapon mounts](#character-weapon-mounts) and [Player locomotion animation states](#player-locomotion-animation-states). |
 | `components.equipment` | `EquipmentEntry[]` (optional) | An NPC's weighted equipment sets. See [NPC equipment sets](#npc-equipment-sets). |
 | `components.behavior` | `BehaviorGraphDescriptor` (optional) | Authored enemy behavior statechart — hierarchical activities, motion/action verbs, candidate eligibility, and ordered transition guards. It owns acquisition and stand-down policy. See [`components.behavior`](#componentsbehavior). |
+| `components.movement` | `PlayerMovementDescriptor` or `NpcMovementDescriptor` (optional) | Makes the descriptor a player: see [Player ground movement](#player-ground-movement). Beside `behavior` it takes an enemy's fields instead: see [An enemy's `movement` block](#an-enemys-movement-block). |
+| `components.arms` | `{ model, placement? }` (optional) | A player's first-person arms, which hold the weapon by its grips. Requires `movement`. See [First-person arms](#first-person-arms). |
 | `components.weaponSpeed` | `{ switch?, reload? }` (optional) | How fast a player or NPC switches and reloads the weapons it carries. See [`components.weaponSpeed`](#componentsweaponspeed). |
 | `components.lifeStates` | life-state descriptor (optional) | Named profiles and an `initial` state. A player descriptor uses [capability profiles](#player-life-states) and can declare `rejoin`. A brain-bearing NPC descriptor uses [body profiles](#npc-life-states). |
 
@@ -284,13 +286,141 @@ movement: {
     friction: 8.0, // omit for the default
     stopSpeed: 2.5, // omit for the default
     stepHeight: 0.5,
-    maxSlope: 45.0,
   },
   // ...capsule / air / fall...
 },
 ```
 
 The same keys work in Luau tables.
+
+### Slopes
+
+`components.movement.slopes` sets how steep a slope a character climbs, and what
+happens past that. It works the same for a player and for an enemy, so each class
+and each enemy can have its own. Leave it out for the default, written out here:
+
+```typescript
+movement: {
+  slopes: {
+    climbAngle: 50, // full speed up to here
+    falloff: [
+      { degreesPast: 0, speedScale: 1 },
+      { degreesPast: 19, speedScale: 0 }, // can stand, can't climb
+      { degreesPast: 20, speedScale: -0.1 }, // slips back; any steeper and gravity slides it
+    ],
+  },
+  // ...
+},
+```
+
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `climbAngle` | `50` | Steepest slope climbed at full speed, in degrees from level. Finite and at least `0`. |
+| `falloff` | as above | What happens past `climbAngle`, as a list of points. At least one point. The speed between two points changes in a straight line. |
+| `falloff[].degreesPast` | required | Degrees steeper than `climbAngle`. `0` on the first point, and more than the point before it on every later one. |
+| `falloff[].speedScale` | required | Share of full speed kept uphill there, in `-1..=1`. `1` on the first point. |
+
+- **Only the climb slows.** `speedScale` applies to the uphill part of a walk, run
+  or crouch, and of an enemy's steering. Moving across the slope or down it stays
+  at full speed.
+- **At `0` the character stands but cannot climb.** Below `0` it slips downhill at
+  that share of its walk speed (an enemy's `moveSpeed`), whether or not it tries
+  to climb.
+- **Footing ends at the last point.** Any steeper, a surface is not floor for that
+  character, and gravity slides it down. `climbAngle` plus the last point's
+  `degreesPast` must be `80` or less.
+- **Raising `climbAngle` alone moves the whole falloff.** The default one ends 20°
+  past it, so `60` is the steepest `climbAngle` that needs no `falloff` of its own.
+- **Curbs and stairs never slow anyone.** Only a face taller than the step height
+  does.
+- **A dash or a slide is no way up.** Where a face takes speed from the climb, one
+  gets no higher than a running start would. Knockback and push volumes are not
+  slowed.
+
+For a character that climbs at full speed and then simply loses its footing, give
+`falloff` its first point alone. For one that slows on every slope, set
+`climbAngle: 0` and draw the whole curve.
+
+```lua
+movement = {
+  slopes = {
+    climbAngle = 35,
+    falloff = {
+      { degreesPast = 0, speedScale = 1 },
+      { degreesPast = 10, speedScale = 0 },
+    },
+  },
+  -- ...
+},
+```
+
+### Jumping uphill
+
+A jump keeps the climb the player was making. Two fields of
+`components.movement.air` set how fast it leaves the ground:
+
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `jumpVelocity` | required | Upward speed of a jump, in metres/sec. Finite and at least `0`. A jump on flat ground launches at exactly this. |
+| `climbJumpCap` | `jumpVelocity` | Most upward speed, in metres/sec, that a jump from the ground adds for running uphill. Finite and at least `0`. `0` turns it off. |
+
+A jump from the ground adds the speed the player was rising at, up to
+`climbJumpCap`, so a run up a steep ramp jumps higher than a walk up a gentle one.
+Running downhill takes nothing off. A jump just after leaving an edge and a jump in
+the air add nothing. With the default cap, no jump leaves the ground faster than
+twice `jumpVelocity`.
+
+```typescript
+movement: {
+  air: {
+    jumpVelocity: 6.86,
+    climbJumpCap: 3, // omit for the default, jumpVelocity
+    // ...
+  },
+  // ...
+},
+```
+
+The same keys work in Luau tables.
+
+### An enemy's `movement` block
+
+A descriptor with `components.behavior` is an enemy everywhere, and its
+`components.movement` holds only what it shares with players. `behavior` decides
+what the enemy does; `movement` says how its body moves.
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `slopes` | `SlopesDescriptor` (optional) | See [Slopes](#slopes). |
+| `knockback` | `KnockbackResponse` (optional) | See [Hit and blast knockback](#hit-and-blast-knockback). |
+| `spacingRadius` | `number` (optional) | See [Keeping players out of a model](#keeping-players-out-of-a-model). |
+
+```typescript
+defineEntity({
+  canonicalName: "brute",
+  components: {
+    behavior: bruteGraph,
+    movement: { slopes: { climbAngle: 35 }, knockback: { scale: 0.5 }, spacingRadius: 0.8 },
+    // ...
+  },
+});
+```
+
+An enemy also plans its routes by its own `slopes`. It never routes over ground
+where its `speedScale` is `0` or less, up or down, and it weighs a slow climb by the
+time it takes, so a heavy enemy goes round where a light one goes straight up. One
+that starts on such ground, or is knocked there, may walk down off it. How steep the
+ground is comes from the map: see
+[Slopes in enemy routes](level_design.md#slopes-in-enemy-routes).
+
+A script reload gives live enemies the edited block on the next tick, as it does
+live players. An entry the reload drops, or the whole block, goes back to its
+default. An enemy's `moveSpeed` lives in `behavior`, and an edit to it waits for
+the enemy's next spawn.
+
+The block is optional, and so is every field in it. Any other key fails load: a
+player's `capsule` or `ground` has no place on an enemy, whose capsule comes from
+the level's navigation mesh and whose speed is `behavior.moveSpeed`.
 
 ### Player locomotion animation states
 
@@ -690,8 +820,9 @@ a missing default `swap` silently uses the timer. Group switches use timers only
 Timers advance every game tick, even in dormant AI tiers; clip events wait for
 the next clip advance. With both durations zero and no clip event, the hand swaps
 on the start tick and becomes ready on the next tick. The NPC's
-[`weaponSpeed.switch`](#componentsweaponspeed) divides both durations, and never
-moves a clip's event.
+[`weaponSpeed.switch`](#componentsweaponspeed) divides both durations. An activity
+whose clip times the swap plays at that speed too, so its event comes sooner or
+later with it.
 
 Switch start cancels the outgoing burst. No wieldable weapon attack is available
 until raising ends; built-in and contact attacks can still fire. Switching takes
@@ -903,7 +1034,7 @@ A pool's multiplier for a typed hit is its matrix entry × its own `resist`.
 Nothing else scales it: a layer's `resist` never touches health.
 
 **Expression parameters** read the global store, the entity's own `@state.*`,
-and — on the player's descriptor (one with `movement`) — that player's
+and — on the player's descriptor (one with `movement` and no `behavior`) — that player's
 per-owner values: `capacity: read(progression.shieldCapacity).plus(50)`. A
 per-owner read on any other descriptor fails load, as does a read of an engine
 `player.*` slot or of any layer. The host evaluates expressions at spawn, at
@@ -1171,7 +1302,8 @@ declares a type named `fire`.
   in lava, cover the lava with a `trigger_volume` and apply the status from a
   reaction.
 - In a brain transition, `{ to: "flee", when: hasStatus(burning) }` flees
-  while the enemy burns.
+  while the enemy burns. A marker read this way can knock an enemy down or hold
+  it in a pose: see [Staggered activities](#staggered-activities).
 - `h.active` is true while the local player carries `h`. Use it in a HUD
   widget's `visibleWhen: stateEquals(burning.active, true)`. It reads only
   your own player: it takes no `byPlayer`.
@@ -1430,6 +1562,9 @@ defineEntity({
 | `lowerMs` | `number` (optional) | Whole milliseconds this weapon takes to leave the hand in a switch, `0..=60000`. Default `150`; `0` swaps at once. A larger value fails load. A baseline: the wielder's [`weaponSpeed.switch`](#componentsweaponspeed) divides it. See [Switching time](#switching-time). |
 | `raiseMs` | `number` (optional) | Whole milliseconds this weapon takes to come up before it can fire. Default `200`; `0` is ready on the next tick. Same range and divisor as `lowerMs`. |
 | `modes`, `defaultMode`, `modeSwitchMs` | attack modes (optional) | The configurations the player switches this weapon between. See [Attack modes](#attack-modes). |
+| `viewmodel` | `string` (optional) | Content-relative path of the model this weapon shows in first person. A skinned one plays the weapon's `clips.view`, and holds its rest pose where no clip plays. |
+| `clips` | `{ view?, body? }` (optional) | The animation clips this weapon plays by what it is doing. See [Weapon clips](#weapon-clips). |
+| `muzzleOffset` | `[number, number, number]` (optional) | Where projectiles start, in metres from the viewmodel's origin; omitted, they start at the eye. Nothing reads it from the model or its clips: see [Viewmodel muzzle offset](weapon-mounts.md#viewmodel-muzzle-offset). |
 | `viewmodelMotion` | `ViewmodelMotionDescriptor` (optional) | How the first-person weapon moves. See [First-person weapon motion](#first-person-weapon-motion). |
 | `glow` | `WeaponGlow` (optional) | What the weapon's glowing materials do, in the hand and on a character. It can follow heat, a held charge or the cell. See [Model glow](#model-glow). |
 
@@ -2069,7 +2204,8 @@ sent it.
 The first-person weapon moves with what it is doing and with how the player
 moves, with no animation to author. Out of the box it lowers and raises on a
 switch, and lowers while a climb blocks fire. Everything else is off until you
-turn it on.
+turn it on. A weapon with [clips](#weapon-clips) of its own plays those for the
+actions they cover.
 
 Build a profile with `defineViewmodelMotion`. Set it on a weapon as
 `viewmodelMotion`, or for every weapon as `defaultViewmodelMotion` in
@@ -2176,6 +2312,235 @@ fire.
 third-person weapon. Each machine uses its own content's profiles. A client's
 reload dip follows the host's reload, so it starts a moment after the key, as
 the reload sound does.
+
+### Weapon clips
+
+A weapon can play animation clips for what it is doing: some on its first-person
+model, some on the body that other players see. Its `clips` block names them.
+
+Start from the asset. A viewmodel that plays clips is one skinned glTF with its
+clips inside, and a clip marks its moments as
+[events](character-animation.md#weapon-viewmodels-and-arms). This reload clip is
+1.5 s long. The magazine leaves at 0.3 s and seats at 1.1 s, and the left hand
+lets go of the weapon in between:
+
+```json
+{ "name": "reload", "extras": { "events": [
+  { "name": "mag_out", "time": 0.3 },
+  { "name": "release_l", "time": 0.55, "end": 0.9 },
+  { "name": "mag_in", "time": 1.1 }
+] } }
+```
+
+The weapon then names a clip for each action, and says what the marks do:
+
+```typescript
+import { activation, defineEntity, defineMod, defineReaction } from "postretro";
+import { rumble } from "postretro/ui";
+
+// Runs on the reloading player's machine alone.
+const magSeated = defineReaction("magSeated", rumble(0.3, 60));
+
+const rifle = defineEntity({
+  canonicalName: "rifle",
+  components: {
+    weapon: {
+      damage: 12,
+      range: 64,
+      resolution: "hitscan",
+      primary: { trigger: "hold", recoveryMs: 110, steps: [activation.shot()] },
+      resource: { kind: "ammo", type: "bullets", magazine: 30, reserve: 120, reloadMs: 1500 },
+      viewmodel: "models/rifle/view.gltf",
+      clips: {
+        view: {
+          idle: { clip: "idle" },
+          fire: { clip: "fire", crossfadeMs: 0 },
+          reload: {
+            clip: "reload",
+            events: {
+              mag_out: { sound: "weapons/mag_out" },
+              mag_in: { sound: "weapons/mag_in", emits: "magSeated" },
+            },
+          },
+          draw: { clip: "draw" },
+        },
+        body: {
+          idle: { state: "rifle_hold" },
+          fire: { state: "rifle_fire" },
+          reload: { state: "rifle_reload", events: { swap: { sound: "weapons/mag_in" } } },
+        },
+      },
+    },
+  },
+});
+
+export default defineMod({
+  name: "My Mod",
+  id: "my-mod",
+  version: "1",
+  entities: [rifle],
+  reactions: [magSeated],
+});
+```
+
+A `body` entry names a state, not a clip. The player's own `mesh.animations`
+declares it, beside the locomotion states, so every rifle can share one set:
+
+```typescript
+animations: {
+  idle: { clip: "idle", loop: true },
+  // … the locomotion states
+  rifle_hold: { clip: "idle_aiming" },
+  rifle_fire: { clip: "firing_rifle", crossfadeMs: 40 },
+  rifle_reload: { clip: "reloading" }, // its `swap` event is the magazine going in
+},
+```
+
+Luau takes the same shape:
+
+```luau
+clips = {
+  view = {
+    reload = {
+      clip = "reload",
+      events = { mag_in = { sound = "weapons/mag_in", emits = "magSeated" } },
+    },
+  },
+  body = { reload = { state = "rifle_reload" } },
+}
+```
+
+**The weapon picks the action, and a clip never changes when it may fire.**
+
+| Action | Plays | Length | What a `view` entry replaces |
+|---|---|---|---|
+| `idle` | whenever nothing else does, charging included | loops at its own rate | `idleDrift` |
+| `fire` | from each shot, `primary`, `secondary` and every mode alike | its own; the next shot restarts it | nothing: `fireKick` still adds to it |
+| `reload` | during a reload, once per shell for a per-shell one | stretched to the reload, or the shell | `reloadDip`, and the reload sounds below |
+| `draw` | while the weapon comes up | stretched to its raise | the procedural raise |
+| `putAway` | while the weapon goes down | stretched to its lower | the procedural lower |
+
+Every entry is optional. An action with no `view` entry keeps its
+[procedural motion](#first-person-weapon-motion), over `idle` if there is one. An
+action with no `body` entry shows `idle` too, or else the locomotion alone. The
+lower during a climb is always procedural. If a `fire` clip has its own recoil,
+turn the kick off with `fireKick: false`. A `reload`, `draw` or `putAway` cuts
+`fire`. A [weapon speed](#componentsweaponspeed) that shortens a reload or a
+switch speeds its clip up to match.
+
+| Field | Accepts | Omitted |
+|---|---|---|
+| `view.<action>.clip` | name of a clip in the weapon's own `viewmodel` | required |
+| `view.<action>.crossfadeMs` | finite, 0 or more; 0 cuts | 150 |
+| `body.<action>.state` | name of a state in the wielder's `mesh.animations` | required |
+| `events.<name>.sound` | sound key | no sound; a `body` event requires one |
+| `events.<name>.emits` | reaction name; `view` only | no reaction |
+
+**Fades.** An action fades in over its own `crossfadeMs`: the entry's for a
+`view` clip, the state's for a `body` one. An action with nothing after it fades
+out over the same time. In first person, a weapon that has just come to hand starts
+on its pose with no fade, so give `draw` a first frame that is out of view, and
+`putAway` a last one. A body fades between two weapons' clips like any others.
+
+**The body.** A clip moves only the joints the character's model tags
+`upperBody`, so the legs keep running under it. On a model that tags none it moves
+every joint. It plays on players only. An NPC plays the clips its
+[behavior](#componentsbehavior) names.
+
+**Events.** An event does nothing until an entry names it. It fires once each
+time the clip passes it, and never past the point where the clip was cut short.
+A `view` event sounds for the wielder alone, and a `body` event for everyone
+else, at the wielder.
+
+Marks that sound replace the weapon's `reloadStart`, `reloadShell` and
+`reloadComplete` sounds. They stop for the wielder once `view.reload` gives an
+event its clip has a sound that is loaded. Otherwise they play as before, so adding
+a clip never silences a reload. All other weapon sounds keep playing, and events add to
+them.
+
+**`emits`** runs a named reaction on that player's machine alone, whatever
+audience its commands name. Only `playSound`, `rumble`, `flashScreen`, `vignette`
+and `screenShake` run. A `wait` delays what follows it, and a reaction it fires
+follows the same rule. Any other step is skipped with a warning, so a clip cannot
+change gameplay.
+
+**Load rules.** An unknown key, action or field fails load, naming the weapon and
+the path. So does an event with neither `sound` nor `emits`, an `emits` on a
+`body` event, and `clips.view` on a weapon with no `viewmodel`. A name the assets
+lack never fails load. It warns once per level, starting `[Weapon clips]`:
+
+| Warning | What happens |
+|---|---|
+| `the model has no clip …` | The entry plays nothing. For a `view` entry, the procedural motion and the reload sounds return. |
+| `viewmodel … has no skin for a clip to move` | No `view` entry plays. Export the viewmodel skinned, with its clips. |
+| `it declares no animation state …` | That `body` entry plays nothing. Declare the state in the player's `mesh.animations`. |
+| `clip … has no event …` | That event does nothing; the clip still plays. |
+
+A `body` entry is checked at level load for the weapons in the player's loadout,
+and the first time the player wields any other.
+
+**Hot reload.** An edit to `clips` applies at once, to a clip already playing too.
+An edited `viewmodel`, or an edited state in `mesh.animations`, waits for the next
+level load.
+
+**Co-op.** Each machine plays clips from its own content, at the lengths the host
+gives. A client's own `fire`, `draw` and `putAway` start at the press. Its reload
+clip follows the host's reload, so it starts a moment after the key. A client hears
+a teammate's reload only from `body.reload` events, so give one a sound. The host
+hears a client's reload from those events too, or from the weapon's reload sounds
+when they have none that can play.
+
+### First-person arms
+
+`components.arms` gives a player one pair of arms, whose hands hold whatever
+weapon is up:
+
+```typescript
+components: {
+  arms: {
+    model: "models/hero/arms.gltf",
+    placement: defineWeaponPlacement({ positionFromCenter: { up: -0.25 } }),
+  },
+  // movement, mesh, inventory …
+}
+```
+
+| Field | Accepts | Omitted |
+|---|---|---|
+| `model` | content-relative path of the arms model | required |
+| `placement` | a `defineWeaponPlacement` value, as a weapon takes | the model's origin at the eye |
+
+The weapon leads and the hands follow. Each palm sits on the weapon's matching
+grip, `grip_l` or `grip_r`, so a hand rides a grip that a clip moves, and both
+follow the weapon through look lag, kicks and the lower. The arms draw only while
+the weapon in hand has at least one grip. A weapon with none, such as one with
+hands modelled in, shows no arms. A hand with no grip keeps the pose of the arms'
+`hold` clip, and so does every finger.
+
+A `release_l` or `release_r` span in a `view` clip takes that hand off its grip
+and has it back by the span's end. It needs no entry in `events`.
+
+An arm never stretches. If a hand stops short of its grip, move the arms toward
+the weapon with `placement`, or bring the grip closer. Watch the whole `draw` and
+`reload`, where the grip travels furthest.
+
+`arms` belongs on a player, a descriptor with `movement` and no `behavior`;
+anywhere else it fails load. The [asset contract](character-animation.md#weapon-viewmodels-and-arms)
+lists what each model must carry. What the assets lack warns once per level:
+
+| Warning | What happens |
+|---|---|
+| `arms model …: it is not loaded` | No arms draw. |
+| `arms model …: it has no skinned clip hold` | No arms draw. |
+| `arms model …: it lacks poseMask armL …` | That hand stays in `hold` and reaches for nothing. `armR` is the right arm's. |
+| `clip … frees a hand by release_l, but the model has no socket grip_l` | The span does nothing. |
+| `clip … frees a hand by release_l, but the event has no end` | The hand stays on its grip. |
+
+A weapon with no grip is not a mistake, and never warns.
+
+On hot reload an edited `placement` applies at once, so you can tune it while you
+play. An edited `model` waits for the next level load, as does adding or removing
+`arms`.
 
 ### Weapon resources
 
@@ -2435,8 +2800,8 @@ If `weapon.knockback` is also authored,
 a projectile entity contact receives both the direct push and radial push. Splash
 still replaces direct health damage, so the struck entity takes splash damage once.
 
-Players declare their response under `components.movement.knockback`; enemies
-use `components.behavior.knockback`. Every response field is optional:
+Players and enemies alike declare their response under
+`components.movement.knockback`. Every response field is optional:
 
 | Response field | Default | Meaning |
 |----------------|---------|---------|
@@ -2855,10 +3220,11 @@ once per descriptor and entry.
   ends. The host runs every reload.
 
 **NPCs.** An NPC never reloads, so its `reload` entry does nothing and warns
-once at load. `switch` divides an NPC's timers only: a lower that a clip's
-`swap` event ends waits for that event whatever the speed (see
-[Availability and explicit switching](#availability-and-explicit-switching)).
-The raise after it is still divided.
+once at load. `switch` divides an NPC's lower and raise. Where a clip's `swap`
+event ends the lower, the whole `wield` activity plays at the switch speed
+instead: at `switch: 2`, an event one second into the clip swaps the weapon after
+half a second. The activity keeps the speed its switch started with. See
+[Availability and explicit switching](#availability-and-explicit-switching).
 
 **What it does not cover.** Fire rate, melee attacks, and `modeSwitchMs` keep
 their authored times. Changing [attack mode](#attack-modes) holds the weapon's
@@ -3188,10 +3554,11 @@ Attach a `behavior` block to an entity descriptor to give it an enemy brain. The
 block is a **hierarchical behavior statechart**. Every graph uses one envelope:
 `{ initial, activities, transitions }`. The root adds graph-wide policy listed
 in [The block](#the-block): `moveSpeed`, `attacks`, `candidateFilter`,
-`retaliation`, `patrol`, `engagementRadius`, and `spacingRadius`. A nested graph layer uses the
-envelope alone. The engine owns target selection, steering, combat spacing,
-damage, animation switching, and determinism. The graph owns its activities and
-guarded routes.
+`retaliation`, `patrol`, and `engagementRadius`. A nested graph layer uses the
+envelope alone. How the enemy's body moves is authored beside it, in
+[`components.movement`](#an-enemys-movement-block). The engine owns target
+selection, steering, combat spacing, damage, animation switching, and
+determinism. The graph owns its activities and guarded routes.
 
 `activities` is a name → activity map. A leaf supplies an animation and may use
 `motion` or `action` sugar. A composite supplies `layers`, which run alongside
@@ -3316,7 +3683,6 @@ defineEntity({
 | `patrol` | `{ points, mode }` (optional) | Anchor-relative XZ route for `motion: "patrol"`. Required when an activity uses `"patrol"`. |
 | `attacks` | `Attack[]` (optional) | Attack handles from `defineAttack`. Omitted, the behavior has the attacks its actions, marks and rows reference; present, the list is exhaustive: a row to an unlisted attack is dropped with a log, and an action or mark naming one fails load. Each attack's declaration is either inline contact stats or a weapon reference. |
 | `engagementRadius` | `number` (optional) | Graph-wide combat-slot radius for non-attack activities. |
-| `spacingRadius` | `number` (optional) | How far the enemy's head and chest reach from its centre, in metres. Finite and `> 0`. Omitted, the navigation agent's radius applies. See [Keeping players out of a model](#keeping-players-out-of-a-model). |
 | `moveSpeed` | `number` | Locomotion speed in metres/sec for behavior graph movement, seeding the navigation agent. Finite and `> 0`. |
 | `tacticalRange` | `number` (optional) | Metres, default `100`; finite and `> 0`. An engaged enemy whose target is farther than this (horizontal distance) routes toward it under `chaseTarget`, `strafe` and `reposition` instead of claiming a combat slot, and claims slots again once the target is 10 m inside. A value below the archetype's largest attack standoff plus 10 m is raised to that, with a warning at load and on each reload. |
 | `awareness` | `{ fillMs?, drainMs? }` (optional) | How fast the enemy notices each candidate when it has no target. Awareness fills over `fillMs` (default `1000`) while it sees a candidate that passes its candidacy, drains over `drainMs` (default `2000`) otherwise, and full awareness targets that candidate. Each finite and `≥ 0`; `0` acts as one check. Checked at the enemy's decide rate, about every 67 ms in view, so shorter differences are not distinguishable. See [Noticing and tick rates](#noticing-and-tick-rates). |
@@ -3327,7 +3693,8 @@ defineEntity({
 Players and living enemies keep a short distance from each other, and so do
 teammates, so a player's camera never ends up inside a model. How much room a
 character needs depends on its own size, so each one can say so with
-`spacingRadius`: how far its head and chest reach from its centre, in metres.
+`movement.spacingRadius`: how far its head and chest reach from its centre, in
+metres, finite and above `0`.
 
 The distance runs centre to centre on the ground: `0.3` m past that reach, and
 never so close that the two capsules overlap. Without `spacingRadius` the reach
@@ -3339,11 +3706,13 @@ because the camera is almost touching it.
 
 ```ts
 // An enemy whose face runs 0.8 m ahead of its centre.
-behavior: { spacingRadius: 0.8, /* ... */ }
+behavior: bruteGraph,
+movement: { spacingRadius: 0.8 }
 
 // A player model that leans into its run.
 movement: {
-  capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5, spacingRadius: 0.45 },
+  capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5 },
+  spacingRadius: 0.45,
   // ...
 }
 ```
@@ -3365,8 +3734,7 @@ little too much is better than too little.
   reload changes it.
 - **It changes nothing else.** Hitboxes, wall collision, navigation and the
   space between enemies stay as they are. A value below the capsule's radius has
-  no effect. A live enemy keeps the value it spawned
-  with; a live player takes a new one when the script reloads.
+  no effect.
 
 ### `candidate.*` inputs
 
@@ -3395,9 +3763,10 @@ An activity is either a leaf or a composite:
 | `action` | `{ attack: Attack, at?: string }` (leaf sugar) | A one-entry `offense` selector (with `at` there is no selector equivalent; selector rows reject `at`). In a nested graph, it fires at most once on the first tick in its active firing leaf for which the applicable gates are open. With `at`, it fires at a clip event instead; see [Firing at a clip event](#firing-at-a-clip-event). |
 | `layers` | `{ move?, offense?, ... }` | Composite-only layers. A selector row has `when` plus `motion` or `action`; a nested layer is another envelope. A `move` selector must end with a bare motion fallback. |
 | `onEnter` | `string` (optional) | Named event fired on every activity entry, including initial descent, transition entry, and graph reseat. |
-| `facing` | `"target"` \| `"travel"` (optional) | Which way the enemy faces while this activity is active, including the motion its own `move` layer picks. Omitted, the motion's default applies. |
+| `facing` | `"target"` \| `"travel"` (optional) | Which way the enemy faces while this activity is active, including the motion its own `move` layer picks. Omitted, the motion's default applies; in a staggered activity it is `"travel"`. |
+| `staggered` | `boolean` (optional) | `true` staggers the enemy while this activity, or anything inside it, is active: it attacks nothing and ignores a script's animation switch. Default `false`. See [Staggered activities](#staggered-activities). |
 | `reposition` | `{ arc?, minTravel? }` (optional) | Bounds for this activity's own `"reposition"` motion; see below. Only valid when `motion` is `"reposition"`. |
-| `attackTurn` | `Attack` (optional) | Marks the activity for one of the behavior's attacks. While any activity marked for that attack is active, the enemy holds one attack turn for it, so a chain of hand-written activities holds a single turn. An `action` with `at` marks its activity for its attack without this field, and a stance's strike marks itself. Checked at load: a mark for an attack an explicit `attacks` list leaves out, a mark inside a mark for another attack rejects, and so does an action under a mark that fires another attack. |
+| `attackTurn` | `Attack` (optional) | Marks the activity for one of the behavior's attacks. While any activity marked for that attack is active, the enemy holds one attack turn for it (never while [staggered](#staggered-activities)), so a chain of hand-written activities holds a single turn. An `action` with `at` marks its activity for its attack without this field, and a stance's strike marks itself. Checked at load: a mark for an attack an explicit `attacks` list leaves out, a mark inside a mark for another attack rejects, and so does an action under a mark that fires another attack. |
 | `sound` | `string` (optional) | Sound key played at the enemy when a leaf activity is entered. |
 | `speed` | `number` (optional) | Multiplier on the archetype's `moveSpeed` while this is the innermost active activity that sets one. An inner activity's `speed` overrides an outer one's; one without inherits it. Omitted everywhere, it is `1`. Scales only the enemy's own steered travel, never knockback. A steering activity's walk cycle follows the faster pace against its state's `travelSpeed`. Finite and `> 0`. |
 
@@ -3498,7 +3867,7 @@ an action or no action. A nested offense graph has its own active activity path.
 
 | `motion` | At runtime |
 |----------|-----------|
-| `"chaseTarget"` | Steer toward the target's assigned combat slot. With no target this degrades to a stand-down (there is nothing to move relative to). |
+| `"chaseTarget"` | Steer toward the target's assigned combat slot, one the enemy can reach by its own [`slopes`](#an-enemys-movement-block) and stand on without slipping. With no target this degrades to a stand-down (there is nothing to move relative to). |
 | `"moveToAnchor"` | Steer toward this brain's spawn-time home anchor, then stand when it arrives. The anchor is host-only brain state; placing the entity authors its home. |
 | `"moveToLastKnown"` | Steer toward the remembered last-known target position, then stand when it arrives. With no remembered position, clear the destination. |
 | `"patrol"` | Steer through the graph-wide anchor-relative route, advancing its persistent cursor in `"loop"` or `"pingPong"` order. |
@@ -3654,8 +4023,8 @@ reads `brain.animationDone`.
   animation state share its clip, so a second activity entered partway through
   meets the moment where the clip already is. Entering a non-looping clip that
   has passed the moment fires nothing; a looping clip fires at its next pass.
-- **Interruptions cancel it.** A knockback launch, or an impact or reaction that
-  switches the enemy to another animation, cancels the moment for that entry.
+- **Interruptions cancel it.** A knockback launch, or a [flinch](#flinches),
+  cancels the moment for that entry.
 - **A weapon attack starts at the moment.** Its later shots keep the weapon's
   own timing.
 - **`at` holds the attack's turn from entry,** as `attackTurn` would, so the
@@ -3687,7 +4056,7 @@ These are the rules you cannot author a graph without.
    a stance generates also wait on the engine: a strike for its turn, a hold
    for its hidden release time, a release for its moment. Every `"*"` and outer
    row, and every row you write to an activity or stance, still runs every
-   tick.
+   tick, except that a [flinch](#flinches) holds back rows into an attack.
 5. **The aggro gate skips evaluation.** When disarmed, it forces root `initial`
    and clears steering. Re-arming resumes ordinary evaluation.
 
@@ -3731,30 +4100,32 @@ exception is `brain.targetDistance`, which keeps its `1e9` sentinel.
 | `brain.targetDied` | `@brain.targetDied` | `boolean` | Whether the selected target's death sweep latch has fired; `false` with no target or no health component. Meaningful only when `hasTarget` is true. |
 | `brain.distanceFromAnchor` | `@brain.distanceFromAnchor` | `number` | XZ distance in metres from this brain's spawn-time home anchor. Always meaningful, including with no selected target. Use it for an authored leash or retreat; it is not an engine leash field. |
 | `brain.targetHostile` | `@brain.targetHostile` | `boolean` | Whether the selected target is hostile; `false` with no target. Use this durable authored fact to stand down a retained target that turns friendly. |
-| `brain.targetReachable` | `@brain.targetReachable` | `boolean` | Cached verdict from the gated, ground-aware route query (`nav::find_path_from`) for the selected target; `false` with no target or on maps without a navmesh. It reports the pathfinder's current ability, not ground-truth reachability: freestanding-wall wraparounds have a known false-negative limitation. It reads door state: `false` while a door docked at a waypoint cuts the only route, `true` again once the door leaves. See [Doors and `targetReachable`](#doors-and-targetreachable). |
+| `brain.targetReachable` | `@brain.targetReachable` | `boolean` | Cached verdict from the gated, ground-aware route query (`nav::find_path_from`) for the selected target; `false` with no target or on maps without a navmesh. The route is by this enemy's own [`slopes`](#an-enemys-movement-block), so two enemies can read different answers for one target. It answers for walking the navmesh, so it says nothing of a shot, a jump or a fall that would reach the target. It reads door state: `false` while a door docked at a waypoint cuts the only route, `true` again once the door leaves. See [Doors and `targetReachable`](#doors-and-targetreachable). |
 | `brain.attacksFiredInActivity` | `@brain.attacksFiredInActivity` | `number` | Successful action fires since the activity whose rows are being evaluated was entered. Scope-relative. A fire becomes visible to guards on the next tick. |
-| `brain.attacksHeldInActivity` | `@brain.attacksHeldInActivity` | `number` | Attacks held since the activity whose rows are being evaluated was entered, for either of two reasons: something blocks the gun's near path, or, at any distance and for a contact strike too, the sightline crosses a surface that passes sight and stops shots, such as glass. It counts a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Scope-relative; visible to guards on the next tick. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only. |
+| `brain.attacksHeldInActivity` | `@brain.attacksHeldInActivity` | `number` | Attacks held since the activity whose rows are being evaluated was entered, for either of two reasons: something blocks the gun's near path, or, at any distance and for a contact strike too, the sightline crosses a surface that passes sight and stops shots, such as glass. It counts a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Scope-relative; visible to guards on the next tick. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is [not aiming](#when-an-enemy-is-not-aiming), and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only. |
 | `brain.timeSinceDamageMs` | `@brain.timeSinceDamageMs` | `number` | Milliseconds since this enemy last took damage. A never-hit brain reads the `1e9` no-memory sentinel; a landed hit resets it to `0`, then later AI ticks age it back to that sentinel. |
 | `brain.timeSinceTargetVisible` | `@brain.timeSinceTargetVisible` | `number` | Milliseconds since the selected target was last visible. A never-seen brain reads the `1e9` no-memory sentinel; a visible target resets it to `0`, then later AI ticks age it back to that sentinel. |
 | `brain.distanceToLastKnown` | `@brain.distanceToLastKnown` | `number` | XZ distance in metres to the remembered last-known target position, or the `1e9` no-memory sentinel. A bare `gt`/`ge` is true with no memory, so pair an investigate-distance guard with recent sight, or with both recent damage and `damageSourceKnown`. |
 | `brain.damageBearing` | `@brain.damageBearing` | `number` | Signed XZ yaw in radians from this enemy's visual `+Z` forward toward the attacker that landed its most recent damage. `0` is ahead and the two sides have opposite signs. Meaningful only when damage is recent **and** `damageSourceKnown` is true. |
 | `brain.damageSourceKnown` | `@brain.damageSourceKnown` | `boolean` | Whether the most recent damaging hit supplied an attacker world position. Pair it with damage recency before treating shared last-known-position memory or bearing as belonging to that hit. |
 | `brain.hasAttackTurn` | `@brain.hasAttackTurn` | `boolean` | Whether the enemy holds an attack turn for any attack, as of the previous tick: it reads `true` from the tick after the grant. See [Attack turn reads](#attack-turn-reads) for `attackTurnHeld` and `attackTurnFree`. |
-| `brain.animationDone` | `@brain.animationDone` | `boolean` | Whether the animation the active activities play has played through: `true` from the tick after a non-looping clip reaches its end, so an event on the clip's last tick fires first. Always `false` on a looping animation, and `true` when the animation's clip did not load. It is one value for the whole enemy: parent and nested rows read the same answer, unlike `timeInActivityMs`. |
+| `brain.animationDone` | `@brain.animationDone` | `boolean` | Whether the animation the active activities play has played through: `true` from the tick after a non-looping clip reaches its end, so an event on the clip's last tick fires first. Always `false` on a looping animation, and `true` when the animation's clip did not load. A [flinch](#flinches) starts the clip over: it reads `false` until the clip has played through once more. It is one value for the whole enemy: parent and nested rows read the same answer, unlike `timeInActivityMs`. |
 | `brain.activityRoll` | `@brain.activityRoll` | `number` | A roll, uniform in [0, 1), drawn when the activity whose rows are being evaluated was entered and fixed until it is left. Scope-relative like `timeInActivityMs`: each level, and its selectors, read their own roll, and every row at one level reads the same value: rows guarded `brain.activityRoll.lt(0.3)`, then `.lt(0.6)`, then nothing split one draw three ways. A stance's pose keeps one roll from rest to hold. Only the host draws it, from a seed per placement, so a replay draws the same rolls. |
 | `brain.damageInActivity` | `@brain.damageInActivity` | `number` | Points drained from this enemy's defense layers and health since the activity whose rows are being evaluated was entered, from every damage source, `applyDamage` included. Scope-relative; resets to `0` on entry. A stance's pose keeps one sum from rest to hold. Suits a short activity: over a long chase it only grows. |
 
 Plus one open namespace: `state("name")` reads the per-entity state field `name`
 as a number (`@state.name`). Impact policies and reactions write these fields;
 guards only read them. A field this entity never had reads `0`. This is the seam
-for authored reactions to drive behavior — an impact policy writes
-`staggered: 1` via its `setState` primitive, which must target `@impact.target`
-(any other target is a load error); an interrupt guarded on
-`runtime.ge(state("staggered"), 1)` picks it up on the next AI tick. Impact
-policies are a separate authoring surface from `components.behavior` — this file
-does not document them. To stagger on damage taken, read
-`brain.damageInActivity` or give a stance a `breakOn` instead; it counts every
-hit, needs no policy and clears itself on entry.
+for a number a script keeps on an enemy, such as an alarm level: an
+[impact policy](#impact-policies) writes it with
+`impact.target.setState("alarm", 1)`, and a row guarded on
+`state("alarm").ge(1)` reads it on the enemy's next decide. Nothing clears a
+field but another write. To move an enemy to another activity for a while,
+apply a marker status and guard the row on `hasStatus(h)` instead: it runs out
+by itself, or a script clears it (see
+[Staggered activities](#staggered-activities)). To answer damage taken, read
+`brain.damageInActivity` or give a stance a `breakOn`; it counts every hit,
+needs no policy and clears itself on entry.
 
 Reading any other name is a load error.
 
@@ -3924,7 +4295,7 @@ overhead = {
 | `animation` | `string` | required | The state the pose holds. A non-looping windup cut with `--trim` holds its last frame. |
 | `sound` | `string` | none | Sound key played at the enemy each time it takes the pose. Moving between the rest and its holds plays nothing more. |
 | `holdMs` | `number` \| `[min, max]` | `[400, 1000]` | How long the pose holds before a strike releases, in milliseconds. Each strike draws its own time in the range. |
-| `breakOn` | `{ damage, to }` | none | Leaves the pose for the sibling activity `to` once `damage` points have landed in it. See [Stagger](#stagger). |
+| `breakOn` | `{ damage, to }` | none | Leaves the pose for the sibling activity `to` once `damage` points have landed in it. See [Breaking a pose](#breaking-a-pose). |
 
 #### Strike fields
 
@@ -3953,7 +4324,7 @@ An attack that begins in a stance adds these to its engine fields:
   The release then lasts until its last pass has played, not just until its
   last moment. One turn and one cooldown cover every pass: a later pass never
   waits on the cooldown an earlier hit started, each hit restarts it, and so
-  it runs from the last. A flinch cancels the passes left. A repeating
+  it runs from the last. A [flinch](#flinches) cancels the passes left. A repeating
   release plays a looping state (`loop: true`), since a client replays each
   pass from the state alone; it cannot use `at: false`, which has no moment
   to strike at each pass, and it needs a `recover` with its own `animation`,
@@ -4025,13 +4396,15 @@ and the hit lands at its moment only within `maxRange`:
 - On takeoff the leap picks a **landing spot**: `standoffDistance` short of
   where the target stands, on the line between them. It does not re-aim
   after that. A target that moves off the spot is missed at the moment, and
-  the leap still ends. A spot over a drop, off the walkable floor, moves to
-  the nearest walkable ground on that line, toward the target first. If the
-  line has none, the leap warns once and stands.
+  the leap still ends. A spot over a drop, off the walkable floor, or on a
+  slope this enemy would not route over, moves to the nearest ground on that
+  line that it would, toward the target first. If the line has none, the leap
+  warns once and stands.
 - It flies there to **land at the moment** (`at`, by default `hit`). Each
   tick it sets its speed from the path left and the time left, so a near and
   a far leap both land on time, and a tick lost to a corner is made up. It
-  follows the level's walkable route to the spot.
+  follows a route to the spot by the enemy's own
+  [`slopes`](#an-enemys-movement-block). With no such route it stands.
 - `release.speed` is its **top speed**, times `moveSpeed`. Omitted, it is
   the nearest enclosing activity's `speed`, else 1×. A spot too far to
   reach by the moment at that speed is not reached, and the strike misses.
@@ -4144,35 +4517,35 @@ A `"*"` or outer row into the pose the enemy is already in is skipped, as a row
 to the current activity always is; the release and recover are outside the
 pose, so such a row leaves them.
 
-#### Stagger
+#### Breaking a pose
 
 `breakOn: { damage, to }` adds a row to the rest and every hold, ahead of
 their other rows, that leaves for the sibling activity `to` once
 `brain.damageInActivity` in the pose reaches `damage`. It wins over a granted
-strike and a due release on the same tick. Damage taken in the flinch does not
-carry into the activity it resumes. The same guard staggers any short
+strike and a due release on the same tick. Damage taken in `to` does not
+carry into the activity it resumes. The same guard breaks any short
 activity, such as an aim:
 `{ to: "flinch", when: brain.damageInActivity.ge(25) }`. Over a long chase the
 sum only grows, so keep it for short activities.
 
-An impact effect that switches the enemy's animation during a release or its
-recover is a flinch. It cancels any hit still pending, a weapon burst's
-remaining shots included. The enemy stops steering and plays the reaction
-clip through, for at most 600 ms of game time counted from the first switch,
-however fast the reaction plays; a later
-flinch never extends it. It then enters its `endingStance`'s rest, playing the
-stance sound, and never replays the strike or enters its recover. `release.ms`
-no longer holds it, and `"*"` and outer rows still leave at once.
+`to` is an ordinary activity you write. It can be a short reaction, or a
+knockdown that declares [`staggered`](#staggered-activities).
+
+A script's animation switch interrupts a release or its recover as a
+[flinch](#flinches). The enemy then enters the `endingStance`'s rest, playing
+the stance sound, and never replays the strike or enters its recover.
+`release.ms` no longer holds it, and `"*"` and outer rows still leave at once,
+except rows into an attack.
 
 #### Whiffs
 
 The queue makes a tell a promise: a strike never starts without its turn and
 never meets its own cooldown. The player can still make it miss. A whiffed
 release still starts its attack's cooldown, as a hit would: the enemy
-committed, so it does not throw the same strike again at once. A flinch is
-the exception: a release a flinch staggers starts no cooldown, even after its
-moment whiffed, while one cancelled by a knockback launch counts as a whiff. A
-release whiffs, firing nothing that entry, when at its moment:
+committed, so it does not throw the same strike again at once. A release cut
+short by a flinch or a staggered activity is the exception: it starts no
+cooldown, even after its moment whiffed. One cancelled by a knockback launch
+counts as a whiff. A release whiffs, firing nothing that entry, when at its moment:
 
 - **the target is out of range,** having stepped back past `maxRange`, or
   never come within it: a strike queued from its `queueRange` that has not
@@ -4239,12 +4612,362 @@ Each of these fails load and names the key path:
 - an activity, a string `to` or an `initial` that names an activity load
   generates, or two stances and attacks whose generated names collide;
 - the engine-only fields `pose`, `queue`, `afterMoment`, `atDefault`,
-  `releaseAfter`, `restExits`, `staggerTo` and `passes`;
+  `releaseAfter`, `restExits`, `flinchTo` and `passes`;
 - the stance option `stance`, which is reserved for crouching enemies and
   rejects until they are supported.
 
 `attackTurnFree` and `attackTurnHeld` given anything but an attack handle
 throw at the call. A row an `attacks` list drops logs one line naming it.
+
+### Flinches
+
+A script can switch a living enemy's animation, with `playAnim` in an impact
+policy or a `setAnimationState` reaction. The switch is a **flinch**: a short
+interruption that always ends by itself.
+
+```typescript
+export const hurt = defineImpactEvent({ tag: "enemy" }, (impact) => [
+  { when: impact.target.healthAfter.gt(0), do: [impact.target.playAnim("pain")] },
+]);
+```
+
+While it flinches, the enemy:
+
+- stands still, and starts no attack and strikes nothing;
+- loses the attack it was in. A hit still pending never lands, and the rest of
+  a burst is canceled, its unfired shots unspent;
+- asks for no attack turn, but keeps one it holds;
+- holds back every row, `"*"` rows included, into an activity it could attack
+  from: one with an attack `action`, one with an attack in an `offense` layer on
+  it or around it, or one marked with an `attackTurn` the enemy is not already
+  under. The row waits until the flinch ends. Every other row you wrote still
+  leaves at once.
+
+It ends when its clip has played through, or 600 ms of game time after the
+first switch, whichever comes first. A later switch changes the clip but never
+moves that limit, so steady fire cannot hold an enemy still. The enemy then
+draws the animation of the activity it is in, from its start, and carries on
+there; a release or
+recover goes to its ending stance's rest instead (see
+[Breaking a pose](#breaking-a-pose)). These also end it:
+
+- entering an activity that draws an animation;
+- death: the clip a script plays on a dead enemy stays drawn.
+
+The 600 ms cannot be changed. For a longer reaction, or one that decides where
+the enemy goes next, write an activity. Naming the state the enemy already
+draws does nothing. A mesh without a `behavior` has no graph to return to, so
+it keeps the state a script sets.
+
+Because the activity's clip starts over, `brain.animationDone` stays false until
+it has played through once more. If your policy flinches on every hit, steady
+fire can hold a row guarded on `animationDone` shut. Give such an enemy a way out
+guarded on `timeInActivityMs` or on its state as well.
+
+A `playAnim` in the same policy as a heal depends on their order; see
+[Impact policies](#impact-policies).
+
+#### When an enemy is not aiming
+
+An enemy fires a weapon only from a pose its behavior drew. It holds its fire:
+
+- during a flinch;
+- while a knockback has it in its airborne clip;
+- on the tick it draws its own animation again after either;
+- after its own switch to an activity's animation failed, until one succeeds.
+  An enemy whose model never loads fires nothing, though its contact strikes
+  still land.
+
+`brain.attacksHeldInActivity` counts none of these. An enemy with no pose at
+all, because its mesh declares no animations or its activity draws none, fires
+from its eye.
+
+### Staggered activities
+
+`staggered: true` on an activity makes the enemy **staggered** while that
+activity, or anything nested in it, is active. Use it for a knockdown, a stun,
+or a pose held until a reveal. The enemy is alive: hits land, drain it and run
+impact policies as usual.
+
+```typescript
+stunned: { animation: "dazed", motion: "hold", staggered: true },
+```
+
+- **Entering ends the attack in progress.** The rest of a burst is canceled,
+  its unfired shots unspent, and the attack turn is freed. A release cut short
+  starts no cooldown unless it had already struck.
+- **It attacks nothing until it leaves.** An attack or `attackTurn` on an
+  activity around this one does nothing meanwhile.
+- **It keeps its target,** seen or not, so it can fight on when it gets up.
+- **It does not turn to its target.** `facing` defaults to `"travel"`, which
+  leaves a body that stands still facing the way it was. A `facing` on an
+  activity around this one is ignored; one on this activity or inside it wins.
+- **`motion` has no such default.** An activity without one takes the motion of
+  the activity around it, so write `motion: "hold"` to keep the enemy in place.
+- **A script's animation switch does nothing to it,** so a hurt clip played on
+  every hit cannot restart its fall or its rise.
+- **Your rows still outrank it.** `"*"` rows and rows of the activities around
+  it are checked as always, and can take the enemy out early.
+
+Any row can enter one. To send an enemy there from a hit or a level script,
+apply a marker [status](#statuses) and guard the row on `hasStatus(h)`. The row
+runs on the enemy's next decide: within about 67 ms, or 2 s for an enemy with no
+target that no player can perceive (see [Noticing and tick rates](#noticing-and-tick-rates)).
+A marker that runs out before then does nothing.
+
+Load rejects, naming the field:
+
+- an attack, a stance or an `attackTurn` anywhere inside a staggered activity;
+- a `staggered` that is not a boolean.
+
+Load warns when no row leads out of a staggered activity, since an enemy in it
+could not fight back until it dies. A row of its own, a row of an activity
+around it, and a `"*"` row beside either all count as ways out. A row back into
+it, or between its own stages, does not. Load does not judge guards, so a
+row that is never true still passes.
+
+#### Holding an enemy in a pose
+
+A script's animation switch lasts 600 ms at most on a living enemy. To hold an
+enemy in a pose until a reveal, give it a staggered activity on a marker with
+no `durationMs`, and clear the marker when the scene is over:
+
+```typescript
+// scripts/statuses.ts — listed in defineMod's `statuses`
+export const posed = defineStatus({ damage: 0, tickMs: 100 }); // until cleared
+
+// in the enemy's behavior
+activities: {
+  // idle, engage, ...
+  pose: { animation: "guard", motion: "hold", staggered: true }, // loops
+},
+transitions: {
+  idle: [
+    { to: "pose", when: hasStatus(posed) },
+    { to: "engage", when: brain.hasTarget },
+  ],
+  pose: [{ to: "idle", when: hasStatus(posed).not() }],
+  // engage, ...
+},
+
+// in the level script; list both in setupLevel's `reactions`
+const strikePose = defineReaction("levelLoad", npcs({ tag: "statue" }).applyStatus(posed));
+const wake = defineReaction("statues.wake", npcs({ tag: "statue" }).clearStatus(posed));
+```
+
+```lua
+local posed = Postretro.defineStatus("posed", { damage = 0, tickMs = 100 })
+local isPosed = Postretro.hasStatus(posed)
+
+-- in the enemy's behavior
+activities = {
+  -- idle, engage, ...
+  pose = { animation = "guard", motion = "hold", staggered = true }, -- loops
+},
+transitions = {
+  idle = {
+    { to = "pose", when = isPosed },
+    { to = "engage", when = brain.hasTarget },
+  },
+  pose = { { to = "idle", when = isPosed["not"](isPosed) } },
+  -- engage, ...
+},
+
+-- in the level script
+local strikePose =
+  Postretro.defineReaction("levelLoad", Postretro.npcs({ tag = "statue" }):applyStatus(posed))
+local wake =
+  Postretro.defineReaction("statues.wake", Postretro.npcs({ tag = "statue" }):clearStatus(posed))
+```
+
+Leave the enemy's aggro gate open (`enabled_on_spawn` true, or left out). An
+enemy whose gate is closed checks no rows, so it ignores the marker and stands
+in its graph's `initial` until the gate opens.
+
+### Recipe: poise and a knockdown
+
+Hits add up to a poise total. At the limit the enemy falls, sits open to free
+hits until a marker runs out, gets up and fights on. The engine has no poise
+meter: the total, the limit and the reset are yours to change.
+
+You need three clips: a fall that ends seated, a seated loop, and a rise that
+starts seated. Declare their states in `components.mesh.animations`, and set
+`loop: false` on the fall and the rise, because `brain.animationDone` never
+holds on a loop:
+
+```typescript
+animations: {
+  // idle, aim, ...
+  knocked_back: { clip: "knocked_back", loop: false, interrupt: "snap" },
+  sit_dazed: { clip: "sit_dazed", loop: true },
+  get_up: { clip: "get_up", loop: false },
+},
+```
+
+Then the marker, the graph and the policy:
+
+```typescript
+import { brain, defineImpactEvent, defineStatus, hasStatus } from "postretro";
+import type { BehaviorActivities, BehaviorTransitions } from "postretro";
+
+const POISE_LIMIT = 60;
+// No damage: its duration is how long the enemy stays down.
+export const broken = defineStatus({ damage: 0, tickMs: 100, durationMs: 2000 });
+
+export const activities: BehaviorActivities = {
+  idle: { animation: "idle", motion: "hold" },
+  engage: { animation: "aim", motion: "hold", action: { attack: blast } }, // your own fight
+  knockdown: {
+    staggered: true,
+    layers: {
+      stages: {
+        initial: "fall",
+        activities: {
+          fall: { animation: "knocked_back", motion: "hold" },
+          sit: { animation: "sit_dazed", motion: "hold" },
+          rise: { animation: "get_up", motion: "hold" },
+        },
+        transitions: {
+          fall: [{ to: "sit", when: brain.animationDone }],
+          sit: [{ to: "rise", when: hasStatus(broken).not() }],
+          rise: [{ to: "fall", when: hasStatus(broken) }], // broken again
+        },
+      },
+    },
+  },
+};
+
+export const transitions: BehaviorTransitions = {
+  "*": [{ to: "knockdown", when: hasStatus(broken) }],
+  idle: [{ to: "engage", when: brain.hasTarget }],
+  engage: [{ to: "idle", when: brain.hasTarget.not() }], // not under "*"
+  knockdown: [{ to: "engage", when: hasStatus(broken).not().and(brain.animationDone) }],
+};
+
+// Matches enemies tagged `champion`.
+export const poise = defineImpactEvent({ tag: "champion" }, (impact) => {
+  const target = impact.target;
+  const standing = target.healthAfter.gt(0).and(target.hasStatus(broken).not());
+  const total = target.state("poise").plus(impact.amount);
+  return [
+    { when: standing.and(total.lt(POISE_LIMIT)), do: [target.setState("poise", total)] },
+    {
+      when: standing.and(total.ge(POISE_LIMIT)),
+      do: [target.setState("poise", 0), target.applyStatus(broken)],
+    },
+  ];
+});
+```
+
+```lua
+local brain, hasStatus = Postretro.brain, Postretro.hasStatus
+
+local POISE_LIMIT = 60
+-- No damage: its duration is how long the enemy stays down.
+local broken = Postretro.defineStatus("broken", { damage = 0, tickMs = 100, durationMs = 2000 })
+local isBroken = hasStatus(broken)
+local notBroken = isBroken["not"](isBroken)
+
+local activities = {
+  idle = { animation = "idle", motion = "hold" },
+  engage = { animation = "aim", motion = "hold", action = { attack = blast } }, -- your own fight
+  knockdown = {
+    staggered = true,
+    layers = {
+      stages = {
+        initial = "fall",
+        activities = {
+          fall = { animation = "knocked_back", motion = "hold" },
+          sit = { animation = "sit_dazed", motion = "hold" },
+          rise = { animation = "get_up", motion = "hold" },
+        },
+        transitions = {
+          fall = { { to = "sit", when = brain.animationDone } },
+          sit = { { to = "rise", when = notBroken } },
+          rise = { { to = "fall", when = isBroken } }, -- broken again
+        },
+      },
+    },
+  },
+}
+
+local transitions = {
+  ["*"] = { { to = "knockdown", when = isBroken } },
+  idle = { { to = "engage", when = brain.hasTarget } },
+  engage = { { to = "idle", when = brain.hasTarget["not"](brain.hasTarget) } }, -- not under "*"
+  knockdown = { { to = "engage", when = notBroken["and"](notBroken, brain.animationDone) } },
+}
+
+-- Matches enemies tagged `champion`.
+local poise = Postretro.defineImpactEvent("poise", { tag = "champion" }, function(impact)
+  local target = impact.target
+  local down = target:hasStatus(broken)
+  local alive = target.healthAfter:gt(0)
+  local standing = alive["and"](alive, down["not"](down))
+  local total = target:state("poise"):plus(impact.amount)
+  return {
+    {
+      when = standing["and"](standing, total:lt(POISE_LIMIT)),
+      ["do"] = { target:setState("poise", total) },
+    },
+    {
+      when = standing["and"](standing, total:ge(POISE_LIMIT)),
+      ["do"] = { target:setState("poise", 0), target:applyStatus(broken) },
+    },
+  }
+end)
+```
+
+To use it:
+
+1. Put `activities` and `transitions` in the enemy's `components.behavior`,
+   beside its `initial` and `moveSpeed`. `blast` stands for an attack of your
+   own; replace `idle` and `engage` with the activities your enemy fights in.
+2. List the marker and the policy in `defineMod`: `statuses: [broken]` and
+   `events: [poise]`.
+3. Give the enemy the tag `champion` in the map: `"_tags" "champion"`. Without
+   it the policy never runs.
+4. Give it well over 60 health, or the hit that breaks it kills it.
+
+What to keep when you change it:
+
+- **`motion: "hold"` in every stage.** A stage without a `motion` takes the one
+  of the activity around it. Under an activity that chases, the enemy would
+  slide across the floor on its back.
+- **Only the marker's row under `"*"`.** `"*"` rows run in every activity, the
+  knockdown included. With `engage`'s exit under `"*"`, an enemy that loses its
+  target while down has two true rows, one to `idle` and one to `knockdown`,
+  and trades between them on every decide until the marker runs out. Key each
+  exit by the activity it leaves.
+- **A marker that outlasts the fall clip.** `brain.animationDone` is one value
+  for the whole enemy, so it holds when the fall ends as well as the rise. The
+  way out of `knockdown` is checked before the stages' own rows. If the marker
+  is already gone when the fall ends, the enemy goes straight back to its fight,
+  with no sit and no rise. Whatever is left of the marker after the fall is the
+  time it sits.
+- **No poise while the marker lasts.** Hits on the falling or seated enemy do
+  not count. Drop `target.hasStatus(broken).not()` and they do, and can keep it
+  down. Hits during the rise count again, so heavy fire can knock it straight
+  back.
+
+A level script pulls the same trigger by applying the marker. No hit is needed:
+
+```typescript
+import { broken } from "./statuses"; // wherever you declared it
+
+const bringDown = defineReaction("boss.bringDown", npcs({ tag: "boss" }).applyStatus(broken));
+```
+
+```lua
+local bringDown =
+  Postretro.defineReaction("boss.bringDown", Postretro.npcs({ tag = "boss" }):applyStatus(broken))
+```
+
+List `bringDown` in `setupLevel`'s `reactions`, and fire `boss.bringDown` as
+any named event, from a trigger's `onEnter` or a `fire` step.
+
+The engine's source repository carries this as a playable enemy in
+`content/dev/scripts/cannon-champion.ts`. It is not part of the SDK bundle.
 
 ### Faction and hostility
 
@@ -4274,7 +4997,8 @@ name the two built-in factions: `@postretro.player` (`playerFaction`), which
 every player pawn carries, and `@postretro.default-enemy`
 (`defaultEnemyFaction`), which a brain without `components.faction` joins. An
 NPC archetype may join the player faction; it is still an NPC. A player descriptor, one with
-`components.movement`, cannot declare `components.faction`. Decay always eases a changed live
+`components.movement` and no `components.behavior`, cannot declare
+`components.faction`. Decay always eases a changed live
 pair toward its immutable authored or compatibility baseline: a row's `decay`
 overrides `factionSentimentDecay`, and an omitted global and row both mean `0`.
 
@@ -4571,10 +5295,8 @@ runtime.select(
 ```
 
 `targetReachable` is available for authored routing, but the shipped reference
-enemy intentionally does not show a `waiting`/barrier-hold state yet. Its result
-inherits the pathfinder's freestanding-wall wraparound false-negative until the
-pursuit repair lands; do not treat it as a ground-truth visibility or geometry
-oracle.
+enemy intentionally does not show a `waiting`/barrier-hold state yet. It
+answers for walking the navmesh; do not treat it as a visibility test.
 
 ### Doors and `targetReachable`
 
@@ -4722,7 +5444,7 @@ methods with brackets, for example `a["and"](a, b)` and `a["not"](a)`.
 Bare `number` and `boolean` literals auto-wrap, exactly as elsewhere in
 `runtime.*`.
 
-### Worked example — a stance that staggers
+### Worked example — a stance that breaks
 
 ```typescript
 import { brain, defineAttack, defineEntity, defineStance } from "postretro";
@@ -4804,9 +5526,9 @@ defineEntity({
 `breakOn.to` names an activity in the stance's own level, so `flinch` sits
 beside `close` in the offense graph. The brute flinches once 30 points land
 while it rests or holds in `raised`, counted across the whole pose. Once the
-slam releases, damage alone no longer breaks it; an impact effect that
-switches its animation still does (see [Stagger](#stagger)). The flinch's own
-damage sum starts at 0, so it resumes cleanly after 400 ms.
+slam releases, damage alone no longer breaks it; a script's animation switch
+still does (see [Flinches](#flinches)). The `flinch` activity's own damage sum
+starts at 0, so the brute resumes cleanly after 400 ms.
 
 `onEnter: "bruteFlinched"` is received the same way any named event is:
 `defineReaction("bruteFlinched", { ... })` subscribes to it (see the
@@ -5302,7 +6024,7 @@ Returned by `getMapEntities("light")`.
 
 #### Example — rolling wave down a hallway
 
-Tag the hallway lights `"hallway_wave"` in TrenchBroom. The data script queries them, sorts along the x axis, and staggers `phase` so the pulse travels.
+Tag the hallway lights `"hallway_wave"` in TrenchBroom. The data script queries them, sorts along the x axis, and offsets each `phase` so the pulse travels.
 
 **TypeScript**
 
@@ -5511,7 +6233,7 @@ A `LightAnimation` describes one looping (or finite) animation cycle. All fields
 | `brightness` | `number[]` | `null` | Brightness multiplier samples. The GPU interpolates via Catmull-Rom over the period. `0` = off, `1` = full intensity. Values above `1` are valid. |
 | `color` | `Vec3[]` | `null` | RGB color samples (`{ x, y, z }`). Accepted on dynamic and animated-baked static lights; the curve recolors their direct and baked-indirect contributions while preserving authored intensity. |
 | `direction` | `Vec3[]` | `null` | Unit-vector direction samples for spot lights. Non-unit samples are silently normalized. Zero-length samples are rejected with `InvalidArgument`. Refused on Area lights. |
-| `phase` | `number` | `null` | Offset into the cycle where this light starts, in `[0, 1)`. Use to stagger lights in a sequence. Values outside `[0, 1)` are normalized automatically. |
+| `phase` | `number` | `null` | Offset into the cycle where this light starts, in `[0, 1)`. Use to offset lights in a sequence. Values outside `[0, 1)` are normalized automatically. |
 | `playCount` | `number` | `null` | Number of complete cycles to play, then stop. `null` loops forever. |
 | `startActive` | `boolean` | `null` (true) | `false` defers the animation until an event activates the entity. Mirrors the FGD `_start_inactive` flag. |
 
@@ -5565,7 +6287,7 @@ export function setupLevel(_ctx: unknown) {
 
 Light handles expose `flicker`, `pulse`, `fade`, `colorShift`, and `sweep`. Each returns a one-step `SequenceStep[]`. List those arrays in an array body or a `sequence`; nested arrays flatten. Generic keyframe utilities (`timeline`, `sequence`, the `Keyframe` type) remain usable when constructing a raw `setLightAnimation` step.
 
-None of the helpers set `phase`. Set it at the call site when staggering multiple lights.
+None of the helpers set `phase`. Set it at the call site to offset several lights.
 
 ### `flicker`
 
@@ -5957,9 +6679,9 @@ matches is a no-op.
 
 `const reward = defineImpactEvent(filter, build)` declares what an in-tick hit means; its binding, `reward`, is its authored ID (see [Names from `const` bindings](#mod-entry-point)). Inside helpers and other expression positions, and in Luau, pass the ID first: `defineImpactEvent("reward", filter, build)`. The authored ID is one portable ASCII segment: 1–64 bytes using only letters, digits, `_`, `.`, or `-`. Do not include `:`: when the event is composed, the engine qualifies it as `<modId>:<authoredId>`. An override must add a `tag`; it can only narrow the base target set.
 
-Every fire evaluates gates and effect operands from one pre-effect snapshot, then applies the selected effects. `healthAfter` is the unfloored result and may be negative even though stored health floors at zero. Unset `target.state(name)` reads `0`. `playAnim(name)` requires that name in the target mesh's declared animation states. `despawn`, `setHealth`, and the NPC target's `setLifeState` accept `{ afterMs }`. Omitting it applies the effect immediately. `{ afterMs: 0 }` still enters the deferred queue.
+Every fire evaluates gates and effect operands from one pre-effect snapshot, then applies the selected effects in the order you wrote them: event by event, group by group, first to last. Order matters where one effect changes what the next one meets. `playAnim` after a `setHealth` that heals a killed enemy plays on a living one; before it, on a dead one. `healthAfter` is the unfloored result and may be negative even though stored health floors at zero. Unset `target.state(name)` reads `0`. `playAnim(name)` requires that name in the target mesh's declared animation states. `despawn`, `setHealth`, and the NPC target's `setLifeState` accept `{ afterMs }`. Omitting it applies the effect immediately. `{ afterMs: 0 }` still enters the deferred queue.
 
-A script reaction that switches a living ranged enemy's animation (`playAnim`, `setAnimationState`) makes the enemy withhold its launched shots until its behavior's own next animation draw, which is an activity entry or a stride or travel-variant change; withheld shots are not counted in `attacksHeldInActivity`. Under a flinch route (`staggerTo`) the stagger plays and the route's entry draws. The cost: in an activity with no flinch route and no own draw due (a planted shooter), the enemy stays silent until its activity changes, and its behavior sees no held shot, so only a timer row leaves.
+On a living enemy, `playAnim` is a short flinch, as a reaction's `setAnimationState` is; on a staggered one it does nothing. See [Flinches](#flinches). On an enemy at health 0 or below, the clip plays and stays drawn, as a death animation should. To hold a living enemy in a pose or a knockdown, apply a marker status instead: see [Staggered activities](#staggered-activities).
 
 `setHealth` clamps its evaluated value to `[0, maxHealth]`. A finite positive stored result re-arms HP death detection and clears pending and live kill credit from the recovered down. A value stored as zero preserves the latch and credit. An NPC with no named states refuses a write that would revive it after its death settles. Health writes leave any named life state in place. Numeric literals must be finite. If IR arithmetic produces a non-finite result, the evaluator converts it to zero before `setHealth` runs.
 
@@ -7266,12 +7988,18 @@ if production outruns a consumer's bounded backlog, older samples may be dropped
 so stale feedback does not replay indefinitely. Ammo always publishes the latest
 authoritative count.
 
-On connected co-op clients, UI reads of `player.reloadProgress`,
-`player.weaponCooldownMs`, `player.heat`, and `player.cell` use display targets
-that ramp smoothly between host samples: reload progress and cell charge rise,
-while cooldown and heat fall. Existing HUD bindings need no changes. The engine
-derives the rate from agreeing host samples and holds after a bounded gap.
-Reload wraps, cancellation, and weapon switches retarget to the host's new sample.
+On connected co-op clients, UI reads of `player.weaponCooldownMs`,
+`player.heat`, and `player.cell` use display targets that ramp smoothly between
+host samples: cell charge rises, while cooldown and heat fall. Existing HUD
+bindings need no changes. The engine derives the rate from agreeing host samples
+and holds after a bounded gap. A weapon switch retargets to the host's new sample.
+
+UI reads of `player.reloadProgress` and `player.reloadActive` there follow the
+reload the host is running, on the same clock, so the meter ends with the
+first-person reload clip or dip. When the player cuts a reload, by a switch or by
+a shot that stops a shell, first person shows the cut at once. The meter runs on
+until the host's news of it arrives, about one round trip later.
+
 Bindings, visibility predicates, and a Bar's state-bound `max` read the same
 target. An authored tween eases toward that target; reduce motion shows it
 directly. Script reads and state-crossing reactions still see host samples.
@@ -8429,7 +9157,9 @@ const hud = Tree(
   window's corner or edge at any aspect ratio, and `center` stays centered.
   Positions and sizes are in layout pixels. Layout scales uniformly to fit a
   1280×720 frame in the window (exactly 1280×720 at 16:9), and a wider or
-  taller window gives the layout extra room on that side. `captureMode`
+  taller window gives the layout extra room on that side. Large text puts its
+  letters on whole screen pixels, so text and a box sized to it can differ in
+  width by up to about 3% between resolutions. `captureMode`
   defaults to `"passthrough"` (a HUD never captures input); `"capture"` routes
   UI input to the tree, suppresses player controls, and freezes lower UI trees.
   `restoreOnReturn` defaults to `true`: when a tree pushed above closes, focus

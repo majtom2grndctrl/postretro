@@ -329,10 +329,19 @@ fn lost_ack_leaves_a_moving_new_entity_no_frozen_snapshot() {
 // from it and no snapshot is frozen.
 #[test]
 fn reordered_baseline_with_a_split_ack_leaves_no_frozen_snapshot() {
-    let (to_server, to_client) = dev_links(0x1720);
+    // Every datagram the join sends moves the link's draws, so which seed
+    // reorders the baseline depends on the payload's size.
+    let (seed, (to_server, to_client)) = (0x1720..0x1780)
+        .step_by(2)
+        .map(|seed| (seed, dev_links(seed)))
+        .find(|&(_, (to_server, to_client))| {
+            let run = new_entity_run(to_server, to_client, false);
+            run.baseline_overtaken && run.ack_arrived
+        })
+        .expect("some seed delivers the baseline snapshot after a newer one");
     let (clean, lost) = lost_ack_cost(to_server, to_client);
     eprintln!(
-        "[lost ack, dev profile 0x1720] first Delta at sequence {} clean, {} lost; \
+        "[lost ack, dev profile {seed:#x}] first Delta at sequence {} clean, {} lost; \
          frozen snapshots {} clean, {} lost; FullBaselines {} clean, {} lost",
         clean.first_delta_sequence,
         lost.first_delta_sequence,
@@ -895,13 +904,10 @@ const JOIN_SEED: u64 = 0x1650;
 fn inventory_composed_frame(
     to_server: LinkConfig,
     to_client: LinkConfig,
-    fluids: Option<FluidMovementTable>,
+    setup: impl FnOnce(RelayHarness) -> RelayHarness,
     drop: Option<fn(&LoggedDatagram) -> bool>,
 ) -> (u64, RelayHarness) {
-    let mut h = RelayHarness::new(to_server, to_client).without_player_slide();
-    if let Some(fluids) = fluids {
-        h = h.with_host_fluids(fluids);
-    }
+    let mut h = setup(RelayHarness::new(to_server, to_client).without_player_slide());
     h.log_datagrams = true;
     if let Some(drop) = drop {
         let mut dropped = false;
@@ -926,10 +932,13 @@ fn inventory_composed_frame(
 /// Compose on join with and without the drop, on the same seeds. Returns the
 /// delay the drop caused in µs, after checking the drop was a single loss of
 /// the datagram it targeted.
-fn join_delay(fluids: Option<FluidMovementTable>, drop: fn(&LoggedDatagram) -> bool) -> u64 {
+fn join_delay(
+    setup: impl Fn(RelayHarness) -> RelayHarness,
+    drop: fn(&LoggedDatagram) -> bool,
+) -> u64 {
     let (to_server, to_client) = dev_links(JOIN_SEED);
-    let (clean_frame, clean) = inventory_composed_frame(to_server, to_client, fluids.clone(), None);
-    let (lost_frame, lost) = inventory_composed_frame(to_server, to_client, fluids, Some(drop));
+    let (clean_frame, clean) = inventory_composed_frame(to_server, to_client, &setup, None);
+    let (lost_frame, lost) = inventory_composed_frame(to_server, to_client, &setup, Some(drop));
     let target = lost
         .down_log
         .iter()
@@ -959,13 +968,20 @@ fn join_delay(fluids: Option<FluidMovementTable>, drop: fn(&LoggedDatagram) -> b
     frame_start_us(lost_frame) - frame_start_us(clean_frame)
 }
 
-// A joiner's pawn holds no inventory until the tuning payload installs. The
-// harness payload fits one slice, so "a lost tuning slice" is the lost Control
+// A joiner's pawn holds no inventory until the tuning payload installs. A
+// payload without the optional movement blocks fits one slice, so "a lost tuning slice" is the lost Control
 // datagram carrying it: Control resends it at 100 ms, so composition waits at
 // most that resend plus one transit longer than on the same seed without it.
 #[test]
 fn lost_tuning_datagram_on_join_delays_inventory_by_at_most_one_control_resend_and_transit() {
-    let delay = join_delay(None, carries_whole_tuning);
+    let bare = |h: RelayHarness| {
+        h.with_player_movement(|movement| {
+            movement.dash = None;
+            movement.crouch = None;
+            movement.slide = None;
+        })
+    };
+    let delay = join_delay(bare, carries_whole_tuning);
     eprintln!(
         "[join, one-datagram payload] inventory composed {delay} us later with the tuning \
          datagram lost, bound {} us",
@@ -983,7 +999,10 @@ fn lost_tuning_slice_on_join_delays_inventory_by_at_most_one_control_resend_and_
     fn second_slice(datagram: &LoggedDatagram) -> bool {
         control_slice(datagram).is_some_and(|(_, slice, _)| slice == 1)
     }
-    let delay = join_delay(Some(many_fluids(SLICED_FLUIDS)), second_slice);
+    let delay = join_delay(
+        |h| h.with_host_fluids(many_fluids(SLICED_FLUIDS)),
+        second_slice,
+    );
     eprintln!(
         "[join, sliced payload] inventory composed {delay} us later with one slice lost, \
          bound {} us",

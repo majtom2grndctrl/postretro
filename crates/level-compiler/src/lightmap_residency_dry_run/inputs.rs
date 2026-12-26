@@ -8,7 +8,6 @@ use std::io::BufReader;
 use std::path::Path;
 
 use anyhow::{Context, bail, ensure};
-use glam::Vec3;
 use postretro_level_format::bvh::{BvhLeaf, BvhSection};
 use postretro_level_format::cell_locator::CellLocatorSection;
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
@@ -19,7 +18,7 @@ use postretro_level_format::cluster_directory::{
 };
 use postretro_level_format::geometry::GeometrySection;
 use postretro_level_format::lightmap::{DIRECTION_TEXEL_BYTES, LightmapBlockIndex};
-use postretro_level_format::portals::{PortalRecord, PortalsSection};
+use postretro_level_format::portals::{PortalRecord, PortalsSection, portal_polygon_is_usable};
 use postretro_level_format::shadowmask_atlas::{ShadowmaskBlockIndex, ShadowmaskOwnerBounds};
 use postretro_level_format::teleporters::TeleportersSection;
 use postretro_level_format::{SectionId, read_container, read_section_data};
@@ -234,24 +233,10 @@ fn portal_vertices<'a>(
     portals.vertices.get(start..end)
 }
 
-/// Whether the runtime loader would reject this portal. Must match
-/// `convert_usable_portals` in `crates/level-loader/src/prl_loader/spatial.rs`: a bad
-/// vertex range, fewer than 3 vertices, a non-finite vertex, or zero area.
+/// Whether the runtime loader would reject this portal: a bad vertex range,
+/// or a polygon the shared predicate refuses.
 pub(super) fn loader_rejects_portal(vertices: Option<&[[f32; 3]]>) -> bool {
-    let Some(vertices) = vertices else {
-        return true;
-    };
-    if vertices.len() < 3 || !vertices.iter().flatten().all(|c| c.is_finite()) {
-        return true;
-    }
-    let area = vertices
-        .iter()
-        .zip(vertices.iter().cycle().skip(1))
-        .take(vertices.len())
-        .fold(Vec3::ZERO, |sum, (a, b)| {
-            sum + Vec3::from(*a).cross(Vec3::from(*b))
-        });
-    area.length_squared() <= 1.0e-12
+    !vertices.is_some_and(portal_polygon_is_usable)
 }
 
 /// Recover one padded block-local chart rectangle per face, in the bake's

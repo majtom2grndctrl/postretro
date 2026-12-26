@@ -232,6 +232,7 @@ fn touchable(canonical_name: &str) -> postretro_entities::EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         weapon_speed: None,
@@ -243,6 +244,7 @@ fn touchable(canonical_name: &str) -> postretro_entities::EntityTypeDescriptor {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 

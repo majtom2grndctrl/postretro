@@ -11,6 +11,7 @@ use taffy::{LayoutInput, LayoutOutput};
 use super::super::descriptor::{
     BindSource, FocusNeighbors as DescriptorFocusNeighbors, LocalState, Predicate, Widget,
 };
+use super::super::layout::device_scale;
 use super::ImageSizes;
 use super::draw::{FocusNeighbors, NodeInteraction};
 use super::node_context::{BarExitFadeState, NodeContext, VisibilityState};
@@ -19,13 +20,15 @@ use crate::text::{FaceRequest, FontSystem, measure_run};
 /// The single taffy measure-seam chokepoint: wrap `measure_node` in taffy's
 /// `compute_leaf_layout` so style-driven sizing (explicit sizes, min/max,
 /// padding, border) composes with the content measurement. Every
-/// `compute_layout_with_measure` call site routes through here.
+/// `compute_layout_with_measure` call site routes through here. `scale` is the
+/// device scale the frame draws at: text measures at its device size.
 pub fn layout_leaf(
     inputs: LayoutInput,
     style: &Style,
     node_context: Option<&mut NodeContext>,
     font_system: &mut FontSystem,
     image_sizes: &ImageSizes,
+    scale: f32,
 ) -> LayoutOutput {
     taffy::compute_leaf_layout(
         inputs,
@@ -33,13 +36,36 @@ pub fn layout_leaf(
         // No `calc()` lengths are authored, so nothing to resolve.
         |_, _| 0.0,
         |known_dimensions, _available_space| {
-            measure_node(known_dimensions, node_context, font_system, image_sizes)
+            measure_node(
+                known_dimensions,
+                node_context,
+                font_system,
+                image_sizes,
+                scale,
+            )
         },
     )
 }
 
+/// Whether text laid out for `last_viewport` must be measured again to draw at
+/// `scale`. Snapped text changes its logical width with the scale, while the
+/// logical canvas stays the same at every size of one aspect ratio, so taffy's
+/// cache cannot tell.
+pub(super) fn text_is_stale(last_viewport: Option<[u32; 2]>, scale: f32) -> bool {
+    last_viewport.is_some_and(|last| device_scale(last) != scale)
+}
+
+/// Dirty every text among `nodes`, so the next layout measures it again.
+pub(super) fn mark_text_nodes_dirty(taffy: &mut TaffyTree<NodeContext>, nodes: &[NodeId]) {
+    for &node in nodes {
+        if matches!(taffy.get_node_context(node), Some(NodeContext::Text { .. })) {
+            taffy.mark_dirty(node).expect("node exists in its own tree");
+        }
+    }
+}
+
 /// taffy measure callback: resolve a leaf's intrinsic size from its content.
-/// Text nodes shape their `content` at `font_size` through `font_system` and
+/// Text nodes shape their `content` through `font_system` as it will draw and
 /// report the real shaped-run extent; image nodes report their asset's natural
 /// reference size from `image_sizes` (both content-driven — size from the real
 /// asset/glyphs, not a wire-level number). Every other node has no intrinsic
@@ -50,6 +76,7 @@ fn measure_node(
     node_context: Option<&mut NodeContext>,
     font_system: &mut FontSystem,
     image_sizes: &ImageSizes,
+    scale: f32,
 ) -> Size<f32> {
     match node_context {
         Some(NodeContext::Text {
@@ -74,7 +101,7 @@ fn measure_node(
                 weight: *weight,
                 style: *style,
             };
-            let (width, height) = measure_run(font_system, measured, *font_size, face);
+            let (width, height) = measure_run(font_system, measured, *font_size, face, scale);
             // Honor any axis taffy has already pinned (e.g. an explicit/stretched
             // size); measure only the unconstrained axes.
             Size {

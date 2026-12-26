@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
+use postretro_entities::{LifeStatesDescriptor, NpcBody, NpcLifeStateProfile};
 use postretro_model::clip_events::ClipEvent;
 use postretro_model::skeleton::{AnimationClip, Skeleton};
 
@@ -20,6 +21,30 @@ pub(super) const JAB: &str = "jab";
 pub(super) const JAB_DAMAGE: f32 = 8.0;
 /// The entity class every fixture enemy is materialized from.
 pub(super) const CLASS: &str = "brute";
+
+/// A living state, a downed one and a corpse.
+pub(super) fn life_states() -> LifeStatesDescriptor {
+    let profile = |body| NpcLifeStateProfile {
+        body,
+        ..Default::default()
+    };
+    LifeStatesDescriptor {
+        initial: "living".into(),
+        states: BTreeMap::new(),
+        rejoin: BTreeMap::new(),
+        npc_states: Arc::new(BTreeMap::from([
+            ("living".into(), profile(NpcBody::Living)),
+            ("down".into(), profile(NpcBody::Down)),
+            ("corpse".into(), profile(NpcBody::Corpse)),
+        ])),
+        state_ids: Arc::new(BTreeMap::from([
+            ("living".into(), 0),
+            ("down".into(), 1),
+            ("corpse".into(), 2),
+        ])),
+        table_revision: 1,
+    }
+}
 
 /// One mesh animation state and the clip it plays.
 pub(super) struct ClipSpec {
@@ -111,6 +136,7 @@ pub(super) fn rig(specs: Vec<ClipSpec>) -> (MeshComponent, HitZoneStore, MeshCli
                     .map(|&(name, time)| ClipEvent {
                         name: name.to_string(),
                         time,
+                        end: None,
                     })
                     .collect(),
             });

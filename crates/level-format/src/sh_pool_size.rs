@@ -34,8 +34,10 @@ pub struct ShPoolLimits {
 }
 
 impl ShPoolLimits {
-    /// What the engine requests of every device and refuses to start without.
-    /// No session raises them, so a size worked out from them is exact.
+    /// What the engine requests of every hardware device and refuses to start
+    /// without. No session raises them, so a size worked out from them is
+    /// exact there. A software adapter may grant less storage binding: its
+    /// pools read the granted limit, and may come out smaller.
     pub const ENGINE: Self = Self {
         max_texture_dimension_2d: 8192,
         max_texture_array_layers: RUNTIME_MAX_TEXTURE_ARRAY_LAYERS,

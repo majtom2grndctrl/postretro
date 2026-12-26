@@ -3,8 +3,11 @@
 //!
 //! See: context/lib/testing_guide.md
 
+use std::rc::Rc;
+
 use super::linked::{Links, Place};
 use super::tests::{Bench, json};
+use crate::map::fgd::Definitions;
 use crate::map::output::Output;
 use crate::map::test_maps::{entity, map, parse, plain, worldspawn};
 use crate::map::view::View;
@@ -75,7 +78,7 @@ fn ok(output: &Output) {
     assert_eq!(output.code, 0, "{output:?}");
 }
 
-fn refuses(bench: &Bench, verb: &str, args: &[&str], says: &[&str]) {
+pub(super) fn refuses(bench: &Bench, verb: &str, args: &[&str], says: &[&str]) {
     let before = bench.text();
     let output = bench.run(verb, args);
     assert_eq!(output.code, 1, "{args:?}: {output:?}");
@@ -93,7 +96,7 @@ fn refuses(bench: &Bench, verb: &str, args: &[&str], says: &[&str]) {
 pub(super) fn proves(text: &str) -> bool {
     let document = parse(text);
     let view = View::of(&document);
-    let links = Links::of(&view);
+    let links = Links::of(&view, &Rc::new(Definitions::of(None)), |_| String::new());
     (0..links.links.len()).all(|link| {
         let place = Place {
             link,
@@ -203,7 +206,7 @@ fn linked_relative_set_writes_source_result_and_flags_differing_copies() {
 }
 
 #[test]
-fn linked_set_through_link_term_applies_once_from_first_instance() {
+fn linked_set_through_members_term_applies_once_from_first_instance() {
     let bench = Bench::new(&rooms([
         &[("light", "100")],
         &[("light", "200")],
@@ -211,7 +214,7 @@ fn linked_set_through_link_term_applies_once_from_first_instance() {
     ]));
     let output = bench.run(
         "set",
-        &["--all", "link:room", "class:light", "light*=2", "--json"],
+        &["--all", "members:room", "class:light", "light*=2", "--json"],
     );
     ok(&output);
     assert_eq!(values(&bench.text(), "light", "light"), some(&["200"; 3]));
@@ -254,7 +257,7 @@ fn linked_protected_key_changes_in_selected_instances_only() {
         &[("light", "200"), ("_tb_protected_properties", "light")],
         &[("light", "300"), ("_tb_protected_properties", "light")],
     ]));
-    ok(&bench.run("set", &["--all", "link:room", "class:light", "light*=2"]));
+    ok(&bench.run("set", &["--all", "members:room", "class:light", "light*=2"]));
     assert_eq!(
         values(&bench.text(), "light", "light"),
         some(&["200", "400", "600"])
@@ -272,12 +275,18 @@ fn linked_protected_union_reports_each_instance_and_rounds_each() {
     refuses(
         &bench,
         "set",
-        &["--all", "link:room", "class:light", "_color+=40 40 40"],
+        &["--all", "members:room", "class:light", "_color+=40 40 40"],
         &["light@504,16,8"],
     );
     let output = bench.run(
         "set",
-        &["--all", "link:room", "class:light", "light*=1.5", "--json"],
+        &[
+            "--all",
+            "members:room",
+            "class:light",
+            "light*=1.5",
+            "--json",
+        ],
     );
     ok(&output);
     assert_eq!(
@@ -353,7 +362,7 @@ fn named_group(
 
 #[test]
 fn linked_edit_in_nested_or_unproved_link_refuses_naming_it() {
-    let bench = Bench::new(&nested_links());
+    let bench = Bench::new(&nested_links_with_a_loose_inner());
     refuses(
         &bench,
         "set",
@@ -402,8 +411,9 @@ fn linked_whole_instance_move_and_remove_change_that_instance_only() {
 
 #[test]
 fn linked_whole_instance_and_member_of_another_move_once_each() {
-    // The mirrored instance sits in an unlinked group `hall`, so `group:*`
-    // holds it whole, and every member of the other two.
+    // The mirrored instance sits in an unlinked group `hall`, so
+    // `members:????`, for `hall` and `room` but not the default layer, holds
+    // it whole, and every member of the other two.
     let hall = entity(
         7,
         &[
@@ -419,7 +429,7 @@ fn linked_whole_instance_and_member_of_another_move_once_each() {
         &format!("\"_tb_transformation\" \"{MIRRORED}\"\n\"_tb_group\" \"9\"\n"),
     ) + &hall;
     let bench = Bench::new(&before);
-    let output = bench.run("move", &["--all", "group:*", "0,8,0", "--json"]);
+    let output = bench.run("move", &["--all", "members:????", "0,8,0", "--json"]);
     ok(&output);
     let after = bench.text();
     assert!(proves(&after), "{after}");
@@ -540,7 +550,12 @@ fn light_check_mirrored_protected_key_refuses_naming_instance() {
     refuses(
         &bench,
         "set",
-        &["--all", "link:room", "class:light", "_falloff_range+=-100"],
+        &[
+            "--all",
+            "members:room",
+            "class:light",
+            "_falloff_range+=-100",
+        ],
         &["compiler refuses", "light@504,16,8 (in linked instance"],
     );
 }
@@ -713,7 +728,7 @@ fn linked_removing_every_instance_of_a_link_succeeds() {
 
 #[test]
 fn linked_whole_inner_instance_inside_an_outer_instance_refuses_naming_it() {
-    let bench = Bench::new(&nested_links());
+    let bench = Bench::new(&nested_links_with_a_loose_inner());
     refuses(&bench, "move", &["group#2", "0,0,8"], &["`link:inner`"]);
     refuses(&bench, "remove", &["group#2"], &["`link:inner`"]);
 }
@@ -866,7 +881,7 @@ fn linked_point_only_up_angle_matches_only_up() {
 
 #[test]
 fn linked_plain_group_and_member_of_another_instance_move_once_each() {
-    // Each instance holds its light in a plain group. `group:pick` takes
+    // Each instance holds its light in a plain group. `members:pick` takes
     // the first instance's group (the first instance is `pick`) and the
     // second instance's light (its group is `pick`), whose copy the first
     // group holds.
@@ -908,7 +923,7 @@ fn linked_plain_group_and_member_of_another_instance_move_once_each() {
     ]);
     assert!(proves(&before));
     let bench = Bench::new(&before);
-    ok(&bench.run("move", &["--all", "group:pick", "0,8,0"]));
+    ok(&bench.run("move", &["--all", "members:pick", "0,8,0"]));
     let after = bench.text();
     assert_eq!(
         values(&after, "light", "origin"),
@@ -933,7 +948,7 @@ fn lock_selected_linked_copy_is_tested_once() {
         "set",
         &[
             "--all",
-            "link:room",
+            "members:room",
             "class:light",
             "light=200",
             "--force-lock",
@@ -981,7 +996,7 @@ fn refs_removing_one_whole_linked_instance_passes_and_every_instance_refuses() {
 }
 
 /// `rooms` with the turned and the mirrored instance inside an unlinked
-/// group `hall` (`_tb_id` 9), so `group:hall kind:group` selects those two
+/// group `hall` (`_tb_id` 9), so `members:hall kind:group` selects those two
 /// instances whole and nothing else.
 fn rooms_in_hall() -> String {
     let hall = entity(
@@ -1022,7 +1037,7 @@ fn instance_text(text: &str, id: &str) -> String {
 fn linked_whole_instance_move_and_remove_leave_other_instances_byte_identical() {
     let before = rooms_in_hall();
     assert!(proves(&before));
-    let two = ["--all", "group:hall", "kind:group"];
+    let two = ["--all", "members:hall", "kind:group"];
     let cases: [(&str, Vec<&str>, &[&str]); 4] = [
         ("move", vec!["group#2", "0,0,64"], &["1", "3"]),
         ("remove", vec!["group#2"], &["1", "3"]),

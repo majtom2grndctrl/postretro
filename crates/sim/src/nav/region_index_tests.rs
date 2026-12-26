@@ -47,6 +47,7 @@ fn region(x0: u32, z0: u32, x1: u32, z1: u32, floor: (f32, f32)) -> NavRegion {
         z1,
         floor_y_min: floor.0,
         floor_y_max: floor.1,
+        slope_deg: 0.0,
     }
 }
 

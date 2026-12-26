@@ -13,8 +13,8 @@ use super::{ApplyOutcome, ClientReplication, IgnoredPayload, RegionBinding};
 const MAX_PENDING_UPDATES: usize = 256;
 
 /// One received link state and the host time it describes: the server tick of
-/// the snapshot that carried it, the post-increment tick its end-of-tick state
-/// is stamped with. The presentation side pushes it into the link's history.
+/// the snapshot that carried it, the unit this client's bodies present in. The
+/// presentation side pushes it into the link's history.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GhostLinkUpdate {
     pub server_tick: u32,

@@ -3431,16 +3431,17 @@ mod tests {
     // entity record's rays-pass bit, a wire-45 peer the snapshot's
     // input-playout record, a wire-46 peer the attack-mode selection press, a
     // wire-47 peer the NPC equipment record, a wire-48 peer the friendly-fire
-    // overlay record, a wire-49 peer the space an entity takes up, and a
-    // wire-50 peer the switch declaration's durations.
+    // overlay record, a wire-49 peer the space an entity takes up, a
+    // wire-50 peer the switch declaration's durations, and a wire-51 peer the
+    // weapon action.
     // The admission gate refuses each declaration with a typed cause, logging
-    // the protocol mismatch, and admits a PRLH / 51 one; a PRLG peer predates
+    // the protocol mismatch, and admits a PRLH / 52 one; a PRLG peer predates
     // the selection acknowledgement.
     #[test]
-    fn admission_refuses_prlb_to_prlg_or_wire_32_to_50_and_admits_prlh_51() {
+    fn admission_refuses_prlb_to_prlg_or_wire_32_to_51_and_admits_prlh_52() {
         let current = wire::ProtocolVersion {
             app_protocol_id: 0x_5052_4C48,
-            wire_version: 51,
+            wire_version: 52,
         };
         assert_eq!(protocol_version(), current);
         let cases = [
@@ -3615,6 +3616,13 @@ mod tests {
             (
                 wire::ProtocolVersion {
                     wire_version: 50,
+                    ..current
+                },
+                false,
+            ),
+            (
+                wire::ProtocolVersion {
+                    wire_version: 51,
                     ..current
                 },
                 false,

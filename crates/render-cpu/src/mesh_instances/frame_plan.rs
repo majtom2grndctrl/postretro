@@ -5,7 +5,8 @@ use glam::{Mat4, Vec4};
 
 use postretro_entities::PoseInputs;
 use postretro_model::ModelHandle;
-use postretro_model::sample_params::{CaptureInstruction, MeshSampleParams};
+use postretro_model::fade_store::FadeOwner;
+use postretro_model::sample_params::MeshSampleParams;
 use postretro_render_data::cone_frustum::{Aabb, aabb_intersects_frustum};
 
 use super::input::{MeshPaletteCacheKey, MirrorReach};
@@ -16,16 +17,15 @@ use crate::model_glow::PresentedGlow;
 use super::input::MeshInstanceInput;
 
 /// One instance's resolved placement in the frame plan: its world transform, the
-/// base index of its contiguous palette run in the shared buffer, its phase seed
-/// (carried through so the GPU layer can sample its clip into the run at a
-/// per-instance phase), and its model's conservative LOCAL-space pose envelope.
+/// base index of its contiguous palette run in the shared buffer, whose captured
+/// fades its sample reads, and its model's conservative LOCAL-space pose envelope.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlannedInstance {
     pub transform: Mat4,
     /// Carried unchanged into the renderer's 80-byte skinned instance record.
     pub shadow_bias_scale: f32,
     pub palette_base: u32,
-    pub phase_seed: u32,
+    pub fade_owner: FadeOwner,
     pub palette_cache_key: MeshPaletteCacheKey,
     /// The instance model's conservative LOCAL-space pose envelope, stamped from
     /// the renderer's model cache at plan time. It encloses clip samples,
@@ -38,10 +38,6 @@ pub struct PlannedInstance {
     pub sample: MeshSampleParams,
     /// Carried verbatim from [`MeshInstanceInput::pose_inputs`] for palette sampling.
     pub pose_inputs: Option<PoseInputs>,
-    /// One-time `"smooth"`-interrupt capture instruction for this frame, if any.
-    /// The GPU layer evaluates it into the snapshot store (idempotent by tag)
-    /// before sampling this frame's pose.
-    pub capture: Option<CaptureInstruction>,
     /// Animation time-slicing decision, carried verbatim from the
     /// instance input. `true` → the pass samples this instance's pose AND
     /// refreshes its palette cache; `false` → the pass re-uploads the cached
@@ -117,10 +113,11 @@ impl MeshFramePlan {
 /// The plans sharing this frame's palette and instance SSBOs.
 ///
 /// Budget admission is global across the plans, in this order:
-/// 1. For each of three priorities (forward-visible, dynamic-shadow-only,
-///    promoted-static-only), the world groups, then the viewmodel groups.
-/// 2. Ghosts, after every real main-view group.
-/// 3. World instances only the planar mirror reaches.
+/// 1. The viewmodel groups.
+/// 2. The world groups, by priority: forward-visible, dynamic-shadow-only,
+///    then promoted-static-only.
+/// 3. Ghosts, after every real main-view group.
+/// 4. World instances only the planar mirror reaches.
 ///
 /// An overflow drops in the reverse order: mirror-only world first, then
 /// ghosts, before any real mesh the main view reaches. Dense instance offsets

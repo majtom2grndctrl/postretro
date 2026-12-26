@@ -253,7 +253,6 @@ fn lay_out(rig: &mut Rig, npc: EntityId, state: Option<NpcBody>) {
         },
         move_speed: 1.0,
         ai: Default::default(),
-        knockback: Default::default(),
         attacks: Default::default(),
         candidate_filter: None,
         engagement_radius: None,

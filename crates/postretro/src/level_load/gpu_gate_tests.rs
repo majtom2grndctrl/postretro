@@ -243,7 +243,7 @@ fn app_gpu_tests_honor_require_gpu() {
     assert!(helper.contains("std::env::var(\"POSTRETRO_REQUIRE_GPU\")"));
     // The helper tells a missing adapter by the renderer's own error.
     let init = include_str!("../../../renderer/src/render/renderer_init.rs");
-    assert!(init.contains(".context(\"frame capture requires a GPU adapter\")"));
+    assert!(init.contains("\"frame capture requires a GPU adapter"));
 
     // The gate sees what it forbids, and nothing in comments or strings.
     let fixture = "fn t() {\n    let r = Renderer::new_offscreen(64, 64);\n    // Renderer::new(&w) in a comment\n    let s = \"Renderer::new(&window)\";\n    let held = postretro_renderer::Renderer::new_offscreen_holding_pipeline_build(1, 1);\n    let f = Renderer::new;\n    let c = '\"';\n    let a = instance.request_adapter(&options);\n}\n";

@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use glam::DVec3;
 
-use super::WalkGrid;
 use super::mover_poses::NavPose;
+use super::walk_grid::WalkGrid;
 use crate::map_data::NavParams;
 use crate::mover_pose::PosedBrush;
 
@@ -52,12 +52,12 @@ impl MoverFootprints {
                     for x in x0..x1 {
                         let cell_x = origin.x + f64::from(x) * cell;
                         let cell_z = origin.z + f64::from(z) * cell;
-                        for &floor in grid.heights_at(x, z) {
-                            let floor_y = f64::from(floor);
+                        for span in grid.spans_at(x, z) {
+                            let floor_y = f64::from(span.floor_y);
                             let min = DVec3::new(cell_x, floor_y + step, cell_z);
                             let max = DVec3::new(cell_x + cell, floor_y + height, cell_z + cell);
                             if brush_crosses_box(&brush.posed, min, max) {
-                                footprints.record(x, z, floor, pose_index);
+                                footprints.record(x, z, span.floor_y, pose_index);
                             }
                         }
                     }

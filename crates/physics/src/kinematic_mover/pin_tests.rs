@@ -2639,6 +2639,7 @@ fn clear_point_from(rig: &Rig, rider: EntityId, position: Vec3) -> Option<(Vec3,
         position,
         CollisionCapsule::new(agent.radius, agent.half_height()),
         agent.step_height,
+        agent.slopes.cos_footing(),
         5.0,
     )
 }

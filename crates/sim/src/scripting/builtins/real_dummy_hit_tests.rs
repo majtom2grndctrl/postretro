@@ -11,7 +11,7 @@ use postretro_entities::provenance::DescriptorSpawnPath;
 use postretro_entities::{ContactHit, EntityId, EntityRegistry, Transform};
 use postretro_foundation::{
     ActivationTrigger, AirParams, CapsuleParams, FallParams, GroundParams, PlacementOffset,
-    PlayerMovementComponent, PlayerMovementDescriptor, ResolutionMode, SpeedParams,
+    PlayerMovementComponent, PlayerMovementDescriptor, ResolutionMode, SlopeParams, SpeedParams,
     WeaponActivationDescriptor, WeaponDescriptor, WeaponPlacementDescriptor,
 };
 use postretro_scripting_core::data_descriptors::{EntityTypeDescriptor, HealthDescriptor};
@@ -202,6 +202,7 @@ fn pistol() -> (WeaponComponent, WeaponPlacementDescriptor) {
         viewmodel: None,
         placement: Some(placement.clone()),
         viewmodel_motion: None,
+        clips: None,
         glow: None,
         muzzle_offset: Some([0.0, 0.225, -0.574]),
         resource: None,
@@ -301,12 +302,11 @@ fn player_movement() -> PlayerMovementDescriptor {
     assert!(PLAYER.contains("capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5"));
     PlayerMovementDescriptor {
         sounds: None,
-        knockback: Default::default(),
+        shared: SlopeParams::footing_only(45.0).into(),
         capsule: CapsuleParams {
             radius: 0.2,
             half_height: 0.8,
             eye_height: 0.5,
-            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -316,7 +316,6 @@ fn player_movement() -> PlayerMovementDescriptor {
             },
             accel: 15.0,
             step_height: 0.5,
-            max_slope: 45.0,
             friction: GroundParams::DEFAULT_FRICTION,
             stop_speed: GroundParams::DEFAULT_STOP_SPEED,
         },
@@ -327,6 +326,7 @@ fn player_movement() -> PlayerMovementDescriptor {
             bunny_hop: true,
             jumps: 0,
             jump_velocity: 9.0,
+            climb_jump_cap: 9.0,
             jump_ceiling: 0.0,
         },
         fall: FallParams {

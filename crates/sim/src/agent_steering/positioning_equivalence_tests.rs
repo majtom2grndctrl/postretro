@@ -112,6 +112,8 @@ fn query<'a>(
         agent_pos: enemy.position,
         agent_ground: postretro_foundation::GroundRef::World,
         agent_height: HEIGHT,
+        agent_slopes: crate::nav::default_slopes(),
+        agent_on_unclimbable: false,
         engagement_radius: enemy.standoff,
         target_pos: enemy.target,
         enemy_eye_offset: Vec3::Y * enemy.eye,

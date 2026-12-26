@@ -173,6 +173,7 @@ impl ClientReplication {
                 pose.transform.rotation,
             );
             stats.presented += 1;
+            self.present_enemy_rate_scale(registry, network_id, entity_id, frame_anim_time);
             self.update_remote_enemy_walk_playback_rate(
                 registry,
                 network_id,
@@ -232,7 +233,8 @@ impl ClientReplication {
         stats
     }
 
-    /// Apply held-pose walk playback before time sync can name a render tick.
+    /// Apply held-pose walk playback, and each enemy's rate scale, before time sync
+    /// can name a render tick.
     /// The baseline pose already visible in the registry is frozen until the
     /// estimator initializes, so its displayed XZ speed is zero.
     pub(crate) fn apply_held_remote_enemy_walk_playback_rates(
@@ -249,6 +251,7 @@ impl ClientReplication {
             {
                 continue;
             }
+            self.present_enemy_rate_scale(registry, network_id, entity_id, frame_anim_time);
             self.update_remote_enemy_walk_playback_rate(
                 registry,
                 network_id,

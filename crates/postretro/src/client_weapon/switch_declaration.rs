@@ -40,12 +40,13 @@ impl SwitchDeclaration {
         })
     }
 
+    /// Returns the id the host answers it by, if it went out.
     pub(crate) fn send(
         self,
         endpoint: &mut netcode::NetEndpoint,
         client_tick: u32,
         rollback_last_weapon_slot: Option<usize>,
-    ) {
+    ) -> Option<u32> {
         endpoint.send_client_switch_declaration(
             self.slot,
             client_tick,
@@ -53,6 +54,6 @@ impl SwitchDeclaration {
             rollback_last_weapon_slot,
             self.kind,
             self.durations,
-        );
+        )
     }
 }

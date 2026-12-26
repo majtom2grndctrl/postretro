@@ -28,6 +28,7 @@ export const coopHealthWeaponEntity = defineEntity({ canonicalName: "coop_health
     damage: 8, range: 48, resolution: "hitscan", viewmodel: SMG,
     damageType: ballistic,
     muzzleOffset: [0, 0.274, -0.567],
+    clips: { body: { reload: { state: "rifle_reload" } } },
     primary: { trigger: "press", recoveryMs: 240, steps: [activation.shot()] },
     resource: { kind: "ammo", type: "bullets.coop_fixture", magazine: 9, reserve: 27, reloadMs: 450, reloadStyle: "magazine" },
     sounds: { fire: "weapons/pistol_fire", dryFire: "weapons/dry_fire" },
@@ -67,12 +68,12 @@ export const coopPresentationEntities = [
   defineEntity({ canonicalName: "coop_target_dummy", components: {
     mesh: animatedMesh,
     health: { max: 48, hitbox: { halfExtents: [0.4, 0.9, 0.4], offset: [0, 0.9, 0] } },
+    movement: { spacingRadius: 0.8 },
     behavior: {
       initial: "idle",
       activities: { idle: { animation: "idle", motion: "hold" } },
       transitions: {},
       moveSpeed: 1,
-      spacingRadius: 0.8,
     },
   } }),
   defineEntity({ canonicalName: "coop_invisible_target", components: {

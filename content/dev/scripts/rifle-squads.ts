@@ -34,10 +34,6 @@ if (
 ) {
   throw new Error("limitator must retain its health and mesh for the rifle squads");
 }
-const limitatorBehavior = limitator.behavior;
-if (limitatorBehavior === undefined || limitatorBehavior === null) {
-  throw new Error("limitator must retain its behavior for the rifle squads");
-}
 
 function rifleEnemy(
   canonicalName: string,
@@ -52,7 +48,7 @@ function rifleEnemy(
     components: {
       ...limitator,
       faction,
-      behavior: { ...limitatorBehavior, spacingRadius },
+      movement: { ...limitator.movement, spacingRadius },
       health: {
         ...limitatorHealth,
         // Feet to head, centered on the torso.

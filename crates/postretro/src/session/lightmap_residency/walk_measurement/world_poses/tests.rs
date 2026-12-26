@@ -119,25 +119,36 @@ fn paired_sweep_reports_a_carried_miss_and_fails_a_new_one() {
     assert_eq!(verdict.by_kind[0][0].1, 1, "only ray 9 is new");
 }
 
-#[test]
-fn culled_and_faceless_misses_are_reported_never_failed() {
+/// One pose with one missed ray of `kind`.
+fn sweep_missing(kind: MissKind) -> SweepRecord {
     let mut row = row(pose("a", 1.0), "portal", &[]);
-    for (ray, kind) in [(2, MissKind::Culled), (3, MissKind::Faceless)] {
-        row.fields
-            .push((format!("{}_misses", kind.label()), "1".to_string()));
-        row.misses.push(RayMiss {
-            ray,
-            point: Vec3::ZERO,
-            cell: 1,
-            kind,
-        });
-    }
-    let record = sweep(vec![row]);
+    row.fields
+        .push((format!("{}_misses", kind.label()), "1".to_string()));
+    row.misses.push(RayMiss {
+        ray: 2,
+        point: Vec3::ZERO,
+        cell: 1,
+        kind,
+    });
+    sweep(vec![row])
+}
+
+#[test]
+fn a_miss_across_an_opening_with_no_portal_fails_unless_carried() {
+    let record = sweep_missing(MissKind::Culled);
+    let verdict = ray_sweep::verdict(None, &record);
+    assert!(!verdict.passed());
+    assert_eq!(verdict.by_kind[1], [("a".to_string(), 1, 1)]);
+    assert!(ray_sweep::verdict(Some(&record), &record).passed());
+}
+
+#[test]
+fn a_miss_in_a_faceless_cell_is_reported_never_failed() {
+    let record = sweep_missing(MissKind::Faceless);
     let back = ray_sweep::parse_record(&ray_sweep::format_record(&record)).unwrap();
     assert_eq!(back, record);
     let verdict = ray_sweep::verdict(None, &record);
     assert!(verdict.passed());
-    assert_eq!(verdict.by_kind[1], [("a".to_string(), 1, 1)]);
     assert_eq!(verdict.by_kind[2], [("a".to_string(), 1, 1)]);
 }
 

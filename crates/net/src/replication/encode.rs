@@ -125,6 +125,7 @@ impl ServerReplication {
                 presentation_binding: None,
                 rays_pass: false,
                 takes_up_space: None,
+                weapon_action: None,
                 components: Vec::new(),
             });
         }
@@ -291,6 +292,7 @@ fn entity_record(
     baseline_ref: Option<u32>,
 ) -> RawEntityRecord {
     let authority = MovementAuthority::for_recipient(entity, client_id);
+    let has_active_weapon_archetype = authority.has_active_weapon_archetype;
     RawEntityRecord {
         record_kind: if baseline_ref.is_some() {
             RECORD_KIND_DELTA
@@ -313,7 +315,7 @@ fn entity_record(
         received_required_ticks: 0,
         has_entity_class: authority.has_entity_class,
         entity_class: authority.entity_class,
-        has_active_weapon_archetype: authority.has_active_weapon_archetype,
+        has_active_weapon_archetype,
         active_weapon_archetype: authority.active_weapon_archetype,
         // Rides only a record that carries its class: equipment identity is
         // meaningless without the descriptor class that resolves it.
@@ -328,6 +330,8 @@ fn entity_record(
         components: entity.components.iter().map(raw_from_payload).collect(),
         rays_pass: entity.rays_pass,
         takes_up_space: entity.takes_up_space,
+        // The action belongs to the weapon the record names.
+        weapon_action: entity.weapon_action.filter(|_| has_active_weapon_archetype),
     }
 }
 

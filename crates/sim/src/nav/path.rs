@@ -4,10 +4,11 @@
 
 use std::cmp::Ordering;
 use std::ops::Deref;
+use std::sync::LazyLock;
 
 use glam::Vec3;
 use postretro_entities::components::agent::{CrossingKind, PathCrossing, PlannedRide};
-use postretro_foundation::GroundRef;
+use postretro_foundation::{GroundRef, SlopeParams};
 use postretro_level_format::navmesh::{NavMoverLink, NavPortal};
 
 use crate::collision::SKIN_DISTANCE;
@@ -17,11 +18,14 @@ use super::{NavGate, NavGraph, distance_xz};
 mod clearance;
 #[cfg(test)]
 mod fresh_reference;
+mod rounding;
 mod scratch;
 #[cfg(test)]
 mod scratch_tests;
+mod slope;
 
 pub use scratch::NavScratch;
+pub(in crate::nav) use slope::SlopeRules;
 
 /// A funnelled path: the waypoint positions plus a parallel flag per waypoint.
 ///
@@ -35,6 +39,8 @@ pub struct NavPath {
     /// The gated portals and links the walk crosses, in order, each with the
     /// waypoint it is crossed toward.
     crossings: Vec<PathCrossing>,
+    /// The steepest ground the route climbs, in degrees.
+    steepest_deg: f32,
     /// The ride this path ends in. The route past it is planned after exit.
     ride: Option<PlannedRide>,
 }
@@ -45,8 +51,13 @@ impl NavPath {
             points: vec![start, goal],
             mandatory_waypoints: vec![false, false],
             crossings: Vec::new(),
+            steepest_deg: 0.0,
             ride: None,
         }
+    }
+
+    pub(crate) fn steepest_deg(&self) -> f32 {
+        self.steepest_deg
     }
 
     pub(crate) fn crossings(&self) -> &[PathCrossing] {
@@ -85,12 +96,14 @@ impl Deref for NavPath {
 /// via [`NavGraph::resolve_region_at`], so a capsule legitimately standing
 /// against a wall — inside the conservatively-eroded band and therefore outside
 /// every region — still routes from/to its nearest region instead of failing.
+/// Ground the walker cannot climb counts as off the mesh in the same way
+/// ([`NavGraph::region_to_walk`]), and a route to a goal on it ends beside it.
 /// The emitted terminals normally keep the RAW `start`/`goal` positions; only the
 /// region resolution snaps. This matters for pursuit: chase targets hug corners
 /// and steered agents get pushed wall-ward, and a query that returned `None` for
 /// those positions froze chasing agents in a permanent `blocked` state.
 ///
-/// The one exception: a terminal snapped into the eroded band can land inside a
+/// The other exception: a terminal snapped into the eroded band can land inside a
 /// wide portal endpoint's clearance disk. Such a terminal is projected onto the
 /// disk boundary, so the emitted first/last waypoint becomes a walkable STANDOFF
 /// at the obstacle edge rather than the raw start/goal. The true entity target
@@ -101,8 +114,11 @@ impl Deref for NavPath {
 /// Returns `None` when `start` or `goal` lies farther than the snap tolerance
 /// from every region, when either endpoint is non-finite, or when no corridor
 /// connects their regions. A reachable goal yields a path whose first/last
-/// waypoints are `start`/`goal` (or their disk-boundary standoffs); a goal in the
+/// waypoints are `start`/`goal` (or what stands in for them, above); a goal in the
 /// start region is a trivial two-point `[start, goal]`.
+///
+/// Routes as a body with the default slopes; [`find_path_from`] takes a
+/// character's own.
 pub fn find_path(graph: &NavGraph, start: Vec3, goal: Vec3) -> Option<NavPath> {
     find_path_gated(graph, NavGate::OPEN, start, goal)
 }
@@ -130,22 +146,36 @@ pub fn find_path_gated_in(
         position: start,
         ground: GroundRef::World,
         height: graph.agent.height,
+        slopes: default_slopes(),
+        on_unclimbable: false,
     };
     find_path_from_in(scratch, graph, gate, start, goal)
 }
 
-/// Where a route starts: a position, what the body stands on there, and how
-/// tall it is.
+/// The slopes of a body that authors none.
+pub fn default_slopes() -> &'static SlopeParams {
+    static SLOPES: LazyLock<SlopeParams> = LazyLock::new(SlopeParams::default);
+    &SLOPES
+}
+
+/// Where a route starts and who walks it: a position, what the body stands on
+/// there, how tall it is and what it can climb.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct NavStart {
+pub struct NavStart<'a> {
     pub position: Vec3,
     pub ground: GroundRef,
     /// The body's full standing height; its feet sit half of it below
     /// `position`. Read only on a lift, to find the surface it stands on.
     pub height: f32,
+    /// The route crosses only ground these can climb, and weighs a slow climb
+    /// by the time it takes.
+    pub slopes: &'a SlopeParams,
+    /// The body stands on a face `slopes` gain nothing up, so its route comes
+    /// down off it first.
+    pub on_unclimbable: bool,
 }
 
-impl NavStart {
+impl NavStart<'_> {
     /// The region a route from here searches out of, resolved as
     /// [`find_path_from`] resolves it. `None` off the mesh, and for a body on a
     /// lift it can ride: its search leaves through the lift's links, so the
@@ -179,7 +209,7 @@ enum SearchStart {
 pub fn find_path_from(
     graph: &NavGraph,
     gate: NavGate<'_>,
-    from: NavStart,
+    from: NavStart<'_>,
     goal: Vec3,
 ) -> Option<NavPath> {
     find_path_from_in(&mut NavScratch::new(), graph, gate, from, goal)
@@ -191,18 +221,18 @@ pub fn find_path_from_in(
     scratch: &mut NavScratch,
     graph: &NavGraph,
     gate: NavGate<'_>,
-    from: NavStart,
+    from: NavStart<'_>,
     goal: Vec3,
 ) -> Option<NavPath> {
-    route(graph, gate, from, goal, |search_start, goal_region| {
+    route(graph, gate, from, goal, |search_start, goal, region| {
         astar_corridor(
             scratch,
-            graph,
+            SlopeRules::new(graph, from.slopes),
             gate,
             from.position,
             goal,
             search_start,
-            goal_region,
+            region,
         )
     })
 }
@@ -213,21 +243,29 @@ pub fn find_path_from_in(
 pub(crate) fn find_path_from_fresh(
     graph: &NavGraph,
     gate: NavGate<'_>,
-    from: NavStart,
+    from: NavStart<'_>,
     goal: Vec3,
 ) -> Option<NavPath> {
-    route(graph, gate, from, goal, |search_start, goal_region| {
-        fresh_reference::astar_corridor(graph, gate, from.position, goal, search_start, goal_region)
+    route(graph, gate, from, goal, |search_start, goal, region| {
+        fresh_reference::astar_corridor(
+            SlopeRules::new(graph, from.slopes),
+            gate,
+            from.position,
+            goal,
+            search_start,
+            region,
+        )
     })
 }
 
-/// Endpoint resolution, search, then funnel; `corridor` runs the search.
+/// Endpoint resolution, search, then funnel; `corridor` runs the search to the
+/// point and region it is given.
 fn route(
     graph: &NavGraph,
     gate: NavGate<'_>,
-    from: NavStart,
+    from: NavStart<'_>,
     goal: Vec3,
-    corridor: impl FnOnce(SearchStart, usize) -> Option<Vec<CorridorHop>>,
+    corridor: impl FnOnce(SearchStart, Vec3, usize) -> Option<Vec<CorridorHop>>,
 ) -> Option<NavPath> {
     let start = from.position;
     // Finiteness guard: a NaN/inf endpoint makes every funnel area comparison
@@ -242,16 +280,29 @@ fn route(
         return None;
     }
 
-    let goal_region = graph.resolve_region_at(goal)?;
+    let (goal_region, goal) = graph.end_of_route(from.slopes, goal)?;
     let search_start = search_start(graph, gate, from)?;
     if let SearchStart::Region(start_region) = search_start
         && start_region == goal_region
     {
-        // Same region: no portal to cross, the straight segment is the path.
+        // Same region: no portal to cross, the straight segment is the path. A
+        // region is one level, so it climbs nothing even on refused ground.
         return Some(NavPath::direct(start, goal));
     }
+    let rules = SlopeRules::new(graph, from.slopes);
+    // A search for somewhere it cannot get visits everywhere it can, so ask
+    // first. Off a mover there is no start region to ask about, but refused
+    // ground is only ever left, so no search would find a way in.
+    let reachable = match search_start {
+        SearchStart::Region(start) => graph.may_connect(from.slopes, start, goal_region),
+        SearchStart::Mover { .. } => !rules.refuses(goal_region),
+    };
+    if !reachable {
+        return None;
+    }
 
-    let corridor = corridor(search_start, goal_region)?;
+    let corridor = corridor(search_start, goal, goal_region)?;
+    let steepest_deg = steepest_climbed(rules, &corridor);
     let route = walked_route(graph, &corridor, start);
     let goal = route.ride.map_or(goal, |ride| ride.board_point);
     let ride = route.ride;
@@ -259,6 +310,7 @@ fn route(
     if portals.is_empty() {
         let mut path = NavPath::direct(start, goal);
         path.ride = ride;
+        path.steepest_deg = steepest_deg;
         return Some(path);
     }
     // The start/goal guard above does not cover the corridor's own geometry: a
@@ -282,7 +334,10 @@ fn route(
     let gates = inset_portals(portals, corner_clearance_radius)?;
     let pulled_path = funnel(start, goal, &gates);
     let mut path =
-        clearance::ensure_endpoint_clearance(&pulled_path, &gates, corner_clearance_radius)?;
+        clearance::ensure_endpoint_clearance(&pulled_path, &gates, corner_clearance_radius)
+            .or_else(|| {
+                rounding::round_corners(graph, start, goal, portals, corner_clearance_radius)
+            })?;
     path.crossings = locate_crossings(
         &path.points,
         &route.edges,
@@ -290,13 +345,14 @@ fn route(
         corner_clearance_radius,
     );
     path.ride = ride;
+    path.steepest_deg = steepest_deg;
     Some(path)
 }
 
 /// The search start for a body: its lift's links, or the region under it. A
 /// mover that never rests at its stops is plain ground here, as for
 /// [`NavGraph::between_docks`], which reads the same [`NavGraph::route_mover`].
-fn search_start(graph: &NavGraph, gate: NavGate<'_>, from: NavStart) -> Option<SearchStart> {
+fn search_start(graph: &NavGraph, gate: NavGate<'_>, from: NavStart<'_>) -> Option<SearchStart> {
     if let Some(mover_id) = graph.route_mover(gate, from.ground) {
         // Mid-travel there is nothing to plan from: the ride ends at a dock.
         let dock = gate.docked_waypoint(mover_id)?;
@@ -306,9 +362,30 @@ fn search_start(graph: &NavGraph, gate: NavGate<'_>, from: NavStart) -> Option<S
             foot: from.position.y - from.height * 0.5 - SKIN_DISTANCE,
         });
     }
-    graph
-        .resolve_region_at(from.position)
-        .map(SearchStart::Region)
+    graph.region_stood_on(from).map(SearchStart::Region)
+}
+
+/// The steepest region `corridor` crosses, leaving out refused ground it only
+/// comes down off at the start.
+fn steepest_climbed(rules: SlopeRules<'_>, corridor: &[CorridorHop]) -> f32 {
+    let graph = rules.graph;
+    corridor
+        .iter()
+        .filter_map(|hop| match *hop {
+            CorridorHop::Portal {
+                portal_index,
+                from_region,
+            } => {
+                let portal = &graph.portals()[portal_index];
+                let (a, b) = (portal.region_a as usize, portal.region_b as usize);
+                Some(if a == from_region { b } else { a })
+            }
+            CorridorHop::Exit { link, .. } => Some(graph.links()[link].region as usize),
+            CorridorHop::Board { .. } => None,
+        })
+        .filter(|&region| !rules.refuses(region))
+        .map(|region| graph.regions()[region].cell.slope_deg)
+        .fold(0.0, f32::max)
 }
 
 /// Standing cost of a ride, in metres of walking: a lift is the long way round
@@ -584,17 +661,18 @@ impl Ord for Frontier {
 /// center and mis-picked. Returns the ordered corridor of hops, each naming the
 /// exact portal and the region it was left through (so a region pair joined by
 /// two distinct portals resolves to the one A* costed). `None` when
-/// disconnected.
+/// disconnected, and where `rules` refuse every way through.
 fn astar_corridor(
     scratch: &mut NavScratch,
-    graph: &NavGraph,
+    rules: SlopeRules<'_>,
     gate: NavGate<'_>,
     start: Vec3,
     goal: Vec3,
     search_start: SearchStart,
     goal_region: usize,
 ) -> Option<Vec<CorridorHop>> {
-    let end_node = astar_search(scratch, graph, gate, start, goal, search_start, goal_region)?;
+    let graph = rules.graph;
+    let end_node = astar_search(scratch, rules, gate, start, goal, search_start, goal_region)?;
     let link_base = graph.portals().len() * 2;
     let portals = graph.portals();
     let from_region = |node: usize| -> usize {
@@ -614,13 +692,14 @@ fn astar_corridor(
 /// nothing.
 fn astar_search(
     scratch: &mut NavScratch,
-    graph: &NavGraph,
+    rules: SlopeRules<'_>,
     gate: NavGate<'_>,
     start: Vec3,
     goal: Vec3,
     search_start: SearchStart,
     goal_region: usize,
 ) -> Option<usize> {
+    let graph = rules.graph;
     let portals = graph.portals();
     let links = graph.links();
     // Node ids: `2 * portal + dir`, then per link `board` and `exit`.
@@ -635,6 +714,13 @@ fn astar_search(
             portal_midpoint(&portals[node / 2])
         } else {
             link_mid(link_of(node))
+        }
+    };
+    let height = |node: usize| {
+        if node < link_base {
+            rules.portal_height(node / 2)
+        } else {
+            rules.floor(links[link_of(node)].region as usize)
         }
     };
     // The region a node arrives in; a boarding node arrives on a mover.
@@ -659,6 +745,17 @@ fn astar_search(
             Some(2 * portal_index + 1)
         } else {
             None
+        }
+    };
+    // The least cost left from a crossing: exact once it arrives in the goal's
+    // region, so the first such crossing popped closes the best route.
+    let remaining = |node: usize| {
+        let distance = distance_xz(mid(node), goal);
+        match arrived_region(node) {
+            Some(region) if region == goal_region => {
+                rules.cost(region, || rules.floor(region) - height(node), distance)
+            }
+            _ => distance,
         }
     };
     let surface_tolerance = graph.agent.step_height.max(0.01);
@@ -698,18 +795,25 @@ fn astar_search(
                 let Some(node) = directed_leaving(portal_index, start_region) else {
                     continue;
                 };
-                let g = distance_xz(start, mid(node));
+                if !arrived_region(node).is_some_and(|to| rules.may_enter(start_region, to)) {
+                    continue;
+                }
+                let rise = || height(node) - rules.floor(start_region);
+                let g = rules.cost(start_region, rise, distance_xz(start, mid(node)));
                 if g < scratch.g(node) {
                     scratch.set_g(node, g);
                     scratch.set_came_from(node, None);
                     scratch.open.push(Frontier {
                         node,
-                        f: g + distance_xz(mid(node), goal),
+                        f: g + remaining(node),
                     });
                 }
             }
             for &link in graph.region_links(start_region) {
                 if !gate.docked_at(links[link].mover_id, links[link].waypoint) {
+                    continue;
+                }
+                if !rules.may_board(start_region, links[link].left[1]) {
                     continue;
                 }
                 let node = board_node(link);
@@ -718,7 +822,7 @@ fn astar_search(
                     scratch.set_g(node, g);
                     scratch.open.push(Frontier {
                         node,
-                        f: g + distance_xz(link_mid(link), goal),
+                        f: g + remaining(node),
                     });
                 }
             }
@@ -732,6 +836,9 @@ fn astar_search(
                 let Some((cost, ride)) = leave_mover(link, dock, foot) else {
                     continue;
                 };
+                if rules.refuses(links[link].region as usize) {
+                    continue;
+                }
                 let node = exit_node(link);
                 let g = distance_xz(start, link_mid(link)) + cost;
                 if g < scratch.g(node) {
@@ -739,7 +846,7 @@ fn astar_search(
                     scratch.set_rode_from(link, ride);
                     scratch.open.push(Frontier {
                         node,
-                        f: g + distance_xz(link_mid(link), goal),
+                        f: g + remaining(node),
                     });
                 }
             }
@@ -759,6 +866,9 @@ fn astar_search(
                 let Some((cost, ride)) = leave_mover(next_link, link.waypoint, link.left[1]) else {
                     continue;
                 };
+                if rules.refuses(links[next_link].region as usize) {
+                    continue;
+                }
                 let next = exit_node(next_link);
                 let tentative =
                     scratch.g(node) + distance_xz(mid(node), link_mid(next_link)) + cost;
@@ -768,7 +878,7 @@ fn astar_search(
                     scratch.set_rode_from(next_link, ride);
                     scratch.open.push(Frontier {
                         node: next,
-                        f: tentative + distance_xz(link_mid(next_link), goal),
+                        f: tentative + remaining(next),
                     });
                 }
             }
@@ -788,13 +898,18 @@ fn astar_search(
             let Some(next) = directed_leaving(portal_index, region) else {
                 continue;
             };
-            let tentative = scratch.g(node) + distance_xz(mid(node), mid(next));
+            if !arrived_region(next).is_some_and(|to| rules.may_enter(region, to)) {
+                continue;
+            }
+            let rise = || height(next) - height(node);
+            let tentative =
+                scratch.g(node) + rules.cost(region, rise, distance_xz(mid(node), mid(next)));
             if tentative < scratch.g(next) {
                 scratch.set_g(next, tentative);
                 scratch.set_came_from(next, Some(node));
                 scratch.open.push(Frontier {
                     node: next,
-                    f: tentative + distance_xz(mid(next), goal),
+                    f: tentative + remaining(next),
                 });
             }
         }
@@ -802,14 +917,19 @@ fn astar_search(
             if !gate.docked_at(links[link].mover_id, links[link].waypoint) {
                 continue;
             }
+            if !rules.may_board(region, links[link].left[1]) {
+                continue;
+            }
             let next = board_node(link);
-            let tentative = scratch.g(node) + distance_xz(mid(node), link_mid(link));
+            let rise = || rules.floor(region) - height(node);
+            let tentative =
+                scratch.g(node) + rules.cost(region, rise, distance_xz(mid(node), link_mid(link)));
             if tentative < scratch.g(next) {
                 scratch.set_g(next, tentative);
                 scratch.set_came_from(next, Some(node));
                 scratch.open.push(Frontier {
                     node: next,
-                    f: tentative + distance_xz(link_mid(link), goal),
+                    f: tentative + remaining(next),
                 });
             }
         }
@@ -934,7 +1054,7 @@ fn inset_portals(portals: &[(Vec3, Vec3)], clearance_radius: f32) -> Option<Vec<
         .collect()
 }
 
-fn segment_point_distance_xz(start: Vec3, end: Vec3, point: Vec3) -> f32 {
+pub(super) fn segment_point_distance_xz(start: Vec3, end: Vec3, point: Vec3) -> f32 {
     let segment = Vec3::new(end.x - start.x, 0.0, end.z - start.z);
     let to_point = Vec3::new(point.x - start.x, 0.0, point.z - start.z);
     let length_squared = segment.length_squared();
@@ -1072,6 +1192,7 @@ mod tests {
             z1,
             floor_y_min: 0.0,
             floor_y_max: 0.5,
+            slope_deg: 0.0,
         }
     }
 
@@ -1726,23 +1847,18 @@ mod tests {
 
     #[test]
     fn find_path_routes_bent_twin_portal_chicane_without_dropping_to_none() {
-        // Guards `ensure_endpoint_clearance` against dropping a routable bent
-        // twin-portal chicane to `None`. The funnel's naive chord grazes a raw
-        // endpoint disk; the repair must bevel it clear and still return `Some`
-        // with every segment clearing every wide-portal raw endpoint.
+        // The funnel's naive chord grazes a raw endpoint disk of a bent
+        // twin-portal chicane. The route must bend clear of it, every segment
+        // clearing every wide-portal raw endpoint.
         //
-        // Fixture gap size is load-bearing. The repair offsets bevels along the
-        // portal normal (axis-aligned), so it can only thread a pinch gap that is
-        // comfortably wider than `2 * clearance` — an axis-aligned route exists
-        // there with margin. The two convex corners are set ~0.94 apart against a
-        // 0.64 (`2 * clearance`) minimum, a ~0.30 m safe gap. That is wide enough
-        // for a clean bevel route yet tight enough that the naive chord still cuts
-        // corner_b's disk (~0.077 m of incursion), so the repair genuinely fires
-        // rather than the corridor collapsing to a trivial straight `[start,
-        // goal]`. A gap only marginally above `2 * clearance` (e.g. ~0.05 m) has
-        // no axis-aligned threading — the sole clear route is a segment tilted off
-        // the normal axis, which this repair does not emit — so shrinking the gap
-        // would make the drop a genuine geometric limit, not a regression.
+        // Fixture gap size is load-bearing: this covers the vertex repair
+        // (`ensure_endpoint_clearance`), not the rounding that takes over where
+        // the repair finds no way. The repair offsets bevels along the portal
+        // normal, so it threads only a gap comfortably wider than `2 * clearance`.
+        // The two convex corners stand ~0.94 apart against that 0.64, yet the
+        // naive chord still cuts corner_b's disk (~0.077 m of incursion), so the
+        // repair fires rather than the corridor collapsing to a straight
+        // `[start, goal]`.
         //
         // Regions are integer cells for `region_at`; the portal geometry is float.
         let mut navmesh = section(
@@ -1858,23 +1974,37 @@ mod tests {
         }
     }
 
+    /// The path passes between `a` and `b`, off both by a good part of the room
+    /// there is.
+    pub(super) fn assert_threads_the_throat(path: &NavPath, a: Vec3, b: Vec3) {
+        assert!(path.iter().all(|point| point.is_finite()), "{path:?}");
+        for corner in [a, b] {
+            let off = path
+                .windows(2)
+                .map(|leg| segment_point_distance_xz(leg[0], leg[1], corner))
+                .fold(f32::INFINITY, f32::min);
+            assert!(
+                off >= 0.25 * distance_xz(a, b),
+                "{off} m off {corner}: {path:?}"
+            );
+        }
+    }
+
     #[test]
-    fn find_path_returns_none_for_unthreadable_pinch_gap_limit() {
-        // Characterizes the KNOWN pinch-gap limit (see the twin-portal chicane
-        // test): the endpoint-clearance repair offsets bevels along the portal
-        // normal (axis-aligned), so it cannot thread a pinch narrower than
-        // `2 * clearance`. Here the two convex corners are 0.5 apart — BELOW
-        // `2 * clearance` (0.64) — so their clearance disks OVERLAP and no route
-        // crosses the throat clear (portal 0-1 ends at x=2.7, portal 1-2 starts at
-        // x=2.7, so any crossing passes the overlapping disks). The funnel's tight
-        // route through the throat cannot be repaired clear, so `find_path` bails to
-        // a clean `None` (the repair budget bounds the churn). This is the documented
-        // residual, NOT a bug: a `None` here is expected, and the test guards that it
-        // stays graceful — no panic, no NaN, no emitted path that grazes the disks.
-        // The start is a snapped eroded-band terminal (region_at `None`) that reaches
-        // this limit, so the `None` comes from the repair, not from endpoint resolve.
+    fn a_throat_narrower_than_its_clearances_is_walked_down_the_middle() {
+        // The two convex corners stand 0.5 apart, below `2 * clearance` (0.64), so
+        // their clearance disks overlap and the vertex repair, which moves bevels
+        // along the portal normal, finds no way (portal 0-1 ends at x=2.7, portal
+        // 1-2 starts there). The bake already keeps the mesh a body's radius off
+        // every wall, so the throat is walked with less room to spare, never
+        // refused: the mesh joins its two sides, and reachability says so.
+        // The start is a snapped eroded-band terminal (region_at `None`).
         let mut navmesh = section(
-            vec![region(0, 0, 6, 2), region(0, 2, 6, 3), region(0, 3, 6, 6)],
+            vec![
+                region(0, 0, 60, 20),
+                region(0, 20, 60, 25),
+                region(0, 25, 60, 60),
+            ],
             vec![
                 NavPortal {
                     region_a: 0,
@@ -1890,21 +2020,20 @@ mod tests {
                 },
             ],
         );
+        navmesh.cell_size = 0.1;
         navmesh.agent_radius = 0.3;
         let graph = NavGraph::from_section(&navmesh);
         let clearance = graph.agent.radius + SKIN_DISTANCE;
 
-        // The two convex pinch corners overlap: distance < 2 * clearance, so the
-        // throat between them has no clearance-safe crossing.
         let corner_a = Vec3::new(2.7, 0.0, 2.0);
         let corner_b = Vec3::new(2.7, 0.0, 2.5);
         assert!(
             distance_xz(corner_a, corner_b) < 2.0 * clearance,
-            "fixture must overlap the disks so the throat is genuinely unroutable"
+            "fixture must overlap the disks"
         );
 
         // Start snapped from the eroded band (region_at `None`) just below region 0;
-        // it must still resolve so the `None` is attributable to the pinch repair.
+        // it must still resolve.
         let start = Vec3::new(1.0, 0.0, -0.2);
         let goal = Vec3::new(4.0, 0.0, 4.0);
         assert!(
@@ -1913,10 +2042,8 @@ mod tests {
         );
         assert_eq!(graph.region_at(goal), Some(2), "goal is in region 2");
 
-        assert!(
-            find_path(&graph, start, goal).is_none(),
-            "an unthreadable sub-2*clearance pinch must drop to a clean None"
-        );
+        let path = find_path(&graph, start, goal).expect("the mesh joins the two sides");
+        assert_threads_the_throat(&path, corner_a, corner_b);
     }
 
     const LIFT: u32 = 3;
@@ -1934,6 +2061,7 @@ mod tests {
             z1,
             floor_y_min: low,
             floor_y_max: high,
+            slope_deg: 0.0,
         };
         let mut section = section(
             vec![
@@ -2001,11 +2129,13 @@ mod tests {
     }
 
     /// A body of `height` standing on the lift's deck at its low dock.
-    fn aboard(height: f32) -> NavStart {
+    fn aboard(height: f32) -> NavStart<'static> {
         NavStart {
             position: Vec3::new(12.0, height * 0.5 + SKIN_DISTANCE, 5.0),
             ground: GroundRef::Mover(LIFT),
             height,
+            slopes: default_slopes(),
+            on_unclimbable: false,
         }
     }
 
@@ -2050,13 +2180,11 @@ mod tests {
         );
     }
 
-    // Known failure, outside the E17 mover work: the mover-setpiece riders'
-    // route out of the risen room rounds this corner. The bake's rounded
-    // erosion at a floor hole leaves one-cell strips whose portal endpoints sit
-    // about 0.35 m apart; their clearance disks overlap, each bevel lands inside the
-    // next disk, and the repair spends its budget, so the route reads as none.
+    // Regression: erosion's rounded cut at a floor hole leaves one-cell strips
+    // whose portal endpoints sit about 0.35 m apart. Their clearance disks
+    // overlap, the vertex repair spends its budget there, and the route read as
+    // none.
     #[test]
-    #[ignore = "known failure: clearance repair livelocks on a stepped eroded corner"]
     fn a_route_rounds_a_stepped_eroded_corner() {
         // The regions and portals `mover-setpiece` bakes at the rising-room
         // shaft's corner, re-indexed west to east.
@@ -2067,6 +2195,7 @@ mod tests {
             z1: 127,
             floor_y_min: 0.0,
             floor_y_max: 0.0,
+            slope_deg: 0.0,
         };
         let step = |region_a: u32, x: f32, z: f32| NavPortal {
             region_a,

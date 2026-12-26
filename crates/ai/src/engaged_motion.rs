@@ -174,7 +174,7 @@ pub(super) fn settle(outcome: &mut EnemyOutcome, claim: Option<CombatCandidate>)
 /// Between decides an engaged slot verb walks on to the slot its last decide
 /// claimed: acting runs every tick, only the choice waits for a decide. With
 /// no claim it keeps standing, as `settle` left it. So does one whose motion
-/// this tick is no slot verb, as a flinch's stagger plants it: the memory
+/// this tick is no slot verb, as a flinch plants it: the memory
 /// keeps the verb until the next decide, the stand starts now.
 pub(super) fn walk_on(outcome: &mut EnemyOutcome) {
     let slot_verb = matches!(

@@ -379,7 +379,7 @@ pub(super) fn frame_at(renderer: &mut Renderer, view: View, time: f32) -> Vec<u8
             &[],
             time,
             WHITE,
-            true,
+            FrameScene::World(&Default::default()),
             FirstPersonPass::Omit,
         )
         .frame
@@ -399,7 +399,7 @@ pub(super) fn frame_split_at_upload(
     renderer: &mut Renderer,
     view: View,
     time: f32,
-    scene: FrameScene,
+    scene: FrameScene<'_>,
     between: impl FnOnce(&mut Renderer),
 ) {
     let scope = renderer

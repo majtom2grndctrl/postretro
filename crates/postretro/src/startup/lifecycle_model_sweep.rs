@@ -516,6 +516,7 @@ mod tests {
                     format!("{:?}", b.pose_stack),
                     "{handle}"
                 );
+                assert_eq!(a.action_mask, b.action_mask, "{handle}");
             }
             (a, b) => panic!(
                 "{handle}: entry present in old={} new={}",

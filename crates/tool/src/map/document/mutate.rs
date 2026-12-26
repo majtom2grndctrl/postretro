@@ -4,14 +4,23 @@
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
-use super::{Brush, Document, Entity, Face, Node, NodeId, Part};
+use std::collections::HashMap;
+
+use super::{Block, Body, Brush, Document, Entity, Face, Node, NodeId, Part, Shared};
 use crate::map::style;
 
 /// Keys TrenchBroom writes after an entity's own, from its tree: a new key
 /// goes before them, where its next save would put it.
 const TRAILING_KEYS: &[&str] = &["_tb_group", "_tb_layer", "_tb_protected_properties"];
 
-impl Entity {
+impl Document {
+    /// The first id no node held yet: one at or past it is new since.
+    pub(crate) fn next_id(&self) -> NodeId {
+        NodeId(self.next_id)
+    }
+}
+
+impl Body {
     /// Remove the brushes `remove` names, by index, keeping the order of the
     /// rest. Each removed brush takes its label and lines with it; the text
     /// before it joins whatever follows.
@@ -99,7 +108,7 @@ impl Entity {
     }
 }
 
-impl Entity {
+impl Body {
     /// Set `key` to `value`. An existing key changes in place; a new one goes
     /// after the entity's other keys, before those TrenchBroom writes from
     /// its tree. Returns the old value.
@@ -210,12 +219,14 @@ impl Document {
         let newline = self.newline;
         Brush {
             id: self.fresh_id(),
-            label: None,
-            faces,
             lead: String::new(),
-            open: format!("{{{newline}"),
-            tail: String::new(),
-            close: format!("}}{newline}"),
+            label: None,
+            block: Shared::new(Block {
+                faces,
+                open: format!("{{{newline}"),
+                tail: String::new(),
+                close: format!("}}{newline}"),
+            }),
         }
     }
 
@@ -231,15 +242,17 @@ impl Document {
             .collect();
         Entity {
             id: self.fresh_id(),
-            order: (0..properties.len()).map(Part::Property).collect(),
-            properties,
-            brushes: Vec::new(),
-            property_text,
             lead: String::new(),
             label: None,
-            open: format!("{{{newline}"),
-            tail: String::new(),
-            close: format!("}}{newline}"),
+            body: Shared::new(Body {
+                order: (0..properties.len()).map(Part::Property).collect(),
+                properties,
+                brushes: Vec::new(),
+                property_text,
+                open: format!("{{{newline}"),
+                tail: String::new(),
+                close: format!("}}{newline}"),
+            }),
         }
     }
 
@@ -250,11 +263,13 @@ impl Document {
         copy.id = self.fresh_id();
         copy.lead.clear();
         copy.label = None;
-        copy.brushes = source
-            .brushes
-            .iter()
-            .map(|brush| self.copy_brush(brush))
-            .collect();
+        if !source.brushes.is_empty() {
+            copy.edit().brushes = source
+                .brushes
+                .iter()
+                .map(|brush| self.copy_brush(brush))
+                .collect();
+        }
         copy
     }
 
@@ -277,9 +292,36 @@ impl Document {
         }
         entity
     }
+
+    /// Move the entities `ids`, in that order, to follow entity `after`, or
+    /// to the end for `None`. The text before each stays where it was, as
+    /// when a node is removed.
+    pub(crate) fn move_entities(&mut self, ids: &[NodeId], after: Option<NodeId>) {
+        let places: HashMap<NodeId, usize> =
+            ids.iter().enumerate().map(|(at, &id)| (id, at)).collect();
+        let mut moved: Vec<Option<Entity>> = ids.iter().map(|_| None).collect();
+        let mut kept = Vec::with_capacity(self.entities.len());
+        let mut lead = String::new();
+        for mut entity in std::mem::take(&mut self.entities) {
+            entity.lead.insert_str(0, &std::mem::take(&mut lead));
+            match places.get(&entity.id) {
+                Some(&at) => {
+                    lead = std::mem::take(&mut entity.lead);
+                    moved[at] = Some(entity);
+                }
+                None => kept.push(entity),
+            }
+        }
+        self.trailing.insert_str(0, &lead);
+        let position = after
+            .and_then(|id| kept.iter().position(|entity| entity.id == id))
+            .map_or(kept.len(), |at| at + 1);
+        kept.splice(position..position, moved.into_iter().flatten());
+        self.entities = kept;
+    }
 }
 
-impl Brush {
+impl Block {
     /// Give the brush `faces`. Text before each face line stays where it
     /// was, by position, as the faces under it change; text before a line
     /// the brush no longer has joins the brush's tail.
@@ -308,7 +350,7 @@ impl Face {
     /// changed already prints whole through `style`.
     pub(crate) fn set_texture(&mut self, name: &str) {
         if let Some(text) = &mut self.source.text {
-            match super::texture_span(text) {
+            match super::parse::texture_span(text) {
                 Some(span) => text.replace_range(span, &style::texture_name(name)),
                 // A line the parser read always has its token; reprint
                 // rather than guess.

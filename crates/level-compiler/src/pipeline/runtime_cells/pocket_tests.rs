@@ -40,8 +40,8 @@ const COARSE: &[&str] = &["--lightmap-density", "0.25"];
 
 const BLOCK: ([f64; 3], [f64; 3]) = ([330.0, 272.0, 0.0], [630.0, 512.0, 192.0]);
 
-/// The block pierced along x by a tunnel 8 × 8 u (0.2 × 0.2 m, 0.04 m²,
-/// under the 0.1 m² portal-area cull) at y 380–388, z 40–48.
+/// The block pierced along x by a tunnel 8 × 8 u (0.2 × 0.2 m) at
+/// y 380–388, z 40–48.
 const CRACKED_BLOCK: [([f64; 3], [f64; 3]); 4] = [
     ([330.0, 272.0, 0.0], [630.0, 512.0, 40.0]),
     ([330.0, 272.0, 48.0], [630.0, 512.0, 192.0]),
@@ -172,10 +172,10 @@ fn pockets_a_solid_parts_in_one_tier_leaf_are_separate_cells_with_no_portal_betw
 }
 
 #[test]
-fn a_crack_under_the_portal_area_cull_keeps_its_pockets_one_cell() {
-    // Pockets join through any shared face above clipping dust, so a crack
-    // the cull would drop still joins them, as the tier leaf's one cell did:
-    // the walk sees through it no less than before.
+fn a_narrow_tunnel_keeps_its_pockets_one_cell() {
+    // Pockets join through any shared face above clipping dust, so a tunnel
+    // however narrow joins them: no portal joins two pockets of one tier
+    // leaf, so apart, neither would see the other through it.
     let cells = Cells::of(&lane_pockets(&CRACKED_BLOCK));
     let tier = &cells.tier;
     let (west, east) = (cells.leaf_at(WEST_POCKET), cells.leaf_at(EAST_POCKET));

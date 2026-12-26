@@ -208,7 +208,7 @@ fn life_state_dash_boost_and_crouch_wish_read_the_same_scale() {
 fn life_state_forced_crouch_breaks_vault_without_doubling_protected_velocity() {
     let mut descriptor = crouch_descriptor();
     descriptor.vault = Some(super::super::vault_tests::vault_params(Default::default()));
-    descriptor.knockback.air_drag = 0.0;
+    descriptor.shared.knockback.air_drag = 0.0;
     let mut pawn = vaulting_pawn(&descriptor);
     let knockback = Vec3::new(3.0, 0.0, -2.0);
     let push = Vec3::new(-1.0, 0.0, 4.0);

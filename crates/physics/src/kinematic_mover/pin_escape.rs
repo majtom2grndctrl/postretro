@@ -14,7 +14,7 @@ use super::pin::{OneMoverPose, PinWorld};
 use crate::collision::moving::{
     CombinedCollisionWorld, MoverCollider, MoverPose, deepest_mover_penetration, point_inside_mover,
 };
-use crate::collision::{COS_WALKABLE, CollisionCapsule, MovingBody, SKIN_DISTANCE};
+use crate::collision::{CollisionCapsule, MovingBody, SKIN_DISTANCE};
 use crate::movement::swept::{FloorBelow, floor_below};
 use postretro_entities::KinematicMoverComponent;
 
@@ -45,7 +45,8 @@ const MIN_WALK_SAMPLE_SPACING: f32 = 0.05;
 /// the deck only.
 const MAX_DECK_COURSE_SWEEPS: u32 = 8;
 
-/// The nearest point within `reach` where a capsule stands on a floor, walks to
+/// The nearest point within `reach` where a capsule stands on a floor
+/// (a face with an upward normal of `cos_footing` or more), walks to
 /// in a straight line, and is out of `mover_id`'s way: off the mover, clear of
 /// every pose of its course; on its top, carried along that whole course either
 /// way without meeting a blocker. Returns the point and the floor it stands on;
@@ -54,6 +55,7 @@ const MAX_DECK_COURSE_SWEEPS: u32 = 8;
 /// exists, as in a pit the mover fills. A blocking volume's top, with no route
 /// onward, serves only a body already on one that can reach no other floor. Ring
 /// order is fixed, so two runs pick the same point.
+#[allow(clippy::too_many_arguments)]
 pub fn find_mover_clear_point(
     registry: &EntityRegistry,
     collision: &CombinedCollisionWorld<'_>,
@@ -61,6 +63,7 @@ pub fn find_mover_clear_point(
     position: Vec3,
     capsule: CollisionCapsule,
     step_height: f32,
+    cos_footing: f32,
     reach: f32,
 ) -> Option<(Vec3, GroundRef)> {
     let collider = collision
@@ -83,7 +86,7 @@ pub fn find_mover_clear_point(
         next_travel: &parked,
         corpse_yields: &[],
     };
-    let on_volume = floor_below(collision, capsule, position, step_height, COS_WALKABLE)
+    let on_volume = floor_below(collision, capsule, position, step_height, cos_footing)
         .is_some_and(|floor| floor.on_volume);
     let spacing = capsule.radius.max(COURSE_SAMPLE_SPACING);
     let rings = (reach / spacing).floor() as u32;
@@ -94,9 +97,13 @@ pub fn find_mover_clear_point(
         for step in 0..RING_ANGLES {
             let angle = TAU * step as f32 / RING_ANGLES as f32;
             let offset = Vec3::new(angle.cos(), 0.0, angle.sin()) * distance;
-            let Some((point, floor)) =
-                standing_point(collision, capsule, position + offset, step_height)
-            else {
+            let Some((point, floor)) = standing_point(
+                collision,
+                capsule,
+                position + offset,
+                step_height,
+                cos_footing,
+            ) else {
                 continue;
             };
             if floor.on_volume && (!on_volume || on_top.is_some()) {
@@ -157,6 +164,7 @@ fn standing_point(
     capsule: CollisionCapsule,
     candidate: Vec3,
     step_height: f32,
+    cos_footing: f32,
 ) -> Option<(Vec3, FloorBelow)> {
     let lifted = candidate + Vec3::Y * step_height;
     let floor = floor_below(
@@ -164,7 +172,7 @@ fn standing_point(
         capsule,
         lifted,
         2.0 * step_height + SKIN_DISTANCE,
-        COS_WALKABLE,
+        cos_footing,
     )?;
     let point = lifted - Vec3::Y * floor.drop;
     let parry = capsule.parry();

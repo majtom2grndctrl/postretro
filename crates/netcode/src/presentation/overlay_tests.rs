@@ -84,6 +84,7 @@ fn descriptor() -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         weapon_speed: None,
@@ -100,6 +101,7 @@ fn descriptor() -> EntityTypeDescriptor {
             ..Default::default()
         }),
         equipment: None,
+        arms: None,
     }
 }
 

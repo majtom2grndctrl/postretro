@@ -18,6 +18,7 @@ pub(crate) fn descriptor(name: &str, ghost: bool) -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         weapon_speed: None,
@@ -26,6 +27,7 @@ pub(crate) fn descriptor(name: &str, ghost: bool) -> EntityTypeDescriptor {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 
@@ -70,6 +72,7 @@ pub(crate) fn projectile_weapon(name: &str, ghost: bool) -> EntityTypeDescriptor
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        clips: None,
         glow: None,
         muzzle_offset: None,
         resource: None,

@@ -42,7 +42,7 @@ pub(super) fn register_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("LifeStatesDescriptor")
-        .doc("Author-named player life states; requires components.movement. Names use the engine ASCII identifier syntax. At most 255 distinct names may appear across the mod. Unknown profile keys reject content.")
+        .doc("Author-named player life states; requires a player's components.movement. Names use the engine ASCII identifier syntax. At most 255 distinct names may appear across the mod. Unknown profile keys reject content.")
         .field("initial", "String", "Declared state entered on spawn, level restart and ordinary respawn.")
         .field("states", "LifeStateProfiles", "State name to capability profile. An empty profile permits every capability.")
         .field("rejoin?", "LifeStateRejoinMap", "Leaving state to return state after disconnect or slot demotion. Both names must be declared here. A missing entry enters initial; level change always enters initial.")

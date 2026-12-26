@@ -233,7 +233,7 @@ pub struct AnimationClip {
     /// translation track, or a near-in-place clip (net XZ displacement below the
     /// loader's epsilon).
     pub travel_speed: Option<f32>,
-    /// Named moments authored in the glTF animation's `extras.events`, in
+    /// Named moments and spans authored in the glTF animation's `extras.events`, in
     /// authored order. A library clip's events reach every bound character; an
     /// embedded clip overriding it by name brings its own, or none.
     pub events: Vec<ClipEvent>,
@@ -246,6 +246,15 @@ impl AnimationClip {
             .iter()
             .find(|event| event.name == name)
             .map(|event| event.time)
+    }
+
+    /// How far through the span named `name` clip time `time` is, by
+    /// [`ClipEvent::span_progress`]. `None` where this clip has no such span.
+    pub fn span_progress(&self, name: &str, time: f32) -> Option<f32> {
+        self.events
+            .iter()
+            .find(|event| event.name == name)?
+            .span_progress(time)
     }
 }
 

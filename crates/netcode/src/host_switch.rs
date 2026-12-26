@@ -113,12 +113,14 @@ pub(crate) fn send_switch_accepted(
     client_id: u64,
     declaration_id: u32,
     slot: u8,
+    host_tick: u32,
 ) {
     server.send_input(
         client_id,
         wire::encode(&ServerMessage::SwitchAccepted(ServerSwitchAccepted {
             declaration_id,
             slot,
+            host_tick,
         })),
     );
 }

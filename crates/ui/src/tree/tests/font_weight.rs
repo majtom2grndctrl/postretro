@@ -142,7 +142,8 @@ fn a_container_grows_to_the_weight_its_text_draws_at() {
         let data = draw(vec![filled], &theme());
         let text = &data.texts[0];
         let mut fonts = crate::text::build_embedded_font_system();
-        let (text_width, _) = measure_run(&mut fonts, &text.content, text.font_size, text.face());
+        let (text_width, _) =
+            measure_run(&mut fonts, &text.content, text.font_size, text.face(), 1.0);
         let container_width = data.quads.instances[0].rect[2];
         assert!(
             (container_width - text_width).abs() <= 1.0,

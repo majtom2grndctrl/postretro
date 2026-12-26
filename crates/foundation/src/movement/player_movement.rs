@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use crate::KnockbackResponse;
 use crate::data_descriptors::{
     AirParams, BoolOrIr, CapsuleParams, CrouchParams, DashParams, FallParams, ForgivenessParams,
-    GroundParams, NumberOrIr, PlayerMovementDescriptor, SlideParams, SwimParams, VaultParams,
-    ViewFeelParams,
+    GroundParams, NumberOrIr, PlayerMovementDescriptor, SlideParams, SlopeParams, SwimParams,
+    VaultParams, ViewFeelParams,
 };
 use crate::ir::{BakedIr, BindError, BoundProgram, CURRENT_IR_VERSION, IrNode, bind};
 use crate::movement::MovementScope;
@@ -240,10 +240,17 @@ pub struct PlayerMovementComponent {
     pub ground_params: GroundParams,
     pub air: AirParams,
     pub fall: FallParams,
-    /// Cosine of `ground.max_slope` (degrees → radians → cos), precomputed at
-    /// materialization so the per-tick floor check is a single dot-product
-    /// compare. A surface counts as walkable when the contact normal's Y
-    /// component (the dot with world-up) is at least this value.
+    /// How steep this pawn climbs, and what happens past that.
+    #[serde(default)]
+    pub slopes: SlopeParams,
+    /// How far the model reaches from its centre, metres, for body spacing
+    /// alone. `None` is the capsule's radius.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing_radius: Option<f32>,
+    /// [`SlopeParams::cos_footing`] of `slopes`, precomputed at materialization
+    /// so the per-tick floor check is a single dot-product compare. A surface
+    /// counts as walkable when the contact normal's Y component (the dot with
+    /// world-up) is at least this value.
     pub cos_walkable: f32,
     /// Optional dash tuning, materialized from the descriptor's `dash` field.
     /// `None` ⇒ dash disabled: the `Normal` → `Dash` transition never fires and
@@ -458,11 +465,10 @@ pub struct PlayerMovementComponent {
 }
 
 impl PlayerMovementComponent {
-    /// Materialize from a descriptor. The descriptor's `ground.max_slope` is
-    /// in degrees; precomputed `cos_walkable` lets the runtime skip the
-    /// per-tick degrees→radians→cosine work.
+    /// Materialize from a descriptor. Where footing ends is authored in
+    /// degrees; the precomputed `cos_walkable` spares the runtime a cosine per
+    /// tick.
     pub fn from_descriptor(desc: &PlayerMovementDescriptor) -> Self {
-        let cos_walkable = desc.ground.max_slope.to_radians().cos();
         let air_jumps_remaining = desc.air.jumps;
 
         // Bind the dash value expressions against the validation scope. The same
@@ -521,12 +527,14 @@ impl PlayerMovementComponent {
             // `capsule`. The stand-up resize/probe grow back to these.
             standing_half_height: desc.capsule.half_height,
             standing_eye_height: desc.capsule.eye_height,
-            cos_walkable,
+            slopes: desc.shared.slopes.clone(),
+            spacing_radius: desc.shared.spacing_radius,
+            cos_walkable: desc.shared.slopes.cos_footing(),
             ground: GroundRef::Airborne,
             velocity: Vec3::ZERO,
             knockback_velocity: Vec3::ZERO,
             push_velocity: Vec3::ZERO,
-            knockback: desc.knockback,
+            knockback: desc.shared.knockback,
             last_floor_normal: None,
             air_jumps_remaining,
             air_dashes_remaining,
@@ -733,7 +741,7 @@ mod tests {
     use super::*;
     use crate::data_descriptors::{
         AirParams, CapsuleParams, DashParams, FallParams, ForgivenessParams, GroundParams,
-        PlayerMovementDescriptor, SlideParams, SpeedParams,
+        PlayerMovementDescriptor, SlideParams, SlopeParams, SpeedParams,
     };
 
     /// Minimal descriptor used by tests that only need a valid materialization
@@ -745,7 +753,6 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -755,7 +762,6 @@ mod tests {
                 },
                 accel: 10.0,
                 step_height: 0.3,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -766,12 +772,13 @@ mod tests {
                 bunny_hop: false,
                 jumps: 0,
                 jump_velocity: 5.5,
+                climb_jump_cap: 5.5,
                 jump_ceiling: 0.0,
             },
             fall: FallParams {
                 terminal_velocity: 40.0,
             },
-            knockback: KnockbackResponse::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             stuck_stop_enabled: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_ENABLED,
             stuck_stop_threshold: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_THRESHOLD,
             dash: None,

@@ -315,7 +315,13 @@ impl Level {
                 spawn_checkpoint: None,
                 spawn_checkpoint_seam: false,
             };
-            install_world_cpu(handles, &mut StartupTimings::new(), |_models, _clips| {
+            // The clip tables the windowed upload fills: an enemy whose own
+            // animations never resolve does not aim, so it would never shoot.
+            install_world_cpu(handles, &mut StartupTimings::new(), |models, clips| {
+                for model in models {
+                    crate::startup::lifecycle::model_clip_entry(&model.result)
+                        .insert_into(clips, &model.handle);
+                }
                 crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
             })
         };

@@ -50,6 +50,7 @@ fn burst_rifle() -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: Some(weapon),
         weapon_speed: None,
@@ -58,6 +59,7 @@ fn burst_rifle() -> EntityTypeDescriptor {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 
@@ -73,6 +75,7 @@ fn gunner() -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         weapon_speed: None,
@@ -98,6 +101,7 @@ fn gunner() -> EntityTypeDescriptor {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 
@@ -107,7 +111,8 @@ fn burst_graph() -> BehaviorGraphDescriptor {
     let mut graph = enemy_graph(0.0, "locomotion");
     let activity = |animation: &str, action| BehaviorActivityDescriptor {
         pose: None,
-        stagger_to: None,
+        flinch_to: None,
+        staggered: false,
         passes: None,
         sound: None,
         animation: Some(animation.to_string()),

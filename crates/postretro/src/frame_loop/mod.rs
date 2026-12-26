@@ -31,6 +31,7 @@ use winit::event_loop::ActiveEventLoop;
 use crate::netcode::frame_order;
 use crate::scene_presentation::FrameView;
 use crate::startup::BootState;
+use crate::viewmodel::motion::FrameClock;
 use crate::{App, cpu_timing};
 use prologue::{BootDispatch, RedrawClock};
 
@@ -50,6 +51,19 @@ struct FrameTimes {
     frame_script_time: f64,
     /// The dev-tools clock freeze is on.
     frozen: bool,
+}
+
+impl FrameTimes {
+    /// Where the frame falls between ticks, for the weapon clips and the first-person
+    /// weapon's motion.
+    fn weapon_clock(&self) -> FrameClock {
+        FrameClock {
+            tick_dt: self.tick_dt,
+            ticks: self.ticks,
+            alpha: self.alpha,
+            frame_dt: self.frame_dt,
+        }
+    }
 }
 
 /// Runs one windowed frame. `window_event` dispatches `RedrawRequested` here

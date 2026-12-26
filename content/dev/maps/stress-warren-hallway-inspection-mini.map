@@ -5879,246 +5879,246 @@
 }
 // brush 652
 {
-( -1216 -1088 64 ) ( -1216 -1344 76 ) ( -1216 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1216 -1344 64 ) ( -1188 -1344 76 ) ( -1188 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1216 -1344 64 ) ( -1188 -1088 64 ) ( -1216 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1216 -1088 76 ) ( -1188 -1344 76 ) ( -1216 -1344 76 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1188 -1088 64 ) ( -1216 -1088 76 ) ( -1216 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1188 -1344 64 ) ( -1188 -1088 76 ) ( -1188 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -360 1088 64 ) ( -360 832 75 ) ( -360 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -360 832 64 ) ( -332 832 75 ) ( -332 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -360 832 64 ) ( -332 1088 64 ) ( -360 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -360 1088 75 ) ( -332 832 75 ) ( -360 832 75 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -332 1088 64 ) ( -360 1088 75 ) ( -360 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -332 832 64 ) ( -332 1088 75 ) ( -332 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 653
 {
-( -1188 -1088 64 ) ( -1188 -1344 88 ) ( -1188 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1188 -1344 64 ) ( -1160 -1344 88 ) ( -1160 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1188 -1344 64 ) ( -1160 -1088 64 ) ( -1188 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1188 -1088 88 ) ( -1160 -1344 88 ) ( -1188 -1344 88 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1160 -1088 64 ) ( -1188 -1088 88 ) ( -1188 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1160 -1344 64 ) ( -1160 -1088 88 ) ( -1160 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -388 1088 64 ) ( -388 832 87 ) ( -388 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -388 832 64 ) ( -360 832 87 ) ( -360 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -388 832 64 ) ( -360 1088 64 ) ( -388 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -388 1088 87 ) ( -360 832 87 ) ( -388 832 87 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -360 1088 64 ) ( -388 1088 87 ) ( -388 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -360 832 64 ) ( -360 1088 87 ) ( -360 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 654
 {
-( -1160 -1088 64 ) ( -1160 -1344 100 ) ( -1160 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1160 -1344 64 ) ( -1132 -1344 100 ) ( -1132 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1160 -1344 64 ) ( -1132 -1088 64 ) ( -1160 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1160 -1088 100 ) ( -1132 -1344 100 ) ( -1160 -1344 100 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1132 -1088 64 ) ( -1160 -1088 100 ) ( -1160 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1132 -1344 64 ) ( -1132 -1088 100 ) ( -1132 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -416 1088 64 ) ( -416 832 99 ) ( -416 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -416 832 64 ) ( -388 832 99 ) ( -388 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -416 832 64 ) ( -388 1088 64 ) ( -416 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -416 1088 99 ) ( -388 832 99 ) ( -416 832 99 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -388 1088 64 ) ( -416 1088 99 ) ( -416 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -388 832 64 ) ( -388 1088 99 ) ( -388 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 655
 {
-( -1132 -1088 64 ) ( -1132 -1344 112 ) ( -1132 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1132 -1344 64 ) ( -1104 -1344 112 ) ( -1104 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1132 -1344 64 ) ( -1104 -1088 64 ) ( -1132 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1132 -1088 112 ) ( -1104 -1344 112 ) ( -1132 -1344 112 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1104 -1088 64 ) ( -1132 -1088 112 ) ( -1132 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1104 -1344 64 ) ( -1104 -1088 112 ) ( -1104 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -444 1088 64 ) ( -444 832 111 ) ( -444 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -444 832 64 ) ( -416 832 111 ) ( -416 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -444 832 64 ) ( -416 1088 64 ) ( -444 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -444 1088 111 ) ( -416 832 111 ) ( -444 832 111 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -416 1088 64 ) ( -444 1088 111 ) ( -444 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -416 832 64 ) ( -416 1088 111 ) ( -416 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 656
 {
-( -1104 -1088 64 ) ( -1104 -1344 124 ) ( -1104 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1104 -1344 64 ) ( -1076 -1344 124 ) ( -1076 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1104 -1344 64 ) ( -1076 -1088 64 ) ( -1104 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1104 -1088 124 ) ( -1076 -1344 124 ) ( -1104 -1344 124 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1076 -1088 64 ) ( -1104 -1088 124 ) ( -1104 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1076 -1344 64 ) ( -1076 -1088 124 ) ( -1076 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -472 1088 64 ) ( -472 832 123 ) ( -472 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -472 832 64 ) ( -444 832 123 ) ( -444 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -472 832 64 ) ( -444 1088 64 ) ( -472 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -472 1088 123 ) ( -444 832 123 ) ( -472 832 123 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -444 1088 64 ) ( -472 1088 123 ) ( -472 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -444 832 64 ) ( -444 1088 123 ) ( -444 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 657
 {
-( -1076 -1088 64 ) ( -1076 -1344 136 ) ( -1076 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1076 -1344 64 ) ( -1048 -1344 136 ) ( -1048 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1076 -1344 64 ) ( -1048 -1088 64 ) ( -1076 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1076 -1088 136 ) ( -1048 -1344 136 ) ( -1076 -1344 136 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1048 -1088 64 ) ( -1076 -1088 136 ) ( -1076 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1048 -1344 64 ) ( -1048 -1088 136 ) ( -1048 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -500 1088 64 ) ( -500 832 135 ) ( -500 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -500 832 64 ) ( -472 832 135 ) ( -472 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -500 832 64 ) ( -472 1088 64 ) ( -500 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -500 1088 135 ) ( -472 832 135 ) ( -500 832 135 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -472 1088 64 ) ( -500 1088 135 ) ( -500 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -472 832 64 ) ( -472 1088 135 ) ( -472 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 658
 {
-( -1048 -1088 64 ) ( -1048 -1344 148 ) ( -1048 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1048 -1344 64 ) ( -1020 -1344 148 ) ( -1020 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1048 -1344 64 ) ( -1020 -1088 64 ) ( -1048 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1048 -1088 148 ) ( -1020 -1344 148 ) ( -1048 -1344 148 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1020 -1088 64 ) ( -1048 -1088 148 ) ( -1048 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1020 -1344 64 ) ( -1020 -1088 148 ) ( -1020 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -528 1088 64 ) ( -528 832 146 ) ( -528 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -528 832 64 ) ( -500 832 146 ) ( -500 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -528 832 64 ) ( -500 1088 64 ) ( -528 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -528 1088 146 ) ( -500 832 146 ) ( -528 832 146 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -500 1088 64 ) ( -528 1088 146 ) ( -528 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -500 832 64 ) ( -500 1088 146 ) ( -500 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 659
 {
-( -1020 -1088 64 ) ( -1020 -1344 160 ) ( -1020 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1020 -1344 64 ) ( -992 -1344 160 ) ( -992 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1020 -1344 64 ) ( -992 -1088 64 ) ( -1020 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -1020 -1088 160 ) ( -992 -1344 160 ) ( -1020 -1344 160 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -992 -1088 64 ) ( -1020 -1088 160 ) ( -1020 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -992 -1344 64 ) ( -992 -1088 160 ) ( -992 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -556 1088 64 ) ( -556 832 158 ) ( -556 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -556 832 64 ) ( -528 832 158 ) ( -528 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -556 832 64 ) ( -528 1088 64 ) ( -556 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -556 1088 158 ) ( -528 832 158 ) ( -556 832 158 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -528 1088 64 ) ( -556 1088 158 ) ( -556 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -528 832 64 ) ( -528 1088 158 ) ( -528 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 660
 {
-( -992 -1088 64 ) ( -992 -1344 172 ) ( -992 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -992 -1344 64 ) ( -964 -1344 172 ) ( -964 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -992 -1344 64 ) ( -964 -1088 64 ) ( -992 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -992 -1088 172 ) ( -964 -1344 172 ) ( -992 -1344 172 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -964 -1088 64 ) ( -992 -1088 172 ) ( -992 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -964 -1344 64 ) ( -964 -1088 172 ) ( -964 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -584 1088 64 ) ( -584 832 170 ) ( -584 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -584 832 64 ) ( -556 832 170 ) ( -556 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -584 832 64 ) ( -556 1088 64 ) ( -584 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -584 1088 170 ) ( -556 832 170 ) ( -584 832 170 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -556 1088 64 ) ( -584 1088 170 ) ( -584 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -556 832 64 ) ( -556 1088 170 ) ( -556 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 661
 {
-( -964 -1088 64 ) ( -964 -1344 184 ) ( -964 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -964 -1344 64 ) ( -936 -1344 184 ) ( -936 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -964 -1344 64 ) ( -936 -1088 64 ) ( -964 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -964 -1088 184 ) ( -936 -1344 184 ) ( -964 -1344 184 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -936 -1088 64 ) ( -964 -1088 184 ) ( -964 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -936 -1344 64 ) ( -936 -1088 184 ) ( -936 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -612 1088 64 ) ( -612 832 182 ) ( -612 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -612 832 64 ) ( -584 832 182 ) ( -584 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -612 832 64 ) ( -584 1088 64 ) ( -612 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -612 1088 182 ) ( -584 832 182 ) ( -612 832 182 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -584 1088 64 ) ( -612 1088 182 ) ( -612 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -584 832 64 ) ( -584 1088 182 ) ( -584 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 662
 {
-( -936 -1088 64 ) ( -936 -1344 196 ) ( -936 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -936 -1344 64 ) ( -908 -1344 196 ) ( -908 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -936 -1344 64 ) ( -908 -1088 64 ) ( -936 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -936 -1088 196 ) ( -908 -1344 196 ) ( -936 -1344 196 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -908 -1088 64 ) ( -936 -1088 196 ) ( -936 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -908 -1344 64 ) ( -908 -1088 196 ) ( -908 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -640 1088 64 ) ( -640 832 194 ) ( -640 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -640 832 64 ) ( -612 832 194 ) ( -612 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -640 832 64 ) ( -612 1088 64 ) ( -640 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -640 1088 194 ) ( -612 832 194 ) ( -640 832 194 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -612 1088 64 ) ( -640 1088 194 ) ( -640 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -612 832 64 ) ( -612 1088 194 ) ( -612 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 663
 {
-( -908 -1088 64 ) ( -908 -1344 208 ) ( -908 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -908 -1344 64 ) ( -880 -1344 208 ) ( -880 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -908 -1344 64 ) ( -880 -1088 64 ) ( -908 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -908 -1088 208 ) ( -880 -1344 208 ) ( -908 -1344 208 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -880 -1088 64 ) ( -908 -1088 208 ) ( -908 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -880 -1344 64 ) ( -880 -1088 208 ) ( -880 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -668 1088 64 ) ( -668 832 206 ) ( -668 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -668 832 64 ) ( -640 832 206 ) ( -640 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -668 832 64 ) ( -640 1088 64 ) ( -668 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -668 1088 206 ) ( -640 832 206 ) ( -668 832 206 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -640 1088 64 ) ( -668 1088 206 ) ( -668 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -640 832 64 ) ( -640 1088 206 ) ( -640 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 664
 {
-( -880 -1088 64 ) ( -880 -1344 220 ) ( -880 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -880 -1344 64 ) ( -852 -1344 220 ) ( -852 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -880 -1344 64 ) ( -852 -1088 64 ) ( -880 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -880 -1088 220 ) ( -852 -1344 220 ) ( -880 -1344 220 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -852 -1088 64 ) ( -880 -1088 220 ) ( -880 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -852 -1344 64 ) ( -852 -1088 220 ) ( -852 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -696 1088 64 ) ( -696 832 218 ) ( -696 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -696 832 64 ) ( -668 832 218 ) ( -668 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -696 832 64 ) ( -668 1088 64 ) ( -696 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -696 1088 218 ) ( -668 832 218 ) ( -696 832 218 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -668 1088 64 ) ( -696 1088 218 ) ( -696 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -668 832 64 ) ( -668 1088 218 ) ( -668 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 665
 {
-( -852 -1088 64 ) ( -852 -1344 232 ) ( -852 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -852 -1344 64 ) ( -824 -1344 232 ) ( -824 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -852 -1344 64 ) ( -824 -1088 64 ) ( -852 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -852 -1088 232 ) ( -824 -1344 232 ) ( -852 -1344 232 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -824 -1088 64 ) ( -852 -1088 232 ) ( -852 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -824 -1344 64 ) ( -824 -1088 232 ) ( -824 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -724 1088 64 ) ( -724 832 229 ) ( -724 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -724 832 64 ) ( -696 832 229 ) ( -696 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -724 832 64 ) ( -696 1088 64 ) ( -724 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -724 1088 229 ) ( -696 832 229 ) ( -724 832 229 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -696 1088 64 ) ( -724 1088 229 ) ( -724 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -696 832 64 ) ( -696 1088 229 ) ( -696 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 666
 {
-( -824 -1088 64 ) ( -824 -1344 244 ) ( -824 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -824 -1344 64 ) ( -796 -1344 244 ) ( -796 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -824 -1344 64 ) ( -796 -1088 64 ) ( -824 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -824 -1088 244 ) ( -796 -1344 244 ) ( -824 -1344 244 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -796 -1088 64 ) ( -824 -1088 244 ) ( -824 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -796 -1344 64 ) ( -796 -1088 244 ) ( -796 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -752 1088 64 ) ( -752 832 241 ) ( -752 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -752 832 64 ) ( -724 832 241 ) ( -724 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -752 832 64 ) ( -724 1088 64 ) ( -752 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -752 1088 241 ) ( -724 832 241 ) ( -752 832 241 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -724 1088 64 ) ( -752 1088 241 ) ( -752 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -724 832 64 ) ( -724 1088 241 ) ( -724 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 667
 {
-( -796 -1088 64 ) ( -796 -1344 256 ) ( -796 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -796 -1344 64 ) ( -768 -1344 256 ) ( -768 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -796 -1344 64 ) ( -768 -1088 64 ) ( -796 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -796 -1088 256 ) ( -768 -1344 256 ) ( -796 -1344 256 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -768 -1088 64 ) ( -796 -1088 256 ) ( -796 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -768 -1344 64 ) ( -768 -1088 256 ) ( -768 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -780 1088 64 ) ( -780 832 253 ) ( -780 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -780 832 64 ) ( -752 832 253 ) ( -752 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -780 832 64 ) ( -752 1088 64 ) ( -780 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -780 1088 253 ) ( -752 832 253 ) ( -780 832 253 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -752 1088 64 ) ( -780 1088 253 ) ( -780 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -752 832 64 ) ( -752 1088 253 ) ( -752 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 668
 {
-( -768 -1088 64 ) ( -768 -1344 268 ) ( -768 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -768 -1344 64 ) ( -740 -1344 268 ) ( -740 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -768 -1344 64 ) ( -740 -1088 64 ) ( -768 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -768 -1088 268 ) ( -740 -1344 268 ) ( -768 -1344 268 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -740 -1088 64 ) ( -768 -1088 268 ) ( -768 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -740 -1344 64 ) ( -740 -1088 268 ) ( -740 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -808 1088 64 ) ( -808 832 265 ) ( -808 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -808 832 64 ) ( -780 832 265 ) ( -780 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -808 832 64 ) ( -780 1088 64 ) ( -808 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -808 1088 265 ) ( -780 832 265 ) ( -808 832 265 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -780 1088 64 ) ( -808 1088 265 ) ( -808 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -780 832 64 ) ( -780 1088 265 ) ( -780 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 669
 {
-( -740 -1088 64 ) ( -740 -1344 280 ) ( -740 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -740 -1344 64 ) ( -712 -1344 280 ) ( -712 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -740 -1344 64 ) ( -712 -1088 64 ) ( -740 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -740 -1088 280 ) ( -712 -1344 280 ) ( -740 -1344 280 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -712 -1088 64 ) ( -740 -1088 280 ) ( -740 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -712 -1344 64 ) ( -712 -1088 280 ) ( -712 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -836 1088 64 ) ( -836 832 277 ) ( -836 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -836 832 64 ) ( -808 832 277 ) ( -808 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -836 832 64 ) ( -808 1088 64 ) ( -836 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -836 1088 277 ) ( -808 832 277 ) ( -836 832 277 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -808 1088 64 ) ( -836 1088 277 ) ( -836 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -808 832 64 ) ( -808 1088 277 ) ( -808 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 670
 {
-( -712 -1088 64 ) ( -712 -1344 292 ) ( -712 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -712 -1344 64 ) ( -684 -1344 292 ) ( -684 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -712 -1344 64 ) ( -684 -1088 64 ) ( -712 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -712 -1088 292 ) ( -684 -1344 292 ) ( -712 -1344 292 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -684 -1088 64 ) ( -712 -1088 292 ) ( -712 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -684 -1344 64 ) ( -684 -1088 292 ) ( -684 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -864 1088 64 ) ( -864 832 289 ) ( -864 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -864 832 64 ) ( -836 832 289 ) ( -836 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -864 832 64 ) ( -836 1088 64 ) ( -864 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -864 1088 289 ) ( -836 832 289 ) ( -864 832 289 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -836 1088 64 ) ( -864 1088 289 ) ( -864 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -836 832 64 ) ( -836 1088 289 ) ( -836 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 671
 {
-( -684 -1088 64 ) ( -684 -1344 304 ) ( -684 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -684 -1344 64 ) ( -656 -1344 304 ) ( -656 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -684 -1344 64 ) ( -656 -1088 64 ) ( -684 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -684 -1088 304 ) ( -656 -1344 304 ) ( -684 -1344 304 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -656 -1088 64 ) ( -684 -1088 304 ) ( -684 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -656 -1344 64 ) ( -656 -1088 304 ) ( -656 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -892 1088 64 ) ( -892 832 301 ) ( -892 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -892 832 64 ) ( -864 832 301 ) ( -864 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -892 832 64 ) ( -864 1088 64 ) ( -892 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -892 1088 301 ) ( -864 832 301 ) ( -892 832 301 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -864 1088 64 ) ( -892 1088 301 ) ( -892 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -864 832 64 ) ( -864 1088 301 ) ( -864 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 672
 {
-( -656 -1088 64 ) ( -656 -1344 316 ) ( -656 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -656 -1344 64 ) ( -628 -1344 316 ) ( -628 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -656 -1344 64 ) ( -628 -1088 64 ) ( -656 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -656 -1088 316 ) ( -628 -1344 316 ) ( -656 -1344 316 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -628 -1088 64 ) ( -656 -1088 316 ) ( -656 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -628 -1344 64 ) ( -628 -1088 316 ) ( -628 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -920 1088 64 ) ( -920 832 312 ) ( -920 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -920 832 64 ) ( -892 832 312 ) ( -892 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -920 832 64 ) ( -892 1088 64 ) ( -920 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -920 1088 312 ) ( -892 832 312 ) ( -920 832 312 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -892 1088 64 ) ( -920 1088 312 ) ( -920 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -892 832 64 ) ( -892 1088 312 ) ( -892 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 673
 {
-( -628 -1088 64 ) ( -628 -1344 328 ) ( -628 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -628 -1344 64 ) ( -600 -1344 328 ) ( -600 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -628 -1344 64 ) ( -600 -1088 64 ) ( -628 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -628 -1088 328 ) ( -600 -1344 328 ) ( -628 -1344 328 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -600 -1088 64 ) ( -628 -1088 328 ) ( -628 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -600 -1344 64 ) ( -600 -1088 328 ) ( -600 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -948 1088 64 ) ( -948 832 324 ) ( -948 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -948 832 64 ) ( -920 832 324 ) ( -920 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -948 832 64 ) ( -920 1088 64 ) ( -948 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -948 1088 324 ) ( -920 832 324 ) ( -948 832 324 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -920 1088 64 ) ( -948 1088 324 ) ( -948 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -920 832 64 ) ( -920 1088 324 ) ( -920 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 674
 {
-( -600 -1088 64 ) ( -600 -1344 340 ) ( -600 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -600 -1344 64 ) ( -572 -1344 340 ) ( -572 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -600 -1344 64 ) ( -572 -1088 64 ) ( -600 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -600 -1088 340 ) ( -572 -1344 340 ) ( -600 -1344 340 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -572 -1088 64 ) ( -600 -1088 340 ) ( -600 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -572 -1344 64 ) ( -572 -1088 340 ) ( -572 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -976 1088 64 ) ( -976 832 336 ) ( -976 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -976 832 64 ) ( -948 832 336 ) ( -948 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -976 832 64 ) ( -948 1088 64 ) ( -976 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -976 1088 336 ) ( -948 832 336 ) ( -976 832 336 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -948 1088 64 ) ( -976 1088 336 ) ( -976 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -948 832 64 ) ( -948 1088 336 ) ( -948 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 675
 {
-( -572 -1088 64 ) ( -572 -1344 352 ) ( -572 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -572 -1344 64 ) ( -544 -1344 352 ) ( -544 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -572 -1344 64 ) ( -544 -1088 64 ) ( -572 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -572 -1088 352 ) ( -544 -1344 352 ) ( -572 -1344 352 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -544 -1088 64 ) ( -572 -1088 352 ) ( -572 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -544 -1344 64 ) ( -544 -1088 352 ) ( -544 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1004 1088 64 ) ( -1004 832 348 ) ( -1004 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1004 832 64 ) ( -976 832 348 ) ( -976 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1004 832 64 ) ( -976 1088 64 ) ( -1004 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1004 1088 348 ) ( -976 832 348 ) ( -1004 832 348 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -976 1088 64 ) ( -1004 1088 348 ) ( -1004 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -976 832 64 ) ( -976 1088 348 ) ( -976 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 676
 {
-( -544 -1088 64 ) ( -544 -1344 364 ) ( -544 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -544 -1344 64 ) ( -516 -1344 364 ) ( -516 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -544 -1344 64 ) ( -516 -1088 64 ) ( -544 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -544 -1088 364 ) ( -516 -1344 364 ) ( -544 -1344 364 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -516 -1088 64 ) ( -544 -1088 364 ) ( -544 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -516 -1344 64 ) ( -516 -1088 364 ) ( -516 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1032 1088 64 ) ( -1032 832 360 ) ( -1032 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1032 832 64 ) ( -1004 832 360 ) ( -1004 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1032 832 64 ) ( -1004 1088 64 ) ( -1032 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1032 1088 360 ) ( -1004 832 360 ) ( -1032 832 360 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1004 1088 64 ) ( -1032 1088 360 ) ( -1032 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1004 832 64 ) ( -1004 1088 360 ) ( -1004 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 677
 {
-( -516 -1088 64 ) ( -516 -1344 376 ) ( -516 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -516 -1344 64 ) ( -488 -1344 376 ) ( -488 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -516 -1344 64 ) ( -488 -1088 64 ) ( -516 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -516 -1088 376 ) ( -488 -1344 376 ) ( -516 -1344 376 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -488 -1088 64 ) ( -516 -1088 376 ) ( -516 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -488 -1344 64 ) ( -488 -1088 376 ) ( -488 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1060 1088 64 ) ( -1060 832 372 ) ( -1060 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1060 832 64 ) ( -1032 832 372 ) ( -1032 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1060 832 64 ) ( -1032 1088 64 ) ( -1060 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1060 1088 372 ) ( -1032 832 372 ) ( -1060 832 372 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1032 1088 64 ) ( -1060 1088 372 ) ( -1060 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1032 832 64 ) ( -1032 1088 372 ) ( -1032 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 678
 {
-( -488 -1088 64 ) ( -488 -1344 388 ) ( -488 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -488 -1344 64 ) ( -460 -1344 388 ) ( -460 -1344 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -488 -1344 64 ) ( -460 -1088 64 ) ( -488 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -488 -1088 388 ) ( -460 -1344 388 ) ( -488 -1344 388 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -460 -1088 64 ) ( -488 -1088 388 ) ( -488 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
-( -460 -1344 64 ) ( -460 -1088 388 ) ( -460 -1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1088 1088 64 ) ( -1088 832 384 ) ( -1088 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1088 832 64 ) ( -1060 832 384 ) ( -1060 832 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1088 832 64 ) ( -1060 1088 64 ) ( -1088 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1088 1088 384 ) ( -1060 832 384 ) ( -1088 832 384 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1060 1088 64 ) ( -1088 1088 384 ) ( -1088 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
+( -1060 832 64 ) ( -1060 1088 384 ) ( -1060 1088 64 ) 50-free-textures/concrete_stone_027 0 0 0 1 1
 }
 // brush 679
 {

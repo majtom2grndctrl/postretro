@@ -23,8 +23,8 @@ use crate::data_descriptors::types::light::FalloffKind;
 use crate::data_descriptors::types::weapon_resource::{CellResource, HeatResource};
 use crate::data_descriptors::{
     DescriptorError, GlowDescriptor, KnockbackDescriptor, SplashKnockbackDescriptor,
-    ViewmodelMotionDescriptor, WeaponGlowDescriptor, is_portable_content_relative_asset_path,
-    validate_ascii_identifier, validate_sound_key,
+    ViewmodelMotionDescriptor, WeaponClips, WeaponGlowDescriptor,
+    is_portable_content_relative_asset_path, validate_ascii_identifier, validate_sound_key,
 };
 
 /// The longest a weapon's lower or raise may take, authored or declared.
@@ -502,6 +502,11 @@ pub struct WeaponDescriptor {
     /// tuning payload never carries it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viewmodel_motion: Option<ViewmodelMotionDescriptor>,
+    /// Optional clips per weapon action, for the first-person view and for the
+    /// wielder's body. Local like `viewmodel_motion`: the tuning payload never
+    /// carries it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clips: Option<WeaponClips>,
     /// What the weapon model's glowing materials do, held, mounted or lying in
     /// the world. Each peer reads it from its own descriptor, so it is never
     /// serialized; the script readers set it after deserializing the rest.
@@ -744,6 +749,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,

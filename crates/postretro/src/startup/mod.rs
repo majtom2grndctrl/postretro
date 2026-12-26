@@ -21,6 +21,8 @@ pub(crate) mod camera_route_flags;
 #[cfg(test)]
 mod camera_route_gate_tests;
 #[cfg(test)]
+mod champion_surface_tests;
+#[cfg(test)]
 mod character_file_slice_tests;
 #[cfg(test)]
 mod character_spacing_surface_tests;
@@ -64,6 +66,8 @@ mod map_groups_script_surface_tests;
 mod map_groups_surface_tests;
 #[cfg(test)]
 mod map_groups_test_map;
+#[cfg(test)]
+mod movement_names_gate_tests;
 #[cfg(test)]
 mod movement_vault_surface_tests;
 #[cfg(test)]
@@ -109,6 +113,8 @@ pub(crate) mod timing_events;
 mod traps_surface_tests;
 #[cfg(test)]
 mod viewmodel_motion_surface_tests;
+#[cfg(test)]
+mod weapon_clips_surface_tests;
 #[cfg(test)]
 mod weapon_speed_surface_tests;
 pub(crate) mod worker;

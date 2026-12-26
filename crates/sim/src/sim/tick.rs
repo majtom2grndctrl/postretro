@@ -650,6 +650,7 @@ where
         let substage = cpu.scope(SimStage::SteerPose);
         update_player_animation_locomotion(&mut registry, hit_zone_store, anim_time);
         update_brain_animation_playback_rates(&mut registry, hit_zone_store, anim_time);
+        update_wield_rate_scales(&mut registry, anim_time);
         update_presentation_pose_inputs(
             &mut registry,
             collision_world,
@@ -845,6 +846,8 @@ where
         shot_damaged_pawns,
         reload_deliveries,
         reload,
+        accepted_switch: local_result.accepted_switch,
+        local_shot_weapon: local_result.shot_weapon,
         repointed_pawns,
         dropped_item_meshes: touch_events.dropped_item_meshes,
         trigger_residuals,

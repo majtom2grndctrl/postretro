@@ -13,7 +13,7 @@ use super::tests::{ceiling_quad, floor_quad, geo_from_triangles};
 use super::{bake_navmesh, bake_navmesh_with_movers, bake_or_load_navmesh};
 use crate::cache::StageCache;
 use crate::geometry::GeometryResult;
-use crate::map_data::{BrushVolume, NavParams};
+use crate::map_data::{BrushPlane, BrushVolume, NavParams};
 
 /// One map unit in metres, the thinnest wall a mapper draws.
 const UNIT: f32 = 0.0254;
@@ -428,6 +428,107 @@ fn a_volume_that_fills_the_space_under_a_ramp_blocks_nothing() {
         raised.is_none_or(|section| section.regions.len() < open.regions.len() / 2),
         "nothing on the buried ramp is walkable"
     );
+}
+
+/// How high [`climb`] rises, and where its ramp starts.
+const CLIMB_RISE: f32 = 6.0;
+const CLIMB_FOOT: f32 = 4.0;
+
+/// Where the ramp of [`climb`] ends.
+fn climb_head(angle_deg: f32) -> f32 {
+    CLIMB_FOOT + CLIMB_RISE / angle_deg.to_radians().tan()
+}
+
+/// A 3 m wide corridor along X: a floor, a ramp, and a landing at its head.
+fn climb(angle_deg: f32) -> GeometryResult {
+    let (foot, head) = (CLIMB_FOOT, climb_head(angle_deg));
+    let ramp = [
+        [
+            [foot, 0.0, 0.0],
+            [head, CLIMB_RISE, 3.0],
+            [head, CLIMB_RISE, 0.0],
+        ],
+        [[foot, 0.0, 0.0], [foot, 0.0, 3.0], [head, CLIMB_RISE, 3.0]],
+    ];
+    geometry(&[
+        floor_quad(0.0, 0.0, foot, 3.0, 0.0),
+        ramp,
+        floor_quad(head, 0.0, head + 4.0, 3.0, CLIMB_RISE),
+    ])
+}
+
+const CLIMBS: [f32; 4] = [20.0, 50.0, 60.0, 69.0];
+
+/// The climb at `angle_deg` with these hulls on it, and whether a route tops it.
+fn climbs(
+    angle_deg: f32,
+    volumes: &[BlockingVolumeRecord],
+    panes: &[&BrushVolume],
+) -> (NavMeshSection, bool) {
+    let section = bake_navmesh_with_movers(&climb(angle_deg), &params(), &[], volumes, panes)
+        .expect("fixture must bake");
+    let from = region_at(&section, 1.1, 1.6, 0.0);
+    let to = region_at(&section, climb_head(angle_deg) + 2.0, 1.6, CLIMB_RISE);
+    let tops = reaches(&section, from, to, &[]);
+    (section, tops)
+}
+
+// A steep ramp climbs more than a step within one cell, so a hull on it lies
+// between two spans no height test would join.
+#[test]
+fn a_wall_one_unit_thick_closes_a_ramp_wherever_it_stands() {
+    for angle in CLIMBS {
+        assert!(climbs(angle, &[], &[]).1, "{angle} degrees, open");
+        let (foot, head) = (CLIMB_FOOT, climb_head(angle));
+        for part in [0.0, 0.21, 0.5, 0.52, 0.77, 1.0] {
+            let x = foot + (head - foot) * part;
+            let across = [[x, -1.0, -0.5], [x + UNIT, 12.0, 3.5]];
+            let volume = npcs(box_brush(across[0], across[1]));
+            let pane = pane(across[0], across[1]);
+            assert!(
+                !climbs(angle, &[volume], &[]).1,
+                "{angle} degrees, volume at {part}"
+            );
+            assert!(
+                !climbs(angle, &[], &[&pane]).1,
+                "{angle} degrees, pane at {part}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_hull_that_fills_a_ramp_or_leaves_a_doorway_on_it_cuts_no_route() {
+    for angle in CLIMBS {
+        let (foot, head) = (CLIMB_FOOT, climb_head(angle));
+        let open = climbs(angle, &[], &[]).0;
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let uphill = Vec3::new(-sin, cos, 0.0);
+
+        let mut wedge = box_brush([foot, 0.0, -1.0], [head, CLIMB_RISE, 4.0]);
+        wedge.planes.push(EnvironmentPlane {
+            normal: uphill.to_array(),
+            distance: uphill.dot(Vec3::X * foot),
+        });
+        let volume = climbs(angle, &[npcs(wedge)], &[]).0;
+        assert_eq!(volume, open, "{angle} degrees, volume under the ramp");
+
+        let mut glass = pane([foot, 0.0, -1.0], [head, CLIMB_RISE, 4.0]);
+        glass.planes.push(BrushPlane {
+            normal: uphill.as_dvec3(),
+            distance: uphill.dot(Vec3::X * foot).into(),
+        });
+        let glass = climbs(angle, &[], &[&glass]).0;
+        assert_eq!(glass, open, "{angle} degrees, a ramp of glass");
+
+        let x = (foot + head) * 0.5;
+        let doorway = [[-0.5, 0.5], [2.5, 3.5]]
+            .map(|[z0, z1]| npcs(box_brush([x, -1.0, z0], [x + UNIT, 12.0, z1])));
+        assert!(
+            climbs(angle, &doorway, &[]).1,
+            "{angle} degrees, through a doorway"
+        );
+    }
 }
 
 #[test]

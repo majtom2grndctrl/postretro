@@ -275,6 +275,8 @@ mod renderer_render_frame;
 mod renderer_resources;
 mod renderer_shadow_passes;
 mod renderer_sky_frame;
+#[cfg(any(test, feature = "dev-tools"))]
+mod renderer_sky_preview;
 mod renderer_splash;
 mod renderer_state;
 mod renderer_textures;

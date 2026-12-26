@@ -84,6 +84,9 @@ postretro-foundation = { workspace = true }
 postretro-entities = { workspace = true, features = ["script-ffi"] }
 postretro-combat-model = { workspace = true }
 postretro-scripting-core = { workspace = true }
+# Sky checking and assembly, the compiler's own, for the live preview. `png`
+# comes with `dev-tools` alone.
+postretro-sky = { workspace = true }
 postretro-ui = { workspace = true }
 postretro-net = { workspace = true }
 postretro-collision.workspace = true
@@ -109,6 +112,7 @@ dev-tools = [
     "postretro-netcode/dev-tools",
     "postretro-renderer/dev-tools",
     "postretro-sim/dev-tools",
+    "postretro-sky/png",
 ]
 # Headless batch mode for AI-agent and content-CI use. Gates modules only —
 # no optional deps, no egui, independent of dev-tools.

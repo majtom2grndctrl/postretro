@@ -12,6 +12,10 @@
 )]
 mod carry;
 mod intake;
+/// Live preview, a development engine's alone. Its PNG reader comes with
+/// `dev-tools`, and its script evaluator with debug assertions.
+#[cfg(all(debug_assertions, feature = "dev-tools"))]
+mod preview;
 mod state;
 
 #[cfg(test)]
@@ -22,6 +26,8 @@ mod app_test_fixtures;
 mod example_tests;
 #[cfg(test)]
 mod peer_tests;
+#[cfg(test)]
+mod release_tests;
 #[cfg(test)]
 mod shipped_tests;
 #[cfg(test)]
@@ -41,6 +47,15 @@ impl crate::App {
             .and_then(|level| level.sky.as_ref())
             .map(SkyControls::for_level)
             .unwrap_or_default();
+        #[cfg(all(debug_assertions, feature = "dev-tools"))]
+        preview::install(self);
+    }
+
+    /// Takes what live preview has read since the last frame. Nothing in a
+    /// release engine.
+    pub(crate) fn poll_sky_preview(&mut self) {
+        #[cfg(all(debug_assertions, feature = "dev-tools"))]
+        preview::poll(self);
     }
 
     /// The frame-end drain of a control's `set` and `play`. Host and single

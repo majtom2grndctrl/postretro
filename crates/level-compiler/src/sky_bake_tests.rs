@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::io;
 
 use log::Level;
 use postretro_level_format::sky::{SkyImage, SkyImageFormat, StoredSkyImage};

@@ -101,6 +101,9 @@ pub(crate) struct SkyControls {
     pub(super) clamp: SkyControlClamp,
     inputs: Vec<SkyControlInput>,
     drawn: DrawnControls,
+    /// This level's live preview, gone with these controls.
+    #[cfg(all(debug_assertions, feature = "dev-tools"))]
+    pub(super) preview: Option<super::preview::SkyPreview>,
 }
 
 impl SkyControls {
@@ -114,6 +117,15 @@ impl SkyControls {
             clamp: SkyControlClamp::for_level(section),
             ..Self::default()
         }
+    }
+
+    /// Holds the flash limiter to a previewed sky, whose layers may switch
+    /// other texels. Every control keeps its value, its calls and what the
+    /// limiter has shown of it. `section` lists this level's controls first.
+    #[cfg(all(debug_assertions, feature = "dev-tools"))]
+    pub(super) fn follow_sky(&mut self, section: &SkySection) {
+        let from: Vec<_> = (0..self.controls.len()).map(Some).collect();
+        self.clamp = SkyControlClamp::for_level(section).carrying(&self.clamp, &from);
     }
 
     pub(crate) fn queue(&mut self, call: SkyControlCall) {

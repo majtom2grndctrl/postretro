@@ -29,6 +29,8 @@ pub(in crate::render) struct SkyLevel {
     views: Vec<[SkyRecord; 2]>,
     motion: SkyMotion,
     controls: DrawnControls,
+    /// Each control's value at level load.
+    starts: Vec<f32>,
     /// Off only where a capture or a test asks: skipping changes no pixel.
     skipping: bool,
     _images: [GpuTexture; FORMATS.len()],
@@ -107,6 +109,7 @@ impl SkyLevel {
             .collect();
         Self {
             controls: DrawnControls::standing_at(level.start_values()),
+            starts: level.start_values(),
             level,
             plans: packed.plans,
             views: records,
@@ -135,8 +138,35 @@ impl SkyLevel {
         self.controls.set_values(values);
     }
 
+    /// Controls `drawn` does not reach, which only a previewed sky can hold,
+    /// stand at their starts.
     pub(in crate::render) fn draw_controls(&mut self, drawn: &DrawnControls) {
         self.controls.clone_from(drawn);
+        let reached = self.controls.values.len();
+        if let Some(rest) = self.starts.get(reached..) {
+            self.controls.values.extend_from_slice(rest);
+            self.controls.streaks.extend_from_slice(rest);
+        }
+    }
+
+    /// How far every layer has drifted, for the sky that replaces this one.
+    #[cfg(any(test, feature = "dev-tools"))]
+    pub(in crate::render) fn carried_motion(&self) -> (Vec<usize>, SkyMotion) {
+        (self.shape(), self.motion.clone())
+    }
+
+    /// Goes on from `carried`'s drift where every sky has as many layers as it
+    /// had; otherwise each layer stands where the clock puts it.
+    #[cfg(any(test, feature = "dev-tools"))]
+    pub(in crate::render) fn carry_motion(&mut self, (shape, motion): (Vec<usize>, SkyMotion)) {
+        if shape == self.shape() {
+            self.motion = motion;
+        }
+    }
+
+    #[cfg(any(test, feature = "dev-tools"))]
+    fn shape(&self) -> Vec<usize> {
+        self.level.skies.iter().map(|sky| sky.layers.len()).collect()
     }
 
     /// Colour, normal and order blocks.

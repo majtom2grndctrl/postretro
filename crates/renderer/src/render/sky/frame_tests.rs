@@ -5,6 +5,7 @@ use glam::{UVec2, Vec3};
 use postretro_level_format::coded_plane::BlockCodec;
 use postretro_level_format::sky::SkySection;
 use postretro_memory::RowState;
+use postretro_render_cpu::sky::DrawnControls;
 use postretro_render_cpu::sky::images::FORMATS;
 use postretro_render_cpu::sky::test_fixtures::{MOMENTS, every_rule, strike_over_clear_sky};
 
@@ -294,6 +295,40 @@ fn only_a_level_with_a_sky_builds_binds_holds_or_draws_one() {
     // The next level has none: everything goes with the level that had it.
     bare.install(&mut renderer);
     assert_eq!(held_for_a_sky(&renderer), [""; 0]);
+}
+
+/// Holds the last frame's sky pixels to `reference` at its own `controls`.
+fn last_frame_is(renderer: &mut Renderer, sky: &SkySection, controls: &[f32], label: &str) {
+    let view = views()[0];
+    let mut reference = SkyReference::new(sky);
+    frame_at(renderer, view, 3.1);
+    let frame = reference.frame(view.eye, 3.1, controls);
+    let scene = read_scene(renderer);
+    reference.agrees(&frame, view, label, |at| Some(scene.colour_at(at)));
+}
+
+// Live preview's swap: the new sky draws, one sky's images are held, and a
+// control the engine does not yet drive stands at its start.
+#[test]
+fn a_replaced_sky_draws_and_holds_one_skys_images() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let next = worn(every_rule(40.0).level());
+    let start = SkyReference::new(&next).start_values();
+    assert!(start.iter().any(|&value| value != 1.0), "{start:?}");
+
+    Scene::default().install(&mut renderer);
+    assert!(!renderer.replace_level_sky(&next), "a level with no sky");
+    assert_eq!(held_for_a_sky(&renderer), [""; 0]);
+
+    install(&mut renderer, &worn(strike_over_clear_sky().level()));
+    frame_at(&mut renderer, views()[0], 0.0);
+    assert!(renderer.replace_level_sky(&next));
+    assert_eq!(held_for_a_sky(&renderer).len(), 6);
+    // The engine's controls reach none of the new sky's.
+    renderer.draw_sky_controls(&DrawnControls::standing_at(Vec::new()));
+    last_frame_is(&mut renderer, &next, &start, "a replaced sky");
 }
 
 // WebGPU promises a stage 16 sampled textures and 8 storage buffers. The

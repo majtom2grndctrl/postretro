@@ -8,7 +8,7 @@ use num_traits::{Signed, Zero};
 use crate::map::exact::{Plane, Point, Q, Solid, decimal, on_grid, printed};
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::select::suggest::close_matches;
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 
 /// A typed number: a plain decimal that a face line can print exactly.
 pub(super) fn number(verb: &str, text: &str) -> Result<Q, Refusal> {

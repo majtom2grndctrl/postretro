@@ -15,9 +15,9 @@ use super::geometry_knots::{
 use super::layer_bands::{BandKind, clear_authored_knots, poses_in_band};
 use super::placement::{AUTO_POSE_CAP, KnotCounts, even_knots, pose_count};
 use super::pose::{AnalysedMover, MoverPoses, Pose, Terminus};
-use super::tests::{box_brush, mover, waypoint};
+use super::tests::{box_brush, mover, node};
 use super::travel::PathTravel;
-use crate::map_data::{BrushPlane, BrushVolume, MapKinematicMover, MapKinematicWaypoint};
+use crate::map_data::{BrushPlane, BrushVolume, MapKinematicMover};
 use crate::mover_probe_channel::{MoverRecords, NearFieldDomain, enclosure_inset, pose_held_bytes};
 use crate::partition::Aabb;
 use crate::sh_bake::{ProbeGridLayout, vec3_from};
@@ -56,30 +56,19 @@ fn on_path(
     brushes: Vec<BrushVolume>,
     points: &[DVec3],
     light_poses: Option<u32>,
-) -> (MapKinematicMover, Vec<MapKinematicWaypoint>) {
-    let mut slab = mover(0, "slab", "w0", brushes);
-    slab.light_poses = light_poses;
-    let waypoints = points
+) -> MapKinematicMover {
+    let path = points
         .iter()
         .enumerate()
-        .map(|(index, &origin)| {
-            let next = if index + 1 < points.len() {
-                format!("w{}", index + 1)
-            } else {
-                String::new()
-            };
-            waypoint(&format!("w{index}"), &next, origin)
-        })
+        .map(|(index, &origin)| node(&format!("w{index}"), origin))
         .collect();
-    (slab, waypoints)
+    let mut slab = mover(0, "slab", path, brushes);
+    slab.light_poses = light_poses;
+    slab
 }
 
-fn placed(
-    mover: &MapKinematicMover,
-    waypoints: &[MapKinematicWaypoint],
-    probes: &ProbeGridLayout,
-) -> MoverPoses {
-    let mut poses = MoverPoses::resolve(std::slice::from_ref(mover), waypoints);
+fn placed(mover: &MapKinematicMover, probes: &ProbeGridLayout) -> MoverPoses {
+    let mut poses = MoverPoses::resolve(std::slice::from_ref(mover));
     poses
         .place_poses(std::slice::from_ref(mover), SPACING, probes)
         .expect("the mover places");
@@ -341,12 +330,12 @@ fn a_slab_moving_along_a_lattice_axis_gets_a_knot_inside_and_outside_every_enclo
     // Four metres along +x through probe layers at x 0.5 … 3.5: each layer
     // is enclosed for the slab's thickness less the inset at both faces.
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
-    let (slab, waypoints) = on_path(
+    let slab = on_path(
         vec![slab()],
         &[DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0)],
         None,
     );
-    let poses = placed(&slab, &waypoints, &probes);
+    let poses = placed(&slab, &probes);
     let ends = assert_every_enclosure_end_is_bracketed(&slab, &poses, &probes, 1.0);
     assert_no_geometry_knot_in_a_band(&slab, &poses, &probes);
     assert!(
@@ -378,12 +367,12 @@ fn a_slab_off_the_lattice_phase_still_brackets_every_enclosure_end() {
     // on a round t, and the first layer sits 0.06 m past the start, nearer
     // than the outside distance, so the first terminus is its outside knot.
     let probes = lattice(DVec3::new(-1.94, -1.5, -1.5), [7, 7, 7]);
-    let (slab, waypoints) = on_path(
+    let slab = on_path(
         vec![slab()],
         &[DVec3::ZERO, DVec3::new(3.3, 0.0, 0.0)],
         None,
     );
-    let poses = placed(&slab, &waypoints, &probes);
+    let poses = placed(&slab, &probes);
     let ends = assert_every_enclosure_end_is_bracketed(&slab, &poses, &probes, 1.0);
     assert!(ends >= 8, "{ends}");
     assert!(geometry_count(&poses) > 0);
@@ -403,8 +392,8 @@ fn a_two_brush_mover_brackets_each_brush_and_shares_the_gap_between_them() {
         ),
     ];
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
-    let (slab, waypoints) = on_path(brushes, &[DVec3::ZERO, DVec3::new(3.0, 0.0, 0.0)], None);
-    let poses = placed(&slab, &waypoints, &probes);
+    let slab = on_path(brushes, &[DVec3::ZERO, DVec3::new(3.0, 0.0, 0.0)], None);
+    let poses = placed(&slab, &probes);
     let ends = assert_every_enclosure_end_is_bracketed(&slab, &poses, &probes, 1.0);
     assert!(ends >= 12, "{ends}");
     // Per layer the slab pair crosses whole: four inside knots, two outside
@@ -425,8 +414,8 @@ fn a_seam_between_two_touching_brushes_places_no_knot_inside_the_mover() {
         box_brush(DVec3::new(-0.2, 0.0, 0.0), DVec3::new(-0.1, 3.0, 3.0)),
     ];
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
-    let (slab, waypoints) = on_path(brushes, &[DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0)], None);
-    let poses = placed(&slab, &waypoints, &probes);
+    let slab = on_path(brushes, &[DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0)], None);
+    let poses = placed(&slab, &probes);
     let ends = assert_every_enclosure_end_is_bracketed(&slab, &poses, &probes, 1.0);
     assert_no_geometry_knot_in_a_band(&slab, &poses, &probes);
     assert_eq!(ends, 4 * 9 * 2, "two ends per probe of each crossed layer");
@@ -442,7 +431,7 @@ fn a_bent_two_segment_path_brackets_enclosure_ends_on_both_legs() {
     // the first leg, turns the corner inside (2, 0), crosses (2, 1) and
     // arrives over (2, 2).
     let probes = lattice(DVec3::new(-1.0, -1.5, -1.0), [5, 7, 5]);
-    let (post, waypoints) = on_path(
+    let post = on_path(
         vec![post],
         &[
             DVec3::ZERO,
@@ -451,7 +440,7 @@ fn a_bent_two_segment_path_brackets_enclosure_ends_on_both_legs() {
         ],
         None,
     );
-    let poses = placed(&post, &waypoints, &probes);
+    let poses = placed(&post, &probes);
     let ends = assert_every_enclosure_end_is_bracketed(&post, &poses, &probes, 1.0);
     // Per probe row: one end leaving (0, 0), two at (1, 0), two across the
     // corner at (2, 0), two at (2, 1) and one arriving at (2, 2).
@@ -463,11 +452,11 @@ fn a_bent_two_segment_path_brackets_enclosure_ends_on_both_legs() {
 fn a_ramped_movers_geometry_knots_are_its_unramped_ones_and_map_through_the_ramp() {
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
     let path = [DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0)];
-    let (plain, waypoints) = on_path(vec![slab()], &path, None);
-    let (mut ramped, _) = on_path(vec![slab()], &path, None);
+    let plain = on_path(vec![slab()], &path, None);
+    let mut ramped = on_path(vec![slab()], &path, None);
     (ramped.light_ramp_start, ramped.light_ramp_end) = (0.3, 0.8);
-    let plain_poses = placed(&plain, &waypoints, &probes);
-    let ramped_poses = placed(&ramped, &waypoints, &probes);
+    let plain_poses = placed(&plain, &probes);
+    let ramped_poses = placed(&ramped, &probes);
     assert_every_enclosure_end_is_bracketed(&ramped, &ramped_poses, &probes, 1.0);
     let knots = &ramped_poses.analysed[0].knots;
     assert_eq!(
@@ -500,12 +489,12 @@ fn a_ramped_movers_geometry_knots_are_its_unramped_ones_and_map_through_the_ramp
 #[test]
 fn an_authored_light_poses_places_its_even_poses_and_no_geometry_knot() {
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
-    let (slab, waypoints) = on_path(
+    let slab = on_path(
         vec![slab()],
         &[DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0)],
         Some(5),
     );
-    let poses = placed(&slab, &waypoints, &probes);
+    let poses = placed(&slab, &probes);
     let analysed = &poses.analysed[0];
     assert_eq!(analysed.knots, even_knots(5));
     assert_eq!(
@@ -516,12 +505,12 @@ fn an_authored_light_poses_places_its_even_poses_and_no_geometry_knot() {
         }
     );
     // `light_poses 2` stays the termini alone.
-    let (two, waypoints) = on_path(
+    let two = on_path(
         vec![self::slab()],
         &[DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0)],
         Some(2),
     );
-    let poses = placed(&two, &waypoints, &probes);
+    let poses = placed(&two, &probes);
     assert_eq!(poses.analysed[0].knots, vec![0.0, 1.0]);
     assert_eq!(poses.analysed[0].knot_counts, KnotCounts::TERMINI);
 }
@@ -533,12 +522,12 @@ fn a_path_past_the_cap_warns_about_its_even_poses_and_keeps_every_geometry_knot(
     // 22 even poses wanted, 16 baked, and four geometry knots for each of
     // the five layers the slab crosses, none counted against the cap.
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
-    let (slab, waypoints) = on_path(
+    let slab = on_path(
         vec![slab()],
         &[DVec3::ZERO, DVec3::new(20.25, 0.0, 0.0)],
         None,
     );
-    let poses = placed(&slab, &waypoints, &probes);
+    let poses = placed(&slab, &probes);
     assert_every_enclosure_end_is_bracketed(&slab, &poses, &probes, 1.0);
     let analysed = &poses.analysed[0];
     let counts = analysed.knot_counts;
@@ -570,15 +559,15 @@ fn a_path_past_the_cap_warns_about_its_even_poses_and_keeps_every_geometry_knot(
 fn a_still_or_unbounded_probe_set_places_no_geometry_knot() {
     // A path with no length, and a map with no probes, place nothing.
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
-    let (still, waypoints) = on_path(vec![slab()], &[DVec3::ONE, DVec3::ONE], None);
-    let poses = placed(&still, &waypoints, &probes);
+    let still = on_path(vec![slab()], &[DVec3::ONE, DVec3::ONE], None);
+    let poses = placed(&still, &probes);
     assert_eq!(poses.analysed[0].knots, vec![0.0, 1.0]);
-    let (moving, waypoints) = on_path(
+    let moving = on_path(
         vec![slab()],
         &[DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0)],
         None,
     );
-    let poses = placed(&moving, &waypoints, &ProbeGridLayout::no_probes());
+    let poses = placed(&moving, &ProbeGridLayout::no_probes());
     assert_eq!(poses.analysed[0].knots, even_knots(5));
 }
 
@@ -592,8 +581,8 @@ fn a_slab_crossed_at_a_slant_gets_its_outside_knots_one_unit_of_travel_out() {
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
     let wide = box_brush(DVec3::new(-0.1, -20.0, -20.0), DVec3::new(0.0, 20.0, 20.0));
     let direction = DVec3::new(3.0, 0.0, 1.0).normalize();
-    let (slab, waypoints) = on_path(vec![wide], &[DVec3::ZERO, direction * 4.0], None);
-    let poses = placed(&slab, &waypoints, &probes);
+    let slab = on_path(vec![wide], &[DVec3::ZERO, direction * 4.0], None);
+    let poses = placed(&slab, &probes);
     let slant = 3.0 / 10.0_f64.sqrt();
     let ends = assert_every_enclosure_end_is_bracketed(&slab, &poses, &probes, slant);
     assert_no_geometry_knot_in_a_band(&slab, &poses, &probes);
@@ -648,8 +637,8 @@ fn a_bevelled_face_on_an_axis_path_keeps_every_knot_on_its_side_of_the_band() {
         DVec3::new(reach, 1.5, 3.0),
     );
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
-    let (plate, waypoints) = on_path(vec![plate], &[DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0)], None);
-    let poses = placed(&plate, &waypoints, &probes);
+    let plate = on_path(vec![plate], &[DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0)], None);
+    let poses = placed(&plate, &probes);
     let ends = assert_every_enclosure_end_is_bracketed(&plate, &poses, &probes, 0.5);
     assert!(ends > 0, "the plate crosses probes");
     assert!(geometry_count(&poses) > 0);
@@ -694,12 +683,12 @@ fn a_seam_split_along_a_diagonal_joins_even_where_its_planes_leave_a_hair_betwee
         max,
     );
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
-    let (wedges, waypoints) = on_path(
+    let wedges = on_path(
         vec![lower, upper],
         &[DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0)],
         None,
     );
-    let poses = placed(&wedges, &waypoints, &probes);
+    let poses = placed(&wedges, &probes);
     let ends = assert_every_enclosure_end_is_bracketed(&wedges, &poses, &probes, 1.0);
     assert_no_geometry_knot_in_a_band(&wedges, &poses, &probes);
     // Layers x −0.5 … 2.5 cross whole, at the one z layer the box spans and
@@ -719,12 +708,12 @@ fn a_face_resting_just_short_of_a_probe_layer_at_a_terminus_lets_the_terminus_ho
     let slab = box_brush(DVec3::new(face - 0.1, 0.0, 0.0), DVec3::new(face, 3.0, 3.0));
     let length = 2.5 + 0.0025 - (face - 0.1);
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
-    let (slab, waypoints) = on_path(
+    let slab = on_path(
         vec![slab],
         &[DVec3::ZERO, DVec3::new(length, 0.0, 0.0)],
         None,
     );
-    let poses = placed(&slab, &waypoints, &probes);
+    let poses = placed(&slab, &probes);
     let ends = assert_every_enclosure_end_is_bracketed(&slab, &poses, &probes, 1.0);
     assert_no_geometry_knot_in_a_band(&slab, &poses, &probes);
     assert_eq!(ends, 3 * 9 * 2, "two ends per probe of each crossed layer");
@@ -743,8 +732,8 @@ fn two_brushes_a_band_apart_keep_their_inside_knots_and_place_no_outside_knot_be
         box_brush(DVec3::new(-0.202, 0.0, 0.0), DVec3::new(-0.102, 3.0, 3.0)),
     ];
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
-    let (pair, waypoints) = on_path(brushes, &[DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0)], None);
-    let poses = placed(&pair, &waypoints, &probes);
+    let pair = on_path(brushes, &[DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0)], None);
+    let poses = placed(&pair, &probes);
     let ends = assert_every_enclosure_end_is_bracketed(&pair, &poses, &probes, 1.0);
     assert_no_geometry_knot_in_a_band(&pair, &poses, &probes);
     assert_eq!(ends, 4 * 9 * 4, "four ends per probe of each crossed layer");
@@ -762,8 +751,8 @@ fn a_brush_grazing_a_probe_keeps_another_brushs_outside_knot_out_of_its_band() {
     let a = box_brush(DVec3::new(0.50, -1.5, -1.5), DVec3::new(0.60, 1.5, 1.5));
     let b = box_brush(DVec3::new(0.45, -1.5, -1.5), DVec3::new(0.49, 0.0, 1.5));
     let probes = lattice(DVec3::new(-2.0, -2.0, -2.0), [5, 5, 5]);
-    let (mover, waypoints) = on_path(vec![a, b], &[DVec3::ZERO, DVec3::new(-2.0, 0.0, 0.0)], None);
-    let poses = placed(&mover, &waypoints, &probes);
+    let mover = on_path(vec![a, b], &[DVec3::ZERO, DVec3::new(-2.0, 0.0, 0.0)], None);
+    let poses = placed(&mover, &probes);
     let ends = assert_every_enclosure_end_is_bracketed(&mover, &poses, &probes, 1.0);
     assert!(ends > 0);
     let analysed = &poses.analysed[0];
@@ -805,8 +794,8 @@ fn a_shallow_ramp_keeps_its_knots_one_unit_of_travel_out_and_its_inside_knot_nea
         DVec3::new(20.0, top, 20.0),
     );
     let probes = lattice(DVec3::new(-2.0, -2.0, -2.0), [5, 5, 5]);
-    let (mover, waypoints) = on_path(vec![ramp], &[DVec3::ZERO, DVec3::new(4.0, 0.4, 0.0)], None);
-    let poses = placed(&mover, &waypoints, &probes);
+    let mover = on_path(vec![ramp], &[DVec3::ZERO, DVec3::new(4.0, 0.4, 0.0)], None);
+    let poses = placed(&mover, &probes);
     let slant = 0.4 / 4.0_f64.hypot(0.4);
     let ends = assert_every_enclosure_end_is_bracketed(&mover, &poses, &probes, slant);
     assert_eq!(ends, 25 * 2, "both ends of every probe of layer y −1");
@@ -866,8 +855,8 @@ fn a_probe_grazing_a_lift_wall_keeps_knots_at_the_floor_and_ceiling_it_passes() 
     // Only the probe column at x 1 lies under the floor and ceiling, so no
     // other column's knots stand in for its own.
     let probes = lattice(DVec3::new(-2.0, -2.0, -2.0), [5, 5, 5]);
-    let (car, waypoints) = on_path(lift_car(), &[DVec3::ZERO, DVec3::new(0.0, -3.0, 0.0)], None);
-    let poses = placed(&car, &waypoints, &probes);
+    let car = on_path(lift_car(), &[DVec3::ZERO, DVec3::new(0.0, -3.0, 0.0)], None);
+    let poses = placed(&car, &probes);
     assert_every_enclosure_end_is_bracketed(&car, &poses, &probes, 1.0);
     let analysed = &poses.analysed[0];
     let travel = PathTravel::new(&analysed.path);
@@ -891,14 +880,14 @@ fn a_probe_grazing_a_lift_wall_keeps_knots_at_the_floor_and_ceiling_it_passes() 
 #[test]
 fn an_automatic_count_whose_geometry_poses_pass_the_budget_is_refused_by_name_before_resolve() {
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
-    let (slab, waypoints) = on_path(
+    let slab = on_path(
         vec![slab()],
         &[DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0)],
         None,
     );
     let movers = std::slice::from_ref(&slab);
     let textures = TextureNamesSection { names: Vec::new() };
-    let mut poses = MoverPoses::resolve(movers, &waypoints);
+    let mut poses = MoverPoses::resolve(movers);
     // Before placement only authored counts are priced: an automatic mover
     // passes even a zero budget there.
     poses
@@ -943,12 +932,12 @@ fn authored(
     count: u32,
 ) -> (MapKinematicMover, MoverPoses, ProbeGridLayout) {
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
-    let (mover, waypoints) = on_path(
+    let mover = on_path(
         brushes,
         &[DVec3::ZERO, DVec3::new(length, 0.0, 0.0)],
         Some(count),
     );
-    let poses = placed(&mover, &waypoints, &probes);
+    let poses = placed(&mover, &probes);
     (mover, poses, probes)
 }
 
@@ -1137,12 +1126,12 @@ fn an_authored_count_too_dense_to_clear_a_band_is_refused_by_name() {
     // band lies between a band pose's neighbours, so the build stops rather
     // than drop, reorder or stack poses.
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
-    let (slab, waypoints) = on_path(
+    let slab = on_path(
         vec![slab()],
         &[DVec3::ZERO, DVec3::new(1.0, 0.0, 0.0)],
         Some(1001),
     );
-    let mut poses = MoverPoses::resolve(std::slice::from_ref(&slab), &waypoints);
+    let mut poses = MoverPoses::resolve(std::slice::from_ref(&slab));
     let error = poses
         .place_poses(std::slice::from_ref(&slab), SPACING, &probes)
         .expect_err("no clean spot between neighbours")
@@ -1224,12 +1213,12 @@ fn a_face_running_along_a_probe_layer_warns_once_and_moves_no_pose() {
     // Automatic placement places the same even poses, no geometry pose, and
     // warns the same way.
     capture.clear();
-    let (plate, waypoints) = on_path(
+    let plate = on_path(
         vec![grazing_plate()],
         &[DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0)],
         None,
     );
-    let poses = placed(&plate, &waypoints, &probes);
+    let poses = placed(&plate, &probes);
     assert_eq!(bits(&poses.analysed[0].knots), bits(&even_knots(5)));
     assert_eq!(geometry_count(&poses), 0);
     capture.assert_logged_once(log::Level::Warn, "[MoverLight] kinematic_mover 'slab'");
@@ -1247,12 +1236,12 @@ fn a_face_leaving_a_probe_layer_it_rests_on_at_a_terminus_is_a_crossing_and_neve
     let slab = box_brush(DVec3::new(1.5, 0.0, 0.0), DVec3::new(1.6, 3.0, 3.0));
     let probes = lattice(DVec3::new(-1.5, -1.5, -1.5), [7, 7, 7]);
     for light_poses in [None, Some(5)] {
-        let (slab, waypoints) = on_path(
+        let slab = on_path(
             vec![slab.clone()],
             &[DVec3::ZERO, DVec3::new(1.0, 0.0, 0.0)],
             light_poses,
         );
-        let poses = placed(&slab, &waypoints, &probes);
+        let poses = placed(&slab, &probes);
         // A pose a millimetre out holds the layer in its band, as a
         // crossing, which an authored pose would move out of.
         assert_eq!(
@@ -1325,12 +1314,12 @@ fn an_authored_count_on_a_lift_moves_out_of_floor_and_ceiling_crossings_and_warn
     // encloses, between the floor and the ceiling: grazes, which move
     // nothing even where they meet the floor's or ceiling's enclosure.
     let probes = lattice(DVec3::new(-2.0, -2.0, -2.0), [5, 5, 5]);
-    let (car, waypoints) = on_path(
+    let car = on_path(
         lift_car(),
         &[DVec3::ZERO, DVec3::new(0.0, -3.0, 0.0)],
         Some(7),
     );
-    let poses = placed(&car, &waypoints, &probes);
+    let poses = placed(&car, &probes);
     let analysed = &poses.analysed[0];
     let even = even_knots(7);
     assert_eq!(
@@ -1376,12 +1365,12 @@ fn an_authored_count_on_a_lift_moves_out_of_floor_and_ceiling_crossings_and_warn
 fn crossing_a_layer_in_twenty_millimetres() -> (MapKinematicMover, MoverPoses, (f64, f64)) {
     use super::geometry_knots::{SIDE_GUARD_M, lift_band};
     let slab = box_brush(DVec3::new(1.39, 0.0, 0.0), DVec3::new(1.49, 3.0, 3.0));
-    let (slab, waypoints) = on_path(
+    let slab = on_path(
         vec![slab],
         &[DVec3::ZERO, DVec3::new(0.02, 0.0, 0.0)],
         Some(5),
     );
-    let poses = MoverPoses::resolve(std::slice::from_ref(&slab), &waypoints);
+    let poses = MoverPoses::resolve(std::slice::from_ref(&slab));
     let far = Vec3::new(1.5, 2.5, 2.5);
     let ends = (
         0.01 - (lift_band(far) + SIDE_GUARD_M),

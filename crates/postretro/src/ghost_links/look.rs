@@ -179,7 +179,7 @@ impl crate::App {
         let Some(session) = self.session.as_ref() else {
             return;
         };
-        self.ghost_links.rebind_styles(
+        self.presentation.ghost_links.rebind_styles(
             &session
                 .scripting
                 .script_ctx

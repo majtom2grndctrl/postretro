@@ -79,10 +79,7 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
     // ray. They resolve ahead of the SH gates and every SH bake, so the probe
     // channel's bakes, and the storage classifiers its cells cap, all read
     // one set.
-    let mut mover_poses = crate::mover_light_gate::MoverPoses::resolve(
-        &map_data.kinematic_movers,
-        &map_data.kinematic_waypoints,
-    );
+    let mut mover_poses = crate::mover_light_gate::MoverPoses::resolve(&map_data.kinematic_movers);
     // An authored `light_poses` too large to place, or authored counts whose
     // poses together hold more than the working-set budget before the SH
     // base gate, fail by the movers' names before placement allocates for

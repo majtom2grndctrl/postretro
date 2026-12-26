@@ -271,7 +271,7 @@ fn a_committed_staged_reload_re_resolves_links_mid_ramp_armed_or_not_and_keeps_f
         .expect("the disarmed link's member fades out");
     assert!(!rising.frozen && rising.membership > 0.0 && rising.membership < 1.0);
     assert!(fading.frozen && fading.membership > 0.0 && fading.membership < 1.0);
-    let filtered_tint = linked.app.ghost_links.link_look(0).tint;
+    let filtered_tint = linked.app.presentation.ghost_links.link_look(0).tint;
     assert_ne!(filtered_tint, echo.tint, "the tint ramp is under way");
 
     // The reloaded manifest keeps the wraith opted in and retunes `echo`.
@@ -303,7 +303,7 @@ fn a_committed_staged_reload_re_resolves_links_mid_ramp_armed_or_not_and_keeps_f
         "the commit retuned `echo`: {retuned:?}"
     );
 
-    let reloaded = linked.app.ghost_links.link_look(0);
+    let reloaded = linked.app.presentation.ghost_links.link_look(0);
     assert_eq!(
         reloaded.tint, filtered_tint,
         "the filtered tint keeps its ramp's value"
@@ -314,18 +314,18 @@ fn a_committed_staged_reload_re_resolves_links_mid_ramp_armed_or_not_and_keeps_f
         "unset fields follow the reloaded style"
     );
     assert_eq!(
-        linked.app.ghost_links.link_look(1),
+        linked.app.presentation.ghost_links.link_look(1),
         look_of(retuned),
         "the disarmed link re-resolves"
     );
     assert_eq!(
-        linked.app.ghost_links.link_style(1),
+        linked.app.presentation.ghost_links.link_style(1),
         retuned,
         "flags come from the reloaded style"
     );
 
     linked.tick_and_frame();
-    let step = ramp_step(linked.app.ghost_links.presented_elapsed());
+    let step = ramp_step(linked.app.presentation.ghost_links.presented_elapsed());
     let risen = linked.ghost(0, wraith).expect("still ramping in");
     assert!(
         close(risen.membership, rising.membership + step),

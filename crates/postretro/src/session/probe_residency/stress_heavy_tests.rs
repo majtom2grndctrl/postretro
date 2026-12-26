@@ -1,5 +1,5 @@
-//! Probe streaming on the uncapped glossy `stress-warren-mini` (532 world-face probes,
-//! more than the old 256 cap and than the world pool's 110 slots): it
+//! Probe streaming on the uncapped glossy `stress-warren-mini` (537 world-face probes,
+//! more than the old 256 cap and than the world pool's 119 slots): it
 //! decodes and loads in stream mode, settles at a pose with every mandatory
 //! probe resident and every drawn fit-set probe holding its own record, and
 //! a walk to a far cell installs probes whose level ids lie past 256. Reads

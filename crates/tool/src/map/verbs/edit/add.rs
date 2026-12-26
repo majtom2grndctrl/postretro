@@ -7,21 +7,24 @@
 
 use glam::DVec3;
 
+use super::linked::Place;
+use super::session::inside_lock;
 use super::set::{assignment, owned, suggest, unwritable};
-use super::{Opening, Seams, Session, open, path_and_rest};
+use super::{Map, Opening, Session};
+use crate::map::blocked::Blocked;
 use crate::map::document::{Brush, NodeId};
 use crate::map::edit::facing::{self, carried_origin};
 use crate::map::edit::ops::typed_vector;
-use crate::map::fgd::{self, ClassKind, ValueCheck};
+use crate::map::fgd::{ClassKind, ClassUse, ValueCheck, check_value};
 use crate::map::index::Index;
-use crate::map::output::{Failure, Output};
+use crate::map::output::Failure;
 use crate::map::style;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::{Container, ObjectId};
 
-pub(super) fn add(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
-    let (path, mut rest) = path_and_rest(args, "add")?;
+pub(super) fn add<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+    let mut rest = args.positionals.clone();
     if rest.is_empty() {
         return Err(usage("add needs a class"));
     }
@@ -64,28 +67,30 @@ pub(super) fn add(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         }
         None => None,
     };
-    let opening = open(&path)?;
-    run(
-        &opening, args, seams, &classname, properties, origin, &terms,
-    )
+    let opening = map.open()?;
+    run(opening, args, &classname, properties, origin, &terms)
 }
 
-fn run(
-    opening: &Opening,
+fn run<'a>(
+    opening: &'a Opening,
     args: &Args,
-    seams: &Seams<'_>,
     classname: &str,
     keys: Vec<(String, String)>,
     origin: Option<DVec3>,
     terms: &[String],
-) -> Result<Output, Refusal> {
+) -> Result<Session<'a>, Refusal> {
     let mut session = Session::new(opening, args);
     let brushes = if terms.is_empty() {
         Vec::new()
     } else {
         session.select(terms, args.all)?
     };
-    let class = fgd::engine().class(classname);
+    let kind = match origin {
+        Some(_) => ClassKind::Point,
+        None => ClassKind::Solid,
+    };
+    let class_use = opening.definitions.class(classname, kind);
+    let class = class_use.found;
     let new = format!("the new {classname}");
 
     // Shape: a point class takes an origin, a brush class brushes.
@@ -94,27 +99,24 @@ fn run(
         Some(ClassKind::Solid) => true,
         None => {
             let mut warning = format!(
-                "warning: class `{classname}` is not in the engine FGD; its keys are not checked"
+                "warning: {}; its keys are not checked",
+                class_use.undeclared()
             );
-            suggest(&mut warning, &fgd::engine().close_classes(classname));
+            suggest(&mut warning, &opening.definitions.close_classes(classname));
             session.notes.warnings.push(warning);
             origin.is_none()
         }
     };
-    match (solid, origin.is_some(), brushes.is_empty()) {
-        (false, _, false) => session.problems.push(format!(
-            "{classname} is a point class; it takes --origin, not brushes"
-        )),
-        (false, false, true) => session.problems.push(format!(
-            "{classname} is a point class; give it --origin x,y,z"
-        )),
-        (true, true, _) => session.problems.push(format!(
-            "{classname} is a brush class; it takes brushes, not --origin"
-        )),
-        (true, false, true) => session.problems.push(format!(
-            "{classname} is a brush class; name the brushes it takes"
-        )),
-        _ => {}
+    let misshapen = match (solid, origin.is_some(), brushes.is_empty()) {
+        (false, _, false) => Some("is a point class; it takes --origin, not brushes"),
+        (false, false, true) => Some("is a point class; give it --origin x,y,z"),
+        (true, true, _) => Some("is a brush class; it takes brushes, not --origin"),
+        (true, false, true) => Some("is a brush class; name the brushes it takes"),
+        _ => None,
+    };
+    if let Some(misshapen) = misshapen {
+        let problem = format!("{classname} {misshapen}{}", class_use.unread());
+        session.problems.push(problem);
     }
 
     // Keys, checked against the FGD as `set` checks them.
@@ -125,22 +127,26 @@ fn run(
             && decl.is_none()
             && !undeclared
         {
-            let mut problem = format!("{new}: `{classname}` declares no key `{key}`");
-            suggest(&mut problem, &fgd::close_keys(class, key));
+            let mut problem = format!(
+                "{new}: `{classname}` declares no key `{key}`{}",
+                class_use.unread()
+            );
+            suggest(&mut problem, &class.close_keys(key));
             problem.push_str("; pass --undeclared to write it anyway");
             session.problems.push(problem);
             continue;
         }
         if let Some(decl) = decl {
-            match fgd::check_value(decl, value) {
+            match check_value(decl, value) {
                 ValueCheck::Fine => {}
                 ValueCheck::Warn(message) => session
                     .notes
                     .warnings
                     .push(format!("warning: {new}: {message}; written anyway")),
-                ValueCheck::Refuse(message) => session
-                    .problems
-                    .push(format!("{new}: `{key}` cannot be {value:?}: {message}")),
+                ValueCheck::Refuse(message) => session.problems.push(format!(
+                    "{new}: `{key}` cannot be {value:?}: {message}{}",
+                    class_use.unread()
+                )),
             }
         }
     }
@@ -149,7 +155,7 @@ fn run(
     let into = match args.value("--into") {
         Some(typed) => match into(&mut session, typed)? {
             Some(into) => into,
-            None => return session.finish(seams),
+            None => return Ok(session),
         },
         None => Container::Layer(0),
     };
@@ -202,6 +208,7 @@ fn run(
     }];
     mirror(
         &mut session,
+        &class_use,
         into,
         &properties,
         origin,
@@ -209,7 +216,7 @@ fn run(
         &mut targets,
     );
     if !session.problems.is_empty() {
-        return session.finish(seams);
+        return Ok(session);
     }
 
     for target in targets {
@@ -237,7 +244,7 @@ fn run(
             .filter_map(|&id| session.run.take_brush(id))
             .collect();
         for brush in moved {
-            entity.push_brush(brush);
+            entity.edit().push_brush(brush);
         }
         let position = match after {
             Some(id) => session
@@ -248,7 +255,7 @@ fn run(
         };
         session.run.insert_entity(position, entity);
     }
-    session.finish(seams)
+    Ok(session)
 }
 
 /// One entity to insert: where, its keys but the container's, and the
@@ -268,9 +275,7 @@ fn place_point(session: &mut Session<'_>, new: &str, origin: DVec3) {
                 .notes
                 .push(format!("{new}: added inside {hit} (--force-lock)"));
         } else {
-            session.problems.push(format!(
-                "{new} would be in {hit}; pass --force-lock only when the author asks for it"
-            ));
+            session.problems.push(inside_lock(new, "would be in", &hit));
         }
     }
 }
@@ -281,13 +286,13 @@ fn place_point(session: &mut Session<'_>, new: &str, origin: DVec3) {
 /// only into a group of that same instance.
 fn mirror(
     session: &mut Session<'_>,
+    class: &ClassUse<'_>,
     into: Container,
     properties: &[(String, String)],
     origin: Option<DVec3>,
     taken: &[(usize, usize)],
     targets: &mut Vec<Target>,
 ) {
-    let classname = &properties[0].1;
     let view = &session.index.view;
     let into_place = match into {
         Container::Group(group) => session.links.place(view.groups[group].source),
@@ -301,27 +306,21 @@ fn mirror(
         if let Some(brush) = place
             && !same_instance
         {
-            let link = &session.links.links[brush.link].id;
-            let object = session.brush_object(entity, held);
-            let problem = format!(
-                "{} sits in linked group `link:{link}`; its brushes go only --into a group of the \
-                 same instance, so every instance can take its own",
-                session.describe(object)
-            );
-            session.problems.push(problem);
+            let link = session.links.links[brush.link].id.clone();
+            let object = session.describe(session.brush_object(entity, held));
+            let copy = session.links.name(brush).to_string();
+            let blocked = Blocked::LeavesInstance { object, link, copy };
+            session.problems.push(blocked.to_string());
             return;
         }
         if place.is_none()
             && let Some(group) = into_place
         {
-            let link = &session.links.links[group.link].id;
-            let object = session.brush_object(entity, held);
-            let problem = format!(
-                "{} sits outside linked group `link:{link}`, so the other instances have no \
-                 copy of it to take; add it in TrenchBroom",
-                session.describe(object)
-            );
-            session.problems.push(problem);
+            let link = session.links.links[group.link].id.clone();
+            let object = session.describe(session.brush_object(entity, held));
+            let copy = session.links.name(group).to_string();
+            let blocked = Blocked::EntersInstance { object, link, copy };
+            session.problems.push(blocked.to_string());
             return;
         }
         brush_places.push((place, held));
@@ -345,16 +344,25 @@ fn mirror(
             continue;
         };
         let new = format!(
-            "the new {classname}'s copy in {}",
+            "the new {}'s copy in {}",
+            class.name,
             session.describe(ObjectId::Group(group))
         );
+        let at = Place {
+            instance: counterpart.instance,
+            ..place
+        };
+        let instance = session.links.name(at).to_string();
         let mut copy = properties.to_vec();
         if let Some(origin) = origin {
-            let Some(carried) = carried_origin(&counterpart.motion, classname, origin) else {
-                session.problems.push(format!(
-                    "{new}: class `{classname}` is not in the engine FGD, so where TrenchBroom \
-                     puts it in a turned instance of `link:{link}` is unknown"
-                ));
+            let Some(carried) = carried_origin(&counterpart.motion, class, origin) else {
+                let blocked = Blocked::UnknownPlace {
+                    object: new,
+                    undeclared: class.undeclared_since(),
+                    link: link.clone(),
+                    copy: instance,
+                };
+                session.problems.push(blocked.to_string());
                 continue;
             };
             if let Some(held) = copy.iter_mut().find(|(name, _)| name == "origin") {
@@ -362,16 +370,20 @@ fn mirror(
             }
             place_point(session, &new, carried);
         }
-        match facing::turned(classname, &copy, counterpart.motion.rotation) {
+        match facing::turned(class, &copy, counterpart.motion.rotation) {
             Ok(None) => {}
             Ok(Some((key, value))) => match copy.iter_mut().find(|(name, _)| *name == key) {
                 Some(held) => held.1 = value,
                 None => copy.push((key, value)),
             },
             Err(reason) => {
-                session
-                    .problems
-                    .push(format!("{new}: in `link:{link}`: {reason}"));
+                let blocked = Blocked::UnknownFacing {
+                    object: new,
+                    link: link.clone(),
+                    reason,
+                    copy: instance,
+                };
+                session.problems.push(blocked.to_string());
                 continue;
             }
         }
@@ -395,7 +407,7 @@ fn mirror(
 /// The group or layer `--into` names: exactly one. A name that matches
 /// nothing, several objects, or neither a group nor a layer joins the
 /// run's other problems and gives `None`.
-fn into(session: &mut Session<'_>, typed: &str) -> Result<Option<Container>, Refusal> {
+pub(super) fn into(session: &mut Session<'_>, typed: &str) -> Result<Option<Container>, Refusal> {
     let Some(object) = session.select_option("--into", typed)? else {
         return Ok(None);
     };

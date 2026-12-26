@@ -40,8 +40,9 @@ impl StreamingGpuPools {
         leftovers
     }
 
-    /// Every retired generation and a spreading one, taken out whole at the
-    /// session's end: dropped off the frame thread with the lane.
+    /// Every retired generation and a spreading one, taken out whole. The
+    /// session's end drops them off the frame thread with the lane; a restore
+    /// drops them where it runs.
     pub(in crate::render::sh_streaming) fn take_every_generation_but_live(
         &mut self,
     ) -> Vec<Box<dyn Send>> {

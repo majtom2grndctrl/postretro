@@ -9,6 +9,7 @@ use glam::DMat3;
 
 use crate::map::document::Entity;
 use crate::map::edit::facing;
+use crate::map::fgd::ClassUse;
 
 /// The union of `_tb_protected_properties` over `copies`, one member in
 /// every instance, selected or not: a key any copy protects is left to each
@@ -31,11 +32,11 @@ pub(super) fn protected_keys<'d>(copies: impl Iterator<Item = &'d Entity>) -> Ve
     keys
 }
 
-/// What `key` holds on a `classname` entity with `properties` once carried
+/// What `key` holds on an entity of `class` with `properties` once carried
 /// into a frame `linear` turns to: a facing key turns with it, as a re-clone
 /// would.
 pub(super) fn in_frame(
-    classname: &str,
+    class: &ClassUse<'_>,
     properties: &[(String, String)],
     key: &str,
     linear: DMat3,
@@ -47,7 +48,7 @@ pub(super) fn in_frame(
     if value.is_none() || !facing::is_facing_key(key) {
         return Ok(value);
     }
-    match facing::turned(classname, properties, linear)? {
+    match facing::turned(class, properties, linear)? {
         Some((turned, written)) if turned == key => Ok(Some(written)),
         _ => Ok(value),
     }

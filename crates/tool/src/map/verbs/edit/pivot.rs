@@ -10,7 +10,7 @@ use num_traits::{Signed, ToPrimitive};
 use super::grid_test::vertices;
 use super::linked_exact::origin;
 use crate::map::exact::{Point, Q, decimal, face_points, printed};
-use crate::map::fgd;
+use crate::map::fgd::Definitions;
 use crate::map::index::Index;
 use crate::map::style;
 use crate::map::view::{ObjectId, Owner};
@@ -25,20 +25,27 @@ fn smallest_grid() -> Q {
     Q::new(1.into(), 8.into())
 }
 
+/// What a pivot is read from: the map, and the boxes of its point entities.
+#[derive(Clone, Copy)]
+pub(super) struct Measured<'a> {
+    pub(super) index: &'a Index<'a>,
+    pub(super) definitions: &'a Definitions,
+}
+
 /// Where `rotate` turns `selected`: the centre of its bounds snapped to
 /// `grid`, unsnapped without one. A point entity alone turns about its own
 /// origin. `None` when the selection has no bounds.
 pub(super) fn of_rotate(
-    index: &Index<'_>,
+    map: Measured<'_>,
     selected: &[ObjectId],
     grid: &Option<Q>,
 ) -> Option<Point> {
     if let [ObjectId::Entity(entity)] = *selected
-        && !index.view.entities[entity].is_brush_entity()
+        && !map.index.view.entities[entity].is_brush_entity()
     {
-        return Some(stated(&origin_of(index, entity)?));
+        return Some(stated(&origin_of(map.index, entity)?));
     }
-    let centre = centre(index, selected)?;
+    let centre = centre(map, selected)?;
     Some(match grid {
         Some(step) => snapped(&centre, step),
         None => stated(&centre),
@@ -51,7 +58,7 @@ pub(super) fn of_rotate(
 /// smallest or finer, and to its smallest without one. `None` when the
 /// selection has no bounds.
 pub(super) fn of_mirror(
-    index: &Index<'_>,
+    map: Measured<'_>,
     selected: &[ObjectId],
     grid: &Option<Q>,
 ) -> Option<Point> {
@@ -60,7 +67,7 @@ pub(super) fn of_mirror(
         Some(step) => step.clone(),
         None => smallest_grid(),
     };
-    Some(snapped(&centre(index, selected)?, &step))
+    Some(snapped(&centre(map, selected)?, &step))
 }
 
 /// `point` with each coordinate at the nearest multiple of `step`, halves
@@ -86,8 +93,8 @@ fn stated(point: &Point) -> Point {
     }))
 }
 
-fn centre(index: &Index<'_>, selected: &[ObjectId]) -> Option<Point> {
-    let mut held = selected.iter().flat_map(|&object| corners(index, object));
+fn centre(map: Measured<'_>, selected: &[ObjectId]) -> Option<Point> {
+    let mut held = selected.iter().flat_map(|&object| corners(map, object));
     let first = held.next()?;
     let (low, high) = held.fold((first.clone(), first), |(low, high), point| {
         let pick = |a: Point, greatest: bool| {
@@ -105,7 +112,8 @@ fn centre(index: &Index<'_>, selected: &[ObjectId]) -> Option<Point> {
 /// Points whose bounds are `object`'s logical bounds in TrenchBroom: a
 /// point entity's definition box, a brush's vertices, and the members of a
 /// brush entity or a group. None for what no motion carries.
-fn corners(index: &Index<'_>, object: ObjectId) -> Vec<Point> {
+fn corners(map: Measured<'_>, object: ObjectId) -> Vec<Point> {
+    let index = map.index;
     let view = &index.view;
     match object {
         ObjectId::Worldspawn | ObjectId::Layer(_) | ObjectId::Face(_) => Vec::new(),
@@ -129,13 +137,13 @@ fn corners(index: &Index<'_>, object: ObjectId) -> Vec<Point> {
             [entity]
             .brushes
             .clone()
-            .flat_map(|brush| corners(index, ObjectId::Brush(brush)))
+            .flat_map(|brush| corners(map, ObjectId::Brush(brush)))
             .collect(),
-        ObjectId::Entity(entity) => box_corners(index, entity),
+        ObjectId::Entity(entity) => box_corners(map, entity),
         ObjectId::Region(region) => index.meta.regions[region]
             .entities
             .iter()
-            .flat_map(|&entity| corners(index, ObjectId::Entity(entity)))
+            .flat_map(|&entity| corners(map, ObjectId::Entity(entity)))
             .collect(),
         ObjectId::Group(group) => {
             let entities = (0..view.entities.len()).map(ObjectId::Entity);
@@ -145,7 +153,7 @@ fn corners(index: &Index<'_>, object: ObjectId) -> Vec<Point> {
             entities
                 .chain(brushes)
                 .filter(|&member| index.contains(group, member))
-                .flat_map(|member| corners(index, member))
+                .flat_map(|member| corners(map, member))
                 .collect()
         }
     }
@@ -168,13 +176,15 @@ fn corrected(vertex: &Point) -> Point {
 }
 
 /// The least and greatest corner of a point entity's box.
-fn box_corners(index: &Index<'_>, entity: usize) -> Vec<Point> {
-    let classname = index.view.entity(entity).classname();
-    let (low, high) = fgd::engine()
-        .class(classname)
+fn box_corners(map: Measured<'_>, entity: usize) -> Vec<Point> {
+    let held = map.index.view.entity(entity);
+    let (low, high) = map
+        .definitions
+        .of_entity(held)
+        .found
         .and_then(|class| class.size)
         .unwrap_or(([-DEFAULT_REACH; 3], [DEFAULT_REACH; 3]));
-    let Some(origin) = origin_of(index, entity) else {
+    let Some(origin) = origin_of(map.index, entity) else {
         return Vec::new();
     };
     [low, high]

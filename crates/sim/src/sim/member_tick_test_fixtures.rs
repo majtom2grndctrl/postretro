@@ -35,6 +35,7 @@ use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::scripting_systems::reaction_scheduler::{
     ReactionScheduler, register_reaction_control_primitives,
 };
+use crate::scripting_systems::system_reactions::register_system_reaction_primitives;
 use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
 use crate::spawner::{SpawnContext, register_sequenced_spawner_primitives};
 use crate::teleporter_system::TeleporterBindingTable;
@@ -53,6 +54,7 @@ pub(super) const AWAY: Vec3 = Vec3::new(-40.0, 0.0, 0.0);
 pub(super) fn reaction(name: &str, steps: Vec<SequenceStep>) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(steps),
     }
 }
@@ -96,6 +98,7 @@ pub(super) struct Rig {
     pub(super) spawn_context: SpawnContext,
     pub(super) scheduler: ReactionScheduler,
     pub(super) steps: SequencedPrimitiveRegistry,
+    pub(super) systems: SystemReactionRegistry,
     pub(super) progress: ProgressTracker,
     pub(super) movers: MoverTickStateTable,
     pub(super) hit_zones: HitZoneStore,
@@ -132,6 +135,8 @@ impl Rig {
         register_sequenced_trap_primitives(&mut steps, ctx.clone());
         register_sequenced_spawner_primitives(&mut steps, ctx.clone(), spawn_context.clone());
         register_sequenced_attack_pool_primitives(&mut steps, ctx.clone());
+        let mut systems = SystemReactionRegistry::new();
+        register_system_reaction_primitives(&mut systems);
         Self {
             ctx,
             world: CollisionWorld::new(),
@@ -142,6 +147,7 @@ impl Rig {
             spawn_context,
             scheduler,
             steps,
+            systems,
             progress: ProgressTracker::new(),
             movers: MoverTickStateTable::default(),
             hit_zones: HitZoneStore::new(),
@@ -402,11 +408,10 @@ impl Rig {
     /// The frame-end drain: trigger residuals, then `wait` landings.
     pub(super) fn drain(&mut self) {
         let reactions = ReactionPrimitiveRegistry::new();
-        let systems = SystemReactionRegistry::new();
         let registries = || ResidualRegistries {
             sequence: &self.steps,
             reaction: &reactions,
-            system: &systems,
+            system: &self.systems,
         };
         let mut follow_ups = Vec::new();
         drain_frame_residuals(
@@ -428,7 +433,7 @@ impl Rig {
             &self.ctx.data_registry.borrow(),
             &self.steps,
             &ReactionPrimitiveRegistry::new(),
-            &SystemReactionRegistry::new(),
+            &self.systems,
             &self.ctx,
         );
     }

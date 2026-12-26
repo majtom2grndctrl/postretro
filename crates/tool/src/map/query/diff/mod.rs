@@ -5,6 +5,7 @@
 //! See: context/lib/build_pipeline.md §Map editing
 
 pub(crate) mod content;
+mod links;
 pub(crate) mod lock;
 pub(crate) mod pair;
 pub(crate) mod report;
@@ -74,6 +75,19 @@ fn reports_json(new: &Index<'_>, reports: &[Report], fields: &mut Fields) {
                     "renamed",
                     from_to(Json::Str(from.clone()), Json::Str(to.clone())),
                 );
+            }
+            Report::Link {
+                from,
+                to,
+                followed,
+                follows,
+            } => {
+                let change = Fields::new()
+                    .with("from", from.clone())
+                    .with("to", to.clone())
+                    .with("followed", *followed)
+                    .with("follows", *follows);
+                fields.push("link", change.build());
             }
             Report::Readdressed => fields.push("readdressed", true),
             Report::Source(from) => fields.push("source", Json::descriptor(from)),

@@ -162,7 +162,7 @@ pub fn masked_mean(
             count += 1;
         }
     }
-    (count > 0).then(|| sum / count as f64)
+    (count > 0).then_some(sum / count as f64)
 }
 
 /// The largest per-channel difference between two frames, alpha excluded.

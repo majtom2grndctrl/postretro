@@ -26,7 +26,8 @@ import sys
 from pathlib import Path
 
 from gen_see_through_fixtures import png_bytes
-from gen_see_through_maps import FLOOR, UNIT_M, box, entity, light, map_text, room, water, wear
+from gen_see_through_maps import UNIT_M, map_text
+from see_through_brushes import FLOOR, box, entity, light, room, water, wear
 
 DEFAULT_OUT = Path(__file__).resolve().parent.parent / "content/dev"
 

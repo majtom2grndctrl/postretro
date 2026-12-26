@@ -14,7 +14,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from gen_see_through_maps import box, entity, light, map_text
+from gen_see_through_maps import map_text
+from see_through_brushes import box, entity, light
 
 DEFAULT_OUT = Path(__file__).resolve().parent.parent / "content/dev/maps"
 

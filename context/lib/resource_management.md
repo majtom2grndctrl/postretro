@@ -392,7 +392,7 @@ slot rather than slots of their own.
 
 ### 4.8 See-Through Textures
 
-A texture's class decides whether the brush wearing it is see-through. A static brush with any see-through side is see-through as a whole. No entity class or editor flag says so: one fact for an author to get right.
+A texture's class decides whether the brush wearing it is see-through. A static or mover brush with any see-through side is see-through as a whole. No entity class or editor flag says so: one fact for an author to get right.
 
 | Class | Declared by | Shots | Sight |
 |---|---|---|---|
@@ -405,7 +405,7 @@ A texture's class decides whether the brush wearing it is see-through. A static 
 - **Structure.** A see-through brush leaves the BSP tree. It buries no face, seals no portal and holds back no leak, so opaque brushes must seal the space behind it. Its faces are still world faces: charted, lit and streamed.
 - **Light passes.** A see-through brush casts no shadow, baked or dynamic, its opaque-textured sides included, and appears in no baked reflection.
 - **Drawing.** Cutouts cut their holes in the depth pre-pass, so forward shades them under `Equal` and every depth reader sees them. A far cutout whose relief walls would hide what is behind its holes draws them filled with one shade, so it never shimmers. Translucent faces and fluid surfaces share one sorted pass, where the unit in front draws over. Glass takes no probe reflection. Translucent `glass` takes a shallow Surface Depth; opaque `glass` stays flat (§3).
-- **Movers.** Today a mover wearing one of these textures draws opaque, stops shots and sight, and the build warns. Decided, not yet built: movers take the same classes and the same whole-brush rule. A see-through mover brush seals no portal. A shot that starts inside a mover brush is struck there only when every side of that brush stops shots.
+- **Movers.** Movers take the same classes, rules and whole-brush rule, judged brush by brush: an opaque frame around a glass panel still seals, shades and stops shots by itself. A see-through mover brush seals no portal, cuts no cell, and drops out of the mover probe channel and shadow draws. It still collides, carries riders and gates navigation. A shot or blast that starts inside a mover brush is struck there only when every side of that brush stops shots. Mover brushes never bury each other's faces, so a pane built from two shows its joint.
 
 ### 4.9 Skies
 

@@ -3,7 +3,7 @@
 // line of sight stays in host hit validation, no consumer branches on a hit's
 // source, client shots read the predicted mover table, and the human docs no
 // longer say movers pass shots, splash or sight. Every one of those calls also
-// names the static surfaces that stop it: the shot rule everywhere, but for the
+// names the surfaces that stop it: the shot rule everywhere, but for the
 // named perception functions that ask for sight and the named ground probes that
 // stand on every surface. Which query, and under which rule, is read over the
 // whole of the three crates that fight. Run by preflight's `cargo test`, beside
@@ -100,7 +100,7 @@ const STATIC_ONLY_WORLDS: &[(&str, &str)] = &[
 /// hit validation (`networking.md` §World-LOS-only validation).
 const VALIDATION_SOURCE: &str = "crates/netcode/src/lib.rs";
 
-/// Queries whose last argument names the static surfaces that stop them.
+/// Queries whose last argument names the surfaces that stop them.
 const RULED_QUERIES: &[&str] = &[
     "cast_ray_combined(",
     "cast_sphere_exact_combined(",

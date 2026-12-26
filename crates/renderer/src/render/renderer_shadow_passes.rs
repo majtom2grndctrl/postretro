@@ -105,6 +105,7 @@ impl Renderer {
                 full.kinematic_brush.record_depth(
                     &mut depth_pass,
                     &level.kinematic,
+                    &level.gpu_textures,
                     MoverView::Main,
                 );
             }

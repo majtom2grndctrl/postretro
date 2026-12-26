@@ -25,9 +25,10 @@ use postretro_level_format::delta_sh_volumes::{AFFINITY_FACTOR, DeltaShVolumesSe
 use postretro_level_format::direct_sh_delta_volumes::DirectShDeltaVolumesSection;
 use postretro_level_format::direct_sh_volume::DirectShVolumeSection;
 use postretro_level_format::entity_shadow_lights::EntityShadowLightsSection;
-use postretro_level_format::geometry::{FaceMeta as PrlFaceMeta, Vertex as PrlVertex};
+use postretro_level_format::geometry::Vertex as PrlVertex;
 use postretro_level_format::kinematic_geometry::{
-    KinematicGeometrySection, KinematicMoverRecord, KinematicPathNode, MemberLight,
+    KinematicFaceMeta, KinematicGeometrySection, KinematicMoverRecord, KinematicPathNode,
+    MemberLight,
 };
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_RGBA16F;
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
@@ -930,9 +931,10 @@ pub(super) fn sample_kinematic_section() -> KinematicGeometrySection {
                 sample_kinematic_vertex([0.0, 1.0, 0.0]),
             ],
             indices: vec![0, 1, 2],
-            face_meta: vec![PrlFaceMeta {
+            face_meta: vec![KinematicFaceMeta {
                 leaf_index: 0,
                 texture_index: 0,
+                source_brush: 0,
             }],
             spin_axis: [0.0; 3],
             spin_speed_deg_s: 0.0,
@@ -981,19 +983,28 @@ fn kinematic_geometry_rejects_duplicate_mover_ids() {
 }
 
 #[test]
-fn kinematic_geometry_loads_sealed_portals_and_mover_sounds() {
+fn kinematic_geometry_keeps_its_face_brushes_sealed_portals_and_sounds() {
     let mut section = sample_kinematic_section();
-    section.movers[0].sealed_portal_ids = vec![1];
-    section.movers[0].open_sound = Some("sfx/door_open".to_string());
-    section.movers[0].blocked_sound = Some("sfx/door_blocked".to_string());
+    let mover = &mut section.movers[0];
+    mover.vertices.extend(mover.vertices.clone());
+    mover.indices = (0..6).collect();
+    let face = |texture_index, source_brush| KinematicFaceMeta {
+        leaf_index: 0,
+        texture_index,
+        source_brush,
+    };
+    mover.face_meta = vec![face(2, 0), face(1, 1)];
+    mover.sealed_portal_ids = vec![1];
+    mover.open_sound = Some("sfx/door_open".to_string());
+    mover.blocked_sound = Some("sfx/door_blocked".to_string());
 
     let geometry = convert_kinematic_geometry_section(
-        KinematicGeometrySection::from_bytes(&section.to_bytes()).expect("section bytes decode"),
+        KinematicGeometrySection::from_bytes(&section.to_bytes()).expect("the section decodes"),
     )
-    .expect("section loads");
-
+    .expect("the section loads");
     let mover = &geometry.movers[0];
-    assert_eq!(mover.sealed_portal_ids, vec![1]);
+    assert_eq!(mover.face_meta, [face(2, 0), face(1, 1)]);
+    assert_eq!(mover.sealed_portal_ids, [1]);
     assert_eq!(mover.open_sound.as_deref(), Some("sfx/door_open"));
     assert_eq!(mover.close_sound, None);
     assert_eq!(mover.blocked_sound.as_deref(), Some("sfx/door_blocked"));

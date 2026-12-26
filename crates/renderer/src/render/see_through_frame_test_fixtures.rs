@@ -3,7 +3,7 @@
 //! layer taken from a frame that shows it alone.
 //! See: context/lib/rendering_pipeline.md §7.3a
 
-use glam::{Quat, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec3, Vec4};
 use postretro_level_format::environment_volumes::{
     EnvironmentSurfaceFace, EnvironmentSurfaceVertex, EnvironmentVolumeRecord,
 };
@@ -17,7 +17,9 @@ use super::fluid_reflection_frame_test_fixtures::{FRAME, View};
 use super::fluid_reflection_sums_frame_test_fixtures::frame_at;
 use super::fluid_surface_frame_test::look_draw;
 use super::glossy_overlay_frame_test_fixtures::FixtureFace;
+use super::glossy_overlay_gate_frame_fixtures::set_mover;
 use super::glossy_overlay_room_frame_test_fixtures::TexelFn;
+use super::see_through_mover_frame_test_fixtures::install_door;
 use super::sorted_stage::StageRun;
 
 const RED_TEXEL: [u8; 4] = [230, 30, 30, 128];
@@ -75,6 +77,8 @@ pub(super) fn room(bucket: u32) -> [FixtureFace; 4] {
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Unit {
     Pane(FixtureFace),
+    /// One face of the scene's one mover, at rest, and where the mover stands.
+    Door(FixtureFace, Mat4),
     /// One face of the scene's one body of water.
     Water([Vec3; 4]),
 }
@@ -117,6 +121,7 @@ impl Unit {
                     .map(|corner| (turn * Vec3::from(corner)).to_array()),
                 ..face
             }),
+            Self::Door(face, pose) => Self::Door(face, Mat4::from_quat(turn) * pose),
             Self::Water(corners) => Self::Water(corners.map(|corner| turn * corner)),
         }
     }
@@ -125,7 +130,7 @@ impl Unit {
     fn alpha(self) -> f32 {
         let byte = match self {
             Self::Water(_) => return WATER_OPACITY,
-            Self::Pane(face) => match face.bucket {
+            Self::Pane(face) | Self::Door(face, _) => match face.bucket {
                 RED => RED_TEXEL[3],
                 GREEN => GREEN_TEXEL[3],
                 YELLOW => YELLOW_TEXEL[3],
@@ -151,7 +156,7 @@ fn water_of(units: &[Unit]) -> Option<EnvironmentVolumeRecord> {
                     })
                     .collect(),
             }),
-            Unit::Pane(_) => None,
+            Unit::Pane(_) | Unit::Door(..) => None,
         })
         .collect();
     (!surface_faces.is_empty()).then(|| EnvironmentVolumeRecord {
@@ -170,13 +175,29 @@ pub(super) fn install_scene(renderer: &mut Renderer, units: &[Unit]) {
     let mut faces = room(ROOM_BUCKET).to_vec();
     faces.extend(units.iter().filter_map(|unit| match unit {
         Unit::Pane(face) => Some(*face),
-        Unit::Water(_) => None,
+        Unit::Door(..) | Unit::Water(_) => None,
     }));
     faces.sort_by_key(|face| face.bucket);
     let water = water_of(units);
     install(renderer, &faces, &WORN, None, water.as_slice());
     let draws = water.map(|_| look_draw(0, FluidSurfaceLook::surface_only(WATER_OPACITY)));
     renderer.set_fluid_surface_draws(draws.as_slice());
+
+    let (door, poses): (Vec<_>, Vec<_>) = units
+        .iter()
+        .filter_map(|unit| match unit {
+            Unit::Door(face, pose) => Some((*face, *pose)),
+            Unit::Pane(_) | Unit::Water(_) => None,
+        })
+        .unzip();
+    assert!(
+        poses.iter().all(|pose| *pose == poses[0]),
+        "a scene holds one mover"
+    );
+    if !door.is_empty() {
+        install_door(renderer, &door);
+    }
+    set_mover(renderer, poses.first().copied());
 }
 
 /// Install the room with `units` in it and draw it through `view`.
@@ -234,7 +255,9 @@ pub(super) fn units(renderer: &Renderer) -> usize {
         .sorted_stage
         .runs()
         .map(|run| match run {
-            StageRun::Fluid(ids) | StageRun::Panes { ids, .. } => ids.len(),
+            StageRun::Fluid(ids)
+            | StageRun::Panes { ids, .. }
+            | StageRun::MoverPanes { ids, .. } => ids.len(),
         })
         .sum()
 }

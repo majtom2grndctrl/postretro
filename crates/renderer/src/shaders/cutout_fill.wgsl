@@ -2,9 +2,11 @@
 // relief close them, in place of marching to one of the several texels in the
 // pixel. See: context/lib/rendering_pipeline.md §7.2, §7.3 (Surface Depth)
 //
-// Composed only with the shaders that draw cutouts: the cutout pre-pass, and
-// the cutout copies of forward, the glossy overlay and the glossy floor's march
-// (`render/cutout_fill.rs`). Opaque, glass and mover shaders never carry it.
+// Composed only with the shaders that draw cutouts: the cutout pre-passes, and
+// the cutout copies of forward, the glossy overlay, the glossy floor's march
+// (`render/cutout_fill.rs`) and the mover shader
+// (`render/kinematic_brush/see_through.rs`). Opaque and glass shaders, the
+// movers' own among them, never carry it.
 //
 // Like `surface_depth.wgsl`, which must be composed beside it, it declares no
 // bindings and calls no derivative. It resolves `spec_texture` and `material`

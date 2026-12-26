@@ -3,10 +3,12 @@
 Reads how many registers AMD's Metal compiler gives each mover beauty
 pipeline's fragment entry: `fs_pixel` and `fs_smooth`, one per specular style,
 and their glossy floor-layer forms `fs_pixel_highlight_free` and
-`fs_smooth_highlight_free`, which also write the highlight-free colour.
-The mover shader sits near a register cliff on the RDNA1 Mac target
-(`context/lib/rendering_pipeline.md` §7.3): a small WGSL edit can push an
-entry's VGPR count into a slower occupancy tier. Screen every beauty entry after
+`fs_smooth_highlight_free`, which also write the highlight-free colour. Movers
+in see-through textures draw through edited copies of the shader, screened too:
+the four `fs_cutout_*` entries, for a cutout with relief, and `fs_glass_pixel`
+and `fs_glass_smooth`. The mover shader sits near a register cliff on the RDNA1
+Mac target (`context/lib/rendering_pipeline.md` §7.3): a small WGSL edit can
+push an entry's VGPR count into a slower occupancy tier. Screen every beauty entry after
 every edit to `kinematic_brush.wgsl`, or to any snippet composed into it,
 before it lands. The tool also screens the fluid surface, glossy overlay,
 glossy floor march and world forward entries (see their sections).
@@ -24,9 +26,9 @@ tools/metal_register_screen/screen_mover.sh <out dir> [fragment entry...]
 ```
 
 It prints `<entry> fragment: sgprs=<n> vgprs=<n>` for each named fragment
-entry, the four beauty entries by default. `<out dir>` keeps the captured
-MSL (`<entry>.metal` for every entry wgpu compiled), one serialized archive per
-screened entry (`<entry>.metallib`) and the capture's test log. Two captures
+entry, the four beauty entries and the six see-through ones by default.
+`<out dir>` keeps the captured MSL (`<entry>.metal` for every entry wgpu
+compiled), one serialized archive per screened entry (`<entry>.metallib`) and the capture's test log. Two captures
 diff with `diff <a>/fs_smooth.metal <b>/fs_smooth.metal`.
 
 The three steps, each runnable alone:
@@ -95,9 +97,16 @@ One beauty pipeline per style, then the highlight-free forms for the glossy floo
 | same | `fs_smooth` | 126 | 102 |
 | same | `fs_pixel_highlight_free` | 128 | 102 |
 | same | `fs_smooth_highlight_free` | 126 | 102 |
+| see-through movers: the four entries above, unchanged | `fs_pixel` … `fs_smooth_highlight_free` | 128 / 126 / 128 / 126 | 102 / 102 / 102 / 102 |
+| same, a cutout with relief | `fs_cutout_pixel` | 128 | 98 |
+| same | `fs_cutout_smooth` | 128 | 104 |
+| same | `fs_cutout_pixel_highlight_free` | 128 | 98 |
+| same | `fs_cutout_smooth_highlight_free` | 128 | 104 |
+| same, glass | `fs_glass_pixel` | 128 | 102 |
+| same | `fs_glass_smooth` | 126 | 102 |
 
-Both pixel entries sit at 128: one more VGPR halves their occupancy. An
-older mover shader composes only while the shared snippets still declare what
+Every pixel entry and every cutout one sits at 128: one more VGPR halves its
+occupancy. An older mover shader composes only while the shared snippets still declare what
 it calls. Across the single probe walk, screen the older tree instead of
 setting `POSTRETRO_REGISTER_SCREEN_MAIN`.
 

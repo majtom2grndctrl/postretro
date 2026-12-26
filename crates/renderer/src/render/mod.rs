@@ -85,6 +85,7 @@ mod sh_residency;
 mod sh_sample_regions;
 mod sh_streaming;
 mod sh_volume;
+mod shader_edits;
 mod shadow_tier;
 mod shadowmask;
 mod smoke;
@@ -285,6 +286,14 @@ mod renderer_world_less_capture;
 mod see_through_frame_test;
 #[cfg(test)]
 mod see_through_frame_test_fixtures;
+#[cfg(test)]
+mod see_through_mover_frame_test;
+#[cfg(test)]
+mod see_through_mover_frame_test_fixtures;
+#[cfg(test)]
+mod see_through_mover_ghost_frame_test;
+#[cfg(test)]
+mod see_through_mover_order_frame_test;
 #[cfg(test)]
 mod see_through_order_frame_test;
 #[cfg(test)]

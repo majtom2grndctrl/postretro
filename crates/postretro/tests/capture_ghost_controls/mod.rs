@@ -223,14 +223,20 @@ fn with_mover_copy(
             })
             .collect();
         let indices: Vec<u32> = mover.indices.iter().map(|index| index + base).collect();
+        // Beside the original, the copy's brushes take the numbers after it.
+        let first_brush = match mover.face_meta.last() {
+            Some(last) if keep_original => last.source_brush + 1,
+            _ => 0,
+        };
         // Another of the level's textures (it has several), so the two
         // surfaces read apart.
         let faces: Vec<_> = mover
             .face_meta
             .iter()
             .map(|face| {
-                let mut copy = face.clone();
+                let mut copy = *face;
                 copy.texture_index = if face.texture_index == 0 { 1 } else { 0 };
+                copy.source_brush += first_brush;
                 copy
             })
             .collect();

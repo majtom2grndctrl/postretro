@@ -58,6 +58,32 @@ class MeasureSeeThrough(unittest.TestCase):
         lines = MEASURE.table(blind, report([gpu_window(1.0, 120)]))
         self.assertIn("see-through gpu_timing: unsupported (adapter-missing-timestamp-features)", lines)
 
+    def test_movers_view_prints_the_mover_pass_beside_the_sorted_stage(self):
+        level, gpu_passes, cpu_stages = MEASURE.VIEWS["movers"]
+        self.assertEqual(level, "see-through-movers-perf")
+        seen = report([gpu_window(1.0, 120)])
+        seen["gpu_timing"]["windows"][0]["passes"] += [
+            {"label": "kinematic_brush", "average_ms": 0.75, "sampled_readbacks": 120},
+            {"label": "fluid_surface", "average_ms": 0.125, "sampled_readbacks": 120},
+        ]
+        lines = MEASURE.table(seen, report([]), gpu_passes, cpu_stages)
+        for label, figure in (("kinematic_brush", "0.7500"), ("fluid_surface", "0.1250")):
+            (row,) = [line for line in lines if line.startswith(f"gpu {label} ")]
+            self.assertEqual((row.count(figure), row.count("not sampled")), (1, 1))
+        self.assertTrue(any(line.startswith("cpu rec_kinematic_brush ") for line in lines))
+
+    def test_every_view_names_stages_the_engine_reports(self):
+        render = ROOT / "crates/renderer/src/render"
+        passes = (render / "renderer_init_resources.rs").read_text(encoding="utf-8")
+        stages = (render / "cpu_stages.rs").read_text(encoding="utf-8")
+        for level, gpu_passes, cpu_stages in MEASURE.VIEWS.values():
+            for name in (level, f"{level}-opaque"):
+                self.assertTrue((MEASURE.SCENES / f"{name}.scene.json").is_file(), name)
+            for label in gpu_passes:
+                self.assertIn(f'] = "{label}";', passes)
+            for label in cpu_stages:
+                self.assertIn(f'=> "{label}"', stages)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -55,7 +55,8 @@ pub(crate) struct PosedSolid {
 }
 
 impl PosedSolid {
-    /// `mover` at `pose`, one of its analysed poses. Texture indices
+    /// `mover` at `pose`, one of its analysed poses, both of the movers that
+    /// block light. Texture indices
     /// resolve against `texture_names` read-only: the geometry stage already
     /// appended every mover-only name, so nothing here can add one.
     pub(crate) fn new(
@@ -117,7 +118,7 @@ impl PosedSolid {
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges,
             face_ids,
-            // Movers draw their see-through sides opaque, and block light.
+            // A see-through brush of the mover blocks no light, so none is posed.
             see_through: Vec::new(),
         };
         let faces = face_bounds(&geometry);

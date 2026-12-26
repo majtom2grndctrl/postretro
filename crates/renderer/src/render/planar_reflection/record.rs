@@ -298,8 +298,12 @@ fn record_planar_passes(
             }
         }
         if movers {
-            full.kinematic_brush
-                .record_depth(&mut depth, &level.kinematic, mover_view);
+            full.kinematic_brush.record_depth(
+                &mut depth,
+                &level.kinematic,
+                &level.gpu_textures,
+                mover_view,
+            );
         }
     }
     {

@@ -26,6 +26,7 @@ from see_through_brushes import (
     FLOOR,
     LANE,
     METAL,
+    QUICK_BAKE,
     SHELL,
     SOUTH_LANE,
     at,
@@ -245,7 +246,7 @@ def lift(name, wall_x, side, lane, low, high):
     ]
     deck = bounds(CROSS_END + 2, OUT - 2, 2, RUN - 2, low - 12, low)
     # Two poses and no bounce: the shaft's own light is all its deck needs.
-    entities = slider(name, deck, (0, 0, high - low), speed=10, wait_ms=4000, light_poses=2, light_bounces=0) + entities
+    entities = slider(name, deck, (0, 0, high - low), speed=10, wait_ms=4000, **QUICK_BAKE) + entities
     return brushes, entities
 
 

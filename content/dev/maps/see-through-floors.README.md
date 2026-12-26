@@ -2,8 +2,8 @@
 
 Seventeen rooms stacked about 40 m apart, for finding out what a frame's time
 goes on. Lifts join them. No floor can see another, and no room's light reaches
-one. Floors 5 to 10 are rooms of `see-through-playtest`, and floors 11 to 17 are
-the rooms of `see-through-movers`, in walk order.
+one. Floors 5 to 7, 9 and 10 are rooms of `see-through-playtest`, and floors 11
+to 17 are the rooms of `see-through-movers`, in walk order.
 
 ## Build and run
 

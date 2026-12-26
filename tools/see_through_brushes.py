@@ -1,6 +1,6 @@
 """The brushes, entities and textures that the see-through map generators share.
 
-`gen_see_through_maps.py` and `see_through_movers.py` build from these.
+`gen_see_through_maps.py` and the other `see_through_*.py` build from these.
 """
 
 SHELL = 16

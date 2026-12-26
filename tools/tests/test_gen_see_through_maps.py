@@ -838,9 +838,7 @@ class SeeThroughMaps(unittest.TestCase):
             for other in spots[:i]:
                 grown = [v + (32 if side % 2 else -32) for side, v in enumerate(one.bounds)]
                 reach = [v + (24 if side % 2 else -24) for side, v in enumerate(other.bounds)]
-                near = Brush.__new__(Brush)
-                near.bounds = reach
-                self.assertFalse(near.meets(grown), (one.bounds, other.bounds))
+                self.assertFalse(solid_box(reach).meets(grown), (one.bounds, other.bounds))
 
     def test_the_movers_walk_holds_each_kind_of_mover(self):
         def worn(brush):
@@ -896,9 +894,7 @@ class SeeThroughMaps(unittest.TestCase):
             for mover, (_, brushes, _, travel) in paths.items():
                 step = travel if mover in at_far_end else (0, 0, 0)
                 for brush in brushes:
-                    moved = Brush.__new__(Brush)
-                    moved.bounds = [v + step[side // 2] for side, v in enumerate(brush.bounds)]
-                    solids.append(moved)
+                    solids.append(solid_box(v + step[side // 2] for side, v in enumerate(brush.bounds)))
             return solids
 
         doors = {"portcullis", "framed_door", "fight_door"}

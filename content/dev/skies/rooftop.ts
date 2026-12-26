@@ -16,7 +16,7 @@ export const rooftop = defineSky({
     cloudDeck({
       clear: clouds,
       speed: drivenBy(storm, { from: 8, to: 60 }),
-      glow: streak(strike, { order: ["skies/bolt_a", "skies/bolt_b"], width: 0.1, color: night.bolt }),
+      glow: streak(strike, { order: ["skies/bolt_a", "skies/bolt_b"], width: 0.3, color: night.bolt }),
     }),
     downtown({ power, tower }),
     cloudBank({ image: "skies/near_bank", speed: 3 }),

@@ -19,6 +19,8 @@ use coloured_bounce_support::fixtures::{
 };
 use coloured_bounce_support::{Bake, Fixture, Run, cache_tally, current_compiler, write_png};
 use postretro_level_format::SectionId;
+use postretro_level_format::cells::CellsSection;
+use postretro_level_format::portals::PortalsSection;
 use postretro_level_format::sky::{SkyImage, SkySection};
 use postretro_level_format::surface_class::{SurfaceClassSection, TextureSurface};
 use postretro_level_loader::{decode_skies, load_prl};
@@ -63,10 +65,9 @@ fn room(ceiling: &str) -> String {
     room.replacen(&brick, ceiling, 1)
 }
 
-/// One ceiling brush whose underside is the sky and whose other sides are
-/// `others`.
-fn sky_ceiling(others: &str) -> String {
-    let sides = [others, others, others, others, ROOF, others];
+/// One ceiling brush whose underside is the sky.
+fn sky_ceiling() -> String {
+    let sides = [WALL, WALL, WALL, WALL, ROOF, WALL];
     box_brush_sides([-144, -144, 128], [144, 144, 144], sides)
 }
 
@@ -123,6 +124,46 @@ fn sky(bake: &Bake) -> Option<SkySection> {
     Some(SkySection::from_bytes(bytes.clone()).expect("a sound section"))
 }
 
+/// Whether a chain of portals joins the room's west half to its east half.
+fn halves_join(bake: &Bake) -> bool {
+    const UNIT: f32 = 0.0254;
+    let cells = CellsSection::from_bytes(bake.section(SectionId::Cells)).unwrap();
+    let portals = PortalsSection::from_bytes(bake.section(SectionId::Portals)).unwrap();
+    // The open cells holding a point 64 units up, by its map-space x.
+    let cells_at = |x: f32| -> Vec<u32> {
+        let at = [0.0, 64.0 * UNIT, -x * UNIT];
+        let ids = 0..cells.cells.len() as u32;
+        let found: Vec<u32> = ids
+            .filter(|&id| {
+                let cell = &cells.cells[id as usize];
+                !cell.is_solid()
+                    && !cell.is_exterior()
+                    && (0..3).all(|axis| {
+                        (cell.bounds_min[axis]..=cell.bounds_max[axis]).contains(&at[axis])
+                    })
+            })
+            .collect();
+        assert!(!found.is_empty(), "no open cell at x {x}");
+        found
+    };
+    let (mut reached, far) = (cells_at(-64.0), cells_at(64.0));
+    let mut next = 0;
+    while next < reached.len() {
+        for portal in &portals.portals {
+            let sides = [portal.front_leaf, portal.back_leaf];
+            if sides.contains(&reached[next]) {
+                for side in sides {
+                    if !reached.contains(&side) {
+                        reached.push(side);
+                    }
+                }
+            }
+        }
+        next += 1;
+    }
+    far.iter().any(|cell| reached.contains(cell))
+}
+
 /// The sections the two bakes disagree on.
 fn unlike(a: &Bake, b: &Bake) -> BTreeSet<u32> {
     let ids = a.sections.keys().chain(b.sections.keys()).copied();
@@ -148,7 +189,7 @@ fn authored(fixture: &Fixture, name: &str) -> Vec<u8> {
 
 #[test]
 fn a_room_under_a_sky_face_is_the_room_under_a_wall_with_a_sky() {
-    let fixture = fixture(&room(&sky_ceiling(WALL)));
+    let fixture = fixture(&room(&sky_ceiling()));
     let under_sky = sealed(&fixture, "sky");
     assert_eq!(warned(&under_sky.log, "sky"), 0, "{}", under_sky.log);
     assert_eq!(surface(&under_sky, ROOF), TextureSurface::Sky);
@@ -207,7 +248,7 @@ fn a_room_under_a_sky_face_is_the_room_under_a_wall_with_a_sky() {
 
 #[test]
 fn a_raw_and_a_zstd_build_hold_the_same_sky() {
-    let fixture = fixture(&room(&sky_ceiling(WALL)));
+    let fixture = fixture(&room(&sky_ceiling()));
     let [raw, zstd] = ["raw", "zstd"].map(|codec| {
         let bake = run(&fixture, codec, &["--no-cache", "--section-codec", codec]).into_bake();
         sky(&bake).expect("a sky")
@@ -226,31 +267,34 @@ fn a_raw_and_a_zstd_build_hold_the_same_sky() {
 
 #[test]
 fn a_sky_and_a_fence_on_one_brush_seal_nothing_until_split() {
-    let fixture = fixture(&room(&sky_ceiling(FENCE)));
-    let mixed = run(&fixture, "mixed", &["--no-cache"]).into_bake();
+    // A partition from wall to wall and floor to ceiling, its west side the sky.
+    let divided = |partition: &str| {
+        let ceiling = box_brush([-144, -144, 128], [144, 144, 144], WALL);
+        room(&format!("{ceiling}\n{partition}"))
+    };
+    let faced = |max: [i32; 3], others: &str| {
+        let sides = [ROOF, others, others, others, others, others];
+        box_brush_sides([-8, -128, 0], max, sides)
+    };
+    let fixture = fixture(&divided(&faced([8, 128, 128], FENCE)));
+    let mixed = sealed(&fixture, "mixed");
     assert_eq!(warned(&mixed.log, MIXED), 1, "{}", mixed.log);
-    assert!(
-        warned(&mixed.log, "leak") > 0,
-        "it seals nothing: {}",
-        mixed.log
-    );
+    assert!(halves_join(&mixed), "it seals nothing");
     assert_eq!(surface(&mixed, ROOF), TextureSurface::Sky);
     assert!(surface(&mixed, FENCE).is_see_through());
     assert!(sky(&mixed).is_some());
 
     let split = format!(
         "{}\n{}",
-        box_brush_sides(
-            [-144, -144, 128],
-            [144, 144, 136],
-            [WALL, WALL, WALL, WALL, ROOF, WALL]
-        ),
-        box_brush([-144, -144, 136], [144, 144, 144], FENCE),
+        faced([0, 128, 128], WALL),
+        box_brush([0, -128, 0], [8, 128, 128], FENCE),
     );
-    std::fs::write(&fixture.map, room(&split)).unwrap();
+    std::fs::write(&fixture.map, divided(&split)).unwrap();
     let split = sealed(&fixture, "split");
     assert_eq!(warned(&split.log, MIXED), 0, "{}", split.log);
+    assert!(!halves_join(&split), "the sky's brush seals");
     assert_eq!(surface(&split, ROOF), TextureSurface::Sky);
+    assert!(sky(&split).is_some());
 }
 
 #[test]
@@ -279,7 +323,7 @@ fn a_sky_on_a_mover_or_beside_another_key_warns_and_builds() {
 
 #[test]
 fn a_warm_build_serves_the_sky_and_an_edit_rebuilds_it_alone() {
-    let fixture = fixture(&room(&sky_ceiling(WALL)));
+    let fixture = fixture(&room(&sky_ceiling()));
     let cache = fixture.root().join("cache").to_string_lossy().into_owned();
     let cached = |fixture: &Fixture| run(fixture, "cached", &["--cache-dir", &cache]).into_bake();
     let tally = |bake: &Bake| cache_tally(&bake.log);

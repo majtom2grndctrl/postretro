@@ -2,7 +2,7 @@
 // See: context/plans/in-progress/living-sky-contract.md (Draw)
 
 use super::pipeline_layout::TIMING_PAIR_SKY;
-use super::sky::SkyTargets;
+use super::sky::{SkyEye, SkyTargets};
 use super::*;
 
 /// Forward's colour targets this frame.
@@ -69,14 +69,16 @@ impl Renderer {
         render_pass.set_index_buffer(level.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         render_pass.set_pipeline(pipeline);
         for index in 0..sky.count() {
-            render_pass.set_bind_group(1, sky.bind_group(index), &[]);
+            render_pass.set_bind_group(1, sky.bind_group(index, SkyEye::Main), &[]);
             cull.draw_indirect_subset(&mut render_pass, None, &|bucket| {
                 sky.sky_of(bucket) == Some(index)
             });
         }
     }
 
-    /// The level's sky controls, in the order its sky data lists them.
+    /// The level's sky controls, in the order its sky data lists them: they
+    /// stand at their start values until this first moves one. Every eye that
+    /// looks at the sky, the water mirror's among them, sees them alike.
     pub fn set_sky_controls(&mut self, values: &[f32]) {
         if let Some(sky) = self.active_sky() {
             sky.set_controls(values);

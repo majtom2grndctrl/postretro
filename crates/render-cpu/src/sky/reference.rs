@@ -5,6 +5,7 @@
 //! bytes, so a readback can hold the shader to it. No GPU is needed.
 
 use glam::{Mat2, UVec2, Vec2, Vec3, Vec3Swizzles, Vec4Swizzles};
+use postretro_level_format::sky::{SkyHelperRule, SkyImageFormat};
 
 use super::description::{LevelSky, Transition};
 use super::frame::{
@@ -67,6 +68,7 @@ pub fn shade(images: &PackedImages, skip: &[u32], frame: &SkyFrame, ray: &Ray) -
 /// opens and with every streak dark. For baked light: it takes no pixel, so
 /// texel edges stay hard.
 pub fn colour_in_direction(
+    images: &PackedImages,
     packed: &PackedSky,
     level: &LevelSky,
     sky: usize,
@@ -75,12 +77,12 @@ pub fn colour_in_direction(
     let plan = &packed.plans[sky];
     let mut controls = level.start_values();
     for helper in plan.layers.iter().flat_map(|layer| &layer.helpers) {
-        if let super::HelperRule::Streak { control, .. } = helper.rule {
+        if let SkyHelperRule::Streak { control, .. } = helper.rule {
             controls[usize::from(control)] = 0.0;
         }
     }
     let view = SkyView {
-        eye: plan.sky.anchor,
+        eye: plan.sky.anchor.into(),
         seconds: 0.0,
         controls: &controls,
         plays: &[],
@@ -92,7 +94,7 @@ pub fn colour_in_direction(
         right: Vec3::ZERO,
         down: Vec3::ZERO,
     };
-    shade(&packed.images, &packed.skip, &frame, &ray)
+    shade(images, &packed.skip, &frame, &ray)
 }
 
 struct Shader<'a> {
@@ -182,22 +184,15 @@ impl Shader<'_> {
         if class == skip::EMPTY && !layer.lights_streak() {
             return NOTHING;
         }
-        // Order maps lie on a horizon layer's image and still in an overhead
-        // layer's sky.
-        let on_map = if layer.is_horizon() {
-            Vec2::new(x as f32, y as f32)
-        } else {
-            cell
-        } + 0.5;
-
-        let paint = self.images.colour.fetch(layer.first[0], width, x, y);
+        let fetch = |format, first| self.images.fetch(format, first, width, [x, y]);
+        let paint = fetch(SkyImageFormat::Colour, layer.first[0]);
         let mut hides = f32::from(paint[3]) / 255.0;
-        let mut glow = self.glow(layer, [x, y], on_map);
+        let mut glow = self.glow(layer, cell, [x, y]);
         let [first, glows, shows, _] = layer.helpers;
         if class != skip::SOLID || !layer.is_horizon() {
             for at in first + glows..first + glows + shows {
                 let helper = &self.frame.helpers[at as usize];
-                let order = self.order(layer, helper, on_map);
+                let order = self.order(layer, helper, cell, [x, y]);
                 let left = if layer.has(SOFT) && matches!(helper.map[3], FADE | CUT) {
                     let gone = if order == OUTSIDE {
                         0.0
@@ -223,7 +218,7 @@ impl Shader<'_> {
         let light = if layer.first[1] == NO_IMAGE {
             layer.flat.xyz()
         } else {
-            let normal = self.images.normal.fetch(layer.first[1], width, x, y);
+            let normal = fetch(SkyImageFormat::Normal, layer.first[1]);
             let part = |byte: u8| f32::from(byte) / 255.0 * 2.0 - 1.0;
             light::on_texel(layer, cell, Vec2::new(part(normal[0]), part(normal[1])))
         };
@@ -233,13 +228,13 @@ impl Shader<'_> {
         }
     }
 
-    fn glow(&self, layer: &LayerRecord, [x, y]: [u32; 2], on_map: Vec2) -> Vec3 {
+    fn glow(&self, layer: &LayerRecord, cell: Vec2, texel: [u32; 2]) -> Vec3 {
         let mut glow = if layer.first[2] != NO_IMAGE {
-            linear(
-                self.images
-                    .colour
-                    .fetch(layer.first[2], layer.size[0], x, y),
-            )
+            let (first, width) = (layer.first[2], layer.size[0]);
+            let painted = self
+                .images
+                .fetch(SkyImageFormat::Colour, first, width, texel);
+            linear(painted) * layer.flat.w
         } else if layer.has(PLAIN_GLOW) && layer.has(STREAK_LIVE) {
             Vec3::ONE
         } else {
@@ -251,26 +246,45 @@ impl Shader<'_> {
                 break;
             }
             let helper = &self.frame.helpers[at as usize];
-            glow *= helper.colour.xyz() * helper_keeps(helper, self.order(layer, helper, on_map));
+            let order = self.order(layer, helper, cell, texel);
+            glow *= helper.colour.xyz() * helper_keeps(helper, order);
         }
         glow
     }
 
     /// The painted value of the map texel under the middle of a layer's texel.
-    fn order(&self, layer: &LayerRecord, helper: &HelperRecord, on_map: Vec2) -> u8 {
+    fn order(
+        &self,
+        layer: &LayerRecord,
+        helper: &HelperRecord,
+        cell: Vec2,
+        [x, y]: [u32; 2],
+    ) -> u8 {
         let [first, width, height, rule] = helper.map;
         if first == NO_IMAGE {
             return LAST;
         }
-        let turn = Mat2::from_cols(helper.turn.xy(), helper.turn.zw());
-        let at = (turn * on_map + helper.shift.xy()).floor();
-        let size = UVec2::new(width, height).as_vec2();
-        if !layer.is_horizon() && (at.cmplt(Vec2::ZERO).any() || at.cmpge(size).any()) {
-            // Beyond its map a texel goes last, and a streak never comes.
-            return if rule == STREAK { OUTSIDE } else { LAST };
-        }
-        let at = at.as_uvec2();
-        self.images.order.fetch(first, width, at.x, at.y)[0]
+        let at = if layer.is_horizon() {
+            // On the image, and in whole numbers, as the bake's skip map reads
+            // it: a class must never rest on a texel this does not read.
+            let under = |at: u32, map: u32, image: u32| (2 * at + 1) * map / (2 * image);
+            [
+                under(x, width, layer.size[0]),
+                under(y, height, layer.size[1]),
+            ]
+        } else {
+            // Still in the sky, whatever drifts beneath.
+            let turn = Mat2::from_cols(helper.turn.xy(), helper.turn.zw());
+            let at = (turn * (cell + 0.5) + helper.shift.xy()).floor();
+            let size = UVec2::new(width, height).as_vec2();
+            if at.cmplt(Vec2::ZERO).any() || at.cmpge(size).any() {
+                // Beyond its map a texel goes last, and a streak never comes.
+                return if rule == STREAK { OUTSIDE } else { LAST };
+            }
+            at.as_uvec2().to_array()
+        };
+        self.images
+            .fetch(SkyImageFormat::Order, first, width, at)[0]
     }
 }
 

@@ -21,7 +21,7 @@ use coloured_bounce_support::{Bake, Fixture, Run, cache_tally, current_compiler,
 use postretro_level_format::SectionId;
 use postretro_level_format::cells::CellsSection;
 use postretro_level_format::portals::PortalsSection;
-use postretro_level_format::sky::{SkyImage, SkySection};
+use postretro_level_format::sky::{ORDER_OUTSIDE, SKIP_SOLID, SkyImage, SkyLayerKind, SkySection};
 use postretro_level_format::surface_class::{SurfaceClassSection, TextureSurface};
 use postretro_level_loader::{decode_skies, load_prl};
 
@@ -190,6 +190,82 @@ fn decoded(section: &SkySection) -> Vec<SkyImage> {
 fn authored(fixture: &Fixture, name: &str) -> Vec<u8> {
     let path = fixture.root().join(format!("textures/skies/{name}.png"));
     image::open(path).unwrap().to_rgba8().into_raw()
+}
+
+/// Copies the files of `from`, and of the folders in it, into `to`.
+fn copy_folder(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
+        let (path, copy) = (entry.path(), to.join(entry.file_name()));
+        if path.is_dir() {
+            copy_folder(&path, &copy);
+        } else {
+            std::fs::copy(&path, &copy).unwrap();
+        }
+    }
+}
+
+// The dev mod's own scripts and images, as every capture of its rooftop has
+// them. `tools/measure_sky.py` picks layers by their place in this list.
+#[test]
+fn the_dev_mods_rooftop_builds_whole_with_only_its_tower_free_to_fall() {
+    const TILES_ACROSS: usize = 96;
+    // Where the tower is painted, in the near skyline's texels.
+    const TOWER: std::ops::RangeInclusive<usize> = 404..=437;
+    let fixture = fixture(&room(&sky_ceiling()));
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
+    for folder in ["skies", "textures/skies"] {
+        copy_folder(&dev.join(folder), &fixture.root().join(folder));
+    }
+    std::fs::copy(dev.join("skies.ts"), fixture.root().join("skies.ts")).unwrap();
+
+    let bake = sealed(&fixture, "dev-rooftop");
+    assert_eq!(warned(&bake.log, "sky"), 0, "{}", bake.log);
+    let section = sky(&bake).expect("the level has a sky");
+    let names: Vec<&str> = section.controls.iter().map(|held| &*held.name).collect();
+    assert_eq!(
+        BTreeSet::from_iter(names),
+        BTreeSet::from(["power", "clouds", "tower", "dust", "strike", "storm"])
+    );
+    let layers = &section.skies[0].layers;
+    let kinds: Vec<_> = layers
+        .iter()
+        .map(|layer| match layer.kind {
+            SkyLayerKind::Overhead { height, .. } => ("over", height),
+            SkyLayerKind::Horizon { distance, .. } => ("round", distance.unwrap_or(0.0)),
+        })
+        .collect();
+    let (over, round) = (|height| ("over", height), |distance| ("round", distance));
+    assert_eq!(
+        kinds,
+        [
+            over(2000.0),
+            over(780.0),
+            over(300.0),
+            round(900.0),
+            round(0.0),
+            round(240.0),
+            round(240.0),
+            round(0.0),
+            round(200.0),
+        ]
+    );
+
+    let near_city = &layers[5];
+    let tiles: Vec<&[u8]> = near_city.skip.chunks(TILES_ACROSS).collect();
+    let feet = tiles.last().expect("the skyline has rows");
+    let solid = feet.iter().filter(|&&class| class == SKIP_SOLID).count();
+    assert!(solid > 64, "{solid} solid tiles along the skyline's feet");
+    assert!(tiles[8][51..54].iter().all(|&class| class != SKIP_SOLID));
+    let falls = &decoded(&section)[usize::from(near_city.visible[0].orders[0])];
+    let mut painted = 0;
+    for (at, &place) in falls.bytes.iter().enumerate() {
+        if place != ORDER_OUTSIDE {
+            assert!(TOWER.contains(&(at % falls.width as usize)), "texel {at}");
+            painted += 1;
+        }
+    }
+    assert!(painted > 0, "the tower falls");
 }
 
 #[test]

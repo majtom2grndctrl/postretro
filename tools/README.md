@@ -161,7 +161,7 @@ is walkable. Run with `python3 tools/gen_see_through_maps.py`; its tests run wit
 ### `gen_sky_perf_maps.py`
 
 Writes `sky-perf` and `sky-perf-brick`, a room whose view is one face wearing the example sky and its twin wearing a
-lit brick, with their capture scenes and both textures. Run with `python3 tools/gen_sky_perf_maps.py`; its tests run
+lit brick, and `sky-water`, that sky over still water, with their capture scenes and both textures. Run with `python3 tools/gen_sky_perf_maps.py`; its tests run
 with `python3 -m unittest discover -s tools/tests -p test_gen_sky_perf_maps.py`.
 
 ### `measure_sky.py`

@@ -4679,6 +4679,7 @@ dependencies = [
  "postretro-test-log-capture",
  "postretro-visibility",
  "proptest",
+ "serde_json",
  "tempfile",
 ]
 

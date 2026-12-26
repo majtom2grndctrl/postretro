@@ -1,269 +1,295 @@
-// Small skies for the CPU rules' tests and the shader's readback against them.
+// Small skies as an author writes them, and the section a level build makes of each.
 // See: context/lib/testing_guide.md
 
-use glam::Vec3;
+use std::collections::BTreeMap;
+use std::io;
 
-use super::description::{
-    Driven, Helper, HelperRule, Layer, LayerKind, LevelSky, OrderMap, Sky, SkyControl, SkyImage,
-    SkyImageFormat, Transition,
-};
-use super::texel::OUTSIDE;
+use postretro_level_format::coded_plane::BlockCodec;
+use postretro_level_format::sky::SkySection;
+use postretro_sky::{SKY_DOCUMENT_VERSION, SkyDocument, SkyImageFiles, SkyWarning, assemble};
+use serde_json::{Value, json};
 
-/// The controls of [`every_rule`], by index.
-pub const POWER: u8 = 0;
-pub const CLOUDS: u8 = 1;
-pub const TOWER: u8 = 2;
-pub const STRIKE: u8 = 3;
+/// The controls of [`every_rule`], in the order its section lists them.
+pub const POWER: usize = 0;
+pub const CLOUDS: usize = 1;
+pub const STRIKE: usize = 2;
+pub const TOWER: usize = 3;
 
-/// An image whose every texel `texel` gives.
-pub fn image(
-    format: SkyImageFormat,
-    [width, height]: [u32; 2],
-    texel: impl Fn(u32, u32) -> [u8; 4],
-) -> SkyImage {
-    let size = format.texel_bytes();
-    let bytes = (0..height)
-        .flat_map(|y| (0..width).map(move |x| (x, y)))
-        .flat_map(|(x, y)| texel(x, y).into_iter().take(size))
-        .collect();
-    SkyImage {
-        format,
-        width,
-        height,
-        bytes,
+/// An order map's texel outside the effect.
+pub const CLEAR: [u8; 4] = [0; 4];
+
+/// A sky's script and PNGs. A test changes them, then builds the level's
+/// section with the level build's own code.
+#[derive(Clone)]
+pub struct Authored {
+    /// One sky of the document a mod's sky module gives.
+    pub sky: Value,
+    pngs: BTreeMap<String, Vec<u8>>,
+    /// Where the faces that wear it are centred.
+    pub anchor: [f32; 3],
+}
+
+impl Authored {
+    fn new(sky: Value) -> Self {
+        Self {
+            sky,
+            pngs: BTreeMap::new(),
+            anchor: [3.0, 40.0, -7.0],
+        }
+    }
+
+    /// Paints `textures/{name}.png`, over any that was there.
+    pub fn paint(&mut self, name: &str, size: [u32; 2], texel: impl Fn(u32, u32) -> [u8; 4]) {
+        let [width, height] = size;
+        let painted =
+            image::RgbaImage::from_fn(width, height, |x, y| image::Rgba(texel(x, y)));
+        let mut png = io::Cursor::new(Vec::new());
+        painted
+            .write_to(&mut png, image::ImageFormat::Png)
+            .expect("a PNG in memory");
+        self.pngs.insert(name.to_owned(), png.into_inner());
+    }
+
+    /// Leaves no `textures/{name}.png`.
+    pub fn erase(&mut self, name: &str) {
+        self.pngs.remove(name);
+    }
+
+    /// The layer at `at`, the farthest at 0.
+    pub fn layer(&mut self, at: usize) -> &mut Value {
+        &mut self.sky["layers"][at]
+    }
+
+    /// Leaves the layer at `at` alone in the sky.
+    pub fn keep_only(&mut self, at: usize) {
+        self.sky["layers"] = json!([self.sky["layers"][at]]);
+    }
+
+    /// The section a level build stores, read back from its bytes, and what the
+    /// build warns of.
+    pub fn built_warning(&self, codec: BlockCodec) -> (SkySection, Vec<SkyWarning>) {
+        let document = json!({ "version": SKY_DOCUMENT_VERSION, "skies": [self.sky] });
+        let document = SkyDocument::from_json(&document.to_string()).expect("a sound envelope");
+        let (skies, mut warnings) = document.check(|_| true);
+        let baked = assemble(&skies, self, codec);
+        warnings.extend(baked.warnings);
+        let mut section = baked.section;
+        section.skies[0].anchor = self.anchor;
+        let read = SkySection::from_bytes(section.to_bytes());
+        (read.expect("what a build writes reads back"), warnings)
+    }
+
+    /// [`Self::built_warning`], for a sky the build has nothing to say of.
+    pub fn built_with(&self, codec: BlockCodec) -> SkySection {
+        let (section, warnings) = self.built_warning(codec);
+        assert_eq!(warnings, [], "the fixture is sound");
+        section
+    }
+
+    /// [`Self::built_with`] the codec a level build takes unasked.
+    pub fn level(&self) -> SkySection {
+        self.built_with(BlockCodec::Zstd)
     }
 }
 
-pub fn driven(control: u8, transition: Transition, order: Option<OrderMap>) -> Helper {
-    Helper {
-        rule: HelperRule::DrivenBy {
-            control,
-            transition,
-        },
-        orders: order.into_iter().collect(),
+impl SkyImageFiles for Authored {
+    fn read(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
+        Ok(self.pngs.get(name).cloned())
     }
 }
 
-pub fn order(image: u16) -> OrderMap {
-    OrderMap {
-        image,
-        span: None,
-        facing: 0.0,
-    }
+pub fn control(name: &str, start: f32) -> Value {
+    json!({ "kind": "skyControl", "name": name, "start": start })
 }
 
-fn plain_layer(kind: LayerKind, colour: u16) -> Layer {
-    Layer {
-        kind,
-        colour,
-        normal: None,
-        glow_image: None,
-        speed: Driven::fixed(0.0),
-        glow: Vec::new(),
-        visible: Vec::new(),
+/// `drivenBy(control, { transition })`, painted in `order` where it names one.
+pub fn driven(control: Value, transition: &str, order: Option<&str>) -> Value {
+    let mut helper = json!({ "bind": "drivenBy", "control": control, "transition": transition });
+    if let Some(order) = order {
+        helper["order"] = json!(order);
     }
+    helper
 }
 
-fn night(layers: Vec<Layer>) -> Sky {
-    Sky {
-        anchor: Vec3::new(3.0, 40.0, -7.0),
-        zenith: Vec3::new(0.01, 0.02, 0.03),
-        horizon: Vec3::new(0.10, 0.04, 0.02),
-        wind: 25.0,
-        moon_angles: Vec3::new(-40.0, 200.0, 0.0),
-        moon: Vec3::new(0.10, 0.16, 0.17),
-        city_glow: Vec3::new(0.62, 0.20, 0.075),
-        city_glow_strength: Driven {
-            control: Some(POWER),
-            from: 0.14,
-            to: 1.0,
-        },
-        layers,
-    }
-}
-
-fn control(name: &str, start: f32) -> SkyControl {
-    SkyControl {
-        name: name.to_owned(),
-        start,
-    }
+fn night(strength: &Value, layers: &Value) -> Value {
+    json!({
+        "name": "night",
+        "zenith": [0.01, 0.02, 0.03],
+        "horizon": [0.10, 0.04, 0.02],
+        "wind": 25,
+        "moon": { "angles": [-40, 200, 0], "color": [0.10, 0.16, 0.17] },
+        "cityGlow": { "color": [0.62, 0.20, 0.075], "strength": strength },
+        "layers": layers,
+    })
 }
 
 /// One ring, 32 by 16: clear over painted ground, one glowing texel in the
 /// clear, and an order map painted on columns 8 to 15 alone.
-pub fn skyline() -> LevelSky {
+pub fn skyline() -> Authored {
     let size = [32, 16];
-    let ground = |_: u32, y: u32| [90, 80, 70, if y < 8 { 0 } else { 255 }];
-    let mut ring = plain_layer(
-        LayerKind::Horizon {
-            distance: 50.0,
-            arc: 360.0,
-            facing: 0.0,
-        },
-        0,
-    );
-    ring.glow_image = Some(1);
-    ring.visible = vec![driven(0, Transition::Cut, Some(order(2)))];
-    LevelSky {
-        controls: vec![control("tower", 1.0)],
-        skies: vec![night(vec![ring])],
-        images: vec![
-            image(SkyImageFormat::Colour, size, ground),
-            image(SkyImageFormat::Colour, size, |x, y| {
-                [200 * u8::from((x, y) == (20, 3)), 0, 0, 255]
-            }),
-            image(SkyImageFormat::Order, size, |x, y| {
-                let painted = (8..16).contains(&x);
-                [if painted { (y * 16) as u8 } else { OUTSIDE }; 4]
-            }),
-        ],
-        textures: Vec::new(),
-    }
+    let mut sky = Authored::new(night(
+        &json!(1),
+        &json!([{
+            "kind": "horizon",
+            "image": "ring",
+            "distance": 50,
+            "visible": driven(control("tower", 1.0), "cut", Some("fall")),
+        }]),
+    ));
+    sky.paint("ring", size, |_, y| {
+        [90, 80, 70, if y < 8 { 0 } else { 255 }]
+    });
+    sky.paint("ring_e", size, |x, y| {
+        [200 * u8::from((x, y) == (20, 3)), 0, 0, 255]
+    });
+    sky.paint("fall", size, |x, y| {
+        if (8..16).contains(&x) {
+            painted(y * 16)
+        } else {
+            CLEAR
+        }
+    });
+    sky
+}
+
+/// An order map's texel, painted `place`.
+pub fn painted(place: u32) -> [u8; 4] {
+    let shade = place as u8;
+    [shade, shade, shade, 255]
 }
 
 /// Six layers that between them take every path through the shader: clear
 /// image with glow, a leaning sheet facing `leans`, a level one with a streak,
-/// a ring with every glow rule, an arc that eases away, and an arc that drifts.
-pub fn every_rule(leans: f32) -> LevelSky {
-    use SkyImageFormat::{Colour, Normal, Order};
-    // Ramps and waves: shapes with clear, soft and solid stretches.
+/// an arc that drifts, a ring with every glow rule, and an arc that eases away.
+pub fn every_rule(leans: f32) -> Authored {
+    let [power, clouds, tower] = ["power", "clouds", "tower"].map(|name| control(name, 1.0));
+    let mut opening = driven(clouds, "cut", Some("opening"));
+    opening["span"] = json!(1600);
+    opening["facing"] = json!(63);
+    let strength = json!({ "bind": "drivenNumber", "control": power, "from": 0.14, "to": 1 });
+    let mut sky = Authored::new(night(
+        &strength,
+        &json!([
+            { "kind": "overhead", "image": "stars", "height": 900, "texel": 30 },
+            {
+                "kind": "overhead", "image": "puff", "height": 400, "texel": 14,
+                "tilt": 38, "facing": leans, "speed": 9, "visible": opening,
+            },
+            {
+                "kind": "overhead", "image": "puff", "height": 200, "texel": 12, "speed": 5,
+                "glow": {
+                    "bind": "streak", "control": control("strike", 0.0), "order": "bolt",
+                    "width": 0.2, "color": [0.74, 0.9, 1],
+                },
+                "visible": opening,
+            },
+            { "kind": "horizon", "image": "puff", "arc": 180, "facing": 210, "speed": 30 },
+            {
+                "kind": "horizon", "image": "city", "distance": 120, "emissive": 2.4,
+                "glow": [
+                    driven(power, "stutter", Some("blackout")),
+                    { "bind": "blink", "seconds": 40, "order": "life" },
+                ],
+                "visible": driven(tower.clone(), "cut", Some("fall")),
+            },
+            {
+                "kind": "horizon", "image": "puff", "distance": 80, "arc": 90, "facing": 17,
+                "visible": driven(tower, "fade", Some("rise")),
+            },
+        ]),
+    ));
+    paint_clouds(&mut sky);
+    paint_city(&mut sky);
+    sky
+}
+
+/// The streak of [`every_rule`] part way through its run, on a sheet with no
+/// cloud: nothing but the streak to see.
+pub fn strike_over_clear_sky() -> Authored {
+    let mut sky = every_rule(0.0);
+    sky.keep_only(2);
+    let deck = sky.layer(0);
+    deck["image"] = json!("clear");
+    deck["glow"]["control"]["start"] = json!(0.3);
+    deck.as_object_mut().expect("a layer").remove("visible");
+    sky.paint("clear", [32, 32], |_, _| CLEAR);
+    sky
+}
+
+/// Ramps and waves: shapes with clear, soft and solid stretches.
+fn paint_clouds(sky: &mut Authored) {
     let wave = |x: u32, y: u32, size: u32| {
         let turn = std::f32::consts::TAU / size as f32;
         ((x as f32 * turn).sin() + (y as f32 * turn * 2.0).cos()) * 0.5
     };
-    let puff = move |x, y| {
+    sky.paint("stars", [16, 16], |_, _| CLEAR);
+    sky.paint("stars_e", [16, 16], |x, y| {
+        [255 * u8::from((x * 5 + y * 3) % 17 == 0); 4]
+    });
+    sky.paint("puff", [32, 32], |x, y| {
         let alpha = ((wave(x, y, 32) + 0.4) * 400.0).clamp(0.0, 255.0) as u8;
         [210, 200, 220 - (x * 2) as u8, alpha]
-    };
-    let slopes = move |x, y| {
+    });
+    sky.paint("puff_n", [32, 32], |x, y| {
         let part = |value: f32| (127.5 + value * 100.0) as u8;
-        [part(wave(x, y, 32)), part(wave(y, x, 16)), 0, 0]
-    };
-    let images = vec![
-        image(Colour, [16, 16], |_, _| [0; 4]),
-        image(Colour, [16, 16], |x, y| {
-            [255 * u8::from((x * 5 + y * 3) % 17 == 0); 4]
-        }),
-        image(Colour, [32, 32], puff),
-        image(Normal, [32, 32], slopes),
-        // Darkest off its middle, clear at its corners.
-        image(Order, [24, 24], |x, y| {
-            let away = (x as f32 - 9.0).hypot(y as f32 - 13.0) * 18.0;
-            [if away > 250.0 { OUTSIDE } else { away as u8 }; 4]
-        }),
-        image(Order, [32, 32], |x, y| {
-            [if y.abs_diff(16) < 2 {
-                (x * 8) as u8
-            } else {
-                OUTSIDE
-            }; 4]
-        }),
-        image(Colour, [96, 24], |x, y| {
-            let roof = 6 + (x / 12 * 5) % 11;
-            [60, 70 + (x % 7 * 4) as u8, 74, 255 * u8::from(y >= roof)]
-        }),
-        image(Colour, [96, 24], |x, y| {
-            let lit = x % 3 == 1 && y % 4 > 1 && y > 12;
-            if lit {
-                [250, 200, 120, 255]
-            } else {
-                [0, 0, 0, 255]
-            }
-        }),
-        image(Order, [96, 24], |x, _| [(x / 6 * 15) as u8; 4]),
-        image(Order, [96, 24], |x, y| {
-            [if x % 4 == 1 { (y * 10) as u8 } else { OUTSIDE }; 4]
-        }),
-        image(Order, [96, 24], |x, y| {
-            [if (40..58).contains(&x) {
-                (y * 10) as u8
-            } else {
-                OUTSIDE
-            }; 4]
-        }),
-        // A map smaller than the image it lies on.
-        image(Order, [16, 8], |x, y| [(x * 8 + y * 14) as u8; 4]),
-    ];
-    let overhead = |height, texel, tilt, colour| {
-        plain_layer(
-            LayerKind::Overhead {
-                height,
-                texel,
-                tilt,
-                facing: leans,
-            },
-            colour,
-        )
-    };
-    let horizon = |distance, arc, facing, colour| {
-        plain_layer(
-            LayerKind::Horizon {
-                distance,
-                arc,
-                facing,
-            },
-            colour,
-        )
-    };
-    let mut stars = overhead(900.0, 30.0, 0.0, 0);
-    stars.glow_image = Some(1);
-    let mut leaning = overhead(400.0, 14.0, 38.0, 2);
-    leaning.normal = Some(3);
-    leaning.speed = Driven::fixed(9.0);
-    let opening = OrderMap {
-        image: 4,
-        span: Some(1600.0),
-        facing: 63.0,
-    };
-    leaning.visible = vec![driven(CLOUDS, Transition::Cut, Some(opening))];
-    let mut deck = overhead(200.0, 12.0, 0.0, 2);
-    deck.normal = Some(3);
-    deck.speed = Driven::fixed(5.0);
-    deck.glow = vec![Helper {
-        rule: HelperRule::Streak {
-            control: STRIKE,
-            width: 0.2,
-            colour: Vec3::new(0.74, 0.9, 1.0),
-        },
-        orders: vec![order(5)],
-    }];
-    deck.visible = vec![driven(CLOUDS, Transition::Cut, Some(opening))];
-    let mut ring = horizon(120.0, 360.0, 0.0, 6);
-    ring.glow_image = Some(7);
-    ring.glow = vec![
-        driven(POWER, Transition::Stutter, Some(order(8))),
-        Helper {
-            rule: HelperRule::Blink {
-                seconds: 40.0,
-                share: 0.8,
-            },
-            orders: vec![order(9)],
-        },
-    ];
-    ring.visible = vec![driven(TOWER, Transition::Cut, Some(order(10)))];
-    let mut settling = horizon(80.0, 90.0, 17.0, 2);
-    settling.normal = Some(3);
-    settling.visible = vec![driven(TOWER, Transition::Fade, Some(order(11)))];
-    let mut bank = horizon(0.0, 180.0, 210.0, 2);
-    bank.normal = Some(3);
-    bank.speed = Driven::fixed(30.0);
-    LevelSky {
-        controls: ["power", "clouds", "tower"]
-            .map(|name| control(name, 1.0))
-            .into_iter()
-            .chain([control("strike", 0.0)])
-            .collect(),
-        skies: vec![night(vec![stars, leaning, deck, bank, ring, settling])],
-        images,
-        textures: Vec::new(),
-    }
+        [part(wave(x, y, 32)), part(wave(y, x, 16)), 255, 255]
+    });
+    // First off its middle, clear at its corners.
+    sky.paint("opening", [24, 24], |x, y| {
+        let away = (x as f32 - 9.0).hypot(y as f32 - 13.0) * 18.0;
+        if away > 250.0 {
+            CLEAR
+        } else {
+            painted(away as u32)
+        }
+    });
+    sky.paint("bolt", [32, 32], |x, y| {
+        if y.abs_diff(16) < 2 {
+            painted(x * 8)
+        } else {
+            CLEAR
+        }
+    });
+}
+
+fn paint_city(sky: &mut Authored) {
+    let size = [96, 24];
+    sky.paint("city", size, |x, y| {
+        let roof = 6 + (x / 12 * 5) % 11;
+        [60, 70 + (x % 7 * 4) as u8, 74, 255 * u8::from(y >= roof)]
+    });
+    sky.paint("city_e", size, |x, y| {
+        let lit = x % 3 == 1 && y % 4 > 1 && y > 12;
+        if lit {
+            [250, 200, 120, 255]
+        } else {
+            [0, 0, 0, 255]
+        }
+    });
+    sky.paint("blackout", size, |x, _| painted(x / 6 * 15));
+    sky.paint("life", size, |x, y| {
+        if x % 4 == 1 {
+            painted(y * 10)
+        } else {
+            CLEAR
+        }
+    });
+    sky.paint("fall", size, |x, y| {
+        if (40..58).contains(&x) {
+            painted(y * 10)
+        } else {
+            CLEAR
+        }
+    });
+    // Smaller than the image it lies on, at no whole step of it.
+    sky.paint("rise", [15, 7], |x, y| painted(x * 8 + y * 14));
 }
 
 /// Control values of [`every_rule`] at rest, part way through each change, and
 /// at the end of it.
 pub const MOMENTS: [(&str, [f32; 4]); 4] = [
-    ("at rest", [1.0, 1.0, 1.0, 0.0]),
-    ("mid collapse", [1.0, 0.55, 0.48, 0.0]),
-    ("mid blackout and strike", [0.44, 0.8, 1.0, 0.35]),
-    ("all gone", [0.0, 0.0, 0.0, 1.0]),
+    ("at rest", [1.0, 1.0, 0.0, 1.0]),
+    ("mid collapse", [1.0, 0.55, 0.0, 0.48]),
+    ("mid blackout and strike", [0.44, 0.8, 0.35, 1.0]),
+    ("all gone", [0.0, 0.0, 1.0, 0.0]),
 ];

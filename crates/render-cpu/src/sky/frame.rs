@@ -3,8 +3,10 @@
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat2, Vec2, Vec3, Vec4};
+use postretro_level_format::sky::{SkyHelperRule, SkyLayerKind, SkyRecord};
 
-use super::description::{HelperRule, LayerKind, MAX_HELPERS, MAX_LAYERS, Sky, control_value};
+use super::description::{MAX_HELPERS, MAX_LAYERS, control_value, driven_number};
+use super::images::NO_IMAGE;
 use super::light;
 use super::motion::SkyMotion;
 use super::place;
@@ -65,7 +67,7 @@ pub struct LayerRecord {
     pub moon: Vec4,
     /// The city's colour here, and the way to the moon along image down.
     pub glow: Vec4,
-    /// Light on a layer with no normals.
+    /// Light on a layer with no normals, and what scales its glow image.
     pub flat: Vec4,
     /// Where a streak's light hangs, in sheet heights from the pivot.
     pub streak_place: Vec4,
@@ -91,10 +93,9 @@ impl LayerRecord {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct HelperRecord {
-    /// Layer texels to map texels, column by column: a cell of the sky for an
-    /// overhead layer, a texel of the image for a horizon one.
+    /// An overhead layer's cells to map texels, column by column.
     pub turn: Vec4,
-    /// The map texel under texel 0, then the streak's width or the blink's
+    /// The map texel under cell 0, then the streak's width or the blink's
     /// share, then the control's travel, the streak's control or the blink's
     /// phase.
     pub shift: Vec4,
@@ -132,7 +133,8 @@ impl SkyFrame {
     /// `sky` is the index `motion` knows `plan`'s sky by.
     pub fn pack(plan: &SkyPlan, sky: usize, motion: &SkyMotion, view: &SkyView<'_>) -> Self {
         let mut frame = Self::zeroed();
-        let glow = plan.sky.city_glow * plan.sky.city_glow_strength.at(view.controls);
+        let strength = driven_number(plan.sky.city_glow_strength, view.controls);
+        let glow = Vec3::from(plan.sky.city_glow) * strength;
         let mut next = 0;
         for (index, layer) in plan.layers.iter().enumerate() {
             let record = &mut frame.layers[index];
@@ -156,21 +158,21 @@ impl SkyFrame {
             }
         }
         frame.eye = view.eye.extend(0.0);
-        frame.zenith = plan.sky.zenith.extend(0.0);
+        frame.zenith = Vec3::from(plan.sky.zenith).extend(0.0);
         // Half the city's glow lies along the horizon itself.
-        frame.horizon = (plan.sky.horizon + glow * 0.5).extend(0.0);
+        frame.horizon = (Vec3::from(plan.sky.horizon) + glow * 0.5).extend(0.0);
         frame.counts = [plan.layers.len() as u32, u32::from(view.skipping), 0, 0];
         frame
     }
 }
 
 /// `layer`'s record with everything but its slide, helpers and streak.
-fn placed(layer: &LayerPlan, sky: &Sky, glow: Vec3, eye: Vec3) -> LayerRecord {
+fn placed(layer: &LayerPlan, sky: &SkyRecord, glow: Vec3, eye: Vec3) -> LayerRecord {
     let mut record = layer.record;
-    let from_anchor = eye - sky.anchor;
-    let to_moon = -place::light_travel(sky.moon_angles);
+    let from_anchor = eye - Vec3::from(sky.anchor);
+    let to_moon = -place::light_travel(sky.moon_angles.into());
     let (moon_way, glow) = match layer.kind {
-        LayerKind::Overhead {
+        SkyLayerKind::Overhead {
             height,
             texel,
             tilt,
@@ -193,16 +195,14 @@ fn placed(layer: &LayerPlan, sky: &Sky, glow: Vec3, eye: Vec3) -> LayerRecord {
                 glow * light::glow_at_height(height),
             )
         }
-        LayerKind::Horizon {
+        SkyLayerKind::Horizon {
             distance,
             arc,
             facing,
         } => {
-            let eye = if distance > 0.0 {
+            let eye = distance.map_or(Vec3::ZERO, |distance| {
                 (from_anchor / distance).clamp_length_max(CLOSEST)
-            } else {
-                Vec3::ZERO
-            };
+            });
             let (right, toward) = (place::right_of(facing), place::bearing(facing));
             let texels = record.size[0] as f32 / arc.to_radians();
             record.across = Vec4::new(right.x, eye.dot(right), right.z, texels);
@@ -212,22 +212,24 @@ fn placed(layer: &LayerPlan, sky: &Sky, glow: Vec3, eye: Vec3) -> LayerRecord {
         }
     };
     let moon_way = moon_way.normalize_or_zero();
-    record.moon = sky.moon.extend(moon_way.x);
+    let moon = Vec3::from(sky.moon_colour);
+    record.moon = moon.extend(moon_way.x);
     record.glow = glow.extend(moon_way.y);
-    record.flat = light::flat(sky.moon, glow).extend(0.0);
+    record.flat = light::flat(moon, glow).extend(record.flat.w);
     record
 }
 
 /// A helper's fixed half: its maps' places on the layer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HelperPlan {
-    pub rule: HelperRule,
+    pub rule: SkyHelperRule,
     /// One a map, or one with no map.
     pub maps: Vec<PlacedMap>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlacedMap {
+    /// An overhead layer's alone: a horizon layer's map lies on its image.
     pub turn: Mat2,
     pub shift: Vec2,
     /// First block, width, height.
@@ -236,10 +238,19 @@ pub struct PlacedMap {
     pub light: Option<Vec2>,
 }
 
+impl PlacedMap {
+    pub const NONE: Self = Self {
+        turn: Mat2::ZERO,
+        shift: Vec2::ZERO,
+        map: [NO_IMAGE, 0, 0],
+        light: None,
+    };
+}
+
 impl HelperPlan {
     fn shown(&self, view: &SkyView<'_>) -> &PlacedMap {
         let plays = match self.rule {
-            HelperRule::Streak { control, .. } => view
+            SkyHelperRule::Streak { control, .. } => view
                 .plays
                 .get(usize::from(control))
                 .map_or(0, |&plays| plays as usize),
@@ -255,7 +266,7 @@ impl HelperPlan {
     fn record(&self, view: &SkyView<'_>) -> HelperRecord {
         let shown = self.shown(view);
         let (rule, amount, value, colour) = match self.rule {
-            HelperRule::DrivenBy {
+            SkyHelperRule::DrivenBy {
                 control,
                 transition,
             } => (
@@ -264,17 +275,18 @@ impl HelperPlan {
                 travel(control_value(view.controls, control)),
                 Vec3::ONE,
             ),
-            HelperRule::Streak {
+            SkyHelperRule::Streak {
                 control,
                 width,
                 colour,
+                ..
             } => (
                 STREAK,
                 width,
                 streak_control(control_value(view.controls, control)),
-                colour,
+                Vec3::from(colour),
             ),
-            HelperRule::Blink { seconds, share } => {
+            SkyHelperRule::Blink { seconds, share } => {
                 let period = f64::from(seconds.max(SHORTEST_BLINK));
                 let phase = (view.seconds / period).rem_euclid(1.0) as f32;
                 (BLINK, share, phase, Vec3::ONE)
@@ -291,8 +303,8 @@ impl HelperPlan {
 
 #[cfg(test)]
 mod tests {
+    use super::super::description::Transition;
     use super::*;
-    use crate::sky::Transition;
 
     // WebGPU guarantees 64 KiB of uniform binding, and older adapters 16.
     #[test]

@@ -40,7 +40,7 @@ fn dx12_fxc_compiles_every_full_init_pipeline() {
     match Renderer::new_offscreen_on(&fxc_instance(), 64, 64) {
         Ok(renderer) => {
             // Built by the first level with a sky, in every form.
-            let sky = postretro_render_cpu::sky::test_fixtures::every_rule(0.0);
+            let sky = postretro_render_cpu::sky::test_fixtures::every_rule(0.0).level();
             let full = renderer.full();
             full.sky
                 .build(&renderer.device, renderer.queue.raw(), &sky, true);

@@ -6,13 +6,14 @@ mod level;
 
 use std::sync::OnceLock;
 
-use postretro_render_cpu::sky::{LevelSky, SkyFrame};
+use postretro_level_format::sky::SkySection;
+use postretro_render_cpu::sky::SkyFrame;
 
 use super::forward_pipelines::{scene_colour_target, static_diffuse_format};
 use super::gpu_create::{GpuCreate, in_family};
 use super::queue_writes::QueueWrites;
 use super::{DEPTH_FORMAT, GpuDevice};
-pub(in crate::render) use level::SkyLevel;
+pub(in crate::render) use level::{SkyEye, SkyLevel};
 use postretro_memory::Family;
 
 const SKY_SHADER_SOURCE: &str = include_str!("../shaders/sky.wgsl");
@@ -105,13 +106,14 @@ impl SkyPipelines {
         }
     }
 
-    /// A level's skies on the GPU, and every pipeline they can be drawn with
-    /// that no earlier level built. `glossy` levels have forward's other targets.
+    /// A level's skies on the GPU, its images decoded as they go up, and every
+    /// pipeline they can be drawn with that no earlier level built. A `glossy`
+    /// level has forward's other targets.
     pub(in crate::render) fn build(
         &self,
         device: &GpuDevice,
         writes: &dyn QueueWrites,
-        sky: &LevelSky,
+        sky: &SkySection,
         glossy: bool,
     ) -> SkyLevel {
         self.one

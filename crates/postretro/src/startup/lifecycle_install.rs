@@ -76,6 +76,7 @@ pub(crate) fn install_level_into_renderer(
         return Err(error);
     }
     renderer.install_level_geometry(&geometry, gpu_lighting_payloads)?;
+    world.drop_sky_images();
     timings.record("geometry_upload");
     // Fluid surfaces after textures (their UVs normalize by the
     // installed dimensions) and geometry (which drops the last level's).

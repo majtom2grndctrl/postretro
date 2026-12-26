@@ -155,18 +155,29 @@ fn helper_keeps(rule: u32, amount: f32, value: f32, order: u32) -> f32 {
 }
 
 // The painted value of the map texel under the middle of a layer's texel.
-fn order_at(horizon: bool, helper: u32, on_map: vec2<f32>) -> u32 {
+fn order_at(index: u32, helper: u32, cell: vec2<f32>, texel: vec2<u32>) -> u32 {
     let map = sky.helpers[helper].map;
     if map.x == NO_IMAGE {
         return LAST;
     }
-    let turn = sky.helpers[helper].turn;
-    let at = floor(turn.xy * on_map.x + turn.zw * on_map.y + sky.helpers[helper].shift.xy);
-    if !horizon && (any(at < vec2<f32>(0.0)) || any(at >= vec2<f32>(map.yz))) {
-        // Beyond its map a texel goes last, and a streak never comes.
-        return select(LAST, OUTSIDE, map.w == STREAK);
+    let size = sky.layers[index].size;
+    var at = texel;
+    if (size.w & HORIZON) == 0u {
+        // Still in the sky, whatever drifts beneath.
+        let turn = sky.helpers[helper].turn;
+        let middle = cell + 0.5;
+        let under = floor(turn.xy * middle.x + turn.zw * middle.y + sky.helpers[helper].shift.xy);
+        if any(under < vec2<f32>(0.0)) || any(under >= vec2<f32>(map.yz)) {
+            // Beyond its map a texel goes last, and a streak never comes.
+            return select(LAST, OUTSIDE, map.w == STREAK);
+        }
+        at = vec2<u32>(under);
+    } else if any(map.yz != size.xy) {
+        // On the image, and in whole numbers, as the bake's skip map reads it:
+        // a class must never rest on a texel this does not read.
+        at = (2u * texel + 1u) * map.yz / (2u * size.xy);
     }
-    let address = texel_address(map.x, map.y, u32(at.x), u32(at.y));
+    let address = texel_address(map.x, map.y, at.x, at.y);
     return textureLoad(order_blocks, address.xy, address.z, 0).r;
 }
 
@@ -201,12 +212,13 @@ fn light_on_texel(index: u32, flags: u32, cell: vec2<f32>, slope: vec2<f32>) -> 
     return stepped(light);
 }
 
-fn glow_of_texel(index: u32, flags: u32, texel: vec2<u32>, on_map: vec2<f32>) -> vec3<f32> {
+fn glow_of_texel(index: u32, flags: u32, cell: vec2<f32>, texel: vec2<u32>) -> vec3<f32> {
     let image = sky.layers[index].first.z;
     var glow = vec3<f32>(1.0);
     if image != NO_IMAGE {
         let address = texel_address(image, sky.layers[index].size.x, texel.x, texel.y);
-        glow = textureLoad(colour_blocks, address.xy, address.z, 0).rgb;
+        let painted = textureLoad(colour_blocks, address.xy, address.z, 0).rgb;
+        glow = painted * sky.layers[index].flat_light.w;
     } else if (flags & (PLAIN_GLOW | STREAK_LIVE)) != (PLAIN_GLOW | STREAK_LIVE) {
         return vec3<f32>(0.0);
     }
@@ -216,7 +228,7 @@ fn glow_of_texel(index: u32, flags: u32, texel: vec2<u32>, on_map: vec2<f32>) ->
         if max(glow.r, max(glow.g, glow.b)) <= 0.0 {
             break;
         }
-        let order = order_at((flags & HORIZON) != 0u, at, on_map);
+        let order = order_at(index, at, cell, texel);
         let shift = sky.helpers[at].shift;
         let rule = sky.helpers[at].map.w;
         glow *= sky.helpers[at].colour.rgb * helper_keeps(rule, shift.z, shift.w, order);
@@ -255,19 +267,15 @@ fn shade_texel(index: u32, cell: vec2<f32>) -> Lit {
             return nothing;
         }
     }
-    // Order maps lie on a horizon layer's image and still in an overhead
-    // layer's sky.
-    let on_map = select(cell, vec2<f32>(texel), horizon) + 0.5;
-
     let address = texel_address(first.x, size.x, texel.x, texel.y);
     let paint = textureLoad(colour_blocks, address.xy, address.z, 0);
     var hides = paint.a;
-    var glow = glow_of_texel(index, flags, texel, on_map);
+    var glow = glow_of_texel(index, flags, cell, texel);
     if tile_class != SOLID || !horizon {
         let helpers = sky.layers[index].helpers;
         let shows = helpers.x + helpers.y;
         for (var at = shows; at < shows + helpers.z; at++) {
-            let order = order_at(horizon, at, on_map);
+            let order = order_at(index, at, cell, texel);
             let shift = sky.helpers[at].shift;
             let rule = sky.helpers[at].map.w;
             if (flags & SOFT) != 0u && (rule == FADE || rule == CUT) {

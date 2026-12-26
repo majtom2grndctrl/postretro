@@ -9,9 +9,10 @@ frames. Run on an idle machine, from any folder:
     python3 tools/measure_sky.py --build
     python3 tools/measure_sky.py gate-brick-rest gate-sky-rest
 
-`--build` compiles the engine and both maps first. Names pick runs; none means
-all. `--frames N` samples N frames a run, for a pilot. `--stills` captures the
-sky's moments and times nothing. `--report-only` prints the reports already in
+`--build` compiles the engine and the maps first, the sky from the dev mod's
+`skies.ts`. Names pick runs; none means all. `--frames N` samples N frames a run,
+for a pilot. `--stills` captures the sky's moments, on the wall and over still
+water, and times nothing. `--report-only` prints the reports already in
 `target/captures/sky/`.
 
 Compilers and other engines share the GPU and the processor. A run waits for any
@@ -35,6 +36,7 @@ ENGINE = "postretro-engine"
 TIMING_ENV = {"POSTRETRO_GPU_TIMING": "1", "POSTRETRO_SH_STREAMING": "sync-proof"}
 SKY_MAP = "sky-perf"
 BRICK_MAP = "sky-perf-brick"
+WATER_MAP = "sky-water"
 # Over this many times the brick wall, work on the sky pauses for savings.
 GATE = 3.0
 
@@ -50,8 +52,9 @@ MOMENTS = {
 ONE_LAYER = [2]
 FOUR_LAYERS = [1, 2, 3, 5]
 DECK_TILT = 20.0
-# A streak hangs overhead: its still looks higher.
-STREAK_PITCH_DEG = 40.0
+# A streak hangs overhead: its stills look higher. The one over water keeps the
+# foot of the wall in view.
+STREAK_PITCH_DEG = {SKY_MAP: 40.0, WATER_MAP: 20.0}
 # Run name to its map and the scene's `sky`; the brick twice, so that a drifting
 # clock shows.
 RUNS = {
@@ -178,11 +181,13 @@ def build():
     env = {**os.environ, "CARGO_INCREMENTAL": "0"}
     profile = ["cargo", "build", "--profile", "profiling"]
     wait_for_quiet()
-    subprocess.run(profile + ["-p", "postretro-level-compiler"], cwd=ROOT, env=env, check=True)
+    # prl-build runs the scripts-build beside it to read the mod's skies.
+    compilers = ["-p", "postretro-level-compiler", "-p", "postretro-script-compiler"]
+    subprocess.run(profile + compilers, cwd=ROOT, env=env, check=True)
     subprocess.run(
         profile + ["-p", ENGINE, "--features", "capture,dev-tools"], cwd=ROOT, env=env, check=True
     )
-    for name in (SKY_MAP, BRICK_MAP):
+    for name in (SKY_MAP, BRICK_MAP, WATER_MAP):
         level = f"content/dev/maps/{name}"
         subprocess.run(
             [built("prl-build"), f"{level}.map", "-o", f"{level}.prl", "--fail-on-leak"],
@@ -227,9 +232,10 @@ def main(argv=None):
     if args.build:
         build()
     if args.stills:
-        for moment, controls in MOMENTS.items():
-            pitch = STREAK_PITCH_DEG if moment == "strike" else None
-            capture(f"still-{moment}", SKY_MAP, {"controls": controls}, 0, pitch)
+        for level, prefix in ((SKY_MAP, "still"), (WATER_MAP, "still-water")):
+            for moment, controls in MOMENTS.items():
+                pitch = STREAK_PITCH_DEG[level] if moment == "strike" else None
+                capture(f"{prefix}-{moment}", level, {"controls": controls}, 0, pitch)
         return 0
     reports = {}
     for name in args.runs or RUNS:

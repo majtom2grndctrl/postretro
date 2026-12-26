@@ -5,7 +5,8 @@ example sky, `sky/rooftop`; in `sky-perf-brick` it wears
 `test/concrete_brick_flat`: lightmapped, with normals and specular, and no
 dynamic light, relief or gloss. That one face fills the view of both scenes.
 `tools/gen_sky_perf_maps.py` writes the maps, their scenes in `test-fixtures/`,
-and both textures.
+and both textures. It also writes `sky-water`, a wider room with still water from
+the shore to a wall in the same sky, for looking at the mirrored sky.
 
 | Eye, map units | Scene pose |
 |---|---|
@@ -25,7 +26,7 @@ python3 tools/measure_sky.py --stills
 The first prints the `sky` pass beside the brick's `forward` pass, at rest and
 mid collapse, and their ratio; then one layer, four, skipping off, and both decks
 tilted. The second captures the sky at rest, mid blackout, mid collapse and mid
-strike. Frames and reports go to `target/captures/sky/`.
+strike, then the same over the water, with the planar mirror on. Frames and reports go to `target/captures/sky/`.
 
 - **The gate is three times the brick.** Past it, work on the sky pauses to look
   for savings, and the picture is not traded for the number.
@@ -34,6 +35,8 @@ strike. Frames and reports go to `target/captures/sky/`.
 - **A run that shared the machine is done again.** The script waits for compilers
   and other engines, and watches for them while it measures.
 
-Capture reads this sky from the PNGs in `textures/skies/`. A scene's `sky` block
+The sky is the dev mod's own: `skies.ts` and `skies/`, which `materials.toml`
+puts on `sky/rooftop`. `prl-build` bakes it into the map, so build the maps again
+after changing it, with `scripts-build` beside `prl-build`. A scene's `sky` block
 sets its controls by name, keeps some `layers`, tilts the decks, or turns
 `skipping` off.

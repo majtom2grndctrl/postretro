@@ -724,7 +724,8 @@ pub struct LevelWorld {
     #[cfg(feature = "load-prl")]
     pub surface_classes: SurfaceClassSection,
     /// The level's skies (PRL section 65), images still as stored; `None` for
-    /// a level with no sky face. [`crate::decode_skies`] reads the images.
+    /// a level with no sky face. [`crate::decode_skies`] reads the images, and
+    /// they are gone once uploaded ([`Self::drop_sky_images`]).
     #[cfg(feature = "load-prl")]
     pub sky: Option<SkySection>,
     /// Always present — loader rejects files without a BVH section.

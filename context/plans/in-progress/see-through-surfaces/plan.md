@@ -199,7 +199,7 @@ No row needs restatement.
 | 102 | CPU time to order 200 units | measure, both machines | measured on both, below | reported |
 | 103 | Class pass time, cold and warm | measure, largest fixture map | measured on Windows, below | reported |
 | 104 | Register screens and `Off` re-measure | Mac: every register screen is Metal-only | done, below: no cliff crossed, `Off` cheaper than `main` | pass |
-| 105 | Second stride: mover screen and re-measure | Mac | screened at `a656250b2`, 2026-12-26: ten entries, none past 128 VGPRs, seven at exactly 128; counts in `tools/metal_register_screen/README.md`. The opaque text is unedited and its counts unchanged, so there is nothing to time again; the new copies' time is AC 107's | pass |
+| 105 | Second stride: mover screen and re-measure | Mac | screened at `a656250b2`, 2026-12-26: ten entries, none past 128 VGPRs, seven at exactly 128; counts in `tools/metal_register_screen/README.md`. The opaque text is unedited and its counts unchanged, so there is nothing to time again. AC 107 timed the glass copy; the cutout copies are screened but not timed, as its fence has no height map | pass |
 | 106 | Second stride: playtest and co-op | owner | manual | outstanding |
 | 107 | Second stride: GPU time, gates and doors | measure, both machines | measured on both, below | reported |
 
@@ -284,7 +284,8 @@ Mac: Radeon Pro 5300M, Metal, same views and settings, on the merge with `main` 
 | 107 | `see-through-movers-perf` | GPU sorted stage | 4.48, 4.48 | no pass |
 | 107 | `see-through-movers-perf` | GPU cached shadow depth | 0.27, 0.27 | 0.30 |
 
-- **AC 107:** measured apart from the rows above, at `a656250b2`, 2026-12-26. All labelled passes come to 20.0 ms against 11.4. The room behind the movers adds 3.1, the glass 4.5 and the mover pass 0.3, about 5%, so the gates' shader shows no sign of a slower register tier. Ordering takes 0.007 ms of CPU, traced. The memory clock ran lower in the see-through view, 866 and 761 MHz against 994, so its times may read slightly high; the two runs agree within about 2%. The medians use the frames whose every pass kept its label, 819 to 873 of 962.
+- **AC 107:** measured apart from the rows above, at `a656250b2`, 2026-12-26. All labelled passes come to 20.0 ms against 11.4. The room behind the movers adds 3.1, the glass 4.5 and the mover pass 0.3. Ordering takes 0.007 ms of CPU, traced. The memory clock ran lower in the see-through view, 866 and 761 MHz against 994, so its times may read slightly high; the two runs agree within about 2%. The medians use the frames whose every pass kept its label, 819 to 873 of 962.
+- **AC 107, what the mover pass does not show:** the fence has no height map, so its gates draw through the opaque mover shader and no `fs_cutout_*` entry ran on either machine. The pass also covers unlike areas: by the view's geometry, solid movers fill 65% of the frame, the gates' bars 41% and the visible glass 27%. For each pixel shaded, gates cost 1.9 times a solid mover on Windows and 1.7 on the Mac, and glass 1.8 and 1.6. The cause is not known.
 - **AC 104, register screens:** no entry crossed 128 VGPRs. Every count is in `tools/metal_register_screen/README.md`. The smooth mover rose from 119 to 126, inside the same occupancy tier.
 - **AC 104, `Off` re-measure:** against `main` at `90ff03062`, both forced to `Off`, two `campaign-test` views. World forward fell from 7.8 and 8.2 ms to 6.5 and 6.9 in an open view; the mover pass from 6.3 and 6.1 to 5.9 and 5.7 with a door filling most of the frame. The saving is the probe lookup's, not Surface Depth's.
 

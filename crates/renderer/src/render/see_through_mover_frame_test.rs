@@ -7,7 +7,7 @@ use glam::{Mat4, UVec2, Vec2, Vec3, Vec4};
 use postretro_level_format::surface_class::TextureSurface;
 use postretro_level_loader::{FalloffModel, LightType, MapLight, ShadowType};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
-use postretro_render_cpu::frame_uniforms::SpecularStyle;
+use postretro_render_cpu::frame_uniforms::{LightTermMask, SpecularStyle};
 use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
 use postretro_render_data::material::Material;
 
@@ -132,12 +132,14 @@ fn a_gate_shows_its_bars_and_the_wall_through_its_holes_docked_and_mid_travel() 
 // The gate's local corners and its pose add to the fence's own corners exactly,
 // so the two rasterize alike and any pixel apart is the shader's doing: a march
 // or a far fill the one has and the other lacks. At 60° a far grate's walls close
-// every hole.
+// every hole. Under the ambient floor alone: a wall also takes its lightmap,
+// which no mover has.
 #[test]
 fn a_gate_draws_as_a_fence_in_its_place_does_near_and_far() {
     let Some(mut renderer) = glass_renderer() else {
         return;
     };
+    renderer.set_light_term_mask(LightTermMask::AMBIENT_FLOOR);
     let offset = Vec3::new(0.5, 0.25, -1.0);
     for (name, material, degrees, closes) in [
         ("near", RELIEF, 40.0, false),
@@ -181,7 +183,7 @@ fn a_gate_draws_as_a_fence_in_its_place_does_near_and_far() {
         };
         let (gate_solid, fence_solid) = (solid(&gate), solid(&fence));
         let covers = gate_solid.iter().filter(|solid| **solid).count();
-        assert!(covers >= 40, "{name}: the gate draws {covers} pixels");
+        assert!(covers >= 100, "{name}: the gate draws {covers} pixels");
         assert_eq!(gate_solid, fence_solid, "{name}: the pixels each covers");
         let worst = gate
             .texels
@@ -190,7 +192,7 @@ fn a_gate_draws_as_a_fence_in_its_place_does_near_and_far() {
             .map(|(gate, fence)| colour_gap(*gate, *fence))
             .fold(0.0, f32::max);
         eprintln!("[SeeThroughMover] {name}: {covers} pixels, {worst} apart at worst");
-        assert!(worst < 0.01, "{name}: {worst} apart");
+        assert!(worst < 2.0e-3, "{name}: {worst} apart");
 
         // Off removes the walls that close the holes, and with them the fill.
         renderer.set_surface_depth(SurfaceDepthQuality::Off);
@@ -379,12 +381,16 @@ fn a_glass_doors_highlight_and_glow_keep_their_full_strength_over_clear_texels()
         for (material, name) in [(shiny, "highlight"), (glowing, "glow")] {
             let on_solid = shown(material, TextureSurface::Opaque, dock) - bare;
             let on_glass = shown(material, TRANSLUCENT, dock) - wall;
+            eprintln!(
+                "[SeeThroughMover] {name}, {style:?}: {on_solid} on an opaque door, {} apart on glass",
+                colour_gap(on_glass, on_solid)
+            );
             assert!(
                 on_solid.truncate().max_element() > 0.05,
                 "{name}, {style:?}: {on_solid}"
             );
             assert!(
-                colour_gap(on_glass, on_solid) < 0.01,
+                colour_gap(on_glass, on_solid) < 3.0e-3,
                 "{name}, {style:?}: {on_glass} on glass, {on_solid} on an opaque door"
             );
         }

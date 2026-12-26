@@ -133,11 +133,3 @@ impl KinematicBrushPass {
         }
     }
 }
-
-#[cfg(test)]
-impl KinematicLevelState {
-    /// How many panes this level's movers hold.
-    pub(in crate::render) fn pane_count(&self) -> usize {
-        self.panes.len()
-    }
-}

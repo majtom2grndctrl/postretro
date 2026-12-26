@@ -3,22 +3,22 @@
 // door's would, and neither changes another mover's ghost.
 // See: context/lib/testing_guide.md · context/lib/rendering_pipeline.md §7.9
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use postretro_level_format::surface_class::TextureSurface;
 use postretro_render_cpu::ghost_transparency::GhostTransparency;
 
 use super::Renderer;
 use super::cutout_frame_test::{BACKDROP, FLAT, RELIEF, backdrop, fence, head_on};
 use super::cutout_frame_test_fixtures::{
-    CUTOUT, SceneTexels, TRANSLUCENT, Worn, colour_gap, dump_scene, install, plain, scene_texels,
-    upright,
+    CUTOUT, SceneTexels, TRANSLUCENT, Worn, colour_gap, dump_scene, install, pixel_at, plain,
+    scene_texels, upright,
 };
 use super::fluid_reflection_frame_test_fixtures::FRAME;
 use super::glossy_overlay_gate_frame_fixtures::{MOVER, set_mover};
 use super::glossy_overlay_room_frame_test_fixtures::RoomMaterial;
-use super::see_through_frame_test::{FADE, glass_renderer};
+use super::see_through_frame_test::{FADE, STRIPS, glass_renderer};
 use super::see_through_mover_frame_test_fixtures::{
-    door_of, install_door, install_movers, set_ghosts,
+    door_of, install_door, install_movers, posed_texel, set_ghosts,
 };
 
 /// Where the ghosts stand: a link maps a mover, so its ghost is off its dock.
@@ -99,8 +99,9 @@ fn a_gates_ghost_shows_the_wall_through_its_holes_in_both_modes() {
                     }
                 }
             }
-            assert!(holes >= 50, "{name} {mode:?}: {holes} pixels of hole");
-            assert!(bars >= 50, "{name} {mode:?}: {bars} pixels of bar");
+            eprintln!("[SeeThroughMover] ghost {name} {mode:?}: {holes} of hole, {bars} of bar");
+            assert!(holes >= 600, "{name} {mode:?}: {holes} pixels of hole");
+            assert!(bars >= 500, "{name} {mode:?}: {bars} pixels of bar");
         }
     }
     renderer.release_level_resources();
@@ -122,12 +123,21 @@ fn a_glass_doors_ghost_covers_every_pixel_an_opaque_doors_does() {
         let clear = ghosted(&mut renderer, &[(MOVER, pose())]);
         dump_scene(&format!("ghost-glass-{mode:?}"), &clear);
         assert!(clear.texels == solid.texels, "{mode:?}");
-        // The texture's first strip, on the left, is wholly clear.
+        // The texture's first strip is wholly clear.
+        let column = |u| {
+            let point = posed_texel(pose(), fence(1), STRIPS, Vec2::new(u, 2.0));
+            pixel_at(head_on(), point, FRAME).x
+        };
+        let clear_columns = column(0.9)..=column(0.3);
         let over_clear = (0..solid.texels.len())
-            .filter(|index| index % (FRAME as usize) < 12)
+            .filter(|&index| clear_columns.contains(&(index as u32 % FRAME)))
             .filter(|&index| colour_gap(solid.texels[index], open.texels[index]) > 0.05)
             .count();
-        assert!(over_clear >= 50, "{mode:?}: {over_clear} over clear texels");
+        eprintln!("[SeeThroughMover] glass ghost {mode:?}: {over_clear} over clear texels");
+        assert!(
+            over_clear >= 200,
+            "{mode:?}: {over_clear} over clear texels"
+        );
     }
     // Neither door has a hole to cut, so neither level builds what cuts one.
     assert!(!cutout_ghosts_built(&renderer));
@@ -152,6 +162,7 @@ fn an_opaque_movers_ghost_draws_as_it_does_with_the_gate_deleted() {
             ..BACKDROP
         },
     ];
+    // +X is the frame's left.
     let slab = door_of(&[upright([0.3, 1.8], [-1.0, 1.0], 4.0, 1)]);
     let mut both = slab.clone();
     let mut gate = door_of(&[upright([-1.8, -0.3], [-1.0, 1.0], 5.0, 2)]);
@@ -173,15 +184,19 @@ fn an_opaque_movers_ghost_draws_as_it_does_with_the_gate_deleted() {
         let (mut slab_pixels, mut gate_pixels) = (0, 0);
         for (index, shown) in beside.texels.iter().enumerate() {
             let (open, alone) = (open.texels[index], alone.texels[index]);
-            if index as u32 % FRAME >= FRAME / 2 {
+            if (index as u32 % FRAME) < FRAME / 2 {
                 assert_eq!(*shown, alone, "{mode:?}: pixel {index}");
                 slab_pixels += usize::from(colour_gap(alone, open) > 0.05);
             } else {
                 gate_pixels += usize::from(colour_gap(*shown, open) > 0.05);
             }
         }
-        assert!(slab_pixels >= 50, "{mode:?}: the slab covers {slab_pixels}");
-        assert!(gate_pixels >= 20, "{mode:?}: the gate covers {gate_pixels}");
+        eprintln!("[SeeThroughMover] ghosts {mode:?}: slab {slab_pixels}, gate {gate_pixels}");
+        assert!(
+            slab_pixels >= 200,
+            "{mode:?}: the slab covers {slab_pixels}"
+        );
+        assert!(gate_pixels >= 60, "{mode:?}: the gate covers {gate_pixels}");
     }
     renderer.release_level_resources();
 }

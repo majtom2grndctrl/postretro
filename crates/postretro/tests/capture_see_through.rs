@@ -381,10 +381,9 @@ fn the_room_behind_a_shut_see_through_gate_draws_and_an_opaque_gate_hides_it() {
         through_glass.iter().all(|&by| by >= 20),
         "the glass gate shows the wall behind: {through_glass:?}"
     );
-    // The far wall's light still bounces past where the gate docks.
     let through_metal = wall_shows("see-through-opaque-gate", "test/metal_polished");
     assert!(
-        through_metal.iter().all(|&by| by <= 6),
+        through_metal.iter().all(|&by| by <= 2),
         "the opaque gate hides the wall behind: {through_metal:?}"
     );
 }

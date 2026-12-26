@@ -3,13 +3,12 @@
 //!
 //! Opt-in: set `POSTRETRO_SEE_THROUGH_BASELINE_DIR` to a directory holding
 //! `<map>.prl` for each map below, each compiled by the `prl-build` of
-//! `144f68efc` from this checkout's `content/dev/maps/<map>.map` with exactly
-//! [`FLAGS`], a `--baked-root` of its own (`<map>-baked/`; none for
-//! `vault-test`, whose sidecars are not compared), and
+//! `dad04ed3d` from this checkout's `content/dev/maps/<map>.map` with exactly
+//! [`FLAGS`], a `--baked-root` of its own (`<map>-baked/`), and
 //! `POSTRETRO_LIGHTMAP_REACH_VERIFY=1`. That commit draws, seals and lights
 //! every mover as opaque, and already writes this compiler's layouts for
-//! mover paths, triggers and light membership; an older one does not, so its
-//! PRLs no longer compare. A data-script map needs that commit's
+//! mover paths, triggers, light membership and navmesh slopes; an older one
+//! does not, so its PRLs no longer compare. A data-script map needs that commit's
 //! `scripts-build` beside its `prl-build`. Each test compiles one map the same
 //! way with the current compiler and compares every section, and every sidecar
 //! with the baseline's; filter by map name to run the maps in pieces. The
@@ -160,26 +159,19 @@ fn differences(
 fn assert_byte_identical(map: &str) {
     let before = sections(&baseline(map));
     let recorded = sidecars(&baseline_dir().join(format!("{map}-baked")));
-    // `vault-test` was recorded without a root of its own.
-    assert_eq!(
-        recorded.is_empty(),
-        map == "vault-test",
-        "{map}: recorded sidecars"
-    );
+    assert!(!recorded.is_empty(), "{map}: no recorded sidecars");
     let out = BuildDir::temp();
     let after = sections(&compile(map, out.path()));
-    if !recorded.is_empty() {
-        let baked = sidecars(&out.path().join(format!("{map}-baked")));
-        println!("{map}: {} sidecars compared", recorded.len());
-        assert!(
-            baked.keys().eq(recorded.keys()),
-            "{map}: sidecar keys {:?} -> {:?}",
-            recorded.keys(),
-            baked.keys()
-        );
-        for (name, bytes) in &recorded {
-            assert!(baked[name] == *bytes, "{map}: sidecar {name} differs");
-        }
+    let baked = sidecars(&out.path().join(format!("{map}-baked")));
+    println!("{map}: {} sidecars compared", recorded.len());
+    assert!(
+        baked.keys().eq(recorded.keys()),
+        "{map}: sidecar keys {:?} -> {:?}",
+        recorded.keys(),
+        baked.keys()
+    );
+    for (name, bytes) in &recorded {
+        assert!(baked[name] == *bytes, "{map}: sidecar {name} differs");
     }
 
     let found = differences(&before, &after);

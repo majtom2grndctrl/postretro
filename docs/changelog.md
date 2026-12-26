@@ -20,9 +20,10 @@ someone holding the previous version's bundle takes.
    world or mover brush wearing that texture see-through: it closes no room,
    casts no shadow, and shots and sight pass it. After the rebuild, read the
    see-through textures the Build Summary lists. For one you meant to be solid,
-   fill in the PNG's alpha, or set `surface = "opaque"` on it in `materials.toml`. Then run
-   `bin/postretro map leaks` on the map, since a brush that closes nothing can
-   open a leak. See "Fences, Grates and Glass" in `docs/level_design.md`.
+   fill in the PNG's alpha, or set `surface = "opaque"` on it in
+   `materials.toml`. Then run `bin/postretro map leaks` on the map, since a
+   brush that closes nothing can open a leak. See "Fences, Grates and Glass" in
+   `docs/level_design.md`.
 3. **Check the switch speed of an NPC that swaps on a clip's event.** A `wield`
    activity whose clip times the swap now plays at the NPC's
    `weaponSpeed.switch`, where before the speed left it alone. At `switch: 2` the

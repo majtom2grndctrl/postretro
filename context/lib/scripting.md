@@ -562,7 +562,7 @@ trigger fires included, so it lands the next tick with no same-tick visibility.
 from `postretro/audio`. Like ghost-link handle steps, it applies on the host
 at its next tick and replicates (`networking.md` §Current contract).
 
-**Sky control steps (parsed and checked; applying them is not yet built).** `control.set(value, { periodMs? })`
+**Sky control steps.** `control.set(value, { periodMs? })`
 ramps from the current value; `control.play({ periodMs })` runs 0 to 1 once and
 rests at 0. Both are target-less system reactions, applied on the host at its
 next tick. Unlike `setGhostAudio`, each call in a tick starts from what the

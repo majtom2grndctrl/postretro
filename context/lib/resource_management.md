@@ -409,7 +409,7 @@ A texture's class decides whether the brush wearing it is see-through. A static 
 
 ### 4.9 Skies
 
-Built: bake, load, drawing and sunlight. Not yet proven: controls and live preview. Not built: the second stride.
+Built, but for the second stride and the carry across a seam (`entity_model.md` §7e).
 
 A texture's `sky` key in `materials.toml` makes every static brush face wearing it a window onto a named sky. The rule is per face: a brush can wear sky on one side and brick on the rest. A mover wearing one draws the texture's own PNG and warns.
 
@@ -418,6 +418,7 @@ A texture's `sky` key in `materials.toml` makes every static brush face wearing 
 - **Content is script and PNGs.** A sky is an ordered list of layers, farthest first, defined in script (`scripting.md` §2) and baked into the level. A shipped game draws the baked sky only. Layer kinds are engine-owned and closed: overhead (a flat sheet at a height) and horizon (an image round the horizon).
 - **Failure never stops a build.** A missing or broken sky draws the texture's PNG as a wall. A bad layer is dropped alone. Both warn. A shipped level follows the same rule: a damaged image costs its layers, not the level.
 - **One validator.** `crates/sky` holds the descriptors, their bounds, the skip map and section assembly, and runs no script. The compiler reads a mod's skies through it, and so must a development engine, or preview and bake would disagree. PNG decoding sits behind a feature a release engine leaves off.
+- **Live preview.** A development engine watches the sky module, its imports and its images, and swaps the running level's sky on a save, through the compiler's own check and assembly. Controls keep their values. A save that breaks or drops anything warns and changes nothing. It writes no `.prl`, touches no other peer, and is compiled out of a release engine. Which faces are sky, and baked light, still need a build.
 - **Glow** is a layer's `_e` image scaled by its `emissive`, under the rules of a world texture's strength (§4.5).
 - **Order maps.** A grayscale image holds when each texel switches, black first, white last, transparent never. On and off are decided per texel, then blended, so no filter invents a time nobody painted. Sky images therefore stay lossless and uncompressed on the GPU, outside `.prm`. A horizon order map of any size stretches over its image; bake and shader pick its texel by the same integer arithmetic, or the skip map would lie.
 - **Patent-avoidance rules.** Clouds are flat sheets or images: no ray march, volume or runtime noise. Switch times come only from painted maps. No code finds or generates windows, floors or facades, and none switches texels at random. Order maps drive sky images only; using one on a level surface needs a new check.
@@ -647,6 +648,6 @@ Renderer uses handles to bind textures and buffers during draw calls. If a handl
 - **Import-time model normalization.** Models render at their authored glTF scale — no fit-to-size, unit conversion, or auto-rescale at load. Author geometry at final world size (§7).
 - **WAD file support.** All textures are PNGs. No Quake/Half-Life WAD import or export.
 - **Runtime texture generation.** No render-to-texture for portals, security cameras, or mirrors, with one exception: at reflection quality very high and ultra, one mirrored view per frame for the selected water plane. Reflection probes capture at compile time (§5). Fluid screen-space reflections march the frame already drawn and render no second view; the planar exception is `rendering_pipeline.md` §7.3a (Planar layer).
-- **GPU asset hot-reload.** Textures and models are loaded once per level. Descriptor tuning may refresh, but visual asset path changes wait for the next level install. One development-only exception, not built yet: a saved sky image updates the running sky (§4.9).
+- **GPU asset hot-reload.** Textures and models are loaded once per level. Descriptor tuning may refresh, but visual asset path changes wait for the next level install. One development-only exception: a saved sky image updates the running sky (§4.9).
 - **Procedural textures.** No noise-based or shader-generated textures. All surfaces use authored PNGs.
 - **Material texture streaming / virtual textures.** All material textures for a level load upfront, with no partial or on-demand loading. Baked lighting (SH clusters, lightmap and shadowmask cell blocks) does stream; see §8.2.

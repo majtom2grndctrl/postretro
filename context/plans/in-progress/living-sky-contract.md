@@ -112,7 +112,7 @@ On a test map, one view filled by a single face, at 1920×1080, on the GTX 1660 
 
 - At or under 3 in both: continue.
 - Over 3 in either: stop, and report the per-layer cost and the options.
-- **Result, 2026-12-25:** 1.13 at rest and 1.16 mid-collapse. Without skipping, about 2.2. Re-measured 2026-12-26 on the compiled, drifting sky with its 256-texel bolt images: 1.11 at rest and 1.17 mid-collapse. The 8-texel skip tile stays: it halves the full sky's cost and adds about 0.01 ms to one layer. With both decks tilted 20 degrees the pass is no dearer. Later tracks keep `tools/measure_sky.py` running and stay under the gate.
+- **Result, 2026-12-25:** 1.13 at rest and 1.16 mid-collapse. Without skipping, about 2.2. Re-measured 2026-12-26 on the compiled, drifting sky with its 256-texel bolt images: 1.11 at rest and 1.17 mid-collapse. The 8-texel skip tile stays: it halves the full sky's cost and adds about 0.01 ms to one layer. With both decks tilted 20 degrees the pass is no dearer. Blending the drift under each cell, with `dither`, doubled the pass (2026-12-26, GTX 1660 Super, 1080p, two rounds): 2.24 and 2.25 at rest, 2.36 and 2.34 mid-collapse, 3.6 and 3.8 ms against 1.6. Within the gate, with little left for a heavier sky. Later tracks keep `tools/measure_sky.py` running and stay under the gate.
 - The Mac repeats it when the owner starts an agent there. The same gate holds. Later tracks do not wait for it.
 
 ## Tracks

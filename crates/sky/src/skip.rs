@@ -1,5 +1,5 @@
 // Which 8 by 8 tiles of a layer's image can show nothing, and which let nothing through.
-// See: context/lib/resource_management.md §4.8
+// See: context/lib/resource_management.md §4.9
 
 //! A tile says only whether it can show. It never says when, or what it is.
 //!

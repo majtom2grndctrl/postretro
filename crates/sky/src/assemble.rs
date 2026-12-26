@@ -1,5 +1,5 @@
 // Checked skies made into a level's Sky section: images read, bounded, stored once, tiles mapped.
-// See: context/lib/resource_management.md §4.8 · build_pipeline.md §PRL section IDs
+// See: context/lib/resource_management.md §4.9 · build_pipeline.md §PRL section IDs
 
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -1,5 +1,5 @@
 // One warning about a sky: what it is about, by name, and what became of it.
-// See: context/lib/resource_management.md §4.8
+// See: context/lib/resource_management.md §4.9
 
 use std::fmt;
 

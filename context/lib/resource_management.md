@@ -409,12 +409,16 @@ A texture's class decides whether the brush wearing it is see-through. A static 
 
 ### 4.9 Skies
 
-Decided, not yet built. A texture's `sky` key in `materials.toml` makes every static brush face wearing it a window onto a named sky. The rule is per face: a brush can wear sky on one side and brick on the rest. A mover wearing one draws the texture's own PNG and warns.
+Partly built. A build bakes skies and the loader reads them back; script cannot define one yet, no compiled level draws one, and sunlight, controls and live preview wait. Until then a sky texture draws its own PNG.
+
+A texture's `sky` key in `materials.toml` makes every static brush face wearing it a window onto a named sky. The rule is per face: a brush can wear sky on one side and brick on the rest. A mover wearing one draws the texture's own PNG and warns.
 
 - **Still a wall.** The brush stays in the tree and stops movement, shots and sight as opaque does. A shot that ends on it leaves no impact. `sky` wins over `surface`, `shots` and `sight` (§4.8), with a warning.
 - **Unless the brush is see-through.** A brush that also wears a fence or glass texture follows §4.8: it seals nothing, and no sunlight enters through its sky side. That side still draws the sky and stops movement, shots and sight. The build warns.
 - **Content is script and PNGs.** A sky is an ordered list of layers, farthest first, defined in script (`scripting.md` §2) and baked into the level. A shipped game draws the baked sky only. Layer kinds are engine-owned and closed: overhead (a flat sheet at a height) and horizon (an image round the horizon).
-- **Failure never stops a build.** A missing or broken sky draws the texture's PNG as a wall. A bad layer is dropped alone. Both warn.
+- **Failure never stops a build.** A missing or broken sky draws the texture's PNG as a wall. A bad layer is dropped alone. Both warn. A shipped level follows the same rule: a damaged image costs its layers, not the level.
+- **One validator.** `crates/sky` holds the descriptors, their bounds, the skip map and section assembly, and runs no script. The compiler reads a mod's skies through it, and so must a development engine, or preview and bake would disagree. PNG decoding sits behind a feature a release engine leaves off.
+- **Glow** is a layer's `_e` image scaled by its `emissive`, under the rules of a world texture's strength (§4.5).
 - **Order maps.** A grayscale image holds when each texel switches, black first, white last, transparent never. On and off are decided per texel, then blended, so no filter invents a time nobody painted. Sky images therefore stay lossless and uncompressed on the GPU, outside `.prm`.
 - **Patent-avoidance rules.** Clouds are flat sheets or images: no ray march, volume or runtime noise. Switch times come only from painted maps. No code finds or generates windows, floors or facades, and none switches texels at random. Order maps drive sky images only; using one on a level surface needs a new check.
 - **Sunlight enters through a sky face; every other light meets a wall** (`build_pipeline.md` §Ray traversal). A capture ray that meets one stores a miss, distance 0 (§5.2). A light probe stores the real distance, or light would leak into rooms beyond the sky.

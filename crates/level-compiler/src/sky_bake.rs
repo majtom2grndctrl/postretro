@@ -1,5 +1,5 @@
 // Checked skies baked to a section, or served from the stage cache by their values and their images' bytes.
-// See: context/lib/build_pipeline.md §Build Cache · resource_management.md §4.8
+// See: context/lib/build_pipeline.md §Build Cache · resource_management.md §4.9
 
 use std::io::{self, Write};
 use std::path::PathBuf;

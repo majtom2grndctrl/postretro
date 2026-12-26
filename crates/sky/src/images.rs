@@ -1,5 +1,5 @@
 // Reading a sky's PNGs: exactly the texels painted, one image at a time.
-// See: context/lib/resource_management.md §4.8, §9
+// See: context/lib/resource_management.md §4.9, §9
 
 use std::collections::BTreeSet;
 use std::io::{self, Cursor};

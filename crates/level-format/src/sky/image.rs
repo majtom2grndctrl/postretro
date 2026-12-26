@@ -1,5 +1,5 @@
 // A sky image as the section stores it, and decoded: lossless texels, checked before they allocate.
-// See: context/lib/resource_management.md §4.8
+// See: context/lib/resource_management.md §4.9
 
 use std::ops::Range;
 use std::sync::Arc;

@@ -1,5 +1,5 @@
 // Reading one JSON object's fields, each against its bound, faults named by path.
-// See: context/lib/resource_management.md §4.8
+// See: context/lib/resource_management.md §4.9
 
 use postretro_level_format::sky::bounds::SkyBound;
 use serde_json::{Map, Value};

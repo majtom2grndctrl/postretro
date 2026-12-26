@@ -1,5 +1,5 @@
 // Checking one layer: its kind, its numbers and its images' names.
-// See: context/lib/resource_management.md §4.8
+// See: context/lib/resource_management.md §4.9
 
 use postretro_level_format::emissive::clamp_authored;
 use postretro_level_format::sky::bounds::{self, SkyBound};

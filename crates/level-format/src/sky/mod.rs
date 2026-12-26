@@ -1,5 +1,5 @@
 // Sky PRL section (ID 65): a level's skies, their controls, images and skip maps.
-// See: context/lib/build_pipeline.md §PRL section IDs · resource_management.md §4.8
+// See: context/lib/build_pipeline.md §PRL section IDs · resource_management.md §4.9
 
 pub mod bounds;
 mod image;

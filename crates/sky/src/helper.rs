@@ -1,5 +1,5 @@
 // Checking the helpers on a layer's `glow` and `visible`: what decides each texel.
-// See: context/lib/resource_management.md §4.8
+// See: context/lib/resource_management.md §4.9
 
 use postretro_level_format::sky::{MAX_SKY_HELPERS, bounds};
 use serde_json::Value;

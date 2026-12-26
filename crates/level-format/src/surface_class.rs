@@ -1,6 +1,6 @@
 // SurfaceClass PRL section (ID 64): how each texture draws, and a see-through
 // one's shot and sight rules.
-// See: context/lib/build_pipeline.md §PRL section IDs · resource_management.md §4.8
+// See: context/lib/build_pipeline.md §PRL section IDs · resource_management.md §4.8, §4.9
 
 use crate::lightmap::{eof, invalid};
 

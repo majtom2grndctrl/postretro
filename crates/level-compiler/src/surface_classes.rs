@@ -1,7 +1,7 @@
 // Class pass: which map textures are see-through, by their own diffuse alpha
 // and the mod's `materials.toml`, before the tree is built; and the brushes
 // that wear one.
-// See: context/lib/build_pipeline.md §Compiler pipeline · resource_management.md §4.8
+// See: context/lib/build_pipeline.md §Compiler pipeline · resource_management.md §4.8, §4.9
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

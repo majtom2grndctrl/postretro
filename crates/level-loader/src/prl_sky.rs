@@ -1,5 +1,5 @@
 // The level's Sky section: read and checked, its images decoded one at a time as they are asked for.
-// See: context/lib/resource_management.md §4.8 · build_pipeline.md §PRL section IDs
+// See: context/lib/resource_management.md §4.9 · build_pipeline.md §PRL section IDs
 
 use std::collections::BTreeMap;
 

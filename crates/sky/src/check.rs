@@ -1,5 +1,5 @@
 // A mod's skies as one versioned JSON document, and the validator both its readers share.
-// See: context/lib/resource_management.md §4.8
+// See: context/lib/resource_management.md §4.9
 
 use std::collections::BTreeSet;
 

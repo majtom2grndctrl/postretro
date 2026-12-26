@@ -1,5 +1,5 @@
 // What each authored number of a sky accepts: one table for the build's validator and the loader.
-// See: context/lib/resource_management.md §4.8
+// See: context/lib/resource_management.md §4.9
 
 use crate::emissive::EMISSIVE_VALUE_CEILING;
 

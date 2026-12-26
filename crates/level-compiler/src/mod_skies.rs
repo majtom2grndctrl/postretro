@@ -1,5 +1,5 @@
 // The skies a mod defines, as the one document the compiler reads them from.
-// See: context/lib/resource_management.md §4.8
+// See: context/lib/resource_management.md §4.9
 
 use std::path::Path;
 

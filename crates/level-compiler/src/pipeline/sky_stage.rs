@@ -1,5 +1,5 @@
 // Which drawn faces show a sky, and the Sky section they get.
-// See: context/lib/build_pipeline.md §Compiler pipeline · resource_management.md §4.8
+// See: context/lib/build_pipeline.md §Compiler pipeline · resource_management.md §4.9
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;

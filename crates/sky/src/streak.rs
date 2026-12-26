@@ -1,5 +1,5 @@
 // Where a streak starts on its order map, and so where its light sits.
-// See: context/lib/resource_management.md §4.8
+// See: context/lib/resource_management.md §4.9
 
 use postretro_level_format::sky::{ORDER_OUTSIDE, SkyImage};
 

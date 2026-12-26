@@ -1,5 +1,5 @@
 // Where a sky's bearings point, how its wind crosses a horizon layer, and how far its faces may reach.
-// See: context/lib/resource_management.md §4.8
+// See: context/lib/resource_management.md §4.9
 
 use postretro_level_format::sky::{SkyLayerKind, SkyRecord};
 

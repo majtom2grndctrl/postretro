@@ -1,5 +1,5 @@
 // Skies as authors describe them: descriptors, their one validator, and what a level bakes.
-// See: context/lib/resource_management.md §4.8, §9
+// See: context/lib/resource_management.md §4.9, §9
 
 //! A mod's skies cross from its scripts as one versioned JSON document,
 //! [`SkyDocument`]. The compiler and a development engine read it through the

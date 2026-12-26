@@ -1,5 +1,5 @@
 // Reads a layer's images into its skip map, and packs the classes for the GPU.
-// See: context/lib/resource_management.md §4.8
+// See: context/lib/resource_management.md §4.9
 
 //! `postretro_sky::skip` holds the rule. This says which of a layer's images
 //! it reads.

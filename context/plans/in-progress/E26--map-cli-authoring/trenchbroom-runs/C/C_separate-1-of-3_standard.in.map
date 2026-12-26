@@ -1,0 +1,214 @@
+// Game: Postretro
+// Format: Standard
+// Generator: TrenchBroom 2026.2 (Build v2026.2 Release Linux headless-driver)
+// entity 0
+{
+"classname" "worldspawn"
+}
+// entity 1
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "prefab:lamp@a1b2c3d4e"
+"_tb_id" "2"
+"_tb_linked_group_id" "57394875-99b3-4fc0-9aa8-b9ae8a567b6d"
+"_tb_transformation" "1 0 0 256 0 1 0 128 0 0 1 32 0 0 0 1"
+// brush 0
+{
+( 336 128 32 ) ( 336 129 32 ) ( 336 128 33 ) test/grid64 -54.702515 -59.574375 30 0.5 0.5
+( 336 128 32 ) ( 336 128 33 ) ( 337 128 32 ) test/grid64 -20.40503 -59.57437 30 0.5 0.5
+( 336 128 32 ) ( 337 128 32 ) ( 336 129 32 ) test/grid64 -52.40503 -21.297493 30 0.5 0.5
+( 368 176 128 ) ( 368 177 128 ) ( 369 176 128 ) test/grid64 -52.40503 -21.297493 30 0.5 0.5
+( 368 176 128 ) ( 369 176 128 ) ( 368 176 129 ) test/grid64 -20.40503 -59.57437 30 0.5 0.5
+( 368 176 128 ) ( 368 176 129 ) ( 368 177 128 ) test/grid64 -54.702515 -59.574375 30 0.5 0.5
+}
+// brush 1
+{
+( 256 208 32 ) ( 269 229 129 ) ( 269 215 129 ) test/wide128x32 0 0 0 1 1
+( 304 208 32 ) ( 269 215 129 ) ( 285 215 129 ) test/wide128x32 0 0 0 1 1
+( 304 248 32 ) ( 256 208 32 ) ( 304 208 32 ) test/wide128x32 0 0 0 1 1
+( 285 229 129 ) ( 269 215 129 ) ( 269 229 129 ) test/wide128x32 0 0 0 1 1
+( 304 248 32 ) ( 269 229 129 ) ( 256 248 32 ) test/wide128x32 0 0 0 1 1
+( 304 248 32 ) ( 285 215 129 ) ( 285 229 129 ) test/wide128x32 0 0 0 1 1
+}
+}
+// entity 2
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "inner"
+"_tb_id" "1"
+"_tb_linked_group_id" "695c5c87-948d-408e-84c9-94be89dd029b"
+"_tb_transformation" "1 0 0 256 0 1 0 128 0 0 1 32 0 0 0 1"
+"_tb_group" "2"
+// brush 0
+{
+( 256 128 32 ) ( 256 129 32 ) ( 256 128 33 ) test/absent 0 0 0 1 1
+( 256 128 32 ) ( 256 128 33 ) ( 257 128 32 ) test/absent 0 0 0 1 1
+( 256 128 32 ) ( 257 128 32 ) ( 256 129 32 ) test/absent 0 0 0 1 1
+( 320 192 96 ) ( 320 193 96 ) ( 321 192 96 ) test/absent 0 0 0 1 1
+( 320 192 96 ) ( 321 192 96 ) ( 320 192 97 ) test/absent 0 0 0 1 1
+( 320 192 96 ) ( 320 192 97 ) ( 320 193 96 ) test/absent 0 0 0 1 1
+}
+}
+// entity 3
+{
+"classname" "light"
+"origin" "352 152 136"
+"light" "300"
+"_falloff_range" "512"
+"mangle" "30 -45 0"
+"_tb_group" "1"
+}
+// entity 4
+{
+"classname" "prop_mesh"
+"origin" "296 168 104"
+"model" "lamp"
+"_tb_group" "2"
+}
+// entity 5
+{
+"classname" "kinematic_waypoint"
+"origin" "280 216 136"
+"name" "w1"
+"_tb_group" "2"
+}
+// entity 6
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "prefab:lamp@a1b2c3d4e"
+"_tb_id" "4"
+"_tb_linked_group_id" "57394875-99b3-4fc0-9aa8-b9ae8a567b6d"
+"_tb_transformation" "1 0 0 256 0 1 0 384 0 0 1 32 0 0 0 1"
+// brush 0
+{
+( 336 384 32 ) ( 336 385 32 ) ( 336 384 33 ) test/grid64 -50.107544 -59.57437 30 0.5 0.5
+( 336 384 32 ) ( 336 384 33 ) ( 337 384 32 ) test/grid64 -20.40503 -59.57437 30 0.5 0.5
+( 336 384 32 ) ( 337 384 32 ) ( 336 385 32 ) test/grid64 -52.40503 38.107513 30 0.5 0.5
+( 368 432 128 ) ( 368 433 128 ) ( 369 432 128 ) test/grid64 -52.40503 38.107513 30 0.5 0.5
+( 368 432 128 ) ( 369 432 128 ) ( 368 432 129 ) test/grid64 -20.40503 -59.57437 30 0.5 0.5
+( 368 432 128 ) ( 368 432 129 ) ( 368 433 128 ) test/grid64 -50.107544 -59.57437 30 0.5 0.5
+}
+// brush 1
+{
+( 256 464 32 ) ( 269 485 129 ) ( 269 471 129 ) test/wide128x32 0 0 0 1 1
+( 304 464 32 ) ( 269 471 129 ) ( 285 471 129 ) test/wide128x32 0 0 0 1 1
+( 304 504 32 ) ( 256 464 32 ) ( 304 464 32 ) test/wide128x32 0 0 0 1 1
+( 285 485 129 ) ( 269 471 129 ) ( 269 485 129 ) test/wide128x32 0 0 0 1 1
+( 304 504 32 ) ( 269 485 129 ) ( 256 504 32 ) test/wide128x32 0 0 0 1 1
+( 304 504 32 ) ( 285 471 129 ) ( 285 485 129 ) test/wide128x32 0 0 0 1 1
+}
+}
+// entity 7
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "inner"
+"_tb_id" "3"
+"_tb_linked_group_id" "695c5c87-948d-408e-84c9-94be89dd029b"
+"_tb_transformation" "1 0 0 256 0 1 0 384 0 0 1 32 0 0 0 1"
+"_tb_group" "4"
+// brush 0
+{
+( 256 384 32 ) ( 256 385 32 ) ( 256 384 33 ) test/absent 0 0 0 1 1
+( 256 384 32 ) ( 256 384 33 ) ( 257 384 32 ) test/absent 0 0 0 1 1
+( 256 384 32 ) ( 257 384 32 ) ( 256 385 32 ) test/absent 0 0 0 1 1
+( 320 448 96 ) ( 320 449 96 ) ( 321 448 96 ) test/absent 0 0 0 1 1
+( 320 448 96 ) ( 321 448 96 ) ( 320 448 97 ) test/absent 0 0 0 1 1
+( 320 448 96 ) ( 320 448 97 ) ( 320 449 96 ) test/absent 0 0 0 1 1
+}
+}
+// entity 8
+{
+"classname" "light"
+"origin" "352 408 136"
+"light" "300"
+"_falloff_range" "512"
+"mangle" "30 -45 0"
+"_tb_group" "3"
+}
+// entity 9
+{
+"classname" "prop_mesh"
+"origin" "296 424 104"
+"model" "lamp"
+"_tb_group" "4"
+}
+// entity 10
+{
+"classname" "kinematic_waypoint"
+"origin" "280 472 136"
+"name" "w1"
+"_tb_group" "4"
+}
+// entity 11
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "prefab:lamp@a1b2c3d4e"
+"_tb_id" "6"
+"_tb_linked_group_id" "57394875-99b3-4fc0-9aa8-b9ae8a567b6d"
+"_tb_transformation" "1 0 0 256 0 1 0 640 0 0 1 32 0 0 0 1"
+// brush 0
+{
+( 336 640 32 ) ( 336 641 32 ) ( 336 640 33 ) test/grid64 -45.512573 -59.57434 30 0.5 0.5
+( 336 640 32 ) ( 336 640 33 ) ( 337 640 32 ) test/grid64 -20.40503 -59.57437 30 0.5 0.5
+( 336 640 32 ) ( 337 640 32 ) ( 336 641 32 ) test/grid64 -52.40503 33.512512 30 0.5 0.5
+( 368 688 128 ) ( 368 689 128 ) ( 369 688 128 ) test/grid64 -52.40503 33.512512 30 0.5 0.5
+( 368 688 128 ) ( 369 688 128 ) ( 368 688 129 ) test/grid64 -20.40503 -59.57437 30 0.5 0.5
+( 368 688 128 ) ( 368 688 129 ) ( 368 689 128 ) test/grid64 -45.512573 -59.57434 30 0.5 0.5
+}
+// brush 1
+{
+( 256 720 32 ) ( 269 741 129 ) ( 269 727 129 ) test/wide128x32 0 0 0 1 1
+( 304 720 32 ) ( 269 727 129 ) ( 285 727 129 ) test/wide128x32 0 0 0 1 1
+( 304 760 32 ) ( 256 720 32 ) ( 304 720 32 ) test/wide128x32 0 0 0 1 1
+( 285 741 129 ) ( 269 727 129 ) ( 269 741 129 ) test/wide128x32 0 0 0 1 1
+( 304 760 32 ) ( 269 741 129 ) ( 256 760 32 ) test/wide128x32 0 0 0 1 1
+( 304 760 32 ) ( 285 727 129 ) ( 285 741 129 ) test/wide128x32 0 0 0 1 1
+}
+}
+// entity 12
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "inner"
+"_tb_id" "5"
+"_tb_linked_group_id" "695c5c87-948d-408e-84c9-94be89dd029b"
+"_tb_transformation" "1 0 0 256 0 1 0 640 0 0 1 32 0 0 0 1"
+"_tb_group" "6"
+// brush 0
+{
+( 256 640 32 ) ( 256 641 32 ) ( 256 640 33 ) test/absent 0 0 0 1 1
+( 256 640 32 ) ( 256 640 33 ) ( 257 640 32 ) test/absent 0 0 0 1 1
+( 256 640 32 ) ( 257 640 32 ) ( 256 641 32 ) test/absent 0 0 0 1 1
+( 320 704 96 ) ( 320 705 96 ) ( 321 704 96 ) test/absent 0 0 0 1 1
+( 320 704 96 ) ( 321 704 96 ) ( 320 704 97 ) test/absent 0 0 0 1 1
+( 320 704 96 ) ( 320 704 97 ) ( 320 705 96 ) test/absent 0 0 0 1 1
+}
+}
+// entity 13
+{
+"classname" "light"
+"origin" "352 664 136"
+"light" "300"
+"_falloff_range" "512"
+"mangle" "30 -45 0"
+"_tb_group" "5"
+}
+// entity 14
+{
+"classname" "prop_mesh"
+"origin" "296 680 104"
+"model" "lamp"
+"_tb_group" "6"
+}
+// entity 15
+{
+"classname" "kinematic_waypoint"
+"origin" "280 728 136"
+"name" "w1"
+"_tb_group" "6"
+}

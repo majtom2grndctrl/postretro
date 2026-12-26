@@ -148,21 +148,26 @@ The build draws the brushes of worldspawn, `func_group`, `light_area`, `switch`,
 
 ## Phase 4 facts
 
+`trenchbroom-runs/` holds maps that TrenchBroom 2026.2's own map code loaded, edited and saved on 2026-12-26, headless, with the SDK's game config: linked copies with protected keys, this tool's own maps, prefab-shaped instances moved, turned and mirrored, in both formats. Its `README.md` says what ran and what did not (no widget did). They are the fixtures for the rows that ask for maps TrenchBroom saved.
+
 - `dist` bakes only the levels the entry script names (`scan_map_literals`) and drops `.map` sources, so prefab files neither bake nor ship.
 - Directory verbs already walk `*.map` recursively, prefab files included.
 - The mod folder is the grandparent of a map (`content_root_for_map`), and the tool finds textures under it. A prefab in `<mod>/prefabs/` finds the same textures; one a folder deeper finds none.
-- `_tb_protected_properties` joins keys with `;`, escaping `;` and `\`. A key protected in the source or the target keeps the target's value on a sync. The list itself is not synced (`preserveEntityProperties`). TrenchBroom's own tests pin both cases (`tst_LinkedGroupUtils.cpp`, `tst_Map_Entities.cpp`); the owner's check of 2026-12-02 saw otherwise, so it is repeated. The tool's `protected_keys` splits without unescaping.
+- `_tb_protected_properties` joins keys with `;`, escaping `;` and `\`. A key protected in the source or the target keeps the target's value on a sync. The list itself is not synced (`preserveEntityProperties`). So each copy needs the list written into it. Run in TrenchBroom's own code (`trenchbroom-runs/`, §A): with `light` protected in every copy, a change in one reaches no other, in either format. The owner's check of 2026-12-02 saw a change in the first copy reach the rest. No fixed protection gives that picture; one order of steps does, a change in the first copy before the second is protected. Unprotecting a key takes back the value an unprotected copy holds. The tool's `protected_keys` splits without unescaping.
 - The editor shows the protect box only on entities inside a group (`computeShouldShowProtectedProperties`). In a prefab file entities sit at the top level, where the list still loads and saves (`NodeWriter`). So `protect` is how a key gets marked there, unless the author groups the entity first.
+- On load TrenchBroom gives plain inner groups that hold no link id one shared id, and leaves their `_tb_transformation` at identity. The next edit inside one then moves the inner group of every copy onto that one's place in the world (`trenchbroom-runs/D`). So the tool writes both keys on an inner group; `clone --linked` does.
 - On load, and on each sync, TrenchBroom gives the plain groups inside linked copies the first copy's link ids (`initializeLinkIds`, deep). The tool reads such an inner link as part of the outer one (`map/nesting.rs`, phase 1), and `clone` shares the inner ids too. Create Linked Duplicate shares the inner ids from the start, since the copy keeps every id. Read in source and in TrenchBroom's own test.
 - Separate gives the chosen copy, its entities and its brushes new ids and skips the groups inside (`collectNodesToUnlink`). The inner groups stay linked to the ones left behind, so the inner link reaches past the outer one. Duplicate of a group on no link renews inner ids too (`copyAndSetLinkIdsBeforeAddingNodes`).
-- Copies that differ in member count or kind lose their link on load. `update-prefabs` must write every copy of a link together.
+- Where one copy differs from the rest in member count or kind, a load unlinks them all, the matching ones included, and resets every `_tb_transformation`. `update-prefabs` must write every copy of a link together.
 - A group name takes any text but `"`, and a sync leaves each instance's own name, so copies on one link can carry different names.
 - An unlinked Duplicate of an instance keeps its name and `_tb_transformation` under a fresh link id. One map can therefore hold several links of one prefab.
 - TrenchBroom resets `_tb_transformation` when it unlinks a set it cannot match on load, and on a recursive link (`unlinkGroup`, `fixRecursiveLinkedGroups`). Such an instance reads as edited.
 - `extract` rewrites `_tb_transformation` on every copy, and TrenchBroom composes later moves, turns, mirrors and scales onto it (`Group::transform`). Duplicate, paste and Separate keep it.
 - A locked motion wraps a face's offset by its texture's size, and by 1 when the texture is not found. An instance and its prefab can therefore draw alike with offsets whole textures apart, and equal only at the size the texture had when the instance moved. A digest that reduces offsets by today's size changes when a PNG is resized. So does `rename-texture` to a texture of another size: it changes names, not offsets.
 - A turn gives a non-light point entity with no facing key one, and rounds every facing to whole degrees, in TrenchBroom (`EntityRotation.cpp`) and in the tool. `edit/facing.rs` `unturned` reads an absent key as no turn.
-- The Standard texture rule cannot hold shear, so a face carried to 45° and back loses it. On the tool's own port, a wall at rotation 30, scale 0.5, came back at scale 0.5534; walls with unrotated texture, floors and quarter turns came back exact. Valve 220 holds it.
+- The Standard texture rule cannot hold shear, so a texture carried off quarter turns and back can lose it. In TrenchBroom's own code one 45° turn and back put a wall at rotation 30, scale 0.5, off by 0.053 in scale and 5.7 in offset, and an unrotated slope off by 0.029 in scale. A level box turned about its own centre came back exact; after eight turns about several axes it was off by 0.29. Moves, quarter turns and mirrors came back within 6e-5. Valve 220 holds all of them: axes and scale exact, offsets within 3.4e-4. Its rotation field changes even on a move.
+- TrenchBroom saves a point entity's `origin` to six significant digits. Carried back from one 45° turn it is off by 0.0006 near 600 units from the map's origin, 0.0024 near 5,300, and 0.032 near 20,300, which rounds to another 1/64.
+- A turn or a mirror sorts a brush's faces anew, so faces are compared as a set.
 - TrenchBroom forces the alignment lock on a move only when the group has another linked copy. With the lock off, moving a map's only instance shifts its textures, and it reads as edited.
 - TrenchBroom scales and shears linked copies as it turns them. The tool proves only rotations and mirrors (`merge::linked` `rigid`).
 - The compiler reads a group's name for messages, to tell copies apart and for scripts, a placed prefab's without its version (`name_scope::authored_group_name`).
@@ -193,18 +198,19 @@ Eight hex digits are 32 bits. Two versions of one prefab are the only things com
 
 ### How far a turn drifts
 
-TrenchBroom moves a face point to a whole number when it lies within 0.001 of one, on every load and every motion (`BrushFace::correctPoints`). Only the three points a face states are moved, and the plane is taken from them again. TrenchBroom's own boxes state points one unit apart (`BrushBuilder::createCuboid`), as do about a third of the faces in the dev maps, so a small snap tilts the plane and carries a far corner a long way. A model of that rule in three dimensions, 2,000 to 3,000 runs a row, not run in TrenchBroom; half a 1/64 step is 0.0078:
+TrenchBroom moves a face point to a whole number when it lies within 0.001 of one, on every load and every motion (`BrushFace::correctPoints`). Only the three points a face states are moved, and the plane is taken from them again. TrenchBroom's own boxes state points one unit apart (`BrushBuilder::createCuboid`), as do about a third of the faces in the dev maps, so a small snap tilts the plane and carries a far corner a long way. Run through TrenchBroom's own `Brush::transform`, 20,000 brushes a row (`trenchbroom-runs/`, §Drift); half a 1/64 step is 0.0078:
 
-| Brush, 64 to 512 units | Turn | A corner, worst | Brushes past 0.0078 | A stated point, worst |
-|---|---|---|---|---|
-| Box, points one unit apart | One of 45° about a far pivot | 0.35 | 1.5% | 0.0006 |
-| Box, points one unit apart | Eight, any axis, far pivots | 0.66 | 16.5% | 0.0010 |
-| Box, points one unit apart | Forty, any axis, far pivots | not modelled | not modelled | 0.0017 |
-| Cylinder, 8 to 16 sides | Two, any axis, own centre | 0.011 | 0.2% | 0.0012 in eight |
+| Brush, 64 to 512 units | Turns of 45° | A corner, worst | Brushes past 0.0078 | A stated point, worst | Stated points round elsewhere |
+|---|---|---|---|---|---|
+| Box, points one unit apart | One, far pivot | 0.35 | 1.8% | 0.0012 | none |
+| Box, points one unit apart | Eight, any axis, far pivots | 0.86 | 15.1% | 0.0013 | none |
+| Box, points one unit apart | Forty, any axis, far pivots | 1.18 | 67.3% | 0.0017 | none |
+| Cylinder, 8 to 16 sides | Two, any axis, own centre | 0.018 | 0.2% | 0.0012 | 0.1% |
+| Cylinder, 8 to 16 sides | Eight, any axis, own centre | 0.028 | 0.9% | 0.0017 | 0.9% |
 
 A 64-unit cube at the origin with TrenchBroom's own points, turned 45° about `577 0 0`, moves a corner by 0.055. So corners rounded to 1/64 do not absorb every turn.
 
-Stated points do. The tool's own cuts and new brushes do not keep them alike across copies: `written_points` picks each copy's least vertex, so a turned or mirrored copy states the same new face by other corners. TrenchBroom carries them through a motion (`BrushFace::transform`, which swaps two on a mirror) and writes them back as they are. It takes new ones from the corners only when a brush is reshaped (`Brush::updateFacesFromGeometry`). So the digest reads the points, and a brush reshaped and put back can read as edited. A point off TrenchBroom's grid can also lie near a rounding edge and fall the other way after a snap. Both an odd point and a snap are needed, so it is rare, and the verdict is again edited, which writes nothing. "Current" is compared with the prefab itself, so only an outdated instance depends on the rounding.
+Stated points do. The tool's own cuts and new brushes do not keep them alike across copies: `written_points` picks each copy's least vertex, so a turned or mirrored copy states the same new face by other corners. TrenchBroom carries them through a motion (`BrushFace::transform`, which swaps two on a mirror) and writes them back as they are. It takes new ones from the corners only when a brush is reshaped (`Brush::updateFacesFromGeometry`). So the digest reads the points, and a brush reshaped and put back can read as edited. A point off TrenchBroom's grid can also lie near a rounding edge and fall the other way after a snap. Both an odd point and a snap are needed: up to 0.9% of cylinders in the table, no box. The verdict is again edited, which writes nothing. "Current" is compared with the prefab itself, so only an outdated instance depends on the rounding.
 
 Phase 1 fixed the tool's link proof, which had the same fault: a face also matches where its stated points do, within 0.002 (`merge::linked` `STATED_EPSILON`).
 

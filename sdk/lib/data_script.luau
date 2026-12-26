@@ -668,7 +668,7 @@ export type OwnerAddressedRef<T> = Ref<T> & { owner: OwnerToken }
 --- Who `byPlayer` addresses: the impact damager (`impact.source`), a player
 --- event's player (`on.player`), or a side of an assist pair expression
 --- (`assist.helper`, `assist.target`).
-export type PlayerOwner = SourceHandle | PlayerTarget | AssistSide
+export type PlayerOwner = { __impactSourceBrand: true } | { __playerTarget: true } | { __assistSideBrand: true }
 type StoreComputedRef<T> = ComputedRef<T> & {
   byPlayer: (self: StoreComputedRef<T>, owner: PlayerOwner) -> OwnerAddressedComputedRef<T>,
 }
@@ -714,7 +714,7 @@ local lowerWeaponSpeedReferences = dataScriptParts.entityReferences.lowerWeaponS
 --- and leaves its handle for the engine to lower; lowers loadout weapons and
 --- mount `item` weapons or gear to canonical names; lowers fluent refs in life
 --- states, health and `weaponSpeed` to IR.
-function DataScriptSdk.defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
+function DataScriptSdk.defineEntity(descriptor: EntityTypeDescriptor): EntityTypeDescriptor
   dataScriptParts.entityReferences.validateWieldReferences(descriptor)
   lowerLoadoutReferences(descriptor)
   lowerMountReferences(descriptor)

@@ -149,7 +149,7 @@ The lifecycle is supported by Claude Code skills, grouped by the stage they serv
 | `code-review` | Reviews implementations against their brief, the architecture, and conventions |
 | `review-panel` | Spawns reviewer agents sized to the diff, each with a different lens |
 | `fix-review-findings` | Acts on panel findings — concurrent agents for local fixes, one agent for knock-on effects |
-| `preflight` | Pre-commit gate: fmt, clippy, tests, release compile check, crate-graph snapshot |
+| `preflight` | Pre-commit gate: fmt, clippy, tests, release compile check, crate-graph snapshot, Luau script types |
 
 **Meta.**
 

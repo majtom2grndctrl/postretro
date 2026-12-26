@@ -168,14 +168,13 @@ someone holding the previous version's bundle takes.
   `defineAttack`, mounts, themes, fonts, state bindings, and reaction handles
   in `onPress`. A wrong value is still an error, except a wrong theme token or
   `fonts` entry, a write to a `readonly` store slot, `at = true` in a release,
-  and a behavior layer's graph missing a field; the engine reports those. Two
-  mistakes are now errors: both `label` and `labelledBy` on a `Button` or
-  `Slider`, and a `tween` on a text or true/false state reference.
+  and a behavior layer's graph missing a field or holding list rows as well; the
+  engine reports those. Two mistakes are now errors: both `label` and
+  `labelledBy` on a `Button` or `Slider`, and a `tween` on a text or true/false
+  state reference.
 - Both type solvers still mark some correct code as an error, the new one more
-  often. To be sure of the old one in VS Code, set `LuauSolverV2` to `"false"`
-  in `luau-lsp.fflags.override`. In the old one, a list whose first row has a
-  field that a later row omits needs a typed local, such as
-  `local cases: { ValueTextCase } = { … }`.
+  often. "Editor types for Luau" in `docs/scripting-reference.md` covers setting
+  up an editor, choosing the old solver, and the lists that need a typed local.
 - A planar mirror, such as still water at the `"very_high"` reflection tier,
   shows the shadow a character casts from a baked light on the same frame the
   main view does. Before, the reflection took it up a frame late, and a frame

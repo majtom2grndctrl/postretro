@@ -526,6 +526,9 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "ThemeTextShadowMap" => {
             "{ [string]: { color: {number}, outline: number?, blur: number?, offset: {number}?, strength: number? } }".to_string()
         }
+        // A family has several spellings, and Luau's old solver then rejects every
+        // literal map passed inline, so `any` accepts it. The engine skips a bad
+        // family with a warning.
         "FontFamilyMap" => "{ [string]: FontFamily } | { [string]: any }".to_string(),
         "ThemeSpacingMap" => "{ [string]: number }".to_string(),
         "ModLoading" => "ModLoading".to_string(),

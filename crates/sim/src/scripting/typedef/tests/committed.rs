@@ -311,7 +311,7 @@ fn committed_sdk_types_contain_weapon_ammo_resource() {
     }
     for output in [&generated_luau, &committed_luau] {
         assert!(output.contains("export type AmmoResource = {"));
-        assert!(output.contains("{ kind: \"ammo\", type: string, "));
+        assert!(output.contains("\n  {\n    kind: \"ammo\",\n"));
         assert!(output.contains("resource: WeaponResource?,"));
         assert!(output.contains("costPerShot: number?,"));
         assert!(output.contains("reloadMs: number?,"));
@@ -353,8 +353,8 @@ fn committed_sdk_types_contain_heat_and_cell_resources() {
         ));
     }
     for output in [generate_luau(&registry), committed("postretro.d.luau")] {
-        assert!(output.contains("| { kind: \"heat\", "));
-        assert!(output.contains("| { kind: \"cell\", "));
+        assert!(output.contains("\n  | {\n    kind: \"heat\",\n"));
+        assert!(output.contains("\n  | {\n    kind: \"cell\",\n"));
         assert!(output.contains("coolDelayMs: number?,"));
         assert!(output.contains("overheat: string?,"));
         assert!(output.contains("cellCapacity: PlayerComputedRef<number>,"));

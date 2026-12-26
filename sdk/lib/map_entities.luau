@@ -18,7 +18,7 @@
 export type MapEntityKind = "mover" | "trigger" | "teleporter" | "ghostLink" | "light" | "fog" | "emissive" | "emitter" | "spawner" | "trap" | "attackPool" | "seam"
 
 --- Narrows a member query to instances carrying `tag`.
-export type MapEntityFilter = { tag: string? }
+export type MapEntityFilter = { tag: string? } | { tag: string }
 
 local wrapTeleporterEntity = wrapTeleporterEntity
 local wrapGhostLinkEntity = wrapGhostLinkEntity

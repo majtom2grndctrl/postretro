@@ -12,7 +12,72 @@ export type Transform = { position: Vec3, rotation: EulerDegrees, scale: Vec3 }
 --- Valid values: `transform`, `light`, `billboard_emitter`, `sprite_visual`, `fog_volume`.
 export type ComponentKind = "transform" | "light" | "billboard_emitter" | "sprite_visual" | "fog_volume"
 
-export type ComponentValue = { kind: "transform", position: Vec3, rotation: EulerDegrees, scale: Vec3 } | { kind: "light", origin: Vec3, lightType: LightKind, intensity: number, color: Vec3, falloffModel: FalloffKind, falloffRange: number, coneAngleInner: number?, coneAngleOuter: number?, coneDirection: Vec3?, isDynamic: boolean, animation: LightAnimation? } | { kind: "billboard_emitter", rate: number, burst: number?, spread: number, lifetime: number, velocity: Vec3, buoyancy: number, drag: number, size_over_lifetime: {number}, opacity_over_lifetime: {number}, color: Vec3, sprite: string, spin_rate: number, spin_animation: SpinAnimation? } | { kind: "sprite_visual", collection: string, size: number, opacity: number, rotation: number, tint: {number} } | { kind: "fog_volume", density: number, glow: number, edgeSoftness: number, falloff: number, tint: {number}, saturation: number, minBrightness: number, lightRange: number, animation: FogAnimation? }
+export type ComponentValue =
+  { kind: "transform", position: Vec3, rotation: EulerDegrees, scale: Vec3 }
+  | { kind: "light", origin: Vec3, lightType: LightKind, intensity: number, color: Vec3, falloffModel: FalloffKind, falloffRange: number, coneAngleInner: number?, coneAngleOuter: number?, coneDirection: Vec3?, isDynamic: boolean, animation: LightAnimation? }
+  | {
+    kind: "billboard_emitter",
+    --- How many particles start each second. Must be a finite number ≥ 0; use 0 to stop the steady stream. A `burst` is separate.
+    rate: number,
+    --- Optional one-time particle count. The engine emits it once when this component is materialized, then clears it; null means no one-off puff.
+    burst: number?,
+    --- How widely directions vary around `velocity`, in radians. Must be finite and ≥ 0; 0 keeps the exact direction.
+    spread: number,
+    --- How long every particle remains alive, in seconds. Must be finite and greater than 0; 0.5 means half a second.
+    lifetime: number,
+    --- Starting particle movement in metres per second. Its x, y, and z values set direction and speed before `spread`; y is up.
+    velocity: Vec3,
+    --- How gravity affects particles: -1 falls at normal gravity, 0 floats, positive values rise, and values below -1 fall faster. Must be finite.
+    buoyancy: number,
+    --- How quickly particle movement slows, in 1/seconds. Must be finite and ≥ 0; 0 keeps speed except for gravity.
+    drag: number,
+    --- One or more finite size multipliers, sampled evenly from particle birth to death. For example, [0.2, 1] grows over time.
+    size_over_lifetime: {number},
+    --- One or more finite opacity multipliers, sampled evenly from particle birth to death. For example, [1, 0] fades out.
+    opacity_over_lifetime: {number},
+    --- RGB tint multiplied into every particle. [1, 1, 1] keeps the sprite's normal color; values above 1 are available for intentionally bright HDR tints.
+    color: Vec3,
+    --- Non-empty sprite or material identifier for the particle image, such as `smoke` or `spark`.
+    sprite: string,
+    --- Billboard rotation speed in radians per second. 0 does not rotate; positive and negative values turn opposite ways.
+    spin_rate: number,
+    --- Optional change to `spin_rate` over time. null keeps the chosen spin rate constant.
+    spin_animation: SpinAnimation?,
+  }
+  | {
+    kind: "sprite_visual",
+    --- Derived sprite collection id resolved by the billboard renderer. It identifies one asset reference plus its draw contract, not a texture path.
+    collection: string,
+    --- Billboard size multiplier for this frame.
+    size: number,
+    --- Billboard opacity for this frame, in [0, 1].
+    opacity: number,
+    --- Billboard rotation in radians for this frame.
+    rotation: number,
+    --- RGB tint applied to the sprite. CPU-side only at this stage; the GPU sprite instance layout has no color channel yet.
+    tint: {number},
+  }
+  | {
+    kind: "fog_volume",
+    --- Volumetric fog density inside the AABB.
+    density: number,
+    --- How much the fog lights up near light sources. 0 = stays dark even under bright lights, 1 = picks up full light color. Raise for misty glow, lower for thick opaque smoke.
+    glow: number,
+    --- Edge softness in world units: 0 = hard cutoff at the brush face, larger = wider linear ramp inward from each face.
+    edgeSoftness: number,
+    --- Radial falloff exponent. Consulted by the radial (`fog_lamp`, `fog_tube`) and ellipsoid (axis-aligned `fog_volume`) shader paths; stored but ignored by the plane-sweep (non-axis-aligned `fog_volume`) path.
+    falloff: number,
+    --- Per-volume RGB scatter multiplier. Default `[1.0, 1.0, 1.0]`.
+    tint: {number},
+    --- Saturation of transmitted SH irradiance: 0 = greyscale, 1 = natural, >1 = boosted. Default 1.0.
+    saturation: number,
+    --- Floor on per-volume scatter brightness. Clamped to `[0, +∞)`. Default 0.0.
+    minBrightness: number,
+    --- Scales how far lights reach inside this fog. 1.0 = same range as open air, 2.0 = double range, 0.5 = half range. Strictly positive; clamps to 0.001. Default 1.0.
+    lightRange: number,
+    --- Optional animation carrying any combination of density, saturation, minBrightness, and lightRange curves. null holds the static state.
+    animation: FogAnimation?,
+  }
 
 --- Authored dynamic-light preset attached to `EntityTypeDescriptor.components.light`. Field names are snake_case on the script surface. Descriptor-spawned lights are runtime-only and do not participate in baked indirect lighting.
 export type LightDescriptor = {
@@ -485,9 +550,31 @@ export type ProjectileModelBodyVisual = {
 --- Required projectile body. Set `kind` to exactly one of the two values below; that choice decides which other keys are allowed.
 export type ProjectileBodyVisual =
   --- A flat image that always faces the camera. Use this for an orb, bolt, or other simple effect.
-  { kind: "sprite", sprite: string, size: number?, opacity: number?, rotation: number?, tint: {number}?, emissive: number?, frameDurationMs: number? }
+  {
+    kind: "sprite",
+    --- The image to draw, as a non-empty path relative to the mod's content textures, such as `projectiles/plasma_blue_orb.png`. Use forward slashes and do not use `..` to go up folders.
+    sprite: string,
+    --- The sprite's width and height in metres. The default is `0.35`. Use a finite number greater than 0.
+    size: number?,
+    --- How transparent the sprite is: `1` is fully visible and `0` is invisible. The default is `1`. Any finite number is accepted.
+    opacity: number?,
+    --- How far to turn the flat sprite, in radians. `0` leaves it upright; about `1.57` is a quarter turn. The default is `0`; use a finite number.
+    rotation: number?,
+    --- A color multiplier written as exactly three numbers: `[red, green, blue]`. `[1, 1, 1]` means white/no tint and is the default. Each number must be finite. This value is stored today but the billboard renderer does not yet apply sprite tint visibly.
+    tint: {number}?,
+    --- Additive self-lit strength for this sprite. `0` keeps the normal scene-lit appearance; values around `2` to `4` make a full-bright HDR bolt that can bloom. Use a finite number of 0 or greater.
+    emissive: number?,
+    --- How long to hold each numbered sprite frame, in milliseconds. Leave it out to keep frame zero static, even when `sprite` names a multi-frame collection. Use a finite number greater than 0.
+    frameDurationMs: number?,
+  }
   --- A rigid 3D glTF model that turns to face the direction fired. Use this for a rocket or other shaped projectile.
-  | { kind: "model", model: string, glow: Glow? }
+  | {
+    kind: "model",
+    --- The glTF model to draw, as a non-empty path relative to the mod's content, such as `models/projectiles/rocket.gltf`. Use forward slashes and do not use `..` to go up folders. Author the front of the model along local `+Z`; the engine turns that front toward the firing aim.
+    model: string,
+    --- Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to leave them as authored. Set `light.followGlow` to make the projectile's light follow it. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail.
+    glow: Glow?,
+  }
 
 --- Optional sprite-particle trail that follows a projectile, such as smoke or sparks. It is visual only: changing it never changes the projectile's damage or collision.
 export type ProjectileTrailVisual = {
@@ -584,11 +671,47 @@ export type CellResource = {
 --- Optional resource model for a weapon. Set `kind` to one of the values below; that choice decides which other keys are allowed. Omit the weapon resource to preserve unlimited-fire behavior. Heat and charge are unitless numbers on a scale you choose; rates are per second and delays are milliseconds.
 export type WeaponResource =
   --- Finite magazine-and-reserve ammunition.
-  { kind: "ammo", type: string, magazine: number, costPerShot: number?, reserve: number, reloadMs: number?, reloadStyle: ReloadStyle? }
+  {
+    kind: "ammo",
+    --- Ammo resource identifier. Must be non-empty ASCII, at most 64 bytes, and use only [A-Za-z0-9_.:-].
+    type: string,
+    --- Magazine capacity. Range: 1..=4,294,967,295.
+    magazine: number,
+    --- Units consumed per shot. Range: 1..=4,294,967,295; defaults to 1.
+    costPerShot: number?,
+    --- Starting reserve balance credited at spawn. Range: 0..=4,294,967,295.
+    reserve: number,
+    --- Duration of one reload step in milliseconds, at a reload speed of 1: the whole reload for `magazine`, one shell for `perShell`. Range: 1..=4,294,967,295; defaults to 1000.
+    reloadMs: number?,
+    --- Reload behavior. `magazine` reloads the whole magazine in one step; `perShell` reloads one shell per step. Defaults to `magazine`.
+    reloadStyle: ReloadStyle?,
+  }
   --- Heat that builds per shot, dissipates over time, and locks the weapon out when it overheats.
-  | { kind: "heat", heatPerShot: number, overheatAt: number, coolPerSecond: number, coolDelayMs: number?, overheatBehavior: OverheatBehavior? }
+  | {
+    kind: "heat",
+    --- Heat added by each shot. Must be finite, > 0 and <= `overheatAt`.
+    heatPerShot: number,
+    --- Heat at which the weapon overheats; also the most heat it can hold. Must be finite and > 0.
+    overheatAt: number,
+    --- Heat removed per second once cooling applies. Must be finite and > 0.
+    coolPerSecond: number,
+    --- Milliseconds after the last shot before cooling starts. An overheated weapon ignores this delay and cools at once. Must be finite and >= 0; defaults to 0.
+    coolDelayMs: number?,
+    --- What overheating does. Defaults to `lockout`, the only value.
+    overheatBehavior: OverheatBehavior?,
+  }
   --- A regenerating charge each shot drains.
-  | { kind: "cell", capacity: number, costPerShot: number, regenPerSecond: number, regenDelayMs: number? }
+  | {
+    kind: "cell",
+    --- Most charge the cell holds, and its charge at spawn. Must be finite and > 0.
+    capacity: number,
+    --- Charge drained by each shot. Must be finite, > 0 and <= `capacity`.
+    costPerShot: number,
+    --- Charge restored per second once regeneration applies. Must be finite and >= 0; 0 makes a battery that never recharges.
+    regenPerSecond: number,
+    --- Milliseconds after the last shot before regeneration starts. Must be finite and >= 0; defaults to 0.
+    regenDelayMs: number?,
+  }
 
 --- First-person weapon position in metres from screen center. `right`, `up`, and `forward` map to camera-space +X, +Y, and -Z respectively. Omitted fields default to 0 within an authored placement; omitting the containing placement leaves that resolution tier absent.
 export type PlacementOffset = {
@@ -783,13 +906,53 @@ export type CurveGlow = {
 --- What a model's glowing materials do, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Legal on `mesh.glow`, an animation state's `glow`, a projectile `model` body's `glow` and `weapon.glow`. Strengths multiply each material's glTF `extras.emissive`, so a model with no such material shows nothing. Presentation only: each player sees their own mod's glow, and it never changes gameplay.
 export type Glow =
   --- One unchanging strength.
-  { kind: "steady", strength: number, color: {number}? }
+  {
+    kind: "steady",
+    --- Multiplies the material's `extras.emissive`: 1 is as authored, 0 is dark. Finite, at least 0. The product stops at the renderer's emissive ceiling.
+    strength: number,
+    --- Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+    color: {number}?,
+  }
   --- A smooth looping swell.
-  | { kind: "pulse", min: number, max: number, periodMs: number, samples: {number}, color: {number}? }
+  | {
+    kind: "pulse",
+    --- Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+    min: number,
+    --- Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+    max: number,
+    --- Milliseconds one full rise and fall takes. Finite, above 0.
+    periodMs: number,
+    --- The sampled shape. Written by the builder; the engine rejects a glow without it.
+    samples: {number},
+    --- Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+    color: {number}?,
+  }
   --- An irregular looping stutter.
-  | { kind: "flicker", min: number, max: number, rate: number, samples: {number}, color: {number}? }
+  | {
+    kind: "flicker",
+    --- Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+    min: number,
+    --- Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+    max: number,
+    --- Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`.
+    rate: number,
+    --- The sampled shape. Written by the builder; the engine rejects a glow without it.
+    samples: {number},
+    --- Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+    color: {number}?,
+  }
   --- Authored strengths over a period.
-  | { kind: "curve", periodMs: number, strength: {number}, playCount: number?, color: {number}? }
+  | {
+    kind: "curve",
+    --- Milliseconds from the first strength to the last. Finite, above 0.
+    periodMs: number,
+    --- At least one strength, each multiplying the material's `extras.emissive`: finite, at least 0. They blend linearly, first at the start of the period and last at its end, so repeat the first value at the end for a seamless loop.
+    strength: {number},
+    --- How many periods to play before holding the last strength. A whole number of at least 1; omit it to loop forever.
+    playCount: number?,
+    --- Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+    color: {number}?,
+  }
 
 --- Heat a weapon shows but does not run on: each shot adds to it, and it cools when the shots stop. It never overheats or stops a shot, and nothing else can read it. Unknown keys reject content.
 export type VisualHeat = {
@@ -849,24 +1012,82 @@ export type WeaponStateGlow =
   --- Follows heat.
   (HeatGlow & { kind: "byHeat" })
   --- Follows the held charge.
-  | { kind: "byCharge", idle: {}, full: GlowLevel }
+  | {
+    kind: "byCharge",
+    --- The glow with no charge held: one level, or any weapon glow but `glow.byCharge`, which goes on following its own state while the charge builds on it.
+    idle: {},
+    --- The glow at full charge. As the charge grows, strength and colour blend to this from what `idle` shows at that moment.
+    full: GlowLevel,
+  }
   --- Follows the cell.
-  | { kind: "byCell", empty: GlowLevel, full: GlowLevel }
+  | {
+    kind: "byCell",
+    --- The glow with an empty cell.
+    empty: GlowLevel,
+    --- The glow with a full cell. Strength and colour blend between `empty` and this as the cell fills.
+    full: GlowLevel,
+  }
 
 --- Any weapon glow but `glow.byCharge`, which can build on one of these.
 export type UnchargedGlow =
   --- One unchanging strength.
-  { kind: "steady", strength: number, color: {number}? }
+  {
+    kind: "steady",
+    --- Multiplies the material's `extras.emissive`: 1 is as authored, 0 is dark. Finite, at least 0. The product stops at the renderer's emissive ceiling.
+    strength: number,
+    --- Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+    color: {number}?,
+  }
   --- A smooth looping swell.
-  | { kind: "pulse", min: number, max: number, periodMs: number, samples: {number}, color: {number}? }
+  | {
+    kind: "pulse",
+    --- Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+    min: number,
+    --- Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+    max: number,
+    --- Milliseconds one full rise and fall takes. Finite, above 0.
+    periodMs: number,
+    --- The sampled shape. Written by the builder; the engine rejects a glow without it.
+    samples: {number},
+    --- Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+    color: {number}?,
+  }
   --- An irregular looping stutter.
-  | { kind: "flicker", min: number, max: number, rate: number, samples: {number}, color: {number}? }
+  | {
+    kind: "flicker",
+    --- Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+    min: number,
+    --- Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+    max: number,
+    --- Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`.
+    rate: number,
+    --- The sampled shape. Written by the builder; the engine rejects a glow without it.
+    samples: {number},
+    --- Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+    color: {number}?,
+  }
   --- Authored strengths over a period.
-  | { kind: "curve", periodMs: number, strength: {number}, playCount: number?, color: {number}? }
+  | {
+    kind: "curve",
+    --- Milliseconds from the first strength to the last. Finite, above 0.
+    periodMs: number,
+    --- At least one strength, each multiplying the material's `extras.emissive`: finite, at least 0. They blend linearly, first at the start of the period and last at its end, so repeat the first value at the end for a seamless loop.
+    strength: {number},
+    --- How many periods to play before holding the last strength. A whole number of at least 1; omit it to loop forever.
+    playCount: number?,
+    --- Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+    color: {number}?,
+  }
   --- Follows heat.
   | (HeatGlow & { kind: "byHeat" })
   --- Follows the cell.
-  | { kind: "byCell", empty: GlowLevel, full: GlowLevel }
+  | {
+    kind: "byCell",
+    --- The glow with an empty cell.
+    empty: GlowLevel,
+    --- The glow with a full cell. Strength and colour blend between `empty` and this as the cell fills.
+    full: GlowLevel,
+  }
 
 --- What a weapon model's glowing materials do: any `Glow`, or one that follows the weapon's heat, charge or cell.
 export type WeaponGlow = Glow | WeaponStateGlow
@@ -936,9 +1157,17 @@ export type ActivationWaitStep = {
 --- Closed action step with kind `shot` or `wait`. At most 64 steps and 16 shots; first and last must be shots, with a positive wait between shots.
 export type ActivationStepDescriptor =
   --- One ordinary shot, with optional independent scale values.
-  { kind: "shot", scale: ShotScaleDescriptor? }
+  {
+    kind: "shot",
+    --- Independent multipliers for this shot, defaulting to 1. Use activation.shot() for fluent refs.
+    scale: ShotScaleDescriptor?,
+  }
   --- A positive fixed-tick delay in milliseconds.
-  | { kind: "wait", durationMs: number }
+  | {
+    kind: "wait",
+    --- Finite wait in milliseconds in (0, 60000], rounded up to whole fixed ticks with a one-tick minimum. Total quantized waits cannot exceed 60 seconds.
+    durationMs: number,
+  }
 
 --- Bounded primary or secondary action data. At most 64 steps and 16 shots; first/last steps are shots and every pair of shots has a positive wait. One execution owns the weapon; actions share resources and recovery. No callback or runtime repetition is retained.
 export type WeaponActivationDescriptor = {

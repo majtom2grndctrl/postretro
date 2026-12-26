@@ -33,7 +33,7 @@ export type WidgetColor = { number } | ColorToken
 export type WidgetDescriptor = { [string]: any }
 
 --- Readonly numeric bind for `Ring` geometry. Presentation facts are unsupported.
-export type RingBindProp = (ComputedRef<number> | LocalBindRef) & { tween: NumberTween? }
+export type RingBindProp = ComputedRef<number> | LocalBindRef | ((ComputedRef<number> | LocalBindRef) & { tween: NumberTween? })
 
 --- Presentation-only linear map for a bound `Ring.radius`.
 export type RingRadiusRange = { inputMax: number, min: number, max: number }

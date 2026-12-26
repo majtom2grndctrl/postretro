@@ -193,6 +193,36 @@ manifest, so it draws the defaults, pixel-style reflections and highlights,
 unless its scene sets `reflection_style` or `specular_style`. A `--headless`
 run that captures loads the manifest and draws this profile.
 
+### Editor types for Luau
+
+A Luau editor that runs `luau-lsp` offers completions, hover docs and type errors
+from `.postretro/types/postretro.d.luau` in your project. In VS Code, install the
+Luau Language Server extension and add that file to
+`luau-lsp.types.definitionFiles`. `bin/postretro run` refreshes the file before
+every launch, and `bin/postretro types` refreshes it without launching.
+
+- **Ask for strict mode.** Start each script with `--!strict`, or set
+  `"languageMode": "strict"` in a `.luaurc` file beside your scripts. Without it,
+  most wrong values are not marked.
+- **Prefer the old type solver.** Both solvers mark some correct code as an
+  error, the new one more often. To be sure of the old one in VS Code, set
+  `LuauSolverV2` to `"false"` in `luau-lsp.fflags.override`.
+- **Give an uneven list a typed local.** The old solver types a list from its
+  first row, so a later row that leaves out one of that row's fields is marked.
+  Name the row type and the mark goes away:
+
+```lua
+local UI = require("postretro/ui")
+local accessibility = UI.getGameState().accessibility
+
+local limiterText: { ValueTextCase } = {
+  { when = { UI.stateEquals(accessibility.flashLimiter, true) }, text = "LIMITER ON" },
+  { text = "LIMITER OFF" },
+}
+```
+
+A misspelled optional field, such as `tagg` for `tag`, is not always marked.
+
 ---
 
 ## `defineEntity` and entity descriptors

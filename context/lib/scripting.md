@@ -371,6 +371,15 @@ Scripts written against the SDK get IDE completions and type checking.
 
 **Hover documentation.** Every author-facing scripting API addition or change includes short hover documentation in both SDK type surfaces. State what the API does and, where relevant, accepted value shape, units, defaults, and constraints. Descriptor builders preserve that context so hovering an individual key shows its description.
 
+**Luau declarations.** An editor drops all of `postretro.d.luau` over one declaration its solver cannot take, so one bad type costs every Luau author every type. The file must load in both of Luau's type solvers. Shapes the generator and its templates must avoid:
+
+- A fixed-length pair (`{number, number}`). Luau has no such type; emit `{number}` and state the length in the hover doc.
+- A generic type that reaches itself with other type arguments, directly or through another type.
+- More than eight overloads with no type parameter of their own. The new solver tries every combination and gives up. Give each overload an unused type parameter.
+- A tagged variant written as `Payload & { kind: "x" }`. It loads, but the old solver rejects correct literals. Write one whole table per variant, with each field's hover doc.
+
+`tools/check_luau.py` checks every Luau script in strict mode, in CI and preflight. It uses the old solver only, because the new one still rejects correct code, and proves separately that the new one loads the declarations.
+
 ### SDK library globals
 
 Higher-level vocabulary (`getMapEntities`, `npcs`, `timeline`, `sequence`, etc.) is provided by the SDK library, evaluated as a prelude in every scripting context before user scripts load. The TypeScript prelude's top-level names share a bundle's global scope, so no top-level binding in a TS bundle may reuse one (`fire`, `wait`, `players`, `npcs`): the bundle fails to load with a redeclaration error. Luau binds locals and is unaffected.

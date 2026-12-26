@@ -1,6 +1,7 @@
---!strict
 -- Deliberate mistakes against the SDK declarations. `tools/check_luau.py` fails
 -- unless every line marked `expect-error` is an error and no other line is.
+-- No `--!strict` here: most of these pass outside strict mode, which proves that
+-- the check applies it to scripts that do not ask for it.
 
 local Postretro = require("postretro")
 

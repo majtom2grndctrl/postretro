@@ -13,7 +13,13 @@ surface the declarations describe, from globals no script sees.
 line marked `-- expect-error`. The check also fails when a marked line passes,
 so an analyzer that stopped checking cannot read as a clean run.
 
-Only the old type solver is checked. The new one still rejects correct code.
+Scripts are checked in strict mode, set by `tools/check_luau.luaurc`, whether
+or not they say `--!strict`.
+
+Scripts are checked with the old type solver only, since the new one still
+rejects correct code. The new one runs on the deliberate mistakes alone, to
+prove that it still loads the declarations: an editor using it drops the whole
+file over one declaration it cannot take.
 
 Standard library only. The first run downloads the pinned release into
 `tools/local-bin/`, which git ignores, and checks its hash. Usage:
@@ -23,6 +29,7 @@ Standard library only. The first run downloads the pinned release into
 
 import argparse
 import hashlib
+import http.client
 import io
 import os
 import platform
@@ -48,6 +55,7 @@ LUAU_LSP_ARCHIVES = {
 DEFINITIONS = "sdk/types/postretro.d.luau"
 KNOWN_ERRORS = "sdk/type-tests/luau/known-errors.luau"
 EXPECT_ERROR = "-- expect-error"
+BASE_CONFIG = "tools/check_luau.luaurc"
 # Luau that is not a script written against the declarations: the SDK's own
 # chunks, the generator's templates, and fixtures with a runner of their own.
 EXCLUDED_PREFIXES = (
@@ -95,14 +103,18 @@ def parse_diagnostics(output: str) -> list[Diagnostic]:
     return found
 
 
-def judge(diagnostics: list[Diagnostic], known_errors_source: str) -> tuple[list[str], list[str]]:
-    """Split a run into script errors and mismatches with the marked lines."""
-    errors = [d for d in diagnostics if d.is_error]
-    marked = {
+def marked_lines(known_errors_source: str) -> set[int]:
+    return {
         number
         for number, line in enumerate(known_errors_source.splitlines(), 1)
         if line.rstrip().endswith(EXPECT_ERROR)
     }
+
+
+def judge(diagnostics: list[Diagnostic], known_errors_source: str) -> tuple[list[str], list[str]]:
+    """Split a run into script errors and mismatches with the marked lines."""
+    errors = [d for d in diagnostics if d.is_error]
+    marked = marked_lines(known_errors_source)
     reported = {d.line for d in errors if d.file == KNOWN_ERRORS}
     script_errors = [d.text for d in errors if d.file != KNOWN_ERRORS]
     mismatches = [f"{KNOWN_ERRORS}({n}): expected an error, got none" for n in sorted(marked - reported)]
@@ -110,6 +122,15 @@ def judge(diagnostics: list[Diagnostic], known_errors_source: str) -> tuple[list
     if not marked:
         mismatches.append(f"{KNOWN_ERRORS}: no line is marked `{EXPECT_ERROR}`")
     return script_errors, mismatches
+
+
+def judge_new_solver(diagnostics: list[Diagnostic], known_errors_source: str) -> list[str]:
+    """Marked lines the new solver passed. It may also reject correct ones."""
+    reported = {d.line for d in diagnostics if d.is_error and d.file == KNOWN_ERRORS}
+    return [
+        f"{KNOWN_ERRORS}({n}): expected an error from the new type solver, got none"
+        for n in sorted(marked_lines(known_errors_source) - reported)
+    ]
 
 
 def release_name(system: str, machine: str) -> str:
@@ -139,7 +160,8 @@ def pinned_luau_lsp(root: Path) -> Path:
     try:
         with urllib.request.urlopen(url, timeout=60) as response:
             archive = response.read()
-    except OSError as error:
+    # A connection cut mid-body raises `IncompleteRead`, which is no `OSError`.
+    except (OSError, http.client.HTTPException) as error:
         raise CheckFailure(f"cannot download luau-lsp: {error}; pass --luau-lsp") from error
     digest = hashlib.sha256(archive).hexdigest()
     if digest != LUAU_LSP_ARCHIVES[name]:
@@ -161,17 +183,23 @@ def checked_scripts(root: Path) -> list[str]:
     if listed.returncode != 0:
         raise CheckFailure(f"git ls-files failed: {listed.stderr.strip()}")
     # A file deleted but not yet staged is still listed.
-    return sorted(
+    scripts = sorted(
         path for path in set(listed.stdout.split("\0"))
         if is_checked_script(path) and (root / path).is_file()
     )
+    if not scripts:
+        raise CheckFailure(f"found no Luau scripts in {root}")
+    return scripts
 
 
-def analyze(root: Path, luau_lsp: Path, scripts: list[str]) -> list[Diagnostic]:
+def analyze(
+    root: Path, luau_lsp: Path, files: list[str], *, new_solver: bool = False
+) -> list[Diagnostic]:
     # `analyze` turns every solver flag on unless told not to; an editor does not.
     command = [
-        str(luau_lsp), "analyze", "--no-flags-enabled", "--flag:LuauSolverV2=false",
-        f"--definitions=@postretro={DEFINITIONS}", *scripts, KNOWN_ERRORS,
+        str(luau_lsp), "analyze", "--no-flags-enabled",
+        f"--flag:LuauSolverV2={str(new_solver).lower()}",
+        f"--base-luaurc={BASE_CONFIG}", f"--definitions=@postretro={DEFINITIONS}", *files,
     ]
     try:
         run = subprocess.run(
@@ -182,7 +210,10 @@ def analyze(root: Path, luau_lsp: Path, scripts: list[str]) -> list[Diagnostic]:
     output = run.stdout + run.stderr
     # The analyzer goes on without the declarations when it cannot read them.
     if "Failed to read definitions file" in output:
-        raise CheckFailure(f"luau-lsp rejected {DEFINITIONS}:\n{output.strip()}")
+        solver = "new" if new_solver else "old"
+        raise CheckFailure(
+            f"the {solver} type solver rejected {DEFINITIONS}:\n{output.strip()}"
+        )
     # 0 is clean and 1 is "found something"; anything else is a crash.
     if run.returncode not in (0, 1):
         raise CheckFailure(f"luau-lsp exited with {run.returncode}:\n{output.strip()}")
@@ -199,17 +230,19 @@ def main() -> int:
     try:
         luau_lsp = arguments.luau_lsp.resolve() if arguments.luau_lsp else pinned_luau_lsp(root)
         scripts = checked_scripts(root)
-        diagnostics = analyze(root, luau_lsp, scripts)
+        diagnostics = analyze(root, luau_lsp, [*scripts, KNOWN_ERRORS])
+        new_solver_diagnostics = analyze(root, luau_lsp, [KNOWN_ERRORS], new_solver=True)
         known_errors_source = (root / KNOWN_ERRORS).read_text(encoding="utf-8")
     except (CheckFailure, OSError) as error:
         print(f"check_luau: {error}", file=sys.stderr)
         return 2
 
     script_errors, mismatches = judge(diagnostics, known_errors_source)
+    mismatches += judge_new_solver(new_solver_diagnostics, known_errors_source)
     for text in script_errors + mismatches:
         print(text)
     if mismatches:
-        print(f"check_luau: {KNOWN_ERRORS} did not fail on exactly its marked lines", file=sys.stderr)
+        print(f"check_luau: {KNOWN_ERRORS} did not fail on its marked lines as expected", file=sys.stderr)
     if script_errors:
         print(f"check_luau: {len(script_errors)} errors in {len(scripts)} scripts", file=sys.stderr)
     if script_errors or mismatches:

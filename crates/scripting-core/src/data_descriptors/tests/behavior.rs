@@ -255,6 +255,20 @@ fn both_runtimes_reject_composite_position_goals_with_offense_actions() {
     }
 }
 
+// The Luau declaration of a layer is one table for both forms, so an editor
+// accepts list rows beside `initial`. The engine must be the one to refuse it.
+#[test]
+fn luau_layer_rejects_selector_rows_mixed_with_a_graph() {
+    let layer = |rows: &str| {
+        lua_behavior(&format!(
+            r#", initial = "engage", activities = {{ engage = {{ animation = "walk", layers = {{ phase = {{ {rows} initial = "rest", activities = {{ rest = {{ animation = "walk" }} }}, transitions = {{}} }} }} }} }}, transitions = {{}}"#
+        ))
+    };
+    assert!(eval_lua(&layer(""), entity_descriptor_from_lua).is_ok());
+    let error = lua_error(&layer(r#""hold","#));
+    assert!(error.contains("BehaviorLayerDescriptor"), "{error}");
+}
+
 // Regression: a parent offense selector could combine with a position goal
 // supplied by its nested graph descendant.
 #[test]

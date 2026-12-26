@@ -408,3 +408,30 @@ fn overload_check_rejects_more_plain_overloads_than_the_solver_takes() {
     );
     assert_eq!(costly_overloads(&declare(9, "<Overload>")), BTreeSet::new());
 }
+
+/// Regression: writing each arm out as a whole table dropped its fields' docs,
+/// so hovering a narrowed `resource.magazine` showed only `number`.
+#[test]
+fn flat_variants_keep_their_payload_field_docs() {
+    let mut registry = PrimitiveRegistry::new();
+    registry
+        .register_type("Ammo")
+        .field("size", "u32", "Rounds held.")
+        .field("arc?", "RepositionArc", "Spread.")
+        .finish();
+    registry
+        .register_type("Bare")
+        .field("size", "u32", "")
+        .finish();
+    registry
+        .register_tagged_union("Resource")
+        .flat()
+        .variant("ammo", "Ammo", "Finite.")
+        .variant("bare", "Bare", "")
+        .finish();
+    let luau = generate_luau(&registry);
+    let expected = "export type Resource =\n  --- Finite.\n  {\n    kind: \"ammo\",\n    \
+        --- Rounds held.\n    size: number,\n    --- Spread. Exactly two numbers.\n    \
+        arc: {number}?,\n  }\n  | { kind: \"bare\", size: number }\n";
+    assert!(luau.contains(expected), "{luau}");
+}

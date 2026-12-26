@@ -21,7 +21,9 @@ local rifleBurst = defineAttackMode("rifleBurst", {
   },
 })
 local rifleLong = defineAttackMode("rifleLong", { label = "LONG" })
--- The enemy shot both weapons fire, less its light and trail.
+-- The shot of the shipped enemy weapons, less its light and trail. The weapons
+-- here also leave out damage type, sounds and credit source: this fixture is
+-- about mounts.
 local enemyShot: ProjectileDescriptor = {
   speed = 20,
   radius = 0.15,

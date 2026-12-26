@@ -75,8 +75,8 @@ impl Renderer {
     }
 }
 
-/// The staging a build may add to what the device keeps now: its upload blocks
-/// and the frame's.
+/// The staging a build or a resize may add to what the device keeps now: the
+/// upload thread's blocks and the frame's.
 pub(super) fn staging_to_come(ledger: &Ledger) -> u64 {
     (SHARED_UPLOAD_BLOCK_BYTES + SHARED_FRAME_STAGING_BYTES)
         .saturating_sub(ledger.bytes_of(Family::Staging, Lifetime::Device))

@@ -2,6 +2,9 @@
 //! target, and what each peaks at against what it was projected to.
 //! See: context/lib/rendering_pipeline.md §4 (Seam windows, Fit guard)
 
+use postretro_level_format::memory_target::{
+    SHARED_FRAME_STAGING_BYTES, SHARED_UPLOAD_BLOCK_BYTES,
+};
 use postretro_render_cpu::fit_guard::ChangeCause;
 use postretro_render_cpu::lightmap_pool::GrowthHold;
 
@@ -68,6 +71,18 @@ impl Play {
 
     fn held(&self) -> u64 {
         self.sets.renderer.device.ledger().held_bytes()
+    }
+
+    /// What any change is weighed on top of: all that is held, and the shared
+    /// staging not made yet.
+    fn settled(&self) -> u64 {
+        self.held() + self.staging_to_come()
+    }
+
+    fn staging_to_come(&self) -> u64 {
+        let ledger = self.sets.renderer.device.ledger();
+        let made = ledger.bytes_of(Family::Staging, Lifetime::Device);
+        (SHARED_UPLOAD_BLOCK_BYTES + SHARED_FRAME_STAGING_BYTES).saturating_sub(made)
     }
 
     fn sets(&self) -> Vec<LevelSetId> {
@@ -219,12 +234,31 @@ impl Play {
 /// Refused one byte short of what it says it will hold, it starts nothing; given
 /// that byte it runs, and never holds more than it said.
 fn peaks_within_projection(play: &mut Play, change: GuardedChange, cause: ChangeCause) {
+    let held = play.held();
+    assert!(play.staging_to_come() > 0, "no staging is left to count");
+    let over = starts_at_the_last_byte(play, change, cause);
+    assert!(
+        over.peak_bytes <= over.projected_bytes,
+        "{change:?} held {} of {} projected",
+        over.peak_bytes,
+        over.projected_bytes
+    );
+    assert!(over.peak_bytes > held, "{change:?} was measured");
+}
+
+/// It is weighed at all that is held, all the shared staging and its own bytes:
+/// a byte short of that nothing starts, and there it runs.
+fn starts_at_the_last_byte(
+    play: &mut Play,
+    change: GuardedChange,
+    cause: ChangeCause,
+) -> WeighedChange {
     play.target(0);
     play.until("the change waits", |play| {
         play.waiting(change).is_some_and(|(of, _)| of == cause)
     });
     let (_, transient) = play.waiting(change).unwrap();
-    let exact = play.held() + transient;
+    let exact = play.settled() + transient;
     play.target(exact - 1);
     for _ in 0..12 {
         play.frame();
@@ -233,19 +267,11 @@ fn peaks_within_projection(play: &mut Play, change: GuardedChange, cause: Change
             "{change:?} began past the target"
         );
     }
-    assert_eq!(play.held() + transient, exact, "and made nothing");
+    assert_eq!(play.settled() + transient, exact, "and made nothing");
     play.target(exact);
     let over = play.until_over(change);
     assert_eq!((over.cause, over.projected_bytes), (cause, exact));
-    assert!(
-        over.peak_bytes <= exact,
-        "{change:?} held {} of {exact} projected",
-        over.peak_bytes
-    );
-    assert!(
-        over.peak_bytes > exact - transient,
-        "{change:?} was measured"
-    );
+    over
 }
 
 impl Play {
@@ -297,6 +323,30 @@ fn every_kind_of_change_waits_a_byte_short_and_peaks_within_its_projection() {
     );
 }
 
+// None of it is counted a second time, and more than all of it is not taken off.
+#[test]
+fn a_change_is_weighed_with_no_staging_to_come_once_all_of_it_stands() {
+    let test = "a_change_is_weighed_with_no_staging_to_come_once_all_of_it_stands";
+    let Some(mut play) = Play::guarded(test) else {
+        return;
+    };
+    let all = SHARED_UPLOAD_BLOCK_BYTES + SHARED_FRAME_STAGING_BYTES;
+    let _made = hold_row(&play, Family::Staging, Lifetime::Device, all);
+    let running = play.sets.published;
+    let lightmap = GuardedChange::lightmap(running);
+    play.lightmap_wants.push((running, 1));
+    starts_at_the_last_byte(&mut play, lightmap, ChangeCause::RunningNeed);
+    play.until("the block lands", |play| play.lightmap_wants.is_empty());
+    for (resize, cause) in [
+        (LightmapPoolResize::Regrow(4), ChangeCause::Regrow),
+        (LightmapPoolResize::Shrink(3), ChangeCause::Shrink),
+    ] {
+        play.ask_lightmap(running, resize);
+        assert_eq!(play.settled(), play.held());
+        starts_at_the_last_byte(&mut play, lightmap, cause);
+    }
+}
+
 /// Frames enough for anything permitted to have begun.
 fn play_on(play: &mut Play, frames: usize) {
     for _ in 0..frames {
@@ -346,7 +396,7 @@ fn a_growth_that_does_not_fit_asks_one_release_and_starts_once_the_level_beside_
 
     play.lightmap_wants.push((running, 1));
     play.until("the release", |play| !play.releases.is_empty());
-    let projected = play.held() + play.waiting(growth).unwrap().1;
+    let projected = play.settled() + play.waiting(growth).unwrap().1;
     assert_eq!(play.releases[0].growth, growth);
     assert_eq!(play.releases[0].projected_bytes, projected);
     play.sh_wants.push((running, 0));
@@ -374,11 +424,20 @@ fn a_growth_that_does_not_fit_asks_one_release_and_starts_once_the_level_beside_
 
 /// A row under `lifetime`, as GPU work not yet done keeps one.
 fn hold_bytes(play: &Play, lifetime: Lifetime) -> postretro_memory::LedgerEntry {
-    let _claim = postretro_memory::scope(Family::Lightmap, lifetime);
+    hold_row(play, Family::Lightmap, lifetime, 64)
+}
+
+fn hold_row(
+    play: &Play,
+    family: Family,
+    lifetime: Lifetime,
+    bytes: u64,
+) -> postretro_memory::LedgerEntry {
+    let _claim = postretro_memory::scope(family, lifetime);
     let ledger = play.sets.renderer.device.ledger();
     ledger.record(postretro_memory::Allocation {
         kind: postretro_memory::ResourceKind::Buffer,
-        bytes: 64,
+        bytes,
         bytes_assumed: false,
         label: Some("held back"),
     })
@@ -590,7 +649,7 @@ fn a_replaced_ask_is_weighed_again_and_one_that_never_begins_lets_the_rest_go() 
     play.target(0);
     play.ask_lightmap(running, LightmapPoolResize::Regrow(2));
     play_on(&mut play, 2);
-    let small = play.held() + play.waiting(change).unwrap().1;
+    let small = play.settled() + play.waiting(change).unwrap().1;
 
     // Let start at the small size, then asked for at the whole map's.
     play.target(small);

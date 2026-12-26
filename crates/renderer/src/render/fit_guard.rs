@@ -227,7 +227,7 @@ impl Renderer {
         let facts = FitFacts {
             target_bytes: self.fit_guard.target_bytes,
             held_bytes: self.device.ledger().held_bytes(),
-            owed_bytes: self.parked_bytes_to_come(&scope),
+            owed_bytes: self.bytes_owed(&scope),
             in_flight: scope.granted.is_some() || !reading.changing.is_empty(),
             leaving,
             swap_queued,
@@ -364,14 +364,12 @@ impl Renderer {
             } else if let Some(price) = first.price
                 && self.load_progress(first.set) == BuildProgress::Parked
             {
-                let ledger = self.device.ledger();
                 let made = self.parked_bytes_made(first);
                 let parked_whole = made.max(price.parked);
                 reading.waiting.push(WaitingChange {
                     key,
                     cause: ChangeCause::FirstAllocation,
-                    transient_bytes: price.total.saturating_sub(parked_whole)
-                        + price::staging_to_come(ledger),
+                    transient_bytes: price.total.saturating_sub(parked_whole),
                     passed_over: false,
                 });
             }
@@ -386,8 +384,8 @@ impl Renderer {
         let reading = self.read_changes(scope);
         let first = |change: &&WaitingChange<_>| change.cause == ChangeCause::FirstAllocation;
         let first = reading.waiting.iter().find(first)?;
-        let held = self.device.ledger().held_bytes() + self.parked_bytes_to_come(scope);
-        Some(held + first.transient_bytes)
+        let settled = self.device.ledger().held_bytes() + self.bytes_owed(scope);
+        Some(settled + first.transient_bytes)
     }
 
     /// What a parked load has made: its own rows, and the models it added.
@@ -397,8 +395,14 @@ impl Renderer {
         ledger.lifetime_bytes(first.set.lifetime()) + models
     }
 
-    /// What a parked load's textures and models have yet to allocate: nothing
-    /// weighs them, so every projection counts them.
+    /// What may yet be allocated that no change's own bytes count: the device's
+    /// staging, which any of them can make, and a parked load's textures and
+    /// models. So every projection counts it.
+    fn bytes_owed(&self, scope: &Scope) -> u64 {
+        price::staging_to_come(self.device.ledger()) + self.parked_bytes_to_come(scope)
+    }
+
+    /// What a parked load's textures and models have yet to allocate.
     fn parked_bytes_to_come(&self, scope: &Scope) -> u64 {
         let Some(first) = scope.first.as_ref() else {
             return 0;

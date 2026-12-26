@@ -6,7 +6,7 @@
 use super::*;
 
 /// The level loads its textures, and its geometry is prepped and parked.
-fn parked(app: &App) -> bool {
+pub(super) fn parked(app: &App) -> bool {
     app.level_loads.staged().is_some_and(|stages| {
         let probe = stages.probe();
         probe.state().settled

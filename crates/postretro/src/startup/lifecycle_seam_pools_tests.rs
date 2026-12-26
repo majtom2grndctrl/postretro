@@ -6,8 +6,7 @@
 
 use std::sync::Arc;
 
-use postretro_entities::{EntityId, Transform};
-use postretro_foundation::PlayerMovementComponent;
+use postretro_entities::Transform;
 use postretro_level_format::coded_plane::BlockCodec;
 use postretro_level_format::lightmap::{
     DIRECTION_TEXEL_BYTES, IRRADIANCE_FORMAT_RGBA16F, IRRADIANCE_TEXEL_BYTES, LightmapBlock,
@@ -20,21 +19,23 @@ use postretro_level_format::seams::{SeamActivation, SeamMode, SeamRecord};
 use postretro_level_format::{SectionBlob, SectionId};
 use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::fit_guard::ChangeCause;
-use postretro_renderer::WeighedChange;
 
 use super::*;
-use crate::lightmap_streaming::controller::{BlockPhase, LightmapResidencyController};
+use crate::lightmap_streaming::controller::BlockPhase;
 use crate::lightmap_streaming::prl_test_fixture::{FIXTURE_CELLS, StreamedLightmapPrl};
 use crate::seam_pools::Crossing;
 
+#[path = "lifecycle_seam_both_families_tests.rs"]
+mod both_families;
 #[path = "lifecycle_seam_mirror_tests.rs"]
 mod mirror;
+#[path = "lifecycle_seam_pair_test_fixture.rs"]
+mod pair;
 
-/// Far past what any wait here takes.
-const PATIENCE: Duration = Duration::from_secs(40);
+use pair::{
+    CAPTURE_BYTES, LAYER_BYTES, OTHER_SEAM, PATIENCE, Pair, SEAM, joined_player_at, warnings,
+};
 
-const SEAM: &str = "gate";
-const OTHER_SEAM: &str = "hatch";
 /// Two blocks never share a pool layer.
 const BLOCK_EXTENT: (u16, u16) = (2048, 1028);
 
@@ -48,17 +49,6 @@ const HOP_RING: u32 = 4;
 const CROWDED: u32 = 1;
 /// Past the window, with a demand past its size.
 const OUTSIDE: u32 = 2;
-
-/// One lightmap pool layer: irradiance, and directions at a quarter the texels.
-/// A pool takes one more than its size, spare.
-const LAYER_BYTES: u64 =
-    2048 * 2048 * (IRRADIANCE_TEXEL_BYTES as u64) + 1024 * 1024 * (DIRECTION_TEXEL_BYTES as u64);
-
-/// What offscreen captures may hold past a projection, and no frame a player
-/// sees makes. Each makes a color target and a readback buffer, and the ledger
-/// counts the last frame's until the GPU reports that frame done. That may come
-/// before the change is weighed, so its projection counts neither frame's.
-const CAPTURE_BYTES: u64 = 2 * 2 * (64 * 64 * 4);
 
 /// Pool layers of a level at its whole map's bound, and at its window's as the
 /// level left and as the one entered.
@@ -175,67 +165,11 @@ fn entry_case() -> CommitCase {
     case("entered", |world| add_window(world, 3))
 }
 
-/// The running level, its eye in one cell a frame, and every change the guard
-/// ended since the last look.
-struct Pair {
-    app: App,
-    exit: TestExit,
-    eye: u32,
-    /// Cells a planar mirror shows beside the eye's, ascending.
-    mirrored: Vec<u32>,
-    ended: Vec<WeighedChange>,
-    target: u64,
-    /// Every size the running level's pool stood at, repeats left out.
-    sizes: Vec<u32>,
-}
-
 impl Pair {
     fn start(test: &str, running: &CommitCase) -> Option<Self> {
-        let (app, exit) = running_level(test, running)?;
-        let mut pair = Self {
-            app,
-            exit,
-            eye: REGION,
-            mirrored: Vec::new(),
-            ended: Vec::new(),
-            target: u64::MAX,
-            sizes: Vec::new(),
-        };
+        let mut pair = Self::start_in(test, running, REGION)?;
         pair.until("the region resident", |pair| pair.resident());
         Some(pair)
-    }
-
-    fn renderer(&self) -> &Renderer {
-        self.app.renderer.as_ref().unwrap()
-    }
-
-    fn set_target(&mut self, bytes: u64) {
-        self.target = bytes;
-        let renderer = self.app.renderer.as_mut().unwrap();
-        renderer.set_fit_guard_target(bytes);
-    }
-
-    fn held_bytes(&self) -> u64 {
-        let families = self.renderer().memory_snapshot().families;
-        families.iter().map(|family| family.bytes()).sum()
-    }
-
-    fn running(&self) -> LevelSetId {
-        active_set(&self.app).expect("a running level")
-    }
-
-    fn layers_of(&self, set: LevelSetId) -> u32 {
-        let counters = self.renderer().lightmap_stream_counters(set).unwrap();
-        counters.pool_layers.lightmap
-    }
-
-    fn layers(&self) -> u32 {
-        self.layers_of(self.running())
-    }
-
-    fn need_growths(&self) -> u64 {
-        let counters = self.renderer().lightmap_stream_counters(self.running());
-        counters.unwrap().growths.lightmap
     }
 
     /// What the eye's cell needs is all there.
@@ -246,111 +180,13 @@ impl Pair {
             .filter(|(_, block): &(_, u32)| block.abs_diff(self.eye) <= 1)
             .all(|(phase, _)| phase == BlockPhase::Installed)
     }
-
-    /// What the frame draws: the eye's cell, and the mirror's.
-    fn drawn(&self) -> Vec<u32> {
-        let drawn = self.mirrored.iter().copied().chain([self.eye]);
-        let drawn: std::collections::BTreeSet<u32> = drawn.collect();
-        drawn.into_iter().collect()
-    }
-
-    fn controller(&self) -> &LightmapResidencyController {
-        let session = self.app.session.as_ref().unwrap();
-        let load = session.streaming.load(self.running()).unwrap();
-        load.lightmap().unwrap().controller()
-    }
-
-    fn phases(&self) -> Vec<BlockPhase> {
-        let controller = self.controller();
-        (0..FIXTURE_CELLS)
-            .map(|block| controller.phase(block))
-            .collect()
-    }
-
-    fn begin(&mut self, beside: &CommitCase) -> bool {
-        self.begin_through(SEAM, beside)
-    }
-
-    fn begin_through(&mut self, seam: &str, beside: &CommitCase) -> bool {
-        use_case(&mut self.app, beside, |_| {});
-        self.app.begin_level_load_beside(
-            beside.map.clone(),
-            beside.content_root.clone(),
-            SetBuild::ThroughSeam(Arc::from(seam)),
-        )
-    }
-
-    fn loading(&self) -> bool {
-        self.app.level_loads.beside_active()
-    }
-
-    /// One Running frame. Whatever change ended by it held no more than it was
-    /// let start for.
-    fn frame(&mut self) {
-        let cells = VisibleCells::Culled(vec![self.eye]);
-        let drawn = VisibleCells::Culled(self.drawn());
-        let drawn = if self.mirrored.is_empty() {
-            &cells
-        } else {
-            &drawn
-        };
-        running_frame_mirrored(&mut self.app, &self.exit, &cells, drawn, None).expect("Running");
-        let renderer = self.app.renderer.as_mut().unwrap();
-        if let Some(change) = renderer.take_weighed_change() {
-            let most = change.projected_bytes + CAPTURE_BYTES;
-            assert!(change.peak_bytes <= most, "{change:?}");
-            assert!(change.projected_bytes <= self.target, "{change:?}");
-            self.ended.push(change);
-        }
-        let layers = self.layers();
-        if self.sizes.last() != Some(&layers) {
-            self.sizes.push(layers);
-        }
-        std::thread::sleep(Duration::from_millis(1));
-    }
-
-    fn frames(&mut self, count: usize) {
-        for _ in 0..count {
-            self.frame();
-        }
-    }
-
-    fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
-        let deadline = Instant::now() + PATIENCE;
-        while !done(self) {
-            assert!(
-                Instant::now() < deadline,
-                "{what}: never happened; {:?}, {} layers, eye in {}, {:?}",
-                self.app.level_loads,
-                self.layers(),
-                self.eye,
-                self.phases(),
-            );
-            self.frame();
-        }
-    }
-
-    fn causes(&mut self) -> Vec<ChangeCause> {
-        let ended = std::mem::take(&mut self.ended);
-        ended.into_iter().map(|change| change.cause).collect()
-    }
-}
-
-/// Every warning but those of the fixture level's own missing content.
-fn warnings(capture: &LogCapture) -> Vec<String> {
-    capture
-        .records()
-        .into_iter()
-        .filter(|record| record.level <= log::Level::Warn)
-        .map(|record| record.message)
-        .filter(|line| line.contains("treaming] ") || line.contains("window"))
-        .collect()
 }
 
 /// Room to shrink the running level's pool, and then for the pools of the one
-/// beside; not for those beside it whole, nor to regrow it beside them.
+/// beside; not for those beside it whole, nor to regrow it beside them. The
+/// staging they share takes up to a layer of it.
 fn tight(pair: &Pair) -> u64 {
-    pair.held_bytes() + 3 * LAYER_BYTES + LAYER_BYTES / 2
+    pair.held_bytes() + 4 * LAYER_BYTES + LAYER_BYTES / 2
 }
 
 #[test]
@@ -760,24 +596,6 @@ fn a_level_held_for_someone_else_waits_until_the_local_eye_enters_the_region() {
     assert_eq!(warnings(&capture), [""; 0]);
 }
 
-/// A joined player whose eye stands in `cell` on a host.
-fn joined_player_in(app: &mut App, cell: u32) -> EntityId {
-    let ctx = script_ctx(app);
-    let mut registry = ctx.registry.borrow_mut();
-    let pawn = registry.spawn(Transform {
-        position: Vec3::new(cell as f32 + 0.5, 0.0, 0.5),
-        ..Transform::default()
-    });
-    let movement =
-        PlayerMovementComponent::from_descriptor(&crate::mod_digest::tests::movement_descriptor());
-    registry.set_component(pawn, movement).unwrap();
-    let mut seats = crate::netcode::SeatTable::local_only();
-    let admission = seats.admit_or_reclaim(7, None, false).expect("a free seat");
-    seats.bind_pawn(&mut registry, admission.seat, pawn);
-    app.session.as_mut().unwrap().seat_table = Some(seats);
-    pawn
-}
-
 #[test]
 fn a_joined_player_in_the_window_keeps_the_held_level_and_the_running_one_whole() {
     let test = "a_joined_player_in_the_window_keeps_the_held_level_and_the_running_one_whole";
@@ -786,7 +604,7 @@ fn a_joined_player_in_the_window_keeps_the_held_level_and_the_running_one_whole(
         return;
     };
     pair.eye = OUTSIDE;
-    let player = joined_player_in(&mut pair.app, REGION);
+    let player = joined_player_at(&mut pair.app, REGION as f32 + 0.5);
     assert!(pair.begin(&entered));
     pair.until("the held bundle", |pair| held(&pair.app));
     pair.frames(10);

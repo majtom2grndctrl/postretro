@@ -107,7 +107,7 @@ fn a_load_waits_parked_for_the_shrink_that_makes_its_room_and_then_builds() {
     // Room for the shrink's own peak. The fixture's level is small: priced
     // that much larger, it fits only in what the shrink then frees.
     let transient = play.waiting(shrink).unwrap().1;
-    let target = play.held() + transient;
+    let target = play.settled() + transient;
     let larger = LoadBytes {
         total: price.total + transient,
         ..price
@@ -148,6 +148,11 @@ fn a_loads_pools_wait_for_their_price_and_for_the_last_byte_of_room() {
     let Some(mut play) = regrown_alone(test) else {
         return;
     };
+    let models = |play: &Play| {
+        let ledger = play.sets.renderer.device.ledger();
+        ledger.bytes_of(Family::Models, Lifetime::Device)
+    };
+    let models_before = models(&play);
     let mut load = Load::begin(&mut play);
     let bytes = load.price(&mut play);
     play.target(u64::MAX);
@@ -169,6 +174,12 @@ fn a_loads_pools_wait_for_their_price_and_for_the_last_byte_of_room() {
     // What it is weighed at is what a target of it lets start.
     let weighed = |play: &mut Play| play.sets.renderer.projected_first_allocation().unwrap();
     let exact = weighed(&mut play);
+    // All of the load, the part it has made counted as held, and the shared
+    // staging once.
+    let ledger = play.sets.renderer.device.ledger();
+    let made = ledger.lifetime_bytes(load.set.lifetime()) + models(&play) - models_before;
+    assert!(made > 0 && play.staging_to_come() > 0);
+    assert_eq!(exact, play.settled() + bytes.total - made);
     play.target(exact - 1);
     play_on(&mut play, 8);
     assert_eq!(weighed(&mut play), exact);
@@ -254,12 +265,12 @@ fn a_change_is_weighed_with_what_a_parked_load_has_yet_to_make() {
     play.ask_lightmap(running, LightmapPoolResize::Shrink(1));
     play.target(0);
     play_on(&mut play, 12);
-    let exact = play.held() + play.waiting(change).unwrap().1 + parked;
+    let exact = play.settled() + play.waiting(change).unwrap().1 + parked;
     play.target(exact - 1);
     play_on(&mut play, 12);
     assert!(play.changing().is_empty());
     assert_eq!(
-        play.held() + play.waiting(change).unwrap().1 + parked,
+        play.settled() + play.waiting(change).unwrap().1 + parked,
         exact
     );
     play.target(exact);

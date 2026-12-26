@@ -16,19 +16,20 @@ const ROOMS: [u32; 2] = [3, 4];
 const BAND: u32 = 2;
 
 /// What only the mirror shows of the planar fixture from its water room, by
-/// the app's real preparation, as cells of the streamed level.
-fn mirror_rooms() -> Vec<u32> {
+/// the app's real preparation, with `rooms` the streamed level's cells that
+/// stand for its two rooms.
+pub(super) fn mirror_rooms(rooms: [u32; 2]) -> Vec<u32> {
     let world = planar::world(planar::WATER_ROOM);
     let main = planar::main_view(&world);
     let mut mirror = planar::installed(&world);
     planar::prepare(&mut mirror, &world, &main, planar::PLANAR);
     assert_eq!(planar::cells(&main.visible_cells), [planar::WATER_ROOM]);
     let drawn = mirror.drawn_cells(&main.visible_cells);
-    let rooms = planar::cells(drawn).iter().filter_map(|cell| {
+    let shown = planar::cells(drawn).iter().filter_map(|cell| {
         let room = planar::MIRROR_ROOMS.iter().position(|room| room == cell)?;
-        Some(ROOMS[room])
+        Some(rooms[room])
     });
-    rooms.collect()
+    shown.collect()
 }
 
 impl Pair {
@@ -84,7 +85,7 @@ const WINDOW_DEMAND: [Option<(LightmapBlockClass, bool)>; 5] =
 /// whole map's size.
 fn mirrored(test: &str, running: &CommitCase) -> Option<Pair> {
     let mut pair = Pair::start(test, running)?;
-    pair.mirrored = mirror_rooms();
+    pair.mirrored = mirror_rooms(ROOMS);
     assert_eq!(pair.mirrored, ROOMS);
     pair.until("every block resident", |pair| {
         pair.installed(&[0, 1, 2, 3, 4]) == 5
@@ -216,7 +217,7 @@ fn a_level_entered_at_its_windows_size_takes_its_mirrors_cells_as_optional_until
     pair.until("the held bundle", |pair| held(&pair.app));
     commit_held(&mut pair.app);
     pair.until("what the eye needs", |pair| pair.resident());
-    pair.mirrored = mirror_rooms();
+    pair.mirrored = mirror_rooms(ROOMS);
     pair.frames(20);
     assert!(pair.app.seam_pools.at_window_size());
     assert_eq!(pair.targets(), WINDOW_DEMAND);

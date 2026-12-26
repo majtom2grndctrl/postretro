@@ -52,8 +52,9 @@ pub struct FitFacts<'a, K> {
     pub target_bytes: u64,
     /// Every byte the ledger holds.
     pub held_bytes: u64,
-    /// Bytes a load already under way has yet to allocate, whatever is let
-    /// start here.
+    /// Bytes that may yet be allocated whichever change is let start here, and
+    /// that no change's own count: shared staging, and what a load already
+    /// under way makes unweighed.
     pub owed_bytes: u64,
     /// A change let start has not ended.
     pub in_flight: bool,

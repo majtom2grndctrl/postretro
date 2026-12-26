@@ -18,6 +18,15 @@ use crate::render::level_resource_set::{
 use crate::render::streaming_spend::record_drain;
 use crate::render::uploads::stream_landing::LandingPolicy;
 
+/// The composed indirect tile a probe's word leads to, and where.
+#[cfg(any(test, feature = "test-seams"))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SampledShTile {
+    pub slot: u32,
+    /// Irradiance texels, no gutter, as the pool stores them.
+    pub texels: Vec<u8>,
+}
+
 /// Why an SH drain placed nothing of its batch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShSetDrainError {
@@ -203,6 +212,35 @@ impl Renderer {
         let gpu = state.and_then(|state| state.gpu.as_ref());
         let gpu = gpu.expect("the published set streams SH");
         super::gpu::pool_readback_test_support::read_pool(&self.device, &self.queue, &gpu.total)
+    }
+
+    /// Every probe `set`'s frames sample, by dense index, read off the GPU: the
+    /// word the shader follows, which a move changes later than its CPU mirror,
+    /// and the tile there.
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn read_sampled_sh_tiles(
+        &self,
+        set: LevelSetId,
+    ) -> Result<std::collections::BTreeMap<u32, SampledShTile>, LevelSetMiss> {
+        use super::gpu::pool_readback_test_support::{read_pool, tile_texels};
+        let level = self.level_set(set)?;
+        let state = level.sh_streaming.as_ref();
+        let state = state.ok_or(LevelSetMiss::NotStreaming(set))?;
+        let gpu = state.gpu.as_ref().expect("streamed SH holds pools");
+        let atlas = read_pool(&self.device, &self.queue, &gpu.total);
+        let moments = read_pool(&self.device, &self.queue, &gpu.depth_moments);
+        // A moment texel's B and A are its probe's word.
+        let words = moments.as_chunks::<8>().0.iter();
+        let words = words.map(|&[_, _, _, _, a, b, c, d]| u32::from_le_bytes([a, b, c, d]));
+        Ok((0..)
+            .zip(words)
+            .filter(|&(_, word)| word != 0)
+            .map(|(dense, word)| {
+                let slot = word >> super::PROBE_INDIRECTION_SLOT_SHIFT;
+                let texels = tile_texels(&atlas, gpu.shape, slot);
+                (dense, SampledShTile { slot, texels })
+            })
+            .collect())
     }
 
     /// The content checks `set`'s streamed SH chunks need, for whatever

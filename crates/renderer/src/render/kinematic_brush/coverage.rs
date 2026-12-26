@@ -5,10 +5,8 @@
 use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 
-use super::{
-    KinematicBrushPass, KinematicLevelState, MoverIndexRange, MoverView, UploadedMoverDraw,
-    mover_primitive_state, mover_vertex_layout,
-};
+use super::level_state::{KinematicLevelState, MoverIndexRange, UploadedMoverDraw};
+use super::{KinematicBrushPass, MoverView, mover_primitive_state, mover_vertex_layout};
 
 impl KinematicBrushPass {
     /// A pipeline that rasterizes the movers exactly as the depth pre-pass

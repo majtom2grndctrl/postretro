@@ -26,6 +26,7 @@ use super::glossy_overlay::GlossyLevelLayout;
 use super::gpu_create::{GpuCreationCounts, gpu_creation_counts, in_family};
 use super::install_pipelines::InstallPipelinesSlot;
 use super::kinematic_brush::SeeThroughMoverPipelines;
+use super::kinematic_ghost::CutoutGhostPipelines;
 use super::level_resource_set::{LevelResourceSet, LevelSetId, SamplerMaps};
 use super::loaded_texture::upload_prepared_textures;
 use super::mesh_pass::{LevelModels, LightGroupLayout};
@@ -134,6 +135,8 @@ pub(in crate::render) struct LevelBuildContext {
     /// The mover pass's own: a build adds the pipelines its see-through movers
     /// need.
     pub(in crate::render) see_through_movers: Arc<SeeThroughMoverPipelines>,
+    /// The mover ghost pass's own, for its cutout movers.
+    pub(in crate::render) cutout_ghosts: Arc<CutoutGhostPipelines>,
     pub(in crate::render) mirror: PlanarMirrorLayout,
     pub(in crate::render) scene: LevelBuildSceneTargets,
     /// The renderer's add-only sampler maps as they were: the build creates
@@ -219,6 +222,7 @@ impl Renderer {
             glossy: full.glossy_overlay.level_layout(),
             cutout_fill: Arc::clone(&full.cutout_fill),
             see_through_movers: Arc::clone(full.kinematic_brush.see_through_pipelines()),
+            cutout_ghosts: Arc::clone(full.kinematic_ghost.cutout_pipelines()),
             mirror: full.planar_reflection.mirror_layout(),
             scene: LevelBuildSceneTargets {
                 extent: scene_extent,
@@ -867,6 +871,7 @@ impl LevelSetBuilder {
                 .context
                 .see_through_movers
                 .prepare(&upload.device, &set);
+            shared.context.cutout_ghosts.prepare(&upload.device, &set);
             let mut state = shared.state();
             if state.ended() {
                 // A cancel landed while the set was joined: it drops here.

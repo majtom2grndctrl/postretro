@@ -3,8 +3,10 @@
 // recording over the mover pass's geometry.
 // See: context/lib/rendering_pipeline.md §7.9
 
+use std::sync::{Arc, OnceLock};
+
 use crate::render::gpu_create::GpuCreate;
-use crate::render::{GpuBuffer, GpuDevice};
+use crate::render::{GpuBuffer, GpuDevice, LevelResourceSet};
 use postretro_render_cpu::ghost_instance::{
     KINEMATIC_GHOST_INSTANCE_SIZE, KinematicGhostInstance, pack_kinematic_ghost_instance,
 };
@@ -63,16 +65,111 @@ struct GhostDraw {
     bounds: MoverGhostBounds,
 }
 
+/// What every mover ghost pipeline shares.
+struct GhostPipelineParts {
+    shader: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
+}
+
+impl GhostPipelineParts {
+    fn create(
+        &self,
+        device: &GpuDevice,
+        state: GhostPipelineState,
+        label: &str,
+    ) -> wgpu::RenderPipeline {
+        device.new_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&self.layout),
+            vertex: wgpu::VertexState {
+                module: &self.shader,
+                entry_point: Some("vs_main"),
+                buffers: &[Some(kinematic_ghost_vertex_layout())],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: state.cull_mode,
+                ..Default::default()
+            },
+            depth_stencil: Some(state.depth),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &self.shader,
+                entry_point: Some(state.fragment_entry),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: SCENE_COLOR_FORMAT,
+                    blend: state.blend,
+                    write_mask: state.write_mask,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+}
+
+/// The depth draw of a ghost's spans whose texture has holes, one pipeline per
+/// mode, built by the first level whose movers wear such a texture. A level
+/// build readies it as it does those movers' own pipelines
+/// (`SeeThroughMoverPipelines`), so no frame waits for one. They share the
+/// pass's one layout, so a ghost's spans switch between them and the rest
+/// freely.
+pub(crate) struct CutoutGhostPipelines {
+    parts: GhostPipelineParts,
+    depth_format: wgpu::TextureFormat,
+    /// Blend, then dither.
+    depth: OnceLock<[wgpu::RenderPipeline; 2]>,
+}
+
+impl CutoutGhostPipelines {
+    /// Build them if `level` needs them and no earlier level did.
+    pub(in crate::render) fn prepare(&self, device: &GpuDevice, level: &LevelResourceSet) {
+        if !level.kinematic.has_cutouts() {
+            return;
+        }
+        self.depth.get_or_init(|| {
+            [
+                (
+                    GhostTransparency::Blend,
+                    "Kinematic Ghost Blend Cutout Depth Pipeline",
+                ),
+                (
+                    GhostTransparency::Dither,
+                    "Kinematic Ghost Dither Cutout Depth Pipeline",
+                ),
+            ]
+            .map(|(mode, label)| {
+                let state = ghost_cutout_depth_pipeline_state(mode, self.depth_format);
+                self.parts.create(device, state, label)
+            })
+        });
+    }
+
+    fn for_mode(&self, mode: GhostTransparency) -> Option<&wgpu::RenderPipeline> {
+        let [blend, dither] = self.depth.get()?;
+        Some(match mode {
+            GhostTransparency::Blend => blend,
+            GhostTransparency::Dither => dither,
+        })
+    }
+
+    #[cfg(test)]
+    pub(in crate::render) fn built(&self) -> bool {
+        self.depth.get().is_some()
+    }
+}
+
 /// Mover ghosts: their own 80-byte instance list (model plus packed look),
 /// never deduplicated by mover id, drawn unlit through the mod's
 /// `render.ghosts` mode over the mover pass's vertex and index buffers. Never
 /// part of shadow depth, occluder bounds or SH sample regions.
 pub(crate) struct KinematicGhostPass {
     pipelines: GhostPipelines,
-    /// The depth draw of a span whose texture has holes, per mode. They share
-    /// `pipelines`' layout, so a ghost's spans switch between them freely.
-    cutout_depth_blend: wgpu::RenderPipeline,
-    cutout_depth_dither: wgpu::RenderPipeline,
+    /// A level build holds a handle too.
+    cutouts: Arc<CutoutGhostPipelines>,
     instance_bind_group_layout: wgpu::BindGroupLayout,
     instance_buffer: GpuBuffer,
     /// Instances the buffer holds.
@@ -123,54 +220,21 @@ impl KinematicGhostPass {
             ],
             immediate_size: 0,
         });
-        let create = |state: GhostPipelineState, label: &str| {
-            device.new_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    buffers: &[Some(kinematic_ghost_vertex_layout())],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode: state.cull_mode,
-                    ..Default::default()
-                },
-                depth_stencil: Some(state.depth),
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(state.fragment_entry),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: SCENE_COLOR_FORMAT,
-                        blend: state.blend,
-                        write_mask: state.write_mask,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let pipelines = GhostPipelines::build("Kinematic", depth_format, create);
-        let cutout_depth_blend = create(
-            ghost_cutout_depth_pipeline_state(GhostTransparency::Blend, depth_format),
-            "Kinematic Ghost Blend Cutout Depth Pipeline",
-        );
-        let cutout_depth_dither = create(
-            ghost_cutout_depth_pipeline_state(GhostTransparency::Dither, depth_format),
-            "Kinematic Ghost Dither Cutout Depth Pipeline",
-        );
+        let parts = GhostPipelineParts { shader, layout };
+        let pipelines = GhostPipelines::build("Kinematic", depth_format, |state, label| {
+            parts.create(device, state, label)
+        });
+        let cutouts = Arc::new(CutoutGhostPipelines {
+            parts,
+            depth_format,
+            depth: OnceLock::new(),
+        });
         let instance_buffer = create_instance_buffer(device, 1);
         let instance_bind_group =
             create_instance_bind_group(device, &instance_bind_group_layout, &instance_buffer);
         Self {
             pipelines,
-            cutout_depth_blend,
-            cutout_depth_dither,
+            cutouts,
             instance_bind_group_layout,
             instance_buffer,
             instance_capacity: 1,
@@ -178,6 +242,11 @@ impl KinematicGhostPass {
             instance_bytes: Vec::new(),
             draws: Vec::new(),
         }
+    }
+
+    /// The pipelines a level build readies for its cutout movers' ghosts.
+    pub(in crate::render) fn cutout_pipelines(&self) -> &Arc<CutoutGhostPipelines> {
+        &self.cutouts
     }
 
     /// Replace this frame's mover ghosts. An instance whose mover this level
@@ -277,17 +346,19 @@ impl KinematicGhostPass {
         for span in spans {
             let cuts = span.cutout && step == GhostDrawStep::Depth;
             if cuts != cutting {
-                pass.set_pipeline(match (cuts, mode) {
-                    (true, GhostTransparency::Blend) => &self.cutout_depth_blend,
-                    (true, GhostTransparency::Dither) => &self.cutout_depth_dither,
-                    (false, _) => self.pipelines.for_step(mode, step),
-                });
+                let pipeline = if cuts {
+                    let Some(cutout_depth) = self.cutouts.for_mode(mode) else {
+                        debug_assert!(false, "a level build prepares its cutout movers' ghosts");
+                        return;
+                    };
+                    cutout_depth
+                } else {
+                    self.pipelines.for_step(mode, step)
+                };
+                pass.set_pipeline(pipeline);
                 cutting = cuts;
             }
-            let material = materials
-                .get(span.material_index)
-                .or_else(|| materials.first())
-                .expect("renderer always keeps a placeholder material bind group");
+            let material = GpuMaterial::or_placeholder(materials, span.material_index);
             pass.set_bind_group(1, &material.bind_group, &[]);
             pass.draw_indexed(span.indices, 0, instances.clone());
         }

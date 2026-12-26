@@ -41,6 +41,11 @@ fn install_ghosted(renderer: &mut Renderer, material: RoomMaterial, surface: Tex
     set_mover(renderer, None);
 }
 
+/// Whether any level of this renderer has built the cutout ghosts' pipelines.
+fn cutout_ghosts_built(renderer: &Renderer) -> bool {
+    renderer.full().kinematic_ghost.cutout_pipelines().built()
+}
+
 /// The frame with `movers` ghosted, and nothing else moving.
 fn ghosted(renderer: &mut Renderer, movers: &[(u32, Mat4)]) -> SceneTexels {
     set_ghosts(renderer, movers);
@@ -65,6 +70,7 @@ fn a_gates_ghost_shows_the_wall_through_its_holes_in_both_modes() {
             let open = ghosted(&mut renderer, &[]);
             let solid = ghosted(&mut renderer, &[(MOVER, pose())]);
             install_ghosted(&mut renderer, material, CUTOUT);
+            assert!(cutout_ghosts_built(&renderer));
             let cut = ghosted(&mut renderer, &[(MOVER, pose())]);
             dump_scene(&format!("ghost-gate-{name}-{mode:?}"), &cut);
 
@@ -123,6 +129,8 @@ fn a_glass_doors_ghost_covers_every_pixel_an_opaque_doors_does() {
             .count();
         assert!(over_clear >= 50, "{mode:?}: {over_clear} over clear texels");
     }
+    // Neither door has a hole to cut, so neither level builds what cuts one.
+    assert!(!cutout_ghosts_built(&renderer));
     renderer.release_level_resources();
 }
 

@@ -11,7 +11,8 @@ use postretro_render_cpu::ghost_instance::{GhostInstanceLook, KinematicGhostInst
 use super::Renderer;
 use super::cutout_frame_test_fixtures::texel_point;
 use super::glossy_overlay_frame_test_fixtures::FixtureFace;
-use super::glossy_overlay_gate_frame_fixtures::mover_of;
+use super::glossy_overlay_gate_frame_fixtures::{MOVER, mover_of, set_mover};
+use super::rigid_occluder_depth::MoverOccluderAabb;
 
 /// One mover of `faces`, each a brush of its own seen from both sides, its
 /// texture spanning it once from its first corner, as a level's quads wear it.
@@ -55,16 +56,37 @@ pub(super) fn install_movers(renderer: &mut Renderer, geometry: &KinematicGeomet
     level
         .kinematic
         .replace_geometry_wearing(&device, geometry, materials, &surfaces);
-    renderer
-        .full()
-        .kinematic_brush
+    let (full, level) = (renderer.full(), renderer.level());
+    full.kinematic_brush
         .see_through_pipelines()
-        .prepare(&renderer.device, renderer.level());
+        .prepare(&renderer.device, level);
+    full.kinematic_ghost
+        .cutout_pipelines()
+        .prepare(&renderer.device, level);
 }
 
 /// [`install_movers`] with the one mover [`door_of`] `faces`.
 pub(super) fn install_door(renderer: &mut Renderer, faces: &[FixtureFace]) {
     install_movers(renderer, &door_of(faces));
+}
+
+/// The mover at `pose` with its bounds, as a frame of play gives both, so it
+/// can promote a static light that reaches it; or no mover.
+pub(super) fn set_mover_and_bounds(renderer: &mut Renderer, pose: Option<Mat4>) {
+    set_mover(renderer, pose);
+    let bounds: Vec<_> = pose
+        .map(|pose| MoverOccluderAabb {
+            mover_id: MOVER,
+            world_aabb: renderer
+                .level()
+                .kinematic
+                .mover_bounds(MOVER)
+                .expect("the level holds the mover")
+                .transformed(&pose),
+        })
+        .into_iter()
+        .collect();
+    renderer.set_mover_aabbs(&bounds);
 }
 
 /// [`texel_point`] of a mover's `face` where `pose` puts it.

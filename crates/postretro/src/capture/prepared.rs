@@ -329,7 +329,7 @@ impl PreparedCapture {
             mover_collector.shadow_instances(),
         );
         renderer.set_kinematic_ghost_draws(mover_ghost_collector.instances());
-        renderer.set_mover_occluder_aabbs(mover_collector.occluder_aabbs());
+        renderer.set_mover_aabbs(mover_collector.occluder_aabbs());
         // The forced movers' travel states, as the game hands them over for
         // the phase they rest at; the renderer composes them from the first
         // preload frame on.

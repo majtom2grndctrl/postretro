@@ -273,12 +273,14 @@ fn every_level_build_prepares_the_copies_and_every_pass_draws_through_them() {
                  ifshared.state().ended(){returnOk(PartDone::Skipped);}\
                  shared.context.cutout_fill.prepare(&upload.device,&set);\
                  shared.context.see_through_movers.prepare(&upload.device,&set);\
+                 shared.context.cutout_ghosts.prepare(&upload.device,&set);\
                  letmutstate=shared.state();";
     assert_eq!(build.matches(filed).count(), 1);
     let oracle = squashed(include_str!("renderer_resources.rs"));
     let filed = "level.install_textures(textures);\
                  context.cutout_fill.prepare(&context.device,&level);\
-                 context.see_through_movers.prepare(&context.device,&level);";
+                 context.see_through_movers.prepare(&context.device,&level);\
+                 context.cutout_ghosts.prepare(&context.device,&level);";
     assert_eq!(oracle.matches(filed).count(), 1);
     for (file, source, copies) in [
         (

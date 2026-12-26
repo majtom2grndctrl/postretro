@@ -9,8 +9,9 @@ use postretro_level_format::geometry::Vertex;
 use postretro_render_cpu::frame_uniforms::SpecularStyle;
 use postretro_render_cpu::sorted_stage::UnitOutline;
 
+use super::KinematicBrushPass;
+use super::level_state::{KinematicLevelState, MaterialRange, triangle_positions};
 use super::surface_runs::ClassedFaces;
-use super::{KinematicBrushPass, KinematicLevelState, MaterialRange, triangle_positions};
 use crate::render::GpuMaterial;
 use crate::render::sorted_stage::flat_runs;
 
@@ -58,8 +59,9 @@ pub(super) fn collect(
 }
 
 impl KinematicBrushPass {
-    /// Every pane of a mover the camera sees, by its index in the level, in
-    /// index order, with the pose its mover draws at this frame.
+    /// Every pane of a mover drawn this frame, by its index in the level, in
+    /// index order, with the pose its mover draws at. A mover only the planar
+    /// mirror sees is among them.
     pub(in crate::render) fn posed_panes<'a>(
         &'a self,
         level: &'a KinematicLevelState,

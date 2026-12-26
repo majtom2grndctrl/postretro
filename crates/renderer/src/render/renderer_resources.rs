@@ -28,10 +28,12 @@ use postretro_render_cpu::sh_residency::{ShResidencyDrainError, ShResidencyPlan}
 fn clear_kinematic_mover_frame_state(
     draws: &mut Vec<kinematic_brush::KinematicMoverInstance>,
     shadow_draws: &mut Vec<kinematic_brush::KinematicMoverInstance>,
+    receiver_aabbs: &mut Vec<rigid_occluder_depth::MoverOccluderAabb>,
     occluder_aabbs: &mut Vec<rigid_occluder_depth::MoverOccluderAabb>,
 ) {
     draws.clear();
     shadow_draws.clear();
+    receiver_aabbs.clear();
     occluder_aabbs.clear();
 }
 
@@ -210,6 +212,7 @@ impl Renderer {
         level.install_textures(textures);
         context.cutout_fill.prepare(&context.device, &level);
         context.see_through_movers.prepare(&context.device, &level);
+        context.cutout_ghosts.prepare(&context.device, &level);
         level.samplers.absorb(&mut full.pending_samplers);
         level.models = std::mem::take(&mut full.pending_models);
         level.models.retag_set_rows(level.id.lifetime());
@@ -587,6 +590,7 @@ fn reset_level_frame_state(full: &mut FullRenderer) {
     clear_kinematic_mover_frame_state(
         &mut full.kinematic_mover_draws,
         &mut full.kinematic_mover_shadow_draws,
+        &mut full.mover_receiver_aabbs,
         &mut full.mover_occluder_aabbs,
     );
     // Mover ids are the new level's: no level composes with another's mover
@@ -643,7 +647,7 @@ mod tests {
     use postretro_render_data::cone_frustum::Aabb;
 
     #[test]
-    fn kinematic_mover_frame_state_reset_clears_draws_shadow_casters_and_occluders() {
+    fn kinematic_mover_frame_state_reset_clears_draws_and_every_bounds_list() {
         let mut draws = vec![kinematic_brush::KinematicMoverInstance {
             mover_id: 7,
             transform: Mat4::IDENTITY,
@@ -652,18 +656,25 @@ mod tests {
             mover_id: 7,
             transform: Mat4::IDENTITY,
         }];
-        let mut occluder_aabbs = vec![rigid_occluder_depth::MoverOccluderAabb {
+        let mut receiver_aabbs = vec![rigid_occluder_depth::MoverOccluderAabb {
             mover_id: 7,
             world_aabb: Aabb {
                 min: Vec3::ZERO,
                 max: Vec3::ONE,
             },
         }];
+        let mut occluder_aabbs = receiver_aabbs.clone();
 
-        clear_kinematic_mover_frame_state(&mut draws, &mut shadow_draws, &mut occluder_aabbs);
+        clear_kinematic_mover_frame_state(
+            &mut draws,
+            &mut shadow_draws,
+            &mut receiver_aabbs,
+            &mut occluder_aabbs,
+        );
 
         assert!(draws.is_empty());
         assert!(shadow_draws.is_empty());
+        assert!(receiver_aabbs.is_empty());
         assert!(occluder_aabbs.is_empty());
     }
 }

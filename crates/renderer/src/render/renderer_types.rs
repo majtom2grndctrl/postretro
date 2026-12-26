@@ -213,6 +213,18 @@ pub(crate) struct GpuMaterial {
     pub(super) built_at: postretro_render_cpu::surface_depth::SurfaceDepthTier,
 }
 
+impl GpuMaterial {
+    /// The material at `index` of a level's, or its first for an index past
+    /// them. A level always holds one: a level of no textures has a
+    /// placeholder.
+    pub(super) fn or_placeholder(materials: &[Self], index: usize) -> &Self {
+        materials
+            .get(index)
+            .or_else(|| materials.first())
+            .expect("renderer always keeps a placeholder material bind group")
+    }
+}
+
 impl From<super::material_plan::MaterialBinding> for GpuMaterial {
     fn from(binding: super::material_plan::MaterialBinding) -> Self {
         Self {

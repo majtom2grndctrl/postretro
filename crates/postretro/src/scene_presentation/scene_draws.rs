@@ -164,7 +164,7 @@ fn collect_mover_ghosts(
         },
     );
     renderer.set_kinematic_ghost_draws(state.mover_ghost_render.instances());
-    renderer.set_mover_occluder_aabbs(state.kinematic_mover_render.occluder_aabbs());
+    renderer.set_mover_aabbs(state.kinematic_mover_render.occluder_aabbs());
 }
 
 fn collect_fluid_surfaces(

@@ -96,7 +96,7 @@ fn mover_draws(renderer: &mut Renderer, movers: &[u32]) -> (Vec<(u32, Range<u32>
         })
         .collect();
     renderer.set_kinematic_mover_draws(&instances, &instances);
-    renderer.set_mover_occluder_aabbs(&bounds);
+    renderer.set_mover_aabbs(&bounds);
     frame(renderer, true, VisibleCells::DrawAll, &[]);
     let full = renderer.full();
     (
@@ -105,11 +105,14 @@ fn mover_draws(renderer: &mut Renderer, movers: &[u32]) -> (Vec<(u32, Range<u32>
     )
 }
 
-#[test]
-fn a_see_through_mover_brush_is_in_no_lights_shadow_draws() {
-    let Some(mut renderer) = renderer() else {
-        return;
-    };
+/// The movers of a mover-bounds list.
+fn ids(bounds: &[MoverOccluderAabb]) -> Vec<u32> {
+    bounds.iter().map(|mover| mover.mover_id).collect()
+}
+
+/// The spot's cone world with three movers: 4 all opaque, 5 an opaque frame
+/// about see-through panels, 6 see-through in every brush.
+fn mixed_world() -> World {
     let mut world = cone_world(true);
     world.lights[0].casts_entity_shadows = true;
     world.surfaces = [
@@ -135,21 +138,25 @@ fn a_see_through_mover_brush_is_in_no_lights_shadow_draws() {
         ),
         mover(6, &[(0, GLASS), (0, OPAQUE), (1, CUTOUT)]),
     ];
+    world
+}
+
+#[test]
+fn a_see_through_mover_brush_is_in_no_lights_shadow_draws() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let mut world = mixed_world();
     world.install(&mut renderer, true);
 
     let (draws, submitted) = mover_draws(&mut renderer, &[4, 5, 6]);
     assert_eq!(draws, [(4, 0..9), (5, 9..12), (5, 21..24)]);
     assert_eq!(submitted, 2, "the glass mover is no occluder");
-    // Static-light promotion reads this list too.
-    let occluders = |renderer: &Renderer| -> Vec<u32> {
-        let bounds = &renderer.full().mover_occluder_aabbs;
-        bounds.iter().map(|mover| mover.mover_id).collect()
-    };
-    assert_eq!(occluders(&renderer), [4, 5]);
+    assert_eq!(ids(&renderer.full().mover_occluder_aabbs), [4, 5]);
 
     let (draws, submitted) = mover_draws(&mut renderer, &[6]);
     assert!(draws.is_empty() && submitted == 0);
-    assert!(occluders(&renderer).is_empty());
+    assert!(renderer.full().mover_occluder_aabbs.is_empty());
 
     // The same movers over an all-opaque table cast whole, one draw each.
     world.surfaces.fill(TextureSurface::Opaque);
@@ -159,4 +166,35 @@ fn a_see_through_mover_brush_is_in_no_lights_shadow_draws() {
     assert_eq!(submitted, 3);
     renderer.release_level_resources();
     eprintln!("[ShadowWorldFrameProof] mover shadow draws: 3 adapter frames executed");
+}
+
+// A selected static light shows its highlight and near shadow on a mover only
+// while it is promoted. Nothing but the see-through mover is in its reach here,
+// so that mover alone must promote it, and still draw into none of its shadow.
+#[test]
+fn a_see_through_mover_alone_promotes_the_static_light_on_it_and_casts_nothing() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let mut world = mixed_world();
+    world.lights[0].is_dynamic = false;
+    world.install(&mut renderer, true);
+
+    let (draws, submitted) = mover_draws(&mut renderer, &[6]);
+    let full = renderer.full();
+    let promoted = &renderer.level().promoted_baked_records;
+    assert_eq!(promoted.len(), 1, "the light holds a slot for the mover");
+    assert!(promoted[0].weight > 0.0);
+    assert_eq!(ids(&full.mover_receiver_aabbs), [6]);
+    assert!(full.mover_occluder_aabbs.is_empty());
+    assert!(draws.is_empty() && submitted == 0, "{draws:?}");
+    assert_eq!(full.promoted_entity_occluders_submitted, 0);
+
+    // Beside movers that cast, the same light's shadow holds theirs alone.
+    let (draws, submitted) = mover_draws(&mut renderer, &[4, 5, 6]);
+    assert_eq!(draws, [(4, 0..9), (5, 9..12), (5, 21..24)]);
+    assert_eq!(submitted, 2);
+    assert_eq!(renderer.full().promoted_entity_occluders_submitted, 2);
+    renderer.release_level_resources();
+    eprintln!("[ShadowWorldFrameProof] see-through promotion: 2 adapter frames executed");
 }

@@ -10,16 +10,20 @@ use crate::render::GpuMaterial;
 use crate::render::glossy_floor::ColourOutputs;
 
 impl KinematicLevelState {
+    /// Whether any mover has a cutout face.
+    pub(in crate::render) fn has_cutouts(&self) -> bool {
+        self.has_cutouts
+    }
+
     /// What this level's movers wear over `materials`.
     pub(super) fn see_through_needs(&self, materials: &[GpuMaterial]) -> SeeThroughNeeds {
-        let mut cutouts = self
-            .movers
-            .iter()
-            .flat_map(|mover| &mover.cutout_ranges)
-            .peekable();
         SeeThroughNeeds {
-            cutout: cutouts.peek().is_some(),
-            carved_cutout: cutouts.any(|range| range.material(materials).can_march),
+            cutout: self.has_cutouts,
+            carved_cutout: self
+                .movers
+                .iter()
+                .flat_map(|mover| &mover.cutout_ranges)
+                .any(|range| range.material(materials).can_march),
             glass: !self.panes.is_empty(),
         }
     }
@@ -44,6 +48,9 @@ impl KinematicBrushPass {
         materials: &[GpuMaterial],
         view: MoverView,
     ) {
+        if !level.has_cutouts {
+            return;
+        }
         let mut bound = false;
         for active in self.view_draws(level, view) {
             for range in &level.movers[active.mover_draw_index].cutout_ranges {
@@ -73,6 +80,9 @@ impl KinematicBrushPass {
         outputs: ColourOutputs,
         style: SpecularStyle,
     ) {
+        if !level.has_cutouts {
+            return;
+        }
         let mut bound = false;
         for active in self.view_draws(level, view) {
             for range in &level.movers[active.mover_draw_index].cutout_ranges {

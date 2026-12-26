@@ -287,22 +287,23 @@ impl Renderer {
         );
     }
 
-    /// Replace this frame's kinematic mover bounds with those of `aabbs`'
-    /// movers that cast a dynamic shadow. This renderer-owned CPU state gates
-    /// static-light promotion and feeds the rigid occluder recorder directly
-    /// in the shadow pass, so a mover whose every brush is see-through
-    /// promotes no light and is counted by neither. With no level installed no
-    /// mover casts.
+    /// Replace this frame's kinematic mover bounds with `aabbs`, one per
+    /// present mover. Every one of them receives light, so each can promote a
+    /// static light; the shadow passes take only those that cast. A mover whose
+    /// every brush is see-through is lit and shadowed like any other, and casts
+    /// nothing. With no level installed both lists stay empty.
     ///
     /// The render collector must call this before `render_frame_indirect`; an
     /// empty slice clears stale movers so static-only maps retain their existing
     /// promotion behavior.
-    pub fn set_mover_occluder_aabbs(&mut self, aabbs: &[rigid_occluder_depth::MoverOccluderAabb]) {
+    pub fn set_mover_aabbs(&mut self, aabbs: &[rigid_occluder_depth::MoverOccluderAabb]) {
         let full = self.full_mut();
+        full.mover_receiver_aabbs.clear();
         full.mover_occluder_aabbs.clear();
         let Some(level) = full.level.as_ref() else {
             return;
         };
+        full.mover_receiver_aabbs.extend_from_slice(aabbs);
         full.mover_occluder_aabbs.extend(
             aabbs
                 .iter()

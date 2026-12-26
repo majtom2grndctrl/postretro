@@ -5,6 +5,7 @@
 
 use glam::{Mat4, UVec2, Vec2, Vec3, Vec4};
 use postretro_level_format::surface_class::TextureSurface;
+use postretro_level_loader::{FalloffModel, LightType, MapLight, ShadowType};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::frame_uniforms::SpecularStyle;
 use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
@@ -19,7 +20,6 @@ use super::cutout_frame_test_fixtures::{
     CUTOUT, SceneTexels, TRANSLUCENT, Worn, colour_gap, dump_scene, install, install_lit, level,
     pixel_at, plain, scene_texels, upright,
 };
-use super::fluid_baked_frame_test_fixtures::dynamic_directional;
 use super::fluid_reflection_frame_test_fixtures::{FRAME, View, read_scene, view_from};
 use super::glossy_floor::ColourOutputs;
 use super::glossy_overlay_frame_test_fixtures::{FixtureFace, floor_probe};
@@ -29,7 +29,9 @@ use super::see_through_frame_test::{
     CLEAR, CRACKED, FADE, STRIP_ALPHA, STRIPS, glass_renderer, off_axis_view,
 };
 use super::see_through_frame_test_fixtures::{glass, units};
-use super::see_through_mover_frame_test_fixtures::{install_door, posed_texel};
+use super::see_through_mover_frame_test_fixtures::{
+    install_door, posed_texel, set_mover_and_bounds,
+};
 
 /// A mover's dock, and a place along its travel.
 fn poses() -> [(&'static str, Mat4); 2] {
@@ -307,8 +309,32 @@ fn the_wall_behind_a_glass_door_shows_through_by_each_texels_alpha() {
     renderer.release_level_resources();
 }
 
+/// A selected static spot at the eye, aimed at the door: its highlight lies in
+/// the middle of the door, and it falls short of the wall behind.
+fn door_lamp() -> MapLight {
+    MapLight {
+        origin: [0.0, 0.2, 0.0],
+        light_type: LightType::Spot,
+        intensity: 2.0,
+        color: [1.0; 3],
+        falloff_model: FalloffModel::Linear,
+        falloff_range: 6.0,
+        cone_angle_inner: 0.5,
+        cone_angle_outer: 0.7,
+        cone_direction: [0.0, 0.0, 1.0],
+        is_dynamic: false,
+        casts_entity_shadows: true,
+        animated_slot: None,
+        tags: vec![],
+        cell_index: 0,
+        shadow_type: ShadowType::StaticLightMap,
+    }
+}
+
 // The texel is wholly clear, so all the door adds is what sits on its glass: as
-// much as the same texel adds to an opaque door.
+// much as the same texel adds to an opaque door. A mover takes a highlight from
+// a static light only while the light is promoted, so the door, alone in the
+// lamp's reach, must promote it whatever it is made of.
 #[test]
 fn a_glass_doors_highlight_and_glow_keep_their_full_strength_over_clear_texels() {
     let Some(mut renderer) = glass_renderer() else {
@@ -316,26 +342,7 @@ fn a_glass_doors_highlight_and_glow_keep_their_full_strength_over_clear_texels()
     };
     let view = head_on();
     let pixel = pixel_at(view, Vec3::new(0.05, 0.05, 4.0), FRAME);
-    // Along the view, so its highlight lies in the middle of the door.
-    let lamp = [dynamic_directional(Vec3::ONE, Vec3::Z)];
-    let mut shown = |material, surface, pose| {
-        let worn = [
-            BACKDROP,
-            Worn {
-                material,
-                surface,
-                ..BACKDROP
-            },
-        ];
-        install_lit(&mut renderer, &[backdrop(0)], &worn, None, &[], &lamp);
-        install_door(&mut renderer, &[fence(1)]);
-        frame(&mut renderer, pose, view).at(pixel)
-    };
-    let dock = Some(Mat4::IDENTITY);
-    let wall = shown(CLEAR, TRANSLUCENT, None);
-    let bare = shown(CLEAR, TextureSurface::Opaque, dock);
-    let clear = shown(CLEAR, TRANSLUCENT, dock);
-    assert!(colour_gap(clear, wall) < 0.002, "{clear}, the wall {wall}");
+    let lamp = [door_lamp()];
     let shiny = RoomMaterial {
         slot: |_, _| [255, 127, 60, 255],
         ..CLEAR
@@ -344,17 +351,43 @@ fn a_glass_doors_highlight_and_glow_keep_their_full_strength_over_clear_texels()
         glow: Some((|_, _| [0, 220, 60, 255], 1.0)),
         ..CLEAR
     };
-    for (material, name) in [(shiny, "highlight"), (glowing, "glow")] {
-        let on_solid = shown(material, TextureSurface::Opaque, dock) - bare;
-        let on_glass = shown(material, TRANSLUCENT, dock) - wall;
-        assert!(
-            on_solid.truncate().max_element() > 0.05,
-            "{name}: {on_solid}"
-        );
-        assert!(
-            colour_gap(on_glass, on_solid) < 0.01,
-            "{name}: {on_glass} on glass, {on_solid} on an opaque door"
-        );
+    for style in SpecularStyle::ALL {
+        renderer.set_specular_style(style);
+        let mut shown = |material, surface, pose: Option<Mat4>| {
+            let worn = [
+                BACKDROP,
+                Worn {
+                    material,
+                    surface,
+                    ..BACKDROP
+                },
+            ];
+            install_lit(&mut renderer, &[backdrop(0)], &worn, None, &[], &lamp);
+            install_door(&mut renderer, &[fence(1)]);
+            set_mover_and_bounds(&mut renderer, pose);
+            renderer.start_next_promotions_whole();
+            let texel = scene_texels(&mut renderer, view).at(pixel);
+            let promoted = renderer.level().promoted_baked_records.len();
+            assert_eq!(promoted, usize::from(pose.is_some()), "{surface:?}");
+            texel
+        };
+        let dock = Some(Mat4::IDENTITY);
+        let wall = shown(CLEAR, TRANSLUCENT, None);
+        let bare = shown(CLEAR, TextureSurface::Opaque, dock);
+        let clear = shown(CLEAR, TRANSLUCENT, dock);
+        assert!(colour_gap(clear, wall) < 0.002, "{clear}, the wall {wall}");
+        for (material, name) in [(shiny, "highlight"), (glowing, "glow")] {
+            let on_solid = shown(material, TextureSurface::Opaque, dock) - bare;
+            let on_glass = shown(material, TRANSLUCENT, dock) - wall;
+            assert!(
+                on_solid.truncate().max_element() > 0.05,
+                "{name}, {style:?}: {on_solid}"
+            );
+            assert!(
+                colour_gap(on_glass, on_solid) < 0.01,
+                "{name}, {style:?}: {on_glass} on glass, {on_solid} on an opaque door"
+            );
+        }
     }
     renderer.release_level_resources();
 }

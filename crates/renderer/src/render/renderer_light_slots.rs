@@ -410,10 +410,10 @@ impl Renderer {
                         level.shadow_candidate_influences.get(i),
                         promotion_mesh_frame_plan,
                     );
-                    let has_shadow_mover = selected_static_light_has_mover_occluder(
+                    let has_shadow_mover = selected_static_light_has_mover_receiver(
                         light,
                         level.shadow_candidate_influences.get(i),
-                        &full.mover_occluder_aabbs,
+                        &full.mover_receiver_aabbs,
                     );
                     promoted_baked_has_shadow_receiver[i] = has_shadow_mesh || has_shadow_mover;
                     if !has_shadow_mesh && !has_shadow_mover {
@@ -2232,11 +2232,13 @@ fn selected_static_light_has_shadow_entity(
         })
 }
 
-/// The mover counterpart to [`selected_static_light_has_shadow_entity`]. This
-/// stays separate from `MeshFramePlan`: movers have their own renderer-owned
-/// rigid-occluder data path and must share promotion capacity rather than mesh
-/// planning or palette budgets.
-fn selected_static_light_has_mover_occluder(
+/// The mover counterpart to [`selected_static_light_has_shadow_entity`]:
+/// whether the light reaches any of `movers`, a glass one included, since a
+/// mover shows a selected light's highlight and near shadow only while the
+/// light is promoted. This stays separate from `MeshFramePlan`: movers have
+/// their own renderer-owned bounds and must share promotion capacity rather
+/// than mesh planning or palette budgets.
+fn selected_static_light_has_mover_receiver(
     light: &MapLight,
     influence: Option<&LightInfluence>,
     movers: &[rigid_occluder_depth::MoverOccluderAabb],
@@ -3597,15 +3599,15 @@ mod tests {
         };
 
         assert!(
-            !selected_static_light_has_mover_occluder(&light, Some(&influence), &[]),
+            !selected_static_light_has_mover_receiver(&light, Some(&influence), &[]),
             "an empty per-frame mover set preserves the prior mesh-only result",
         );
         assert!(
-            !selected_static_light_has_mover_occluder(&light, Some(&influence), &[outside]),
+            !selected_static_light_has_mover_receiver(&light, Some(&influence), &[outside]),
             "a mover beyond the influence radius cannot promote the static light",
         );
         assert!(
-            selected_static_light_has_mover_occluder(&light, Some(&influence), &[inside]),
+            selected_static_light_has_mover_receiver(&light, Some(&influence), &[inside]),
             "an active mover alone makes the static light promotion-relevant",
         );
     }

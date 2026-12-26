@@ -2,9 +2,12 @@
 // group-2 layout and params row, material ranges and the mirror cull.
 // See: context/lib/rendering_pipeline.md §7.3 · context/lib/testing_guide.md
 
+use super::level_state::{MaterialRange, material_index, pack_vertex, triangle_positions};
+use super::surface_runs::ClassedFaces;
 use super::*;
 use postretro_level_format::geometry::Vertex;
 use postretro_level_format::kinematic_geometry::KinematicFaceMeta;
+use postretro_level_format::surface_class::SurfaceClass;
 
 // `abs` replaced `fwidth` here: the seam width now comes from the
 // pre-march ddx/ddy the caller already passes, because under Surface Depth

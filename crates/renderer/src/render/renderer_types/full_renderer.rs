@@ -130,9 +130,11 @@ pub(in crate::render) struct FullRenderer {
     /// shadow casters.
     pub(in crate::render) kinematic_mover_shadow_draws:
         Vec<kinematic_brush::KinematicMoverInstance>,
-    /// Conservative world AABBs for every present mover that casts a dynamic
-    /// shadow, keyed by authored mover id. Static-light promotion and rigid
-    /// shadow occluder recording read this renderer-owned state.
+    /// Conservative world AABBs for every present mover, keyed by authored
+    /// mover id: static-light promotion asks which of them a light reaches.
+    pub(in crate::render) mover_receiver_aabbs: Vec<rigid_occluder_depth::MoverOccluderAabb>,
+    /// Those of `mover_receiver_aabbs` that cast a dynamic shadow: all that
+    /// rigid shadow occluder recording reads.
     pub(in crate::render) mover_occluder_aabbs: Vec<rigid_occluder_depth::MoverOccluderAabb>,
     /// The latest frame's mover travel states, one per present mover of the
     /// active level; empty with no level and at every level boundary.

@@ -7,7 +7,7 @@ use std::ops::Range;
 use postretro_level_format::kinematic_geometry::{KinematicFaceMeta, face_index_ranges};
 use postretro_level_format::surface_class::{SurfaceClass, TextureSurface};
 
-use super::{KinematicLevelState, MaterialRange, MoverIndexRange, material_index};
+use super::level_state::{KinematicLevelState, MaterialRange, MoverIndexRange, material_index};
 
 /// One face of a mover, or the indices past its last face, which draw as an
 /// opaque face of no brush.

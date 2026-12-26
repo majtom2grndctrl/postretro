@@ -408,6 +408,7 @@ pub(crate) fn build_full_renderer(
         frame_specular_style: postretro_render_cpu::frame_uniforms::SpecularStyle::Pixel,
         kinematic_mover_draws: Vec::new(),
         kinematic_mover_shadow_draws: Vec::new(),
+        mover_receiver_aabbs: Vec::new(),
         mover_occluder_aabbs: Vec::new(),
         mover_travel: Default::default(),
         ambient_floor,

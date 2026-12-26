@@ -175,7 +175,11 @@ impl World {
         self.indices.len() as u32
     }
 
+    /// Install the level, every static light selected for entity shadows.
     fn install(&self, renderer: &mut Renderer, indexed: bool) {
+        let selected: Vec<u32> = (0..self.lights.len() as u32)
+            .filter(|&index| !self.lights[index as usize].is_dynamic)
+            .collect();
         renderer
             .install_level_geometry(
                 &LevelGeometry {
@@ -204,7 +208,7 @@ impl World {
                     billboard_direct_scatter_volume: None,
                     animated_billboard_direct_scatter_delta_volumes: None,
                     mover_probe_channel: None,
-                    entity_shadow_lights: &[],
+                    entity_shadow_lights: &selected,
                     shadowmask_atlas: None,
                     sdf_atlas: None,
                     lightmap_mode: postretro_level_loader::LightmapMode::Shadowed,

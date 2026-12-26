@@ -555,7 +555,8 @@ impl Renderer {
         // fragment equals that depth. So a ghost's inner surfaces never show
         // through its outer ones, and a nearer ghost blends over a farther
         // one. Paid only on frames with a skinned or mover ghost: one copy, one
-        // pass, two pipeline switches per ghost.
+        // pass, two pipeline switches per ghost, three for a mover ghost with
+        // cutouts.
         let skinned_ghost_plan = mesh_frame_plans
             .as_ref()
             .map(|plans| &plans.ghost)

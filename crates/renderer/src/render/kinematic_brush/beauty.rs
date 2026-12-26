@@ -1,5 +1,6 @@
 // The mover beauty pipelines: one per specular style and output form over the
-// mover pass's one module and layout, all built at full init.
+// mover pass's one layout. The opaque set is built at full init; a see-through
+// copy's set takes its own module when a level first needs it (`see_through.rs`).
 // See: context/lib/rendering_pipeline.md §7.3 (Mover register cliff), §7.3a (Glossy world faces)
 
 use crate::render::GpuDevice;

@@ -1,0 +1,114 @@
+# E20--scripted-run-video — plan of record
+
+mode: resumable
+status: proposed
+read at: eabf451a
+
+## Corrections
+Source re-read at eabf451a, 463 commits past the brief's read. No Decision premise is false, and no Acceptance row needs restating.
+
+### Landed since the read
+- "builds after `E20--scripted-run-capture` lands" → landed. The gate is open.
+- "`driver.rs` hardcodes `select_slot: None`; its post-movement closure" → both moved to `observability/tick_loop.rs`. `driver.rs` keeps only the dump's facing.
+- "every rigged character in `content/dev` resamples on every frame" → `models/scripted-run/actor.gltf`, unmounted, looks like the rig the far-resample row needs. Its lack of zones and masks is read from the glTF; the test asserts it.
+- "Whether every teleport path does [collapse the previous pose] is unverified" → traced. The player teleporter, posture shifts, item drops and every spawn do. A respawn does too, but no headless run reaches one. No script writes a transform. So a plain registry blend fails V3, and also draws whatever tick N spawned.
+
+### Commands
+- "Every runspec in … scripted-run capture's fixtures moves to the new aim" → true, and larger than it reads. Those tests set events off with *fuses*: one-hit NPCs in sealed closets, shot through walls from an arbitrary `aim.origin`. A player cannot do that. The fixture maps move their fuses into the player's sight, through `tools/scripted_run_maps.py`. The tests keep what they prove.
+- Play also turns the camera with a rotating mover that carries the player. Headless runs do not, and the facing row allows only a teleporter's turn. Left as it is, and documented.
+- `select_slot` inherits play's refusals: a press is lost while the life state forbids switching, or during a reload in a mod that blocks it. Documented.
+
+### Residency
+- "a camera that has never stood in [a room] loads no reflection probe" → in settled residency each view starts with no held cell, so probes drop on every frame the camera spends in a wall or outside the hull. Play holds the last cell's. A video would show a pop that play has not, so continuous settled runs carry the held cell from view to view. The docs sentence then holds as the brief wrote it.
+- From a solid or exterior cell every drawable cell in the frustum draws. The settled path loads them all (V8 holds). On a large level that can pass a device limit, which fails the run, by name.
+
+### Between ticks: hazards the brief does not name
+- **Preload frames leave history.** Settling a new view submits whole frames with the last draw lists. A moving camera can trigger that on an in-between frame.
+- **The pose cache evicts.** An in-between view that culls a body drops its cached pose, so the tick frame resamples where factor 1 would not.
+- **Collecting advances the stride.** Every collection bumps the resample counter and replaces the last-state map, though the collector's comment says it moves no clock. An in-between frame does neither.
+- **Doors seal portals from the finished tick.** A door that docks on tick N would hide the room behind it while still drawn ajar, and one that starts to open would do the same. A portal seals between ticks only if it is sealed on both.
+- **More is overwritten than the research lists:** the upper-body action layer, pose inputs (aim, heading, feet), the crouch origin offset, and weapon mounts.
+- **The mirror choice belongs to the earlier tick.** In-between frames draw before tick N chooses, so they show tick N−1's plane.
+
+## Between ticks: a third candidate
+The prototype weighs the brief's two against one more, which is the expected winner:
+
+- Copy the registry and the presentation state at the end of tick N−1. Simulate tick N as usual.
+- For each fraction, lend the copy to the shared step in place of the live state. Its `previous` poses are tick N−1's and its current ones tick N's. Advance lights, fog, glow and particles on the copy by the fraction, draw, and drop it.
+- What tick N spawned is absent, and what it removed is still there. A state, light or fog volume it changed still runs its old course. A teleported entity keeps its old pose. A rocket that hit flies to its reported contact point; one that ran out of range flies to the end of its last flight line.
+
+No `advance` runs twice on live state, so the dump and later ticks cannot see the factor. The cost is one copy per tick inside a slow span. The registry and pool gain `Clone`; nothing in them resists it. What the renderer keeps is handled apart: the pose cache, the light and fog uploads, and the mirror choice.
+
+## Delegated answers
+- **Blend or scratch copy** — after task 5, recorded here with the measured cost of the copy.
+- **Queue and readback** — four frames queue; the drawing then waits. Readback starts as the stills' blocking one. The measurement row reports its share, and the owner decides on a pipeline.
+- **Sheet layout** — columns are chosen to make the sheet nearest to square, four at the default 24 widescreen tiles. The label sits in a strip below each picture.
+
+## Proof environment
+- The container has Mesa's software Vulkan driver, which the engine now accepts without a clamp, and ffmpeg 6.1.1 with `libx264`. GPU rows (**G**) are same-adapter comparisons, so it proves them. One pass on the owner's hardware stays outstanding at landing.
+- Task 1 opens with a baseline of the existing `scripted_*` GPU tests at eabf451a.
+- **S** rows read frames through a stand-in encoder: a small program built only for tests, passed through `--ffmpeg`.
+
+## AC-to-proof
+Rows are numbered in the brief's order. A renamed test updates its row.
+
+| AC | Row | Proof | Status |
+|---|---|---|---|
+| 1 | Frame counts, first and last frames (V7) | G S `video_sends_one_frame_per_tick_and_factor_per_slow_tick`; unit test of the schedule | achievable as stated |
+| 2 | Factor-1 frame equals the still | G S `video_frame_equals_the_continuous_still` | achievable as stated |
+| 3 | Two processes, equal frames and sheets | G S `video_repeats_byte_identically` | achievable as stated |
+| 4 | Dump equal at 1, 4, 7 and beside stills | G S `dump_ignores_video_and_factor` | achievable as stated |
+| 5 | Slow drawing changes nothing | G S `slowed_drawing_sends_the_same_frames` | achievable as stated |
+| 6 | Camera path midway, short turn, holds, moves in a slow span | unit tests of the path; G S `camera_path_draws_its_poses` | achievable as stated |
+| 7 | Path through a wall; nothing missing (V8) | G S `camera_path_through_a_wall_misses_nothing` | achievable as stated |
+| 8 | Fixed camera with no pawn; player's eye fails by name | G S `fixed_camera_needs_no_pawn` | achievable as stated |
+| 9 | Fades run before the span (V6) | G S `ticks_before_the_span_are_drawn` | achievable as stated |
+| 10 | Tick frames equal at 1, 4, 7 (V1, V2, V14) | G S `tick_frames_ignore_the_factor`, on its own fixture map | achievable as stated |
+| 11 | Sprite rocket's equal steps, light and ghost with it | G S `rocket_body_light_and_ghost_step_evenly` | achievable as stated |
+| 12 | Rocket flies to contact, or to its range's end (V11, V18) | G S `ending_rocket_flies_until_its_last_tick` | achievable as stated |
+| 13 | A fade within one tick's step (V12) | G S `slow_fade_stays_within_a_tick_step` | achievable as stated |
+| 14 | Mover, enemy, particle, eye, crouch, turn in order | G S `moving_things_take_poses_between_ticks`; unit tests of the eye | achievable as stated |
+| 15 | Light radius, fog density, glow within their tick values | `cpu_animated_values_move_within_their_ticks` on the step's output; G S spot check | achievable as stated |
+| 16 | No early light or fog; a finite animation runs on (V4, V17) | G S `scripted_starts_wait_for_their_tick` | achievable as stated |
+| 17 | Viewmodel steady; the dip moves each frame (V5) | G S `viewmodel_holds_still_and_dips_by_quarters` | achievable as stated |
+| 18 | Burst particles equal on ticks; birth and death | G S `burst_is_the_same_burst_at_any_factor`; pool unit tests | achievable as stated |
+| 19 | Hard clip switch and removal wait for their tick | G S `switched_and_removed_enemies_wait_for_their_tick` | achievable as stated |
+| 20 | Teleport stays a cut (V3) | G S `teleport_is_never_smeared` | achievable as stated |
+| 21 | Windowed play keeps the sprite's tick pose | unit test on the shared collectors, as play calls them | achievable as stated |
+| 22 | Streamed slow take; one step per tick (V10) | G `streaming_steps_once_per_tick_at_any_factor` | achievable as stated |
+| 23 | Real ffmpeg: H.264, 60 fps, count, colour within 3 | G `encoded_file_holds_the_take`, read back with `ffprobe` and `ffmpeg` | achievable as stated |
+| 24 | Sheet without ffmpeg: tiles, spacing, labels, width | unit tests of spacing, labels and layout; G `sheet_needs_no_ffmpeg` | achievable as stated |
+| 25 | Unusable ffmpeg fails before the map loads | `unusable_encoder_fails_before_the_map_loads`, three cases; no adapter | achievable as stated |
+| 26 | Bad output paths fail before tick 0 | `video_outputs_are_checked_before_the_first_tick` | achievable as stated |
+| 27 | Encoder or sheet failure leaves both names as they were (V9) | G S `failed_take_leaves_its_outputs_alone`, three cases; publish unit tests, a failed second rename included | achievable as stated |
+| 28 | A stalled encoder bounds the queue | unit test with a reader that stops; G S spot check | achievable as stated |
+| 29 | Every inventory rule fails by field name | `runspec` and `section` unit tests, one per rule | achievable as stated |
+| 30 | `select_slot` | `select_slot_*` headless tests, no adapter: switch, empty, same, held entry, move-only mod | achievable as stated |
+| 31 | Shots from the running player's eye and muzzle | `scripted_shot_leaves_the_eye`, `scripted_rocket_leaves_the_muzzle`; no adapter | achievable as stated |
+| 32 | Spawn facing, teleporter's turn, dump facing (V15) | `facing_*` headless tests; G S for the view | achievable as stated |
+| 33 | Command on c shows at c+1, spread in a slow span (V16) | G S `command_shows_on_the_next_frame` | achievable as stated |
+| 34 | The Scripting surface runspec runs as written, both cameras | G `documented_video_runspec_runs`, map path replaced | achievable as stated |
+| 35 | From a bundle, sheet without ffmpeg and MP4 with it | G `xtask sdk-check` video step | achievable as stated |
+| 36 | No `capture` build rejects it | `headless_byte_identity`, video case | achievable as stated |
+| 37 | Owner watches the takes | owner, macOS and Windows; executor supplies the runspecs and container takes | manual |
+| 38 | An agent reads a sheet it did not script | executor hands a fresh agent the sheet alone; its answer is recorded here | manual, by the executor |
+| 39 | Wall time, file size, memory, readback and encoding share | reported, not judged; one script for both owner machines, container figures beside them | manual |
+
+## Tasks
+Task 1 is the brief's named first slice, with nothing added. Tasks 1–4 are the first stride and are useful alone. Every worker reviews and fixes its own diff once before it reports.
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| 1 | First slice: a rocket take at factor 1, on a fixture map, through ffmpeg | integrating executor | — | |
+| 2 | Commands: aim from the eye, the teleporter's turn, spawn facing, `select_slot`, the dump's facing; every runspec and fuse moves. Rows 30–32, 33 at factor 1; the stills suite stays green | worker | 1 | |
+| 3 | The take: the `video` vocabulary but `slow`, `from`/`to`, fixed and flying cameras, no-pawn runs, held reflection probes. Rows 1–2, 4–9 at factor 1, 29 but its slow rules, 36 | worker | 2 | |
+| 4 | Outputs: `--ffmpeg` and its probe, path checks, the bounded queue, colour tags, the sheet, two-phase publishing. Rows 3 at factor 1, 23–28 | worker | 3 | |
+| 5 | Between-ticks prototype on particles and one animated fog volume. Pick the method and record its cost | integrating executor | 3 | |
+| 6 | `slow`, and everything that has a pose: entities, clips, movers and doors, rockets and removals, eye, viewmodel, cuts. Rows 1, 6, 11, 12, 14, 17–21, 29's slow rules, 33 | integrating executor; worker for fixtures | 4, 5 | |
+| 7 | Slow motion of light and history: lights, fog, glow, ghosts, fades, pose cache, mirror, streaming. Rows 3–4, 10, 13, 15, 16, 22 | integrating executor; renderer worker | 6 | |
+| 8 | Bundle and docs: `sdk-check` video step, `docs/agent-runs.md`, fixture README. Rows 34, 35 | worker | 7 | |
+| 9 | Evidence for rows 37–39 | integrating executor | 8 | |
+
+Highest-risk points, in order: byte-equal tick frames in task 7, the copied state in task 5, and the moved fuses in task 2, which touch most of the stills suite.
+
+Merge risk: `in-progress/living-sky` and `ready/E16--particle-effects` both reach the presentation step, and `ready/movement--eye-easing` changes the pawn eye that aim and camera read. Main merges in after task 4 and again before the review.

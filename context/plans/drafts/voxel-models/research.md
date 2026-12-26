@@ -1,0 +1,115 @@
+# voxel-models — research
+
+Derivation behind `index.md`. Counts are from a port of the owner's prototype and from simulations, not GPU timings.
+
+## 1. Source facts
+
+| Fact | Where |
+|---|---|
+| A glTF clip drives joints. With no skin, no clip moves the model | `LoadedModel::skinned`; `resource_management.md` §7 |
+| An entity with no animation block draws at rest | `resolve_sample`, `MeshComponent::stateless` |
+| Looping states take a phase per entity | `instance_phase`, `current_state_phase` |
+| The game side reads a model's clips as names and durations, and its bounds | `ModelClipEntry` |
+| One draw group per model, over the instance buffer | `ModelDrawGroup`, `plan_instance_group` |
+| Draw sites that walk a model's ranges | `mesh_pass/record.rs`, `mesh_depth.rs` (`record_skinned_depth`, one draw per caster), `mesh_ghost.rs` (`record_ghost_spans`) |
+| Models take highlights from promoted static lights alone | `rendering_pipeline.md` §9, Specular |
+| The model fragment shader always runs the light path | `skinned_mesh.wgsl` `skinned_shade` |
+| Lit cost on a model: 0.74 ms for a close character at 720p, GTX 1660 Super, of which the probe walk is 0.56 | `rendering_pipeline.md` §9, Cost |
+| A model glow source is one peak per model, from its textures | `model_glow_source` |
+| Payload copy uses a deny list with no `.vox`, `.toml` or `.png` | `dist/payload.rs` `should_exclude` |
+| `prl-build` resolves every `prop_mesh` model as glTF and warns on failure | `prop_mesh_model_handles`, `bake_model_textures_with` |
+| `run` starts one helper, the engine; `bake-model-textures` cooks in process | `run.rs` `RUN_HELPERS`, `model_textures.rs` |
+| Every pickup touch grants a weapon | `TouchEffect::Acquire` |
+| Bake code takes transcendentals from `bake_math` | `development_guide.md` §3.7 |
+
+Surface Depth is a per-pixel march on flat triangles (`resource_management.md` §4.6). It changes no silhouette, so it cannot stand in for a voxel model.
+
+## 2. Technique
+
+Default flame, 20 s at 12 frames a second, 240 frames. Per frame: 98 to 147 voxels, mean 126; 188 to 240 exposed faces, mean 219. About a tenth of the voxels appear or vanish each frame. Thirty flames are about 13,000 triangles; the dev `mutant` is 11,271.
+
+| Technique | Cost for the default flame | Verdict |
+|---|---|---|
+| **Packed faces, corners built in the vertex shader** | 0.42 MB at 8 bytes a face; about 440 triangles | Chosen |
+| An ordinary mesh per frame | 7.99 MB at 32 bytes a vertex; same triangles | Strongest rival: no new shader. Loses on memory, and stores vertex positions |
+| One glTF joint per frame, scaled 0 or 1 in steps | No engine work; every copy submits all 240 frames, about 105,000 triangles | Rejected on cost; it also collapses unused faces, against `ip-check.md` rule 1 |
+| An instanced cube per voxel | Hidden faces drawn; draw ranges per copy | Loses to packed faces on both |
+| Grid march in the pixel shader | 0.16 MB; 5 to 7 grid reads per box pixel, 61 to 65% of which hit nothing; must write depth | First alternative for a very dense object. Needs its own IP check |
+| Ray-box splats | One quad per voxel; must write depth | Pays off in huge scenes of tiny voxels |
+| Slice planes | 7 to 10 samples per pixel; shows gaps at some angles | Rejected on look |
+
+Seams between cubes keep every voxel's hidden faces in view: 181,380 faces in the loop against 52,584, about 3.5 times.
+
+The flame's 8 MB as ordinary meshes is small against the 2 GiB budget. The ratio matters for dense clips: a solid 256-cell cube is 3 MB a frame packed and about 60 MB as ordinary meshes. Packed faces cost a second geometry path in every pass that draws models.
+
+Each combination of model and frame on screen is one draw per pass. Sixteen shared start points cap a looping clip near sixteen. States entered at arbitrary moments can reach the clip's frame count.
+
+## 3. The flame
+
+The owner's prototype (`voxel-fire-v2.jsx`, 2026) evaluates this per cell per rendered frame. `x`, `z` are cells from the centre, `y` cells from the base, `h = y / (height − 1)`, `d = length(x, z)`, `t` seconds. The compiler samples `t` at the clip's frame times.
+
+- **Envelope.** `R = radius × (1 − h)^(1 / taper)`. A cell is empty past `R`; where `R < 0.3`, past 0.8.
+- **Radial share.** `q = min(d / R, 1)`, 0 where `R` is under 0.01.
+- **Lean.** Angle `2π × turns_per_second × t`, offset `cells × (cos, sin) × h²`, added to the noise position.
+- **Noise position.** `(x × 0.5 + lean.x, y × 0.4 − rise × t, z × 0.5 + lean.z) × frequency`.
+- **Density.** `1 − 0.7q − 0.3h + strength × fbm(position)`, three octaves, each `value noise − 0.5`, halving amplitude and doubling frequency from 0.5 and 1.
+- **Flicker.** `0.25 × value noise(2x + flicker × t, 1.5y + 0.7 × flicker × t, 2z)`.
+- **Billow.** `s = sin(2π × per_second × t)`; offset `sign(s) × |s|^sharpness × depth × (0.3 + 0.7h)`.
+- **Filled** where `density + flicker ≥ cutoff + billow`.
+- **Ramp.** `h + (1 − view) × view_shift`, clamped to 0..1, read linearly through `colors`.
+- **View.** `0.75 × |r · v| + 0.25 × (1 − q)`, with `r` the cell's horizontal direction from the axis (view term 1 on the axis) and `v` the horizontal eye direction.
+- **Brightness.** Colour × `0.7 + 1.5 × (density − cutoff)`.
+- **Colour space.** The prototype hands its ramp to the renderer as linear values and tone-maps with ACES. The recipe's hex colours are sRGB with the same digits, so they will not match by number; they are tuned by eye.
+
+Value noise hashes integer lattice points with 32-bit integer arithmetic and smoothstep weights. JavaScript evaluates the hash's products as doubles before truncating, so an integer port cannot match its lattice bit for bit. The acceptance row compares against a port of the shape with one shared hash, and the owner's look read judges the rest.
+
+**From overhead.** The prototype's `v` vanishes straight above. Candidate: with `H` the horizontal length of the full eye direction, use `H² × |r · v̂| + (1 − H²) × (1 − q)` in place of `|r · v|`. It equals the prototype at eye level, has no jump at the pole, and shows a hot centre from above. Every input but the eye is per voxel, so the shader needs the cell, the axis and `q`; `q` can be folded into the stored record.
+
+**Closing the loop.** 20 s holds 14 billows and 3 lean turns, so both close. The noise does not: `rise` and `flicker` move through an endless field. Making the lattice repeat along the direction of travel, with the distance covered in one loop a whole number of repeats at every octave, closes it without changing its character.
+
+**Flashing.** Seen from the front, the flame's brightness swings by more than 10% about 1.35 times a second, some 0.7 flashes a second against a limit of three. A rough measure; the acceptance row runs the real limiter.
+
+## 4. Surface rivals
+
+**A. A recipe per model (proposed).** In `index.md`.
+
+**B. A script function.**
+```ts
+export const torch = defineVoxelModel("wall_torch", {
+  clips: { burn: { fps: 12, parts: [{ vox: "bracket.vox" }, { flame: {}, at: [1, 6, 1] }] } },
+});
+```
+Typed and checked in the editor. But the command line would have to run the mod's scripts to learn what to compile, which is the trap `drafts/sprite-png-retirement` records for script-named sprites, and no map prop could name one without a script.
+
+**C. File names alone.** `torch.vox`, with `torch_burn_12fps.vox` and so on. No new file for the simplest case, but no place for materials, parts or a flame.
+
+**D. An engine-made source format**, voxels typed as text. Exact for an agent, but unreadable past a few cells deep. A PNG of slices carries the same information and opens in any image editor.
+
+Smaller choices inside A:
+
+| Choice | Proposed | Rival |
+|---|---|---|
+| Materials for PNG art | Rows keyed by colour, one rule for both sources | `_e`, `_s` sibling images as textures use: exact per pixel, but silent for `.vox` |
+| Where the compiled file lives | Beside the recipe, as `.prl` beside `.map` | Under `baked/`, addressed by content as `.prm` is: the payload would need the sources to find it |
+| What a script names | The compiled `.voxel` | The recipe, mapped to its output: the payload ships no recipe |
+
+## 5. MagicaVoxel files
+
+From the published format text and `ogt_vox.h`. No real animated export has been opened, which is why a manual row asks for one.
+
+- Up to 256 cells an axis per model, z up. Cell `(x, y, z)` maps to engine `(x, z, −y)`, a rotation, so the file's front (−y) meets a model's front (+z).
+- Animation is per node: a transform's `_f` picks its moment, with a position `_t` and one of the grid rotations `_r`; a shape lists its models by `_f`. Held until the next entry.
+- No clip names or frame rate, so the recipe supplies both.
+- Glow is per palette entry (`MATL`, type `_emit`, with strength and flux). Glass and other see-through types compile as solid and warn.
+- Hidden layers and nodes are left out.
+
+## 6. Lifetime and bounds
+
+| Stage | Large data | Bound |
+|---|---|---|
+| Compile | Source images, dense cells of one frame, packed faces of all | One dense frame at a time; faces up to the file limit |
+| Load | File bytes, then the upload | File limit, checked against the header before allocation |
+| Resident | Packed faces and small tables, one copy per distinct model | Shared model cache, priced in the memory ledger |
+| Frame | Instances and groups | Existing instance budget; no steady-state allocation |
+
+A dense 256-cell cube shows 393,216 faces, 3 MB at 8 bytes. The default flame is 0.42 MB.

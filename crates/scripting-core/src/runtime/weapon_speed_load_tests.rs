@@ -259,11 +259,12 @@ fn lower_and_raise_reject_60001() {
 fn npc_reload_speed_warns_once() {
     const ENTRY: &str = "components.weaponSpeed.reload";
     const WARNING: &str = "descriptor `guard`: `components.weaponSpeed.reload` has no effect";
-    let mut both = player(json!({ "reload": 2 }));
-    both["components"]["behavior"] = npc_behavior();
+    // An enemy's own `movement` block does not make it a player.
+    let mut guard = npc("guard", json!({ "switch": 1.25, "reload": 2 }));
+    guard["components"]["movement"] = json!({ "slopes": { "climbAngle": 40 } });
     let manifest = manifest(vec![
-        both,
-        npc("guard", json!({ "switch": 1.25, "reload": 2 })),
+        player(json!({ "reload": 2 })),
+        guard,
         npc("scout", json!({ "switch": 1.25 })),
     ]);
     for lua in [false, true] {

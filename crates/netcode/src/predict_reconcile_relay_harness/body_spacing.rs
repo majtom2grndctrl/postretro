@@ -104,6 +104,7 @@ fn open_nav() -> NavGraph {
             z1: 128,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         }],
         portals: vec![],
         gates: Vec::new(),
@@ -172,7 +173,7 @@ fn author_reach(registry: &mut EntityRegistry, body: EntityId, reach: f32) {
             .get_component::<PlayerMovementComponent>(body)
             .unwrap()
             .clone();
-        movement.capsule.spacing_radius = Some(reach);
+        movement.spacing_radius = Some(reach);
         registry.set_component(body, movement).unwrap();
     }
 }
@@ -392,6 +393,25 @@ fn walking_into_a_body_that_holds_needs_no_correction() {
         let mut away = press();
         away.movement.wish_dir = Vec2::new(0.0, -1.0);
         Felt::run(&mut h, 60, |_| away.clone()).assert_none(what);
+    }
+}
+
+/// A script reload can change a live NPC's reach under a client that already
+/// sees it. The client keeps the new distance, wider or narrower.
+#[test]
+fn a_client_keeps_a_live_npcs_reloaded_distance() {
+    for (from, to) in [(NPC_RADIUS, LARGE_REACH), (LARGE_REACH, NPC_RADIUS)] {
+        let what = format!("reach {from} reloaded to {to}");
+        let mut h = session(steady_links(), dead_end);
+        let x = CORRIDOR_HALF - NPC_RADIUS - SKIN_DISTANCE;
+        let z = WALL_Z + NPC_RADIUS + SKIN_DISTANCE;
+        let (body, _) = npc(&mut h, x, z);
+        author_reach(&mut h.host_registry, body, from);
+        join_and_settle(&mut h);
+        author_reach(&mut h.host_registry, body, to);
+        Felt::run(&mut h, 240, |_| press()).assert_none(&what);
+        let size = BodySize::npc(NPC_RADIUS).reaching(Some(to));
+        assert_held(&h, body, size, &what);
     }
 }
 

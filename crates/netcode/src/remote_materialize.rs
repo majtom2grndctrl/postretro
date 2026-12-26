@@ -368,7 +368,7 @@ mod tests {
         AirParams, CapsuleParams, FallParams, GroundParams, NavAgentParams,
         PlayerMovementDescriptor, ProjectileBodyVisual, ProjectileDescriptor,
         ProjectileTrailSpinAnimation, ProjectileTrailVisual, ProjectileVisual, ResolutionMode,
-        SpeedParams, WeaponDescriptor,
+        SlopeParams, SpeedParams, WeaponDescriptor,
     };
     use std::collections::HashMap;
 
@@ -400,6 +400,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -427,12 +428,11 @@ mod tests {
         descriptor.mesh.as_mut().unwrap().shadow_only = true;
         descriptor.movement = Some(PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             capsule: CapsuleParams {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -442,7 +442,6 @@ mod tests {
                 },
                 accel: 10.0,
                 step_height: 0.3,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -453,6 +452,7 @@ mod tests {
                 bunny_hop: false,
                 jumps: 0,
                 jump_velocity: 5.5,
+                climb_jump_cap: 5.5,
                 jump_ceiling: 0.0,
             },
             fall: FallParams {
@@ -1038,6 +1038,41 @@ mod tests {
             reg.has_component_kind(unknown_id, ComponentKind::Mesh),
             Ok(false)
         );
+    }
+
+    #[test]
+    fn a_client_predicts_with_the_hosts_slopes_and_climb_jump_cap() {
+        let local = player_mesh_descriptor("co_op_avatar");
+        let mut host = local.movement.clone().unwrap();
+        host.shared.slopes =
+            postretro_foundation::SlopeParams::validated(Some(35.0), None).unwrap();
+        host.air.climb_jump_cap = 1.25;
+        let own = local.movement.as_ref().unwrap();
+        assert_ne!(own.shared.slopes, host.shared.slopes);
+        assert_ne!(own.air.climb_jump_cap, host.air.climb_jump_cap);
+
+        for rebuild in [false, true] {
+            let mut reg = EntityRegistry::new();
+            let id = spawn_transform_only(&mut reg);
+            materialize_armed_local_pawn(
+                &ArmedLocalPawn {
+                    network_id: postretro_net::wire::NetworkId(10),
+                    entity_id: id,
+                    entity_class: Some("pawn:co_op_avatar".to_string()),
+                },
+                std::slice::from_ref(&local),
+                &mut reg,
+                Some(&host),
+                None,
+                rebuild,
+                &Default::default(),
+            );
+            let predicted = reg
+                .get_component::<postretro_foundation::PlayerMovementComponent>(id)
+                .unwrap();
+            assert_eq!(predicted.slopes, host.shared.slopes);
+            assert_eq!(predicted.air.climb_jump_cap, 1.25);
+        }
     }
 
     #[test]

@@ -52,10 +52,11 @@ The closed-vocabulary rule holds throughout: layer keys, state keys, and modifie
 // Proposed design — replaces today's PlayerMovementDescriptor wholesale (pre-stable, no dual-shape support).
 movement: {
   capsule: { radius, halfHeight, eyeHeight },          // unchanged — cross-state
+  slopes?, knockback?, spacingRadius?,                 // unchanged — cross-state, shared with an NPC's `movement` block
   states: {
     ground: {
       speed: { walk, run },                            // crouch speed moved out
-      accel, stepHeight, maxSlope,
+      accel, stepHeight,
       friction?, stopSpeed?,                           // landed after this draft; also run in crouch (movement.md §4 Ground friction), so placement is open
       dash?: { /* sparse override of modifiers.dash */ },
     },
@@ -63,6 +64,7 @@ movement: {
       forwardSteer, accel, maxControlSpeed, bunnyHop,
       terminalVelocity,                                // was top-level fall.terminalVelocity
       jump: { velocity, ceiling, airCount },           // was jumpVelocity / jumpCeiling / jumps
+      climbJumpCap?,                                   // landed after this draft; read by a grounded jump, so placement is open
       dash?: { charges, preserveVertical, /* … */ },
     },
     crouch?: { speed, halfHeight, eyeHeight, transitionRate },

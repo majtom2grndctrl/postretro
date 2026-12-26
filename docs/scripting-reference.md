@@ -212,6 +212,7 @@ levels.
 | `components.mesh` | `MeshDescriptor` (optional) | The entity's model, plus optional socket `attachments`, per-weapon `mounts`, animation states and a [`glow`](#model-glow). Unknown keys fail the load. See [Character weapon mounts](#character-weapon-mounts) and [Player locomotion animation states](#player-locomotion-animation-states). |
 | `components.equipment` | `EquipmentEntry[]` (optional) | An NPC's weighted equipment sets. See [NPC equipment sets](#npc-equipment-sets). |
 | `components.behavior` | `BehaviorGraphDescriptor` (optional) | Authored enemy behavior statechart — hierarchical activities, motion/action verbs, candidate eligibility, and ordered transition guards. It owns acquisition and stand-down policy. See [`components.behavior`](#componentsbehavior). |
+| `components.movement` | `PlayerMovementDescriptor` or `NpcMovementDescriptor` (optional) | Makes the descriptor a player: see [Player ground movement](#player-ground-movement). Beside `behavior` it takes an enemy's fields instead: see [An enemy's `movement` block](#an-enemys-movement-block). |
 | `components.arms` | `{ model, placement? }` (optional) | A player's first-person arms, which hold the weapon by its grips. Requires `movement`. See [First-person arms](#first-person-arms). |
 | `components.weaponSpeed` | `{ switch?, reload? }` (optional) | How fast a player or NPC switches and reloads the weapons it carries. See [`components.weaponSpeed`](#componentsweaponspeed). |
 | `components.lifeStates` | life-state descriptor (optional) | Named profiles and an `initial` state. A player descriptor uses [capability profiles](#player-life-states) and can declare `rejoin`. A brain-bearing NPC descriptor uses [body profiles](#npc-life-states). |
@@ -285,13 +286,141 @@ movement: {
     friction: 8.0, // omit for the default
     stopSpeed: 2.5, // omit for the default
     stepHeight: 0.5,
-    maxSlope: 45.0,
   },
   // ...capsule / air / fall...
 },
 ```
 
 The same keys work in Luau tables.
+
+### Slopes
+
+`components.movement.slopes` sets how steep a slope a character climbs, and what
+happens past that. It works the same for a player and for an enemy, so each class
+and each enemy can have its own. Leave it out for the default, written out here:
+
+```typescript
+movement: {
+  slopes: {
+    climbAngle: 50, // full speed up to here
+    falloff: [
+      { degreesPast: 0, speedScale: 1 },
+      { degreesPast: 19, speedScale: 0 }, // can stand, can't climb
+      { degreesPast: 20, speedScale: -0.1 }, // slips back; any steeper and gravity slides it
+    ],
+  },
+  // ...
+},
+```
+
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `climbAngle` | `50` | Steepest slope climbed at full speed, in degrees from level. Finite and at least `0`. |
+| `falloff` | as above | What happens past `climbAngle`, as a list of points. At least one point. The speed between two points changes in a straight line. |
+| `falloff[].degreesPast` | required | Degrees steeper than `climbAngle`. `0` on the first point, and more than the point before it on every later one. |
+| `falloff[].speedScale` | required | Share of full speed kept uphill there, in `-1..=1`. `1` on the first point. |
+
+- **Only the climb slows.** `speedScale` applies to the uphill part of a walk, run
+  or crouch, and of an enemy's steering. Moving across the slope or down it stays
+  at full speed.
+- **At `0` the character stands but cannot climb.** Below `0` it slips downhill at
+  that share of its walk speed (an enemy's `moveSpeed`), whether or not it tries
+  to climb.
+- **Footing ends at the last point.** Any steeper, a surface is not floor for that
+  character, and gravity slides it down. `climbAngle` plus the last point's
+  `degreesPast` must be `80` or less.
+- **Raising `climbAngle` alone moves the whole falloff.** The default one ends 20°
+  past it, so `60` is the steepest `climbAngle` that needs no `falloff` of its own.
+- **Curbs and stairs never slow anyone.** Only a face taller than the step height
+  does.
+- **A dash or a slide is no way up.** Where a face takes speed from the climb, one
+  gets no higher than a running start would. Knockback and push volumes are not
+  slowed.
+
+For a character that climbs at full speed and then simply loses its footing, give
+`falloff` its first point alone. For one that slows on every slope, set
+`climbAngle: 0` and draw the whole curve.
+
+```lua
+movement = {
+  slopes = {
+    climbAngle = 35,
+    falloff = {
+      { degreesPast = 0, speedScale = 1 },
+      { degreesPast = 10, speedScale = 0 },
+    },
+  },
+  -- ...
+},
+```
+
+### Jumping uphill
+
+A jump keeps the climb the player was making. Two fields of
+`components.movement.air` set how fast it leaves the ground:
+
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `jumpVelocity` | required | Upward speed of a jump, in metres/sec. Finite and at least `0`. A jump on flat ground launches at exactly this. |
+| `climbJumpCap` | `jumpVelocity` | Most upward speed, in metres/sec, that a jump from the ground adds for running uphill. Finite and at least `0`. `0` turns it off. |
+
+A jump from the ground adds the speed the player was rising at, up to
+`climbJumpCap`, so a run up a steep ramp jumps higher than a walk up a gentle one.
+Running downhill takes nothing off. A jump just after leaving an edge and a jump in
+the air add nothing. With the default cap, no jump leaves the ground faster than
+twice `jumpVelocity`.
+
+```typescript
+movement: {
+  air: {
+    jumpVelocity: 6.86,
+    climbJumpCap: 3, // omit for the default, jumpVelocity
+    // ...
+  },
+  // ...
+},
+```
+
+The same keys work in Luau tables.
+
+### An enemy's `movement` block
+
+A descriptor with `components.behavior` is an enemy everywhere, and its
+`components.movement` holds only what it shares with players. `behavior` decides
+what the enemy does; `movement` says how its body moves.
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `slopes` | `SlopesDescriptor` (optional) | See [Slopes](#slopes). |
+| `knockback` | `KnockbackResponse` (optional) | See [Hit and blast knockback](#hit-and-blast-knockback). |
+| `spacingRadius` | `number` (optional) | See [Keeping players out of a model](#keeping-players-out-of-a-model). |
+
+```typescript
+defineEntity({
+  canonicalName: "brute",
+  components: {
+    behavior: bruteGraph,
+    movement: { slopes: { climbAngle: 35 }, knockback: { scale: 0.5 }, spacingRadius: 0.8 },
+    // ...
+  },
+});
+```
+
+An enemy also plans its routes by its own `slopes`. It never routes over ground
+where its `speedScale` is `0` or less, up or down, and it weighs a slow climb by the
+time it takes, so a heavy enemy goes round where a light one goes straight up. One
+that starts on such ground, or is knocked there, may walk down off it. How steep the
+ground is comes from the map: see
+[Slopes in enemy routes](level_design.md#slopes-in-enemy-routes).
+
+A script reload gives live enemies the edited block on the next tick, as it does
+live players. An entry the reload drops, or the whole block, goes back to its
+default. An enemy's `moveSpeed` lives in `behavior`, and an edit to it waits for
+the enemy's next spawn.
+
+The block is optional, and so is every field in it. Any other key fails load: a
+player's `capsule` or `ground` has no place on an enemy, whose capsule comes from
+the level's navigation mesh and whose speed is `behavior.moveSpeed`.
 
 ### Player locomotion animation states
 
@@ -905,7 +1034,7 @@ A pool's multiplier for a typed hit is its matrix entry × its own `resist`.
 Nothing else scales it: a layer's `resist` never touches health.
 
 **Expression parameters** read the global store, the entity's own `@state.*`,
-and — on the player's descriptor (one with `movement`) — that player's
+and — on the player's descriptor (one with `movement` and no `behavior`) — that player's
 per-owner values: `capacity: read(progression.shieldCapacity).plus(50)`. A
 per-owner read on any other descriptor fails load, as does a read of an engine
 `player.*` slot or of any layer. The host evaluates expressions at spawn, at
@@ -2395,8 +2524,8 @@ An arm never stretches. If a hand stops short of its grip, move the arms toward
 the weapon with `placement`, or bring the grip closer. Watch the whole `draw` and
 `reload`, where the grip travels furthest.
 
-`arms` belongs on a player, a descriptor with `movement`; anywhere else it fails
-load. The [asset contract](character-animation.md#weapon-viewmodels-and-arms)
+`arms` belongs on a player, a descriptor with `movement` and no `behavior`;
+anywhere else it fails load. The [asset contract](character-animation.md#weapon-viewmodels-and-arms)
 lists what each model must carry. What the assets lack warns once per level:
 
 | Warning | What happens |
@@ -2671,8 +2800,8 @@ If `weapon.knockback` is also authored,
 a projectile entity contact receives both the direct push and radial push. Splash
 still replaces direct health damage, so the struck entity takes splash damage once.
 
-Players declare their response under `components.movement.knockback`; enemies
-use `components.behavior.knockback`. Every response field is optional:
+Players and enemies alike declare their response under
+`components.movement.knockback`. Every response field is optional:
 
 | Response field | Default | Meaning |
 |----------------|---------|---------|
@@ -3425,10 +3554,11 @@ Attach a `behavior` block to an entity descriptor to give it an enemy brain. The
 block is a **hierarchical behavior statechart**. Every graph uses one envelope:
 `{ initial, activities, transitions }`. The root adds graph-wide policy listed
 in [The block](#the-block): `moveSpeed`, `attacks`, `candidateFilter`,
-`retaliation`, `patrol`, `engagementRadius`, and `spacingRadius`. A nested graph layer uses the
-envelope alone. The engine owns target selection, steering, combat spacing,
-damage, animation switching, and determinism. The graph owns its activities and
-guarded routes.
+`retaliation`, `patrol`, and `engagementRadius`. A nested graph layer uses the
+envelope alone. How the enemy's body moves is authored beside it, in
+[`components.movement`](#an-enemys-movement-block). The engine owns target
+selection, steering, combat spacing, damage, animation switching, and
+determinism. The graph owns its activities and guarded routes.
 
 `activities` is a name → activity map. A leaf supplies an animation and may use
 `motion` or `action` sugar. A composite supplies `layers`, which run alongside
@@ -3553,7 +3683,6 @@ defineEntity({
 | `patrol` | `{ points, mode }` (optional) | Anchor-relative XZ route for `motion: "patrol"`. Required when an activity uses `"patrol"`. |
 | `attacks` | `Attack[]` (optional) | Attack handles from `defineAttack`. Omitted, the behavior has the attacks its actions, marks and rows reference; present, the list is exhaustive: a row to an unlisted attack is dropped with a log, and an action or mark naming one fails load. Each attack's declaration is either inline contact stats or a weapon reference. |
 | `engagementRadius` | `number` (optional) | Graph-wide combat-slot radius for non-attack activities. |
-| `spacingRadius` | `number` (optional) | How far the enemy's head and chest reach from its centre, in metres. Finite and `> 0`. Omitted, the navigation agent's radius applies. See [Keeping players out of a model](#keeping-players-out-of-a-model). |
 | `moveSpeed` | `number` | Locomotion speed in metres/sec for behavior graph movement, seeding the navigation agent. Finite and `> 0`. |
 | `tacticalRange` | `number` (optional) | Metres, default `100`; finite and `> 0`. An engaged enemy whose target is farther than this (horizontal distance) routes toward it under `chaseTarget`, `strafe` and `reposition` instead of claiming a combat slot, and claims slots again once the target is 10 m inside. A value below the archetype's largest attack standoff plus 10 m is raised to that, with a warning at load and on each reload. |
 | `awareness` | `{ fillMs?, drainMs? }` (optional) | How fast the enemy notices each candidate when it has no target. Awareness fills over `fillMs` (default `1000`) while it sees a candidate that passes its candidacy, drains over `drainMs` (default `2000`) otherwise, and full awareness targets that candidate. Each finite and `≥ 0`; `0` acts as one check. Checked at the enemy's decide rate, about every 67 ms in view, so shorter differences are not distinguishable. See [Noticing and tick rates](#noticing-and-tick-rates). |
@@ -3564,7 +3693,8 @@ defineEntity({
 Players and living enemies keep a short distance from each other, and so do
 teammates, so a player's camera never ends up inside a model. How much room a
 character needs depends on its own size, so each one can say so with
-`spacingRadius`: how far its head and chest reach from its centre, in metres.
+`movement.spacingRadius`: how far its head and chest reach from its centre, in
+metres, finite and above `0`.
 
 The distance runs centre to centre on the ground: `0.3` m past that reach, and
 never so close that the two capsules overlap. Without `spacingRadius` the reach
@@ -3576,11 +3706,13 @@ because the camera is almost touching it.
 
 ```ts
 // An enemy whose face runs 0.8 m ahead of its centre.
-behavior: { spacingRadius: 0.8, /* ... */ }
+behavior: bruteGraph,
+movement: { spacingRadius: 0.8 }
 
 // A player model that leans into its run.
 movement: {
-  capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5, spacingRadius: 0.45 },
+  capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5 },
+  spacingRadius: 0.45,
   // ...
 }
 ```
@@ -3602,8 +3734,7 @@ little too much is better than too little.
   reload changes it.
 - **It changes nothing else.** Hitboxes, wall collision, navigation and the
   space between enemies stay as they are. A value below the capsule's radius has
-  no effect. A live enemy keeps the value it spawned
-  with; a live player takes a new one when the script reloads.
+  no effect.
 
 ### `candidate.*` inputs
 
@@ -3736,7 +3867,7 @@ an action or no action. A nested offense graph has its own active activity path.
 
 | `motion` | At runtime |
 |----------|-----------|
-| `"chaseTarget"` | Steer toward the target's assigned combat slot. With no target this degrades to a stand-down (there is nothing to move relative to). |
+| `"chaseTarget"` | Steer toward the target's assigned combat slot, one the enemy can reach by its own [`slopes`](#an-enemys-movement-block) and stand on without slipping. With no target this degrades to a stand-down (there is nothing to move relative to). |
 | `"moveToAnchor"` | Steer toward this brain's spawn-time home anchor, then stand when it arrives. The anchor is host-only brain state; placing the entity authors its home. |
 | `"moveToLastKnown"` | Steer toward the remembered last-known target position, then stand when it arrives. With no remembered position, clear the destination. |
 | `"patrol"` | Steer through the graph-wide anchor-relative route, advancing its persistent cursor in `"loop"` or `"pingPong"` order. |
@@ -3969,7 +4100,7 @@ exception is `brain.targetDistance`, which keeps its `1e9` sentinel.
 | `brain.targetDied` | `@brain.targetDied` | `boolean` | Whether the selected target's death sweep latch has fired; `false` with no target or no health component. Meaningful only when `hasTarget` is true. |
 | `brain.distanceFromAnchor` | `@brain.distanceFromAnchor` | `number` | XZ distance in metres from this brain's spawn-time home anchor. Always meaningful, including with no selected target. Use it for an authored leash or retreat; it is not an engine leash field. |
 | `brain.targetHostile` | `@brain.targetHostile` | `boolean` | Whether the selected target is hostile; `false` with no target. Use this durable authored fact to stand down a retained target that turns friendly. |
-| `brain.targetReachable` | `@brain.targetReachable` | `boolean` | Cached verdict from the gated, ground-aware route query (`nav::find_path_from`) for the selected target; `false` with no target or on maps without a navmesh. It reports the pathfinder's current ability, not ground-truth reachability: freestanding-wall wraparounds have a known false-negative limitation. It reads door state: `false` while a door docked at a waypoint cuts the only route, `true` again once the door leaves. See [Doors and `targetReachable`](#doors-and-targetreachable). |
+| `brain.targetReachable` | `@brain.targetReachable` | `boolean` | Cached verdict from the gated, ground-aware route query (`nav::find_path_from`) for the selected target; `false` with no target or on maps without a navmesh. The route is by this enemy's own [`slopes`](#an-enemys-movement-block), so two enemies can read different answers for one target. It answers for walking the navmesh, so it says nothing of a shot, a jump or a fall that would reach the target. It reads door state: `false` while a door docked at a waypoint cuts the only route, `true` again once the door leaves. See [Doors and `targetReachable`](#doors-and-targetreachable). |
 | `brain.attacksFiredInActivity` | `@brain.attacksFiredInActivity` | `number` | Successful action fires since the activity whose rows are being evaluated was entered. Scope-relative. A fire becomes visible to guards on the next tick. |
 | `brain.attacksHeldInActivity` | `@brain.attacksHeldInActivity` | `number` | Attacks held since the activity whose rows are being evaluated was entered, for either of two reasons: something blocks the gun's near path, or, at any distance and for a contact strike too, the sightline crosses a surface that passes sight and stops shots, such as glass. It counts a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Scope-relative; visible to guards on the next tick. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is [not aiming](#when-an-enemy-is-not-aiming), and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only. |
 | `brain.timeSinceDamageMs` | `@brain.timeSinceDamageMs` | `number` | Milliseconds since this enemy last took damage. A never-hit brain reads the `1e9` no-memory sentinel; a landed hit resets it to `0`, then later AI ticks age it back to that sentinel. |
@@ -4265,13 +4396,15 @@ and the hit lands at its moment only within `maxRange`:
 - On takeoff the leap picks a **landing spot**: `standoffDistance` short of
   where the target stands, on the line between them. It does not re-aim
   after that. A target that moves off the spot is missed at the moment, and
-  the leap still ends. A spot over a drop, off the walkable floor, moves to
-  the nearest walkable ground on that line, toward the target first. If the
-  line has none, the leap warns once and stands.
+  the leap still ends. A spot over a drop, off the walkable floor, or on a
+  slope this enemy would not route over, moves to the nearest ground on that
+  line that it would, toward the target first. If the line has none, the leap
+  warns once and stands.
 - It flies there to **land at the moment** (`at`, by default `hit`). Each
   tick it sets its speed from the path left and the time left, so a near and
   a far leap both land on time, and a tick lost to a corner is made up. It
-  follows the level's walkable route to the spot.
+  follows a route to the spot by the enemy's own
+  [`slopes`](#an-enemys-movement-block). With no such route it stands.
 - `release.speed` is its **top speed**, times `moveSpeed`. Omitted, it is
   the nearest enclosing activity's `speed`, else 1×. A spot too far to
   reach by the moment at that speed is not reached, and the strike misses.
@@ -4864,7 +4997,8 @@ name the two built-in factions: `@postretro.player` (`playerFaction`), which
 every player pawn carries, and `@postretro.default-enemy`
 (`defaultEnemyFaction`), which a brain without `components.faction` joins. An
 NPC archetype may join the player faction; it is still an NPC. A player descriptor, one with
-`components.movement`, cannot declare `components.faction`. Decay always eases a changed live
+`components.movement` and no `components.behavior`, cannot declare
+`components.faction`. Decay always eases a changed live
 pair toward its immutable authored or compatibility baseline: a row's `decay`
 overrides `factionSentimentDecay`, and an omitted global and row both mean `0`.
 
@@ -5161,10 +5295,8 @@ runtime.select(
 ```
 
 `targetReachable` is available for authored routing, but the shipped reference
-enemy intentionally does not show a `waiting`/barrier-hold state yet. Its result
-inherits the pathfinder's freestanding-wall wraparound false-negative until the
-pursuit repair lands; do not treat it as a ground-truth visibility or geometry
-oracle.
+enemy intentionally does not show a `waiting`/barrier-hold state yet. It
+answers for walking the navmesh; do not treat it as a visibility test.
 
 ### Doors and `targetReachable`
 

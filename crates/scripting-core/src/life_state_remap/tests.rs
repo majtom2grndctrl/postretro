@@ -31,14 +31,14 @@ fn base_descriptor(name: &str) -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: Some(PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             capsule: CapsuleParams {
                 radius: 0.35,
                 half_height: 0.9,
                 eye_height: 1.1,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -48,7 +48,6 @@ fn base_descriptor(name: &str) -> EntityTypeDescriptor {
                 },
                 accel: 12.0,
                 step_height: 0.35,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -59,6 +58,7 @@ fn base_descriptor(name: &str) -> EntityTypeDescriptor {
                 bunny_hop: true,
                 jumps: 1,
                 jump_velocity: 5.0,
+                climb_jump_cap: 5.0,
                 jump_ceiling: 2.0,
             },
             fall: FallParams {
@@ -410,7 +410,7 @@ fn life_state_host_remap_runs_when_movement_refresh_keeps_old_or_skips_missing_s
         ctx.data_registry
             .borrow_mut()
             .replace_entity_types(vec![restrictive_descriptor()]);
-        let pawn = descriptor_owned_pawn(&ctx);
+        let pawn = pawn(&ctx);
         let before = read(&ctx, pawn);
         let old = if no_previous_snapshot {
             Vec::new()
@@ -419,8 +419,8 @@ fn life_state_host_remap_runs_when_movement_refresh_keeps_old_or_skips_missing_s
         };
         let names = ctx.data_registry.borrow().life_state_names.clone();
         let mut replacement = descriptor("player", Some(&["alive", "down"]));
-        // The pawn's centre is y=2: this new capsule would embed it and must
-        // KeepOld, while the independent committed profile still takes effect.
+        // Movement the descriptor does not own is kept, while the independent
+        // committed profile still takes effect.
         replacement.movement.as_mut().unwrap().capsule.half_height = 4.0;
         let next = vec![replacement, descriptor("other", Some(&["aaa"]))];
         let plan = plan_descriptor_refresh(&old, &next, &ctx.registry.borrow());

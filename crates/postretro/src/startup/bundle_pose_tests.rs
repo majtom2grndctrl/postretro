@@ -125,7 +125,6 @@ fn crouched_motion() -> LandmarkRelative {
             radius: 0.4,
             half_height: 0.3,
             eye_height: 0.15,
-            spacing_radius: None,
         }),
         ..motion()
     }

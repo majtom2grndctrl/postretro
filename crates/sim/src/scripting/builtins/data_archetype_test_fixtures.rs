@@ -86,6 +86,7 @@ pub fn mesh_descriptor(classname: &str, animated: bool) -> EntityTypeDescriptor 
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         weapon_speed: None,
@@ -116,7 +117,6 @@ pub fn mesh_descriptor(classname: &str, animated: bool) -> EntityTypeDescriptor 
 fn sample_behavior_graph() -> BehaviorGraphDescriptor {
     BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "idle".to_string(),

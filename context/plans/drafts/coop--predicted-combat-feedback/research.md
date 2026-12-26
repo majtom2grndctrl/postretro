@@ -25,7 +25,7 @@ The interpolation delay is the larger of the time-sync delay (`rtt/2 + clamp(50 
 - `apply_hit_knockback` routes to `AgentComponent::add_knockback` when the target has no player movement. `agent_steering::tick` decays it (`movement::knockback::decay`) and resolves it with `collide_and_slide`.
 - Enemies replicate `Transform` and `MeshAnimationState` only. `TransformSample.intrinsic_velocity` is filled from player movement state only.
 - Display copies carry no Agent, Brain or Health. They do carry `HitVolumeComponent`.
-- Response tuning: `EntityTypeDescriptor.behavior.knockback`, copied to `AgentComponent.knockback` at spawn. The client resolves descriptors locally through `remote_entity_class`. Neither the tuning payload nor the mod digest carries them.
+- Response tuning: `EntityTypeDescriptor.npc_movement.shared.knockback`, copied to `AgentComponent.knockback` at spawn and on a script reload. The client resolves descriptors locally through `remote_entity_class`. Neither the tuning payload nor the mod digest carries them.
 
 ## Damage numbers today
 - `apply_damage_with_context` → `ImpactDispatch` (amount after zone multiplier, health before/after, max, target, source, optional point) → `ImpactPolicyRuntime::evaluate_dispatch` → `apply_presentation_spawn`. The value comes from an authored expression. The anchor is the dispatch point, or the target transform for splash.

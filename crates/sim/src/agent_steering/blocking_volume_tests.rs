@@ -101,6 +101,7 @@ fn routes_round_the_perch() -> NavGraph {
         z1: cells(z1),
         floor_y_min: 0.0,
         floor_y_max: 0.25,
+        slope_deg: 0.0,
     };
     let portal = |region_a, region_b, z: f32, x0: f32, x1: f32| NavPortal {
         region_a,

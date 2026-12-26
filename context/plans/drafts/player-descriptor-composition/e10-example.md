@@ -28,7 +28,6 @@ const player = defineEntity({
           speed: { walk: 7.0, run: 11.0 },
           accel: 8.0,
           stepHeight: 0.5,
-          maxSlope: 45.0,
           // Dash is a child of ground: presence enables it here.
           // Ground dashes keep less momentum — a designed, readable burst.
           dash: { momentumRetention: 0.4 },

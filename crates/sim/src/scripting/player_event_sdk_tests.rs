@@ -526,7 +526,6 @@ export function setupLevel() {
         },
         move_speed: 0.0,
         ai: Default::default(),
-        knockback: Default::default(),
         candidate_filter: None,
         retaliation: None,
         patrol: None,

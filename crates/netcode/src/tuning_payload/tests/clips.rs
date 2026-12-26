@@ -20,6 +20,7 @@ fn descriptor(name: &str) -> EntityTypeDescriptor {
         light: None,
         emitter: None,
         movement: None,
+        npc_movement: None,
         weapon: None,
         weapon_speed: None,
         touchable: None,

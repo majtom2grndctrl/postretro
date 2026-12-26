@@ -5,6 +5,7 @@ use glam::{Vec2, Vec3};
 
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::movement::dispatch::{stand_up_resize, stand_up_transition};
+use crate::movement::grade::Slope;
 use crate::movement::substrate::{
     JumpEdges, ResizeAnchor, air_jump_ready, anchored_standup_clearance_probe, pm_accelerate,
     wish_dir_from_input,
@@ -13,7 +14,7 @@ use crate::movement::{MovementEvents, MovementInput, Transition};
 use postretro_foundation::PlayerMovementComponent;
 
 use super::dash::try_enter_dash;
-use super::ground_locomotion;
+use super::{ground_locomotion, grounded_launch};
 
 /// The `Crouching` state's per-tick velocity intent. Locomotion mirrors
 /// `Normal` (gravity, jump/air-jump, ground/air acceleration, friction, the
@@ -52,6 +53,7 @@ pub(crate) fn crouching_intent(
     component: &mut PlayerMovementComponent,
     input: &MovementInput,
     jump_edges: JumpEdges,
+    slope: Option<Slope>,
     gravity: f32,
     dt: f32,
     collision: &CombinedCollisionWorld<'_>,
@@ -88,7 +90,7 @@ pub(crate) fn crouching_intent(
     // here we only launch the arc and record that a jump fired this tick.
     let mut jumped_this_tick = false;
     if jump_edges.grounded {
-        component.velocity.y = component.air.jump_velocity;
+        component.velocity.y = grounded_launch(component, slope);
         component.set_grounded(false);
         component.jump_spent = true;
         events.jumped = true;
@@ -108,7 +110,8 @@ pub(crate) fn crouching_intent(
     let ground_speed = component.ground_params.speed.crouch * component.life_speed_scale;
     let input_dir_3d = wish_dir_from_input(input.wish_dir, input.facing_yaw);
     if component.is_grounded() {
-        ground_locomotion(component, input_dir_3d, ground_speed, control, dt);
+        let grade = slope.and_then(|slope| slope.grade);
+        ground_locomotion(component, grade, input_dir_3d, ground_speed, control, dt);
     } else if input_dir_3d.length_squared() > 0.0 {
         let wish_dir_3d = if input.wish_dir.y.abs() > 1e-3 {
             let facing_dir = Vec3::new(-input.facing_yaw.sin(), 0.0, -input.facing_yaw.cos());

@@ -4,9 +4,9 @@
 - A graded coupled pair: the nearest `FANOUT_K` cells by portal-path distance, with aperture. A cell around a corner is coupled; a far cell in plain view may not be. The penalty reads proximity, not sight.
 
 ## Seams (by symbol)
-- `bake_navmesh_with_movers` and `erode` (`crates/level-compiler/src/navmesh_bake.rs`): erosion drops its boundary cells, which also count drops and the grid edge, so rays must tell a wall from a ledge. Wall normals need the triangle list or a bake ray.
+- `bake_navmesh_with_movers` (`crates/level-compiler/src/navmesh_bake.rs`) and `erode` (`navmesh_bake/erosion.rs`): erosion drops its boundary cells, which also count drops and the grid edge, so rays must tell a wall from a ledge. Wall normals need the triangle list or a bake ray.
 - The bake BVH from `bvh_build::build_bvh` is in scope before the NavMesh stage but not passed in. Bake rays go through `ray_traversal::BoundedRay`.
-- `NavMeshSection` (`crates/level-format/src/navmesh.rs`): accepts versions 2 and 3 today; sorted, deduplicated tables.
+- `NavMeshSection` (`crates/level-format/src/navmesh.rs`): writes version 4 and accepts 2 to 4 today; sorted, deduplicated tables.
 - `score_candidate` and the slot batch (`crates/sim/src/combat_positioning/scoring.rs`): `has_tactically_direct_target_path` is the direct-path filter cover skips; the LOS test uses the enemy's current eye offset.
 - `perception::enemy_eye` (hitbox top, else 0.9 × nav agent height) and `HealthComponent.hitbox`: the stance seams. `perceive_target` runs before `select_transition_path` (`crates/ai/src/compute.rs`).
 - `astar_corridor` (`crates/sim/src/nav/path.rs`): the cost sites a hook touches.
@@ -17,7 +17,7 @@
 - Navmesh bake: `bake_navmesh_with_movers` holds static triangles, `WalkGrid` (walkable floor heights per column, post-erosion), regions and portals. `erode` drops its `boundary` list; cells within about the agent radius of a wall are removed. Walls add nothing to the grid; a wall normal needs triangles or a bake ray.
 - Obstruction height is partly recoverable from the grid: a crate's flat top reads as a neighbour floor above step height (half cover); a wall to the ceiling reads as an empty column (full). A sloped top or one failing the clearance filter also reads as empty, so a ray settles it.
 - Bake cost: NavMesh stage 0.06–2.39 s; lightmap 860 s on the same map. Roughly 5k candidates × 16 directions × 4 rays is about 320k BVH rays. The stage is sequential and byte-deterministic.
-- Cache: `"navmesh"` stage, `NAVMESH_STAGE_VERSION = 5`, does not fold `TRACER_EPOCH`. Cover folds into this key with the tracer epoch and the cover entities; a tracer bump rebakes regions too, at most about 2.4 s.
+- Cache: `"navmesh"` stage, `NAVMESH_STAGE_VERSION = 8`, does not fold `TRACER_EPOCH`. Cover folds into this key with the tracer epoch and the cover entities; a tracer bump rebakes regions too, at most about 2.4 s.
 - Movers are absent from static geometry and the BVH. `collision::line_of_sight` is static only.
 - Runtime: `perceive_target` casts one static ray per enemy per tick, eye to eye, symmetric. LOS measures about 0% of AI cost. `sim_ai` is 5.8 ms at 64 agents against a 1.0 ms target; the cost is registry walks and `NavGraph::region_at`.
 - `perception::enemy_eye` derives from the hitbox top or `EYE_FACTOR` × agent height; `AgentComponent.height` and `HealthComponent.hitbox` are fixed at attach. Hit zones (`HitZoneStore`) re-sample the posed animation per ray.

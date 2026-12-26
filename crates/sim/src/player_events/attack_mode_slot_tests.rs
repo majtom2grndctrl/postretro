@@ -35,6 +35,7 @@ fn weapon(name: &str, modes: &[&str]) -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: Some(weapon.validate().unwrap()),
         weapon_speed: None,

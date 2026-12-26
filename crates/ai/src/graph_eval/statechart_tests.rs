@@ -121,7 +121,6 @@ fn nested_fixture(outer_escape: bool) -> BehaviorGraphDescriptor {
     ]);
     BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "engage".to_string(),
@@ -464,7 +463,6 @@ fn flat_graph(
 ) -> BehaviorGraphDescriptor {
     BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: activities[0].to_string(),

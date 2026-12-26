@@ -6,10 +6,11 @@ use super::behavior::{normalize_behavior_selectors, validate_behavior_raw_fields
 use super::equipment::equipment_from_lua;
 use super::glow::glow_from_lua;
 use super::mesh_mounts::{mounts_from_lua, reject_unknown_mesh_keys, string_map_from_lua};
+use super::strict_block::raw_value_from_lua;
 use postretro_entities::data_descriptors::mesh_owner_label;
 
 /// Mirror of [`entity_descriptor_from_js`] for Luau tables. Shape:
-/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, weaponSpeed?: WeaponSpeedDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, equipment?: EquipmentEntry[], arms?: ArmsDescriptor, light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
+/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor | NpcMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, weaponSpeed?: WeaponSpeedDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, equipment?: EquipmentEntry[], arms?: ArmsDescriptor, light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
 ///
 /// `canonicalName` is optional; absence means the descriptor has no direct
 /// map-placement form (see `EntityTypeDescriptor`).
@@ -50,6 +51,7 @@ pub fn entity_descriptor_from_lua(
     let mut light = None;
     let mut emitter = None;
     let mut movement = None;
+    let mut npc_movement = None;
     let mut life_states = None;
     let mut weapon = None;
     let mut weapon_speed = None;
@@ -107,7 +109,11 @@ pub fn entity_descriptor_from_lua(
             }
             if components_table.contains_key("movement").map_err(lua_err)? {
                 let raw: LuaValue = components_table.get("movement").map_err(lua_err)?;
-                if !matches!(raw, LuaValue::Nil) {
+                if has_behavior_lua(&components_table)? {
+                    npc_movement = raw_value_from_lua(raw, NPC_MOVEMENT_DEPTH)?
+                        .map(npc_movement_from_value)
+                        .transpose()?;
+                } else if !matches!(raw, LuaValue::Nil) {
                     let m_table = match raw {
                         LuaValue::Table(t) => t,
                         other => {
@@ -191,9 +197,9 @@ pub fn entity_descriptor_from_lua(
                         validate_behavior_raw_fields_lua(behavior_table)?;
                     }
                     let mut json = conv::lua_to_json(raw).map_err(lua_err)?;
+                    reject_moved_behavior_entries(&mut json)?;
                     normalize_behavior_selectors(&mut json)?;
                     lower_behavior(&mut json, canonical_name.as_deref())?;
-                    validate_optional_knockback_object(&json, "components.behavior.knockback")?;
                     let descriptor: BehaviorGraphDescriptor = serde_json::from_value(json)
                         .map_err(|e| DescriptorError::InvalidShape {
                             reason: format!("`components.behavior` invalid: {e}"),
@@ -272,6 +278,7 @@ pub fn entity_descriptor_from_lua(
         inventory,
         light,
         emitter,
+        npc_movement,
         movement,
         life_states,
         weapon,
@@ -347,11 +354,18 @@ pub fn entity_faction_name_from_lua(value: LuaValue) -> Result<Option<String>, D
         });
     }
     let movement: LuaValue = components.get("movement").map_err(lua_err)?;
-    if !matches!(movement, LuaValue::Nil) {
+    if !matches!(movement, LuaValue::Nil) && !has_behavior_lua(&components)? {
         let canonical_name: Option<String> = table.get("canonicalName").unwrap_or_default();
         return Err(player_descriptor_faction_error(canonical_name.as_deref()));
     }
     Ok(Some(name))
+}
+
+/// Whether `components` authors `behavior`, which makes the descriptor an NPC
+/// and its `movement` an NPC's.
+fn has_behavior_lua(components: &Table) -> Result<bool, DescriptorError> {
+    let behavior: LuaValue = components.get("behavior").map_err(lua_err)?;
+    Ok(!matches!(behavior, LuaValue::Nil))
 }
 
 /// Reject a supplied unsupported VM value (function, userdata, thread) for an

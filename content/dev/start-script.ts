@@ -61,6 +61,7 @@ import { limitatorEntity } from "./scripts/limitator";
 import { armCannonEntity, cannonBruteEntity } from "./scripts/arm-cannon";
 import { cannonChampionEntity, closetChampionEntity, poise } from "./scripts/cannon-champion";
 import { shadowHunterEntity } from "./scripts/shadow-hunter";
+import { climberPlayerEntity, slopeBruteEntity } from "./scripts/slope-course";
 import {
   RIFLE_TOLERANCE,
   RIFLE_TROOPERS_FACTION,
@@ -480,6 +481,10 @@ export default defineMod({
     closetChampionEntity,
     // Fast melee skirmisher: `"classname" "shadow_hunter"`.
     shadowHunterEntity,
+    // DEV FIXTURE: a player class and an enemy with their own `slopes`
+    // (scripts/slope-course.ts), placed in maps/slope-course.map.
+    climberPlayerEntity,
+    slopeBruteEntity,
     // Rifle squads: `"classname" "rifle_trooper"` / `"rifle_warrior"`.
     rifleTrooperEntity,
     rifleWarriorEntity,

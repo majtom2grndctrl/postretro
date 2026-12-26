@@ -81,10 +81,10 @@ M.stanceSurfaceEntity = defineEntity({
       defaultState = "idle",
       locomotion = { speedScale = true },
     },
+    movement = { spacingRadius = 0.8 },
     behavior = {
       initial = "idle",
       moveSpeed = 3,
-      spacingRadius = 0.8,
       candidateFilter = candidate.died["not"](candidate.died),
       activities = {
         idle = { animation = "idle", motion = "hold" },

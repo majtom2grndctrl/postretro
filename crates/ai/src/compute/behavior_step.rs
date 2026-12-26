@@ -4,6 +4,7 @@
 // See: context/lib/entity_model.md §7c · context/lib/scripting.md §11
 
 use glam::Vec3;
+use postretro_entities::components::agent::AgentComponent;
 use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::{EntityId, EntityRegistry};
 use postretro_foundation::{ActionVerb, MotionVerb};
@@ -17,7 +18,7 @@ use crate::graph_eval::{
     ResolvedMotion, action_for_path, offered_action, resolved_motion, select_transitions,
 };
 use crate::leap;
-use crate::nav::NavGraph;
+use crate::nav::{self, NavGraph};
 use crate::steering::position_goal_steering;
 use crate::targeting::TargetPawn;
 
@@ -245,8 +246,12 @@ pub(super) fn evaluate(
             (steering, _) => steering,
         };
         // A leap travels to the spot it fixed on entry, never re-aiming.
-        let (steering, off_mesh) =
-            leap::steer(brain, resolved, target, position, steering, nav_graph);
+        let slopes = registry
+            .get_component::<AgentComponent>(id)
+            .map_or(nav::default_slopes(), |agent| agent.slopes.as_ref());
+        let (steering, off_mesh) = leap::steer(
+            brain, resolved, target, position, steering, nav_graph, slopes,
+        );
         leap_spot_off_mesh = off_mesh;
         // A flinch plants the enemy until it ends, whatever its motion: a
         // flinching charge stops where it was hit.

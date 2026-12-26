@@ -205,6 +205,14 @@ pub(crate) fn open_listed_or_empty(
     open_listed(value.empty_list_as_block(), path, kind, allowed)
 }
 
+/// `value` at `path` as a number whose range is not checked yet.
+pub(crate) fn unchecked_number(value: RawValue, path: &str) -> Result<f32, DescriptorError> {
+    match value {
+        RawValue::Number(value) => Ok(value as f32),
+        _ => Err(invalid(format!("`{path}` must be a number"))),
+    }
+}
+
 /// One block's own fields, after its shape, inheritance and key set passed.
 pub(crate) struct Fields {
     path: String,
@@ -255,6 +263,19 @@ impl Fields {
             Some((RawValue::Number(value), path)) => range.check(&path, value).map(Some),
             Some((_, path)) => Err(invalid(format!("`{path}` must be a number"))),
         }
+    }
+
+    /// A number the caller range-checks with the descriptor it belongs to.
+    pub fn unchecked(&mut self, key: &str) -> Result<Option<f32>, DescriptorError> {
+        match self.take(key) {
+            None => Ok(None),
+            Some((value, path)) => unchecked_number(value, &path).map(Some),
+        }
+    }
+
+    pub fn required_unchecked(&mut self, key: &str) -> Result<f32, DescriptorError> {
+        self.unchecked(key)?
+            .ok_or_else(|| invalid(format!("`{}` is required", self.path_of(key))))
     }
 
     pub fn required(&mut self, key: &str, range: Range) -> Result<f32, DescriptorError> {

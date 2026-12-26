@@ -493,6 +493,18 @@ fn clips_refusals_name_descriptor_and_key_path() {
             &format!("{{ {weapon}, arms: {{ model: 'a.gltf' }} }}"),
             &format!("{{ {lua_weapon}, arms = {{ model = 'a.gltf' }} }}"),
         ),
-        "`components.arms` belongs on a player, a descriptor with `movement`",
+        "`components.arms` belongs on a player, a descriptor with `movement` and no `behavior`",
+    );
+    // An NPC may carry a `movement` block of its own.
+    let npc = r#"behavior: { initial: "idle", activities: { idle: { animation: "idle", motion: "hold" } }, transitions: {}, moveSpeed: 3 }, movement: { spacingRadius: 0.8 }, arms: { model: "a.gltf" }"#;
+    assert_rejects(
+        "arms on an NPC with a movement block",
+        "grunt",
+        entity_pair(
+            "grunt",
+            &format!("{{ {npc} }}"),
+            &format!("{{ {} }}", to_lua(npc)),
+        ),
+        "`components.arms` belongs on a player, a descriptor with `movement` and no `behavior`",
     );
 }

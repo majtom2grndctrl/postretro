@@ -353,7 +353,7 @@ fn a_size_change_reaches_the_client() {
     let standing = session.read(pawn).as_slice()[0].body;
     let mut crouched = component();
     crouched.capsule.half_height *= 0.5;
-    crouched.capsule.spacing_radius = Some(0.75);
+    crouched.spacing_radius = Some(0.75);
     session.host.set_component(mate, crouched).unwrap();
     session.send(12);
     let low = session.read(pawn).as_slice()[0].body;

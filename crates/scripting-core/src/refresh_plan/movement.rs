@@ -1,6 +1,8 @@
 //! Player-movement refresh builder for hot reload, carrying live posture.
 //! See: context/lib/entity_model.md §7b · context/lib/movement.md §4 (Swim, Vault)
 
+use postretro_foundation::CapsuleParams;
+
 use super::*;
 
 pub(super) fn plan_movement_replace(
@@ -15,29 +17,6 @@ pub(super) fn plan_movement_replace(
     let live = registry
         .get_component::<PlayerMovementComponent>(entity)
         .map_err(|err| format!("live movement component unavailable: {err}"))?;
-
-    // Capsule-vs-pawn-transform compatibility: the pawn `Transform.position` is
-    // the capsule center, so the capsule's lowest point sits at
-    // `position.y - (half_height + radius)` (the eye/camera attaches above it
-    // at `eye_height`; see entity_model.md §7b). A refreshed capsule tall enough
-    // to drop that lowest point below the world-origin floor plane (y=0) would
-    // embed the pawn's feet in the ground at its current standing position. The
-    // movement tick cannot keep Rust the sole executor of a pawn spawned inside
-    // geometry, so reject the refresh and keep the previous live component.
-    // This is a runtime-state test against the live transform, not a static
-    // field check — parse-time validation already bounds the capsule dimensions
-    // themselves (see movement_descriptor_from_js / _from_lua).
-    let position = registry
-        .get_component::<Transform>(entity)
-        .map_err(|err| format!("live pawn transform unavailable: {err}"))?
-        .position;
-    let capsule_lower_extent = descriptor.capsule.half_height + descriptor.capsule.radius;
-    if position.y - capsule_lower_extent < 0.0 {
-        return Err(format!(
-            "refreshed capsule lower extent ({capsule_lower_extent}) exceeds pawn height above the floor ({}); capsule would embed the pawn in the ground",
-            position.y
-        ));
-    }
 
     let mut refreshed = PlayerMovementComponent::from_descriptor(descriptor);
     // Preserve live physics integration, including the external-impulse and
@@ -101,6 +80,25 @@ pub(super) fn plan_movement_replace(
     );
     refreshed.leave_swim_without_swim_block();
     Ok(ComponentValue::PlayerMovement(Box::new(refreshed)))
+}
+
+/// How far a movement refresh raises a pawn's centre so it rests on its floor as
+/// before: the capsule hangs from the centre, so one that grows or shrinks about
+/// it would otherwise sink into the floor or leave it. Any floor, at any height
+/// and slope: a capsule touches a slope beside its lowest point, so a wider one
+/// needs more room over a steep face than over a level one. Headroom goes
+/// unchecked, as a reload has no collision world.
+pub(super) fn feet_kept_rise(live: &PlayerMovementComponent, refreshed: &ComponentValue) -> f32 {
+    let ComponentValue::PlayerMovement(refreshed) = refreshed else {
+        return 0.0;
+    };
+    let floor_up = live
+        .last_floor_normal
+        .map(|normal| normal.y)
+        .filter(|&up| up > 0.0 && live.ground.is_grounded())
+        .unwrap_or(1.0);
+    let reach = |capsule: &CapsuleParams| capsule.half_height + capsule.radius / floor_up;
+    reach(&refreshed.capsule) - reach(&live.capsule)
 }
 
 /// Keep a crouched pawn's live capsule across a movement refresh. The rebuilt

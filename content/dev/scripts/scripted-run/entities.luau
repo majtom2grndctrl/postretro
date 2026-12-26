@@ -19,7 +19,7 @@ end
 
 local MOVEMENT = {
   capsule = { radius = 0.2, halfHeight = 0.8, eyeHeight = 0.5 },
-  ground = { speed = { walk = 3.0, run = 3.0, crouch = 1.0 }, accel = 30.0, stepHeight = 0.3, maxSlope = 45.0 },
+  ground = { speed = { walk = 3.0, run = 3.0, crouch = 1.0 }, accel = 30.0, stepHeight = 0.3 },
   air = { forwardSteer = 0.5, accel = 10, maxControlSpeed = 2, bunnyHop = true, jumps = 0, jumpVelocity = 5, jumpCeiling = 0.0 },
   fall = { terminalVelocity = 40.0 },
 }
@@ -49,7 +49,7 @@ local runner = Postretro.defineEntity({
   components = {
     movement = {
       capsule = MOVEMENT.capsule,
-      ground = { speed = { walk = 50.0, run = 50.0, crouch = 1.0 }, accel = 600.0, stepHeight = 0.3, maxSlope = 45.0 },
+      ground = { speed = { walk = 50.0, run = 50.0, crouch = 1.0 }, accel = 600.0, stepHeight = 0.3 },
       air = MOVEMENT.air,
       fall = MOVEMENT.fall,
     },

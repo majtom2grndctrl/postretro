@@ -18,7 +18,7 @@ M.player = Postretro.defineEntity({
   components = {
     movement = {
       capsule = { radius = 0.2, halfHeight = 0.8, eyeHeight = 0.5 },
-      ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 15.0, stepHeight = 0.5, maxSlope = 45.0 },
+      ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 15.0, stepHeight = 0.5 },
       air = { forwardSteer = 0.5, accel = 10, maxControlSpeed = 2, bunnyHop = true, jumps = 0, jumpVelocity = 6.86, jumpCeiling = 0.0 },
       fall = { terminalVelocity = 40.0 },
     },

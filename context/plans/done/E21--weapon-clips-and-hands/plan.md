@@ -15,7 +15,7 @@ Plan approved (owner, 2026-12-25), with both calls settled.
 ## Corrections
 
 **Versions and wire**
-- `WIRE_VERSION` 48 and `SNAPSHOT_VERSION` 30 → 51 and 32; this work takes 52 and 33. The tuning epoch is 22 and stays. All are re-checked against `main` before landing.
+- `WIRE_VERSION` 48 and `SNAPSHOT_VERSION` 30 → 51 and 32; this work takes 52 and 33. This work leaves the tuning epoch alone. All are re-checked against `main` before landing.
 - `PendingLower` and `RaiseGate` hold what the host knows of a remote switch → they hold client ticks only, and the gate drops the declared raise. Planning around it by recording the host ticks and both durations beside them.
 - "In the unit of the snapshot's server tick" → the host seat's presented tick is one lower than the stamp of the state it shows. Planning around it by one named conversion that the record, the mount queue and the shot queue share.
 - The equipment queue in `enemy_presentation.rs` is what pawns need → it drops an older due change and an equal one. Pawns get an ordered queue with a short history, for P28 and P26.
@@ -119,7 +119,7 @@ Rows are numbered in the brief's order. "Harness" is the co-op harness in `host_
 | 43 Client's own mirror body | harness: `a_clients_own_body_follows_the_record` | achievable as stated | pass |
 | 44 `emits` runs on one machine under its own rule | `a_clip_mark_runs_presentation_steps_only`, `a_clip_mark_ignores_audience`; harness for host and client | achievable as stated | pass |
 | 45 A `wait` outlives the action (P31) | `a_clip_marks_wait_outlives_the_action_and_dies_with_the_level` | achievable as stated | pass |
-| 46 Codec and versions | `weapon_action_and_rate_scale_round_trip`, `an_action_off_a_pawn_is_refused`, `a_scale_out_of_range_is_held` | achievable as stated | pass; wire 52, snapshot 33, tuning epoch 22 |
+| 46 Codec and versions | `weapon_action_and_rate_scale_round_trip`, `an_action_off_a_pawn_is_refused`, `a_scale_out_of_range_is_held` | achievable as stated | pass; wire 52, snapshot 33, tuning epoch as `main` has it, 23 |
 | 47 Skinned viewmodel is posed | `a_skinned_viewmodel_plans_its_clip_pose` | achievable as stated | pass |
 | 48 Handovers (P15) | `each_clip_replaces_only_its_own_stand_in`, `a_vault_lowers_a_fully_authored_weapon` | achievable as stated | pass |
 | 49 View-feel scale and reduced motion | `clips_ignore_view_feel_scale` | achievable as stated | pass; `clips_present_alike_at_every_view_feel_setting` |

@@ -6,11 +6,11 @@ use postretro_collision::EnvironmentView;
 use postretro_foundation::GroundRef;
 use postretro_level_format::blocking_volumes::{BlockedBodies, BlockingVolumeRecord};
 
-use super::{AgentCapsule, collide_and_slide_in_parts};
+use super::{AgentCapsule, AgentMotion, collide_and_slide_in_parts};
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::test_volumes::volume_box;
 use crate::collision::{
-    CollisionCapsule, CollisionWorld, MovingBody, OVERLAP_TOLERANCE, SKIN_DISTANCE,
+    COS_WALKABLE, CollisionCapsule, CollisionWorld, MovingBody, OVERLAP_TOLERANCE, SKIN_DISTANCE,
 };
 
 const DT: f32 = 1.0 / 60.0;
@@ -19,6 +19,7 @@ const CAPSULE: AgentCapsule = AgentCapsule {
     radius: 0.35,
     half_height: 0.55,
     step_height: 0.4,
+    cos_footing: COS_WALKABLE,
 };
 const HALF: f32 = 5.0;
 const THICK: f32 = 0.05;
@@ -92,13 +93,16 @@ fn drive(world: &CollisionWorld, moved: Moved, heading: Vec2) -> f32 {
                 _ => {}
             }
         }
+        let motion = AgentMotion {
+            thrown: knockback,
+            ..AgentMotion::steered(desired)
+        };
         let result = collide_and_slide_in_parts(
             &collision,
             &CAPSULE,
             position,
             ground,
-            desired + knockback,
-            Vec3::ZERO,
+            &motion,
             vertical,
             &mut knockback,
             ENV,

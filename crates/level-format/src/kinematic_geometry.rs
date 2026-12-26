@@ -40,7 +40,9 @@ pub struct KinematicMoverRecord {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
     /// One entry per face, in the order of the triangle fans in `indices`; see
-    /// [`face_index_ranges`].
+    /// [`face_index_ranges`]. Nothing checks that the two counts agree. Readers
+    /// draw triangles past the last face opaque and stop every query at them,
+    /// and skip a face past the last triangle.
     pub face_meta: Vec<KinematicFaceMeta>,
     pub spin_axis: [f32; 3],
     pub spin_speed_deg_s: f32,

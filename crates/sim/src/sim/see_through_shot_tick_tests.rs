@@ -343,6 +343,61 @@ fn projectile_whose_muzzle_is_through_glass_stops_at_the_glass() {
     }
 }
 
+#[test]
+fn projectile_whose_muzzle_is_inside_a_cutout_gate_launches_and_flies_from_there() {
+    let muzzle = Vec3::new(0.5, 0.0, -0.8);
+    // A gate whose slab holds the muzzle, its near face 0.75 m ahead.
+    let gated = |surface| {
+        let mut rig = walled(&SurfacedLevel::default());
+        rig.dress_door(surface);
+        rig.close_door_at(muzzle.z);
+        rig
+    };
+    for radius in [0.0, 0.1] {
+        for (surface, from_muzzle, stops_at) in [
+            (fence(), true, WALL),
+            (glass(), false, 0.75),
+            (TextureSurface::Opaque, false, 0.75),
+        ] {
+            let what = format!("{surface:?}, radius {radius}");
+            let rig = gated(surface);
+            let (origin, direction) = resolve_projectile_launch_pose(
+                None,
+                Vec3::ZERO,
+                Vec3::NEG_Z,
+                &WeaponPlacementDescriptor::default(),
+                Some(muzzle),
+                radius,
+                &rig.world(),
+                &EntityRegistry::new(),
+                &HitZoneStore::new(),
+                ShotAllegiance::unattributed(),
+                0.0,
+                20.0,
+            );
+            let launch = if from_muzzle { muzzle } else { Vec3::ZERO };
+            assert!(origin.distance(launch) < EPS, "{what}: from {origin}");
+            rig.rocket(origin, direction, radius, None);
+            let contacts: Vec<_> = (0..FLIGHT_STEPS).flat_map(|_| rig.step()).collect();
+            let [contact] = contacts.as_slice() else {
+                panic!("{what}: one contact: {contacts:?}");
+            };
+            assert!(
+                (contact.z - (radius - stops_at)).abs() < EPS,
+                "{what}: {contact}"
+            );
+        }
+    }
+    // The same point inside an opaque gate is struck where it is.
+    let rig = gated(TextureSurface::Opaque);
+    rig.rocket(muzzle, Vec3::NEG_Z, 0.0, None);
+    let contacts = rig.step();
+    let [contact] = contacts.as_slice() else {
+        panic!("one contact: {contacts:?}");
+    };
+    assert!(contact.distance(muzzle) < EPS, "{contact}");
+}
+
 /// Fly one client-predicted rocket; the impact points it declares.
 fn predicted_impacts(rig: &Rig) -> Vec<Vec3> {
     predict_rocket(rig);

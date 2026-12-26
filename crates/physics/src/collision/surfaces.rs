@@ -141,6 +141,7 @@ impl TrianglePasses {
     }
 
     /// Whether every side of the brush `triangle` bounds stops shots.
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn brush_stops_shots(&self, triangle: u32) -> bool {
         self.bits_of(triangle as usize) & BRUSH_PASSES_SHOTS == 0
     }

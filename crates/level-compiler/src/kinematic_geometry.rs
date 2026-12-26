@@ -160,11 +160,8 @@ fn sealed_portal_ids_for_mover(
     surface_classes: &SurfaceClasses,
     portals: &[Portal],
 ) -> Vec<u32> {
-    let brushes: Vec<&BrushVolume> = mover
-        .brush_volumes
-        .iter()
-        .zip(surface_classes.see_through_brushes(&mover.brush_volumes))
-        .filter_map(|(brush, see_through)| (!see_through).then_some(brush))
+    let brushes: Vec<&BrushVolume> = surface_classes
+        .opaque_brushes(&mover.brush_volumes)
         .collect();
     let Some(mover_brush_bounds) = mover_brush_bounds(&brushes) else {
         return Vec::new();

@@ -122,6 +122,17 @@ impl SurfaceClasses {
             .collect()
     }
 
+    /// The brushes of `brushes` that are not see-through, in order.
+    pub(crate) fn opaque_brushes<'a>(
+        &self,
+        brushes: &'a [BrushVolume],
+    ) -> impl Iterator<Item = &'a BrushVolume> {
+        brushes
+            .iter()
+            .zip(self.see_through_brushes(brushes))
+            .filter_map(|(brush, see_through)| (!see_through).then_some(brush))
+    }
+
     /// `movers` as light meets them: every mover, in order, without its
     /// see-through brushes. Whatever treats a mover as an occluder or a seal
     /// reads this list, and one mover may hold no brush in it. Borrowed when
@@ -130,19 +141,14 @@ impl SurfaceClasses {
         &self,
         movers: &'a [MapKinematicMover],
     ) -> Cow<'a, [MapKinematicMover]> {
-        let see_through: Vec<Vec<bool>> = movers
-            .iter()
-            .map(|mover| self.see_through_brushes(&mover.brush_volumes))
-            .collect();
-        if !see_through.iter().flatten().any(|&flag| flag) {
+        if movers.iter().all(|mover| {
+            self.opaque_brushes(&mover.brush_volumes).count() == mover.brush_volumes.len()
+        }) {
             return Cow::Borrowed(movers);
         }
         let mut blocking = movers.to_vec();
-        for (mover, see_through) in blocking.iter_mut().zip(see_through) {
-            let mut flags = see_through.into_iter();
-            mover
-                .brush_volumes
-                .retain(|_| !flags.next().unwrap_or(false));
+        for (kept, mover) in blocking.iter_mut().zip(movers) {
+            kept.brush_volumes = self.opaque_brushes(&mover.brush_volumes).cloned().collect();
         }
         Cow::Owned(blocking)
     }

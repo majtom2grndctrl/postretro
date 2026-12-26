@@ -36,7 +36,7 @@ const DOC_FACTS: &[(&str, &[&str])] = &[
             "Seals no doorway, hides no room and blocks no light,",
             "Movement stops at every class",
             "an opaque frame around a glass or cutout panel works",
-            "A projectile passes a gate only where it meets cutout faces.",
+            "A projectile passes a gate only where it meets faces that pass shots.",
             "A closed opaque door stops an enemy's movement, its line of sight and its shots.",
             "Close an opaque door and the light that spilled through the doorway fades out",
             "light no longer leaks through a closed opaque door",

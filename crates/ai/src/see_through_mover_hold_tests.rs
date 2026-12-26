@@ -109,6 +109,52 @@ fn a_shut_glass_door_holds_the_attack_counting_once_until_it_opens() {
 }
 
 #[test]
+fn a_contact_strike_across_a_shut_glass_door_follows_the_shot_rule() {
+    for (label, action) in [
+        ("no clip moment", act("aim", Some(untimed(JAB)))),
+        ("clip-timed", act("strike", Some(timed(JAB, "kick")))),
+    ] {
+        let graph = clip_graph(
+            "jab",
+            vec![("jab", action)],
+            vec![],
+            vec![(JAB, contact_attack(0.0))],
+        );
+        for (surface, lands, holds) in [
+            (glass(), false, 1),
+            (shot_through_glass(), true, 0),
+            (fence(), true, 0),
+            (TextureSurface::Opaque, false, 0),
+        ] {
+            let door = Doorway::new(NEAR, surface);
+            let mut scene = scene_at(single_rifle(), IN_REACH);
+            let pawn = scene.pawn;
+            let enemy = spawn_gunner(&mut scene, 0, &graph, "jab");
+            let mut strikes = 0;
+            for _ in 0..20 {
+                let result = door.tick(&mut scene, false);
+                strikes += result
+                    .events
+                    .iter()
+                    .filter(|event| event.address.as_deref() == Some(ENEMY_ATTACK_EVENT))
+                    .count();
+            }
+            let expected = if lands { 100.0 - JAB_DAMAGE } else { 100.0 };
+            assert_eq!(
+                (
+                    player_hp(&scene.reg, pawn),
+                    strikes,
+                    held(&scene, enemy, 0),
+                    fired(&scene, enemy, 0),
+                ),
+                (expected, usize::from(lands), holds, u32::from(lands)),
+                "{label}, {surface:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_row_reads_the_target_visible_and_the_hold_past_a_shut_glass_door() {
     for (label, surface, expected) in [("glass", glass(), "settle"), ("fence", fence(), "peek")] {
         let door = Doorway::new(FAR, surface);

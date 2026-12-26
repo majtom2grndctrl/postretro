@@ -119,7 +119,8 @@ Generates the `see-through-playtest` dev map, `see-through-floors` with the same
 scenes of those four in `content/dev/maps/test-fixtures/`. Standard library
 only, no randomness. Its test reads the maps back and checks that opaque brushes seal them, nothing overlaps and the walk
 is walkable. Run with `python3 tools/gen_see_through_maps.py`; its tests run with
-`python3 -m unittest discover -s tools/tests -p test_gen_see_through_maps.py`.
+`python3 -m unittest discover -s tools/tests -p test_gen_see_through_maps.py`. The brush and entity helpers are in
+`see_through_brushes.py` and the movers' walk in `see_through_movers.py`.
 
 ### `measure_see_through.py`
 

@@ -8,9 +8,11 @@ someone holding the previous version's bundle takes.
 ### Upgrading
 
 1. **Rebuild every level,** even one you rebuilt for an earlier preview of this
-   release. The engine refuses a level built by an earlier `prl-build`, naming
-   the section that is missing or out of date and asking for a rebuild.
-   `bin/postretro dist` rebuilds every level it ships.
+   release. The engine refuses a level built by 0.4.0 or before, and a level with
+   movers built by an earlier preview, naming the section that is missing or out
+   of date and asking for a rebuild. It may load another preview's level without
+   complaint, so rebuild that one too. `bin/postretro dist` rebuilds every level
+   it ships.
 2. **Check which textures now have holes.** The alpha of a world texture's
    diffuse was ignored before. Now one texel with alpha 127 or less makes every
    world or mover brush wearing that texture see-through: it closes no room,

@@ -770,7 +770,9 @@ A mover brush that wears a cutout or glass texture on any side is see-through, a
 
 **Each brush of a mover is judged alone.** So an opaque frame around a glass or cutout panel works: build the frame from brushes of its own, opaque on every side. They stop shots, sight and light, and the panel follows its own class. A door seals its doorway only where its opaque brushes alone cover it.
 
-**A projectile passes a gate only where it meets cutout faces.** An opaque-textured side stops shots even on a see-through brush, so a wide projectile that touches a gate's opaque trim stops there.
+**A mover's brushes hide none of each other's faces,** unlike [world brushes](#fences-grates-and-glass): where they touch or overlap, their faces still draw. So build a door's pane as one brush, and keep no two faces that point the same way on top of each other in one plane.
+
+**A projectile passes a gate only where it meets faces that pass shots.** An opaque-textured side stops shots even on a see-through brush, so a wide projectile that touches a gate's opaque trim stops there.
 
 ### Blocked event and sound
 
@@ -1624,7 +1626,7 @@ Far off, where several texels share a pixel, such a hole is drawn shut in one ev
 - Glass that breaks, bends the view or tints light.
 - See-through models and fluids: a class covers world and mover brushes only.
 - Holes in TrenchBroom's view, or in the pictures `postretro map render` draws.
-- A spawn point or teleport destination wholly inside a see-through brush. Inside one thicker than the body, the engine treats the body as standing in the open.
+- A spawn point or teleport destination wholly inside a see-through world brush. Inside one thicker than the body, the engine treats the body as standing in the open.
 
 ### Model Materials
 
@@ -1749,7 +1751,7 @@ Then the compiler undoes each cut whose two sides see each other almost everywhe
 
 So portals end up across sealed doorways, where a wall hides most of one side from the other, and on grid lines through open space wider than a square.
 
-**Hang a door flush.** A closed door hides the room behind it only when it meets or overlaps its frame, the floor and the other leaf on every side. Through any gap you can see the room, so the engine draws it, however thin the gap. When a mover fills its doorway but for a gap of up to about 4 units with a clear view straight through, the compiler warns and names each gap. It checks the mover where it stands at its first waypoint, the only place a closed door hides anything. It gives no warning when any gap is wider, which it reads as meant to be open, or when you can see through the mover itself, such as a portcullis. Nor does it warn about a mover wearing a see-through texture, or one that meets a see-through brush: see [Fences, Grates and Glass](#fences-grates-and-glass).
+**Hang a door flush.** A closed opaque door hides the room behind it only when it meets or overlaps its frame, the floor and the other leaf on every side. Through any gap you can see the room, so the engine draws it, however thin the gap. When a mover fills its doorway but for a gap of up to about 4 units with a clear view straight through, the compiler warns and names each gap. It checks the mover where it stands at its first waypoint, the only place a closed door hides anything. It gives no warning when any gap is wider, which it reads as meant to be open, or when you can see through the mover itself, such as a portcullis. Nor does it warn about a mover wearing a see-through texture, or one that meets a see-through brush: see [Fences, Grates and Glass](#fences-grates-and-glass).
 
 ---
 

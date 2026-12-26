@@ -253,6 +253,7 @@ impl MoverCollider {
     }
 
     /// Whether every side of the brush `triangle` bounds stops shots.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn brush_stops_shots(&self, triangle: u32) -> bool {
         self.passes.brush_stops_shots(triangle)
     }

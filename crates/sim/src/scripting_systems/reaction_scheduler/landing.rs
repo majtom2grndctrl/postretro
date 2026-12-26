@@ -156,7 +156,7 @@ impl ReactionScheduler {
                 )),
                 every_machine => every_machine.clone(),
             };
-            (origin, class != TailClass::OwnState, None)
+            (origin, !class.is_this_machines_own(), None)
         };
         let _anchor = self.begin_anchor(landing.due);
         let _scope = script_ctx.landing.enter(host_capture, client_landing);

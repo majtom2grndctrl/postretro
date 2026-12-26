@@ -146,13 +146,14 @@ def rifle():
         "magazine": ("receiver", (0, .532, .218)),
         "slide": ("receiver", (-.07, .34, .25)),
         "grip_r": ("receiver", (.049, .005, .141)),
-        "grip_l": ("magazine", (-.061, .567, .087)),
+        "grip_l": ("magazine", (-.061, .53, .08)),
         "muzzle": ("receiver", (0, 1.006, .35)),
     }
     bpy.data.objects.remove(bpy.data.objects["muzzle"], do_unlink=True)
     sockets = {
         "grip_r": ((0, 1, .15), (1, 0, 0)),
-        "grip_l": ((0, 1, -.32), (-1, 0, 0)),
+        # Along the forearm mid-reload, so the wrist stays straight.
+        "grip_l": ((.22, .68, .69), (-.96, .03, .28)),
         "muzzle": ((0, 1, 0), (0, 0, 1)),
     }
     rig = rig_mesh(mesh, bones, sockets)
@@ -212,6 +213,11 @@ def rifle():
         (61, 0, .045, -.125, 0, 0, 0), (66, *rest), (90, *rest),
     ])
     export(RIFLE, "view", sockets)
+
+
+# Each left thumb bone's direction in the bind pose's axes: up the back face of
+# the rifle's magazine, then over its far edge. Retune with the rifle's grip_l.
+THUMB_L = ((-0.04, 0.99, -0.13), (-0.66, 0.75, -0.06), (-0.82, 0.27, -0.51))
 
 
 def arms():
@@ -281,8 +287,14 @@ def arms():
         rest = Vector((sign, 0, 0))
         arm_q = rest.rotation_difference(joint - shoulder)
         fore_q = rest.rotation_difference(target - joint)
-        hand_q = Euler((math.radians(-20 if sign < 0 else 8), 0, 0)).to_quaternion()
-        hand_q @= Quaternion((0, 0, 1), sign * math.pi / 2) @ Quaternion((1, 0, 0), math.pi / 2)
+        if sign < 0:
+            # Turned as grip_l is mid-reload, so the hand leaves and returns level.
+            x = -Vector((.7, .57, .43)).normalized()
+            y = Vector((-.32, -.29, .9)).cross(x).normalized()
+            hand_q = Matrix((x, y, x.cross(y))).transposed().to_quaternion()
+        else:
+            hand_q = Euler((math.radians(8), 0, 0)).to_quaternion()
+            hand_q @= Quaternion((0, 0, 1), math.pi / 2) @ Quaternion((1, 0, 0), math.pi / 2)
         for frame in (0, FPS):
             key(rig, upper, frame, arm_q)
             key(rig, lower, frame, arm_q.inverted() @ fore_q)
@@ -290,12 +302,18 @@ def arms():
             for finger, angles in {
                 "Index": (16, 28, 18) if sign > 0 else (39, 56, 30),
                 "Middle": (41, 61, 32), "Ring": (44, 63, 34), "Pinky": (49, 65, 36),
-                "Thumb": (14, 24, 20),
+                "Thumb": (-24, -9, 4),
             }.items():
+                turned = Quaternion()
                 for i, angle in enumerate(angles, 1):
                     q = Quaternion((0, sign, 0), math.radians(angle))
                     if finger == "Thumb" and sign > 0:
-                        q = Quaternion((0, 0, 1), math.radians((-24, -9, 4)[i - 1]))
+                        q = Quaternion((0, 0, 1), math.radians(angle))
+                    elif finger == "Thumb":
+                        joint, tip = (bones[hand + finger + str(n)][1] for n in (i, i + 1))
+                        aim = (tip - joint).rotation_difference(Vector(THUMB_L[i - 1]))
+                        q = turned.inverted() @ aim
+                        turned = aim
                     key(rig, hand + finger + str(i), frame, q)
     export(EXO, "arms", sockets)
 

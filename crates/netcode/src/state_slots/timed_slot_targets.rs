@@ -12,6 +12,7 @@ use ramp::Ramp;
 use received::ReceivedProgressStream;
 
 pub(crate) const SLOPE_TOLERANCE: f64 = 0.08;
+/// How far past its newest sample a display runs on before it holds.
 pub(crate) const HOLD_CAP_TICKS: f64 = 16.0;
 pub(crate) const TOP_SLEW_RATE: f64 = 1.25;
 const TICKS_PER_SECOND: f64 = 60.0;
@@ -21,6 +22,7 @@ pub(crate) const NAMES: [&str; 4] = [
     "player.heat",
     "player.cell",
 ];
+const RELOAD_ACTIVE: &str = "player.reloadActive";
 
 #[derive(Default)]
 pub(super) struct TimedSlotTargets {
@@ -29,9 +31,20 @@ pub(super) struct TimedSlotTargets {
     /// The received-assist stream, outside `NAMES`: its slope is known in
     /// advance, so it never waits for agreeing samples as a `Ramp` does.
     received: ReceivedProgressStream,
+    /// What the own pawn's action record says of its reload, once it says anything.
+    reload: Option<Option<f32>>,
 }
 
 impl TimedSlotTargets {
+    /// The samples' timeline, in the host's tick counter.
+    pub(super) fn clock(&self) -> Option<f64> {
+        self.timeline
+    }
+
+    pub(super) fn show_reload(&mut self, reload: Option<Option<f32>>) {
+        self.reload = reload;
+    }
+
     pub(super) fn accept(
         &mut self,
         tick: u32,
@@ -112,6 +125,18 @@ impl TimedSlotTargets {
                 && let Some(value) = values.get_mut(name)
             {
                 *value = SlotValue::Number(target);
+            }
+        }
+        if let Some(reload) = self.reload {
+            // The raw flag falls with the news, which can be ahead of this clock.
+            let shown = [
+                (NAMES[0], SlotValue::Number(reload.unwrap_or(0.0))),
+                (RELOAD_ACTIVE, SlotValue::Boolean(reload.is_some())),
+            ];
+            for (name, target) in shown {
+                if let Some(value) = values.get_mut(name) {
+                    *value = target;
+                }
             }
         }
         self.received.apply(values);

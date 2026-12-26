@@ -10,6 +10,8 @@ pub(crate) fn eval_curve(curve: &[f32], t: f32) -> f32 {
     postretro_sim::scripting_systems::eval_curve(curve, t)
 }
 
+#[path = "scripting/frame_systems/action_layer.rs"]
+mod action_layer;
 #[path = "scripting/frame_systems/attachments.rs"]
 pub(crate) mod attachments;
 #[path = "scripting/frame_systems/billboard_ghost_render.rs"]
@@ -43,3 +45,8 @@ pub(crate) mod presentation_bindings;
 #[cfg(test)]
 #[path = "scripting/frame_systems/presentation_capture_tests.rs"]
 mod presentation_capture_tests;
+
+#[path = "scripting/frame_systems/viewmodel_arms.rs"]
+pub(crate) mod viewmodel_arms;
+#[path = "scripting/frame_systems/viewmodel_render.rs"]
+pub(crate) mod viewmodel_render;

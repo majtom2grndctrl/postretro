@@ -80,6 +80,7 @@ fn rifle_type(switch_ms: u32) -> EntityTypeDescriptor {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 

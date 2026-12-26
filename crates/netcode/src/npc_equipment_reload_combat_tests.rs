@@ -463,6 +463,7 @@ fn npc_equipment_staged_missing_hand_waits_until_later_wield_then_swaps_on_start
                 vec![postretro_model::clip_events::ClipEvent {
                     name: "swap".into(),
                     time: 0.8,
+                    end: None,
                 }]
             } else {
                 Vec::new()

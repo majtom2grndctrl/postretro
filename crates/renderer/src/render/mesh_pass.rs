@@ -68,10 +68,11 @@ mod tests;
 
 use crate::render::GpuBuffer;
 use postretro_model::BonePaletteEntry;
-use postretro_model::anim::LocalTrs;
 
 pub(super) use models::{LevelModels, ModelAnimationData, ModelEntry, UploadedModel};
-use pose::{PaletteCache, SnapshotStore};
+use pose::PaletteCache;
+#[cfg(feature = "test-seams")]
+pub use pose::sample_palette_for_test;
 
 /// Byte size of one `BonePaletteEntry` (mat4x4<f32> = 64 B).
 const BONE_PALETTE_ENTRY_SIZE: usize = std::mem::size_of::<BonePaletteEntry>();
@@ -177,25 +178,11 @@ pub struct MeshPass {
     // The uploaded models, their pose envelopes and clips are level
     // resources: each [`LevelModels`] lives in its level set, and every draw
     // resolves its handle through the active set's.
-    /// Per-entity `"smooth"`-interrupt snapshot store, keyed by entity seed. A
-    /// GPU-free CPU map (the `model_bounds` precedent): a capture instruction
-    /// installs an entry, and end-of-frame retention keeps it only while the
-    /// current plan has an active matching snapshot fade for that entity. Level
-    /// load clears the store. The frozen pose is the blend source a `"smooth"`
-    /// fade resumes from with no discontinuity.
-    snapshot_store: SnapshotStore,
-
     /// Per-entity palette cache for animation time-slicing, keyed by
-    /// entity seed — the `model_bounds`/`SnapshotStore` GPU-free precedent. On a
+    /// entity seed — the `model_bounds` GPU-free precedent. On a
     /// resample frame the freshly sampled run refreshes the cache; on a skipped
     /// frame the cached run is re-uploaded with no sampling; a cache miss forces a
     /// resample. Per-frame eviction bounds it by the planned-instance count, and
     /// [`MeshPass::clear_for_level_load`] empties it at level load.
     palette_cache: PaletteCache,
-
-    /// Reusable per-joint local-TRS scratch for snapshot CAPTURE (kept off the
-    /// hot path; capture is a one-time event, not steady-state). Separate from
-    /// the renderer's palette scratch so a capture does not clobber an in-flight
-    /// pose sample.
-    capture_scratch: Vec<LocalTrs>,
 }

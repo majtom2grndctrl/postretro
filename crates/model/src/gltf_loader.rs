@@ -20,6 +20,7 @@ use super::gltf_extras::{
     JointPoseMetadata, LegNameFamily, read_clip_library_path, read_joint_zone, read_model_tags,
     read_mount_axes, read_pose_masks, read_socket_name,
 };
+use super::hand_ik::resolve_hand_ik;
 use super::mesh::{SkinnedMesh, SkinnedVertex};
 use super::model_material::{ModelMaterial, resolve_model_material, zero_material_key};
 pub use super::mount::MountAxes;
@@ -64,6 +65,10 @@ pub struct PoseMaskSet {
     pub aim_spine: JointMask,
     pub upper_body: JointMask,
     pub lower_body: JointMask,
+    /// The bones of each arm, left then right.
+    pub arms: [JointMask; 2],
+    /// Each hand, left then right.
+    pub hands: [JointMask; 2],
 }
 
 /// A named attachment point authored on a model node.
@@ -89,6 +94,9 @@ pub struct LoadedModel {
     /// sweep. Static/no-skin models use one identity joint so rigid vertices
     /// bound to joint 0 always have a palette entry.
     pub skeleton: Skeleton,
+    /// Whether the file binds the mesh to a skin. Without one no clip moves it, and
+    /// `skeleton` is the stand-in joint.
+    pub skinned: bool,
     /// Animation clips in the mesh's joint order: the glTF document's, in authored
     /// order, then those bound from its clip library, in library order. All clips
     /// load; addressed by name or index.
@@ -120,7 +128,8 @@ pub struct LoadedModel {
     pub pose_masks: PoseMaskSet,
     /// Ordered modifier stack derived from `pose_masks` (and `legs`) at load
     /// time. The upper/lower split precedes the aim-pitch bend when both are
-    /// authored; a non-empty `legs` set appends one foot-IK entry.
+    /// authored; a non-empty `legs` set appends one foot-IK entry, and an arm with
+    /// a palm socket one hand-IK entry.
     pub pose_stack: PoseModifierStack,
     /// Ordered leg set built from `legL`/`legR`/`footL`/`footR` (biped side
     /// names, L=0, R=1) or `leg{i}`/`foot{i}` (indexed, N-leg) joint tags,
@@ -692,6 +701,14 @@ fn pose_masks_from_topo_metadata(
         if metadata.lower_body {
             let _ = masks.lower_body.insert(topo_idx);
         }
+        for side in 0..2 {
+            if metadata.arms[side] {
+                let _ = masks.arms[side].insert(topo_idx);
+            }
+            if metadata.hands[side] {
+                let _ = masks.hands[side].insert(topo_idx);
+            }
+        }
         if let Some(leg) = metadata.leg_chain {
             note_family(leg.family, &mut saw_side, &mut saw_indexed);
             let _ = leg_builders
@@ -1174,8 +1191,11 @@ pub fn load_model_from_sources(
             Vec::new(),
         ),
     };
-    let pose_stack =
+    let mut pose_stack =
         build_pose_modifier_stack(&skeleton, pose_masks, &aim_bend_weights, &legs, &path_str);
+    if let Some(hand_ik) = resolve_hand_ik(&skeleton, &pose_masks, &sockets) {
+        pose_stack.push(hand_ik);
+    }
 
     // --- Mesh -------------------------------------------------------------
     let (mut skinned_mesh, submeshes) = load_mesh(
@@ -1227,6 +1247,7 @@ pub fn load_model_from_sources(
     Ok(LoadedModel {
         mesh: skinned_mesh,
         skeleton,
+        skinned: skin.is_some(),
         clips,
         submeshes,
         sockets,
@@ -4214,6 +4235,7 @@ mod tests {
             aim_spine: mask(&[0, 1, 2]),
             upper_body: mask(&[0, 1, 2]),
             lower_body: mask(&[3]),
+            ..PoseMaskSet::default()
         };
         let stack = build_pose_modifier_stack(&skeleton, masks, &[0.25, 1.0, 2.0, 1.0], &[], "x");
         assert_eq!(stack.entries().len(), 2);
@@ -4276,6 +4298,21 @@ mod tests {
             foot_target: foot,
             ..JointPoseMetadata::default()
         }
+    }
+
+    #[test]
+    fn arm_and_hand_names_follow_their_joints_without_a_warning() {
+        let logs = postretro_test_log_capture::LogCapture::start();
+        // The hand comes before its forearm in the source skin.
+        let source = [r#"["handL", "handR"]"#, r#""armL""#, r#""armR""#].map(|names| {
+            let extras = extras_from_raw(&format!(r#"{{ "poseMask": {names} }}"#));
+            read_pose_masks(&extras, 1, "m")
+        });
+        logs.assert_not_logged(log::Level::Warn, "poseMask");
+
+        let (masks, _, _) = pose_masks_from_topo_metadata(&[1, 2, 0], &source, "m");
+        assert_eq!(masks.arms, [mask(&[0]), mask(&[1])]);
+        assert_eq!(masks.hands, [mask(&[2]); 2]);
     }
 
     #[test]
@@ -4780,6 +4817,7 @@ mod tests {
                 aim_spine: mask(&[0, 2]),
                 upper_body: mask(&[0, 2]),
                 lower_body: mask(&[1]),
+                ..PoseMaskSet::default()
             },
             "child-first source skin order is remapped to root-first topo indices",
         );
@@ -4847,6 +4885,7 @@ mod tests {
                         aim_spine: mask(&[0, 1, 2]),
                         upper_body: mask(&[0]),
                         lower_body: mask(&[1]),
+                        ..PoseMaskSet::default()
                     };
                     let stack = PoseModifierStack::new(vec![ModifierEntry {
                         mask: masks.upper_body,
@@ -4861,6 +4900,7 @@ mod tests {
                         aim_spine: mask(&[1, 2]),
                         upper_body: mask(&[0]),
                         lower_body: mask(&[1]),
+                        ..PoseMaskSet::default()
                     };
                     let stack = PoseModifierStack::new(vec![ModifierEntry {
                         mask: masks.upper_body,

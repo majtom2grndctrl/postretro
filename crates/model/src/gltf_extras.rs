@@ -249,6 +249,10 @@ pub(crate) struct JointPoseMetadata {
     /// still diagnoses a model that mixes side and indexed names.
     pub(crate) saw_side_leg_name: bool,
     pub(crate) saw_indexed_leg_name: bool,
+    /// `armL`, `armR`: this joint is a bone of that arm.
+    pub(crate) arms: [bool; 2],
+    /// `handL`, `handR`.
+    pub(crate) hands: [bool; 2],
 }
 
 /// Read convention-named pose metadata from one joint node's `extras`.
@@ -290,6 +294,10 @@ pub(crate) fn read_pose_masks(
             "aimSpine" => metadata.aim_spine = true,
             "upperBody" => metadata.upper_body = true,
             "lowerBody" => metadata.lower_body = true,
+            "armL" => metadata.arms[0] = true,
+            "armR" => metadata.arms[1] = true,
+            "handL" => metadata.hands[0] = true,
+            "handR" => metadata.hands[1] = true,
             "legL" => record_leg_chain(
                 &mut metadata,
                 LegRef {

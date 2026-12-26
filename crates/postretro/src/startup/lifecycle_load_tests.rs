@@ -830,7 +830,7 @@ fn skipped_level_frame(app: &mut App) {
         &[],
         now,
         crate::render::SPLASH_CLEAR_COLOR,
-        crate::render::FrameScene::World,
+        crate::render::FrameScene::World(&Default::default()),
     );
     assert!(
         result.frame.expect("the frame runs").is_none(),

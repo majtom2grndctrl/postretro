@@ -101,6 +101,7 @@ fn player_descriptor() -> EntityTypeDescriptor {
             table_revision: 0,
         }),
         equipment: None,
+        arms: None,
     }
 }
 

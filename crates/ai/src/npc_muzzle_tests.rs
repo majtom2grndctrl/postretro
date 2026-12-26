@@ -190,6 +190,7 @@ fn archetype(body: &str, mounts: Option<Vec<MountDescriptor>>) -> EntityTypeDesc
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 

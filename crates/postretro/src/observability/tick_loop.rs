@@ -361,6 +361,7 @@ impl<'a> TickLoop<'a> {
             weapon_events: &events.weapon,
             ai_events: &events.ai,
             movement_events: &events.movement,
+            weapon: crate::weapon_actions::TickOutcome::of(events),
             repointed_pawns: &events.repointed_pawns,
             collision_world: self.inputs.collision_world,
             mover_colliders: self.inputs.mover_colliders,

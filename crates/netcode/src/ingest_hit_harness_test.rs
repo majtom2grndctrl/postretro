@@ -314,6 +314,7 @@ fn projectile_weapon(source: &str) -> WeaponComponent {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        clips: None,
         glow: None,
         muzzle_offset: None,
         resource: None,
@@ -349,6 +350,7 @@ fn descriptor(name: &str, placement: WeaponPlacementDescriptor) -> EntityTypeDes
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 
@@ -379,6 +381,7 @@ fn projectile_descriptor() -> WeaponDescriptor {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        clips: None,
         glow: None,
         muzzle_offset: None,
         resource: None,

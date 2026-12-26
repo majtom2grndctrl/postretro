@@ -67,6 +67,7 @@ pub(crate) fn install_states(world: &World, pawns: &[EntityId]) {
             table_revision: 0,
         }),
         equipment: None,
+        arms: None,
     };
     world
         .script_ctx

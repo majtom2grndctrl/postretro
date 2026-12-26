@@ -17,7 +17,8 @@ fn offsets(motion: ViewmodelMotionDescriptor) -> Vec<ViewmodelOffset> {
         .reloading(ReloadStyle::PerShell, 500, 3);
     let mut rig = Rig::new(&[held]);
     let mut presentation = PresentationState::new();
-    step_viewmodel_motion(ViewmodelStep::default(), &mut presentation, &rig.ctx);
+    let models = HitZoneStore::new();
+    step_weapon(WeaponStep::default(), &mut presentation, &rig.ctx, &models);
     let (mut landed, mut fired) = (false, false);
     let offsets = (0..90)
         .map(|tick| {
@@ -31,13 +32,14 @@ fn offsets(motion: ViewmodelMotionDescriptor) -> Vec<ViewmodelOffset> {
             });
             landed |= rig.movement_events.iter().any(|e| e.address == "landed");
             fired |= rig.weapon_events.iter().any(|e| e.address == "activate");
-            let step = ViewmodelStep {
+            let step = WeaponStep {
                 ticks: 1,
                 dt: TICK_60,
                 weapon_events: &rig.weapon_events,
                 movement_events: &rig.movement_events,
+                outcome: None,
             };
-            step_viewmodel_motion(step, &mut presentation, &rig.ctx);
+            step_weapon(step, &mut presentation, &rig.ctx, &models);
             rig.weapon_events.clear();
             rig.movement_events.clear();
             presentation.viewmodel_motion.offset()

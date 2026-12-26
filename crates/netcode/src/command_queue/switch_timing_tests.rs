@@ -1,7 +1,9 @@
 // Synchronous equip callbacks are ordered before the command lanes drain.
 use super::*;
 use crate::host_switch_timing::{HostSwitchTiming, PendingLower, SwitchAction, SwitchFrontier};
-use postretro_net::wire::{ClientSwitchDeclaration, SwitchDeclarationKind};
+use postretro_net::wire::{
+    ClientSwitchDeclaration, SwitchDeclarationKind, WireWeaponAction, WireWeaponActionKind,
+};
 
 fn declaration(id: u32, tick: u32) -> ClientSwitchDeclaration {
     ClientSwitchDeclaration {
@@ -50,6 +52,12 @@ fn apply<'a>(
                         .map_or(declaration.client_tick.wrapping_add(lower_ticks), |lower| {
                             lower.repoint_tick
                         }),
+                    applied_stamp: 0,
+                    put_away: WireWeaponAction {
+                        kind: WireWeaponActionKind::PutAway,
+                        start_tick: 0,
+                        duration_ms: lower_ticks,
+                    },
                 });
             }
         }

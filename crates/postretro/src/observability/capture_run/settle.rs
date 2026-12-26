@@ -12,6 +12,7 @@ use crate::collision::CollisionWorld;
 use crate::collision::moving::MoverCollider;
 use crate::kinematic_mover::MoverTickStateTable;
 use crate::scene_presentation::{PresentationState, PresentationWorld};
+use crate::weapon_actions::TickOutcome;
 use crate::weapon_mount_sync::mount_held_weapons;
 
 /// The tick just simulated, as the driver lends it.
@@ -28,6 +29,8 @@ pub(crate) struct SimulatedTick<'a> {
     pub(crate) weapon_events: &'a [WeaponEmission],
     pub(crate) ai_events: &'a [AiEmission],
     pub(crate) movement_events: &'a [MovementEmission],
+    /// What it did to the player's own weapon.
+    pub(crate) weapon: TickOutcome<'a>,
     /// Pawns whose active weapon changed on it.
     pub(crate) repointed_pawns: &'a [EntityId],
     pub(crate) collision_world: &'a CollisionWorld,

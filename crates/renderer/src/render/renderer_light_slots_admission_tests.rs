@@ -433,7 +433,7 @@ fn planned_instance(
         transform: glam::Mat4::from_translation(at),
         shadow_bias_scale: 1.0,
         palette_base: 0,
-        phase_seed: 1,
+        fade_owner: postretro_model::fade_store::FadeOwner::Entity(1),
         palette_cache_key: postretro_render_cpu::mesh_instances::MeshPaletteCacheKey::Entity(1),
         bounds: postretro_render_data::cone_frustum::Aabb {
             min: Vec3::splat(-0.5),
@@ -441,7 +441,6 @@ fn planned_instance(
         },
         sample: postretro_model::sample_params::MeshSampleParams::stateless(0.0),
         pose_inputs: None,
-        capture: None,
         resample: true,
         forward_visible: !mirror.is_only(),
         dynamic_shadow_visible: !mirror.is_only(),

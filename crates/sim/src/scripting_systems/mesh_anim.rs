@@ -222,7 +222,11 @@ pub fn animate_entity(anim: &MeshAnimation, anim_time: f64, phase: f32) -> Optio
     let capture = build_capture(anim, phase, &fade);
 
     Some(AnimResult {
-        sample: MeshSampleParams { primary, fade },
+        sample: MeshSampleParams {
+            primary,
+            fade,
+            action: None,
+        },
         capture,
     })
 }
@@ -286,9 +290,10 @@ fn fade_from_source(anim: &MeshAnimation, anim_time: f64, phase: f32) -> Option<
 /// Emit the one-time snapshot-capture instruction for a `"smooth"` interrupt
 /// frame, or `None` when no capture is due. A capture is due when the entered
 /// state recorded a snapshot fade source (`FadeSourceKind::Snapshot`) and a fade
-/// is active. The pass evaluates the in-flight blended pose `S` into the store,
-/// tagged by the entered (NEW) stamp — idempotent on re-emission, a fresh entry
-/// that supersedes the prior one.
+/// is active. The frame's draw collection evaluates the in-flight blended pose `S`
+/// into the [`FadePoseStore`](postretro_model::fade_store::FadePoseStore), tagged by
+/// the entered (NEW) stamp — idempotent on re-emission, a fresh entry that supersedes
+/// the prior one.
 ///
 /// `S` is the exact pose the entity showed at the interrupt instant `t2`
 /// (= `entered_at`), namely `blend(OUT@t2, IN@t2, w_interrupted)`, where the
@@ -373,7 +378,6 @@ fn build_capture(
     };
 
     Some(CaptureInstruction {
-        seed: 0, // filled by the collector (per-instance EntityId)
         tag: snapshot_tag(t2),
         outgoing,
         incoming,
@@ -885,9 +889,9 @@ mod tests {
 
     #[test]
     fn smooth_interrupt_capture_can_chain_from_prior_snapshot_tag() {
-        // Producer half for the renderer's `chained_capture_blends_against_prior_snapshot`:
+        // Producer half for the fade store's `an_interrupted_fade_continues_from_the_drawn_pose`:
         // if a smooth interrupt cuts across an already-smooth fade, the game
-        // layer cannot carry renderer-owned pose data, so it emits a snapshot
+        // layer carries no pose data, so it emits a snapshot
         // reference plus the same incoming fallback used by sampling.
         let prior_tag = 1.1_f64.to_bits();
         let t2 = 1.15_f64;

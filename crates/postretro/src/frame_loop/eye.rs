@@ -9,7 +9,7 @@ use super::fixed_ticks::TickOutcome;
 use crate::camera::RenderCamera;
 use crate::frame_eye::FrameEye;
 use crate::life_state_eye::LookTurn;
-use crate::viewmodel::motion::{FrameClock, FrameInputs};
+use crate::viewmodel::motion::FrameInputs;
 use crate::{App, PresentedAimPose, followed_player_pawn, frame_eye, sound_events};
 
 /// Assembles the one eye render and audio share, and advances the viewmodel's
@@ -27,7 +27,6 @@ pub(super) fn assemble(
     let FrameTimes {
         frame_dt,
         tick_dt,
-        ticks,
         alpha,
         ..
     } = *times;
@@ -122,25 +121,23 @@ pub(super) fn assemble(
             &script_ctx.data_registry.borrow(),
             FrameInputs {
                 pawn: followed_player_pawn(&registry),
-                host_reload: app.client_reload_reading(&registry),
+                host_reload: app.presentation.weapon_actions.host_reload(),
                 look: look_turn,
                 weapon_events: &outcome.weapon_script_events,
                 movement_events: &outcome.movement_events,
+                resolved_clips: app.presentation.weapon_actions.view_clips(),
                 // A camera route shows no view feel, the weapon's included, so
                 // every run of it draws the weapon alike.
                 view_feel_scale: match playing_route_hfov {
                     Some(_) => 0.0,
                     None => view_feel_scale,
                 },
-                clock: FrameClock {
-                    tick_dt,
-                    ticks,
-                    alpha,
-                    frame_dt,
-                },
+                clock: times.weapon_clock(),
             },
         );
     }
+    // After every presented pose and ahead of whatever samples a drawn body.
+    app.present_weapon_bodies(times.weapon_clock());
 
     eye
 }

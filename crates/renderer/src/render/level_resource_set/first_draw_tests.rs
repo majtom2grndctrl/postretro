@@ -103,7 +103,7 @@ fn frame_with_no_surface(renderer: &mut Renderer) {
         &[],
         1.0,
         CLEAR,
-        FrameScene::World,
+        FrameScene::World(&Default::default()),
     );
     assert!(
         result.frame.expect("the frame runs").is_none(),

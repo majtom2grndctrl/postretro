@@ -43,6 +43,11 @@ impl App {
             .extend(released.into_iter().filter_map(|cue| {
                 netcode::weapon_cues::materialize_observer_weapon_cue(cue, replication, &registry)
             }));
+        for cue in &self.observer_weapon_cues {
+            if let Some(pawn) = crate::pawn_weapons::observed_shooter(cue) {
+                self.presentation.weapon_actions.hear_shot(pawn, cue.tick);
+            }
+        }
     }
 
     /// Burst the impact cues presenting this frame, once per contact. Only a
@@ -61,8 +66,12 @@ impl App {
     }
 
     /// Publish this fixed tick's observer cues before producer ownership or
-    /// identity can retire, stamped from the host's in-tick counter.
+    /// identity can retire, stamped from the host's in-tick counter. The host's own
+    /// seat holds its clients' shots under that stamp, for the clip each plays.
     pub(crate) fn publish_observer_weapon_cues(&mut self, events: &postretro_sim::sim::TickEvents) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
         let Some(netcode::NetEndpoint::Host {
             server,
             allocator,
@@ -70,10 +79,16 @@ impl App {
             projectile_presentations,
             tick,
             ..
-        }) = self.session.as_mut().and_then(|s| s.net_endpoint.as_mut())
+        }) = session.net_endpoint.as_mut()
         else {
             return;
         };
+        crate::pawn_weapons::hold_client_shots(
+            &mut self.presentation.weapon_actions,
+            owners,
+            *tick,
+            &events.weapon,
+        );
         netcode::weapon_cues::publish_host_tick_cues(
             server,
             allocator,

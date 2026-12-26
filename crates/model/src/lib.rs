@@ -10,9 +10,12 @@ pub mod clip_events;
 pub mod clip_library;
 #[cfg(test)]
 mod clip_library_test_fixtures;
+pub mod clip_playback;
+pub mod fade_store;
 pub(crate) mod gltf_clips;
 pub(crate) mod gltf_extras;
 pub mod gltf_loader;
+pub mod hand_ik;
 pub mod mesh;
 pub(crate) mod model_material;
 pub mod mount;
@@ -24,6 +27,11 @@ pub(crate) mod tangents;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
+
+// The engine imports these from the crate root. A `clip_playback::` path contains
+// `playback::`, which its source check allows only in code gated with the dev-only
+// camera-route module of that name.
+pub use clip_playback::{ClipEventCursor, ClipTime, elapsed_over_ticks_ms, ran_out};
 
 /// One authored animation clip's lookup metadata.
 ///

@@ -19,7 +19,7 @@ use crate::scripting_systems::weapon_mounts::{
 
 /// The class a pawn's descriptor-less record resolves as, matching body
 /// materialization's default.
-const DEFAULT_WIELDER_CLASS: &str = "player";
+pub const DEFAULT_WIELDER_CLASS: &str = "player";
 
 /// Recompose `pawn`'s mounted attachments from the wielder descriptor named
 /// `wielder_class`: its base `mesh.attachments`, then its `mesh.mounts`
@@ -161,39 +161,47 @@ fn mounted_models<'a>(
 
 /// The canonical class an authoritative pawn wields as: its descriptor
 /// provenance, or the default player class for a pawn without one.
-fn pawn_wielder_class(registry: &EntityRegistry, pawn: EntityId) -> String {
+pub(crate) fn pawn_wielder_class(registry: &EntityRegistry, pawn: EntityId) -> &str {
     registry
         .get_component::<DescriptorProvenance>(pawn)
-        .map(|provenance| provenance.canonical_name.clone())
-        .unwrap_or_else(|_| DEFAULT_WIELDER_CLASS.to_string())
+        .map_or(DEFAULT_WIELDER_CLASS, |provenance| {
+            &provenance.canonical_name
+        })
 }
 
 /// The canonical archetype of an inventory weapon instance.
-fn weapon_archetype(registry: &EntityRegistry, weapon: Option<EntityId>) -> Option<String> {
-    weapon.and_then(|weapon| {
-        registry
-            .get_component::<DescriptorProvenance>(weapon)
-            .ok()
-            .map(|provenance| provenance.canonical_name.clone())
-    })
+pub(crate) fn weapon_archetype(
+    registry: &EntityRegistry,
+    weapon: Option<EntityId>,
+) -> Option<&str> {
+    let provenance = registry
+        .get_component::<DescriptorProvenance>(weapon?)
+        .ok()?;
+    Some(&provenance.canonical_name)
 }
 
 /// Synchronize dirty pawn inventory changes into third-person presentation
 /// attachments immediately before snapshot production. `WeaponOwners` is only the
 /// dirty attachment queue; each drain resolves the active instance from live pawn
 /// inventory, so two switches in one tick mount only the final weapon.
+///
+/// A client's pawn that `client_pawns` follows is left to
+/// [`crate::host_present_pawn_weapons`], which mounts each change with the pose it
+/// belongs to. One that has yet to run a tick mounts here, so it never draws unarmed.
 pub fn synchronize_weapon_owner_attachments(
     registry: &mut EntityRegistry,
     weapon_owners: &mut WeaponOwners,
+    client_pawns: &crate::HostPawnWeapons,
     descriptors: &[EntityTypeDescriptor],
     hit_zone_store: &HitZoneStore,
 ) -> Vec<EntityId> {
     weapon_owners
         .take_attachment_changes(registry)
         .into_iter()
+        .filter(|(pawn, _)| !client_pawns.follows(*pawn))
         .filter_map(|(pawn, weapon)| {
-            let active_weapon_archetype = weapon_archetype(registry, weapon);
-            let wielder_class = pawn_wielder_class(registry, pawn);
+            let active_weapon_archetype = weapon_archetype(registry, weapon).map(str::to_owned);
+            let wielder_class = pawn_wielder_class(registry, pawn).to_owned();
             update_weapon_mount_attachments(
                 registry,
                 pawn,
@@ -211,16 +219,16 @@ pub fn synchronize_weapon_owner_attachments(
 /// inventory weapon. Single player has no dirty attachment queue, and the listen
 /// host installs its own pawn before the regular pre-snapshot synchronization can
 /// run. A connected client's own pawn never takes this path: its mount follows the
-/// replicated active weapon through [`apply_local_weapon_attachments`].
+/// replicated active weapon through [`crate::client_present_pawn_weapons`].
 pub fn synchronize_weapon_attachment_for_pawn(
     registry: &mut EntityRegistry,
     pawn: EntityId,
     descriptors: &[EntityTypeDescriptor],
     hit_zone_store: &HitZoneStore,
 ) -> bool {
-    let wielder_class = pawn_wielder_class(registry, pawn);
+    let wielder_class = pawn_wielder_class(registry, pawn).to_owned();
     let active_weapon_archetype =
-        weapon_archetype(registry, active_wieldable_for_pawn(registry, pawn));
+        weapon_archetype(registry, active_wieldable_for_pawn(registry, pawn)).map(str::to_owned);
     update_weapon_mount_attachments(
         registry,
         pawn,
@@ -247,10 +255,11 @@ fn client_pawn_wielder_class(replication: &ClientReplication, pawn: EntityId) ->
         .to_string()
 }
 
-/// Apply a snapshot's active-weapon updates to the connected client's own pawn,
-/// its only mount writer: like every peer, it mounts the host-confirmed weapon,
-/// never its predicted local inventory. These run after the snapshot armed the
-/// pawn, so the armed class is the arming snapshot's `pawn:` class.
+/// Mount the connected client's own pawn's weapon with a body that has just been
+/// materialized: the host-confirmed one, never its predicted local inventory. Every
+/// later change draws on its tick ([`crate::client_present_pawn_weapons`]). These run
+/// after the snapshot armed the pawn, so the armed class is the arming snapshot's
+/// `pawn:` class.
 pub(crate) fn apply_local_weapon_attachments(
     updates: &[crate::client::LocalWeaponAttachmentUpdate],
     replication: &ClientReplication,

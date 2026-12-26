@@ -64,7 +64,7 @@ impl Renderer {
         capture_promotion_weights: &[CapturePromotionPin],
         animation_time_seconds: f32,
         clear_color: ClearColor,
-        render_world: bool,
+        scene: FrameScene<'_>,
     ) -> FrameResult<Option<CaptureGpuTimingWindow>> {
         // Capture reports the renderer's CPU stages but no submit: its submit
         // blocks on the device, which is not CPU recording cost.
@@ -95,11 +95,7 @@ impl Renderer {
                 capture_promotion_weights,
                 f64::from(animation_time_seconds),
                 clear_color,
-                if render_world {
-                    FrameScene::World
-                } else {
-                    FrameScene::Empty
-                },
+                scene,
                 FirstPersonPass::Omit,
             )?;
 
@@ -183,7 +179,7 @@ impl Renderer {
         capture_promotion_weights: &[CapturePromotionPin],
         animation_time_seconds: f32,
         clear_color: ClearColor,
-        render_world: bool,
+        scene: FrameScene<'_>,
         first_person: FirstPersonPass,
     ) -> FrameResult<Vec<u8>> {
         // The PNG frame is never folded into a CPU window; beginning one keeps
@@ -214,11 +210,7 @@ impl Renderer {
                 capture_promotion_weights,
                 f64::from(animation_time_seconds),
                 clear_color,
-                if render_world {
-                    FrameScene::World
-                } else {
-                    FrameScene::Empty
-                },
+                scene,
                 first_person,
             )?;
 

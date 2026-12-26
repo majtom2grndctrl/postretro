@@ -4597,6 +4597,7 @@ dependencies = [
  "postretro-level-format",
  "postretro-render-data",
  "postretro-test-log-capture",
+ "proptest",
  "serde",
  "serde_json",
  "tempfile",

@@ -101,6 +101,7 @@ fn descriptor() -> EntityTypeDescriptor {
             ..Default::default()
         }),
         equipment: None,
+        arms: None,
     }
 }
 

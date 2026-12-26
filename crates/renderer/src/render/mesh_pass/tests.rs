@@ -11,7 +11,6 @@ use super::*;
 use std::collections::HashMap;
 
 use postretro_model::ModelHandle;
-use postretro_model::sample_params::SnapshotTag;
 use postretro_render_cpu::ghost_instance::GhostInstanceLook;
 use postretro_render_cpu::mesh_instances::MeshPaletteCacheKey;
 use postretro_render_cpu::model_glow::PresentedGlow;
@@ -983,27 +982,26 @@ fn loaded_multi_clip_model_is_queryable_by_name_and_metadata_through_cache() {
     );
 }
 
-// --- Snapshot store + per-instance sampling (GPU-free) ----------------------
+// --- Per-instance sampling (GPU-free) ---------------------------------------
 //
-// `SnapshotStore`, `apply_capture`, and `sample_instance` take no wgpu types
-// (the `model_bounds` precedent), so the `"smooth"`-interrupt seam and the
-// per-instance blend selection are unit-testable without a device. These pin:
-// single-clip steady state, clip→clip + snapshot→clip blends, the missed-
-// capture degrade-to-fallback, idempotent capture, and the store lifecycle.
+// `sample_instance` takes no wgpu types (the `model_bounds` precedent), so the
+// per-instance blend selection is unit-testable without a device. These pin:
+// single-clip steady state, clip→clip + snapshot→clip blends, the missed-capture
+// degrade-to-fallback, and what an unresolved primary draws.
 //
-// Paired producer coverage lives game-side in
-// `scripting::systems::mesh_anim`:
+// The captured poses come from `postretro_model::fade_store`, whose own tests
+// cover capture, chaining and lifetime. Paired producer coverage lives game-side
+// in `scripting::systems::mesh_anim`:
 // - `smooth_interrupt_capture_freezes_interrupted_blend_at_entry_stamp`
 // - `smooth_interrupt_capture_can_chain_from_prior_snapshot_tag`
-//
-// Together, those tests prove the game layer emits the CPU-only
-// `CaptureInstruction`/`MeshSampleParams` contract and these tests prove the
-// renderer consumes it without exposing renderer internals across crates.
 
 use glam::{EulerRot, Mat4, Quat};
-use postretro_model::anim::Loop as AnimLoop;
+use postretro_model::anim::{ActionLayerMask, Loop as AnimLoop, PosedModel};
+use postretro_model::fade_store::{FadeOwner, FadePoseStore};
+use postretro_model::pose_modifier::PoseModifierStack;
 use postretro_model::sample_params::{
-    CaptureInstruction, ClipSample, FadeSource, MeshFade, MeshSampleParams,
+    CaptureInstruction, ClipSample, FadeCaptures, FadeSource, MeshFade, MeshSampleParams,
+    SnapshotTag,
 };
 use postretro_model::skeleton::{Interp, Joint, JointTracks, RestLocal, Skeleton, Track};
 
@@ -1050,25 +1048,74 @@ fn clip_leg(idx: usize, time: f32) -> ClipSample {
     }
 }
 
-fn sample_unmodified_instance<'a>(
+/// Draw `owner`'s instance of an untagged model of `clips` under `stack`.
+#[allow(clippy::too_many_arguments)]
+fn sample_modified_instance(
     params: &MeshSampleParams,
     skeleton: &Skeleton,
-    store: &SnapshotStore,
-    seed: u32,
-    resolve_clip: &impl Fn(usize) -> Option<&'a AnimationClip>,
+    stack: &PoseModifierStack,
+    pose_inputs: Option<&postretro_entities::PoseInputs>,
+    store: &FadePoseStore,
+    owner: FadeOwner,
+    clips: &[AnimationClip],
     out: &mut Vec<BonePaletteEntry>,
-) -> bool {
-    sample_instance(
-        InstancePoseSample {
-            params,
-            pose_inputs: None,
-            seed,
-        },
+) {
+    let model = PosedModel {
         skeleton,
-        &postretro_model::pose_modifier::PoseModifierStack::default(),
-        store,
-        resolve_clip,
-        out,
+        clips,
+        pose_stack: stack,
+        action_mask: &ActionLayerMask::default(),
+    };
+    sample_instance(model, params, pose_inputs, owner, store, out);
+}
+
+fn sample_unmodified_instance(
+    params: &MeshSampleParams,
+    skeleton: &Skeleton,
+    store: &FadePoseStore,
+    owner: FadeOwner,
+    clips: &[AnimationClip],
+    out: &mut Vec<BonePaletteEntry>,
+) {
+    let stack = PoseModifierStack::default();
+    sample_modified_instance(params, skeleton, &stack, None, store, owner, clips, out);
+}
+
+/// A store holding `capture` for `owner`, over the one-joint skeleton.
+fn store_with(
+    owner: FadeOwner,
+    clips: &[AnimationClip],
+    capture: CaptureInstruction,
+) -> FadePoseStore {
+    let mut store = FadePoseStore::default();
+    store.collect(
+        owner,
+        &MeshSampleParams::rest(),
+        &FadeCaptures {
+            base: Some(capture),
+            action: None,
+        },
+        Some(PosedModel {
+            skeleton: &one_joint_skeleton(),
+            clips,
+            pose_stack: &PoseModifierStack::default(),
+            action_mask: &ActionLayerMask::default(),
+        }),
+    );
+    store
+}
+
+/// A store holding a pose at `x` for `owner` under `tag`.
+fn store_holding(owner: FadeOwner, tag: SnapshotTag, x: f32) -> FadePoseStore {
+    store_with(
+        owner,
+        &[const_x_clip("held", x)],
+        CaptureInstruction {
+            tag,
+            outgoing: FadeSource::Clip(clip_leg(0, 0.0)),
+            incoming: clip_leg(0, 0.0),
+            weight: 0.0,
+        },
     )
 }
 
@@ -1076,15 +1123,21 @@ fn sample_unmodified_instance<'a>(
 fn sample_instance_single_clip_no_fade_samples_primary() {
     let skel = one_joint_skeleton();
     let clips = [const_x_clip("idle", 5.0)];
-    let store = SnapshotStore::default();
+    let store = FadePoseStore::default();
     let params = MeshSampleParams {
         primary: clip_leg(0, 0.0),
         fade: None,
+        action: None,
     };
     let mut out = Vec::new();
-    let sampled =
-        sample_unmodified_instance(&params, &skel, &store, 1, &|i| clips.get(i), &mut out);
-    assert!(sampled);
+    sample_unmodified_instance(
+        &params,
+        &skel,
+        &store,
+        FadeOwner::Entity(1),
+        &clips,
+        &mut out,
+    );
     assert!(
         (palette_x(&out) - 5.0).abs() < 1.0e-4,
         "single clip → primary pose"
@@ -1096,19 +1149,18 @@ fn sample_instance_explicit_rest_pose_ignores_clip_zero() {
     let mut skel = one_joint_skeleton();
     skel.joints[0].rest_local.translation = Vec3::new(2.0, 0.0, 0.0);
     let clips = [const_x_clip("clip-zero", 5.0)];
-    let store = SnapshotStore::default();
+    let store = FadePoseStore::default();
     let mut out = Vec::new();
 
-    let sampled = sample_unmodified_instance(
+    sample_unmodified_instance(
         &MeshSampleParams::rest(),
         &skel,
         &store,
-        1,
-        &|i| clips.get(i),
+        FadeOwner::Entity(1),
+        &clips,
         &mut out,
     );
 
-    assert!(sampled);
     assert!(
         (palette_x(&out) - 2.0).abs() < 1.0e-4,
         "explicit rest selection must not sample clip zero",
@@ -1137,24 +1189,14 @@ fn sample_instance_applies_pose_stack_for_single_clip_and_all_fade_sources() {
         heading_yaw: 0.0,
         ..Default::default()
     };
-    let mut store = SnapshotStore::default();
     let tag = 42;
-    store.entries.insert(
-        7,
-        StoredSnapshot {
-            tag,
-            pose: vec![LocalTrs {
-                translation: Vec3::ZERO,
-                rotation: Quat::IDENTITY,
-                scale: Vec3::ONE,
-            }],
-        },
-    );
+    let store = store_holding(FadeOwner::Entity(7), tag, 0.0);
 
     let cases = [
         MeshSampleParams {
             primary: clip_leg(1, 0.0),
             fade: None,
+            action: None,
         },
         MeshSampleParams {
             primary: clip_leg(1, 0.0),
@@ -1162,6 +1204,7 @@ fn sample_instance_applies_pose_stack_for_single_clip_and_all_fade_sources() {
                 from: FadeSource::Clip(clip_leg(0, 0.0)),
                 weight: 0.5,
             }),
+            action: None,
         },
         MeshSampleParams {
             primary: clip_leg(1, 0.0),
@@ -1172,21 +1215,20 @@ fn sample_instance_applies_pose_stack_for_single_clip_and_all_fade_sources() {
                 },
                 weight: 0.5,
             }),
+            action: None,
         },
     ];
 
     for params in cases {
         let mut out = Vec::new();
-        sample_instance(
-            InstancePoseSample {
-                params: &params,
-                pose_inputs: Some(&inputs),
-                seed: 7,
-            },
+        sample_modified_instance(
+            &params,
             &skel,
             &stack,
+            Some(&inputs),
             &store,
-            &|i| clips.get(i),
+            FadeOwner::Entity(7),
+            &clips,
             &mut out,
         );
         let (_, rotation, _) =
@@ -1207,18 +1249,21 @@ fn sample_instance_unresolved_primary_writes_identity_bind_pose_run() {
     // must preserve the historical exact identity fill, not compose rest.
     skel.joints[0].rest_local.translation = Vec3::new(3.0, 0.0, 0.0);
     let clips: Vec<AnimationClip> = vec![]; // index 0 absent
-    let store = SnapshotStore::default();
+    let store = FadePoseStore::default();
     let params = MeshSampleParams {
         primary: clip_leg(0, 0.0),
         fade: None,
+        action: None,
     };
     // Pre-fill `out` with a stranger's stale pose to prove it is overwritten.
     let mut out = palette_run(99.0, 1);
-    let sampled =
-        sample_unmodified_instance(&params, &skel, &store, 1, &|i| clips.get(i), &mut out);
-    assert!(
-        sampled,
-        "an unresolved primary still writes a (bind-pose) run"
+    sample_unmodified_instance(
+        &params,
+        &skel,
+        &store,
+        FadeOwner::Entity(1),
+        &clips,
+        &mut out,
     );
     assert_eq!(out.len(), skel.joints.len(), "one entry per joint");
     let identity = glam::Mat4::IDENTITY.to_cols_array_2d();
@@ -1236,10 +1281,11 @@ fn sample_instance_unresolved_primary_modifies_rest_pose_when_active() {
 
     let skel = one_joint_skeleton();
     let clips: Vec<AnimationClip> = vec![];
-    let store = SnapshotStore::default();
+    let store = FadePoseStore::default();
     let params = MeshSampleParams {
         primary: clip_leg(0, 0.0),
         fade: None,
+        action: None,
     };
     let mut mask = JointMask::new();
     assert!(mask.insert(0));
@@ -1265,16 +1311,14 @@ fn sample_instance_unresolved_primary_modifies_rest_pose_when_active() {
     };
     let mut out = Vec::new();
 
-    sample_instance(
-        InstancePoseSample {
-            params: &params,
-            pose_inputs: Some(&inputs),
-            seed: 1,
-        },
+    sample_modified_instance(
+        &params,
         &skel,
         &stack,
+        Some(&inputs),
         &store,
-        &|i| clips.get(i),
+        FadeOwner::Entity(1),
+        &clips,
         &mut out,
     );
 
@@ -1294,18 +1338,7 @@ fn unresolved_primary_fade_blends_outgoing_clip_toward_modified_rest() {
 
     let skel = one_joint_skeleton();
     let clips = [const_x_clip("outgoing", 4.0)];
-    let mut store = SnapshotStore::default();
-    store.entries.insert(
-        1,
-        StoredSnapshot {
-            tag: 7,
-            pose: vec![LocalTrs {
-                translation: Vec3::new(6.0, 0.0, 0.0),
-                rotation: Quat::IDENTITY,
-                scale: Vec3::ONE,
-            }],
-        },
-    );
+    let store = store_holding(FadeOwner::Entity(1), 7, 6.0);
     let mut mask = JointMask::new();
     assert!(mask.insert(0));
     let stack = PoseModifierStack::new(vec![ModifierEntry {
@@ -1342,18 +1375,17 @@ fn unresolved_primary_fade_blends_outgoing_clip_toward_modified_rest() {
         let params = MeshSampleParams {
             primary: clip_leg(9, 0.0),
             fade: Some(MeshFade { from, weight: 0.5 }),
+            action: None,
         };
         let mut out = Vec::new();
-        sample_instance(
-            InstancePoseSample {
-                params: &params,
-                pose_inputs: Some(&inputs),
-                seed: 1,
-            },
+        sample_modified_instance(
+            &params,
             &skel,
             &stack,
+            Some(&inputs),
             &store,
-            &|i| clips.get(i),
+            FadeOwner::Entity(1),
+            &clips,
             &mut out,
         );
 
@@ -1376,7 +1408,7 @@ fn unresolved_primary_fade_blends_outgoing_clip_toward_modified_rest() {
 fn sample_instance_clip_fade_blends_endpoints_and_midpoint() {
     let skel = one_joint_skeleton();
     let clips = [const_x_clip("from", 0.0), const_x_clip("to", 10.0)];
-    let store = SnapshotStore::default();
+    let store = FadePoseStore::default();
     let mut out = Vec::new();
     let make = |weight: f32| MeshSampleParams {
         primary: clip_leg(1, 0.0),
@@ -1384,64 +1416,44 @@ fn sample_instance_clip_fade_blends_endpoints_and_midpoint() {
             from: FadeSource::Clip(clip_leg(0, 0.0)),
             weight,
         }),
+        action: None,
     };
     // Weight 0 → all `from` (x=0); weight 1 → all primary (x=10); 0.5 → 5.
-    sample_unmodified_instance(&make(0.0), &skel, &store, 1, &|i| clips.get(i), &mut out);
+    sample_unmodified_instance(
+        &make(0.0),
+        &skel,
+        &store,
+        FadeOwner::Entity(1),
+        &clips,
+        &mut out,
+    );
     assert!(
         (palette_x(&out) - 0.0).abs() < 1.0e-4,
         "weight 0 = outgoing"
     );
-    sample_unmodified_instance(&make(1.0), &skel, &store, 1, &|i| clips.get(i), &mut out);
+    sample_unmodified_instance(
+        &make(1.0),
+        &skel,
+        &store,
+        FadeOwner::Entity(1),
+        &clips,
+        &mut out,
+    );
     assert!(
         (palette_x(&out) - 10.0).abs() < 1.0e-4,
         "weight 1 = primary"
     );
-    sample_unmodified_instance(&make(0.5), &skel, &store, 1, &|i| clips.get(i), &mut out);
+    sample_unmodified_instance(
+        &make(0.5),
+        &skel,
+        &store,
+        FadeOwner::Entity(1),
+        &clips,
+        &mut out,
+    );
     assert!(
         (palette_x(&out) - 5.0).abs() < 1.0e-4,
         "weight 0.5 = midpoint"
-    );
-}
-
-/// `apply_capture` freezes `blend(outgoing_clip, incoming_clip)` into the
-/// store; a subsequent snapshot fade at weight 0 reproduces that captured
-/// pose — the smooth interrupt has no discontinuity.
-#[test]
-fn capture_then_snapshot_fade_reproduces_in_flight_blend() {
-    let skel = one_joint_skeleton();
-    // outgoing idle (x=0), incoming walk (x=10). Capture at weight 0.4 →
-    // blended x = 4.0.
-    let clips = [const_x_clip("idle", 0.0), const_x_clip("walk", 10.0)];
-    let mut store = SnapshotStore::default();
-    let tag: SnapshotTag = 42;
-    let capture = CaptureInstruction {
-        seed: 7,
-        tag,
-        outgoing: FadeSource::Clip(clip_leg(0, 0.0)),
-        incoming: clip_leg(1, 0.0),
-        weight: 0.4,
-    };
-    let mut scratch = Vec::new();
-    store.apply_capture(&capture, &skel, |i| clips.get(i), &mut scratch);
-    assert!(store.matching(7, tag).is_some(), "store holds the capture");
-
-    // Snapshot fade at weight 0 reproduces the captured pose (x = 4.0).
-    let params = MeshSampleParams {
-        primary: clip_leg(1, 0.0),
-        fade: Some(MeshFade {
-            from: FadeSource::Snapshot {
-                tag,
-                fallback: clip_leg(0, 0.0),
-            },
-            weight: 0.0,
-        }),
-    };
-    let mut out = Vec::new();
-    sample_unmodified_instance(&params, &skel, &store, 7, &|i| clips.get(i), &mut out);
-    assert!(
-        (palette_x(&out) - 4.0).abs() < 1.0e-4,
-        "snapshot fade weight 0 reproduces the captured in-flight blend, got {}",
-        palette_x(&out),
     );
 }
 
@@ -1457,22 +1469,17 @@ fn smooth_interrupt_cpu_contract_reproduces_snapshot_then_eases_to_primary() {
         const_x_clip("walk", 10.0),
         const_x_clip("run", 100.0),
     ];
-    let mut store = SnapshotStore::default();
     let tag = 1.1_f64.to_bits();
-
-    let capture = CaptureInstruction {
-        seed: 7,
-        tag,
-        outgoing: FadeSource::Clip(clip_leg(0, 1.1)),
-        incoming: clip_leg(1, 0.1),
-        weight: 0.5,
-    };
-    let mut scratch = Vec::new();
-    store.apply_capture(&capture, &skel, |i| clips.get(i), &mut scratch);
-    let captured = store.matching(7, tag).expect("snapshot stored");
-    assert!(
-        (captured[0].translation.x - 5.0).abs() < 1.0e-4,
-        "S = blend(A=0, B=10, 0.5)"
+    let owner = FadeOwner::Entity(7);
+    let store = store_with(
+        owner,
+        &clips,
+        CaptureInstruction {
+            tag,
+            outgoing: FadeSource::Clip(clip_leg(0, 1.1)),
+            incoming: clip_leg(1, 0.1),
+            weight: 0.5,
+        },
     );
 
     let sample = |weight| MeshSampleParams {
@@ -1484,50 +1491,33 @@ fn smooth_interrupt_cpu_contract_reproduces_snapshot_then_eases_to_primary() {
             },
             weight,
         }),
+        action: None,
     };
     let mut out = Vec::new();
-    sample_unmodified_instance(&sample(0.0), &skel, &store, 7, &|i| clips.get(i), &mut out);
+    sample_unmodified_instance(
+        &sample(0.0),
+        &skel,
+        &store,
+        FadeOwner::Entity(7),
+        &clips,
+        &mut out,
+    );
     assert!(
         (palette_x(&out) - 5.0).abs() < 1.0e-4,
         "interrupt-instant sample starts from captured S"
     );
 
-    sample_unmodified_instance(&sample(0.5), &skel, &store, 7, &|i| clips.get(i), &mut out);
+    sample_unmodified_instance(
+        &sample(0.5),
+        &skel,
+        &store,
+        FadeOwner::Entity(7),
+        &clips,
+        &mut out,
+    );
     assert!(
         (palette_x(&out) - 52.5).abs() < 1.0e-4,
         "mid-fade sample eases from S=5 toward C=100"
-    );
-}
-
-/// Capture is IDEMPOTENT by tag: a re-emission under the same tag evaluates
-/// nothing (a frozen-clock re-render does not re-capture a moved pose).
-#[test]
-fn capture_is_idempotent_by_tag() {
-    let skel = one_joint_skeleton();
-    let clips = [const_x_clip("idle", 0.0), const_x_clip("walk", 10.0)];
-    let mut store = SnapshotStore::default();
-    let tag: SnapshotTag = 1;
-    let first = CaptureInstruction {
-        seed: 3,
-        tag,
-        outgoing: FadeSource::Clip(clip_leg(0, 0.0)),
-        incoming: clip_leg(1, 0.0),
-        weight: 0.4,
-    };
-    let mut scratch = Vec::new();
-    store.apply_capture(&first, &skel, |i| clips.get(i), &mut scratch);
-    let captured = store.matching(3, tag).unwrap().to_vec();
-
-    // Re-emit with the SAME tag but a different weight — must NOT re-capture.
-    let again = CaptureInstruction {
-        weight: 0.9,
-        ..first
-    };
-    store.apply_capture(&again, &skel, |i| clips.get(i), &mut scratch);
-    assert_eq!(
-        store.matching(3, tag).unwrap(),
-        captured.as_slice(),
-        "a same-tag re-emission must evaluate nothing (idempotent)",
     );
 }
 
@@ -1538,7 +1528,7 @@ fn capture_is_idempotent_by_tag() {
 fn missing_snapshot_degrades_to_fallback_clip() {
     let skel = one_joint_skeleton();
     let clips = [const_x_clip("fallback", 2.0), const_x_clip("primary", 10.0)];
-    let store = SnapshotStore::default(); // empty — capture frame never planned
+    let store = FadePoseStore::default(); // empty — capture frame never planned
     let params = MeshSampleParams {
         primary: clip_leg(1, 0.0),
         fade: Some(MeshFade {
@@ -1548,191 +1538,23 @@ fn missing_snapshot_degrades_to_fallback_clip() {
             },
             weight: 0.5,
         }),
+        action: None,
     };
     let mut out = Vec::new();
-    sample_unmodified_instance(&params, &skel, &store, 5, &|i| clips.get(i), &mut out);
+    sample_unmodified_instance(
+        &params,
+        &skel,
+        &store,
+        FadeOwner::Entity(5),
+        &clips,
+        &mut out,
+    );
     // Blend fallback (x=2) → primary (x=10) at 0.5 = 6.0 (NOT the snapshot).
     assert!(
         (palette_x(&out) - 6.0).abs() < 1.0e-4,
         "missed snapshot degrades to fallback×primary blend, got {}",
         palette_x(&out),
     );
-}
-
-/// A snapshot-referencing capture that MISSES the store captures
-/// `blend(fallback, incoming)` instead — the degrade applies to the capture
-/// path too, so a chained smooth interrupt over a culled snapshot is sound.
-#[test]
-fn snapshot_referencing_capture_misses_store_uses_fallback() {
-    let skel = one_joint_skeleton();
-    // fallback x=2, incoming x=10. Capture at weight 0.5 → x = 6.0.
-    let clips = [
-        const_x_clip("fallback", 2.0),
-        const_x_clip("incoming", 10.0),
-    ];
-    let mut store = SnapshotStore::default();
-    let new_tag: SnapshotTag = 100;
-    let capture = CaptureInstruction {
-        seed: 8,
-        tag: new_tag,
-        // Outgoing references a PRIOR snapshot (tag 77) that is NOT in the
-        // store, carrying the same fallback the sampling frames use.
-        outgoing: FadeSource::Snapshot {
-            tag: 77,
-            fallback: clip_leg(0, 0.0),
-        },
-        incoming: clip_leg(1, 0.0),
-        weight: 0.5,
-    };
-    let mut scratch = Vec::new();
-    store.apply_capture(&capture, &skel, |i| clips.get(i), &mut scratch);
-    let pose = store
-        .matching(8, new_tag)
-        .expect("capture landed via fallback");
-    let x = pose[0].translation.x;
-    assert!(
-        (x - 6.0).abs() < 1.0e-4,
-        "missed snapshot reference captures blend(fallback, incoming), got {x}",
-    );
-}
-
-/// Chained smooth interrupt: a capture whose outgoing references a PRIOR
-/// stored snapshot blends against that snapshot (store HIT), freezing
-/// `blend(prior_snapshot, incoming)` and superseding the prior entry — the
-/// "interrupt whose source is itself a snapshot" acceptance criterion.
-#[test]
-fn chained_capture_blends_against_prior_snapshot() {
-    let skel = one_joint_skeleton();
-    // Seed a prior snapshot (tag 1) holding x = 8.0 directly.
-    let mut store = SnapshotStore::default();
-    store.entries.insert(
-        7,
-        StoredSnapshot {
-            tag: 1,
-            pose: vec![LocalTrs {
-                translation: Vec3::new(8.0, 0.0, 0.0),
-                rotation: Quat::IDENTITY,
-                scale: Vec3::ONE,
-            }],
-        },
-    );
-    // Incoming clip x = 0. New capture (tag 2) outgoing references the prior
-    // snapshot (tag 1) → HIT. At weight 0.25, x = 8*(0.75)+0*(0.25) = 6.0.
-    let clips = [const_x_clip("incoming", 0.0)];
-    let capture = CaptureInstruction {
-        seed: 7,
-        tag: 2,
-        outgoing: FadeSource::Snapshot {
-            tag: 1,
-            fallback: clip_leg(0, 0.0),
-        },
-        incoming: clip_leg(0, 0.0),
-        weight: 0.25,
-    };
-    let mut scratch = Vec::new();
-    store.apply_capture(&capture, &skel, |i| clips.get(i), &mut scratch);
-    // Old entry (tag 1) superseded by the new one (tag 2).
-    assert!(store.matching(7, 1).is_none(), "prior entry superseded");
-    let pose = store.matching(7, 2).expect("new chained capture stored");
-    assert!(
-        (pose[0].translation.x - 6.0).abs() < 1.0e-4,
-        "chained capture blends against the prior snapshot, got {}",
-        pose[0].translation.x,
-    );
-}
-
-#[test]
-fn snapshot_store_empty_frame_evicts_captured_entry() {
-    let skel = one_joint_skeleton();
-    let clips = [const_x_clip("a", 0.0), const_x_clip("b", 1.0)];
-    let mut store = SnapshotStore::default();
-    let mut scratch = Vec::new();
-    store.apply_capture(
-        &CaptureInstruction {
-            seed: 1,
-            tag: 5,
-            outgoing: FadeSource::Clip(clip_leg(0, 0.0)),
-            incoming: clip_leg(1, 0.0),
-            weight: 0.5,
-        },
-        &skel,
-        |i| clips.get(i),
-        &mut scratch,
-    );
-    assert!(store.matching(1, 5).is_some());
-
-    // Regression: an empty/no-entity plan used to skip snapshot-store
-    // lifecycle work, leaving captured smooth-interrupt poses alive until
-    // level load.
-    store.retain_active_snapshot_fades(&HashMap::new());
-    assert!(
-        store.matching(1, 5).is_none(),
-        "a frame with no active planned snapshot fades evicts the capture"
-    );
-}
-
-#[test]
-fn snapshot_store_retains_only_active_matching_fades_and_clear_empties_it() {
-    let skel = one_joint_skeleton();
-    let clips = [const_x_clip("a", 0.0), const_x_clip("b", 1.0)];
-    let mut store = SnapshotStore::default();
-    let mut scratch = Vec::new();
-
-    store.apply_capture(
-        &CaptureInstruction {
-            seed: 1,
-            tag: 5,
-            outgoing: FadeSource::Clip(clip_leg(0, 0.0)),
-            incoming: clip_leg(1, 0.0),
-            weight: 0.5,
-        },
-        &skel,
-        |i| clips.get(i),
-        &mut scratch,
-    );
-
-    store.apply_capture(
-        &CaptureInstruction {
-            seed: 2,
-            tag: 7,
-            outgoing: FadeSource::Clip(clip_leg(0, 0.0)),
-            incoming: clip_leg(1, 0.0),
-            weight: 0.5,
-        },
-        &skel,
-        |i| clips.get(i),
-        &mut scratch,
-    );
-
-    let mut active = HashMap::new();
-    active.insert(1, 5);
-    store.retain_active_snapshot_fades(&active);
-    assert!(
-        store.matching(1, 5).is_some(),
-        "matching active fade survives"
-    );
-    assert!(
-        store.matching(2, 7).is_none(),
-        "absent planned entity is evicted"
-    );
-
-    // A tag mismatch never matches even when an entry exists.
-    store.apply_capture(
-        &CaptureInstruction {
-            seed: 2,
-            tag: 5,
-            outgoing: FadeSource::Clip(clip_leg(0, 0.0)),
-            incoming: clip_leg(1, 0.0),
-            weight: 0.5,
-        },
-        &skel,
-        |i| clips.get(i),
-        &mut scratch,
-    );
-    assert!(store.matching(2, 6).is_none(), "tag mismatch never matches");
-    store.clear();
-    assert!(store.matching(1, 5).is_none(), "clear empties kept entries");
-    assert!(store.matching(2, 5).is_none(), "clear empties the store");
 }
 
 // --- Time-slicing palette cache --------------------------------------------

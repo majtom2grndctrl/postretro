@@ -9,7 +9,9 @@ use postretro_entities::components::{inventory::Inventory, weapon::WeaponCompone
 use postretro_entities::{EntityId, EntityRegistry};
 use postretro_foundation::MAX_EQUIP_MS;
 use postretro_net::transport::NetServer;
-use postretro_net::wire::{ClientSwitchDeclaration, SwitchDeclarationKind};
+use postretro_net::wire::{
+    ClientSwitchDeclaration, SwitchDeclarationKind, WireWeaponAction, WireWeaponActionKind,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PendingLower {
@@ -18,12 +20,18 @@ pub(crate) struct PendingLower {
     pub outgoing: EntityId,
     pub target: EntityId,
     pub repoint_tick: u32,
+    /// The snapshot stamp of the host tick `declaration` was applied on.
+    pub applied_stamp: u32,
+    /// The running lower as peers see it. A re-target keeps it.
+    pub put_away: WireWeaponAction,
 }
 #[derive(Debug, Clone, Copy)]
 struct RaiseGate {
     weapon: EntityId,
     repoint_tick: u32,
     fire_tick: u32,
+    /// The raise as peers see it.
+    draw: WireWeaponAction,
 }
 #[derive(Debug, Default)]
 pub(crate) struct HostSwitchTiming {
@@ -81,15 +89,39 @@ impl HostSwitchTiming {
                     && !client_tick_le(raise.fire_tick, tick)
             })
     }
+    /// The put-away or draw of `active`, the weapon in the pawn's hand, that
+    /// this switch runs now that `cursor` is the client's newest resolved tick.
+    /// One declared to last 0 ms is none.
+    fn weapon_action(&self, active: EntityId, cursor: Option<u32>) -> Option<WireWeaponAction> {
+        let action = if let Some(lower) = self.lower {
+            (lower.outgoing == active).then_some(lower.put_away)
+        } else {
+            self.raise
+                .filter(|raise| {
+                    raise.weapon == active
+                        && !cursor.is_some_and(|cursor| client_tick_le(raise.fire_tick, cursor))
+                })
+                .map(|raise| raise.draw)
+        };
+        action.filter(|action| action.duration_ms > 0)
+    }
 }
+/// Accept `declaration`, applied on the host tick stamped `applied`, or refuse
+/// it for `None`.
 fn reply(
     server: &mut NetServer,
     client: u64,
     declaration: ClientSwitchDeclaration,
-    accepted: bool,
+    applied: Option<u32>,
 ) {
-    if accepted {
-        send_switch_accepted(server, client, declaration.declaration_id, declaration.slot);
+    if let Some(applied) = applied {
+        send_switch_accepted(
+            server,
+            client,
+            declaration.declaration_id,
+            declaration.slot,
+            applied,
+        );
     } else {
         send_switch_refusal(server, client, declaration.declaration_id, declaration.slot);
     }
@@ -117,7 +149,7 @@ fn refuse(
     {
         timing.raise = None;
     }
-    reply(server, client, declaration, false);
+    reply(server, client, declaration, None);
 }
 fn abandon(registry: &mut EntityRegistry, pawn: EntityId, lower: PendingLower) {
     crate::sim::refuse_local_wieldable_switch(
@@ -194,8 +226,14 @@ fn repair(
         abandon(registry, pawn, lower);
     }
     weapon_owners.mark_attachment_dirty(pawn);
-    reply(server, client, lower.declaration, accepted);
+    reply(
+        server,
+        client,
+        lower.declaration,
+        accepted.then_some(lower.applied_stamp),
+    );
 }
+#[allow(clippy::too_many_arguments)]
 fn repoint(
     timing: &mut HostSwitchTiming,
     registry: &mut EntityRegistry,
@@ -204,6 +242,7 @@ fn repoint(
     client: u64,
     weapon_owners: &mut WeaponOwners,
     tick_dt: f32,
+    stamp: u32,
 ) {
     repair(timing, registry, server, pawn, client, weapon_owners);
     let Some(lower) = timing.lower.take() else {
@@ -211,7 +250,7 @@ fn repoint(
     };
     timing.deferred_begin = None;
     let Ok(mut inventory) = registry.get_component::<Inventory>(pawn).cloned() else {
-        reply(server, client, lower.declaration, false);
+        reply(server, client, lower.declaration, None);
         return;
     };
     if let Ok(postretro_entities::ComponentValue::Weapon(weapon)) =
@@ -232,9 +271,14 @@ fn repoint(
                 lower.declaration.raise_ms,
                 tick_dt,
             )),
+        draw: WireWeaponAction {
+            kind: WireWeaponActionKind::Draw,
+            start_tick: stamp,
+            duration_ms: lower.declaration.raise_ms,
+        },
     });
     weapon_owners.mark_attachment_dirty(pawn);
-    reply(server, client, lower.declaration, true);
+    reply(server, client, lower.declaration, Some(lower.applied_stamp));
 }
 #[allow(clippy::too_many_arguments)]
 fn apply(
@@ -248,6 +292,7 @@ fn apply(
     weapon_owners: &mut WeaponOwners,
     block_reload: bool,
     tick_dt: f32,
+    stamp: u32,
 ) {
     let SwitchAction::Declaration(delivery) = action else {
         repoint(
@@ -258,6 +303,7 @@ fn apply(
             client,
             weapon_owners,
             tick_dt,
+            stamp,
         );
         return;
     };
@@ -274,7 +320,7 @@ fn apply(
         if client_tick_le(declaration.client_tick, parked.repoint_tick) {
             timing.lower = None;
             original_repoint = Some(parked);
-            reply(server, client, parked.declaration, false);
+            reply(server, client, parked.declaration, None);
         } else {
             repoint(
                 timing,
@@ -284,6 +330,7 @@ fn apply(
                 client,
                 weapon_owners,
                 tick_dt,
+                stamp,
             );
         }
     }
@@ -332,7 +379,7 @@ fn apply(
         }
         // A lagged owner projection can resync an already-held active weapon.
         // Accept without interrupting its charge, burst or remaining raise gate.
-        reply(server, client, declaration, true);
+        reply(server, client, declaration, Some(stamp));
         return;
     }
     if declaration.kind == SwitchDeclarationKind::Resync {
@@ -352,7 +399,7 @@ fn apply(
         timing.raise = None;
         timing.deferred_begin = None;
         weapon_owners.mark_attachment_dirty(pawn);
-        reply(server, client, declaration, true);
+        reply(server, client, declaration, Some(stamp));
         return;
     }
     let (Some(outgoing), Some(target)) = (outgoing, target) else {
@@ -377,6 +424,15 @@ fn apply(
         outgoing,
         target,
         repoint_tick,
+        applied_stamp: stamp,
+        put_away: original_repoint.map_or(
+            WireWeaponAction {
+                kind: WireWeaponActionKind::PutAway,
+                start_tick: stamp,
+                duration_ms: declaration.lower_ms,
+            },
+            |lower| lower.put_away,
+        ),
     };
     let _ = registry.set_component(pawn, inventory);
     timing.lower = Some(lower);
@@ -390,6 +446,8 @@ fn apply(
     }
 }
 /// Equip callbacks run inside command resolution before starts and presses drain.
+/// `in_tick_counter` is the host's counter for the running tick, which dates
+/// each switch it applies.
 #[allow(clippy::too_many_arguments)]
 pub fn host_resolve_remote_commands_with_switches(
     registry: &mut EntityRegistry,
@@ -399,7 +457,9 @@ pub fn host_resolve_remote_commands_with_switches(
     weapon_owners: &mut WeaponOwners,
     block_reload: bool,
     tick_dt: f32,
+    in_tick_counter: u32,
 ) -> Vec<ResolvedPawnCommand> {
+    let stamp = crate::stamp_of_running_tick(in_tick_counter);
     let mut commands = Vec::new();
     for (pawn, client) in owners.iter() {
         if let Some(timing) = queues.switch_timing_mut(client) {
@@ -417,6 +477,7 @@ pub fn host_resolve_remote_commands_with_switches(
                 weapon_owners,
                 block_reload,
                 tick_dt,
+                stamp,
             );
         };
         if let Some(resolved) = queues.resolve_tick_with_switches(client, Some(&mut callback)) {
@@ -461,6 +522,17 @@ pub fn host_settle_switches(
     }
 }
 impl HostCommandQueues {
+    /// The put-away or draw `client`'s switch runs on `active`, the weapon in
+    /// its pawn's hand. The host's own weapon component cannot tell: it never
+    /// raises for a client, and lowers only until the client's repoint.
+    pub(crate) fn switch_weapon_action(
+        &self,
+        client: u64,
+        active: EntityId,
+    ) -> Option<WireWeaponAction> {
+        self.switch_timing(client)?
+            .weapon_action(active, self.resolved_cursor(client))
+    }
     pub fn switch_start_refused(&self, client: u64, weapon: EntityId, tick: u32) -> bool {
         self.switch_timing(client)
             .is_some_and(|timing| timing.start_refused(weapon, tick))

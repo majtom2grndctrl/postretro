@@ -369,6 +369,7 @@ fn descriptor(radius: NumberOrIr, hold_ms: NumberOrIr) -> EntityTypeDescriptor {
             table_revision: 0,
         }),
         equipment: None,
+        arms: None,
     }
 }
 

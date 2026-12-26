@@ -21,37 +21,49 @@ someone holding the previous version's bundle takes.
    PNG's alpha, or set `surface = "opaque"` on it in `materials.toml`. Then run
    `bin/postretro map leaks` on the map, since a brush that closes nothing can
    open a leak. See "Fences, Grates and Glass" in `docs/level_design.md`.
-3. **Name unnamed reactions that must each run.** Two unnamed reactions with
+3. **Check the switch speed of an NPC that swaps on a clip's event.** A `wield`
+   activity whose clip times the swap now plays at the NPC's
+   `weaponSpeed.switch`, where before the speed left it alone. At `switch: 2` the
+   weapon changes hands in half the time. An NPC with no `weaponSpeed` is
+   unchanged. See "components.weaponSpeed" in `docs/scripting-reference.md`.
+4. **Look at any skinned viewmodel in first person.** It now draws in the pose
+   its joints rest in, where before it drew in the pose its mesh was bound in.
+   The two are the same in most exports. If the weapon moved, correct its
+   `placement`, or its rest pose in the source file. A rigid viewmodel is
+   unchanged.
+5. **Package your game again for every co-op player.** This version does not
+   connect to a 0.4.0 host or client.
+6. **Name unnamed reactions that must each run.** Two unnamed reactions with
    the same body now count as one and run once, where both ran before. Give
    each a name to keep both. See "Named and unnamed reactions" in
    `docs/scripting-reference.md`.
-4. **Write `members:` where a `postretro map` script selects a group's
+7. **Write `members:` where a `postretro map` script selects a group's
    contents.** `group:`, `layer:` and `link:` now select the groups and layers
    themselves, so `remove group:booth` takes the group whole. Use
    `members:booth` for what it holds. Several descriptors in one command now
    select all they name, where they matched nothing before. See "Selecting"
    in `docs/map-agent-guide.md`.
-5. **Replace a player's `ground.maxSlope` with `movement.slopes`.** A leftover
+8. **Replace a player's `ground.maxSlope` with `movement.slopes`.** A leftover
    `maxSlope` fails load. Delete it to take the default: full speed to 50°,
    standing still at 69° and slipping by 70°. To keep a hard limit, say at 45°,
    write `slopes: { climbAngle: 45, falloff: [{ degreesPast: 0, speedScale: 1 }] }`.
    See "Slopes" in `docs/scripting-reference.md`.
-6. **Move `knockback` and `spacingRadius` to `movement`.** An enemy's
+9. **Move `knockback` and `spacingRadius` to `movement`.** An enemy's
    `behavior.knockback` and `behavior.spacingRadius` go in a `movement` block
    beside `behavior`, and a player's `movement.capsule.spacingRadius` becomes
    `movement.spacingRadius`. The values stay the same. The old places fail load.
    See "An enemy's `movement` block" in `docs/scripting-reference.md`.
-7. **Take player fields out of any descriptor with `behavior`.** One with both
-   `behavior` and a player's `movement` used to spawn as a player. It is now an
-   enemy, and a player field such as `capsule` in its `movement` fails load.
-   Drop `behavior` to keep a player.
-8. **Set `air.climbJumpCap` to 0 to keep every jump the height it was.** A jump
-   while running uphill now rises higher than one on flat ground. See "Jumping
-   uphill" in `docs/scripting-reference.md`.
-9. **Check any ledge just taller than a step.** Players and enemies no longer
-   step onto a ledge more than 1 cm taller than their step height, where before
-   they climbed one up to about 10 cm taller. Lower the ledge, or raise the
-   player's `ground.stepHeight` or the map's `nav_step_height`.
+10. **Take player fields out of any descriptor with `behavior`.** One with both
+    `behavior` and a player's `movement` used to spawn as a player. It is now an
+    enemy, and a player field such as `capsule` in its `movement` fails load.
+    Drop `behavior` to keep a player.
+11. **Set `air.climbJumpCap` to 0 to keep every jump the height it was.** A jump
+    while running uphill now rises higher than one on flat ground. See "Jumping
+    uphill" in `docs/scripting-reference.md`.
+12. **Check any ledge just taller than a step.** Players and enemies no longer
+    step onto a ledge more than 1 cm taller than their step height, where before
+    they climbed one up to about 10 cm taller. Lower the ledge, or raise the
+    player's `ground.stepHeight` or the map's `nav_step_height`.
 
 ### Added
 
@@ -99,6 +111,18 @@ someone holding the previous version's bundle takes.
   sets that `default` and names others. The `textShadow` prop on `Text`,
   `Button`, `Slider` and `Glyph` takes a token, a shadow of its own, or
   `"none"`. See "Text shadows" in `docs/scripting-reference.md`.
+- Weapon clips. A weapon's `clips` block names an animation for what it is doing:
+  idle, fire, reload, draw and put away. `view` entries play clips of its own
+  viewmodel, and `body` entries play states of the player's
+  `mesh.animations` over the running legs. An event in a clip can play a sound,
+  and in first person can run a reaction. A weapon without `clips` moves and
+  sounds as before. See "Weapon clips" in `docs/scripting-reference.md`.
+- First-person arms. `components.arms` on a player names one arms model, whose
+  hands hold the grips of whatever weapon is up. See "First-person arms" in
+  `docs/scripting-reference.md`, and "Weapon viewmodels and arms" in
+  `docs/character-animation.md` for what the models must carry.
+- Spans in clips. An event in a glTF clip may carry an `end`, in seconds.
+  A span named `release_l` or `release_r` takes that hand off the weapon.
 - Invisible walls. A `blocking_volume` brush stops players and enemies, or only
   the kind its `blocks` key names, and lets shots, sight, light and sound
   through. Enemies plan their routes round one that stops them. Run

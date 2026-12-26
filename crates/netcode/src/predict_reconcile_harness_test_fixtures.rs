@@ -66,7 +66,7 @@ pub(crate) const DRAIN_SETTLE_TICKS: u32 = 30;
 /// against that stamp; a harness stamping the bare counter replays every mover one
 /// tick further than production does.
 pub(crate) fn production_snapshot_stamp(completed_ticks: u32) -> u32 {
-    completed_ticks.wrapping_add(1)
+    crate::stamp_of_completed_ticks(completed_ticks)
 }
 
 /// The client's pre-predict mover tick, as production's
@@ -350,6 +350,7 @@ pub(crate) fn entity_descriptors() -> Vec<EntityTypeDescriptor> {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }]
 }
 

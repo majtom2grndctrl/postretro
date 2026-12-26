@@ -4,8 +4,9 @@
 
 //! A host calls [`advance`] once per presented frame or tick, after its final
 //! game-side writes. For each view it draws, it calls [`prepare_view`] and then
-//! [`collect`]; after presenting, it calls [`finish_presentation`]. The host sets
-//! the state's clocks before the first of them.
+//! [`collect`], then [`end_collection`] after the last of them; after presenting, it
+//! calls [`finish_presentation`]. The host sets the state's clocks before the first of
+//! them.
 
 mod advance;
 mod collect;
@@ -24,6 +25,8 @@ use postretro_stage_timing::{StageFrame, TimingGate};
 
 pub(crate) use advance::{FrameStep, GlowInputs, advance};
 pub(crate) use collect::{BeforeDraws, CollectInputs, collect};
+#[cfg(all(test, feature = "capture", feature = "observability"))]
+pub(crate) use scene_draws::{SceneInputs, collect_mesh_instances};
 pub(crate) use state::PresentationState;
 pub(crate) use view::{prepare_mirror, prepare_view, seal_blocked_portals};
 #[cfg(test)]
@@ -73,6 +76,14 @@ impl PresentationCpu {
             emissive: StageFrame::new(gate),
         }
     }
+}
+
+/// Drops the captured poses that nothing faded out of since the last call: no ghost
+/// [`advance`] judged, and no body a view saw. Once a frame or tick however many views
+/// draw it, so a body one of them misses keeps its pose.
+pub(crate) fn end_collection(state: &mut PresentationState) {
+    state.fade_poses.end_collection();
+    state.mesh_render.end_collection();
 }
 
 /// Tells the flash clamps [`advance`] stepped whether the frame was shown. A frame

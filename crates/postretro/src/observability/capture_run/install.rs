@@ -109,8 +109,8 @@ impl CaptureRun {
     }
 
     /// Readies presentation over what segment B spawned, as play does once
-    /// `levelLoad` has fired: ghost links, fluid drift, the weapon on the
-    /// player's body, install-time animations, fog masks and sprites.
+    /// `levelLoad` has fired: ghost links, fluid drift, weapon clips, the
+    /// weapon on the player's body, install-time animations, fog masks and sprites.
     pub(crate) fn install_presentation(
         &mut self,
         content_root: &Path,
@@ -130,6 +130,9 @@ impl CaptureRun {
             world.environment_fluids,
             terminal_velocity,
         ));
+        presentation
+            .weapon_actions
+            .check_loadouts(&script_ctx.data_registry.borrow(), world.hit_zone_store);
         let local_pawn = script_ctx.registry.borrow().local_player_pawn();
         mount_weapons(local_pawn.as_slice(), world);
         start_installed_presentation_animations(

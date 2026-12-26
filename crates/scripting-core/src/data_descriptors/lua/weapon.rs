@@ -8,9 +8,11 @@ pub(super) fn weapon_descriptor_from_lua(
     raw: LuaValue,
 ) -> Result<WeaponDescriptor, DescriptorError> {
     let mut viewmodel_motion = None;
+    let mut clips = None;
     let mut glows = WeaponGlows::default();
     if let LuaValue::Table(weapon) = &raw {
         viewmodel_motion = weapon_motion_from_lua(weapon)?;
+        clips = weapon_clips_from_lua(weapon)?;
         glows = weapon_glows_from_lua(weapon)?;
         validate_optional_weapon_model_paths_lua(weapon)?;
         validate_optional_weapon_placement_shape_lua(weapon)?;
@@ -24,6 +26,7 @@ pub(super) fn weapon_descriptor_from_lua(
     // rewritten what the strict checks judge.
     if let Some(weapon) = json.as_object_mut() {
         weapon.remove(WEAPON_MOTION_KEY);
+        weapon.remove(WEAPON_CLIPS_KEY);
         weapon.remove(GLOW_KEY);
     }
     lower_weapon_attack_modes(&mut json)?;
@@ -36,6 +39,7 @@ pub(super) fn weapon_descriptor_from_lua(
             reason: format!("`components.weapon` invalid: {e}"),
         })?;
     descriptor.viewmodel_motion = viewmodel_motion;
+    descriptor.clips = clips;
     glows.apply(&mut descriptor)?;
     descriptor.validate()
 }
@@ -50,6 +54,19 @@ fn weapon_motion_from_lua(
         inherited_weapon_motion,
     )?;
     viewmodel_motion_from_value(value, WEAPON_MOTION_PATH)
+}
+
+fn weapon_clips_from_lua(weapon: &Table) -> Result<Option<WeaponClips>, DescriptorError> {
+    let value = own_field_from_lua(
+        weapon,
+        WEAPON_CLIPS_KEY,
+        CLIPS_BLOCK_DEPTH,
+        inherited_weapon_clips,
+    )?;
+    // The bridge carries only own keys, so an inherited `viewmodel` is none.
+    let viewmodel: LuaValue = weapon.raw_get("viewmodel").map_err(lua_err)?;
+    let has_viewmodel = !viewmodel.is_nil();
+    weapon_clips_from_value(value, has_viewmodel)
 }
 
 /// Reject unsupported VM values before the JSON bridge can treat them as omission.

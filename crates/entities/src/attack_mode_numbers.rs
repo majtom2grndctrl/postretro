@@ -80,6 +80,7 @@ mod tests {
             behavior: None,
             life_states: None,
             equipment: None,
+            arms: None,
         }
     }
 

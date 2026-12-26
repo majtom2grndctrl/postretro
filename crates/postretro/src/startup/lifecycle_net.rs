@@ -95,9 +95,10 @@ impl App {
         // slots or bindings if a future surface re-creation re-runs
         // `populate_from_level`. Model glows go too: the next install restarts
         // the animation clock, which would leave their start times in the
-        // future. Install replaces collision_world by assignment, so its reset
-        // here serves Frontend and suspend: no collision persists without a
-        // level.
+        // future. So do weapon clips, the poses they fade out of and what drew
+        // them, which index this level's models. Install replaces
+        // collision_world by assignment, so its reset here serves Frontend and
+        // suspend: no collision persists without a level.
         // Called both from `unload_level` (session installed) and the suspend
         // path (session may be absent if suspend arrives pre-install), so the
         // session-owned state clears are guarded — a no-op with no session yet.
@@ -115,6 +116,8 @@ impl App {
             // mid-wait drops parked instances with a `warn!` naming the count
             // (O38, O39).
             session.scripting.scheduler.clear();
+            let clip_mark_skips = &session.scripting.script_ctx.clip_mark_skips;
+            clip_mark_skips.borrow_mut().clear();
             session.scripting.impact_policy_runtime.clear_level_events();
             session.trigger_volume_bridge.clear();
             session.trigger_system.clear();
@@ -135,6 +138,9 @@ impl App {
         self.presentation.fog_volume_bridge.clear();
         self.presentation.emissive_volume_bridge.clear();
         self.presentation.model_glow.clear();
+        self.presentation.forget_fades();
+        self.presentation.mesh_render.clear();
+        self.presentation.weapon_actions.clear_level();
         self.presentation.kinematic_mover_render.clear();
         self.presentation.fluid_surface_render.clear();
         self.presentation.planar_render.clear();
@@ -164,7 +170,7 @@ impl App {
     /// | `self.level` (LevelWorld) | renderer device/queue, window |
     /// | per-level GPU resources (textures, geometry) | `script_ctx`, `ScriptRuntime` |
     /// | light bridge, fog bridge, trigger-volume bridge, trigger system, trigger bindings, collision world | slot table (engine-global; unload only zeroes the session counts and rows and drops level-only `occupancy` families) |
-    /// | level sounds (world-anchored voices fade out), sprite collections, `emitter_bridge`, `mesh_render`, `model_glow`, `mesh_clip_tables`, `hit_zone_store`, seat pawn bindings | entity-type registry (`data_registry.entities`), mod map catalog (`data_registry.maps`), carried per-seat health and inventory |
+    /// | level sounds (world-anchored voices fade out), sprite collections, `emitter_bridge`, `mesh_render`, `fade_poses`, `weapon_actions`, `model_glow`, `mesh_clip_tables`, `hit_zone_store`, seat pawn bindings | entity-type registry (`data_registry.entities`), mod map catalog (`data_registry.maps`), carried per-seat health and inventory |
     /// | `data_registry` reactions + crossings, accumulator bindings, presentation cells | persisted-state save path |
     /// | level-scope UI trees (`modal_stack` `ScopeTier::Level`) | |
     /// | session player counts and rows (read 0 / absent), the host's recorded seat statuses, the level's `occupancy` references (every remaining family reads 0) | the mod's `occupancy` references |
@@ -270,7 +276,6 @@ impl App {
         }
         self.presentation.light_bridge.clear();
         self.presentation.particle_render.reset_for_level();
-        self.presentation.mesh_render.clear();
         self.presentation.emitter_bridge.clear();
         self.presentation.particle_pool.clear();
         self.presentation.impact_particle_requests.clear();

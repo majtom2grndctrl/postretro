@@ -432,7 +432,7 @@ fn a_mask_set_after_the_uniform_upload_moves_neither_variants_nor_dispatch_until
     // Uploaded with every term, the mask isolated before the render.
     renderer.set_light_term_mask(LightTermMask::ALL);
     let (split_dispatch, split) = scene_after(&mut renderer, &|r| {
-        frame_split_at_upload(r, view, T, FrameScene::World, |r| {
+        frame_split_at_upload(r, view, T, FrameScene::World(&Default::default()), |r| {
             r.set_light_term_mask(isolating)
         });
     });
@@ -450,7 +450,7 @@ fn a_mask_set_after_the_uniform_upload_moves_neither_variants_nor_dispatch_until
 
     // Uploaded isolated, every term set before the render.
     let (reverse_dispatch, reverse) = scene_after(&mut renderer, &|r| {
-        frame_split_at_upload(r, view, T, FrameScene::World, |r| {
+        frame_split_at_upload(r, view, T, FrameScene::World(&Default::default()), |r| {
             r.set_light_term_mask(LightTermMask::ALL)
         });
     });

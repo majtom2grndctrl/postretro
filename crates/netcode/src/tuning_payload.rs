@@ -199,6 +199,7 @@ mod assistable_tests;
 
 #[cfg(test)]
 mod tests {
+    mod clips;
     mod glow;
 
     use std::fs;

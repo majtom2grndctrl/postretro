@@ -136,6 +136,7 @@ pub(super) fn rig(specs: Vec<ClipSpec>) -> (MeshComponent, HitZoneStore, MeshCli
                     .map(|&(name, time)| ClipEvent {
                         name: name.to_string(),
                         time,
+                        end: None,
                     })
                     .collect(),
             });

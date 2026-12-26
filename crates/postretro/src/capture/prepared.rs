@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result, anyhow};
 use glam::{Mat4, Vec3};
+use postretro_model::fade_store::FadePoseStore;
 
 use crate::probe_streaming::tables::PerClass;
 use crate::render::{
@@ -83,6 +84,8 @@ pub(super) struct PreparedCapture {
     visible_render: VisibleRenderPreparation,
     /// The planar mirror at the scene's tier; inert below very high.
     planar: CapturePlanar,
+    /// The poses the collected receivers' interrupted fades blend out of.
+    fades: FadePoseStore,
     view_proj: Mat4,
     eye: Vec3,
     forced_promotion_weights: Vec<CapturePromotionPin>,
@@ -305,6 +308,7 @@ impl PreparedCapture {
         }
         let mut ghost_collector = GhostRenderCollector::new();
         let mut mover_ghost_collector = MoverGhostRenderCollector::new();
+        let mut fades = FadePoseStore::default();
         let glows = resolve_capture_glows(&mut registry, scene.model_glow.as_ref(), &|model| {
             renderer.skinned_model_glow_source(model)
         })?;
@@ -322,6 +326,7 @@ impl PreparedCapture {
             &mut ghost_links,
             &mut ghost_collector,
             &mut mover_ghost_collector,
+            &mut fades,
             &glows,
         );
         renderer.set_kinematic_mover_draws(
@@ -368,6 +373,7 @@ impl PreparedCapture {
             sh_streaming,
             visible_render,
             planar,
+            fades,
             view_proj,
             eye,
             forced_promotion_weights,
@@ -411,6 +417,7 @@ impl PreparedCapture {
                 visible: &self.visible_render,
                 planar: self.planar.render(),
                 mover_sample_regions: &self.mover_sample_regions,
+                fades: &self.fades,
                 view_proj: self.view_proj,
                 eye: self.eye,
             },

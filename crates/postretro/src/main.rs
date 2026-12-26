@@ -56,6 +56,7 @@ pub(crate) use postretro_sim::frame_timing;
 use postretro_sim::{impact_effects, impact_policy};
 mod client_weapon;
 mod input;
+mod pawn_weapons;
 mod sim_intents;
 mod weapon_observers;
 // Level-load stages on the engine load pool: prep from the staged parse.
@@ -151,6 +152,7 @@ mod trigger_diagnostics;
 use postretro_sim::{trigger_pools, trigger_system};
 mod view_feel;
 mod viewmodel;
+mod weapon_actions;
 mod weapon_mount_sync;
 
 #[cfg(test)]
@@ -3779,6 +3781,7 @@ impl App {
                 join_seeds: join_seed_state,
                 missing_identity_warned: _,
                 client_pawn_presentation,
+                client_pawn_weapons: _,
                 projectile_presentations: _,
             }) => {
                 // Drive the listen server (accept handshakes, drain the socket).
@@ -4583,10 +4586,10 @@ impl App {
         let Some(session) = self.session.as_ref() else {
             return;
         };
-        let script_ctx = &session.scripting.script_ctx;
+        let script_ctx = session.scripting.script_ctx.clone();
         let registry = script_ctx.registry.borrow();
         let projection = netcode::client_weapon_projection(session.net_endpoint.as_ref());
-        let reading = self.client_reload_reading(&registry);
+        let reading = sound_events::ReloadReading::for_local_pawn(&projection, &registry);
         let reload_weapon = match reading {
             sound_events::ReloadReading::Sample(sample) => Some(sample.weapon),
             _ => None,
@@ -4622,6 +4625,21 @@ impl App {
         if cues.is_empty() {
             return;
         }
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        // The marks of the reload clip in the view stand in for the weapon's own keys.
+        let audio = session.audio.as_ref();
+        cues.retain(|&(weapon, address)| {
+            !(sound_events::is_reload_cue(address)
+                && self.presentation.weapon_actions.view_voices_reload_of(
+                    &registry,
+                    &script_ctx.data_registry.borrow(),
+                    &session.hit_zone_store,
+                    weapon,
+                    |key| audio.is_some_and(|audio| audio.has_sound(key)),
+                ))
+        });
         let Some(pawn) = registry.local_player_movement_pawn() else {
             return;
         };
@@ -4792,6 +4810,7 @@ impl App {
             join_seeds: _,
             missing_identity_warned: _,
             client_pawn_presentation: _,
+            client_pawn_weapons,
             projectile_presentations,
         }) = session.net_endpoint.as_mut()
         else {
@@ -4811,6 +4830,7 @@ impl App {
                 let changed_pawns = netcode::synchronize_weapon_owner_attachments(
                     &mut registry,
                     weapon_owners,
+                    client_pawn_weapons,
                     &descriptors.entities,
                     hit_zone_store,
                 );
@@ -4888,7 +4908,7 @@ impl App {
                 weapon_owners,
                 command_queues,
                 (*host_pawn).map(|pawn| (pawn, host_aim_pitch)),
-                tick.wrapping_add(1),
+                netcode::stamp_of_completed_ticks(*tick),
                 server_script_time,
                 level_tick,
                 snapshot_due,
@@ -4972,6 +4992,7 @@ impl App {
                 replication,
                 time_sync,
                 interpolation_delay,
+                state_slots,
                 ..
             }) = session.net_endpoint.as_mut()
             else {
@@ -4988,14 +5009,25 @@ impl App {
                 alpha,
             );
             // An NPC's hand swap or equip queued with its snapshot tick draws
-            // on the frame the render tick just sampled reaches it.
+            // on the frame the render tick just sampled reaches it. So does
+            // another pawn's weapon, and the local pawn's on its meters' clock.
+            let descriptors = script_ctx.data_registry.borrow();
             netcode::client_present_due_npc_equipment(
                 &mut registry,
                 replication,
-                &script_ctx.data_registry.borrow().entities,
+                &descriptors.entities,
                 &session.hit_zone_store,
                 &session.mesh_clip_tables,
             );
+            netcode::client_present_pawn_weapons(
+                &mut registry,
+                replication,
+                state_slots,
+                &descriptors.entities,
+                &session.hit_zone_store,
+                &session.mesh_clip_tables,
+            );
+            drop(descriptors);
             presentation
         };
         self.remote_player_presentation = presentation;
@@ -5157,8 +5189,10 @@ impl App {
     /// Fix B — record each connected-client pawn's authoritative `Transform` for the
     /// current fixed tick into the host presentation buffer. Called after the tick's
     /// movement has written the authoritative pose and before the tick stamp advances,
-    /// so the sample carries the correct end-of-tick pose. Thin delegation.
+    /// so the sample carries the correct end-of-tick pose. The same point of the tick
+    /// records every pawn's weapon action. Thin delegation.
     fn host_record_client_pawn_poses(&mut self) {
+        let tick_dt = self.frame_timing.tick_dt();
         let Some(script_ctx) = self
             .session
             .as_ref()
@@ -5168,9 +5202,13 @@ impl App {
         };
         let Some(netcode::NetEndpoint::Host {
             client_pawn_presentation,
+            client_pawn_weapons,
             owners,
             allocator,
             tick,
+            command_queues,
+            host_pawn,
+            replicable,
             ..
         }) = self
             .session
@@ -5181,6 +5219,22 @@ impl App {
         };
         let current_tick = *tick;
         let registry = script_ctx.registry.borrow();
+        netcode::host_record_weapon_actions(
+            &registry,
+            owners,
+            command_queues,
+            *host_pawn,
+            replicable,
+            current_tick,
+            tick_dt,
+        );
+        netcode::host_record_pawn_weapons(
+            &registry,
+            owners,
+            replicable,
+            client_pawn_weapons,
+            current_tick,
+        );
         netcode::host_record_client_pawn_poses(
             client_pawn_presentation,
             owners,
@@ -5273,6 +5327,7 @@ impl App {
             owners,
             server,
             weapon_owners,
+            tick,
             ..
         }) = session.net_endpoint.as_mut()
         else {
@@ -5286,6 +5341,7 @@ impl App {
             weapon_owners,
             mod_block_during_reload,
             tick_dt,
+            *tick,
         )
     }
 
@@ -5985,20 +6041,19 @@ impl App {
     /// stamped with `client_tick`, the tick of the command it was made on.
     /// Occupancy and reload policy were checked before the immediate local lower,
     /// including a zero-duration lower that may already have repointed.
-    fn client_declare_switch(&mut self, switch: sim::AcceptedSwitch, client_tick: u32) {
-        let Some(declaration) = client_weapon::SwitchDeclaration::accepted(switch) else {
-            return;
-        };
-        let Some(session) = self.session.as_mut() else {
-            return;
-        };
+    fn client_declare_switch(
+        &mut self,
+        switch: sim::AcceptedSwitch,
+        client_tick: u32,
+    ) -> Option<u32> {
+        let declaration = client_weapon::SwitchDeclaration::accepted(switch)?;
+        let session = self.session.as_mut()?;
         let rollback_last_weapon_slot = session
             .gameplay_input_latch
             .wieldable_selection()
             .last_weapon_slot_before_latest_declaration();
-        if let Some(endpoint) = session.net_endpoint.as_mut() {
-            declaration.send(endpoint, client_tick, rollback_last_weapon_slot);
-        }
+        let endpoint = session.net_endpoint.as_mut()?;
+        declaration.send(endpoint, client_tick, rollback_last_weapon_slot)
     }
 
     fn client_predict_loaded_movers_tick(&mut self, tick_dt: f32) {
@@ -8757,6 +8812,7 @@ mod tests {
                 health: None,
                 behavior: None,
                 equipment: None,
+                arms: None,
             },
         ]);
         let emission = postretro_sim::emission::WeaponEmission {
@@ -12051,6 +12107,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
 
         let mut registry = EntityRegistry::new();

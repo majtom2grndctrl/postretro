@@ -239,7 +239,8 @@ fn pose_modifiers_preserve_translation_and_scale(stack: &PoseModifierStack) {
         match &entry.modifier {
             PoseModifier::AimPitchBend { .. }
             | PoseModifier::UpperLowerSplit { .. }
-            | PoseModifier::FootIk { .. } => {}
+            | PoseModifier::FootIk { .. }
+            | PoseModifier::HandIk { .. } => {}
         }
     }
 }

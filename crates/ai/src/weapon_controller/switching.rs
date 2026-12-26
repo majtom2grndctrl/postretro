@@ -66,9 +66,9 @@ impl AiWeaponControllers {
                         let target = registry
                             .npc_equipment(id)
                             .and_then(|equipment| equipment.switch_target());
-                        let durations =
-                            actor.switch_durations(&origin, target, switch_speed(registry, id));
-                        registry.latch_npc_equipment_raise(id, durations.raise_ms);
+                        let speed = switch_speed(registry, id);
+                        let durations = actor.switch_durations(&origin, target, speed);
+                        registry.latch_npc_equipment_switch(id, speed, durations.raise_ms);
                         if let Some(weapon) = actor.weapons.get_mut(&origin) {
                             crate::sim::begin_wieldable_lower(
                                 &mut weapon.component,

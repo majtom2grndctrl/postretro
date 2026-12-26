@@ -51,6 +51,7 @@ mod ui_border;
 mod ui_bridge;
 mod ui_bridge_drains;
 mod viewmodel_motion;
+mod weapon_clips;
 mod weapon_speed;
 
 mod activation;

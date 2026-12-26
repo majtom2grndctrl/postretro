@@ -4,19 +4,21 @@
 
 use std::collections::HashMap;
 
-use super::attachments::{self, SocketPoseResolver};
+use super::action_layer;
+use super::attachments::{self, HolderPose, SocketPoseResolver};
 use super::hit_zones::HitZoneStore;
 use super::mesh_anim::{self, MeshClipTables};
+use super::viewmodel_render::{ViewmodelCollector, ViewmodelDraw};
 use crate::model_glow::ModelGlow;
 use postretro_entities::registry::{ComponentKind, ComponentValue, EntityRegistry};
 use postretro_level_loader::LevelWorld;
 use postretro_model::ModelHandle;
-use postretro_model::sample_params::MeshSampleParams;
+use postretro_model::fade_store::{FadeOwner, FadePoseStore};
+use postretro_model::sample_params::{FadeCaptures, MeshSampleParams};
 use postretro_render_cpu::mesh_instances::{
     MeshInstanceInput, MeshPaletteCacheKey, MeshPresentation, MirrorReach,
 };
 use postretro_render_cpu::mesh_pass::{locate_mesh_cell, mesh_visible_in_cell};
-use postretro_render_cpu::model_glow::PresentedGlow;
 use postretro_render_data::cone_frustum::Aabb;
 use postretro_render_data::influence::LightInfluence;
 use postretro_visibility::VisibleCells;
@@ -94,10 +96,9 @@ pub(super) fn should_resample(distance: f32, frame_index: u64, seed: u32, force:
 /// [`instances`]: MeshRenderCollector::instances
 pub(crate) struct MeshRenderCollector {
     /// Per-frame instance list: surviving `MeshInstanceInput` values — each
-    /// carrying a model handle, interpolated world transform, phase seed,
-    /// resolved sample params (`MeshSampleParams`), an optional capture
-    /// instruction, and a resample flag. Cleared + refilled each collection so
-    /// capacity carries across frames.
+    /// carrying a model handle, interpolated world transform, resolved sample
+    /// params (`MeshSampleParams`), and a resample flag. Cleared + refilled each
+    /// collection so capacity carries across frames.
     instances: Vec<MeshInstanceInput>,
     /// Monotonic frame index, bumped once per collection. Drives the per-bucket
     /// resample stride phase (`(frame_index + seed) % stride`). Owned here so the
@@ -126,10 +127,9 @@ pub(crate) struct MeshRenderCollector {
     /// Persistent path-to-handle cache for attachment draw inputs. ModelHandle
     /// paths are interned here so steady-state collection does not allocate.
     attachment_model_handles: HashMap<String, ModelHandle>,
-    /// Persistent path-to-handle cache for the first-person weapon presentation.
-    /// This stays separate from attachment handles because a viewmodel is never a
-    /// holder attachment and must enter the planner's dedicated plan.
-    viewmodel_model_handles: HashMap<String, ModelHandle>,
+    /// The first-person weapon. It stays apart from the attachments because it hangs
+    /// from no holder and enters the planner's dedicated plan.
+    viewmodel: ViewmodelCollector,
 }
 
 /// The cells one collection culls against: the main view's, and the planar
@@ -169,7 +169,7 @@ impl MeshRenderCollector {
             resample_count: 0,
             attachment_world_pose: Vec::new(),
             attachment_model_handles: HashMap::new(),
-            viewmodel_model_handles: HashMap::new(),
+            viewmodel: ViewmodelCollector::default(),
         }
     }
 
@@ -180,12 +180,23 @@ impl MeshRenderCollector {
         self.resample_count = 0;
         self.attachment_world_pose.clear();
         self.attachment_model_handles.clear();
-        self.viewmodel_model_handles.clear();
+        self.viewmodel.clear();
+    }
+
+    /// Close a frame's collections: see
+    /// [`scene_presentation::end_collection`](crate::scene_presentation::end_collection).
+    pub(crate) fn end_collection(&mut self) {
+        self.viewmodel.end_collection();
+    }
+
+    /// Forget what the first-person hands fade from, with the poses they fade with.
+    pub(crate) fn forget_fades(&mut self) {
+        self.viewmodel.forget_fades();
     }
 
     /// Walk `ComponentKind::Mesh` entities, cull each against the frame's
     /// visible set, and emit the survivors' draw inputs (handle, interpolated
-    /// transform, resolved sample params, optional capture instruction).
+    /// transform, resolved sample params).
     ///
     /// Clears the instance list first (reusing capacity), then for each mesh
     /// entity: read-borrows its `MeshComponent` (the model handle + optional
@@ -202,14 +213,15 @@ impl MeshRenderCollector {
     /// (`frame_dt × time_scale`); `tables` is the level-load clip table set. For
     /// an animated entity the collector resolves its current/previous states into
     /// per-instance `MeshSampleParams` (clip-local times, crossfade weight,
-    /// snapshot fade) and emits a one-time capture instruction on a `"smooth"`
-    /// interrupt frame. A stateless `prop_mesh` entity (no animation block)
-    /// explicitly selects the model's authored rest pose.
+    /// snapshot fade), and has `fades` capture the pose an interrupted fade goes
+    /// on from before anything is placed on the entity. A stateless `prop_mesh`
+    /// entity (no animation block) explicitly selects the model's authored rest
+    /// pose.
     ///
     /// The per-instance phase seed is the raw `EntityId`, folded into a
     /// deterministic phase offset so a spawned wave does not animate lock-step
     /// (looping states only — one-shot states play from entry, no phase). It also
-    /// keys the snapshot store on a `"smooth"` capture.
+    /// keys the entity's captured fades.
     ///
     /// Animation time-slicing: `camera_pos` is this frame's camera eye
     /// position. Each survivor's distance to it picks a resample stride bucket
@@ -221,6 +233,8 @@ impl MeshRenderCollector {
     ///
     /// [`instances`]: MeshRenderCollector::instances
     /// [`resample_count`]: MeshRenderCollector::resample_count
+    ///
+    /// Test entry, with no model data to place a mount or capture a fade by.
     #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn collect(
@@ -245,13 +259,15 @@ impl MeshRenderCollector {
             anim_time,
             tables,
             &socket_poses,
+            &mut FadePoseStore::default(),
             camera_pos,
             &ModelGlow::default(),
             |_| false,
         );
     }
 
-    /// Test entry, with no mirror: [`Self::collect_with_mirror`] with `None`.
+    /// Test entry, with no mirror and no fade held from an earlier frame:
+    /// [`Self::collect_with_mirror`] with `None` and an empty store.
     /// The frame loop and capture collect through that method directly.
     #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
@@ -276,6 +292,7 @@ impl MeshRenderCollector {
             tables,
             camera_pos,
             hit_zones,
+            &mut FadePoseStore::default(),
             &ModelGlow::default(),
         );
     }
@@ -304,6 +321,7 @@ impl MeshRenderCollector {
         tables: &MeshClipTables,
         camera_pos: glam::Vec3,
         hit_zones: &HitZoneStore,
+        fades: &mut FadePoseStore,
         glows: &ModelGlow,
     ) {
         let socket_poses = SocketPoseResolver::new(hit_zones);
@@ -318,6 +336,7 @@ impl MeshRenderCollector {
             anim_time,
             tables,
             &socket_poses,
+            fades,
             camera_pos,
             glows,
             |handle| hit_zones.has_precise_zones(handle) || hit_zones.has_pose_modifiers(handle),
@@ -334,11 +353,13 @@ impl MeshRenderCollector {
         anim_time: f64,
         tables: &MeshClipTables,
         socket_poses: &SocketPoseResolver<'_>,
+        fades: &mut FadePoseStore,
         camera_pos: glam::Vec3,
         glows: &ModelGlow,
         force_resample_model: impl Fn(&ModelHandle) -> bool,
     ) {
         self.instances.clear();
+        self.viewmodel.begin_frame();
         // Rebuild the last-state map into the scratch so entries absent this
         // frame (despawned / culled-out entities) drop — bounding it by the live
         // animated-entity count. Swapped back at the end; both allocations carry.
@@ -396,8 +417,10 @@ impl MeshRenderCollector {
             let transform = surface.interpolated_transform(id, alpha).unwrap_or(current);
 
             let seed = id.to_raw();
-            let (sample, capture) =
+            let (sample, captures) =
                 resolve_sample(mesh.animation.as_ref(), &handle, tables, anim_time, seed);
+            let fade_owner = FadeOwner::Entity(seed);
+            fades.collect(fade_owner, &sample, &captures, socket_poses.posed(&handle));
 
             // Time-slicing decision. Distance from the CURRENT-TICK rendered
             // model origin (stable per tick, like the cull). For an
@@ -424,11 +447,10 @@ impl MeshRenderCollector {
                 model: handle.clone(),
                 transform: holder_transform,
                 shadow_bias_scale: mesh.shadow_bias_scale,
-                phase_seed: seed,
+                fade_owner,
                 palette_cache_key: MeshPaletteCacheKey::Entity(seed),
                 sample,
                 pose_inputs: mesh.pose_inputs,
-                capture,
                 // Attachments are emitted next and report whether this holder
                 // has a skinned socket. Fill the final decision afterward so
                 // the holder remains immediately before its attachments.
@@ -444,10 +466,14 @@ impl MeshRenderCollector {
                 &mut self.attachment_world_pose,
                 &mut self.attachment_model_handles,
                 socket_poses,
-                &handle,
+                HolderPose {
+                    model: &handle,
+                    sample,
+                    pose_inputs: mesh.pose_inputs,
+                    owner: fade_owner,
+                    fades,
+                },
                 holder_transform,
-                sample,
-                mesh.pose_inputs,
                 mesh.shadow_bias_scale,
                 seed,
                 forward_visible,
@@ -458,7 +484,7 @@ impl MeshRenderCollector {
             );
             let force = state_changed
                 || sample.fade.is_some()
-                || capture.is_some()
+                || captures != FadeCaptures::default()
                 || has_skinned_attachment
                 || force_resample_model(&handle);
             let distance = current_model_position.distance(camera_pos);
@@ -481,51 +507,21 @@ impl MeshRenderCollector {
         &self.instances
     }
 
-    /// Append the local weapon's world-space presentation after world collection.
-    /// The caller owns camera/view-feel composition, camera-to-world conversion,
-    /// and descriptor lookup; this collector only carries the finished transform
-    /// across the renderer boundary.
+    /// Append the first-person weapon, and the arms on it, after world collection. The
+    /// caller owns camera and view-feel composition and descriptor lookup.
     /// A viewmodel deliberately has no attachments, no world cull, and no shadow
     /// relevance: planner partitioning keeps it out of every depth plan.
     pub(crate) fn collect_viewmodel(
         &mut self,
-        model: &str,
-        transform: glam::Mat4,
-        weapon_seed: u32,
-        glow: Option<PresentedGlow>,
+        draw: ViewmodelDraw<'_>,
+        models: &HitZoneStore,
+        fades: &mut FadePoseStore,
     ) {
-        let handle = if let Some(handle) = self.viewmodel_model_handles.get(model) {
-            handle.clone()
-        } else {
-            let handle = ModelHandle::from(model);
-            self.viewmodel_model_handles
-                .insert(model.to_owned(), handle.clone());
-            handle
-        };
-        self.instances.push(MeshInstanceInput {
-            model: handle,
-            transform,
-            shadow_bias_scale: 1.0,
-            phase_seed: weapon_seed,
-            // A connected client seeds with its pawn id until its inventory
-            // holds a weapon entity. Keep the viewmodel in a distinct cache-key
-            // namespace so it cannot alias the body palette.
-            palette_cache_key: MeshPaletteCacheKey::Attachment {
-                holder: weapon_seed,
-                attachment_index: usize::MAX,
-            },
-            sample: MeshSampleParams::rigid(),
-            pose_inputs: None,
-            capture: None,
-            resample: false,
-            forward_visible: true,
-            dynamic_shadow_visible: false,
-            // The viewmodel never draws in the mirror (`rendering_pipeline.md`
-            // §7.3a Content).
-            mirror: MirrorReach::Hidden,
-            glow,
-            presentation: MeshPresentation::Viewmodel,
-        });
+        let instance = self.viewmodel.collect(draw, models, fades);
+        self.instances.push(instance);
+        // After its weapon, which decides for the pair whether they fit the palette.
+        self.instances
+            .extend(self.viewmodel.collect_arms(draw, models));
     }
 
     /// Count of instances that resampled their pose this frame. The
@@ -577,14 +573,18 @@ fn influence_from_light(
 /// resample). A change between frames means the entity (re)entered a state — the
 /// signal that forces a resample. The current state name does not need hashing
 /// in: a switch always moves the entered stamp (the resolve pass restamps on
-/// entry), so the stamp bits alone capture a (re)entry.
+/// entry), so the stamp bits alone capture a (re)entry. A playing action mixes in
+/// its own blend, so the body resamples as it advances and when it ends.
 pub(super) fn state_fingerprint(
     animation: Option<&postretro_entities::components::mesh::MeshAnimation>,
 ) -> Option<u64> {
-    animation.map(|anim| anim.entered_at.map(|t| t.to_bits()).unwrap_or(0))
+    animation.map(|anim| {
+        let entered = anim.entered_at.map(|t| t.to_bits()).unwrap_or(0);
+        action_layer::fingerprint(entered, anim.action)
+    })
 }
 
-/// Resolve one entity's sample params + optional capture instruction.
+/// Resolve one entity's sample params, and what its interrupted fades capture.
 ///
 /// Stateless (`animation == None`) entities explicitly select the authored rest
 /// pose. They never sample clip zero implicitly.
@@ -593,34 +593,37 @@ pub(super) fn state_fingerprint(
 /// computes clip-local times, the crossfade weight, the snapshot fade, and the
 /// `"smooth"`-interrupt capture instruction. If the current state is unresolved
 /// (no usable clip) the entity falls back to the legacy clip-zero sample so it
-/// still renders rather than vanishing.
+/// still renders rather than vanishing. Either way the entity's action layer rides
+/// along, over whichever base sample was chosen.
 pub(super) fn resolve_sample(
     animation: Option<&postretro_entities::components::mesh::MeshAnimation>,
     handle: &ModelHandle,
     tables: &MeshClipTables,
     anim_time: f64,
     seed: u32,
-) -> (
-    MeshSampleParams,
-    Option<postretro_model::sample_params::CaptureInstruction>,
-) {
-    if animation.is_none() {
-        return (MeshSampleParams::rest(), None);
-    }
+) -> (MeshSampleParams, FadeCaptures) {
+    let Some(anim) = animation else {
+        return (MeshSampleParams::rest(), FadeCaptures::default());
+    };
+    let action_capture = action_layer::capture(anim.action);
 
     let table = tables.get(handle);
 
     // Animated entity with a resolved clip table → state-driven sampling.
-    if let (Some(anim), Some(table)) = (animation, table) {
+    if let Some(table) = table {
         // Per-instance phase from the CURRENT state's clip duration so a looping
         // wave de-syncs; one-shot states ignore it inside `animate_entity`.
         let phase = current_state_phase(anim, table, seed);
         if let Some(result) = mesh_anim::animate_entity(anim, anim_time, phase) {
-            let mut capture = result.capture;
-            if let Some(c) = capture.as_mut() {
-                c.seed = seed; // key the snapshot store on the entity id
-            }
-            return (result.sample, capture);
+            let sample = MeshSampleParams {
+                action: action_layer::sample(anim.action),
+                ..result.sample
+            };
+            let captures = FadeCaptures {
+                base: result.capture,
+                action: action_capture,
+            };
+            return (sample, captures);
         }
     }
 
@@ -628,7 +631,15 @@ pub(super) fn resolve_sample(
     // is index 0; phase folds in against its duration (0 if uncached).
     let duration = table.and_then(|t| t.duration(0)).unwrap_or(0.0);
     let phase = postretro_model::sample_params::instance_phase(seed, duration);
-    (MeshSampleParams::stateless(anim_time as f32 + phase), None)
+    let sample = MeshSampleParams {
+        action: action_layer::sample(anim.action),
+        ..MeshSampleParams::stateless(anim_time as f32 + phase)
+    };
+    let captures = FadeCaptures {
+        base: None,
+        action: action_capture,
+    };
+    (sample, captures)
 }
 
 /// The per-instance phase offset for an entity's current animation state,
@@ -926,12 +937,24 @@ mod tests {
         assert_eq!([t.x, t.y, t.z], [1.0, 2.0, 3.0]);
     }
 
+    /// One whose model was never loaded here, or has no skin, draws rigid.
     #[test]
     fn collect_viewmodel_appends_only_a_world_space_viewmodel_instance() {
         let mut collector = MeshRenderCollector::new();
         let transform = glam::Mat4::from_translation(Vec3::new(0.3, -0.2, -0.6));
 
-        collector.collect_viewmodel("models/pistol/view.gltf", transform, 42, None);
+        collector.collect_viewmodel(
+            ViewmodelDraw {
+                model: "models/pistol/view.gltf",
+                transform,
+                seed: 42,
+                action: Default::default(),
+                glow: None,
+                arms: None,
+            },
+            &HitZoneStore::new(),
+            &mut FadePoseStore::default(),
+        );
 
         let instances = collector.instances();
         assert_eq!(instances.len(), 1);
@@ -940,14 +963,16 @@ mod tests {
         assert!(!instances[0].dynamic_shadow_visible);
         assert_eq!(instances[0].model.as_str(), "models/pistol/view.gltf");
         assert_eq!(instances[0].transform, transform);
-        assert_eq!(instances[0].phase_seed, 42);
+        assert_eq!(instances[0].fade_owner, FadeOwner::Viewmodel(42));
         assert_eq!(
             instances[0].palette_cache_key,
-            MeshPaletteCacheKey::Attachment {
+            MeshPaletteCacheKey::Viewmodel {
                 holder: 42,
-                attachment_index: usize::MAX,
+                model: 0,
             }
         );
+        assert_eq!(instances[0].sample, MeshSampleParams::rigid());
+        assert!(!instances[0].resample);
         assert!(instances[0].pose_inputs.is_none());
     }
 
@@ -1558,7 +1583,6 @@ mod tests {
         let insts = collector.instances();
         assert_eq!(insts.len(), 1);
         assert_eq!(insts[0].sample, MeshSampleParams::rest());
-        assert!(insts[0].capture.is_none());
     }
 
     #[test]
@@ -1918,14 +1942,12 @@ mod tests {
     }
 
     #[test]
-    fn collect_smooth_interrupt_emits_capture_keyed_by_seed() {
+    fn a_smooth_interrupt_captures_under_the_tag_its_fade_reads() {
         // idle→walk starts a fade (walk fades in over 200ms). Interrupting that
         // fade with walk→idle (default = smooth) records a snapshot fade source;
-        // the collector then emits a capture instruction keyed by the entity seed
-        // and a snapshot fade leg, INSIDE the new idle fade window.
+        // the entity then asks for a capture and blends out of its snapshot,
+        // INSIDE the new idle fade window.
         let mut reg = EntityRegistry::new();
-        let world = single_cell_world();
-        let mut collector = MeshRenderCollector::new();
         let tables = grunt_tables();
         let id = spawn_animated(&mut reg, Vec3::ZERO);
         resolve_pending_animation_stamps(&mut reg, 0.0);
@@ -1938,33 +1960,22 @@ mod tests {
         switch_animation_state(&mut reg, id, "idle");
         resolve_pending_animation_stamps(&mut reg, 1.02);
 
-        // Collect 0.02s into idle's 100ms fade — capture due this frame.
-        collector.collect(
-            &reg,
-            &world,
-            &VisibleCells::DrawAll,
-            1.0,
-            1.04,
-            &tables,
-            glam::Vec3::ZERO,
-        );
-        let inst = &collector.instances()[0];
-        let capture = inst
-            .capture
-            .as_ref()
-            .expect("smooth interrupt emits a capture instruction");
-        assert_eq!(capture.seed, id.to_raw(), "capture keyed by entity seed");
-        assert!(
-            matches!(
-                inst.sample.fade.map(|f| f.from),
-                Some(FadeSource::Snapshot { .. })
-            ),
-            "the interrupted fade blends from a snapshot source",
-        );
-        assert_eq!(
-            inst.sample.primary.clip_index, 0,
-            "primary is the entered idle"
-        );
+        // 0.02s into idle's 100ms fade, and still as it goes on.
+        let mesh = reg.get_component::<MeshComponent>(id).unwrap();
+        let handle = ModelHandle::from(mesh.model.as_str());
+        for now in [1.04, 1.1] {
+            let (sample, captures) =
+                resolve_sample(mesh.animation.as_ref(), &handle, &tables, now, id.to_raw());
+            let capture = captures.base.expect("smooth interrupt asks for a capture");
+            assert!(
+                matches!(
+                    sample.fade.map(|f| f.from),
+                    Some(FadeSource::Snapshot { tag, .. }) if tag == capture.tag
+                ),
+                "the interrupted fade blends from the captured pose",
+            );
+            assert_eq!(sample.primary.clip_index, 0, "primary is the entered idle");
+        }
     }
 
     // --- Animation time-slicing -------------------------------------------------
@@ -2635,7 +2646,6 @@ mod tests {
             "props carry no holder inputs"
         );
         assert_eq!(instances[1].sample, MeshSampleParams::rigid());
-        assert!(instances[1].capture.is_none(), "props never capture fades");
     }
 
     #[test]
@@ -2931,6 +2941,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         };
         assert!(
             crate::scripting::builtins::net_descriptor::materialize_net_mesh_presentation(
@@ -2982,6 +2993,7 @@ mod tests {
             &MeshClipTables::new(),
             Vec3::ZERO,
             &HitZoneStore::new(),
+            &mut FadePoseStore::default(),
             &ModelGlow::default(),
         );
     }

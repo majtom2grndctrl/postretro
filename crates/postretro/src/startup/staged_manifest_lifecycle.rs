@@ -153,6 +153,8 @@ impl App {
         // session borrow, scoped tight like the recompose borrow below.
         if let Some(session) = self.session.as_ref() {
             session.scripting.scheduler.clear_for_hot_reload();
+            let clip_mark_skips = &session.scripting.script_ctx.clip_mark_skips;
+            clip_mark_skips.borrow_mut().clear();
             if session.scripting.spawn_context.runtime_spawn_authority() {
                 let data = session.scripting.script_ctx.data_registry.borrow();
                 session
@@ -214,6 +216,7 @@ impl App {
         if let Some(session) = self.session.as_mut() {
             session.refresh_descriptor_sounds();
         }
+        self.check_weapon_clips();
     }
 
     pub(crate) fn poll_staged_manifest_results(&mut self) {

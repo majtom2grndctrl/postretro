@@ -53,6 +53,8 @@ const PRLH_48: u64 = (0x_5052_4C48_u64 << 32) | 48;
 const PRLH_49: u64 = (0x_5052_4C48_u64 << 32) | 49;
 /// The build before the switch declaration's durations: PRLH / wire 50.
 const PRLH_50: u64 = (0x_5052_4C48_u64 << 32) | 50;
+/// The build before the weapon action on entity records: PRLH / wire 51.
+const PRLH_51: u64 = (0x_5052_4C48_u64 << 32) | 51;
 
 const STEP: Duration = Duration::from_millis(16);
 /// Polls before the matching peer must have connected.
@@ -167,7 +169,7 @@ fn poll_past_connect(mut poll: impl FnMut() -> bool) -> bool {
 // on the same host and the same polls connects: refusal, not a silent link.
 #[test]
 fn netcode_handshake_refuses_stale_protocol_clients_and_connects_a_matching_one() {
-    assert_eq!(transport_protocol_id(), (0x_5052_4C48_u64 << 32) | 51);
+    assert_eq!(transport_protocol_id(), (0x_5052_4C48_u64 << 32) | 52);
     let socket = loopback_socket();
     let server_addr = socket.local_addr().expect("server address");
     let mut server = NetServer::new(socket, server_addr, 8, Duration::from_secs(1), None)
@@ -207,6 +209,7 @@ fn netcode_handshake_refuses_stale_protocol_clients_and_connects_a_matching_one(
         (123, PRLH_48),
         (124, PRLH_49),
         (125, PRLH_50),
+        (126, PRLH_51),
     ]
     .into_iter()
     .map(|(id, protocol_id)| (protocol_id, RawClient::new(server_addr, id, protocol_id)))
@@ -221,7 +224,7 @@ fn netcode_handshake_refuses_stale_protocol_clients_and_connects_a_matching_one(
         matching.is_connected()
     });
 
-    assert!(reached, "the matching PRLH / 51 client connects");
+    assert!(reached, "the matching PRLH / 52 client connects");
     assert_eq!(server.connected_clients(), vec![7]);
     for (protocol_id, client) in &stale {
         assert!(

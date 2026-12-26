@@ -200,6 +200,10 @@ fn clear_feedback_for_consumer(
 }
 
 #[cfg(test)]
+#[path = "reload_clip_time_tests.rs"]
+mod clip_time_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use postretro_entities::data_descriptors::{ResolutionMode, WeaponDescriptor};
@@ -234,6 +238,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                clips: None,
                 glow: None,
                 muzzle_offset: None,
                 resource: None,

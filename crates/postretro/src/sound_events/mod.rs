@@ -19,7 +19,7 @@ pub(crate) use client_reload::{ClientReloadEdges, ReloadReading};
 #[cfg(test)]
 pub(crate) use client_reload::{ProjectedWeapon, ReloadSample};
 pub(crate) use descriptors::{
-    DescriptorSoundTable, LocalFluids, ai_sounds, frozen_sound, movement_sound,
+    DescriptorSoundTable, LocalFluids, ai_sounds, frozen_sound, is_reload_cue, movement_sound,
     warn_unknown_sound_keys, weapon_emission_addresses, weapon_emission_sound, weapon_sound,
 };
 pub(crate) use movers::{MoverEdge, resolve_mover_edges};

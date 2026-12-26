@@ -37,9 +37,10 @@ pub(crate) enum MemberLane {
     Mover,
 }
 
-/// Fractional host ticks, in snapshot-stamp units, that each lane presents at
-/// this frame. Link-state history is read at these values, so a link change and
-/// the motion it reveals present on the same frame on every machine.
+/// Fractional host ticks that each lane presents at this frame, in the unit this
+/// machine stamps link history in ([`super::history::LinkHistory`]). History is read at
+/// these values, so a link change and the motion it reveals present on the same frame
+/// on every machine.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct PresentationClocks {
     simulated: f64,
@@ -189,8 +190,8 @@ pub(crate) enum PoseStamps<'a> {
 }
 
 impl PoseStamps<'_> {
-    /// The pose stamp of `entity` this frame, in snapshot-stamp units, for a
-    /// member presenting through `lane`. `None` falls back to the lane clock.
+    /// The pose stamp of `entity` this frame, in the unit of [`PresentationClocks`],
+    /// for a member presenting through `lane`. `None` falls back to the lane clock.
     pub(crate) fn state_tick(&self, entity: EntityId, lane: MemberLane) -> Option<f64> {
         if lane != MemberLane::Remote {
             return None;

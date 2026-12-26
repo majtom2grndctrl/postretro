@@ -2,7 +2,6 @@
 // runs itself.
 
 use super::super::motion_test_fixtures::*;
-use super::*;
 
 fn last(frames: &[Shown]) -> Shown {
     *frames.last().unwrap()
@@ -13,24 +12,6 @@ fn press(rig: &mut Rig, slot: usize, ticks: u32, alphas: &[f32]) -> Vec<Shown> {
     let mut frames = rig.play(Some(slot), alphas);
     frames.extend(rig.play_for(ticks - 1, alphas));
     frames
-}
-
-/// Assert `frames` only fall from `from`, over a tenth of a second and no more.
-fn assert_releases(from: Shown, frames: &[Shown], label: &str) {
-    assert!(from.weight > 0.1, "{label}: something to release");
-    assert_no_step(from, frames, &[MIN_RELEASE_S / from.weight], label);
-    for pair in frames.windows(2) {
-        assert!(pair[1].weight <= pair[0].weight, "{label}: {pair:?}");
-    }
-    for frame in frames {
-        let elapsed = frame.at_s - from.at_s;
-        if elapsed < MIN_RELEASE_S * 0.9 {
-            assert!(frame.weight > 0.0, "{label}: still falling at {elapsed} s");
-        } else if elapsed > MIN_RELEASE_S + 1.0e-4 {
-            assert_eq!(frame.weight, 0.0, "{label}: at rest by {elapsed} s");
-        }
-    }
-    assert_eq!(last(frames).weight, 0.0, "{label}");
 }
 
 #[test]

@@ -123,6 +123,7 @@ fn entity_type(name: &str, weapon: Option<WeaponDescriptor>) -> EntityTypeDescri
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 

@@ -939,7 +939,7 @@ mod npc_lifecycle;
 pub use npc_equipment::{
     NpcCarriedEquipment, NpcEquipmentItems, NpcEquipmentRequest, NpcEquipmentRequestKind,
     NpcEquipmentSpawn, NpcEquipmentSwitch, NpcEquipmentSwitchPhase, NpcWeaponOperation,
-    NpcWieldSource,
+    NpcWieldPace, NpcWieldSource,
 };
 
 pub use npc_lifecycle::NpcLifeStateEntry;

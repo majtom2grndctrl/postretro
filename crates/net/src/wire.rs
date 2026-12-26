@@ -46,6 +46,7 @@ mod spaced_body;
 pub use spaced_body::WireSpacedBody;
 mod records;
 mod teleport;
+mod weapon_action;
 pub use components::{
     COMPONENT_KIND_AGENT, COMPONENT_KIND_AMMO_RESERVE, COMPONENT_KIND_ATTACK_POOL,
     COMPONENT_KIND_BILLBOARD_EMITTER, COMPONENT_KIND_BRAIN, COMPONENT_KIND_DEFENSE_LAYERS,
@@ -80,6 +81,7 @@ pub use input_playout::{
 pub use teleport::{
     NO_WIRE_TELEPORTER, WireTeleportState, WireTeleporterState, teleport_yaw_is_valid,
 };
+pub use weapon_action::{WireWeaponAction, WireWeaponActionKind};
 
 mod control;
 pub use control::{
@@ -422,7 +424,9 @@ impl WeaponCuesMessage {
 /// Bumped to 30 for optional NPC carried-equipment identities on entity records.
 /// Bumped to 31 for the envelope's friendly-fire sparse sync record.
 /// Bumped to 32 for the space an entity takes up, on entity records.
-pub const SNAPSHOT_VERSION: u16 = 32;
+/// Bumped to 33 for the weapon action on entity records and the rate scale on
+/// the mesh-animation payload.
+pub const SNAPSHOT_VERSION: u16 = 33;
 
 /// The highest [`WirePresentationBinding::kind`] byte a binding may carry.
 pub const MAX_PRESENTATION_BINDING_KIND: u8 = 3;
@@ -527,6 +531,11 @@ pub struct RawEntityRecord {
     /// The space this entity takes up, `None` when it takes up none. Valid only
     /// beside a `Transform`. Always `None` on tombstones.
     pub takes_up_space: Option<WireSpacedBody>,
+    /// What the pawn is doing with its active weapon; `None` when no timed
+    /// action runs. Valid only beside an `active_weapon_archetype`. A record
+    /// without `PlayerMovementState` says nothing about the action, so its
+    /// `None` clears nothing. Always `None` on tombstones.
+    pub weapon_action: Option<WireWeaponAction>,
 }
 
 /// Raw snapshot envelope as it crosses the wire. `version` is checked against
@@ -621,6 +630,8 @@ pub enum EntityRecord {
         presentation_binding: Option<WirePresentationBinding>,
         rays_pass: bool,
         takes_up_space: Option<WireSpacedBody>,
+        /// See [`RawEntityRecord::weapon_action`].
+        weapon_action: Option<WireWeaponAction>,
     },
     Delta {
         network_id: u32,
@@ -642,6 +653,8 @@ pub enum EntityRecord {
         presentation_binding: Option<WirePresentationBinding>,
         rays_pass: bool,
         takes_up_space: Option<WireSpacedBody>,
+        /// See `FullBaseline::weapon_action`.
+        weapon_action: Option<WireWeaponAction>,
     },
     Despawn {
         network_id: u32,
@@ -742,6 +755,10 @@ pub enum ValidationError {
     InvalidNpcEquipmentMetadata,
     /// Active-weapon metadata is meaningful only on a `PlayerMovementState` record.
     ActiveWeaponMetadataWithoutMovement,
+    /// A weapon action rode a record that names no active weapon.
+    WeaponActionWithoutActiveWeapon,
+    /// A weapon action lasted zero milliseconds; the host records none instead.
+    ZeroWeaponActionDuration,
     /// A `PlayerMovementState` payload carried a non-finite float (NaN/inf) in one
     /// of its replicated fields (velocity, timers, active-state values, or capsule
     /// dimensions). Rejected before typed apply so no non-finite movement state
@@ -879,6 +896,12 @@ impl std::fmt::Display for ValidationError {
                 f,
                 "active-weapon metadata flag and archetype string disagree"
             ),
+            ValidationError::WeaponActionWithoutActiveWeapon => {
+                write!(f, "weapon action on a record without an active weapon")
+            }
+            ValidationError::ZeroWeaponActionDuration => {
+                write!(f, "weapon action lasting zero milliseconds")
+            }
             ValidationError::ActiveWeaponMetadataWithoutMovement => write!(
                 f,
                 "active-weapon metadata on a record without a PlayerMovementState component"
@@ -1048,6 +1071,11 @@ pub enum ActivationOutcome {
     InitiationAccepted {
         token: WireActivationToken,
         weapon: NetworkId,
+        /// The host tick the start was applied on, in the unit of
+        /// [`RawSnapshotMessage::server_tick`]. A [`WireWeaponAction`] of that
+        /// weapon starting before it is what the start cut; one starting at it
+        /// or later is newer than the start.
+        host_tick: u32,
     },
     InitiationRejected {
         token: WireActivationToken,
@@ -1255,6 +1283,11 @@ pub struct ClientSwitchDeclaration {
 pub struct ServerSwitchAccepted {
     pub declaration_id: u32,
     pub slot: u8,
+    /// The host tick the press was applied on, in the unit of
+    /// [`RawSnapshotMessage::server_tick`]. The target comes into the hand later, once
+    /// the lower is over. A [`WireWeaponAction`] of the weapon left, not of the one in
+    /// `slot`, starting before this tick is what the switch cut.
+    pub host_tick: u32,
 }
 
 /// Host -> client refusal for one requested inventory slot.
@@ -1468,6 +1501,7 @@ mod tests {
             player_movement: None,
             mesh_animation_state: Some(WireMeshAnimationState {
                 current_state: state.to_string(),
+                rate_scale: 1.0,
             }),
             kinematic_mover: None,
             light: None,
@@ -1550,6 +1584,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components,
         }
     }
@@ -1775,6 +1810,7 @@ mod tests {
             Ok(ComponentPayload::MeshAnimationState(
                 WireMeshAnimationState {
                     current_state: "attack".to_string(),
+                    rate_scale: 1.0,
                 },
             ))
         );
@@ -1858,6 +1894,7 @@ mod tests {
             ServerSwitchAccepted {
                 declaration_id: 8,
                 slot: 4,
+                host_tick: 0,
             }
         )));
     }
@@ -2297,6 +2334,7 @@ mod tests {
                 presentation_binding: None,
                 rays_pass: false,
                 takes_up_space: None,
+                weapon_action: None,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -2345,6 +2383,7 @@ mod tests {
                 presentation_binding: None,
                 rays_pass: false,
                 takes_up_space: None,
+                weapon_action: None,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }]
         );
@@ -2669,6 +2708,7 @@ mod tests {
             ComponentPayload::PlayerMovementState(sample_movement()),
             ComponentPayload::MeshAnimationState(WireMeshAnimationState {
                 current_state: "idle".to_string(),
+                rate_scale: 1.0,
             }),
             ComponentPayload::KinematicMoverState(sample_mover_state()),
             ComponentPayload::GhostLinkState(WireGhostLinkState::new(0, 1, true, 0b1111)),
@@ -2723,6 +2763,7 @@ mod tests {
                 presentation_binding: None,
                 rays_pass: false,
                 takes_up_space: None,
+                weapon_action: None,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::KinematicMoverState(sample_mover_state()),
@@ -2742,6 +2783,7 @@ mod tests {
                 presentation_binding: None,
                 rays_pass: false,
                 takes_up_space: None,
+                weapon_action: None,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::KinematicMoverState(sample_mover_state()),
@@ -2877,6 +2919,7 @@ mod tests {
                 presentation_binding: None,
                 rays_pass: false,
                 takes_up_space: None,
+                weapon_action: None,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -2913,6 +2956,7 @@ mod tests {
                 presentation_binding: None,
                 rays_pass: false,
                 takes_up_space: None,
+                weapon_action: None,
                 components: vec![ComponentPayload::PlayerMovementState(sample_movement())],
             }
         );
@@ -3194,6 +3238,7 @@ mod tests {
                 presentation_binding: None,
                 rays_pass: false,
                 takes_up_space: None,
+                weapon_action: None,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -3226,6 +3271,7 @@ mod tests {
                 presentation_binding: None,
                 rays_pass: false,
                 takes_up_space: None,
+                weapon_action: None,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }
         );
@@ -3265,6 +3311,7 @@ mod tests {
                 presentation_binding: None,
                 rays_pass: false,
                 takes_up_space: None,
+                weapon_action: None,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }
         );
@@ -4753,6 +4800,7 @@ mod activation_tests {
             ActivationOutcome::InitiationAccepted {
                 token,
                 weapon: NetworkId(9),
+                host_tick: 41,
             },
             ActivationOutcome::ExecutionAccepted {
                 token,

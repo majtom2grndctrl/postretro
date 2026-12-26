@@ -98,7 +98,10 @@ pub(super) fn run<'stages>(
                 playback: &mut app.playback,
             })
         },
-    )
+    )?;
+    // Before the frame renders, so it draws only from poses still in use.
+    scene_presentation::end_collection(&mut app.presentation);
+    Ok(())
 }
 
 /// Advances the presentation pool and hands its draws to the renderer.

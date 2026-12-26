@@ -988,6 +988,7 @@ mod tests {
             &mut crate::ghost_links::GhostLinks::default(),
             &mut crate::scripting_systems::ghost_render::GhostRenderCollector::new(),
             &mut crate::scripting_systems::mover_ghost_render::MoverGhostRenderCollector::new(),
+            &mut Default::default(),
             &crate::model_glow::ModelGlow::default(),
         );
 

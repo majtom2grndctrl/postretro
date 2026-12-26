@@ -623,6 +623,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                clips: None,
                 glow: None,
                 muzzle_offset: None,
                 resource: None,
@@ -640,6 +641,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -667,6 +669,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -707,6 +710,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -780,6 +784,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -842,6 +847,7 @@ mod tests {
             }),
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -2024,6 +2030,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         };
 
         let old = vec![make_descriptor("robot")];
@@ -2078,6 +2085,7 @@ mod tests {
             previous_state: Some("idle".into()),
             previous_entered_at: Some(10.0),
             rate: 1.0,
+            rate_scale: 1.0,
             rebase_time: Some(42.0),
             rebase_elapsed: 0.0,
             previous_rate: 1.0,
@@ -2091,6 +2099,7 @@ mod tests {
             switches: Default::default(),
             zero_phase_states: Default::default(),
             declares_glow: false,
+            action: Default::default(),
         };
         let live = MeshComponent {
             model: "decraniated".into(),

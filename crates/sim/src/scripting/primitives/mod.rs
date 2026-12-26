@@ -16,6 +16,7 @@ mod mesh_types;
 mod movement_types;
 pub mod store;
 mod viewmodel_motion;
+mod weapon_clips;
 pub(crate) mod world;
 
 use postretro_entities::ctx::ScriptCtx;
@@ -473,6 +474,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("rotation?", "PlacementRotation", "Optional camera-relative rotation in degrees. Omit fields for zero rotation.")
         .finish();
     viewmodel_motion::register_types(registry);
+    weapon_clips::register_types(registry);
     glow::register_types(registry);
     registry
         .register_type("ActivationCharge")
@@ -561,8 +563,9 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("sounds?", "WeaponSounds", "Optional sound keys for this weapon's events, played whoever wields it. Each key names a sound under the mod's `sounds/` directory without its extension (`sfx/pistol_fire`). Presentation only; resolved fire/impact keys accompany observer cues, while weapon tuning excludes sound keys.")
         .field("placement?", "WeaponPlacementDescriptor", "Optional per-weapon first-person placement. Position uses metres from screen center (right/up/forward map to +X/+Y/-Z) and rotation uses degrees. Whole-value resolution is per-instance (future) > this field > character (future) > mod `defaultWeaponPlacement` > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`).")
         .field("viewmodelMotion?", "ViewmodelMotionDescriptor", "Optional first-person motion for this weapon, built with `defineViewmodelMotion`. Unlike `placement` each group resolves on its own: a group set here replaces the mod `defaultViewmodelMotion` group whole, an omitted one inherits it, and `false` turns it off. Presentation only; it never changes when the weapon may fire.")
+        .field("clips?", "WeaponClips", "Optional clips for what this weapon is doing: idle, fire, reload, draw and putAway, in the first-person view and on the wielder's body. Every entry is optional. Presentation only: each peer reads it from its own content.")
         .field("glow?", "WeaponGlow", "Optional glow of the weapon model's glowing materials, held, mounted or lying in the world: any `glow` form, including `glow.byHeat`, `glow.byCharge` and `glow.byCell`, which only a weapon takes. A weapon lying in the world shows its `mesh.glow` instead when it has one. Omit it to leave the materials as authored. Presentation only; a hot reload applies it at once.")
-        .field("muzzleOffset?", "[f32; 3]", "Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the viewmodel rigid `muzzle` socket read.")
+        .field("muzzleOffset?", "[f32; 3]", "Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the `muzzle` socket of a rigid model of the weapon: the viewmodel itself, or one with its origin and scale when the viewmodel is skinned. No clip moves it.")
         .field("resource?", "WeaponResource", "Optional weapon resource tuning. Omit to preserve unlimited-fire behavior.")
         .field("lowerMs?", "u32", "Lowering duration in milliseconds at a weapon speed of 1, at most 60000, for every wielder. Optional; defaults to 150. 0 repoints within the same tick.")
         .field("raiseMs?", "u32", "Raising duration in milliseconds at a weapon speed of 1, at most 60000, for every wielder. Optional; defaults to 200. 0 is ready on the next tick.")
@@ -581,13 +584,13 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("WeaponSounds")
-        .doc("Sound keys for a weapon's events. Every field is optional; an absent one plays nothing. Unknown keys are rejected. Fire, dry fire, overheat and reload play at the firing pawn; impact plays once per shot per tick, at the contact nearest the listener. An unknown sound key warns once when the level installs.")
+        .doc("Sound keys for a weapon's events. Every field is optional; an absent one plays nothing. Unknown keys are rejected. Fire, dry fire, overheat and reload play at the firing pawn; impact plays once per shot per tick, at the contact nearest the listener. Sounds on the events of `clips.view.reload` replace the three reload sounds for the wielding player, and sounds on those of `clips.body.reload` replace them where the host hears a client reload. An unknown sound key warns once when the level installs.")
         .field("fire?", "String", "Played on `activate`.")
         .field("dryFire?", "String", "Played on `dry_fire`.")
         .field("impact?", "String", "Played on `impact`, hitscan and projectile alike.")
-        .field("reloadStart?", "String", "Played on `reload_started`.")
-        .field("reloadShell?", "String", "Played on `reload_shell_loaded`, per shell of a per-shell reload.")
-        .field("reloadComplete?", "String", "Played on `reload_completed`.")
+        .field("reloadStart?", "String", "Played on `reload_started`, unless the reload's clip has its own sounds.")
+        .field("reloadShell?", "String", "Played on `reload_shell_loaded`, per shell of a per-shell reload, unless the reload's clip has its own sounds.")
+        .field("reloadComplete?", "String", "Played on `reload_completed`, unless the reload's clip has its own sounds.")
         .field("overheat?", "String", "Played on `overheat`, once when a heat weapon's shot overheats it. Pulls during the lockout are silent.")
         .field("modeSelect?", "String", "Played for the wielding player only, at its pawn, once per selection that changes this weapon's attack mode.")
         .finish();

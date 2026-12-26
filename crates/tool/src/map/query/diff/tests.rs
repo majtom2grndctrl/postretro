@@ -5,6 +5,7 @@
 mod entity_pins;
 pub(crate) mod fixtures;
 mod group_pins;
+mod link_pins;
 mod pins;
 mod texture_pins;
 
@@ -38,6 +39,15 @@ pub(super) fn summarize(old: &Index<'_>, new: &Index<'_>, entries: &[Entry]) -> 
                         Report::Owner { from, to } => format!("owner[{from}->{to}]"),
                         Report::Container { from, to } => format!("container[{from}->{to}]"),
                         Report::Renamed { from, to } => format!("renamed[{from}->{to}]"),
+                        Report::Link {
+                            from,
+                            to,
+                            followed,
+                            follows,
+                        } => {
+                            let id = |link: &Option<String>| link.clone().unwrap_or_default();
+                            format!("link[{}:{followed}->{}:{follows}]", id(from), id(to))
+                        }
                         Report::Readdressed => "readdressed".to_string(),
                         Report::Source(from) => format!("source[{from}]"),
                     })

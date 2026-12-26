@@ -128,7 +128,7 @@ pub(crate) fn transform_brush(brush: &mut Brush, motion: &Motion, size: impl Fn(
     for (face, lead) in faces.iter_mut().zip(leads) {
         face.source.lead = lead;
     }
-    brush.faces = faces;
+    brush.edit().faces = faces;
 }
 
 #[cfg(test)]

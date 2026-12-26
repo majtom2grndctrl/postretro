@@ -19,7 +19,7 @@ From your own project's repository, give the full path to the install's `bin/pos
 - **The game,** named `Postretro` unless you name it: the game configuration with your mod's folder as its search path, an entity definitions file carrying Postretro's classes and your own, and the editor models.
 - **The game path,** set to your project's `content/` folder, so TrenchBroom finds your mod's textures under `<content-root>/textures/`.
 
-Then restart TrenchBroom: it reads its games only when it starts. Choose your game when you create a map, with the Standard or Valve map format. Both UV projections compile and can coexist in one file. TrenchBroom writes the game's name into the map's first line, `// Game: Postretro`, and reopens the map with the same game.
+Then restart TrenchBroom: it reads its games only when it starts. Choose your game when you create a map. TrenchBroom offers the Valve map format first, which keeps textures in place on sloped and turned faces; Standard compiles too, and both can coexist in one file. `bin/postretro map new maps/hall.map` writes an empty map without TrenchBroom, also in the Valve format. TrenchBroom writes the game's name into the map's first line, `// Game: Postretro`, and reopens the map with the same game.
 
 **Run it again** after you install a newer SDK, and after you change `[trenchbroom]` in `postretro.toml`. A run that would change nothing writes nothing and says so. The entity definitions and editor models are links to their sources, so an FGD you edit reaches TrenchBroom without another run: choose File > Reload Entity Definitions in TrenchBroom. Where your system refuses a link, as Windows does without Developer Mode, the install copies the file instead and lists the copies. A copy does not follow its source: run the install again after the source changes. `--dry-run` prints every write the run would make and writes nothing.
 
@@ -43,7 +43,7 @@ rotation = 0
 | Key | Default | What it does |
 |-----|---------|-------------|
 | `game` | `Postretro` | The game's name in TrenchBroom, and in each map's `// Game:` line. It is a display name: changing it moves no player's saves. TrenchBroom's folder for it keeps the name's ASCII letters, digits, `-` and `_`, so `My Game!` lives in `MyGame`. A name TrenchBroom ships a game under, such as `Quake`, is refused. |
-| `definitions` | none | Your own FGD files, as paths from the project root with `/`. Their classes join Postretro's in TrenchBroom's entity browser. See [Labels and your own entity classes](#labels-and-your-own-entity-classes). |
+| `definitions` | none | Your own FGD files, as paths from the project root with `/`. Their classes join Postretro's in TrenchBroom's entity browser, and `postretro map` checks their keys and turns their entities as it does Postretro's. See [Labels and your own entity classes](#labels-and-your-own-entity-classes). |
 | `face_defaults` | TrenchBroom's | What a new brush face takes: `scale` (two numbers, neither zero), `offset` (two numbers) and `rotation` (degrees). A face `postretro map` makes first takes the scale the map already uses for its texture; see "New-face alignment" in `docs/map-agent-guide.md`. |
 
 `postretro.toml` refuses a key it does not know, naming it and the key it is closest to, so a misspelling never falls back to a default without a word.
@@ -1710,6 +1710,8 @@ A **leak** is a gap in your brush hull. The flood pours through it and drops the
 
 The build still succeeds. Pass `--fail-on-leak` to make a leak fail it, as a release check would.
 
+**Checking a whole map.** `bin/postretro map check <map>` lists what is wrong with a map before you ship it or hand it on: leaks, entities that lack a key the engine needs, names that nothing answers to, missing textures and the compiler's own warnings. It takes a folder of maps too. See `docs/map-agent-guide.md` for its rules.
+
 **Finding the hole.** `bin/postretro map leaks <map>` reports each leaking entity with its path out, from the entity to the outside. It also names any see-through brush on the way. A room with no entity in it can leak without a warning; test it with `--from x,y,z`, a point inside the room in map units. `--pointfile` also writes the first path to `<map>.pts` beside the map. In TrenchBroom, choose File > Load Point File and open it: a line runs from the entity out through the hole. Seal the hole, save, and run `leaks` again; File > Unload Point File clears the line. See `docs/map-agent-guide.md` for its options and exit statuses.
 
 `leaks` finds openings to the void, not faces the compiler dropped for another reason. A map it calls sealed can still lose a face.
@@ -1808,7 +1810,7 @@ The copies of a linked group must stay identical, or TrenchBroom stops treating 
   linked groups: skipped 60 brushes under 3 link ids; --linked-groups would merge away 40
 ```
 
-With `--linked-groups`, a merge is made only when every copy of the group can make the same merge, and it is then made in all of them. Copies that have already drifted apart, and linked groups inside other linked groups, are reported and left alone.
+With `--linked-groups`, a merge is made only when every copy of the group can make the same merge, and it is then made in all of them. Copies that have already drifted apart are reported and left alone, and so is a linked group inside another when the two are linked separately. A group that is simply part of a linked group merges with it.
 
 ### Shadow masks on merged faces
 

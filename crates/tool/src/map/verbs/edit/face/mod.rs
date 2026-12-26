@@ -25,27 +25,31 @@ mod set_tests;
 use std::cell::RefCell;
 
 use super::faces::HeldFace;
-use super::{Seams, Session, face_carry};
+use super::{Map, Session, face_carry};
 use crate::map::document::Face;
-use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 pub(super) use report::FaceReport;
 use report::Realigned;
 
 /// `face`'s commands, the word after it.
 pub(in crate::map::verbs) const COMMANDS: &[&str] = &["set", "align", "copy"];
 
-pub(super) fn face(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
+pub(super) fn face<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
     let command = args.positionals.first().map(String::as_str);
     if command != Some("copy") && args.value("--wrap").is_some() {
         return Err(usage("--wrap applies only to face copy"));
     }
     match command {
-        Some("set") => set::set(args, seams),
-        Some("align") => align::align(args, seams),
-        Some("copy") => copy::copy(args, seams),
+        Some(command @ ("set" | "align" | "copy")) => {
+            map.needed_by(&format!("face {command}"))?;
+            match command {
+                "set" => set::set(args, map),
+                "align" => align::align(args, map),
+                _ => copy::copy(args, map),
+            }
+        }
         Some(other) => Err(usage(format!(
             "face: unknown command `{other}`; one of {}",
             COMMANDS.join(", ")
@@ -57,14 +61,9 @@ pub(super) fn face(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     }
 }
 
-/// `face <command> <map> <word>…`: the map path and the words after it.
-fn path_and_rest(args: &Args, command: &str) -> Result<(String, Vec<String>), Refusal> {
-    let mut positionals = args.positionals.iter().skip(1);
-    let path = positionals
-        .next()
-        .ok_or_else(|| usage(format!("face {command} needs a map")))?
-        .clone();
-    Ok((path, positionals.cloned().collect()))
+/// The words after `face`'s command.
+fn words(args: &Args) -> Vec<String> {
+    args.positionals[1..].to_vec()
 }
 
 /// Apply `edit` to each of `faces` and carry it into linked copies, then

@@ -1,7 +1,7 @@
 # E20--scripted-run-video — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: eabf451a
 
 ## Corrections

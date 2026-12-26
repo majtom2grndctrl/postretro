@@ -72,7 +72,7 @@ const DOC_FACTS: &[(&str, &[&str])] = &[
 const RETIRED_PHRASES: &[&str] = &[
     "cannot be see-through",
     "a closed door hides the target",
-    "A closed door stops",
+    "A closed door stops an enemy",
     "through a closed door",
     "Across every doorway a closed door seals",
 ];

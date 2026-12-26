@@ -109,7 +109,13 @@ impl RunResidency {
         match self {
             Self::Alone(views) | Self::Kept(views) => drain_capture_sh(renderer, views.sh.as_mut()),
             Self::Streamed(_) if between_ticks => Ok(()),
-            Self::Streamed(views) => views.stream(level, renderer, scene, false),
+            Self::Streamed(views) => {
+                log::debug!(
+                    "[Capture] streaming step at {:.3} s of the run",
+                    scene.script_time
+                );
+                views.stream(level, renderer, scene, false)
+            }
         }
     }
 

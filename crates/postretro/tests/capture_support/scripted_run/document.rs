@@ -1,4 +1,4 @@
-// What a run's dump says of its entities.
+// What a run's dump says of its entities and its ticks.
 
 use serde_json::Value;
 
@@ -37,4 +37,14 @@ pub(crate) fn components<'a>(
         .iter()
         .filter(move |record| record["component"]["kind"] == kind)
         .map(|record| (&record["tags"], &record["component"]))
+}
+
+/// The first tick on which something the player fired hits.
+pub(crate) fn first_hit(document: &Value) -> u32 {
+    let hits = |tick: &Value| {
+        let mut events = tick["weapon"].as_array().expect("a list").iter();
+        events.any(|event| event == "impact")
+    };
+    let ticks = document["events"].as_array().expect("events is a list");
+    ticks.iter().position(hits).expect("a shot hits") as u32
 }

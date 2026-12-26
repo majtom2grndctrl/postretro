@@ -82,6 +82,20 @@ M.launcher = gun("launcher", nil, {
 -- What a trap fires. No player's rocket has a ghost on their own machine.
 M.trapLauncher = gun("trap_launcher", nil, { range = 3, resolution = "projectile", projectile = rocket })
 
+-- Its flash widens as it fades, for longer than any test looks.
+M.flareLauncher = gun("flare_launcher", nil, {
+  resolution = "projectile",
+  projectile = {
+    speed = 12,
+    radius = 0.1,
+    lifetimeMs = 5000,
+    visual = {
+      body = { kind = "sprite", sprite = "scripted_run_green", size = 0.1 },
+      impactLight = { color = { 1, 1, 1 }, intensity = 1, radius = 0.3, peakRadius = 1.5, fadeMs = 1500 },
+    },
+  },
+})
+
 M.redKit = Postretro.defineEquipment("red_kit", { weapons = { M.redGun } })
 M.blueKit = Postretro.defineEquipment("blue_kit", { weapons = { M.blueGun } })
 

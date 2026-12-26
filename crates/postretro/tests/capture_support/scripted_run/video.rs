@@ -182,6 +182,7 @@ impl Video {
 pub(crate) struct Take {
     /// Stdout, byte for byte.
     pub(crate) dump: Vec<u8>,
+    pub(crate) stderr: String,
     /// Every frame the encoder was sent, in order.
     pub(crate) shots: Vec<Shot>,
     /// The contact sheet, if the run asked for one.

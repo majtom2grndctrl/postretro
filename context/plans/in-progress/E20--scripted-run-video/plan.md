@@ -29,7 +29,7 @@ Source re-read at eabf451a, 463 commits past the brief's read. No Decision premi
 - **Doors seal portals from the finished tick.** A door that docks on tick N would hide the room behind it while still drawn ajar, and one that starts to open would do the same. A portal seals between ticks only if it is sealed on both.
 - **More is overwritten than the research lists:** the upper-body action layer, pose inputs (aim, heading, feet), the crouch origin offset, and weapon mounts.
 - **A lingering ghost steps back.** Where a rocket ends, its ghost holds the pose of tick N−1, as in play. In a slow span the ghost has flown on by up to three quarters of a tick, so it jumps back on tick N's frame. Equal tick frames at every factor require it.
-- **The mirror choice belongs to the earlier tick.** In-between frames draw before tick N chooses, so they show tick N−1's plane.
+- **The mirror choice belongs to the copy.** A frame between ticks chooses its own plane, with tick N−1's as the one to beat. The live choice never sees it.
 
 ## Between ticks: a third candidate
 The prototype weighs the brief's two against one more, which is the expected winner:
@@ -69,7 +69,7 @@ Rows are numbered in the brief's order. A renamed test updates its row.
 | 12 | Rocket flies to contact, or to its range's end (V11, V18) | G S `ending_rocket_flies_until_its_last_tick` | achievable as stated |
 | 13 | A fade within one tick's step (V12) | G S `slow_fade_stays_within_a_tick_step` | achievable as stated |
 | 14 | Mover, enemy, particle, eye, crouch, turn in order | G S `moving_things_take_poses_between_ticks`; unit tests of the eye | achievable as stated |
-| 15 | Light radius, fog density, glow within their tick values | `cpu_animated_values_move_within_their_ticks` on the step's output; G S spot check | achievable as stated |
+| 15 | Light radius, fog density, glow within their tick values | `cpu_animated_values_move_within_their_ticks` on the step's output; G S `clocked_flash_fog_and_glow_show_on_every_frame` | achievable as stated |
 | 16 | No early light or fog; a finite animation runs on (V4, V17) | G S `scripted_starts_wait_for_their_tick` | achievable as stated |
 | 17 | Viewmodel steady; the dip moves each frame (V5) | G S `viewmodel_holds_still_and_dips_by_quarters` | achievable as stated |
 | 18 | Burst particles equal on ticks; birth and death | G S `burst_is_the_same_burst_at_any_factor`; pool unit tests | achievable as stated |
@@ -106,7 +106,7 @@ Task 1 is the brief's named first slice, with nothing added. Tasks 1–4 are the
 | 4 | Outputs: `--ffmpeg` and its probe, path checks, the bounded queue, colour tags, the sheet, two-phase publishing. Rows 3 at factor 1, 23–28 | worker | 3 | done: `scripted_run_video_outputs` (4 tests), `video_repeats_byte_identically`, queue, publish, probe and sheet unit tests; every other `scripted_*` binary passes. Row 28 is proven by unit test alone |
 | 5 | Between-ticks prototype on particles and one animated fog volume. Pick the method and record its cost | integrating executor | 3 | done: `slow_frames_move_and_leave_the_ticks_as_they_were`; the scratch copy. The engine half of tasks 6 and 7 came with it, still to be proven there |
 | 6 | `slow`, and everything that has a pose: entities, clips, movers and doors, rockets and removals, eye, viewmodel, cuts. Rows 1, 6, 11, 12, 14, 17–21, 29's slow rules, 33 | integrating executor; worker for fixtures | 4, 5 | done: `scripted_run_video_{rocket,poses,cuts}` (7 tests) on a new map, `scripted-run-slow`; slow halves in `scripted_run_video{,_frames,_camera}`; row 21 is `a_sprite_projectile_its_light_and_its_ghost_hold_the_tick_pose_at_any_alpha`. All 19 `scripted_*` binaries pass |
-| 7 | Slow motion of light and history: lights, fog, glow, ghosts, fades, pose cache, mirror, streaming. Rows 3–4, 10, 13, 15, 16, 22 | integrating executor; renderer worker | 6 | |
+| 7 | Slow motion of light and history: lights, fog, glow, ghosts, fades, pose cache, mirror, streaming. Rows 3–4, 10, 13, 15, 16, 22 | integrating executor; renderer worker | 6 | done: `scripted_run_video_{history,light}` (4 tests) on two new maps, `scripted-run-history` and `scripted-run-trigger`; `clocks_tests.rs`; slow halves in `scripted_run_video_frames` and `scripted_run_residency`. Nine deliberate breaks of the engine each fail a test. All 21 `scripted_*` binaries pass |
 | 8 | Bundle and docs: `sdk-check` video step, `docs/agent-runs.md`, fixture README, `docs/changelog.md` (0.4.0 shipped the old aim, so it needs an upgrade step). Rows 34, 35 | worker | 7 | |
 | 9 | Evidence for rows 37–39 | integrating executor | 8 | |
 

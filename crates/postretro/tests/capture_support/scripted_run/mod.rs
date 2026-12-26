@@ -5,6 +5,7 @@
 
 mod document;
 mod fixture_mod;
+mod part;
 mod runspec;
 mod sheet;
 mod shot;
@@ -14,11 +15,13 @@ use serde_json::Value;
 
 // Each test file uses its own share of these.
 #[allow(unused_imports)]
-pub(crate) use document::{component, components, of_player};
+pub(crate) use document::{component, components, first_hit, of_player};
 #[allow(unused_imports)]
 pub(crate) use fixture_mod::{
     Captured, Failure, FixtureMod, STREAMING_VARIABLES, Variant, assert_same_pngs, stand_in_encoder,
 };
+#[allow(unused_imports)]
+pub(crate) use part::Part;
 #[allow(unused_imports)]
 pub(crate) use runspec::{Aim, Camera, Eye, Frame, Input, Mode, Run, Target, View};
 #[allow(unused_imports)]
@@ -180,4 +183,14 @@ pub(crate) mod slow {
 
     /// Sees the block, the enemy and the particle move.
     pub(crate) const STAGE: Camera = Camera::new([8.0, 352.0, 64.0], 0.0);
+}
+
+/// `scripted-run-trigger`, where one rocket sets off a script.
+pub(crate) mod trigger {
+    use super::{Camera, Target, fuse};
+
+    /// The rocket that kills it, fired from the player's spawn, runs the reaction.
+    pub(crate) const FUSE: Target = fuse([32.0, 64.0], 140.0, 64.0);
+    /// Sees all that the reaction starts and ends.
+    pub(crate) const STAGE: Camera = Camera::new([8.0, 528.0, 64.0], 0.0);
 }

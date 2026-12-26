@@ -12,9 +12,10 @@ mod support;
 
 use std::time::{Duration, Instant};
 
+use scripted_run::trigger::FUSE;
 use scripted_run::{
     Aim, Camera, Eye, FixtureMod, Frame, Hue, Input, Mode, Run, STAND_IN_MODE, Shot, Variant,
-    Video, View, shown_weights,
+    Video, View, component, first_hit, map_point, of_player, shown_weights,
 };
 
 const RANGE: &str = "scripted-run-range";
@@ -143,10 +144,13 @@ fn video_frame_equals_the_continuous_still() {
 #[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video_frames -- --ignored`"]
 fn video_repeats_byte_identically() {
     let fixture = FixtureMod::bake(RANGE);
-    let run = acting(30).video(Video::default().with_sheet());
+    // Through the shot and part of the rocket's flight.
+    let video = Video::default().slow(6, 20, 4).with_sheet();
+    let run = acting(30).video(video);
     let Some(first) = fixture.take(&run) else {
         return;
     };
+    assert_eq!(first.shots.len(), 31 + 14 * 3);
     let second = fixture.take(&run).expect("the first run's adapter");
     assert_same_frames(&first.shots, &second.shots, "a second run");
     let [first, second] = [first, second].map(|take| take.sheet.expect("a sheet").png);
@@ -156,26 +160,59 @@ fn video_repeats_byte_identically() {
 
 #[test]
 #[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video_frames -- --ignored`"]
-fn dump_ignores_video() {
+fn dump_ignores_video_and_factor() {
+    const FIRE: u32 = 2;
+    const WALK: u32 = 4;
     const TICKS: u32 = 20;
-    let fixture = FixtureMod::bake(RANGE);
+    /// From the shot to well past what its hit sets off.
+    const SLOW: (u32, u32) = (1, 18);
+    let walking = Input {
+        forward: true,
+        ..Input::default()
+    };
+    let run = Run::new(TICKS).shots(&[(FIRE, FUSE)]).input(WALK, walking);
+    let fixture = FixtureMod::bake("scripted-run-trigger");
     let stills = [0, TICKS].map(|tick| Frame::new(tick, View::Player));
-    let Some(stills) = fixture.capture(&acting(TICKS).mode(Mode::Settled).frames(stills)) else {
+    let Some(stills) = fixture.capture(&run.clone().mode(Mode::Settled).frames(stills)) else {
         return;
     };
-    let above = Eye::from(Camera::new([200.0, 128.0, 140.0], -80.0));
+
+    // Inside the span the player walks, the rocket flies and hits, the script it
+    // sets off writes a store, and an enemy beside it all lives and walks.
+    let (before, after) = (fixture.batch(&Run::new(0)), &stills.document);
+    let walkers = |document| {
+        let enemy = component(document, "walker", "transform").expect("the walker");
+        [of_player(document, "transform"), enemy].map(|place| {
+            let [x, y, _] = map_point(&place["position"]);
+            [x, y]
+        })
+    };
+    for (before, after) in walkers(&before).iter().zip(walkers(after)) {
+        assert!(*before != after, "one still stands at {after:?}");
+    }
+    let health = component(after, "walker", "health").expect("the walker's health");
+    assert!(health["current"].as_f64() > Some(0.0), "{health}");
+    let hit = first_hit(after);
+    assert!((SLOW.0..SLOW.1).contains(&hit), "it hits on tick {hit}");
+    for (document, written) in [(&before, 0.0), (after, 1.0)] {
+        assert_eq!(document["slots"]["wire.beforeWait"], written);
+    }
+
+    let above = Eye::from(Camera::new([160.0, 128.0, 140.0], -80.0));
     let behind = Eye {
         yaw_deg: 170.0,
         ..above
     };
     for video in [
         Video::default(),
+        Video::default().slow(SLOW.0, SLOW.1, 4),
+        Video::default().slow(SLOW.0, SLOW.1, 7),
         Video::default().from(5).to(9).with_weapon(),
         Video::default().camera(above),
         Video::default().path(&[(2, above), (TICKS, behind)]),
     ] {
         let take = fixture
-            .take(&acting(TICKS).video(video.clone()))
+            .take(&run.clone().video(video.clone()))
             .expect("the first run's adapter");
         // `assert_eq` would print both documents.
         assert!(take.dump == stills.dump, "{video:?} shows in the dump");

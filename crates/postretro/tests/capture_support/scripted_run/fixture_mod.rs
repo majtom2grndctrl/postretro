@@ -253,6 +253,7 @@ impl FixtureMod {
         assert!(outputs[0].exists(), "the video has its own name");
         Some(Take {
             dump: played.stdout,
+            stderr: String::from_utf8_lossy(&played.stderr).into_owned(),
             shots: video.pictures(&sent_frames(folder.path())),
             sheet: video.sheet_at(&outputs),
         })

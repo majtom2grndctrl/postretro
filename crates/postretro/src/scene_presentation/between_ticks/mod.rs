@@ -8,6 +8,8 @@
 //! reaches the simulation or a later frame. What the next tick spawned is not in
 //! it, what that tick removed still is, and what it changed runs its old course.
 
+#[cfg(test)]
+mod clocks_tests;
 mod parts;
 mod poses;
 #[cfg(test)]

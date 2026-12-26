@@ -83,6 +83,7 @@ mod presentation_overlays;
 mod reaction_args;
 mod runtime_manifest;
 mod saves_manifest;
+mod shared_movement_block;
 mod strict_block;
 mod swim_block;
 mod text_shadows;
@@ -151,7 +152,9 @@ pub(crate) use attack_mode_lowering::{lower_attack_weapon_and_mode, lower_weapon
 pub(crate) use audio_profile::*;
 #[cfg(test)]
 pub(crate) use behavior_lowering::lowering_runs;
-pub(crate) use behavior_lowering::{lower_behavior, stance_floor_warning_scope};
+pub(crate) use behavior_lowering::{
+    lower_behavior, staggered_type_error, stance_floor_warning_scope,
+};
 pub(crate) use charge_interrupts::*;
 pub(crate) use equipment_lowering::equipment_entries_from_json;
 pub use error::*;
@@ -166,6 +169,7 @@ pub(crate) use movement_sounds::*;
 pub use player_events::{PlayerEventSite, drain_player_events_js, drain_player_events_lua};
 pub use presentation_overlays::{drain_presentation_overlays_js, drain_presentation_overlays_lua};
 pub use runtime_manifest::*;
+pub(crate) use shared_movement_block::*;
 pub(crate) use strict_block::{MAX_INHERITANCE_WALK, RawBlock, RawValue};
 pub(crate) use swim_block::*;
 pub(crate) use text_shadows::*;
@@ -188,7 +192,7 @@ pub use postretro_entities::data_descriptors::{
 pub use postretro_foundation::data_descriptors::LightDescriptor;
 pub use postretro_foundation::data_descriptors::types::{
     behavior::*, combat::*, fluid::*, font::*, ghost_style::*, glow::*, knockback::*, manifest::*,
-    movement::*, text_shadow::*, viewmodel_motion::*,
+    movement::*, shared_movement::*, slopes::*, text_shadow::*, viewmodel_motion::*,
 };
 
 pub use js::audio_profile::*;

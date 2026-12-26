@@ -159,6 +159,7 @@ fn a_staged_weapon_mounts_edit_is_deferred_with_the_mesh_warning() {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         weapon_speed: None,

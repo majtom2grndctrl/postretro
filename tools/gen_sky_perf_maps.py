@@ -7,13 +7,16 @@ Writes into `content/dev/`:
   The view of its scene is that wall alone, edge to edge.
 * `maps/sky-perf-brick.map`: the same brushes with that face in brick, the lit
   wall a sky's cost is held against.
-* `maps/test-fixtures/<map>.scene.json`: one scene a map, with one shared pose.
+* `maps/sky-water.map`: a wider room, still water from the shore to a wall in the
+  example sky, for looking at the mirrored sky.
+* `maps/test-fixtures/<map>.scene.json`: one scene a map. The measured two share
+  their pose.
 * `textures/sky/rooftop.png`: the texture whose faces wear the example sky. The
   engine never shows it there; an editor does.
 * `textures/test/concrete_brick_flat.png`, `_n`, `_s`: brick with normals and
   specular, and no height, glow or gloss, so its cost is a plain lit wall's.
 
-`sky-perf.README.md` has the measurement, which `measure_sky.py` runs. Standard
+`sky-perf.README.md` has the measurement and the stills, which `measure_sky.py` runs. Standard
 library only, no randomness: the same bytes on every run.
 """
 
@@ -23,7 +26,7 @@ import sys
 from pathlib import Path
 
 from gen_see_through_fixtures import png_bytes
-from gen_see_through_maps import UNIT_M, entity, light, map_text, room, wear
+from gen_see_through_maps import FLOOR, UNIT_M, box, entity, light, map_text, room, water, wear
 
 DEFAULT_OUT = Path(__file__).resolve().parent.parent / "content/dev"
 
@@ -31,6 +34,7 @@ SKY = "sky/rooftop"
 BRICK = "test/concrete_brick_flat"
 SKY_MAP = "sky-perf"
 BRICK_MAP = "sky-perf-brick"
+WATER_MAP = "sky-water"
 
 ROOM = (0, 1024, 0, 1536, 0, 768)
 # Close under a wall far taller and wider than the frame, looking up at it.
@@ -38,6 +42,12 @@ EYE = (896, 768, 200)
 # Up far enough that both decks and both skylines share most of the frame.
 PITCH_DEG = 25.0
 FOV_DEG = 100.0
+
+# The water's surface is at 0. The eye stands on the shore and looks level, so the
+# sky's mirror image fills the frame below the wall's foot.
+WATER_ROOM = (0, 1024, 0, 2560, -64, 768)
+SHORE = 128
+WATER_EYE = (64, 1280, 64)
 
 BRICK_TEXELS = 64
 BRICK_LONG = 16
@@ -51,6 +61,20 @@ def scene():
     entities = [
         entity("player_spawn", origin="512 768 24", angles="0 0 0"),
         light((512, 768, 600), 900, 2000),
+    ]
+    return brushes, entities
+
+
+def water_scene():
+    """(brushes, entities) of the wider room, flooded from the shore to the sky."""
+    x0, x1, y0, y1, z0, _ = WATER_ROOM
+    brushes = room("water", WATER_ROOM, "grey")
+    wear(brushes, "water east wall", "w", SKY, 1)
+    brushes.append(box("shore", (x0, SHORE, y0, y1, z0, 0), FLOOR))
+    entities = [
+        entity("player_spawn", origin=f"64 {WATER_EYE[1]} 24", angles="0 0 0"),
+        light((512, WATER_EYE[1], 600), 900, 2000),
+        water("still water", (SHORE, x1, y0, y1, z0, 0)),
     ]
     return brushes, entities
 
@@ -102,9 +126,10 @@ def placeholder():
     return [[(8, 10, 14, 255) if y >= roof else dusk[y] for roof in roofs] for y in range(16)]
 
 
-def scene_text(name, warmup=120, samples=1200):
-    """The capture scene of `<name>.prl`: every sky control at its start."""
-    x, y, z = EYE
+def scene_text(name, eye=EYE, pitch=PITCH_DEG, warmup=120, samples=1200, **keys):
+    """The capture scene of `<name>.prl`, looking along +x from `eye`: every sky
+    control at its start. `keys` are the scene's other fields."""
+    x, y, z = eye
     return (
         json.dumps(
             {
@@ -112,10 +137,11 @@ def scene_text(name, warmup=120, samples=1200):
                 "camera": {
                     "position": [round(value * UNIT_M, 4) for value in (-y, z, -x)],
                     "yaw_deg": 0.0,
-                    "pitch_deg": PITCH_DEG,
+                    "pitch_deg": pitch,
                     "fov_deg": FOV_DEG,
                 },
                 "resolution": [1920, 1080],
+                **keys,
                 "output": f"target/captures/{name}.png",
                 "measurement": {
                     "report": f"target/captures/{name}.measure.json",
@@ -139,9 +165,16 @@ def outputs():
         f"maps/{BRICK_MAP}.map": map_text(
             [f"{BRICK_MAP}: {view}lit brick.", note], scene(), {SKY: BRICK}, tool=tool
         ),
+        f"maps/{WATER_MAP}.map": map_text(
+            [f"{WATER_MAP}: still water before a wall in the example sky.", note], water_scene(), tool=tool
+        ),
     }
     for name in (SKY_MAP, BRICK_MAP):
         files[f"maps/test-fixtures/{name}.scene.json"] = scene_text(name)
+    # The planar mirror runs from this tier up.
+    files[f"maps/test-fixtures/{WATER_MAP}.scene.json"] = scene_text(
+        WATER_MAP, WATER_EYE, 0.0, reflection_quality="very_high"
+    )
     files = {name: text.encode("utf-8") for name, text in files.items()}
     files[f"textures/{SKY}.png"] = png_bytes(placeholder())
     for suffix, texel in (("", brick_colour), ("_n", brick_normal), ("_s", brick_shine)):

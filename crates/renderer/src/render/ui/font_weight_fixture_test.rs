@@ -44,7 +44,7 @@ fn fixture() -> ModManifestResult {
 
 /// How much of the frame `text`'s glyphs cover, in whole-pixel units.
 fn coverage(frame: &Readback, text: &UiText, fonts: &mut FontSystem) -> f64 {
-    let (width, height) = measure_run(fonts, &text.content, text.font_size, text.face());
+    let (width, height) = measure_run(fonts, &text.content, text.font_size, text.face(), 1.0);
     let [left, top] = text.position.map(|edge| edge as u32);
     let mut lit = 0.0;
     for y in top..top + height.ceil() as u32 {

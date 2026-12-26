@@ -19,6 +19,7 @@ fn player(assistable: Option<Assistable>) -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         weapon_speed: None,

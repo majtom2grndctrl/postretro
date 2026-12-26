@@ -7,6 +7,10 @@
 use std::path::Path;
 use std::process::Command;
 
+mod support;
+
+use support::{postretro, prl_build};
+
 /// The Agent surface block, as words after `postretro map`. `maps/e1m1.map`
 /// is the fixture's copy.
 const COMMANDS: &[&[&str]] = &[
@@ -72,7 +76,6 @@ const COMMANDS: &[&[&str]] = &[
 
 #[test]
 fn agent_surface_commands_run_and_map_compiles() {
-    let postretro = Path::new(env!("CARGO_BIN_EXE_postretro"));
     let project = tempfile::tempdir().expect("a temp dir");
     let maps = project.path().join("maps");
     std::fs::create_dir_all(&maps).expect("a folder");
@@ -82,7 +85,7 @@ fn agent_surface_commands_run_and_map_compiles() {
     std::fs::copy(&fixture, &map).expect("the fixture copies");
 
     for words in COMMANDS {
-        let output = Command::new(postretro)
+        let output = Command::new(postretro())
             .arg("map")
             .args(*words)
             .current_dir(project.path())
@@ -104,7 +107,7 @@ fn agent_surface_commands_run_and_map_compiles() {
     assert!(left.contains("\"name\" \"door_north\""), "{left}");
     assert!(!left.contains("map_note"), "{left}");
 
-    let output = Command::new(postretro_test_built_binary::built_binary("prl-build"))
+    let output = Command::new(prl_build())
         .arg(&map)
         .args([
             "--no-tui",

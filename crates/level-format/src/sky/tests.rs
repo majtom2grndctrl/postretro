@@ -350,3 +350,27 @@ fn names_are_up_to_64_bytes_of_the_named_characters() {
         assert!(!is_sky_name(name), "{name}");
     }
 }
+
+// What a level decodes and what it makes room for read the one answer, so an
+// image past the bound must count for nothing, whatever comes after it.
+#[test]
+fn images_are_counted_in_order_until_the_next_would_pass_the_bound() {
+    let declared = |format, width, height| StoredSkyImage {
+        width,
+        height,
+        ..StoredSkyImage::encode(&image(format, 1, 1), BlockCodec::Raw)
+    };
+    let colour = |width, height| declared(SkyImageFormat::Colour, width, height);
+    let level = SkySection {
+        images: vec![
+            colour(2048, 2048),
+            colour(2048, 2047),
+            colour(2048, 2),
+            colour(2048, 1),
+            declared(SkyImageFormat::Order, 1, 1),
+        ],
+        ..SkySection::default()
+    };
+    let fits: Vec<bool> = level.images_in_bound().collect();
+    assert_eq!(fits, [true, true, false, true, false]);
+}

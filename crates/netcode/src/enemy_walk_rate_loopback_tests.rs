@@ -42,7 +42,8 @@ fn paced_graph(state: &str, speed: f32, attacks: bool) -> BehaviorGraphDescripto
             "pace".to_string(),
             BehaviorActivityDescriptor {
                 pose: None,
-                stagger_to: None,
+                flinch_to: None,
+                staggered: false,
                 passes: None,
                 sound: None,
                 animation: Some(state.to_string()),
@@ -144,6 +145,7 @@ fn open_floor_nav_graph() -> NavGraph {
             z1: 64,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         }],
         portals: vec![],
         gates: Vec::new(),
@@ -161,12 +163,11 @@ fn spawn_host_player(registry: &mut EntityRegistry) {
             player,
             PlayerMovementComponent::from_descriptor(&PlayerMovementDescriptor {
                 sounds: None,
-                knockback: Default::default(),
+                shared: SlopeParams::footing_only(45.0).into(),
                 capsule: CapsuleParams {
                     radius: 0.4,
                     half_height: 0.8,
                     eye_height: 0.5,
-                    spacing_radius: None,
                 },
                 ground: GroundParams {
                     speed: SpeedParams {
@@ -176,7 +177,6 @@ fn spawn_host_player(registry: &mut EntityRegistry) {
                     },
                     accel: 10.0,
                     step_height: 0.3,
-                    max_slope: 45.0,
                     friction: GroundParams::DEFAULT_FRICTION,
                     stop_speed: GroundParams::DEFAULT_STOP_SPEED,
                 },
@@ -187,6 +187,7 @@ fn spawn_host_player(registry: &mut EntityRegistry) {
                     bunny_hop: false,
                     jumps: 0,
                     jump_velocity: 5.5,
+                    climb_jump_cap: 5.5,
                     jump_ceiling: 0.0,
                 },
                 fall: FallParams {
@@ -615,7 +616,8 @@ fn a_state_played_under_a_position_goal_presents_one_scaled_rate_on_host_and_loo
 fn pose_graph(state: &str) -> BehaviorGraphDescriptor {
     let posed = || BehaviorActivityDescriptor {
         pose: Some("overhead".to_string()),
-        stagger_to: None,
+        flinch_to: None,
+        staggered: false,
         passes: None,
         sound: None,
         animation: Some(state.to_string()),
@@ -804,7 +806,8 @@ fn a_held_state_plays_its_fixed_playback_rate_on_host_and_loopback_client() {
         "jab".to_string(),
         BehaviorActivityDescriptor {
             pose: None,
-            stagger_to: None,
+            flinch_to: None,
+            staggered: false,
             passes: None,
             sound: None,
             animation: Some("jab".to_string()),

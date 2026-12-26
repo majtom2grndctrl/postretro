@@ -82,7 +82,8 @@ impl Report {
             let _ = writeln!(
                 out,
                 "  {} left alone: in linked groups whose copies differ or nest, or in groups \
-                 the file does not resolve (duplicate group id, parent loop)",
+                 the file does not resolve (duplicate group id, parent loop); `unlink` a copy that \
+                 differs, or an inner group that nests, to free the rest",
                 brushes(linked.irregular_brushes)
             );
         }

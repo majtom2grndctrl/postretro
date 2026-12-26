@@ -14,7 +14,7 @@ type VisitedTables = HashSet<*const std::ffi::c_void>;
 /// launder into `null`, read as omitted: every stance and attack handle's
 /// declaration, wherever the handle stands (the `attacks` list, an action, a
 /// mark, a row, `initial`, another handle), a `wield` action's own fields, and
-/// `BehaviorActivityDescriptor.sound` (every envelope, root and nested
+/// each activity's `sound` and `staggered` (every envelope, root and nested
 /// layers). Walks the raw tables directly, before that bridge runs.
 pub(super) fn validate_behavior_raw_fields_lua(behavior: &Table) -> Result<(), DescriptorError> {
     validate_handle_fields_lua(
@@ -23,7 +23,7 @@ pub(super) fn validate_behavior_raw_fields_lua(behavior: &Table) -> Result<(), D
         0,
         &mut VisitedTables::new(),
     )?;
-    validate_activity_sound_keys_lua(behavior, "components.behavior", &mut VisitedTables::new())
+    validate_activity_fields_lua(behavior, "components.behavior", &mut VisitedTables::new())
 }
 
 /// Bounds the walk's recursion on deep nesting; the visited set stops cycles.
@@ -93,20 +93,25 @@ fn validate_handle_declaration_lua(
     Ok(())
 }
 
-/// Reject any value among `table`'s own fields that the JSON bridge turns
-/// into `null`: a function, userdata, thread, vector or buffer.
+/// Whether the JSON bridge turns `value`, which is not nil, into `null`: a
+/// function, userdata, thread, vector or buffer.
+fn crosses_as_null(value: &LuaValue) -> bool {
+    !matches!(
+        value,
+        LuaValue::Nil
+            | LuaValue::Boolean(_)
+            | LuaValue::Integer(_)
+            | LuaValue::Number(_)
+            | LuaValue::String(_)
+            | LuaValue::Table(_)
+    )
+}
+
+/// Reject any value among `table`'s own fields that [`crosses_as_null`].
 fn reject_vm_values_lua(table: &Table, path: &str) -> Result<(), DescriptorError> {
     for pair in table.pairs::<LuaValue, LuaValue>() {
         let (key, value) = pair.map_err(lua_err)?;
-        if !matches!(
-            value,
-            LuaValue::Nil
-                | LuaValue::Boolean(_)
-                | LuaValue::Integer(_)
-                | LuaValue::Number(_)
-                | LuaValue::String(_)
-                | LuaValue::Table(_)
-        ) {
+        if crosses_as_null(&value) {
             return Err(DescriptorError::InvalidShape {
                 reason: format!(
                     "`{path}.{}` must be a string, number, boolean or table, got {}; the engine would read it as omitted",
@@ -120,8 +125,8 @@ fn reject_vm_values_lua(table: &Table, path: &str) -> Result<(), DescriptorError
 }
 
 /// Recurses through one behavior envelope's `activities` map, then into every
-/// nested `layers` envelope, checking each activity's `sound` field.
-fn validate_activity_sound_keys_lua(
+/// nested `layers` envelope, checking each activity's `sound` and `staggered`.
+fn validate_activity_fields_lua(
     envelope: &Table,
     path: &str,
     visited: &mut VisitedTables,
@@ -140,13 +145,20 @@ fn validate_activity_sound_keys_lua(
         };
         let activity_path = format!("{path}.activities.{}", lua_key_to_string(&name));
         validate_optional_string_field_lua(&activity, "sound", &format!("{activity_path}.sound"))?;
+        let staggered = activity.raw_get::<LuaValue>("staggered").map_err(lua_err)?;
+        if crosses_as_null(&staggered) {
+            return Err(staggered_type_error(
+                &activity_path,
+                &format!("a {}", staggered.type_name()),
+            ));
+        }
         if let LuaValue::Table(layers) = activity.get::<LuaValue>("layers").map_err(lua_err)? {
             for pair in layers.pairs::<LuaValue, LuaValue>() {
                 let (layer_name, layer) = pair.map_err(lua_err)?;
                 let LuaValue::Table(layer) = layer else {
                     continue;
                 };
-                validate_activity_sound_keys_lua(
+                validate_activity_fields_lua(
                     &layer,
                     &format!("{activity_path}.layers.{}", lua_key_to_string(&layer_name)),
                     visited,

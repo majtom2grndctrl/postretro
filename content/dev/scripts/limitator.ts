@@ -254,10 +254,9 @@ export const limitatorEntity = defineEntity({
         // skinned weapon) before it can drive a reload beat.
         reload: { clip: "reloading", loop: false, crossfadeMs: 150 },
         // A sight's or aim's break plays this from the graph's `flinch` activity,
-        // which leaves on its own timer, or on any outer row (target lost),
-        // whose activity sets the next state. It is never an impact-policy
-        // `playAnim`: that only switches the state and never recovers, so it
-        // froze on its last frame once the enemy went idle.
+        // which leaves on its own timer, or on any outer row (target lost). No
+        // impact policy plays it: a `playAnim` on every hit would stop him and
+        // cut his burst each time.
         hit_reaction: {
           clip: "hit_reaction",
           loop: false,
@@ -279,6 +278,8 @@ export const limitatorEntity = defineEntity({
       // moves the entity.
       locomotion: { speedScale: true },
     },
+    // Its shoulders lead as it strafes.
+    movement: { spacingRadius: 0.45 },
     // The behavior graph is what materializes the engine brain AND the nav
     // agent; without it the entity has no floor grounding and never ticks.
     behavior: {
@@ -287,8 +288,6 @@ export const limitatorEntity = defineEntity({
       // The strafe ring and reposition slots sit at this radius, the shoot
       // standoff, so the squad circles at its firing distance.
       engagementRadius: STANDOFF_DISTANCE,
-      // Its shoulders lead as it strafes.
-      spacingRadius: 0.45,
       // The engine leaves a dead target to the graph: this and the
       // `targetDied` row turn it from a corpse to the next living target.
       candidateFilter: candidate.died.not(),

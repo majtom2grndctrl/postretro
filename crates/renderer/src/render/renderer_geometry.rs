@@ -188,7 +188,7 @@ pub fn level_world_to_geometry<'a>(
         cells: &world.cells,
         texture_materials,
         texture_surfaces: &world.surface_classes.textures,
-        sky: None,
+        sky: world.sky.as_ref(),
     }
 }
 

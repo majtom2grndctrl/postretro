@@ -31,8 +31,7 @@ export const SENTIMENT_TOLERANCE = 4;
 export const SENTIMENT_DECAY = 0.25;
 const HARM_SENTIMENT_DELTA = -0.2;
 
-const referenceBehavior = referenceEnemyEntity.components.behavior;
-if (referenceBehavior === undefined || referenceBehavior === null) {
+if (!referenceEnemyEntity.components?.behavior) {
   throw new Error("reference_enemy must retain its behavior graph for the sentiment fixture");
 }
 
@@ -43,7 +42,6 @@ function sentimentEnemy(canonicalName: string, faction: string): EntityTypeDescr
       ...referenceEnemyEntity.components,
       faction,
       tolerance: SENTIMENT_TOLERANCE,
-      behavior: referenceBehavior,
     },
   });
 }

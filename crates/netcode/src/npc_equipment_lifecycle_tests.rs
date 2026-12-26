@@ -82,14 +82,17 @@ fn life_states() -> LifeStatesDescriptor {
         table_revision: 1,
     }
 }
+/// Sockets rest at chest height: a muzzle at the model's origin would sit in
+/// the floor, which holds its shots.
 fn rigid(sockets: &[&str]) -> ModelHitZones {
+    let rest = Mat4::from_translation(Vec3::Y * 1.2);
     ModelHitZones::for_test(
         Arc::new(postretro_model::skeleton::Skeleton::default()),
         Arc::new(Vec::new()),
         Vec::new(),
         sockets
             .iter()
-            .map(|name| (name.to_string(), SocketBinding::RigidRest(Mat4::IDENTITY)))
+            .map(|name| (name.to_string(), SocketBinding::RigidRest(rest)))
             .collect(),
         None,
         Vec::new(),

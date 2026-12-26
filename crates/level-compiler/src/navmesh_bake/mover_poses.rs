@@ -9,6 +9,8 @@ use crate::map_data::{BrushVolume, MapKinematicMover, NavParams};
 use crate::mover_pose::PosedBrush;
 use crate::partition::Aabb;
 
+use super::slope::{slope_deg, within_ceiling};
+
 /// A lane overlapping a brush by less area than this only touches it.
 const MIN_LANE_OVERLAP_M2: f64 = 1.0e-9;
 
@@ -96,7 +98,6 @@ pub(crate) fn nav_poses(movers: &[MapKinematicMover], params: &NavParams) -> Vec
     ordered.sort_by_key(|mover| mover.mover_id);
 
     let radius = f64::from(params.agent_radius);
-    let cos_max_slope = bake_math::cos(f64::from(params.max_slope_deg).to_radians());
     let mut poses = Vec::new();
     for mover in ordered {
         if mover.spin_axis != [0.0; 3] {
@@ -116,7 +117,7 @@ pub(crate) fn nav_poses(movers: &[MapKinematicMover], params: &NavParams) -> Vec
                 mover_id: mover.mover_id,
                 waypoint: waypoint as u32,
                 brushes,
-                surfaces: walkable_surfaces(&mover.brush_volumes, offset, cos_max_slope),
+                surfaces: walkable_surfaces(&mover.brush_volumes, offset, params),
                 bounds,
             });
         }
@@ -147,12 +148,12 @@ fn posed_brushes(brushes: &[BrushVolume], offset: DVec3, radius: f64) -> Vec<Nav
 fn walkable_surfaces(
     brushes: &[BrushVolume],
     offset: DVec3,
-    cos_max_slope: f64,
+    params: &NavParams,
 ) -> Vec<WalkableSurface> {
     let mut surfaces = Vec::new();
     for brush in brushes.iter().filter(|brush| brush.aabb.is_valid()) {
         for side in &brush.sides {
-            if side.normal.y < cos_max_slope || side.vertices.len() < 3 {
+            if !within_ceiling(slope_deg(side.normal), params) || side.vertices.len() < 3 {
                 continue;
             }
             let vertices: Vec<DVec3> = side.vertices.iter().map(|v| *v + offset).collect();

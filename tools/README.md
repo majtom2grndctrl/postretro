@@ -161,7 +161,7 @@ is walkable. Run with `python3 tools/gen_see_through_maps.py`; its tests run wit
 ### `gen_sky_perf_maps.py`
 
 Writes `sky-perf` and `sky-perf-brick`, a room whose view is one face wearing the example sky and its twin wearing a
-lit brick, with their capture scenes and both textures. Run with `python3 tools/gen_sky_perf_maps.py`; its tests run
+lit brick, and `sky-water`, that sky over still water, with their capture scenes and both textures. Run with `python3 tools/gen_sky_perf_maps.py`; its tests run
 with `python3 -m unittest discover -s tools/tests -p test_gen_sky_perf_maps.py`.
 
 ### `measure_sky.py`
@@ -229,6 +229,7 @@ After rebuilding `mixamo_brute`, or to retune the poses, run
 `blender -b --factory-startup --python-exit-code 1 -P tools/mutant_stagger.py`
 from the checkout root. The script adds the following clips to the library
 shared by the mutant and cannon brute. Both models keep their existing rigs.
+`content/dev/scripts/cannon-champion.ts` declares a state for each.
 
 | Clip | Seconds | Playback |
 | --- | ---: | --- |

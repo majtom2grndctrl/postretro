@@ -4,7 +4,9 @@
 use glam::{Vec2, Vec3};
 
 use crate::movement::MovementInput;
+use crate::movement::grade::{Grade, Slope};
 use crate::movement::substrate::pm_accelerate;
+use crate::movement::surface_follow;
 use postretro_foundation::PlayerMovementComponent;
 
 mod crouching;
@@ -24,6 +26,19 @@ pub(super) use slide::SLIDE_MAX_MS;
 pub(super) use slide::sliding_intent;
 pub(super) use swim::{fluid_jump_input, leave_swim, swim_intent};
 pub(super) use vault::vault_intent;
+
+/// The launch speed of a jump off the ground: the jump velocity plus the rate
+/// the pawn was climbing `slope`, up to `air.climb_jump_cap`, so a jump up a ramp
+/// leaves it. Downhill takes nothing off. A coyote or air jump has no slope: the
+/// ground that gave the climb is gone.
+pub(super) fn grounded_launch(component: &PlayerMovementComponent, slope: Option<Slope>) -> f32 {
+    let face = slope.and_then(|slope| slope.launching);
+    let climb = face.map_or(0.0, |normal| {
+        let moving = component.velocity + component.knockback_velocity + component.push_velocity;
+        surface_follow::along(moving, normal).y
+    });
+    component.air.jump_velocity + climb.min(component.air.climb_jump_cap).max(0.0)
+}
 
 /// Ground friction on a horizontal velocity, in place. Each tick removes
 /// `max(speed, stop_speed) * friction * dt`, floored at zero: exponential decay
@@ -56,8 +71,13 @@ pub(super) fn apply_ground_friction(velocity: &mut Vec3, friction: f32, stop_spe
 /// ground speed cannot climb by sweeping the aim, and speed banked above the cap
 /// (a dash or slide exit) only bleeds. The airborne path is untouched, so
 /// bunny-hopping keeps its carried speed.
+///
+/// A `grade` turns the wish into what the pawn can hold there: less uphill, none
+/// where it only stands, or a slip downhill whatever the input. What a run-up
+/// brings above that bleeds like any other excess.
 pub(super) fn ground_locomotion(
     component: &mut PlayerMovementComponent,
+    grade: Option<Grade>,
     wish_dir_3d: Vec3,
     wish_speed: f32,
     control: f32,
@@ -65,6 +85,15 @@ pub(super) fn ground_locomotion(
 ) {
     let ground = &component.ground_params;
     let (friction, stop_speed, accel) = (ground.friction, ground.stop_speed, ground.accel);
+    let (wish_dir_3d, wish_speed) = match grade {
+        // The walk speed as authored: slipping is lost grip, not driven motion,
+        // so a life state that stops the pawn does not stop it.
+        Some(grade) => {
+            let held = grade.holdable(wish_dir_3d * wish_speed, ground.speed.walk);
+            (held.normalize_or_zero(), held.length())
+        }
+        None => (wish_dir_3d, wish_speed),
+    };
     if wish_dir_3d.length_squared() == 0.0 {
         apply_ground_friction(&mut component.velocity, friction, stop_speed, dt);
         return;

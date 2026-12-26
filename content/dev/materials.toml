@@ -43,3 +43,7 @@ surface = "translucent"
 ["test/glass_shots_pass"]
 surface = "translucent"
 shots = "pass"
+
+# The rooftop's sky (skies.ts). Its own image shows only in an editor.
+["sky/rooftop"]
+sky = "rooftop"

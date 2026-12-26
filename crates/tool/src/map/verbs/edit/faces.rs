@@ -1,8 +1,8 @@
 //! What a face verb's selection reaches: faces. A selected brush, brush
 //! entity, group, layer or worldspawn stands for every face it holds; a
-//! face descriptor or a `kind:face` match stands for itself. Each face is
-//! taken once however many selected objects reach it, so an operation,
-//! a relative one included, applies to it once.
+//! face descriptor or a `kind:face` or `normal:` match stands for itself. Each
+//! face is taken once however many selected objects reach it, so an
+//! operation, a relative one included, applies to it once.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -11,7 +11,8 @@ use crate::map::document::NodeId;
 use crate::map::index::Index;
 use crate::map::index::descriptor::{self, Address, shell_word};
 use crate::map::query;
-use crate::map::verbs::Refusal;
+use crate::map::verbs::found::read_words;
+use crate::map::verbs::refusal::Refusal;
 
 /// One face of the map as read, and where the run finds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +42,7 @@ pub(super) fn select(
 ) -> Result<Vec<HeldFace>, Refusal> {
     let index = &session.index;
     let input = &session.opening.input;
+    read_words(input, std::slice::from_ref(index), terms)?;
     let regions: Vec<String> = terms
         .iter()
         .filter_map(|word| members_term(index, word).map(|members| (word, members)))

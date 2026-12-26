@@ -313,7 +313,7 @@ mod tests {
         let movement: Option<postretro_foundation::PlayerMovementDescriptor> = player.then(|| {
             serde_json::from_value(serde_json::json!({
                 "capsule": { "radius": 0.4, "halfHeight": 0.8, "eyeHeight": 0.5 },
-                "ground": { "speed": { "walk": 7.0, "run": 11.0, "crouch": 3.0 }, "accel": 10.0, "friction": 6.0, "maxSlope": 45.0, "stepHeight": 0.3 },
+                "ground": { "speed": { "walk": 7.0, "run": 11.0, "crouch": 3.0 }, "accel": 10.0, "friction": 6.0, "stepHeight": 0.3 },
                 "air": { "accel": 1.0, "maxSpeed": 1.0 },
                 "fall": { "gravity": 20.0, "terminalVelocity": 50.0 }
             }))
@@ -328,6 +328,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement,
             weapon: None,
             weapon_speed: None,

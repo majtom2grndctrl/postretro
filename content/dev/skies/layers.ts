@@ -1,0 +1,54 @@
+import {
+  blink,
+  defineSkyLayer,
+  drivenBy,
+  horizonLayer,
+  overheadLayer,
+  type OverheadLayer,
+  type SkyControl,
+} from "postretro/sky";
+
+type CloudDeckProps = { clear: SkyControl } & Partial<Pick<OverheadLayer, "height" | "texel" | "speed" | "glow">>;
+
+// The clouds open from over the falling tower, which stands at 343.
+export const cloudDeck = defineSkyLayer(({ clear, height = 300, texel = 4.5, speed = 8, glow }: CloudDeckProps) =>
+  overheadLayer({
+    image: "skies/clouds",
+    height,
+    texel,
+    speed,
+    glow,
+    visible: drivenBy(clear, { order: "skies/opening", span: 4000, facing: 343 }),
+  }));
+
+export const cloudBank = defineSkyLayer(({ image, speed }: { image: string; speed: number }) =>
+  horizonLayer({ image, arc: 180, speed }));
+
+// Both skylines and the bank between them, farthest first. The signs hang on the
+// near one, so they darken and fall with it.
+export const downtown = defineSkyLayer(({ power, tower }: { power: SkyControl; tower: SkyControl }) => {
+  const near = {
+    distance: 240,
+    visible: drivenBy(tower, { order: "skies/near_fall" }),
+  };
+  const blackout = drivenBy(power, { order: "skies/near_power", transition: "stutter" });
+  return [
+    horizonLayer({
+      image: "skies/far_city",
+      distance: 900,
+      glow: drivenBy(power, { order: "skies/far_power" }),
+    }),
+    cloudBank({ image: "skies/far_bank", speed: 5 }),
+    horizonLayer({
+      ...near,
+      image: "skies/near_city",
+      emissive: 2.4,
+      glow: [blackout, blink({ order: "skies/near_life", seconds: 280 })],
+    }),
+    horizonLayer({
+      ...near,
+      image: "skies/signs",
+      glow: [blackout, blink({ order: "skies/signs_chase", seconds: 3 })],
+    }),
+  ];
+});

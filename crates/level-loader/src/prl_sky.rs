@@ -59,13 +59,10 @@ pub struct DecodedSkies {
 /// is done with them; drop the section after, and nothing of an image is left.
 pub fn decode_skies(section: &SkySection, mut take: impl FnMut(u16, SkyImage)) -> DecodedSkies {
     let mut lost = BTreeMap::<u16, String>::new();
-    let mut decoded_bytes = 0;
-    for (index, stored) in (0..).zip(&section.images) {
-        match decode_within(stored, decoded_bytes) {
-            Ok(image) => {
-                decoded_bytes += stored.decoded_bytes();
-                take(index, image);
-            }
+    let images = section.images.iter().zip(section.images_in_bound());
+    for (index, (stored, in_bound)) in (0..).zip(images) {
+        match decode_within(stored, in_bound) {
+            Ok(image) => take(index, image),
             Err(reason) => {
                 lost.insert(index, reason);
             }
@@ -91,11 +88,10 @@ pub fn decode_skies(section: &SkySection, mut take: impl FnMut(u16, SkyImage)) -
     }
 }
 
-fn decode_within(stored: &StoredSkyImage, already: u64) -> Result<SkyImage, String> {
-    let total = already + stored.decoded_bytes();
-    if total > MAX_SKY_IMAGE_BYTES {
+fn decode_within(stored: &StoredSkyImage, in_bound: bool) -> Result<SkyImage, String> {
+    if !in_bound {
         return Err(format!(
-            "it takes the level's sky images to {total} bytes, past {MAX_SKY_IMAGE_BYTES}"
+            "it takes the level's sky images past {MAX_SKY_IMAGE_BYTES} bytes"
         ));
     }
     stored.decode().map_err(|damage| damage.to_string())

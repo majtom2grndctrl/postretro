@@ -1,4 +1,4 @@
-// A level's sky images packed for the GPU: 8 by 8 blocks in shared texture arrays, by format.
+// Where a level's sky images lie on the GPU: 8 by 8 blocks in shared texture arrays, by format.
 // See: context/plans/in-progress/living-sky-contract.md (Draw)
 
 //! Sixteen layers of several images each cannot bind a texture apiece, and no
@@ -6,48 +6,40 @@
 //! nobody can afford. So an image is cut into blocks, laid one after another,
 //! and a texel's address is arithmetic: no table to read, and texels that are
 //! neighbours on the image stay neighbours in memory.
+//!
+//! The layout is known before any image is decoded, so an upload can lay each
+//! as it comes and let it go.
 
-use super::description::{SkyImage, SkyImageFormat};
+use postretro_level_format::sky::{SkyImage, SkyImageFormat, SkySection};
+
+use super::description::LevelSky;
 
 /// A block's side in texels, and a skip map's tile.
-pub const BLOCK: u32 = 8;
+pub const BLOCK: u32 = postretro_level_format::sky::SKIP_TILE;
 /// Blocks along a page's side. The shader's shifts are its logarithm.
 const PAGE_BLOCKS: u32 = 256;
 const PAGE_TEXELS: u32 = PAGE_BLOCKS * BLOCK;
 /// The block address of an image that is absent.
 pub const NO_IMAGE: u32 = u32::MAX;
 
-/// One format's images, as the texture array that holds them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BlockAtlas {
-    pub format: SkyImageFormat,
-    /// Texels, never 0: a level with no such image holds one empty block row.
+/// Every image format, each in an atlas of its own, in this order.
+pub const FORMATS: [SkyImageFormat; 3] = [
+    SkyImageFormat::Colour,
+    SkyImageFormat::Normal,
+    SkyImageFormat::Order,
+];
+
+/// The texture array one format's images share. Never empty: a level with no
+/// such image holds one row of blocks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AtlasSize {
     pub width: u32,
     pub height: u32,
     pub pages: u32,
-    /// Page by page, rows tightly packed.
-    pub bytes: Vec<u8>,
 }
 
-/// Where a texel lies in its atlas: column, row, page.
-pub fn texel_address(first_block: u32, image_width: u32, x: u32, y: u32) -> [u32; 3] {
-    let block = first_block + (y / BLOCK) * image_width.div_ceil(BLOCK) + x / BLOCK;
-    [
-        (block % PAGE_BLOCKS) * BLOCK + x % BLOCK,
-        (block / PAGE_BLOCKS % PAGE_BLOCKS) * BLOCK + y % BLOCK,
-        block / (PAGE_BLOCKS * PAGE_BLOCKS),
-    ]
-}
-
-impl BlockAtlas {
-    fn pack(format: SkyImageFormat, images: &[SkyImage], first_blocks: &mut [u32]) -> Self {
-        let mut blocks = 0;
-        for (image, first) in images.iter().zip(first_blocks.iter_mut()) {
-            if image.format == format {
-                *first = blocks;
-                blocks += image.width.div_ceil(BLOCK) * image.height.div_ceil(BLOCK);
-            }
-        }
+impl AtlasSize {
+    fn holding(blocks: u32) -> Self {
         let pages = blocks.div_ceil(PAGE_BLOCKS * PAGE_BLOCKS).max(1);
         // One page is only as tall as its blocks need; pages of an array share
         // a size, so a second makes them all whole.
@@ -55,152 +47,183 @@ impl BlockAtlas {
             1 => blocks.div_ceil(PAGE_BLOCKS).max(1) * BLOCK,
             _ => PAGE_TEXELS,
         };
-        let size = format.texel_bytes();
-        let mut atlas = Self {
-            format,
+        Self {
             width: PAGE_TEXELS,
             height,
             pages,
-            bytes: vec![0; PAGE_TEXELS as usize * height as usize * pages as usize * size],
-        };
-        for (image, &first) in images.iter().zip(first_blocks.iter()) {
-            if image.format == format {
-                atlas.lay(image, first);
-            }
-        }
-        atlas
-    }
-
-    fn lay(&mut self, image: &SkyImage, first: u32) {
-        let size = self.format.texel_bytes();
-        let row = image.width as usize * size;
-        for (y, texels) in (0..).zip(image.bytes.chunks_exact(row)) {
-            for (block, run) in (0..).zip(texels.chunks(BLOCK as usize * size)) {
-                let at = self.offset(texel_address(first, image.width, block * BLOCK, y));
-                self.bytes[at..at + run.len()].copy_from_slice(run);
-            }
         }
     }
 
-    fn offset(&self, [x, y, page]: [u32; 3]) -> usize {
-        let row = (page as usize * self.height as usize + y as usize) * self.width as usize;
-        (row + x as usize) * self.format.texel_bytes()
+    fn texels(self) -> usize {
+        self.width as usize * self.height as usize * self.pages as usize
     }
 
-    /// The bytes the shader's integer fetch reads.
-    pub fn fetch(&self, first_block: u32, image_width: u32, x: u32, y: u32) -> &[u8] {
-        let at = self.offset(texel_address(first_block, image_width, x, y));
-        &self.bytes[at..at + self.format.texel_bytes()]
+    fn offset(self, [x, y, page]: [u32; 3]) -> usize {
+        let row = page as usize * self.height as usize + y as usize;
+        row * self.width as usize + x as usize
     }
 }
 
-/// Every image of a level's skies, and each one's first block in its atlas.
+/// Where the block numbered `block` starts: column, row, page.
+fn block_address(block: u32) -> [u32; 3] {
+    [
+        block % PAGE_BLOCKS * BLOCK,
+        block / PAGE_BLOCKS % PAGE_BLOCKS * BLOCK,
+        block / (PAGE_BLOCKS * PAGE_BLOCKS),
+    ]
+}
+
+/// Where a texel lies in its atlas: column, row, page.
+pub fn texel_address(first_block: u32, image_width: u32, x: u32, y: u32) -> [u32; 3] {
+    let block = first_block + (y / BLOCK) * image_width.div_ceil(BLOCK) + x / BLOCK;
+    let [left, top, page] = block_address(block);
+    [left + x % BLOCK, top + y % BLOCK, page]
+}
+
+/// Neighbouring blocks of one image in one row of its atlas, one block high.
+#[derive(Debug, Clone, Copy)]
+pub struct BlockRun<'a> {
+    /// Column, row and page of its top left texel.
+    pub at: [u32; 3],
+    pub width: u32,
+    /// Rows tightly packed. A block's texels past its image's edge are 0.
+    pub bytes: &'a [u8],
+}
+
+/// Where every image of a level's skies goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PackedImages {
-    pub colour: BlockAtlas,
-    pub normal: BlockAtlas,
-    pub order: BlockAtlas,
-    /// Parallel to the level's images.
-    pub first_blocks: Vec<u32>,
+pub struct ImageLayout {
+    atlases: [AtlasSize; FORMATS.len()],
+    /// Parallel to the section's images.
+    first_blocks: Vec<u32>,
 }
 
-impl PackedImages {
-    pub fn pack(images: &[SkyImage]) -> Self {
-        let mut first_blocks = vec![NO_IMAGE; images.len()];
-        let mut atlas = |format| BlockAtlas::pack(format, images, &mut first_blocks);
-        let colour = atlas(SkyImageFormat::Colour);
-        let normal = atlas(SkyImageFormat::Normal);
-        let order = atlas(SkyImageFormat::Order);
+impl ImageLayout {
+    /// Room for every image `section` may decode, at the size each declares.
+    /// None past the level's bound gets any, so no false size costs memory.
+    pub fn of(section: &SkySection) -> Self {
+        let mut blocks = [0; FORMATS.len()];
+        let first_blocks = section
+            .images
+            .iter()
+            .zip(section.images_in_bound())
+            .map(|(image, in_bound)| {
+                if !in_bound {
+                    return NO_IMAGE;
+                }
+                let next = &mut blocks[image.format as usize];
+                let first = *next;
+                let [width, height] = [image.width, image.height].map(u32::from);
+                *next += width.div_ceil(BLOCK) * height.div_ceil(BLOCK);
+                first
+            })
+            .collect();
         Self {
-            colour,
-            normal,
-            order,
+            atlases: blocks.map(AtlasSize::holding),
             first_blocks,
         }
     }
 
-    /// What the three textures hold: at least the images' own bytes, and more
-    /// where a side is not a whole number of blocks.
-    pub fn allocated_bytes(&self) -> usize {
-        self.colour.bytes.len() + self.normal.bytes.len() + self.order.bytes.len()
+    pub fn atlas(&self, format: SkyImageFormat) -> AtlasSize {
+        self.atlases[format as usize]
+    }
+
+    /// The first block of `image`, [`NO_IMAGE`] for none.
+    pub fn first_block(&self, image: Option<u16>) -> u32 {
+        image
+            .and_then(|image| self.first_blocks.get(usize::from(image)))
+            .map_or(NO_IMAGE, |&first| first)
+    }
+
+    /// Hands `put` the image at `index` of the section's table, a run of
+    /// blocks at a time: at most one atlas row, so whoever stages them needs
+    /// little beside the image.
+    pub fn lay(&self, index: u16, image: &SkyImage, mut put: impl FnMut(BlockRun<'_>)) {
+        let first = self.first_block(Some(index));
+        if first == NO_IMAGE {
+            return;
+        }
+        let size = image.format.texel_bytes();
+        let across = image.width.div_ceil(BLOCK);
+        let blocks = across * image.height.div_ceil(BLOCK);
+        let mut rows = Vec::new();
+        let mut next = 0;
+        while next < blocks {
+            let at = first + next;
+            let run = (PAGE_BLOCKS - at % PAGE_BLOCKS).min(blocks - next);
+            let row = (run * BLOCK) as usize * size;
+            rows.clear();
+            rows.resize(row * BLOCK as usize, 0);
+            for step in 0..run {
+                let block = next + step;
+                let [left, top] = [block % across * BLOCK, block / across * BLOCK];
+                let wide = BLOCK.min(image.width - left) as usize * size;
+                for down in 0..BLOCK.min(image.height - top) {
+                    let from = ((top + down) * image.width + left) as usize * size;
+                    let to = down as usize * row + (step * BLOCK) as usize * size;
+                    rows[to..to + wide].copy_from_slice(&image.bytes[from..from + wide]);
+                }
+            }
+            put(BlockRun {
+                at: block_address(at),
+                width: run * BLOCK,
+                bytes: &rows,
+            });
+            next += run;
+        }
+    }
+}
+
+/// The three textures' own bytes, for the CPU reference: what an upload of the
+/// same section leaves on the GPU.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackedImages {
+    pub layout: ImageLayout,
+    atlases: [Vec<u8>; FORMATS.len()],
+}
+
+impl PackedImages {
+    /// Every image of `section`, laid as the renderer lays it, and the skies
+    /// that read them.
+    pub fn read(section: &SkySection) -> (LevelSky, Self) {
+        let layout = ImageLayout::of(section);
+        let mut atlases =
+            FORMATS.map(|format| vec![0; layout.atlas(format).texels() * format.texel_bytes()]);
+        let sky = LevelSky::read(section, |index, image| {
+            let (atlas, size) = (layout.atlas(image.format), image.format.texel_bytes());
+            let bytes = &mut atlases[image.format as usize];
+            layout.lay(index, image, |run| {
+                let row = run.width as usize * size;
+                for (down, texels) in (0..).zip(run.bytes.chunks_exact(row)) {
+                    let [x, y, page] = run.at;
+                    let at = atlas.offset([x, y + down, page]) * size;
+                    bytes[at..at + row].copy_from_slice(texels);
+                }
+            });
+        });
+        (sky, Self { layout, atlases })
+    }
+
+    /// One texture's bytes, rows tight and page after page.
+    pub fn bytes(&self, format: SkyImageFormat) -> &[u8] {
+        &self.atlases[format as usize]
+    }
+
+    /// The bytes the shader's integer fetch reads.
+    pub fn fetch(
+        &self,
+        format: SkyImageFormat,
+        first_block: u32,
+        image_width: u32,
+        [x, y]: [u32; 2],
+    ) -> &[u8] {
+        let size = format.texel_bytes();
+        let address = texel_address(first_block, image_width, x, y);
+        let at = self.layout.atlas(format).offset(address) * size;
+        &self.atlases[format as usize][at..at + size]
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn image(format: SkyImageFormat, width: u32, height: u32, tag: u8) -> SkyImage {
-        let bytes = (0..width as usize * height as usize * format.texel_bytes())
-            .map(|at| (at as u8).wrapping_mul(31).wrapping_add(tag))
-            .collect();
-        SkyImage {
-            format,
-            width,
-            height,
-            bytes,
-        }
-    }
-
-    #[test]
-    fn packed_images_of_mixed_sizes_read_back_every_texel() {
-        let images = [
-            image(SkyImageFormat::Colour, 768, 112, 1),
-            image(SkyImageFormat::Order, 13, 9, 2),
-            image(SkyImageFormat::Colour, 1, 1, 3),
-            image(SkyImageFormat::Normal, 40, 17, 4),
-            image(SkyImageFormat::Order, 128, 128, 5),
-            image(SkyImageFormat::Colour, 5, 300, 6),
-        ];
-        let packed = PackedImages::pack(&images);
-        for (image, &first) in images.iter().zip(&packed.first_blocks) {
-            let atlas = match image.format {
-                SkyImageFormat::Colour => &packed.colour,
-                SkyImageFormat::Normal => &packed.normal,
-                SkyImageFormat::Order => &packed.order,
-            };
-            for y in 0..image.height {
-                for x in 0..image.width {
-                    assert_eq!(atlas.fetch(first, image.width, x, y), image.texel(x, y));
-                }
-            }
-        }
-    }
-
-    // The two shapes no single page could hold together without waste: they
-    // still land whole, inside the sides every adapter guarantees.
-    #[test]
-    fn images_at_the_side_limit_pack_within_the_guaranteed_texture_size() {
-        let images = [
-            image(SkyImageFormat::Colour, 8192, 512, 1),
-            image(SkyImageFormat::Colour, 512, 8192, 2),
-        ];
-        let packed = PackedImages::pack(&images);
-        let colour = &packed.colour;
-        assert!(colour.width <= 8192 && colour.height <= 8192 && colour.pages <= 256);
-        assert_eq!(
-            packed.colour.bytes.len(),
-            images.iter().map(|image| image.bytes.len()).sum::<usize>(),
-            "whole blocks leave no waste at the level's 32 MiB bound"
-        );
-        for (image, &first) in images.iter().zip(&packed.first_blocks) {
-            for (x, y) in [(0, 0), (image.width - 1, image.height - 1), (300, 411)] {
-                assert_eq!(colour.fetch(first, image.width, x, y), image.texel(x, y));
-            }
-        }
-    }
-
-    #[test]
-    fn a_second_page_starts_where_the_first_ends() {
-        let whole = PAGE_BLOCKS * PAGE_BLOCKS;
-        assert_eq!(texel_address(whole - 1, 8, 7, 7), [2047, 2047, 0]);
-        assert_eq!(texel_address(whole, 8, 0, 0), [0, 0, 1]);
-    }
-
-    #[test]
-    fn a_level_with_no_image_of_a_format_still_holds_a_texture_for_it() {
-        let packed = PackedImages::pack(&[]);
-        assert_eq!((packed.normal.height, packed.normal.pages), (BLOCK, 1));
-        assert!(!packed.normal.bytes.is_empty());
-    }
-}
+#[path = "images_tests.rs"]
+mod tests;

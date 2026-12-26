@@ -9,44 +9,11 @@
 use glam::DVec3;
 
 use super::{Plane, Point, Solid, printed};
-use crate::map::document::{Document, Face, Node, Surface, SurfaceField};
+use crate::map::dialect::Dialect;
+use crate::map::document::{Face, Node, Surface, SurfaceField};
 use crate::map::edit::transform::face_order;
 use crate::map::edit::uv::{Attributes, from_f32, parallel};
 use crate::map::vm;
-
-/// How a map states texture alignment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Dialect {
-    /// Offsets, rotation and scales; the axes follow the face normal.
-    Standard,
-    /// Valve 220: the texture axes written on the line.
-    Valve,
-}
-
-impl Dialect {
-    /// The dialect most of `document`'s faces use; Standard in a map with
-    /// no face or an even split.
-    pub(crate) fn of(document: &Document) -> Self {
-        let (mut valve, mut standard) = (0usize, 0usize);
-        for face in document
-            .entities
-            .iter()
-            .flat_map(|entity| &entity.brushes)
-            .flat_map(|brush| &brush.faces)
-        {
-            if face.surface.states_axes() {
-                valve += 1;
-            } else {
-                standard += 1;
-            }
-        }
-        if valve > standard {
-            Self::Valve
-        } else {
-            Self::Standard
-        }
-    }
-}
 
 /// A face whose plane no three printable vertices state: the first vertex,
 /// in the face's order, that no printed number states exactly.

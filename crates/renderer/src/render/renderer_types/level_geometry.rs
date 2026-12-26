@@ -171,7 +171,7 @@ pub struct LevelGeometry<'a> {
     pub texture_surfaces: &'a [postretro_level_format::surface_class::TextureSurface],
     /// The level's skies, and which textures wear one. `None` on a level with
     /// no sky face, which then draws exactly as if skies did not exist.
-    pub sky: Option<&'a postretro_render_cpu::sky::LevelSky>,
+    pub sky: Option<&'a postretro_level_format::sky::SkySection>,
 }
 
 impl LevelGeometry<'_> {

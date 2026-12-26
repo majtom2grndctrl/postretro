@@ -714,9 +714,9 @@ fn shipped_stance_reference_enemy_lowers_identically_in_both_authorings() {
             "chop_guard",
             "chop_recover",
             "chop_release",
+            "flinch",
             "guard",
             "idle",
-            "stagger",
             "thrust_guard",
             "thrust_recover",
             "thrust_release",
@@ -747,7 +747,7 @@ fn shipped_stance_reference_enemy_lowers_identically_in_both_authorings() {
     assert_eq!(
         rest_rows,
         [
-            ("stagger", None),
+            ("flinch", None),
             ("chop_guard", Some("chop")),
             ("thrust_guard", Some("thrust")),
             ("approach", None),

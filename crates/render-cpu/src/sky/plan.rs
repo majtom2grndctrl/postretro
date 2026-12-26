@@ -1,17 +1,17 @@
-// A level's skies made ready to draw: images and skip maps packed, each layer's fixed facts.
+// A level's skies made ready to draw: skip maps packed, and each layer's fixed facts.
 // See: context/plans/in-progress/living-sky-contract.md (Draw)
 
 use bytemuck::Zeroable;
 use glam::{Mat2, Vec2, Vec4};
-use postretro_sky::streak::streak_start;
+use postretro_level_format::sky::{
+    SkyHelper, SkyHelperRule, SkyLayer, SkyLayerKind, SkyRecord,
+};
 
-use super::description::{
-    HelperRule, Layer, LayerKind, LevelSky, MAX_LAYERS, OrderMap, Sky, SkyImage,
-};
+use super::description::{ImageFacts, LevelSky};
 use super::frame::{
-    GOES_ROUND, HORIZON, HelperPlan, LayerRecord, MAX_SKY_HELPERS, PLAIN_GLOW, PlacedMap, SOFT,
+    GOES_ROUND, HORIZON, HelperPlan, LayerRecord, PLAIN_GLOW, PlacedMap, SOFT,
 };
-use super::images::{BLOCK, NO_IMAGE, PackedImages};
+use super::images::{BLOCK, ImageLayout, NO_IMAGE};
 use super::place::MapPlace;
 use super::skip;
 
@@ -23,7 +23,6 @@ const WHOLE: f32 = 0.3;
 /// Everything about a level's skies that no eye and no control changes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PackedSky {
-    pub images: PackedImages,
     /// Every layer's skip map, one after another.
     pub skip: Vec<u32>,
     /// Parallel to the level's skies.
@@ -33,13 +32,13 @@ pub struct PackedSky {
 /// One sky's fixed half.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SkyPlan {
-    pub sky: Sky,
+    pub sky: SkyRecord,
     pub layers: Vec<LayerPlan>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayerPlan {
-    pub kind: LayerKind,
+    pub kind: SkyLayerKind,
     /// The record with every field no eye changes.
     pub record: LayerRecord,
     /// `glow`'s, then `visible`'s.
@@ -47,66 +46,47 @@ pub struct LayerPlan {
 }
 
 impl PackedSky {
-    pub fn new(level: &LevelSky) -> Self {
-        let images = PackedImages::pack(&level.images);
+    /// `layout` is where the same section's images lie.
+    pub fn new(level: &LevelSky, layout: &ImageLayout) -> Self {
         let mut classes = Vec::new();
         let plans = level
             .skies
             .iter()
             .map(|sky| {
-                let mut sky = sky.clone();
-                // The nearest extras go, as the build drops them.
-                sky.layers.truncate(MAX_LAYERS);
-                let layers = sky
-                    .layers
-                    .iter()
-                    .map(|layer| {
-                        let first_tile = classes.len() as u32;
-                        classes.extend(skip::skip_map(layer, &level.images));
-                        plan_layer(layer, &level.images, &images, first_tile)
-                    })
-                    .collect::<Vec<LayerPlan>>();
-                debug_assert!(
-                    layers
-                        .iter()
-                        .map(|layer| layer.helpers.len())
-                        .sum::<usize>()
-                        <= MAX_SKY_HELPERS
-                );
-                SkyPlan { sky, layers }
+                let layers = sky.layers.iter().map(|layer| {
+                    let first_tile = classes.len() as u32;
+                    classes.extend_from_slice(&layer.skip);
+                    plan_layer(layer, &level.images, layout, first_tile)
+                });
+                SkyPlan {
+                    layers: layers.collect(),
+                    sky: sky.clone(),
+                }
             })
             .collect();
         let mut skip = skip::packed(&classes);
         // A binding cannot be empty.
         skip.resize(skip.len().max(1), 0);
-        Self {
-            images,
-            skip,
-            plans,
-        }
+        Self { skip, plans }
     }
 }
 
 fn plan_layer(
-    layer: &Layer,
-    images: &[SkyImage],
-    packed: &PackedImages,
+    layer: &SkyLayer,
+    images: &[ImageFacts],
+    layout: &ImageLayout,
     first_tile: u32,
 ) -> LayerPlan {
-    let colour = &images[usize::from(layer.colour)];
-    let first = |image: Option<u16>| {
-        image.map_or(NO_IMAGE, |image| packed.first_blocks[usize::from(image)])
-    };
+    let colour = images[usize::from(layer.colour)];
     let mut flags = match layer.kind {
-        LayerKind::Overhead { .. } => GOES_ROUND,
-        LayerKind::Horizon { arc, .. } if arc >= 360.0 => HORIZON | GOES_ROUND,
-        LayerKind::Horizon { .. } => HORIZON,
+        SkyLayerKind::Overhead { .. } => GOES_ROUND,
+        SkyLayerKind::Horizon { arc, .. } if arc >= 360.0 => HORIZON | GOES_ROUND,
+        SkyLayerKind::Horizon { .. } => HORIZON,
     };
-    let soft = |texel: &[u8; 4]| texel[3] != 0 && texel[3] != u8::MAX;
-    if colour.bytes.as_chunks().0.iter().any(soft) {
+    if colour.soft {
         flags |= SOFT;
     }
-    let streaks = |helper: &super::Helper| matches!(helper.rule, HelperRule::Streak { .. });
+    let streaks = |helper: &SkyHelper| matches!(helper.rule, SkyHelperRule::Streak { .. });
     if layer.glow_image.is_none() && layer.glow.iter().any(streaks) {
         flags |= PLAIN_GLOW;
     }
@@ -124,15 +104,16 @@ fn plan_layer(
         flags,
     ];
     record.first = [
-        first(Some(layer.colour)),
-        first(layer.normal),
-        first(layer.glow_image),
+        layout.first_block(Some(layer.colour)),
+        layout.first_block(layer.normal),
+        layout.first_block(layer.glow_image),
         first_tile,
     ];
     record.helpers = [0, layer.glow.len() as u32, layer.visible.len() as u32, 0];
-    let place = |helper: &super::Helper| HelperPlan {
-        rule: helper.rule,
-        maps: place_maps(helper, layer.kind, colour, images, packed),
+    record.flat.w = layer.emissive;
+    let place = |helper: &SkyHelper| HelperPlan {
+        rule: helper.rule.clone(),
+        maps: place_maps(helper, layer.kind, colour, images, layout),
     };
     let helpers = layer.glow.iter().chain(&layer.visible).map(place).collect();
     LayerPlan {
@@ -143,113 +124,75 @@ fn plan_layer(
 }
 
 fn place_maps(
-    helper: &super::Helper,
-    kind: LayerKind,
-    colour: &SkyImage,
-    images: &[SkyImage],
-    packed: &PackedImages,
+    helper: &SkyHelper,
+    kind: SkyLayerKind,
+    colour: ImageFacts,
+    images: &[ImageFacts],
+    layout: &ImageLayout,
 ) -> Vec<PlacedMap> {
-    if helper.orders.is_empty() {
-        // With no map every texel goes together.
-        return vec![PlacedMap {
-            turn: Mat2::ZERO,
-            shift: Vec2::ZERO,
-            map: [NO_IMAGE, 0, 0],
-            light: None,
-        }];
-    }
-    let lights = matches!(helper.rule, HelperRule::Streak { .. });
-    helper
+    let lights = match &helper.rule {
+        SkyHelperRule::Streak { lights, .. } => lights.as_slice(),
+        _ => &[],
+    };
+    let mut maps: Vec<PlacedMap> = helper
         .orders
         .iter()
-        .map(|order| {
-            let image = &images[usize::from(order.image)];
-            let mut placed = place_map(order, kind, colour, image);
-            placed.map = [
-                packed.first_blocks[usize::from(order.image)],
-                image.width,
-                image.height,
-            ];
-            if !lights {
-                placed.light = None;
+        .enumerate()
+        .map(|(at, &order)| {
+            let image = images[usize::from(order)];
+            let size = [image.width, image.height];
+            let mut placed = PlacedMap {
+                map: [layout.first_block(Some(order)), image.width, image.height],
+                ..PlacedMap::NONE
+            };
+            // A horizon layer's lies on its image, texel under texel.
+            if let SkyLayerKind::Overhead { height, texel, .. } = kind {
+                let span = helper.span.unwrap_or(colour.width as f32 * texel);
+                let place = MapPlace::new(helper.facing, span, size);
+                let middle = Vec2::new(colour.width as f32, colour.height as f32) * 0.5;
+                (placed.turn, placed.shift) = under_cells(&place, texel, middle);
+                placed.light = lights
+                    .get(at)
+                    .map(|&light| place.on_sheet(light.into()) / height);
             }
             placed
         })
-        .collect()
+        .collect();
+    // With no map every texel goes together.
+    if maps.is_empty() {
+        maps.push(PlacedMap::NONE);
+    }
+    maps
 }
 
-fn place_map(order: &OrderMap, kind: LayerKind, colour: &SkyImage, image: &SkyImage) -> PlacedMap {
-    let size = [image.width, image.height];
-    let LayerKind::Overhead { height, texel, .. } = kind else {
-        // It lies on the image, whatever its own size.
-        let scale = Vec2::new(
-            image.width as f32 / colour.width as f32,
-            image.height as f32 / colour.height as f32,
-        );
-        return PlacedMap {
-            turn: Mat2::from_diagonal(scale),
-            shift: Vec2::ZERO,
-            map: [0; 3],
-            light: None,
-        };
-    };
-    let span = order.span.unwrap_or(colour.width as f32 * texel);
-    let place = MapPlace::new(order.facing, span, size);
+/// What takes a place in a sheet's cells, `texel` metres each and numbered so
+/// that the pivot is at `middle`, back to the map that `place` lays there.
+fn under_cells(place: &MapPlace, texel: f32, middle: Vec2) -> (Mat2, Vec2) {
     let scale = texel / place.texel;
     // The map's axes are a turn, so its transpose takes the sheet back to it.
     let turn = Mat2::from_cols(
         Vec2::new(place.right.x, place.down.x) * scale,
         Vec2::new(place.right.y, place.down.y) * scale,
     );
-    let middle = Vec2::new(colour.width as f32, colour.height as f32) * 0.5;
-    PlacedMap {
-        turn,
-        shift: place.middle - turn * middle,
-        map: [0; 3],
-        light: Some(place.on_sheet(Vec2::from(streak_start(image))) / height),
-    }
+    (turn, place.middle - turn * middle)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::description::SkyImageFormat;
     use super::*;
 
     #[test]
     fn an_overhead_map_takes_cells_back_to_where_it_lays_them() {
-        let colour = SkyImage {
-            format: SkyImageFormat::Colour,
-            width: 32,
-            height: 16,
-            bytes: vec![0; 32 * 16 * 4],
-        };
-        let image = SkyImage {
-            format: SkyImageFormat::Order,
-            width: 8,
-            height: 12,
-            bytes: vec![0; 96],
-        };
-        let order = OrderMap {
-            image: 0,
-            span: Some(200.0),
-            facing: 35.0,
-        };
-        let (height, texel) = (100.0, 4.0);
-        let kind = LayerKind::Overhead {
-            height,
-            texel,
-            tilt: 0.0,
-            facing: 0.0,
-        };
-        let placed = place_map(&order, kind, &colour, &image);
+        let (texel, middle) = (4.0, Vec2::new(16.0, 8.0));
         let laid = MapPlace::new(35.0, 200.0, [8, 12]);
+        let (turn, shift) = under_cells(&laid, texel, middle);
         for map in [
             Vec2::new(0.5, 0.5),
             Vec2::new(7.0, 2.0),
             Vec2::new(4.0, 6.0),
         ] {
-            let cell = laid.on_sheet(map) / texel + Vec2::new(16.0, 8.0);
-            let back = placed.turn * cell + placed.shift;
+            let cell = laid.on_sheet(map) / texel + middle;
+            let back = turn * cell + shift;
             assert!((back - map).length() < 1.0e-3, "{back} is not {map}");
         }
     }

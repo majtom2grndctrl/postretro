@@ -4,7 +4,9 @@
 use glam::{Quat, Vec2, Vec3};
 
 use postretro_collision::EnvironmentView;
-use postretro_foundation::{MovementStateKind, PlayerMovementComponent, PlayerMovementDescriptor};
+use postretro_foundation::{
+    MovementStateKind, PlayerMovementComponent, PlayerMovementDescriptor, SlopeParams,
+};
 
 use super::environment_tests::{descriptor, idle_input};
 use super::vault_tests::{ground_auto, vault_descriptor};
@@ -78,6 +80,12 @@ impl Geometry {
         self
     }
 
+    /// A quad with these corners, facing `facing`.
+    pub(super) fn quad(mut self, corners: [Vec3; 4], facing: Vec3) -> Self {
+        quad(&mut self.points, &mut self.tris, corners, facing);
+        self
+    }
+
     /// A vertical wall in the plane x = `x` over heights `y`, facing `facing`
     /// (`Vec3::X` or `Vec3::NEG_X`).
     pub(super) fn wall_x(mut self, x: f32, y: (f32, f32), facing: Vec3) -> Self {
@@ -144,6 +152,15 @@ impl Geometry {
             ],
             Vec3::NEG_Y,
         );
+        self
+    }
+
+    /// The same geometry turned about the world's Y axis.
+    pub(super) fn turned(mut self, yaw: f32) -> Self {
+        let turn = Quat::from_rotation_y(yaw);
+        for point in &mut self.points {
+            *point = turn * *point;
+        }
         self
     }
 
@@ -500,7 +517,7 @@ fn a_still_pawn_over_a_ledge_edge_ends_clear_after_ground_stick() {
 fn a_corner_wedge_on_the_steepest_walkable_ramp_ends_clear_after_the_rollback() {
     let mut desc = descriptor();
     desc.stuck_stop_threshold = 0.1;
-    let slope = (desc.ground.max_slope - 0.5).to_radians().tan();
+    let slope = (desc.shared.slopes.footing_deg() - 0.5).to_radians().tan();
     // The ramp falls along +X into a corner formed by a wall facing -X at x = 5
     // and a wall facing +Z at z = -1.
     let world = Geometry::default()
@@ -603,9 +620,9 @@ fn vault_case(
 
 #[test]
 fn vaults_never_end_a_tick_overlapping_static_geometry() {
-    let max_slope = descriptor().ground.max_slope;
+    let footing = descriptor().shared.slopes.footing_deg();
     // A flat lip, and one chamfered at exactly the walkable limit.
-    for chamfer in [0.0, max_slope] {
+    for chamfer in [0.0, footing] {
         // On the path, then held forward input after the exit.
         let full = vault_case(1.0, chamfer, 0.0, None, &toward_x());
         // Then neutral input after the exit.
@@ -1091,7 +1108,7 @@ fn with_step_height_zero_a_pawn_neither_steps_up_nor_snaps_to_the_floor() {
         (component, position)
     };
     // Taller than the hemisphere can ride up its edge as a walkable contact
-    // (`radius · (1 − cos max_slope)`, about 0.12 m here).
+    // (`radius · (1 − cos footing)`, about 0.12 m here).
     let low = 0.5 * desc.capsule.radius;
     let riser = Geometry::default()
         .floor((-50.0, 5.0), 0.0)
@@ -1175,9 +1192,9 @@ fn a_pawn_tuned_to_a_shallower_walkable_slope_classifies_floors_by_its_own_slope
     let world = Geometry::default()
         .slope((-20.0, 20.0), (-20.0 * slope, 20.0 * slope))
         .build();
-    for (max_slope, walkable) in [(45.0, true), (30.0, false)] {
+    for (footing, walkable) in [(45.0, true), (30.0, false)] {
         let mut desc = descriptor();
-        desc.ground.max_slope = max_slope;
+        desc.shared.slopes = SlopeParams::footing_only(footing);
         let mut component = PlayerMovementComponent::from_descriptor(&desc);
         let rest_over_slope = desc.capsule.half_height
             + (desc.capsule.radius + SKIN_DISTANCE) * (1.0 + slope * slope).sqrt();
@@ -1190,7 +1207,7 @@ fn a_pawn_tuned_to_a_shallower_walkable_slope_classifies_floors_by_its_own_slope
         assert_eq!(
             grounded > 20,
             walkable,
-            "max slope {max_slope} on a {ramp_deg} degree ramp: grounded {grounded} of 30 ticks"
+            "footing to {footing} on a {ramp_deg} degree ramp: grounded {grounded} of 30 ticks"
         );
     }
 }

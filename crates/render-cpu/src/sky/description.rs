@@ -1,29 +1,63 @@
-// What a level's skies hold, as the level will store it: controls, skies, layers, images, faces.
-// See: context/plans/in-progress/living-sky/index.md (Scripting surface, Wire format)
+// A level's skies as they draw: the level's own records, and what was learnt of its images as they passed.
+// See: context/lib/resource_management.md §4.9
 
-use glam::Vec3;
-pub use postretro_level_format::sky::{SkyImage, SkyImageFormat};
+pub use postretro_level_format::sky::{
+    MAX_SKY_HELPERS as MAX_HELPERS, MAX_SKY_LAYERS as MAX_LAYERS, SkyTransition as Transition,
+};
+use postretro_level_format::sky::{
+    DrivenNumber, SkyControl, SkyImage, SkyImageFormat, SkyRecord, SkySection, SkyTexture,
+};
+use postretro_level_loader::{DecodedSkies, decode_skies};
 
-/// Layers one sky may hold.
-pub const MAX_LAYERS: usize = 16;
-/// Helpers one property of a layer may hold.
-pub const MAX_HELPERS: usize = 4;
-/// What every image's side is at most, in texels.
-pub const MAX_IMAGE_SIDE: u32 = 8192;
-
-/// Every sky of one level: the seam between where a sky comes from and what
-/// draws it. Drawing reads this and never asks who filled it.
+/// Every sky of one level, less the texels of its images.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LevelSky {
     pub controls: Vec<SkyControl>,
-    pub skies: Vec<Sky>,
-    /// Shared by every layer that names them, by index.
-    pub images: Vec<SkyImage>,
+    pub skies: Vec<SkyRecord>,
+    /// Parallel to the section's images. No layer names a damaged one.
+    pub images: Vec<ImageFacts>,
     /// Which textures wear which sky.
     pub textures: Vec<SkyTexture>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageFacts {
+    pub width: u32,
+    pub height: u32,
+    /// Some texel is neither clear nor solid.
+    pub soft: bool,
+}
+
 impl LevelSky {
+    /// `section`'s skies, less the layers whose images are damaged. Each image
+    /// goes to `take` with its place in the section's table, and is dropped
+    /// before the next is decoded.
+    pub fn read(section: &SkySection, mut take: impl FnMut(u16, &SkyImage)) -> Self {
+        let mut images: Vec<ImageFacts> = section
+            .images
+            .iter()
+            .map(|image| ImageFacts {
+                width: image.width.into(),
+                height: image.height.into(),
+                soft: false,
+            })
+            .collect();
+        let DecodedSkies {
+            controls,
+            skies,
+            textures,
+        } = decode_skies(section, |index, image| {
+            images[usize::from(index)].soft = is_soft(&image);
+            take(index, &image);
+        });
+        Self {
+            controls,
+            skies,
+            images,
+            textures,
+        }
+    }
+
     /// The sky texture `texture` wears.
     pub fn sky_of(&self, texture: u32) -> Option<usize> {
         self.textures
@@ -45,60 +79,17 @@ impl LevelSky {
     }
 }
 
-/// A number from 0 to 1 that script moves: 1 is whole, 0 is gone.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SkyControl {
-    pub name: String,
-    pub start: f32,
+fn is_soft(image: &SkyImage) -> bool {
+    let soft = |texel: &[u8; 4]| texel[3] != 0 && texel[3] != u8::MAX;
+    image.format == SkyImageFormat::Colour && image.bytes.as_chunks().0.iter().any(soft)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SkyTexture {
-    pub texture: u32,
-    pub sky: u16,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Sky {
-    /// The centre of the bounds of the faces that wear the sky, engine metres.
-    pub anchor: Vec3,
-    pub zenith: Vec3,
-    pub horizon: Vec3,
-    /// The bearing clouds travel toward.
-    pub wind: f32,
-    /// Pitch, yaw and roll in degrees, as `light_sun` takes them: the way the
-    /// light travels.
-    pub moon_angles: Vec3,
-    pub moon: Vec3,
-    pub city_glow: Vec3,
-    pub city_glow_strength: Driven,
-    /// Farthest first.
-    pub layers: Vec<Layer>,
-}
-
-/// A number, or one a control moves between two ends.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Driven {
-    pub control: Option<u8>,
-    pub from: f32,
-    pub to: f32,
-}
-
-impl Driven {
-    pub const fn fixed(value: f32) -> Self {
-        Self {
-            control: None,
-            from: value,
-            to: value,
-        }
-    }
-
-    pub fn at(self, controls: &[f32]) -> f32 {
-        let Some(control) = self.control else {
-            return self.to;
-        };
-        self.from + (self.to - self.from) * control_value(controls, control)
-    }
+/// `number` as the level's controls stand.
+pub fn driven_number(number: DrivenNumber, controls: &[f32]) -> f32 {
+    let Some(control) = number.control else {
+        return number.to;
+    };
+    number.from + (number.to - number.from) * control_value(controls, control)
 }
 
 /// A control's value, 1 for one the level lacks: the whole sky.
@@ -108,73 +99,22 @@ pub fn control_value(controls: &[f32], control: u8) -> f32 {
         .map_or(1.0, |value| value.clamp(0.0, 1.0))
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Layer {
-    pub kind: LayerKind,
-    pub colour: u16,
-    pub normal: Option<u16>,
-    pub glow_image: Option<u16>,
-    /// Metres a second, along the sky's wind.
-    pub speed: Driven,
-    pub glow: Vec<Helper>,
-    pub visible: Vec<Helper>,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Lengths in metres, angles in degrees.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum LayerKind {
-    Overhead {
-        height: f32,
-        texel: f32,
-        tilt: f32,
-        facing: f32,
-    },
-    /// `distance` 0 means no parallax.
-    Horizon {
-        distance: f32,
-        arc: f32,
-        facing: f32,
-    },
-}
-
-/// What decides one property of each texel, by its painted place.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Helper {
-    pub rule: HelperRule,
-    /// A streak may hold several, one a play; every other rule at most one.
-    pub orders: Vec<OrderMap>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum HelperRule {
-    DrivenBy {
-        control: u8,
-        transition: Transition,
-    },
-    Streak {
-        control: u8,
-        width: f32,
-        colour: Vec3,
-    },
-    Blink {
-        seconds: f32,
-        share: f32,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Transition {
-    Stutter,
-    Fade,
-    Cut,
-}
-
-/// An order map and where an overhead layer lays it. On a horizon layer it
-/// lies on the image, and neither number is read.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct OrderMap {
-    pub image: u16,
-    /// Metres the map's width covers; `None` is one repeat of the image.
-    pub span: Option<f32>,
-    pub facing: f32,
+    #[test]
+    fn a_driven_number_is_from_at_zero_and_to_at_one() {
+        let number = DrivenNumber {
+            control: Some(1),
+            from: 0.14,
+            to: 3.0,
+        };
+        let at = |value| driven_number(number, &[0.5, value]);
+        assert!((at(0.0) - 0.14).abs() < 1.0e-6);
+        assert!((at(1.0) - 3.0).abs() < 1.0e-6);
+        assert!((at(0.5) - 1.57).abs() < 1.0e-6);
+        let fixed = driven_number(DrivenNumber::fixed(8.0), &[]);
+        assert!((fixed - 8.0).abs() < 1.0e-6);
+    }
 }

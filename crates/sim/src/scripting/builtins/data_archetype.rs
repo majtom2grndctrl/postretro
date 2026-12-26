@@ -57,6 +57,8 @@ pub(super) use super::wieldable_inventory::compose_wieldable_inventory;
 pub(crate) use super::wieldable_inventory::compose_wieldable_inventory_from_slots;
 
 mod materialize;
+#[cfg(test)]
+mod npc_movement_tests;
 pub(super) use materialize::keep_corpse_on_spawn;
 pub(crate) use materialize::{
     DescriptorSpawnInputs, attach_descriptor_components, descriptor_mesh_component,
@@ -879,7 +881,8 @@ mod tests {
     };
     use postretro_scripting_core::data_descriptors::{
         AirParams, AmmoResource, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor,
-        ReloadStyle, ResolutionMode, SpeedParams, TouchMode, TouchableDescriptor, WeaponDescriptor,
+        ReloadStyle, ResolutionMode, SlopeParams, SpeedParams, TouchMode, TouchableDescriptor,
+        WeaponDescriptor,
     };
     use std::collections::HashMap;
 
@@ -905,6 +908,7 @@ mod tests {
                 is_dynamic,
             }),
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1127,6 +1131,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1587,6 +1592,7 @@ mod tests {
                 spin_rate: 0.0,
                 spin_animation: None,
             }),
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1638,6 +1644,7 @@ mod tests {
                 spin_rate: 0.0,
                 spin_animation: None,
             }),
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1686,6 +1693,7 @@ mod tests {
                 spin_rate: 0.0,
                 spin_animation: None,
             }),
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1731,6 +1739,7 @@ mod tests {
                 spin_rate: 0.0,
                 spin_animation: None,
             }),
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1778,6 +1787,7 @@ mod tests {
                 spin_rate: 0.0,
                 spin_animation: None,
             }),
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1835,6 +1845,7 @@ mod tests {
                 is_dynamic: true,
             }),
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1909,6 +1920,7 @@ mod tests {
                 is_dynamic: true,
             }),
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -2027,6 +2039,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -2048,6 +2061,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
                 secondary_route: None,
@@ -2124,6 +2138,7 @@ mod tests {
             }),
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -2208,12 +2223,11 @@ mod tests {
     fn movement_descriptor() -> PlayerMovementDescriptor {
         PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             capsule: CapsuleParams {
                 radius: 0.35,
                 half_height: 0.9,
                 eye_height: 1.1,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -2223,7 +2237,6 @@ mod tests {
                 },
                 accel: 12.0,
                 step_height: 0.35,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -2234,6 +2247,7 @@ mod tests {
                 bunny_hop: true,
                 jumps: 1,
                 jump_velocity: 5.0,
+                climb_jump_cap: 5.0,
                 jump_ceiling: 2.0,
             },
             fall: FallParams {
@@ -2261,6 +2275,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: Some(movement_descriptor()),
             weapon: None,
             weapon_speed: None,
@@ -2410,12 +2425,11 @@ mod tests {
         );
     }
 
-    // A pawn carries the player faction from every pawn spawn path, over its
-    // descriptor's behavior and any faction it authors, and no tolerance.
+    // A pawn carries the player faction from every pawn spawn path, over any
+    // faction its descriptor holds, and no tolerance.
     #[test]
     fn player_spawn_paths_stamp_the_player_faction() {
         let mut descriptor = player_with_movement("player");
-        descriptor.behavior = behavior_enemy_descriptor("player").behavior;
         descriptor.faction = Some(3.0);
         let descriptors = vec![descriptor];
         let mut reg = EntityRegistry::new();
@@ -3337,7 +3351,9 @@ mod tests {
         use postretro_entities::components::agent::AgentComponent;
 
         let mut descriptor = behavior_enemy_descriptor("hunched");
-        descriptor.behavior.as_mut().unwrap().ai.spacing_radius = Some(0.75);
+        let mut movement = postretro_foundation::NpcMovementDescriptor::default();
+        movement.shared.spacing_radius = Some(0.75);
+        descriptor.npc_movement = Some(movement);
         let mut reg = EntityRegistry::new();
         apply_data_archetype_dispatch(
             &[placement("hunched", &[])],

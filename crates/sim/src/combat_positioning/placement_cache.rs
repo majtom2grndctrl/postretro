@@ -1,9 +1,9 @@
 //! Per-batch sharing of combat-slot placement work. Grounding, the
 //! docked-mover test and the tactically-direct target route depend only on
-//! the target and the slot, so a batch computes each once per position and
-//! every enemy reads it; clearance reads a proximity grid of the batch's
-//! agents. Nothing outlives the batch: movers, gates and agents move between
-//! batches.
+//! the target, the slot and what the enemy can climb, so a batch computes each
+//! once per position for all enemies with equal slopes; clearance reads a
+//! proximity grid of the batch's agents. Nothing outlives the batch: movers,
+//! gates and agents move between batches.
 //!
 //! See: context/lib/entity_model.md §7c (combat slots) · §9 (its named
 //! exception for this per-batch proximity query)
@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 
 use glam::Vec3;
+use postretro_foundation::SlopeParams;
 
 use super::scoring::{
     Direct, PlacementSource, capsule_placement, dynamic_min_spacing, peer_is_clear,
@@ -29,9 +30,15 @@ fn bits(v: Vec3) -> Bits {
 /// the same nav graph, collision world, mover state and agent snapshot, the
 /// state the cached answers depend on.
 pub(super) struct BatchPlacements<'a> {
-    grounded: HashMap<Bits, Option<Vec3>>,
+    /// The batch's distinct slopes; an answer that depends on them is keyed by
+    /// the index here.
+    climbers: Vec<&'a SlopeParams>,
+    /// `(climber, position)`.
+    grounded: HashMap<(usize, Bits), Option<Vec3>>,
+    /// The docked-mover test reads the capsule alone.
     docked: HashMap<Bits, bool>,
-    direct: HashMap<(Bits, Bits), bool>,
+    /// `(climber, target, position)`.
+    direct: HashMap<(usize, Bits, Bits), bool>,
     peers: Option<PeerGrid<'a>>,
 }
 
@@ -51,18 +58,36 @@ impl<'a> BatchPlacements<'a> {
         let same_agents = queries
             .iter()
             .all(|query| std::ptr::eq(query.other_agents, first.other_agents));
-        let peers = capsule_placement(first.nav_graph)
+        let mut climbers: Vec<&SlopeParams> = Vec::new();
+        for query in queries {
+            if climber(&climbers, query.agent_slopes).is_none() {
+                climbers.push(query.agent_slopes);
+            }
+        }
+        let peers = capsule_placement(first.nav_graph, first.agent_slopes)
             .filter(|_| same_agents)
             .and_then(|placement| {
                 PeerGrid::build(first.other_agents, dynamic_min_spacing(placement))
             });
         Some(Self {
+            climbers,
             grounded: HashMap::new(),
             docked: HashMap::new(),
             direct: HashMap::new(),
             peers,
         })
     }
+
+    /// Every query the batch scores was in it when it was built.
+    fn climber(&self, query: &CombatQuery<'_>) -> usize {
+        climber(&self.climbers, query.agent_slopes).unwrap_or(self.climbers.len())
+    }
+}
+
+fn climber(climbers: &[&SlopeParams], slopes: &SlopeParams) -> Option<usize> {
+    climbers
+        .iter()
+        .position(|&known| std::ptr::eq(known, slopes) || known == slopes)
 }
 
 impl PlacementSource for BatchPlacements<'_> {
@@ -72,9 +97,10 @@ impl PlacementSource for BatchPlacements<'_> {
         placement: CapsulePlacement,
         position: Vec3,
     ) -> Option<Vec3> {
+        let climber = self.climber(query);
         *self
             .grounded
-            .entry(bits(position))
+            .entry((climber, bits(position)))
             .or_insert_with(|| Direct.grounded(query, placement, position))
     }
 
@@ -110,9 +136,10 @@ impl PlacementSource for BatchPlacements<'_> {
         position: Vec3,
         target_distance: f32,
     ) -> bool {
+        let climber = self.climber(query);
         *self
             .direct
-            .entry((bits(query.target_pos), bits(position)))
+            .entry((climber, bits(query.target_pos), bits(position)))
             .or_insert_with(|| {
                 Direct.tactically_direct(scratch, query, placement, position, target_distance)
             })

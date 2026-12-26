@@ -383,11 +383,11 @@ fn a_rest_with_no_way_out_rejects_load_naming_the_stance() {
 #[test]
 fn a_strike_lands_in_its_ending_stance_which_defaults_to_its_beginning() {
     let behavior = loaded(offense());
-    assert_eq!(behavior["activities"]["slam_release"]["staggerTo"], "coil");
-    assert_eq!(behavior["activities"]["slam_recover"]["staggerTo"], "coil");
+    assert_eq!(behavior["activities"]["slam_release"]["flinchTo"], "coil");
+    assert_eq!(behavior["activities"]["slam_recover"]["flinchTo"], "coil");
     assert_eq!(behavior["transitions"]["slam_recover"][0]["to"], "coil");
     assert_eq!(
-        behavior["activities"]["sweep_recover"]["staggerTo"],
+        behavior["activities"]["sweep_recover"]["flinchTo"],
         "overhead"
     );
     assert_eq!(
@@ -593,8 +593,8 @@ fn malformed_stances_attacks_and_rows_reject_load_with_pathed_errors() {
     let cases: Vec<(&str, Value, Vec<String>)> = vec![
         (
             "breakOn.to names no sibling",
-            with_overhead(|s| s["breakOn"]["to"] = json!("stagger")),
-            vec!["breakOn.to".to_string(), "breaks to \"stagger\", which names no activity".to_string()],
+            with_overhead(|s| s["breakOn"]["to"] = json!("nowhere")),
+            vec!["breakOn.to".to_string(), "breaks to \"nowhere\", which names no activity".to_string()],
         ),
         (
             "string to naming a generated activity",
@@ -1146,7 +1146,7 @@ fn an_activity_or_stance_named_like_a_lowering_only_field_loads() {
         "initial": "queue",
         "moveSpeed": 3,
         "activities": {
-            "queue": { "animation": "walk", "layers": { "staggerTo": {
+            "queue": { "animation": "walk", "layers": { "flinchTo": {
                 "initial": "atDefault",
                 "activities": { "atDefault": { "animation": "walk" } },
                 "transitions": {}
@@ -1195,8 +1195,8 @@ fn an_authored_lowering_only_field_in_a_body_or_handle_rejects_load() {
             format!("`{sweep_row}.release.afterMoment`"),
         ),
         (
-            with_sweep(|a| a["recover"] = json!({ "staggerTo": "coil" })),
-            format!("`{sweep_row}.recover.staggerTo`"),
+            with_sweep(|a| a["recover"] = json!({ "flinchTo": "coil" })),
+            format!("`{sweep_row}.recover.flinchTo`"),
         ),
         (
             with_sweep(|a| a["beginningStance"]["releaseAfter"] = json!([0, 1])),

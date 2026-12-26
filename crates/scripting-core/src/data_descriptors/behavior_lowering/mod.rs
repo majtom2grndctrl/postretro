@@ -12,11 +12,14 @@ mod expand;
 mod floor;
 mod lowering_only;
 mod prune;
+mod staggered;
 
 use declarations::Catalog;
 pub(crate) use floor::stance_floor_warning_scope;
 use lowering_only::reject_lowering_only_fields;
 use prune::prune_to_fixed_point;
+use staggered::check_staggered_activities;
+pub(crate) use staggered::staggered_type_error;
 
 #[cfg(test)]
 mod tests;
@@ -70,6 +73,7 @@ pub(crate) fn lower_behavior(
         // Not an object: serde names the shape error.
         return Ok(());
     };
+    check_staggered_activities(root, ROOT)?;
 
     let mut lowering = Lowering::default();
     let listed = take_attack_list(root, &mut lowering)?;

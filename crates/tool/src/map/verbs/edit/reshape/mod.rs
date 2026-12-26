@@ -21,6 +21,7 @@ use crate::map::view::ObjectId;
 use super::Session;
 use super::brush::plane_text;
 use super::exact_args::point_text;
+use super::session::inside_lock;
 
 /// A brush of the map as read: where it stands and how the run names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,10 +145,9 @@ pub(super) fn lock_written(session: &mut Session<'_>, descriptor: &str, written:
                 .notes
                 .push(format!("{descriptor}: written inside {hit} (--force-lock)"));
         } else {
-            session.problems.push(format!(
-                "{descriptor} would lie in {hit}; pass --force-lock only when the author asks \
-                 for it"
-            ));
+            session
+                .problems
+                .push(inside_lock(descriptor, "would lie in", &hit));
         }
     }
 }

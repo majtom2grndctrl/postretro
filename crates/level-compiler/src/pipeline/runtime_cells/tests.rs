@@ -557,7 +557,6 @@ fn pillar_interior_stays_a_solid_cell_that_buries_lights_and_blocks_the_player()
         radius: 0.2,
         half_height: 0.3,
         eye_height: 0.4,
-        spacing_radius: None,
     };
     assert!(!postretro_physics::collision::capsule_fits_combined(
         &combined, centre, &capsule
@@ -793,7 +792,6 @@ fn alcove_sealed_only_by_an_exempt_brush_stays_sealed_drawn_and_visible() {
         radius: 0.2,
         half_height: 0.3,
         eye_height: 0.4,
-        spacing_radius: None,
     };
     assert!(!postretro_physics::collision::capsule_fits_combined(
         &combined, behind, &capsule
@@ -836,8 +834,8 @@ fn exterior_reclassified(cells: &Cells, before: &Untiered) -> Vec<DVec3> {
 
 #[test]
 fn leaks_and_exterior_classes_match_the_pre_change_build() {
-    // Pin R14: a leak through a 40 × 40 u (1.03 m², over four times the
-    // portal-area cull) hole is still a leak; sealed fixtures stay sealed and
+    // Pin R14: a leak through a 40 × 40 u (1.03 m², ten times the full
+    // tree's `MIN_PORTAL_AREA_M2`) hole is still a leak; sealed fixtures stay sealed and
     // classify sampled points as today's build does.
     let mut leaky = MapText::new();
     let t = 16.0;

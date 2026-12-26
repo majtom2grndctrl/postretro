@@ -200,6 +200,23 @@ pub enum SkyTransition {
     Cut,
 }
 
+impl SkySection {
+    /// Whether each image keeps the level's within [`MAX_SKY_IMAGE_BYTES`],
+    /// taking the table in order and each at the size it declares, damaged or
+    /// not: what a level decodes and what it makes room for then agree.
+    pub fn images_in_bound(&self) -> impl Iterator<Item = bool> + '_ {
+        let mut total = 0;
+        self.images.iter().map(move |image| {
+            let with = total + image.decoded_bytes();
+            let fits = with <= MAX_SKY_IMAGE_BYTES;
+            if fits {
+                total = with;
+            }
+            fits
+        })
+    }
+}
+
 impl SkyLayer {
     /// Every image the layer needs: its colour, then its normals and glow, then
     /// its helpers' order maps.

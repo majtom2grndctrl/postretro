@@ -14,9 +14,9 @@ use super::LeafSet;
 
 /// The flood's own full-tree portals: every piece of every node winding, with
 /// no area floor and a clip tolerance of a micrometre (1e-6 engine metres).
-/// The shipped set ([`PortalTolerance::SHIPPED`]) drops openings under 0.1 m²
-/// or about 1 cm wide, which a ray crosses; the flood must cross every
-/// opening a ray can.
+/// The exterior flood's set ([`PortalTolerance::FULL_TREE`]) drops openings
+/// under 0.1 m² or about 1 cm wide, which a ray crosses; the flood must cross
+/// every opening a ray can.
 ///
 /// A piece narrower than this tolerance lies between open/solid boundaries
 /// whose faces (the precondition the coverage proof checks) come within τ of

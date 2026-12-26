@@ -270,6 +270,7 @@ fn leave_ride(agent: &mut AgentComponent) {
 fn clear_path(agent: &mut AgentComponent) {
     agent.path.clear();
     agent.path_crossings.clear();
+    agent.path_steepest_deg = 0.0;
     agent.mandatory_waypoints.clear();
     agent.waypoint_cursor = 0;
     agent.arrived = false;

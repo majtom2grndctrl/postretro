@@ -76,7 +76,8 @@ pub fn friendly_fire_row_from_json(
 }
 
 /// A player pawn always carries [`PLAYER_FACTION_NAME`], so a player
-/// descriptor, one with `components.movement`, authors no faction.
+/// descriptor, one with `components.movement` and no `components.behavior`,
+/// authors no faction.
 pub fn player_descriptor_faction_error(canonical_name: Option<&str>) -> DescriptorError {
     let descriptor = canonical_name.map_or_else(
         || "a player descriptor".to_string(),

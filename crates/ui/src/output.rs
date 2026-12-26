@@ -167,14 +167,14 @@ pub struct UiTextShadow {
 /// One shaped text line for the renderer text backend. Positions and font size
 /// arrive already in **device pixels** (device-scaled by the caller, not in
 /// logical-reference units), so text and quad output share one
-/// coordinate space and text tracks resolution the same way panels do. The
-/// position is NOT integer-snapped - the text backend keeps sub-pixel AA.
+/// coordinate space.
 #[derive(Debug, Clone)]
 pub struct UiText {
     /// The string to shape and render.
     pub content: String,
-    /// Top-left baseline-box position in device pixels (`[left, top]`). Not
-    /// snapped - text is positioned with sub-pixel precision.
+    /// Top-left baseline-box position in device pixels (`[left, top]`). Whole
+    /// for a tree's text; a world-anchored one keeps its fraction, so it moves
+    /// smoothly.
     pub position: [f32; 2],
     /// Font size in device pixels (already device-scaled by the caller).
     pub font_size: f32,

@@ -395,6 +395,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             life_states: None,
             weapon: None,

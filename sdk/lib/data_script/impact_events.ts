@@ -43,6 +43,7 @@ export interface TargetHandle {
   readonly healthAfter: NumberRef;
   readonly maxHealth: NumberRef;
   despawn(opts?: { afterMs?: number }): Effect;
+  /** Draw the mesh animation state `clip`. On a living enemy it is a short flinch: the enemy stands still and attacks nothing until the clip has played through or 600 ms have passed, whichever is sooner, then draws its own animation again. On a staggered enemy it does nothing. A dead one keeps it. */
   playAnim(clip: string): Effect;
   /** Clamp to the health range. A positive stored result re-arms HP death detection; zero preserves its latch. A settled stateless NPC refuses revival. Health writes preserve named life states. Literals must be finite, and non-finite IR arithmetic resolves to zero. */
   setHealth(value: NumberValue, opts?: { afterMs?: number }): Effect;

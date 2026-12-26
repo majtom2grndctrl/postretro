@@ -1,59 +1,100 @@
-// The texel rules through the whole reference: what a sky pixel shows, looking along a direction.
+// What a built level's sky shows along a direction: the harness, and the rules every layer shares.
 // See: context/plans/in-progress/living-sky/index.md (Acceptance, Texels)
 
-use super::super::description::{Driven, Helper, HelperRule, LayerKind, SkyImageFormat};
+use postretro_level_format::coded_plane::BlockCodec;
+use serde_json::json;
+
 use super::super::place::{bearing, right_of};
-use super::super::test_fixtures::{self as fixtures, CLOUDS, STRIKE};
+use super::super::test_fixtures::{self as fixtures, Authored, CLOUDS, STRIKE, painted};
 use super::*;
+
+#[path = "reference_tests/helpers.rs"]
+mod helpers;
+#[path = "reference_tests/sheets.rs"]
+mod sheets;
+#[path = "reference_tests/streaks.rs"]
+mod streaks;
 
 fn look(degrees: f32, up: f32) -> Vec3 {
     (bearing(degrees) + Vec3::Y * up).normalize()
 }
 
+/// One eye under a level's sky.
 struct Looker {
     level: LevelSky,
+    images: PackedImages,
     packed: PackedSky,
+    motion: SkyMotion,
     controls: Vec<f32>,
     eye: Vec3,
-    motion: SkyMotion,
+    seconds: f64,
+    plays: Vec<u32>,
     skipping: bool,
 }
 
 impl Looker {
-    fn new(level: LevelSky) -> Self {
+    fn new(sky: &Authored) -> Self {
+        let (level, images) = PackedImages::read(&sky.level());
         Self {
-            packed: PackedSky::new(&level),
-            controls: level.start_values(),
-            eye: level.skies[0].anchor,
+            packed: PackedSky::new(&level, &images.layout),
+            images,
             motion: SkyMotion::default(),
+            controls: level.start_values(),
+            eye: sky.anchor.into(),
+            seconds: 0.0,
+            plays: Vec::new(),
             skipping: true,
             level,
         }
     }
 
-    fn sees(&self, way: Vec3) -> Vec3 {
-        let view = SkyView {
-            eye: self.eye,
-            seconds: 0.0,
-            controls: &self.controls,
-            plays: &[],
-            skipping: self.skipping,
-        };
-        let frame = SkyFrame::pack(&self.packed.plans[0], 0, &self.motion, &view);
-        let ray = Ray {
-            way,
-            right: Vec3::ZERO,
-            down: Vec3::ZERO,
-        };
-        shade(&self.packed.images, &self.packed.skip, &frame, &ray)
+    fn at(&mut self, seconds: f64) -> &mut Self {
+        self.seconds = seconds;
+        self.motion
+            .advance_to(seconds, &self.level, &self.controls);
+        self
     }
 
-    fn backdrop_only(&self) -> Self {
-        let mut level = self.level.clone();
-        level.skies[0].layers.clear();
-        let mut bare = Self::new(level);
-        bare.controls.clone_from(&self.controls);
-        bare
+    fn frame(&self) -> SkyFrame {
+        let view = SkyView {
+            eye: self.eye,
+            seconds: self.seconds,
+            controls: &self.controls,
+            plays: &self.plays,
+            skipping: self.skipping,
+        };
+        SkyFrame::pack(&self.packed.plans[0], 0, &self.motion, &view)
+    }
+
+    fn shade(&self, frame: &SkyFrame, ray: &Ray) -> Vec3 {
+        shade(&self.images, &self.packed.skip, frame, ray)
+    }
+
+    fn sees(&self, way: Vec3) -> Vec3 {
+        self.shade(&self.frame(), &toward(way))
+    }
+
+    /// What `way` shows with every layer gone.
+    fn backdrop(&self, way: Vec3) -> Vec3 {
+        let mut frame = self.frame();
+        frame.counts[0] = 0;
+        self.shade(&frame, &toward(way))
+    }
+
+    fn sees_all(&self) -> Vec<Vec3> {
+        let frame = self.frame();
+        directions()
+            .map(|way| self.shade(&frame, &toward(way)))
+            .collect()
+    }
+}
+
+/// A ray no pixel widens: every texel's edge is hard.
+fn toward(way: Vec3) -> Ray {
+    Ray {
+        way,
+        right: Vec3::ZERO,
+        down: Vec3::ZERO,
     }
 }
 
@@ -66,253 +107,173 @@ fn same(a: Vec3, b: Vec3) -> bool {
     (a - b).abs().max_element() < 1.0e-6
 }
 
+/// The way to column `column` of a full ring `width` texels round, `up` above
+/// the horizon.
+fn at_column(column: u32, width: u32, up: f32) -> Vec3 {
+    let turn = 360.0 / width as f32;
+    look((width as f32 * 0.5 - column as f32 - 0.5) * turn, up)
+}
+
 #[test]
 fn skipping_changes_no_colour_at_any_moment() {
     for leans in [0.0, 130.0] {
-        let mut looker = Looker::new(fixtures::every_rule(leans));
+        let mut looker = Looker::new(&fixtures::every_rule(leans));
         looker.eye += Vec3::new(9.0, 2.0, -14.0);
         for (name, controls) in fixtures::MOMENTS {
             looker.controls = controls.to_vec();
-            looker.motion.advance_to(77.7, &looker.level, &controls);
-            for way in directions() {
-                looker.skipping = true;
-                let skipped = looker.sees(way);
+            looker.at(77.7);
+            let whole = {
                 looker.skipping = false;
-                assert_eq!(skipped, looker.sees(way), "{name}, along {way}");
-            }
+                looker.sees_all()
+            };
+            looker.skipping = true;
+            assert!(looker.sees_all() == whole, "{name}, leaning to {leans}");
         }
     }
 }
 
-// The falling texels lie 23 to 56 degrees left of the ring's middle: columns 8
-// to 15 of 32, at 11.25 degrees each.
+// A streak in the clear sky, and nothing else: no class may hide it.
 #[test]
-fn a_control_on_visible_takes_only_the_texels_painted_in_its_map() {
-    let mut looker = Looker::new(fixtures::skyline());
-    looker.controls[0] = 0.0;
-    let bare = looker.backdrop_only();
-    for column in 0..32 {
-        let turned = -(column as f32 + 0.5 - 16.0) * 11.25;
-        let way = look(turned, -0.4);
-        let gone = same(looker.sees(way), bare.sees(way));
-        assert_eq!(gone, (8..16).contains(&column), "column {column}");
+fn skipping_leaves_a_streak_over_clear_sky() {
+    for kind in [
+        json!({ "kind": "overhead", "height": 200, "texel": 12 }),
+        json!({ "kind": "horizon" }),
+    ] {
+        let mut sky = fixtures::every_rule(0.0);
+        sky.keep_only(2);
+        let glow = sky.layer(0)["glow"].clone();
+        *sky.layer(0) = kind;
+        sky.layer(0)["image"] = json!("clear");
+        sky.layer(0)["glow"] = glow;
+        sky.paint("clear", [32, 32], |_, _| fixtures::CLEAR);
+        let mut looker = Looker::new(&sky);
+        looker.controls[1] = 0.4;
+        let skipped = looker.sees_all();
+        looker.skipping = false;
+        assert!(skipped == looker.sees_all());
+        looker.controls[1] = 0.0;
+        assert!(skipped != looker.sees_all(), "the streak shows");
+    }
+}
+
+// The bake reads a map of another size under each texel's middle. A texel
+// drawn from another place would show through a tile the bake called solid.
+#[test]
+fn a_map_of_any_size_on_a_ring_is_read_where_the_skip_map_read_it() {
+    for size in [[5, 3], [31, 16], [33, 7], [200, 90]] {
+        let mut sky = fixtures::skyline();
+        sky.paint("fall", size, |x, y| {
+            if (x + y) % 3 == 0 {
+                painted(x)
+            } else {
+                fixtures::CLEAR
+            }
+        });
+        let mut looker = Looker::new(&sky);
+        for control in [0.0, 0.6] {
+            looker.controls[0] = control;
+            looker.skipping = true;
+            let skipped = looker.sees_all();
+            looker.skipping = false;
+            assert!(skipped == looker.sees_all(), "{size:?} at {control}");
+        }
     }
 }
 
 #[test]
 fn below_its_image_a_ring_goes_on_as_its_bottom_row() {
-    let looker = Looker::new(fixtures::skyline());
-    let foot = looker.sees(look(10.0, -0.05));
-    assert!(same(foot, looker.sees(look(10.0, -3.0))));
+    let mut sky = fixtures::skyline();
+    sky.paint("ring", [32, 16], |x, y| {
+        [(x * 7) as u8, if y == 15 { 200 } else { 10 }, 0, 255]
+    });
+    let looker = Looker::new(&sky);
+    for column in 0..32 {
+        let foot = looker.sees(at_column(column, 32, 0.01));
+        for up in [-0.05, -0.4, -3.0] {
+            assert!(same(foot, looker.sees(at_column(column, 32, up))));
+        }
+    }
 }
 
 #[test]
 fn a_ring_shifts_by_its_distance_and_stops_at_half_of_it() {
-    let mut level = fixtures::skyline();
-    level.images[0] = fixtures::image(SkyImageFormat::Colour, [32, 16], |x, _| {
-        [(x * 8) as u8, 0, 0, 255]
-    });
-    level.skies[0].layers[0].glow_image = None;
-    let mut looker = Looker::new(level.clone());
+    let mut sky = fixtures::skyline();
+    sky.paint("ring", [32, 16], |x, _| [(x * 8) as u8, 0, 0, 255]);
+    sky.erase("ring_e");
+    let mut looker = Looker::new(&sky);
     let anchor = looker.eye;
-    let ahead = look(-3.0, 0.0);
-    let from_anchor = looker.sees(ahead);
-    // Half the distance to the right: what stood 27 degrees right is ahead.
-    looker.eye = anchor + right_of(0.0) * 25.0;
-    let moved = looker.sees(ahead);
-    assert!(!same(from_anchor, moved));
-    looker.eye = anchor + right_of(0.0) * 400.0;
-    assert!(same(moved, looker.sees(ahead)), "it stops at half");
-
-    let LayerKind::Horizon { distance, .. } = &mut level.skies[0].layers[0].kind else {
-        unreachable!("the skyline is a ring");
+    let from_anchor: Vec<Vec3> = (0..32)
+        .map(|column| looker.sees(at_column(column, 32, 0.0)))
+        .collect();
+    let column_ahead = |looker: &Looker, turned: f32| {
+        let seen = looker.sees(look(turned, 0.0));
+        from_anchor.iter().position(|&column| same(column, seen))
     };
-    *distance = 0.0;
-    let mut unplaced = Looker::new(level);
-    let still = unplaced.sees(ahead);
+    // A step right shows more of the right: from `aside` metres along it, on a
+    // ring 50 m off, what is ahead stands asin(aside / 50) to the right.
+    for aside in [0.0_f32, 5.0, 12.0, 20.0, 24.0] {
+        looker.eye = anchor + right_of(0.0) * aside;
+        let right = (aside / 50.0).asin().to_degrees() + 3.0;
+        let expected = 16 + (right / 11.25) as usize;
+        // Three degrees right of ahead, seen from the ring's middle.
+        let point = bearing(-right) * 50.0 - right_of(0.0) * aside;
+        let turned = -point.dot(right_of(0.0)).atan2(point.dot(bearing(0.0)));
+        assert_eq!(column_ahead(&looker, turned.to_degrees()), Some(expected));
+    }
+    looker.eye = anchor + right_of(0.0) * 25.0;
+    let halfway = looker.sees_all();
+    for aside in [25.5, 60.0, 400.0] {
+        looker.eye = anchor + right_of(0.0) * aside;
+        assert!(looker.sees_all() == halfway, "it stops at half");
+    }
+
+    let layer = sky.layer(0).as_object_mut().expect("a layer");
+    layer.remove("distance");
+    let mut unplaced = Looker::new(&sky);
+    let still = unplaced.sees_all();
     unplaced.eye += Vec3::new(300.0, 0.0, 90.0);
-    assert!(same(still, unplaced.sees(ahead)));
+    assert!(unplaced.sees_all() == still, "with no distance it never shifts");
 }
 
 #[test]
 fn moving_the_whole_level_changes_no_colour() {
-    let mut level = fixtures::every_rule(40.0);
-    level.skies[0].anchor = Vec3::ZERO;
-    let here = Looker::new(level.clone());
-    let away = Vec3::new(512.0, -64.0, 2048.0);
-    level.skies[0].anchor = away;
-    let there = Looker::new(level);
-    for way in directions() {
-        assert!(same(here.sees(way), there.sees(way)), "along {way}");
+    let mut sky = fixtures::every_rule(40.0);
+    sky.anchor = [0.0; 3];
+    let mut here = Looker::new(&sky);
+    sky.anchor = [512.0, -64.0, 2048.0];
+    let mut there = Looker::new(&sky);
+    // Whole numbers, so the sums far out round nothing.
+    for looker in [&mut here, &mut there] {
+        looker.eye += Vec3::new(9.0, 2.0, -14.0);
     }
-}
-
-#[test]
-fn a_tilt_of_zero_draws_as_none_whatever_its_facing() {
-    let level_deck = |facing| {
-        let mut level = fixtures::every_rule(facing);
-        for layer in &mut level.skies[0].layers {
-            if let LayerKind::Overhead { tilt, .. } = &mut layer.kind {
-                *tilt = 0.0;
-            }
-        }
-        Looker::new(level)
-    };
-    let (one, other) = (level_deck(0.0), level_deck(230.0));
-    for way in directions() {
-        assert!(same(one.sees(way), other.sees(way)), "along {way}");
+    for (here, there) in here.sees_all().into_iter().zip(there.sees_all()) {
+        assert!(same(here, there));
     }
-}
-
-/// One white leaning sheet over a black sky.
-fn white_sheet(tilt: f32, facing: f32) -> Looker {
-    let mut level = fixtures::every_rule(facing);
-    level.images[2] = fixtures::image(SkyImageFormat::Colour, [32, 32], |_, _| [255; 4]);
-    let sky = &mut level.skies[0];
-    (sky.zenith, sky.horizon) = (Vec3::ZERO, Vec3::ZERO);
-    sky.city_glow = Vec3::ZERO;
-    let mut sheet = sky.layers[1].clone();
-    sheet.kind = LayerKind::Overhead {
-        height: 400.0,
-        texel: 14.0,
-        tilt,
-        facing,
-    };
-    sheet.visible.clear();
-    sky.layers = vec![sheet];
-    Looker::new(level)
-}
-
-#[test]
-fn a_tilted_sheet_meets_the_horizon_it_faces_and_leaves_the_other_side_clear() {
-    for facing in [0.0, 75.0, 200.0, 310.0] {
-        let looker = white_sheet(30.0, facing);
-        let shows = |turned: f32, up: f32| looker.sees(look(facing + turned, up)) != Vec3::ZERO;
-        assert!(shows(0.0, 0.01), "down to the horizon at {facing}");
-        assert!(!shows(0.0, -0.01), "nothing below the horizon at {facing}");
-        // The high side is clear under 30 degrees: a rise of 0.577.
-        assert!(!shows(180.0, 0.55), "clear below the sheet at {facing}");
-        assert!(shows(180.0, 0.9), "and there above it at {facing}");
-    }
-}
-
-#[test]
-fn an_overhead_sheet_comes_no_nearer_than_half_its_distance() {
-    for tilt in [0.0, 30.0] {
-        let mut looker = white_sheet(tilt, 0.0);
-        looker.level.images[2] = fixtures::every_rule(0.0).images[2].clone();
-        looker.packed = PackedSky::new(&looker.level);
-        let normal = place_normal(tilt);
-        let distance = 400.0 * tilt.to_radians().cos();
-        let anchor = looker.eye;
-        looker.eye = anchor + normal * (distance * 0.5);
-        let seen: Vec<Vec3> = directions().map(|way| looker.sees(way)).collect();
-        looker.eye = anchor + normal * (distance * 3.0);
-        for (way, seen) in directions().zip(seen) {
-            assert!((looker.sees(way) - seen).length() < 1.0e-3, "along {way}");
-        }
-    }
-}
-
-fn place_normal(tilt: f32) -> Vec3 {
-    super::super::place::Sheet::new(400.0, tilt, 0.0).normal
-}
-
-#[test]
-fn after_half_a_cell_of_drift_nothing_has_moved_and_after_one_it_has() {
-    let mut looker = Looker::new(fixtures::every_rule(0.0));
-    looker.level.skies[0].layers = vec![looker.level.skies[0].layers[2].clone()];
-    // Cells of 12 m, sliding straight down the image.
-    looker.level.skies[0].wind = 180.0;
-    looker.level.skies[0].layers[0].speed = Driven::fixed(6.0);
-    looker.packed = PackedSky::new(&looker.level);
-    let still: Vec<Vec3> = directions().map(|way| looker.sees(way)).collect();
-    looker
-        .motion
-        .advance_to(1.0, &looker.level, &looker.controls);
-    let half: Vec<Vec3> = directions().map(|way| looker.sees(way)).collect();
-    assert_eq!(still, half);
-    looker
-        .motion
-        .advance_to(2.0, &looker.level, &looker.controls);
-    let whole: Vec<Vec3> = directions().map(|way| looker.sees(way)).collect();
-    assert_ne!(still, whole);
-}
-
-#[test]
-fn a_thin_texel_goes_before_a_thick_one_painted_alike() {
-    let mut level = fixtures::skyline();
-    let alphas = |x: u32, _: u32| [255, 255, 255, if x < 16 { 60 } else { 250 }];
-    level.images[0] = fixtures::image(SkyImageFormat::Colour, [32, 16], alphas);
-    level.images[2] = fixtures::image(SkyImageFormat::Order, [32, 16], |_, _| [0; 4]);
-    level.skies[0].layers[0].glow_image = None;
-    let mut looker = Looker::new(level);
-    // The control drives the backdrop too.
-    let hidden = |looker: &Looker, turned| {
-        let way = look(turned, 0.1);
-        same(looker.sees(way), looker.backdrop_only().sees(way))
-    };
-    // A third into the stretch: past the thin texels' alpha, short of the thick.
-    looker.controls[0] = 1.0 - texel::STRETCH / 3.0;
-    assert!(hidden(&looker, 90.0) && !hidden(&looker, -90.0));
-    looker.controls[0] = 0.0;
-    assert!(hidden(&looker, 90.0) && hidden(&looker, -90.0));
-}
-
-#[test]
-fn a_streak_lights_the_cloud_round_it_and_nothing_at_rest() {
-    let mut level = fixtures::every_rule(0.0);
-    level.skies[0].layers = vec![level.skies[0].layers[2].clone()];
-    let mut looker = Looker::new(level);
-    looker.controls[usize::from(STRIKE)] = 0.0;
-    let rest: Vec<Vec3> = directions().map(|way| looker.sees(way)).collect();
-    looker.controls[usize::from(STRIKE)] = 1.0;
-    let over: Vec<Vec3> = directions().map(|way| looker.sees(way)).collect();
-    assert_eq!(rest, over, "dark at both ends");
-    looker.controls[usize::from(STRIKE)] = 0.3;
-    let gains: Vec<f32> = directions()
-        .zip(&rest)
-        .map(|(way, rest)| (looker.sees(way) - *rest).max_element())
-        .collect();
-    assert!(gains.iter().filter(|&&gain| gain > 0.02).count() > 20);
-}
-
-#[test]
-fn a_streak_shows_the_map_of_the_play_it_is_on() {
-    let mut level = fixtures::every_rule(0.0);
-    let mut other = level.images[5].clone();
-    other.bytes.rotate_right(32 * 9);
-    level.images.push(other);
-    let second = (level.images.len() - 1) as u16;
-    let streak: &mut Helper = &mut level.skies[0].layers[2].glow[0];
-    assert!(matches!(streak.rule, HelperRule::Streak { .. }));
-    streak.orders.push(fixtures::order(second));
-    let packed = PackedSky::new(&level);
-    let map = |plays: u32| {
-        let view = SkyView {
-            eye: level.skies[0].anchor,
-            seconds: 0.0,
-            controls: &[1.0, 1.0, 1.0, 0.4],
-            plays: &[0, 0, 0, plays],
-            skipping: true,
-        };
-        let frame = SkyFrame::pack(&packed.plans[0], 0, &SkyMotion::default(), &view);
-        let first = frame.layers[2].helpers[0];
-        frame.helpers[first as usize].map[0]
-    };
-    assert_ne!(map(0), map(1));
-    assert_eq!(map(0), map(2));
 }
 
 #[test]
 fn a_colour_in_a_direction_is_the_opening_skys_with_its_streak_dark() {
-    let mut level = fixtures::every_rule(0.0);
-    level.controls[usize::from(STRIKE)].start = 0.4;
-    level.controls[usize::from(CLOUDS)].start = 0.7;
-    let mut looker = Looker::new(level);
-    looker.controls[usize::from(STRIKE)] = 0.0;
+    let mut sky = fixtures::every_rule(0.0);
+    sky.layer(2)["glow"]["control"]["start"] = json!(0.4);
+    for layer in [1, 2] {
+        sky.layer(layer)["visible"]["control"]["start"] = json!(0.7);
+    }
+    let mut looker = Looker::new(&sky);
+    assert_eq!(looker.controls[CLOUDS], 0.7);
+    looker.controls[STRIKE] = 0.0;
     for way in directions() {
-        let baked = colour_in_direction(&looker.packed, &looker.level, 0, way);
+        let baked = colour_in_direction(&looker.images, &looker.packed, &looker.level, 0, way);
         assert_eq!(baked, looker.sees(way), "along {way}");
     }
+}
+
+// What the reference reads is what the shader's fetches read, so a sky stored
+// either way draws the same picture.
+#[test]
+fn a_raw_and_a_zstd_build_draw_from_the_same_bytes() {
+    let sky = fixtures::every_rule(75.0);
+    let [raw, zstd] = [BlockCodec::Raw, BlockCodec::Zstd].map(|codec| sky.built_with(codec));
+    assert_ne!(raw.images, zstd.images, "stored apart");
+    let (raw, zstd) = (PackedImages::read(&raw), PackedImages::read(&zstd));
+    assert!(raw == zstd);
 }

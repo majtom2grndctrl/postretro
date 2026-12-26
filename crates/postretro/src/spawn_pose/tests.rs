@@ -4,7 +4,7 @@ use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{EntityId, Transform};
 use postretro_foundation::{
     AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementComponent,
-    PlayerMovementDescriptor, SpeedParams,
+    PlayerMovementDescriptor, SlopeParams, SpeedParams,
 };
 use postretro_sim::scripting::builtins::data_archetype::spawn_from_player_starts;
 use postretro_sim::scripting::builtins::net_descriptor::spawn_net_slot_pawn_with_carried_loadout;
@@ -20,12 +20,12 @@ pub(crate) fn movement_descriptor(
 ) -> EntityTypeDescriptor {
     EntityTypeDescriptor {
         canonical_name: Some(name.into()),
+        npc_movement: None,
         movement: Some(PlayerMovementDescriptor {
             capsule: CapsuleParams {
                 radius,
                 half_height,
                 eye_height,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -35,7 +35,6 @@ pub(crate) fn movement_descriptor(
                 },
                 accel: 10.0,
                 step_height: 0.3,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -46,6 +45,7 @@ pub(crate) fn movement_descriptor(
                 bunny_hop: false,
                 jumps: 0,
                 jump_velocity: 5.5,
+                climb_jump_cap: 5.5,
                 jump_ceiling: 0.0,
             },
             fall: FallParams {
@@ -53,7 +53,7 @@ pub(crate) fn movement_descriptor(
             },
             stuck_stop_enabled: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_ENABLED,
             stuck_stop_threshold: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_THRESHOLD,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             sounds: None,
             dash: None,
             forgiveness: None,

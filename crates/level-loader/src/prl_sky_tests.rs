@@ -172,6 +172,18 @@ fn a_level_hands_back_the_sky_it_stores_with_every_texel() {
 }
 
 #[test]
+fn letting_go_of_a_levels_sky_images_keeps_its_skies() {
+    let stored = section(BlockCodec::Zstd);
+    let mut world = load("sky_let_go", Some(stored.to_bytes())).expect("a sound sky loads");
+    world.drop_sky_images();
+    let kept = SkySection {
+        images: Vec::new(),
+        ..stored
+    };
+    assert_eq!(world.sky, Some(kept));
+}
+
+#[test]
 fn a_sky_texture_with_no_section_refuses_the_level() {
     let error = load("sky_absent", None).unwrap_err().to_string();
     assert!(

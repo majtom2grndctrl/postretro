@@ -31,6 +31,16 @@ class SkyPerfMaps(unittest.TestCase):
         self.assertEqual(len(changed), 1)
         self.assertEqual(changed[0][0].replace(GENERATOR.SKY, GENERATOR.BRICK), changed[0][1])
 
+    def test_water_scene_looks_level_from_the_shore_to_the_foot_of_the_sky(self):
+        scene = json.loads(GENERATOR.scene_text(GENERATOR.WATER_MAP, GENERATOR.WATER_EYE, 0.0))
+        _, x1, y0, y1, z0, z1 = GENERATOR.WATER_ROOM
+        x, y, z = GENERATOR.WATER_EYE
+        half = math.tan(math.radians(scene["camera"]["fov_deg"]) / 2)
+        self.assertTrue(x < GENERATOR.SHORE < x1 and z0 < 0 < z)
+        self.assertTrue(y0 < y - half * (x1 - x) and y + half * (x1 - x) < y1)
+        # The mirrored wall reaches past the frame's bottom edge.
+        self.assertGreater((z + z1) / (x1 - x), half * 9 / 16)
+
     def test_measured_wall_fills_the_frame(self):
         scene = json.loads(GENERATOR.scene_text(GENERATOR.SKY_MAP))
         width, height = scene["resolution"]

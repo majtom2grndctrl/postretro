@@ -20,7 +20,7 @@ const RIFLE: &str = r#"damage: 1, range: 10, resolution: "hitscan", viewmodel: "
     primary: { trigger: "press", recoveryMs: 100, steps: [{ kind: "shot" }] },"#;
 const MOVEMENT: &str = "movement: {
     capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 },
-    ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+    ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3 },
     air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
     fall: { terminalVelocity: 40.0 } },";
 

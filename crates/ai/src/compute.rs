@@ -17,19 +17,19 @@ pub(super) fn entity_faction(registry: &EntityRegistry, entity: EntityId) -> f32
 }
 
 use super::engine_floor::SteeringIntent;
-use super::graph_eval::{action_for_path, engages_active, engages_path};
-use super::targeting::{
-    TargetSelection, is_hostile, notice_target, select_target_with_attacker_ledger,
-    selected_target_alive, target_candidate, target_distance, target_offers,
-};
-use super::{AttackOutcome, EnemyOutcome, EnteredActivity, PendingAttack};
-use super::{attack_turns, clip_clock, engaged_motion, leap};
-use crate::nav::{self, NavScratch, NavStart, find_path_from_in};
-use crate::weapon_controller::{WeaponAim, WeaponAttackRequest};
-use postretro_entities::components::agent::AgentComponent;
-use postretro_foundation::{ActionVerb, BRAIN_NO_TARGET_DISTANCE, GroundRef, MotionVerb};
+use super::graph_eval::{action_for_path, engages_path, keeps_target};
+use super::targeting::{is_hostile, target_distance};
+use super::{EnemyOutcome, EnteredActivity};
+use super::{attack_turns, clip_clock, engaged_motion, launch, leap};
+use crate::attack_cut::AttackCut;
+use crate::nav::NavScratch;
+use crate::weapon_controller::WeaponAim;
+use postretro_foundation::{ActionVerb, MotionVerb};
 
+mod attack;
 mod behavior_step;
+mod sight;
+mod target;
 
 /// Pass 2: evaluate each immutable enemy snapshot into an outcome.
 #[allow(clippy::too_many_arguments)] // orchestration keeps each compute-stage input explicit.
@@ -158,138 +158,23 @@ pub(super) fn evaluate(
         let distance_from_anchor = crate::nav::distance_xz(snap.position, brain.home_anchor);
         let prior_acquired_target = brain.acquired_target;
         let targeting_stage = ai_stage(cpu, SimStage::AiTargeting);
-        let (target_selection, evaluate_acquisition) = if brain.aggro_armed {
-            // A target is retained across ticks only while the brain is engaged
-            // — chasing one, or acting on one. A resting brain notices through
-            // its awareness meters on each check instead of honoring a stale
-            // acquired id.
-            let retained_target = engages_active(&brain)
-                .then_some(brain.acquired_target)
-                .flatten();
-            let retained = retained_target
-                .and_then(|entity| target_candidate(registry, entity, snap.position));
-            let (target, evaluate_acquisition) = if let Some(retained) = retained {
-                // A retained target is re-checked for a switch only on a
-                // decide; between decides it is kept.
-                let evaluate_acquisition = decide;
-                let target = if evaluate_acquisition {
-                    let (candidate_filter, candidate_scope) =
-                        programs.candidate_filter_context(snap.id);
-                    let offers = target_offers(snap.position, Some(retained.target.entity));
-                    let enemy_eye =
-                        perception::enemy_eye(registry, snap.id, snap.position, nav_graph);
-                    let mut candidate_perception = |candidate| {
-                        perception::raw_target_perception(
-                            registry,
-                            enemy_eye,
-                            candidate,
-                            collision_world,
-                        )
-                    };
-                    let selection = select_target_with_attacker_ledger(
-                        Some(retained),
-                        &offers,
-                        pawns,
-                        registry,
-                        factions,
-                        Some(snap.id),
-                        enemy_faction,
-                        candidate_filter,
-                        candidate_scope,
-                        &brain.recent_attackers,
-                        brain.retaliation_acquired_target,
-                        brain.graph.retaliation(),
-                        // The retaliation window is compared with one tick,
-                        // never the run's span.
-                        one_tick_dt_ms,
-                        &mut candidate_perception,
-                    );
-                    // Switching to a different target is a new acquisition;
-                    // re-selecting the retained one is not.
-                    if let Some(selection) = selection
-                        && selection.target.entity != retained.target.entity
-                    {
-                        brain.awareness.acquire(
-                            selection.target.entity,
-                            target_distance(selection.target, snap.position),
-                            selection.target.life,
-                        );
-                    }
-                    selection
-                } else {
-                    Some(TargetSelection {
-                        target: retained.target,
-                        fresh_perception: None,
-                        retaliation_acquired_target: brain
-                            .retaliation_acquired_target
-                            .filter(|target| *target == retained.target.entity),
-                    })
-                };
-                (target, evaluate_acquisition)
-            } else if !decide {
-                // Between decides an enemy without a retained target acquires
-                // nothing and scans nothing.
-                (None, false)
-            } else {
-                // Without a retained target the decide's check notices
-                // through the awareness meters: a candidate is selected only
-                // once its meter is full.
-                let rates = programs
-                    .get(snap.id)
-                    .map_or_else(|| brain.graph.awareness(), |entry| entry.awareness());
-                let (candidate_filter, candidate_scope) =
-                    programs.candidate_filter_context(snap.id);
-                let enemy_eye = perception::enemy_eye(registry, snap.id, snap.position, nav_graph);
-                let mut candidate_perception = |candidate| {
-                    perception::raw_target_perception(
-                        registry,
-                        enemy_eye,
-                        candidate,
-                        collision_world,
-                    )
-                };
-                let retaliation = brain.graph.retaliation();
-                let target = if notice_on_sight {
-                    select_target_with_attacker_ledger(
-                        None,
-                        &target_offers(snap.position, None),
-                        pawns,
-                        registry,
-                        factions,
-                        Some(snap.id),
-                        enemy_faction,
-                        candidate_filter,
-                        candidate_scope,
-                        &brain.recent_attackers,
-                        brain.retaliation_acquired_target,
-                        retaliation,
-                        one_tick_dt_ms,
-                        &mut candidate_perception,
-                    )
-                } else {
-                    notice_target(
-                        snap.position,
-                        pawns,
-                        registry,
-                        factions,
-                        Some(snap.id),
-                        enemy_faction,
-                        candidate_filter,
-                        candidate_scope,
-                        &brain.recent_attackers,
-                        retaliation,
-                        one_tick_dt_ms,
-                        &mut brain.awareness,
-                        rates,
-                        &mut candidate_perception,
-                    )
-                };
-                (target, true)
-            };
-            (target, evaluate_acquisition)
-        } else {
-            (None, false)
-        };
+        let (target_selection, evaluate_acquisition) = target::select(
+            registry,
+            &mut brain,
+            programs,
+            target::Query {
+                id: snap.id,
+                position: snap.position,
+                enemy_faction,
+                factions,
+                pawns,
+                nav_graph,
+                collision_world,
+                decide,
+                notice_on_sight,
+                one_tick_dt_ms,
+            },
+        );
         drop(targeting_stage);
         let graph_stage = ai_stage(cpu, SimStage::AiGraph);
         let target = target_selection.map(|selection| selection.target);
@@ -321,11 +206,15 @@ pub(super) fn evaluate(
             clips,
             id: snap.id,
         };
+        let recovered = std::mem::take(&mut brain.clip_clock.recovered);
         clip_clock::begin_tick(&mut brain, &clip_source, tick_dt);
         // Read before transitions: a `"*"` or ancestor row, or the flinch
         // route itself on a reaction already played out, can leave the
-        // flinched activity this tick and clear its stagger.
-        let flinched = brain.clip_clock.stagger.is_some();
+        // flinched activity this tick and clear its flinch.
+        let flinched = brain.clip_clock.flinch.is_some();
+        // A path seated before this tick's rows run (a reseat) has already
+        // drawn over it.
+        clip_clock::settle_entry(&mut brain, &clip_source);
         let mut animation_done = clip_clock::animation_done(&brain.clip_clock, &clip_source);
         // A path seated before this tick's rows run (a reseat) evaluates them
         // against the clip it is about to restart, not its predecessor's.
@@ -379,67 +268,29 @@ pub(super) fn evaluate(
                 target.position,
             )
         });
-        // Sight memory is a host-only fact about the selected target's last
-        // visible position. The shared debounced verdict is authoritative: a
-        // visible target refreshes this cache, overwriting the prior-tick damage
-        // seed. An unseen target preserves that seed for authored investigation.
-        if target_visible {
-            if let Some((_, _, target_position)) = selected_target {
-                brain.last_known_target_pos = Some(target_position);
-                brain.time_since_target_visible = 0.0;
-            }
-        } else {
-            brain.time_since_target_visible =
-                (brain.time_since_target_visible + dt_ms).clamp(0.0, BRAIN_NO_TARGET_DISTANCE);
-        }
-        let distance_to_last_known = brain
-            .last_known_target_pos
-            .map(|position| crate::nav::distance_xz(snap.position, position))
-            .unwrap_or(BRAIN_NO_TARGET_DISTANCE);
+        let distance_to_last_known = sight::remember(
+            &mut brain,
+            snap.position,
+            selected_target,
+            target_visible,
+            dt_ms,
+        );
         let target_hostile = selected_target.is_some_and(|(target, _, _)| {
             is_hostile(factions, enemy_faction, entity_faction(registry, target))
         });
-        // Reachability is the nav floor's pathfinder verdict, cached between
-        // decides. It deliberately mirrors the gated route query chase
-        // consumes, from the agent's own ground, rather than claiming a
-        // stronger ground-truth answer. An absent nav graph has no route
-        // query, so it is immediately unreachable even if a restored brain
-        // retained a cached result from an earlier map or decide.
-        let target_reachable = match (target, nav_graph) {
-            (Some(_), None) => {
-                brain.target_reachable = false;
-                false
-            }
-            (Some(target), Some(graph)) if evaluate_acquisition => {
-                let agent = registry.get_component::<AgentComponent>(snap.id).ok();
-                let ground = agent.map_or(GroundRef::World, |agent| agent.ground);
-                let height = agent.map_or(graph.agent_params().height, |agent| agent.height);
-                // A rider's route is the ride, so the fact holds its boarding
-                // value until it steps off. A body carried between docks
-                // before steering starts its ride has no route start until
-                // the mover docks, so its last verdict holds too.
-                let holds = agent.is_some_and(|agent| agent.ride.is_some())
-                    || graph.between_docks(gate, ground);
-                if !holds {
-                    let from = NavStart {
-                        position: snap.position,
-                        ground,
-                        height,
-                        slopes: agent.map_or(nav::default_slopes(), |agent| &agent.slopes),
-                        on_unclimbable: agent.is_some_and(|agent| agent.on_unclimbable),
-                    };
-                    brain.target_reachable =
-                        find_path_from_in(nav_scratch, graph, gate, from, target.position)
-                            .is_some();
-                }
-                brain.target_reachable
-            }
-            (Some(_), Some(_)) => brain.target_reachable,
-            (None, _) => {
-                brain.target_reachable = false;
-                false
-            }
-        };
+        let target_reachable = sight::reachable(
+            registry,
+            &mut brain,
+            nav_scratch,
+            sight::RouteQuery {
+                id: snap.id,
+                position: snap.position,
+                target,
+                nav_graph,
+                gate,
+                evaluate_acquisition,
+            },
+        );
         let selected_distance = selected_target.map(|(_, distance, _)| distance);
         // Read before transitions: a stance release that resolved without
         // striking, left on this tick, starts its attack's cooldown below.
@@ -476,14 +327,18 @@ pub(super) fn evaluate(
             },
         );
         let motion = resolved.map(|motion| motion.verb);
+        // The rows that could take a flinch route have run. The flinch stands
+        // through the rest of this tick, so nothing proposes on its last one,
+        // and apply ends it.
+        let flinch_ends = clip_clock::flinch_ends_in_redraw(&brain, decide);
 
         // The acquired id is the cross-tick retention marker. Keep it while the
         // active path remains capable of engagement, even when an in-range move
         // selector currently resolves to `hold` and the committed leaf has no
-        // action. A transition to a genuinely idle or position-goal path still
-        // clears it here.
+        // action, and while the enemy is staggered. A transition to a genuinely
+        // idle or position-goal path still clears it here.
         let resolved_position_goal = motion.is_some_and(MotionVerb::is_position_goal);
-        let retains_target = target.is_some() && !resolved_position_goal && engages_active(&brain);
+        let retains_target = target.is_some() && keeps_target(&brain, motion);
         (brain.acquired_target, brain.acquired_target_life) = match target {
             Some(target) if retains_target => (Some(target.entity), target.life),
             _ => (None, 0),
@@ -562,6 +417,9 @@ pub(super) fn evaluate(
                 span,
             },
         );
+        if flinch_ends {
+            launch::end_flinch(&mut brain.launch);
+        }
         let weapon_aim = target_perception.and_then(|perception| {
             Some(WeaponAim {
                 origin: perception.enemy_eye,
@@ -569,21 +427,9 @@ pub(super) fn evaluate(
             })
         });
 
-        // (4) Attack: the active firing leaf latches one graph-wide attack on
-        // its first clear dwell tick. Its own cooldown must have elapsed, the
-        // SELECTED target must be inside its effective range, and it must still
-        // be alive. The LOS and facing gates read this tick's shared debounced
-        // perception and post-slew heading respectively.
-        // The range gate lets a graph declare the action without making it
-        // connect from across the room.
-        // An unresolved action name configures no range and no damage, so it
-        // never attacks.
-        // Gating on the selected target's damage eligibility stops attack/event
-        // spam against an already-dead or removal-committed pawn and prevents
-        // damaging a different co-op pawn than the one this enemy chose.
         // A clip-timed attack proposes only on its moment's tick, its one
-        // chance per entry: a gate failing there is a whiff. A flinch over a
-        // release or recover fires nothing further that entry.
+        // chance per entry: a gate failing there is a whiff. A moment a flinch
+        // closed is spent for the entry.
         // A shot line blocked where sight is clear fails no gate: the attack
         // is proposed as due, and apply holds it where it would have started.
         let entry_depth = brain.take_entry_pending();
@@ -596,131 +442,21 @@ pub(super) fn evaluate(
         // A leap arrives at its spot by the moment the clock now reads, and
         // stands once the latch it steered on has closed.
         let (steering, leap_travel) = leap::pace(&brain, &clip_source, motion, steering);
-        // A repeating release strikes once per pass at its moment, under one
-        // turn: a later pass ignores the cooldown its first hit started, and
-        // each hit restarts it, so it runs from the release's last hit.
-        let strike_limit = clip_clock::strike_limit(&brain, moment);
-        let leaf_strikes = brain
-            .active_depth()
-            .checked_sub(1)
-            .and_then(|depth| brain.activity_attack_count(depth));
-        let later_pass = strike_limit > 1 && leaf_strikes.is_some_and(|strikes| strikes > 0);
-        let clip_moment = moment == clip_clock::Moment::Reached;
-        let shot_line_clear =
-            target_perception.is_some_and(|perception| perception.shot_line_clear);
-        let mut attack_outcome = None;
-        if let Some(firing_leaf_depth) = brain.active_depth().checked_sub(1)
-            && moment.allows_proposal()
-            && brain.clip_clock.stagger.is_none()
-            && let (Some(target), Some(distance)) = (target, selected_distance)
-            && brain
-                .activity_attack_count(firing_leaf_depth)
-                .is_some_and(|strikes| strikes < strike_limit)
-            && selected_target_alive(registry, target.entity)
-            && perception::fire_gate(target_perception)
-            && tick_heading.within_attack_tolerance
-            && let Some((attack_name, cooldown_ms, outcome)) = programs
-                .with_entry_scope(snap.id, |bound, scope| {
-                    let action = action_for_path(bound, scope, &brain)?;
-                    let ActionVerb::Attack { name, .. } = action else {
-                        return None;
-                    };
-                    let attack = brain.graph.attacks.get(name)?;
-
-                    if !later_pass
-                        && brain
-                            .attack_cooldown_remaining_ms
-                            .get(name)
-                            .copied()
-                            .unwrap_or(0.0)
-                            > 0.0
-                    {
-                        return None;
-                    }
-
-                    if attack.weapon.is_some() {
-                        let resolved = bound.resolved_projectile_attack(name)?;
-                        if distance > resolved.range() {
-                            return None;
-                        }
-
-                        weapon_aim?;
-                        Some((
-                            name.clone(),
-                            resolved.cooldown_ms(),
-                            AttackOutcome::Projectile {
-                                request: WeaponAttackRequest {
-                                    canonical_weapon: resolved.canonical_weapon_name().to_string(),
-                                    attack_name: name.clone(),
-                                    mode: resolved.mode(),
-                                    clip_moment,
-                                    shot_line_clear,
-                                },
-                            },
-                        ))
-                    } else {
-                        let (Some(damage), Some(max_range), Some(cooldown_ms)) =
-                            (attack.damage, attack.max_range, attack.cooldown_ms)
-                        else {
-                            return None;
-                        };
-                        if distance > max_range {
-                            return None;
-                        }
-                        let damage_type = attack
-                            .damage_type
-                            .as_ref()
-                            .and_then(|handle| handle.handle("damageType").ok())
-                            .map(|handle| handle.name().to_string());
-                        Some((
-                            name.clone(),
-                            cooldown_ms,
-                            AttackOutcome::Contact {
-                                damage,
-                                damage_type,
-                                clip_moment,
-                                shot_line_clear,
-                            },
-                        ))
-                    }
-                })
-                .flatten()
-        {
-            // This is only an immutable fire proposal. A target can become
-            // dead or disappear while an earlier outcome applies, so the
-            // mutable cooldown/count commit belongs beside the effect in apply.
-            attack_outcome = Some(PendingAttack {
-                attack_name,
-                cooldown_ms,
-                effect: outcome,
-            });
-        }
-        // The enemy committed: a stance release left having struck nothing,
-        // every moment whiffed, starts its attack's cooldown as a hit would,
-        // so a whiffed leap is not queued again at once. A release a flinch
-        // staggered is not a whiff. Set after this tick's proposal, which the
-        // entered path formed.
-        if let Some((depth, attack)) = whiffed_release
-            && entry_depth.is_some_and(|entry| entry <= depth)
-            && let Some((name, cooldown_ms)) = attack_turns::attack_name(&brain.graph, attack)
-                .and_then(|name| {
-                    let params = brain.graph.attacks.get(name)?;
-                    let cooldown_ms = if params.weapon.is_some() {
-                        programs
-                            .with_entry_scope(snap.id, |bound, _| {
-                                bound
-                                    .resolved_projectile_attack(name)
-                                    .map(|resolved| resolved.cooldown_ms())
-                            })
-                            .flatten()?
-                    } else {
-                        params.cooldown_ms?
-                    };
-                    Some((name.to_string(), cooldown_ms))
-                })
-        {
-            brain.attack_cooldown_remaining_ms.insert(name, cooldown_ms);
-        }
+        let attack_outcome = attack::propose(
+            registry,
+            &brain,
+            programs,
+            attack::Inputs {
+                id: snap.id,
+                moment,
+                target,
+                selected_distance,
+                target_perception,
+                within_attack_tolerance: tick_heading.within_attack_tolerance,
+                weapon_aim,
+            },
+        );
+        attack::start_whiff_cooldown(&mut brain, programs, snap.id, whiffed_release, entry_depth);
 
         let state_changed = graph_reseated || transitioned || entry_depth.is_some();
         let announce_entry = brain.take_entry_event_pending() && entry_depth.is_some();
@@ -802,7 +538,9 @@ pub(super) fn evaluate(
             queued_attack,
             fresh_unmarked_grant: None,
             turnless_hold: false,
-            flinched,
+            attack_cut: AttackCut::read(&brain, flinched || recovered),
+            flinch_ends,
+            entry_over_flinch: flinched && brain.clip_clock.flinch.is_none(),
             brain,
         });
     }

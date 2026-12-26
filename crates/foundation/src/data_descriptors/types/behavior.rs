@@ -350,12 +350,14 @@ mod activity_motion;
 mod attack_turn_marks;
 mod clip_timed_actions;
 mod recursive;
+mod staggered_attacks;
 pub mod stance_defaults;
 
 pub use activity_motion::{
     COMBAT_RING_STEP_DEG, DEFAULT_REPOSITION_ARC_DEG, FacingPolicy, RepositionParams,
 };
 pub use recursive::*;
+pub use staggered_attacks::attack_inside_staggered;
 
 /// Whether an activity represents locomotion rather than an action-bearing
 /// combat phase. An engaged verb that moves without acting (`chaseTarget`,

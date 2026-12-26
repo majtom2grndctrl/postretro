@@ -194,6 +194,7 @@ fn a_player_pressed_into_any_dev_character_sees_its_head_and_torso_whole() {
         "player",
         "reference_enemy",
         "cannon_brute",
+        "cannon_champion",
         "shadow_hunter",
         "limitator",
     ] {

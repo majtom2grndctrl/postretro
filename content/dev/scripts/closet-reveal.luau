@@ -11,6 +11,9 @@ local closetStore = Postretro.defineStore("closetReveal", {
   alarm = { type = "number", default = 0, network = "shared" },
 })
 
+-- Mirrors statuses.ts; the mod manifest registers the marker.
+local posed = Postretro.defineStatus("posed", { damage = 0, tickMs = 100 })
+
 -- Stepping off the plate heals whoever stepped off.
 local patchUp = Postretro.defineReaction("closet.patchUp", function(on)
   return on.activators:grantHealth(25)
@@ -34,6 +37,11 @@ function setupLevel(_ctx)
   end)
   -- Group: the placed residents and whatever the spawners release.
   local closet = Postretro.npcs({ tag = "closet" })
+  local champion = Postretro.npcs({ tag = "closet_champion" })
+
+  -- The marker holds the champion in its pose from the start. Its aggro gate
+  -- stays open: behind a closed gate the graph never reads a marker.
+  local holdPose = Postretro.defineReaction("levelLoad", champion:applyStatus(posed))
 
   -- Client-local presentation: pulses the alarm lights, staggered west to
   -- east, whenever the replicated alarm slot reads nonzero.
@@ -43,7 +51,8 @@ function setupLevel(_ctx)
 
   -- One authored beat: raise the alarm now, hold, then open, release and
   -- rouse the closet, and resupply every seat-bound player. Stepping off the
-  -- plate during the hold cancels the rest.
+  -- plate during the hold cancels the rest. The champion keeps its pose a beat
+  -- longer, so the open door shows it before it comes for the players.
   local reveal = Postretro.defineReaction("closet.timedReveal", {
     Postretro.updateState(closetStore.alarm, 1), -- a system step: the replicated alarm write
     Postretro.wait(800, { interruptible = true }),
@@ -52,6 +61,8 @@ function setupLevel(_ctx)
     closet:update({ aggro = true }), -- whoever exists when this step runs
     closet:damage(5),
     Postretro.players():grantAmmo("shells.buck", 8), -- resolved when this step runs
+    Postretro.wait(1500), -- past the hold, nothing cancels this
+    champion:clearStatus(posed),
   })
 
   local triggerEvents = {}
@@ -61,7 +72,7 @@ function setupLevel(_ctx)
   end
 
   return {
-    reactions = { reveal, alarmLight, patchUp },
+    reactions = { holdPose, reveal, alarmLight, patchUp },
     triggerEvents = triggerEvents,
     crossings = { UI.onStateCrossing(closetStore.alarm, { above = 0 }, { alarmLight }) },
   }

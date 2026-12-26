@@ -1,6 +1,6 @@
 // Enemies that plan by their own slopes: off ground they cannot climb, round by
 // ground they can, and never along a route that has become too steep for them.
-// See: context/lib/entity_model.md §7c (Routes and slopes)
+// See: context/lib/entity_model.md §7c (Slopes and routes)
 
 use std::sync::Arc;
 

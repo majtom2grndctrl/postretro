@@ -1,7 +1,7 @@
 // Slope crowd row: what the AI and steering ticks cost for a crowd on a ridge
 // between two floors. It proves nothing and only prints.
 // See: context/lib/testing_guide.md §Resource bounds
-//      context/lib/entity_model.md §7c (Routes and slopes)
+//      context/lib/entity_model.md §7c (Slopes and routes)
 //
 // Run release, single-threaded, nothing heavy beside it:
 //   cargo test --release -p postretro-ai --lib slope_crowd_row -- --ignored --nocapture --test-threads=1

@@ -102,6 +102,9 @@ pub(super) struct TextShadows {
     pub(super) probe: Probe,
     #[cfg(test)]
     spans_walked: usize,
+    /// Where the last encode that changed text placed its shadows.
+    #[cfg(test)]
+    placed_pens: Vec<[f32; 2]>,
 }
 
 impl TextShadows {
@@ -129,6 +132,8 @@ impl TextShadows {
             probe: Probe::default(),
             #[cfg(test)]
             spans_walked: 0,
+            #[cfg(test)]
+            placed_pens: Vec::new(),
         }
     }
 
@@ -180,6 +185,8 @@ impl TextShadows {
             (id, letter)
         });
         let settled = self.atlas.settle(&self.released, new);
+        #[cfg(test)]
+        self.placed_pens.clear();
         self.released.clear();
         self.warn_of_shortage();
         if !settled.builds.is_empty() {
@@ -222,6 +229,8 @@ impl TextShadows {
             let Some(mask) = self.atlas.mask(letter.mask) else {
                 continue;
             };
+            #[cfg(test)]
+            self.placed_pens.push(letter.pen);
             self.instances.extend(ShadowInstance::new(
                 &mask,
                 letter.pen,
@@ -309,6 +318,10 @@ impl TextShadows {
     pub(super) fn origins_for_test(&self, shadows: &SpanShadows) -> Vec<Option<[u32; 2]>> {
         let origin = |&id| self.atlas.mask(id).map(|mask| mask.origin);
         shadows.held.iter().map(origin).collect()
+    }
+
+    pub(super) fn placed_pens_for_test(&self) -> &[[f32; 2]] {
+        &self.placed_pens
     }
 
     /// Spans whose letters were walked since the pass was made.

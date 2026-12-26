@@ -25,24 +25,30 @@ someone holding the previous version's bundle takes.
    the same body now count as one and run once, where both ran before. Give
    each a name to keep both. See "Named and unnamed reactions" in
    `docs/scripting-reference.md`.
-4. **Replace a player's `ground.maxSlope` with `movement.slopes`.** A leftover
+4. **Write `members:` where a `postretro map` script selects a group's
+   contents.** `group:`, `layer:` and `link:` now select the groups and layers
+   themselves, so `remove group:booth` takes the group whole. Use
+   `members:booth` for what it holds. Several descriptors in one command now
+   select all they name, where they matched nothing before. See "Selecting"
+   in `docs/map-agent-guide.md`.
+5. **Replace a player's `ground.maxSlope` with `movement.slopes`.** A leftover
    `maxSlope` fails load. Delete it to take the default: full speed to 50°,
    standing still at 69° and slipping by 70°. To keep a hard limit, say at 45°,
    write `slopes: { climbAngle: 45, falloff: [{ degreesPast: 0, speedScale: 1 }] }`.
    See "Slopes" in `docs/scripting-reference.md`.
-5. **Move `knockback` and `spacingRadius` to `movement`.** An enemy's
+6. **Move `knockback` and `spacingRadius` to `movement`.** An enemy's
    `behavior.knockback` and `behavior.spacingRadius` go in a `movement` block
    beside `behavior`, and a player's `movement.capsule.spacingRadius` becomes
    `movement.spacingRadius`. The values stay the same. The old places fail load.
    See "An enemy's `movement` block" in `docs/scripting-reference.md`.
-6. **Take player fields out of any descriptor with `behavior`.** One with both
+7. **Take player fields out of any descriptor with `behavior`.** One with both
    `behavior` and a player's `movement` used to spawn as a player. It is now an
    enemy, and a player field such as `capsule` in its `movement` fails load.
    Drop `behavior` to keep a player.
-7. **Set `air.climbJumpCap` to 0 to keep every jump the height it was.** A jump
+8. **Set `air.climbJumpCap` to 0 to keep every jump the height it was.** A jump
    while running uphill now rises higher than one on flat ground. See "Jumping
    uphill" in `docs/scripting-reference.md`.
-8. **Check any ledge just taller than a step.** Players and enemies no longer
+9. **Check any ledge just taller than a step.** Players and enemies no longer
    step onto a ledge more than 1 cm taller than their step height, where before
    they climbed one up to about 10 cm taller. Lower the ledge, or raise the
    player's `ground.stepHeight` or the map's `nav_step_height`.
@@ -104,6 +110,45 @@ someone holding the previous version's bundle takes.
   particles, dynamic lights, fog, ghosts and animated characters. Such a run
   needs a GPU; one without the section still needs none. See "Captures" in
   `docs/agent-runs.md`.
+- An activity can declare `staggered: true`, for a knockdown, a stun or a pose
+  held until a reveal. Entering it ends the attack in progress. Until it leaves,
+  the enemy attacks nothing, keeps its target, does not turn to it and ignores a
+  script's animation switch, while hits still land. Load rejects an attack, a
+  stance or an `attackTurn` inside one, and warns when no row leads out. See
+  "Staggered activities" and "Recipe: poise and a knockdown" in
+  `docs/scripting-reference.md`.
+- `postretro map` starts a level and organizes it. `new` writes an empty map
+  for your project's TrenchBroom game, in the Valve format unless you ask for
+  Standard. `group` and `layer` make groups and layers, `put` moves objects
+  between them, and `ungroup` dissolves a group, each as TrenchBroom writes it.
+  `clone --linked` makes copies of a group that follow it, and `unlink` lets
+  one copy differ. An edit reports each light that starts or stops riding a
+  mover because of its group. New selection terms: `members:` for what a group
+  or layer holds, and `normal:` for faces on one axis. Options also read as
+  `--name=value`. See "Starting a map" and "Groups and layers" in
+  `docs/map-agent-guide.md`.
+- `postretro map apply <map> <recipe>` runs a text file of edit commands on one
+  map as one write. Each line works on what the lines above it left, and
+  `<name> = <command>` names what a line adds, for later lines to select as
+  `@<name>`. A refusal on any line writes nothing. See "Several edits as one"
+  in `docs/map-agent-guide.md`.
+- `postretro map check <map or folder>` lists what is wrong with a map before
+  it is handed on: the tool's own findings beside the compiler's refusal,
+  leaks and warnings, each with what mends it. It exits 1 on an error and 0
+  on warnings alone. The starter's `AGENTS.md` makes it an agent's last step
+  on a map; copy that line into an existing project's.
+- `postretro map`'s edit verbs check keys against your project's FGDs as well
+  as the engine's, so an entity class of your own takes its own keys without
+  `--undeclared`.
+- TrenchBroom offers the Valve map format first for a new map. Run
+  `postretro trenchbroom install` again to get it.
+- `billboard_emitter` and `prop_mesh` declare `_tags` in `postretro.fgd`, which
+  the engine already read.
+- `prl-build` warns about a closed door that stops just short of its frame.
+  When a `kinematic_mover` that fills its doorway leaves a gap of up to 10 cm
+  you can see straight through, the room behind it keeps drawing. The warning
+  names the mover and says where each gap is. See "Cells and Portals" in
+  `docs/level_design.md`.
 
 ### Changed
 
@@ -134,6 +179,26 @@ someone holding the previous version's bundle takes.
 - UI text on no filled container now draws with a shadow, in your mod's screens
   and the engine's own. To keep the old look, set `textShadow: "none"` on the
   widget, or give your theme a `default` shadow whose color has zero alpha.
+- An impact policy's effects now run in the order you wrote them, first to
+  last. This can change an existing mod: a `playAnim` written before a
+  `setHealth` that heals a killed enemy now plays on a dead one, and is dropped
+  when the enemy recovers. Move it after the heal. See "Impact policies" in
+  `docs/scripting-reference.md`.
+- A script's animation switch on a living enemy is now a short flinch that
+  always ends by itself. `playAnim` and `setAnimationState` stop the enemy and
+  its attack until the clip has played through or 600 ms have passed, whichever
+  is sooner; then it draws its own animation and carries on. Before, the enemy
+  could freeze on the clip's last frame and hold its fire until its activity
+  changed. If a script held a living enemy in a pose this way, use a staggered
+  activity on a marker status instead. See "Flinches" in
+  `docs/scripting-reference.md`.
+- An enemy whose own switch to an activity's animation failed holds its fire
+  until one succeeds, so one whose model did not load fires nothing. Its contact
+  strikes still land.
+- Large UI text, 32 screen pixels high and up, puts its letters on whole pixels,
+  so a screen of new text costs less to draw the first time. Text widths can
+  differ by up to about 3% between resolutions, and boxes sized to text follow.
+  Leave a little room where a long line must fit a fixed width.
 - Players see a loading bar only if your loading screen draws one. The engine's
   own `loadingScreen` is now the logo alone, at the size the boot splash draws
   it. The authoring engine draws its own thin progress bar over any loading
@@ -152,6 +217,11 @@ someone holding the previous version's bundle takes.
   behind a thin wall, a low wall or a closed door, out of the player's reach.
 - The first bake after moving to this version redoes some cached work, lightmaps
   among it. It is slower once.
+- Niches, vents and slits smaller than 0.1 m² show what is behind them. The
+  build used to leave such an opening out, so the player saw the background
+  colour through it, light stopped at it, and a `stream_split_volume` across
+  one failed the build. Compile a map again to pick this up. The same goes for
+  a small gap at a closed door, which now draws the room behind it.
 
 ### Fixed
 

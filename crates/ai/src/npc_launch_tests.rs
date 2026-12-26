@@ -1,7 +1,7 @@
 use glam::Vec3;
 
 use postretro_entities::components::animation::MeshAnimation;
-use postretro_entities::components::brain::{ClipClock, Interruption};
+use postretro_entities::components::brain::{ClipClock, Flinch};
 use postretro_entities::components::mesh::MeshComponent;
 
 use super::*;
@@ -133,14 +133,7 @@ fn an_uninterrupted_enemy_aims_on_its_tracked_state() {
     let mesh = animated("shoot");
     let clock = tracking("shoot", 0.4);
     assert_eq!(
-        classify(
-            Some(&mesh),
-            &clock,
-            clock.interruption,
-            false,
-            OwnDraw::None,
-            0.0
-        ),
+        classify(Some(&mesh), &clock, false, OwnDraw::None, 0.0),
         Aim::Aiming { time: 0.4 }
     );
 }
@@ -149,26 +142,18 @@ fn an_uninterrupted_enemy_aims_on_its_tracked_state() {
 fn a_mesh_without_animation_or_tracked_state_has_no_pose() {
     let clock = tracking("shoot", 0.4);
     assert_eq!(
-        classify(None, &clock, clock.interruption, false, OwnDraw::None, 0.0),
+        classify(None, &clock, false, OwnDraw::None, 0.0),
         Aim::NoPose
     );
     let stateless = MeshComponent::stateless("body".to_string());
     assert_eq!(
-        classify(
-            Some(&stateless),
-            &clock,
-            clock.interruption,
-            false,
-            OwnDraw::None,
-            0.0
-        ),
+        classify(Some(&stateless), &clock, false, OwnDraw::None, 0.0),
         Aim::NoPose
     );
     assert_eq!(
         classify(
             Some(&animated("idle")),
             &ClipClock::default(),
-            Interruption::None,
             false,
             OwnDraw::None,
             0.0
@@ -179,83 +164,91 @@ fn a_mesh_without_animation_or_tracked_state_has_no_pose() {
 }
 
 #[test]
-fn a_foreign_switch_still_drawn_is_not_aiming_until_an_own_draw_lands() {
+fn a_flinch_is_not_aiming_whatever_the_brain_draws() {
     let mesh = animated("hit_reaction");
     let mut clock = tracking("shoot", 0.4);
-    clock.interruption = Interruption::Foreign;
-    assert_eq!(
+    clock.flinch = Some(Flinch::default());
+    let mut stateless = clock.clone();
+    stateless.state = None;
+    for clock in [clock, stateless] {
+        for own_draw in [OwnDraw::None, OwnDraw::Redraws] {
+            assert_eq!(
+                classify(Some(&mesh), &clock, false, own_draw, 0.1),
+                Aim::NotAiming,
+                "{own_draw:?}, tracking {:?}",
+                clock.state
+            );
+        }
+    }
+}
+
+// The entry's draw replaces what the mesh showed: posed where that draw starts
+// the clip, not where the clock kept it.
+#[test]
+fn an_own_draw_aims_from_where_it_starts_the_clip() {
+    let mesh = animated("hit_reaction");
+    let clock = tracking("shoot", 0.4);
+    let aim = |restarts| {
         classify(
             Some(&mesh),
             &clock,
-            clock.interruption,
             false,
-            OwnDraw::None,
-            0.1
-        ),
-        Aim::NotAiming
-    );
-    // The own draw replaces the reaction onto the tracked state: posed where
-    // that draw starts the clip (pin NM-26), not where the clock kept it.
-    assert_eq!(
-        classify(
-            Some(&mesh),
-            &clock,
-            clock.interruption,
-            false,
-            OwnDraw::Aiming,
-            0.1
-        ),
-        Aim::Aiming { time: 0.1 }
-    );
+            OwnDraw::Aiming { restarts },
+            0.1,
+        )
+    };
+    assert_eq!(aim(true), Aim::Aiming { time: 0.1 });
+    assert_eq!(aim(false), Aim::Aiming { time: 0.4 });
 }
 
 #[test]
-fn an_airborne_clip_or_pending_redraw_is_not_aiming() {
+fn an_airborne_clip_or_a_redraw_is_not_aiming() {
     let mesh = animated("shoot");
     let clock = tracking("shoot", 0.4);
+    let entry = OwnDraw::Aiming { restarts: false };
     assert_eq!(
-        classify(
-            Some(&mesh),
-            &clock,
-            clock.interruption,
-            true,
-            OwnDraw::Aiming,
-            0.0
-        ),
+        classify(Some(&mesh), &clock, true, entry, 0.0),
         Aim::NotAiming,
         "the airborne clip drawn at the launch"
     );
-    let mut redraw = tracking("shoot", 0.4);
-    redraw.redraw = true;
     assert_eq!(
-        classify(
-            Some(&mesh),
-            &redraw,
-            redraw.interruption,
-            false,
-            OwnDraw::None,
-            0.0
-        ),
+        classify(Some(&mesh), &clock, false, OwnDraw::Redraws, 0.0),
         Aim::NotAiming,
-        "a pending redraw, even with the mesh on the tracked state's name (pin NM-25)"
+        "the tick of a redraw"
+    );
+    let mut owed = tracking("shoot", 0.4);
+    owed.redraw = true;
+    assert_eq!(
+        classify(Some(&mesh), &owed, false, OwnDraw::None, 0.0),
+        Aim::NotAiming,
+        "a redraw still owed, even with the mesh on the tracked state's name"
     );
 }
 
 #[test]
-fn a_failed_own_switch_has_no_pose() {
+fn a_failed_own_switch_is_not_aiming_until_one_lands() {
     let mesh = animated("idle");
     let mut clock = tracking("shoot", 0.4);
-    clock.interruption = Interruption::FailedOwnSwitch;
     assert_eq!(
-        classify(
-            Some(&mesh),
-            &clock,
-            clock.interruption,
-            false,
-            OwnDraw::None,
-            0.0
-        ),
-        Aim::NoPose
+        classify(Some(&mesh), &clock, false, OwnDraw::Fails, 0.0),
+        Aim::NotAiming,
+        "the tick it fails"
+    );
+    clock.own_switch_failed = true;
+    assert_eq!(
+        classify(Some(&mesh), &clock, false, OwnDraw::None, 0.0),
+        Aim::NotAiming,
+        "every tick after"
+    );
+    let lands = OwnDraw::Aiming { restarts: true };
+    assert_eq!(
+        classify(Some(&mesh), &clock, false, lands, 0.2),
+        Aim::Aiming { time: 0.2 }
+    );
+    assert_eq!(
+        classify(None, &clock, false, OwnDraw::None, 0.0),
+        Aim::NoPose,
+        "a mesh with no animation block never waits for one"
     );
 }
 

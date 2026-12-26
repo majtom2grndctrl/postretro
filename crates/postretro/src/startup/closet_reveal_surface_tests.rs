@@ -7,7 +7,7 @@
 // under the fire's origin, deferred follow-ups, landings).
 // See: context/lib/scripting.md §12 (Entity addressing)
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -25,9 +25,12 @@ use postretro_entities::{
     TriggerActivation, TriggerCommand, TriggerFireMode, TriggerVolumeComponent,
 };
 use postretro_foundation::Seat;
+use postretro_foundation::defense::DefenseVocabulary;
+use postretro_foundation::status::parse_statuses;
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_net::wire::{ConnectClaim, PlayerClaimId};
 use postretro_scripting_core::data_descriptors::LevelManifest;
+use postretro_scripting_core::defense_vocabulary::commit_defense_vocabulary;
 use postretro_scripting_core::primitive_adapters::StoreSchemaJson;
 use postretro_scripting_core::primitives_registry::{ContextScope, PrimitiveRegistry};
 use postretro_scripting_core::reaction_dispatch::{
@@ -36,6 +39,7 @@ use postretro_scripting_core::reaction_dispatch::{
 };
 use postretro_scripting_core::runtime::{ScriptRuntime, ScriptRuntimeConfig};
 use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
+use postretro_sim::status_commands::register_status_reactions;
 use postretro_test_log_capture::LogCapture;
 use serde_json::Value;
 
@@ -78,7 +82,8 @@ const AMMO_POOL: &str = "shells.buck";
 const PLATE_CENTER: Vec3 = Vec3::new(0.0, 0.0, 0.0);
 const ON_PLATE: Vec3 = Vec3::new(0.0, 1.0, 0.0);
 const OFF_PLATE: Vec3 = Vec3::new(30.0, 1.0, 30.0);
-/// Comfortably past the 800 ms wait at the 60 Hz tick.
+/// Comfortably past the 800 ms wait at the 60 Hz tick, and short of the
+/// champion's release 1500 ms later (`champion_surface_tests.rs`).
 const FRAMES_PAST_THE_WAIT: usize = 60;
 
 /// Wraps `setupLevel` so the raw value it returns — before Rust-side parsing —
@@ -111,6 +116,17 @@ struct Level {
 impl Level {
     fn new() -> Self {
         let ctx = ScriptCtx::new();
+        // The marker `statuses.ts` declares, which the mod manifest registers.
+        let posed = serde_json::json!([
+            { "kind": "status", "name": "posed", "damage": 0, "tickMs": 100 },
+        ]);
+        commit_defense_vocabulary(
+            &ctx,
+            DefenseVocabulary {
+                statuses: parse_statuses(Some(&posed), |_| None).expect("a valid marker"),
+                ..Default::default()
+            },
+        );
         let mut bridge = TriggerVolumeBridge::new();
         let mut seats = SeatTable::local_only();
         let (plate, door, spawner, residents, local_pawn, remote_pawn, lights) = {
@@ -475,6 +491,7 @@ impl Scripting {
         register_emitter_reaction_primitives(&mut reaction_registry);
         register_npc_state_reaction_primitives(&mut reaction_registry);
         register_grant_reactions(&mut reaction_registry);
+        register_status_reactions(&mut reaction_registry, Rc::new(Cell::new(true)));
         register_fog_reaction_primitives(&mut reaction_registry);
         register_mover_reaction_primitives(&mut reaction_registry, diagnostics.clone(), auto_close);
         register_spawner_reaction_primitives(&mut reaction_registry, spawn_context.clone());
@@ -680,7 +697,7 @@ fn closet_reveal_surface_example_rouses_placed_and_spawned_npcs_and_resupplies_e
     let level = Level::new();
     let scripting = Scripting::new(&level.ctx);
     let (manifest, _) = scripting.run("closet-reveal.ts");
-    assert_eq!(manifest.reactions.len(), 3, "every reaction parses");
+    assert_eq!(manifest.reactions.len(), 4, "every reaction parses");
     let capture = LogCapture::start();
     let table = install(&level, &scripting, manifest);
     let loud: Vec<_> = capture
@@ -760,7 +777,11 @@ fn closet_reveal_surface_example_rouses_placed_and_spawned_npcs_and_resupplies_e
     for _ in 0..FRAMES_PAST_THE_WAIT {
         assert!(frame(&level, &scripting, &mut system, &table).is_empty());
     }
-    assert_eq!(scripting.scheduler.pending_len(), 0, "the wait landed");
+    assert_eq!(
+        scripting.scheduler.pending_len(),
+        1,
+        "the wait landed, and only the champion's release is left"
+    );
 
     assert!(level.door_started(), "the door member started");
     let spawned: Vec<EntityId> = level.brains().difference(&before).copied().collect();
@@ -817,7 +838,7 @@ fn closet_reveal_twins_emit_byte_identical_wire_data() {
     assert_eq!(ts_manifest.reactions, luau_manifest.reactions);
     assert_eq!(ts_manifest.trigger_events, luau_manifest.trigger_events);
     assert_eq!(ts_manifest.crossings, luau_manifest.crossings);
-    assert_eq!(ts_manifest.reactions.len(), 3);
+    assert_eq!(ts_manifest.reactions.len(), 4);
     assert_eq!(
         ts_manifest.trigger_events.len(),
         2,

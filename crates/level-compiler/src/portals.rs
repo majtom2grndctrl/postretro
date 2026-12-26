@@ -14,16 +14,22 @@ pub use occluder_tier::{
 
 /// Tighter than BSP face classification (0.1). Portals are clipped against
 /// many ancestor planes in sequence, so a looser epsilon accumulates too much
-/// error. Matches ericw-tools' ON_EPSILON for winding operations. The shipped
-/// value; [`PortalTolerance`] carries the per-call override (the lightmap reach
-/// flood uses a tighter one).
+/// error. Matches ericw-tools' ON_EPSILON for winding operations. Both shipped
+/// portal sets clip at it; [`PortalTolerance`] carries the per-call override
+/// (the lightmap reach flood uses a tighter one).
 pub(crate) const PORTAL_EPSILON: f64 = 0.01;
 
-/// Slivers below this area are discarded to prevent degenerate geometry
-/// from accumulating numerical precision loss during repeated clipping. The
-/// shipped value; [`PortalTolerance`] carries the per-call override (the
-/// lightmap reach flood uses a tighter one).
+/// The full tree's portals drop openings below this area, so the exterior
+/// flood and the leak test never pass one. The runtime set keeps them
+/// ([`PortalTolerance::RUNTIME`]), and so does the lightmap reach flood.
 pub(crate) const MIN_PORTAL_AREA_M2: f64 = 0.1;
+
+/// Pieces below this area are clipping dust, not openings: the floor of
+/// the runtime portal set, and the least contact that joins two pockets.
+/// Far under any authored opening, and twice the area under which a
+/// Portals section refuses a polygon
+/// (`postretro_level_format::portals::portal_polygon_is_usable`).
+const PORTAL_DUST_AREA_M2: f64 = 1e-6;
 
 /// How portal generation clips windings and which slivers it drops.
 #[derive(Debug, Clone, Copy)]
@@ -35,11 +41,18 @@ pub(crate) struct PortalTolerance {
 }
 
 impl PortalTolerance {
-    /// The shipped full-tree and runtime portals: [`PORTAL_EPSILON`] and
-    /// [`MIN_PORTAL_AREA_M2`].
-    pub(crate) const SHIPPED: Self = Self {
+    /// The full tree's portals, which the exterior flood and the leak test
+    /// read: [`PORTAL_EPSILON`] and [`MIN_PORTAL_AREA_M2`].
+    pub(crate) const FULL_TREE: Self = Self {
         epsilon: PORTAL_EPSILON,
         min_area: MIN_PORTAL_AREA_M2,
+    };
+
+    /// The runtime portals and the pockets they join: the same clip, down
+    /// to clipping dust.
+    const RUNTIME: Self = Self {
+        epsilon: PORTAL_EPSILON,
+        min_area: PORTAL_DUST_AREA_M2,
     };
 }
 
@@ -54,10 +67,10 @@ pub struct Portal {
 }
 
 /// Generate portals for all adjacent empty leaf pairs in the BSP tree, under
-/// [`PortalTolerance::SHIPPED`]. See [`generate_portals_with`] for the
+/// [`PortalTolerance::FULL_TREE`]. See [`generate_portals_with`] for the
 /// parameterised variant.
 pub fn generate_portals(tree: &BspTree) -> Vec<Portal> {
-    generate_portals_with(tree, PortalTolerance::SHIPPED)
+    generate_portals_with(tree, PortalTolerance::FULL_TREE)
 }
 
 /// [`generate_portals`] under `tolerance`.

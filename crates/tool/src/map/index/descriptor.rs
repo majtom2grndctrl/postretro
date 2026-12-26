@@ -249,13 +249,33 @@ fn parse_shape(word: &str) -> Result<Address, Malformed> {
     if class != "brush" {
         return Err(malformed(word));
     }
-    let (normal, face_tie) = take_tie(word, face)?;
-    let normal = number::parse_normal(normal).ok_or_else(|| malformed(word))?;
+    let (normal, tie) = read_face(word, face)?;
     Ok(Address::Face {
         brush: Box::new(shape),
         normal,
-        tie: face_tie,
+        tie,
     })
+}
+
+/// `face`, what follows the `:` of `word`: a face's normal in canonical
+/// text, and its `~N`.
+pub(crate) fn read_face(word: &str, face: &str) -> Result<(String, Option<usize>), Malformed> {
+    let (normal, tie) = take_tie(word, face)?;
+    let normal = number::parse_normal(normal).ok_or_else(|| malformed(word))?;
+    Ok((normal, tie))
+}
+
+/// Whether an entity of some class could print `word`, though the grammar
+/// cannot read it: `<class>@x,y,z` or `<class>[…]`, with or without `~N`. A
+/// map may hold any text as a class.
+pub(crate) fn may_be_printed(word: &str) -> bool {
+    let (text, _) = split_tie(word);
+    let point = text.rsplit_once('@').map(|(_, at)| at);
+    let bounds = text
+        .strip_suffix(']')
+        .and_then(|open| open.rsplit_once('['));
+    point.is_some_and(|point| number::parse_point(point).is_some())
+        || bounds.is_some_and(|(_, inside)| number::parse_bounds(inside).is_some())
 }
 
 /// Characters a shell reads as plain in any position of a word that does

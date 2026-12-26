@@ -543,7 +543,10 @@ fn solve_two_bone(
     let hip_bend = Quat::from_axis_angle(hip_model_rot.inverse() * axis0, ac_ab_1 - ac_ab_0);
     let knee_bend = Quat::from_axis_angle(knee_model_rot.inverse() * axis0, ba_bc_1 - ba_bc_0);
 
-    let hip_out = (hip_local * (hip_bend * hip_swing)).normalize();
+    // Bend first (rightmost), then swing. `axis0` is measured on the unswung
+    // chain. The hip and knee bends together set the reach along the current
+    // ankle direction, which the swing then carries onto the target.
+    let hip_out = (hip_local * (hip_swing * hip_bend)).normalize();
     let knee_out = (knee_local * knee_bend).normalize();
     TwoBoneSolve::Solved {
         hip_local: hip_out,
@@ -860,6 +863,171 @@ mod tests {
             );
             assert!(hip_rot.is_finite() && knee_rot.is_finite());
         }
+    }
+
+    /// Solve `locals` (hip, knee, ankle at joints 1, 2, 3 under a root) for a
+    /// model-space `target`, then return the forward-composed knee and ankle
+    /// positions.
+    fn solve_rooted_leg(skeleton: &Skeleton, mut locals: Vec<LocalTrs>, target: Vec3) -> [Vec3; 2] {
+        let (hip, hip_model_rot) = joint_model_transform(skeleton, &locals, 1);
+        let (knee, knee_model_rot) = joint_model_transform(skeleton, &locals, 2);
+        let ankle = model_pos(skeleton, &locals, 3);
+        let (hip_local, knee_local) = expect_two_bone_solved(solve_two_bone(
+            hip,
+            knee,
+            ankle,
+            target,
+            hip_model_rot,
+            knee_model_rot,
+            locals[1].rotation,
+            locals[2].rotation,
+        ));
+        locals[1].rotation = hip_local;
+        locals[2].rotation = knee_local;
+        [2, 3].map(|joint| model_pos(skeleton, &locals, joint))
+    }
+
+    /// Bent leg with unequal segments under a turned root, with turned hip and
+    /// knee locals, so a delta applied in the wrong frame misses the target. The
+    /// knee must turn off the bend axis: turned about it alone, the hip and knee
+    /// frames give that axis the same coordinates and hide a frame mix-up.
+    fn rooted_leg() -> (Skeleton, Vec<LocalTrs>) {
+        let skeleton = skeleton_from_parents(&[None, Some(0), Some(1), Some(2)]);
+        let mut locals = vec![
+            local_at(Vec3::new(0.3, 2.0, -0.4)),
+            local_at(Vec3::new(0.1, 0.0, 0.0)),
+            local_at(Vec3::new(0.0, -1.1, 0.2)),
+            local_at(Vec3::new(0.0, -0.8, -0.2)),
+        ];
+        locals[0].rotation = Quat::from_rotation_y(0.7);
+        locals[1].rotation = Quat::from_rotation_z(0.25) * Quat::from_rotation_x(-0.2);
+        locals[2].rotation = Quat::from_rotation_z(0.4) * Quat::from_rotation_x(0.3);
+        (skeleton, locals)
+    }
+
+    // Regression: the hip bent about the pre-swing bend axis after swinging, so
+    // the ankle missed any target outside the leg's bend plane.
+    #[test]
+    fn two_bone_solve_lands_ankle_on_targets_off_the_bend_plane() {
+        let (skeleton, locals) = rooted_leg();
+        let [hip, knee, ankle] = [1, 2, 3].map(|joint| model_pos(&skeleton, &locals, joint));
+        let upper = (knee - hip).length();
+        let lower = (ankle - knee).length();
+        let down = (ankle - hip).normalize();
+        let side = (ankle - hip).cross(knee - hip).normalize();
+        let forward = side.cross(down);
+
+        for lateral in [-0.8, -0.3, -0.1, 0.1, 0.3, 0.8] {
+            for along in [0.05, 1.0, 1.6, 4.0] {
+                for fore in [-0.3, 0.0, 0.3] {
+                    let target = hip + down * along + side * lateral + forward * fore;
+                    let ray = target - hip;
+                    let reach = clamped_reach(upper, lower, ray.length()).unwrap();
+                    let expected = hip + ray.normalize() * reach;
+
+                    let [solved_knee, solved_ankle] =
+                        solve_rooted_leg(&skeleton, locals.clone(), target);
+
+                    assert!(
+                        solved_ankle.distance(expected) < 1e-3,
+                        "lateral {lateral}, along {along}, fore {fore}: \
+                         ankle {solved_ankle:?} is {} m from {expected:?}",
+                        solved_ankle.distance(expected),
+                    );
+                    assert!((solved_knee.distance(hip) - upper).abs() < 1e-4);
+                    assert!((solved_ankle.distance(solved_knee) - lower).abs() < 1e-4);
+                    // The minimal swing carries the bend plane with it, untwisted.
+                    let swing = Quat::from_rotation_arc(down, ray.normalize());
+                    let knee_dir = solved_knee - hip;
+                    assert!(
+                        knee_dir.dot(swing * side).abs() < 1e-3
+                            && knee_dir.dot(swing * forward) > 0.0,
+                        "lateral {lateral}, along {along}, fore {fore}: \
+                         knee {solved_knee:?} left the swung bend plane or its clip side",
+                    );
+                }
+            }
+        }
+    }
+
+    // Regression: a straight leg bent about its fallback axis after swinging, so
+    // the ankle missed any target outside the fallback plane.
+    #[test]
+    fn straight_two_bone_chain_lands_ankle_on_targets_off_the_fallback_plane() {
+        let (skeleton, mut locals) = rooted_leg();
+        locals[3].translation = locals[2].rotation.inverse() * locals[2].translation * 0.75;
+        let [hip, ankle] = [1, 3].map(|joint| model_pos(&skeleton, &locals, joint));
+        let down = (ankle - hip).normalize();
+        let side = stable_straight_chain_bend_axis(down);
+
+        for lateral in [-0.8, -0.3, 0.3, 0.8] {
+            let target = hip + down * 1.4 + side * lateral;
+
+            let [_, solved_ankle] = solve_rooted_leg(&skeleton, locals.clone(), target);
+
+            assert!(
+                solved_ankle.distance(target) < 2e-3,
+                "lateral {lateral}: ankle {solved_ankle:?} is {} m from {target:?}",
+                solved_ankle.distance(target),
+            );
+        }
+    }
+
+    #[test]
+    fn two_bone_solve_keeps_knee_in_plane_for_in_plane_targets() {
+        // Ankle on target, knee in the bend plane, and knee on its clip side
+        // together admit one knee and one ankle position.
+        let (skeleton, locals) = rooted_leg();
+        let [hip, knee, ankle] = [1, 2, 3].map(|joint| model_pos(&skeleton, &locals, joint));
+        let down = (ankle - hip).normalize();
+        let side = (ankle - hip).cross(knee - hip).normalize();
+        let forward = side.cross(down);
+
+        for along in [1.0, 1.4, 1.7] {
+            for fore in [-0.4, 0.0, 0.4] {
+                let target = hip + down * along + forward * fore;
+
+                let [solved_knee, solved_ankle] =
+                    solve_rooted_leg(&skeleton, locals.clone(), target);
+
+                let label = format!("along {along}, fore {fore}");
+                assert!(solved_ankle.distance(target) < 1e-3, "{label}: ankle");
+                assert!((solved_knee - hip).dot(side).abs() < 1e-3, "{label}: plane");
+                assert!(
+                    (solved_ankle - hip).cross(solved_knee - hip).dot(side) > 0.0,
+                    "{label}: knee flipped to the other side"
+                );
+            }
+        }
+    }
+
+    // Regression: raising a splayed leg's foot straight up leaves its bend
+    // plane, so the planted ankle missed its contact height and clip XZ.
+    #[test]
+    fn foot_ik_plants_splayed_leg_at_contact_height_without_sliding() {
+        let (skeleton, mut locals) = single_leg();
+        locals[0].rotation = Quat::from_rotation_z(0.4);
+        let clip_ankle = model_pos(&skeleton, &locals, 2);
+        let contact_height = clip_ankle.y + 0.3;
+        let stack = foot_ik_stack(vec![LegChain {
+            chain_mask: leg_mask([0, 1, 2]),
+            foot_joint: 2,
+        }]);
+        let inputs = inputs_with_feet(&[FootProbe {
+            contact_height,
+            normal: Vec3::Y,
+            hit: true,
+        }]);
+
+        apply_pose_modifier_stack(&stack, &inputs, &skeleton, &mut locals);
+
+        let expected = Vec3::new(clip_ankle.x, contact_height, clip_ankle.z);
+        let ankle = model_pos(&skeleton, &locals, 2);
+        assert!(
+            ankle.distance(expected) < 1e-3,
+            "ankle {ankle:?} is {} m from {expected:?}",
+            ankle.distance(expected),
+        );
     }
 
     #[test]

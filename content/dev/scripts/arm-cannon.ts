@@ -11,7 +11,7 @@
 // strafes around its target, throws the cannon up when a `ranged` turn is free
 // and fires a three-shot burst, then runs to a flanking slot, whose roll picks
 // the next cycle: strafe and burst again, or stop and aim. Enough damage while
-// it sights or aims staggers it. It fights alongside the rifle troopers.
+// it sights or aims breaks the pose. It fights alongside the rifle troopers.
 //
 // The mutant has no aim or shoot clip. `smash_windup` ends with the cannon held
 // out front (its barrel 26 degrees off the model's +Z front and level), and

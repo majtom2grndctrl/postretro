@@ -106,7 +106,7 @@ export const poseFixtureEnemyEntity: EntityTypeDescriptor = defineEntity({
 // binding: "guard", "chop", "thrust".
 const guard = defineStance({
   animation: "guard",
-  breakOn: { damage: 20, to: "stagger" }, // enough damage in the pose staggers it
+  breakOn: { damage: 20, to: "flinch" }, // enough damage in the pose makes it flinch
 });
 const chop = defineAttack({
   damage: 8,
@@ -148,7 +148,7 @@ export const stanceReferenceEnemyEntity: EntityTypeDescriptor = defineEntity({
         guard: { clip: "Rest", loop: false },
         chop: { clip: "Rest", loop: false, interrupt: "snap" },
         thrust: { clip: "Rest", loop: false, interrupt: "snap" },
-        stagger: { clip: "Rest", loop: false, interrupt: "snap" },
+        flinch: { clip: "Rest", loop: false, interrupt: "snap" },
       },
       defaultState: "idle",
     },
@@ -163,7 +163,7 @@ export const stanceReferenceEnemyEntity: EntityTypeDescriptor = defineEntity({
       activities: {
         idle: { animation: "idle", motion: "hold" },
         approach: { animation: "walk", motion: "chaseTarget" },
-        stagger: { animation: "stagger", motion: "hold" },
+        flinch: { animation: "flinch", motion: "hold" },
       },
       transitions: {
         "*": [
@@ -184,7 +184,7 @@ export const stanceReferenceEnemyEntity: EntityTypeDescriptor = defineEntity({
           { to: thrust }, // no `when`: always enabled
           { to: "approach", when: brain.targetDistance.gt(STRIKE_RANGE + 1) },
         ],
-        stagger: [{ to: "approach", when: brain.timeInActivityMs.ge(500) }],
+        flinch: [{ to: "approach", when: brain.timeInActivityMs.ge(500) }],
       },
     },
   },

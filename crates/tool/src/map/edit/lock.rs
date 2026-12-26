@@ -72,7 +72,7 @@ fn box_hull(bounds: &Bounds) -> Option<Hull> {
 /// A brush's solid, or the box of its face points when it has none.
 pub(crate) fn brush_shape(index: &Index<'_>, brush: usize) -> Option<Hull> {
     let view = &index.view.brushes[brush];
-    view.hull.clone().or_else(|| box_hull(&view.bounds))
+    view.hull.cloned().or_else(|| box_hull(&view.bounds))
 }
 
 /// A working-tree brush's solid, or the box of its face points when it has
@@ -114,7 +114,7 @@ impl Locks {
                     .flat_map(|&entity| view.entities[entity].brushes.clone())
                     .filter_map(|brush| {
                         let held = &view.brushes[brush];
-                        match &held.hull {
+                        match held.hull {
                             Some(hull) => Some((hull.clone(), None)),
                             None => box_hull(&held.bounds).map(|hull| {
                                 (

@@ -152,7 +152,8 @@ fn brain() -> BrainComponent {
                 "idle".to_string(),
                 BehaviorActivityDescriptor {
                     pose: None,
-                    stagger_to: None,
+                    flinch_to: None,
+                    staggered: false,
                     passes: None,
                     sound: None,
                     animation: Some("idle".to_string()),
@@ -398,7 +399,8 @@ fn enemy_behavior_graph() -> BehaviorGraphDescriptor {
                     "idle".to_string(),
                     BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("idle".to_string()),
@@ -416,7 +418,8 @@ fn enemy_behavior_graph() -> BehaviorGraphDescriptor {
                     "attack".to_string(),
                     BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("attack".to_string()),

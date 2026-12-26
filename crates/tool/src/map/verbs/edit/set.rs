@@ -1,5 +1,5 @@
 //! `set` and `unset`: entity keys, absolute or relative, checked against
-//! the engine FGD.
+//! the class definitions in force.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -7,17 +7,18 @@ use std::fmt::Write as _;
 
 use super::linked::{Counterpart, Place};
 use super::linked_keys::{Differed, in_frame, protected_keys};
-use super::{Notes, Opening, Seams, Session, entity_node, open, path_and_rest};
+use super::{Map, Notes, Opening, Session, entity_node};
+use crate::map::blocked::Blocked;
 use crate::map::document::{Document, Entity};
 use crate::map::edit::Transaction;
 use crate::map::edit::decimal::Decimal;
-use crate::map::fgd::{self, KeyType, ValueCheck};
+use crate::map::fgd::{KeyType, ValueCheck, check_value, did_you_mean};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::output::Output;
 use crate::map::select;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::found::read_words;
+use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::ObjectId;
 
 /// How an assignment changes a key, or `face set` a face field.
@@ -85,9 +86,10 @@ pub(super) fn owned(key: &str) -> Option<&'static str> {
         "classname" => Some("an entity's class is not a key the tool edits"),
         "origin" => Some("use `move` to change an origin"),
         "locked" => Some("`locked` is the author's alone; set it in TrenchBroom"),
-        _ if key.starts_with("_tb_") => {
-            Some("`_tb_*` keys are TrenchBroom's; group and layer edits are their own commands")
-        }
+        _ if key.starts_with("_tb_") => Some(
+            "`_tb_*` keys are TrenchBroom's; use `group`, `layer`, `put`, `ungroup`, \
+                 `unlink` or `clone --linked`",
+        ),
         _ => None,
     }
 }
@@ -107,20 +109,28 @@ pub(super) fn unwritable(text: &str) -> Option<&'static str> {
 
 /// `problem` with a "did you mean" clause naming `close`, if any.
 pub(super) fn suggest(problem: &mut String, close: &[String]) {
-    if let Some(suggestion) = fgd::did_you_mean(close) {
+    if let Some(suggestion) = did_you_mean(close) {
         let _ = write!(problem, "; {suggestion}?");
     }
 }
 
-fn owned_refusal(key: &str, reason: &str) -> Refusal {
+/// The refusal to change `key`, once `terms` read: bad input comes first.
+fn owned_refusal(map: &Map, args: &Args, terms: &[String], key: &str, reason: &str) -> Refusal {
+    let read = map.open().and_then(|opening| {
+        let session = Session::new(opening, args);
+        read_words(&opening.input, std::slice::from_ref(&session.index), terms).map(drop)
+    });
+    if let Err(refusal) = read {
+        return refusal;
+    }
     Refusal::failure(
         None,
         crate::map::output::Failure::Refused(format!("cannot change `{key}`: {reason}")),
     )
 }
 
-pub(in crate::map::verbs) fn set(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
-    let (path, rest) = path_and_rest(args, "set")?;
+pub(in crate::map::verbs) fn set<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+    let rest = args.positionals.clone();
     let (assignments, terms): (Vec<_>, Vec<_>) =
         rest.iter().partition(|word| assignment(word).is_some());
     let assignments: Vec<Assignment> = assignments.iter().filter_map(|w| assignment(w)).collect();
@@ -133,29 +143,30 @@ pub(in crate::map::verbs) fn set(args: &Args, seams: &Seams<'_>) -> Result<Outpu
     }
     for assignment in &assignments {
         if let Some(reason) = owned(&assignment.key) {
-            return Err(owned_refusal(&assignment.key, reason));
+            return Err(owned_refusal(map, args, &terms, &assignment.key, reason));
         }
         if let Some(reason) = unwritable(&assignment.value) {
             return Err(usage(format!("`{}`: {reason}", assignment.typed())));
         }
     }
-    let opening = open(&path)?;
+    let opening = map.open()?;
     let undeclared = args.switch("--undeclared");
     edit_entities(
-        &opening,
+        opening,
         args,
-        seams,
         &terms,
         &touched(&assignments),
         |run, entity, index, object, wanted, notes, problems| {
             let descriptor = shell_word(index.descriptor(object)).into_owned();
             let classname = entity.classname().to_string();
-            let class = fgd::engine().class(&classname);
-            if class.is_none() && classname != "worldspawn" {
+            let class_use = opening.definitions.of_entity(entity);
+            if class_use.found.is_none() && classname != "worldspawn" {
                 notes.warnings.push(format!(
-                "warning: {descriptor}: class `{classname}` is not in the engine FGD; its keys are not checked"
-            ));
+                    "warning: {descriptor}: {}; its keys are not checked",
+                    class_use.undeclared()
+                ));
             }
+            let class = class_use.found;
             let id = entity.id;
             for assignment in &assignments {
                 let key = &assignment.key;
@@ -167,9 +178,11 @@ pub(in crate::map::verbs) fn set(args: &Args, seams: &Seams<'_>) -> Result<Outpu
                     && decl.is_none()
                     && !undeclared
                 {
-                    let mut problem =
-                        format!("{descriptor}: `{classname}` declares no key `{key}`");
-                    suggest(&mut problem, &fgd::close_keys(class, key));
+                    let mut problem = format!(
+                        "{descriptor}: `{classname}` declares no key `{key}`{}",
+                        class_use.unread()
+                    );
+                    suggest(&mut problem, &class.close_keys(key));
                     problem.push_str("; pass --undeclared to write it anyway");
                     problems.push(problem);
                     return;
@@ -217,7 +230,7 @@ pub(in crate::map::verbs) fn set(args: &Args, seams: &Seams<'_>) -> Result<Outpu
                     }
                 };
                 if let Some(decl) = decl {
-                    match fgd::check_value(decl, &value) {
+                    match check_value(decl, &value) {
                         ValueCheck::Fine => {}
                         ValueCheck::Warn(message) => {
                             notes
@@ -226,7 +239,8 @@ pub(in crate::map::verbs) fn set(args: &Args, seams: &Seams<'_>) -> Result<Outpu
                         }
                         ValueCheck::Refuse(message) => {
                             problems.push(format!(
-                                "{descriptor}: `{key}` cannot be {value:?}: {message}"
+                                "{descriptor}: `{key}` cannot be {value:?}: {message}{}",
+                                class_use.unread()
                             ));
                             return;
                         }
@@ -241,8 +255,8 @@ pub(in crate::map::verbs) fn set(args: &Args, seams: &Seams<'_>) -> Result<Outpu
     )
 }
 
-pub(in crate::map::verbs) fn unset(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
-    let (path, mut terms) = path_and_rest(args, "unset")?;
+pub(in crate::map::verbs) fn unset<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+    let mut terms = args.positionals.clone();
     let Some(key) = terms.pop() else {
         return Err(usage("unset needs a selection and a key"));
     };
@@ -250,13 +264,12 @@ pub(in crate::map::verbs) fn unset(args: &Args, seams: &Seams<'_>) -> Result<Out
         return Err(usage("unset needs a selection and a key"));
     }
     if let Some(reason) = owned(&key) {
-        return Err(owned_refusal(&key, reason));
+        return Err(owned_refusal(map, args, &terms, &key, reason));
     }
-    let opening = open(&path)?;
+    let opening = map.open()?;
     edit_entities(
-        &opening,
+        opening,
         args,
-        seams,
         &terms,
         std::slice::from_ref(&key),
         |run, entity, index, object, wanted, _, problems| {
@@ -311,14 +324,13 @@ struct Class {
     protected: Vec<String>,
 }
 
-/// Select entities once as read, apply `edit` to each in file order, and
-/// finish. `edit` gets the working tree, the entity as read, the index as
-/// read and its object, the run's notes, and the problems that refuse the
-/// run; every problem across every object refuses the run together.
-fn edit_entities(
-    opening: &Opening,
+/// Select entities once as read, and apply `edit` to each in file order.
+/// `edit` gets the working tree, the entity as read, the index as read and
+/// its object, the run's notes, and the problems that refuse the run; every
+/// problem across every object refuses the run together.
+fn edit_entities<'a>(
+    opening: &'a Opening,
     args: &Args,
-    seams: &Seams<'_>,
     terms: &[String],
     keys: &[String],
     mut edit: impl FnMut(
@@ -330,7 +342,7 @@ fn edit_entities(
         &mut Notes,
         &mut Vec<String>,
     ),
-) -> Result<Output, Refusal> {
+) -> Result<Session<'a>, Refusal> {
     let mut session = Session::new(opening, args);
     let objects = session.select(terms, args.all)?;
     let document = &opening.input.maps[0].document;
@@ -413,7 +425,7 @@ fn edit_entities(
     for class in &classes {
         mirror(&mut session, document, class, keys, &objects);
     }
-    session.finish(seams)
+    Ok(session)
 }
 
 /// Carry the source's result for each unprotected key into every other
@@ -438,6 +450,7 @@ fn mirror(
     let Some(result) = session.run.entity(source.id).cloned() else {
         return;
     };
+    let class_use = session.opening.definitions.of_entity(&result);
     let source_object = session
         .object_of(class.source)
         .expect("an entity or a group");
@@ -452,17 +465,25 @@ fn mirror(
             session.lock(object);
         }
         let name = session.describe(object);
+        let at = Place {
+            instance: counterpart.instance,
+            ..class.place
+        };
         let linear = counterpart.motion.rotation;
         let carried = |properties: &[(String, String)], key: &str| {
-            in_frame(result.classname(), properties, key, linear)
+            in_frame(&class_use, properties, key, linear)
         };
         for key in &unprotected {
             let wanted = match carried(&result.properties, key) {
                 Ok(wanted) => wanted,
                 Err(reason) => {
-                    session
-                        .problems
-                        .push(format!("{name}: in `link:{link}`: {reason}"));
+                    let blocked = Blocked::UnknownFacing {
+                        object: name.clone(),
+                        link: link.clone(),
+                        reason,
+                        copy: session.links.name(at).to_string(),
+                    };
+                    session.problems.push(blocked.to_string());
                     continue;
                 }
             };

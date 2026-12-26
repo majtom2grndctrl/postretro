@@ -59,7 +59,9 @@ local BrainSdk = {}
 --- `hasAttackTurn` (boolean; an attack turn is held, for any attack, as of the
 --- previous tick), and `animationDone` (boolean; true from the tick after the
 --- selected non-looping animation's clip reaches its duration, false on a
---- looping state, true for a non-looping state whose clip did not resolve; entity-wide,
+--- looping state, true for a non-looping state whose clip did not resolve;
+--- a flinch starts the clip over, so it is false until that plays through;
+--- entity-wide,
 --- not scope-relative), and `activityRoll` (number; uniform in [0, 1), drawn
 --- when the currently-evaluated activity was entered and fixed until it is
 --- left; scope-relative like `timeInActivityMs`), and `damageInActivity`
@@ -115,9 +117,11 @@ BrainSdk.candidate = table.freeze({
   tolerance = input("@candidate.tolerance"),
 })
 
---- Read a per-entity state field as a guard input: `state("staggered")` is the
---- `@state.staggered` leaf. Unset fields read as `0`. Impact policies and
---- reactions write these; guards only read them.
+--- Read a per-entity state field as a guard input: `state("poise")` is the
+--- `@state.poise` leaf. Unset fields read as `0`. Impact policies and
+--- reactions write these; guards only read them. To send an enemy into an
+--- activity from a hit or a level script, read a marker status instead:
+--- `hasStatus(broken)`.
 function BrainSdk.state(name: string): RuntimeGuardNode
   return input("@state." .. name)
 end

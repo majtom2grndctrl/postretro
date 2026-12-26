@@ -11,7 +11,8 @@ use super::project::Projection;
 use super::raster;
 use crate::map::index::Index;
 use crate::map::query::bounds_of;
-use crate::map::select::{self, Term};
+use crate::map::select::matcher;
+use crate::map::select::term::Term;
 use crate::map::view::{Bounds, ObjectId};
 
 /// Pixels along the longer side of every image.
@@ -178,7 +179,7 @@ fn selection_bounds(index: &Index<'_>, objects: &[ObjectId], terms: &[Term]) -> 
 fn regions_named(index: &Index<'_>, term: &Term, out: &mut Vec<usize>) {
     match term {
         Term::In(text) => {
-            if let Ok(Some(region)) = select::region_named_or_described(index, text) {
+            if let Ok(Some(region)) = matcher::region_named_or_described(index, text) {
                 out.push(region);
             }
         }

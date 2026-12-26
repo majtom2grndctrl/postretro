@@ -44,6 +44,7 @@ mod save_verb_args;
 mod saves_manifest;
 mod slopes;
 mod sounds;
+mod staggered;
 mod stance_handles;
 mod text_shadows;
 mod ui_border;

@@ -1,5 +1,5 @@
 // Combat slots on a slope some enemies climb and others do not.
-// See: context/lib/entity_model.md §7c (Routes and slopes)
+// See: context/lib/entity_model.md §7c (Slopes and routes)
 
 use glam::Vec3;
 use postretro_foundation::{GroundRef, SlopeParams};

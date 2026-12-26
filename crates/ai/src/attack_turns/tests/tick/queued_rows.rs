@@ -11,6 +11,11 @@ use postretro_entities::components::brain::AttackPoolId;
 use postretro_foundation::BRAIN_DAMAGE_IN_ACTIVITY_INPUT;
 use serde_json::json;
 
+#[path = "flinch_turns.rs"]
+mod flinch_turns;
+#[path = "stagger_turns.rs"]
+mod stagger_turns;
+
 use super::refresh::install_budgets;
 use super::*;
 use crate::ai_tests::stance_pose::{announced, hit, mesh_switches};

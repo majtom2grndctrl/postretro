@@ -719,7 +719,8 @@ fn enemy(registry: &mut EntityRegistry, position: Vec3) -> EntityId {
                 "idle".to_string(),
                 postretro_foundation::BehaviorActivityDescriptor {
                     pose: None,
-                    stagger_to: None,
+                    flinch_to: None,
+                    staggered: false,
                     passes: None,
                     sound: None,
                     animation: None,

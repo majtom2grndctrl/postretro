@@ -19,7 +19,7 @@ use serde::Deserialize;
 mod strict;
 mod trenchbroom;
 
-pub(crate) use trenchbroom::{FaceDefaults, TrenchBroom};
+pub(crate) use trenchbroom::{DEFAULT_GAME, FaceDefaults, TrenchBroom};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Manifest {

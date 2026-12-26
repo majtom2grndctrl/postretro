@@ -1,5 +1,5 @@
 // The UI's font system: the engine's embedded typefaces, the families mods
-// register, and the text measuring layout runs on.
+// register, the shaping layout and drawing share, and text measuring.
 // See: context/lib/ui.md §1, §5
 
 mod faces;
@@ -9,7 +9,7 @@ mod run_cache;
 use std::path::Path;
 use std::sync::Arc;
 
-use cosmic_text::{Attrs, Buffer as TextBuffer, Family, Metrics, Shaping, fontdb};
+use cosmic_text::{Attrs, Buffer as TextBuffer, Family, Hinting, Metrics, Shaping, fontdb};
 use postretro_scripting_core::data_descriptors::FontFamilyFiles;
 use postretro_scripting_core::ui::descriptor::{FontStyle, FontWeight};
 
@@ -34,7 +34,19 @@ const UI_MONO_FONT_TTF: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Va
 pub const UI_MONO_FONT_FAMILY: &str = "JetBrains Mono";
 
 /// cosmic-text shapes against a `Metrics { font_size, line_height }`.
-pub const LINE_HEIGHT_FACTOR: f32 = 1.25;
+const LINE_HEIGHT_FACTOR: f32 = 1.25;
+
+/// Device-pixel font size from which text is snapped: its letters sit whole
+/// pixels apart. The letter atlas then stores each of them once instead of once
+/// per quarter pixel it lands on. Large letters cost the most to store and show
+/// uneven spacing the least.
+const SNAPPED_TEXT_MIN_SIZE: f32 = 32.0;
+
+/// Whether text `device_font_size` device pixels high is snapped. The only
+/// place that decides it.
+fn text_is_snapped(device_font_size: f32) -> bool {
+    device_font_size >= SNAPPED_TEXT_MIN_SIZE
+}
 
 /// What a run of text asks to be drawn in: a theme-resolved family, weight and
 /// style. Layout and drawing hand the same request to [`FontSystem::attrs`].
@@ -185,17 +197,30 @@ impl FontSystem {
     }
 }
 
-/// Measure a single text run's intrinsic size from real shaped-glyph metrics.
-pub fn measure_run(
+/// Shape `content` at its size in device pixels. Layout measures what this
+/// returns and the renderer draws it, so a box fits its letters. A line wraps
+/// where its unrounded advances outgrow the width in `bounds`; layout passes
+/// none and never wraps.
+///
+/// A word shaped before, at any size, comes from the run cache. Add nothing to
+/// the attributes that tells one text from another: they are part of its key.
+pub fn shape_text(
     font_system: &mut FontSystem,
     content: &str,
-    font_size: f32,
+    device_font_size: f32,
     face: FaceRequest<'_>,
-) -> (f32, f32) {
-    let line_height = font_size * LINE_HEIGHT_FACTOR;
-    let metrics = Metrics::new(font_size, line_height);
+    bounds: Option<[f32; 2]>,
+) -> TextBuffer {
+    let metrics = Metrics::new(device_font_size, device_font_size * LINE_HEIGHT_FACTOR);
     let mut buffer = TextBuffer::new(font_system.cosmic_mut(), metrics);
-    buffer.set_size(None, None);
+    if text_is_snapped(device_font_size) {
+        // Rounds each letter's advance to a whole pixel.
+        buffer.set_hinting(Hinting::Enabled);
+    }
+    buffer.set_size(
+        bounds.map(|[width, _]| width),
+        bounds.map(|[_, height]| height),
+    );
     buffer.set_text(
         content,
         &font_system.attrs(face, content),
@@ -203,17 +228,32 @@ pub fn measure_run(
         None,
     );
     buffer.shape_until_scroll(font_system.cosmic_mut(), false);
+    buffer
+}
+
+/// The size of one text in logical pixels, measured as it will draw: `font_size`
+/// is logical, and `scale` is the device pixels per logical pixel. A snapped
+/// text's logical width therefore depends on the scale.
+pub fn measure_run(
+    font_system: &mut FontSystem,
+    content: &str,
+    font_size: f32,
+    face: FaceRequest<'_>,
+    scale: f32,
+) -> (f32, f32) {
+    // A window with no area has no scale to draw at.
+    let scale = if scale > 0.0 { scale } else { 1.0 };
+    let buffer = shape_text(font_system, content, font_size * scale, face, None);
 
     let mut width = 0.0_f32;
-    let mut height = 0.0_f32;
+    let mut lines = 0;
     for run in buffer.layout_runs() {
-        width = width.max(run.line_w);
-        height += run.line_height;
+        // Not `line_w`: cosmic-text adds that up before it rounds the advances.
+        width = width.max(run.glyphs.iter().map(|glyph| glyph.w).sum());
+        lines += 1;
     }
-    if height == 0.0 {
-        height = line_height;
-    }
-    (width, height)
+    let line_height = font_size * LINE_HEIGHT_FACTOR;
+    (width / scale, lines.max(1) as f32 * line_height)
 }
 
 #[cfg(test)]

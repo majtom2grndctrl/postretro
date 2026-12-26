@@ -14,7 +14,9 @@ use crate::brain_programs::BrainPrograms;
 use crate::brain_scope::{BrainFacts, SelectorChoices};
 use crate::clip_clock::{self, ClipSource};
 use crate::engine_floor::SteeringIntent;
-use crate::graph_eval::{ResolvedMotion, action_for_path, resolved_motion, select_transitions};
+use crate::graph_eval::{
+    ResolvedMotion, action_for_path, offered_action, resolved_motion, select_transitions,
+};
 use crate::leap;
 use crate::nav::{self, NavGraph};
 use crate::steering::position_goal_steering;
@@ -87,6 +89,7 @@ pub(super) fn evaluate(
         } else {
             false
         };
+        clip_clock::settle_entry(brain, clip_source);
         (transitioned, None, SteeringIntent::Clear, None)
     } else {
         // On a decide tick, facts refresh and the guard set runs: with no
@@ -154,7 +157,7 @@ pub(super) fn evaluate(
             programs.scope_mut().refresh(registry, id, facts);
             let attack_cooldown_ms = programs
                 .with_entry_scope(id, |bound, scope| {
-                    action_for_path(bound, scope, brain).and_then(|action| match action {
+                    offered_action(bound, scope, brain).and_then(|action| match action {
                         ActionVerb::Attack { name, .. } => {
                             brain.attack_cooldown_remaining_ms.get(name).copied()
                         }
@@ -186,6 +189,9 @@ pub(super) fn evaluate(
                 })
                 .unwrap_or_default();
             let transitioned = pass.transitioned;
+            // An entry draws over a flinch, so the entered activity moves and
+            // acts from this tick.
+            clip_clock::settle_entry(brain, clip_source);
             // The entered path's selectors read the clip `settle` is about to
             // restart, not its predecessor's; a path back onto the tracked
             // state reads the clock's own value, which a reseat's rows did not.
@@ -247,10 +253,9 @@ pub(super) fn evaluate(
             brain, resolved, target, position, steering, nav_graph, slopes,
         );
         leap_spot_off_mesh = off_mesh;
-        // A flinch over a release or recover plants the enemy for the
-        // rest of the activity, whatever its motion: a staggered charge
-        // stops where it was hit.
-        let (resolved, steering) = if brain.clip_clock.stagger.is_some() {
+        // A flinch plants the enemy until it ends, whatever its motion: a
+        // flinching charge stops where it was hit.
+        let (resolved, steering) = if brain.clip_clock.flinch.is_some() {
             (
                 resolved.map(|motion| ResolvedMotion {
                     verb: MotionVerb::Hold,

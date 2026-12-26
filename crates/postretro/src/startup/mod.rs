@@ -21,6 +21,8 @@ pub(crate) mod camera_route_flags;
 #[cfg(test)]
 mod camera_route_gate_tests;
 #[cfg(test)]
+mod champion_surface_tests;
+#[cfg(test)]
 mod character_file_slice_tests;
 #[cfg(test)]
 mod character_spacing_surface_tests;

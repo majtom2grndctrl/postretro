@@ -35,7 +35,7 @@ pub(crate) fn record_write(root: &Path, map: &Path, before: &Document, after: &D
 /// changed entity is recorded by its keys alone, its brushes standing as
 /// their own entries; one whose keys did not change is left out, or a save
 /// that dropped the whole write would still find it and not read as a
-/// revert.
+/// revert. A group whose link alone changed is recorded by that link.
 pub(super) fn written_objects(
     before: &Index<'_>,
     after: &Index<'_>,
@@ -54,10 +54,17 @@ pub(super) fn written_objects(
                 (None, None) => return None,
             };
             let keys_only = matches!(change, Change::Changed);
+            let text = match (entry.reports.as_slice(), object) {
+                ([Report::Link { from, .. }], ObjectId::Group(group)) => ObjectText::Link {
+                    group: index.view.groups[group].id,
+                    was: from.clone(),
+                },
+                _ => object_text(index, object, keys_only)?,
+            };
             Some(WrittenObject {
                 change,
                 descriptor: index.descriptor(object).to_string(),
-                object: object_text(index, object, keys_only)?,
+                object: text,
             })
         })
         .collect()

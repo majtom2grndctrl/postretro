@@ -97,9 +97,16 @@ One beauty pipeline per style, then the highlight-free forms for the glossy floo
 | same | `fs_smooth` | 126 | 102 |
 | same | `fs_pixel_highlight_free` | 128 | 102 |
 | same | `fs_smooth_highlight_free` | 126 | 102 |
+| see-through movers: the four entries above, unchanged | `fs_pixel` … `fs_smooth_highlight_free` | 128 / 126 / 128 / 126 | 102 / 102 / 102 / 102 |
+| same, a cutout with relief | `fs_cutout_pixel` | 128 | 98 |
+| same | `fs_cutout_smooth` | 128 | 104 |
+| same | `fs_cutout_pixel_highlight_free` | 128 | 98 |
+| same | `fs_cutout_smooth_highlight_free` | 128 | 104 |
+| same, glass | `fs_glass_pixel` | 128 | 102 |
+| same | `fs_glass_smooth` | 126 | 102 |
 
-Both pixel entries sit at 128: one more VGPR halves their occupancy. An
-older mover shader composes only while the shared snippets still declare what
+Every pixel entry and every cutout one sits at 128: one more VGPR halves its
+occupancy. An older mover shader composes only while the shared snippets still declare what
 it calls. Across the single probe walk, screen the older tree instead of
 setting `POSTRETRO_REGISTER_SCREEN_MAIN`.
 

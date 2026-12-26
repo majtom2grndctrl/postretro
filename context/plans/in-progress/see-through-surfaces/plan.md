@@ -199,7 +199,7 @@ No row needs restatement.
 | 102 | CPU time to order 200 units | measure, both machines | measured on both, below | reported |
 | 103 | Class pass time, cold and warm | measure, largest fixture map | measured on Windows, below | reported |
 | 104 | Register screens and `Off` re-measure | Mac: every register screen is Metal-only | done, below: no cliff crossed, `Off` cheaper than `main` | pass |
-| 105 | Second stride: mover screen and re-measure | Mac | manual | outstanding |
+| 105 | Second stride: mover screen and re-measure | Mac | screened at `a656250b2`, 2026-12-26: ten entries, none past 128 VGPRs, seven at exactly 128; counts in `tools/metal_register_screen/README.md`. The opaque text is unedited and its counts unchanged, so there is nothing to time again; the new copies' time is AC 107's | pass |
 | 106 | Second stride: playtest and co-op | owner | manual | outstanding |
 | 107 | Second stride: GPU time, gates and doors | measure, both machines | measured on Windows, below | reported for Windows, Mac outstanding |
 

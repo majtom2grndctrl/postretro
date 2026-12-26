@@ -2,29 +2,23 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use super::{Opening, Seams, Session, entity_node, open, path_and_rest};
+use super::{Map, Opening, Session, entity_node};
 use crate::map::index::Index;
 use crate::map::merge::linked::Motion;
-use crate::map::output::Output;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::{ObjectId, Owner};
 
-pub(super) fn remove(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
-    let (path, terms) = path_and_rest(args, "remove")?;
+pub(super) fn remove<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+    let terms = args.positionals.clone();
     if terms.is_empty() {
         return Err(usage("remove needs a selection"));
     }
-    let opening = open(&path)?;
-    run(&opening, args, seams, &terms)
+    let opening = map.open()?;
+    run(opening, args, &terms)
 }
 
-fn run(
-    opening: &Opening,
-    args: &Args,
-    seams: &Seams<'_>,
-    terms: &[String],
-) -> Result<Output, Refusal> {
+fn run<'a>(opening: &'a Opening, args: &Args, terms: &[String]) -> Result<Session<'a>, Refusal> {
     let mut session = Session::new(opening, args);
     let selected = session.select(terms, args.all)?;
     let objects = outermost(&session.index, &selected);
@@ -132,7 +126,7 @@ fn run(
             }
         }
     }
-    session.finish(seams)
+    Ok(session)
 }
 
 /// The copies of `object` in the other instances of the link it sits
@@ -167,6 +161,20 @@ pub(super) fn linked_copies(
             copy.map(|copy| (copy, counterpart.motion))
         })
         .collect())
+}
+
+/// `selected` with each region as its entities, so a group takes the pieces of
+/// one that stand in it.
+pub(super) fn without_regions(index: &Index<'_>, selected: &[ObjectId]) -> Vec<ObjectId> {
+    let of = |&object: &ObjectId| match object {
+        ObjectId::Region(region) => index.meta.regions[region]
+            .entities
+            .iter()
+            .map(|&entity| ObjectId::Entity(entity))
+            .collect(),
+        _ => vec![object],
+    };
+    selected.iter().flat_map(of).collect()
 }
 
 /// The selection without objects a selected container takes with it: a

@@ -290,7 +290,7 @@ fn script_pair_switch(durations: &str, ticks: usize) -> Vec<(usize, WieldableSta
             let weapon = registry
                 .get_component::<WeaponComponent>(weapons[slot])
                 .unwrap();
-            (slot, weapon.state.clone())
+            (slot, weapon.state)
         })
         .collect()
 }

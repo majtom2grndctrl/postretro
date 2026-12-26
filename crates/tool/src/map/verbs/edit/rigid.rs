@@ -10,7 +10,8 @@ use std::collections::{HashMap, HashSet};
 
 use super::linked::Links;
 use super::linked_sync::sync_copies;
-use super::remove::{linked_copies, outermost};
+use super::remove::{linked_copies, outermost, without_regions};
+use super::session::inside_lock;
 use super::{Session, linked_facing};
 use crate::map::document::NodeId;
 use crate::map::edit::lock::{Hit, shape_of};
@@ -124,19 +125,6 @@ pub(super) fn expand(
         .iter()
         .partition(|held| goes_within(&session.index, &work, held.object));
     [inside, outside].concat()
-}
-
-/// `selected` with each region as its entities.
-fn without_regions(index: &Index<'_>, selected: &[ObjectId]) -> Vec<ObjectId> {
-    let of = |&object: &ObjectId| match object {
-        ObjectId::Region(region) => index.meta.regions[region]
-            .entities
-            .iter()
-            .map(|&entity| ObjectId::Entity(entity))
-            .collect(),
-        _ => vec![object],
-    };
-    selected.iter().flat_map(of).collect()
 }
 
 /// Whether `object` lies inside a group that is itself in `work`: a member
@@ -407,7 +395,10 @@ pub(super) fn land(session: &mut Session<'_>, parts: &Parts, sizes: &TextureSize
     let mut differing = Vec::new();
     for part in &parts.points {
         let done = linked_facing::of(session, part, &parts.chosen).and_then(|facing| {
-            session.run.carry_origin(part.id, &part.motion)?;
+            let definitions = &session.opening.definitions;
+            session
+                .run
+                .carry_origin(part.id, &part.motion, definitions)?;
             linked_facing::write(session, part.id, facing)
         });
         match done {
@@ -521,8 +512,8 @@ fn warn_of_unsized_wraps(session: &mut Session<'_>, sizes: &TextureSizes, brushe
 fn to_place(session: &mut Session<'_>, part: &Part, hits: Vec<Hit>) {
     let descriptor = part.named(session);
     let (did, would) = match part.number {
-        Some(_) => ("written", "would land"),
-        None => ("moved", "would move"),
+        Some(_) => ("written", "would land into"),
+        None => ("moved", "would move into"),
     };
     for hit in hits {
         if session.common.force_lock {
@@ -531,9 +522,7 @@ fn to_place(session: &mut Session<'_>, part: &Part, hits: Vec<Hit>) {
                 .notes
                 .push(format!("{descriptor}: {did} into {hit} (--force-lock)"));
         } else {
-            session.problems.push(format!(
-                "{descriptor} {would} into {hit}; pass --force-lock only when the author asks for it"
-            ));
+            session.problems.push(inside_lock(&descriptor, would, &hit));
         }
     }
 }

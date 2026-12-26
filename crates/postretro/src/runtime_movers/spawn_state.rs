@@ -1,15 +1,11 @@
 // Movers at their spawn state, resolved from level data alone: the components a spawn installs and the pose each stands at before its first tick.
 // See: context/lib/boot_sequence.md §3 (Level Install Order)
 
-use std::collections::{HashMap, HashSet};
-
 use glam::{Quat, Vec3};
 use postretro_entities::{
     BlockPolicy, EntityId, KinematicMoverComponent, KinematicMoverMode, Transform,
 };
-use postretro_level_loader::{
-    KinematicGeometry, LevelWorld, LoadedKinematicMover, LoadedKinematicWaypoint,
-};
+use postretro_level_loader::{KinematicGeometry, LevelWorld, LoadedKinematicMover};
 
 use super::{ENGINE_AUTO_CLOSE_MS, RuntimeMoverLoadError};
 use crate::collision::moving::{MoverPose, MoverPoseSource};
@@ -39,17 +35,11 @@ impl SpawnStateMovers {
         geometry: &KinematicGeometry,
         mod_auto_close_ms: f32,
     ) -> Result<Self, RuntimeMoverLoadError> {
-        let waypoint_indices = waypoint_index_map(&geometry.waypoints)?;
         let movers = geometry
             .movers
             .iter()
             .map(|mover| {
-                let component = component_from_loaded(
-                    mover,
-                    &geometry.waypoints,
-                    &waypoint_indices,
-                    mod_auto_close_ms,
-                )?;
+                let component = component_from_loaded(mover, mod_auto_close_ms)?;
                 let pose = mover_pose_for_current_phase(spawn_transform(mover), &component, 0.0);
                 Ok(SpawnStateMover {
                     component,
@@ -117,8 +107,6 @@ pub(super) fn ignores_auto_close(
 
 fn component_from_loaded(
     mover: &LoadedKinematicMover,
-    waypoints: &[LoadedKinematicWaypoint],
-    waypoint_indices: &HashMap<&str, usize>,
     mod_auto_close_ms: f32,
 ) -> Result<KinematicMoverComponent, RuntimeMoverLoadError> {
     let spin_axis = mover.spin_axis.normalize_or_zero();
@@ -136,22 +124,18 @@ fn component_from_loaded(
             mover.mover_id, mover.name
         )));
     }
-    let has_initial_spin = initial_spin_rate_rad_s != 0.0;
-    if has_initial_spin && spin_axis == Vec3::ZERO {
+    if initial_spin_rate_rad_s != 0.0 && spin_axis == Vec3::ZERO {
         return Err(RuntimeMoverLoadError::new(format!(
             "mover {} (`{}`) has nonzero spin_speed_deg_s but a zero spin_axis",
             mover.mover_id, mover.name
         )));
     }
-    let allow_single_waypoint = has_initial_spin;
-    let (path, waypoint_names) =
-        resolve_waypoint_chain(mover, waypoints, waypoint_indices, allow_single_waypoint)?;
     let mode = mover_mode(mover)?;
     let mut component = KinematicMoverComponent::new(
         mover.mover_id,
         postretro_entities::KinematicMoverConfig {
-            waypoints: path,
-            waypoint_names,
+            waypoints: mover.nodes.iter().map(|node| node.origin).collect(),
+            waypoint_names: mover.nodes.iter().map(|node| node.name.clone()).collect(),
             speed_mps: mover.speed_mps,
             wait_ms: mover.wait_ms,
             mode,
@@ -196,73 +180,6 @@ fn block_policy_from_loaded(
             mover.mover_id, mover.name
         ))),
     }
-}
-
-fn waypoint_index_map(
-    waypoints: &[LoadedKinematicWaypoint],
-) -> Result<HashMap<&str, usize>, RuntimeMoverLoadError> {
-    let mut indices = HashMap::with_capacity(waypoints.len());
-    for (index, waypoint) in waypoints.iter().enumerate() {
-        if indices.insert(waypoint.name.as_str(), index).is_some() {
-            return Err(RuntimeMoverLoadError::new(format!(
-                "duplicate waypoint name `{}`",
-                waypoint.name
-            )));
-        }
-    }
-    Ok(indices)
-}
-
-fn resolve_waypoint_chain(
-    mover: &LoadedKinematicMover,
-    waypoints: &[LoadedKinematicWaypoint],
-    waypoint_indices: &HashMap<&str, usize>,
-    allow_single_waypoint: bool,
-) -> Result<(Vec<Vec3>, Vec<String>), RuntimeMoverLoadError> {
-    if mover.path.is_empty() {
-        return Err(RuntimeMoverLoadError::new(format!(
-            "mover {} (`{}`) has an empty path",
-            mover.mover_id, mover.name
-        )));
-    }
-
-    let mut resolved = Vec::new();
-    let mut resolved_names = Vec::new();
-    let mut seen = HashSet::new();
-    let mut current = mover.path.as_str();
-    loop {
-        if !seen.insert(current.to_string()) {
-            return Err(RuntimeMoverLoadError::new(format!(
-                "mover {} (`{}`) waypoint chain cycles at `{current}`",
-                mover.mover_id, mover.name
-            )));
-        }
-        let Some(&index) = waypoint_indices.get(current) else {
-            return Err(RuntimeMoverLoadError::new(format!(
-                "mover {} (`{}`) references unknown waypoint `{current}`",
-                mover.mover_id, mover.name
-            )));
-        };
-        let waypoint = &waypoints[index];
-        resolved.push(waypoint.origin);
-        resolved_names.push(waypoint.name.clone());
-        if waypoint.next.is_empty() {
-            break;
-        }
-        current = waypoint.next.as_str();
-    }
-
-    if resolved.len() < 2 && !allow_single_waypoint {
-        return Err(RuntimeMoverLoadError::new(format!(
-            "mover {} (`{}`) path `{}` resolves to {} waypoint(s); at least 2 required",
-            mover.mover_id,
-            mover.name,
-            mover.path,
-            resolved.len()
-        )));
-    }
-
-    Ok((resolved, resolved_names))
 }
 
 fn mover_mode(mover: &LoadedKinematicMover) -> Result<KinematicMoverMode, RuntimeMoverLoadError> {

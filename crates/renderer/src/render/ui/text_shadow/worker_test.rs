@@ -4,9 +4,6 @@
 // test lets both threads run free, and asserts nothing of who drew what.
 // See: context/lib/ui.md §5
 
-use std::path::Path;
-
-use postretro_scripting_core::data_descriptors::FontFamilyFiles;
 use postretro_test_log_capture::LogCapture;
 use postretro_ui::text::{FaceRequest, build_embedded_font_system};
 use postretro_ui::tree::UiDrawData;
@@ -15,7 +12,8 @@ use postretro_ui::{UiText, UiTextShadow};
 use super::worker::RasterWorker;
 use crate::render::gpu_test_harness::gpu_or_skip;
 use crate::render::ui::text_test_fixtures::{
-    Item, Rig, SHADOW, WHITE, assert_close, darkest, layer, over, pinned_atlas_rig, shadowed, text,
+    Item, Rig, SHADOW, WHITE, assert_close, darkest, layer, over, pinned_atlas_rig,
+    register_titles, shadowed, text,
 };
 
 fn worker(rig: &mut Rig) -> &mut RasterWorker {
@@ -198,15 +196,6 @@ fn only_more_than_a_few_new_letters_wake_the_worker() {
     assert_eq!(tally(&mut rig), (1, 0, 0), "settled");
 }
 
-fn register_titles(rig: &mut Rig, file: &str) {
-    let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev/fonts/chakra-petch");
-    let files = FontFamilyFiles::single(file);
-    assert!(
-        rig.font_system
-            .register_mod_family(&fonts, "Titles", &files)
-    );
-}
-
 #[test]
 fn letters_after_a_font_reload_cast_the_new_face() {
     let Some(ctx) = gpu_or_skip("letters_after_a_font_reload_cast_the_new_face") else {
@@ -228,16 +217,16 @@ fn letters_after_a_font_reload_cast_the_new_face() {
     let mut rig = Rig::new(ctx);
     use_worker(&mut rig, true);
     worker(&mut rig).finish_every_batch();
-    register_titles(&mut rig, "ChakraPetch-Regular.ttf");
+    register_titles(&mut rig.font_system, "ChakraPetch-Regular.ttf");
     let before = rig.frame(&title);
-    register_titles(&mut rig, "ChakraPetch-Bold.ttf");
+    register_titles(&mut rig.font_system, "ChakraPetch-Bold.ttf");
     let after = rig.frame(&title);
     // R, E, A, C, T, O, 1, 2 and the space.
     assert_eq!(tally(&mut rig), (2, 0, 9));
 
     let mut fresh = Rig::new(gpu_or_skip("fresh pass").expect("the adapter opened above"));
     use_worker(&mut fresh, false);
-    register_titles(&mut fresh, "ChakraPetch-Bold.ttf");
+    register_titles(&mut fresh.font_system, "ChakraPetch-Bold.ttf");
     let reference = fresh.frame(&title);
     // Tiles sit elsewhere in the fresh atlas, so filtering may round apart.
     assert_close(&after.pixels, &reference.pixels, 1, "the new face");
@@ -339,7 +328,7 @@ fn a_failed_span_that_fits_again_returns_with_its_shadow() {
             ),
             layer(vec![Item::Text(UiText {
                 shadow: Some(SHADOW),
-                ..text("ABCDEF", [4.0, 4.0], 60.0)
+                ..text("ABCDEF", [4.0, 4.0], 64.0)
             })]),
         ]
     };

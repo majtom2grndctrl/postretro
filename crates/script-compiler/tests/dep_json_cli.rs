@@ -262,6 +262,7 @@ fn write_light_table(path: &std::path::Path) {
             animated_slot: None,
             animation: None,
         },
+        map_group: None,
     }]);
     fs::write(path, serde_json::to_vec(&table).unwrap()).expect("write light table");
 }

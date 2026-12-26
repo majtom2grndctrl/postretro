@@ -1688,6 +1688,7 @@ pub(crate) mod tests {
         reaction_changed.reactions.push(ScopedReaction {
             reaction: postretro_entities::NamedReaction {
                 name: "fixture-reaction".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "playSound".to_string(),
                     target: None,

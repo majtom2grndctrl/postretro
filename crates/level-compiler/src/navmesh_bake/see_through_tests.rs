@@ -41,15 +41,8 @@ fn bake_with(
     params: &NavParams,
 ) -> NavMeshSection {
     let hulls: Vec<&BrushVolume> = see_through.iter().collect();
-    bake_navmesh_with_movers(
-        &geo_from_triangles(triangles),
-        params,
-        &[],
-        &[],
-        &[],
-        &hulls,
-    )
-    .expect("the fixture bakes")
+    bake_navmesh_with_movers(&geo_from_triangles(triangles), params, &[], &[], &hulls)
+        .expect("the fixture bakes")
 }
 
 fn route(section: &NavMeshSection, from: [f32; 3], to: [f32; 3]) -> Option<Vec<Vec3>> {
@@ -539,7 +532,7 @@ fn the_stage_key_follows_the_hulls_and_ignores_an_empty_list() {
     let params = no_erode_params();
     let key = |brushes: &[BrushVolume], see_through: &[bool]| {
         let hulls = see_through_hulls(brushes, see_through);
-        stage_key(&GEOMETRY, &params, &[], &[], &[], &hulls).as_filename()
+        stage_key(&GEOMETRY, &params, &[], &[], &hulls).as_filename()
     };
     let pane = hull([1.75, 0.0, 0.0], [2.0, 3.0, 4.0]);
     let mut retextured = pane.clone();
@@ -555,14 +548,14 @@ fn the_stage_key_follows_the_hulls_and_ignores_an_empty_list() {
     assert_ne!(key(&[moved], &[true]), base);
     assert_ne!(key(&[tilted], &[true]), base, "same bounds, other planes");
 
-    // The key of a map with no mover and no waypoint, as it was laid out
-    // before the bake read see-through brushes.
+    // The key of a map with no mover, as the bake lays it out without
+    // see-through brushes.
     let mut buf = Vec::new();
     buf.extend_from_slice(b"geometry");
     buf.extend_from_slice(&GEOMETRY);
     buf.extend_from_slice(&postcard::to_allocvec(&params).expect("nav params serialize"));
-    buf.extend_from_slice(&[0; 16]);
-    let before = CacheKey::new("navmesh", 7, blake3::hash(&buf).as_bytes()).as_filename();
+    buf.extend_from_slice(&[0; 8]);
+    let before = CacheKey::new("navmesh", 8, blake3::hash(&buf).as_bytes()).as_filename();
     assert_eq!(key(&[], &[]), before);
     assert_eq!(key(&[pane], &[false]), before);
     assert_ne!(base, before, "a map with a pane misses its older entry");

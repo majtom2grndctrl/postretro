@@ -2,7 +2,7 @@
 
 > **Status:** draft — epic *shape*, not yet per-spec detail. **New epic (Epic 22)** per owner decision — not an E17 continuation — delivering the non-visibility-bearing kinematic-cluster capability roadmap E17-F had parked. Source-grounded findings in `research.md`.
 > **Layout:** this folder is the epic hub (index + `research.md`). The child specs get their own sibling `E22--*` folders, drafted **detail-on-open** in dependency order (the E10/E15/E19 pattern) — not written up front, because each reshapes what the next assumes.
-> **Related:** `context/plans/ready/E26--map-cli-authoring/index.md` (map-editing CLI and `.prefab.map` prefabs; instance identity builds on this epic) · `context/lib/build_pipeline.md` §Source-format neutrality, §Compiler pipeline, §PRL section IDs · `context/lib/entity_model.md` · `context/lib/rendering_pipeline.md` §4/§7.4 · `context/plans/roadmap.md` Epic 17 (kinematic substrate this builds on) + Epic 22 stub, "Chunk Primitive" / "Sector Graph" (Future/Infra) · working branch `claude/grouped-brushes-prl-build`.
+> **Related:** `context/plans/in-progress/E26--map-cli-authoring/index.md` (map-editing CLI and `.prefab.map` prefabs; instance identity builds on this epic) · `context/lib/build_pipeline.md` §Source-format neutrality, §Compiler pipeline, §PRL section IDs · `context/lib/entity_model.md` · `context/lib/rendering_pipeline.md` §4/§7.4 · `context/plans/roadmap.md` Epic 17 (kinematic substrate this builds on) + Epic 22 stub, "Chunk Primitive" / "Sector Graph" (Future/Infra) · working branch `claude/grouped-brushes-prl-build`.
 > **Names not locked** (scope still settling): "assembly" and the child-spec folder names are working proposals; the epic number (22) and placement are decided.
 
 ## Goal
@@ -83,7 +83,7 @@ The exact wire representation is a per-spec **Wire format** decision, deliberate
 | `E22--assembly-carried-members` | Foundation: canonical assembly + a mover-carried dynamic light | adapter + canonical + kinematic runtime | E17-F non-visibility slice | medium |
 | `E22--group-recognition` | Adapter recognition of `func_group` / linked-group; provenance & diagnostics | `format/` adapter + canonical | no | low–medium |
 | `E22--kinematic-instancing` | Shared-template dedupe + instanced draw path | compiler + renderer | forces Chunk-Primitive decision | high |
-| `E22--group-scoped-names` | Copies that work alone: names looked up by group, scoped tags, `getMapGroups` | adapter + canonical + wire + scripting + map tool | no | medium |
+| `E22--group-scoped-names` | Copies that work alone: names looked up by group, scoped tags, `getMapGroups` | adapter + canonical + wire + scripting | no | medium |
 | `E22--runtime-addressable-assemblies` | Commands on a whole assembly | runtime + scripting (E14/E18) | no | medium |
 
 ## Child-spec briefs

@@ -161,7 +161,9 @@ fn a_member_copied_again_with_its_instance_past_the_limit_refuses() {
     let text = rooms(&[block], &[], &[mirror()], &[hall])
         .replace(id, &format!("{id}\"_tb_group\" \"9\"\n"));
     let (_root, bench) = in_mod(&text, &["wall"]);
-    let args = ["group:*", "--all", "--by", "1024,200000,0", "--count"];
+    // `room` and `lamps`, and not the default layer: the first instance's
+    // brush and the second instance whole.
+    let args = ["members:*m*", "--all", "--by", "1024,200000,0", "--count"];
     clone_tests::refuses(
         &bench,
         &[&args[..], &["2"]].concat(),
@@ -187,7 +189,7 @@ fn a_member_already_past_the_limit_copies_with_its_instance() {
     )
     .replace(id, &format!("{id}\"_tb_group\" \"9\"\n"));
     let (_root, bench) = in_mod(&text, &["wall"]);
-    ok(&bench.run("clone", &["group:*", "--all", "--by", "64,128,0"]));
+    ok(&bench.run("clone", &["members:*m*", "--all", "--by", "64,128,0"]));
 }
 
 /// A fault every copy shares is said once.

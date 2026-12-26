@@ -1227,6 +1227,7 @@ mod tests {
         let mut data = DataRegistry::new();
         data.reactions.push(NamedReaction {
             name: "waveProgress".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Progress(ProgressDescriptor {
                 tag: WAVE.to_string(),
                 // Install-time members: the two placed NPCs only (the

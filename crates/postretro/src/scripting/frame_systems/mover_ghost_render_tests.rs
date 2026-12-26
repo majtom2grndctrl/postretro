@@ -64,7 +64,6 @@ fn two_copy_world() -> LevelWorld {
     .unwrap();
     world.kinematic_geometry = KinematicGeometry {
         movers: vec![crate::runtime_movers::tests::mover(1)],
-        waypoints: Vec::new(),
     };
     world
 }

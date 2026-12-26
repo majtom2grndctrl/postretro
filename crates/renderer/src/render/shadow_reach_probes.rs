@@ -6,9 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use glam::{Mat4, Vec3};
-use postretro_level_loader::{
-    FalloffModel, KinematicGeometry, LightType, LoadedKinematicMover, MapLight, ShadowType,
-};
+use postretro_level_loader::{FalloffModel, KinematicGeometry, LightType, MapLight, ShadowType};
 use postretro_render_cpu::shadow_reach::{ShadowReachIndex, ShadowReachScratch};
 use postretro_render_data::cone_frustum::cone_frustum_planes;
 use postretro_render_data::geometry::BvhTree;
@@ -412,22 +410,6 @@ fn world_bounds(bvh: &BvhTree) -> (Vec3, Vec3) {
     )
 }
 
-/// A mover's waypoint chain from its `path`, in travel order.
-fn waypoint_chain(map: &ProbeMap, mover: &LoadedKinematicMover) -> Vec<Vec3> {
-    let mut chain = Vec::new();
-    let mut seen = Vec::new();
-    let mut current = mover.path.as_str();
-    while !current.is_empty() && !seen.contains(&current) {
-        seen.push(current);
-        let Some(waypoint) = map.kinematic.waypoints.iter().find(|w| w.name == current) else {
-            break;
-        };
-        chain.push(waypoint.origin);
-        current = waypoint.next.as_str();
-    }
-    chain
-}
-
 /// The point at fraction `t` of the polyline's length.
 fn along(chain: &[Vec3], t: f32) -> Vec3 {
     let total: f32 = chain.windows(2).map(|w| w[0].distance(w[1])).sum();
@@ -439,7 +421,7 @@ fn along(chain: &[Vec3], t: f32) -> Vec3 {
         }
         remaining -= length;
     }
-    *chain.last().expect("chain has at least two waypoints")
+    *chain.last().expect("chain has at least two nodes")
 }
 
 /// Every light a mover carries, posed at `LIFT_HEIGHTS` points spanning its
@@ -457,13 +439,12 @@ fn probe_carried_lights(probe: &mut ReachProbe<'_>, tally: &mut Tally) -> bool {
             if light.light_type == LightType::Directional {
                 continue;
             }
-            let chain = waypoint_chain(map, mover);
+            let chain: Vec<Vec3> = mover.nodes.iter().map(|node| node.origin).collect();
             if chain.len() < 2 {
                 println!(
-                    "   carried light {} on `{}`: path `{}` resolves to {} waypoint(s); not swept",
+                    "   carried light {} on `{}`: path has {} node(s); not swept",
                     member.alpha_light_index,
                     mover.name,
-                    mover.path,
                     chain.len()
                 );
                 continue;
@@ -490,7 +471,7 @@ fn probe_carried_lights(probe: &mut ReachProbe<'_>, tally: &mut Tally) -> bool {
             }
             let travel = chain[chain.len() - 1] - chain[0];
             println!(
-                "   {}carried {:?} light {} on `{}` (mover origin {:?}, waypoints {:?}, travel {:.2} m, local offset {:?}, range {:.2} m):",
+                "   {}carried {:?} light {} on `{}` (mover origin {:?}, path nodes {:?}, travel {:.2} m, local offset {:?}, range {:.2} m):",
                 if is_lift {
                     "LIFT LIGHT (entity 825) "
                 } else {

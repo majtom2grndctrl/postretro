@@ -59,11 +59,10 @@ pub(crate) fn brush_faces<'d>(index: &Index<'d>, brush: usize) -> Vec<(DVec3, f6
     held.faces
         .clone()
         .map(|face| {
-            let face = &view.faces[face];
-            let (normal, distance) = face
-                .plane
+            let (normal, distance) = view
+                .plane(face)
                 .map_or((DVec3::ZERO, 0.0), |plane| (plane.normal, plane.distance));
-            (normal, distance, &lines[face.line].surface)
+            (normal, distance, &lines[view.faces[face].line].surface)
         })
         .collect()
 }

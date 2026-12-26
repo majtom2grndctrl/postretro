@@ -49,6 +49,7 @@ mod tests {
         ] {
             data.reactions.push(NamedReaction {
                 name: name.into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: primitive.into(),
                     kind: Some(GroupKind::Player),

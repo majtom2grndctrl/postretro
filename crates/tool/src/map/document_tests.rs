@@ -39,10 +39,7 @@ fn a_trenchbroom_map_parses_into_entities_keys_and_brushes() {
         .as_ref()
         .expect("TrenchBroom numbers each brush");
     assert_eq!(label.number, 1);
-    assert_eq!(
-        (label.before.as_str(), label.after.as_str()),
-        ("// brush ", "\n")
-    );
+    assert_eq!((&*label.before, &*label.after), ("// brush ", "\n"));
 }
 
 #[test]
@@ -90,7 +87,6 @@ fn crlf_indentation_blank_lines_and_comments_stay_with_their_nodes() {
     assert!(block.ends_with("\t}\r\n"));
     assert_eq!(document.entities[0].lead, "// made by hand\r\n\r\n");
     assert_eq!(document.newline, "\r\n");
-    assert_eq!(document.source(), text);
     assert_eq!(document.print(), text);
 }
 
@@ -114,7 +110,7 @@ fn a_label_written_with_leading_zeros_prints_back_as_read() {
     assert_eq!(entity.label.as_ref().map(|label| label.number), Some(0));
     let label = entity.brushes[0].label.as_ref().expect("a brush number");
     assert_eq!(label.number, 7);
-    assert_eq!(label.before, "// brush 00");
+    assert_eq!(&*label.before, "// brush 00");
     assert_eq!(document.print(), text);
 }
 

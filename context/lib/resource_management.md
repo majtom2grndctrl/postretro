@@ -36,15 +36,17 @@ PRL stores a deduplicated texture name list (`TextureNames` section) plus a para
 
 ### 1.3 Sprite Animations
 
-Animated sprites use sequentially-named frames within a collection directory:
+Animated sprites use sequentially-named frames within a collection directory. Each frame's name starts with the directory's own:
 
 ```
-textures/explosions/fireball_00.png
-textures/explosions/fireball_01.png
-textures/explosions/fireball_02.png
+textures/fireball/fireball_00.png
+textures/fireball/fireball_01.png
+textures/fireball/fireball_02.png
 ```
 
 Frame ordering derives from the numeric suffix. Playback rate is defined by the entity or particle system consuming the animation, not by the texture data.
+
+**Collections for effects (decided, not yet built).** An effect names a collection by its path under a texture root, at any depth: `gore/blood_drop`. Letter case is ignored. A mod's collection replaces the engine's of the same name whole; the two never mix. The build bakes every collection in the mod and engine roots, because no map names them. Names are checked when a mod loads and after a script reload, so a wrong one warns before anything throws it.
 
 ---
 
@@ -64,7 +66,7 @@ Texture name prefix determines material type. The engine derives a material enum
 
 Texture names may be **collection-qualified** (`collection/stem`, or root-inclusive `textures/collection/stem`) because TrenchBroom identifies materials by their path relative to the textures root. The collection path is not part of the material identity: material prefix derivation lives in `postretro-render-data` (`crates/render-data/src/material.rs`). It first strips any leading path (taking the substring after the last `/`), then splits the stem on its first `_`. So `50-free-textures/concrete_pavement_036` derives `concrete`.
 
-The engine provides the mechanism: prefix lookup, material enum, and per-material behavior hooks (footstep sounds, impact effects, decals). Which prefixes exist and what they map to is a game content concern — the prefix table grows as content requires it. The engine does not aim for a complete material table; it aims to make adding new materials trivial.
+The engine provides the mechanism: prefix lookup, material enum, and per-material behavior hooks (footstep sounds, ricochet). Which prefixes exist and what they map to is a game content concern — the prefix table grows as content requires it. The engine does not aim for a complete material table; it aims to make adding new materials trivial.
 
 Example prefixes (illustrative, not exhaustive):
 
@@ -84,12 +86,14 @@ The material enum and prefix derivation are implemented. Behavior hooks are plan
 | **Shininess** | Implemented (Epic 5) — specular exponent on enum variant. Fallback for texels without a `_p` smoothness map (§4.7). |
 | **Surface Depth** | Implemented — per-prefix depth (each direction), terrace count, march step cap, and fade distance for the signed texel-space parallax march. `glass` resolves to flat by intent, not by omission. See §4.6. |
 | **Footstep sounds** | Planned. |
-| **Bullet impact particles** | Planned. |
+| **Bullet impact particles** | Decided, not yet built. A declared surface picks them, not the prefix (below). |
 | **Ricochet behavior** | Planned. |
-| **Decal selection** | Planned. |
+| **Decal selection** | Planned. Joins the declared surface. |
 | **Environment-mapped reflections** | Fluid surfaces, and glossy static world faces through their own overlay pass (§5, §5.4); a level built with `--no-glossy-reflections` reflects water only. The forward pass has no free sampled-texture binding for probes and never reads one. |
 
-Each behavior is a property of the material enum variant. Which prefixes carry which flags is a content concern — the engine provides the mechanism.
+Each behavior the prefix drives is a property of the material enum variant. Which prefixes carry which flags is a content concern — the engine provides the mechanism.
+
+**Declared surfaces (decided, not yet built).** A mod declares a surface once, naming the textures it covers and its response to a hit. A texture belongs to the surface whose entry starts its name, collection path dropped and letter case ignored. The longest entry wins, and a mod's beats the engine's at equal length. Every response to a hit joins the surface; the prefix keeps shading. The two differ because a prefix ends at the first `_` and cannot tell variants of one material apart. A level install reports every texture with its surface, and those no surface claims.
 
 Mappers use the naming convention; no special tooling or workflow required on the authoring side.
 

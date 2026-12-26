@@ -25,7 +25,7 @@ use crate::map::style;
 pub(crate) use motion::ExactMotion;
 pub(crate) use ops::{Side, hull, on_grid};
 pub(crate) use solid::{Solid, Unsound};
-pub(crate) use write::{Dialect, as_printed, faces, faces_with, new_surface};
+pub(crate) use write::{as_printed, faces, faces_with, new_surface};
 
 /// An exact number.
 pub(crate) type Q = BigRational;

@@ -356,6 +356,7 @@ fn group_primitive(
 ) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: primitive.to_string(),
             target: None,
@@ -375,6 +376,7 @@ fn raw_tag_primitive(
 ) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: primitive.to_string(),
             target: None,
@@ -405,6 +407,7 @@ fn note_step(id: EntityId, label: &str) -> SequenceStep {
 fn sequence(name: &str, steps: Vec<SequenceStep>) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(steps),
     }
 }
@@ -1005,6 +1008,7 @@ fn npc_equipment_named_and_wait_steps_capture_live_subjects_in_issue_order() {
         ),
         NamedReaction {
             name: "later".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![
                 wait_step(true),
                 group_step(
@@ -1110,6 +1114,7 @@ fn npc_equipment_group_and_raw_tag_steps_are_host_only() {
         ),
         NamedReaction {
             name: "later".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![
                 wait_step(true),
                 group_step(

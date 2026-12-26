@@ -1357,6 +1357,7 @@ fn a_player_event_sees_a_remote_hit_flushed_after_the_sim_on_the_same_tick() {
         let mut data = script_ctx.data_registry.borrow_mut();
         data.set_level_reactions(vec![NamedReaction {
             name: "hurt".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "playSound".to_string(),
                 target: None,

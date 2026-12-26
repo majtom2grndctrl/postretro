@@ -5,18 +5,16 @@
 
 use std::fmt::Write as _;
 
-use crate::map::edit::new_face::{NewFaces, Source};
+use crate::map::edit::new_face::{Resolved, Source};
 use crate::map::edit::uv::from_f32;
 use crate::map::style;
 use crate::map::verbs::json::{Fields, Json};
 
 /// Each texture the run's new faces took, by name as the run spelled it,
 /// with its alignment and sources, as `--json` reports them.
-pub(super) fn json(new_faces: &NewFaces) -> Json {
+pub(super) fn json(used: &[(String, Resolved)]) -> Json {
     Json::Array(
-        new_faces
-            .used()
-            .iter()
+        used.iter()
             .map(|(texture, resolved)| {
                 let attributes = &resolved.attributes;
                 Fields::new()
@@ -44,14 +42,13 @@ pub(super) fn json(new_faces: &NewFaces) -> Json {
 
 /// The same as text, one line per texture; empty when the run made no new
 /// face.
-pub(super) fn text(new_faces: &NewFaces) -> String {
-    let used = new_faces.used();
+pub(super) fn text(used: &[(String, Resolved)]) -> String {
     let mut out = String::new();
     if used.is_empty() {
         return out;
     }
     out.push_str("new faces:\n");
-    for (texture, resolved) in used.iter() {
+    for (texture, resolved) in used {
         let attributes = &resolved.attributes;
         let pair =
             |values: &[f32; 2]| format!("{} {}", number_text(values[0]), number_text(values[1]));

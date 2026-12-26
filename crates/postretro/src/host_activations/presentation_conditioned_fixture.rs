@@ -146,11 +146,13 @@ fn trigger(name: &str, x: f32, fire: &str) -> TriggerVolumeRecord {
         enabled_on_spawn: true,
         on_fire: fire.into(),
         on_exit: String::new(),
+        target_scope: Default::default(),
     }
 }
 fn primitive(name: &str, verb: &str, tag: Option<&str>, args: Value) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: verb.into(),
             tag: tag.map(str::to_owned),
@@ -164,6 +166,7 @@ fn primitive(name: &str, verb: &str, tag: Option<&str>, args: Value) -> NamedRea
 fn sequence(name: &str, id: EntityId, verb: &str, args: Value) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
             id: SequenceTarget::Entity(id),
             primitive: verb.into(),
@@ -421,6 +424,7 @@ fn installed_with_reactions(
             content_root: &content,
             active_level_tags: &[],
             nav_graph: None,
+            light_bridge: &app.presentation.light_bridge,
             fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
             emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
             trigger_volume_bridge: &mut session.trigger_volume_bridge,

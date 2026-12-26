@@ -1065,3 +1065,72 @@ fn json_goldens_per_verb() {
         assert_golden(name, &output.stdout);
     }
 }
+
+#[test]
+fn read_verbs_take_several_descriptors_and_name_the_one_that_finds_nothing() {
+    let maps = Maps::new();
+    let file = maps.write("a.map", &three_lights());
+    let (red, green, bare) = ("light@0,0,0", "light@8,0,0", "light@16,0,0");
+    let shown = json(&run(&["show", &file, red, green, "--json"]));
+    assert_eq!(shown["objects"].as_array().map(Vec::len), Some(2));
+    // Each value keeps its object's name, though no --all was typed.
+    let got = run(&["get", &file, green, red, "_color"]);
+    assert_eq!(got.code, 0, "{got:?}");
+    assert_eq!(got.stdout, format!("{red}: 255 0 0\n{green}: 0 255 0\n"));
+    let got = run(&["get", &file, red, bare, "_color"]);
+    assert_eq!(got.code, 1, "{got:?}");
+    assert!(got.stderr.contains(bare), "{got:?}");
+    // `measure` takes one object a side, however they are named.
+    assert_eq!(run(&["measure", &file, red, green]).code, 1);
+
+    let typo = "light@8,0,1";
+    let image = format!("{}/a.svg", maps.root());
+    for args in [
+        &["show", &file, red, typo][..],
+        &["render", &file, red, typo, "--plan", "0", "-o", &image],
+    ] {
+        let refused = run(args);
+        assert_eq!(refused.code, 1, "{refused:?}");
+        let says = format!("nothing matches `{typo}`");
+        assert!(refused.stderr.contains(&says), "{refused:?}");
+    }
+    // `find` and `textures` refuse nothing, and say why they are empty.
+    let found = json(&run(&["find", &file, red, typo, "--json"]));
+    assert_eq!(found["objects"], serde_json::json!([]));
+    let said = found["suggestions"][0].as_str().expect("a suggestion");
+    assert!(said.contains(&format!("`{typo}`")), "{said}");
+    let textures = run(&["textures", &file, "brush[0,0,0..64,64,64]", typo]);
+    assert_eq!(textures.stdout, "");
+    assert!(textures.stderr.contains(typo), "{textures:?}");
+}
+
+#[test]
+fn descriptors_over_a_directory_each_look_in_every_map() {
+    let maps = Maps::new();
+    let lit = |at: &str, name: &str| {
+        let keys = [
+            ("classname", "func_group"),
+            ("_tb_type", "_tb_group"),
+            ("_tb_name", name),
+            ("_tb_id", "1"),
+        ];
+        map(&[
+            worldspawn(&[]),
+            light(1, at, &[("_tb_group", "1")]),
+            entity(2, &keys, &[]),
+        ])
+    };
+    maps.write("a.map", &lit("0 0 0", "lamp"));
+    maps.write("b.map", &lit("8 0 0", "shelf"));
+    let root = maps.root();
+    // Each map lacks one of the two; neither is mistyped.
+    let shown = run(&["show", &root, "light@0,0,0", "light@8,0,0", "--json"]);
+    assert_eq!(shown.code, 0, "{shown:?}");
+    assert_eq!(json(&shown)["objects"].as_array().map(Vec::len), Some(2));
+    // A descriptor each map prints names two objects.
+    assert_eq!(run(&["show", &root, "group#1"]).code, 1);
+    // The way out is said though one map has no such group at all.
+    let refused = run(&["show", &root, "group:lamp", "class:light"]);
+    assert_eq!(refused.code, 1);
+    assert!(refused.stderr.contains("members:lamp"), "{refused:?}");
+}

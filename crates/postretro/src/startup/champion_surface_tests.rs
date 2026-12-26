@@ -102,6 +102,7 @@ impl Level {
             );
             let handles = WorldInstallHandles {
                 npc_volumes: Default::default(),
+                light_bridge: &app.presentation.light_bridge,
                 world: &world,
                 script_ctx: &ctx,
                 command_diagnostics: session.scripting.command_diagnostics.clone(),

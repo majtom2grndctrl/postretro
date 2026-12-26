@@ -6,9 +6,9 @@ use std::{cmp::Ordering, collections::HashMap};
 use glam::{Quat, Vec3};
 use postretro_entities::{
     EntityId, EntityRegistry, Transform, TriggerActivation, TriggerCommand, TriggerFireMode,
-    TriggerVolumeComponent,
+    TriggerTargetScope, TriggerVolumeComponent,
 };
-use postretro_level_format::trigger_volumes::TriggerVolumeRecord;
+use postretro_level_format::trigger_volumes::{TargetScope, TriggerVolumeRecord};
 
 pub struct TriggerVolumeBridge {
     aabbs: HashMap<EntityId, (Vec3, Vec3)>,
@@ -36,6 +36,12 @@ impl TriggerVolumeBridge {
     }
     pub fn aabb(&self, id: EntityId) -> Option<(Vec3, Vec3)> {
         self.aabbs.get(&id).copied()
+    }
+    /// The entity of the record at a position in the level's trigger table.
+    pub fn entity_for_map_index(&self, map_index: usize) -> Option<EntityId> {
+        self.authored_order
+            .iter()
+            .find_map(|(&entity, &order)| (order == map_index).then_some(entity))
     }
     pub fn authored_order(&self, id: EntityId) -> Option<usize> {
         self.authored_order.get(&id).copied()
@@ -95,19 +101,21 @@ impl TriggerVolumeBridge {
                 1 => TriggerFireMode::Multiple,
                 _ => unreachable!("format validates fire mode"),
             };
-            let _ = registry.set_component(
-                id,
-                TriggerVolumeComponent::new(
-                    activation,
-                    record.target_tag.clone(),
-                    record.on_fire.clone(),
-                    record.on_exit.clone(),
-                    command,
-                    fire_mode,
-                    record.rearm_ms,
-                    record.enabled_on_spawn,
-                ),
+            let mut component = TriggerVolumeComponent::new(
+                activation,
+                record.target_tag.clone(),
+                record.on_fire.clone(),
+                record.on_exit.clone(),
+                command,
+                fire_mode,
+                record.rearm_ms,
+                record.enabled_on_spawn,
             );
+            component.target_scope = match record.target_scope {
+                TargetScope::Map => TriggerTargetScope::Map,
+                TargetScope::Group => TriggerTargetScope::Group,
+            };
+            let _ = registry.set_component(id, component);
             self.aabbs.insert(id, (min, max));
             self.authored_order.insert(id, authored_order);
             #[cfg(any(test, feature = "dev-tools", feature = "test-support"))]
@@ -151,6 +159,7 @@ mod tests {
             enabled_on_spawn: true,
             on_fire: "open_lift".into(),
             on_exit: "close_lift".into(),
+            target_scope: Default::default(),
         };
         let mut registry = EntityRegistry::new();
         let mut bridge = TriggerVolumeBridge::new();

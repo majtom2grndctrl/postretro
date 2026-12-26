@@ -4,6 +4,7 @@
 
 use std::ffi::OsString;
 use std::path::Path;
+use std::rc::Rc;
 
 use glam::DVec3;
 
@@ -12,6 +13,7 @@ use super::linked::Links;
 use super::rigid::{Work, once_each};
 use super::tests::{Bench, Fixed, json};
 use crate::map::editor::Detection;
+use crate::map::fgd::Definitions;
 use crate::map::index::Index;
 use crate::map::merge::linked::Motion;
 use crate::map::output::Output;
@@ -101,7 +103,7 @@ fn diff(old: &Path, new: &Path) -> serde_json::Value {
     json(&output)
 }
 
-pub(super) fn write_png(path: &Path, width: u32, height: u32) {
+pub(in crate::map::verbs) fn write_png(path: &Path, width: u32, height: u32) {
     std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
     let file = std::fs::File::create(path).expect("a png");
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
@@ -355,7 +357,9 @@ fn move_once_each_drops_a_brush_whose_entity_moves() {
     ]);
     let document = parse(&text);
     let index = Index::build(&document);
-    let links = Links::of(&index.view);
+    let links = Links::of(&index.view, &Rc::new(Definitions::of(None)), |_| {
+        String::new()
+    });
     let view = &index.view;
     let doors: Vec<usize> = (0..view.entities.len())
         .filter(|&entity| view.entity(entity).classname() == "kinematic_mover")
@@ -395,7 +399,7 @@ fn move_once_each_drops_a_brush_whose_entity_moves() {
     );
 }
 
-/// O1: `group:outer` selects the inner group and the light inside it; the
+/// O1: `members:outer` selects the inner group and the light inside it; the
 /// group's move takes the light, which moves once.
 #[test]
 fn move_group_with_its_member_selected_moves_the_member_once() {
@@ -416,7 +420,7 @@ fn move_group_with_its_member_selected_moves_the_member_once() {
         light(4, "64 0 64", &[("_tb_group", "1")]),
     ]);
     let bench = Bench::new(&before);
-    let output = bench.run("move", &["--all", "group:outer", "0,0,16", "--json"]);
+    let output = bench.run("move", &["--all", "members:outer", "0,0,16", "--json"]);
     ok(&output);
     let after = bench.text();
     assert!(after.contains("\"origin\" \"0 0 80\""), "{after}");

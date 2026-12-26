@@ -129,6 +129,10 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         Some("classname_dispatch"),
         |handles, state| entities::dispatch_classnames(handles, state),
     ),
+    // Before the level script runs, which asks the groups for their members.
+    world("map_groups", None, |handles, state| {
+        entities::install_groups(handles, state);
+    }),
     world("data_script", None, |handles, _| {
         data_script::run_level_data_script(handles);
     }),

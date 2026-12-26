@@ -5,7 +5,8 @@
 
 use super::*;
 use crate::collision::moving::MoverCollider;
-use crate::collision::test_movers::{DoorPoses, door_slab};
+use crate::collision::test_movers::{DoorPoses, door_slab, surfaced_door_slab};
+use crate::collision::test_surfaces::{TextureSurface, blind_glass, fence, glass};
 use crate::decide::DECIDE_INTERVAL_TICKS;
 use glam::Quat;
 
@@ -28,7 +29,17 @@ fn tick_with(
     descriptors: &[EntityTypeDescriptor],
     poses: &DoorPoses,
 ) -> Vec<Cow<'static, str>> {
-    let (movers, world) = door_world();
+    tick_with_movers(registry, runtime, descriptors, &door_world().0, poses)
+}
+
+fn tick_with_movers(
+    registry: &mut EntityRegistry,
+    runtime: &mut AiRuntime,
+    descriptors: &[EntityTypeDescriptor],
+    movers: &[MoverCollider],
+    poses: &DoorPoses,
+) -> Vec<Cow<'static, str>> {
+    let world = CollisionWorld::new();
     run_ai_tick_with_navigation_and_impact(
         registry,
         runtime,
@@ -36,7 +47,7 @@ fn tick_with(
         AiTickInputs {
             mover_nav: crate::nav::MoverNav {
                 gate: crate::nav::NavGate::OPEN,
-                movers: &movers,
+                movers,
                 poses,
             },
             nav_graph: None,
@@ -70,6 +81,39 @@ fn npc_behind_a_closed_door_never_fills_its_meter_and_acquires_through_the_gap()
     assert_eq!(watch.target(), None, "a first sighting gains nothing");
     let checks = watch.checks_until_target(&door(5.0, true));
     assert_eq!(checks, FILL_CHECKS, "acquires at its fill through the gap");
+}
+
+#[test]
+fn npc_sees_through_a_shut_gate_only_where_its_surface_passes_sight() {
+    for (surface, sees) in [
+        (fence(), true),
+        (glass(), true),
+        (blind_glass(), false),
+        (TextureSurface::Opaque, false),
+    ] {
+        // Shut, and part-way through its travel.
+        for lift in [0.0, 1.5] {
+            let mut poses = door(0.5, false);
+            poses.0.get_mut(&DOOR).unwrap().position.y += lift;
+            let movers = [surfaced_door_slab(DOOR, 0.05, 6.0, 2.0, surface)];
+            let graph = standing_attack_graph();
+            let mut registry = EntityRegistry::new();
+            let mut runtime = AiRuntime::deciding_every_tick();
+            spawn_player(&mut registry, Vec3::new(1.0, 0.0, 0.0));
+            let enemy = spawn_enemy(
+                &mut registry,
+                Vec3::ZERO,
+                authored_brain(&graph, "strike"),
+                50.0,
+            );
+            set_enemy_yaw(&mut registry, enemy, std::f32::consts::FRAC_PI_2);
+            let acquired = (0..=perception::LOS_GRACE_TICKS).any(|_| {
+                tick_with_movers(&mut registry, &mut runtime, &[], &movers, &poses);
+                enemy_acquired_target(&registry, enemy).is_some()
+            });
+            assert_eq!(acquired, sees, "{surface:?}, lifted {lift}");
+        }
+    }
 }
 
 #[test]

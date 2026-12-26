@@ -150,12 +150,12 @@ fn eye_sees_aim(eye: Vec3, aim: Vec3, world: Option<&CombinedCollisionWorld<'_>>
     world.is_none_or(|world| line_of_sight_combined(eye, aim, world, StopRule::Sight))
 }
 
-/// Whether shots pass along an eye line that sees. No cast where the level's
-/// surfaces cannot tell the two apart. A missing collision world is clear.
+/// Whether shots pass along an eye line that sees. No cast where no surface of
+/// the level or its movers tells the two apart. A missing collision world is
+/// clear.
 fn eye_line_passes_shots(eye: Vec3, aim: Vec3, world: Option<&CombinedCollisionWorld<'_>>) -> bool {
     world.is_none_or(|world| {
-        !world.static_world.shots_and_sight_differ()
-            || line_of_sight_combined(eye, aim, world, StopRule::Shots)
+        !world.shots_and_sight_differ() || line_of_sight_combined(eye, aim, world, StopRule::Shots)
     })
 }
 
@@ -184,7 +184,8 @@ pub(super) fn raw_target_perception(
 /// headless and no-world ticks from before LOS existed.
 ///
 /// The shot line costs one more cast, and only on a tick the eye sees the
-/// target, on a level where some surface stops shots or sight alone.
+/// target, on a level where some surface, a mover's included, stops shots or
+/// sight alone.
 pub(super) fn perceive_target(
     registry: &EntityRegistry,
     grace: &mut LosGrace,
@@ -458,22 +459,16 @@ mod tests {
     // pass, so the shot line reads clear exactly when it was not cast.
     #[test]
     fn shot_line_is_cast_only_where_shots_and_sight_differ() {
+        use crate::collision::test_movers::{DoorPoses, surfaced_door_slab};
         use crate::collision::test_surfaces::{SurfacedLevel, fence, glass};
+        use glam::Quat;
         use postretro_level_format::surface_class::TextureSurface;
 
         let mut registry = EntityRegistry::new();
         let enemy = registry.spawn(Default::default());
         let target = registry.spawn(Default::default());
-        for (aside, shot_line_clear) in [
-            (TextureSurface::Opaque, true),
-            (fence(), true),
-            (glass(), false),
-        ] {
-            let world = SurfacedLevel::default()
-                .with_pane(Vec3::X, 3.0, 0.1, TextureSurface::Opaque)
-                .with_pane(Vec3::NEG_X, 3.0, 0.1, aside)
-                .build();
-            let perception = perceive_target(
+        let reads_clear = |world: &CombinedCollisionWorld<'_>| {
+            perceive_target(
                 &registry,
                 &mut LosGrace::default(),
                 TargetPerceptionQuery {
@@ -485,10 +480,7 @@ mod tests {
                         life: 0,
                     },
                     nav_graph: None,
-                    collision_world: Some(&CombinedCollisionWorld::static_only(
-                        &world,
-                        MovingBody::Nobody,
-                    )),
+                    collision_world: Some(world),
                     fresh: Some(RawTargetPerception {
                         target,
                         visible: true,
@@ -498,8 +490,38 @@ mod tests {
                     span: 1,
                 },
             )
-            .expect("the handed-over verdict describes the target");
-            assert_eq!(perception.shot_line_clear, shot_line_clear, "{aside:?}");
+            .expect("the handed-over verdict describes the target")
+            .shot_line_clear
+        };
+        let walled =
+            || SurfacedLevel::default().with_pane(Vec3::X, 3.0, 0.1, TextureSurface::Opaque);
+        let level = walled().build();
+        let poses = DoorPoses::default().place(1, Vec3::new(-3.0, -2.0, 0.0), Quat::IDENTITY);
+        for (aside, shot_line_clear) in [
+            (TextureSurface::Opaque, true),
+            (fence(), true),
+            (glass(), false),
+        ] {
+            let paned = walled().with_pane(Vec3::NEG_X, 3.0, 0.1, aside).build();
+            assert_eq!(
+                reads_clear(&CombinedCollisionWorld::static_only(
+                    &paned,
+                    MovingBody::Nobody
+                )),
+                shot_line_clear,
+                "a static pane of {aside:?}"
+            );
+            let doors = [surfaced_door_slab(1, 0.1, 4.0, 2.0, aside)];
+            assert_eq!(
+                reads_clear(&CombinedCollisionWorld::new(
+                    &level,
+                    &doors,
+                    &poses,
+                    MovingBody::Nobody
+                )),
+                shot_line_clear,
+                "a door of {aside:?}"
+            );
         }
     }
 }

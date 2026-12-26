@@ -13,6 +13,7 @@ use postretro_entities::{
 use postretro_level_format::environment_volumes::{
     EnvironmentBrush, EnvironmentPlane, EnvironmentVolumeRecord, EnvironmentVolumesSection,
 };
+use postretro_level_format::surface_class::SurfaceClassSection;
 use postretro_level_loader::{KinematicGeometry, LevelWorld, LoadedKinematicMover, PortalData};
 use postretro_renderer::ShSampleRegion;
 use postretro_visibility::VisibleCells;
@@ -86,7 +87,7 @@ pub(crate) fn build_loaded_mover_colliders(world: &LevelWorld) -> Vec<MoverColli
         .kinematic_geometry
         .movers
         .iter()
-        .filter_map(build_mover_collider)
+        .filter_map(|mover| build_mover_collider(mover, &world.surface_classes))
         .collect()
 }
 
@@ -95,7 +96,7 @@ pub(crate) fn build_loaded_mover_colliders(world: &LevelWorld) -> Vec<MoverColli
 /// opaque; keeping the byte recipe engine-side preserves that boundary. Map
 /// groups and a trigger's target scope stay out: only the host fires commands.
 pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWorld) -> [u8; 32] {
-    const FINGERPRINT_EPOCH: u32 = 6;
+    const FINGERPRINT_EPOCH: u32 = 7;
 
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"postretro-kinematic-static");
@@ -131,6 +132,15 @@ pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWo
         hash_len(&mut hasher, mover.indices.len());
         for index in &mover.indices {
             hash_u32(&mut hasher, *index);
+        }
+        // As for a static triangle, below.
+        let shots_pass = crate::collision::mover_shots_pass_by_triangle(
+            &mover.indices,
+            &mover.face_meta,
+            |texture| world.surface_classes.texture(texture as usize),
+        );
+        for passes in shots_pass {
+            hasher.update(&[u8::from(passes)]);
         }
     }
 
@@ -642,7 +652,12 @@ fn kinematic_mover_load_summary(
     )
 }
 
-fn build_mover_collider(mover: &LoadedKinematicMover) -> Option<MoverCollider> {
+/// `mover`'s collider, each face stopping shots and sight as `surfaces` says of
+/// the texture it wears.
+fn build_mover_collider(
+    mover: &LoadedKinematicMover,
+    surfaces: &SurfaceClassSection,
+) -> Option<MoverCollider> {
     let vertices: Vec<Vec3> = mover
         .vertices
         .iter()
@@ -656,7 +671,9 @@ fn build_mover_collider(mover: &LoadedKinematicMover) -> Option<MoverCollider> {
         .map(|chunk| [chunk[0], chunk[1], chunk[2]])
         .collect();
     match MoverCollider::from_local_triangles(mover.mover_id, &vertices, &triangles) {
-        Ok(collider) => Some(collider),
+        Ok(collider) => Some(collider.with_face_surfaces(&mover.face_meta, |texture| {
+            surfaces.texture(texture as usize)
+        })),
         Err(err) => {
             log::warn!(
                 "[Loader] kinematic mover {} (`{}`): collision mesh rejected, mover has no collider: {err}",
@@ -1066,6 +1083,65 @@ pub(crate) mod tests {
             base,
             digest([0, 1], [shot_through_glass, TextureSurface::Opaque]),
             "only the class differs, both passing shots"
+        );
+        assert_eq!(
+            digest([0, 1], [glass, TextureSurface::Opaque]),
+            digest([0, 1], [TextureSurface::Opaque; 2]),
+            "only the class differs, both stopping shots"
+        );
+    }
+
+    #[test]
+    fn level_content_digest_follows_each_mover_triangles_shot_rule_and_nothing_else_it_wears() {
+        use postretro_level_format::kinematic_geometry::KinematicFaceMeta;
+        use postretro_level_format::surface_class::{SeeThroughRules, SurfaceRule, TextureSurface};
+
+        // Two one-triangle brushes on one mover, wearing `worn` of a class
+        // table of `surfaces` that nothing static wears.
+        let digest = |worn: [u32; 2], surfaces: [TextureSurface; 2]| {
+            let mut gate = mover(0);
+            gate.vertices
+                .extend([[5.0, 0.0, 0.0], [6.0, 0.0, 0.0], [5.0, 1.0, 0.0]].map(vertex));
+            gate.indices.extend([3, 4, 5]);
+            gate.face_meta = [0, 1]
+                .map(|brush| KinematicFaceMeta {
+                    leaf_index: 0,
+                    texture_index: worn[brush],
+                    source_brush: brush as u32,
+                })
+                .to_vec();
+            let geometry = KinematicGeometry { movers: vec![gate] };
+            let mut world = single_cell_world(geometry.clone());
+            world.surface_classes.textures = surfaces.to_vec();
+            level_content_digest(&geometry, &world)
+        };
+        let fence = TextureSurface::Cutout(SeeThroughRules::CUTOUT_DEFAULT);
+        let glass = TextureSurface::Translucent(SeeThroughRules::TRANSLUCENT_DEFAULT);
+        let base = digest([0, 1], [fence, TextureSurface::Opaque]);
+
+        let stopping_fence = TextureSurface::Cutout(SeeThroughRules {
+            shots: SurfaceRule::Stop,
+            ..SeeThroughRules::CUTOUT_DEFAULT
+        });
+        assert_ne!(
+            base,
+            digest([0, 1], [stopping_fence, TextureSurface::Opaque]),
+            "one texture's shot rule differs"
+        );
+        assert_ne!(
+            base,
+            digest([1, 0], [fence, TextureSurface::Opaque]),
+            "one class table, but the mover's other brush wears the cutout"
+        );
+
+        let blind_fence = TextureSurface::Cutout(SeeThroughRules {
+            sight: SurfaceRule::Stop,
+            ..SeeThroughRules::CUTOUT_DEFAULT
+        });
+        assert_eq!(
+            base,
+            digest([0, 1], [blind_fence, TextureSurface::Opaque]),
+            "only sight differs"
         );
         assert_eq!(
             digest([0, 1], [glass, TextureSurface::Opaque]),
@@ -1728,11 +1804,107 @@ pub(crate) mod tests {
         let colliders: Vec<_> = geometry
             .movers
             .iter()
-            .filter_map(build_mover_collider)
+            .filter_map(|mover| build_mover_collider(mover, &SurfaceClassSection::default()))
             .collect();
 
         assert_eq!(colliders.len(), 1);
         assert_eq!(colliders[0].mover_id(), 7);
+    }
+
+    #[test]
+    fn a_loaded_mover_stops_shots_and_sight_as_the_class_table_says_of_each_face() {
+        use crate::collision::moving::CombinedCollisionWorld;
+        use crate::collision::shot_queries::{cast_sphere_exact_combined, line_of_sight_combined};
+        use crate::collision::{CollisionWorld, MovingBody, StopRule};
+        use postretro_level_format::kinematic_geometry::KinematicFaceMeta;
+        use postretro_level_format::surface_class::{SurfaceClass, TextureSurface};
+
+        // A fence, a glass pane and a steel plate side by side along x, each
+        // its own brush and two triangles.
+        let mut panel = mover(0);
+        panel.origin = Vec3::ZERO;
+        panel.vertices.clear();
+        panel.indices.clear();
+        for plate in 0..3u32 {
+            let (x0, x1) = (plate as f32, plate as f32 + 1.0);
+            let corners = [
+                [x0, 0.0, 0.0],
+                [x1, 0.0, 0.0],
+                [x1, 1.0, 0.0],
+                [x0, 1.0, 0.0],
+            ];
+            panel.vertices.extend(corners.map(vertex));
+            let base = plate * 4;
+            panel
+                .indices
+                .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+            panel.face_meta.push(KinematicFaceMeta {
+                leaf_index: 0,
+                texture_index: plate,
+                source_brush: plate,
+            });
+        }
+        let mut world = single_cell_world(KinematicGeometry {
+            movers: vec![panel],
+        });
+        world.surface_classes.textures = [
+            SurfaceClass::Cutout,
+            SurfaceClass::Translucent,
+            SurfaceClass::Opaque,
+        ]
+        .map(TextureSurface::with_default_rules)
+        .to_vec();
+
+        let colliders = build_loaded_mover_colliders(&world);
+        let brush_stops = [0, 2, 4].map(|triangle| colliders[0].brush_stops_shots(triangle));
+        assert_eq!(brush_stops, [false, true, true]);
+
+        let static_world = CollisionWorld::new();
+        // Where it spawns, and part-way through its travel.
+        for travelled in [0.0, 0.3] {
+            let poses = PosesAt(Vec3::new(0.0, travelled, 0.0));
+            let gated =
+                CombinedCollisionWorld::new(&static_world, &colliders, &poses, MovingBody::Nobody);
+            let passes = [0.5, 1.5, 2.5].map(|x| {
+                let eye = Vec3::new(x, 0.5, -2.0);
+                let shot = |radius| {
+                    cast_sphere_exact_combined(&gated, eye, radius, Vec3::Z, 4.0, StopRule::Shots)
+                        .is_none()
+                };
+                let sight =
+                    line_of_sight_combined(eye, eye + Vec3::Z * 4.0, &gated, StopRule::Sight);
+                (shot(0.0), shot(0.1), sight)
+            });
+            assert_eq!(
+                passes,
+                [
+                    (true, true, true),
+                    (false, false, true),
+                    (false, false, false)
+                ],
+                "travelled {travelled}"
+            );
+        }
+    }
+
+    /// Every mover standing at one place.
+    struct PosesAt(Vec3);
+
+    impl crate::collision::moving::MoverPoseSource for PosesAt {
+        fn pose(&self, _mover_id: u32) -> Option<crate::collision::moving::MoverPose> {
+            Some(crate::collision::moving::MoverPose {
+                transform: Transform {
+                    position: self.0,
+                    ..Transform::default()
+                },
+                linear_velocity: Vec3::ZERO,
+                tick_delta: Vec3::ZERO,
+                angular_velocity: Vec3::ZERO,
+                tick_rotation_delta: Quat::IDENTITY,
+                carry_yaw: false,
+                tick_dt: 1.0 / 60.0,
+            })
+        }
     }
 
     #[test]

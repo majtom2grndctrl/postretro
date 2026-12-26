@@ -138,6 +138,11 @@ const CARVED_EYE: [f32; 3] = [200.0, 60.0, 64.0];
 /// Points on two of the panel's tiles, one in each column. Both tiles are sharp
 /// ones, whose highlights are too small to whiten them here.
 const PANEL_TILES: [[f32; 3]; 2] = [[52.0, 504.0, 76.0], [84.0, 504.0, 50.0]];
+/// The movers beside them, seen as squarely: `glass_mover`, 64 units east of the
+/// panel and wearing its tiles, and `carved_door`, which fills its view.
+const GLASS_MOVER_EYE: [f32; 3] = [128.0, 444.0, 64.0];
+const CARVED_DOOR_EYE: [f32; 3] = [336.0, 60.0, 72.0];
+const GLASS_MOVER_TILES: [[f32; 3]; 2] = [[116.0, 504.0, 76.0], [148.0, 504.0, 50.0]];
 
 /// Whether a pixel shows a glass tile, sRGB (140, 180, 190): greener than its
 /// red by a sixth, as neither the room's greys nor the clear colour is.
@@ -164,4 +169,24 @@ fn dev_map_opaque_glass_with_a_height_map_captures_alike_at_surface_depth_on_and
     dump("carved-on", &on);
     dump("carved-off", &off);
     assert!(on != off, "the carved wall marches at On alone");
+}
+
+// The same tiles on a mover, which shades through its own pipelines. The carved
+// door is the control: a mover with relief does march.
+#[test]
+#[ignore = "requires a GPU adapter and SPECULAR_TEXEL_PRL (specular-texel-sharpness compiled under content/dev/maps); run under POSTRETRO_SH_STREAMING=sync-proof"]
+fn dev_map_mover_in_opaque_glass_captures_alike_at_surface_depth_on_and_off() {
+    let ([on, off], view_proj) = on_and_off(map("SPECULAR_TEXEL_PRL"), GLASS_MOVER_EYE, 90.0);
+    dump("glass-mover-on", &on);
+    dump("glass-mover-off", &off);
+    for tile in GLASS_MOVER_TILES {
+        let shown = on.as_chunks::<4>().0[pixel_of(view_proj, tile)];
+        assert!(pale_cyan(&shown), "the mover's tile at {tile:?}: {shown:?}");
+    }
+    assert!(on == off, "a mover in opaque glass marches");
+
+    let ([on, off], _) = on_and_off(map("SPECULAR_TEXEL_PRL"), CARVED_DOOR_EYE, 270.0);
+    dump("carved-door-on", &on);
+    dump("carved-door-off", &off);
+    assert!(on != off, "the carved door marches at On alone");
 }

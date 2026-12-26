@@ -13,6 +13,8 @@ mod frame_history_tests;
 #[cfg(test)]
 mod frame_light_tests;
 #[cfg(test)]
+mod frame_mover_tests;
+#[cfg(test)]
 mod frame_port_tests;
 #[cfg(test)]
 mod frame_test_fixtures;

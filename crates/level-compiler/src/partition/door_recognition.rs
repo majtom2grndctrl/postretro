@@ -50,7 +50,8 @@ const SHALLOW_FACE_MIN_DEPTH_M: f64 = 0.1;
 /// that holds the doorway: a room the door does not reach keeps its cells.
 #[derive(Debug, Clone)]
 pub struct DoorSplitter {
-    /// Index of the mover in `MapData::kinematic_movers`.
+    /// Index of the mover in `MapData::kinematic_movers`, whose order the
+    /// recognised list keeps.
     pub mover_index: usize,
     /// The closed brushes' planes parallel to the broad face. They split
     /// first, closing the doorway between the door's two faces.
@@ -102,7 +103,9 @@ impl DoorSplitter {
 /// A lift car docked in a room touches only the floor and is no door.
 /// Movers are never part of `space` or `static_brushes`, so a door is never
 /// a blocking surface for its wall's classification. A static brush
-/// `see_through` flags frames no door: it seals nothing.
+/// `see_through` flags frames no door: it seals nothing. Nor does a mover's
+/// see-through brush, which `movers` leaves out: a mover is judged, and cuts,
+/// by its opaque brushes alone.
 pub fn recognize_doors(
     movers: &[MapKinematicMover],
     static_brushes: &[BrushVolume],

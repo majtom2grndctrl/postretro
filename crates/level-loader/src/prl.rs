@@ -549,7 +549,7 @@ pub struct LoadedKinematicMover {
     pub start_on_spawn: bool,
     pub vertices: Vec<PrlVertex>,
     pub indices: Vec<u32>,
-    pub face_meta: Vec<postretro_level_format::geometry::FaceMeta>,
+    pub face_meta: Vec<postretro_level_format::kinematic_geometry::KinematicFaceMeta>,
     pub spin_axis: Vec3,
     pub spin_speed_deg_s: f32,
     pub spin_accel_deg_s2: f32,
@@ -6640,9 +6640,8 @@ mod tests {
 
     fn sample_kinematic_section()
     -> postretro_level_format::kinematic_geometry::KinematicGeometrySection {
-        use postretro_level_format::geometry::FaceMeta as PrlFaceMeta;
         use postretro_level_format::kinematic_geometry::{
-            KinematicGeometrySection, KinematicMoverRecord, KinematicPathNode,
+            KinematicFaceMeta, KinematicGeometrySection, KinematicMoverRecord, KinematicPathNode,
         };
 
         KinematicGeometrySection {
@@ -6667,9 +6666,10 @@ mod tests {
                 start_on_spawn: true,
                 vertices: vec![sample_vertex(0.0), sample_vertex(1.0), sample_vertex(2.0)],
                 indices: vec![0, 1, 2],
-                face_meta: vec![PrlFaceMeta {
+                face_meta: vec![KinematicFaceMeta {
                     leaf_index: 0,
                     texture_index: 0,
+                    source_brush: 0,
                 }],
                 spin_axis: [0.0; 3],
                 spin_speed_deg_s: 0.0,
@@ -6809,6 +6809,43 @@ mod tests {
         assert_eq!(mover.vertices.len(), 3);
         assert_eq!(mover.indices, vec![0, 1, 2]);
         std::fs::remove_file(&tmp).ok();
+    }
+
+    #[test]
+    fn load_prl_refuses_an_older_kinematic_geometry_and_names_a_recompile() {
+        let mut blob = kinematic_section_blob(sample_kinematic_section());
+        blob.data[..2].copy_from_slice(&8u16.to_le_bytes());
+        let mut sections = minimal_sections_with_kinematic(None);
+        sections.push(blob);
+        let tmp = write_prl_fixture(sections, "postretro_test_kinematic_older.prl");
+        let err = load_prl(tmp.to_str().unwrap()).unwrap_err().to_string();
+        assert!(err.contains("KinematicGeometry"), "{err}");
+        assert!(err.contains("unsupported version 8"), "{err}");
+        assert!(err.contains("recompile"), "{err}");
+        std::fs::remove_file(&tmp).ok();
+    }
+
+    #[test]
+    fn load_prl_refuses_a_mover_whose_source_brushes_skip_one_and_names_a_recompile() {
+        let mut section = sample_kinematic_section();
+        let faces = &mut section.movers[0].face_meta;
+        let mut skipping = faces[0];
+        skipping.source_brush = 2;
+        faces.push(skipping);
+        let tmp = write_prl_fixture(
+            minimal_sections_with_kinematic(Some(section)),
+            "postretro_test_kinematic_brush_gap.prl",
+        );
+        let err = load_prl(tmp.to_str().unwrap()).unwrap_err().to_string();
+        std::fs::remove_file(&tmp).ok();
+        for part in [
+            "KinematicGeometry",
+            "mover 0",
+            "source_brush 2",
+            "recompile",
+        ] {
+            assert!(err.contains(part), "`{part}` is missing: {err}");
+        }
     }
 
     #[test]

@@ -20,6 +20,9 @@ use crate::collision::{CollisionWorld, SKIN_DISTANCE};
 use crate::kinematic_mover::{MoverTickStateTable, apply_mover_command, run_kinematic_mover_tick};
 use crate::nav::{NavMoverBound, find_path_gated};
 
+#[path = "see_through_gate_tests.rs"]
+mod see_through;
+
 const DT: f32 = 1.0 / 60.0;
 const ENV: EnvironmentView<'static> = EnvironmentView::level_only(-20.0);
 const DOOR: u32 = 4;

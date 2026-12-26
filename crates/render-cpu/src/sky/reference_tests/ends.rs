@@ -119,6 +119,18 @@ fn a_banks_glow_thins_with_it() {
     assert!(glow(2) > glow(0) && glow(2) < glow(4));
 }
 
+// The skip map calls every tile of this bank solid, its thinned ends too.
+#[test]
+fn skipping_leaves_what_shows_through_the_ends() {
+    let mut looker = Looker::new(&fixtures::drifting_ends());
+    for seconds in [0.0, 3.3] {
+        looker.at(seconds).skipping = true;
+        let skipped = looker.sees_all();
+        looker.skipping = false;
+        assert!(skipped == looker.sees_all(), "after {seconds} s");
+    }
+}
+
 #[test]
 fn a_dither_frays_the_ends_of_solid_paint() {
     let mut sky = bank(json!({ "dither": "rows" }));

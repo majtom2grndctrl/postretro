@@ -76,7 +76,7 @@ type SharedLayer = {
   image: string;
   /** A small grayscale tile under `textures/`, no extension, that stays still in the sky and frays the image's soft edges: where paint is partly clear, its black cells go first and its white ones last. */
   dither?: string;
-  /** Metres a second on an overhead layer, along the sky's wind. */
+  /** Metres a second along the sky's wind. A horizon layer takes the part that crosses its centre, and thins toward its ends if it drifts. */
   speed?: number | SkyDrivenNumber;
   /** Scales the `_e` image, as in `materials.toml`. Default 1. */
   emissive?: number;

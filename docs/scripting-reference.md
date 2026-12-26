@@ -8118,7 +8118,7 @@ Both kinds take:
 | Field | Default | Meaning |
 |---|---|---|
 | `image` | required | An image under `textures/`, named with no extension. `name_n.png` beside it holds its normals, which the moon and city glow light it by. `name_e.png` holds its glow. Both are the image's size. |
-| `dither` | none | A small grayscale tile, named like an image. It stays still in the sky while the image drifts beneath, and frays its soft edges: where paint is partly clear, black cells go first and white ones last. Clear paint stays clear and solid paint stays solid. |
+| `dither` | none | A small grayscale tile, named like an image. It stays still in the sky while the image drifts beneath, and frays its soft edges: where paint is partly clear, black cells go first and white ones last. Clear paint stays clear, and solid paint stays solid but at the ends of a drifting horizon layer. |
 | `speed` | `0` | Metres a second along the sky's `wind`, or `drivenBy(control, { from, to })`. |
 | `emissive` | `1` | Scales the `_e` image, from 0 to 64. With no `_e` image it is ignored, with a warning. |
 | `glow` | none | A helper, or a list: which texels glow. |
@@ -8148,7 +8148,10 @@ A horizon layer drifts by the part of the wind that crosses its centre. One
 with an `arc` over 180 cannot drift: it stands still, and the build warns if it
 has a `speed` across the wind. One that drifts thins out over the last tenth of
 its width at each end, since its image slides past ends that stay put. Its
-`dither` frays that too. One that never drifts is drawn to its ends.
+`dither` frays the paint there, solid paint too. A layer whose `speed` a control
+can move is thinned even while it stands still; one that never drifts is drawn
+to its ends. Give a drifting image 64 texels of width or more: a narrower one
+has too few columns to thin out in.
 
 **Where a sky is measured from.** Distances, heights and overhead order maps
 are measured from the centre of the bounds of the faces that wear the sky.

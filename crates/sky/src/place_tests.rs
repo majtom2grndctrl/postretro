@@ -98,3 +98,12 @@ fn faces_past_half_a_layers_distance_from_the_anchor_warn_for_that_layer_alone()
     assert_eq!(warned([0.0, 0.0, -30.0]), ["front"]);
     assert_eq!(warned([0.0, 0.0, 30.0]), [""; 0]);
 }
+
+// Decimal bearings half a turn apart are not so exactly, once stored.
+#[test]
+fn a_wind_straight_along_a_decimal_facing_still_crosses_nothing() {
+    for (wind, facing) in [(180.1, 0.1), (22.6, 202.6), (227.3, 47.3), (359.9, 179.9)] {
+        assert_eq!(across(wind, facing), 0.0, "{wind} along {facing}");
+        assert!(across(wind + 0.01, facing) != 0.0, "{wind} beside {facing}");
+    }
+}

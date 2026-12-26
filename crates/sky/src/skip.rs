@@ -14,7 +14,8 @@ use postretro_level_format::sky::{
 ///
 /// Leave out what the image alone cannot settle: a `visible` or a streak on an
 /// overhead layer is fixed in the sky, not on the image, and is tested as the
-/// layer is drawn.
+/// layer is drawn. The ends of a drifting horizon layer are thinned there too, so
+/// a solid tile need not hide all behind it.
 #[derive(Debug, Clone)]
 pub struct SkipMap {
     size: [u32; 2],

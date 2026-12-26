@@ -25,13 +25,14 @@ fn sin_cos(degrees: f32) -> (f64, f64) {
 
 /// The share of a wind blowing toward `wind` that crosses the centre of a layer
 /// facing `facing`, positive toward the image's right. Exactly 0 where the wind
-/// blows straight along the facing.
+/// blows straight along the facing, to within what an `f32` bearing can hold.
 pub fn across(wind: f32, facing: f32) -> f32 {
     let turn = (f64::from(facing) - f64::from(wind)).rem_euclid(360.0);
-    if turn == 0.0 || turn == 180.0 {
+    let share = libm::sin(turn.to_radians());
+    if share.abs() < 1.0e-6 {
         return 0.0;
     }
-    libm::sin(turn.to_radians()) as f32
+    share as f32
 }
 
 /// A horizon layer's speed as its image scrolls: signed, metres a second

@@ -7,7 +7,9 @@ use postretro_level_format::sky::SkySection;
 use postretro_memory::RowState;
 use postretro_render_cpu::sky::DrawnControls;
 use postretro_render_cpu::sky::images::FORMATS;
-use postretro_render_cpu::sky::test_fixtures::{MOMENTS, every_rule, strike_over_clear_sky};
+use postretro_render_cpu::sky::test_fixtures::{
+    MOMENTS, drifting_ends, every_rule, strike_over_clear_sky,
+};
 
 use super::SkyTargets;
 use crate::indirect_draw_plan::IndirectDrawCommand;
@@ -98,6 +100,19 @@ fn sky_shader_matches_the_reference_for_every_rule_and_any_lean() {
         let name = format!("leaning to {leans}");
         matches_reference(&mut renderer, &sky, &name, &moments());
     }
+}
+
+// One end stands in the middle of the first view, the other beside the second.
+#[test]
+fn a_drifting_banks_thinned_ends_match_the_reference_with_skipping_and_without() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let sky = worn(drifting_ends().level());
+    let start = SkyReference::new(&sky).start_values();
+    let moments = [("at first", start.clone()), ("drifted", start)];
+    matches_reference(&mut renderer, &sky, "thinned ends", &moments);
+    skips_nothing_that_shows(&mut renderer, &sky, "thinned ends", &moments);
 }
 
 // The two views hold the horizon, where the sheets fade out, and the ring's

@@ -239,6 +239,30 @@ pub fn strike_over_clear_sky() -> Authored {
     sky
 }
 
+/// A glowing bank that drifts, mostly solid, with an end at bearing 10 and one at
+/// 190.
+pub fn drifting_ends() -> Authored {
+    let mut sky = every_rule(0.0);
+    sky.keep_only(3);
+    sky.sky["wind"] = json!(10);
+    *sky.layer(0) = json!({
+        "kind": "horizon", "image": "bank", "arc": 180, "facing": 100, "speed": 30,
+        "dither": "speck",
+    });
+    sky.paint("bank", [32, 32], |x, y| {
+        [
+            200,
+            160 - (x * 3) as u8,
+            120,
+            if y < 8 { (x * 8) as u8 } else { 255 },
+        ]
+    });
+    sky.paint("bank_e", [32, 32], |x, y| {
+        [90 * u8::from((x + y) % 3 == 0), 40, 0, 255]
+    });
+    sky
+}
+
 /// Ramps and waves: shapes with clear, soft and solid stretches.
 fn paint_clouds(sky: &mut Authored) {
     let wave = |x: u32, y: u32, size: u32| {

@@ -75,6 +75,13 @@ someone holding the previous version's bundle takes.
   particles, dynamic lights, fog, ghosts and animated characters. Such a run
   needs a GPU; one without the section still needs none. See "Captures" in
   `docs/agent-runs.md`.
+- An activity can declare `staggered: true`, for a knockdown, a stun or a pose
+  held until a reveal. Entering it ends the attack in progress. Until it leaves,
+  the enemy attacks nothing, keeps its target, does not turn to it and ignores a
+  script's animation switch, while hits still land. Load rejects an attack, a
+  stance or an `attackTurn` inside one, and warns when no row leads out. See
+  "Staggered activities" and "Recipe: poise and a knockdown" in
+  `docs/scripting-reference.md`.
 - `postretro map` starts a level and organizes it. `new` writes an empty map
   for your project's TrenchBroom game, in the Valve format unless you ask for
   Standard. `group` and `layer` make groups and layers, `put` moves objects
@@ -127,6 +134,22 @@ someone holding the previous version's bundle takes.
 - UI text on no filled container now draws with a shadow, in your mod's screens
   and the engine's own. To keep the old look, set `textShadow: "none"` on the
   widget, or give your theme a `default` shadow whose color has zero alpha.
+- An impact policy's effects now run in the order you wrote them, first to
+  last. This can change an existing mod: a `playAnim` written before a
+  `setHealth` that heals a killed enemy now plays on a dead one, and is dropped
+  when the enemy recovers. Move it after the heal. See "Impact policies" in
+  `docs/scripting-reference.md`.
+- A script's animation switch on a living enemy is now a short flinch that
+  always ends by itself. `playAnim` and `setAnimationState` stop the enemy and
+  its attack until the clip has played through or 600 ms have passed, whichever
+  is sooner; then it draws its own animation and carries on. Before, the enemy
+  could freeze on the clip's last frame and hold its fire until its activity
+  changed. If a script held a living enemy in a pose this way, use a staggered
+  activity on a marker status instead. See "Flinches" in
+  `docs/scripting-reference.md`.
+- An enemy whose own switch to an activity's animation failed holds its fire
+  until one succeeds, so one whose model did not load fires nothing. Its contact
+  strikes still land.
 - Large UI text, 32 screen pixels high and up, puts its letters on whole pixels,
   so a screen of new text costs less to draw the first time. Text widths can
   differ by up to about 3% between resolutions, and boxes sized to text follow.

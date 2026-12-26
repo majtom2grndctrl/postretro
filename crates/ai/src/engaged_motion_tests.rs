@@ -357,7 +357,7 @@ fn spawn_deciding_on_first_tick(
 // its motion this tick is a hold: it stands at once, never walking on to its
 // slot until the next decide.
 #[test]
-fn a_staggered_strafer_stands_between_decides() {
+fn a_flinching_strafer_stands_between_decides() {
     let floor = OpenFloor::new();
     let world = floor.collision_world();
     let nav = floor.nav_graph();
@@ -389,7 +389,7 @@ fn a_staggered_strafer_stands_between_decides() {
     );
 
     let mut brain = reg.get_component::<BrainComponent>(enemy).unwrap().clone();
-    brain.clip_clock.stagger = Some(postretro_entities::components::brain::Stagger::default());
+    brain.clip_clock.flinch = Some(postretro_entities::components::brain::Flinch::default());
     reg.set_component(enemy, brain).unwrap();
     for tick in [3, 4] {
         ai_tick(&mut reg, &mut runtime, &world, &nav);
@@ -400,7 +400,7 @@ fn a_staggered_strafer_stands_between_decides() {
         assert_eq!(
             destination(&reg, enemy),
             None,
-            "tick {tick}: a staggered strafer stands"
+            "tick {tick}: a flinching strafer stands"
         );
     }
 }

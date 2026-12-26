@@ -5,7 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use postretro_entities::components::mesh::{SwitchResult, switch_animation_state};
+use postretro_entities::components::brain::script_switch_animation_state;
+use postretro_entities::components::mesh::SwitchResult;
 use postretro_entities::{EntityId, EntityRegistry};
 
 use postretro_scripting_core::reaction_registry::{ReactionError, ReactionPrimitiveRegistry};
@@ -25,10 +26,11 @@ pub(crate) struct SetAnimationStateArgs {
     pub(crate) state: String,
 }
 
-/// Switch every target to `args.state` through [`switch_animation_state`], the
-/// single validated state-switch path. This dispatcher only maps each
-/// [`SwitchResult`] to the appropriate log; all validation lives in the switch
-/// function (mirrors the `setEmitterRate` validated-setter precedent).
+/// Switch every target to `args.state` through [`script_switch_animation_state`],
+/// a script's way into the single validated state-switch path. This dispatcher
+/// only maps each [`SwitchResult`] to the appropriate log; all validation lives
+/// in the switch function (mirrors the `setEmitterRate` validated-setter
+/// precedent).
 ///
 /// Per-target behavior:
 /// - [`SwitchResult::NotAnimated`] → `log::warn!`, skip (tag matched a non-mesh
@@ -37,6 +39,7 @@ pub(crate) struct SetAnimationStateArgs {
 ///   clip did not resolve at level load). Current state left unchanged.
 /// - [`SwitchResult::Switched`] / [`SwitchResult::AlreadyInState`] → proceed
 ///   quietly.
+/// - `None` (a staggered enemy, which takes no script switch) → proceed quietly.
 /// - Empty target set → no-op, debug log.
 pub(crate) fn dispatch(
     registry: &mut EntityRegistry,
@@ -49,15 +52,15 @@ pub(crate) fn dispatch(
     }
 
     for &id in targets {
-        match switch_animation_state(registry, id, &args.state) {
-            SwitchResult::Switched | SwitchResult::AlreadyInState => {}
-            SwitchResult::NotAnimated => {
+        match script_switch_animation_state(registry, id, &args.state) {
+            None | Some(SwitchResult::Switched | SwitchResult::AlreadyInState) => {}
+            Some(SwitchResult::NotAnimated) => {
                 log::warn!(
                     "[Scripting] setAnimationState: entity {id} is not an animated mesh \
                      (non-mesh or stateless); skipping"
                 );
             }
-            SwitchResult::UnknownState => {
+            Some(SwitchResult::UnknownState) => {
                 log::warn!(
                     "[Scripting] setAnimationState: entity {id} has no usable state '{}' \
                      (undeclared or unresolved); state unchanged",

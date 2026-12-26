@@ -1197,14 +1197,16 @@ declare module "postretro" {
     onEnter?: string;
     /** Optional sound key played at the enemy when a leaf activity is entered, whether or not it authors `onEnter`. */
     sound?: string;
-    /** Which heading the enemy faces while this activity is active, covering the motion its own `move` layer supplies. Omitted, the motion's default applies: `strafe` and `reposition` face the target, and other verbs keep their usual rule. */
+    /** Which heading the enemy faces while this activity is active, covering the motion its own `move` layer supplies. Omitted, the motion's default applies: `strafe` and `reposition` face the target, and other verbs keep their usual rule; in a staggered activity it is `travel`, whatever an activity around it authors. */
     facing?: FacingPolicy;
     /** Bounds for this activity's own `reposition` motion. Valid only when `motion` is `"reposition"`; a `move` selector's `reposition` uses the defaults. */
     reposition?: RepositionParams;
-    /** Marks this activity for one of the behavior's attacks, by its handle: one attack turn is held while any activity marked for that attack is on the active path, so a windup, commit and recover chain holds one turn. Checked at load: a mark for an attack an explicit `attacks` list leaves out, a mark nested inside a mark for another attack, or an action under a mark that fires another attack rejects. */
+    /** Marks this activity for one of the behavior's attacks, by its handle: one attack turn is held while any activity marked for that attack is on the active path (never while the enemy is staggered), so a windup, commit and recover chain holds one turn. Checked at load: a mark for an attack an explicit `attacks` list leaves out, a mark nested inside a mark for another attack, or an action under a mark that fires another attack rejects. */
     attackTurn?: Attack;
     /** Multiplier on the archetype's `moveSpeed` while this is the innermost active activity that sets one: an inner activity's `speed` overrides an outer one's, and one without inherits its nearest ancestor's. Omitted everywhere, it is 1. Scales the enemy's own steered travel only; knockback is unaffected. Must be finite and > 0. */
     speed?: number;
+    /** `true` makes the enemy staggered while this activity, or anything inside it, is active: entering ends the attack in progress, and until it leaves the enemy attacks nothing, keeps its target and ignores a script's animation switch. Nothing inside it may attack, take a stance or carry an `attackTurn` mark; load warns when no row leads out. Defaults to false. */
+    staggered?: boolean;
     /** Composite-only orthogonal layers. */
     layers?: BehaviorLayers;
   };
@@ -2671,7 +2673,7 @@ declare module "postretro" {
 
   const reactionBodyScopeBrand: unique symbol;
   export type ReactionBodyScope<S> = { readonly [reactionBodyScopeBrand]?: (scope: S) => void };
-  /** Primitive reaction body: invokes the named Rust primitive. A group command (`npcs(...)`, `players()`) carries `kind` and an optional `tag` filter; a subject-token command (`on.activators`, `on.trigger`, `on.teleporter`, `on.player`) carries `target: "@activators"`, `"@trigger"`, `"@teleporter"` or `"@player"`. A raw descriptor with only a non-empty `tag` resolves over every entity carrying it — the form for fog, emitter and animation primitives (`setFogGlow`, `setEmitterRate`, `setAnimationState`), which have no typed builder. True system reactions carry neither and enqueue typed engine commands such as `playSound`, `rumble`, `flashScreen`, and the UI-stack reactions. `args` carries the primitive's typed payload (e.g. `{ rate: 0 }` for `setEmitterRate`, `{ sound: "alarm" }` for `playSound`). */
+  /** Primitive reaction body: invokes the named Rust primitive. A group command (`npcs(...)`, `players()`) carries `kind` and an optional `tag` filter; a subject-token command (`on.activators`, `on.trigger`, `on.teleporter`, `on.player`) carries `target: "@activators"`, `"@trigger"`, `"@teleporter"` or `"@player"`. A raw descriptor with only a non-empty `tag` resolves over every entity carrying it — the form for fog, emitter and animation primitives (`setFogGlow`, `setEmitterRate`, `setAnimationState`), which have no typed builder. `setAnimationState` on a living enemy is a short flinch, as an impact's `playAnim` is; on a staggered one it does nothing. True system reactions carry neither and enqueue typed engine commands such as `playSound`, `rumble`, `flashScreen`, and the UI-stack reactions. `args` carries the primitive's typed payload (e.g. `{ rate: 0 }` for `setEmitterRate`, `{ sound: "alarm" }` for `playSound`). */
   export type PrimitiveReactionDescriptor<S = {}> = ReactionBodyScope<S> & {
     primitive: string;
     kind?: GroupKind;
@@ -3109,6 +3111,7 @@ declare module "postretro" {
     readonly healthAfter: NumberRef;
     readonly maxHealth: NumberRef;
     despawn(opts?: { afterMs?: number }): Effect;
+    /** Draw the mesh animation state `clip`. On a living enemy it is a short flinch: the enemy stands still and attacks nothing until the clip has played through or 600 ms have passed, whichever is sooner, then draws its own animation again. On a staggered enemy it does nothing. A dead one keeps it. */
     playAnim(clip: string): Effect;
     /** Clamp to the health range. A positive stored result re-arms HP death detection; zero preserves its latch. A settled stateless NPC refuses revival. Health writes preserve named life states. Literals must be finite, and non-finite IR arithmetic resolves to zero. */
     setHealth(value: NumberValue, opts?: { afterMs?: number }): Effect;
@@ -3931,7 +3934,7 @@ declare module "postretro" {
     readonly damageSourceKnown: RuntimeGuardNode;
     /** `true` while the enemy holds an attack turn, for any attack, as of the previous tick: it reads true from the tick after the grant (boolean). */
     readonly hasAttackTurn: RuntimeGuardNode;
-    /** `true` from the tick after the selected non-looping animation's clip reaches its duration; false on a looping state; true for a non-looping state whose clip did not resolve. Entity-wide: parent and nested rows read one value, unlike `timeInActivityMs` (boolean). */
+    /** `true` from the tick after the selected non-looping animation's clip reaches its duration; false on a looping state; true for a non-looping state whose clip did not resolve. A flinch starts the clip over, so it is false until that plays through. Entity-wide: parent and nested rows read one value, unlike `timeInActivityMs` (boolean). */
     readonly animationDone: RuntimeGuardNode;
     /** A per-entry roll, uniform in [0, 1): drawn when the currently-evaluated activity was entered and fixed until it is left. Scope-relative like `timeInActivityMs`: each level, and its selectors, read their own roll, and every row at one level reads the same value (number). */
     readonly activityRoll: RuntimeGuardNode;
@@ -3969,7 +3972,7 @@ declare module "postretro" {
   /** Pre-wrapped leaves for graph candidate eligibility. */
   export const candidate: CandidateInputs;
 
-  /** Read a per-entity state field as a guard input: `state("staggered")` is the `@state.staggered` leaf. Unset fields read as `0`. Impact policies and reactions write these; guards only read them. */
+  /** Read a per-entity state field as a guard input: `state("poise")` is the `@state.poise` leaf. Unset fields read as `0`. Impact policies and reactions write these; guards only read them. To send an enemy into an activity from a hit or a level script, read a marker status instead: `hasStatus(broken)`. */
   export function state(name: string): RuntimeGuardNode;
 
   /** Read the brain entity's own defense layer as guard inputs, as `state(name)` reads its own state: `defense(armor).current.le(0)`. An entity without the layer reads `0`; a bad reference fails load. */

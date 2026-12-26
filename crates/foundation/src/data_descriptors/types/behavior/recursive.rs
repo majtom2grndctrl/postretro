@@ -14,6 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use super::activity_motion::validate_reposition;
 use super::attack_turn_marks::validate_attack_turn_marks;
 use super::clip_timed_actions::{imply_attack_turn, reject_row_at, validate_action};
+use super::staggered_attacks::validate_staggered_activities;
 use super::stance_defaults::MAX_RELEASE_REPEAT;
 use super::{
     ActionVerb, AttackParams, FacingPolicy, MotionVerb, PatrolDescriptor, RepositionParams,
@@ -128,6 +129,12 @@ pub struct BehaviorActivityDescriptor {
     /// the agent's own steered travel only, never knockback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<f32>,
+    /// Leaves the enemy staggered while this activity is on the active path,
+    /// however it was entered: its attack in progress ends on entry, and it
+    /// starts none until it leaves (`entity_model.md` §7c, Pose ownership
+    /// and stagger).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub staggered: bool,
     /// A stance's pose, written only by lowering. Activities of one level
     /// sharing a pose act as one activity: moving between them keeps that
     /// level's scope-relative facts, raises no entry event, and restarts no
@@ -135,11 +142,11 @@ pub struct BehaviorActivityDescriptor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pose: Option<String>,
     /// A stance release's or recover's flinch route, written only by
-    /// lowering: the sibling rest an impact flinch during this activity ends
-    /// in, once its reaction clip plays out (`entity_model.md` §7c, Stances
+    /// lowering: the sibling rest a flinch during this activity ends in, once it
+    /// is over (`entity_model.md` §7c, Stances
     /// and attacks, Release exit).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stagger_to: Option<String>,
+    pub flinch_to: Option<String>,
     /// A stance release's pass count (its `repeat`), written only by
     /// lowering: its clip plays this many passes back to back, its attack
     /// strikes once per pass at its moment, and its own rows stay closed until
@@ -576,6 +583,9 @@ impl BehaviorGraphDescriptor {
             }
         }
 
+        // Before the envelope check writes the marks a timed attack implies, so
+        // the rejection names the attack the author wrote.
+        validate_staggered_activities(&self.envelope, "components.behavior")?;
         validate_envelope(
             &mut self.envelope,
             "components.behavior",
@@ -586,11 +596,14 @@ impl BehaviorGraphDescriptor {
         validate_attack_turn_marks(&self.envelope, "components.behavior", &self.attacks)?;
 
         for lint in behavior_lints::inspect(&self) {
+            let activities = lint.activities.join(", ");
+            let envelope = &lint.envelope_path;
             match lint.kind {
                 behavior_lints::BehaviorLintKind::UnreachableActivity => log::warn!(
-                    "components.behavior: activities [{}] are unreachable at `{}`",
-                    lint.activities.join(", "),
-                    lint.envelope_path,
+                    "components.behavior: activities [{activities}] are unreachable at `{envelope}`"
+                ),
+                behavior_lints::BehaviorLintKind::StaggeredWithoutExit => log::warn!(
+                    "components.behavior: no row leads out of staggered activity `{envelope}.activities.{activities}`; an enemy in it cannot fight back until it dies"
                 ),
             }
         }
@@ -680,7 +693,7 @@ fn validate_envelope(
         )?;
     }
     for (name, activity) in &envelope.activities {
-        validate_stagger_to(
+        validate_flinch_to(
             name,
             activity,
             envelope,
@@ -783,18 +796,18 @@ fn validate_moment_rows(
     Ok(())
 }
 
-/// A flinch route (`staggerTo`) is a leaf's, and names another activity at
+/// A flinch route (`flinchTo`) is a leaf's, and names another activity at
 /// its own level.
-fn validate_stagger_to(
+fn validate_flinch_to(
     name: &str,
     activity: &BehaviorActivityDescriptor,
     envelope: &BehaviorGraphEnvelope,
     path: &str,
 ) -> Result<(), DescriptorError> {
-    let Some(target) = activity.stagger_to.as_deref() else {
+    let Some(target) = activity.flinch_to.as_deref() else {
         return Ok(());
     };
-    let field = format!("{path}.staggerTo");
+    let field = format!("{path}.flinchTo");
     if !activity.layers.is_empty() {
         return Err(DescriptorError::InvalidShape {
             reason: format!("`{field}` belongs to a leaf activity"),
@@ -2420,11 +2433,11 @@ mod tests {
                 "slam_release": {
                     "animation": "smash_strike", "motion": "hold", "attackTurn": "slam",
                     "action": { "attack": "slam", "at": "hit", "atDefault": true },
-                    "staggerTo": "coil"
+                    "flinchTo": "coil"
                 },
                 "slam_recover": {
                     "animation": "smash_strike", "motion": "hold", "attackTurn": "slam",
-                    "staggerTo": "coil"
+                    "flinchTo": "coil"
                 }
             },
             "transitions": {
@@ -2440,7 +2453,7 @@ mod tests {
     }
 
     // Task 6: the runtime descriptor accepts the release exit's lowering-only
-    // `afterMoment`, `atDefault` and `staggerTo`, and serializes none of them
+    // `afterMoment`, `atDefault` and `flinchTo`, and serializes none of them
     // when absent, so descriptors without stances keep their shape.
     #[test]
     fn lowered_release_exit_fields_deserialize_validate_and_round_trip() {
@@ -2448,7 +2461,7 @@ mod tests {
             serde_json::from_value(lowered_release()).expect("the lowered release deserializes");
         let graph = graph.validate().expect("the lowered release validates");
         let release = &graph.envelope.activities["slam_release"];
-        assert_eq!(release.stagger_to.as_deref(), Some("coil"));
+        assert_eq!(release.flinch_to.as_deref(), Some("coil"));
         assert_eq!(
             release.action,
             Some(ActionVerb::Attack {
@@ -2470,8 +2483,8 @@ mod tests {
                 .get("afterMoment")
                 .is_none()
         );
-        assert_eq!(json["activities"]["slam_recover"]["staggerTo"], "coil");
-        assert!(json["activities"]["coil"].get("staggerTo").is_none());
+        assert_eq!(json["activities"]["slam_recover"]["flinchTo"], "coil");
+        assert!(json["activities"]["coil"].get("flinchTo").is_none());
         let reparsed: BehaviorGraphDescriptor =
             serde_json::from_value(json).expect("the serialized graph parses");
         assert_eq!(reparsed.validate().expect("and loads"), graph);
@@ -2480,7 +2493,7 @@ mod tests {
     // A moment gate belongs to a leaf's own rows, and a flinch route names
     // another activity at its leaf's own level.
     #[test]
-    fn moment_rows_and_stagger_routes_reject_malformed_shapes_with_their_path() {
+    fn moment_rows_and_flinch_routes_reject_malformed_shapes_with_their_path() {
         let reject = |edit: &dyn Fn(&mut serde_json::Value), path: &str| {
             let mut json = lowered_release();
             edit(&mut json);
@@ -2512,14 +2525,14 @@ mod tests {
         );
         for target in ["slam_release", "nowhere"] {
             reject(
-                &|json| json["activities"]["slam_release"]["staggerTo"] = serde_json::json!(target),
-                "components.behavior.activities.slam_release.staggerTo",
+                &|json| json["activities"]["slam_release"]["flinchTo"] = serde_json::json!(target),
+                "components.behavior.activities.slam_release.flinchTo",
             );
         }
         reject(
             &|json| {
                 json["activities"]["shell"] = serde_json::json!({
-                    "staggerTo": "coil",
+                    "flinchTo": "coil",
                     "layers": { "inner": {
                         "initial": "a",
                         "activities": { "a": { "animation": "idle" } },
@@ -2527,7 +2540,7 @@ mod tests {
                     } }
                 });
             },
-            "components.behavior.activities.shell.staggerTo",
+            "components.behavior.activities.shell.flinchTo",
         );
     }
 

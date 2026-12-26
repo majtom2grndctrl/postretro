@@ -69,7 +69,8 @@ fn spawn_brain(registry: &mut EntityRegistry, tag: &str) -> EntityId {
                 "idle".to_string(),
                 postretro_foundation::BehaviorActivityDescriptor {
                     pose: None,
-                    stagger_to: None,
+                    flinch_to: None,
+                    staggered: false,
                     passes: None,
                     sound: None,
                     animation: Some("idle".to_string()),

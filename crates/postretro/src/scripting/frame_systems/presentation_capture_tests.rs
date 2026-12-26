@@ -115,7 +115,8 @@ impl Fixture {
                         "idle".into(),
                         postretro_foundation::BehaviorActivityDescriptor {
                             pose: None,
-                            stagger_to: None,
+                            flinch_to: None,
+                            staggered: false,
                             passes: None,
                             sound: None,
                             animation: None,

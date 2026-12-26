@@ -13,9 +13,9 @@ use postretro_entities::{
 };
 use postretro_foundation::attack_budget::AttackBudgetVocabulary;
 use postretro_foundation::{
-    AwarenessDescriptor, BakedIr, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
-    BehaviorLayerDescriptor, BehaviorSelectorEntry, BoundProgram, CURRENT_IR_VERSION, GuardedRow,
-    IrType, bind,
+    AwarenessDescriptor, BakedIr, BehaviorActivityDescriptor, BehaviorGraphDescriptor,
+    BehaviorGraphEnvelope, BehaviorLayerDescriptor, BehaviorSelectorEntry, BoundProgram,
+    CURRENT_IR_VERSION, GuardedRow, IrType, bind,
 };
 use postretro_physics::movement::body_spacing::{BodySize, min_body_distance};
 
@@ -23,20 +23,26 @@ use super::attack_turns::{ATTACK_DRAW_WARNING, live_behavior, resolve_graph_draw
 use super::brain_scope::BrainScope;
 use super::candidate_scope::CandidateScope;
 
+mod attack_rows;
 pub(crate) mod equipment;
 mod projectile_attacks;
+pub(crate) use attack_rows::RowLead;
+use attack_rows::row_leads;
 pub(crate) use projectile_attacks::ResolvedProjectileAttack;
 use projectile_attacks::resolve_projectile_attacks;
 
 /// Guards for one descriptor envelope. `wildcard` and every activity's `rows`
-/// remain in their authored declaration order. `None` is a disabled edge.
+/// remain in their authored declaration order. `None` is a disabled edge. Each
+/// list's `leads` say, row for row, what a flinch holds.
 pub(crate) struct BoundEnvelope {
     pub(crate) wildcard: Vec<Option<BoundProgram<BrainScope>>>,
+    pub(crate) wildcard_leads: Vec<RowLead>,
     pub(crate) activities: Vec<BoundActivity>,
 }
 
 pub(crate) struct BoundActivity {
     pub(crate) rows: Vec<Option<BoundProgram<BrainScope>>>,
+    pub(crate) leads: Vec<RowLead>,
     /// Parallel to the descriptor activity's `layers` BTreeMap. Selector guards
     /// bind here for the AI-owned `move`/`offense` names; other selectors keep
     /// `None` slots for alignment. A nested graph stores its flattened
@@ -344,7 +350,14 @@ pub(super) fn bind_graph(
     warned: &mut HashSet<String>,
 ) -> BrainEntityPrograms {
     let mut envelopes = Vec::new();
-    bind_envelope(scope, &graph.envelope, &mut envelopes, warned);
+    bind_envelope(
+        scope,
+        &graph,
+        &graph.envelope,
+        &mut Vec::new(),
+        &mut envelopes,
+        warned,
+    );
     let candidate_filter = graph
         .candidate_filter
         .as_ref()
@@ -449,37 +462,37 @@ fn warn_unreachable_contact_attacks(
     }
 }
 
-fn bind_envelope(
+/// Bind `envelope` and everything nested in it. `enclosing` is every activity
+/// around it, root first.
+fn bind_envelope<'g>(
     scope: &BrainScope,
-    envelope: &BehaviorGraphEnvelope,
+    graph: &BehaviorGraphDescriptor,
+    envelope: &'g BehaviorGraphEnvelope,
+    enclosing: &mut Vec<&'g BehaviorActivityDescriptor>,
     envelopes: &mut Vec<BoundEnvelope>,
     warned: &mut HashSet<String>,
 ) -> usize {
     let index = envelopes.len();
+    let wildcard = envelope
+        .transitions
+        .get("*")
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     envelopes.push(BoundEnvelope {
-        wildcard: bind_rows(
-            scope,
-            envelope
-                .transitions
-                .get("*")
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
-            warned,
-        ),
+        wildcard: bind_rows(scope, wildcard, warned),
+        wildcard_leads: row_leads(graph, enclosing, envelope, wildcard),
         activities: Vec::new(),
     });
 
     let mut activities = Vec::with_capacity(envelope.activities.len());
     for (name, activity) in &envelope.activities {
-        let rows = bind_rows(
-            scope,
-            envelope
-                .transitions
-                .get(name)
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
-            warned,
-        );
+        let local = envelope
+            .transitions
+            .get(name)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let rows = bind_rows(scope, local, warned);
+        let leads = row_leads(graph, enclosing, envelope, local);
         let mut layers = Vec::with_capacity(activity.layers.len());
         for (layer_name, layer) in &activity.layers {
             match layer {
@@ -503,13 +516,19 @@ fn bind_envelope(
                     layers.push(BoundLayer::Selector(programs));
                 }
                 BehaviorLayerDescriptor::Graph(child) => {
+                    enclosing.push(activity);
                     layers.push(BoundLayer::Graph(bind_envelope(
-                        scope, child, envelopes, warned,
+                        scope, graph, child, enclosing, envelopes, warned,
                     )));
+                    enclosing.pop();
                 }
             }
         }
-        activities.push(BoundActivity { rows, layers });
+        activities.push(BoundActivity {
+            rows,
+            leads,
+            layers,
+        });
     }
     envelopes[index].activities = activities;
     index
@@ -641,7 +660,8 @@ mod tests {
                     "idle".to_string(),
                     BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: None,

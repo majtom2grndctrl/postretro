@@ -136,7 +136,9 @@ fn dev_manifest_carries_the_statuses_example_and_its_dev_hooks() {
     let twin = ts_twin();
 
     assert_eq!(dev.id, "postretro.dev");
-    assert_eq!(statuses(&dev), statuses(&twin));
+    // The dev mod's own markers follow the example's statuses.
+    let example = statuses(&twin);
+    assert_eq!(statuses(&dev)[..example.len()], example);
     let lava = dev
         .fluids
         .descriptors()

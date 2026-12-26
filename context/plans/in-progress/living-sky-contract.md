@@ -92,6 +92,11 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
 - **Track 7.** Luau's checker refuses neither an unknown prop nor a `streak` on `visible`; only the build warns. In a `--!strict` file, a `defineSkyLayer` function whose props carry no type fails at its second use, so the docs' Luau examples annotate them.
 - **Track 7.** The docs say: a sun with `_shadow_type sdf` never comes in by a sky; a scripted sun changes baked light only in a level that shows a sky and has some static light.
 - **Track 8.** The bounce colour of a sky face has one home, `SKY_COLOR` in the SH bake. Later-bounce gathers read nothing on a sky face, and the reflection-probe key does not fold the colour: both need work with it.
+- **Track 9, patent rules S15–S22** (`living-sky/ip-check-reflections.md`) bind it, beside S1–S14. Three things they settle:
+  - *The live-light ratio skips the sky.* Water and glossy faces multiply the whole capture by it today, so a flickering lamp would scale the sky. The sky read is unscaled; at a blended edge the ratio touches the corrected share only.
+  - *A miss picks the read.* The stored distance at the corrected lookup is 0: read the same capture by plain direction. Nothing else chooses, and no other source is read.
+  - *Where the plain direction lands on a wall texel,* the corrected read's colour stands. That is sky too, only out of place, and a wall's colour there would be wrong.
+- **Tracks 8 and 9.** Settle together whether a probe's baked light shares count sky light, since the ratio divides by them. The sky must never make a lamp's share look smaller or larger.
 - **Known and left.** A shot that hits a mover within about 1 mm of a sky face leaves no impact.
 
 ## Draw
@@ -126,7 +131,7 @@ Sequential, on this branch in this worktree, except Track 0, which compiles noth
 
 Tracks 0 to 5 are done. Tracks 6 and 7 are written and merged here, not yet compiled.
 
-Review runs once before each pull request. Track 9 starts only when its patent screen is recorded in `ip-check.md`.
+Review runs once before each pull request. Track 9's patent screen is done and recorded.
 
 ## Gate for every track
 Set `CARGO_INCREMENTAL=0`; build in this worktree's own `target/`.

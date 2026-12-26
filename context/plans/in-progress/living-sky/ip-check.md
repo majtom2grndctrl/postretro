@@ -71,7 +71,7 @@ Worth asking before a commercial release:
 - The NetEase filings, if the game ships in China: a native reading of CN114359081B, and a watch on CN118142175A.
 - Whether a wider search is worth its cost.
 
-Not screened: a baked reflection read by direction where its distance is a miss. Baked sky light scaled live by a control meets a rule the project already has: `context/research/gi-rtx-lite/ip-check.md` §Design rules, on US12293451B2.
+A baked reflection read by direction where its distance is a miss is screened in `ip-check-reflections.md`: build with rules S15–S22. Baked sky light scaled live by a control meets a rule the project already has: `context/research/gi-rtx-lite/ip-check.md` §Design rules, on US12293451B2.
 
 ## Searches with nothing on point
 English and some Chinese queries: parallax cloud skyboxes; cloud normal-map lighting by game companies; texel-quantised lighting; still-lattice clouds; cylindrical skylines; sky brushes in light bakes. The outside review found no dated example of lightning revealed from a painted order; it did not search for lit cloud under a bolt, still cells, or tile classification.

@@ -41,8 +41,7 @@ impl Authored {
     /// Paints `textures/{name}.png`, over any that was there.
     pub fn paint(&mut self, name: &str, size: [u32; 2], texel: impl Fn(u32, u32) -> [u8; 4]) {
         let [width, height] = size;
-        let painted =
-            image::RgbaImage::from_fn(width, height, |x, y| image::Rgba(texel(x, y)));
+        let painted = image::RgbaImage::from_fn(width, height, |x, y| image::Rgba(texel(x, y)));
         let mut png = io::Cursor::new(Vec::new());
         painted
             .write_to(&mut png, image::ImageFormat::Png)
@@ -268,11 +267,7 @@ fn paint_city(sky: &mut Authored) {
     });
     sky.paint("blackout", size, |x, _| painted(x / 6 * 15));
     sky.paint("life", size, |x, y| {
-        if x % 4 == 1 {
-            painted(y * 10)
-        } else {
-            CLEAR
-        }
+        if x % 4 == 1 { painted(y * 10) } else { CLEAR }
     });
     sky.paint("fall", size, |x, y| {
         if (40..58).contains(&x) {

@@ -20,8 +20,12 @@ fn struck(maps: Value, more: Value) -> Authored {
     sky.sky["moon"]["color"] = json!([0, 0, 0]);
     sky.paint("sheet_n", [32, 32], |_, _| [128, 128, 255, 255]);
     // From left to right along one row, and down one column.
-    sky.paint("bolt", [32, 32], |x, y| if y == 16 { painted(x * 8) } else { CLEAR });
-    sky.paint("other", [32, 32], |x, y| if x == 20 { painted(y * 8) } else { CLEAR });
+    sky.paint("bolt", [32, 32], |x, y| {
+        if y == 16 { painted(x * 8) } else { CLEAR }
+    });
+    sky.paint("other", [32, 32], |x, y| {
+        if x == 20 { painted(y * 8) } else { CLEAR }
+    });
     sky
 }
 

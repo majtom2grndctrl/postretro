@@ -6,9 +6,7 @@ use glam::{DVec3, Mat4, UVec2, Vec2, Vec3};
 use postretro_level_format::sky::{SkySection, SkyTexture};
 use postretro_level_loader::MapLight;
 use postretro_render_cpu::sky::reference::{Ray, shade};
-use postretro_render_cpu::sky::{
-    LevelSky, PackedImages, PackedSky, SkyFrame, SkyMotion, SkyView,
-};
+use postretro_render_cpu::sky::{LevelSky, PackedImages, PackedSky, SkyFrame, SkyMotion, SkyView};
 use postretro_render_data::influence::LightInfluence;
 
 use super::cutout_frame_test_fixtures::upright;

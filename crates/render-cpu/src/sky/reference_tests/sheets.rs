@@ -68,7 +68,9 @@ fn a_map_lies_centred_overhead_turned_by_its_facing_and_texels_beyond_it_go_last
             let mut sky = sheet(json!({
                 "tilt": tilt, "facing": leans, "visible": hidden_by("first", place),
             }));
-            sky.paint("first", [4, 4], |_, y| painted(if y == 0 { 0 } else { 254 }));
+            sky.paint("first", [4, 4], |_, y| {
+                painted(if y == 0 { 0 } else { 254 })
+            });
             let mut looker = Looker::new(&sky);
             // On the sheet, a bearing's plan: right is +X and down is +Z.
             let plan = |way: Vec3| Vec2::new(way.x, way.z);
@@ -80,7 +82,9 @@ fn a_map_lies_centred_overhead_turned_by_its_facing_and_texels_beyond_it_go_last
                 };
                 let (along, aside) = (at.dot(top), at.dot(right).abs());
                 // A cell's middle on a map texel's own edge may fall either way.
-                if (along - 40.0).abs().min((along - 80.0).abs()) < 0.01 || (aside - 80.0).abs() < 0.01 {
+                if (along - 40.0).abs().min((along - 80.0).abs()) < 0.01
+                    || (aside - 80.0).abs() < 0.01
+                {
                     continue;
                 }
                 let first = (40.0..80.0).contains(&along) && aside < 80.0;
@@ -100,12 +104,19 @@ fn a_map_lies_centred_overhead_turned_by_its_facing_and_texels_beyond_it_go_last
 fn an_overhead_map_stays_in_the_sky_while_its_clouds_drift() {
     let mut sky = sheet(json!({ "speed": 7, "visible": hidden_by("patch", json!({})) }));
     sky.paint("patch", [8, 8], |x, y| {
-        if x < 3 && y > 4 { painted(0) } else { painted(254) }
+        if x < 3 && y > 4 {
+            painted(0)
+        } else {
+            painted(254)
+        }
     });
-    sky.paint("sheet", [SIDE; 2], |x, _| [255, 255, if x < 16 { 255 } else { 90 }, 255]);
+    sky.paint("sheet", [SIDE; 2], |x, _| {
+        [255, 255, if x < 16 { 255 } else { 90 }, 255]
+    });
     let mut looker = Looker::new(&sky);
     let ways: Vec<Vec3> = cells().filter_map(|at| onto(0.0, 0.0, at)).collect();
-    let look = |looker: &Looker| -> Vec<Vec3> { ways.iter().map(|&way| looker.sees(way)).collect() };
+    let look =
+        |looker: &Looker| -> Vec<Vec3> { ways.iter().map(|&way| looker.sees(way)).collect() };
     let hidden = |seen: &[Vec3]| -> Vec<bool> { seen.iter().map(|c| *c == Vec3::ZERO).collect() };
     let before = look(&looker);
     assert!(hidden(&before).contains(&true) && hidden(&before).contains(&false));
@@ -135,7 +146,11 @@ fn a_horizon_map_moves_with_its_image() {
         for column in 0..32 {
             let way = look((15.5 - column as f32) * 180.0 / 32.0, 0.5);
             let gone = same(looker.sees(way), looker.backdrop(way));
-            assert_eq!(gone, (first..first + 8).contains(&column), "{column} at {seconds}");
+            assert_eq!(
+                gone,
+                (first..first + 8).contains(&column),
+                "{column} at {seconds}"
+            );
         }
     }
 }
@@ -146,7 +161,12 @@ fn cells_stand_still_and_the_pattern_steps_beneath_them_a_whole_cell_at_a_time()
     // Straight down the image.
     sky.sky["wind"] = json!(180);
     sky.paint("sheet", [SIDE; 2], |x, y| {
-        [255, (x * 7) as u8, (y * 7) as u8, if (x + y) % 5 == 0 { 0 } else { 255 }]
+        [
+            255,
+            (x * 7) as u8,
+            (y * 7) as u8,
+            if (x + y) % 5 == 0 { 0 } else { 255 },
+        ]
     });
     let mut looker = Looker::new(&sky);
     let still = looker.sees_all();
@@ -190,7 +210,10 @@ fn a_tilted_sheet_meets_the_horizon_it_faces_and_leaves_the_other_side_clear() {
             assert!(shows(turned, 0.01), "down to the horizon at {facing}");
         }
         for turned in (0..360).step_by(20).map(|turned| turned as f32) {
-            assert!(!shows(turned, -0.01), "nothing below the horizon at {facing}");
+            assert!(
+                !shows(turned, -0.01),
+                "nothing below the horizon at {facing}"
+            );
         }
         // The high side is clear under 30 degrees: a rise of 0.577.
         assert!(!shows(180.0, 0.55), "clear below the sheet at {facing}");

@@ -12,7 +12,10 @@ fn low_view() -> View {
     view_from(eye, eye + Vec3::new(0.0, -0.1, 6.0))
 }
 
-/// White, over the floor and an arm's length from the sky face.
+/// White, over the floor and an arm's length from the sky face. The static one
+/// is shadowed through the distance field, the kind that lights a wall as the
+/// frame is drawn: any other reaches a wall through its lightmap alone, and a
+/// sky face binds none.
 fn lamp(is_dynamic: bool) -> MapLight {
     MapLight {
         origin: [0.0, 2.0, 10.5],
@@ -29,7 +32,7 @@ fn lamp(is_dynamic: bool) -> MapLight {
         animated_slot: None,
         tags: Vec::new(),
         cell_index: 0,
-        shadow_type: ShadowType::StaticLightMap,
+        shadow_type: ShadowType::Sdf,
     }
 }
 
@@ -38,6 +41,8 @@ fn a_dynamic_and_a_static_light_leave_a_sky_faces_pixels_alone() {
     let Some(mut renderer) = renderer() else {
         return;
     };
+    // The fixture has no distance field to trace a shadow through.
+    renderer.full_mut().sdf_force_visibility_one = true;
     let section = worn(every_rule(40.0).level());
     let view = low_view();
     let inverse = view.view_proj.inverse();
@@ -52,19 +57,24 @@ fn a_dynamic_and_a_static_light_leave_a_sky_faces_pixels_alone() {
         read_scene(&renderer)
     };
     let dark = lit_by(&[]);
-    for lights in [vec![lamp(true)], vec![lamp(true), lamp(false)]] {
-        let lit = lit_by(&lights);
+    for is_dynamic in [true, false] {
+        let lit = lit_by(&[lamp(is_dynamic)]);
         let (mut sky, mut elsewhere) = (0, 0);
         for pixel in pixels() {
             let changed = lit.colour_at(pixel) != dark.colour_at(pixel);
             if ray_at(view, inverse, pixel).is_some() {
-                assert!(!changed, "{pixel}");
+                assert!(!changed, "dynamic {is_dynamic}: {pixel}");
                 sky += 1;
             } else {
                 elsewhere += u32::from(changed);
             }
         }
-        assert!(sky > 500 && elsewhere > 200, "{sky} {elsewhere}");
+        // More than half the frame is sky, and the lamp reaches most of the rest:
+        // one that lit no floor would prove nothing of the sky.
+        assert!(
+            sky > 2000 && elsewhere > 1000,
+            "dynamic {is_dynamic}: {sky} sky pixels, {elsewhere} lit"
+        );
     }
 }
 
@@ -122,8 +132,8 @@ fn fog_before_a_sky_face_covers_it_as_it_would_a_wall() {
     let (mut sky, mut brighter) = (0, 0);
     for pixel in pixels().filter(|&pixel| ray_at(view, inverse, pixel).is_some()) {
         sky += 1;
-        brighter += u32::from(brightness(&fogged, pixel) > brightness(&clear, pixel) + 6);
+        brighter += u32::from(brightness(&fogged, pixel) > brightness(&clear, pixel) + 20);
     }
-    // A lit window may already be as bright as the frame holds.
-    assert!(brighter * 10 > sky * 9, "{brighter} of {sky} sky pixels");
+    // The bank adds 44 of the 765 steps to the brightest window there.
+    assert_eq!((brighter, sky > 2000), (sky, true), "of {sky} sky pixels");
 }

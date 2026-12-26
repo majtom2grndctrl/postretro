@@ -126,7 +126,10 @@ mod tests {
             .changed(Some(&level))
             .expect("the scene fits the sky");
         let whole = &level.skies[0].layers;
-        assert_eq!(changed.skies[0].layers, [whole[0].clone(), whole[2].clone()]);
+        assert_eq!(
+            changed.skies[0].layers,
+            [whole[0].clone(), whole[2].clone()]
+        );
         assert_eq!(changed.images, level.images);
     }
 

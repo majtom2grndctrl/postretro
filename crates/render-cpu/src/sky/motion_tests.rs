@@ -103,10 +103,16 @@ fn a_changing_speed_never_moves_what_has_already_slid() {
     motion.advance_to(7.0, &level, &[0.0]);
     let before = motion.slides[0][0];
     motion.advance_to(7.0, &level, &[1.0]);
-    assert_eq!(before, motion.slides[0][0], "the control alone moves nothing");
+    assert_eq!(
+        before, motion.slides[0][0],
+        "the control alone moves nothing"
+    );
     motion.advance_to(7.1, &level, &[1.0]);
     let pace = (motion.slides[0][0] - before).y / 0.1;
-    assert!((pace - 10.0).abs() < 1.0e-6, "40 m/s over 4 m texels: {pace}");
+    assert!(
+        (pace - 10.0).abs() < 1.0e-6,
+        "40 m/s over 4 m texels: {pace}"
+    );
     let before = motion.slides[0][0];
     motion.advance_to(3.0, &level, &[1.0]);
     assert_eq!(before, motion.slides[0][0], "a clock that steps back");

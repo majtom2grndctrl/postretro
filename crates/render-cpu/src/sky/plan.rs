@@ -3,15 +3,11 @@
 
 use bytemuck::Zeroable;
 use glam::{Mat2, Vec2, Vec4};
-use postretro_level_format::sky::{
-    SkyHelper, SkyHelperRule, SkyLayer, SkyLayerKind, SkyRecord,
-};
+use postretro_level_format::sky::{SkyHelper, SkyHelperRule, SkyLayer, SkyLayerKind, SkyRecord};
 
 use super::description::{ImageFacts, LevelSky};
-use super::frame::{
-    GOES_ROUND, HORIZON, HelperPlan, LayerRecord, PLAIN_GLOW, PlacedMap, SOFT,
-};
-use super::images::{BLOCK, ImageLayout, NO_IMAGE};
+use super::frame::{GOES_ROUND, HORIZON, HelperPlan, LayerRecord, PLAIN_GLOW, PlacedMap, SOFT};
+use super::images::{BLOCK, ImageLayout};
 use super::place::MapPlace;
 use super::skip;
 

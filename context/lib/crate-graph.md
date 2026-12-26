@@ -13,8 +13,8 @@ Generate the full edge diagram on demand with `cargo run -p xtask -- crate-graph
 ## Layers
 
 - **Layer 0 (leaves):** audio, collision, foundation, level-format, memory, net, render-data, stage-timing, telemetry, test-built-binary, test-log-capture, xtask
-- **Layer 1:** entities, level-loader, model, script-compiler, sky
-- **Layer 2:** combat-model, physics, scripting-core, visibility
+- **Layer 1:** entities, level-loader, model, sky
+- **Layer 2:** combat-model, physics, script-compiler, scripting-core, visibility
 - **Layer 3:** camera-route, level-compiler, lighting, render-cpu, ui
 - **Layer 4:** cli, renderer, sim
 - **Layer 5:** ai, netcode
@@ -36,6 +36,7 @@ recompiles every dependent.
 - **physics** — 5 dependents (ai, engine, level-compiler, netcode, sim)
 - **visibility** — 5 dependents (camera-route, engine, level-compiler, render-cpu, renderer)
 - **collision** — 4 dependents (engine, netcode, physics, sim)
+- **sky** — 4 dependents (level-compiler, render-cpu, script-compiler, scripting-core)
 - **stage-timing** — 4 dependents (engine, renderer, sim, visibility)
 - **combat-model** — 3 dependents (engine, netcode, sim)
 - **lighting** — 3 dependents (engine, renderer, sim)
@@ -44,7 +45,6 @@ recompiles every dependent.
 - **camera-route** — 2 dependents (cli, engine)
 - **memory** — 2 dependents (engine, renderer)
 - **render-cpu** — 2 dependents (engine, renderer)
-- **sky** — 2 dependents (level-compiler, render-cpu)
 - **telemetry** — 2 dependents (engine, level-compiler)
 - **ui** — 2 dependents (engine, renderer)
 - **ai** — 1 dependent (engine)

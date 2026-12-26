@@ -64,6 +64,8 @@ RUNS = {
     "gate-sky-collapse": (SKY_MAP, {"controls": COLLAPSE}),
     "layers-1": (SKY_MAP, {"layers": ONE_LAYER}),
     "layers-4": (SKY_MAP, {"layers": FOUR_LAYERS}),
+    "no-skipping-layers-1": (SKY_MAP, {"skipping": False, "layers": ONE_LAYER}),
+    "no-skipping-layers-4": (SKY_MAP, {"skipping": False, "layers": FOUR_LAYERS}),
     "no-skipping-rest": (SKY_MAP, {"skipping": False}),
     "no-skipping-collapse": (SKY_MAP, {"skipping": False, "controls": COLLAPSE}),
     "tilted-decks": (SKY_MAP, {"deck_tilt": DECK_TILT}),

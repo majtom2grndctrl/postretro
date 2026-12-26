@@ -4,7 +4,7 @@
 use super::frame_test_fixtures::{full_scale, mirror_camera, select};
 use crate::render::Renderer;
 use crate::render::fluid_reflection_frame_test_fixtures::{
-    FRAME, View, base_view, mirror, read_back, ssr_renderer,
+    FRAME, View, base_view, mirror, read_back, ssr_renderer, view_from,
 };
 use crate::render::fluid_reflection_sums_frame_test_fixtures::frame_at;
 use crate::render::fluid_surface_frame_test::look_draw;
@@ -14,6 +14,13 @@ use postretro_level_format::sky::SkySection;
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::sh_compose::f16_bits_to_f32;
 use postretro_render_cpu::sky::test_fixtures::{MOMENTS, every_rule};
+
+/// Over the water to the far face, and down at the water, whose mirror looks
+/// over the roofs to the sheets above.
+fn views() -> [View; 2] {
+    let eye = Vec3::new(0.0, 2.0, 0.0);
+    [base_view(), view_from(eye, Vec3::new(0.0, 0.5, 1.2))]
+}
 
 /// Still water between the sky faces, mirrored in full by the planar layer.
 fn over_water(renderer: &mut Renderer, sky: &SkySection) {
@@ -38,7 +45,12 @@ fn mirror_after(renderer: &mut Renderer, view: View, seconds: f32) -> (Vec<u8>, 
     let targets = renderer.full().planar_reflection.targets.as_ref();
     let targets = targets.expect("the mirror has targets");
     assert_eq!(targets.extent, (FRAME, FRAME));
-    let colour = read_back(renderer, targets.color.texture(), 8, wgpu::TextureAspect::All);
+    let colour = read_back(
+        renderer,
+        targets.color.texture(),
+        8,
+        wgpu::TextureAspect::All,
+    );
     let depth = read_back(
         renderer,
         targets.depth.texture(),
@@ -46,7 +58,16 @@ fn mirror_after(renderer: &mut Renderer, view: View, seconds: f32) -> (Vec<u8>, 
         wgpu::TextureAspect::DepthOnly,
     );
     let depth = depth.as_chunks::<4>().0.iter();
-    (colour, depth.map(|bytes| f32::from_le_bytes(*bytes)).collect())
+    (
+        colour,
+        depth.map(|bytes| f32::from_le_bytes(*bytes)).collect(),
+    )
+}
+
+/// A half-float texel's colour.
+fn half_colour(texel: &[u8]) -> Vec3 {
+    let channel = |at: usize| f16_bits_to_f32(u16::from_le_bytes([texel[at], texel[at + 1]]));
+    Vec3::new(channel(0), channel(2), channel(4))
 }
 
 /// The mirror's rays as [`View`] reads them: its eye, and its raster projection
@@ -67,8 +88,7 @@ fn the_mirror_draws_the_live_sky_from_its_own_eye() {
     let Some(mut renderer) = ssr_renderer() else {
         return;
     };
-    let view = base_view();
-    let under = mirror_view(view);
+    let mut mirrors = Vec::new();
     // The sheet comes down toward the face the water shows, and away from it.
     for leans in [180.0, 0.0] {
         let sky = worn(every_rule(leans).level());
@@ -77,23 +97,26 @@ fn the_mirror_draws_the_live_sky_from_its_own_eye() {
         for (step, (moment, controls)) in MOMENTS.iter().enumerate() {
             renderer.set_sky_controls(controls);
             let seconds = step as f32 * 7.3;
-            let (colour, depth) = mirror_after(&mut renderer, view, seconds);
-            let frame = reference.frame(under.eye, seconds, controls);
-            let texel = |pixel: UVec2| {
-                let at = (pixel.y * FRAME + pixel.x) as usize;
-                let drawn = depth[at] > 0.0 && depth[at] < 1.0;
-                drawn.then(|| {
-                    let bytes = &colour[at * 8..at * 8 + 6];
-                    Vec3::from([0, 2, 4].map(|channel| {
-                        f16_bits_to_f32(u16::from_le_bytes([bytes[channel], bytes[channel + 1]]))
-                    }))
-                })
-            };
-            let label = format!("{moment}, leaning to {leans}");
-            let seen = reference.agrees(&frame, under, &label, texel);
-            assert!(seen > FRAME * FRAME / 20, "{label}: {seen} mirrored pixels");
+            for (index, view) in views().into_iter().enumerate() {
+                let under = mirror_view(view);
+                let (colour, depth) = mirror_after(&mut renderer, view, seconds);
+                let frame = reference.frame(under.eye, seconds, controls);
+                let texel = |pixel: UVec2| {
+                    let at = (pixel.y * FRAME + pixel.x) as usize;
+                    let drawn = depth[at] > 0.0 && depth[at] < 1.0;
+                    drawn.then(|| half_colour(&colour[at * 8..]))
+                };
+                let label = format!("{moment}, leaning to {leans}, view {index}");
+                // Seen from the eye above the water, one pixel in seven is off.
+                let seen = reference.agrees(&frame, under, &label, texel);
+                assert!(seen > FRAME * FRAME / 2, "{label}: {seen} mirrored pixels");
+                mirrors.push(colour);
+            }
         }
     }
+    // At rest, over the roofs: the leaning sheet is there to be compared.
+    let (toward, away) = mirrors.split_at(mirrors.len() / 2);
+    assert!(toward[1] != away[1], "the mirror shows no leaning sheet");
     renderer.release_level_resources();
 }
 
@@ -102,16 +125,17 @@ fn skipping_changes_no_byte_of_the_mirror() {
     let Some(mut renderer) = ssr_renderer() else {
         return;
     };
-    let view = base_view();
     over_water(&mut renderer, &worn(every_rule(180.0).level()));
     for (step, (moment, controls)) in MOMENTS.iter().enumerate() {
         renderer.set_sky_controls(controls);
         let seconds = step as f32 * 11.7;
-        renderer.set_sky_skipping(true);
-        let skipped = mirror_after(&mut renderer, view, seconds);
-        renderer.set_sky_skipping(false);
-        let whole = mirror_after(&mut renderer, view, seconds);
-        assert!(skipped == whole, "{moment}: the mirrors differ");
+        for view in views() {
+            renderer.set_sky_skipping(true);
+            let skipped = mirror_after(&mut renderer, view, seconds);
+            renderer.set_sky_skipping(false);
+            let whole = mirror_after(&mut renderer, view, seconds);
+            assert!(skipped == whole, "{moment}: the mirrors differ");
+        }
     }
     renderer.release_level_resources();
 }

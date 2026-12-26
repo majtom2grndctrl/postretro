@@ -1,11 +1,11 @@
 // A level's skies as they draw: the level's own records, and what was learnt of its images as they passed.
 // See: context/lib/resource_management.md §4.9
 
-pub use postretro_level_format::sky::{
-    MAX_SKY_HELPERS as MAX_HELPERS, MAX_SKY_LAYERS as MAX_LAYERS, SkyTransition as Transition,
-};
 use postretro_level_format::sky::{
     DrivenNumber, SkyControl, SkyImage, SkyImageFormat, SkyRecord, SkySection, SkyTexture,
+};
+pub use postretro_level_format::sky::{
+    MAX_SKY_HELPERS as MAX_HELPERS, MAX_SKY_LAYERS as MAX_LAYERS, SkyTransition as Transition,
 };
 use postretro_level_loader::{DecodedSkies, decode_skies};
 

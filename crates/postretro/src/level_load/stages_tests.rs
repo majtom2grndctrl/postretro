@@ -281,7 +281,9 @@ fn a_resident_level_keeps_its_skies_and_none_of_their_images() {
         sky.textures = vec![postretro_level_format::sky::SkyTexture { texture: 0, sky: 0 }];
         world.sky = Some(sky);
     });
-    let (mut stages, _progress) = start_with_renderer(&mut renderer, &test_pool(), inputs);
+    // Held to the end: a pool that is gone runs nothing.
+    let pool = test_pool();
+    let (mut stages, _progress) = start_with_renderer(&mut renderer, &pool, inputs);
     let bundle = poll_outcome(&mut stages, Some(&mut renderer)).expect("the level loads");
     assert!(renderer.resident_level_sets().contains(&resident(&bundle)));
     let sky = bundle.world.sky.as_ref().expect("the level has a sky");

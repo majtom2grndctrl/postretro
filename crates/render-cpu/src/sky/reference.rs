@@ -283,8 +283,7 @@ impl Shader<'_> {
             }
             at.as_uvec2().to_array()
         };
-        self.images
-            .fetch(SkyImageFormat::Order, first, width, at)[0]
+        self.images.fetch(SkyImageFormat::Order, first, width, at)[0]
     }
 }
 

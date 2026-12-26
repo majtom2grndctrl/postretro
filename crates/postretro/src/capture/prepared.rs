@@ -42,7 +42,6 @@ use super::setup::{
     resolve_forced_promotion_rows_from_metadata,
 };
 use super::sh::{open_capture_sh, preload_capture_sh, require_capture_sh_mode};
-use super::sky::CaptureSky;
 
 /// Portal-walk capture controls diagnostics only; capture has no diagnostic
 /// consumer, so avoid allocating a one-frame trace.

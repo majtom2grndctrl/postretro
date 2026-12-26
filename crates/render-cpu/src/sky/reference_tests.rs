@@ -50,8 +50,7 @@ impl Looker {
 
     fn at(&mut self, seconds: f64) -> &mut Self {
         self.seconds = seconds;
-        self.motion
-            .advance_to(seconds, &self.level, &self.controls);
+        self.motion.advance_to(seconds, &self.level, &self.controls);
         self
     }
 
@@ -232,7 +231,10 @@ fn a_ring_shifts_by_its_distance_and_stops_at_half_of_it() {
     let mut unplaced = Looker::new(&sky);
     let still = unplaced.sees_all();
     unplaced.eye += Vec3::new(300.0, 0.0, 90.0);
-    assert!(unplaced.sees_all() == still, "with no distance it never shifts");
+    assert!(
+        unplaced.sees_all() == still,
+        "with no distance it never shifts"
+    );
 }
 
 #[test]

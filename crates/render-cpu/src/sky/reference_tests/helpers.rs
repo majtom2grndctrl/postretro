@@ -119,11 +119,11 @@ fn texels_painted_alike_in_every_map_change_on_one_step() {
     for transition in ["cut", "stutter", "fade"] {
         let histories = [[32, 16], [7, 5], [90, 40]].map(|size| {
             let mut sky = ring("glow", driven(power(), transition, Some("patch")));
-            sky.paint("patch", size, |x, _| painted(if x < size[0] / 2 { 77 } else { 190 }));
+            sky.paint("patch", size, |x, _| {
+                painted(if x < size[0] / 2 { 77 } else { 190 })
+            });
             let mut looker = Looker::new(&sky);
-            [3, 28].map(|column| {
-                history(&mut looker, at_column(column, SIZE[0], UP), 0..=STEPS)
-            })
+            [3, 28].map(|column| history(&mut looker, at_column(column, SIZE[0], UP), 0..=STEPS))
         });
         assert!(histories.iter().all(|history| *history == histories[0]));
         assert_ne!(histories[0][0], histories[0][1]);
@@ -230,7 +230,10 @@ fn emissive_scales_a_layers_glow_image_and_nothing_else() {
     assert_ne!(absent, dark);
     for ((bright, absent), dark) in bright.iter().zip(&absent).zip(&dark) {
         let expected = *dark + (*absent - *dark) * 2.4;
-        assert!((*bright - expected).length() < 1.0e-5, "{bright} {expected}");
+        assert!(
+            (*bright - expected).length() < 1.0e-5,
+            "{bright} {expected}"
+        );
     }
 }
 
@@ -281,7 +284,10 @@ fn a_blink_is_on_for_its_share_of_each_loop_from_its_painted_place() {
             let whole = (0..steps).filter(|&step| on(step)).count() as f32 / steps as f32;
             assert!((whole - expected).abs() < 2.0e-3, "on for {whole}");
             let place = (column * 8) as f32 / 254.0 * steps as f32;
-            assert!(on(place as i32 + 2) && !on(place as i32 - 2), "from {place}");
+            assert!(
+                on(place as i32 + 2) && !on(place as i32 - 2),
+                "from {place}"
+            );
         }
         // The next loop is the same loop.
         assert_eq!(lit(looker.at(47.0)), states[700]);

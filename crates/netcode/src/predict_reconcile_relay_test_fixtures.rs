@@ -23,7 +23,9 @@ use postretro_entities::{
     EntityId, EntityRegistry, EntityTypeDescriptor, FactionRegistry, FactionSentimentState,
     SlotTable, Transform,
 };
-use postretro_foundation::{MovementStateKind, PlayerMovementComponent, VaultParams};
+use postretro_foundation::{
+    MovementStateKind, PlayerMovementComponent, PlayerMovementDescriptor, VaultParams,
+};
 use postretro_net::harness::{LinkConfig, PacketConditioner, ScriptedDrop, VirtualMillis};
 use postretro_net::replication::ServerReplication;
 use postretro_net::slots::SlotEvent;
@@ -375,13 +377,19 @@ impl RelayHarness {
         }
     }
 
-    /// Give the shared player descriptor a vault block and rematerialize the
-    /// host pawn from it, before the client joins.
-    pub(crate) fn with_player_vault(mut self, vault: VaultParams) -> Self {
-        for descriptor in &mut self.descriptors {
-            if let Some(movement) = descriptor.movement.as_mut() {
-                movement.vault = Some(vault.clone());
-            }
+    /// Give the shared player descriptor a vault block.
+    pub(crate) fn with_player_vault(self, vault: VaultParams) -> Self {
+        self.with_player_movement(|movement| movement.vault = Some(vault))
+    }
+
+    /// Edit the shared player descriptor's movement and rematerialize the host
+    /// pawn from it, before the client joins.
+    pub(crate) fn with_player_movement(
+        mut self,
+        edit: impl FnOnce(&mut PlayerMovementDescriptor),
+    ) -> Self {
+        if let Some(movement) = self.descriptors[0].movement.as_mut() {
+            edit(movement);
         }
         let movement = self.descriptors[0]
             .movement

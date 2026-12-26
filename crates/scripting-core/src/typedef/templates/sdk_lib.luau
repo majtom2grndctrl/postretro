@@ -1866,8 +1866,9 @@ export type Stance = { kind: "stance", name: string } & StanceOptions
 --- an optional `motion` and `speed` multiplier replacing the planted hold
 --- (`"leap"` fixes a landing spot the attack's standoff short of the target on
 --- entry (or on the first tick with a target) and arrives there by the clip
---- moment, `speed` capping its pace; it never re-aims, so a target that moves
---- off the spot is missed, and it needs a moment, so not `at = false` or a
+--- moment, `speed` capping its pace; the spot is ground the enemy's own
+--- `slopes` climb, and with no route to it the enemy stands; it never re-aims,
+--- so a target that moves off the spot is missed, and it needs a moment, so not `at = false` or a
 --- `["repeat"]` above 1), and
 --- `["repeat"]` (a Luau keyword, so the key is quoted): how many passes of its
 --- clip it plays back to back, striking at `at` on each, a whole number from
@@ -2519,7 +2520,7 @@ export type BrainInputs = {
   distanceFromAnchor: RuntimeGuardNode,
   --- `true` when directional sentiment from this enemy's faction toward its selected target is negative; false with no target (boolean).
   targetHostile: RuntimeGuardNode,
-  --- `true` when the nav pathfinder can route this enemy to its selected target; false with no target or no navmesh. It reflects the pathfinder's current capability rather than ground-truth reachability (boolean).
+  --- `true` when the nav pathfinder can route this enemy to its selected target by the enemy's own `slopes`; false with no target or no navmesh. It answers for walking there, not for a jump or a shot (boolean).
   targetReachable: RuntimeGuardNode,
   --- Successful attack fires since the currently-evaluated activity was entered. It is scope-relative and a fire becomes visible on the next tick's guard refresh (number).
   attacksFiredInActivity: RuntimeGuardNode,

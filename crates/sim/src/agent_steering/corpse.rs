@@ -4,6 +4,7 @@
 
 use glam::Vec3;
 
+use crate::collision::COS_WALKABLE;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::kinematic_mover::npc_body_kind;
 use crate::movement::agent_motion::{AgentCapsule, settle_corpse};
@@ -74,6 +75,8 @@ fn move_corpse(
         radius: agent.radius,
         half_height: agent.half_height(),
         step_height: agent.step_height,
+        // A body settles where any body would, whatever it could climb alive.
+        cos_footing: COS_WALKABLE,
     };
     // Only the fall survives death: `velocity` holds knockback in its total.
     let vertical = agent.velocity.y - agent.knockback_velocity.y;

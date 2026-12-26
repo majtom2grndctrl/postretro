@@ -94,7 +94,6 @@ mod tests {
                 brain,
                 BrainComponent::from_graph(&postretro_foundation::BehaviorGraphDescriptor {
                     ai: Default::default(),
-                    knockback: Default::default(),
                     envelope: postretro_foundation::BehaviorGraphEnvelope {
                         rest_exits: Default::default(),
                         initial: "idle".to_string(),

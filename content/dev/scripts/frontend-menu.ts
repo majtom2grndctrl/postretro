@@ -240,6 +240,12 @@ export const mapCatalog = defineMapCatalog([
     loadingTree: loadingTreeName("movement-feel"),
   },
   {
+    id: "slope-course",
+    path: "maps/slope-course.prl",
+    name: "Slope Course",
+    tags: ["movement", "test"],
+  },
+  {
     id: "stress-warren-hallway-inspection",
     path: "maps/stress-warren-hallway-inspection.prl",
     name: "Stress Test",

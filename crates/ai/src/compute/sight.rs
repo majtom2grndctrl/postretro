@@ -8,7 +8,7 @@ use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::{EntityId, EntityRegistry};
 use postretro_foundation::{BRAIN_NO_TARGET_DISTANCE, GroundRef};
 
-use crate::nav::{NavGate, NavGraph, NavScratch, NavStart, find_path_from_in};
+use crate::nav::{self, NavGate, NavGraph, NavScratch, NavStart, find_path_from_in};
 use crate::targeting::TargetPawn;
 
 /// Sight memory is a host-only fact about the selected target's last
@@ -89,6 +89,8 @@ pub(super) fn reachable(
                     position,
                     ground,
                     height,
+                    slopes: agent.map_or(nav::default_slopes(), |agent| &agent.slopes),
+                    on_unclimbable: agent.is_some_and(|agent| agent.on_unclimbable),
                 };
                 brain.target_reachable =
                     find_path_from_in(nav_scratch, graph, gate, from, target.position).is_some();

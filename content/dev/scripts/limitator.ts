@@ -278,6 +278,8 @@ export const limitatorEntity = defineEntity({
       // moves the entity.
       locomotion: { speedScale: true },
     },
+    // Its shoulders lead as it strafes.
+    movement: { spacingRadius: 0.45 },
     // The behavior graph is what materializes the engine brain AND the nav
     // agent; without it the entity has no floor grounding and never ticks.
     behavior: {
@@ -286,8 +288,6 @@ export const limitatorEntity = defineEntity({
       // The strafe ring and reposition slots sit at this radius, the shoot
       // standoff, so the squad circles at its firing distance.
       engagementRadius: STANDOFF_DISTANCE,
-      // Its shoulders lead as it strafes.
-      spacingRadius: 0.45,
       // The engine leaves a dead target to the graph: this and the
       // `targetDied` row turn it from a corpse to the next living target.
       candidateFilter: candidate.died.not(),

@@ -19,7 +19,9 @@ use postretro_foundation::{
 };
 use postretro_physics::movement::body_spacing::{BodySize, min_body_distance};
 
-use super::attack_turns::{ATTACK_DRAW_WARNING, live_behavior, resolve_graph_draws};
+use super::attack_turns::{
+    ATTACK_DRAW_WARNING, live_behavior, live_descriptor, resolve_graph_draws,
+};
 use super::brain_scope::BrainScope;
 use super::candidate_scope::CandidateScope;
 
@@ -425,7 +427,8 @@ fn tactical_range_m(
 const SPACING_REACH_WARNING: &str = "spacing-reach:";
 
 /// Warns of each contact attack that cannot reach a player, because the
-/// archetype's `spacingRadius` holds them farther apart than its `maxRange`.
+/// archetype's `movement.spacingRadius` holds them farther apart than its
+/// `maxRange`.
 fn warn_unreachable_contact_attacks(
     registry: &EntityRegistry,
     entity: postretro_entities::EntityId,
@@ -434,10 +437,16 @@ fn warn_unreachable_contact_attacks(
     descriptor_generation: u64,
     warned: &mut HashSet<String>,
 ) {
-    let behavior = live_behavior(registry, entity, descriptors).unwrap_or(graph);
-    let Some(authored) = behavior.ai.spacing_radius else {
+    let descriptor = live_descriptor(registry, entity, descriptors);
+    let Some(authored) = descriptor
+        .and_then(|descriptor| descriptor.npc_movement.as_ref())
+        .and_then(|movement| movement.shared.spacing_radius)
+    else {
         return;
     };
+    let behavior = descriptor
+        .and_then(|descriptor| descriptor.behavior.as_ref())
+        .unwrap_or(graph);
     let size = registry
         .get_component::<postretro_entities::components::agent::AgentComponent>(entity)
         .map_or(BodySize::npc(0.0), |agent| BodySize::npc(agent.radius))
@@ -652,7 +661,6 @@ mod tests {
     fn graph_with_attacks(attacks: BTreeMap<String, AttackParams>) -> BehaviorGraphDescriptor {
         BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "idle".to_string(),
@@ -724,6 +732,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
                 secondary_route: None,
@@ -780,20 +789,48 @@ mod tests {
         (registry, enemy)
     }
 
+    /// The same, materialized from `descriptor` by its canonical name.
+    fn registry_with_archetype(descriptor: &EntityTypeDescriptor) -> (EntityRegistry, EntityId) {
+        let graph = descriptor.behavior.as_ref().expect("an NPC descriptor");
+        let (mut registry, enemy) = registry_with_brain(graph);
+        registry
+            .set_component(
+                enemy,
+                postretro_entities::provenance::DescriptorProvenance {
+                    canonical_name: descriptor.canonical_name.clone().expect("a named NPC"),
+                    owned_components: Default::default(),
+                    map_overrides: Default::default(),
+                    spawn_path: postretro_entities::provenance::DescriptorSpawnPath::MapPlacement,
+                },
+            )
+            .unwrap();
+        (registry, enemy)
+    }
+
     #[test]
     fn a_contact_attack_inside_the_spacing_distance_warns_once_per_generation() {
-        use postretro_sim::scripting::builtins::data_archetype_test_fixtures::repeating_release_graph;
+        use postretro_sim::scripting::builtins::data_archetype_test_fixtures::{
+            behavior_enemy_descriptor, repeating_release_graph,
+        };
 
         // One 2.5 m attack.
-        let mut graph = repeating_release_graph("jab");
+        let mut descriptor = behavior_enemy_descriptor("jabber");
+        descriptor.behavior = Some(repeating_release_graph("jab"));
         let mut count = |radius: Option<f32>, generations: &[u64]| {
-            graph.ai.spacing_radius = radius;
-            let (registry, _) = registry_with_brain(&graph);
+            let mut movement = postretro_foundation::NpcMovementDescriptor::default();
+            movement.shared.spacing_radius = radius;
+            descriptor.npc_movement = Some(movement);
+            let registry = registry_with_archetype(&descriptor).0;
             let mut programs = BrainPrograms::new();
             let mut warned = HashSet::new();
             let capture = LogCapture::start();
             for &generation in generations {
-                programs.sync(&registry, &[], generation, &mut warned);
+                programs.sync(
+                    &registry,
+                    std::slice::from_ref(&descriptor),
+                    generation,
+                    &mut warned,
+                );
             }
             capture
                 .records()
@@ -826,18 +863,7 @@ mod tests {
             .tactical_line()
             .floor
             .expect("the fixture has attacks");
-        let (mut registry, enemy) = registry_with_brain(descriptor.behavior.as_ref().unwrap());
-        registry
-            .set_component(
-                enemy,
-                postretro_entities::provenance::DescriptorProvenance {
-                    canonical_name: "tactician".to_string(),
-                    owned_components: Default::default(),
-                    map_overrides: Default::default(),
-                    spawn_path: postretro_entities::provenance::DescriptorSpawnPath::MapPlacement,
-                },
-            )
-            .unwrap();
+        let (registry, enemy) = registry_with_archetype(&descriptor);
         let mut programs = BrainPrograms::new();
         let mut warned = HashSet::new();
         let capture = LogCapture::start();

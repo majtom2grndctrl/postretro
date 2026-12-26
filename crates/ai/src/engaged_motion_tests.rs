@@ -171,6 +171,7 @@ fn region_nav(x0: u32, z0: u32, x1: u32, z1: u32) -> NavGraph {
         z1,
         floor_y_min: 0.0,
         floor_y_max: 0.25,
+        slope_deg: 0.0,
     }];
     NavGraph::from_section(&section)
 }
@@ -1560,6 +1561,9 @@ mod stage_timing;
 
 #[path = "multi_arena_tests.rs"]
 mod multi_arena;
+
+#[path = "slope_crowd_tests.rs"]
+mod slope_crowd;
 
 #[path = "pawn_index_tests.rs"]
 mod pawn_index_pass;

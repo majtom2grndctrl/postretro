@@ -17,7 +17,7 @@ fn parse_js(speed: &str) -> Result<EntityTypeDescriptor, DescriptorError> {
         r#"({{ canonicalName: "player", components: {{
             movement: {{
                 capsule: {{ radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 }},
-                ground: {{ speed: {{ walk: 7, run: 11, crouch: 3 }}, accel: 10, stepHeight: 0.3, maxSlope: 45 }},
+                ground: {{ speed: {{ walk: 7, run: 11, crouch: 3 }}, accel: 10, stepHeight: 0.3 }},
                 air: {{ forwardSteer: 0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0 }},
                 fall: {{ terminalVelocity: 40 }},
             }},
@@ -32,7 +32,7 @@ fn parse_lua(speed: &str) -> Result<EntityTypeDescriptor, DescriptorError> {
         r#"return {{ canonicalName = "player", components = {{
             movement = {{
                 capsule = {{ radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 }},
-                ground = {{ speed = {{ walk = 7, run = 11, crouch = 3 }}, accel = 10, stepHeight = 0.3, maxSlope = 45 }},
+                ground = {{ speed = {{ walk = 7, run = 11, crouch = 3 }}, accel = 10, stepHeight = 0.3 }},
                 air = {{ forwardSteer = 0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0 }},
                 fall = {{ terminalVelocity = 40 }},
             }},

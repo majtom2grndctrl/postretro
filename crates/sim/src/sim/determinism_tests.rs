@@ -61,7 +61,7 @@ use postretro_foundation::pose::{FootProbe, MAX_FEET};
 use postretro_foundation::{
     AirParams, BehaviorLayerDescriptor, CapsuleParams, FallParams, ForgivenessParams, GroundParams,
     GuardedRow, IrNode, IrValue, PlayerMovementComponent, PlayerMovementDescriptor, ResolutionMode,
-    SpeedParams, WeaponDescriptor,
+    SlopeParams, SpeedParams, WeaponDescriptor,
 };
 use postretro_scripting_core::reaction_dispatch::{
     ProgressTracker, fire_named_event_with_sequences,
@@ -1375,7 +1375,6 @@ fn hold_enemy_graph() -> BehaviorGraphDescriptor {
     };
     BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "brace".to_string(),
@@ -1486,7 +1485,6 @@ fn roll_enemy_graph() -> BehaviorGraphDescriptor {
     };
     BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "wait".to_string(),
@@ -1637,12 +1635,11 @@ fn spawn_local_active_weapon(registry: &mut EntityRegistry) -> EntityId {
 fn player_descriptor() -> PlayerMovementDescriptor {
     PlayerMovementDescriptor {
         sounds: None,
-        knockback: Default::default(),
+        shared: SlopeParams::footing_only(45.0).into(),
         capsule: CapsuleParams {
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
-            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -1652,7 +1649,6 @@ fn player_descriptor() -> PlayerMovementDescriptor {
             },
             accel: 10.0,
             step_height: 0.3,
-            max_slope: 45.0,
             friction: GroundParams::DEFAULT_FRICTION,
             stop_speed: GroundParams::DEFAULT_STOP_SPEED,
         },
@@ -1663,6 +1659,7 @@ fn player_descriptor() -> PlayerMovementDescriptor {
             bunny_hop: false,
             jumps: 0,
             jump_velocity: 5.5,
+            climb_jump_cap: 5.5,
             jump_ceiling: 0.0,
         },
         fall: FallParams {
@@ -1740,6 +1737,7 @@ pub(super) fn open_floor_nav_graph() -> NavGraph {
             z1: 64,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         }],
         portals: vec![],
         gates: Vec::new(),
@@ -1767,6 +1765,7 @@ fn test_tick_runner_nav_bridge_preserves_section_and_path_queries() {
                 z1: 4,
                 floor_y_min: 0.2,
                 floor_y_max: 0.3,
+                slope_deg: 0.0,
             },
             NavRegion {
                 x0: 4,
@@ -1775,6 +1774,7 @@ fn test_tick_runner_nav_bridge_preserves_section_and_path_queries() {
                 z1: 4,
                 floor_y_min: 0.3,
                 floor_y_max: 0.4,
+                slope_deg: 0.0,
             },
             NavRegion {
                 x0: 8,
@@ -1783,6 +1783,7 @@ fn test_tick_runner_nav_bridge_preserves_section_and_path_queries() {
                 z1: 4,
                 floor_y_min: 0.4,
                 floor_y_max: 0.5,
+                slope_deg: 0.0,
             },
         ],
         portals: vec![
@@ -1891,7 +1892,6 @@ fn brain_in_state(graph: &BehaviorGraphDescriptor, state: &str) -> BrainComponen
 fn enemy_graph(move_speed: f32, locomotion_animation: &str) -> BehaviorGraphDescriptor {
     BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "idle".to_string(),

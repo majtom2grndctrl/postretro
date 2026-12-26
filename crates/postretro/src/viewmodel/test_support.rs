@@ -20,6 +20,7 @@ pub(crate) fn weapon_viewmodel_descriptor(
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: Some(postretro_foundation::WeaponDescriptor {
             secondary_route: None,

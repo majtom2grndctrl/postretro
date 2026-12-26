@@ -237,6 +237,9 @@ mod predict_reconcile_harness_landing;
 mod predict_reconcile_harness_riders;
 #[cfg(test)]
 mod predict_reconcile_harness_vault;
+// Co-op parity on ramps: feet, crests and changes of face inside a replay.
+#[cfg(test)]
+mod predict_reconcile_harness_slopes;
 // A client's press on one copy of a map group moves that copy on both peers.
 #[cfg(test)]
 mod predict_reconcile_harness_map_groups;
@@ -3586,6 +3589,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
                 secondary_route: None,
@@ -8236,8 +8240,8 @@ mod tests {
     use postretro_entities::components::mesh::MeshComponent;
     use postretro_entities::{EntityTypeDescriptor, MeshDescriptor};
     use postretro_foundation::{
-        AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor, SpeedParams,
-        ViewFeelParams,
+        AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor, SlopeParams,
+        SpeedParams, ViewFeelParams,
     };
     use postretro_net::replication::{ServerReplication, typed_records};
     use postretro_net::wire::EntityRecord;
@@ -8255,14 +8259,14 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: Some(PlayerMovementDescriptor {
                 sounds: None,
-                knockback: Default::default(),
+                shared: SlopeParams::footing_only(45.0).into(),
                 capsule: CapsuleParams {
                     radius: 0.4,
                     half_height: 0.8,
                     eye_height: 0.5,
-                    spacing_radius: None,
                 },
                 ground: GroundParams {
                     speed: SpeedParams {
@@ -8272,7 +8276,6 @@ mod tests {
                     },
                     accel: 10.0,
                     step_height: 0.3,
-                    max_slope: 45.0,
                     friction: GroundParams::DEFAULT_FRICTION,
                     stop_speed: GroundParams::DEFAULT_STOP_SPEED,
                 },
@@ -8283,6 +8286,7 @@ mod tests {
                     bunny_hop: false,
                     jumps: 0,
                     jump_velocity: 5.5,
+                    climb_jump_cap: 5.5,
                     jump_ceiling: 0.0,
                 },
                 fall: FallParams {

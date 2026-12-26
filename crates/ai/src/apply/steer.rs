@@ -14,8 +14,8 @@ use crate::nav::distance_xz;
 /// keyed by entity class and animation state.
 const LEAP_UNTIMED_WARNING: &str = "leap-untimed:";
 
-/// Prefix of the warn-once key for a leap spot with no walkable ground near
-/// it, keyed by entity class.
+/// Prefix of the warn-once key for a leap spot with no ground its enemy can climb
+/// to near it, keyed by entity class.
 const LEAP_SPOT_WARNING: &str = "leap-spot:";
 
 /// The name warnings give an enemy's class: its descriptor's, else its model.
@@ -91,7 +91,9 @@ pub(super) fn write_steering(
         let class = entity_class(registry, outcome.id);
         if warned.insert(format!("{LEAP_SPOT_WARNING}{class}")) {
             log::warn!(
-                "[AI] `{class}` leap: no walkable ground near its landing spot or on                      the line back to it, so it has no route there and stands through the                      release. Warned once per entity class."
+                "[AI] `{class}` leap: no ground it can climb to near its landing spot \
+                 or on the line back to it, so it has no route there and stands through the \
+                 release. Warned once per entity class."
             );
         }
     }

@@ -171,6 +171,7 @@ fn archetype(body: &str, mounts: Option<Vec<MountDescriptor>>) -> EntityTypeDesc
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         weapon_speed: None,

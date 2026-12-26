@@ -22,9 +22,22 @@ pub(super) fn own_field_from_lua(
     raw_value_from_lua(raw, depth)
 }
 
+/// Read `parent`'s `key`, own or through `__index`, for a strict validator.
+pub(super) fn field_from_lua(
+    parent: &Table,
+    key: &str,
+    depth: u8,
+) -> Result<Option<RawValue>, DescriptorError> {
+    raw_value_from_lua(parent.get(key).map_err(lua_err)?, depth)
+}
+
 /// Classify one value, the twin of the JS `raw_value_from_js`. `blocks_left`
-/// counts the blocks that may still nest here; a table past it is not read.
-fn raw_value_from_lua(raw: LuaValue, blocks_left: u8) -> Result<Option<RawValue>, DescriptorError> {
+/// counts the blocks and lists that may still nest here; a table past it is not
+/// read.
+pub(super) fn raw_value_from_lua(
+    raw: LuaValue,
+    blocks_left: u8,
+) -> Result<Option<RawValue>, DescriptorError> {
     let table = match raw {
         LuaValue::Nil => return Ok(None),
         LuaValue::Integer(value) => return Ok(Some(RawValue::Number(value as f64))),

@@ -433,14 +433,14 @@ fn committed_sdk_types_contain_behavior_graph_without_legacy_ai() {
         }
     }
 
-    // EntityTypeComponents exposes the behavior graph and no retired `ai` slot
-    // (TS uses `?:`, Luau uses a trailing `?`).
+    // EntityTypeComponents exposes the behavior graph and no retired `ai` slot.
+    // TypeScript has a block per kind of descriptor; Luau has one for both.
     assert!(
-        committed_ts.contains("behavior?: BehaviorGraphDescriptor | null;"),
+        committed_ts.contains("behavior: BehaviorGraphDescriptor;"),
         "committed TS typedefs missing the behavior component slot"
     );
     assert!(
-        committed_luau.contains("behavior: BehaviorGraphDescriptor?,"),
+        committed_luau.contains("behavior: BehaviorGraphDescriptor?, movement:"),
         "committed Luau typedefs missing the behavior component slot"
     );
     assert!(

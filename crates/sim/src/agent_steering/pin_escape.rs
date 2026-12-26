@@ -58,6 +58,7 @@ pub(super) fn plan_escapes(
             position,
             CollisionCapsule::new(agent.radius, agent.half_height()),
             agent.step_height,
+            agent.slopes.cos_footing(),
             agent.move_speed * ESCAPE_REACH_SECONDS,
         );
         let Some((target, floor)) = clear_point else {

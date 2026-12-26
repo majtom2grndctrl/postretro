@@ -36,7 +36,8 @@ local BrainSdk = {}
 --- when directional sentiment toward the selected target is negative, false
 --- with no target), and
 --- `targetReachable` (boolean; false with no target or no navmesh;
---- the pathfinder's cached verdict rather than ground-truth reachability), and
+--- the pathfinder's cached verdict on walking there by this enemy's own
+--- `slopes`), and
 --- `attacksFiredInActivity` (number; successful fires since the current
 --- activity entered, visible to guards on the next refresh), and
 --- `targetVisible` (boolean; the eye's debounced line-of-sight verdict, shared

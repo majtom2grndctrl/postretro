@@ -5,11 +5,12 @@ use super::super::*;
 use super::equipment::equipment_from_js;
 use super::glow::glow_from_js;
 use super::mesh_mounts::{mounts_from_js, reject_unknown_mesh_keys, string_map_from_js};
+use super::strict_block::raw_value_from_js;
 use postretro_entities::data_descriptors::mesh_owner_label;
 use rquickjs::object::Filter;
 
 /// Deserialize an entity-type descriptor from a JS object. Shape:
-/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, weaponSpeed?: WeaponSpeedDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, equipment?: EquipmentEntry[], light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
+/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor | NpcMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, weaponSpeed?: WeaponSpeedDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, equipment?: EquipmentEntry[], light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
 /// Most component data uses the JSON bridge and serde. Life states and
 /// equipment use schema-aware raw adapters so unknown keys and empty objects
 /// reach validation.
@@ -43,6 +44,7 @@ pub fn entity_descriptor_from_js<'js>(
     let mut light = None;
     let mut emitter = None;
     let mut movement = None;
+    let mut npc_movement = None;
     let mut life_states = None;
     let mut weapon = None;
     let mut weapon_speed = None;
@@ -85,7 +87,11 @@ pub fn entity_descriptor_from_js<'js>(
             }
             if components_obj.contains_key("movement").map_err(js_err)? {
                 let raw: JsValue = components_obj.get("movement").map_err(js_err)?;
-                if !raw.is_null() && !raw.is_undefined() {
+                if has_behavior_js(&components_obj)? {
+                    npc_movement = raw_value_from_js(raw, NPC_MOVEMENT_DEPTH)?
+                        .map(npc_movement_from_value)
+                        .transpose()?;
+                } else if !raw.is_null() && !raw.is_undefined() {
                     let m_obj =
                         Object::from_value(raw).map_err(|_| DescriptorError::InvalidShape {
                             reason: "`components.movement` must be an object".to_string(),
@@ -148,9 +154,9 @@ pub fn entity_descriptor_from_js<'js>(
                 let raw: JsValue = components_obj.get("behavior").map_err(js_err)?;
                 if !raw.is_null() && !raw.is_undefined() {
                     let mut json = conv::js_to_json(ctx, raw).map_err(js_err)?;
+                    reject_moved_behavior_entries(&mut json)?;
                     reject_object_where_move_selector_belongs(&json)?;
                     lower_behavior(&mut json, canonical_name.as_deref())?;
-                    validate_optional_knockback_object(&json, "components.behavior.knockback")?;
                     let descriptor: BehaviorGraphDescriptor = serde_json::from_value(json)
                         .map_err(|e| DescriptorError::InvalidShape {
                             reason: format!("`components.behavior` invalid: {e}"),
@@ -223,6 +229,7 @@ pub fn entity_descriptor_from_js<'js>(
         inventory,
         light,
         emitter,
+        npc_movement,
         movement,
         life_states,
         weapon,
@@ -291,14 +298,19 @@ pub fn entity_faction_name_from_js<'js>(
             reason: "`components.faction` must be a non-empty string when supplied".to_string(),
         });
     }
-    if components.contains_key("movement").map_err(js_err)? {
-        let movement: JsValue = components.get("movement").map_err(js_err)?;
-        if !movement.is_null() && !movement.is_undefined() {
-            let canonical_name: Option<String> = obj.get("canonicalName").unwrap_or_default();
-            return Err(player_descriptor_faction_error(canonical_name.as_deref()));
-        }
+    let movement: JsValue = components.get("movement").map_err(js_err)?;
+    if !movement.is_null() && !movement.is_undefined() && !has_behavior_js(&components)? {
+        let canonical_name: Option<String> = obj.get("canonicalName").unwrap_or_default();
+        return Err(player_descriptor_faction_error(canonical_name.as_deref()));
     }
     Ok(Some(name))
+}
+
+/// Whether `components` authors `behavior`, which makes the descriptor an NPC
+/// and its `movement` an NPC's.
+fn has_behavior_js(components: &Object<'_>) -> Result<bool, DescriptorError> {
+    let behavior: JsValue = components.get("behavior").map_err(js_err)?;
+    Ok(!behavior.is_null() && !behavior.is_undefined())
 }
 
 /// `Object::contains_key` follows the JavaScript prototype chain. The migration

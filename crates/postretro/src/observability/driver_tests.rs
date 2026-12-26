@@ -6,7 +6,8 @@ use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::{EntityRegistry, Transform};
 use postretro_scripting_core::data_descriptors::{
-    AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor, SpeedParams,
+    AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor, SlopeParams,
+    SpeedParams,
 };
 
 use super::*;
@@ -14,12 +15,11 @@ use super::*;
 fn test_movement_descriptor() -> PlayerMovementDescriptor {
     PlayerMovementDescriptor {
         sounds: None,
-        knockback: Default::default(),
+        shared: SlopeParams::footing_only(45.0).into(),
         capsule: CapsuleParams {
             radius: 0.35,
             half_height: 0.9,
             eye_height: 1.1,
-            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -29,7 +29,6 @@ fn test_movement_descriptor() -> PlayerMovementDescriptor {
             },
             accel: 12.0,
             step_height: 0.35,
-            max_slope: 45.0,
             friction: GroundParams::DEFAULT_FRICTION,
             stop_speed: GroundParams::DEFAULT_STOP_SPEED,
         },
@@ -40,6 +39,7 @@ fn test_movement_descriptor() -> PlayerMovementDescriptor {
             bunny_hop: true,
             jumps: 1,
             jump_velocity: 5.0,
+            climb_jump_cap: 5.0,
             jump_ceiling: 2.0,
         },
         fall: FallParams {

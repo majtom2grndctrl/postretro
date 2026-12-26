@@ -281,7 +281,7 @@ export type LifeStateProfile = {
   assistable: LifeStateAssistable?,
 }
 
---- Author-named player life states; requires components.movement. Names use the engine ASCII identifier syntax. At most 255 distinct names may appear across the mod. Unknown profile keys reject content.
+--- Author-named player life states; requires a player's components.movement. Names use the engine ASCII identifier syntax. At most 255 distinct names may appear across the mod. Unknown profile keys reject content.
 export type LifeStatesDescriptor = {
   --- Declared state entered on spawn, level restart and ordinary respawn.
   initial: string,
@@ -299,14 +299,12 @@ export type NpcLifeStatesDescriptor = {
   states: { [string]: NpcLifeStateProfile },
 }
 
---- Component presets carried by `EntityTypeDescriptor.components`. Each key is optional and independent; present values are validated when the mod manifest loads.
-export type EntityTypeComponents = {
+--- The component presets any descriptor may carry, whatever it is. Each key is optional and independent; present values are validated when the mod manifest loads.
+export type EntityCommonComponents = {
   --- Dynamic-light preset materialized on each spawned instance.
   light: LightDescriptor?,
   --- Billboard-particle emitter preset materialized on each spawned instance.
   emitter: BillboardEmitterComponent?,
-  --- Player movement, collision capsule, and first-person view-feel preset.
-  movement: PlayerMovementDescriptor?,
   --- Author-named life states. Players use capability profiles and may define rejoin policy. Brain-bearing NPCs use body profiles.
   lifeStates: (LifeStatesDescriptor | NpcLifeStatesDescriptor)?,
   --- Pawn-owned ordered wieldable loadout. Input cursor and dwell state are never stored here.
@@ -327,9 +325,26 @@ export type EntityTypeComponents = {
   tolerance: number?,
   --- Named equipment choices for brain-bearing NPCs. Weights default to one, zero is explicit-only, and a missing placement key draws once from the behavior seed. Without behavior this block warns and drops. Sets need no separate mod registration.
   equipment: {EquipmentEntry}?,
-  --- Authored hierarchical enemy behavior statechart: recursive envelopes hold named activities and source-keyed guarded rows; composites own orthogonal layers. It materializes a brain plus a navigation agent at spawn.
-  behavior: BehaviorGraphDescriptor?,
 }
+
+--- The rest of a descriptor without `behavior`: a player class when it carries `movement`, otherwise a weapon, prop or other plain entity.
+export type PlayerBodyComponents = {
+  --- Absent. With `behavior` the descriptor is an NPC, and `movement` takes an NPC's fields.
+  behavior: nil?,
+  --- Player movement, collision capsule, and first-person view-feel preset.
+  movement: PlayerMovementDescriptor?,
+}
+
+--- The rest of a descriptor with `behavior`, which makes it an NPC.
+export type NpcBodyComponents = {
+  --- Authored hierarchical enemy behavior statechart: recursive envelopes hold named activities and source-keyed guarded rows; composites own orthogonal layers. It materializes a brain plus a navigation agent at spawn.
+  behavior: BehaviorGraphDescriptor,
+  --- How the NPC's body moves: `slopes`, `knockback` and `spacingRadius`, each optional.
+  movement: NpcMovementDescriptor?,
+}
+
+--- Component presets carried by `EntityTypeDescriptor.components`. A descriptor with `behavior` is an NPC everywhere: its `movement`, `lifeStates`, faction and equipment are an NPC's.
+export type EntityTypeComponents = EntityCommonComponents & { behavior: BehaviorGraphDescriptor?, movement: (PlayerMovementDescriptor | NpcMovementDescriptor)? }
 
 --- Ordered weapon descriptor references composed beside a player pawn at spawn. The SDK lowers them to canonical wieldable archetype names before the manifest crosses FFI. The ten-slot engine capacity truncates longer authored lists.
 export type InventoryDescriptor = {
@@ -1111,11 +1126,11 @@ export type MotionVerb =
   | "hold"
   --- Touch neither destination nor steering — terminal presentation.
   | "freeze"
-  --- Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable, occupied, out of sight or behind glass. Faces the target by default. Takes no parameters.
+  --- Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable by this enemy's own `slopes`, occupied, out of sight or behind glass. Faces the target by default. Takes no parameters.
   | "strafe"
-  --- Engaged: claim a combat slot at least one slot spacing from the slot held at entry, within the activity's `reposition` bounds, and hold on arrival or when none qualifies. Never backs straight off. Faces the target by default.
+  --- Engaged: claim a combat slot this enemy's own `slopes` reach, at least one slot spacing from the slot held at entry, within the activity's `reposition` bounds, and hold on arrival or when none qualifies. Never backs straight off. Faces the target by default.
   | "reposition"
-  --- Engaged: fix a landing spot on entry (or on the first tick with a target), the attack's standoff short of where the target stands then, and travel there to arrive by the activity's own clip moment, pacing each tick by the path and time left, never faster than the activity's `speed`; then stand. Never re-aims, so a target that moves off the spot is missed. A leaf's own motion beside an attack with `at`; not a selector's.
+  --- Engaged: fix a landing spot on entry (or on the first tick with a target), the attack's standoff short of where the target stands then, and travel there to arrive by the activity's own clip moment, pacing each tick by the path and time left, never faster than the activity's `speed`; then stand. The spot is ground this enemy's own `slopes` climb, and with no route to it the enemy stands. Never re-aims, so a target that moves off the spot is missed. A leaf's own motion beside an attack with `at`; not a selector's.
   | "leap"
 
 --- Which heading an enemy faces while an activity is active. Valid values: `target`, `travel`.
@@ -1254,14 +1269,10 @@ export type BehaviorGraphDescriptor = {
   patrol: PatrolDescriptor?,
   --- Optional list of attack handles from `defineAttack`. Omitted, the behavior has the attacks its actions, marks and rows reference; present, the list is exhaustive: a row to an unlisted attack is dropped with a log, and an action or mark naming one rejects load.
   attacks: {Attack}?,
-  --- Optional enemy impulse response. Omit for default scale 1, groundDrag 8, airDrag 0, control 1.
-  knockback: KnockbackResponse?,
   --- Graph navigation movement speed in metres/sec, seeding the navigation agent for `chaseTarget`, `moveToAnchor`, `moveToLastKnown`, and `patrol`. Must be finite and > 0.
   moveSpeed: number,
   --- Default radius of the ring of combat slots the engine spreads engaged agents around their target, in metres. Must be finite and > 0 when present. Attack-firing states use the named attack's `standoffDistance` when present, otherwise that action's resolved engagement radius; non-attack states use this value or the engine default.
   engagementRadius: number?,
-  --- Optional metres; finite and > 0. How far this enemy's head and chest reach from its centre while it stands and runs. Players and this enemy stop at least 0.3 m past it, and never closer than their capsules touch. Set it for a hunched or bulky enemy, or a player can press into its face. Omitted, or smaller than the level's navigation agent, the navigation agent's radius applies. It changes no hitbox, collision or path. A contact attack needs a `maxRange` greater than that whole distance to land.
-  spacingRadius: number?,
   --- Optional; default false. True keeps this archetype's NPCs out of the dormant tier: they keep full-rate AI whether or not a player can perceive them, so an unseen escort, race or scripted walker reaches its triggers on time. Costs full rate for those NPCs only. A placed NPC's `always_active` map key (0 or 1) overrides it; NPCs a spawner releases take this value. A reload moves live NPCs placed without the key.
   alwaysActive: boolean?,
   --- Optional metres, default 100; finite and > 0. An engaged NPC whose target is farther than this (horizontal distance) heads straight for it under `chaseTarget`, `strafe` and `reposition` instead of claiming a combat slot, and claims slots again once the target is 10 m inside. A value below the archetype's largest attack standoff plus 10 m is raised to that, with a warning at load and on each reload.
@@ -1270,18 +1281,48 @@ export type BehaviorGraphDescriptor = {
   awareness: AwarenessDescriptor?,
 }
 
+--- One point of `slopes.falloff`. Both fields are required.
+export type SlopeFalloffPoint = {
+  --- Degrees steeper than `climbAngle`. Must be finite; 0 on the first point, and more than the point before it on every later one. `climbAngle` plus the last point's `degreesPast` must be 80 or less.
+  degreesPast: number,
+  --- Share of full speed kept uphill there, in [-1, 1]; 1 on the first point. At 0 the character stands but cannot climb. Below 0 it slips downhill at that share of its walk speed (an NPC, of its `moveSpeed`). Moving across, downhill or not at all is unscaled at 0 and above.
+  speedScale: number,
+}
+
+--- How steep a slope a character climbs, and what happens past that. Both fields are optional. A face no taller than the step height never slows anyone, so curbs and stairs are unaffected.
+export type SlopesDescriptor = {
+  --- Steepest slope climbed at full speed, in degrees from level. Must be finite and ≥ 0. Defaults to 50. Raising it moves the whole falloff, which must still end at 80 degrees or less: with the default falloff, that allows up to 60.
+  climbAngle: number?,
+  --- What happens past `climbAngle`: at least one point, from the climb angle outward, linear between them. A surface any steeper than the last point is not floor for this character, and gravity slides it down. Defaults to `{ degreesPast: 0, speedScale: 1 }`, `{ degreesPast: 19, speedScale: 0 }`, `{ degreesPast: 20, speedScale: -0.1 }`.
+  falloff: {SlopeFalloffPoint}?,
+}
+
+--- The `movement` block of a descriptor with `behavior`: how the NPC's body moves, while `behavior` decides what it does. Every field is optional, and an NPC without the block moves by the defaults. Any other key, a player's `capsule` or `ground` included, rejects the descriptor.
+export type NpcMovementDescriptor = {
+  --- Optional. How steep a slope this character climbs, and what happens past that. Omit for full speed to 50 degrees, standing still at 69 and slipping by 70.
+  slopes: SlopesDescriptor?,
+  --- Optional impulse response. Omit for default scale 1, groundDrag 8, airDrag 0, control 1.
+  knockback: KnockbackResponse?,
+  --- Optional metres; finite and > 0. How far this character's head and chest reach from its centre while it stands and moves. Teammates stop at least 0.3 m past the longer reach of the two, and a player and an NPC at least 0.3 m past the NPC's, never closer than their capsules touch. Set it for a hunched or bulky model, or a player can press into its face. Omitted, or smaller than the capsule's radius (for an NPC, the level's navigation agent's), that radius applies. It changes no hitbox, collision or path. An NPC's contact attack needs a `maxRange` greater than that whole distance to land.
+  spacingRadius: number?,
+}
+
 --- Authored player-movement preset. `capsule`, `ground`, `air`, and `fall` are required. `dash`, `crouch`, `slide`, and `viewFeel` are opt-in features; `forgiveness` has engine defaults when omitted. Distances use metres and time uses seconds unless a key is suffixed `Ms`.
 export type PlayerMovementDescriptor = {
   --- Required collision capsule and camera attachment geometry, in metres.
   capsule: CapsuleParams,
-  --- Required on-ground speed, acceleration, stepping, and slope limits.
+  --- Required on-ground speed, acceleration and stepping.
   ground: GroundParams,
   --- Required jump and mid-air steering parameters.
   air: AirParams,
   --- Required terminal falling-speed limit.
   fall: FallParams,
-  --- Optional player impulse response. Omit for default scale 1, groundDrag 8, airDrag 0, control 1.
+  --- Optional. How steep a slope this character climbs, and what happens past that. Omit for full speed to 50 degrees, standing still at 69 and slipping by 70.
+  slopes: SlopesDescriptor?,
+  --- Optional impulse response. Omit for default scale 1, groundDrag 8, airDrag 0, control 1.
   knockback: KnockbackResponse?,
+  --- Optional metres; finite and > 0. How far this character's head and chest reach from its centre while it stands and moves. Teammates stop at least 0.3 m past the longer reach of the two, and a player and an NPC at least 0.3 m past the NPC's, never closer than their capsules touch. Set it for a hunched or bulky model, or a player can press into its face. Omitted, or smaller than the capsule's radius (for an NPC, the level's navigation agent's), that radius applies. It changes no hitbox, collision or path. An NPC's contact attack needs a `maxRange` greater than that whole distance to land.
+  spacingRadius: number?,
   --- Optional dash tuning. When omitted, dash is disabled. When present, all of its fields are required.
   dash: DashParams?,
   --- Optional input-forgiveness tuning (coyote time + jump buffer). When the whole object is omitted, the documented engine defaults apply (~100ms each). When present, each field is itself optional and falls back to its engine default; 0 disables that grace.
@@ -1320,11 +1361,9 @@ export type CapsuleParams = {
   halfHeight: number,
   --- Camera attachment point measured upward from the capsule center in metres. Must be finite and lie in (0, halfHeight + radius].
   eyeHeight: number,
-  --- Optional metres; finite and > 0. How far this player model's head and chest reach from its centre while it stands, runs and crouch-walks. Teammates stop at least 0.3 m past the longer reach of the two, so neither camera ends up in the other's face. Omitted, or smaller than `radius`, `radius` applies. It changes no collision, nor how near enemies come.
-  spacingRadius: number?,
 }
 
---- On-ground locomotion parameters. `maxSlope` is in degrees on the wire and converted to a cosine at materialization.
+--- On-ground locomotion parameters. How steep a slope the player climbs is `movement.slopes`.
 export type GroundParams = {
   --- Horizontal walk, run, and crouch target speeds in metres/sec.
   speed: SpeedParams,
@@ -1332,8 +1371,6 @@ export type GroundParams = {
   accel: number,
   --- Maximum automatic step-up height in metres. Must be finite and ≥ 0; 0 disables stepping.
   stepHeight: number,
-  --- Steepest walkable surface angle in degrees. Must be finite and lie in [0, 90].
-  maxSlope: number,
   --- Ground friction rate per second, applied each tick the player walks, runs or crouches on ground (not while sliding or dashing), before acceleration: how quickly the player stops, and how fast speed banked above the target (a dash or slide exit) bleeds away. With `accel` below `friction`, ground speed settles at `accel / friction` of the target instead of reaching it; knockback `control` scales `accel` the same way while a shove lasts. Grounded wind drift settles at push / friction, and grows to terminal velocity at 0. At 60 or more (the tick rate) every tick stops ground motion dead. Defaults to 8. Must be finite and ≥ 0.
   friction: number?,
   --- Speed in metres/sec below which friction, with no movement input, brakes as if moving at this speed, so a stop ends at exactly zero instead of creeping. 0 leaves pure exponential decay. Defaults to 2.5. Must be finite and ≥ 0.
@@ -1362,8 +1399,10 @@ export type AirParams = {
   bunnyHop: boolean,
   --- Additional jumps allowed in air after the initial ground jump. 0 disables air jumps.
   jumps: number,
-  --- Upward velocity in metres/sec applied by a ground jump. Must be finite and ≥ 0.
+  --- Upward velocity in metres/sec a ground jump launches at from level ground. Up a slope `climbJumpCap` adds to it. Must be finite and ≥ 0.
   jumpVelocity: number,
+  --- Most upward speed in metres/sec that a ground jump adds from running uphill. A jump up a slope launches at `jumpVelocity` plus the pawn's climb rate, up to this cap; running downhill takes nothing off, and coyote and air jumps add none. Must be finite and ≥ 0; 0 turns it off. Defaults to `jumpVelocity`.
+  climbJumpCap: number?,
   --- Air-jump activation threshold in metres/sec: an air jump may fire only while current vertical velocity is ≤ this value, after which velocity is set to `jumpVelocity`. Required when `jumps > 0`; 0 is conventional when air jumps are disabled.
   jumpCeiling: number,
 }
@@ -4113,8 +4152,9 @@ export type Stance = { kind: "stance", name: string } & StanceOptions
 --- an optional `motion` and `speed` multiplier replacing the planted hold
 --- (`"leap"` fixes a landing spot the attack's standoff short of the target on
 --- entry (or on the first tick with a target) and arrives there by the clip
---- moment, `speed` capping its pace; it never re-aims, so a target that moves
---- off the spot is missed, and it needs a moment, so not `at = false` or a
+--- moment, `speed` capping its pace; the spot is ground the enemy's own
+--- `slopes` climb, and with no route to it the enemy stands; it never re-aims,
+--- so a target that moves off the spot is missed, and it needs a moment, so not `at = false` or a
 --- `["repeat"]` above 1), and
 --- `["repeat"]` (a Luau keyword, so the key is quoted): how many passes of its
 --- clip it plays back to back, striking at `at` on each, a whole number from
@@ -4718,7 +4758,7 @@ export type BrainInputs = {
   distanceFromAnchor: RuntimeGuardNode,
   --- `true` when directional sentiment from this enemy's faction toward its selected target is negative; false with no target (boolean).
   targetHostile: RuntimeGuardNode,
-  --- `true` when the nav pathfinder can route this enemy to its selected target; false with no target or no navmesh. It reflects the pathfinder's current capability rather than ground-truth reachability (boolean).
+  --- `true` when the nav pathfinder can route this enemy to its selected target by the enemy's own `slopes`; false with no target or no navmesh. It answers for walking there, not for a jump or a shot (boolean).
   targetReachable: RuntimeGuardNode,
   --- Successful attack fires since the currently-evaluated activity was entered. It is scope-relative and a fire becomes visible on the next tick's guard refresh (number).
   attacksFiredInActivity: RuntimeGuardNode,

@@ -553,6 +553,7 @@ fn walkable() -> NavMeshSection {
             z1: 56,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         }],
         portals: vec![],
         gates: Vec::new(),

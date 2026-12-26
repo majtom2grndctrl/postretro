@@ -9,8 +9,10 @@ use glam::Vec3;
 /// its authored leg sets at this value, so it doubles as the leg-set capacity.
 pub const MAX_FEET: usize = 6;
 
-/// Minimum world-up dot product for a surface that movement and foot planting
-/// treat as walkable. `cos(50°) ~= 0.643`.
+/// Minimum world-up dot product for a floor, for checks that have no `slopes`
+/// to ask: foot probes and ankle alignment among them. `cos(50°) ~= 0.643`. A
+/// living character's footing comes from its own `slopes`
+/// (`SlopeParams::cos_footing`).
 ///
 /// This is shared because accepting a probe that the ankle orientation then
 /// refuses to follow creates a visible discontinuity at the slope boundary.

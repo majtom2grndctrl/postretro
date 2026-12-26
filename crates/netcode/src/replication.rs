@@ -466,7 +466,6 @@ mod tests {
     fn brain() -> BrainComponent {
         BrainComponent::from_graph(&BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "idle".to_string(),

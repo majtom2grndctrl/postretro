@@ -1458,6 +1458,7 @@ mod tests {
             }),
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,

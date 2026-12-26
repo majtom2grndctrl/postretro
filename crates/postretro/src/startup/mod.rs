@@ -67,6 +67,8 @@ mod map_groups_surface_tests;
 #[cfg(test)]
 mod map_groups_test_map;
 #[cfg(test)]
+mod movement_names_gate_tests;
+#[cfg(test)]
 mod movement_vault_surface_tests;
 #[cfg(test)]
 mod player_death_surface_tests;

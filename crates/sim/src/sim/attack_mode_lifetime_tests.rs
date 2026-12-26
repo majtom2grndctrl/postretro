@@ -68,6 +68,7 @@ fn rifle_type(switch_ms: u32) -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: Some(rifle(switch_ms)),
         weapon_speed: None,

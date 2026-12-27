@@ -620,10 +620,16 @@ mod mover_depth_tile_tests;
 mod placement_progress_tests;
 #[path = "pool_admission_tests.rs"]
 mod pool_admission_tests;
+#[path = "pool_resize_ask_tests.rs"]
+mod pool_resize_ask_tests;
 #[path = "pool_resize_history_tests.rs"]
 mod pool_resize_history_tests;
+#[path = "pool_resize_readback.rs"]
+mod pool_resize_readback;
 #[path = "pool_resize_restore_tests.rs"]
 mod pool_resize_restore_tests;
+#[path = "pool_resize_room_tests.rs"]
+mod pool_resize_room_tests;
 #[path = "pool_resize_support.rs"]
 mod pool_resize_support;
 #[path = "pool_resize_tests.rs"]

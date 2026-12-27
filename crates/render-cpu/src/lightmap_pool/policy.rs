@@ -672,7 +672,15 @@ mod parked_checks;
 #[cfg(test)]
 mod per_pool_tests;
 #[cfg(test)]
+mod shrink_fixtures;
+#[cfg(test)]
 mod shrink_tests;
+#[cfg(test)]
+mod shrink_undo_tests;
+#[cfg(test)]
+mod shrink_wait_tests;
+#[cfg(test)]
+mod unheld_growth_cases;
 #[cfg(test)]
 mod unheld_growth_fixtures;
 #[cfg(test)]

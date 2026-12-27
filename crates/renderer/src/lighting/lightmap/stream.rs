@@ -12,6 +12,7 @@ mod first_generation;
 mod growth;
 #[cfg(test)]
 mod growth_ledger;
+mod hold;
 #[cfg(test)]
 mod install_cost_measurement;
 mod install_job;
@@ -21,6 +22,7 @@ mod landing;
 mod plan_worker;
 mod planning;
 mod pool_rows;
+mod refusal;
 mod resize;
 #[cfg(test)]
 mod tests;
@@ -28,16 +30,15 @@ mod textures;
 
 use crate::render::gpu_create::GpuCreate;
 use crate::render::queue_writes::QueueWrites;
-use crate::render::{GpuBuffer, GpuDevice, GpuTexture, LevelSetId};
-use std::fmt;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use std::sync::Arc;
 
 use postretro_level_format::lightmap::{LIGHTMAP_POOL_LAYER_EDGE, LightmapHeader};
 use postretro_level_loader::{LightmapDrainBatch, LightmapDrainOutcome};
 use postretro_render_cpu::frame_budget::{BudgetClock, BudgetLimits};
 use postretro_render_cpu::lightmap_pool::{
-    BLOCK_TABLE_ENTRY_BYTES, GrowthHold, LightmapBudgetLimits, LightmapBudgetStep,
-    LightmapPoolModel, PerPool, PoolKind, RESET_CLEARS_PER_DRAIN, payload_mismatch,
+    BLOCK_TABLE_ENTRY_BYTES, LightmapBudgetLimits, LightmapBudgetStep, LightmapPoolModel, PerPool,
+    PoolKind, RESET_CLEARS_PER_DRAIN,
 };
 use postretro_render_cpu::streaming_ledger::LIGHTMAP_DRAIN_SHARE;
 
@@ -46,11 +47,13 @@ pub(crate) use counters::LightmapDrainWork;
 pub use counters::LightmapStreamCounters;
 pub use drain_phases::LightmapDrainPhase;
 use growth::GrowthLane;
+use hold::WaiterLoad;
 use landing::LightmapStream;
 use plan_worker::PlanWorker;
 #[cfg(test)]
 pub(crate) use planning::PlanLanding;
 use pool_rows::PoolPeaks;
+pub use refusal::LightmapResidencyDrainError;
 use resize::PlannedResizes;
 pub use resize::{
     LightmapPoolResize, LightmapPoolResizeEnd, LightmapPoolStep, LightmapPoolStepCause,
@@ -91,88 +94,6 @@ pub(crate) fn lightmap_drain_limits() -> LightmapBudgetLimits {
         time: LIGHTMAP_DRAIN_TIME_BUDGET,
         clock: BudgetClock::Wall,
         ceilings: LightmapBudgetStep::CEILINGS,
-    }
-}
-
-/// A drain the renderer refused. No variant leaves any of the drain's own
-/// plan in the pools, the table or the model, and none of it was asked for,
-/// unless the stream itself failed. What the drain did for earlier ones before
-/// it planned stands: the batch it landed, with its installs, its table writes
-/// or a grown generation's whole swap, and any retirement it released. The
-/// next drain that succeeds reports them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LightmapResidencyDrainError {
-    /// The set does not stream its lightmap.
-    NotStreaming,
-    /// No built set holds the key: it was released, or never built. Says
-    /// nothing of whether its level streams.
-    UnknownSet(LevelSetId),
-    /// The batch broke the drain contract: identity, block ids or ordering.
-    InvalidBatch(String),
-    /// The batch belongs to an older generation: a previous level's, or one
-    /// this level has moved past.
-    StaleGeneration { current: u64, received: u64 },
-    /// A new generation must open with a target reset.
-    GenerationResetRequired { current: u64, received: u64 },
-    /// Growth needs more array layers (spare included) than the device has.
-    /// The model plans within the device limit and defers a pair past it, so
-    /// this means the model and the device disagree.
-    GpuCapacity {
-        required_layers: u32,
-        max_layers: u32,
-    },
-    /// A batch failed to build, or the stream thread is gone. Fatal: no
-    /// batch lands after it.
-    Stream(String),
-}
-
-impl fmt::Display for LightmapResidencyDrainError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotStreaming => write!(f, "the level set does not stream its lightmap"),
-            Self::UnknownSet(set) => write!(f, "no built level set holds {set:?}"),
-            Self::InvalidBatch(reason) => write!(f, "invalid lightmap drain batch: {reason}"),
-            Self::StaleGeneration { current, received } => write!(
-                f,
-                "lightmap drain generation {received} is stale (renderer is at {current})"
-            ),
-            Self::GenerationResetRequired { current, received } => write!(
-                f,
-                "lightmap drain generation {received} (renderer at {current}) must open with a \
-                 target reset"
-            ),
-            Self::GpuCapacity {
-                required_layers,
-                max_layers,
-            } => write!(
-                f,
-                "lightmap pool growth needs {required_layers} array layers, device allows \
-                 {max_layers}"
-            ),
-            Self::Stream(reason) => write!(f, "lightmap stream failed: {reason}"),
-        }
-    }
-}
-
-impl std::error::Error for LightmapResidencyDrainError {}
-
-/// What a hold's waiters brought in one batch: pairs, and their bytes.
-#[derive(Debug, Clone, Copy, Default)]
-struct WaiterLoad {
-    pairs: u64,
-    bytes: u64,
-}
-
-impl WaiterLoad {
-    fn of(batch: &LightmapDrainBatch) -> Self {
-        let mut load = Self::default();
-        for prepared in &batch.ready {
-            if batch.waiters.binary_search(&prepared.block).is_ok() {
-                load.pairs += 1;
-                load.bytes += install_job::payload_bytes(&prepared.payload) as u64;
-            }
-        }
-        load
     }
 }
 
@@ -568,24 +489,6 @@ impl LightmapStreamState {
         }
     }
 
-    /// Count the level hold this drain left, and what the first batch after
-    /// one carried: the withheld target delta and the waiters' uncharged
-    /// bytes. `was_held`: the level was held before this drain, and no new
-    /// generation's reset ended the hold.
-    fn record_hold(&mut self, batch: &LightmapDrainBatch, waiters: WaiterLoad, was_held: bool) {
-        let held = self.model.level_held();
-        let c = &mut self.counters;
-        c.held_drains += u64::from(held);
-        if std::mem::take(&mut self.post_hold_due) {
-            let reset = batch.target_reset.as_ref().map_or(0, Vec::len);
-            c.post_hold_target_deltas +=
-                (reset + batch.target_set.len() + batch.target_remove.len()) as u64;
-        }
-        c.waiter_pairs += waiters.pairs;
-        c.waiter_bytes += waiters.bytes;
-        self.post_hold_due = was_held && !held;
-    }
-
     /// A deferral at the device limit repeats every drain the same blocks
     /// stay wanted, so it is logged once per pool per level, as the lasting
     /// miss it is; `deferred_pairs` still counts each one. A pool held at its
@@ -623,54 +526,6 @@ impl LightmapStreamState {
             self.model.pool(kind).layers(),
             self.max_array_layers,
         );
-    }
-
-    fn check_generation(
-        &self,
-        batch: &LightmapDrainBatch,
-    ) -> Result<(), LightmapResidencyDrainError> {
-        let received = batch.generation;
-        let current = self.generation_high_water();
-        if received <= self.generation_floor || received < self.generation {
-            return Err(LightmapResidencyDrainError::StaleGeneration { current, received });
-        }
-        if received != self.generation && batch.target_reset.is_none() {
-            return Err(LightmapResidencyDrainError::GenerationResetRequired { current, received });
-        }
-        Ok(())
-    }
-
-    /// Fail every planned upload whose payload cannot fill its block, before
-    /// anything is recorded, so a pair uploads whole or not at all.
-    fn fail_mismatched_payloads(&mut self, batch: &LightmapDrainBatch) {
-        let mut failed = std::mem::take(&mut self.failed_scratch);
-        failed.clear();
-        for upload in &self.model.plan().uploads {
-            // A linear scan per upload: the drain's byte budget bounds the
-            // batch, so this stays small beside the uploads themselves.
-            let reason = match batch.ready.iter().find(|p| p.block == upload.block) {
-                Some(prepared) => payload_mismatch(
-                    &self.header,
-                    (upload.width, upload.height),
-                    self.model.masks(upload.block),
-                    &prepared.payload,
-                ),
-                None => Some("no payload arrived".to_string()),
-            };
-            if let Some(reason) = reason {
-                log::error!(
-                    "[Renderer] Lightmap block {} pair rejected: {reason}; it stays non-resident",
-                    upload.block
-                );
-                failed.push(upload.block);
-            }
-        }
-        for &block in &failed {
-            self.model
-                .fail_install(block)
-                .expect("a failed block is one of this drain's planned uploads");
-        }
-        self.failed_scratch = failed;
     }
 
     fn outcome(&mut self, batch: LightmapDrainBatch) -> LightmapDrainOutcome {
@@ -713,26 +568,6 @@ impl LightmapStreamState {
             target_units_applied: steps.target_units as usize,
             target_apply_ns: steps.target_apply_ns,
         }
-    }
-
-    /// How a pool's size change holds the level from now on: one already
-    /// open finishes as it began.
-    pub(crate) fn hold_growth(&mut self, hold: GrowthHold) {
-        assert!(
-            hold != GrowthHold::WhilePlanning,
-            "the jobs here make no second write, which installs beside a copy need"
-        );
-        self.model.hold_growth(hold);
-    }
-
-    /// Whether a growth sized apart may begin, until said otherwise.
-    pub(crate) fn permit_growth(&mut self, permitted: bool) {
-        self.model.permit_growth(permitted);
-    }
-
-    /// Permit the growths sized now, and none sized later.
-    pub(crate) fn permit_sized_growths(&mut self) {
-        self.model.permit_sized_growths();
     }
 
     /// Plan play drains on `limits` from now on, or lifted with `None`.

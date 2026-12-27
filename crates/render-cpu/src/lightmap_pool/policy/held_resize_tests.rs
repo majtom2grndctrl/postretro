@@ -4,7 +4,7 @@
 use postretro_level_format::lightmap_pool::PoolKind::Lightmap;
 use postretro_level_loader::LightmapTarget;
 
-use super::shrink_tests::{HOLDS, finish, lay_out, sparse};
+use super::shrink_fixtures::{HOLDS, finish, lay_out, sparse};
 use super::unheld_growth_fixtures::*;
 use super::*;
 

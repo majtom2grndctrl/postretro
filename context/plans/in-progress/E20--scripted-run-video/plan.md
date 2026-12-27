@@ -51,49 +51,49 @@ No `advance` runs twice on live state, so the dump and later ticks cannot see th
 - **S** rows read frames through a stand-in encoder: a small program built only for tests, passed through `--ffmpeg`.
 
 ## AC-to-proof
-Rows are numbered in the brief's order. A renamed test updates its row.
+Rows are numbered in the brief's order. A renamed test updates its row. Results are from `ffe7280c`, `origin/main` merged in, on the container's software adapter; one pass on the owner's hardware is outstanding.
 
-| AC | Row | Proof | Status |
+| AC | Row | Proof | Result |
 |---|---|---|---|
-| 1 | Frame counts, first and last frames (V7) | G S `video_sends_one_frame_per_tick_and_factor_per_slow_tick`; unit test of the schedule | achievable as stated |
-| 2 | Factor-1 frame equals the still | G S `video_frame_equals_the_continuous_still` | achievable as stated |
-| 3 | Two processes, equal frames and sheets | G S `video_repeats_byte_identically` | achievable as stated |
-| 4 | Dump equal at 1, 4, 7 and beside stills | G S `dump_ignores_video_and_factor` | achievable as stated |
-| 5 | Slow drawing changes nothing | G S `slowed_drawing_sends_the_same_frames` | achievable as stated |
-| 6 | Camera path midway, short turn, holds, moves in a slow span | unit tests of the path; G S `camera_path_draws_its_poses` | achievable as stated |
-| 7 | Path through a wall; nothing missing (V8) | G S `camera_path_through_a_wall_misses_nothing` | achievable as stated |
-| 8 | Fixed camera with no pawn; player's eye fails by name | G S `fixed_camera_needs_no_pawn` | achievable as stated |
-| 9 | Fades run before the span (V6) | G S `ticks_before_the_span_are_drawn` | achievable as stated |
-| 10 | Tick frames equal at 1, 4, 7 (V1, V2, V14) | G S `tick_frames_ignore_the_factor`, on its own fixture map | achievable as stated |
-| 11 | Sprite rocket's equal steps, light and ghost with it | G S `rocket_body_light_and_ghost_step_evenly` | achievable as stated |
-| 12 | Rocket flies to contact, or to its range's end (V11, V18) | G S `ending_rocket_flies_until_its_last_tick` | achievable as stated |
-| 13 | A fade within one tick's step (V12) | G S `slow_fade_stays_within_a_tick_step` | achievable as stated |
-| 14 | Mover, enemy, particle, eye, crouch, turn in order | G S `moving_things_take_poses_between_ticks`; unit tests of the eye | achievable as stated |
-| 15 | Light radius, fog density, glow within their tick values | `cpu_animated_values_move_within_their_ticks` on the step's output; G S `clocked_flash_fog_and_glow_show_on_every_frame` | achievable as stated |
-| 16 | No early light or fog; a finite animation runs on (V4, V17) | G S `scripted_starts_wait_for_their_tick` | achievable as stated |
-| 17 | Viewmodel steady; the dip moves each frame (V5) | G S `viewmodel_holds_still_and_dips_by_quarters` | achievable as stated |
-| 18 | Burst particles equal on ticks; birth and death | G S `burst_is_the_same_burst_at_any_factor`; pool unit tests | achievable as stated |
-| 19 | Hard clip switch and removal wait for their tick | G S `switched_and_removed_enemies_wait_for_their_tick` | achievable as stated |
-| 20 | Teleport stays a cut (V3) | G S `teleport_is_never_smeared` | achievable as stated |
-| 21 | Windowed play keeps the sprite's tick pose | unit test on the shared collectors, as play calls them | achievable as stated |
-| 22 | Streamed slow take; one step per tick (V10) | G `streaming_steps_once_per_tick_at_any_factor` | achievable as stated |
-| 23 | Real ffmpeg: H.264, 60 fps, count, colour within 3 | G `encoded_file_holds_the_take`, read back with `ffprobe` and `ffmpeg` | achievable as stated |
-| 24 | Sheet without ffmpeg: tiles, spacing, labels, width | unit tests of spacing, labels and layout; G `sheet_needs_no_ffmpeg` | achievable as stated |
-| 25 | Unusable ffmpeg fails before the map loads | `unusable_encoder_fails_before_the_map_loads`, three cases; no adapter | achievable as stated |
-| 26 | Bad output paths fail before tick 0 | `video_outputs_are_checked_before_the_first_tick` | achievable as stated |
-| 27 | Encoder or sheet failure leaves both names as they were (V9) | G S `failed_take_leaves_its_outputs_alone`, three cases; publish unit tests, a failed second rename included | achievable as stated |
-| 28 | A stalled encoder bounds the queue | unit test with a reader that stops; G S spot check | achievable as stated |
-| 29 | Every inventory rule fails by field name | `runspec` and `section` unit tests, one per rule | achievable as stated |
-| 30 | `select_slot` | `select_slot_*` headless tests, no adapter: switch, empty, same, held entry, move-only mod | achievable as stated |
-| 31 | Shots from the running player's eye and muzzle | `scripted_shot_leaves_the_eye`, `scripted_rocket_leaves_the_muzzle`; no adapter | achievable as stated |
-| 32 | Spawn facing, teleporter's turn, dump facing (V15) | `facing_*` headless tests; G S for the view | achievable as stated |
-| 33 | Command on c shows at c+1, spread in a slow span (V16) | G S `command_shows_on_the_next_frame` | achievable as stated |
-| 34 | The Scripting surface runspec runs as written, both cameras | G `documented_video_runspec_runs`, map path replaced | achievable as stated |
-| 35 | From a bundle, sheet without ffmpeg and MP4 with it | G `xtask sdk-check` video step | achievable as stated |
-| 36 | No `capture` build rejects it | `headless_byte_identity`, video case | achievable as stated |
-| 37 | Owner watches the takes | owner, macOS and Windows; executor supplies the runspecs and container takes | manual |
-| 38 | An agent reads a sheet it did not script | executor hands a fresh agent the sheet alone; its answer is recorded here | manual, by the executor |
-| 39 | Wall time, file size, memory, readback and encoding share | reported, not judged; one script for both owner machines, container figures beside them | manual |
+| 1 | Frame counts, first and last frames (V7) | G S `video_sends_one_frame_per_tick_and_factor_per_slow_tick`; unit test of the schedule | pass |
+| 2 | Factor-1 frame equals the still | G S `video_frame_equals_the_continuous_still` | pass |
+| 3 | Two processes, equal frames and sheets | G S `video_repeats_byte_identically` | pass |
+| 4 | Dump equal at 1, 4, 7 and beside stills | G S `dump_ignores_video_and_factor` | pass |
+| 5 | Slow drawing changes nothing | G S `slowed_drawing_sends_the_same_frames` | pass: the engine waited 5.6 s for a slow encoder, and the frames are the same |
+| 6 | Camera path midway, short turn, holds, moves in a slow span | unit tests of the path; G S `camera_path_draws_its_poses` | pass |
+| 7 | Path through a wall; nothing missing (V8) | G S `camera_path_through_a_wall_misses_nothing` | pass |
+| 8 | Fixed camera with no pawn; player's eye fails by name | G S `fixed_camera_needs_no_pawn` | pass |
+| 9 | Fades run before the span (V6) | G S `ticks_before_the_span_are_drawn` | pass |
+| 10 | Tick frames equal at 1, 4, 7 (V1, V2, V14) | G S `tick_frames_ignore_the_factor`, on its own fixture map | pass |
+| 11 | Sprite rocket's equal steps, light and ghost with it | G S `rocket_body_light_and_ghost_step_evenly` | pass |
+| 12 | Rocket flies to contact, or to its range's end (V11, V18) | G S `ending_rocket_flies_until_its_last_tick` | pass |
+| 13 | A fade within one tick's step (V12) | G S `slow_fade_stays_within_a_tick_step` | pass |
+| 14 | Mover, enemy, particle, eye, crouch, turn in order | G S `moving_things_take_poses_between_ticks`; unit tests of the eye | pass |
+| 15 | Light radius, fog density, glow within their tick values | `cpu_animated_values_move_within_their_ticks` on the step's output; G S `clocked_flash_fog_and_glow_show_on_every_frame` | pass |
+| 16 | No early light or fog; a finite animation runs on (V4, V17) | G S `scripted_starts_wait_for_their_tick` | pass |
+| 17 | Viewmodel steady; the dip moves each frame (V5) | G S `viewmodel_holds_still_and_dips_by_quarters` | pass |
+| 18 | Burst particles equal on ticks; birth and death | G S `burst_is_the_same_burst_at_any_factor`; pool unit tests | pass |
+| 19 | Hard clip switch and removal wait for their tick | G S `switched_and_removed_enemies_wait_for_their_tick` | pass |
+| 20 | Teleport stays a cut (V3) | G S `teleport_is_never_smeared` | pass |
+| 21 | Windowed play keeps the sprite's tick pose | unit test on the shared collectors, as play calls them | pass |
+| 22 | Streamed slow take; one step per tick (V10) | G `streaming_steps_once_per_tick_at_any_factor` | pass |
+| 23 | Real ffmpeg: H.264, 60 fps, count, colour within 3 | G `encoded_file_holds_the_take`, read back with `ffprobe` and `ffmpeg` | pass |
+| 24 | Sheet without ffmpeg: tiles, spacing, labels, width | unit tests of spacing, labels and layout; G `sheet_needs_no_ffmpeg` | pass |
+| 25 | Unusable ffmpeg fails before the map loads | `unusable_encoder_fails_before_the_map_loads`, three cases; no adapter | pass |
+| 26 | Bad output paths fail before tick 0 | `video_outputs_are_checked_before_the_first_tick` | pass |
+| 27 | Encoder or sheet failure leaves both names as they were (V9) | G S `failed_take_leaves_its_outputs_alone`, three cases; publish unit tests, a failed second rename included | pass |
+| 28 | A stalled encoder bounds the queue | unit test with a reader that stops | pass, by unit test alone: no GPU run stalls an encoder |
+| 29 | Every inventory rule fails by field name | `runspec` and `section` unit tests, one per rule | pass |
+| 30 | `select_slot` | `select_slot_*` headless tests, no adapter: switch, empty, same, held entry, move-only mod | pass |
+| 31 | Shots from the running player's eye and muzzle | `scripted_shot_leaves_the_eye`, `scripted_rocket_leaves_the_muzzle`; no adapter | pass |
+| 32 | Spawn facing, teleporter's turn, dump facing (V15) | `facing_*` headless tests; G S for the view | pass |
+| 33 | Command on c shows at c+1, spread in a slow span (V16) | G S `command_shows_on_the_next_frame` | pass |
+| 34 | The Scripting surface runspec runs as written, both cameras | G `documented_video_runspec_runs`, map path replaced | pass |
+| 35 | From a bundle, sheet without ffmpeg and MP4 with it | G `xtask sdk-check` video step | not yet run on this commit; passed before the review fixes |
+| 36 | No `capture` build rejects it | `capture_section_without_feature_fails_before_map_load`, video case; needs a build with `observability` alone | not yet run on this commit |
+| 37 | Owner watches the takes | owner, macOS and Windows; executor supplies the runspecs and container takes | outstanding: owner. The container's takes were sent on 2026-12-26, before the review fixes |
+| 38 | An agent reads a sheet it did not script | executor hands a fresh agent the sheet alone; its answer is recorded here | pass: launch, hit and fade each within one tile |
+| 39 | Wall time, file size, memory, readback and encoding share | reported, not judged; one script for both owner machines, container figures beside them | container 190 s, 1.7 MiB, 2.4 GiB, readback under 1 %, no wait for ffmpeg; macOS and Windows outstanding |
 
 ## Tasks
 Task 1 is the brief's named first slice, with nothing added. Tasks 1–4 are the first stride and are useful alone. Every worker reviews and fixes its own diff once before it reports.
@@ -147,3 +147,12 @@ It also said that it could not see the rocket or what it hit: from behind, smoke
 | Windows | | outstanding | | | | | |
 
 The rest of the wall time, 13 s, is mostly loading. A software driver draws so slowly that its shares say nothing about a GPU's. Its memory includes what a GPU would hold itself.
+
+## Review
+Ten reviewers read the whole change, and one more read the fixes. None found a critical fault, and nothing changed a Decision or an Acceptance row.
+
+- **Fixed in the engine:** a frame between ticks moved the reflection probes later ticks keep; slow motion swept a player's legs round where play turns them in one tick; an `aim` turned a player whose life state forbids looking.
+- **Fixed in the outputs:** folder names ffmpeg misreads, a broken ffmpeg reported as one without H.264, a launcher that leaves its program running, a temporary name too long to create, a wrong type that named no key, a valueless `--ffmpeg`.
+- **New limit:** a contact sheet over 200 million pixels is refused at parse. Such a run used to abort for want of memory.
+- **Tests:** eight assert more than they did. The streamed one no longer compares pixels, which depend on when the disk answers.
+- **Left:** no test fails if a video run stops keeping its reflection probes across a frame between ticks, or if it stops sending the live lights and fog again after one. Both are covered in parts.

@@ -115,8 +115,13 @@ fn e1m1(lamp_x: f64) -> String {
             &[cube([1200.0, 0.0, 16.0], 64.0)],
         ),
         ent(
-            &[("classname", "trigger_volume"), ("target_tag", "door_east")],
-            &[cube([1100.0, 0.0, 16.0], 64.0)],
+            &[
+                ("classname", "light_dynamic"),
+                ("origin", "1132 32 48"),
+                ("_falloff_range", "128"),
+                ("carrier", "door_east"),
+            ],
+            &[],
         ),
         ent(
             &[

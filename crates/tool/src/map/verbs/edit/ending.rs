@@ -8,6 +8,7 @@
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use super::face::FaceReport;
 use super::linked::Links;
@@ -22,6 +23,7 @@ use crate::map::geometry::{ON_PLANE_EPSILON, Plane};
 use crate::map::index::Index;
 use crate::map::meta::{NAME_KEY, REGION_CLASS};
 use crate::map::output::Failure;
+use crate::map::references::References;
 use crate::map::style;
 use crate::map::verbs::refusal::Refusal;
 use crate::map::view::ObjectId;
@@ -39,8 +41,10 @@ pub(super) struct Step {
     /// The map as the edit left it, what it changed read back from its text.
     pub(super) doc: Document,
     pub(super) notes: Notes,
-    /// The names and tags it took away, and the references that named them.
+    /// The names and tags it took away, and the references it broke.
     pub(super) losses: Vec<Loss>,
+    /// The references of `doc`, where the edit looked them up.
+    pub(super) references: Option<Rc<References>>,
     pub(super) pieces: Vec<(NodeId, NodeId)>,
     pub(super) copied: HashMap<NodeId, NodeId>,
     pub(super) face_report: Option<FaceReport>,
@@ -62,10 +66,10 @@ impl<'a> Session<'a> {
         self.region_names();
         self.unwritable_faces();
         self.problems.extend(self.opening.new_faces.refusals());
-        let losses = if self.problems.is_empty() {
+        let (losses, references) = if self.problems.is_empty() {
             refs::losses(&mut self)
         } else {
-            Vec::new()
+            (Vec::new(), None)
         };
         if self.problems.is_empty() {
             let parted = self.links.parted(&self.run.doc);
@@ -83,6 +87,7 @@ impl<'a> Session<'a> {
             doc,
             notes: self.notes,
             losses,
+            references,
             pieces: self.pieces,
             copied: self.copied,
             face_report: self.face_report,

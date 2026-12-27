@@ -1,6 +1,7 @@
 //! The report on lights a run gave to another mover, or to none: which
 //! mover a light rides follows from its group, so grouping a door with a
-//! hall's lamps sends them along with it.
+//! hall's lamps sends them along with it. `redirects` says it of every other
+//! reference.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -162,7 +163,7 @@ fn unbound(after: &Index<'_>, why: &Unbound, its: &str) -> String {
 
 /// The outermost group around one of `movers` that is linked with another
 /// around a mover before it.
-fn linked_copy(view: &View<'_>, movers: &[usize]) -> Option<usize> {
+pub(super) fn linked_copy(view: &View<'_>, movers: &[usize]) -> Option<usize> {
     let mut around: Vec<usize> = Vec::new();
     for &mover in movers {
         let groups: Vec<usize> = view.enclosing_groups(ObjectId::Entity(mover)).collect();

@@ -88,9 +88,10 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              reports the _tb_ids the run writes. A copy of a member of a linked instance\n\
              lands in every instance, the step turned into each one's frame.\n\
              \n\
-             A label or name now on two entities warns. A labelled source loses its\n\
-             label address, and the report gives its new one. A copied map_region\n\
-             that has a name joins the region of that name.\n\
+             A label now on two entities warns, and so does a name that a reference\n\
+             would then find twice. A labelled source loses its label address, and\n\
+             the report gives its new one. A copied map_region that has a name joins\n\
+             the region of that name.\n\
              \n\
              Refused: a copy that exactly duplicates another object, as a rerun\n\
              would make; a copy of a locked region, whatever the flags; a copy that\n\

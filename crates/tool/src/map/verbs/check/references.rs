@@ -6,44 +6,34 @@
 use std::collections::BTreeSet;
 
 use super::finding::{Fault, Findings, Rule};
-use crate::map::document::Entity;
 use crate::map::fgd::{Definitions, KeyType, did_you_mean};
-use crate::map::query::refs::{is_reference, name, tags};
+use crate::map::query::refs::{name, tags};
+use crate::map::references::{Reads, reads, tokens};
 use crate::map::select::suggest::close_matches;
 use crate::map::view::{ObjectId, View};
 
-/// What an engine key reads on the objects it reaches.
+/// Where a key's names stand on what it reaches.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Reads {
+enum Stands {
     Name,
     Tag,
+    /// Which of the two a project's script reads is not known.
+    Either,
 }
 
-/// The engine classes' keys that name objects of the same map, and what each
-/// reads there. The engine FGD types them all `string`, as it does a script
-/// reaction's name or a map catalog id, so its types cannot tell them apart.
-const REFERENCES: &[(&str, &str, Reads)] = &[
-    ("light_dynamic", "carrier", Reads::Name),
-    ("light_dynamic_spot", "carrier", Reads::Name),
-    ("kinematic_mover", "path", Reads::Name),
-    ("kinematic_waypoint", "next", Reads::Name),
-    ("trigger_volume", "target_tag", Reads::Tag),
-    ("switch", "target_tag", Reads::Tag),
-    ("trigger_teleport", "target", Reads::Name),
-    ("trigger_teleport", "landmark", Reads::Name),
-    ("level_seam", "landmark", Reads::Name),
-    ("ghost_link", "landmark", Reads::Name),
-    ("ghost_link", "target", Reads::Name),
-    ("ghost_link", "ghost_tags", Reads::Tag),
-    ("ai_attack_pool", "member_tag", Reads::Tag),
-];
-
-/// Keys that hold several names, separated by spaces.
-const LISTS: &[&str] = &["ghost_tags"];
-
-/// The command whose `command_arg` names a waypoint, in each spelling the
-/// compiler reads.
-const GO_TO_NODE: [&str; 3] = ["go_to_path_node", "goToPathNode", "3"];
+/// What a dangling key of `reads` would have found. `None` for one that may
+/// name nothing of the map: a `checkpoint` a script owns, or a key nothing
+/// declares.
+fn stands(reads: Reads) -> Option<Stands> {
+    Some(match reads {
+        Reads::Mover | Reads::Waypoint | Reads::Node | Reads::Destination | Reads::Landmark => {
+            Stands::Name
+        }
+        Reads::Driven | Reads::Ghosted | Reads::Member => Stands::Tag,
+        Reads::Typed => Stands::Either,
+        Reads::Seam | Reads::Undeclared => return None,
+    })
+}
 
 pub(super) fn dangling(view: &View<'_>, definitions: &Definitions, findings: &mut Findings) {
     let names = names(view, definitions);
@@ -51,32 +41,34 @@ pub(super) fn dangling(view: &View<'_>, definitions: &Definitions, findings: &mu
     for at in 0..view.entities.len() {
         let entity = view.entity(at);
         for (key, value) in &entity.properties {
-            let Some(reads) = names_objects(entity, key, definitions) else {
+            let Some(reads) = reads(entity, key, definitions) else {
                 continue;
             };
-            // Which of the two a project's script reads is not known.
-            let (sought, where_it_is) = match reads {
-                Some(Reads::Name) => (vec![&names], "as its `name`"),
-                Some(Reads::Tag) => (vec![&tags], "in its `_tags`"),
-                None => (vec![&names, &tags], "as its `name` or in its `_tags`"),
+            let Some(stands) = stands(reads) else {
+                continue;
             };
-            let value = value.trim();
-            let wanted: Vec<&str> = if LISTS.contains(&key.as_str()) {
-                value.split_whitespace().collect()
+            let (sought, where_it_is) = match stands {
+                Stands::Name => (vec![&names], "as its `name`"),
+                Stands::Tag => (vec![&tags], "in its `_tags`"),
+                Stands::Either => (vec![&names, &tags], "as its `name` or in its `_tags`"),
+            };
+            // A project's key holds one name, whatever it is made of.
+            let wanted: Vec<&str> = if reads == Reads::Typed {
+                vec![value.trim()]
             } else {
-                vec![value]
+                tokens(value, reads)
             };
             for missing in wanted {
                 if missing.is_empty() || sought.iter().any(|held| held.contains(missing)) {
                     continue;
                 }
-                let mend = match reads {
-                    Some(Reads::Tag) if names.contains(missing) => {
+                let mend = match stands {
+                    Stands::Tag if names.contains(missing) => {
                         "something has it as its `name`, which this key does not read: add it to \
                          that one's `_tags`"
                             .to_string()
                     }
-                    Some(Reads::Name) if tags.contains(missing) => {
+                    Stands::Name if tags.contains(missing) => {
                         "something has it in its `_tags`, which this key does not read: set its \
                          `name`"
                             .to_string()
@@ -105,29 +97,6 @@ pub(super) fn dangling(view: &View<'_>, definitions: &Definitions, findings: &mu
     }
 }
 
-/// Whether `key` on `entity` names objects of the map, an engine key that
-/// does or one a definition types as naming a target, and what it reads
-/// there where that is known.
-fn names_objects(entity: &Entity, key: &str, definitions: &Definitions) -> Option<Option<Reads>> {
-    if !is_reference(entity, key) {
-        return None;
-    }
-    let class = entity.classname();
-    let mut listed = REFERENCES.iter();
-    if let Some((.., reads)) = listed.find(|(of, named, _)| (*of, *named) == (class, key)) {
-        return Some(Some(*reads));
-    }
-    if key == "command_arg" {
-        let goes = matches!(class, "trigger_volume" | "switch")
-            && entity
-                .property("command")
-                .is_some_and(|command| GO_TO_NODE.contains(&command.trim()));
-        return goes.then_some(Some(Reads::Name));
-    }
-    let class = definitions.of_entity(entity).found?;
-    (class.key(key)?.ty == KeyType::TargetDestination).then_some(None)
-}
-
 /// Each `name`, and each value of a key a definition types as a target's.
 fn names<'d>(view: &View<'d>, definitions: &Definitions) -> BTreeSet<&'d str> {
     let mut names = BTreeSet::new();
@@ -154,20 +123,4 @@ fn given_tags<'d>(view: &View<'d>) -> BTreeSet<&'d str> {
         given.extend(spawned.split_whitespace());
     }
     given
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::map::fgd::ClassKind;
-
-    #[test]
-    fn every_listed_key_is_one_its_class_declares() {
-        let engine = Definitions::of(None);
-        for (class, key, _) in REFERENCES {
-            let class = engine.class(class, ClassKind::Point);
-            let found = class.found.expect("an engine class");
-            assert!(found.key(key).is_some(), "{} {key}", class.name);
-        }
-    }
 }

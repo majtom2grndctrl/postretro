@@ -36,10 +36,12 @@ mod output;
 mod prefab;
 mod protected;
 mod query;
+mod references;
 mod save;
 mod scope;
 #[cfg(test)]
 mod scope_tests;
+mod scopes;
 mod select;
 #[cfg(test)]
 mod stress_measure;

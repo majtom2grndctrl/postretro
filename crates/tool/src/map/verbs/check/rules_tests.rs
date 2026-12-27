@@ -280,6 +280,13 @@ fn a_name_where_a_key_reads_tags_reaches_nothing() {
     }
 }
 
+/// A `checkpoint` no seam has as its `name` is one a script saves.
+#[test]
+fn a_checkpoint_no_seam_has_is_no_finding() {
+    let spawn = point("player_spawn", "96 96 32", &[("checkpoint", "boss_door")]);
+    assert_eq!(rules(&on_floor(&[spawn])), []);
+}
+
 /// The build makes no fog of either, so neither takes a place under the cap.
 #[test]
 fn fog_with_no_shape_counts_against_no_cap() {

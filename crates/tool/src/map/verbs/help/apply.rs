@@ -43,8 +43,9 @@ NAMES:
   every other option belongs to its line, so --force-lock and --with-refs on
   one line cover that line.
 
-  Two tests wait for the last line: that no map reference names what the
-  recipe renamed or removed, and that the compiler takes every light. So a
+  Two tests wait for the last line: that no rename or removal of the recipe
+  took a map reference from what it reached, and that the compiler takes
+  every light. So a
   line may leave either wrong for a later one to put right.
 
 OPTIONS:

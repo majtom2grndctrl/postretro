@@ -18,13 +18,13 @@ use crate::project::Project;
 /// Extensions the compiler accepts for a worldspawn `data_script`.
 const DATA_SCRIPT_EXTENSIONS: [&str; 3] = ["ts", "js", "luau"];
 
-const TAGS_KEY: &str = "_tags";
+pub(crate) const TAGS_KEY: &str = "_tags";
 
-/// Whether `value` equals `name` or holds it as a space-delimited token. An
-/// empty name matches nothing; the empty tokens a doubled, leading or
-/// trailing space leaves are not tokens.
+/// Whether `value` is `name`, space around it aside, or holds it as a
+/// space-delimited token. An empty name matches nothing.
 pub(crate) fn holds_token(value: &str, name: &str) -> bool {
-    !name.is_empty() && (value == name || value.split(' ').any(|token| token == name))
+    !name.is_empty()
+        && (value.trim() == name || value.split_whitespace().any(|token| token == name))
 }
 
 /// The space-separated tokens of `entity`'s `_tags`.

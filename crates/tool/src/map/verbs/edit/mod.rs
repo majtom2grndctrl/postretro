@@ -74,7 +74,12 @@ mod print;
 mod reach;
 #[cfg(test)]
 mod reach_tests;
+mod redirects;
+#[cfg(test)]
+mod redirects_tests;
 mod refs;
+#[cfg(test)]
+mod refs_scope_tests;
 #[cfg(test)]
 mod refs_tests;
 mod remove;

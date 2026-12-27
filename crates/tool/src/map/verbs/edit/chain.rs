@@ -14,6 +14,7 @@ use super::face::FaceReport;
 use super::linked::Links;
 use super::prefab::edited;
 use super::print::Report;
+use super::redirects::{self, Settled};
 use super::refs::{self, Judged};
 use super::session::Notes;
 use super::written::written_objects;
@@ -121,6 +122,8 @@ pub(super) struct Chain<'a> {
     notes: Vec<Said>,
     warnings: Vec<Said>,
     losses: Vec<refs::Loss>,
+    /// What each reference first reached, once an edit could have turned one.
+    settled: Option<Settled>,
     broken_lights: light::Broken,
     pieces: Lineage,
     copied: Lineage,
@@ -137,6 +140,7 @@ impl<'a> Chain<'a> {
             notes: Vec::new(),
             warnings: Vec::new(),
             losses: Vec::new(),
+            settled: None,
             broken_lights: light::Broken::default(),
             pieces: Lineage::default(),
             copied: Lineage::default(),
@@ -172,7 +176,25 @@ impl<'a> Chain<'a> {
             }
             names
         });
-        self.last = Some(self.standing().next(step.doc, names));
+        let standing = self.standing();
+        let turned = redirects::relevant(standing.document(), &step.doc);
+        let known = if turned {
+            step.references
+        } else {
+            standing.known_references()
+        };
+        for loss in &mut self.losses {
+            loss.follow(&step.doc, &step.copied);
+        }
+        let last = self.standing().next(step.doc, names).knows(known);
+        if turned {
+            let first = self.first;
+            let settled = self
+                .settled
+                .get_or_insert_with(|| Settled::of(&first.references()));
+            settled.take(&last.references());
+        }
+        self.last = Some(last);
         say(&mut self.notes, number, step.notes.notes);
         say(&mut self.warnings, number, step.notes.warnings);
         self.losses.extend(step.losses.into_iter().map(|mut loss| {
@@ -222,16 +244,24 @@ impl<'a> Chain<'a> {
                 .chain(self.warnings.iter().map(Said::text))
                 .collect(),
         };
-        let mut problems = refs::judge(
-            &Judged {
+        // `None` where no edit could have turned a reference.
+        let references = self
+            .settled
+            .as_ref()
+            .map(|settled| (settled, first.references(), last.references()));
+        let mut problems = references.as_ref().map_or_else(Vec::new, |(_, read, now)| {
+            let judged = Judged {
                 map: path,
                 before: index,
                 after: &after,
+                definitions: &first.definitions,
+                read,
+                now,
                 losses: &self.losses,
                 copied: &self.copied,
-            },
-            &mut notes,
-        );
+            };
+            refs::judge(&judged, &mut notes)
+        });
         if problems.is_empty() {
             let describe = |entity: &Entity| described(index, &links, entity);
             let broken = &self.broken_lights;
@@ -245,6 +275,9 @@ impl<'a> Chain<'a> {
             .extend(rides::changes(index, &after, &self.copied));
         let warnings = edited::warnings(first, index, &after);
         notes.warnings.extend(warnings);
+        if let Some((settled, _, now)) = &references {
+            redirects::report(&after, index, settled, now, &self.copied, &mut notes);
+        }
         let sizes = first.sizes();
         let mut entries = report::entries(
             index,

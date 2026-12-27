@@ -27,8 +27,9 @@ OPTIONS:
              region's own entities, brushes and name stay out of reach.
              Pass it only when the author asks for it
   --with-refs
-             rewrite a rename's map references. A removal that would
-             leave one always refuses
+             rewrite the map references that reached what a rename
+             renames, each found as a build finds it. A removal that
+             would leave one always refuses
   --json     print one JSON object on stdout: the report, or the failure;
              ignored beside --help, which prints text
   -h, --help print this help";
@@ -39,12 +40,12 @@ EXIT STATUS:
   1  refused, and nothing written: nothing matches; the selection names
      more than one object without --all, other than by descriptors that
      each name one; a key, value or object the edit
-     cannot take, for any object; a locked region; a map reference a
-     rename or removal would leave; a light the compiler would refuse; a
-     linked group that cannot be edited alike; a vertex taken off the grid;
-     a copy that exactly duplicates another object; the file changed on
-     disk or is read-only; a postretro.toml above the map that does not
-     read
+     cannot take, for any object; a locked region; a map reference
+     that a rename or removal would take from what it reached; a light the
+     compiler would refuse; a linked group that cannot be edited alike; a
+     vertex taken off the grid; a copy that exactly duplicates another
+     object; the file changed on disk or is read-only; a postretro.toml
+     above the map that does not read
   2  bad arguments, a malformed term, or a map that cannot be read";
 
 const EDIT_AFTER: &str = "\

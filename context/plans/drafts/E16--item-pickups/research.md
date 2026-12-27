@@ -165,6 +165,19 @@ Work per tick is items × players sphere tests. A thousand items and four player
 
 The trigger form stays for vending machines and doors that cost money. Its HUD can compare `cash.current` with the price the author wrote.
 
+## Asking from a menu
+A press dispatches as `MachineSource::OwnState`: each machine runs the reaction for its own player, with no subject. A client then drops every step that changes the game. `companion-ai.md` §3.4 already recommends, for keys, that "a press is a player event on the host with `on.player`"; a request is that event without the key.
+
+| Shape | For | Against |
+|---|---|---|
+| Declared request, player event (chosen) | One name joins the button and the rule. One path for the host and guests. Keys, a death screen and a vote reuse it | A declaration per choice |
+| `onPress` runs a reaction with `on.player`, sent to the host by name | Nothing new to declare | The button still names the action. One body would run half on the presser's machine and half on the host, and any reaction in the mod could be fired by a client |
+| Client buys, then tells the host | No wait | Two answers to "can they afford it"; every other take is the host's |
+
+With a request, a client can name only what the author declared, and `when` says when the answer may be yes.
+
+A menu that opens for a guest is the other half. A crossing on the guest's machine could open one, but crossings refuse per-player store slots, and `player.*` holds nothing about shops.
+
 ## Saving a take
 Quitting to the menu, joining another game and a clean exit save the character and world, not the run. A take can write to all three: a weapon or a resource goes to the character, a `persist: "run"` slot to the run.
 
@@ -200,3 +213,5 @@ Today `assist` is a `hold` beside `use`'s `press` on E, so `use` waits for key-u
 | P12 | A teammate is downed, revived or walked away from while E is held | The choice is made at key-down | The press keeps what it chose until release |
 | P13 | Two players press for one priced item on one tick | Only a player who could have it contests; the contest settles before anyone pays | The winner pays; the other's count is unchanged |
 | P14 | Take cash and a key from kept points, quit to the menu, Continue | All of a take is saved, or none of it | No item is both gone and undone, or both kept and there again |
+| P15 | Two requests from one player reach one tick | Handled in order; the second sees the first's payment | 60 cash buys one 50-cash item |
+| P16 | A request is sent as its player leaves the shop, or as the level changes | The host reads `when` as it handles the request; one from an earlier level is dropped on arrival | Nothing is sold |

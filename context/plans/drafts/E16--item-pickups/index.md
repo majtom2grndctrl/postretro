@@ -3,7 +3,7 @@
 Brief · resumable · Epic 16 · reads: `context/lib/entity_model.md` §2, §4, §7 · `context/lib/scripting.md` §1, §2, §11, §12 · `context/lib/networking.md` §Current contract, §What gates, and what replicates instead, §Version gates · `context/lib/build_pipeline.md` §Custom FGD · `context/lib/input.md` §2 · design intent `context/research/weapon-model.md` §2, §7, `context/research/combat-events.md` §2 · builds on `done/E16--wieldable-pickup-drop`, `done/E16--resource-grant-chokepoint`, `done/E16--per-player-currency`, `done/heat-cell-resources-contract.md` · read at 1d4dc590 · evidence: `research.md`
 
 ## Problem
-Requested capability (owner): mappers place items, or points where items appear, and players pick them up. The author of each item chooses whether walking over it or pressing `use` takes it. Weapons already do this. Nothing else can: a touch has one effect, taking a weapon into a slot, so health, ammo, armor, cash and keys need a trigger brush, and no spawner can create an item. The rules around a pickup are also missing. A grant cannot say it changed nothing, ammo has no limit, charge that refills is locked inside one gun, nothing can charge a player and refuse one who cannot pay, no prompt reaches the screen, and a taken item never returns. The key that takes a weapon also revives a teammate, but only after a hold, so the two cannot be told apart by what is in front of the player. Pickups also strain what holds them: a player carries ten weapons by a fixed engine constant, and each one picked up resends every weapon's stats to that client. When done, everything carried by count (ammo, charge, cash, scrap) is one kind of thing with a limit, and an item is one descriptor saying what it gives and how it is taken. A mapper places it with one stock entity and no FGD work. The engine supplies the rules players expect and an author can override each one. Whether and when a taken item comes back is the author's rule: a timer, a kill count, shots fired, a level reload, or anything else a script can count.
+Requested capability (owner): mappers place items, or points where items appear, and players pick them up. The author of each item chooses whether walking over it or pressing `use` takes it. Weapons already do this. Nothing else can: a touch has one effect, taking a weapon into a slot, so health, ammo, armor, cash and keys need a trigger brush, and no spawner can create an item. The rules around a pickup are also missing. A grant cannot say it changed nothing, ammo has no limit, charge that refills is locked inside one gun, nothing can charge a player and refuse one who cannot pay, no prompt reaches the screen, and a taken item never returns. A shop menu cannot sell either: a button press names no player and never leaves the machine it was pressed on. The key that takes a weapon also revives a teammate, but only after a hold, so the two cannot be told apart by what is in front of the player. Pickups also strain what holds them: a player carries ten weapons by a fixed engine constant, and each one picked up resends every weapon's stats to that client. When done, everything carried by count (ammo, charge, cash, scrap) is one kind of thing with a limit, and an item is one descriptor saying what it gives and how it is taken. A button asks, and the host decides, for every player alike. A mapper places it with one stock entity and no FGD work. The engine supplies the rules players expect and an author can override each one. Whether and when a taken item comes back is the author's rule: a timer, a kill count, shots fired, a level reload, or anything else a script can count.
 
 ## Decisions
 Marked (owner): decided by the owner in session, 2026-12-26 and 27, or a recommendation the owner accepted then. The rest are the drafter's, for the owner's sign-off.
@@ -29,6 +29,7 @@ Marked (owner): decided by the owner in session, 2026-12-26 and 27, or a recomme
 - **A purchase is all or nothing** (owner). `spendResource(resource, amount, steps, refused?)` on `on.activators` and `on.player` asks each player separately. One who holds the amount pays it and `steps` run for that player; one who does not keeps everything and `refused` runs, if given. Inside either list the token means that one player; a step with no `audience` keeps its source's default. `takeResource` is for penalties and takes whatever is there.
 - **A purchase that would change nothing is refused** (owner). This holds when every step is a grant or a `fire` on an item point, and none would change anything: full shells cost nothing, and a second buyer does not pay for a weapon already standing there.
 - **Nothing puts a count above its limit:** no item, reaction, impact grant, refill, starting loadout, restored save or joining player. A loadout, save or joiner above it is lowered to it with a warning, as a joiner's magazines and health already are. A `max` that drops during play takes nothing away, but nothing enters until the count is below it. Weapons are kinder: a save holding more than `slots` keeps them all.
+- **Maximum health may be an expression too** (owner), `health.max`, by the rules a layer's capacity follows, on players and enemies. A rise heals nobody. A drop lowers health to the new maximum, as a layer is lowered to its capacity; that is not damage and never kills, because a maximum is held at 1 or more. Spawn, respawn, restore and join each use the value for that player.
 - **`refill: { perSecond, delayMs }` makes a resource refill itself**, once `delayMs` has passed since its carrier last spent any. It refills whatever weapon is in hand, and a player who has never held a count of it starts full. Counts are whole; the engine keeps the fraction.
 - **A weapon's `resource` block becomes `ammo` or `heat`, and `cell` retires** (owner). `ammo` names a resource. With a `magazine` it reloads from the count; without one every shot spends the count directly, which with `refill` is what a cell was. Heat stays in the weapon, because nobody carries it. A weapon spends at most one of the two, as today.
 - **Charge is therefore the carrier's, not the gun's** (owner). Two weapons on one resource drain one count, and a dropped weapon takes none with it. An author who wants separate batteries declares separate resources. This diverges from the heat and cell contract, which kept charge per weapon, out of pickups and out of saves; it now saves and travels as ammo does.
@@ -81,6 +82,14 @@ Marked (owner): decided by the owner in session, 2026-12-26 and 27, or a recomme
 - **`glow.byAmmo` replaces `glow.byCell`.** It follows the magazine, or the count when there is none.
 - **`pickedUp(item?)` is a player-event source**, beside `assistReceived()`. It fires for the taker after the gives land, and only when something was taken. `sound` plays at the item for everyone in earshot.
 
+**Asking from a menu**
+- **A button never does the thing; it asks for it, and the host decides** (owner). The press raises an event, and the action hangs off the event. A shop menu then sells the same way in single player, on the host and for a guest.
+- **`defineRequest()` declares something a player can ask for**, registered in `defineMod({ requests })`, up to 256. `onPress` takes the handle. `request(handle)` is the same as a step, for a button that also plays a click or closes its menu.
+- **`requested(handle, { when? })` is a player-event source** beside `pickedUp`, so what follows has `on.player` and every verb on it. `when` is a Bool over that player, read on the host as the request is handled: a shop checks there that the player is still at the counter.
+- **Requests are handled one at a time, in the next tick's player-event pass.** Each player's keep their order, and each sees what the one before it changed. A dead or downed player's request is handled too, so a death screen can ask to respawn; `when` refuses it where that is wrong.
+- **A button whose reaction would change the game is refused**, with an error naming the button and the step, `fire` targets included. It may present, change its own screen, write a global slot, run game-flow, session and save verbs, and raise requests. Today any other step works for the host and silently does nothing for a guest, so an author testing alone never sees it fail. This covers a text entry's `onCommit` too.
+- **`openMenu(tree, { audience? })` opens the menu for the player an event is about.** In a trigger or player event the default is the players who set it off, as `flashScreen`'s is. Today it opens on the host's screen whoever pressed, so a guest could never open a shop. Unlike a flash, it is never lost on the way.
+
 **Non-goals**
 - Enemies dropping loot: needs its own rules for chance, scatter and cleanup. It reuses the item spawn this brief builds; roadmap entry at promotion.
 - Item cards comparing stats, and per-instance rolls: augments own rolled stats. World-anchored prompts wait for those cards.
@@ -97,7 +106,9 @@ Marked (owner): decided by the owner in session, 2026-12-26 and 27, or a recomme
 - Remembering dead enemies, opened doors or dropped weapons across a level load: roadmap "Revisited-map state".
 - Generating FGD classes from descriptors: `item_spawn` removes the need.
 - Changing when a pickup switches the weapon in hand: only into empty hands, or by trading.
-- Mod-defined input commands, and a script deciding a press: a reaction cannot run on a client before the host answers.
+- A key bound to a request, with where the player is aiming: roadmap "Mod-declared player commands", which raises the same event. A script deciding what a press does is out too: a reaction cannot run on a client before the host answers.
+- A request that carries a value, such as a quantity: a shop declares one request per choice. A value can join `requested` later.
+- Closing a guest's menu from the host: the player closes it, and `when` refuses what it asks once they have walked away.
 
 ### Scripting surface
 ```ts
@@ -106,7 +117,7 @@ import { defineEntity, defineReaction, defineResource, getGameState, give, glow,
 import type { PlayerEventParams } from "postretro";
 import { flashScreen } from "postretro/ui";
 import { armor } from "./defenses";
-import { skills } from "./skills"; // a store with perOwner number slots `xp` and `belt`
+import { skills } from "./skills"; // a store with perOwner number slots `xp`, `belt`, `vigor` and `atShop`
 
 const { player } = getGameState();
 
@@ -200,9 +211,25 @@ import { defineReaction } from "postretro";
 import type { TriggerEventParams } from "postretro";
 import { playSound } from "postretro/ui";
 import { cash, shells } from "./items";
-const buyShells = defineReaction((on: TriggerEventParams) =>
+const vendShells = defineReaction((on: TriggerEventParams) =>
   on.activators.spendResource(cash, 50, [on.activators.grantResource(shells, 8)], [playSound("ui/denied", { audience: on.activators })]),
 );
+
+// shop.ts. A shop menu. The button asks; this decides, on the host, for whoever pressed.
+import { defineReaction, defineRequest, players, read, requested } from "postretro";
+import type { PlayerEventParams, TriggerEventParams } from "postretro";
+import { openMenu, playSound } from "postretro/ui";
+import { cash, shells } from "./items";
+import { skills } from "./skills";
+export const buyShells = defineRequest();
+const sellShells = defineReaction((on: PlayerEventParams) =>
+  on.player.spendResource(cash, 50, [on.player.grantResource(shells, 8)], [playSound("ui/denied")]),
+);
+// `atShop` goes up by 1 on entering the shop's trigger and down by 1 on leaving it.
+export const shopEvents = [players().on(requested(buyShells, { when: read(skills.atShop).ge(1) }), [sellShells])];
+// The counter is a use trigger. The menu opens for whoever used it.
+export const openShop = defineReaction((on: TriggerEventParams) => openMenu("shop", { audience: on.activators }));
+// defineMod({ requests: [buyShells], playerEvents: shopEvents, reactions: [sellShells, openShop], … })
 
 // hunt.ts. List it in defineMod({ stores: [hunt] }); shared slots need `postretro mint-identity`.
 import { defineStore } from "postretro";
@@ -234,7 +261,7 @@ const restock = defineReaction("hunt.restock", [
 // input.ts. Recipe: tap E to pick up, hold E for a second to trade when full.
 // Beside a downed teammate, E revives and never trades.
 import { configureCommand } from "postretro";
-// player.ts:  components: { inventory: { loadout: [shotgun], slots: 6, whenFull: "leave" } }
+// player.ts:  components: { health: { max: read(skills.vigor).times(5).plus(100) }, inventory: { loadout: [shotgun], slots: 6, whenFull: "leave" } }
 export const holdToTrade = configureCommand("trade_wieldable", {
   label: "Swap weapon",
   keyboardMouse: [{ input: "KeyE", activator: "hold", threshold: 1 }], // seconds
@@ -245,6 +272,7 @@ export const holdToTrade = configureCommand("trade_wieldable", {
 import { getGameState, read } from "postretro";
 import { Bar, Button, Glyph, HStack, Text, stateCompare, stateEquals } from "postretro/ui";
 import { cash, shells } from "./items";
+import { buyShells } from "./shop";
 const { player } = getGameState();
 const { action, trade } = player;
 export const cashCounter = Text({ content: "", bind: cash.current });
@@ -261,10 +289,9 @@ export const itemPrompt = HStack({ visibleWhen: stateEquals(action.kind, "item")
     Text({ content: "CAN'T AFFORD", color: [1, 0.3, 0.3, 1], visibleWhen: read(action.price).gt(read(cash.current)) }),
   ]),
 ]);
-// A shop menu's button, off at full shells, whatever the belt allows today.
-// What a press may do for a guest is an open question below.
+// The shop menu's button, off at full shells, whatever the belt allows today.
 export const buyShellsButton = Button({
-  id: "buyShells", label: "8 shells, 50 cash", onPress: "shop.buyShells",
+  id: "buyShells", label: "8 shells, 50 cash", onPress: buyShells,
   disabled: read(shells.current).ge(read(shells.max)).or(read(cash.current).lt(50)),
 });
 export const revivePrompt = HStack({ visibleWhen: stateEquals(player.assistAvailable, true) }, [
@@ -282,7 +309,7 @@ export const tradePrompt = HStack({ visibleWhen: stateEquals(player.assistAvaila
 item_spawn   item "shotgun"   respawn_ms "30000"   per_player "1"   keep_taken "0"
 item_spawn   item "shotgun"   price "400"   price_resource "cash"   respawn_ms "1000"
 ```
-Luau mirrors the scripts: `Postretro.defineResource("shells", { max = 50 })`, `Postretro.give(shells, 8)`, `Postretro.give.health(25)`, `on.activators:spendResource(cash, 50, { … }, { … })`, `Postretro.pickedUp(medkit)`, `Postretro.shotFired()`.
+Luau mirrors the scripts: `Postretro.defineResource("shells", { max = 50 })`, `Postretro.give(shells, 8)`, `Postretro.give.health(25)`, `on.activators:spendResource(cash, 50, { … }, { … })`, `Postretro.pickedUp(medkit)`, `Postretro.shotFired()`, `Postretro.defineRequest("buyShells")`, `Postretro.requested(buyShells)`, `UI.request(buyShells)`.
 
 ## Acceptance
 P-numbers cite the orderings pinned in `research.md` §Orderings.
@@ -290,7 +317,7 @@ P-numbers cite the orderings pinned in `research.md` §Orderings.
 ### Automated
 **Surface**
 - [ ] The example, completed into a `content/dev` script in TS and Luau, lowers to the same descriptors, and each of its items is taken as its comment says.
-- [ ] Each of these fails load naming the key path: a weapon's `resource` key, `ammo` beside `heat`, a bare-string or unregistered resource, two resources with one name, a 257th resource, `reloadMs` or `reloadStyle` without `magazine`, a literal `max` that is not a whole number from 1 to 16,777,216, a literal `refill` rate at or below zero or delay below zero, a store slot in `gives`, `ifOwned` without `weapon`, `gives` beside `weapon`, `credits: "everyone"` beside `weapon`, a negative or non-finite literal amount, a literal `inventory.slots` outside 1 to 64, an unknown `saves.onQuit`, an unknown `whenFull`, `droppedWieldables.max` outside 1 to 1,024. So does a `spendResource` amount that is not a whole number of at least 1, and a spend inside another's lists. A `price` that is not a whole number of at least 1, or names no registered resource, warns once naming the point, and the point stays empty: it never gives its item away.
+- [ ] Each of these fails load naming the key path: a weapon's `resource` key, `ammo` beside `heat`, a bare-string or unregistered resource, two resources with one name, a 257th resource, `reloadMs` or `reloadStyle` without `magazine`, a literal `max` that is not a whole number from 1 to 16,777,216, a literal `refill` rate at or below zero or delay below zero, a store slot in `gives`, `ifOwned` without `weapon`, `gives` beside `weapon`, `credits: "everyone"` beside `weapon`, a negative or non-finite literal amount, a literal `inventory.slots` outside 1 to 64, an unknown `saves.onQuit`, a literal `health.max` below 1, two requests with one name, a 257th request, an `onPress` or `requested` naming an unregistered request, a `when` that is not a Bool, an unknown `whenFull`, `droppedWieldables.max` outside 1 to 1,024. So does a `spendResource` amount that is not a whole number of at least 1, and a spend inside another's lists. A `price` that is not a whole number of at least 1, or names no registered resource, warns once naming the point, and the point stays empty: it never gives its item away.
 
 **Taking and refusing**
 - [ ] A 25-point medkit: at 100/100 it stays; at 99 it is taken and health is 100; at 50 health is 75.
@@ -306,6 +333,7 @@ P-numbers cite the orderings pinned in `research.md` §Orderings.
 - [ ] A count stops at its limit whether it grows by an item, a reaction grant, an impact grant, refill, the starting loadout, a restored save or a joiner's gear; the last three warn when they lower it. With no authored `max` it stops at 250. At 16,777,215 of 16,777,216, granting 1 fills it and granting 1 more changes nothing. Where `max` reads a per-player value, a joiner's and a restored save's count is checked against that player's own value (P7).
 - [ ] A `max` expression that falls below the count takes nothing, and neither grants nor refill add until the count is under it. One that rises adds nothing by itself.
 - [ ] With the example's belt upgrade raised for one of two players mid-level, that player's shell limit rises on the next tick, on the host and on their own screen, their count does not move, and the other's limit is unchanged. A pickup refused a moment before is then taken. The upgrade and its limit survive a save.
+- [ ] Raising the example's `vigor` raises that player's maximum health on the next tick, on the host and on their own screen, and heals nothing; a medkit then heals up to it. Lowering it below current health lowers health to it, fires no damage or death event, and at an expression of zero or less leaves 1. They respawn, load a save and join at their own maximum. An enemy's maximum may read its own state.
 - [ ] Taking more than is held leaves zero. A build with an engine write to a count outside the named ones fails a test, as one does for defense layers.
 - [ ] The example shop: at 50 cash the player has 0 and 8 more shells; at 49, or with full shells, nothing changes and only that player hears the buzzer. One shell below the limit, the purchase goes through. Of two players on it together, one with cash and one without, only the first pays and only the first gets shells. A player who presses twice on 60 cash buys once. A purchase that fires an empty `item_spawn` puts its item there; two players buying it on one tick pay once between them. A purchase with any other step, such as a door, is not refused for full shells. A client's purchase shows in its counts.
 - [ ] Plasma spent to zero holds at zero for 600 ms, then reaches 25 a second later and stops at 100. A shot during the refill starts the delay again; a grant does not. It refills with its weapon holstered, dropped, or never held. A rate of one per second adds one each second. A reload from the count and a purchase restart the delay as a shot does; `takeResource` does not (P10). Times hold to within one tick.
@@ -345,6 +373,15 @@ P-numbers cite the orderings pinned in `research.md` §Orderings.
 - [ ] Two players pressing for one priced item on one tick: one pays and has it, the other keeps their cash. Where only one of the two could have it, that one does, whoever is nearer (P13). A bought weapon that is dropped is free to anyone. On a `per_player` point each buyer pays once.
 - [ ] A priced item whose `mode` is `auto` is not bought by walking over it.
 
+**Asking from a menu** (single player, the host, and a guest)
+- [ ] The example's shop: using the counter opens the menu on that player's screen and no other. The button at 50 cash leaves 0 and 8 more shells. At 49, or at full shells, a request sent anyway changes nothing, and only that player hears the buzzer.
+- [ ] The host never sells to itself for a guest: with the host and a guest both at the counter, each press charges and supplies the one who pressed.
+- [ ] Two presses on 60 cash in one tick sell once. A held button that repeats asks once per repeat (P15).
+- [ ] A press after leaving the shop's trigger with the menu still open sells nothing. A press as the level changes does nothing in the next level (P16).
+- [ ] A downed player's request is handled, and is refused where `when` tests their life state. A request nothing listens for warns once naming it. One raised with no level loaded does the same.
+- [ ] A button whose reaction grants, damages, moves a door, or reaches one of those through `fire`, does nothing when pressed, and an error names the button and the step when the reactions are installed. The same reaction still runs from a trigger. Every button in the dev frontend and pause menus still works.
+- [ ] `openMenu` from a trigger with no `audience` opens for each player who set it off; `"everyone"` opens it for all. On a guest's connection that loses packets it still opens, once. A guest who left first sees nothing. From a button it opens on that machine, as today.
+
 **Placement and return**
 - [ ] A map with one `item_spawn` and no project FGD compiles, loads and yields its item. An empty point yields nothing until fired, one item per fire, and nothing on a fire while its item remains. An unknown or non-touchable name warns once and yields nothing.
 - [ ] With `respawn_ms`, the item is absent one tick before the delay and present at it. A player standing on the point takes it on that tick if useful. A traded or dropped weapon never respawns; its point refills once. Two points naming one shotgun, one returning and one not, hand out the same weapon: a player who took either owns both. A blank `respawn_ms` takes the mod default, and `0` turns the timer off (P3).
@@ -373,9 +410,9 @@ P-numbers cite the orderings pinned in `research.md` §Orderings.
 - [ ] Reported, for a client carrying 10 and 64 weapons: bytes of the first tuning send, of a pickup's update, and per second under a switch speed that changes every tick; and the host's time per frame to find changed tuning.
 
 ### Manual
-- [ ] Dev map with a medkit, shells, plasma, armor, cash, a key that opens an ambush, a shelf with one item the player can afford and one they cannot, a vending machine, a triggered `item_spawn` and three weapons in a pile: automatic items feel immediate, and the prompt follows the look between the three weapons.
-- [ ] Two machines at 150 ms RTT, at the first playable co-op slice: prompts match what presses take, `per_player` weapons vanish only for their taker, and pickup sounds are heard by both. Settings and observations recorded.
-- [ ] `docs/` carries recipes for hold-to-trade, for each way back in the example, for a weapon with a battery of its own, for a shop shelf, for a vending machine, and for both ways to save: retry freely, and no way back.
+- [ ] Dev map with a medkit, shells, plasma, armor, cash, a key that opens an ambush, a shelf with one item the player can afford and one they cannot, a vending machine, a shop counter with a menu, a triggered `item_spawn` and three weapons in a pile: automatic items feel immediate, and the prompt follows the look between the three weapons.
+- [ ] Two machines at 150 ms RTT, at the first playable co-op slice: prompts match what presses take, a guest buys from the shop menu, `per_player` weapons vanish only for their taker, and pickup sounds are heard by both. Settings and observations recorded.
+- [ ] `docs/` carries recipes for hold-to-trade, for each way back in the example, for a weapon with a battery of its own, for a shop shelf, for a vending machine, for a shop menu, and for both ways to save: retry freely, and no way back.
 - [ ] `docs/scripting-reference.md` describes the action key: what E does in which order, that a revive starts at key-down, and how to give `assist` its own key.
 - [ ] `docs/level_design.md` and `docs/scripting-reference.md` take a reader holding only a bundle from no item to a placed one.
 
@@ -397,6 +434,10 @@ P-numbers cite the orderings pinned in `research.md` §Orderings.
 - `drafts/input-contextual-priority` shares that commit point and plans the same default. At promotion it keeps its engine priorities, drops the change of default to `press`, which lands here, and reconciles `input.resolves` with `player.action.kind`.
 - Kept takes: the run save in `coop--character-and-run-saves`; the ledger document already allows named sections and readers skip unknown ones. `save_on_frontend_entry`, a join and a clean exit call `save_world_and_character`, which already collects the run's live state and does not write it. `end_run_at_frontend` leaves seat 0 what it carries; under `"revert"` it must reload the character's file instead, or the next save writes the reverted gear back. `save_run_progress` takes the level and checkpoint, so `saveRun()` passes the ones last reached.
 - UI expressions: crossings already evaluate a Bool expression over live slots on every machine, clients included. The UI crate resolves predicates from a snapshot, so evaluate beside that snapshot, once a frame, and hand the tree the result.
+- Requests: `App::fire_focused_button_activation` is where a press becomes a reaction, and `ui_dispatch_context` gives it no subject. On the host and in single player the request joins the same queue a guest's arrives in, so there is one path. `ClientMessage` on the Input channel is reliable, ordered, and framed with the participation epoch, which already drops one from an earlier level.
+- What a button may run: `SystemReactionKind::class` sorts every system step, and entity steps are the rest. `player_events/validate.rs` already walks `fire` targets for the same kind of check.
+- A guest's menu: `PresentationCommand` rides an unreliable channel, so `openMenu` needs `ServerMessage`. `player_events/validate.rs` refuses it today as machine-local.
+- Maximum health: `sim/defense_parameters.rs` is the evaluator to join. `respawn.rs`, `check_join_loadout` and `HealthComponent::from_descriptor` each read the descriptor's number today, before any per-player value is at hand.
 - Dev weapons with starting reserves of 400 and 600 need a `max`. `give` is a function with members; in Luau that takes a metatable, which the state-ref prelude already uses.
 - Points: `SpawnerComponent`, `resolve_spawners_for_level`, `resolved_spawner_mesh_models` (models must preload), `TriggerCommand::Fire`.
 - Events: `PlayerEventTrigger` and `player_events/assist_sources.rs`, for `pickedUp` and `shotFired`.
@@ -404,7 +445,7 @@ P-numbers cite the orderings pinned in `research.md` §Orderings.
 - Dropped weapons: every drop and trade passes one place that can count them; the order is by drop, not by entity age.
 - Shape chosen: declared gives with a derived refusal. Strongest rival for items: `definePickup` with `when`/`do` rows, as impact policies have; more general, but every medkit would restate the full-health check.
 - The slot ceiling and tuning updates touch no item code, so they can be built alongside.
-- At promotion, `combat-events.md` §2 takes the new line between resources and progress, and `input.md` §2 the action key.
+- At promotion, `combat-events.md` §2 takes the new line between resources and progress, and `input.md` §2 the action key. The rule that a button asks and the host decides goes to `ui.md` and `scripting.md` §12, and the roadmap's "Mod-declared player commands" builds on `requested`.
 - First slice: single player, a medkit and shells through `item_spawn`, refused when useless. It falsifies the one-function grant seam everything else rests on. Second: the plasma rifle in a player's and an enemy's hands, which falsifies spending the carrier's count through the shared executor.
 - Split first, own commit: `sim/touch.rs` (mostly tests) and `sim/tick.rs`.
 
@@ -435,6 +476,10 @@ P-numbers cite the orderings pinned in `research.md` §Orderings.
 | UI condition | Bool expression beside `Predicate` | descriptor data | a `BoolRef` in `visibleWhen`, `selected`, `checked`, a `Predicate` `bind`, and `disabled` | n/a |
 | Quit rule | field on the saves block | n/a | `saves.onQuit`: `"keep"`, `"revert"` | n/a |
 | Save verb | host consequence | `"saveRun"` | `saveRun()` in `postretro/ui`, beside `checkpoint` | n/a |
+| Request, up to 256 | registered name | name string, §Wire format | `defineRequest`; `requests` in `defineMod`; the handle in `onPress`; `request(handle)` in `postretro/ui` | n/a |
+| Request event | `PlayerEventTrigger` variant | `"requested"` | `requested(request, { when? })` | n/a |
+| Menu for a player | `openMenu` with an audience | §Wire format | `openMenu(tree, { audience? })`: a subject token or `"everyone"` | n/a |
+| Maximum health | literal or expression on the health descriptor | `player.maxHealth`, as today | `health.max` | n/a |
 | Revive prompt | the machine's own assist candidate | not sent | `player.assistAvailable` | n/a |
 | Item taken event | taker as activators, and the point | not replicated | `ItemTakenParams`: `on.activators`, `on.itemSpawn` with `fire()`; `itemEvents` on `LevelManifest` | n/a |
 | Item point | point component | not replicated | `getMapEntities("itemSpawn")`: `fire()`, `on("taken", fire)` | `item_spawn`: `item`, `start_empty` (0/1), `respawn_ms` (blank inherits, 0 never), `per_player` (0/1), `keep_taken` (blank inherits, 0/1), `price` (blank is free), `price_resource`, `on_taken` |
@@ -443,13 +488,13 @@ P-numbers cite the orderings pinned in `research.md` §Orderings.
 Every message is bitcode, which fixes integer width, lengths and byte order. Tuning is the exception: JSON the net crate carries as opaque bytes. Snapshot, command and tuning layouts change, so `SNAPSHOT_VERSION`, `WIRE_VERSION` and the tuning epoch all advance.
 - **Action prompt:** an optional struct on the recipient's own pawn record, in both `FullBaseline` and `Delta`, as `WireAssistFacts` is. Fields in order: `use_item: Option<NetworkId>`, `use_trades: bool`, `price: Option<(resource index u16, amount u32)>`, `world_use: bool`, `trade_item: Option<NetworkId>`, `trade_price` as `price`. Resource indices follow registration order. Absent means no prompt of any kind. On any other record, or with a resource index out of range, it is invalid.
 - **Trade press:** `trade_pressed: bool` on the movement command, directly after the drop press.
+- **Request:** a new last variant of `ClientMessage`, holding the request's name as a string. A name the host does not know is dropped with a warning, so the two machines need not agree on order and the mod digest is untouched. The host keeps 64 unhandled requests per player and drops the rest with one warning.
+- **Open menu:** a new last variant of `ServerMessage`, holding the tree's name as a string. A name the client does not have warns and opens nothing.
 - **Resource counts:** owner-private state slots, two per registered resource, sent as the defense layer pairs are. The cell slots leave the list.
 - **Tuning:** the existing `Tuning` Control message, so no message is added. Its JSON leads with `epoch`, then is either the whole payload or an update. An update holds only changed parts: `movement`, `environment`, life-state names, profiles and revision together, `weapon_switch_speed`, and `rows`, a list of slot index and row, where a null row empties the slot. An absent part is unchanged. A weapon row's `resource` union becomes optional `ammo` and `heat`, at most one present. The spawn slot travels only in the whole.
 - **Per-player removal:** the existing `Despawn` record, sent to one recipient and resent until acked. The entity stays live for everyone else.
 - **Kept takes (save, not wire):** a named section of the run's ledger document, a list of maps by catalog id. Each map lists its emptied points by item name and authored position, so an edit elsewhere in the map disturbs no record. A `per_player` entry lists its takers' character ids, the host's selected one included; an ordinary entry has none. A missing section means nothing was taken. An entry matching no point is dropped.
 
 ## Open questions
-- Names added after the owner approved the surface: `player.action.item`, `player.weaponSlots`, `saves.onQuit` with `"keep"` and `"revert"`, and `saveRun()`. — owner — **blocks build**
-- Does this brief let a shop menu's button buy? A button press runs on the presser's own machine and names no player, so a guest's purchase never reaches the host, and even in single player a reaction cannot say "whoever pressed". Shelves and vending machines are unaffected. Recommended: yes, a press can fire a reaction that takes `on.player`, and a guest's press is sent to the host, which checks it like any other purchase. — owner — **blocks build**
-- Does this brief make maximum health an expression too? It is a fixed number today, so an upgrade can raise shells, slots and shields but not health. Recommended: yes, by the rules a layer's capacity follows. — owner — **blocks build**
+- Names and shapes added since the owner last approved: `defineRequest`, `requests`, `requested` with `when`, `request`, a request handle in `onPress`, and `audience` on `openMenu`; and refusing a button whose reaction changes the game directly. Rivals in `research.md` §Asking from a menu. — owner — **blocks build**
 - How `sound` reaches other peers: an observer cue or the despawn record — **delegated**.

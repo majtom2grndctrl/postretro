@@ -175,14 +175,16 @@ def stairwell():
     c.rect(0, 80, 64, 1, ramp=PALE, step=0, stuff=PAINT)
     c.specks(59, 0.16, -1, only=PALE)
     # Rail with brackets, polished by use.
-    c.rect(0, 70, 64, 1, ramp=STEEL, step=6, rise=0.5, stuff=WORN)
-    c.rect(0, 71, 64, 1, ramp=STEEL, step=5, rise=1, stuff=WORN)
-    c.rect(0, 72, 64, 1, ramp=STEEL, step=3, rise=1, stuff=GALVANISED)
+    c.rect(0, 70, 64, 1, ramp=STEEL, step=6, rise=3, stuff=WORN)
+    c.rect(0, 71, 64, 1, ramp=STEEL, step=5, rise=4, stuff=WORN)
+    c.rect(0, 72, 64, 1, ramp=STEEL, step=3, rise=4, stuff=GALVANISED)
     c.rect(0, 73, 64, 1, ramp=STEEL, step=0, rise=0, stuff=VOID)
     c.rect(0, 74, 64, 2, shade=-1)
     for x in (14, 46):
-        c.bevel(x, 68, 5, 9, ramp=STEEL, step=3, rise=1, stuff=GALVANISED)
-        c.bolt(x + 1, 71, rise=1.5, stuff=WORN)
+        # The plate lies on the wall; its clamp closes over the rail.
+        c.bevel(x, 68, 5, 9, ramp=STEEL, step=3, rise=2, stuff=GALVANISED)
+        c.rect(x, 70, 5, 3, rise=4)
+        c.bolt(x + 1, 71, rise=4, stuff=WORN)
         c.bleed(x + 2, 77, 9, ramp=RUST)
     # Chipped paint shows the concrete beneath.
     for x, y, rows in (

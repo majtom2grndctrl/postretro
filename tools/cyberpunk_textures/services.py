@@ -7,10 +7,15 @@ from .palette import (CONCRETE, DAMP, ENAMEL, HAZARD, JADE, NICOTINE, PALE, RUST
                       VERMILION)
 from .stuff import (CLOTH, FADED, FOIL, GALVANISED, PAINT, RUBBER, RUSTED, STONE, VOID, WORN)
 
+# The jade main, set back from its neighbours so that its valve stands clear of it:
+# metal rises two texels at most, and the wheel is already there.
+MAIN = 42
+MAIN_PROUD = 0.0
+
 # Vertical runs as (left, width, ramp, base step, stuff).
 PIPES = (
     (4, 14, NICOTINE, 4, CLOTH), (22, 5, JADE, 2, PAINT), (30, 7, STEEL, 4, WORN),
-    (42, 18, JADE, 2, PAINT), (64, 4, TAR, 3, RUBBER), (69, 4, TAR, 3, RUBBER),
+    (MAIN, 18, JADE, 2, PAINT), (64, 4, TAR, 3, RUBBER), (69, 4, TAR, 3, RUBBER),
     (77, 15, ENAMEL, 3, FADED), (97, 6, RUST, 1, RUSTED), (107, 5, STEEL, 3, GALVANISED),
     (115, 9, TAR, 3, FADED),
 )
@@ -22,7 +27,8 @@ def pipes():
     c.mottle(101, cell=16, low=0.33, high=0.72)
     for left, width, ramp, base, stuff in PIPES:
         c.rect(left + width, 0, 3, 64, shade=-2)   # shadow cast to the right
-        c.cylinder(left, 0, width, 64, ramp, base, stuff)
+        c.cylinder(left, 0, width, 64, ramp, base, stuff,
+                   proud=MAIN_PROUD if left == MAIN else 1.0)
     c.mottle(102, cell=8, low=0.3, high=0.86)
     # Lagging: bandage wound over the hot run, slipping in one place.
     for y in range(0, 64, 8):
@@ -32,10 +38,11 @@ def pipes():
     c.stamp(6, 26, ["..######..", ".########.", "##########", ".#######.."], ramp=STEEL,
             step=3, rise=-0.5, stuff=GALVANISED)
     # Bolted couplings on the wide runs.
-    for left, width, ramp, base, stuff, y in ((42, 18, JADE, 2, PAINT, 40),
+    for left, width, ramp, base, stuff, y in ((MAIN, 18, JADE, 2, PAINT, 40),
                                               (77, 15, ENAMEL, 3, FADED, 18),
                                               (115, 9, TAR, 3, FADED, 50)):
-        c.cylinder(left - 2, y, width + 4, 6, ramp, base, stuff, proud=1.8)
+        c.cylinder(left - 2, y, width + 4, 6, ramp, base, stuff,
+                   proud=0.8 if left == MAIN else 1.8)
         c.rect(left - 2, y + 6, width + 4, 1, shade=-2)
         for x in range(left, left + width - 1, 6):
             c.bolt(x, y + 2, rise=1.5, stuff=WORN)
@@ -50,7 +57,7 @@ def pipes():
             c.rect(left - 1, y + 1, width + 2, 2, ramp=STEEL, step=3, rise=1, stuff=GALVANISED)
             c.rect(left - 1, y + 3, width + 2, 1, ramp=STEEL, step=0, rise=-1, stuff=VOID)
     # A hand valve on the jade main: the one bright thing on the wall.
-    c.disc(51.5, 26, 8, inner=5.6, ramp=VERMILION, step=2, rise=1.5, stuff=PAINT)
+    c.disc(51.5, 26, 8, inner=5.6, ramp=VERMILION, step=2, rise=2, stuff=PAINT)
     c.path([(46, 25), (57, 25)], ramp=VERMILION, step=1, rise=1.2, stuff=PAINT)
     c.path([(51, 20), (51, 31)], ramp=VERMILION, step=1, rise=1.2, stuff=PAINT)
     c.disc(51.5, 26, 2.5, ramp=STEEL, step=4, rise=2, stuff=WORN)
@@ -232,4 +239,7 @@ def meters():
     c.bleed(36, 28, 6, ramp=RUST)
     c.rect(42, 58, 20, 1, ramp=STEEL, step=3, rise=1, stuff=GALVANISED)
     c.rect(42, 59, 20, 1, ramp=STEEL, step=1, rise=0, stuff=VOID)
+    # The board and all it carries sit a texel back, so the lever stands two clear.
+    c.set_back(1)
+    c.rect(48, 11, 7, 3, rise=2)
     return c

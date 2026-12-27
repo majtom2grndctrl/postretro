@@ -113,10 +113,10 @@ def door():
     # Locking wheel, and the dark worn round it by gloves.
     c.disc(32, 68, 11, shade=-1, dirt=1)
     c.disc(33, 69, 7, inner=1, shade=-2)
-    c.disc(32, 67.5, 7.5, inner=5, ramp=STEEL, step=5, rise=1, stuff=WORN)
-    c.rect(26, 67, 12, 2, ramp=STEEL, step=4, rise=0.8, stuff=WORN)
-    c.rect(31, 61, 2, 14, ramp=STEEL, step=4, rise=0.8, stuff=WORN)
-    c.disc(32, 68, 2.5, ramp=STEEL, step=6, rise=1, stuff=WORN)
+    c.disc(32, 67.5, 7.5, inner=5, ramp=STEEL, step=5, rise=2, stuff=WORN)
+    c.rect(26, 67, 12, 2, ramp=STEEL, step=4, rise=1, stuff=WORN)
+    c.rect(31, 61, 2, 14, ramp=STEEL, step=4, rise=1, stuff=WORN)
+    c.disc(32, 68, 2.5, ramp=STEEL, step=6, rise=2, stuff=WORN)
     # An inspection plate, punched by four different visits.
     c.bevel(17, 81, 13, 10, ramp=STEEL, step=5, rise=1.5, stuff=WORN)
     for x, y in ((19, 83), (22, 83), (25, 83), (19, 86)):

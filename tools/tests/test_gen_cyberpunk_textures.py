@@ -45,7 +45,7 @@ SURFACES = {
     "metal_door_bulkhead": (64, 128, "", "h"),
     "metal_neon_strip": (64, 16, "u", "e"),
     "glass_sign_marks": (128, 64, "", "e"),
-    "metal_status_panel": (32, 32, "", "e"),
+    "metal_status_panel": (32, 32, "", "eh"),
     "metal_lamp_caged": (32, 32, "", "e"),
 }
 # Every face wearing one of these takes a reflection probe. Name: the least and

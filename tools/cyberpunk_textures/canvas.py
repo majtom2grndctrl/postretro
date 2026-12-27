@@ -169,6 +169,14 @@ class Canvas:
             self.rect(left + col, top, 1, height, ramp=ramp, step=base + shade,
                       rise=rise, stuff=stuff)
 
+    def set_back(self, texels):
+        """Sink the whole piece, so what is raised afterwards stands further out.
+
+        A shade under `texels`: the engine's terraces round it to the whole step, and
+        `specular_rows` keeps treating the face as a face rather than a groove.
+        """
+        self.rise = [rise - (texels - 0.1) for rise in self.rise]
+
     # --- weathering -----------------------------------------------------
 
     def _noise(self, seed, x, y, cell):

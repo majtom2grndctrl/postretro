@@ -138,8 +138,7 @@ def _lamp(c, cx, cy, colour, hot, lit):
 
 
 def status_panel():
-    c = Canvas("metal_status_panel", 32, 32, ENAMEL, 2, tiles="", stuff=FADED, glows=True,
-               depth=False)
+    c = Canvas("metal_status_panel", 32, 32, ENAMEL, 2, tiles="", stuff=FADED, glows=True)
     c.bevel(0, 0, 32, 32, rise=0, light=2, dark=-2)
     c.bevel(2, 2, 28, 28, step=3, rise=1, light=1, dark=-1)
     c.mottle(140, cell=8, low=0.36, high=0.8)
@@ -161,6 +160,10 @@ def status_panel():
     c.rect(20, 24, 6, 3, ramp=HAZARD, step=3, rise=1, stuff=FADED)
     c.rect(21, 25, 3, 1, ramp=TAR, step=2)
     c.bleed(4, 28, 3, ramp=RUST)
+    # Set back a texel, so the toggles' tips stand two clear of the plate.
+    c.set_back(1)
+    for x in (8, 15):
+        c.rect(x, 23, 3, 2, rise=2)
     return c
 
 

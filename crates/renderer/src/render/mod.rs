@@ -114,7 +114,13 @@ mod cutout_frame_test;
 #[cfg(test)]
 mod cutout_frame_test_fixtures;
 #[cfg(test)]
+mod cutout_sprite_blend_frame_test;
+#[cfg(test)]
 mod cutout_sprite_frame_test;
+#[cfg(test)]
+mod cutout_sprite_mip_frame_test;
+#[cfg(test)]
+mod cutout_sprite_reflection_frame_test;
 #[cfg(all(test, feature = "dev-tools"))]
 mod debug_ui_gpu_test;
 #[cfg(test)]
@@ -161,7 +167,13 @@ mod specular_slot_fixtures;
 #[cfg(test)]
 mod specular_style_frame_tests;
 #[cfg(test)]
+mod sprite_light_frame_test;
+#[cfg(test)]
+mod sprite_light_frame_test_fixtures;
+#[cfg(test)]
 mod sprite_look_frame_test;
+#[cfg(test)]
+mod sprite_pixel_look_frame_test;
 #[cfg(test)]
 mod surface_depth_range_tests;
 #[cfg(test)]

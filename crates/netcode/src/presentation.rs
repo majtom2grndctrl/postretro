@@ -416,13 +416,11 @@ mod tests {
             .collect()
     }
 
-    fn impact_particles(
-        registry: &mut EntityRegistry,
-    ) -> postretro_sim::particle_pool::ParticlePool {
-        let mut pool = postretro_sim::particle_pool::ParticlePool::new();
-        pool.configure_impact_collection(0);
-        crate::weapon::drain_impact_particle_requests(registry, &mut pool, &mut Vec::new());
-        pool
+    /// The normal of each impact burst the next frame draws.
+    fn burst_normals(registry: &mut EntityRegistry) -> Vec<Vec3> {
+        let mut bursts = Vec::new();
+        registry.drain_impact_particle_requests_into(&mut bursts);
+        bursts.iter().map(|burst| burst.normal).collect()
     }
 
     fn spawn(presenter: Option<EntityId>) -> PresentationSpawn {
@@ -808,11 +806,15 @@ mod tests {
         let mut remote_impacts = Vec::new();
         // The declaration binds to its march; the march's step this tick
         // reaches the wall and releases the blast.
+        let world = crate::collision::moving::CombinedCollisionWorld::static_only(
+            &collision_world,
+            crate::collision::MovingBody::Nobody,
+        );
         let ingested = crate::netcode::host_ingest_ready_hit_declarations(
             &mut server,
             &mut registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &collision_world,
+            &world,
             &allocator,
             &owners,
             &mut open_shots,
@@ -835,10 +837,6 @@ mod tests {
                 None
             },
             |impact| remote_impacts.push(impact),
-        );
-        let world = crate::collision::moving::CombinedCollisionWorld::static_only(
-            &collision_world,
-            crate::collision::MovingBody::Nobody,
         );
         let released = crate::netcode::host_step_splash_marches(
             &mut server,
@@ -898,16 +896,10 @@ mod tests {
         assert_eq!(victim_credit.last_weapon, Some(weapon));
         assert_eq!(victim_credit.source_id, "weapon.test.remote-splash");
         route_host_presentation_spawns(&mut registry, &mut server);
-        let host_particles = impact_particles(&mut registry);
         assert_eq!(
-            host_particles.len(),
-            crate::weapon::IMPACT_PARTICLE_COUNT,
-            "the listen host materializes exactly one local impact burst for the remote detonation",
-        );
-        assert!(
-            host_particles
-                .iter()
-                .all(|particle| particle.velocity.dot(Vec3::NEG_X) > 0.0)
+            burst_normals(&mut registry),
+            [Vec3::NEG_X],
+            "the listen host raises exactly one local impact burst for the remote detonation",
         );
 
         // The firing owner predicted its own explosion and is excluded from the cue.
@@ -923,26 +915,30 @@ mod tests {
         };
         assert_eq!(cue.kind, crate::netcode::weapon_cues::WeaponCueKind::Impact);
         let mut observer_registry = EntityRegistry::new();
+        let mut observer_replication = ClientReplication::new();
         let delivery = crate::netcode::weapon_cues::materialize_observer_weapon_cue(
             cue.clone(),
-            &ClientReplication::new(),
-            &observer_registry,
+            &observer_replication,
+            &mut observer_registry,
+            &[],
         )
         .expect("a valid cue materializes");
         crate::netcode::weapon_cues::spawn_observer_impact_bursts(
             &mut observer_registry,
             &[delivery],
+            &mut observer_replication,
+            &crate::netcode::weapon_cues::ObserverScene {
+                level: &collision_world,
+                movers: &[],
+                poses: &crate::collision::moving::EMPTY_MOVER_POSES,
+                render_server_tick: None,
+                tick_dt: 1.0 / 60.0,
+            },
         );
-        let observer_particles = impact_particles(&mut observer_registry);
         assert_eq!(
-            observer_particles.len(),
-            crate::weapon::IMPACT_PARTICLE_COUNT,
+            burst_normals(&mut observer_registry),
+            [Vec3::NEG_X],
             "an observer of a splash detonation bursts exactly once"
-        );
-        assert!(
-            observer_particles
-                .iter()
-                .all(|particle| particle.velocity.dot(Vec3::NEG_X) > 0.0)
         );
         let mut observer_link = PacketConditioner::new(perfect_link(0xe16_0305));
         assert!(
@@ -991,7 +987,7 @@ mod tests {
         );
 
         assert_eq!(
-            impact_particles(&mut registry).len(),
+            burst_normals(&mut registry).len(),
             0,
             "the impact cue is the only observer burst route"
         );
@@ -1035,7 +1031,7 @@ mod tests {
         );
 
         capture.assert_logged_once(Level::Warn, "with a non-finite world anchor");
-        assert_eq!(impact_particles(&mut registry).len(), 0);
+        assert_eq!(burst_normals(&mut registry).len(), 0);
         assert!(registry.take_presentation_spawns().is_empty());
     }
 }

@@ -659,7 +659,6 @@ pub(crate) fn install_capture_world(
         &mut app.presentation.light_bridge,
         &mut app.presentation.fog_volume_bridge,
         &mut app.presentation.emissive_volume_bridge,
-        &mut app.presentation.emitter_bridge,
     );
     app.presentation.script_time = 0.0;
     products.first_spawn
@@ -751,6 +750,7 @@ pub(in crate::startup) fn lifecycle_production_source() -> String {
         include_str!("lifecycle_reaction_rebuild.rs"),
         include_str!("lifecycle_spawners.rs"),
         include_str!("lifecycle_world_handles.rs"),
+        include_str!("surface_report.rs"),
     ]
     .concat()
 }

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
-use postretro_entities::{DataRegistry, Transform};
+use postretro_entities::{DataRegistry, EntityRegistry, Transform};
 use postretro_foundation::{
     DrawRange, ParticleBlend, ParticleEffect, ParticleEffectRegistry, ParticleLayer,
 };
@@ -14,27 +14,7 @@ use postretro_level_format::prm::{
 use postretro_level_format::sprite_collection::find_sprite_collection;
 
 use super::*;
-use crate::scripting::builtins::data_archetype_test_fixtures::{
-    behavior_enemy_descriptor, mesh_descriptor,
-};
-
-fn emitter(sprite: &str) -> BillboardEmitterComponent {
-    BillboardEmitterComponent {
-        rate: 0.0,
-        burst: Some(1),
-        spread: 0.0,
-        lifetime: 0.5,
-        velocity: [0.0; 3],
-        buoyancy: 0.0,
-        drag: 0.0,
-        size_over_lifetime: vec![1.0].into(),
-        opacity_over_lifetime: vec![1.0].into(),
-        color: [1.0; 3],
-        sprite: sprite.to_string(),
-        spin_rate: 0.0,
-        spin_animation: None,
-    }
-}
+use crate::scripting::builtins::data_archetype_test_fixtures::mesh_descriptor;
 
 fn effects(sprites: &[&str]) -> ParticleEffectRegistry {
     ParticleEffectRegistry::new(vec![ParticleEffect {
@@ -59,11 +39,8 @@ fn ids(sprites: &[LevelSprite]) -> Vec<&str> {
 // before their display copies emitted, so particles drew another's.
 #[test]
 fn a_suppressed_placements_emitter_is_loaded_before_its_display_copy_emits() {
-    use crate::scripting::builtins::data_archetype::apply_data_archetype_dispatch;
-    use crate::scripting::builtins::filter_out_client_host_replicated_placements;
     use crate::scripting::builtins::net_descriptor::materialize_net_descriptor_presentation;
-    use crate::scripting::map_entity::MapEntity;
-    use crate::scripting_systems::emitter_bridge::EmitterBridge;
+    use crate::scripting_systems::emitter_bridge::{EmitterBridge, EmitterFrame};
     use postretro_scripting_core::data_descriptors::HealthDescriptor;
 
     for health_only in [true, false] {
@@ -77,26 +54,25 @@ fn a_suppressed_placements_emitter_is_loaded_before_its_display_copy_emits() {
                 ..Default::default()
             });
         }
-        descriptor.emitter = Some(emitter("Unique_Plume"));
+        descriptor.emitter = Some(BillboardEmitterComponent::new("plume"));
+        let mut layer = ParticleLayer::new(
+            ParticleBlend::Additive,
+            "Unique_Plume",
+            DrawRange::fixed(500.0),
+        );
+        layer.burst = [1, 1];
         let mut data = DataRegistry::new();
         data.entities = vec![descriptor];
-        let records = vec![MapEntityRecord {
-            classname: "networked_plume".to_string(),
-            ..Default::default()
-        }];
-        let placements: Vec<MapEntity> = records.iter().cloned().map(Into::into).collect();
-        let kept = filter_out_client_host_replicated_placements(&placements, &data.entities);
-        assert!(
-            kept.is_empty(),
-            "the real connected-client filter suppresses this placement"
-        );
-        let mut registry = EntityRegistry::new();
-        apply_data_archetype_dispatch(&kept, &data.entities, &HashSet::new(), &mut registry, None);
+        data.replace_particles(ParticleEffectRegistry::new(vec![ParticleEffect {
+            name: "plume".to_owned(),
+            layers: [layer].into(),
+        }]));
         let mut collector = ParticleRenderCollector::new();
-        for sprite in level_sprites(&registry, &data, &records) {
+        for sprite in level_sprites(&data) {
             collector.register_sprite(&sprite.collection_id);
         }
 
+        let mut registry = EntityRegistry::new();
         let display = registry.spawn(Transform::default());
         assert!(materialize_net_descriptor_presentation(
             "networked_plume",
@@ -107,12 +83,13 @@ fn a_suppressed_placements_emitter_is_loaded_before_its_display_copy_emits() {
         ));
         let mut pool = postretro_sim::particle_pool::ParticlePool::new();
         EmitterBridge::new().update(
-            &mut registry,
-            1.0 / 60.0,
-            1.0 / 60.0,
-            0.0,
-            &mut pool,
-            &mut collector,
+            &registry,
+            &mut EmitterFrame {
+                effects: &data.particles,
+                delta: 1.0 / 60.0,
+                pool: &mut pool,
+                collector: &mut collector,
+            },
         );
         let particle = pool
             .iter()
@@ -126,50 +103,16 @@ fn a_suppressed_placements_emitter_is_loaded_before_its_display_copy_emits() {
 }
 
 #[test]
-fn a_level_loads_its_emitters_effects_and_projectiles_but_no_unused_emitter() {
-    let mut registry = EntityRegistry::new();
-    let local = registry.spawn(Transform::default());
-    registry.set_component(local, emitter("local")).unwrap();
+fn a_level_loads_every_registered_effects_sprites_once_each() {
     let mut data = DataRegistry::new();
-    data.replace_particles(effects(&["Gore/Drop", "local"]));
-    let mut resolved = behavior_enemy_descriptor("spawned_plume");
-    resolved.emitter = Some(emitter("spawned"));
-    let mut unused = mesh_descriptor("unused_plume", false);
-    unused.emitter = Some(emitter("unused"));
-    let mut unplaced = behavior_enemy_descriptor("unplaced_plume");
-    unplaced.emitter = Some(emitter("unplaced"));
-    data.entities = vec![resolved, unused, unplaced];
-    for name in ["spawned_plume", "unused_plume", "missing"] {
-        let id = registry.spawn(Transform::default());
-        registry
-            .set_component(
-                id,
-                SpawnerComponent {
-                    archetype_name: name.to_string(),
-                    count: 1,
-                    spawned_tags: vec![],
-                    keep_corpse: false,
-                    resolved: false,
-                },
-            )
-            .unwrap();
-    }
-    // Install's own resolver, whose AI-only gate leaves the non-AI descriptor
-    // inert though a spawner names it.
-    super::super::resolve_spawners_for_level(
-        &mut registry,
-        &data.entities,
-        None,
-        &crate::spawner::SpawnContext::default(),
-    );
+    data.replace_particles(effects(&["Gore/Drop", "smoke", "gore/drop"]));
 
-    let sprites = level_sprites(&registry, &data, &[]);
-    let mut expected = vec!["local", "spawned", "gore/drop"];
-    let engine: Vec<&str> = postretro_foundation::engine_particles()
+    let sprites = level_sprites(&data);
+    let mut expected = vec!["gore/drop", "smoke"];
+    let engine = postretro_foundation::engine_particles()
         .iter()
         .flat_map(|effect| effect.layers.iter())
-        .map(|layer| layer.sprite.as_str())
-        .collect();
+        .map(|layer| layer.sprite.as_str());
     for sprite in engine {
         if !expected.contains(&sprite) {
             expected.push(sprite);
@@ -270,7 +213,7 @@ fn install_loads_an_effects_sprites_from_their_baked_files_and_leaves_missing_on
     let mut data = DataRegistry::new();
     data.replace_particles(effects(&["Gore/Drop", "unbaked", "absent"]));
 
-    let sprites = level_sprites(&EntityRegistry::new(), &data, &[]);
+    let sprites = level_sprites(&data);
     let mut collector = ParticleRenderCollector::new();
     let sources = SpriteSources {
         texture_roots: &roots,

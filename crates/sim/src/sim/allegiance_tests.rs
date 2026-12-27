@@ -461,6 +461,7 @@ fn direct_hit(
     let impact = WeaponImpact {
         point: Vec3::ZERO,
         normal: Vec3::Y,
+        direction: Vec3::ZERO,
         target: Some(victim),
         zone: zone.map(str::to_string),
         outcome: ActivationOutcome::Hit(DamagePayload {

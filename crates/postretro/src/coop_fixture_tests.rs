@@ -540,7 +540,7 @@ fn install(luau: bool, capture_return: bool) -> (crate::App, Value) {
             .count();
         assert_eq!(
             count,
-            25,
+            24,
             "{script}: unwrapped shipping setup failed: {:#?}",
             logs.records()
         );
@@ -771,7 +771,7 @@ fn coop_fixture_twins_evaluate_validate_and_cpu_install_equivalently() {
         .iter()
         .filter(|r| r.name.starts_with("coop."))
         .collect();
-    assert_eq!(fixture.len(), 25);
+    assert_eq!(fixture.len(), 24);
     for name in [
         "coop.atmosphere.lights",
         "coop.atmosphere.fogFade",

@@ -376,15 +376,18 @@ impl App {
                 // the installed level's fluid volumes against the new table.
                 self.refresh_environment_fluids();
                 self.refresh_ghost_styles();
+                self.refresh_level_surfaces();
             }
             // Ahead of the UI commit so the first frame that presents the
             // reloaded UI already renders through the reloaded bloom profile,
-            // reflection style, specular style and ghost transparency.
+            // reflection style, specular style, ghost transparency and
+            // particle grid.
             if let Some(render_profile) = staged_render_profile(&result, &outcome) {
                 self.apply_mod_bloom_render_profile(render_profile);
                 self.apply_mod_reflection_profile(render_profile);
                 self.apply_mod_specular_style(render_profile);
                 self.apply_mod_ghost_transparency(render_profile);
+                self.apply_mod_particle_profile(render_profile);
             }
             if let Some(audio_profile) = staged_audio_profile(&result, &outcome) {
                 self.apply_mod_audio_profile(audio_profile);

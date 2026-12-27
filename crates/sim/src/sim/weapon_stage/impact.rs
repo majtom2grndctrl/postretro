@@ -2,7 +2,7 @@ use crate::sim::allegiance::{AllegianceStamp, allegiance_gate};
 use crate::weapon;
 use postretro_entities::components::agent::AgentComponent;
 use postretro_entities::components::health::{
-    DamageContext, DamageProducer, HealthComponent, apply_damage_with_context,
+    DamageContext, DamageProducer, HealthComponent, HitFacing, apply_damage_with_context,
 };
 #[cfg(test)]
 use postretro_entities::components::inventory::Inventory;
@@ -219,6 +219,14 @@ pub fn apply_gated_weapon_impact(
             zone: impact.zone.clone(),
             producer: DamageProducer::InTick,
             point,
+            facing: match point {
+                Some(_) => HitFacing {
+                    normal: impact.normal,
+                    direction: impact.direction,
+                },
+                // A blast's facts are its centre's, not the receiver's.
+                None => HitFacing::default(),
+            },
             status: None,
             attacker_life,
             damage_scale: verdict.damage_scale,
@@ -282,6 +290,7 @@ mod tests {
         let impact = weapon::WeaponImpact {
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            direction: Vec3::ZERO,
             target: Some(target),
             zone: None,
             outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {
@@ -352,6 +361,7 @@ mod tests {
         let impact = weapon::WeaponImpact {
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            direction: Vec3::ZERO,
             target: Some(target),
             zone: Some("head".into()),
             outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {
@@ -399,6 +409,7 @@ mod tests {
         let impact = weapon::WeaponImpact {
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            direction: Vec3::ZERO,
             target: Some(receiver),
             zone: None,
             outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {

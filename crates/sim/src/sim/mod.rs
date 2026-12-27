@@ -3329,6 +3329,7 @@ mod tests {
         let impact = weapon::WeaponImpact {
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            direction: Vec3::ZERO,
             target: Some(target),
             zone: None,
             outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {

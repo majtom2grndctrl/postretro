@@ -1,0 +1,1293 @@
+// Game: Generic
+// Format: Standard
+// particle-gallery: a walk past what particle effects can do, for judging them.
+// particle-gallery.README.md says where to stand.
+// Written by tools/gen_particle_gallery_map.py; edit that, not this.
+// entity 0
+{
+"classname" "worldspawn"
+"wad" ""
+"data_script" "../scripts/particle-gallery.ts"
+"_lightmap_density" "0.1"
+// walkway floor
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 4992 0 0 ) ( 4992 0 1 ) ( 4992 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// hall south wall
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 4224 0 0 ) ( 4224 0 1 ) ( 4224 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// hall north wall
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 4224 0 0 ) ( 4224 0 1 ) ( 4224 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 0 576 1 ) ( 1 576 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 592 0 ) ( 1 592 0 ) ( 0 592 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// west wall
+{
+( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 592 0 ) ( 1 592 0 ) ( 0 592 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// hall ceiling
+{
+( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 4224 0 0 ) ( 4224 0 1 ) ( 4224 1 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 592 0 ) ( 1 592 0 ) ( 0 592 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 192 ) ( 1 0 192 ) ( 0 1 192 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 208 ) ( 0 1 208 ) ( 1 0 208 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+}
+// partition 0
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 16 0 0 ) ( 16 0 1 ) ( 16 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// partition 1
+{
+( 384 0 0 ) ( 384 1 0 ) ( 384 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 400 0 0 ) ( 400 0 1 ) ( 400 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// partition 2
+{
+( 768 0 0 ) ( 768 1 0 ) ( 768 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 784 0 0 ) ( 784 0 1 ) ( 784 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// partition 3
+{
+( 1152 0 0 ) ( 1152 1 0 ) ( 1152 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 1168 0 0 ) ( 1168 0 1 ) ( 1168 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// partition 4
+{
+( 1536 0 0 ) ( 1536 1 0 ) ( 1536 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 1552 0 0 ) ( 1552 0 1 ) ( 1552 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// partition 5
+{
+( 1920 0 0 ) ( 1920 1 0 ) ( 1920 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 1936 0 0 ) ( 1936 0 1 ) ( 1936 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// partition 6
+{
+( 2304 0 0 ) ( 2304 1 0 ) ( 2304 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 2320 0 0 ) ( 2320 0 1 ) ( 2320 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// partition 7
+{
+( 2688 0 0 ) ( 2688 1 0 ) ( 2688 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 2704 0 0 ) ( 2704 0 1 ) ( 2704 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// partition 8
+{
+( 3072 0 0 ) ( 3072 1 0 ) ( 3072 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 3088 0 0 ) ( 3088 0 1 ) ( 3088 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// partition 9
+{
+( 3456 0 0 ) ( 3456 1 0 ) ( 3456 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 3472 0 0 ) ( 3472 0 1 ) ( 3472 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// partition 10
+{
+( 3840 0 0 ) ( 3840 1 0 ) ( 3840 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 3856 0 0 ) ( 3856 0 1 ) ( 3856 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// partition 11
+{
+( 4224 0 0 ) ( 4224 1 0 ) ( 4224 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 4240 0 0 ) ( 4240 0 1 ) ( 4240 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// lintel 1
+{
+( 16 0 0 ) ( 16 1 0 ) ( 16 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 384 0 0 ) ( 384 0 1 ) ( 384 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 200 0 ) ( 1 200 0 ) ( 0 200 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// sign light_behind
+{
+( 128 0 0 ) ( 128 1 0 ) ( 128 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 256 0 0 ) ( 256 0 1 ) ( 256 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 188 0 ) ( 0 188 1 ) ( 1 188 0 ) gallery/metal_sign_light_behind 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// floor 1
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 384 0 0 ) ( 384 0 1 ) ( 384 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// lintel 2
+{
+( 400 0 0 ) ( 400 1 0 ) ( 400 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 768 0 0 ) ( 768 0 1 ) ( 768 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 200 0 ) ( 1 200 0 ) ( 0 200 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// sign light_in_front
+{
+( 512 0 0 ) ( 512 1 0 ) ( 512 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 188 0 ) ( 0 188 1 ) ( 1 188 0 ) gallery/metal_sign_light_in_front 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// floor 2
+{
+( 384 0 0 ) ( 384 1 0 ) ( 384 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 768 0 0 ) ( 768 0 1 ) ( 768 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// lintel 3
+{
+( 784 0 0 ) ( 784 1 0 ) ( 784 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 1152 0 0 ) ( 1152 0 1 ) ( 1152 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 200 0 ) ( 1 200 0 ) ( 0 200 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// sign surfaces
+{
+( 896 0 0 ) ( 896 1 0 ) ( 896 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 1024 0 0 ) ( 1024 0 1 ) ( 1024 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 188 0 ) ( 0 188 1 ) ( 1 188 0 ) gallery/metal_sign_surfaces 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// floor 3
+{
+( 768 0 0 ) ( 768 1 0 ) ( 768 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1152 0 0 ) ( 1152 0 1 ) ( 1152 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// lintel 4
+{
+( 1168 0 0 ) ( 1168 1 0 ) ( 1168 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 1536 0 0 ) ( 1536 0 1 ) ( 1536 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 200 0 ) ( 1 200 0 ) ( 0 200 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// sign bodies
+{
+( 1280 0 0 ) ( 1280 1 0 ) ( 1280 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 1408 0 0 ) ( 1408 0 1 ) ( 1408 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 188 0 ) ( 0 188 1 ) ( 1 188 0 ) gallery/metal_sign_bodies 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// floor 4
+{
+( 1152 0 0 ) ( 1152 1 0 ) ( 1152 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1536 0 0 ) ( 1536 0 1 ) ( 1536 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// lintel 5
+{
+( 1552 0 0 ) ( 1552 1 0 ) ( 1552 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 1920 0 0 ) ( 1920 0 1 ) ( 1920 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 200 0 ) ( 1 200 0 ) ( 0 200 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// sign pixel_look
+{
+( 1664 0 0 ) ( 1664 1 0 ) ( 1664 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 1792 0 0 ) ( 1792 0 1 ) ( 1792 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 188 0 ) ( 0 188 1 ) ( 1 188 0 ) gallery/metal_sign_pixel_look 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// floor 5
+{
+( 1536 0 0 ) ( 1536 1 0 ) ( 1536 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1920 0 0 ) ( 1920 0 1 ) ( 1920 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// lintel 6
+{
+( 1936 0 0 ) ( 1936 1 0 ) ( 1936 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 2304 0 0 ) ( 2304 0 1 ) ( 2304 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 200 0 ) ( 1 200 0 ) ( 0 200 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// sign streaks
+{
+( 2048 0 0 ) ( 2048 1 0 ) ( 2048 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 2176 0 0 ) ( 2176 0 1 ) ( 2176 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 188 0 ) ( 0 188 1 ) ( 1 188 0 ) gallery/metal_sign_streaks 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// floor 6
+{
+( 1920 0 0 ) ( 1920 1 0 ) ( 1920 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2304 0 0 ) ( 2304 0 1 ) ( 2304 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// lintel 7
+{
+( 2320 0 0 ) ( 2320 1 0 ) ( 2320 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 2688 0 0 ) ( 2688 0 1 ) ( 2688 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 200 0 ) ( 1 200 0 ) ( 0 200 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// sign collide
+{
+( 2432 0 0 ) ( 2432 1 0 ) ( 2432 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 2560 0 0 ) ( 2560 0 1 ) ( 2560 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 188 0 ) ( 0 188 1 ) ( 1 188 0 ) gallery/metal_sign_collide 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// floor 7
+{
+( 2304 0 0 ) ( 2304 1 0 ) ( 2304 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2688 0 0 ) ( 2688 0 1 ) ( 2688 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// lintel 8
+{
+( 2704 0 0 ) ( 2704 1 0 ) ( 2704 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 3072 0 0 ) ( 3072 0 1 ) ( 3072 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 200 0 ) ( 1 200 0 ) ( 0 200 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// sign fog
+{
+( 2816 0 0 ) ( 2816 1 0 ) ( 2816 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 2944 0 0 ) ( 2944 0 1 ) ( 2944 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 188 0 ) ( 0 188 1 ) ( 1 188 0 ) gallery/metal_sign_fog 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// floor 8
+{
+( 2688 0 0 ) ( 2688 1 0 ) ( 2688 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 3072 0 0 ) ( 3072 0 1 ) ( 3072 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// lintel 9
+{
+( 3088 0 0 ) ( 3088 1 0 ) ( 3088 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 3456 0 0 ) ( 3456 0 1 ) ( 3456 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 200 0 ) ( 1 200 0 ) ( 0 200 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// sign glossy
+{
+( 3200 0 0 ) ( 3200 1 0 ) ( 3200 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 3328 0 0 ) ( 3328 0 1 ) ( 3328 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 188 0 ) ( 0 188 1 ) ( 1 188 0 ) gallery/metal_sign_glossy 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// floor 9
+{
+( 3072 0 0 ) ( 3072 1 0 ) ( 3072 0 1 ) test/metal_mirror_tinted 0 0 0 2 2
+( 3456 0 0 ) ( 3456 0 1 ) ( 3456 1 0 ) test/metal_mirror_tinted 0 0 0 2 2
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) test/metal_mirror_tinted 0 0 0 2 2
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) test/metal_mirror_tinted 0 0 0 2 2
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) test/metal_mirror_tinted 0 0 0 2 2
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) test/metal_mirror_tinted 0 0 0 2 2
+}
+// lintel 10
+{
+( 3472 0 0 ) ( 3472 1 0 ) ( 3472 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 3840 0 0 ) ( 3840 0 1 ) ( 3840 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 200 0 ) ( 1 200 0 ) ( 0 200 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// sign water
+{
+( 3584 0 0 ) ( 3584 1 0 ) ( 3584 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 3712 0 0 ) ( 3712 0 1 ) ( 3712 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 188 0 ) ( 0 188 1 ) ( 1 188 0 ) gallery/metal_sign_water 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// lintel 11
+{
+( 3856 0 0 ) ( 3856 1 0 ) ( 3856 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 4224 0 0 ) ( 4224 0 1 ) ( 4224 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 200 0 ) ( 1 200 0 ) ( 0 200 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// sign crowd
+{
+( 3968 0 0 ) ( 3968 1 0 ) ( 3968 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 4096 0 0 ) ( 4096 0 1 ) ( 4096 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 188 0 ) ( 0 188 1 ) ( 1 188 0 ) gallery/metal_sign_crowd 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 160 ) ( 1 0 160 ) ( 0 1 160 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// floor 11
+{
+( 3840 0 0 ) ( 3840 1 0 ) ( 3840 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 4224 0 0 ) ( 4224 0 1 ) ( 4224 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// panel METAL
+{
+( 832 0 0 ) ( 832 1 0 ) ( 832 0 1 ) metal/metal_rough_046a 0 0 0 1 1
+( 896 0 0 ) ( 896 0 1 ) ( 896 1 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 568 0 ) ( 0 568 1 ) ( 1 568 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) metal/metal_rough_046a 0 0 0 1 1
+}
+// label METAL at 832
+{
+( 832 0 0 ) ( 832 1 0 ) ( 832 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 896 0 0 ) ( 896 0 1 ) ( 896 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_metal 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// panel STONE
+{
+( 896 0 0 ) ( 896 1 0 ) ( 896 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 960 0 0 ) ( 960 0 1 ) ( 960 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 568 0 ) ( 0 568 1 ) ( 1 568 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// label STONE at 896
+{
+( 896 0 0 ) ( 896 1 0 ) ( 896 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 960 0 0 ) ( 960 0 1 ) ( 960 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_stone 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// panel WOOD
+{
+( 960 0 0 ) ( 960 1 0 ) ( 960 0 1 ) 50-free-textures/wood_bark_046 0 0 0 1 1
+( 1024 0 0 ) ( 1024 0 1 ) ( 1024 1 0 ) 50-free-textures/wood_bark_046 0 0 0 1 1
+( 0 568 0 ) ( 0 568 1 ) ( 1 568 0 ) 50-free-textures/wood_bark_046 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/wood_bark_046 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/wood_bark_046 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) 50-free-textures/wood_bark_046 0 0 0 1 1
+}
+// label WOOD at 960
+{
+( 960 0 0 ) ( 960 1 0 ) ( 960 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 1024 0 0 ) ( 1024 0 1 ) ( 1024 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_wood 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// panel DIRT
+{
+( 1024 0 0 ) ( 1024 1 0 ) ( 1024 0 1 ) gallery/dirt_packed 0 0 0 1 1
+( 1088 0 0 ) ( 1088 0 1 ) ( 1088 1 0 ) gallery/dirt_packed 0 0 0 1 1
+( 0 568 0 ) ( 0 568 1 ) ( 1 568 0 ) gallery/dirt_packed 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) gallery/dirt_packed 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) gallery/dirt_packed 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) gallery/dirt_packed 0 0 0 1 1
+}
+// label DIRT at 1024
+{
+( 1024 0 0 ) ( 1024 1 0 ) ( 1024 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 1088 0 0 ) ( 1088 0 1 ) ( 1088 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_dirt 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// panel PLAIN
+{
+( 1088 0 0 ) ( 1088 1 0 ) ( 1088 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1152 0 0 ) ( 1152 0 1 ) ( 1152 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 568 0 ) ( 0 568 1 ) ( 1 568 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// label PLAIN at 1088
+{
+( 1088 0 0 ) ( 1088 1 0 ) ( 1088 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 1152 0 0 ) ( 1152 0 1 ) ( 1152 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_plain 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// label ON at 1600
+{
+( 1600 0 0 ) ( 1600 1 0 ) ( 1600 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 1664 0 0 ) ( 1664 0 1 ) ( 1664 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_on 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// label OFF at 1792
+{
+( 1792 0 0 ) ( 1792 1 0 ) ( 1792 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 1856 0 0 ) ( 1856 0 1 ) ( 1856 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_off 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// label STREAK at 1984
+{
+( 1984 0 0 ) ( 1984 1 0 ) ( 1984 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 2048 0 0 ) ( 2048 0 1 ) ( 2048 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_streak 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// label STILL at 2176
+{
+( 2176 0 0 ) ( 2176 1 0 ) ( 2176 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 2240 0 0 ) ( 2240 0 1 ) ( 2240 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_still 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// collide step
+{
+( 2336 0 0 ) ( 2336 1 0 ) ( 2336 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 2672 0 0 ) ( 2672 0 1 ) ( 2672 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 448 0 ) ( 0 448 1 ) ( 1 448 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 32 ) ( 0 1 32 ) ( 1 0 32 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// label DIE at 2368
+{
+( 2368 0 0 ) ( 2368 1 0 ) ( 2368 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 2432 0 0 ) ( 2432 0 1 ) ( 2432 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_die 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// label STICK at 2432
+{
+( 2432 0 0 ) ( 2432 1 0 ) ( 2432 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 2496 0 0 ) ( 2496 0 1 ) ( 2496 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_stick 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// label BOUNCE at 2560
+{
+( 2560 0 0 ) ( 2560 1 0 ) ( 2560 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 2624 0 0 ) ( 2624 0 1 ) ( 2624 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_bounce 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// label ADD at 2752
+{
+( 2752 0 0 ) ( 2752 1 0 ) ( 2752 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 2816 0 0 ) ( 2816 0 1 ) ( 2816 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_add 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// label CUTOUT at 2944
+{
+( 2944 0 0 ) ( 2944 1 0 ) ( 2944 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 3008 0 0 ) ( 3008 0 1 ) ( 3008 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_cutout 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// label ADD at 3136
+{
+( 3136 0 0 ) ( 3136 1 0 ) ( 3136 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 3200 0 0 ) ( 3200 0 1 ) ( 3200 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_add 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// label CUTOUT at 3328
+{
+( 3328 0 0 ) ( 3328 1 0 ) ( 3328 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 3392 0 0 ) ( 3392 0 1 ) ( 3392 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 572 0 ) ( 0 572 1 ) ( 1 572 0 ) gallery/metal_sign_label_cutout 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// pool south bank
+{
+( 3456 0 0 ) ( 3456 1 0 ) ( 3456 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 3840 0 0 ) ( 3840 0 1 ) ( 3840 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 288 0 ) ( 1 288 0 ) ( 0 288 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -64 ) ( 1 0 -64 ) ( 0 1 -64 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// pool north bank
+{
+( 3456 0 0 ) ( 3456 1 0 ) ( 3456 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 3840 0 0 ) ( 3840 0 1 ) ( 3840 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 512 0 ) ( 0 512 1 ) ( 1 512 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -64 ) ( 1 0 -64 ) ( 0 1 -64 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// pool west bank
+{
+( 3456 0 0 ) ( 3456 1 0 ) ( 3456 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 3504 0 0 ) ( 3504 0 1 ) ( 3504 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 288 0 ) ( 0 288 1 ) ( 1 288 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -64 ) ( 1 0 -64 ) ( 0 1 -64 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// pool east bank
+{
+( 3632 0 0 ) ( 3632 1 0 ) ( 3632 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 3840 0 0 ) ( 3840 0 1 ) ( 3840 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 288 0 ) ( 0 288 1 ) ( 1 288 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -64 ) ( 1 0 -64 ) ( 0 1 -64 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// pool bottom
+{
+( 3504 0 0 ) ( 3504 1 0 ) ( 3504 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 3632 0 0 ) ( 3632 0 1 ) ( 3632 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 288 0 ) ( 0 288 1 ) ( 1 288 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -64 ) ( 1 0 -64 ) ( 0 1 -64 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -48 ) ( 0 1 -48 ) ( 1 0 -48 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// pane
+{
+( 3672 0 0 ) ( 3672 1 0 ) ( 3672 0 1 ) test/glass_tank 0 0 0 4 4
+( 3816 0 0 ) ( 3816 0 1 ) ( 3816 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 400 0 ) ( 0 400 1 ) ( 1 400 0 ) test/glass_tank 0 0 0 4 4
+( 0 404 0 ) ( 1 404 0 ) ( 0 404 1 ) test/glass_tank 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) test/glass_tank 0 0 0 4 4
+}
+// console
+{
+( 3888 0 0 ) ( 3888 1 0 ) ( 3888 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 4048 0 0 ) ( 4048 0 1 ) ( 4048 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 248 0 ) ( 0 248 1 ) ( 1 248 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 264 0 ) ( 1 264 0 ) ( 0 264 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 56 ) ( 0 1 56 ) ( 1 0 56 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// court floor
+{
+( 4224 0 0 ) ( 4224 1 0 ) ( 4224 0 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 4992 0 0 ) ( 4992 0 1 ) ( 4992 1 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// sky, south
+{
+( 4224 0 0 ) ( 4224 1 0 ) ( 4224 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 4992 0 0 ) ( 4992 0 1 ) ( 4992 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 0 1 ) sky/rooftop 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 384 ) ( 0 1 384 ) ( 1 0 384 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// sky, north
+{
+( 4224 0 0 ) ( 4224 1 0 ) ( 4224 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 4992 0 0 ) ( 4992 0 1 ) ( 4992 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 576 0 ) ( 0 576 1 ) ( 1 576 0 ) sky/rooftop 0 0 0 1 1
+( 0 592 0 ) ( 1 592 0 ) ( 0 592 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 384 ) ( 0 1 384 ) ( 1 0 384 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// sky, east
+{
+( 4992 0 0 ) ( 4992 1 0 ) ( 4992 0 1 ) sky/rooftop 0 0 0 1 1
+( 5008 0 0 ) ( 5008 0 1 ) ( 5008 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 592 0 ) ( 1 592 0 ) ( 0 592 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 384 ) ( 0 1 384 ) ( 1 0 384 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// sky, over the hall
+{
+( 4208 0 0 ) ( 4208 1 0 ) ( 4208 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 4224 0 0 ) ( 4224 0 1 ) ( 4224 1 0 ) sky/rooftop 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 592 0 ) ( 1 592 0 ) ( 0 592 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 208 ) ( 1 0 208 ) ( 0 1 208 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 384 ) ( 0 1 384 ) ( 1 0 384 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// sky, overhead
+{
+( 4208 0 0 ) ( 4208 1 0 ) ( 4208 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 5008 0 0 ) ( 5008 0 1 ) ( 5008 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 592 0 ) ( 1 592 0 ) ( 0 592 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 384 ) ( 1 0 384 ) ( 0 1 384 ) sky/rooftop 0 0 0 1 1
+( 0 0 400 ) ( 0 1 400 ) ( 1 0 400 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// court south parapet
+{
+( 4224 0 0 ) ( 4224 1 0 ) ( 4224 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 4976 0 0 ) ( 4976 0 1 ) ( 4976 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 16 0 ) ( 1 16 0 ) ( 0 16 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 96 ) ( 0 1 96 ) ( 1 0 96 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// court north parapet
+{
+( 4240 0 0 ) ( 4240 1 0 ) ( 4240 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 4976 0 0 ) ( 4976 0 1 ) ( 4976 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 560 0 ) ( 0 560 1 ) ( 1 560 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 96 ) ( 0 1 96 ) ( 1 0 96 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// rocket backstop
+{
+( 4976 0 0 ) ( 4976 1 0 ) ( 4976 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 4992 0 0 ) ( 4992 0 1 ) ( 4992 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// sign sunny
+{
+( 4352 0 0 ) ( 4352 1 0 ) ( 4352 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 4480 0 0 ) ( 4480 0 1 ) ( 4480 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 556 0 ) ( 0 556 1 ) ( 1 556 0 ) gallery/metal_sign_sunny 0 0 0 1 1
+( 0 560 0 ) ( 1 560 0 ) ( 0 560 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 64 ) ( 1 0 64 ) ( 0 1 64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 96 ) ( 0 1 96 ) ( 1 0 96 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+// sign rocket
+{
+( 4736 0 0 ) ( 4736 1 0 ) ( 4736 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 4864 0 0 ) ( 4864 0 1 ) ( 4864 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 556 0 ) ( 0 556 1 ) ( 1 556 0 ) gallery/metal_sign_rocket 0 0 0 1 1
+( 0 560 0 ) ( 1 560 0 ) ( 0 560 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 64 ) ( 1 0 64 ) ( 0 1 64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 96 ) ( 0 1 96 ) ( 1 0 96 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+}
+// entity 1
+{
+"classname" "player_spawn"
+"origin" "96 96 24"
+"angles" "0 0 0"
+}
+// entity 2
+{
+"classname" "light"
+"origin" "192 48 168"
+"light" "90"
+"_color" "255 255 255"
+"_falloff_range" "224"
+}
+// entity 3
+{
+"classname" "light"
+"origin" "576 48 168"
+"light" "90"
+"_color" "255 255 255"
+"_falloff_range" "224"
+}
+// entity 4
+{
+"classname" "light"
+"origin" "960 48 168"
+"light" "90"
+"_color" "255 255 255"
+"_falloff_range" "224"
+}
+// entity 5
+{
+"classname" "light"
+"origin" "1344 48 168"
+"light" "90"
+"_color" "255 255 255"
+"_falloff_range" "224"
+}
+// entity 6
+{
+"classname" "light"
+"origin" "1728 48 168"
+"light" "90"
+"_color" "255 255 255"
+"_falloff_range" "224"
+}
+// entity 7
+{
+"classname" "light"
+"origin" "2112 48 168"
+"light" "90"
+"_color" "255 255 255"
+"_falloff_range" "224"
+}
+// entity 8
+{
+"classname" "light"
+"origin" "2496 48 168"
+"light" "90"
+"_color" "255 255 255"
+"_falloff_range" "224"
+}
+// entity 9
+{
+"classname" "light"
+"origin" "2880 48 168"
+"light" "90"
+"_color" "255 255 255"
+"_falloff_range" "224"
+}
+// entity 10
+{
+"classname" "light"
+"origin" "3264 48 168"
+"light" "90"
+"_color" "255 255 255"
+"_falloff_range" "224"
+}
+// entity 11
+{
+"classname" "light"
+"origin" "3648 48 168"
+"light" "90"
+"_color" "255 255 255"
+"_falloff_range" "224"
+}
+// entity 12
+{
+"classname" "light"
+"origin" "4032 48 168"
+"light" "90"
+"_color" "255 255 255"
+"_falloff_range" "224"
+}
+// entity 13
+{
+"classname" "billboard_emitter"
+"origin" "192 416 16"
+"particles" "gallery_smoke"
+}
+// entity 14
+{
+"classname" "light"
+"origin" "192 536 88"
+"light" "260"
+"_color" "255 214 160"
+"_falloff_range" "288"
+}
+// entity 15
+{
+"classname" "billboard_emitter"
+"origin" "576 448 16"
+"particles" "gallery_smoke"
+}
+// entity 16
+{
+"classname" "light"
+"origin" "576 216 144"
+"light" "260"
+"_color" "255 214 160"
+"_falloff_range" "288"
+}
+// entity 17
+{
+"classname" "light"
+"origin" "960 400 168"
+"light" "260"
+"_color" "255 255 255"
+"_falloff_range" "288"
+}
+// entity 18
+{
+"classname" "light"
+"origin" "1344 288 168"
+"light" "260"
+"_color" "255 255 255"
+"_falloff_range" "288"
+}
+// entity 19
+{
+"classname" "target_dummy"
+"origin" "1280 416 16"
+"angles" "0 270 0"
+"_tags" "dummy"
+}
+// entity 20
+{
+"classname" "target_dummy"
+"origin" "1408 416 16"
+"angles" "0 270 0"
+"_tags" "dummy"
+}
+// entity 21
+{
+"classname" "light"
+"origin" "1728 304 168"
+"light" "260"
+"_color" "255 255 255"
+"_falloff_range" "288"
+}
+// entity 22
+{
+"classname" "billboard_emitter"
+"origin" "1632 480 16"
+"particles" "gallery_smoke"
+}
+// entity 23
+{
+"classname" "billboard_emitter"
+"origin" "1632 384 16"
+"particles" "gallery_scrap"
+}
+// entity 24
+{
+"classname" "billboard_emitter"
+"origin" "1824 480 16"
+"particles" "gallery_smoke_smooth"
+}
+// entity 25
+{
+"classname" "billboard_emitter"
+"origin" "1824 384 16"
+"particles" "gallery_scrap_smooth"
+}
+// entity 26
+{
+"classname" "light"
+"origin" "2112 304 168"
+"light" "260"
+"_color" "255 255 255"
+"_falloff_range" "288"
+}
+// entity 27
+{
+"classname" "billboard_emitter"
+"origin" "2016 416 16"
+"particles" "gallery_sparks"
+}
+// entity 28
+{
+"classname" "billboard_emitter"
+"origin" "2208 416 16"
+"particles" "gallery_sparks_still"
+}
+// entity 29
+{
+"classname" "light"
+"origin" "2496 304 168"
+"light" "260"
+"_color" "255 255 255"
+"_falloff_range" "288"
+}
+// entity 30
+{
+"classname" "billboard_emitter"
+"origin" "2400 464 40"
+"particles" "gallery_die"
+}
+// entity 31
+{
+"classname" "billboard_emitter"
+"origin" "2464 464 40"
+"particles" "gallery_stick"
+}
+// entity 32
+{
+"classname" "billboard_emitter"
+"origin" "2592 464 40"
+"particles" "gallery_bounce"
+}
+// entity 33
+{
+"classname" "light"
+"origin" "2880 304 168"
+"light" "260"
+"_color" "255 255 255"
+"_falloff_range" "288"
+}
+// entity 34
+{
+"classname" "billboard_emitter"
+"origin" "2784 416 16"
+"particles" "gallery_smoke"
+}
+// entity 35
+{
+"classname" "billboard_emitter"
+"origin" "2976 416 16"
+"particles" "gallery_soot"
+}
+// entity 36
+{
+"classname" "billboard_emitter"
+"origin" "2976 368 16"
+"particles" "gallery_gore"
+}
+// entity 37
+{
+"classname" "fog_volume"
+"density" "0.6"
+"glow" "0.5"
+"falloff" "1"
+"scatter_bias" "40"
+// haze
+{
+( 2712 0 0 ) ( 2712 1 0 ) ( 2712 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3064 0 0 ) ( 3064 0 1 ) ( 3064 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 232 0 ) ( 0 232 1 ) ( 1 232 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 568 0 ) ( 1 568 0 ) ( 0 568 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 176 ) ( 0 1 176 ) ( 1 0 176 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+}
+// entity 38
+{
+"classname" "light"
+"origin" "3264 304 168"
+"light" "260"
+"_color" "255 255 255"
+"_falloff_range" "288"
+}
+// entity 39
+{
+"classname" "billboard_emitter"
+"origin" "3168 416 16"
+"particles" "gallery_smoke"
+}
+// entity 40
+{
+"classname" "billboard_emitter"
+"origin" "3360 416 16"
+"particles" "gallery_soot"
+}
+// entity 41
+{
+"classname" "billboard_emitter"
+"origin" "3360 368 16"
+"particles" "gallery_gore"
+}
+// entity 42
+{
+"classname" "reflection_volume"
+// probe
+{
+( 3088 0 0 ) ( 3088 1 0 ) ( 3088 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3456 0 0 ) ( 3456 0 1 ) ( 3456 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 576 0 ) ( 1 576 0 ) ( 0 576 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+}
+// entity 43
+{
+"classname" "light"
+"origin" "3648 304 168"
+"light" "260"
+"_color" "255 255 255"
+"_falloff_range" "288"
+}
+// entity 44
+{
+"classname" "fluid_volume"
+"fluid" "water"
+// pool water
+{
+( 3504 0 0 ) ( 3504 1 0 ) ( 3504 0 1 ) fluids/water_128 0 0 0 1 1
+( 3632 0 0 ) ( 3632 0 1 ) ( 3632 1 0 ) fluids/water_128 0 0 0 1 1
+( 0 288 0 ) ( 0 288 1 ) ( 1 288 0 ) fluids/water_128 0 0 0 1 1
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) fluids/water_128 0 0 0 1 1
+( 0 0 -48 ) ( 1 0 -48 ) ( 0 1 -48 ) fluids/water_128 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) fluids/water_128 0 0 0 1 1
+}
+}
+// entity 45
+{
+"classname" "billboard_emitter"
+"origin" "3568 352 104"
+"particles" "gallery_gore_fall"
+}
+// entity 46
+{
+"classname" "billboard_emitter"
+"origin" "3568 456 8"
+"particles" "gallery_smoke"
+}
+// entity 47
+{
+"classname" "billboard_emitter"
+"origin" "3568 400 -24"
+"particles" "gallery_gore_drift"
+}
+// entity 48
+{
+"classname" "billboard_emitter"
+"origin" "3712 352 16"
+"particles" "gallery_gore"
+}
+// entity 49
+{
+"classname" "billboard_emitter"
+"origin" "3776 456 16"
+"particles" "gallery_gore"
+}
+// entity 50
+{
+"classname" "billboard_emitter"
+"origin" "3712 488 16"
+"particles" "gallery_smoke"
+}
+// entity 51
+{
+"classname" "light"
+"origin" "4032 304 168"
+"light" "260"
+"_color" "255 255 255"
+"_falloff_range" "288"
+}
+// entity 52
+{
+"classname" "switch"
+"name" "crowd_start"
+"on_fire" "particleGallery.crowdStart"
+"use_reach" "48"
+"fire_mode" "multiple"
+"rearm_ms" "500"
+"enabled_on_spawn" "1"
+// switch START
+{
+( 3904 0 0 ) ( 3904 1 0 ) ( 3904 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 3968 0 0 ) ( 3968 0 1 ) ( 3968 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 244 0 ) ( 0 244 1 ) ( 1 244 0 ) gallery/metal_sign_label_start 0 0 0 1 1
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 32 ) ( 1 0 32 ) ( 0 1 32 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 48 ) ( 0 1 48 ) ( 1 0 48 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+}
+// entity 53
+{
+"classname" "switch"
+"name" "crowd_stop"
+"on_fire" "particleGallery.crowdStop"
+"use_reach" "48"
+"fire_mode" "multiple"
+"rearm_ms" "500"
+"enabled_on_spawn" "1"
+// switch STOP
+{
+( 3968 0 0 ) ( 3968 1 0 ) ( 3968 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 4032 0 0 ) ( 4032 0 1 ) ( 4032 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 244 0 ) ( 0 244 1 ) ( 1 244 0 ) gallery/metal_sign_label_stop 0 0 0 1 1
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 32 ) ( 1 0 32 ) ( 0 1 32 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 48 ) ( 0 1 48 ) ( 1 0 48 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+}
+// entity 54
+{
+"classname" "billboard_emitter"
+"origin" "3968 384 96"
+"particles" "gallery_crowd"
+"rate_scale" "0"
+"_tags" "gallery_crowd"
+}
+// entity 55
+{
+"classname" "billboard_emitter"
+"origin" "3968 480 96"
+"particles" "gallery_crowd"
+"rate_scale" "0"
+"_tags" "gallery_crowd"
+}
+// entity 56
+{
+"classname" "billboard_emitter"
+"origin" "4096 384 96"
+"particles" "gallery_crowd"
+"rate_scale" "0"
+"_tags" "gallery_crowd"
+}
+// entity 57
+{
+"classname" "billboard_emitter"
+"origin" "4096 480 96"
+"particles" "gallery_crowd"
+"rate_scale" "0"
+"_tags" "gallery_crowd"
+}
+// entity 58
+{
+"classname" "light_sun"
+"origin" "4608 288 320"
+"angles" "-40 20 0"
+"light" "300"
+"_color" "255 236 204"
+}
+// entity 59
+{
+"classname" "billboard_emitter"
+"origin" "4352 416 16"
+"particles" "gallery_smoke"
+}
+// entity 60
+{
+"classname" "billboard_emitter"
+"origin" "4480 416 16"
+"particles" "gallery_soot"
+}
+// entity 61
+{
+"classname" "billboard_emitter"
+"origin" "4640 416 16"
+"particles" "gallery_bounce"
+}
+// entity 62
+{
+"classname" "billboard_emitter"
+"origin" "4736 416 16"
+"particles" "gallery_gore"
+}

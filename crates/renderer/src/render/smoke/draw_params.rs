@@ -5,8 +5,9 @@ use postretro_level_format::prm::PrmSlots;
 
 use super::SPRITE_DRAW_PARAMS_SIZE;
 
-/// GPU-free shimmer classification. A normal map is the sole opt-in; a
-/// specular mask alone cannot create a moving highlight.
+/// GPU-free shimmer classification: whether the collection's cutout sprites
+/// glint. A normal map is the sole opt-in; a specular mask alone cannot create a
+/// moving highlight.
 pub(super) fn sprite_shimmer_flag(slot_mask: PrmSlots) -> f32 {
     if slot_mask.contains(PrmSlots::NORMAL) {
         1.0

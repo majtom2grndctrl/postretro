@@ -25,6 +25,9 @@ pub struct EffectThrow<'a> {
     pub point: Vec3,
     /// The way out; zero means up.
     pub normal: Vec3,
+    /// Whether `normal` is that of a surface struck at `point`, which nothing
+    /// starts behind.
+    pub struck: bool,
     /// The shot's unit direction, where one was fired.
     pub shot: Option<Vec3>,
     /// The source's velocity.
@@ -91,6 +94,7 @@ impl ParticlePool {
         let source = EffectSource {
             point: throw.point,
             normal: throw.normal,
+            struck: throw.struck,
             shot: throw.shot,
             axes: Quat::IDENTITY,
             velocity: throw.velocity,

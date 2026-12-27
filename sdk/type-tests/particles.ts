@@ -5,11 +5,19 @@ import {
   defaultParticles,
   defineDamageType,
   defineEntity,
+  defineImpactEvent,
   defineMod,
   defineParticles,
+  defineReaction,
+  defineStatus,
   defineSurface,
+  fire,
+  spawnParticles,
+  type EmitterParams,
+  type EntityTypeDescriptor,
   type ParticleLayer,
   type ParticlesHandle,
+  type ProjectileVisual,
   type WeaponImpact,
 } from "postretro";
 
@@ -75,9 +83,23 @@ const rifle = defineEntity({
   },
 });
 
+// The other three that throw one: an entity, a status and a projectile.
+const vent = defineEntity({
+  canonicalName: "vent",
+  components: { emitter: { particles: ventSmoke, rateScale: 0.5 } },
+});
+const smoldering = defineStatus("smoldering", {
+  damage: 1, tickMs: 500, durationMs: 2000, presentation: { particles: ventSmoke },
+});
+const rocket: ProjectileVisual = {
+  body: { kind: "sprite", sprite: "rocket", size: 0.3 },
+  trail: ventSmoke,
+};
+
 const manifest = defineMod({
   id: "example", name: "Example", version: "1.0.0",
-  entities: [robot, rifle],
+  entities: [robot, rifle, vent],
+  statuses: [smoldering],
   damageTypes: [plasma],
   particles: [robotHit, ventSmoke, alienBlood],
   surfaces: [metal, glass],
@@ -87,6 +109,12 @@ const manifest = defineMod({
   },
   render: { particles: { pixelsPerMeter: 32 } },
 });
+
+// A policy throws at the hit, a reaction where its event happened.
+const wreck = defineImpactEvent("wreck", { tag: "robot" }, ({ target }) =>
+  [target.spawnParticles(robotHit), target.despawn()]);
+const pounce = defineReaction("ai.pounce", (on: EmitterParams) =>
+  spawnParticles(defaultParticles.dust, { at: on.emitter, audience: "everyone" }));
 
 const replaced: WeaponImpact = { particles: { replace: robotHit } };
 const base = { blend: "cutout", sprite: "chip", burst: 1, lifetimeMs: 100 } as const;
@@ -113,7 +141,17 @@ const named = defineSurface("tin", { textures: ["tin"], impact: { particles: "ro
 const silent = defineSurface("tin", { textures: ["tin"] });
 // @ts-expect-error a weapon adds or replaces, never both
 const both: WeaponImpact = { particles: { add: robotHit, replace: robotHit } };
+// @ts-expect-error a reaction throws somewhere
+spawnParticles(robotHit, { audience: "everyone" });
+// @ts-expect-error `fire()` has no emitter to throw at
+fire(pounce);
+// @ts-expect-error a policy throws by handle, never by name
+defineImpactEvent("typo", {}, ({ target }) => [target.spawnParticles("robotHit")]);
 // @ts-expect-error a surface is not an effect
 const effect: ParticlesHandle = metal;
+// @ts-expect-error an emitter's look is its effect's
+const styled: EntityTypeDescriptor = { canonicalName: "styled", components: { emitter: { particles: ventSmoke, lifetime: 2 } } };
+// @ts-expect-error a trail is an effect, not a look of its own
+const trail: ProjectileVisual["trail"] = { sprite: "smoke_puff", rate: 30 };
 
-void [manifest, replaced, still, ageless, spread, rates, down, area, misspelled, named, silent, both, effect];
+void [rocket, styled, trail, manifest, wreck, replaced, still, ageless, spread, rates, down, area, misspelled, named, silent, both, effect];

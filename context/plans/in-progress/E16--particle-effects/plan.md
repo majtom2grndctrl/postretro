@@ -183,16 +183,16 @@ The integrating executor (**I**) owns shared contracts, Cargo, commits and this 
 | 3 | **Sprite assets.** One case-blind nested lookup, engine texture root in the build and its launchers, every collection baked and loaded, mod replaces engine, name checks, no borrowed sprite, placeholder art and its generator | W | 2 | done: `sprite_collection::tests`, `sprites_tests`, `effect_sprites`, `lifecycle_sprite_collections_tests` |
 | 4 | **Pool and throws.** Per-particle draws, repeatable seeds, age from the throw, delays and durations, inherited velocity, budgets by blend, settled eviction, warm allocation | W | 2 | done: `particle_pool::{throw,run,budget,tests}` |
 | 5 | **Sprite instance.** Colour, emissive and frame per particle; one upload, a draw per blend | W | 2 | done: `sprite_look_frame_test`, `smoke::tests`, `particle_render::tests::look` |
-| 6 | **Cutout everywhere.** Both target forms, mirror, water and floor reflections, a cut per mip, GPU timing and memory rows | W | 5 | |
-| 7 | **Light.** One direction per sprite with live brightness, forward scatter, cutout glint; the per-pixel light walk and additive highlights go | W | 6 | |
-| 8 | **Pixel look.** World grid, stepped turn and growth, whole-pixel fade, streaks, opt-out, pixels per metre | W | 7 | |
-| 9 | **Collision.** Stages, die, stick and bounce, movers, spawn area, landing record, ranking and limit, the particle quality option | W | 4 | |
-| 10 | **Contact identity and wire.** Sole owner of `crates/net`: cue weapon, damage type and shot origin, the throw command, the rate-only emitter record, version bumps. Remembered bodies; the client's own damage type; glow by the named weapon | W | 2 | |
-| 11 | **What a hit throws.** Surface and mover face lookup, name matching, target, damage type and weapon rules, the level's texture report | W | 4, 10 | |
-| 12 | **Emitter cutover.** Component, map entity, statuses and trails on named effects; rate scale; hidden time. Removes `emitter()`, its presets, spin and the built-in burst. Converts every map, script, generator and doc. Then offers the owner an early two-machine session with added lag | W | 3, 4, 11 | |
-| 13 | **Policy and reaction throws,** with audiences | W | 11, 12 | |
-| 14 | **Showcase.** The dev rocket, a dev area for the owner's reads, author docs, the brief's example as a fixture | W | 8, 9, 12, 13 | |
-| 15 | **Three-peer proofs** for the Hits rows | W | 13 | |
+| 6 | **Cutout everywhere.** Both target forms, mirror, water and floor reflections, a cut per mip, GPU timing and memory rows | W | 5 | done: `emitter_bridge::tests`, `content_gate_tests`, `billboard_emitter`; the early two-machine session is offered in the report |
+| 7 | **Light.** One direction per sprite with live brightness, forward scatter, cutout glint; the per-pixel light walk and additive highlights go | W | 6 | done: `spawn_particles_tests`, `throws_tests`, `script_throw_tests`, `presentation_thrown_effect_tests` |
+| 8 | **Pixel look.** World grid, stepped turn and growth, whole-pixel fade, streaks, opt-out, pixels per metre | W | 7 | done: `particles_surface_tests`, `dev_rocket_tests`; `particle-gallery.map` for the owner's reads |
+| 9 | **Collision.** Stages, die, stick and bounce, movers, spawn area, landing record, ranking and limit, the particle quality option | W | 4 | done: `watched::{thrown_effect,struck_body,shot_source,throw_direction,trail}_tests`, `emitter_rates` |
+| 10 | **Contact identity and wire.** Sole owner of `crates/net`: cue weapon, damage type and shot origin, the throw command, the rate-only emitter record, version bumps. Remembered bodies; the client's own damage type; glow by the named weapon | W | 2 |  |
+| 11 | **What a hit throws.** Surface and mover face lookup, name matching, target, damage type and weapon rules, the level's texture report | W | 4, 10 |  |
+| 12 | **Emitter cutover.** Component, map entity, statuses and trails on named effects; rate scale; hidden time. Removes `emitter()`, its presets, spin and the built-in burst. Converts every map, script, generator and doc. Then offers the owner an early two-machine session with added lag | W | 3, 4, 11 |  |
+| 13 | **Policy and reaction throws,** with audiences | W | 11, 12 |  |
+| 14 | **Showcase.** The dev rocket, a dev area for the owner's reads, author docs, the brief's example as a fixture | W | 8, 9, 12, 13 |  |
+| 15 | **Three-peer proofs** for the Hits rows | W | 13 |  |
 | 16 | **Measure and tune.** Stress map on both machines; final delegated values | I | 9, 14 | |
 
 Tasks 3, 4, 5 and 10 can run at once in their own worktrees. Tasks 5 to 8 share `billboard.wgsl`, so they run in order.

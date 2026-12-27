@@ -1,5 +1,6 @@
-// `defineParticles`, `defineSurface` and `defaultParticles` through the real
-// preludes, and their effects through the manifest drain, in both runtimes.
+// `defineParticles`, `defineSurface`, `defaultParticles` and the two throws
+// that name an effect through the real preludes, and declared effects through
+// the manifest drain, in both runtimes.
 // See: context/lib/entity_model.md §8
 
 use super::super::*;
@@ -133,4 +134,94 @@ fn a_declaration_without_a_name_or_a_body_says_how_to_write_one() {
             assert!(lua.contains(&wanted), "Luau {builder}{lua_call}: {lua}");
         }
     }
+}
+
+#[test]
+fn a_reaction_and_a_policy_throw_an_effect_by_one_wire_in_both_runtimes() {
+    let js = sdk_js(
+        r#"const robotHit = defineParticles("robotHit", []);
+           const throws = (audience) => defineReaction("throws", (on) =>
+             spawnParticles(robotHit, { at: on.emitter, ...(audience ? { audience: audience(on) } : {}) }));
+           return {
+             reactions: [
+               throws(), throws(() => "everyone"), throws((on) => on.activators),
+               throws((on) => on.trigger), throws((on) => on.player), throws(() => "activator"),
+               defineReaction("throws", spawnParticles(robotHit, { at: robotHit })),
+               defineReaction("throws", spawnParticles(robotHit)),
+             ],
+             policy: defineImpactEvent("robot", { tag: "robot" }, ({ target }) =>
+               [target.spawnParticles(robotHit), target.despawn()]).policy,
+           };"#,
+    );
+    let lua = sdk_lua(
+        r#"local robotHit = defineParticles("robotHit", {})
+           local function throws(audience)
+             return defineReaction("throws", function(on)
+               return spawnParticles(robotHit, {
+                 at = on.emitter,
+                 audience = if audience then audience(on) else nil,
+               })
+             end)
+           end
+           return {
+             reactions = {
+               throws(), throws(function() return "everyone" end),
+               throws(function(on) return on.activators end),
+               throws(function(on) return on.trigger end),
+               throws(function(on) return on.player end),
+               throws(function() return "activator" end),
+               defineReaction("throws", spawnParticles(robotHit, { at = robotHit })),
+               defineReaction("throws", spawnParticles(robotHit)),
+             },
+             policy = defineImpactEvent("robot", { tag = "robot" }, function(impact)
+               return { impact.target:spawnParticles(robotHit), impact.target:despawn() }
+             end).policy,
+           }"#,
+    );
+    for (runtime, sdk) in [("TypeScript", js.unwrap()), ("Luau", lua.unwrap())] {
+        let args = |reaction: usize| &sdk["reactions"][reaction]["args"];
+        for (reaction, audience) in [
+            (0, None),
+            (1, Some("everyone")),
+            (2, Some("@activators")),
+            (3, Some("@trigger")),
+            (4, Some("@player")),
+            (5, Some("@invalid")),
+        ] {
+            assert_eq!(
+                sdk["reactions"][reaction]["primitive"], "spawnParticles",
+                "{runtime}"
+            );
+            let args = args(reaction);
+            assert_eq!(args["at"], "@emitter", "{runtime}");
+            assert_eq!(
+                args.get("audience").and_then(|token| token.as_str()),
+                audience,
+                "{runtime}"
+            );
+        }
+        // Neither of these has a place, and the engine refuses both.
+        assert_eq!(args(6)["at"], "@invalid", "{runtime}");
+        assert!(args(7).get("at").is_none(), "{runtime}");
+
+        let thrown = &sdk["policy"][0];
+        assert_eq!(thrown["primitive"], "spawnParticles", "{runtime}");
+        assert_eq!(thrown["target"], "@impact.target", "{runtime}");
+        for effect in [&args(0)["effect"], &thrown["args"]["effect"]] {
+            assert_eq!(
+                postretro_foundation::effect_handle_name(effect),
+                Some("robotHit"),
+                "{runtime}: {effect}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_throw_whose_options_are_no_table_says_how_to_write_one() {
+    let wanted = "spawnParticles takes an effect and options";
+    let js = sdk_js(r#"return spawnParticles(defaultParticles.dust, "everyone");"#).unwrap_err();
+    assert!(js.contains(wanted), "{js}");
+    let lua = sdk_lua(r#"return spawnParticles(defaultParticles.dust, "everyone")"#).unwrap_err();
+    assert!(lua.contains(wanted), "{lua}");
 }

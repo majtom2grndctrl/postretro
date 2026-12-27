@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use collections::CollectionBuffer;
 use culling::ViewCells;
 pub(crate) use pack::projectile_sprite_body;
+use postretro_render_cpu::smoke::DEFAULT_PIXELS_PER_METER;
 pub(crate) use sheet::SpriteArt;
 
 #[path = "particle_render/collect.rs"]
@@ -33,6 +34,8 @@ pub(crate) struct ParticleRenderCollector {
     /// Ids the level has nothing to draw for, each logged once.
     reported_missing: HashSet<String>,
     cells: ViewCells,
+    /// The mod's sprite pixels to a metre.
+    pixels_per_meter: f32,
 }
 
 impl ParticleRenderCollector {
@@ -42,7 +45,13 @@ impl ParticleRenderCollector {
             sprite_to_collection: HashMap::new(),
             reported_missing: HashSet::new(),
             cells: ViewCells::default(),
+            pixels_per_meter: DEFAULT_PIXELS_PER_METER,
         }
+    }
+
+    /// Size art that names none, and cull, by the grid the renderer draws on.
+    pub(crate) fn set_pixels_per_meter(&mut self, pixels_per_meter: f32) {
+        self.pixels_per_meter = pixels_per_meter;
     }
 }
 

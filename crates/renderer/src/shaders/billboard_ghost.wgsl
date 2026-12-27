@@ -64,7 +64,10 @@ fn camera_right_up(vp: mat4x4<f32>) -> mat2x3<f32> {
     // view_proj column-major; rows are (vp[0][0], vp[1][0], vp[2][0], vp[3][0]).
     let r = normalize(vec3<f32>(vp[0][0], vp[1][0], vp[2][0]));
     let u = normalize(vec3<f32>(vp[0][1], vp[1][1], vp[2][1]));
-    return mat2x3<f32>(r, u);
+    // A planar mirror's view stands on its head, and the main one never does.
+    // The world a mirror shows is the right way up, so its sprites are too.
+    let upright = select(1.0, -1.0, u.y < 0.0);
+    return mat2x3<f32>(r * upright, u * upright);
 }
 
 fn sample_post_retro(tex: texture_2d_array<f32>, samp: sampler, uv: vec2<f32>, layer: u32,
@@ -73,9 +76,9 @@ fn sample_post_retro(tex: texture_2d_array<f32>, samp: sampler, uv: vec2<f32>, l
     let uv_tex = uv * dims;
     let seam = floor(uv_tex + 0.5);
     // Floor the seam-width divisor: a fragment with constant UV (edge-on face or
-    // vanishing derivatives) gives fwidth == 0; clamp() does not sanitize the
+    // vanishing derivatives) gives a zero width; clamp() does not sanitize the
     // resulting NaN/Inf reliably in WGSL.
-    let seam_width = max(fwidth(uv_tex), vec2<f32>(1.0e-6));
+    let seam_width = max((abs(ddx) + abs(ddy)) * dims, vec2<f32>(1.0e-6));
     let aa = clamp((uv_tex - seam) / seam_width, vec2(-0.5), vec2(0.5));
     let uv_recon = (seam + aa) / dims;
     // Pass the ORIGINAL derivatives, not derivatives of `uv_recon`. The warp

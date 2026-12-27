@@ -241,21 +241,13 @@
 {
 "classname" "billboard_emitter"
 "origin" "120 128 32"
-"sprite" "smoke_puff"
-"rate" "2.0"
-"lifetime" "2.0"
-"spread" "0.2"
-"buoyancy" "0.0"
+"particles" "smoke_wisp"
 }
 // entity 9
 {
 "classname" "billboard_emitter"
 "origin" "176 128 16"
-"sprite" "smoke_puff_isotropic"
-"rate" "2.0"
-"lifetime" "2.0"
-"spread" "0.2"
-"buoyancy" "0.0"
+"particles" "smoke_wisp_isotropic"
 }
 // entity 10
 // A diffuse-only collection is required for the comparison: it has no NORMAL
@@ -264,11 +256,7 @@
 {
 "classname" "billboard_emitter"
 "origin" "120 152 32"
-"sprite" "smoke_puff_isotropic"
-"rate" "2.0"
-"lifetime" "2.0"
-"spread" "0.2"
-"buoyancy" "0.0"
+"particles" "smoke_wisp_isotropic"
 }
 // entity 11
 {
@@ -308,9 +296,5 @@
 {
 "classname" "billboard_emitter"
 "origin" "112 -72 32"
-"sprite" "smoke_puff"
-"rate" "2.0"
-"lifetime" "2.0"
-"spread" "0.2"
-"buoyancy" "0.0"
+"particles" "smoke_wisp"
 }

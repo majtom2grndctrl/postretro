@@ -74,7 +74,12 @@ pub(super) fn run(
     // `release_observer_weapon_cues` after remote sampling. Only a connected
     // client receives cues, so other roles skip the registry borrow.
     if app.is_connected_client() {
-        app.spawn_observer_impact_bursts(&mut script_ctx.registry.borrow_mut());
+        app.spawn_observer_impact_bursts(&mut script_ctx.registry.borrow_mut(), tick_dt);
+        outcome.moments.observe(
+            &script_ctx.registry.borrow(),
+            app.remote_player_presentation.render_server_tick,
+            tick_dt,
+        );
     }
 
     // After the frame's ticks, and ahead of its sounds and the motion layer.

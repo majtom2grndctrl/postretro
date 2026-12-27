@@ -4,15 +4,16 @@
 
 use std::collections::{HashMap, hash_map::Entry};
 
-use postretro_level_format::prm::PrmSlots;
+use postretro_level_format::glow_texels::build_srgb_to_linear_lut;
+use postretro_level_format::prm::{PrmSlot, PrmSlots};
 use postretro_level_format::sprite_collection::{find_sprite_collection, is_loose_sprite};
+use postretro_level_format::sprite_mips::{SpriteMip, sprite_diffuse_mips, sprite_level_count};
 use postretro_render_cpu::loaded_texture::slot_layer_levels;
 use postretro_render_cpu::smoke::{load_collection_frames, load_sprite_frames};
 
 use super::array_plan::{log_sprite_frame_count_past_device_limit, plan_sprite_array};
 use super::baked::{SpriteTextureLimits, load_baked_sprite_array};
 use super::{SmokePass, SpriteCollectionAssetSource};
-use crate::render::gpu_create::GpuCreate;
 use crate::render::loaded_texture::{prm_format_to_wgpu, upload_texture_array_data};
 use crate::render::{GpuDevice, GpuTexture};
 
@@ -27,20 +28,30 @@ pub(super) struct SpriteAssetResources {
     /// Owns the baked specular resource alongside its retained view.
     #[allow(dead_code)]
     pub(super) specular_texture: Option<GpuTexture>,
-    /// Baked optional specular array. Shimmer binds it only when the same
-    /// `NORMAL`-slot predicate that enables shimmer is true.
+    /// Baked optional specular array, the glint's mask. Bound only when the
+    /// `NORMAL`-slot predicate that lets the collection glint is true.
     pub(super) specular_view: Option<wgpu::TextureView>,
     /// Owns the baked normal resource alongside its retained view.
     #[allow(dead_code)]
     pub(super) normal_texture: Option<GpuTexture>,
-    /// Baked optional normal array. Its presence classifies the collection as
-    /// shimmer and selects the fragment static-specular path.
+    /// Baked optional normal array. Its presence alone lets the collection's
+    /// cutout sprites glint.
     pub(super) normal_view: Option<wgpu::TextureView>,
     /// Slots parsed from the baked file. Decoded assets are diffuse-only.
     pub(super) slot_mask: PrmSlots,
-    /// Baked sidecars need their asset-specific mip clamp. Decoded PNG assets
-    /// continue using the pass-wide single-mip sampler.
-    pub(super) baked_lod_max_clamp: Option<f32>,
+}
+
+/// A baked slot's layers, each its chain's first `mip_level_count` levels.
+fn drawn_layers(
+    slot: &PrmSlot,
+    layer_count: u16,
+    mip_level_count: u32,
+) -> Vec<Vec<(u32, u32, &[u8])>> {
+    let mut layers = slot_layer_levels(slot, layer_count);
+    for levels in &mut layers {
+        levels.truncate(mip_level_count as usize);
+    }
+    layers
 }
 
 /// The level-owned asset cache beneath the collection-id draw cache.
@@ -146,15 +157,15 @@ impl SmokePass {
             let diffuse_slot = slots[0]
                 .as_ref()
                 .expect("baked sprite plan requires a parsed diffuse slot");
-            debug_assert!(u32::from(diffuse_slot.level_count) <= baked_plan.mip_level_count);
-            let diffuse_layers = slot_layer_levels(diffuse_slot, header.layer_count);
+            let diffuse_layers =
+                drawn_layers(diffuse_slot, header.layer_count, baked_plan.mip_level_count);
             let (diffuse_texture, diffuse_view) = upload_texture_array_data(
                 device,
                 queue,
                 prm_format_to_wgpu(diffuse_slot.format),
                 &diffuse_layers,
                 baked_plan.array_layer_count,
-                u32::from(diffuse_slot.level_count),
+                baked_plan.mip_level_count,
                 &format!("Baked Sprite Diffuse Array: {asset}"),
             );
 
@@ -163,15 +174,14 @@ impl SmokePass {
                 let slot = slots[1]
                     .as_ref()
                     .expect("baked sprite plan requires declared specular slots to parse");
-                debug_assert!(u32::from(slot.level_count) <= baked_plan.mip_level_count);
-                let layers = slot_layer_levels(slot, header.layer_count);
+                let layers = drawn_layers(slot, header.layer_count, baked_plan.mip_level_count);
                 let (texture, view) = upload_texture_array_data(
                     device,
                     queue,
                     prm_format_to_wgpu(slot.format),
                     &layers,
                     baked_plan.array_layer_count,
-                    u32::from(slot.level_count),
+                    baked_plan.mip_level_count,
                     &format!("Baked Sprite Specular Array: {asset}"),
                 );
                 (Some(texture), Some(view))
@@ -182,15 +192,14 @@ impl SmokePass {
                 let slot = slots[2]
                     .as_ref()
                     .expect("baked sprite plan requires declared normal slots to parse");
-                debug_assert!(u32::from(slot.level_count) <= baked_plan.mip_level_count);
-                let layers = slot_layer_levels(slot, header.layer_count);
+                let layers = drawn_layers(slot, header.layer_count, baked_plan.mip_level_count);
                 let (texture, view) = upload_texture_array_data(
                     device,
                     queue,
                     prm_format_to_wgpu(slot.format),
                     &layers,
                     baked_plan.array_layer_count,
-                    u32::from(slot.level_count),
+                    baked_plan.mip_level_count,
                     &format!("Baked Sprite Normal Array: {asset}"),
                 );
                 (Some(texture), Some(view))
@@ -206,10 +215,12 @@ impl SmokePass {
                 normal_texture,
                 normal_view,
                 slot_mask: header.slot_mask,
-                baked_lod_max_clamp: Some(baked_plan.lod_max_clamp),
             });
         }
 
+        // A cache miss, malformed sidecar, or direct PNG reference decodes its
+        // frames and builds the chain the bake would have. Keep this after the
+        // baked branch so a valid sidecar never pays for either.
         let frames = match &collection {
             Some(collection) => load_collection_frames(collection),
             None => load_sprite_frames(texture_roots, asset),
@@ -239,56 +250,35 @@ impl SmokePass {
             );
             device.withhold("sprite animation frames");
         }
-        let frames = plan.frames;
-        let width = plan.width;
-        let height = plan.height;
-        let frame_count = plan.frame_count();
-        let diffuse_texture = device.new_texture(&wgpu::TextureDescriptor {
-            label: Some(&format!("Sprite Frame Array: {asset}")),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: frame_count,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        for (layer, frame) in frames.iter().enumerate() {
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &diffuse_texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: 0,
-                        z: layer as u32,
-                    },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &frame.data,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width * 4),
-                    rows_per_image: Some(height),
-                },
-                wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-            );
-        }
-        let diffuse_view = diffuse_texture.create_view(&wgpu::TextureViewDescriptor {
-            label: Some(&format!("Sprite Frame Array View: {asset}")),
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            mip_level_count: Some(1),
-            array_layer_count: Some(frame_count),
-            ..Default::default()
-        });
+        let mip_level_count = sprite_level_count(plan.width, plan.height);
+        let lut = build_srgb_to_linear_lut();
+        let chains: Vec<Vec<SpriteMip>> = plan
+            .frames
+            .iter()
+            .map(|frame| {
+                let mut chain = sprite_diffuse_mips(&frame.data, frame.width, frame.height, &lut);
+                chain.truncate(mip_level_count as usize);
+                chain
+            })
+            .collect();
+        let layers: Vec<Vec<(u32, u32, &[u8])>> = chains
+            .iter()
+            .map(|chain| {
+                chain
+                    .iter()
+                    .map(|mip| (mip.width, mip.height, mip.rgba.as_slice()))
+                    .collect()
+            })
+            .collect();
+        let (diffuse_texture, diffuse_view) = upload_texture_array_data(
+            device,
+            queue,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            &layers,
+            plan.frame_count(),
+            mip_level_count,
+            &format!("Sprite Frame Array: {asset}"),
+        );
         Some(SpriteAssetResources {
             diffuse_texture,
             diffuse_view,
@@ -297,7 +287,6 @@ impl SmokePass {
             normal_texture: None,
             normal_view: None,
             slot_mask: PrmSlots::DIFFUSE,
-            baked_lod_max_clamp: None,
         })
     }
 }

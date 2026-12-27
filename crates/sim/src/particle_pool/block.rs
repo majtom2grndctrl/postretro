@@ -7,7 +7,6 @@ use postretro_foundation::{
     LifetimeCurve, ParticleBlend, ParticleCollide, ParticleFrames, ParticleLayer,
 };
 
-use super::legacy::LegacyBlock;
 use crate::scripting_systems::{eval_color_curve, eval_curve};
 
 /// A lifetime curve. Most hold one value, read without following a pointer.
@@ -60,7 +59,6 @@ pub(super) struct ParameterBlock {
     pub(super) blend: ParticleBlend,
     pub(super) collide: Option<ParticleCollide>,
     pub(super) live: usize,
-    pub(super) legacy: Option<LegacyBlock>,
 }
 
 impl ParameterBlock {
@@ -78,15 +76,14 @@ impl ParameterBlock {
             blend: layer.blend,
             collide: layer.collide,
             live: 0,
-            legacy: None,
         }
     }
 }
 
 /// A block as its minter remembers it. The block goes with its last particle,
 /// and `id` tells it from a later tenant of its slot.
-#[derive(Clone, Copy)]
-pub(super) struct BlockRef {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockRef {
     pub(super) index: usize,
     id: u64,
 }
@@ -125,6 +122,14 @@ impl Blocks {
         self.slots.len() - self.free.len()
     }
 
+    /// The live block at `index`, by a name that outlasts it.
+    pub(super) fn named(&self, index: usize) -> BlockRef {
+        BlockRef {
+            index,
+            id: self.slots[index].id,
+        }
+    }
+
     /// Particles alive in the block `held` names; none once it is gone.
     pub(super) fn live_in(&self, held: BlockRef) -> usize {
         self.slots
@@ -160,12 +165,8 @@ impl Blocks {
         self.free.push(index);
     }
 
-    /// Drop all but the first `kept` blocks, which are left with no particles.
-    pub(super) fn clear(&mut self, kept: usize) {
-        self.slots.truncate(kept);
-        for index in 0..kept {
-            self.get_mut(index).live = 0;
-        }
+    pub(super) fn clear(&mut self) {
+        self.slots.clear();
         self.free.clear();
     }
 

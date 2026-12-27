@@ -1,10 +1,9 @@
-// What each packed sprite shows: its frame, colour, glow and size.
+// What each packed sprite shows: its frame, colour, glow, size and streak, and how
+// far past a view's edge it is kept for them.
 
 use super::*;
-use postretro_foundation::{
-    DrawRange, ParticleBlend, ParticleEffect, ParticleFrames, ParticleLayer,
-};
-use postretro_sim::particle_pool::{EffectThrow, ParticleView};
+use postretro_foundation::ParticleFrames;
+use postretro_sim::particle_pool::ParticleView;
 
 fn sheet(frame_count: u32, width: u32) -> SpriteArt {
     SpriteArt {
@@ -25,6 +24,7 @@ fn throw(pool: &mut ParticlePool, layer: &ParticleLayer, collection: usize) {
             effect: &effect,
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            struck: false,
             shot: None,
             velocity: Vec3::ZERO,
             tick: 0,
@@ -117,13 +117,12 @@ fn random_frames_differ_within_a_burst_and_hold_as_it_ages() {
         assert!(at_birth.contains(&frame), "{frame} in {at_birth:?}");
     }
     assert!(at_birth.iter().all(|&frame| frame < 3), "{at_birth:?}");
-    pool.step(&EntityRegistry::new(), 0.8, |_| (0.0, Vec3::ZERO));
+    pool.step(0.8, |_| (0.0, Vec3::ZERO));
     assert_eq!(frames(&mut collector, &pool), at_birth);
 }
 
 #[test]
 fn a_burst_draws_shades_between_its_colours_that_age_along_their_curves_on_both_blends() {
-    let registry = EntityRegistry::new();
     for blend in [ParticleBlend::Additive, ParticleBlend::Cutout] {
         let mut collector = ParticleRenderCollector::new();
         let collection = collector.register_sprite("smoke");
@@ -151,7 +150,7 @@ fn a_burst_draws_shades_between_its_colours_that_age_along_their_curves_on_both_
         assert!(born.iter().all(|sprite| sprite.emissive == 6.0));
 
         // Three quarters through, red and the glow keep a quarter.
-        pool.step(&registry, 0.75, |_| (0.0, Vec3::ZERO));
+        pool.step(0.75, |_| (0.0, Vec3::ZERO));
         let aged = drawn(&mut collector, &pool, blend);
         for (aged, born) in aged.iter().zip(&born) {
             assert!((aged.color[0] - born.color[0] * 0.25).abs() < 0.01);
@@ -194,4 +193,105 @@ fn a_layer_without_a_size_draws_and_culls_at_its_arts_own_size_grown() {
         );
         assert_eq!(collector.iter_collections().count(), usize::from(kept));
     }
+
+    // A finer grid makes the same art smaller.
+    collector.set_sprite_art(collection, sheet(1, 8));
+    collector.set_pixels_per_meter(64.0);
+    let sprites = drawn(&mut collector, &pool, ParticleBlend::Additive);
+    assert_eq!(sprites[0].size, 0.25);
+}
+
+/// A particle a quarter of a metre wide, flying up at ten metres a second.
+fn flying(stretch_ms: f32, pixel_look: bool) -> (ParticleRenderCollector, ParticlePool) {
+    let mut collector = ParticleRenderCollector::new();
+    let collection = collector.register_sprite("smoke");
+    let mut pool = ParticlePool::new();
+    let layer = ParticleLayer {
+        burst: [1, 1],
+        speed: DrawRange::fixed(10.0),
+        size: Some(DrawRange::fixed(0.25)),
+        rotation_degrees: DrawRange::fixed(90.0),
+        stretch_ms,
+        pixel_look,
+        ..ParticleLayer::new(ParticleBlend::Additive, "smoke", DrawRange::fixed(1000.0))
+    };
+    throw(&mut pool, &layer, collection);
+    (collector, pool)
+}
+
+#[test]
+fn a_streak_packs_its_travel_and_no_turn_of_its_own() {
+    for (stretch_ms, stretch, rotation) in [
+        (50.0, Vec3::Y * 0.5, 0.0),
+        (0.0, Vec3::ZERO, std::f32::consts::FRAC_PI_2),
+    ] {
+        let (mut collector, pool) = flying(stretch_ms, true);
+        let sprites = drawn(&mut collector, &pool, ParticleBlend::Additive);
+        assert!(
+            sprites[0].stretch.distance(stretch) < 1e-3,
+            "{}",
+            sprites[0].stretch
+        );
+        assert!((sprites[0].rotation - rotation).abs() < 1e-3);
+        assert!(sprites[0].pixel_look);
+    }
+}
+
+#[test]
+fn a_sprite_is_kept_as_far_past_the_frustum_as_its_streak_and_grid_reach() {
+    // The bare quad reaches 0.177 m from the particle at any turn.
+    for (stretch_ms, pixel_look, past, kept) in [
+        (0.0, false, 0.17, true),
+        (0.0, false, 0.2, false),
+        (0.0, true, 0.2, true),
+        (0.0, true, 0.3, false),
+        (50.0, false, 0.6, true),
+        (50.0, true, 0.7, true),
+        (50.0, true, 0.8, false),
+    ] {
+        let (mut collector, pool) = flying(stretch_ms, pixel_look);
+        let frustum = Frustum {
+            planes: vec![postretro_visibility::FrustumPlane {
+                normal: Vec3::NEG_Y,
+                dist: -past,
+            }],
+        };
+        collector.collect_at_tick(
+            &EntityRegistry::new(),
+            &pool,
+            None,
+            &VisibleCells::DrawAll,
+            0.0,
+            Some(&frustum),
+        );
+        assert_eq!(
+            collector.iter_collections().count(),
+            usize::from(kept),
+            "{stretch_ms} ms, grid {pixel_look}, {past} m past"
+        );
+    }
+}
+
+#[test]
+fn particles_on_one_random_frame_still_fade_in_orders_of_their_own() {
+    let mut collector = ParticleRenderCollector::new();
+    let collection = collector.register_sprite("smoke");
+    collector.set_sprite_art(collection, sheet(3, 1));
+    let mut pool = ParticlePool::new();
+    let layer = ParticleLayer {
+        burst: [40, 40],
+        frames: ParticleFrames::Random,
+        ..ParticleLayer::new(ParticleBlend::Cutout, "smoke", DrawRange::fixed(1000.0))
+    };
+    throw(&mut pool, &layer, collection);
+    let sprites = drawn(&mut collector, &pool, ParticleBlend::Cutout);
+    let seeds: Vec<f32> = sprites
+        .iter()
+        .filter(|sprite| sprite.frame == 0)
+        .map(|sprite| sprite.noise_seed)
+        .collect();
+    let least = seeds.iter().copied().fold(1.0, f32::min);
+    let most = seeds.iter().copied().fold(0.0, f32::max);
+    // One frame's draws lie within a third.
+    assert!(most - least > 0.4, "{seeds:?}");
 }

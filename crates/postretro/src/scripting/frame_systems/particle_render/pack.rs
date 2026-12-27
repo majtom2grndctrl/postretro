@@ -62,7 +62,16 @@ pub(crate) fn projectile_sprite_body(
     })
 }
 
-/// `particle` as it draws now, `size` metres across, showing `art`.
+/// A particle's own place in the order its pixels leave in. Mixed from its frame
+/// draw, which also picks a random frame: taken as it is, particles showing one
+/// frame would all fade alike.
+fn noise_seed(particle: &ParticleView) -> f32 {
+    let mixed = particle.frame_draw.to_bits().wrapping_mul(0x9E37_79B9);
+    (mixed >> 16) as f32 / 65536.0
+}
+
+/// `particle` as it draws now, `size` metres across, showing `art`. One drawn as
+/// a streak has no turn of its own, moving or not.
 pub(super) fn particle_sprite(
     particle: &ParticleView,
     size: f32,
@@ -71,7 +80,11 @@ pub(super) fn particle_sprite(
     SpriteInstance {
         position: particle.position,
         size,
-        rotation: particle.rotation,
+        rotation: if particle.stretch > 0.0 {
+            0.0
+        } else {
+            particle.rotation
+        },
         opacity: particle.opacity,
         color: particle.color,
         emissive: particle.emissive,
@@ -79,7 +92,7 @@ pub(super) fn particle_sprite(
         stretch: particle.velocity * particle.stretch,
         scatter_bias: particle.scatter_bias,
         pixel_look: particle.pixel_look,
-        noise_seed: particle.frame_draw,
+        noise_seed: noise_seed(particle),
     }
 }
 

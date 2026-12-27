@@ -5,7 +5,6 @@
 
 use std::collections::BTreeMap;
 
-use super::conv::PARTICLES_KIND;
 use super::declaration_list::{ConvertedEntry, EntryPath, shape};
 use super::player_events::{js_conversion_error, lua_conversion_error};
 use super::*;
@@ -52,24 +51,17 @@ fn response(
 ) -> Result<ImpactResponse, DescriptorError> {
     let particles = match at.required(fields, "particles")? {
         Value::Bool(false) => None,
-        effect => Some(effect_name(effect).ok_or_else(|| {
-            shape(format!(
-                "`{}` must be a `defineParticles` effect, or `false` to throw nothing",
-                at.field("particles")
-            ))
-        })?),
+        effect => {
+            let name = effect_handle_name(effect).ok_or_else(|| {
+                shape(format!(
+                    "`{}` must be a `defineParticles` effect, or `false` to throw nothing",
+                    at.field("particles")
+                ))
+            })?;
+            Some(name.to_owned())
+        }
     };
     Ok(ImpactResponse { particles })
-}
-
-/// The name of the effect an authored handle refers to. Only the manifest's own
-/// list declares one, so whatever else the handle holds is ignored.
-fn effect_name(handle: &Value) -> Option<String> {
-    if handle.get("kind")?.as_str()? != PARTICLES_KIND {
-        return None;
-    }
-    let name = handle.get("name")?.as_str()?;
-    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// A `health` block from its converted JSON, its `impact` included.
@@ -105,7 +97,7 @@ pub(crate) fn take_weapon_impact(
             .get(key)
             .filter(|value| !value.is_null())
             .map(|value| {
-                effect_name(value).ok_or_else(|| {
+                effect_handle_name(value).map(str::to_owned).ok_or_else(|| {
                     shape(format!(
                         "`{}` must be a `defineParticles` effect",
                         at.field(key)

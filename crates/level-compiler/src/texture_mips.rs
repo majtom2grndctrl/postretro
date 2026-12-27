@@ -11,8 +11,6 @@ use postretro_level_format::prm::{
 use postretro_level_format::prm_accounting::{MaterialBytes, TextureByteSummary, slot_label};
 use postretro_level_format::surface_class::SurfaceClass;
 
-use crate::bake_math;
-
 mod bake;
 mod bundle;
 mod cache;
@@ -25,6 +23,8 @@ pub(crate) mod probe_test_metrics;
 mod resolution;
 mod see_through;
 mod specular_slot;
+#[cfg(test)]
+mod sprite_mip_tests;
 mod sprites;
 mod world;
 #[cfg(test)]
@@ -57,25 +57,9 @@ use resolution::{build_name_to_path_map, resolve_texture_bundle_paths};
 
 // -- Gamma helpers --------------------------------------------------------
 
-// Built once per world-bundle bake; the model loader decodes with it too.
-pub(crate) use postretro_level_format::glow_texels::build_srgb_to_linear_lut;
-
-/// IEC 61966-2-1 piecewise sRGB encode. Input is clamped to [0, 1] before
-/// quantising; output is [0, 1].
-fn linear_to_srgb(linear: f32) -> f32 {
-    let x = linear.clamp(0.0, 1.0);
-    if x < 0.0031308 {
-        12.92 * x
-    } else {
-        1.055 * bake_math::powf(x, 1.0 / 2.4) - 0.055
-    }
-}
-
-/// `linear_to_srgb` then quantise to u8. Re-clamped after the encode in case
-/// the encode leaves an out-of-range value at the seam.
-pub(crate) fn linear_to_srgb_u8(linear: f32) -> u8 {
-    (linear_to_srgb(linear).clamp(0.0, 1.0) * 255.0).round() as u8
-}
+// The lookup is built once per world-bundle bake; the model loader decodes with
+// it too, and the runtime's sprite mips use both.
+pub(crate) use postretro_level_format::glow_texels::{build_srgb_to_linear_lut, linear_to_srgb_u8};
 
 /// Clamp + quantise. Shared between alpha (sRGB images), specular, and normal
 /// alpha.

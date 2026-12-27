@@ -1,4 +1,4 @@
-import { activation, defineAttackMode, defineEntity } from "postretro";
+import { activation, defineAttackMode, defineEntity, defineParticles } from "postretro";
 import type { ProjectileDescriptor, WeaponDescriptor } from "postretro";
 import { ballistic } from "./damage-types";
 
@@ -6,6 +6,15 @@ import { ballistic } from "./damage-types";
 // projectile traps fire. Their body and trail reuse the established dev
 // projectile fixtures so the slow, dodgeable enemy shot remains visible on
 // combat-demo without new art assets.
+
+// A thin blue wake that shrinks to nothing behind the shot.
+export const enemyRifleTrail = defineParticles("enemy_rifle_trail", [{
+  blend: "additive", sprite: "smoke_puff_isotropic",
+  rate: 32, lifetimeMs: 450,
+  direction: "up", spreadDegrees: 3.5, speed: 0.15, gravityScale: -0.08, drag: 0.6,
+  size: 0.3, sizeOverLifetime: [0.4, 1, 0],
+  color: [0.3, 0.75, 1], opacityOverLifetime: [0.7, 0.2, 0],
+}]);
 
 // The single shot: projectile traps volley it.
 export const enemyRifleEntity = defineEntity({
@@ -74,18 +83,7 @@ export function enemyRifleProjectile(): ProjectileDescriptor {
         intensity: 1.5,
         falloffRange: 4.0,
       },
-      trail: {
-        sprite: "smoke_puff_isotropic",
-        rate: 32,
-        lifetime: 0.45,
-        spread: 0.06,
-        velocity: [0.0, 0.15, 0.0],
-        buoyancy: 0.08,
-        drag: 0.6,
-        sizeOverLifetime: [0.12, 0.3, 0.0],
-        opacityOverLifetime: [0.7, 0.2, 0.0],
-        color: [0.3, 0.75, 1.0],
-      },
+      trail: enemyRifleTrail,
     },
   };
 }

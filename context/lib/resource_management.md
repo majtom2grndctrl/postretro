@@ -88,14 +88,14 @@ The material enum and prefix derivation are implemented. Behavior hooks are plan
 | **Shininess** | Implemented (Epic 5) — specular exponent on enum variant. Fallback for texels without a `_p` smoothness map (§4.7). |
 | **Surface Depth** | Implemented — per-prefix depth (each direction), terrace count, march step cap, and fade distance for the signed texel-space parallax march. `glass` resolves to flat by intent, not by omission. See §4.6. |
 | **Footstep sounds** | Planned. |
-| **Bullet impact particles** | Decided, not yet built. A declared surface picks them, not the prefix (below). |
+| **Bullet impact particles** | Implemented. A declared surface picks them, not the prefix (below). |
 | **Ricochet behavior** | Planned. |
 | **Decal selection** | Planned. Joins the declared surface. |
 | **Environment-mapped reflections** | Fluid surfaces, and glossy static world faces through their own overlay pass (§5, §5.4); a level built with `--no-glossy-reflections` reflects water only. The forward pass has no free sampled-texture binding for probes and never reads one. |
 
 Each behavior the prefix drives is a property of the material enum variant. Which prefixes carry which flags is a content concern — the engine provides the mechanism.
 
-**Declared surfaces (decided, not yet built).** A mod declares a surface once, naming the textures it covers and its response to a hit. A texture belongs to the surface whose entry starts its name, collection path dropped and letter case ignored. The longest entry wins, and a mod's beats the engine's at equal length. Every response to a hit joins the surface; the prefix keeps shading. The two differ because a prefix ends at the first `_` and cannot tell variants of one material apart. A level install reports every texture with its surface, and those no surface claims.
+**Declared surfaces.** A mod declares a surface once, naming the textures it covers and its response to a hit. A texture belongs to the surface whose entry starts its name, collection path dropped and letter case ignored. The longest entry wins, and a mod's beats the engine's at equal length. Every response to a hit joins the surface; the prefix keeps shading. The two differ because a prefix ends at the first `_` and cannot tell variants of one material apart. Textures resolve to surfaces once, at level install and after a reload that changes a surface or an impact default, so a hit looks its texture up by index. Each time, one log block and one `texture_surfaces` event list every texture but the skies with its surface and what a hit there throws, and those no surface claims.
 
 Mappers use the naming convention; no special tooling or workflow required on the authoring side.
 
@@ -527,10 +527,11 @@ names it: every frame is one `D2Array` layer with its own mip chain. The rendere
 re-hashes diffuse/specular/normal frame sets through the shared sprite-collection
 key, so the PNGs ship beside the sidecar, and validates that the sidecar
 `layer_count` matches the shared directory frame count. A missing or invalid
-sidecar warns and decodes the PNGs into a renderer-owned, single-mip `D2Array`, so
-an author sees new art before the next build. A sprite named by one `.png` file,
-which nothing bakes, takes that path unwarned. The baked path uses linear mip
-filtering. Optional baked specular/normal arrays are retained on the sprite
+sidecar warns and decodes the PNGs into a renderer-owned `D2Array`, whose mips the
+renderer builds as the bake does (`rendering_pipeline.md` §7.4, Sprite mips), so an
+author sees new art before the next build. A sprite named by one `.png` file, which
+nothing bakes, takes that path unwarned. Optional baked specular/normal arrays are
+retained on the sprite
 sheet for the later billboard material path, but are not yet sampled.
 
 ### 6.2 Lighting

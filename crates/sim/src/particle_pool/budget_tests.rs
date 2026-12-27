@@ -6,8 +6,7 @@ use super::tests::{coast, effect, throw_of, warnings};
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
 use crate::trigger_pools::SplitMix64;
-use postretro_entities::EntityRegistry;
-use postretro_foundation::{DrawRange, ParticleCollide, ParticleEffect};
+use postretro_foundation::{DrawRange, ParticleCollide, ParticleEffect, SurfaceId};
 use postretro_physics::collision::particle_queries::ParticleHit;
 use postretro_test_log_capture::LogCapture;
 
@@ -24,8 +23,13 @@ impl ParticleWorld for Floor {
             distance: 0.5,
             normal: (from - to).normalize(),
             texture: None,
+            mover: None,
             holds: true,
         })
+    }
+
+    fn surface_of(&self, _texture: u16) -> Option<SurfaceId> {
+        None
     }
 }
 
@@ -52,13 +56,12 @@ fn of(pool: &ParticlePool, collection: usize) -> usize {
 
 #[test]
 fn a_new_burst_lands_whole_as_the_longest_settled_pieces_leave() {
-    let registry = EntityRegistry::new();
     let mut pool = ParticlePool::new();
     let (first, second) = (384, MAX_CUTOUT_PARTICLES - 384);
     pool.throw(&throw_of(&gore(first)), |_| Some(1));
-    pool.step_in(&registry, 1.0, &mut Floor);
+    pool.step_in(1.0, &CollisionBudget::UNLIMITED, &mut Floor);
     pool.throw(&throw_of(&gore(second)), |_| Some(2));
-    pool.step_in(&registry, 1.0, &mut Floor);
+    pool.step_in(1.0, &CollisionBudget::UNLIMITED, &mut Floor);
     assert_eq!(pool.len(), MAX_CUTOUT_PARTICLES);
     assert!(pool.iter().all(|view| view.velocity == Vec3::ZERO));
 
@@ -71,7 +74,7 @@ fn a_new_burst_lands_whole_as_the_longest_settled_pieces_leave() {
         }],
     );
     pool.throw(&throw_of(&sparks), |_| Some(4));
-    pool.step_in(&registry, 0.01, &mut Floor);
+    pool.step_in(0.01, &CollisionBudget::UNLIMITED, &mut Floor);
     assert_eq!(of(&pool, 3), 500, "the new burst");
     assert_eq!(of(&pool, 4), 300, "sparks have a budget of their own");
     assert_eq!(of(&pool, 1), 0, "the longest settled leave first");
@@ -134,9 +137,13 @@ fn settled_order_names_the_longest_settled_through_any_mix_of_removals() {
 }
 
 /// Allocations of a whole life of throws and an emitter, `scale` particles at
-/// a time, once a first one has warmed the pool.
-fn allocations(scale: u32) -> usize {
-    let registry = EntityRegistry::new();
+/// a time, once a first one has warmed the pool. Also what the busiest step
+/// cast, and how many pieces landed.
+fn allocations(
+    scale: u32,
+    collide: ParticleCollide,
+    budget: &CollisionBudget,
+) -> (usize, usize, usize) {
     let mut pool = ParticlePool::new();
     let layer = |blend| ParticleLayer {
         burst: [scale; 2],
@@ -154,16 +161,18 @@ fn allocations(scale: u32) -> usize {
             },
             ParticleLayer {
                 speed: DrawRange::fixed(8.0),
-                collide: Some(ParticleCollide::Stick),
+                collide: Some(collide),
                 ..layer(ParticleBlend::Cutout)
             },
         ],
     );
     let mut vents = [1, 2].map(|emitter| EffectRun::new(&blast, emitter, |_| Some(1)));
     let life = |pool: &mut ParticlePool, vent: &mut EffectRun| {
+        let (mut busiest, mut landed) = (0, 0);
         let source = EffectSource {
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            struck: false,
             shot: None,
             axes: glam::Quat::IDENTITY,
             velocity: Vec3::ZERO,
@@ -177,23 +186,42 @@ fn allocations(scale: u32) -> usize {
                 rate_scale: 1.0,
             };
             vent.advance(pool, &step);
-            pool.step_in(&registry, 0.02, &mut Floor);
+            pool.step_in(0.02, budget, &mut Floor);
+            busiest = busiest.max(pool.casts());
+            landed += pool.landings().len();
         }
+        (busiest, landed)
     };
     let [warming, measured] = &mut vents;
     life(&mut pool, warming);
     let probe = AllocSnapshot::arm();
-    life(&mut pool, measured);
+    let (busiest, landed) = life(&mut pool, measured);
     let allocations = probe.allocs_since();
     assert!(pool.is_empty());
-    allocations
+    (allocations, busiest, landed)
 }
 
 #[test]
 fn throwing_stepping_landing_and_expiry_allocate_nothing_once_warm() {
-    assert_eq!(allocations(10), 0);
-    // As many as an emitter's own cap lets all four batches have.
-    assert_eq!(allocations(MAX_EMITTER_PARTICLES as u32 / 4), 0);
+    let crowded = CollisionBudget {
+        casts: 100,
+        viewpoint: Some(Viewpoint {
+            position: Vec3::ZERO,
+            view_projection: glam::Mat4::IDENTITY,
+        }),
+    };
+    // One bounces on, the other comes to rest where it hits.
+    let bounces = [0.5, 0.05].map(ParticleCollide::Bounce);
+    for collide in bounces.into_iter().chain([ParticleCollide::Stick]) {
+        // The most an emitter's own cap lets all four batches have.
+        for scale in [10, MAX_EMITTER_PARTICLES as u32 / 4] {
+            let (allocated, _, landed) = allocations(scale, collide, &CollisionBudget::UNLIMITED);
+            assert_eq!(allocated, 0, "{collide:?}, {scale} at a time");
+            assert_eq!(landed > 0, collide != bounces[0]);
+        }
+        let (allocated, busiest, _) = allocations(1_000, collide, &crowded);
+        assert_eq!((allocated, busiest), (0, 100), "a ranked step");
+    }
 
     let control = AllocSnapshot::arm();
     drop(std::hint::black_box(Vec::<Vec3>::with_capacity(8)));
@@ -202,11 +230,10 @@ fn throwing_stepping_landing_and_expiry_allocate_nothing_once_warm() {
 
 #[test]
 fn eviction_allocates_nothing() {
-    let registry = EntityRegistry::new();
     let mut pool = ParticlePool::new();
     let (full, burst) = (gore(MAX_CUTOUT_PARTICLES), gore(1_000));
     pool.throw(&throw_of(&full), |_| Some(1));
-    pool.step_in(&registry, 1.0, &mut Floor);
+    pool.step_in(1.0, &CollisionBudget::UNLIMITED, &mut Floor);
     let probe = AllocSnapshot::arm();
     pool.throw(&throw_of(&burst), |_| Some(2));
     assert_eq!(probe.allocs_since(), 0);

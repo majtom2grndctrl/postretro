@@ -2,8 +2,6 @@
 // or is covered by it, and fog ends at it as at a wall.
 // See: context/lib/testing_guide.md · context/lib/rendering_pipeline.md §7.4
 
-use std::path::Path;
-
 use glam::{UVec2, Vec3};
 use postretro_foundation::ParticleBlend;
 use postretro_render_cpu::fog_volume::FogVolume;
@@ -26,26 +24,32 @@ pub(super) const CHIP: &str = "chip";
 /// Metres across.
 pub(super) const CHIP_SIZE: f32 = 1.6;
 
-/// A sheet with a frame per colour: its left half opaque, its right half just
-/// short of the cut.
-fn write_chip(root: &Path, frames: &[[u8; 3]]) {
-    let folder = root.join(CHIP);
-    std::fs::create_dir_all(&folder).expect("the sheet's folder");
-    for (frame, &[r, g, b]) in frames.iter().enumerate() {
+/// Give the installed level the chip's sheet: a frame per colour, its left half
+/// opaque, its right half just short of the cut.
+pub(super) fn register_chip(renderer: &mut Renderer, view: View, frames: &[[u8; 3]]) {
+    let frames = frames.iter().map(|&[r, g, b]| {
         image::RgbaImage::from_fn(8, 8, |x, _| {
             image::Rgba([r, g, b, if x < 4 { 255 } else { 120 }])
         })
-        .save(folder.join(format!("{CHIP}_{frame:02}.png")))
-        .expect("the sheet writes");
-    }
+    });
+    register_art(renderer, view, frames);
 }
 
-/// Give the installed level the chip's sheet, a frame per colour. An install's
-/// uploads leave the queue first, which a frame sees to.
-pub(super) fn register_chip(renderer: &mut Renderer, view: View, frames: &[[u8; 3]]) {
+/// Give the installed level `frames` as the chip's sheet. An install's uploads
+/// leave the queue first, which a frame sees to.
+pub(super) fn register_art(
+    renderer: &mut Renderer,
+    view: View,
+    frames: impl IntoIterator<Item = image::RgbaImage>,
+) {
     scene_texels(renderer, view);
     let root = tempfile::tempdir().expect("a sheet folder");
-    write_chip(root.path(), frames);
+    let folder = root.path().join(CHIP);
+    std::fs::create_dir_all(&folder).expect("the sheet's folder");
+    for (frame, art) in frames.into_iter().enumerate() {
+        art.save(folder.join(format!("{CHIP}_{frame:02}.png")))
+            .expect("the sheet writes");
+    }
     renderer.register_smoke_collection(
         CHIP,
         CHIP,
@@ -71,21 +75,42 @@ fn frame_with_chip(
     frame_with_sprites(renderer, view, ParticleBlend::Cutout, chip.as_slice())
 }
 
-/// A frame through `view` with `sprites` from the chip's sheet: its scene
-/// colour, and its bytes with fog over them.
+/// [`frame_with_layers`] with one layer.
 pub(super) fn frame_with_sprites(
     renderer: &mut Renderer,
     view: View,
     blend: ParticleBlend,
     sprites: &[SpriteInstance],
 ) -> (SceneTexels, Vec<u8>) {
+    frame_with_layers(renderer, view, &[(blend, sprites)])
+}
+
+/// A frame through `view` with each layer's sprites from the chip's sheet: its
+/// scene colour, and its bytes with fog over them.
+pub(super) fn frame_with_layers(
+    renderer: &mut Renderer,
+    view: View,
+    layers: &[(ParticleBlend, &[SpriteInstance])],
+) -> (SceneTexels, Vec<u8>) {
     let all = VisibleCells::DrawAll;
-    let instances: Vec<u8> = sprites.iter().flat_map(SpriteInstance::pack).collect();
-    let draws = [SpriteCollectionDraw {
-        collection: CHIP,
-        blend,
-        instances: &instances,
-    }];
+    let packed: Vec<(ParticleBlend, Vec<u8>)> = layers
+        .iter()
+        .filter(|(_, sprites)| !sprites.is_empty())
+        .map(|&(blend, sprites)| {
+            (
+                blend,
+                sprites.iter().flat_map(SpriteInstance::pack).collect(),
+            )
+        })
+        .collect();
+    let draws: Vec<_> = packed
+        .iter()
+        .map(|(blend, instances)| SpriteCollectionDraw {
+            collection: CHIP,
+            blend: *blend,
+            instances,
+        })
+        .collect();
     let bytes = renderer
         .capture_frame_indirect(
             CameraCullVisibility {
@@ -103,7 +128,7 @@ pub(super) fn frame_with_sprites(
             None,
             view.view_proj,
             view.eye,
-            &draws[..usize::from(!sprites.is_empty())],
+            &draws,
             &[],
             0.0,
             ClearColor {

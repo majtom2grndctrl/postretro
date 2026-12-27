@@ -85,7 +85,7 @@ fn normal_slot_is_the_only_shimmer_classification_signal() {
     assert_eq!(
         sprite_shimmer_flag(PrmSlots::DIFFUSE),
         0.0,
-        "diffuse-only collections stay isotropic"
+        "a collection without a normal map must not glint"
     );
     assert_eq!(
         sprite_shimmer_flag(PrmSlots::DIFFUSE | PrmSlots::SPECULAR),

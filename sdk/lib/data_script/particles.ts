@@ -1,6 +1,7 @@
 // Particle effect and surface declarations: `defineParticles`, `defineSurface`
-// and the engine's own effects, `defaultParticles`. A handle carries its whole
-// declaration; whatever throws an effect refers to it by the handle's name.
+// and the engine's own effects, `defaultParticles`; and a reaction's throw,
+// `spawnParticles`. A handle carries its whole declaration; whatever throws an
+// effect refers to it by the handle's name.
 // See: context/lib/entity_model.md §8 · context/lib/scripting.md §2
 
 type ParticleLayer = import("postretro").ParticleLayer;
@@ -8,9 +9,12 @@ type ParticlesHandle = import("postretro").ParticlesHandle;
 type SurfaceDeclaration = import("postretro").SurfaceDeclaration;
 type SurfaceHandle = import("postretro").SurfaceHandle;
 type DefaultParticles = import("postretro").DefaultParticles;
+type SpawnParticlesOptions = import("postretro").SpawnParticlesOptions;
+type SpawnParticlesBody<O extends SpawnParticlesOptions> = import("postretro").SpawnParticlesBody<O>;
 
 const PARTICLES_DIAGNOSTIC = "defineParticles takes a name and an array of layers, as defineParticles(\"name\", [{ ... }])";
 const SURFACE_DIAGNOSTIC = "defineSurface takes a name and a declaration, as defineSurface(\"name\", { textures: [...], impact: { ... } })";
+const SPAWN_DIAGNOSTIC = "spawnParticles takes an effect and options, as spawnParticles(effect, { at: on.emitter })";
 
 /** A frozen copy of plain data, so no later write reaches a declared effect or an engine default. */
 function frozenCopy<T>(value: T): T {
@@ -32,6 +36,24 @@ export function defineSurface(name: string, declaration: SurfaceDeclaration): Su
     throw new TypeError(SURFACE_DIAGNOSTIC);
   }
   return Object.freeze({ ...declaration, kind: "surface", name });
+}
+
+/** Throw `effect` once where the reaction's event happened: `at: on.emitter`, which is required. A shot's `impact` event throws at each contact. A system reaction: a body on its own, or a step in a sequence or array body. Without `audience` it reaches whoever `playSound` would. A source that publishes no emitter skips it with a warning. */
+export function spawnParticles<O extends SpawnParticlesOptions>(effect: ParticlesHandle, options: O): SpawnParticlesBody<O> {
+  if (options != null && (typeof options !== "object" || Array.isArray(options))) throw new TypeError(SPAWN_DIAGNOSTIC);
+  const args: Record<string, unknown> = { effect };
+  // A token carries its wire spelling. The engine refuses anything else, and a
+  // missing `at`, with a warning naming the reaction.
+  if (options?.at != null) {
+    const wire = (options.at as unknown as { __wire?: unknown }).__wire;
+    args.at = wire === "@emitter" ? wire : "@invalid";
+  }
+  if (options?.audience !== undefined) {
+    const audience = options.audience as unknown;
+    const wire = typeof audience === "object" && audience !== null ? (audience as { __wire?: unknown }).__wire : audience;
+    args.audience = wire === "@activators" || wire === "@trigger" || wire === "@player" || wire === "everyone" ? wire : "@invalid";
+  }
+  return { primitive: "spawnParticles", args };
 }
 
 /** The engine's own effects, which every mod has and none lists. Refer to one, or copy its `layers` into an effect of your own; the art is grey and takes its hue from `color`. */

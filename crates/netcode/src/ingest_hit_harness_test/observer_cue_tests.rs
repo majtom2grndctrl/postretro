@@ -18,7 +18,8 @@ use postretro_net::wire::{
 };
 
 use super::{CLIENT_ID, HostSimulation, TICK_DT, health, movement};
-use crate::collision::CollisionWorld;
+use crate::collision::moving::CombinedCollisionWorld;
+use crate::collision::{CollisionWorld, MovingBody};
 use crate::emission::WeaponEmission;
 use crate::sim::{EnemyProjectilePresentationSpawn, RemoteProjectilePresentationLaunch};
 use crate::{
@@ -35,6 +36,11 @@ fn weapon_cue_damaged_pawn_bound_equals_session_seat_capacity() {
         wire::MAX_WEAPON_CUE_DAMAGED_PAWNS,
         postretro_foundation::seat::SESSION_PLAYER_CAPACITY
     );
+}
+
+/// `world` with no mover in it.
+fn still(world: &CollisionWorld) -> CombinedCollisionWorld<'_> {
+    CombinedCollisionWorld::static_only(world, MovingBody::Nobody)
 }
 
 /// A host with one participating observer, which receives every cue.
@@ -264,7 +270,7 @@ impl ClientShotHost {
             server,
             &mut self.registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            world,
+            &still(world),
             &self.allocator,
             &self.owners,
             &mut self.open,
@@ -294,8 +300,11 @@ impl ClientShotHost {
             &self.open,
             TICK_DT,
         );
-        self.presentations
-            .present_impacts_on_arrival(&mut self.registry, impacts);
+        self.presentations.present_impacts_on_arrival(
+            &mut self.registry,
+            &still(&CollisionWorld::new()),
+            impacts,
+        );
         self.replication
             .ingest_tick(crate::replication::produce_owned_snapshots(
                 &self.registry,

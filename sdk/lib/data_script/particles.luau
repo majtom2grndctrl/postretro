@@ -1,7 +1,8 @@
 --!nocheck
 -- Particle effect and surface declarations: `defineParticles`, `defineSurface`
--- and the engine's own effects, `defaultParticles`. A handle carries its whole
--- declaration; whatever throws an effect refers to it by the handle's name.
+-- and the engine's own effects, `defaultParticles`; and a reaction's throw,
+-- `spawnParticles`. A handle carries its whole declaration; whatever throws an
+-- effect refers to it by the handle's name.
 -- Part chunk of `data_script.luau`: evaluated before it, its builders merged
 -- into the returned table.
 -- See: context/lib/entity_model.md §8 · context/lib/scripting.md §2
@@ -12,6 +13,8 @@ local PARTICLES_DIAGNOSTIC =
   "defineParticles takes a name and a list of layers, as defineParticles(name, { { ... } })"
 local SURFACE_DIAGNOSTIC =
   "defineSurface takes a name and a declaration, as defineSurface(name, { textures = { ... }, impact = { ... } })"
+local SPAWN_DIAGNOSTIC =
+  "spawnParticles takes an effect and options, as spawnParticles(effect, { at = on.emitter })"
 
 -- A frozen copy of plain data, so no later write reaches a declared effect or
 -- an engine default.
@@ -50,6 +53,39 @@ function ParticlesSdk.defineSurface(name: string, declaration: SurfaceDeclaratio
   surface.kind = "surface"
   surface.name = name
   return table.freeze(surface)
+end
+
+-- How a subject token is spelt on the wire. Some handles throw on a field they
+-- lack, so such a one reads as no token.
+local function wireOf(token: any): any
+  if type(token) ~= "table" then
+    return token
+  end
+  local ok, wire = pcall(function() return token.__wire end)
+  return if ok then wire else nil
+end
+
+--- Throw `effect` once where the reaction's event happened: `at = on.emitter`,
+--- which is required. A shot's `impact` event throws at each contact. A system
+--- reaction: a body on its own, or a step in a sequence or array body. Without
+--- `audience` it reaches whoever `playSound` would. A source that publishes no
+--- emitter skips it with a warning.
+function ParticlesSdk.spawnParticles(effect: ParticlesHandle, options: SpawnParticlesOptions): SystemReactionStep
+  if options ~= nil and type(options) ~= "table" then
+    error(SPAWN_DIAGNOSTIC, 2)
+  end
+  local args: { [string]: any } = { effect = effect }
+  -- The engine refuses any other spelling, and a missing `at`, with a warning
+  -- naming the reaction.
+  if options ~= nil and options.at ~= nil then
+    local anchored = type(options.at) == "table" and wireOf(options.at) == "@emitter"
+    args.at = if anchored then "@emitter" else "@invalid"
+  end
+  if options ~= nil and options.audience ~= nil then
+    local wire = wireOf(options.audience)
+    args.audience = if wire == "@activators" or wire == "@trigger" or wire == "@player" or wire == "everyone" then wire else "@invalid"
+  end
+  return { primitive = "spawnParticles", args = args }
 end
 
 -- The engine registers these same layers from

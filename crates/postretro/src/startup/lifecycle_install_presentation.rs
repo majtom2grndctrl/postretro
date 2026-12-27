@@ -38,14 +38,10 @@ pub(crate) fn upload_level_fog_masks(
 
 /// What a level's sprite collections are found in.
 pub(crate) struct LevelSpriteInputs<'a> {
-    pub(crate) map_entities: &'a [postretro_level_format::map_entity::MapEntityRecord],
     pub(crate) script_ctx: &'a postretro_entities::ScriptCtx,
     pub(crate) content_root: &'a Path,
     pub(crate) core_root: &'a postretro_ui::CoreRoot,
     pub(crate) prm_cache_root: &'a Path,
-    /// A connected client's: its host-replicated placements never spawned, so
-    /// their sprites come from the map records.
-    pub(crate) suppress: bool,
 }
 
 /// Registers every sprite collection the level can draw that is not registered
@@ -57,18 +53,12 @@ pub(crate) fn install_level_sprites(
     inputs: LevelSpriteInputs<'_>,
 ) {
     let LevelSpriteInputs {
-        map_entities,
         script_ctx,
         content_root,
         core_root,
         prm_cache_root,
-        suppress,
     } = inputs;
-    let sprites = lifecycle_sprite_collections::level_sprites(
-        &script_ctx.registry.borrow(),
-        &script_ctx.data_registry.borrow(),
-        if suppress { map_entities } else { &[] },
-    );
+    let sprites = lifecycle_sprite_collections::level_sprites(&script_ctx.data_registry.borrow());
     let sources = lifecycle_sprite_collections::SpriteSources {
         texture_roots: &crate::startup::effect_sprites::sprite_texture_roots(
             content_root,
@@ -140,7 +130,6 @@ impl App {
     pub(super) fn install_level_sprite_collections(
         &mut self,
         prm_cache_root: &Path,
-        suppress: bool,
     ) -> postretro_renderer::GpuCreationCounts {
         let before = postretro_renderer::gpu_creation_counts();
         let (Some(renderer), Some(session)) = (self.renderer.as_mut(), self.session.as_ref())
@@ -151,15 +140,10 @@ impl App {
             renderer,
             &mut self.presentation.particle_render,
             LevelSpriteInputs {
-                map_entities: self
-                    .level
-                    .as_ref()
-                    .map_or(&[][..], |world| world.map_entities.as_slice()),
                 script_ctx: &session.scripting.script_ctx,
                 content_root: &self.content_root,
                 core_root: &self.core_root,
                 prm_cache_root,
-                suppress,
             },
         );
         postretro_renderer::gpu_creation_counts().since(before)

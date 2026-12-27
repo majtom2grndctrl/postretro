@@ -168,6 +168,7 @@ export {
   defineParticles,
   defineSurface,
   defaultParticles,
+  spawnParticles,
   defineMapCatalog,
   defineWeaponPlacement,
   defineViewmodelMotion,
@@ -201,16 +202,3 @@ export {
   entersLifeState,
   assist,
 } from "./data_script";
-
-export type {
-  BillboardEmitter,
-  SpinAnimation,
-  EmitterProps,
-  ComponentDescriptor,
-} from "./entities/emitters";
-export {
-  emitter,
-  smokeEmitter,
-  sparkEmitter,
-  dustEmitter,
-} from "./entities/emitters";

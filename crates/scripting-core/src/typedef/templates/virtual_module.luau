@@ -341,6 +341,8 @@ export type PostretroModule = {
   defaultParticles: DefaultParticles,
   --- Declare a surface: the textures it covers and how it answers a hit.
   defineSurface: typeof(defineSurface),
+  --- Throw a particle effect where the reaction's event happened.
+  spawnParticles: typeof(spawnParticles),
   --- Pure identity builder for map catalog entries with required `id`, `path`, and `name`.
   defineMapCatalog: typeof(defineMapCatalog),
   --- Pure identity builder for reusable first-person weapon placement data.
@@ -401,10 +403,6 @@ export type PostretroModule = {
   carries: typeof(carries),
   --- `true` once `weapon` is fully raised in hand, or while a built-in weapon is carried.
   wields: typeof(wields),
-  emitter: typeof(emitter),
-  smokeEmitter: typeof(smokeEmitter),
-  sparkEmitter: typeof(sparkEmitter),
-  dustEmitter: typeof(dustEmitter),
 }
 
 declare require: ((path: "postretro") -> PostretroModule)

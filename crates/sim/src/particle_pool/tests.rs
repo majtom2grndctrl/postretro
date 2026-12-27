@@ -1,13 +1,10 @@
-// Pool lifecycle, parameter ownership and allocation contracts.
+// Pool lifecycle, the values a layer gives its particles, and the live budget.
 // See: context/lib/entity_model.md §8.
 
 use std::sync::Arc;
 
 use super::*;
-use crate::alloc_probe::AllocSnapshot;
-use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
-use postretro_entities::{EntityRegistry, Transform};
-use postretro_foundation::ParticleEffect;
+use postretro_foundation::{DrawRange, ParticleEffect};
 use postretro_test_log_capture::LogCapture;
 
 pub(super) fn effect(name: &str, layers: Vec<ParticleLayer>) -> ParticleEffect {
@@ -23,6 +20,7 @@ pub(super) fn throw_of(effect: &ParticleEffect) -> EffectThrow<'_> {
         effect,
         point: Vec3::ZERO,
         normal: Vec3::Y,
+        struck: false,
         shot: None,
         velocity: Vec3::ZERO,
         tick: 1,
@@ -33,7 +31,7 @@ pub(super) fn throw_of(effect: &ParticleEffect) -> EffectThrow<'_> {
 
 /// Step with nothing pulling or pushing.
 pub(super) fn coast(pool: &mut ParticlePool, delta: f32) {
-    pool.step(&EntityRegistry::new(), delta, |_| (0.0, Vec3::ZERO));
+    pool.step(delta, |_| (0.0, Vec3::ZERO));
 }
 
 pub(super) fn warnings(capture: &LogCapture, text: &str) -> usize {
@@ -64,44 +62,39 @@ pub(super) fn assert_same(actual: &[ParticleView], expected: &[ParticleView], ru
     }
 }
 
-pub(super) fn parameters() -> ParticleParameters {
-    ParticleParameters {
-        lifetime: 2.0,
-        buoyancy: -1.0,
-        drag: 0.2,
-        size_curve: Arc::from([1.0, 3.0]),
-        opacity_curve: Arc::from([1.0, 0.5]),
-        collection: 4,
-        tint: [0.3, 0.5, 0.7],
-    }
-}
-
-fn emitter_component(spin: f32) -> BillboardEmitterComponent {
-    BillboardEmitterComponent {
-        rate: 10.0,
-        burst: None,
-        spread: 0.0,
-        lifetime: 2.0,
-        velocity: [0.0; 3],
-        buoyancy: -1.0,
-        drag: 0.2,
+/// One particle that ages, falls and slows.
+pub(super) fn smoke() -> ParticleLayer {
+    ParticleLayer {
+        burst: [1, 1],
+        gravity_scale: DrawRange::fixed(1.0),
+        drag: DrawRange::fixed(0.2),
+        size: Some(DrawRange::fixed(1.0)),
         size_over_lifetime: Arc::from([1.0, 3.0]),
         opacity_over_lifetime: Arc::from([1.0, 0.5]),
-        color: [0.3, 0.5, 0.7],
-        sprite: "smoke".into(),
-        spin_rate: spin,
-        spin_animation: None,
+        color: [[0.3, 0.5, 0.7]; 2],
+        ..ParticleLayer::new(ParticleBlend::Additive, "smoke", DrawRange::fixed(2000.0))
     }
 }
 
-fn emitter(registry: &mut EntityRegistry, spin: f32) -> EntityId {
-    let id = registry.spawn(Transform::default());
-    registry.set_component(id, emitter_component(spin)).unwrap();
-    id
-}
-
-fn spawn(pool: &mut ParticlePool, id: EntityId, parameters: &ParticleParameters) {
-    assert!(pool.spawn_emitter(id, parameters, Vec3::ZERO, Vec3::ZERO, 0.0));
+/// Throw `layer` from `position`, its particles leaving at exactly `velocity`.
+/// A sprite's collection is its name's length.
+pub(super) fn launch(
+    pool: &mut ParticlePool,
+    layer: &ParticleLayer,
+    position: Vec3,
+    velocity: Vec3,
+) {
+    let layer = ParticleLayer {
+        inherit_velocity: 1.0,
+        ..layer.clone()
+    };
+    let launched = effect("launched", vec![layer]);
+    let throw = EffectThrow {
+        point: position,
+        velocity,
+        ..throw_of(&launched)
+    };
+    pool.throw(&throw, |sprite| Some(sprite.len()));
 }
 
 pub(super) fn close(actual: f32, expected: f32) {
@@ -119,73 +112,59 @@ pub(super) fn close_vec(actual: Vec3, expected: Vec3) {
 }
 
 #[test]
-fn integration_matches_original_euler_curves_drag_and_live_then_orphan_spin() {
-    let mut registry = EntityRegistry::new();
-    let id = emitter(&mut registry, 1.25);
+fn integration_matches_euler_steps_curves_drag_and_spin() {
     let mut pool = ParticlePool::new();
-    let mut params = parameters();
-    params.lifetime = 5.0;
-    params.size_curve = Arc::from([0.5, 1.25, 0.25]);
-    params.opacity_curve = Arc::from([1.0, 0.75, 0.0]);
+    let sizes = [0.5, 1.25, 0.25];
+    let opacities = [1.0, 0.75, 0.0];
+    let spin = 1.25_f32;
+    let layer = ParticleLayer {
+        lifetime_ms: DrawRange::fixed(5000.0),
+        size_over_lifetime: Arc::from(sizes),
+        opacity_over_lifetime: Arc::from(opacities),
+        spin_degrees_per_second: DrawRange::fixed(spin.to_degrees()),
+        ..smoke()
+    };
     let mut position = Vec3::new(1.0, 2.0, -3.0);
     let mut velocity = Vec3::new(2.0, 3.0, -1.0);
-    assert!(pool.spawn_emitter(id, &params, position, velocity, 1.25));
+    launch(&mut pool, &layer, position, velocity);
     let dt = 1.0 / 120.0;
     let mut age = 0.0;
-    let mut rotation = 0.0;
-    let mut spin = 1.25;
-    for frame in 0..480 {
-        if frame == 60 {
-            spin = -2.0;
-            registry.set_component(id, emitter_component(spin)).unwrap();
-        }
-        if frame == 120 {
-            registry.despawn(id).unwrap();
-            let replacement = emitter(&mut registry, 100.0);
-            assert_eq!(replacement.to_raw() & 0xffff, id.to_raw() & 0xffff);
-            assert_ne!(replacement, id);
-        }
+    for _ in 0..480 {
         age += dt;
         position += velocity * dt;
-        velocity.y += -9.81 * -params.buoyancy * dt;
-        velocity *= (1.0 - params.drag * dt).max(0.0);
-        rotation += spin * dt;
-        pool.step(&registry, dt, |_| (-9.81, Vec3::ZERO));
+        velocity.y += -9.81 * dt;
+        velocity *= 1.0 - 0.2 * dt;
+        pool.step(dt, |_| (-9.81, Vec3::ZERO));
         let particle = pool.iter().next().unwrap();
         close_vec(particle.position, position);
         close_vec(particle.velocity, velocity);
         close(particle.age, age);
-        close(particle.rotation, rotation);
+        close(particle.rotation, spin * age);
         // Independent three-knot interpolation, including the segment switch.
-        let t = age / params.lifetime;
+        let t = age / 5.0;
         let (a, b, fraction) = if t < 0.5 {
             (0, 1, t * 2.0)
         } else {
             (1, 2, (t - 0.5) * 2.0)
         };
-        close(
-            particle.across(1.0),
-            params.size_curve[a] * (1.0 - fraction) + params.size_curve[b] * fraction,
-        );
-        close(
-            particle.opacity,
-            params.opacity_curve[a] * (1.0 - fraction) + params.opacity_curve[b] * fraction,
-        );
+        let between = |knots: [f32; 3]| knots[a] * (1.0 - fraction) + knots[b] * fraction;
+        close(particle.across(1.0), between(sizes));
+        close(particle.opacity, between(opacities));
     }
-    assert_eq!(pool.live_count(id), 1);
+    assert_eq!(pool.len(), 1);
 }
 
 #[test]
 fn each_particle_samples_its_advanced_position_and_own_acceleration() {
-    let registry = EntityRegistry::new();
     let mut pool = ParticlePool::new();
-    let id = EntityId::from_raw(0);
-    let mut params = parameters();
-    params.drag = 0.0;
-    assert!(pool.spawn_emitter(id, &params, Vec3::new(-1.0, 0.0, 0.0), Vec3::X * 2.0, 0.0));
-    assert!(pool.spawn_emitter(id, &params, Vec3::new(-3.0, 0.0, 0.0), Vec3::X, 0.0));
+    let layer = ParticleLayer {
+        drag: DrawRange::ZERO,
+        ..smoke()
+    };
+    launch(&mut pool, &layer, Vec3::X * -1.0, Vec3::X * 2.0);
+    launch(&mut pool, &layer, Vec3::X * -3.0, Vec3::X);
     let mut calls = 0;
-    pool.step(&registry, 1.0, |position| {
+    pool.step(1.0, |position| {
         calls += 1;
         if position.x > 0.0 {
             (-2.0, Vec3::Z * 3.0)
@@ -202,304 +181,186 @@ fn each_particle_samples_its_advanced_position_and_own_acceleration() {
 }
 
 #[test]
-fn spawn_time_parameters_survive_every_block_field_change() {
-    let registry = EntityRegistry::new();
+fn particles_of_two_layers_move_age_and_draw_by_their_own_values() {
     let mut pool = ParticlePool::new();
-    let id = EntityId::from_raw(0);
-    let old = parameters();
-    spawn(&mut pool, id, &old);
-    let new = ParticleParameters {
-        lifetime: 4.0,
-        buoyancy: 2.0,
-        drag: 0.8,
-        size_curve: Arc::from([4.0, 8.0]),
-        opacity_curve: Arc::from([0.8, 0.2]),
-        collection: 9,
-        tint: [0.9, 0.2, 0.1],
+    launch(&mut pool, &smoke(), Vec3::ZERO, Vec3::ZERO);
+    let other = ParticleLayer {
+        lifetime_ms: DrawRange::fixed(4000.0),
+        gravity_scale: DrawRange::fixed(-2.0),
+        drag: DrawRange::fixed(0.8),
+        size_over_lifetime: Arc::from([4.0, 8.0]),
+        opacity_over_lifetime: Arc::from([0.8, 0.2]),
+        sprite: "other".repeat(2),
+        color: [[0.9, 0.2, 0.1]; 2],
+        ..smoke()
     };
-    spawn(&mut pool, id, &new);
-    assert_eq!(pool.live_count(id), 2);
-    assert_eq!(pool.parameter_block_count(), IMPACT_PARTICLE_COUNT + 2);
-    pool.step(&registry, 0.5, |_| (-10.0, Vec3::ZERO));
-    let particles: Vec<_> = pool.iter().collect();
-    let a = particles[0];
-    let b = particles[1];
-    close(a.lifetime, 2.0);
-    close(a.velocity.y, -4.5);
-    close(a.across(1.0), 1.5);
-    close(a.opacity, 0.875);
-    assert_eq!(a.collection, old.collection);
-    for (actual, expected) in a.color.into_iter().zip(old.tint) {
-        close(actual, expected);
+    launch(&mut pool, &other, Vec3::ZERO, Vec3::ZERO);
+    pool.step(0.5, |_| (-10.0, Vec3::ZERO));
+    let particles = by_lifetime(&pool);
+    for (particle, lifetime, rise, across, opacity, collection, color) in [
+        (particles[0], 2.0, -4.5, 1.5, 0.875, 5, [0.3, 0.5, 0.7]),
+        (particles[1], 4.0, 6.0, 4.5, 0.725, 10, [0.9, 0.2, 0.1]),
+    ] {
+        close(particle.lifetime, lifetime);
+        close(particle.velocity.y, rise);
+        close(particle.across(1.0), across);
+        close(particle.opacity, opacity);
+        assert_eq!(particle.collection, collection);
+        close_vec(Vec3::from(particle.color), Vec3::from(color));
     }
-    close(b.lifetime, 4.0);
-    close(b.velocity.y, 6.0);
-    close(b.across(1.0), 4.5);
-    close(b.opacity, 0.725);
-    assert_eq!(b.collection, new.collection);
-    for (actual, expected) in b.color.into_iter().zip(new.tint) {
-        close(actual, expected);
-    }
-    pool.step(&registry, 1.5, |_| (-10.0, Vec3::ZERO));
+    coast(&mut pool, 1.5);
     assert_eq!(pool.len(), 1);
-    assert_eq!(pool.iter().next().unwrap().collection, new.collection);
-    assert_eq!(pool.live_count(id), 1);
+    assert_eq!(pool.iter().next().unwrap().collection, 10);
 }
 
 #[test]
-fn blocks_are_lazy_content_compared_and_ignore_non_block_rewrites() {
-    let mut registry = EntityRegistry::new();
-    let id = emitter(&mut registry, 1.0);
+fn a_burst_shares_one_block_that_goes_with_its_last_particle() {
     let mut pool = ParticlePool::new();
-    let mut params = parameters();
-    for index in 0..100 {
-        params.drag = index as f32;
-    }
-    assert_eq!(pool.parameter_block_count(), IMPACT_PARTICLE_COUNT);
-    spawn(&mut pool, id, &params);
-    for index in 0..100 {
-        params.drag = index as f32 + 0.5;
-    }
-    assert_eq!(pool.parameter_block_count(), IMPACT_PARTICLE_COUNT + 1);
-    spawn(&mut pool, id, &params);
-    assert_eq!(pool.parameter_block_count(), IMPACT_PARTICLE_COUNT + 2);
-    // A fresh curve allocation with equal contents is the same block value.
-    params.size_curve = Arc::from(params.size_curve.as_ref());
-    let mut component = emitter_component(4.0);
-    component.rate = 100.0;
-    component.burst = Some(500);
-    registry.set_component(id, component).unwrap();
-    assert!(pool.spawn_emitter(id, &params, Vec3::ZERO, Vec3::ZERO, 4.0));
-    pool.step(&registry, 0.0, |_| (0.0, Vec3::ZERO));
-    assert_eq!(pool.parameter_block_count(), IMPACT_PARTICLE_COUNT + 2);
-    assert_eq!(pool.live_count(id), 3);
-    assert_eq!(pool.spin_slot_count(), 1);
-    pool.step(&registry, 2.0, |_| (0.0, Vec3::ZERO));
+    assert_eq!(pool.parameter_block_count(), 0);
+    let burst = ParticleLayer {
+        burst: [3, 3],
+        ..smoke()
+    };
+    launch(&mut pool, &burst, Vec3::ZERO, Vec3::ZERO);
+    assert_eq!(pool.parameter_block_count(), 1);
+    launch(&mut pool, &burst, Vec3::X, Vec3::ZERO);
+    assert_eq!(pool.parameter_block_count(), 2);
+    coast(&mut pool, 2.0);
     assert!(pool.is_empty());
-    assert_eq!(pool.parameter_block_count(), IMPACT_PARTICLE_COUNT);
-    assert_eq!(pool.spin_slot_count(), 0);
+    assert_eq!(pool.parameter_block_count(), 0);
 }
 
 #[test]
-fn recycled_current_block_never_aliases_another_emitter() {
-    let registry = EntityRegistry::new();
-    let a = EntityId::from_raw(0);
-    let b = EntityId::from_raw(1);
+fn a_recycled_block_never_lends_an_emitter_another_effects_look() {
+    let source = EffectSource {
+        point: Vec3::ZERO,
+        normal: Vec3::Y,
+        struck: false,
+        shot: None,
+        axes: glam::Quat::IDENTITY,
+        velocity: Vec3::ZERO,
+    };
+    let step = RunStep {
+        from: source,
+        to: source,
+        delta: 0.1,
+        rate_scale: 1.0,
+    };
+    let puffs = ParticleLayer {
+        burst: [0, 0],
+        rate: 4.0,
+        lifetime_ms: DrawRange::fixed(150.0),
+        ..smoke()
+    };
     let mut pool = ParticlePool::new();
-    let mut long = parameters();
-    long.lifetime = 10.0;
-    spawn(&mut pool, a, &long);
-    let mut short = parameters();
-    short.lifetime = 0.1;
-    short.collection = 6;
-    spawn(&mut pool, a, &short);
-    pool.step(&registry, 0.2, |_| (0.0, Vec3::ZERO));
-    assert_eq!(pool.live_count(a), 1);
-    let mut other = parameters();
-    other.collection = 99;
-    spawn(&mut pool, b, &other);
-    spawn(&mut pool, a, &short);
-    let particles: Vec<_> = pool.iter().collect();
-    assert_eq!(particles[2].collection, short.collection);
-    close(particles[2].lifetime, short.lifetime);
-    assert_eq!(pool.live_count(a), 2);
-    assert_eq!(pool.live_count(b), 1);
+    let mut vent = EffectRun::new(&effect("vent", vec![puffs]), 1, |_| Some(1));
+    let mut advance = |pool: &mut ParticlePool| {
+        vent.advance(pool, &step);
+        coast(pool, step.delta);
+        vent.live(pool)
+    };
+    assert_eq!(advance(&mut pool), 1);
+    assert_eq!(advance(&mut pool), 0, "its first particle has died");
+    launch(&mut pool, &smoke(), Vec3::ZERO, Vec3::ZERO);
+    assert_eq!(advance(&mut pool), 1);
+    let mut collections: Vec<_> = pool.iter().map(|view| view.collection).collect();
+    collections.sort_unstable();
+    assert_eq!(collections, [1, 5]);
 }
 
 #[test]
 fn expiry_swap_removes_both_edges_without_skipping_or_repeating_survivors() {
-    let registry = EntityRegistry::new();
-    let id = EntityId::from_raw(0);
     let mut pool = ParticlePool::new();
-    for (index, lifetime) in [0.1, 1.0, 0.1, 2.0, 0.1].into_iter().enumerate() {
-        let mut params = parameters();
-        params.lifetime = lifetime;
-        params.drag = 0.0;
-        assert!(pool.spawn_emitter(id, &params, Vec3::X * index as f32, Vec3::X, 0.0));
+    for (index, lifetime) in [100.0, 1000.0, 100.0, 2000.0, 100.0]
+        .into_iter()
+        .enumerate()
+    {
+        let layer = ParticleLayer {
+            lifetime_ms: DrawRange::fixed(lifetime),
+            drag: DrawRange::ZERO,
+            ..smoke()
+        };
+        launch(&mut pool, &layer, Vec3::X * index as f32, Vec3::X);
     }
     let mut calls = 0;
-    pool.step(&registry, 0.1, |_| {
+    pool.step(0.1, |_| {
         calls += 1;
         (0.0, Vec3::ZERO)
     });
     assert_eq!(calls, 5);
-    assert_eq!(pool.len(), 2);
-    assert_eq!(pool.live_count(id), 2);
-    for particle in pool.iter() {
-        close(particle.age, 0.1);
-        assert!(
-            (particle.position.x - 1.1).abs() < 1e-5 || (particle.position.x - 3.1).abs() < 1e-5
-        );
+    let survivors = by_lifetime(&pool);
+    assert_eq!(survivors.len(), 2);
+    for (survivor, x) in survivors.iter().zip([1.1, 3.1]) {
+        close(survivor.age, 0.1);
+        close(survivor.position.x, x);
     }
-    pool.step(&registry, 2.0, |_| (0.0, Vec3::ZERO));
+    coast(&mut pool, 2.0);
     assert!(pool.is_empty());
-    assert_eq!(pool.live_count(id), 0);
-    assert_eq!(pool.parameter_block_count(), IMPACT_PARTICLE_COUNT);
+    assert_eq!(pool.parameter_block_count(), 0);
 }
 
 #[test]
-fn dense_spin_slots_recycle_without_reaching_orphans_or_other_emitters() {
-    let mut registry = EntityRegistry::new();
-    let a = emitter(&mut registry, 1.0);
-    let b = emitter(&mut registry, 2.0);
-    let c = emitter(&mut registry, 3.0);
+fn a_full_additive_budget_drops_newcomers_without_minting_or_evicting() {
     let mut pool = ParticlePool::new();
-    let mut short = parameters();
-    short.lifetime = 0.1;
-    spawn(&mut pool, a, &short);
-    let long = parameters();
-    spawn(&mut pool, b, &long);
-    spawn(&mut pool, c, &long);
-    pool.step(&registry, 0.1, |_| (0.0, Vec3::ZERO));
-    registry.despawn(b).unwrap();
-    let replacement = emitter(&mut registry, 100.0);
-    spawn(&mut pool, replacement, &long);
-    pool.step(&registry, 0.1, |_| (0.0, Vec3::ZERO));
-    let orphan = pool
-        .iter()
-        .find(|particle| particle.emitter == Some(b))
-        .unwrap();
-    close(orphan.rotation, 0.4);
-    let c_particle = pool
-        .iter()
-        .find(|particle| particle.emitter == Some(c))
-        .unwrap();
-    close(c_particle.rotation, 0.6);
-    pool.step(&registry, 3.0, |_| (0.0, Vec3::ZERO));
-    assert_eq!(pool.spin_slot_count(), 0);
-    assert_eq!(pool.parameter_block_count(), IMPACT_PARTICLE_COUNT);
-}
+    let crowd = |count: usize, sprite: &str, lifetime_ms: f32| ParticleLayer {
+        burst: [count as u32; 2],
+        sprite: sprite.to_owned(),
+        lifetime_ms: DrawRange::fixed(lifetime_ms),
+        ..smoke()
+    };
+    let brief = crowd(9, "a", 200.0);
+    let lasting = crowd(MAX_ADDITIVE_PARTICLES - 5, "bb", 2000.0);
+    launch(&mut pool, &lasting, Vec3::ZERO, Vec3::ZERO);
+    launch(&mut pool, &brief, Vec3::ZERO, Vec3::ZERO);
+    let of = |pool: &ParticlePool, collection| {
+        pool.iter()
+            .filter(|view| view.collection == collection)
+            .count()
+    };
+    assert_eq!(of(&pool, 1), 5, "as many as fit");
+    let blocks = pool.parameter_block_count();
+    launch(&mut pool, &crowd(9, "ccc", 200.0), Vec3::ZERO, Vec3::ZERO);
+    assert_eq!(pool.parameter_block_count(), blocks);
+    assert_eq!(of(&pool, 3), 0);
+    assert_eq!(of(&pool, 2), MAX_ADDITIVE_PARTICLES - 5);
 
-#[test]
-fn additive_budget_mixes_impacts_and_emitters_drops_without_mint_or_eviction() {
-    let registry = EntityRegistry::new();
-    let mut pool = ParticlePool::new();
-    let id = EntityId::from_raw(0);
-    let params = parameters();
-    for _ in 0..MAX_ADDITIVE_PARTICLES - 5 {
-        spawn(&mut pool, id, &params);
-    }
-    for index in 0..IMPACT_PARTICLE_COUNT {
-        assert_eq!(pool.spawn_impact(Vec3::X, Vec3::ZERO, index), index < 5);
-    }
-    let original_blocks = pool.parameter_block_count();
-    let mut changed = params.clone();
-    changed.collection = 99;
-    assert!(!pool.spawn_emitter(id, &changed, Vec3::ZERO, Vec3::ZERO, 0.0));
-    assert!(!pool.spawn_emitter(EntityId::from_raw(2), &changed, Vec3::ZERO, Vec3::ZERO, 0.0));
-    assert_eq!(pool.parameter_block_count(), original_blocks);
-    assert_eq!(pool.spin_slot_count(), 1);
-    assert_eq!(pool.len(), MAX_ADDITIVE_PARTICLES);
-    assert_eq!(pool.live_count(id), MAX_ADDITIVE_PARTICLES - 5);
-    pool.step(&registry, 0.3, |_| (0.0, Vec3::ZERO));
+    coast(&mut pool, 0.3);
     assert_eq!(pool.len(), MAX_ADDITIVE_PARTICLES - 5);
-    for _ in 0..5 {
-        spawn(&mut pool, id, &changed);
-    }
+    launch(&mut pool, &brief, Vec3::ZERO, Vec3::ZERO);
     assert_eq!(pool.len(), MAX_ADDITIVE_PARTICLES);
-    assert_eq!(pool.live_count(id), MAX_ADDITIVE_PARTICLES);
 }
 
 #[test]
 fn overflow_warning_throttles_and_clear_resets_clock_and_warning() {
     let capture = LogCapture::start();
     let mut pool = ParticlePool::new();
-    let id = EntityId::from_raw(0);
-    let params = parameters();
-    for _ in 0..MAX_ADDITIVE_PARTICLES {
-        spawn(&mut pool, id, &params);
+    let full = ParticleLayer {
+        burst: [MAX_ADDITIVE_PARTICLES as u32; 2],
+        ..smoke()
+    };
+    let refused = |pool: &mut ParticlePool, time: f64| {
+        pool.set_current_time(time);
+        launch(pool, &smoke(), Vec3::ZERO, Vec3::ZERO);
+        assert_eq!(pool.len(), MAX_ADDITIVE_PARTICLES);
+    };
+    launch(&mut pool, &full, Vec3::ZERO, Vec3::ZERO);
+    for time in [50.0, 50.0, 50.9, 51.0] {
+        refused(&mut pool, time);
     }
-    pool.set_current_time(50.0);
-    for _ in 0..5 {
-        assert!(!pool.spawn_impact(Vec3::ZERO, Vec3::ZERO, 0));
-    }
-    pool.set_current_time(50.9);
-    assert!(!pool.spawn_impact(Vec3::ZERO, Vec3::ZERO, 0));
-    pool.set_current_time(51.0);
-    assert!(!pool.spawn_impact(Vec3::ZERO, Vec3::ZERO, 0));
     pool.clear();
-    for _ in 0..MAX_ADDITIVE_PARTICLES {
-        spawn(&mut pool, id, &params);
-    }
-    pool.set_current_time(0.1);
-    assert!(!pool.spawn_impact(Vec3::ZERO, Vec3::ZERO, 0));
+    launch(&mut pool, &full, Vec3::ZERO, Vec3::ZERO);
+    refused(&mut pool, 0.1);
     assert_eq!(warnings(&capture, "[Particles] live budget"), 3);
 }
 
 #[test]
-fn impact_blocks_are_static_reusable_and_keep_exact_parameters_after_clear() {
-    let registry = EntityRegistry::new();
+fn clear_empties_the_pool_and_keeps_its_storage() {
     let mut pool = ParticlePool::new();
-    pool.configure_impact_collection(77);
-    for index in 0..IMPACT_PARTICLE_COUNT {
-        assert!(pool.spawn_impact(Vec3::ZERO, Vec3::X, index));
-    }
-    // Repeated frame configuration is allowed when the resolved index agrees.
-    pool.configure_impact_collection(77);
-    assert_eq!(pool.parameter_block_count(), IMPACT_PARTICLE_COUNT);
-    for (index, particle) in pool.iter().enumerate() {
-        close(particle.lifetime, 0.18 * (0.8 + index as f32 * 0.025));
-        close(particle.rotation, index as f32 * 0.73);
-        assert_eq!(particle.collection, 77);
-        assert_eq!(particle.emitter, None);
-    }
-    pool.step(&registry, 0.01, |_| (-100.0, Vec3::ZERO));
-    close(pool.iter().next().unwrap().velocity.x, 0.96);
-    close(pool.iter().next().unwrap().velocity.y, 0.0);
-    let columns_capacity = pool.positions.capacity();
-    let block_capacity = pool.blocks.capacity();
-    let spin_capacity = pool.spins.capacity();
+    launch(&mut pool, &smoke(), Vec3::ZERO, Vec3::ZERO);
+    let capacities = |pool: &ParticlePool| (pool.positions.capacity(), pool.blocks.capacity());
+    let reserved = capacities(&pool);
     pool.clear();
     assert!(pool.is_empty());
-    assert_eq!(pool.parameter_block_count(), IMPACT_PARTICLE_COUNT);
-    assert_eq!(pool.positions.capacity(), columns_capacity);
-    assert_eq!(pool.blocks.capacity(), block_capacity);
-    assert_eq!(pool.spins.capacity(), spin_capacity);
-    pool.configure_impact_collection(88);
-    assert!(pool.spawn_impact(Vec3::ZERO, Vec3::ZERO, 0));
-    assert_eq!(pool.iter().next().unwrap().collection, 88);
-    assert_eq!(pool.parameter_block_count(), IMPACT_PARTICLE_COUNT);
-}
-
-fn frame_allocation_count(count: usize, rewrite_curves: bool) -> usize {
-    let registry = EntityRegistry::new();
-    let id = EntityId::from_raw(0);
-    let mut pool = ParticlePool::new();
-    let mut params = parameters();
-    params.lifetime = 0.02;
-    // Warm both parameter slots with one cohort surviving a subsequent frame.
-    for _ in 0..count {
-        spawn(&mut pool, id, &params);
-    }
-    pool.step(&registry, 0.01, |_| (-9.81, Vec3::ZERO));
-    let probe = AllocSnapshot::arm();
-    if rewrite_curves {
-        params.size_curve = Arc::from([0.2, 0.8, 0.1]);
-        params.opacity_curve = Arc::from([1.0, 0.0]);
-        params.drag = 1.0;
-    }
-    for _ in 0..count {
-        spawn(&mut pool, id, &params);
-    }
-    pool.step(&registry, 0.01, |_| (-9.81, Vec3::ZERO));
-    pool.step(&registry, 0.02, |_| (-9.81, Vec3::ZERO));
-    let allocations = probe.allocs_since();
-    assert!(pool.is_empty());
-    assert_eq!(pool.parameter_block_count(), IMPACT_PARTICLE_COUNT);
-    allocations
-}
-
-#[test]
-fn spawn_integrate_expire_allocations_do_not_scale_with_particle_count() {
-    let small = frame_allocation_count(100, false);
-    let large = frame_allocation_count(10_000, false);
-    assert_eq!(small, 0);
-    assert_eq!(large, 0);
-    let small_rewrite = frame_allocation_count(100, true);
-    let large_rewrite = frame_allocation_count(10_000, true);
-    assert_eq!(
-        small_rewrite, 2,
-        "only the emitter's two authored curve allocations"
-    );
-    assert_eq!(large_rewrite, small_rewrite);
+    assert_eq!(pool.parameter_block_count(), 0);
+    assert_eq!(capacities(&pool), reserved);
 }

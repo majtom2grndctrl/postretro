@@ -16,9 +16,11 @@ pub(super) struct CollectionBuffer {
     pub(super) bytes: Vec<u8>,
     /// The main view's cutout sprites this frame.
     pub(super) cutout_bytes: Vec<u8>,
-    /// The planar mirror's sprites this frame, collected over the mirror's
-    /// cells and cull frustum (`rendering_pipeline.md` §7.3a).
+    /// The planar mirror's additive sprites this frame, collected over the
+    /// mirror's cells and cull frustum (`rendering_pipeline.md` §7.3a).
     pub(super) mirror_bytes: Vec<u8>,
+    /// The planar mirror's cutout sprites this frame.
+    pub(super) mirror_cutout_bytes: Vec<u8>,
     pub(super) registered: bool,
 }
 
@@ -28,6 +30,7 @@ impl CollectionBuffer {
         self.bytes.clear();
         self.cutout_bytes.clear();
         self.mirror_bytes.clear();
+        self.mirror_cutout_bytes.clear();
     }
 }
 
@@ -50,6 +53,7 @@ impl ParticleRenderCollector {
                     bytes: Vec::new(),
                     cutout_bytes: Vec::new(),
                     mirror_bytes: Vec::new(),
+                    mirror_cutout_bytes: Vec::new(),
                     registered: false,
                 });
                 self.buffers.len() - 1
@@ -124,13 +128,29 @@ impl ParticleRenderCollector {
 
     /// The main view's sprites, as the renderer takes them.
     pub(crate) fn sprite_draws(&self) -> impl Iterator<Item = SpriteCollectionDraw<'_>> + '_ {
+        self.draws(|buffer| [&buffer.cutout_bytes, &buffer.bytes])
+    }
+
+    /// The planar mirror's sprites, as the renderer takes them.
+    pub(crate) fn mirror_sprite_draws(
+        &self,
+    ) -> impl Iterator<Item = SpriteCollectionDraw<'_>> + '_ {
+        self.draws(|buffer| [&buffer.mirror_cutout_bytes, &buffer.mirror_bytes])
+    }
+
+    /// One view's draws, given its cutout and additive sprites of a collection.
+    fn draws(
+        &self,
+        view: fn(&CollectionBuffer) -> [&[u8]; 2],
+    ) -> impl Iterator<Item = SpriteCollectionDraw<'_>> + '_ {
         self.buffers
             .iter()
             .filter(|buffer| buffer.registered)
-            .flat_map(|buffer| {
+            .flat_map(move |buffer| {
+                let [cutout, additive] = view(buffer);
                 [
-                    (ParticleBlend::Cutout, buffer.cutout_bytes.as_slice()),
-                    (ParticleBlend::Additive, buffer.bytes.as_slice()),
+                    (ParticleBlend::Cutout, cutout),
+                    (ParticleBlend::Additive, additive),
                 ]
                 .map(|(blend, instances)| SpriteCollectionDraw {
                     collection: &buffer.name,
@@ -148,14 +168,5 @@ impl ParticleRenderCollector {
             .iter()
             .filter(|buffer| buffer.registered && !buffer.bytes.is_empty())
             .map(|buffer| (buffer.name.as_str(), buffer.bytes.as_slice()))
-    }
-
-    /// The planar mirror's sprites per collection, as
-    /// [`Self::iter_collections`] hands the main view's.
-    pub(crate) fn iter_mirror_collections(&self) -> impl Iterator<Item = (&str, &[u8])> + '_ {
-        self.buffers
-            .iter()
-            .filter(|buffer| buffer.registered && !buffer.mirror_bytes.is_empty())
-            .map(|buffer| (buffer.name.as_str(), buffer.mirror_bytes.as_slice()))
     }
 }

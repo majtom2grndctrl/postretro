@@ -23,11 +23,12 @@ pub(super) fn drain_events(
     // A mover edge's reactions may play `at: on.emitter`: the mover.
     // An edge with no point publishes no emitter, so such a reaction
     // is skipped, as the edge's own descriptor sound is dropped.
-    let pending_mover_event_names: Vec<(String, Option<postretro_entities::Emitter>)> = mover_edges
+    let pending_mover_events: Vec<_> = mover_edges
         .into_iter()
         .filter_map(|edge| {
             let emitter = edge.reaction_emitter();
-            edge.address.map(|address| (address, emitter))
+            let moment = outcome.moments.mover(edge.event);
+            edge.address.map(|address| (address, emitter, moment))
         })
         .collect();
     if let Some(session) = app.session.as_ref() {
@@ -37,8 +38,9 @@ pub(super) fn drain_events(
                 ai: &outcome.ai_events,
                 observer: &app.observer_weapon_cues,
                 weapon: &outcome.weapon_script_events,
-                movers: &pending_mover_event_names,
+                movers: &pending_mover_events,
                 deaths: &outcome.death_events,
+                moments: &outcome.moments,
             },
             &session.scripting,
             script_ctx,

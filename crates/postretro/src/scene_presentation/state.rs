@@ -23,6 +23,7 @@ use crate::scripting_systems::mesh_render::MeshRenderCollector;
 use crate::scripting_systems::mover_ghost_render::MoverGhostRenderCollector;
 use crate::scripting_systems::particle_render::ParticleRenderCollector;
 use crate::sky::SkyControls;
+use crate::startup::surface_report::InstalledSurfaces;
 use crate::status_presentation::StatusPresentation;
 use crate::viewmodel::motion::layer::ViewmodelMotion;
 use crate::weapon_actions::WeaponActions;
@@ -85,6 +86,11 @@ pub(crate) struct PresentationState {
     /// that bounds what it draws. Built at level install, dropped at unload.
     pub(crate) sky_controls: SkyControls,
 
+    /// Which declared surface each of the level's textures belongs to: what a
+    /// hit or a landing there throws. Built at level install and again when a
+    /// reload changes the surfaces, dropped at unload.
+    pub(crate) surfaces: InstalledSurfaces,
+
     /// Render-stage CPU collector for loaded kinematic mover brush instances.
     pub(crate) kinematic_mover_render: KinematicMoverRenderCollector,
     /// Render-stage CPU collector for the level's visible fluid surfaces.
@@ -146,6 +152,7 @@ impl PresentationState {
             billboard_ghost_render: Default::default(),
             mover_ghost_render: Default::default(),
             sky_controls: Default::default(),
+            surfaces: Default::default(),
             kinematic_mover_render: KinematicMoverRenderCollector::new(),
             fluid_surface_render: FluidSurfaceRenderCollector::new(),
             fluid_eye: Default::default(),

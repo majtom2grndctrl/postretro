@@ -915,6 +915,7 @@ mod tests {
             "options.fogQuality",
             "options.surfaceDepthQuality",
             "options.reflectionQuality",
+            "options.particleQuality",
             "options.renderResolution",
         ] {
             let slot = table.get(name).expect("engine option slot exists");

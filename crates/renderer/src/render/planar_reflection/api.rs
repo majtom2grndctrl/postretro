@@ -23,14 +23,14 @@ impl Renderer {
         }
     }
 
-    /// This frame's mirror billboards and particles, one `(collection, packed
-    /// bytes)` region per collection, collected over the mirror's cells and
-    /// cull frustum; empty with no mirror view. They upload into the mirror's
-    /// own sprite store, apart from the billboard pass's, and draw facing the
-    /// mirror camera on a frame the planar pass records.
+    /// This frame's mirror billboards and particles, one draw per collection
+    /// and blend, collected over the mirror's cells and cull frustum; empty with
+    /// no mirror view. They upload into the mirror's own sprite store, apart
+    /// from the billboard pass's, and draw facing the mirror camera on a frame
+    /// the planar pass records.
     pub fn set_planar_particle_draws<'a>(
         &mut self,
-        collections: impl IntoIterator<Item = (&'a str, &'a [u8])>,
+        draws: impl IntoIterator<Item = SpriteCollectionDraw<'a>>,
     ) {
         let Self {
             device,
@@ -45,7 +45,7 @@ impl Renderer {
             device,
             queue,
             full.smoke_pass.instance_bind_group_layout(),
-            collections,
+            draws,
         );
     }
 

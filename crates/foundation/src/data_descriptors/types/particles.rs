@@ -23,8 +23,21 @@ pub const MAX_PARTICLE_NAME_BYTES: usize = 256;
 /// Scatter bias of a layer that authors none. Provisional: tuned in-engine.
 pub const DEFAULT_SCATTER_BIAS: f32 = 60.0;
 
+/// The `kind` an effect's handle carries.
+pub const PARTICLES_KIND: &str = "particles";
+
 /// Names one registry warns about, so a host's cues cannot grow it for ever.
 const MAX_WARNED_NAMES: usize = 256;
+
+/// The name of the effect a script's handle refers to, or `None` for a value
+/// that is no handle. Only a manifest's own list declares an effect, so whatever
+/// else the handle holds is ignored.
+pub fn effect_handle_name(handle: &serde_json::Value) -> Option<&str> {
+    if handle.get("kind")?.as_str()? != PARTICLES_KIND {
+        return None;
+    }
+    handle.get("name")?.as_str().filter(|name| !name.is_empty())
+}
 
 /// A value drawn evenly between two ends for each particle. A single authored
 /// value has equal ends.
@@ -157,7 +170,8 @@ pub struct ParticleLayer {
     pub size_over_lifetime: LifetimeCurve,
     pub rotation_degrees: DrawRange,
     pub spin_degrees_per_second: DrawRange,
-    /// Draws a particle as a streak this much of its travel long; 0 does not.
+    /// Draws a particle as a streak this much of its travel long, the top of its
+    /// art leading; 0 does not.
     pub stretch_ms: f32,
     pub frames: ParticleFrames,
     /// A particle takes one shade between the two.

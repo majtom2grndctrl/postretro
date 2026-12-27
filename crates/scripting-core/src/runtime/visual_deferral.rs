@@ -46,9 +46,9 @@ pub(super) fn defer_visual_asset_descriptor_refreshes(
         }
 
         let old_weapon = old_descriptor.and_then(|old| old.weapon.as_ref());
-        let old_projectile_assets = projectile_presentation_asset_paths(old_weapon);
-        let next_projectile_assets = projectile_presentation_asset_paths(next.weapon.as_ref());
-        if next_projectile_assets != old_projectile_assets {
+        let old_projectile_asset = projectile_body_asset(old_weapon);
+        let next_projectile_asset = projectile_body_asset(next.weapon.as_ref());
+        if next_projectile_asset != old_projectile_asset {
             deferred = true;
             log::warn!(
                 "[Scripting] staged descriptor refresh deferred components.weapon projectile presentation assets for `{name}`; active renderer uploads remain in use until the next level load"
@@ -63,7 +63,11 @@ pub(super) fn defer_visual_asset_descriptor_refreshes(
                         (Some(old_projectile), Some(next_projectile))
                             if old_weapon.resolution == next_weapon.resolution =>
                         {
+                            // A trail names an effect, which resolves when it is
+                            // thrown and waits for no install.
+                            let trail = next_projectile.visual.trail.take();
                             next_projectile.visual = old_projectile.visual.clone();
+                            next_projectile.visual.trail = trail;
                         }
                         _ => {
                             next_weapon.resolution = old_weapon.resolution;
@@ -148,22 +152,16 @@ fn defer_arms_model(old: Option<&ArmsDescriptor>, next: &mut Option<ArmsDescript
     true
 }
 
-fn projectile_presentation_asset_paths(
+fn projectile_body_asset(
     weapon: Option<&crate::data_descriptors::WeaponDescriptor>,
-) -> Option<(String, Option<String>)> {
+) -> Option<String> {
     let projectile = weapon.and_then(|weapon| weapon.projectile.as_ref())?;
-    let body = match &projectile.visual.body {
+    Some(match &projectile.visual.body {
         crate::data_descriptors::ProjectileBodyVisual::Sprite { sprite, .. } => {
             format!("sprite:{sprite}")
         }
         crate::data_descriptors::ProjectileBodyVisual::Model { model, .. } => {
             format!("model:{model}")
         }
-    };
-    let trail = projectile
-        .visual
-        .trail
-        .as_ref()
-        .map(|trail| trail.sprite.clone());
-    Some((body, trail))
+    })
 }

@@ -15,7 +15,7 @@ fn collect_packs_one_particle_into_registered_collection_buffer() {
         "smoke",
     );
 
-    particles.step(&registry, 0.4, |_| (0.0, Vec3::ZERO));
+    particles.step(0.4, |_| (0.0, Vec3::ZERO));
 
     collector.collect(&registry, &particles, None, &VisibleCells::DrawAll);
     let pairs: Vec<(&str, &[u8])> = collector.iter_collections().collect();

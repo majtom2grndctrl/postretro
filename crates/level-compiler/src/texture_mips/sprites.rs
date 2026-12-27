@@ -5,6 +5,8 @@ use postretro_level_format::sprite_collection::{
     CaseClash, SpriteCollection, list_sprite_root, sprite_collection_key_from_frame_bytes,
 };
 
+use postretro_level_format::sprite_mips::sprite_diffuse_mips;
+
 use super::*;
 
 /// Bakes every collection of the mod's texture root and of the engine's,
@@ -251,12 +253,9 @@ pub fn bake_sprite_collection(
     let lut = build_srgb_to_linear_lut();
     let mut diffuse_payload = Vec::new();
     for frame in &diffuse_frames {
-        diffuse_payload.extend_from_slice(&build_diffuse_chain(
-            &frame.rgba,
-            frame.width,
-            frame.height,
-            &lut,
-        ));
+        for mip in sprite_diffuse_mips(&frame.rgba, width, height, &lut) {
+            diffuse_payload.extend_from_slice(&mip.rgba);
+        }
     }
     slots[0] = Some(PrmSlot {
         format: PrmFormat::Rgba8UnormSrgb,

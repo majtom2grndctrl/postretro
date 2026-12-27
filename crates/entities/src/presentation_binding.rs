@@ -53,14 +53,6 @@ pub trait PresentationBindingResolver {
     ) -> bool {
         false
     }
-    fn seed_emitter(
-        &mut self,
-        _registry: &EntityRegistry,
-        _id: EntityId,
-        _elapsed: Option<f64>,
-    ) -> bool {
-        false
-    }
     fn resolve(
         &self,
         registry: &EntityRegistry,

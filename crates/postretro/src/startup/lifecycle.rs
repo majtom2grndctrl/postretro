@@ -112,6 +112,9 @@ mod lifecycle_sprite_collections;
 #[path = "lifecycle_streaming_window_tests.rs"]
 mod lifecycle_streaming_window_tests;
 #[cfg(test)]
+#[path = "lifecycle_surface_report_tests.rs"]
+mod lifecycle_surface_report_tests;
+#[cfg(test)]
 #[path = "lifecycle_test_fixtures.rs"]
 pub(in crate::startup) mod lifecycle_test_fixtures;
 #[cfg(test)]

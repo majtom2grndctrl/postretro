@@ -92,8 +92,7 @@ fn is_reference_payload(depth: usize, key: &str, kind: impl FnOnce() -> bool) ->
     depth > 0 && key == "layers" && kind()
 }
 
-/// The `kind` an effect handle carries.
-pub(crate) const PARTICLES_KIND: &str = "particles";
+pub(crate) use postretro_foundation::data_descriptors::types::particles::PARTICLES_KIND;
 
 pub fn json_to_js<'js>(ctx: &Ctx<'js>, v: &serde_json::Value) -> rquickjs::Result<JsValue<'js>> {
     match v {

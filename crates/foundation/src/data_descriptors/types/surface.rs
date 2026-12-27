@@ -54,6 +54,11 @@ fn engine_surface(name: &str, textures: &[&str], effect: &str) -> SurfaceDescrip
     }
 }
 
+/// A declared surface's place in the [`SurfaceRegistry`] that claimed a texture
+/// for it. A reload may give the place to another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SurfaceId(u32);
+
 /// The surfaces this machine knows: the mod's own and the engine's. Each peer
 /// resolves them from its own content: they never ride the wire and stay out
 /// of every digest.
@@ -87,21 +92,39 @@ impl SurfaceRegistry {
     /// The surface that claims `texture`: the one whose entry is the longest
     /// start of its name, a mod's before the engine's at equal length. The
     /// collection folder is dropped and letter case ignored, on both sides.
-    pub fn claiming(&self, texture: &str) -> Option<&SurfaceDescriptor> {
+    pub fn claim(&self, texture: &str) -> Option<SurfaceId> {
         let texture = bare_name(texture);
         let mut longest = 0;
         let mut claiming = None;
-        for surface in self.surfaces.iter().chain(ENGINE_SURFACES.iter()) {
+        for (index, surface) in self.all().enumerate() {
             for entry in &surface.textures {
                 let entry = bare_name(entry);
                 // The first of equal length stands. An empty entry claims nothing.
                 if entry.len() > longest && starts_with_ignoring_case(texture, entry) {
                     longest = entry.len();
-                    claiming = Some(surface);
+                    claiming = Some(SurfaceId(index as u32));
                 }
             }
         }
         claiming
+    }
+
+    /// `None` for an id another registry gave out, past the end of this one.
+    pub fn get(&self, id: SurfaceId) -> Option<&SurfaceDescriptor> {
+        let index = id.0 as usize;
+        self.surfaces
+            .get(index)
+            .or_else(|| ENGINE_SURFACES.get(index.checked_sub(self.surfaces.len())?))
+    }
+
+    /// What [`Self::claim`] finds, as it was declared.
+    pub fn claiming(&self, texture: &str) -> Option<&SurfaceDescriptor> {
+        self.get(self.claim(texture)?)
+    }
+
+    /// The mod's surfaces and then the engine's: the order ids count in.
+    fn all(&self) -> impl Iterator<Item = &SurfaceDescriptor> {
+        self.surfaces.iter().chain(ENGINE_SURFACES.iter())
     }
 
     /// Drop every damage-type row that names a type `is_registered` refuses.
@@ -119,6 +142,7 @@ impl SurfaceRegistry {
         self.surfaces.is_empty()
     }
 }
+
 /// A texture's name without its collection folder.
 fn bare_name(texture: &str) -> &str {
     texture.rsplit('/').next().unwrap_or(texture)

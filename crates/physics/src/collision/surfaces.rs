@@ -242,7 +242,7 @@ impl SurfaceTable {
 
     /// Give each triangle its texture's rules. An untextured one stops
     /// everything.
-    fn with_texture_surfaces(self, surface_of: impl Fn(u16) -> TextureSurface) -> Self {
+    pub(super) fn with_texture_surfaces(self, surface_of: impl Fn(u16) -> TextureSurface) -> Self {
         let bits = self
             .triangle_textures
             .iter()
@@ -293,12 +293,13 @@ impl SurfaceTable {
         self.passes.shots_and_sight_differ()
     }
 
-    /// The texture `triangle` wears, as an index into the level's names.
+    /// The texture `triangle` wears, as an index into the level's names. `None`
+    /// on the sky, which is no surface.
     pub(super) fn texture_of(&self, triangle: u32) -> Option<u16> {
         self.triangle_textures
             .get(triangle as usize)
             .copied()
-            .filter(|&texture| texture != NO_TEXTURE)
+            .filter(|&texture| texture != NO_TEXTURE && !self.is_sky(triangle))
     }
 
     pub(super) fn is_sky(&self, triangle: u32) -> bool {

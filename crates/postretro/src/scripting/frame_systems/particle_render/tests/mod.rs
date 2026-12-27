@@ -6,11 +6,12 @@ use postretro_entities::components::projectile::ProjectileComponent;
 use postretro_entities::components::sprite_visual::SpriteVisual;
 use postretro_entities::provenance::DescriptorSpawnPath;
 use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry, Transform};
+use postretro_foundation::{DrawRange, ParticleBlend, ParticleEffect, ParticleLayer};
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_level_loader::{CellData, LevelWorld};
 use postretro_render_cpu::planar_reflection::MirrorCamera;
 use postretro_render_cpu::smoke::{SPRITE_INSTANCE_SIZE, SpriteInstance};
-use postretro_sim::particle_pool::ParticlePool;
+use postretro_sim::particle_pool::{EffectThrow, ParticlePool};
 use postretro_visibility::{Frustum, VisibleCells};
 
 mod bodies;
@@ -114,9 +115,7 @@ fn single_cell_world() -> LevelWorld {
 
 /// A world with two cells split by the `x = 0` plane: a position with
 /// `x >= 0` lands in **cell 0** (front), `x < 0` lands in **cell 1** (back).
-/// This lets a test place a particle and its emitter on opposite sides of
-/// the plane so the cull decision keys on the particle's *own* cell, not the
-/// emitter's.
+/// This lets a test place particles on opposite sides of the plane.
 fn two_cell_world() -> LevelWorld {
     let mut world = single_cell_world();
     world.cells = vec![
@@ -160,39 +159,50 @@ fn unpacked(bytes: &[u8]) -> Vec<SpriteInstance> {
     instances.iter().map(SpriteInstance::unpack).collect()
 }
 
-/// Spawn through the production pool path. Collection names resolve only here.
+/// Throw one particle of `layer` at `position`, still but for what the layer
+/// gives it.
+fn throw_one(pool: &mut ParticlePool, layer: ParticleLayer, collection: usize, position: Vec3) {
+    let before = pool.len();
+    let effect = ParticleEffect {
+        name: "one".to_owned(),
+        layers: [ParticleLayer {
+            burst: [1, 1],
+            ..layer
+        }]
+        .into(),
+    };
+    pool.throw(
+        &EffectThrow {
+            effect: &effect,
+            point: position,
+            normal: Vec3::Y,
+            struck: false,
+            shot: None,
+            velocity: Vec3::ZERO,
+            tick: 0,
+            order: 0,
+            age: 0.0,
+        },
+        |_| Some(collection),
+    );
+    assert_eq!(pool.len(), before + 1);
+}
+
+/// Throw one particle a metre across. A sprite with no collection keeps an
+/// index that names none.
 fn spawn_particle(
     pool: &mut ParticlePool,
     collector: &mut ParticleRenderCollector,
     position: Vec3,
     sprite: &str,
 ) {
-    spawn_particle_for(pool, collector, position, sprite, None);
-}
-
-fn spawn_particle_for(
-    pool: &mut ParticlePool,
-    collector: &mut ParticleRenderCollector,
-    position: Vec3,
-    sprite: &str,
-    emitter: Option<EntityId>,
-) {
-    let parameters = postretro_sim::particle_pool::ParticleParameters {
-        lifetime: 10.0,
-        buoyancy: 0.0,
-        drag: 0.0,
-        size_curve: [1.0].into(),
-        opacity_curve: [0.5].into(),
-        collection: collector.resolve_collection(sprite).unwrap_or(usize::MAX),
-        tint: [1.0; 3],
+    let layer = ParticleLayer {
+        size: Some(DrawRange::fixed(1.0)),
+        opacity_over_lifetime: [0.5].into(),
+        ..ParticleLayer::new(ParticleBlend::Additive, sprite, DrawRange::fixed(10_000.0))
     };
-    assert!(pool.spawn_emitter(
-        emitter.unwrap_or(EntityId::from_raw(1)),
-        &parameters,
-        position,
-        Vec3::ZERO,
-        0.0
-    ));
+    let collection = collector.resolve_collection(sprite).unwrap_or(usize::MAX);
+    throw_one(pool, layer, collection, position);
 }
 
 /// Projectile flight stays in the registry and the body persists until impact.
@@ -252,18 +262,6 @@ fn spawn_projectile_sprite(
         )
         .unwrap();
     id
-}
-
-/// Spawn a bare emitter entity (just a `Transform`) and return its id so a
-/// particle can back-reference it. The emitter's position is *not* consulted
-/// by the cull (that is per-particle now); these helpers place the emitter
-/// only to prove the particle's own cell — not its emitter's — drives the
-/// decision.
-fn spawn_emitter(registry: &mut EntityRegistry, position: Vec3) -> EntityId {
-    registry.spawn(Transform {
-        position,
-        ..Transform::default()
-    })
 }
 
 /// The proof view over water at height 0: 2 m up, looking down and ahead,

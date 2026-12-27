@@ -34,6 +34,8 @@ pub(super) struct Shade {
 
 /// A particle about to enter the pool.
 pub(super) struct Birth {
+    /// Where its source was, from which a colliding particle's path runs.
+    pub(super) source: Vec3,
     pub(super) position: Vec3,
     pub(super) velocity: Vec3,
     /// Radians.
@@ -78,6 +80,7 @@ impl Birth {
         };
         let rotation = layer.rotation_degrees.at(unit()).to_radians();
         Self {
+            source: source.point,
             position: source.start(layer.spawn_area, [unit(), unit(), unit()]),
             velocity: way * speed + source.velocity * layer.inherit_velocity,
             rotation,

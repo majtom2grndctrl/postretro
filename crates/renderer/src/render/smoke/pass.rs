@@ -2,12 +2,14 @@
 // optional-slot placeholders.
 // See: context/lib/rendering_pipeline.md §7.4
 
-use postretro_render_cpu::smoke::SPRITE_INSTANCE_SIZE;
+use postretro_foundation::ParticleBlend;
+use postretro_render_cpu::smoke::{DEFAULT_PIXELS_PER_METER, SPRITE_INSTANCE_SIZE};
 
 use super::bindings::{
     STORAGE_DYNAMIC_OFFSET_ALIGNMENT, align_up_to_dynamic_offset, build_instance_bind_group,
     sprite_instance_bind_group_layout_entries, sprite_sheet_bind_group_layout_entries,
 };
+use super::grid::SpriteGrid;
 use crate::render::glossy_floor::{ColourOutputs, highlight_free_format};
 use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
@@ -18,12 +20,23 @@ use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 // reconstruction + 8-corner blend symbols (`sh_irradiance`,
 // `sample_sh_indirect_corners_depth_aware`, `sample_sh_indirect_corners_without_depth`)
 // — billboard must not redeclare them. See rendering_pipeline.md §8.
-pub(super) const BILLBOARD_SHADER_SOURCE: &str = concat!(
+// `curve_eval.wgsl` and `fluid_reflection_lights.wgsl` read an animated light's
+// live value, `light_falloff.wgsl` is the bake's falloff, and `hg_phase.wgsl` is
+// fog's phase function.
+pub(in crate::render) const BILLBOARD_SHADER_SOURCE: &str = concat!(
     include_str!("../../shaders/billboard.wgsl"),
     "\n",
     include_str!("../../shaders/sh_indirection.wgsl"),
     "\n",
     include_str!("../../shaders/sh_sample.wgsl"),
+    "\n",
+    include_str!("../../shaders/curve_eval.wgsl"),
+    "\n",
+    include_str!("../../shaders/fluid_reflection_lights.wgsl"),
+    "\n",
+    include_str!("../../shaders/light_falloff.wgsl"),
+    "\n",
+    include_str!("../../shaders/hg_phase.wgsl"),
 );
 
 /// Neutral optional-slot texels for the shared sprite D2-array placeholders.
@@ -32,7 +45,7 @@ pub(super) const BILLBOARD_SHADER_SOURCE: &str = concat!(
 pub(super) const SPRITE_SPECULAR_PLACEHOLDER_PIXEL: [u8; 1] = [255];
 pub(super) const SPRITE_NORMAL_PLACEHOLDER_PIXEL: [u8; 4] = [128, 128, 255, 255];
 
-/// Create one renderer-owned D2-array fallback layer for an optional shimmer
+/// Create one renderer-owned D2-array fallback layer for an optional glint
 /// input. Every sprite bind group always supplies bindings 3 and 4; collections
 /// without a `NORMAL` slot select these neutral views instead of failing load.
 fn create_sprite_placeholder_array(
@@ -45,7 +58,7 @@ fn create_sprite_placeholder_array(
     let bytes_per_texel = match format {
         wgpu::TextureFormat::R8Unorm => 1,
         wgpu::TextureFormat::Rgba8Unorm => 4,
-        _ => unreachable!("sprite shimmer placeholders use uncompressed unorm formats"),
+        _ => unreachable!("sprite glint placeholders use uncompressed unorm formats"),
     };
     assert_eq!(pixel.len(), bytes_per_texel);
     let texture = device.new_texture(&wgpu::TextureDescriptor {
@@ -106,7 +119,8 @@ const ADDITIVE_BLEND: wgpu::BlendState = {
 /// What tells one sprite pipeline from another.
 struct SpritePipeline<'a> {
     label: &'a str,
-    entry: &'a str,
+    vertex_entry: &'a str,
+    fragment_entry: &'a str,
     targets: &'a [Option<wgpu::ColorTargetState>],
     depth_format: wgpu::TextureFormat,
     writes_depth: bool,
@@ -123,7 +137,7 @@ fn sprite_pipeline(
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
-            entry_point: Some("vs_main"),
+            entry_point: Some(form.vertex_entry),
             buffers: &[],
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         },
@@ -143,7 +157,7 @@ fn sprite_pipeline(
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some(form.entry),
+            entry_point: Some(form.fragment_entry),
             targets: form.targets,
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         }),
@@ -158,7 +172,8 @@ pub struct SmokePass {
     /// The cutout sprites' pipelines, by [`ColourOutputs`].
     pub(super) cutout_pipelines: [wgpu::RenderPipeline; 2],
 
-    /// Group 1 layout: sprite-frame array + sampler + draw-params uniform.
+    /// Group 1 layout: sprite-frame array + sampler + draw-params uniform +
+    /// optional slots + pixel-grid uniform.
     /// Retained so per-collection bind groups can be built post-init as
     /// `register_collection` is called.
     pub(super) sheet_bind_group_layout: wgpu::BindGroupLayout,
@@ -192,7 +207,8 @@ pub struct SmokePass {
     // The registered collections (sprite sheets and their uploaded asset
     // arrays) are level resources: each level set holds its own
     // [`SmokeLevelCollections`].
-    /// Shared linear sampler for sprite-frame arrays.
+    /// Shared trilinear sampler for sprite-frame arrays. They hold only the
+    /// levels that draw, so it clamps none.
     pub(super) sampler: wgpu::Sampler,
     /// Shared 1×1/one-layer `R8Unorm` fallback with R = 1.0 for missing
     /// specular masks. Kept alive alongside its view for all collection bind
@@ -201,11 +217,13 @@ pub struct SmokePass {
     specular_placeholder_texture: GpuTexture,
     pub(super) specular_placeholder_view: wgpu::TextureView,
     /// Shared 1×1/one-layer flat normal fallback with RG = 0.5. This is only
-    /// selected when a collection is not shimmer, so it cannot accidentally
-    /// enable a normal-mapped static-specular path.
+    /// selected when a collection has no normal map, so it cannot accidentally
+    /// make one glint.
     #[allow(dead_code)]
     normal_placeholder_texture: GpuTexture,
     pub(super) normal_placeholder_view: wgpu::TextureView,
+    /// The grid of every sprite with the pixel look.
+    pub(super) grid: SpriteGrid,
 }
 
 impl SmokePass {
@@ -227,7 +245,7 @@ impl SmokePass {
 
         // Group 1: sprite-frame array (binding 0) + sampler (binding 1)
         // + draw-params uniform (binding 2) + optional specular/normal arrays
-        // (bindings 3/4). Entries built from the GPU-free
+        // (bindings 3/4) + pixel-grid uniform (binding 5). Entries built from the GPU-free
         // `sprite_sheet_bind_group_layout_entries` so the billboard vertex
         // storage-buffer budget (`billboard_pipeline_vertex_storage_buffer_count`)
         // reads from the same source of truth this layout is created from.
@@ -293,7 +311,8 @@ impl SmokePass {
             &shader,
             SpritePipeline {
                 label: "Billboard Pipeline",
-                entry: "fs_main",
+                vertex_entry: "vs_main",
+                fragment_entry: "fs_main",
                 targets: &[Some(wgpu::ColorTargetState {
                     format: crate::render::SCENE_COLOR_FORMAT,
                     blend: Some(ADDITIVE_BLEND),
@@ -322,14 +341,15 @@ impl SmokePass {
                 "fs_cutout_highlight_free",
             ),
         ]
-        .map(|(outputs, label, entry)| {
+        .map(|(outputs, label, fragment_entry)| {
             sprite_pipeline(
                 device,
                 &pipeline_layout,
                 &shader,
                 SpritePipeline {
                     label,
-                    entry,
+                    vertex_entry: "vs_cutout",
+                    fragment_entry,
                     targets: &cutout_targets[..1 + outputs as usize],
                     depth_format,
                     writes_depth: true,
@@ -370,7 +390,7 @@ impl SmokePass {
             address_mode_w: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
         let (specular_placeholder_texture, specular_placeholder_view) =
@@ -403,6 +423,7 @@ impl SmokePass {
             specular_placeholder_view,
             normal_placeholder_texture,
             normal_placeholder_view,
+            grid: SpriteGrid::new(device, DEFAULT_PIXELS_PER_METER),
         }
     }
 
@@ -412,10 +433,13 @@ impl SmokePass {
         &self.sheet_bind_group_layout
     }
 
-    /// The billboard pipeline, which the planar mirror also draws its sprites
-    /// through (`rendering_pipeline.md` §7.3a).
-    pub(in crate::render) fn pipeline(&self) -> &wgpu::RenderPipeline {
-        &self.pipeline
+    /// The pipeline the planar mirror draws its sprites of `blend` through
+    /// (`rendering_pipeline.md` §7.3a).
+    pub(in crate::render) fn mirror_pipeline(&self, blend: ParticleBlend) -> &wgpu::RenderPipeline {
+        match blend {
+            ParticleBlend::Additive => &self.pipeline,
+            ParticleBlend::Cutout => &self.cutout_pipelines[ColourOutputs::Colour as usize],
+        }
     }
 
     /// The group-6 sprite-instance layout, so another instance store (the

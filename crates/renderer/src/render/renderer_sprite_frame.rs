@@ -18,20 +18,26 @@ impl Renderer {
         render_world: bool,
         draws: &[SpriteCollectionDraw<'c>],
     ) -> Vec<CollectionPlacement<'c>> {
-        if !render_world || draws.is_empty() || !self.level().smoke.has_any_sheet() {
+        if !render_world || !self.level().smoke.has_any_sheet() {
             return Vec::new();
         }
         let cpu = std::rc::Rc::clone(&self.cpu_frame);
-        let _smoke_scope = cpu.scope(RenderStage::Smoke);
         let Self {
             device,
             queue,
             full,
+            sprite_pixels_per_meter,
             ..
         } = self;
         let full = full
             .as_mut()
             .expect("renderer full-init must complete before full-ready paths run");
+        // Before looking for any to draw: the mirror may hold some of its own.
+        full.smoke_pass.upload_grid(queue, *sprite_pixels_per_meter);
+        if draws.is_empty() {
+            return Vec::new();
+        }
+        let _smoke_scope = cpu.scope(RenderStage::Smoke);
         // Its instance buffer grows here, with no other scope open.
         let _particles = postretro_memory::family(postretro_memory::Family::Particles);
         full.smoke_pass.upload_instances(device, queue, draws)
@@ -70,7 +76,11 @@ impl Renderer {
                 }),
                 stencil_ops: None,
             }),
-            timestamp_writes: None,
+            timestamp_writes: self
+                .full()
+                .frame_timing
+                .as_ref()
+                .map(|timing| timing.render_pass_writes(TIMING_PAIR_CUTOUT_SPRITES)),
             ..Default::default()
         });
         pass.set_bind_group(0, &self.full().uniform_bind_group, &[]);

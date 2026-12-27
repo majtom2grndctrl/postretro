@@ -6,15 +6,16 @@ use std::path::{Path, PathBuf};
 
 use super::draw_params::{build_draw_params, sprite_shimmer_flag};
 use super::{SmokeLevelCollections, SmokePass, SpriteSheet};
-use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
 
 /// Level-install policy and draw constants for one sprite collection.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpriteCollectionRegistration {
-    /// Per-collection static-light specular response.
+    /// How strongly the collection's cutout sprites glint, where it has a normal
+    /// map.
     pub spec_intensity: f32,
-    /// Per-collection static-light Blinn-Phong exponent.
+    /// The glint's Blinn-Phong exponent.
     pub spec_exponent: f32,
 }
 
@@ -37,12 +38,12 @@ pub(in crate::render) struct SpriteCollectionAssetSource<'a> {
     pub(in crate::render) prm_cache_root: &'a Path,
 }
 
-/// Whether a static-light Blinn-Phong exponent is safe to pack for the shader.
+/// Whether a glint's Blinn-Phong exponent is safe to pack for the shader.
 pub fn sprite_specular_exponent_is_valid(spec_exponent: f32) -> bool {
     spec_exponent.is_finite() && spec_exponent > 0.0
 }
 
-/// The smoke pass's group-1 layout, shared sampler and optional-slot
+/// The smoke pass's group-1 layout, shared sampler, pixel grid and optional-slot
 /// placeholders, cloned for a level build on any thread.
 #[derive(Clone)]
 pub(crate) struct SmokeRegistrar {
@@ -50,6 +51,7 @@ pub(crate) struct SmokeRegistrar {
     sampler: wgpu::Sampler,
     specular_placeholder_view: wgpu::TextureView,
     normal_placeholder_view: wgpu::TextureView,
+    grid_buffer: GpuBuffer,
 }
 
 impl SmokeRegistrar {
@@ -88,11 +90,11 @@ impl SmokeRegistrar {
             .sprite_assets
             .resource(asset_source.asset)
             .expect("successful sprite asset upload must populate the cache");
-        // `NORMAL` presence is the sole shimmer discriminator. The exact same
-        // predicate controls the shimmer flag and whether optional slot views are
-        // exposed to the fragment shader, so a collection can never be flagged
-        // shimmer while sampling placeholder normal data (or vice versa). A
-        // shimmer collection may omit SPECULAR; that input then receives the
+        // `NORMAL` presence alone lets a collection's cutout sprites glint. The
+        // exact same predicate controls the shader's `shimmer` flag and whether
+        // optional slot views are exposed to it, so a collection can never be
+        // flagged while sampling placeholder normal data (or vice versa). A
+        // flagged collection may omit SPECULAR; that input then receives the
         // white mask placeholder.
         let is_shimmer = sprite_shimmer_flag(sprite_asset.slot_mask) != 0.0;
         let bound_specular_view = if is_shimmer {
@@ -111,23 +113,6 @@ impl SmokeRegistrar {
         } else {
             &self.normal_placeholder_view
         };
-        // The sampler's LOD clamp is asset-intrinsic, but the group-1 bind
-        // group remains collection-owned. Decode fallback uses the shared
-        // single-mip sampler exactly as before.
-        let baked_sampler = sprite_asset.baked_lod_max_clamp.map(|lod_max_clamp| {
-            device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some(&format!("Baked Sprite Mip Sampler: {collection_id}")),
-                address_mode_u: wgpu::AddressMode::ClampToEdge,
-                address_mode_v: wgpu::AddressMode::ClampToEdge,
-                address_mode_w: wgpu::AddressMode::ClampToEdge,
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::MipmapFilterMode::Linear,
-                lod_max_clamp,
-                ..Default::default()
-            })
-        });
-        let sampler = baked_sampler.as_ref().unwrap_or(&self.sampler);
         let slot_mask = sprite_asset.slot_mask;
         let art = LoadedSpriteArt {
             frame_count: sprite_asset.diffuse_texture.depth_or_array_layers(),
@@ -153,7 +138,7 @@ impl SmokeRegistrar {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::Sampler(sampler),
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -166,6 +151,10 @@ impl SmokeRegistrar {
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: wgpu::BindingResource::TextureView(bound_normal_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: self.grid_buffer.as_entire_binding(),
                 },
             ],
         });
@@ -216,6 +205,7 @@ impl SmokePass {
             sampler: self.sampler.clone(),
             specular_placeholder_view: self.specular_placeholder_view.clone(),
             normal_placeholder_view: self.normal_placeholder_view.clone(),
+            grid_buffer: self.grid.buffer.clone(),
         }
     }
 }

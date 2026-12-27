@@ -12,7 +12,6 @@ pub use mlua::{Table, Value as LuaValue};
 pub use rquickjs::{Array, Ctx, Object, Value as JsValue};
 pub use std::collections::{BTreeSet, HashMap};
 
-pub use super::components::billboard_emitter::BillboardEmitterComponentLit;
 #[allow(unused_imports)]
 pub use super::components::mesh::{AnimationState, InterruptPolicy};
 pub use super::data_registry::{ScopedCrossing, ScopedReaction};
@@ -67,6 +66,7 @@ mod audio_profile;
 mod behavior_lowering;
 mod charge_interrupts;
 mod declaration_list;
+mod effect_references;
 mod equipment_lowering;
 mod error;
 mod fluids;
@@ -165,6 +165,7 @@ pub(crate) use behavior_lowering::{
     lower_behavior, staggered_type_error, stance_floor_warning_scope,
 };
 pub(crate) use charge_interrupts::*;
+pub(crate) use effect_references::{emitter_component_from_json, lower_projectile_trails};
 pub(crate) use equipment_lowering::equipment_entries_from_json;
 pub use error::*;
 pub use fluids::{drain_fluids_js, drain_fluids_lua};

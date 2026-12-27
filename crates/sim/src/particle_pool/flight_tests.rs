@@ -8,28 +8,43 @@ use postretro_collision::{
     ConvexLeaf, EnvironmentView, EnvironmentVolume, EnvironmentVolumes, LeafPlane,
     resolve_particle_accelerations,
 };
-use postretro_entities::EntityRegistry;
-use postretro_foundation::{DrawRange, ParticleCollide};
-use postretro_physics::collision::CollisionWorld;
+use postretro_foundation::{DrawRange, ParticleCollide, SurfaceId, SurfaceRegistry};
+use postretro_physics::collision::moving::{CombinedCollisionWorld, MoverCollider};
 use postretro_physics::collision::particle_queries::{ParticleHit, cast_particle};
+use postretro_physics::collision::test_movers::DoorPoses;
 use postretro_physics::collision::test_surfaces::{SurfacedLevel, TextureSurface, glass};
+use postretro_physics::collision::{CollisionWorld, MovingBody};
 
 /// How far a drawn point may sit from the path it stands for: one chord's bend
 /// and the steps' own error.
 const PATH_TOLERANCE: f32 = 0.05;
 
-struct TestWorld<'a> {
+pub(super) struct TestWorld<'a> {
     environment: EnvironmentView<'a>,
-    collision: Option<&'a CollisionWorld>,
-    casts: usize,
+    collision: Option<CombinedCollisionWorld<'a>>,
+    pub(super) casts: usize,
 }
 
 impl<'a> TestWorld<'a> {
-    fn new(volumes: &'a EnvironmentVolumes, collision: Option<&'a CollisionWorld>) -> Self {
+    pub(super) fn new(
+        volumes: &'a EnvironmentVolumes,
+        collision: Option<&'a CollisionWorld>,
+    ) -> Self {
         Self {
             environment: EnvironmentView::new(-9.81, volumes, &[]),
-            collision,
+            collision: collision
+                .map(|level| CombinedCollisionWorld::static_only(level, MovingBody::Nobody)),
             casts: 0,
+        }
+    }
+
+    /// Beside the level, `doors` where `poses` has them now.
+    pub(super) fn with_doors(self, doors: &'a [MoverCollider], poses: &'a DoorPoses) -> Self {
+        Self {
+            collision: self.collision.map(|level| {
+                CombinedCollisionWorld::new(level.static_world, doors, poses, MovingBody::Nobody)
+            }),
+            ..self
         }
     }
 }
@@ -41,7 +56,12 @@ impl ParticleWorld for TestWorld<'_> {
 
     fn cast(&mut self, from: Vec3, to: Vec3) -> Option<ParticleHit> {
         self.casts += 1;
-        cast_particle(self.collision?, from, to)
+        cast_particle(self.collision.as_ref()?, from, to)
+    }
+
+    fn surface_of(&self, texture: u16) -> Option<SurfaceId> {
+        let level = self.collision.as_ref()?.static_world;
+        SurfaceRegistry::default().claim(level.texture_name(texture)?)
     }
 }
 
@@ -79,7 +99,7 @@ fn updraught() -> EnvironmentVolumes {
     }])
 }
 
-fn layer(collide: Option<ParticleCollide>) -> ParticleLayer {
+pub(super) fn layer(collide: Option<ParticleCollide>) -> ParticleLayer {
     ParticleLayer {
         burst: [1, 1],
         speed: DrawRange::fixed(5.0),
@@ -91,7 +111,7 @@ fn layer(collide: Option<ParticleCollide>) -> ParticleLayer {
     }
 }
 
-fn throw(pool: &mut ParticlePool, layer: &ParticleLayer, normal: Vec3, tick: u64) {
+pub(super) fn throw(pool: &mut ParticlePool, layer: &ParticleLayer, normal: Vec3, tick: u64) {
     let effect = effect("debris", vec![layer.clone()]);
     let throw = EffectThrow {
         normal,
@@ -101,14 +121,13 @@ fn throw(pool: &mut ParticlePool, layer: &ParticleLayer, normal: Vec3, tick: u64
     pool.throw(&throw, |_| Some(3));
 }
 
-fn only(pool: &ParticlePool) -> ParticleView {
+pub(super) fn only(pool: &ParticlePool) -> ParticleView {
     assert_eq!(pool.len(), 1);
     pool.iter().next().unwrap()
 }
 
 #[test]
 fn the_traced_path_follows_finely_stepped_motion_through_drag_and_volumes() {
-    let registry = EntityRegistry::new();
     let volumes = updraught();
     let up_and_across = Vec3::new(1.0, 1.0, 0.0).normalize();
 
@@ -128,11 +147,11 @@ fn the_traced_path_follows_finely_stepped_motion_through_drag_and_volumes() {
         let mut world = TestWorld::new(&volumes, None);
         let frames = (1.4 * frames_per_second) as usize;
         for frame in 0..frames {
-            traced.step_in(&registry, delta, &mut world);
+            traced.step_in(delta, &CollisionBudget::UNLIMITED, &mut world);
             for _ in 0..FINE {
                 fine.step_in(
-                    &registry,
                     delta / FINE as f32,
+                    &CollisionBudget::UNLIMITED,
                     &mut TestWorld::new(&volumes, None),
                 );
             }
@@ -152,14 +171,13 @@ fn the_traced_path_follows_finely_stepped_motion_through_drag_and_volumes() {
 
 #[test]
 fn the_same_throw_flies_the_same_path_at_every_frame_rate() {
-    let registry = EntityRegistry::new();
     let volumes = updraught();
     let run = |delta: f32, frames: usize| {
         let mut pool = ParticlePool::new();
         throw(&mut pool, &layer(Some(ParticleCollide::Stick)), Vec3::X, 7);
         let mut world = TestWorld::new(&volumes, None);
         for _ in 0..frames {
-            pool.step_in(&registry, delta, &mut world);
+            pool.step_in(delta, &CollisionBudget::UNLIMITED, &mut world);
         }
         only(&pool).position
     };
@@ -170,7 +188,7 @@ fn the_same_throw_flies_the_same_path_at_every_frame_rate() {
 
 /// A closed room of glass around the origin: 1 m to the floor, 1.5 m to the
 /// walls and ceiling.
-fn room() -> CollisionWorld {
+pub(super) fn room() -> CollisionWorld {
     [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::Z, Vec3::NEG_Z]
         .into_iter()
         .fold(
@@ -182,7 +200,6 @@ fn room() -> CollisionWorld {
 
 #[test]
 fn a_piece_that_sticks_never_draws_beyond_a_wall_and_rests_at_its_landing() {
-    let registry = EntityRegistry::new();
     let volumes = updraught();
     let room = room();
     let mut chips = layer(Some(ParticleCollide::Stick));
@@ -195,7 +212,7 @@ fn a_piece_that_sticks_never_draws_beyond_a_wall_and_rests_at_its_landing() {
         assert_eq!(pool.len(), 200);
         let mut world = TestWorld::new(&volumes, Some(&room));
         for _ in 0..frames {
-            pool.step_in(&registry, delta, &mut world);
+            pool.step_in(delta, &CollisionBudget::UNLIMITED, &mut world);
             for chip in pool.iter() {
                 let position = chip.position;
                 assert!(
@@ -215,7 +232,7 @@ fn a_piece_that_sticks_never_draws_beyond_a_wall_and_rests_at_its_landing() {
         };
         let landed = resting(&pool);
         assert!(landed.len() > 100, "{} landed", landed.len());
-        pool.step_in(&registry, 0.01, &mut world);
+        pool.step_in(0.01, &CollisionBudget::UNLIMITED, &mut world);
         let still = resting(&pool);
         assert!(landed.iter().all(|position| still.contains(position)));
     }
@@ -223,7 +240,6 @@ fn a_piece_that_sticks_never_draws_beyond_a_wall_and_rests_at_its_landing() {
 
 #[test]
 fn a_settled_piece_keeps_the_turn_it_landed_with() {
-    let registry = EntityRegistry::new();
     let volumes = EnvironmentVolumes::build(Vec::new());
     let room = room();
     let mut chip = layer(Some(ParticleCollide::Stick));
@@ -234,7 +250,7 @@ fn a_settled_piece_keeps_the_turn_it_landed_with() {
         throw(&mut pool, &chip, Vec3::NEG_Y, 1);
         let mut world = TestWorld::new(&volumes, Some(&room));
         for _ in 0..frames {
-            pool.step_in(&registry, delta, &mut world);
+            pool.step_in(delta, &CollisionBudget::UNLIMITED, &mut world);
         }
         assert_eq!(only(&pool).velocity, Vec3::ZERO);
         only(&pool).rotation
@@ -248,7 +264,6 @@ fn a_settled_piece_keeps_the_turn_it_landed_with() {
 
 #[test]
 fn a_piece_ends_where_it_meets_the_sky() {
-    let registry = EntityRegistry::new();
     let volumes = EnvironmentVolumes::build(Vec::new());
     let sky = SurfacedLevel::default()
         .with_pane(Vec3::X, 2.0, 0.1, TextureSurface::Sky)
@@ -256,16 +271,15 @@ fn a_piece_ends_where_it_meets_the_sky() {
     let mut pool = ParticlePool::new();
     throw(&mut pool, &layer(Some(ParticleCollide::Stick)), Vec3::X, 1);
     let mut world = TestWorld::new(&volumes, Some(&sky));
-    pool.step_in(&registry, 0.2, &mut world);
+    pool.step_in(0.2, &CollisionBudget::UNLIMITED, &mut world);
     assert_eq!(pool.len(), 1);
-    pool.step_in(&registry, 0.6, &mut world);
+    pool.step_in(0.6, &CollisionBudget::UNLIMITED, &mut world);
     assert!(pool.is_empty());
-    assert_eq!(pool.parameter_block_count(), IMPACT_PARTICLE_COUNT);
+    assert_eq!(pool.parameter_block_count(), 0);
 }
 
 #[test]
 fn a_piece_makes_no_more_casts_than_its_own_limit() {
-    let registry = EntityRegistry::new();
     let volumes = EnvironmentVolumes::build(Vec::new());
     let mut long = layer(Some(ParticleCollide::Stick));
     long.lifetime_ms = DrawRange::fixed(8000.0);
@@ -273,7 +287,7 @@ fn a_piece_makes_no_more_casts_than_its_own_limit() {
     throw(&mut pool, &long, Vec3::Y, 1);
     let mut world = TestWorld::new(&volumes, None);
     for _ in 0..790 {
-        pool.step_in(&registry, 0.01, &mut world);
+        pool.step_in(0.01, &CollisionBudget::UNLIMITED, &mut world);
     }
     assert_eq!(pool.len(), 1);
     assert_eq!(world.casts, usize::from(MAX_CASTS));

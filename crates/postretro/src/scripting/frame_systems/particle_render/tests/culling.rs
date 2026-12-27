@@ -1,6 +1,7 @@
 // Per-billboard cell culling and frustum rejection in the main view.
 
 use super::*;
+use postretro_foundation::ParticleDirection;
 
 #[test]
 fn collect_packs_particle_in_a_visible_cell() {
@@ -57,200 +58,41 @@ fn collect_excludes_particle_in_a_nonvisible_cell() {
     );
 }
 
+// Regression: culling by the emitter's cell hid particles that had drifted into
+// view, and drew those that had drifted out of it.
 #[test]
-fn collect_draws_particle_that_drifted_into_view_from_a_hidden_emitter() {
-    // The exact regression the per-emitter cull caused. The emitter sits in
-    // the BACK half (cell 1, NOT visible), but the particle has drifted into
-    // the FRONT half (cell 0, visible). The billboard must draw: it is in
-    // view, even though its emitter's cell is culled.
-    let mut registry = EntityRegistry::new();
-    let mut particles = ParticlePool::new();
-    let mut collector = ParticleRenderCollector::new();
-    collector.register_sprite("smoke");
-    let world = two_cell_world();
-    let emitter = spawn_emitter(&mut registry, Vec3::new(-5.0, 0.0, 0.0)); // cell 1
-    spawn_particle_for(
-        &mut particles,
-        &mut collector,
-        Vec3::new(5.0, 0.0, 0.0), // cell 0 - drifted into view
-        "smoke",
-        Some(emitter),
-    );
-
-    // Only cell 0 is visible (the emitter's cell 1 is hidden behind a wall).
-    collector.collect(
-        &registry,
-        &particles,
-        Some(&world),
-        &VisibleCells::Culled(vec![0]),
-    );
-    let pairs: Vec<(&str, &[u8])> = collector.iter_collections().collect();
-    assert_eq!(
-        pairs.len(),
-        1,
-        "particle that drifted into a visible cell must draw even when its emitter is hidden"
-    );
-    assert_eq!(pairs[0].1.len(), SPRITE_INSTANCE_SIZE);
-}
-
-#[test]
-fn collect_culls_particle_that_drifted_out_of_view_from_a_visible_emitter() {
-    // The mirror case. The emitter sits in the FRONT half (cell 0, visible),
-    // but the particle has drifted into the BACK half (cell 1, NOT visible).
-    // The billboard must be culled — it is out of view — even though its
-    // emitter is on-screen.
-    let mut registry = EntityRegistry::new();
-    let mut particles = ParticlePool::new();
-    let mut collector = ParticleRenderCollector::new();
-    collector.register_sprite("smoke");
-    let world = two_cell_world();
-    let emitter = spawn_emitter(&mut registry, Vec3::new(5.0, 0.0, 0.0)); // cell 0
-    spawn_particle_for(
-        &mut particles,
-        &mut collector,
-        Vec3::new(-5.0, 0.0, 0.0), // cell 1 - drifted out of view
-        "smoke",
-        Some(emitter),
-    );
-
-    // Only cell 0 (the emitter's own cell) is visible.
-    collector.collect(
-        &registry,
-        &particles,
-        Some(&world),
-        &VisibleCells::Culled(vec![0]),
-    );
-    assert!(
-        collector.iter_collections().next().is_none(),
-        "particle that drifted out of view must be culled even when its emitter is on-screen"
-    );
-}
-
-#[test]
-fn collect_culls_two_particles_of_one_emitter_independently_by_their_own_cells() {
-    // Two particles share one emitter (in the visible front cell 0) but have
-    // drifted apart: one stays in cell 0 (visible), one crossed into cell 1
-    // (hidden). The cull is per-particle, so exactly one draws — the shared
-    // emitter does NOT gate both alike.
-    let mut registry = EntityRegistry::new();
-    let mut particles = ParticlePool::new();
-    let mut collector = ParticleRenderCollector::new();
-    collector.register_sprite("smoke");
-    let world = two_cell_world();
-    let emitter = spawn_emitter(&mut registry, Vec3::new(5.0, 0.0, 0.0)); // cell 0
-    spawn_particle_for(
-        &mut particles,
-        &mut collector,
-        Vec3::new(5.0, 0.0, 0.0), // cell 0 - visible
-        "smoke",
-        Some(emitter),
-    );
-    spawn_particle_for(
-        &mut particles,
-        &mut collector,
-        Vec3::new(-5.0, 0.0, 0.0), // cell 1 - hidden
-        "smoke",
-        Some(emitter),
-    );
-
-    collector.collect(
-        &registry,
-        &particles,
-        Some(&world),
-        &VisibleCells::Culled(vec![0]),
-    );
-    let pairs: Vec<(&str, &[u8])> = collector.iter_collections().collect();
-    assert_eq!(
-        pairs.len(),
-        1,
-        "the cell-0 particle draws, the cell-1 one does not"
-    );
-    assert_eq!(
-        pairs[0].1.len(),
-        SPRITE_INSTANCE_SIZE,
-        "exactly one of the two sibling particles is packed"
-    );
-}
-
-#[test]
-fn collect_culls_or_draws_orphaned_particle_by_its_own_cell() {
-    // An orphaned particle (emitter despawned) gets no special case: it is
-    // culled or drawn purely by its own cell, like any other particle.
-    let mut registry = EntityRegistry::new();
-    let mut particles = ParticlePool::new();
-    let mut collector = ParticleRenderCollector::new();
-    collector.register_sprite("smoke");
-    let world = two_cell_world();
-    let emitter = spawn_emitter(&mut registry, Vec3::new(5.0, 0.0, 0.0));
-    // Particle in the hidden back cell 1.
-    spawn_particle_for(
-        &mut particles,
-        &mut collector,
-        Vec3::new(-5.0, 0.0, 0.0),
-        "smoke",
-        Some(emitter),
-    );
-
-    // Orphan it: its own cell (1) is not visible => culled, no special case.
-    registry.despawn(emitter).unwrap();
-    collector.collect(
-        &registry,
-        &particles,
-        Some(&world),
-        &VisibleCells::Culled(vec![0]),
-    );
-    assert!(
-        collector.iter_collections().next().is_none(),
-        "orphaned particle in a hidden cell is culled by its own cell"
-    );
-
-    // Make the orphan's own cell visible => it draws.
-    collector.collect(
-        &registry,
-        &particles,
-        Some(&world),
-        &VisibleCells::Culled(vec![1]),
-    );
-    let pairs: Vec<(&str, &[u8])> = collector.iter_collections().collect();
-    assert_eq!(pairs.len(), 1, "orphaned particle in a visible cell draws");
-    assert_eq!(pairs[0].1.len(), SPRITE_INSTANCE_SIZE);
-}
-
-#[test]
-fn collect_culls_particle_with_no_emitter_backref_by_its_own_cell() {
-    // A particle with `emitter == None` is culled by its own cell, same as
-    // any other — there is no orphan/no-backref escape hatch anymore.
+fn collect_culls_each_particle_by_its_own_cell_wherever_it_was_thrown() {
     let registry = EntityRegistry::new();
     let mut particles = ParticlePool::new();
     let mut collector = ParticleRenderCollector::new();
-    collector.register_sprite("smoke");
+    let collection = collector.register_sprite("smoke");
     let world = two_cell_world();
-    // Particle in cell 1, which is not visible => culled.
-    particles.configure_impact_collection(collector.resolve_collection("smoke").unwrap());
-    assert!(particles.spawn_impact(Vec3::new(-5.0, 0.0, 0.0), Vec3::ZERO, 0));
-    assert!(particles.iter().next().unwrap().emitter.is_none());
+    // From one point in cell 0, one stays and one crosses into cell 1.
+    for speed in [0.0, 10.0] {
+        let layer = ParticleLayer {
+            direction: ParticleDirection::Along([-1.0, 0.0, 0.0]),
+            speed: DrawRange::fixed(speed),
+            ..ParticleLayer::new(ParticleBlend::Additive, "smoke", DrawRange::fixed(10_000.0))
+        };
+        throw_one(&mut particles, layer, collection, Vec3::new(5.0, 0.0, 0.0));
+    }
+    particles.step(1.0, |_| (0.0, Vec3::ZERO));
 
-    collector.collect(
-        &registry,
-        &particles,
-        Some(&world),
-        &VisibleCells::Culled(vec![0]),
-    );
-    assert!(
-        collector.iter_collections().next().is_none(),
-        "no-backref particle in a hidden cell is culled by its own cell"
-    );
-
-    // Its own cell becomes visible => it draws.
-    collector.collect(
-        &registry,
-        &particles,
-        Some(&world),
-        &VisibleCells::Culled(vec![1]),
-    );
-    let pairs: Vec<(&str, &[u8])> = collector.iter_collections().collect();
-    assert_eq!(pairs.len(), 1);
-    assert_eq!(pairs[0].1.len(), SPRITE_INSTANCE_SIZE);
+    for (cell, x) in [(0, 5.0), (1, -5.0)] {
+        collector.collect(
+            &registry,
+            &particles,
+            Some(&world),
+            &VisibleCells::Culled(vec![cell]),
+        );
+        let drawn: Vec<f32> = collector
+            .iter_collections()
+            .flat_map(|(_, bytes)| unpacked(bytes))
+            .map(|sprite| sprite.position.x)
+            .collect();
+        assert_eq!(drawn.len(), 1, "cell {cell}");
+        assert!((drawn[0] - x).abs() < 1e-4, "cell {cell}: {}", drawn[0]);
+    }
 }
 
 #[test]
@@ -259,25 +101,22 @@ fn collect_draws_all_particles_when_visibility_is_draw_all() {
     // cell (no locator descent runs) — no regression. Both particles are
     // in the hidden back cell 1, yet `DrawAll` packs both. Mirrors the mesh
     // draw-all path.
-    let mut registry = EntityRegistry::new();
+    let registry = EntityRegistry::new();
     let mut particles = ParticlePool::new();
     let mut collector = ParticleRenderCollector::new();
     collector.register_sprite("smoke");
     let world = two_cell_world();
-    let emitter = spawn_emitter(&mut registry, Vec3::new(-5.0, 0.0, 0.0));
-    spawn_particle_for(
+    spawn_particle(
         &mut particles,
         &mut collector,
         Vec3::new(-5.0, 0.0, 0.0),
         "smoke",
-        Some(emitter),
     );
-    spawn_particle_for(
+    spawn_particle(
         &mut particles,
         &mut collector,
         Vec3::new(-5.0, 1.0, 0.0),
         "smoke",
-        Some(emitter),
     );
 
     collector.collect(&registry, &particles, Some(&world), &VisibleCells::DrawAll);
@@ -292,32 +131,17 @@ fn collect_keeps_rotated_quad_overlapping_frustum_with_center_outside() {
     let mut particles = ParticlePool::new();
     let mut collector = ParticleRenderCollector::new();
     let collection = collector.register_sprite("smoke");
-    let parameters = postretro_sim::particle_pool::ParticleParameters {
-        lifetime: 10.0,
-        buoyancy: 0.0,
-        drag: 0.0,
-        size_curve: [2.0].into(),
-        opacity_curve: [0.5].into(),
-        collection,
-        tint: [1.0; 3],
-    };
     // The shader's size-2 square, rotated pi/4, reaches 1.414 from its
     // center. A half-side-only bound would incorrectly drop its left tip.
-    assert!(particles.spawn_emitter(
-        EntityId::from_raw(1),
-        &parameters,
-        Vec3::new(1.2, 0.0, 0.0),
-        Vec3::ZERO,
-        std::f32::consts::FRAC_PI_4
-    ));
-    assert!(particles.spawn_emitter(
-        EntityId::from_raw(2),
-        &parameters,
-        Vec3::new(1.6, 0.0, 0.0),
-        Vec3::ZERO,
-        std::f32::consts::FRAC_PI_4
-    ));
-    particles.step(&registry, 1.0, |_| (0.0, Vec3::ZERO));
+    for x in [1.2, 1.6] {
+        let layer = ParticleLayer {
+            size: Some(DrawRange::fixed(2.0)),
+            rotation_degrees: DrawRange::fixed(45.0),
+            ..ParticleLayer::new(ParticleBlend::Additive, "smoke", DrawRange::fixed(10_000.0))
+        };
+        throw_one(&mut particles, layer, collection, Vec3::new(x, 0.0, 0.0));
+    }
+    particles.step(1.0, |_| (0.0, Vec3::ZERO));
     let frustum = Frustum {
         planes: vec![postretro_visibility::FrustumPlane {
             normal: -Vec3::X,
@@ -391,5 +215,5 @@ fn collect_rejects_offscreen_quad_before_cell_locator_descent() {
         Some((&VisibleCells::Culled(vec![0]), &camera)),
     );
     assert!(collector.iter_collections().next().is_none());
-    assert!(collector.iter_mirror_collections().next().is_none());
+    assert!(collector.mirror_sprite_draws().next().is_none());
 }

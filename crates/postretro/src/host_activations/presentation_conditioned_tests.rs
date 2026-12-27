@@ -60,19 +60,7 @@ fn install_changes(h: &mut Harness) {
             "changes",
             "setEmitterRate",
             Some(tag),
-            json!({"rate":0}),
-        ));
-        reactions.push(primitive(
-            "changes",
-            "setSpinRate",
-            Some(tag),
-            json!({"rate":1}),
-        ));
-        reactions.push(primitive(
-            "changes",
-            "setSpinRate",
-            Some(tag),
-            json!({"animation":{"duration":5.0,"rate_curve":[0.0,2.0]}}),
+            json!({"scale":0.25}),
         ));
     }
     reactions.push(primitive(
@@ -372,184 +360,7 @@ fn conditioned_bridge_finite_replacement_keeps_capture_and_client_finish_aligned
     );
 }
 
-// Regression: the host counted a long write-frame delta before the captured emitter start.
-#[test]
-fn conditioned_bridge_changed_spin_tween_keeps_capture_and_client_finish_aligned() {
-    let mut h = Harness::new();
-    h.advance(40);
-    h.tick = 600;
-    h.clock = 10.0;
-    sample(&mut h.host, h.clock);
-    h.install_reactions(vec![primitive(
-        "changes",
-        "setSpinRate",
-        Some("emitter_only"),
-        json!({"animation":{"duration":1.0,"rate_curve":[0.0,1.0]}}),
-    )]);
-    h.tick = 630;
-    h.clock = 10.5;
-    h.fire_plate(200.0, &[1]);
-    let host_ctx = script_ctx(&h.host);
-    let host_id = tagged(&host_ctx, "emitter_only");
-    let recorded = host_ctx.presentation_overrides.borrow().records
-        [&(host_id, ComponentKind::BillboardEmitter)]
-        .clone();
-    assert!((recorded.anim_start.unwrap() - 10.5).abs() < 1e-9);
-    h.publish();
-    sample_delta(&mut h.host, h.clock, 0.5);
-    assert!(
-        host_ctx
-            .registry
-            .borrow()
-            .get_component::<BillboardEmitterComponent>(host_id)
-            .unwrap()
-            .spin_rate
-            .abs()
-            < 1e-5
-    );
-    h.advance(24);
-    let client_ctx = script_ctx(&h.peers[0].app);
-    let client_id = tagged(&client_ctx, "emitter_only");
-    let rate = |ctx: &ScriptCtx, id| {
-        ctx.registry
-            .borrow()
-            .get_component::<BillboardEmitterComponent>(id)
-            .unwrap()
-            .spin_rate
-    };
-    assert!((rate(&host_ctx, host_id) - 0.4).abs() < 1e-5);
-    assert!((rate(&client_ctx, client_id) - rate(&host_ctx, host_id)).abs() < 0.04);
-
-    // An identical tween plus scalar write retains the captured start and local age.
-    h.install_reactions(vec![
-        primitive(
-            "changes",
-            "setSpinRate",
-            Some("emitter_only"),
-            json!({"animation":{"duration":1.0,"rate_curve":[0.0,1.0]}}),
-        ),
-        primitive(
-            "changes",
-            "setEmitterRate",
-            Some("emitter_only"),
-            json!({"rate":0.25}),
-        ),
-    ]);
-    h.fire_plate(-100.0, &[]);
-    h.fire_plate(200.0, &[1]);
-    assert!(
-        (host_ctx.presentation_overrides.borrow().records
-            [&(host_id, ComponentKind::BillboardEmitter)]
-            .anim_start
-            .unwrap()
-            - 10.5)
-            .abs()
-            < 1e-9
-    );
-    let mut host_finish = None;
-    let mut client_finish = None;
-    for _ in 0..48 {
-        h.step();
-        if host_ctx
-            .registry
-            .borrow()
-            .get_component::<BillboardEmitterComponent>(host_id)
-            .unwrap()
-            .spin_animation
-            .is_none()
-        {
-            host_finish.get_or_insert(h.clock);
-        }
-        if client_ctx
-            .registry
-            .borrow()
-            .get_component::<BillboardEmitterComponent>(client_id)
-            .unwrap()
-            .spin_animation
-            .is_none()
-        {
-            client_finish.get_or_insert(h.clock);
-        }
-    }
-    assert!((host_finish.unwrap() - 11.5).abs() <= DT + 1e-6);
-    assert!((client_finish.unwrap() - host_finish.unwrap()).abs() <= 2.0 * DT + 1e-6);
-    assert!((rate(&host_ctx, host_id) - 1.0).abs() < 1e-5);
-    assert!((rate(&client_ctx, client_id) - 1.0).abs() < 1e-5);
-}
-
-// Regression: frozen host spin used wall time while a late baseline advertised held script time.
-#[test]
-fn conditioned_frozen_spin_clock_keeps_late_join_and_resumed_completion_aligned() {
-    let mut h = Harness::new();
-    h.advance(40);
-    h.tick = 600;
-    h.clock = 10.0;
-    h.install_reactions(vec![primitive(
-        "changes",
-        "setSpinRate",
-        Some("emitter_only"),
-        json!({"animation":{"duration":5.0,"rate_curve":[0.0,10.0]}}),
-    )]);
-    h.fire_plate(200.0, &[1]);
-    sample_delta(&mut h.host, h.clock, 0.5);
-    let host_ctx = script_ctx(&h.host);
-    let host_id = tagged(&host_ctx, "emitter_only");
-    let recorded = host_ctx.presentation_overrides.borrow().records
-        [&(host_id, ComponentKind::BillboardEmitter)]
-        .clone();
-    assert!((recorded.anim_start.unwrap() - 10.0).abs() < 1e-9);
-    let state = |ctx: &ScriptCtx, id| {
-        let registry = ctx.registry.borrow();
-        let emitter = registry
-            .get_component::<BillboardEmitterComponent>(id)
-            .unwrap();
-        (emitter.spin_rate, emitter.spin_animation.is_some())
-    };
-    assert!(state(&host_ctx, host_id).0.abs() < 1e-5);
-    h.advance(60);
-    assert!((h.clock - 11.0).abs() < 1e-9);
-    for _ in 0..6 {
-        // Six positive raw half-second frames; the published script clock holds at 11.
-        sample_deltas(&mut h.host, h.clock, 0.5, 0.0);
-        assert!((state(&host_ctx, host_id).0 - 2.0).abs() < 1e-5);
-        assert!(state(&host_ctx, host_id).1);
-    }
-    assert_eq!(
-        host_ctx.presentation_overrides.borrow().records
-            [&(host_id, ComponentKind::BillboardEmitter)],
-        recorded
-    );
-    h.connect_late();
-    // Publish the late baseline with the held clock, before resuming. Ordinary
-    // clocks then advance during transport; the local freeze switch is not sent.
-    h.last = None;
-    h.publish();
-    h.advance(12);
-    let client_ctx = script_ctx(&h.peers[1].app);
-    let client_id = tagged(&client_ctx, "emitter_only");
-    let host = state(&host_ctx, host_id);
-    let client = state(&client_ctx, client_id);
-    assert!(host.1 && client.1);
-    assert!((host.0 - 2.4).abs() < 1e-5);
-    assert!((host.0 - client.0).abs() < 0.08);
-    let mut host_finish = None;
-    let mut client_finish = None;
-    for _ in 0..240 {
-        h.step();
-        if !state(&host_ctx, host_id).1 {
-            host_finish.get_or_insert(h.clock);
-        }
-        if !state(&client_ctx, client_id).1 {
-            client_finish.get_or_insert(h.clock);
-        }
-    }
-    assert!((host_finish.unwrap() - 15.0).abs() <= DT + 1e-6);
-    assert!((host_finish.unwrap() - client_finish.unwrap()).abs() <= 2.0 * DT + 1e-6);
-    assert!((state(&host_ctx, host_id).0 - 10.0).abs() < 1e-5);
-    assert!((state(&client_ctx, client_id).0 - 10.0).abs() < 1e-5);
-}
-
-// Regression: install captured start zero, but all three bridges started at the first render.
+// Regression: install captured start zero, but every bridge started at the first render.
 #[test]
 fn conditioned_install_animations_keep_zero_origin_through_first_frame_and_client_apply() {
     let mut h = Harness::with_install_reactions(
@@ -560,12 +371,6 @@ fn conditioned_install_animations_keep_zero_origin_through_first_frame_and_clien
                 "setLightAnimation",
                 Some("lit_prop"),
                 animation(1000.0, true),
-            ),
-            primitive(
-                "levelLoad",
-                "setSpinRate",
-                Some("lit_prop"),
-                json!({"animation":{"duration":1.0,"rate_curve":[0.0,1.0]}}),
             ),
             NamedReaction {
                 name: "already-met".into(),
@@ -588,25 +393,14 @@ fn conditioned_install_animations_keep_zero_origin_through_first_frame_and_clien
                 Some("fog"),
                 json!({"periodMs":1000.0,"playCount":1,"density":[0.0,1.0]}),
             ),
-            primitive(
-                "install-progress",
-                "setSpinRate",
-                Some("billboard_emitter"),
-                json!({"animation":{"duration":1.0,"rate_curve":[0.0,1.0]}}),
-            ),
         ],
     );
     let host_ctx = script_ctx(&h.host);
     let prop = tagged(&host_ctx, "lit_prop");
     let targets = [
         (prop, ComponentKind::Light),
-        (prop, ComponentKind::BillboardEmitter),
         (tagged(&host_ctx, "prl"), ComponentKind::Light),
         (tagged(&host_ctx, "fog"), ComponentKind::FogVolume),
-        (
-            tagged(&host_ctx, "billboard_emitter"),
-            ComponentKind::BillboardEmitter,
-        ),
     ];
     let records = host_ctx.presentation_overrides.borrow().records.clone();
     for key in targets {
@@ -617,7 +411,7 @@ fn conditioned_install_animations_keep_zero_origin_through_first_frame_and_clien
     h.tick = 30;
     h.clock = 0.5;
     h.publish();
-    let brightness = sample_delta(&mut h.host, h.clock, 0.5);
+    let brightness = sample(&mut h.host, h.clock);
     assert!((brightness[0] - 0.6).abs() < 1e-5);
     let state = |ctx: &ScriptCtx, id, kind| {
         let registry = ctx.registry.borrow();
@@ -631,12 +425,6 @@ fn conditioned_install_animations_keep_zero_origin_through_first_frame_and_clien
                     .get_component::<postretro_entities::FogVolumeComponent>(id)
                     .unwrap();
                 (fog.animation.is_some(), fog.density)
-            }
-            ComponentKind::BillboardEmitter => {
-                let emitter = registry
-                    .get_component::<BillboardEmitterComponent>(id)
-                    .unwrap();
-                (emitter.spin_animation.is_some(), emitter.spin_rate)
             }
             _ => unreachable!("fixture presentation kinds"),
         }
@@ -653,13 +441,8 @@ fn conditioned_install_animations_keep_zero_origin_through_first_frame_and_clien
     let client_prop = client_entity(&h.peers[0], h.allocator.stamp_for_test(prop));
     let client_targets = [
         (client_prop, ComponentKind::Light),
-        (client_prop, ComponentKind::BillboardEmitter),
         (tagged(&client_ctx, "prl"), ComponentKind::Light),
         (tagged(&client_ctx, "fog"), ComponentKind::FogVolume),
-        (
-            tagged(&client_ctx, "billboard_emitter"),
-            ComponentKind::BillboardEmitter,
-        ),
     ];
     for ((host_id, kind), (client_id, _)) in targets.into_iter().zip(client_targets) {
         let host = state(&host_ctx, host_id, kind);
@@ -681,8 +464,8 @@ fn conditioned_install_animations_keep_zero_origin_through_first_frame_and_clien
     };
     assert!((brightness(&mut h.host) - brightness(&mut h.peers[0].app)).abs() < 0.04);
 
-    let mut host_finish = [None; 5];
-    let mut client_finish = [None; 5];
+    let mut host_finish = [None; 3];
+    let mut client_finish = [None; 3];
     for _ in 0..36 {
         h.step();
         for (index, ((host_id, kind), (client_id, _))) in
@@ -713,7 +496,7 @@ fn conditioned_install_animations_keep_zero_origin_through_first_frame_and_clien
 }
 
 #[test]
-fn conditioned_overrides_late_join_sample_finite_loop_fog_spin_and_display_copy_delta() {
+fn conditioned_overrides_late_join_sample_finite_loop_fog_rate_and_display_copy_delta() {
     let mut h = Harness::new();
     install_changes(&mut h);
     h.advance(40);
@@ -826,8 +609,7 @@ fn conditioned_overrides_late_join_sample_finite_loop_fog_spin_and_display_copy_
             let emitter = registry
                 .get_component::<BillboardEmitterComponent>(id)
                 .unwrap();
-            assert_eq!(emitter.rate, 0.0);
-            assert!(emitter.spin_rate > 0.5);
+            assert_eq!(emitter.rate_scale, 0.25);
         }
     }
     // Regression: shared local origins hid a missing loop-phase rebase; equal
@@ -853,8 +635,7 @@ fn conditioned_overrides_late_join_sample_finite_loop_fog_spin_and_display_copy_
         (f64::from(phase), f64::from(period))
     };
     let (host_phase, period) = loop_phase(&h.host, h.clock);
-    // Probe the actual evaluator without advancing the spin bridges a second time.
-    let host_brightness = sample_delta(&mut h.host, h.clock, 0.0);
+    let host_brightness = sample(&mut h.host, h.clock);
     for peer in &mut h.peers {
         let (client_phase, client_period) = loop_phase(&peer.app, peer.clock);
         assert!((client_period - period).abs() < 1e-6);
@@ -865,7 +646,7 @@ fn conditioned_overrides_late_join_sample_finite_loop_fog_spin_and_display_copy_
             "loop phase differs by {phase_time}s at shared time {}: host {host_phase}, client {client_phase}",
             h.clock
         );
-        let sampled = sample_delta(&mut peer.app, peer.clock, 0.0);
+        let sampled = sample(&mut peer.app, peer.clock);
         assert!(
             (host_brightness[1] - sampled[1]).abs() < 0.05,
             "loop evaluator agrees at shared instant: host {:?} client {:?}",
@@ -1244,6 +1025,7 @@ fn conditioned_trigger_audiences_player_residual_wait_and_positioned_mover_sound
             id: door,
             origin: Vec3::new(3.0, 4.0, 5.0),
         }),
+        None,
     )];
     let session = h.host.session.as_ref().unwrap();
     let follow = crate::frame_loop::named_drains::drain_frame_named_events(
@@ -1254,6 +1036,7 @@ fn conditioned_trigger_audiences_player_residual_wait_and_positioned_mover_sound
             weapon: &[],
             movers: &movers,
             deaths: &[],
+            moments: &Default::default(),
         },
         &session.scripting,
         &ctx,
@@ -1294,24 +1077,11 @@ fn conditioned_state_waits_for_clock_empty_release_and_unchanged_baseline_preser
     h.fire_plate(200.0, &[1]);
     h.advance(12);
     let ctx = script_ctx(&h.peers[0].app);
-    let emitter = tagged(&ctx, "emitter_only");
-    assert!(
-        ctx.registry
-            .borrow()
-            .get_component::<BillboardEmitterComponent>(emitter)
-            .unwrap()
-            .spin_animation
-            .is_none()
-    );
+    assert!(!fog_state(&ctx).1);
     h.peers[0].rtt = Some(RTT);
     h.peers[0].receive(&h.world);
     assert!(
-        ctx.registry
-            .borrow()
-            .get_component::<BillboardEmitterComponent>(emitter)
-            .unwrap()
-            .spin_animation
-            .is_some(),
+        fog_state(&ctx).1,
         "an empty receive releases clock-deferred values"
     );
     let finite = h.peers[0]
@@ -1350,41 +1120,46 @@ fn conditioned_state_waits_for_clock_empty_release_and_unchanged_baseline_preser
             .intensity,
         7.0
     );
-    // Regression: equal opposite stalls in one harness cancelled spin drift,
+    // Regression: equal opposite stalls in one harness cancelled clock drift,
     // while an unchanged payload never exercised the stalled-batch rebase.
-    assert_host_stall_spin_alignment();
+    assert_host_stall_alignment();
     assert_client_stall_batch_age_and_completion();
 }
 
-fn spin_state(ctx: &ScriptCtx, id: EntityId) -> (f32, bool) {
+/// The fog's density, and whether it is still changing.
+fn fog_state(ctx: &ScriptCtx) -> (f32, bool) {
+    let id = tagged(ctx, "fog");
     let registry = ctx.registry.borrow();
-    let emitter = registry
-        .get_component::<BillboardEmitterComponent>(id)
+    let fog = registry
+        .get_component::<postretro_entities::FogVolumeComponent>(id)
         .unwrap();
-    (emitter.spin_rate, emitter.spin_animation.is_some())
+    (fog.density, fog.animation.is_some())
 }
 
-fn assert_host_stall_spin_alignment() {
+/// Fog that rises evenly from nothing to 1, so its density tells its age.
+fn fog_rise(seconds: f64) -> NamedReaction {
+    primitive(
+        "changes",
+        "setFogAnimation",
+        Some("fog"),
+        json!({"periodMs":seconds * 1000.0,"playCount":1,"density":[0.0,1.0]}),
+    )
+}
+
+fn assert_host_stall_alignment() {
+    const RISE: f64 = 2.0;
     let mut h = Harness::new();
     h.advance(40);
-    h.install_reactions(vec![primitive(
-        "changes",
-        "setSpinRate",
-        Some("emitter_only"),
-        json!({"animation":{"duration":2.0,"rate_curve":[0.0,2.0]}}),
-    )]);
+    h.install_reactions(vec![fog_rise(RISE)]);
     h.fire_plate(200.0, &[1]);
     let start = h.clock;
     sample(&mut h.host, h.clock);
     h.advance(12);
     let host_ctx = script_ctx(&h.host);
-    let host_emitter = tagged(&host_ctx, "emitter_only");
     let client_ctx = script_ctx(&h.peers[0].app);
-    let client_emitter = tagged(&client_ctx, "emitter_only");
-    let last_host_sample = h.clock;
-    let before_stall = spin_state(&host_ctx, host_emitter);
+    let before_stall = fog_state(&host_ctx);
     assert!(before_stall.1);
-    assert!(spin_state(&client_ctx, client_emitter).1);
+    assert!(fog_state(&client_ctx).1);
     // Transport and client frames continue while the host produces no frame.
     for _ in 0..30 {
         h.clock += DT;
@@ -1394,26 +1169,23 @@ fn assert_host_stall_spin_alignment() {
         peer.receive(&h.world);
         peer.sample();
     }
-    assert!((spin_state(&host_ctx, host_emitter).0 - before_stall.0).abs() < 1e-6);
-    // Resume with the elapsed script delta, even though fixed ticks lag behind.
+    assert!((fog_state(&host_ctx).0 - before_stall.0).abs() < 1e-6);
+    // Resume at the elapsed clock, even though fixed ticks lag behind.
     h.tick += 1;
     h.clock += DT;
-    let resumed_delta = h.clock - last_host_sample;
-    assert!(resumed_delta > 0.5);
     h.publish();
     h.transport();
-    sample_delta(&mut h.host, h.clock, resumed_delta as f32);
+    sample(&mut h.host, h.clock);
     let peer = &mut h.peers[0];
     peer.clock = h.clock - peer.clock_origin;
     peer.receive(&h.world);
     peer.sample();
-    let host = spin_state(&host_ctx, host_emitter);
-    let client = spin_state(&client_ctx, client_emitter);
+    let host = fog_state(&host_ctx);
+    let client = fog_state(&client_ctx);
     assert!(host.1 && client.1);
-    // This linear curve makes the sampled rate an injective age in seconds.
-    assert!((f64::from(host.0) - (h.clock - start)).abs() < 1e-5);
+    assert!((f64::from(host.0) * RISE - (h.clock - start)).abs() < 1e-4);
     assert!(
-        f64::from((host.0 - client.0).abs()) <= 2.0 * DT + 1e-6,
+        f64::from((host.0 - client.0).abs()) * RISE <= 2.0 * DT + 1e-6,
         "host resume age aligns immediately: host {}, client {}",
         host.0,
         client.0
@@ -1422,94 +1194,69 @@ fn assert_host_stall_spin_alignment() {
     let mut client_finish = None;
     for _ in 0..100 {
         h.step();
-        if !spin_state(&host_ctx, host_emitter).1 {
+        if !fog_state(&host_ctx).1 {
             host_finish.get_or_insert(h.clock);
         }
-        if !spin_state(&client_ctx, client_emitter).1 {
+        if !fog_state(&client_ctx).1 {
             client_finish.get_or_insert(h.clock);
         }
     }
-    assert!((host_finish.unwrap() - (start + 2.0)).abs() <= DT + 1e-6);
+    assert!((host_finish.unwrap() - (start + RISE)).abs() <= DT + 1e-6);
     assert!((host_finish.unwrap() - client_finish.unwrap()).abs() <= 2.0 * DT + 1e-6);
 }
 
 fn assert_client_stall_batch_age_and_completion() {
-    // Independent initial clocks prevent a preceding host stall hiding drift.
-    let mut h = Harness::new();
-    install_changes(&mut h);
-    h.advance(40);
-    h.fire_plate(200.0, &[1]);
-    sample(&mut h.host, h.clock);
-    h.advance(12);
-    let host_ctx = script_ctx(&h.host);
-    let host_emitter = tagged(&host_ctx, "emitter_only");
-    let host_short = tagged(&host_ctx, "billboard_emitter");
-    let client_ctx = script_ctx(&h.peers[0].app);
-    let client_emitter = tagged(&client_ctx, "emitter_only");
-    let client_short = tagged(&client_ctx, "billboard_emitter");
-    let last_client_sample = h.peers[0].clock;
-    let before_stall = spin_state(&client_ctx, client_emitter);
-    assert!(before_stall.1);
-    h.install_reactions(vec![
-        primitive(
-            "changes",
-            "setSpinRate",
-            Some("emitter_only"),
-            json!({"animation":{"duration":1.0,"rate_curve":[0.0,1.0]}}),
-        ),
-        primitive(
-            "changes",
-            "setSpinRate",
-            Some("billboard_emitter"),
-            json!({"animation":{"duration":0.25,"rate_curve":[0.0,1.0]}}),
-        ),
-    ]);
-    let mut changed_start = None;
-    for frame in 0..30 {
-        h.tick += 1;
-        h.clock += DT;
-        if frame == 0 {
-            h.fire_plate(-100.0, &[]);
-            h.fire_plate(200.0, &[1]);
-            changed_start = Some(h.clock);
-        }
-        // The changed value rides an early snapshot. Later headers advance
-        // throughout the stall, even after the short host tween has settled.
-        h.publish();
-        h.transport();
+    // One rise outlasts the stall and one ends within it. Independent initial
+    // clocks prevent a preceding host stall hiding drift.
+    for (rise, ends_in_the_stall) in [(1.0, false), (0.25, true)] {
+        let mut h = Harness::new();
+        install_changes(&mut h);
+        h.advance(40);
+        h.fire_plate(200.0, &[1]);
         sample(&mut h.host, h.clock);
+        h.advance(12);
+        let host_ctx = script_ctx(&h.host);
+        let client_ctx = script_ctx(&h.peers[0].app);
+        let before_stall = fog_state(&client_ctx);
+        assert!(before_stall.1);
+        h.install_reactions(vec![fog_rise(rise)]);
+        let mut changed_start = None;
+        for frame in 0..30 {
+            h.tick += 1;
+            h.clock += DT;
+            if frame == 0 {
+                h.fire_plate(-100.0, &[]);
+                h.fire_plate(200.0, &[1]);
+                changed_start = Some(h.clock);
+            }
+            // The changed value rides an early snapshot. Later headers advance
+            // throughout the stall, even after a short rise has settled.
+            h.publish();
+            h.transport();
+            sample(&mut h.host, h.clock);
+        }
+        assert!(
+            (fog_state(&client_ctx).0 - before_stall.0).abs() < 1e-6,
+            "no client frame sampled during the stall"
+        );
+        let age = h.clock - changed_start.unwrap();
+        assert!(age > 0.4 && age < 1.0);
+        let expected = (age / rise).min(1.0);
+        let host = fog_state(&host_ctx);
+        assert_eq!(host.1, !ends_in_the_stall);
+        assert!((f64::from(host.0) - expected).abs() < 1e-5);
+        let peer = &mut h.peers[0];
+        peer.clock = h.clock - peer.clock_origin;
+        peer.receive(&h.world);
+        peer.sample();
+        let resumed = fog_state(&client_ctx);
+        assert_eq!(resumed.1, !ends_in_the_stall);
+        assert!(
+            (f64::from(resumed.0) - expected).abs() <= 2.0 * DT + 1e-6,
+            "first resumed sample uses the newest batch clock: {}, expected {expected}",
+            resumed.0
+        );
     }
-    assert!(
-        (spin_state(&client_ctx, client_emitter).0 - before_stall.0).abs() < 1e-6,
-        "no client frame sampled during the stall"
-    );
-    let expected_age = h.clock - changed_start.unwrap();
-    assert!(expected_age > 0.4 && expected_age < 1.0);
-    let host = spin_state(&host_ctx, host_emitter);
-    assert!(host.1);
-    assert!((f64::from(host.0) - expected_age).abs() < 1e-5);
-    assert!(!spin_state(&host_ctx, host_short).1);
-    h.peers[0].clock = h.clock - h.peers[0].clock_origin;
-    h.peers[0].receive(&h.world);
-    let peer = &mut h.peers[0];
-    sample_delta(
-        &mut peer.app,
-        peer.clock,
-        (peer.clock - last_client_sample) as f32,
-    );
-    let resumed = spin_state(&client_ctx, client_emitter);
-    assert!(resumed.1);
-    assert!(
-        (f64::from(resumed.0) - expected_age).abs() <= 2.0 * DT + 1e-6,
-        "first resumed sample uses the newest batch clock: age {}, expected {expected_age}",
-        resumed.0
-    );
-    let short = spin_state(&client_ctx, client_short);
-    assert!(
-        !short.1,
-        "the short tween is already complete on the first resumed sample"
-    );
-    assert!((short.0 - 1.0).abs() < 1e-5);
 }
 
 #[test]
@@ -1884,7 +1631,10 @@ fn conditioned_client_dummy_hit_commits_host_damage_owner_credit_and_despawn() {
         &mut h.server,
         &mut ctx.registry.borrow_mut(),
         postretro_entities::LiveFriendlyFire::engine_defaults(),
-        &h.host.collision_world,
+        &crate::collision::moving::CombinedCollisionWorld::static_only(
+            &h.host.collision_world,
+            crate::collision::MovingBody::Nobody,
+        ),
         &h.allocator,
         &h.owners,
         &h.queues,
@@ -1923,6 +1673,7 @@ fn conditioned_client_dummy_hit_commits_host_damage_owner_credit_and_despawn() {
             weapon: &emissions,
             movers: &[],
             deaths: &[],
+            moments: &Default::default(),
         },
         &h.host.session.as_ref().unwrap().scripting,
         &ctx,
@@ -1968,6 +1719,12 @@ fn conditioned_client_dummy_hit_commits_host_damage_owner_credit_and_despawn() {
 
 #[path = "presentation_parity_tests.rs"]
 mod parity;
+
+#[path = "presentation_thrown_effect_tests.rs"]
+mod thrown_effects;
+
+#[path = "presentation_emitter_rate_tests.rs"]
+mod emitter_rates;
 
 #[path = "presentation_emissive_coop_tests.rs"]
 mod emissive_coop;

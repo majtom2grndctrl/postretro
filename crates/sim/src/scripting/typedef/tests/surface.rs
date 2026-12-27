@@ -1035,6 +1035,11 @@ fn impact_policy_surface_uses_author_ids_and_closed_effect_union() {
             "clearStatus: (self: TargetHandle, status: Status) -> Effect,",
         ),
         (
+            "target.spawnParticles",
+            "spawnParticles(effect: ParticlesHandle): Effect;",
+            "spawnParticles: (self: TargetHandle, effect: ParticlesHandle) -> Effect,",
+        ),
+        (
             "grantHealth",
             "grantHealth(amount: NumberValue): Effect;",
             "grantHealth: (self: SourceHandle, amount: NumberValue) -> Effect,",
@@ -1082,13 +1087,13 @@ fn impact_policy_surface_uses_author_ids_and_closed_effect_union() {
     }
     assert_eq!(
         ts.matches("): Effect;").count(),
-        17,
-        "TypeScript must expose exactly the seventeen closed impact-effect builders"
+        18,
+        "TypeScript must expose exactly the eighteen closed impact-effect builders"
     );
     assert_eq!(
         luau.matches("-> Effect").count(),
-        15,
-        "Luau must expose exactly the fifteen receiver-method impact-effect builders"
+        16,
+        "Luau must expose exactly the sixteen receiver-method impact-effect builders"
     );
     assert!(ts.contains("inLifeState(name: string): BoolRef;"));
     assert!(luau.contains("inLifeState: (self: TargetHandle, name: string) -> BoolRef,"));

@@ -25,6 +25,7 @@ use crate::startup::StartupTimings;
 use crate::startup::lifecycle::{
     WorldInstallHandles, install_world_cpu, install_world_gravity_and_nav, populate_level_lights,
 };
+use crate::startup::surface_report::{self, InstalledSurfaces};
 use crate::trigger_pools::TriggerPoolSeedPolicy;
 use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 use postretro_scripting_core::state_crossings::CrossingDetector;
@@ -323,6 +324,11 @@ fn run_headless_inner(
         &mut collision_world.teleporters,
         &script_ctx.registry.borrow(),
     );
+    {
+        let data = script_ctx.data_registry.borrow();
+        presentation.surfaces = InstalledSurfaces::install(&world, &data);
+        surface_report::report(&world, &data);
+    }
     crate::startup::lifecycle::resolve_carried_light_bindings_after_mover_spawn(
         &world.kinematic_geometry,
         &products.spawned_mover_entities,
@@ -375,6 +381,7 @@ fn run_headless_inner(
         script_ctx: &script_ctx,
         level: Some(&world),
         collision: &collision_world,
+        movers: &mover_colliders,
         mesh_clip_tables: &mesh_clip_tables,
         hit_zone_store: &hit_zone_store,
         environment_volumes: &environment_volumes,
@@ -390,7 +397,12 @@ fn run_headless_inner(
             &world,
             presentation_world,
         );
-        run.present_installed_level(ticks.ai_runtime(), &mut presentation, presentation_world)?;
+        run.present_installed_level(
+            ticks.ai_runtime(),
+            ticks.mover_tick_states(),
+            &mut presentation,
+            presentation_world,
+        )?;
     }
 
     for tick in 0..runspec.ticks {

@@ -886,12 +886,7 @@ mod tests {
         let mut current = entity(
             1,
             vec![ComponentPayload::EmitterState(
-                crate::wire::WireEmitterState {
-                    rate: 1.0,
-                    spin_rate: 0.0,
-                    spin_animation: None,
-                    anim_start: None,
-                },
+                crate::wire::WireEmitterState { rate_scale: 1.0 },
             )],
         );
         current.presentation_binding = Some(binding);
@@ -909,12 +904,8 @@ mod tests {
         };
         assert_eq!(received, binding);
         server.apply_ack(CLIENT_A, first.sequence, &[(1, baseline_id)], &[]);
-        current.components[0] = ComponentPayload::EmitterState(crate::wire::WireEmitterState {
-            rate: 2.0,
-            spin_rate: 0.0,
-            spin_animation: None,
-            anim_start: None,
-        });
+        current.components[0] =
+            ComponentPayload::EmitterState(crate::wire::WireEmitterState { rate_scale: 2.0 });
         server.ingest_tick(vec![current]);
         let delta = server.encode_for_client(CLIENT_A, 2).unwrap();
         assert!(
@@ -2276,10 +2267,7 @@ mod tests {
             network_id,
             vec![ComponentPayload::EmitterState(
                 crate::wire::WireEmitterState {
-                    rate: network_id as f32,
-                    spin_rate: 0.0,
-                    spin_animation: None,
-                    anim_start: None,
+                    rate_scale: network_id as f32,
                 },
             )],
         );

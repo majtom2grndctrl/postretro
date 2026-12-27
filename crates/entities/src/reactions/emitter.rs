@@ -1,6 +1,6 @@
-// Where a gameplay event happened: emitter identity and contact data for
-// presentation. Sound anchors and `playSound`'s `at` resolve from this; the
-// simulation never names an audio type.
+// Where and when a gameplay event happened: emitter identity, contact data and
+// the event's moment, for presentation. Sound anchors and a reaction's `at`
+// resolve from this; the simulation never names an audio type.
 // See: context/lib/audio.md §4 · context/lib/scripting.md §12
 
 use std::borrow::Cow;
@@ -9,10 +9,11 @@ use std::sync::Arc;
 use glam::Vec3;
 
 use crate::data_descriptors::BehaviorGraphDescriptor;
-use crate::registry::EntityId;
+use crate::registry::{EntityId, EntityRegistry};
 
-/// Wire spelling of `on.emitter` as `playSound`'s `at`. The only anchor token a
-/// reaction may name; it resolves against the firing source's emitter.
+/// Wire spelling of `on.emitter` as the `at` of `playSound` and
+/// `spawnParticles`. The only anchor token a reaction may name; it resolves
+/// against the firing source's emitter.
 pub const EMITTER_AT_TOKEN: &str = "@emitter";
 
 /// The emitter of one named gameplay event.
@@ -25,29 +26,98 @@ pub enum Emitter {
     Contacts(Vec<ImpactContact>),
 }
 
-/// One weapon contact: where it landed, the surface normal there, and what it
-/// hit. Carried whole so a later surface-material pass needs no new plumbing.
+/// When a named gameplay event happened. Its reactions run once a frame's ticks
+/// are done, and this is what keeps a throw of theirs alike at any frame rate.
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EventMoment {
+    /// The registry's fixed tick at the event.
+    pub tick: u64,
+    /// Seconds from the event to the start of the frame step that draws it:
+    /// negative inside that frame, positive for one shown late.
+    pub age_secs: f32,
+}
+
+/// Where a particle throw named by a script goes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ThrowSite {
+    /// Where the event a reaction answers happened: at an entity's origin, or
+    /// once at each contact. No `moment` reads as now.
+    Event {
+        emitter: Emitter,
+        moment: Option<EventMoment>,
+    },
+    /// One point, now. `normal` leads away from the surface there and
+    /// `direction` the way the shot flew; each is zero where there is none.
+    Point {
+        point: Vec3,
+        normal: Vec3,
+        direction: Vec3,
+    },
+}
+
+/// One weapon contact: where it landed, the surface normal there, what it hit
+/// and which way the shot was flying.
+#[derive(Debug, Clone, PartialEq)]
 pub struct ImpactContact {
     pub point: Vec3,
     pub normal: Vec3,
     pub hit: ContactHit,
+    /// The struck body's canonical name, frozen while the producer could read
+    /// it, so a body removed before the contact presents keeps its name. `None`
+    /// on the world, and on a body the producer cannot name.
+    pub body: Option<Arc<str>>,
+    /// The unit way the shot was flying; zero where the producer does not know.
+    pub direction: Vec3,
+    /// Metres `point` may stand off the surface struck: a projectile's contact
+    /// is its centre. Zero for a ray, and where the producer does not know.
+    pub radius: f32,
 }
 
 /// What an impact contact struck.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContactHit {
     Entity(EntityId),
+    /// A body with no entity on this machine, by its network id: one already
+    /// removed here, or one this machine never knew.
+    AbsentBody(u32),
     World,
 }
 
 impl ImpactContact {
     /// A contact on `target`, or on world geometry when `target` is `None`.
+    /// A ray's, naming no body and no direction yet: see [`freeze_contacts`].
     pub fn new(point: Vec3, normal: Vec3, target: Option<EntityId>) -> Self {
         Self {
             point,
             normal,
             hit: target.map_or(ContactHit::World, ContactHit::Entity),
+            body: None,
+            direction: Vec3::ZERO,
+            radius: 0.0,
+        }
+    }
+}
+
+/// The unit way a shot that left `origin` was flying at `point`; zero where
+/// the two say none.
+pub fn shot_direction(origin: Vec3, point: Vec3) -> Vec3 {
+    (point - origin).normalize_or_zero()
+}
+
+/// Freeze, on contacts just found, the name of each struck body and the way the
+/// shot from `origin` reached each. Runs before the contacts' damage or policy,
+/// either of which may change or remove what was struck.
+pub fn freeze_contacts(
+    registry: &mut EntityRegistry,
+    contacts: &mut [ImpactContact],
+    origin: Option<Vec3>,
+) {
+    for contact in contacts {
+        if let ContactHit::Entity(id) = contact.hit {
+            contact.body = registry.body_name(id);
+        }
+        if let Some(origin) = origin {
+            contact.direction = shot_direction(origin, contact.point);
         }
     }
 }
@@ -79,6 +149,12 @@ pub struct WeaponEmission {
     pub address: &'static str,
     pub emitter: Emitter,
     pub weapon: Option<String>,
+    /// The type the shot deals, the mod's default included, frozen at the
+    /// shot. `None` on an event that is no shot.
+    pub damage_type: Option<Arc<str>>,
+    /// Where the shot's contacts were reached from, on an `impact` whose
+    /// producer knows it.
+    pub origin: Option<Vec3>,
 }
 
 impl WeaponEmission {
@@ -100,6 +176,10 @@ pub struct AiEmission {
     pub address: Option<Cow<'static, str>>,
     pub emitter: Emitter,
     pub cue: AiCue,
+    /// Canonical name of the weapon a shot left, and the type that shot deals.
+    /// Both `None` on an event that is no weapon shot.
+    pub weapon: Option<String>,
+    pub damage_type: Option<Arc<str>>,
 }
 
 /// Which descriptor an enemy event came from. The graph is the one the brain

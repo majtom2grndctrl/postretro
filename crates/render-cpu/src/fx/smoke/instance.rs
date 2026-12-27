@@ -61,15 +61,17 @@ pub struct SpriteInstance {
     pub emissive: f32,
     /// Array layer of the collection's art.
     pub frame: u32,
-    /// The travel a streak is drawn along and as long as, in world metres;
-    /// zero draws none.
+    /// The travel a streak is drawn along and trails back by, in world metres,
+    /// at its own angle whatever `rotation` says; zero draws none. The top of
+    /// the art leads.
     pub stretch: Vec3,
     /// How far an additive sprite's glow leans toward a light behind it, 0 to
     /// 100.
     pub scatter_bias: f32,
     /// Whether it is drawn on the world's pixel grid.
     pub pixel_look: bool,
-    /// The particle's own place in a noise pattern, in `[0, 1)`.
+    /// The sprite's own place in the order its pixels leave in as `opacity`
+    /// falls, in `[0, 1)`.
     pub noise_seed: f32,
 }
 

@@ -240,7 +240,7 @@ pub(crate) fn build_lua_state_then(
     }
 
     // 6. SDK prelude — installs `getMapEntities`, `timeline`, `sequence`,
-    //    `defineReaction`, and emitter constructors as bare globals.
+    //    `defineReaction` and the other builders as bare globals.
     //    Capability methods (pulse, fade, flicker, etc.) live on handles
     //    returned by `getMapEntities`; they are not bare globals.
     //    Must run before `sandbox(true)` because the prelude writes to `_G`,

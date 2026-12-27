@@ -164,5 +164,5 @@ fn collect_particles(
         )),
         camera.as_ref().map(|camera| (planar.visible(), camera)),
     );
-    renderer.set_planar_particle_draws(state.particle_render.iter_mirror_collections());
+    renderer.set_planar_particle_draws(state.particle_render.mirror_sprite_draws());
 }

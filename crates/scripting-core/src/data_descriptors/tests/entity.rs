@@ -2,6 +2,7 @@
 
 use super::super::*;
 use super::common::*;
+use postretro_entities::components::billboard_emitter::LAYER_OWNED_EMITTER_KEYS;
 
 fn parse_js_ammo_resource(resource: &str) -> Result<EntityTypeDescriptor, DescriptorError> {
     let src = format!(
@@ -59,32 +60,59 @@ fn assert_ammo_pair_rejects(
 }
 
 #[test]
-fn entity_descriptor_with_emitter_only_deserializes() {
-    let src = r#"({
-        canonicalName: "smoke_pillar",
-        components: {
-            emitter: {
-                rate: 12.0,
-                burst: null,
-                spread: 0.3,
-                lifetime: 4.0,
-                velocity: [0, 1, 0],
-                buoyancy: 0.5,
-                drag: 0.5,
-                size_over_lifetime: [0.5, 1.0],
-                opacity_over_lifetime: [0.0, 1.0, 0.0],
-                color: [0.7, 0.7, 0.7],
-                sprite: "smoke",
-                spin_rate: 0.0
-            }
-        }
-    })"#;
-    let d = eval_js(src, |ctx, v| entity_descriptor_from_js(ctx, v).unwrap());
-    assert_eq!(d.canonical_name.as_deref(), Some("smoke_pillar"));
-    assert!(d.light.is_none());
-    let e = d.emitter.expect("emitter present");
-    assert_eq!(e.rate, 12.0);
-    assert_eq!(e.sprite, "smoke");
+fn an_emitter_is_an_effect_and_a_rate_scale_in_both_vms() {
+    let js = r#"({ canonicalName: "vent", components: { emitter: {
+        particles: { kind: "particles", name: "steam", layers: [] }, rateScale: 0.5
+    } } })"#;
+    let lua = r#"return { canonicalName = "vent", components = { emitter = {
+        particles = { kind = "particles", name = "steam", layers = {} }, rateScale = 0.5
+    } } }"#;
+    let js = eval_js(js, entity_descriptor_from_js).unwrap();
+    assert_eq!(js, eval_lua(lua, entity_descriptor_from_lua).unwrap());
+    assert_eq!(js.canonical_name.as_deref(), Some("vent"));
+    assert!(js.light.is_none());
+    let emitter = js.emitter.expect("emitter present");
+    assert_eq!(emitter.particles, "steam");
+    assert!((emitter.rate_scale - 0.5).abs() <= f32::EPSILON);
+}
+
+#[test]
+fn an_emitter_refuses_what_it_cannot_throw_with_vm_parity() {
+    let steam_js = r#"particles: { kind: "particles", name: "steam", layers: [] }"#;
+    let steam_lua = r#"particles = { kind = "particles", name = "steam", layers = {} }"#;
+    let refused = |js: String, lua: String, expected: &str| {
+        let js = format!("({{ components: {{ emitter: {{ {js} }} }} }})");
+        let lua = format!("return {{ components = {{ emitter = {{ {lua} }} }} }}");
+        let js = eval_js(&js, entity_descriptor_from_js)
+            .unwrap_err()
+            .to_string();
+        let lua = eval_lua(&lua, entity_descriptor_from_lua)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(js, lua);
+        assert!(js.contains(expected), "{js}");
+    };
+    for key in LAYER_OWNED_EMITTER_KEYS {
+        refused(
+            format!("{steam_js}, {key}: 1"),
+            format!("{steam_lua}, {key} = 1"),
+            &format!(
+                "`components.emitter.{key}` has moved; author it on a layer of a `defineParticles` effect"
+            ),
+        );
+    }
+    let effect = "`components.emitter.particles` must be a `defineParticles` effect";
+    refused(
+        r#"particles: "steam""#.into(),
+        r#"particles = "steam""#.into(),
+        effect,
+    );
+    let range = "`components.emitter.rateScale` must be finite and at least 0";
+    refused(
+        format!("{steam_js}, rateScale: -1"),
+        format!("{steam_lua}, rateScale = -1"),
+        range,
+    );
 }
 
 #[test]
@@ -116,12 +144,7 @@ fn entity_descriptor_with_both_components_deserializes() {
         canonicalName: "torch",
         components: {
             light: { color: [1, 1, 1], intensity: 2.0, range: 6.0, is_dynamic: true },
-            emitter: {
-                rate: 4.0, burst: null, spread: 0.1, lifetime: 1.5,
-                velocity: [0, 1, 0], buoyancy: 0.3, drag: 0.4,
-                size_over_lifetime: [1.0], opacity_over_lifetime: [1.0, 0.0],
-                color: [1, 1, 1], sprite: "ember", spin_rate: 0.0
-            }
+            emitter: { particles: { kind: "particles", name: "embers", layers: [] } }
         }
     })"#;
     let d = eval_js(src, |ctx, v| entity_descriptor_from_js(ctx, v).unwrap());
@@ -405,44 +428,102 @@ fn projectile_weapon_rejects_multi_pellet_authoring_in_both_vms() {
     }
 }
 
-#[test]
-fn projectile_trail_spin_animation_has_quickjs_luau_parity() {
-    let js = r#"({ components: { weapon: {
-        damage: 12, range: 64, primary : { trigger : "press", recoveryMs : 180, steps : [{ kind: "shot" }] },
-         resolution: "projectile",
-        projectile: { speed: 24, radius: 0.1, lifetimeMs: 1500, visual: {
-          body: { kind: "sprite", sprite: "sprites/bolt.png" },
-          trail: { sprite: "sprites/trail.png", spinAnimation: {
-            duration: 0.75, rateCurve: [0, 2, -1]
-          } }
-        } }
-    } } })"#;
-    let lua = r#"return { components = { weapon = {
-        damage = 12, range = 64, primary = { trigger = "press", recoveryMs = 180, steps = { { kind = "shot" } } },
-         resolution = "projectile",
-        projectile = { speed = 24, radius = 0.1, lifetimeMs = 1500, visual = {
-          body = { kind = "sprite", sprite = "sprites/bolt.png" },
-          trail = { sprite = "sprites/trail.png", spinAnimation = {
-            duration = 0.75, rateCurve = { 0, 2, -1 }
-          } }
-        } }
-    } } }"#;
+/// A projectile weapon with one attack mode that brings its own projectile, in
+/// each VM's syntax.
+fn trailed_weapon(js_trails: [&str; 2], lua_trails: [&str; 2]) -> [String; 2] {
+    let js = |trail: &str| {
+        format!(
+            r#"projectile: {{ speed: 24, radius: 0.1, lifetimeMs: 1500, visual: {{
+              body: {{ kind: "sprite", sprite: "bolt" }}, trail: {trail}
+            }} }}"#
+        )
+    };
+    let lua = |trail: &str| {
+        format!(
+            r#"projectile = {{ speed = 24, radius = 0.1, lifetimeMs = 1500, visual = {{
+              body = {{ kind = "sprite", sprite = "bolt" }}, trail = {trail}
+            }} }}"#
+        )
+    };
+    [
+        format!(
+            r#"({{ components: {{ weapon: {{
+              damage: 12, range: 64, resolution: "projectile",
+              primary: {{ trigger: "press", recoveryMs: 180, steps: [{{ kind: "shot" }}] }},
+              {}, modes: [{{ kind: "attackMode", name: "lob", {} }}]
+            }} }} }})"#,
+            js(js_trails[0]),
+            js(js_trails[1]),
+        ),
+        format!(
+            r#"return {{ components = {{ weapon = {{
+              damage = 12, range = 64, resolution = "projectile",
+              primary = {{ trigger = "press", recoveryMs = 180, steps = {{ {{ kind = "shot" }} }} }},
+              {}, modes = {{ {{ kind = "attackMode", name = "lob", {} }} }}
+            }} }} }}"#,
+            lua(lua_trails[0]),
+            lua(lua_trails[1]),
+        ),
+    ]
+}
 
-    let js = eval_js(js, entity_descriptor_from_js).unwrap();
-    let lua = eval_lua(lua, entity_descriptor_from_lua).unwrap();
-    assert_eq!(js, lua);
-    let animation = js
-        .weapon
-        .unwrap()
-        .projectile
-        .unwrap()
-        .visual
-        .trail
-        .unwrap()
-        .spin_animation
-        .unwrap();
-    assert!((animation.duration - 0.75).abs() <= f32::EPSILON);
-    assert_eq!(animation.rate_curve, [0.0, 2.0, -1.0]);
+#[test]
+fn projectile_trail_is_an_effect_on_the_weapon_and_on_its_modes_in_both_vms() {
+    let [js, lua] = trailed_weapon(
+        [
+            r#"{ kind: "particles", name: "smoke", layers: [] }"#,
+            r#"{ kind: "particles", name: "sparks", layers: [] }"#,
+        ],
+        [
+            r#"{ kind = "particles", name = "smoke", layers = {} }"#,
+            r#"{ kind = "particles", name = "sparks", layers = {} }"#,
+        ],
+    );
+    let js = eval_js(&js, entity_descriptor_from_js).unwrap();
+    assert_eq!(js, eval_lua(&lua, entity_descriptor_from_lua).unwrap());
+    let weapon = js.weapon.unwrap();
+    let trail = |projectile: Option<&ProjectileDescriptor>| {
+        projectile.expect("a projectile").visual.trail.clone()
+    };
+    assert_eq!(trail(weapon.projectile.as_ref()).as_deref(), Some("smoke"));
+    assert_eq!(
+        trail(weapon.modes[0].projectile.as_ref()).as_deref(),
+        Some("sparks")
+    );
+}
+
+#[test]
+fn a_trail_that_describes_its_own_look_is_refused_with_vm_parity() {
+    let effect = [
+        r#"{ kind: "particles", name: "smoke", layers: [] }"#,
+        r#"{ kind = "particles", name = "smoke", layers = {} }"#,
+    ];
+    let look = [
+        r#"{ sprite: "smoke_puff", rate: 30 }"#,
+        r#"{ sprite = "smoke_puff", rate = 30 }"#,
+    ];
+    for (on_the_weapon, path) in [
+        (true, "components.weapon.projectile.visual.trail"),
+        (false, "components.weapon.modes[0].projectile.visual.trail"),
+    ] {
+        let trails = |vm: usize| {
+            if on_the_weapon {
+                [look[vm], effect[vm]]
+            } else {
+                [effect[vm], look[vm]]
+            }
+        };
+        let [js, lua] = trailed_weapon(trails(0), trails(1));
+        let js = eval_js(&js, entity_descriptor_from_js)
+            .unwrap_err()
+            .to_string();
+        let lua = eval_lua(&lua, entity_descriptor_from_lua)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(js, lua);
+        let expected = format!("`{path}` must be a `defineParticles` effect");
+        assert!(js.contains(&expected), "{js}");
+    }
 }
 
 #[test]
@@ -473,38 +554,6 @@ fn projectile_trail_function_is_rejected_with_vm_parity() {
     assert_eq!(js_error, lua_error);
     assert!(
         js_error.contains("components.weapon.projectile.visual.trail"),
-        "{js_error}"
-    );
-}
-
-#[test]
-fn projectile_trail_spin_animation_function_is_rejected_with_vm_parity() {
-    let js = r#"({ components: { weapon: {
-        damage: 12, range: 64, primary : { trigger : "press", recoveryMs : 180, steps : [{ kind: "shot" }] },
-         resolution: "projectile",
-        projectile: { speed: 24, radius: 0.1, lifetimeMs: 1500, visual: {
-          body: { kind: "sprite", sprite: "sprites/bolt.png" },
-          trail: { sprite: "sprites/trail.png", spinAnimation: function () {} }
-        } }
-    } } })"#;
-    let lua = r#"return { components = { weapon = {
-        damage = 12, range = 64, primary = { trigger = "press", recoveryMs = 180, steps = { { kind = "shot" } } },
-         resolution = "projectile",
-        projectile = { speed = 24, radius = 0.1, lifetimeMs = 1500, visual = {
-          body = { kind = "sprite", sprite = "sprites/bolt.png" },
-          trail = { sprite = "sprites/trail.png", spinAnimation = function() end }
-        } }
-    } } }"#;
-
-    let js_error = eval_js(js, entity_descriptor_from_js)
-        .unwrap_err()
-        .to_string();
-    let lua_error = eval_lua(lua, entity_descriptor_from_lua)
-        .unwrap_err()
-        .to_string();
-    assert_eq!(js_error, lua_error);
-    assert!(
-        js_error.contains("components.weapon.projectile.visual.trail.spinAnimation"),
         "{js_error}"
     );
 }
@@ -1013,31 +1062,6 @@ fn js_top_level_weapon_key_is_not_a_component_alias() {
     })"#;
     let d = eval_js(src, |ctx, v| entity_descriptor_from_js(ctx, v).unwrap());
     assert!(d.weapon.is_none());
-}
-
-#[test]
-fn entity_descriptor_with_emitter_only_deserializes_lua() {
-    let src = r#"return {
-        canonicalName = "smoke_pillar",
-        components = {
-            emitter = {
-                rate = 12.0,
-                spread = 0.3,
-                lifetime = 4.0,
-                velocity = { 0, 1, 0 },
-                buoyancy = 0.5,
-                drag = 0.5,
-                size_over_lifetime = { 0.5, 1.0 },
-                opacity_over_lifetime = { 0.0, 1.0, 0.0 },
-                color = { 0.7, 0.7, 0.7 },
-                sprite = "smoke",
-                spin_rate = 0.0,
-            }
-        }
-    }"#;
-    let d = eval_lua(src, |v| entity_descriptor_from_lua(v).unwrap());
-    assert_eq!(d.canonical_name.as_deref(), Some("smoke_pillar"));
-    assert!(d.emitter.is_some());
 }
 
 #[test]

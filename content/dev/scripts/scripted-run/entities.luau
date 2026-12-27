@@ -151,27 +151,25 @@ local guard = Postretro.defineEntity({
   },
 })
 
--- Forty still particles at once, gone after twelve ticks; its spin tween ends
--- before the run does.
+-- Both look alike on every machine: no pixel grid, no turning.
+local green = Postretro.defineParticles("scripted_run_green", { {
+  blend = "additive", sprite = "scripted_run_green", pixelLook = false,
+  rate = 30, lifetimeMs = 1000,
+  spreadDegrees = 17, speed = 1, gravityScale = -0.2, drag = 0.8,
+  size = 0.3, sizeOverLifetime = { 1, 5 }, opacityOverLifetime = { 0, 0.8, 0.6, 0 },
+} })
+-- Forty slow particles at once, gone after twelve ticks.
+local blue = Postretro.defineParticles("scripted_run_blue", { {
+  blend = "additive", sprite = "scripted_run_blue", pixelLook = false,
+  burst = 40, lifetimeMs = 200,
+  spreadDegrees = 172, speed = 0.5,
+  size = 0.3,
+} })
+M.particles = { green, blue }
+
 local burst = Postretro.defineEntity({
   canonicalName = "burst",
-  components = {
-    emitter = {
-      rate = 0,
-      burst = 40,
-      spread = 3.0,
-      lifetime = 0.2,
-      velocity = { 0, 0.5, 0 },
-      buoyancy = 0,
-      drag = 0,
-      size_over_lifetime = { 0.3 },
-      opacity_over_lifetime = { 1 },
-      color = { 1, 1, 1 },
-      sprite = "scripted_run_blue",
-      spin_rate = 0,
-      spin_animation = { duration = 0.3, rate_curve = { 0, 6, 2 } },
-    },
-  },
+  components = { emitter = { particles = blue } },
 })
 
 -- A full ghost is opaque and shows its member's own colour at 0.8, under the

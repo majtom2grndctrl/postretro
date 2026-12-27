@@ -173,7 +173,6 @@ use map_format::MapFormat;
 pub(crate) use postretro_level_format::content_root::content_root_for_map;
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_level_format::light_membership::LightMembershipManifest;
-use postretro_level_format::sprite_collection::{is_loose_sprite, sprite_name_fault};
 use texture_mips::StageTextureBytes;
 
 static DATA_SCRIPT_TEMP_DIR_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -362,39 +361,10 @@ fn bake_model_textures(
     units
 }
 
-/// Return the sprites referenced by map-visible billboard emitters.
-///
-/// This mirrors the runtime's map-KVP conversion: `sprite` is last-value-wins,
-/// and an absent or empty value keeps the emitter's documented `smoke` default.
-/// The returned order follows map entity order so bake diagnostics are stable.
-fn billboard_sprites(entities: &[map_data::MapEntityRecord]) -> Vec<&str> {
-    let mut seen = HashSet::new();
-    let mut sprites = Vec::new();
-
-    for entity in entities {
-        if entity.classname != "billboard_emitter" {
-            continue;
-        }
-        let sprite = entity
-            .key_values
-            .iter()
-            .rev()
-            .find_map(|(key, value)| (key == "sprite").then_some(value.as_str()))
-            .filter(|sprite| !sprite.is_empty())
-            .unwrap_or("smoke");
-        if seen.insert(sprite) {
-            sprites.push(sprite);
-        }
-    }
-
-    sprites
-}
-
-/// Bake every sprite collection the mod and the engine hold, and warn of each
-/// one a map emitter names that neither does. A missing or failed bake never
-/// fails the build.
+/// Bake every sprite collection the mod and the engine hold: a map names only
+/// effects, which its mod's scripts declare. A missing or failed bake never fails
+/// the build.
 fn bake_sprite_textures(
-    entities: &[map_data::MapEntityRecord],
     mod_textures: &Path,
     core_root: Option<&Path>,
     prm_cache_root: &Path,
@@ -408,22 +378,9 @@ fn bake_sprite_textures(
             engine_textures.display()
         );
     }
-    let units = texture_mips::bake_sprite_roots(
-        mod_textures,
-        &engine_textures,
-        prm_cache_root,
-        byte_summary,
-    );
-    for sprite in billboard_sprites(entities) {
-        if is_loose_sprite(sprite) {
-            continue;
-        }
-        if let Some(fault) = sprite_name_fault(&[mod_textures, engine_textures.as_path()], sprite) {
-            log::warn!("[prl-build] a billboard_emitter's sprite \"{sprite}\" {fault}");
-        }
-    }
-    units
+    texture_mips::bake_sprite_roots(mod_textures, &engine_textures, prm_cache_root, byte_summary)
 }
+
 /// Whether the SDF occluder atlas must bake — true iff any light carries the
 /// `sdf` shadow type.
 ///
@@ -1490,31 +1447,7 @@ mod tests {
     }
 
     #[test]
-    fn billboard_sprites_use_last_value_default_and_map_order_deduplication() {
-        let entities = vec![
-            map_entity("prop_mesh", &[("sprite", "ignored")]),
-            map_entity("billboard_emitter", &[]),
-            map_entity("billboard_emitter", &[("sprite", "sparks")]),
-            map_entity("billboard_emitter", &[("sprite", "smoke")]),
-            map_entity(
-                "billboard_emitter",
-                &[("sprite", "ignored"), ("sprite", "flame")],
-            ),
-            map_entity("billboard_emitter", &[("sprite", "")]),
-            map_entity(
-                "billboard_emitter",
-                &[("sprite", "flame"), ("sprite", "sparks")],
-            ),
-        ];
-
-        assert_eq!(
-            billboard_sprites(&entities),
-            vec!["smoke", "sparks", "flame"]
-        );
-    }
-
-    #[test]
-    fn a_map_sprite_no_folder_holds_warns_with_the_nearest_and_the_rest_still_bake() {
+    fn the_mods_and_the_engines_sprites_bake_whatever_the_map_places() {
         use log::Level;
         use postretro_test_log_capture::LogCapture;
 
@@ -1528,15 +1461,9 @@ mod tests {
         };
         frame("textures/smoke/smoke_00.png");
         frame("core/textures/impact/chip/chip_00.png");
-        let entities = vec![
-            map_entity("billboard_emitter", &[("sprite", "smok")]),
-            map_entity("billboard_emitter", &[("sprite", "Impact/Chip")]),
-            map_entity("billboard_emitter", &[("sprite", "loose/still.png")]),
-        ];
         let capture = LogCapture::start();
 
         let units = bake_sprite_textures(
-            &entities,
             &root.join("textures"),
             Some(&root.join("core")),
             &root.join("materials"),
@@ -1545,10 +1472,6 @@ mod tests {
 
         // One image, so the second collection is served the first's sidecar.
         assert_eq!((units.served, units.baked), (1, 1));
-        capture.assert_logged_once(Level::Warn, "\"smok\" names no sprite folder");
-        capture.assert_logged_once(Level::Warn, "the nearest is \"smoke\"");
-        capture.assert_not_logged(Level::Warn, "Chip");
-        capture.assert_not_logged(Level::Warn, "loose/still.png");
         capture.assert_not_logged(Level::Warn, "--core-root");
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -1560,7 +1483,6 @@ mod tests {
 
         let capture = LogCapture::start();
         bake_sprite_textures(
-            &[],
             Path::new("no/such/textures"),
             Some(Path::new("no/such/core")),
             Path::new("no/such/materials"),
@@ -1568,6 +1490,7 @@ mod tests {
         );
         capture.assert_logged_once(Level::Warn, "pass the engine's core folder as --core-root");
     }
+
     #[test]
     fn model_texture_bake_deduplicates_paths_and_continues_after_errors() {
         let entities = vec![

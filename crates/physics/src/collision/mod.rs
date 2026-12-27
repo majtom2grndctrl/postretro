@@ -48,6 +48,7 @@ pub mod moving;
 mod overlap;
 pub mod particle_queries;
 pub mod shot_queries;
+pub mod struck_mover;
 mod surfaces;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_drawn;

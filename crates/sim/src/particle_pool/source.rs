@@ -11,6 +11,9 @@ pub struct EffectSource {
     /// The way out: a surface's normal, the top of an emitter's entity, the
     /// back of a projectile in flight. Zero means up.
     pub normal: Vec3,
+    /// Whether `normal` is that of a surface struck at `point`, which nothing
+    /// starts behind. An emitter struck none.
+    pub struck: bool,
     /// The shot's direction, where one was fired.
     pub shot: Option<Vec3>,
     /// Turns an authored direction and a box: an emitter's entity's rotation,
@@ -41,10 +44,9 @@ impl EffectSource {
         }
     }
 
-    /// Where one particle starts, `draws` filling the area evenly.
-    ///
-    /// The one place a start is chosen: keeping it before a struck surface and
-    /// short of a wall belongs here.
+    /// Where one particle starts, `draws` filling the area evenly, or the part
+    /// of it before a struck surface. A wall the area reaches past is for the
+    /// path to meet, whose first cast runs from the point to here.
     pub(super) fn start(&self, area: Option<SpawnArea>, draws: [f32; 3]) -> Vec3 {
         let offset = match area {
             None => Vec3::ZERO,
@@ -60,6 +62,13 @@ impl EffectSource {
                 self.axes * ((Vec3::from(draws) - 0.5) * Vec3::from(sides))
             }
         };
+        // Turned about the point, not mirrored in the surface: a sphere and a
+        // box are their own images so, whichever way the surface leans, and the
+        // half behind lands evenly on the half before. A mirrored corner could
+        // leave the box, and a second draw would shift the ones after it.
+        if self.struck && offset.dot(self.normal.normalize_or(Vec3::Y)) < 0.0 {
+            return self.point - offset;
+        }
         self.point + offset
     }
 }
@@ -94,6 +103,7 @@ impl SourceMotion {
         EffectSource {
             point: from.point.lerp(to.point, share),
             normal: from.normal.lerp(to.normal, share).normalize_or(to.normal),
+            struck: to.struck,
             shot: to.shot,
             axes: from.axes.slerp(to.axes, share),
             velocity: from.velocity.lerp(to.velocity, share),
@@ -111,6 +121,7 @@ mod tests {
         EffectSource {
             point: Vec3::new(5.0, 6.0, 7.0),
             normal: Vec3::Y * 2.0,
+            struck: false,
             shot: Some(Vec3::new(1.0, -1.0, 0.0).normalize()),
             axes: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
             velocity: Vec3::ZERO,
@@ -186,5 +197,46 @@ mod tests {
             (reach - Vec3::new(0.5, 1.0, 2.0)).length() < 0.01,
             "{reach}"
         );
+    }
+
+    #[test]
+    fn an_area_on_a_struck_surface_fills_the_half_before_it_twice_as_densely() {
+        const STARTS: usize = 64_000;
+        let free = EffectSource {
+            // Square to no side of the box.
+            normal: Vec3::new(1.0, 2.0, 0.5),
+            ..source()
+        };
+        let struck = EffectSource {
+            struck: true,
+            ..free
+        };
+        for area in [SpawnArea::Sphere(2.0), SpawnArea::Box([4.0, 2.0, 1.0])] {
+            // Counts by octant and by nearer or farther from the point.
+            let counts = |source: &EffectSource| {
+                let mut draws = Draws::new(9);
+                let mut counts = [0_usize; 16];
+                for _ in 0..STARTS {
+                    let unit = [draws.unit(), draws.unit(), draws.unit()];
+                    let offset = source.start(Some(area), unit) - source.point;
+                    if offset.dot(source.normal) < 0.0 {
+                        assert!(!source.struck, "{offset} starts behind the surface");
+                        continue;
+                    }
+                    let octant = (0..3).fold(0, |octant, axis| {
+                        octant * 2 + usize::from(offset[axis] > 0.0)
+                    });
+                    counts[octant * 2 + usize::from(offset.length() > 1.0)] += 1;
+                }
+                counts
+            };
+            let (free, struck) = (counts(&free), counts(&struck));
+            for (part, (free, struck)) in free.into_iter().zip(struck).enumerate() {
+                let (expected, found) = (free as f32 * 2.0, struck as f32);
+                // Five standard deviations of the difference.
+                let slack = 5.0 * (expected * 3.0).sqrt() + 5.0;
+                assert!((found - expected).abs() < slack, "part {part}: {found}");
+            }
+        }
     }
 }

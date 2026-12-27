@@ -71,7 +71,7 @@ export type ProgressReactionDescriptor = {
 --- carrying it (fog, emitter and animation primitives have no typed builder).
 --- True system reactions carry neither and enqueue typed engine commands such
 --- as `playSound`, `rumble`, `flashScreen`, and the UI-stack reactions. `args`
---- carries the primitive's typed payload (e.g. `{ rate = 0 }` for
+--- carries the primitive's typed payload (e.g. `{ scale = 0 }` for
 --- `setEmitterRate`).
 export type PrimitiveReactionDescriptor = {
   primitive: string,
@@ -184,17 +184,9 @@ export type PlayerEventDescriptor = {
   levels: {string}?,
 }
 
---- Tween shape used by the billboard-emitter reaction primitive
---- `setSpinRate`. Mirrors the Rust `SpinAnimation` storage struct.
-export type SpinAnimation = {
-  duration: number,
-  rate_curve: {number},
-}
-
 --- One step in a `sequence` reaction body. Sequence steps target a single
---- `EntityId`; tag-targeted primitives (`setEmitterRate`, billboard-emitter
---- `setSpinRate`) belong on the `reactions:` -> `Primitive` path, not on
---- `sequence`.
+--- `EntityId`; tag-targeted primitives (`setEmitterRate`) belong on the
+--- `reactions:` -> `Primitive` path, not on `sequence`.
 export type SetLightAnimationStep = {
   id: number,
   primitive: "setLightAnimation",
@@ -454,7 +446,7 @@ export type TriggerEventParams = {
   occupancy: RuntimeRead,
 }
 --- Opaque anchor for where the current named gameplay event happened. Legal
---- only as `playSound`'s `at`.
+--- only as the `at` of `playSound` and `spawnParticles`.
 export type EmitterTarget = { __emitterTarget: true }
 --- Dispatch values published by a named gameplay event: weapon, reload,
 --- impact, enemy, movement and mover events.

@@ -786,11 +786,7 @@
 {
 "classname" "billboard_emitter"
 "origin" "96 784 24"
-"sprite" "scripted_run_green"
-"rate" "30"
-"lifetime" "1.0"
-"spread" "0.3"
-"initial_velocity_y" "1.0"
+"particles" "scripted_run_green"
 }
 // entity 11
 {

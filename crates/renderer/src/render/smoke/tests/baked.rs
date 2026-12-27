@@ -151,8 +151,10 @@ fn companion_sidecar_uses_the_shared_sprite_key_and_baked_plan_values() {
     assert!(slots[1].is_ok(), "specular slot must parse");
     assert!(slots[2].is_ok(), "normal slot must parse");
     assert_eq!(plan.array_layer_count, 2);
-    assert_eq!(plan.mip_level_count, 3);
-    assert_eq!(plan.lod_max_clamp, 2.0);
+    assert_eq!(
+        plan.mip_level_count, 1,
+        "a 4-texel frame has no mip to draw"
+    );
 
     fs::remove_dir_all(&texture_root).expect("fixture root must be removed");
 }

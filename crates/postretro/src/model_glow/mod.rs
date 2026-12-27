@@ -378,19 +378,13 @@ impl ModelGlow {
     /// not.
     fn warm_fired_weapons(&mut self, frame: &GlowFrame<'_>) {
         let Self { weapons, heats, .. } = self;
-        frame.shots.each(
-            frame.registry,
-            frame.content,
-            &weapons.hand_firers,
-            frame.replication,
-            |holder, name| {
-                if let Some((weapon, glow)) = weapons.get(name)
-                    && let UnchargedGlow::ByVisualHeat { visual_heat, .. } = &glow.uncharged
-                {
-                    heats.fire((holder, weapon), *visual_heat, frame.anim_time);
-                }
-            },
-        );
+        frame.shots.each(|holder, name| {
+            if let Some((weapon, glow)) = weapons.get(name)
+                && let UnchargedGlow::ByVisualHeat { visual_heat, .. } = &glow.uncharged
+            {
+                heats.fire((holder, weapon), *visual_heat, frame.anim_time);
+            }
+        });
     }
 
     /// Follow the overheat latch of every weapon a pawn or NPC carries, so one

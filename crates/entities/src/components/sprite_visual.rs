@@ -25,7 +25,8 @@ mod tests {
     #[test]
     fn sprite_visual_serde_round_trip() {
         let value = SpriteVisual {
-            collection: "smoke|sprite-collection-v1|lifetime=none|frame_duration_ms=none|emissive=bits:00000000|spec_intensity=none|spec_exponent=none".into(),
+            collection: "smoke|sprite-collection-v1|frame_duration_ms=none|emissive=bits:00000000"
+                .into(),
             size: 1.25,
             opacity: 0.5,
             rotation: 0.75,

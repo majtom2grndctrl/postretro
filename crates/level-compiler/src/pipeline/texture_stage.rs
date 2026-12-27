@@ -147,7 +147,6 @@ pub(super) fn bake_remaining_textures(
         &mut materials.texture_bytes,
     );
     units += bake_sprite_textures(
-        map_entities,
         texture_root,
         args.core_root.as_deref(),
         prm_root,

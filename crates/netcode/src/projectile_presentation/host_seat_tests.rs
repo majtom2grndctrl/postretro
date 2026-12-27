@@ -11,9 +11,7 @@ use postretro_combat_model::{AuthorizedShot, ShotId};
 use postretro_entities::components::light::LightComponent;
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_entities::{ComponentKind, EntityId, EntityRegistry, Transform};
-use postretro_foundation::{
-    ProjectileImpactLight, ProjectileLight, ProjectileTrailVisual, SplashDescriptor,
-};
+use postretro_foundation::{ProjectileImpactLight, ProjectileLight, SplashDescriptor};
 use postretro_net::replication::ServerReplication;
 use postretro_net::wire::{
     AckMessage, EntityRecord, HitDeclaration, HitRecord, NetworkId, WeaponCue, WeaponCueAnchor,
@@ -232,21 +230,7 @@ impl HostSeatRig {
     fn straight() -> Self {
         let shot_id = ShotId::from_parts(4, 42, postretro_foundation::ActivationLane::Primary, 0);
         let mut projectile = descriptor();
-        projectile.visual.trail = Some(ProjectileTrailVisual {
-            sprite: "sprites/projectiles/trail.png".to_string(),
-            rate: 20.0,
-            lifetime: 0.3,
-            burst: None,
-            spread: 0.0,
-            velocity: [0.0; 3],
-            buoyancy: 0.0,
-            drag: 0.0,
-            size_over_lifetime: vec![0.2, 0.0],
-            opacity_over_lifetime: vec![1.0, 0.0],
-            color: [1.0; 3],
-            spin_rate: 0.0,
-            spin_animation: None,
-        });
+        projectile.visual.trail = Some("bolt_trail".to_string());
         projectile.visual.light = Some(ProjectileLight {
             color: [0.2, 0.7, 1.0],
             intensity: 2.5,
@@ -453,6 +437,9 @@ impl HostSeatRig {
             tick: crate::observer_cue_tick(released.deciding_tick),
             projectile: self.presentations.presentation_for_shot(released.shot_id),
             damaged_pawns: Vec::new(),
+            weapon: None,
+            damage_type: None,
+            origin: None,
         }
     }
 }
@@ -727,6 +714,8 @@ fn impact_emission(shot_id: ShotId, contact: Vec3) -> WeaponEmission {
         address: "impact",
         emitter: Emitter::Contacts(vec![ImpactContact::new(contact, Vec3::Z, None)]),
         weapon: None,
+        damage_type: None,
+        origin: None,
     }
 }
 
@@ -754,8 +743,11 @@ fn host_holds_a_client_shot_impact_until_its_flight_reaches_the_contact() {
 
     for tick in 0..=presentation.arrival_ticks + 1 {
         rig.tick();
-        rig.presentations
-            .present_impacts_on_arrival(&mut rig.registry, &mut impacts);
+        rig.presentations.present_impacts_on_arrival(
+            &mut rig.registry,
+            &CombinedCollisionWorld::static_only(&CollisionWorld::new(), MovingBody::Nobody),
+            &mut impacts,
+        );
         rig.registry
             .drain_impact_particle_requests_into(&mut bursts);
         let flashes = rig.host_flashes();

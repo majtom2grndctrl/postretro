@@ -531,6 +531,29 @@ Reflections capture each volume's unscripted look: its faces at `emissive_max` i
 
 ---
 
+## Particle Emitters
+
+A `billboard_emitter` throws a particle effect your mod's scripts declare with
+`defineParticles`: smoke from a vent, sparks from a broken cable, embers over a fire.
+The effect holds the look, the rate and the motion. The map says which effect, where,
+which way up and how much.
+
+| Key | Type | Default | What it does |
+|-----|------|---------|--------------|
+| `particles` | string | `""` | The effect's name, as `defineParticles` gives it. Empty draws nothing. |
+| `rate_scale` | float | `1` | Multiplies the effect's rates. `0` is stopped until a script starts it. |
+| `angles` | angles | `0 0 0` | Turns the emitter. Particles leave by the entity's top, so roll it 90 to blow sideways. |
+| `_tags` | string | `""` | Space-delimited tags, for a reaction's `setEmitterRate`. |
+
+At level load the log warns of an emitter that names no effect, or one no script
+declares, with its place in the map. It also names each key left from before effects,
+such as `rate` or `sprite`, and none of them does anything.
+
+The effect's name is not checked when the map compiles, and changing an effect needs
+no rebuild. [Particle effects](particles.md) shows how to write one.
+
+---
+
 ## Environment Volumes: Fluids, Gravity and Push
 
 Three non-solid brush entities change what a region does to the player:

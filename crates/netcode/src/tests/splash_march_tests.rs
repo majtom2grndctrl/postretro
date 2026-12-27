@@ -502,7 +502,7 @@ fn declared_enemy_pressed_to_a_shared_wall_is_the_impact_target_and_the_wall_shi
 }
 
 #[test]
-fn declared_enemy_killed_before_release_still_detonates_at_its_point_with_no_target() {
+fn declared_enemy_killed_before_release_still_detonates_at_its_point_and_is_named() {
     let mut rig = Rig::new(wall_at_x(8.0), 0.0);
     let enemy = rig.target(Vec3::new(4.0, 0.0, 0.0));
     let record = rig.enemy_record(enemy, Vec3::new(3.9, 0.0, 0.0));
@@ -521,7 +521,8 @@ fn declared_enemy_killed_before_release_still_detonates_at_its_point_with_no_tar
     assert_near(point(&result), Vec3::new(3.9, 0.0, 0.0));
     assert_eq!(
         result.contacts[0].hit,
-        postretro_entities::ContactHit::World
+        postretro_entities::ContactHit::Entity(enemy),
+        "every peer throws off the body the client struck"
     );
     assert_eq!(
         result.contacts[0].normal,

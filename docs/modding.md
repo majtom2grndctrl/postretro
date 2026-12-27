@@ -218,6 +218,8 @@ If you want to type-check your scripts, run `tsc --noEmit` yourself;
 - `docs/scripting-reference.md` — the scripting API surface.
 - `docs/skies.md` — painting a sky, putting it in a level and changing it from
   scripts.
+- `docs/particles.md` — particle effects: layers field by field, what hits on each
+  surface and body throw, a weapon's own, and the budgets.
 - `docs/teleporters.md` — classic and seamless teleporters: map keys, room
   copies, and turning them on and off from scripts.
 - `docs/level-seams.md` — level seams: joining two maps so players walk from

@@ -49,18 +49,17 @@ GRAVITY_TEX = _C + "concrete_stone_030"
 # Share of the volume budget spent on doorway-spanning volumes.
 DOORWAY_SHARE = 20      # one in every N volumes, capped by the doorway count
 
-# Particle emitters. `rate * lifetime` is an emitter's steady-state live count;
-# the runtime caps one emitter at MAX_SPRITES_PER_EMITTER live particles
+# Particle emitters. They throw two effects of the dev mod, declared in
+# content/dev/scripts/particles.ts: rising ones sit on the floor, sinking ones
+# near the ceiling, and drag bounds their speed so a particle crosses a few
+# volume faces within its lifetime. EMITTER_LIVE_PARTICLES is the `rate *
+# lifetimeMs / 1000` of both, one emitter's steady-state live count at
+# `rate_scale` 1; the runtime caps an emitter at MAX_SPRITES_PER_EMITTER
 # (`MAX_SPRITES` in crates/render-cpu/src/fx/smoke.rs).
 MAX_SPRITES_PER_EMITTER = 4096
-EMITTER_SPRITE = "smoke_puff"
-# Engine-axis buoyancy: vertical accel = gravity * -buoyancy. Rising emitters
-# sit on the floor, falling ones near the ceiling; the drag bounds terminal
-# speed so a particle crosses a few volume faces within its lifetime.
-EMITTER_RISE_BUOYANCY = 0.15
-EMITTER_FALL_BUOYANCY = -0.15
-EMITTER_DRAG = 0.8
-EMITTER_SPREAD = 0.6
+EMITTER_RISING_EFFECT = "stress_smoke_rising"
+EMITTER_SINKING_EFFECT = "stress_smoke_sinking"
+EMITTER_LIVE_PARTICLES = 250
 EMITTER_CENTRE_JITTER = 128
 
 
@@ -467,21 +466,23 @@ def omit_default_priorities(volumes):
 
 # --- Particle emitters -------------------------------------------------------
 
-def emitter_entities(count, seed, rooms, rate, lifetime, salt=0):
+def emitter_entities(count, seed, rooms, rate_scale=1.0, salt=0):
     """`count` billboard emitters near room centres, alternating rising (on the
     floor) and falling (near the ceiling) so particles cross floating blocks,
-    pools and room boundaries both ways. Steady state holds `rate * lifetime`
-    live particles per emitter. Placement depends only on the rooms and its
-    own RNG stream (`salt` separates independent calls), never on volumes.
+    pools and room boundaries both ways. Steady state holds
+    `EMITTER_LIVE_PARTICLES * rate_scale` live particles per emitter.
+    Placement depends only on the rooms and its own RNG stream (`salt`
+    separates independent calls), never on volumes.
 
     Returns `(entities, anchors)`; `anchors` holds `(room_index, anchor)` with
     an `emit_rise` / `emit_fall` anchor a zone can surround with volumes.
     """
     if count <= 0 or not rooms:
         return [], []
-    if rate * lifetime > MAX_SPRITES_PER_EMITTER:
+    live = EMITTER_LIVE_PARTICLES * rate_scale
+    if live > MAX_SPRITES_PER_EMITTER:
         raise ValueError(
-            f"rate {rate} x lifetime {lifetime} exceeds the "
+            f"rate scale {rate_scale} holds {live:g} particles, over the "
             f"{MAX_SPRITES_PER_EMITTER}-particle per-emitter cap")
     rng = random.Random(seed ^ EMITTER_STREAM ^ salt)
     order = list(range(len(rooms)))
@@ -498,12 +499,8 @@ def emitter_entities(count, seed, rooms, rate, lifetime, salt=0):
         entities.append([
             "{", '"classname" "billboard_emitter"',
             f'"origin" "{px} {py} {pz}"',
-            f'"sprite" "{EMITTER_SPRITE}"',
-            f'"rate" "{_num(rate)}"', f'"lifetime" "{_num(lifetime)}"',
-            f'"spread" "{EMITTER_SPREAD}"',
-            f'"buoyancy" "{EMITTER_RISE_BUOYANCY if rising else EMITTER_FALL_BUOYANCY}"',
-            f'"drag" "{EMITTER_DRAG}"',
-            f'"initial_velocity_y" "{0.8 if rising else 0.0}"',
+            f'"particles" "{EMITTER_RISING_EFFECT if rising else EMITTER_SINKING_EFFECT}"',
+            *([] if rate_scale == 1 else [f'"rate_scale" "{_num(rate_scale)}"']),
             "}",
         ])
         anchors.append((room_index, ("emit_rise" if rising else "emit_fall", px, py, pz)))

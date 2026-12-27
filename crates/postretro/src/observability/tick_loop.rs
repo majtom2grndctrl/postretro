@@ -349,6 +349,12 @@ impl<'a> TickLoop<'a> {
         &self.ai_runtime
     }
 
+    /// Where the last tick left each mover, or the install before any.
+    #[cfg(feature = "capture")]
+    pub(super) fn mover_tick_states(&self) -> &MoverTickStateTable {
+        &*self.mover_tick_states
+    }
+
     /// `tick` as the frame that draws it reads it, once [`Self::run_tick`] has
     /// answered `events`.
     #[cfg(feature = "capture")]

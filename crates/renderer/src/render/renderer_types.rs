@@ -343,6 +343,11 @@ pub struct Renderer {
     /// default.
     pub(super) specular_style: postretro_render_cpu::frame_uniforms::SpecularStyle,
 
+    /// The mod's sprite pixels to a metre (`render.particles`). Boot state, like
+    /// the specular style, so a full-renderer rebuild keeps it: each frame
+    /// uploads it to the sprite pass where it changed.
+    pub(super) sprite_pixels_per_meter: f32,
+
     /// The player's fluid reflection tier. Boot state, like Surface Depth, so
     /// a change before full init or with no level holds until the next full
     /// init and fluid install consult it, and a full-renderer rebuild after

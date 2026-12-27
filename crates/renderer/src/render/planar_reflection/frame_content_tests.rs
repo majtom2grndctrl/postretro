@@ -4,13 +4,14 @@
 
 use super::frame_test_fixtures::*;
 use super::frame_tests::{MOVER, mover_geometry};
-use crate::render::Renderer;
 use crate::render::fluid_reflection_frame_test_fixtures::{
     self as fixture, View, capture_checked, pixels, rgb,
 };
 use crate::render::fluid_surface_frame_test::look_draw;
 use crate::render::ghost_depth_frame_test::install_skinned_model;
+use crate::render::{Renderer, SpriteCollectionDraw};
 use glam::{Mat4, UVec2, Vec3};
+use postretro_foundation::ParticleBlend;
 use postretro_level_format::geometry::Vertex;
 use postretro_model::sample_params::MeshSampleParams;
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
@@ -115,11 +116,19 @@ fn sprite(position: Vec3, size: f32) -> Vec<u8> {
     sprite.pack().to_vec()
 }
 
+fn additive<'a>(collection: &'a str, instances: &'a [u8]) -> SpriteCollectionDraw<'a> {
+    SpriteCollectionDraw {
+        collection,
+        blend: ParticleBlend::Additive,
+        instances,
+    }
+}
+
 /// The billboard scene: the base pool under a tall black wall, at very high
 /// with the planar layer at full scale, seen from 4 m up looking 45° down,
 /// the base pool's plane selected. The wall is tall enough that every
 /// reflected sprite lands on it in the mirror.
-fn billboard_renderer() -> Option<(Renderer, View)> {
+pub(super) fn billboard_renderer() -> Option<(Renderer, View)> {
     let mut renderer = fixture::ssr_renderer()?;
     register_sprites(&mut renderer);
     renderer.set_fluid_reflection_style(FluidReflectionStyle::Smooth);
@@ -207,12 +216,12 @@ fn planar_gpu_billboards_and_particles_face_the_mirror() {
         "the billboard's lowest corner is over the top: {top}"
     );
 
-    renderer.set_planar_particle_draws(std::iter::empty());
+    renderer.set_planar_particle_draws([]);
     let base = capture_checked(&mut renderer, view);
     let (particle_bytes, billboard_bytes) = (sprite(particle, 1.0), sprite(billboard, 0.8));
     renderer.set_planar_particle_draws([
-        (PARTICLE, particle_bytes.as_slice()),
-        (BILLBOARD, billboard_bytes.as_slice()),
+        additive(PARTICLE, &particle_bytes),
+        additive(BILLBOARD, &billboard_bytes),
     ]);
     let records = renderer.planar_reflection_records();
     let frame = capture_checked(&mut renderer, view);
@@ -563,15 +572,15 @@ fn billboard_frames_are_byte_identical_under_each_specular_style() {
     let Some((mut renderer, view)) = billboard_renderer() else {
         return;
     };
-    renderer.set_planar_particle_draws(std::iter::empty());
+    renderer.set_planar_particle_draws([]);
     let base = capture_checked(&mut renderer, view);
     let (particle_bytes, billboard_bytes) = (
         sprite(Vec3::new(0.0, 1.0, 5.0), 1.0),
         sprite(Vec3::new(1.0, 4.5, 6.0), 0.8),
     );
     renderer.set_planar_particle_draws([
-        (PARTICLE, particle_bytes.as_slice()),
-        (BILLBOARD, billboard_bytes.as_slice()),
+        additive(PARTICLE, &particle_bytes),
+        additive(BILLBOARD, &billboard_bytes),
     ]);
     renderer.set_specular_style(SpecularStyle::Pixel);
     let pixel = capture_checked(&mut renderer, view);

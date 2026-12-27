@@ -67,9 +67,30 @@ someone holding the previous version's bundle takes.
     step onto a ledge more than 1 cm taller than their step height, where before
     they climbed one up to about 10 cm taller. Lower the ledge, or raise the
     player's `ground.stepHeight` or the map's `nav_step_height`.
+13. **Move every particle emitter to a named effect.** Declare the look with
+    `defineParticles`, list it in `defineMod`'s `particles`, and name it:
+    - A `billboard_emitter` names it in `particles`. Its old keys (`rate`,
+      `lifetime`, `sprite` and the rest) do nothing, and each warns at level load.
+    - `components.emitter` is `{ particles, rateScale? }`, a projectile's
+      `visual.trail` is the effect, and a status's `presentation.emitter` is
+      `presentation.particles`. The old fields fail load.
+    - `emitter()`, `smokeEmitter`, `sparkEmitter` and `dustEmitter` are gone.
+    - `setEmitterRate` takes `{ scale }`, a multiple of the authored rate, where it
+      took `{ rate }`. An emitter's `setSpinRate` is gone; a mover's stays.
+
+    In the effect, `lifetimeMs` is in milliseconds, `spreadDegrees` and
+    `spinDegreesPerSecond` are in degrees, and `gravityScale` is the old `buoyancy`
+    with its sign turned round. See "Particle effects" in
+    `docs/scripting-reference.md`.
 
 ### Added
 
+- Particle effects. `defineParticles` names an effect made of layers, and map
+  emitters, entities, projectile trails and statuses throw it. A turned
+  `billboard_emitter` turns its particles with it. A hit throws the effect of the
+  surface or the body it strikes, by damage type where you say so, and a weapon can
+  add its own or replace it. See `docs/particles.md`, and "Particle effects" in
+  `docs/scripting-reference.md` and "Particle Emitters" in `docs/level_design.md`.
 - Skies. A texture that `materials.toml` gives a `sky` key shows a sky from
   your mod's `skies.ts` or `skies.luau`: flat layers of your own images, with
   controls a level script moves for a blackout, a falling tower or a storm. A

@@ -12,7 +12,7 @@ use postretro_sim::particle_pool::ParticlePool;
 use postretro_visibility::{Frustum, VisibleCells};
 
 use super::ParticleRenderCollector;
-use super::culling::{MirrorParticleCull, quad_outside_frustum};
+use super::culling::{MirrorParticleCull, outside_frustum, sprite_reach};
 use super::pack::{body_sprite, gameplay_sprite_age, particle_sprite, presentation_sprite_age};
 
 impl ParticleRenderCollector {
@@ -93,12 +93,12 @@ impl ParticleRenderCollector {
                 continue;
             };
             let position = particle.position;
-            let size = particle.across(buffer.art.size());
-            let main =
-                !frustum.is_some_and(|frustum| quad_outside_frustum(position, size, frustum));
+            let size = particle.across(buffer.art.size(self.pixels_per_meter));
+            let reach = sprite_reach(&particle, size, self.pixels_per_meter);
+            let main = !frustum.is_some_and(|frustum| outside_frustum(position, reach, frustum));
             let reflected = mirror_cull
                 .as_ref()
-                .is_some_and(|cull| !cull.rejects(position, size));
+                .is_some_and(|cull| !cull.rejects(position, reach));
             if !main && !reflected {
                 continue;
             }
@@ -108,13 +108,14 @@ impl ParticleRenderCollector {
             }
             let sprite = particle_sprite(&particle, size, &buffer.art).pack();
             let (own, mirrored) = match particle.blend {
-                ParticleBlend::Additive => (&mut buffer.bytes, Some(&mut buffer.mirror_bytes)),
-                // The mirror draws no cutout sprite yet.
-                ParticleBlend::Cutout => (&mut buffer.cutout_bytes, None),
+                ParticleBlend::Additive => (&mut buffer.bytes, &mut buffer.mirror_bytes),
+                ParticleBlend::Cutout => {
+                    (&mut buffer.cutout_bytes, &mut buffer.mirror_cutout_bytes)
+                }
             };
-            for bytes in [(main, Some(own)), (reflected, mirrored)]
+            for bytes in [(main, own), (reflected, mirrored)]
                 .into_iter()
-                .filter_map(|(keep, bytes)| bytes.filter(|_| keep))
+                .filter_map(|(keep, bytes)| keep.then_some(bytes))
             {
                 bytes.extend_from_slice(&sprite);
             }

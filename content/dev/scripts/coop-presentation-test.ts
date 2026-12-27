@@ -30,12 +30,11 @@ export function setupLevel() {
     defineReaction("coop.atmosphere.fogGlow", { primitive: "setFogGlow", tag: "coop_fog", args: { glow: 0.15 } }),
     defineReaction("coop.atmosphere.fogEdge", { primitive: "setFogEdgeSoftness", tag: "coop_fog", args: { edgeSoftness: 0.5 } }),
     defineReaction("coop.atmosphere.fogFalloff", { primitive: "setFogFalloff", tag: "coop_fog", args: { falloff: 2 } }),
-    defineReaction("coop.atmosphere.mapEmitter", { primitive: "setEmitterRate", tag: "coop_map_emitter", args: { rate: 0 } }),
-    defineReaction("coop.atmosphere.spin", { primitive: "setSpinRate", tag: "coop_map_emitter", args: { animation: { duration: 5, rate_curve: [0.5, 6.28] } } }),
+    defineReaction("coop.atmosphere.mapEmitter", { primitive: "setEmitterRate", tag: "coop_map_emitter", args: { scale: 0 } }),
     // Descriptor placements are spawned after setupLevel. Tag resolution runs
     // when the reaction fires, so these never bake install-time entity IDs.
     defineReaction("coop.atmosphere.descriptorLights", { primitive: "setLightAnimation", tag: "coop_descriptor_light", args: { periodMs: 2000, brightness: [0.2, 1, 0.2] } }),
-    defineReaction("coop.atmosphere.descriptorEmitter", { primitive: "setEmitterRate", tag: "coop_descriptor_emitter", args: { rate: 0 } }),
+    defineReaction("coop.atmosphere.descriptorEmitter", { primitive: "setEmitterRate", tag: "coop_descriptor_emitter", args: { scale: 0 } }),
     defineReaction("coop.atmosphere.prop", { primitive: "setAnimationState", tag: "coop_mesh_prop", args: { state: "alert" } }),
     defineReaction("coop.atmosphere.door", { sequence: doors.flatMap((door) => door.start()) }),
     // The north-wall sign dims and the green lamp turns red; a joiner after

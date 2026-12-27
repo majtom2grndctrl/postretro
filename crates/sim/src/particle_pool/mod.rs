@@ -3,7 +3,6 @@
 // See: context/lib/entity_model.md §8.
 
 use glam::Vec3;
-use postretro_entities::EntityId;
 use postretro_foundation::{ParticleBlend, ParticleFrames, ParticleLayer};
 
 mod birth;
@@ -12,24 +11,27 @@ mod budget;
 mod clock;
 mod draws;
 mod flight;
-mod legacy;
+mod landing;
+mod ranking;
 mod run;
 mod source;
 mod step;
 mod throw;
 
 use birth::{Birth, Motion, Shade};
-use block::{BlockRef, Blocks, ParameterBlock};
+use block::{Blocks, ParameterBlock};
 use budget::{Budget, Limit, SettledOrder};
 use flight::{Flight, Stretch};
-use legacy::EmitterSpins;
+use ranking::Asking;
 use throw::ThrownLayers;
 
+pub use block::BlockRef;
 pub use budget::{
     MAX_ADDITIVE_PARTICLES, MAX_CUTOUT_PARTICLES, MAX_EMITTER_PARTICLES, MAX_LIVE_PARTICLES,
 };
 pub use flight::ParticleWorld;
-pub use legacy::{IMPACT_PARTICLE_COUNT, ParticleParameters};
+pub use landing::{Landing, MAX_LANDINGS};
+pub use ranking::{CollisionBudget, Viewpoint};
 pub use run::{EffectRun, RunStep};
 pub use source::EffectSource;
 pub use throw::{EffectThrow, MAX_UNFINISHED_LAYERS};
@@ -63,7 +65,6 @@ pub struct ParticleView {
     pub pixel_look: bool,
     pub collection: usize,
     pub blend: ParticleBlend,
-    pub emitter: Option<EntityId>,
 }
 
 impl ParticleView {
@@ -90,14 +91,20 @@ pub struct ParticlePool {
     motions: Vec<Motion>,
     shades: Vec<Shade>,
     flights: Vec<Flight>,
-    /// Read only while a particle is flying.
+    /// Read only while a particle is colliding.
     stretches: Vec<Stretch>,
     block_indices: Vec<u32>,
+    /// Particles ever held, which numbers the next.
+    born: u64,
+    /// Who waits for a cast; empty between steps.
+    asking: Vec<Asking>,
+    /// Casts the latest step made, and what landed in it.
+    casts: usize,
+    landings: Vec<Landing>,
     settled: SettledOrder,
     blocks: Blocks,
     budget: Budget,
     thrown: ThrownLayers,
-    spins: EmitterSpins,
 }
 
 impl Default for ParticlePool {
@@ -108,8 +115,6 @@ impl Default for ParticlePool {
 
 impl ParticlePool {
     pub fn new() -> Self {
-        let mut blocks = Blocks::with_capacity(MAX_LIVE_PARTICLES + IMPACT_PARTICLE_COUNT);
-        legacy::mint_impact_blocks(&mut blocks);
         Self {
             positions: Vec::with_capacity(MAX_LIVE_PARTICLES),
             velocities: Vec::with_capacity(MAX_LIVE_PARTICLES),
@@ -120,11 +125,14 @@ impl ParticlePool {
             flights: Vec::with_capacity(MAX_LIVE_PARTICLES),
             stretches: Vec::with_capacity(MAX_LIVE_PARTICLES),
             block_indices: Vec::with_capacity(MAX_LIVE_PARTICLES),
+            born: 0,
+            asking: Vec::with_capacity(MAX_LIVE_PARTICLES),
+            casts: 0,
+            landings: Vec::with_capacity(MAX_LANDINGS),
             settled: SettledOrder::with_capacity(MAX_LIVE_PARTICLES),
-            blocks,
+            blocks: Blocks::with_capacity(MAX_LIVE_PARTICLES),
             budget: Budget::default(),
             thrown: ThrownLayers::new(),
-            spins: EmitterSpins::new(),
         }
     }
 
@@ -141,7 +149,7 @@ impl ParticlePool {
         self.positions.is_empty()
     }
 
-    /// Includes the permanent impact blocks, even when no impacts are live.
+    /// Layers with particles alive, one thrown twice counting twice.
     pub fn parameter_block_count(&self) -> usize {
         self.blocks.count()
     }
@@ -172,7 +180,6 @@ impl ParticlePool {
                 pixel_look: block.pixel_look,
                 collection: block.collection,
                 blend: block.blend,
-                emitter: block.spin_slot().map(|slot| self.spins.emitter(slot)),
             }
         })
     }
@@ -218,15 +225,12 @@ impl ParticlePool {
         let block = self.blocks.get_mut(block_index);
         block.live += 1;
         self.budget.enter(block.blend);
-        if let Some(slot) = block.spin_slot() {
-            self.spins.enter(slot);
-        }
         self.flights.push(match block.collide {
-            Some(_) => Flight::Flying,
+            Some(_) => Flight::Launched,
             None => Flight::New,
         });
-        self.stretches
-            .push(Stretch::launched(birth.position, birth.velocity));
+        self.born += 1;
+        self.stretches.push(Stretch::launched(&birth, self.born));
         self.positions.push(birth.position);
         self.velocities.push(birth.velocity);
         self.ages.push(birth.age);
@@ -251,17 +255,13 @@ impl ParticlePool {
         let block = self.blocks.get_mut(block_index);
         block.live -= 1;
         self.budget.leave(block.blend);
-        let retires = block.live == 0 && !block.is_permanent();
-        if let Some(slot) = block.spin_slot() {
-            self.spins.leave(slot, retires.then_some(block_index));
-        }
-        if retires {
+        if block.live == 0 {
             self.blocks.retire(block_index);
         }
     }
 
     /// Drop every particle and every thrown layer still to run. Retains all
-    /// reserved storage and the permanent impact blocks across levels.
+    /// reserved storage across levels.
     pub fn clear(&mut self) {
         self.positions.clear();
         self.velocities.clear();
@@ -272,11 +272,12 @@ impl ParticlePool {
         self.flights.clear();
         self.stretches.clear();
         self.block_indices.clear();
+        self.casts = 0;
+        self.landings.clear();
         self.settled.clear();
-        self.blocks.clear(IMPACT_PARTICLE_COUNT);
+        self.blocks.clear();
         self.budget = Budget::default();
         self.thrown.clear();
-        self.spins.clear();
     }
 }
 
@@ -286,6 +287,10 @@ mod budget_tests;
 mod environment_tests;
 #[cfg(test)]
 mod flight_tests;
+#[cfg(test)]
+mod landing_tests;
+#[cfg(test)]
+mod ranking_tests;
 #[cfg(test)]
 mod run_tests;
 #[cfg(test)]

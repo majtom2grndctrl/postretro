@@ -71,6 +71,23 @@ pub fn surfaced_door_slab(
     boxed_mover(mover_id, &[brush])
 }
 
+/// An opaque [`door_slab`] whose every side wears the level's texture `texture`.
+pub fn textured_door_slab(
+    mover_id: u32,
+    half_thickness: f32,
+    height: f32,
+    half_width: f32,
+    texture: u16,
+) -> MoverCollider {
+    let face = KinematicFaceMeta {
+        leaf_index: 0,
+        texture_index: texture.into(),
+        source_brush: 0,
+    };
+    door_slab(mover_id, half_thickness, height, half_width)
+        .with_face_surfaces(&[face; 6], |_| TextureSurface::Opaque)
+}
+
 /// [`door_slab`] as one brush wearing `broad` on its two large faces and
 /// opaque on the four edges between them: a gate as mappers texture one.
 pub fn trimmed_door_slab(

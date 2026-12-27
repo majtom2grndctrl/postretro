@@ -6,7 +6,7 @@ use super::super::pass::{SPRITE_NORMAL_PLACEHOLDER_PIXEL, SPRITE_SPECULAR_PLACEH
 #[test]
 fn sprite_sheet_layout_binds_filterable_d2_array_material_inputs() {
     let entries = sprite_sheet_bind_group_layout_entries();
-    assert_eq!(entries.len(), 5);
+    assert_eq!(entries.len(), 6);
     for (binding, entry) in [(0, &entries[0]), (3, &entries[3]), (4, &entries[4])] {
         assert_eq!(entry.binding, binding);
         assert!(matches!(

@@ -31,6 +31,7 @@ pub(super) fn weapon_descriptor_from_lua(
     }
     let impact = take_weapon_impact(&mut json)?;
     lower_weapon_attack_modes(&mut json)?;
+    lower_projectile_trails(&mut json)?;
     validate_optional_knockback_object(&json, "components.weapon.knockback")?;
     if let Some(splash) = json.get("splash") {
         validate_optional_knockback_object(splash, "components.weapon.splash.knockback")?;
@@ -136,19 +137,10 @@ fn validate_optional_projectile_shapes_lua(weapon: &Table) -> Result<(), Descrip
     else {
         return Ok(());
     };
-    let Some(trail) = optional_table_field_lua(
+    optional_table_field_lua(
         &visual,
         "trail",
         "components.weapon.projectile.visual.trail",
-        true,
-    )?
-    else {
-        return Ok(());
-    };
-    optional_table_field_lua(
-        &trail,
-        "spinAnimation",
-        "components.weapon.projectile.visual.trail.spinAnimation",
         true,
     )?;
     Ok(())

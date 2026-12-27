@@ -324,12 +324,7 @@ fn a_frame_shows_the_statuses_left_before_its_removals() {
     let mut registry = ctx.registry.borrow_mut();
     let statuses = json!([{
         "kind": "status", "name": "glowing", "damage": 0, "tickMs": 500,
-        "presentation": { "emitter": {
-            "kind": "billboard_emitter", "rate": 24.0, "spread": 0.2, "lifetime": 0.6,
-            "velocity": [0.0, 1.5, 0.0], "buoyancy": 0.5, "drag": 0.5,
-            "size_over_lifetime": [1.0], "opacity_over_lifetime": [1.0, 0.0],
-            "color": [1.0, 1.0, 1.0], "sprite": "ember", "spin_rate": 0.0,
-        } },
+        "presentation": { "particles": { "kind": "particles", "name": "embers" } },
     }]);
     registry.set_defense_vocabulary(std::sync::Arc::new(DefenseVocabulary {
         statuses: parse_statuses(Some(&statuses), |_| None).expect("a valid status"),

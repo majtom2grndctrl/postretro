@@ -495,6 +495,9 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
 /// not execute primitive or sequence bodies. An event carrying an emitter
 /// publishes it, so a reaction's `playSound` can play `at: on.emitter`; an
 /// event without one (deaths, follow-ups) publishes none.
+///
+/// Each event happens as it is drained; [`drain_timed_named_events`] takes the
+/// moment of one that happened earlier.
 fn drain_named_events_with_sequences<I, S>(
     events: I,
     origin: postretro_entities::FireOrigin,
@@ -508,8 +511,42 @@ where
     I: IntoIterator<Item = (S, Option<postretro_entities::Emitter>)>,
     S: AsRef<str>,
 {
+    drain_timed_named_events(
+        events
+            .into_iter()
+            .map(|(event_name, emitter)| (event_name, emitter, None)),
+        origin,
+        data_registry,
+        sequence_registry,
+        reaction_registry,
+        system_registry,
+        script_ctx,
+    )
+}
+
+/// [`drain_named_events_with_sequences`] for events that happened inside the
+/// frame, each with its moment where that is known.
+fn drain_timed_named_events<I, S>(
+    events: I,
+    origin: postretro_entities::FireOrigin,
+    data_registry: &postretro_entities::DataRegistry,
+    sequence_registry: &postretro_scripting_core::sequence::SequencedPrimitiveRegistry,
+    reaction_registry: &postretro_scripting_core::reaction_registry::ReactionPrimitiveRegistry,
+    system_registry: &postretro_scripting_core::reaction_registry::SystemReactionRegistry,
+    script_ctx: &postretro_entities::ScriptCtx,
+) -> Vec<(String, postretro_entities::FireOrigin)>
+where
+    I: IntoIterator<
+        Item = (
+            S,
+            Option<postretro_entities::Emitter>,
+            Option<postretro_entities::EventMoment>,
+        ),
+    >,
+    S: AsRef<str>,
+{
     let mut chained = Vec::new();
-    for (event_name, emitter) in events {
+    for (event_name, emitter, moment) in events {
         let event_name = event_name.as_ref();
         let context = Some(
             postretro_scripting_core::reaction_dispatch::NamedEventDispatchContext {
@@ -519,6 +556,7 @@ where
                 origin: origin.clone(),
             },
         );
+        let previous = script_ctx.system_commands.replace_event_moment(moment);
         chained.extend(fire_named_event_with_sequences(
             event_name,
             data_registry,
@@ -528,6 +566,7 @@ where
             script_ctx,
             context,
         ));
+        script_ctx.system_commands.replace_event_moment(previous);
     }
     chained
 }
@@ -3241,6 +3280,8 @@ impl App {
     ///
     /// - `PlaySound` → the M12 audio module `play()` on the named bus (default
     ///   `sfx`); silent when audio init failed.
+    /// - `SpawnParticles` → a throw queued on the registry, which the frame's
+    ///   particle step draws beside its hits' own.
     /// - `Rumble` → gilrs force feedback on the active gamepad; warn-once no-op
     ///   when force feedback is unavailable.
     /// - `FlashScreen` → starts the App-side flash-decay state, which writes
@@ -3453,6 +3494,12 @@ impl App {
                             .shake_decay
                             .start(amplitude, duration_ms, frequency);
                     }
+                }
+                SystemReactionCommand::SpawnParticles { effect, at, .. } => {
+                    script_ctx
+                        .registry
+                        .borrow_mut()
+                        .throw_named_effect(&effect, &at);
                 }
                 SystemReactionCommand::PushTree {
                     tree,
@@ -4413,7 +4460,6 @@ impl App {
                             lights: &mut self.presentation.light_bridge,
                             fog: &mut self.presentation.fog_volume_bridge,
                             emissive: &mut self.presentation.emissive_volume_bridge,
-                            emitters: &mut self.presentation.emitter_bridge,
                             map_entities: self
                                 .level
                                 .as_ref()
@@ -4704,6 +4750,8 @@ impl App {
                         source_action,
                         source_sounds,
                         visible,
+                        contact,
+                        damage_type,
                     } => {
                         // The client hears its own predicted projectile land.
                         if visible {
@@ -4713,14 +4761,12 @@ impl App {
                                     action: source_action,
                                     shot_id: Some(shot_id),
                                     address: "impact",
+                                    origin: Some(contact.point - contact.direction),
                                     emitter: postretro_sim::emission::Emitter::Contacts(vec![
-                                        postretro_sim::emission::ImpactContact::new(
-                                            impact.point,
-                                            impact.normal,
-                                            impact.target,
-                                        ),
+                                        contact,
                                     ]),
                                     weapon: source_weapon,
+                                    damage_type,
                                 },
                             );
                         }
@@ -5583,6 +5629,12 @@ impl App {
         tick_dt: f32,
         remote_impacts: &mut Vec<postretro_sim::emission::WeaponEmission>,
     ) {
+        let world = collision::moving::CombinedCollisionWorld::new(
+            &self.collision_world,
+            &self.kinematic_mover_colliders,
+            &self.kinematic_mover_tick_states,
+            collision::MovingBody::Nobody,
+        );
         let Some(netcode::NetEndpoint::Host {
             allocator,
             replication,
@@ -5606,7 +5658,7 @@ impl App {
             open_shots,
             tick_dt,
         );
-        projectile_presentations.present_impacts_on_arrival(&mut registry, remote_impacts);
+        projectile_presentations.present_impacts_on_arrival(&mut registry, &world, remote_impacts);
     }
 
     fn host_note_local_projectile_contacts(&mut self, contacts: &[sim::ProjectileContactEvent]) {
@@ -5690,7 +5742,12 @@ impl App {
             server,
             &mut registry,
             postretro_entities::LiveFriendlyFire::new(&data_registry.factions, &friendly_fire),
-            &self.collision_world,
+            &collision::moving::CombinedCollisionWorld::new(
+                &self.collision_world,
+                &self.kinematic_mover_colliders,
+                &self.kinematic_mover_tick_states,
+                collision::MovingBody::Nobody,
+            ),
             &identities.allocator(),
             owners,
             open_shots,
@@ -8456,6 +8513,8 @@ mod tests {
                 origin: Vec3::ZERO,
             },
             weapon: None,
+            damage_type: None,
+            origin: None,
         };
         let mut pending = Vec::new();
 
@@ -8829,6 +8888,8 @@ mod tests {
             address: "activate",
             emitter: postretro_sim::emission::entity_emitter(&script_ctx.registry.borrow(), pawn),
             weapon: Some("pistol".to_string()),
+            damage_type: None,
+            origin: None,
         };
 
         let descriptor_sound = {
@@ -10484,7 +10545,7 @@ mod tests {
                 "optionsTabGraphics",
                 "graphics",
                 "optionsPanelGraphics",
-                14,
+                16,
                 &[
                     "optionsWindowed",
                     "optionsBorderless",
@@ -10505,6 +10566,9 @@ mod tests {
                     "optionsReflectionHigh",
                     "optionsReflectionVeryHigh",
                     "optionsReflectionUltra",
+                    "optionsParticleLow",
+                    "optionsParticleMedium",
+                    "optionsParticleHigh",
                     "optionsRenderResolutionAuto",
                     "optionsRenderResolutionNative",
                     "optionsRenderResolutionHalf",
@@ -10756,6 +10820,9 @@ mod tests {
                 "options.reflectionQuality",
                 "ultra",
             ),
+            ("optionsParticleLow", "options.particleQuality", "low"),
+            ("optionsParticleMedium", "options.particleQuality", "medium"),
+            ("optionsParticleHigh", "options.particleQuality", "high"),
         ] {
             let button =
                 find_button(graphics_panel, id).unwrap_or_else(|| panic!("{id} is a radio button"));
@@ -12279,6 +12346,11 @@ mod tests {
             Some(&SlotValue::Enum("high".to_string())),
             "reflection-quality working copy defaults to the high enum",
         );
+        assert_eq!(
+            snapshot.get("options.particleQuality"),
+            Some(&SlotValue::Enum("high".to_string())),
+            "particle-quality working copy defaults to the high enum",
+        );
         for slot in [
             "window.displayModeWidth",
             "window.displayModeHeight",
@@ -12410,6 +12482,8 @@ mod tests {
             snapshot.get("player.attackMode"),
             Some(&SlotValue::Number(0.0))
         );
+        // The particle quality option defaults to a tier and is value-bearing.
+        assert!(snapshot.get("options.particleQuality").is_some());
         // Every player-list row field has a default, so each row slot appears.
         let list_slots: usize = postretro_entities::engine_state_catalog::engine_state_catalog()
             .unwrap()
@@ -12423,7 +12497,7 @@ mod tests {
         );
         assert_eq!(
             snapshot.len(),
-            85 + list_slots,
+            86 + list_slots,
             "only value-bearing player, screen, input, loading, session, saves, UI, options, accessibility and window slots appear, plus the explicitly set player.health",
         );
     }

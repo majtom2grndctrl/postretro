@@ -1,93 +1,127 @@
-// Shared harness and component builders for the emitter bridge tests.
+// Shared harness for the emitter bridge tests.
 
-use std::collections::HashMap;
+use glam::{Quat, Vec3};
+use postretro_entities::registry::Transform;
+use postretro_foundation::{DrawRange, ParticleBlend, ParticleEffect, ParticleLayer};
 
 use super::*;
-use postretro_entities::components::billboard_emitter::SpinAnimation;
 
 mod cleanup;
-mod cone;
 mod emission;
-mod replication;
-mod spin;
+mod frame;
+mod trails;
+
+/// The effect every test emitter throws.
+const PUFF: &str = "puff";
 
 struct Harness {
+    registry: EntityRegistry,
+    effects: ParticleEffectRegistry,
     bridge: EmitterBridge,
     pool: ParticlePool,
     collector: ParticleRenderCollector,
 }
+
 impl Harness {
-    fn new() -> Self {
+    /// Emitters of [`PUFF`], which throws `layers`.
+    fn new(layers: Vec<ParticleLayer>) -> Self {
         let mut collector = ParticleRenderCollector::new();
         collector.register_sprite("smoke");
-        Self {
+        let mut harness = Self {
+            registry: EntityRegistry::new(),
+            effects: ParticleEffectRegistry::default(),
             bridge: EmitterBridge::new(),
             pool: ParticlePool::new(),
             collector,
-        }
+        };
+        harness.reload(layers);
+        harness
     }
-    fn update(
-        &mut self,
-        registry: &mut EntityRegistry,
-        delta: f32,
-        spin_delta: f32,
-        time: f32,
-        _legacy_counts: &HashMap<EntityId, usize>,
-    ) {
+
+    /// Replace the registered effects, as a staged reload does.
+    fn reload(&mut self, layers: Vec<ParticleLayer>) {
+        self.effects = ParticleEffectRegistry::new(vec![ParticleEffect {
+            name: PUFF.to_owned(),
+            layers: layers.into(),
+        }]);
+    }
+
+    fn spawn(&mut self) -> EntityId {
+        self.spawn_at(Transform::default())
+    }
+
+    fn spawn_at(&mut self, pose: Transform) -> EntityId {
+        let id = self.registry.spawn(pose);
+        self.registry
+            .set_component(id, BillboardEmitterComponent::new(PUFF))
+            .unwrap();
+        id
+    }
+
+    fn scale(&mut self, id: EntityId, rate_scale: f32) {
+        let component = BillboardEmitterComponent {
+            rate_scale,
+            ..BillboardEmitterComponent::new(PUFF)
+        };
+        self.registry.set_component(id, component).unwrap();
+    }
+
+    fn place(&mut self, id: EntityId, position: Vec3) {
+        let pose = Transform {
+            position,
+            ..Transform::default()
+        };
+        self.registry.set_component(id, pose).unwrap();
+    }
+
+    /// Throw for `delta` seconds without stepping what is thrown.
+    fn emit(&mut self, delta: f32) {
         self.bridge.update(
-            registry,
-            delta,
-            spin_delta,
-            time,
-            &mut self.pool,
-            &mut self.collector,
+            &self.registry,
+            &mut EmitterFrame {
+                effects: &self.effects,
+                delta,
+                pool: &mut self.pool,
+                collector: &mut self.collector,
+            },
         );
     }
-}
-impl std::ops::Deref for Harness {
-    type Target = EmitterBridge;
-    fn deref(&self) -> &EmitterBridge {
-        &self.bridge
-    }
-}
-impl std::ops::DerefMut for Harness {
-    fn deref_mut(&mut self) -> &mut EmitterBridge {
-        &mut self.bridge
-    }
-}
-fn update_bridge(
-    bridge: &mut Harness,
-    registry: &mut EntityRegistry,
-    delta: f32,
-    current_time: f32,
-) {
-    bridge.update(registry, delta, delta, current_time, &HashMap::new());
-}
 
-fn base_component(rate: f32) -> BillboardEmitterComponent {
-    BillboardEmitterComponent {
-        rate,
-        burst: None,
-        spread: 0.0,
-        lifetime: 5.0,
-        velocity: [0.0, 1.0, 0.0],
-        buoyancy: 0.0,
-        drag: 0.0,
-        size_over_lifetime: [1.0].into(),
-        opacity_over_lifetime: [1.0].into(),
-        color: [1.0, 1.0, 1.0],
-        sprite: "smoke".into(),
-        spin_rate: 0.0,
-        spin_animation: None,
+    /// One whole frame, with nothing pulling or pushing.
+    fn frame(&mut self, delta: f32) {
+        self.emit(delta);
+        self.pool.step(delta, |_| (0.0, Vec3::ZERO));
+    }
+
+    fn velocities(&self) -> Vec<Vec3> {
+        self.pool.iter().map(|particle| particle.velocity).collect()
     }
 }
 
-fn count_particles_for(pool: &ParticlePool, parent: EntityId) -> usize {
-    pool.live_count(parent)
+/// A layer whose particles last five seconds and stay where they start. It
+/// throws nothing until `burst` or `rate` is set.
+fn layer() -> ParticleLayer {
+    ParticleLayer::new(ParticleBlend::Additive, "smoke", DrawRange::fixed(5000.0))
 }
 
-fn spawn_emitter(registry: &mut EntityRegistry, component: BillboardEmitterComponent) -> EntityId {
-    let id = registry.spawn(Transform::default());
-    registry.set_component(id, component).unwrap();
-    id
+fn burst(count: u32) -> ParticleLayer {
+    ParticleLayer {
+        burst: [count; 2],
+        ..layer()
+    }
+}
+
+fn rate(per_second: f32) -> ParticleLayer {
+    ParticleLayer {
+        rate: per_second,
+        ..layer()
+    }
+}
+
+#[track_caller]
+fn assert_close(actual: Vec3, expected: Vec3) {
+    assert!(
+        actual.distance(expected) < 1.0e-4,
+        "{actual}, not {expected}"
+    );
 }

@@ -150,6 +150,7 @@ impl App {
         self.seam_bindings = Default::default();
         self.presentation.ghost_links = Default::default();
         self.presentation.sky_controls = Default::default();
+        self.presentation.surfaces = Default::default();
         self.presentation.ghost_render.clear();
         self.presentation.mover_ghost_render.clear();
         self.presentation.billboard_ghost_render.clear();

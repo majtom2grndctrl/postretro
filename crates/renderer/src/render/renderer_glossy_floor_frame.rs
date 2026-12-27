@@ -13,9 +13,9 @@ impl Renderer {
     /// and `frame_reflection_quality`, the frame's one mask snapshot and
     /// tier: the tier runs it, the active level's floor targets exist (an
     /// up-facing glossy face at that tier), and the frame records the
-    /// overlay. Forward, the mover pass and the skinned-mesh pass write the
-    /// highlight-free colour, and the chain records, on exactly these frames;
-    /// on every other frame none of them pays for it.
+    /// overlay. Forward and the mover, skinned-mesh and cutout sprite passes
+    /// write the highlight-free colour, and the chain records, on exactly
+    /// these frames; on every other frame none of them pays for it.
     pub(super) fn glossy_floor_layer_draws(
         &self,
         render_world: bool,

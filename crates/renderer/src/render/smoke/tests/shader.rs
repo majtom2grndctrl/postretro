@@ -3,33 +3,39 @@
 use postretro_render_cpu::smoke::{SPRITE_INSTANCE_MEMBERS, SPRITE_INSTANCE_SIZE};
 
 use super::super::SPRITE_DRAW_PARAMS_SIZE;
+use super::super::grid::SPRITE_GRID_SIZE;
 use super::super::pass::BILLBOARD_SHADER_SOURCE;
 
 /// Billboard shader must parse cleanly and declare the expected entry
-/// points. Parses the full concatenated source (billboard + the shared
-/// `sh_sample.wgsl` helper) so the helper's compilation in this pipeline is
-/// covered. Catches WGSL regressions before they reach pipeline creation.
+/// points. Parses the full concatenated source so the shared helpers'
+/// compilation in this pipeline is covered. Catches WGSL regressions before
+/// they reach pipeline creation.
 #[test]
 fn billboard_wgsl_parses() {
     let module = naga::front::wgsl::parse_str(BILLBOARD_SHADER_SOURCE)
         .expect("billboard shader should parse as WGSL");
-    let has_vs = module
+    let mut entries: Vec<(&str, naga::ShaderStage)> = module
         .entry_points
         .iter()
-        .any(|ep| ep.name == "vs_main" && ep.stage == naga::ShaderStage::Vertex);
-    let has_fs = module
-        .entry_points
-        .iter()
-        .any(|ep| ep.name == "fs_main" && ep.stage == naga::ShaderStage::Fragment);
-    assert!(has_vs, "billboard.wgsl must export @vertex vs_main");
-    assert!(has_fs, "billboard.wgsl must export @fragment fs_main");
+        .map(|entry| (entry.name.as_str(), entry.stage))
+        .collect();
+    entries.sort_unstable_by_key(|(name, _)| *name);
+    assert_eq!(
+        entries,
+        [
+            ("fs_cutout", naga::ShaderStage::Fragment),
+            ("fs_cutout_highlight_free", naga::ShaderStage::Fragment),
+            ("fs_main", naga::ShaderStage::Fragment),
+            ("vs_cutout", naga::ShaderStage::Vertex),
+            ("vs_main", naga::ShaderStage::Vertex),
+        ]
+    );
 }
 
-/// The full billboard pipeline source (billboard + `sh_sample.wgsl`) must
-/// pass naga's validation, including control-flow uniformity. `parse_str`
-/// alone does not enforce this; a future edit that breaks the shared
-/// helper's compilation in the billboard pipeline is caught here at
-/// `cargo test` time, before GPU pipeline creation.
+/// The full billboard pipeline source must pass naga's validation, including
+/// control-flow uniformity. `parse_str` alone does not enforce this; a future
+/// edit that breaks a shared helper's compilation in the billboard pipeline is
+/// caught here at `cargo test` time, before GPU pipeline creation.
 #[test]
 fn billboard_wgsl_passes_naga_validation() {
     let module =
@@ -92,20 +98,22 @@ fn billboard_wgsl_draw_params_layout_matches_cpu() {
 }
 
 #[test]
+fn billboard_wgsl_sprite_grid_layout_matches_cpu() {
+    let (span, members) = struct_layout("SpriteGrid");
+    assert_eq!(span, SPRITE_GRID_SIZE);
+    assert_eq!(members[0], ("pixels_per_meter".to_owned(), 0));
+}
+
+#[test]
 fn billboard_fragment_adds_emissive_without_a_light_term_mask_gate() {
     let fragment = include_str!("../../../shaders/billboard.wgsl")
         .split("@fragment\nfn fs_main")
         .nth(1)
         .expect("billboard shader must define fs_main");
 
-    assert!(
-        fragment
-            .contains("let emissive_rgb = surface.albedo.rgb * in.color_emissive.a * in.opacity;")
-    );
+    assert!(fragment.contains("let emissive_rgb = albedo.rgb * in.color_emissive.a * in.opacity;"));
     assert!(fragment.contains("(lit_rgb + emissive_rgb) * alpha"));
-    // Shimmer now legitimately reads `light_term_mask` for its static
-    // specular lobe. The emissive expression remains an unconditional
-    // local assignment and does not consume that mask.
+    assert!(!fragment.contains("light_term_mask"));
 }
 
 #[test]
@@ -117,8 +125,7 @@ fn billboard_emissive_obeys_instance_opacity() {
         .nth(1)
         .expect("billboard shader must define fs_main");
     assert!(
-        fragment
-            .contains("let emissive_rgb = surface.albedo.rgb * in.color_emissive.a * in.opacity;"),
+        fragment.contains("let emissive_rgb = albedo.rgb * in.color_emissive.a * in.opacity;"),
         "billboard emissive must use the same instance opacity as scene-lit RGB"
     );
 }
@@ -130,11 +137,17 @@ fn billboard_shader_samples_the_flat_frame_array_layer() {
     assert!(shader.contains("var sprite_specular: texture_2d_array<f32>;"));
     assert!(shader.contains("var sprite_normal: texture_2d_array<f32>;"));
     assert!(shader.contains("@location(4) @interpolate(flat) frame_idx: u32,"));
-    assert!(shader.contains("@location(5) @interpolate(flat) rotation: f32,"));
-    assert!(shader.contains("out.uv = vec2<f32>(cd.z, cd.w);"));
+    assert!(shader.contains("@location(5) @interpolate(flat) turn: vec2<f32>,"));
+    assert!(shader.contains("out.uv = placed.uv;"));
     assert!(shader.contains("out.frame_idx = inst.opacity_frame >> 16u;"));
     assert!(shader.contains("layer: u32,"));
     assert!(shader.contains("textureDimensions(tex, 0)"));
     assert!(shader.contains("textureSampleGrad(tex, samp, uv_recon, i32(layer), ddx, ddy);"));
-    assert!(shader.contains("in.frame_idx,"));
+    assert_eq!(
+        shader
+            .matches("point.uv,\n        in.frame_idx,\n        point.ddx,")
+            .count(),
+        3,
+        "colour, normal and mask are read at one point of the frame's own layer"
+    );
 }

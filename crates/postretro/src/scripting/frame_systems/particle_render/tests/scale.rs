@@ -6,19 +6,17 @@ use super::*;
 #[test]
 #[ignore = "release-mode bench; run with `cargo test --release -- --ignored`"]
 fn bench_500_particles_collect_under_half_a_millisecond() {
-    let mut registry = EntityRegistry::new();
+    let registry = EntityRegistry::new();
     let mut particles = ParticlePool::new();
     let mut collector = ParticleRenderCollector::new();
     collector.register_sprite("smoke");
     let world = single_cell_world();
-    let emitter = spawn_emitter(&mut registry, Vec3::new(1.0, 2.0, 3.0));
     for i in 0..500 {
-        spawn_particle_for(
+        spawn_particle(
             &mut particles,
             &mut collector,
             Vec3::new(i as f32 * 0.01, 1.0, 0.0),
             "smoke",
-            Some(emitter),
         );
     }
     // Warm the buffers' capacity so the timed run reuses it (matches

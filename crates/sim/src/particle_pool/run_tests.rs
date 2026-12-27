@@ -11,6 +11,7 @@ fn resting() -> EffectSource {
     EffectSource {
         point: Vec3::ZERO,
         normal: Vec3::Y,
+        struck: false,
         shot: None,
         axes: Quat::IDENTITY,
         velocity: Vec3::ZERO,
@@ -95,6 +96,7 @@ fn a_moving_turning_emitter_throws_the_same_particles_at_every_frame_rate() {
         EffectSource {
             point: velocity * time,
             normal: axes * Vec3::Y,
+            struck: false,
             shot: None,
             axes,
             velocity,

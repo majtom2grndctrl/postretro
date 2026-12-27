@@ -4,6 +4,7 @@
 use glam::{Vec3, Vec4};
 use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::planar_reflection::MirrorCamera;
+use postretro_sim::particle_pool::ParticleView;
 use postretro_visibility::{Frustum, VisibleCells};
 
 /// One view's visible cells as a bit per cell, refilled each frame into
@@ -97,22 +98,39 @@ impl MirrorParticleCull {
         Self { planes }
     }
 
-    /// Whether a quad of `size` at `position` lies wholly outside: its
-    /// circumradius past any plane, as [`quad_outside_frustum`] tests.
-    pub(super) fn rejects(&self, position: Vec3, size: f32) -> bool {
-        let radius = size.abs() * std::f32::consts::FRAC_1_SQRT_2 + 1.0e-4;
+    /// Whether a sprite at `position` that reaches `reach` metres from it lies
+    /// wholly past any plane, as [`outside_frustum`] tests.
+    pub(super) fn rejects(&self, position: Vec3, reach: f32) -> bool {
         self.planes
             .iter()
-            .any(|plane| plane.truncate().dot(position) + plane.w < -radius)
+            .any(|plane| plane.truncate().dot(position) + plane.w < -reach)
     }
 }
 
-/// The shader expands a square with half-side `size / 2` then rotates it in the
-/// camera plane. Its circumradius bounds every corner at every rotation.
-pub(super) fn quad_outside_frustum(position: Vec3, size: f32, frustum: &Frustum) -> bool {
-    let radius = size.abs() * std::f32::consts::FRAC_1_SQRT_2 + 1.0e-4;
+/// Grid pixels a sprite may reach past its own size: its width and trail round
+/// up by half of one each, and one whose middle its art's edge meets draws whole.
+const GRID_ROUNDING: f32 = 2.0;
+
+/// Metres from its position that `particle` draws within, `size` metres across
+/// on a grid of `pixels_per_meter`. The shader turns a square of that size in the
+/// camera plane, so its circumradius bounds it at every angle; a streak trails
+/// behind it by its travel.
+pub(super) fn sprite_reach(particle: &ParticleView, size: f32, pixels_per_meter: f32) -> f32 {
+    let mut reach = size.abs() * std::f32::consts::FRAC_1_SQRT_2 + 1.0e-4;
+    if particle.pixel_look {
+        reach += GRID_ROUNDING / pixels_per_meter;
+    }
+    if particle.stretch > 0.0 {
+        reach += particle.velocity.length() * particle.stretch;
+    }
+    reach
+}
+
+/// Whether a sprite at `position` that reaches `reach` metres from it lies wholly
+/// outside.
+pub(super) fn outside_frustum(position: Vec3, reach: f32, frustum: &Frustum) -> bool {
     frustum
         .planes
         .iter()
-        .any(|plane| plane.normal.dot(position) + plane.dist < -radius)
+        .any(|plane| plane.normal.dot(position) + plane.dist < -reach)
 }

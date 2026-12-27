@@ -2556,14 +2556,7 @@ mod tests {
                 )
                 .expect("descriptor body attaches at fire time")
                 .collection,
-            derive_collection_id(
-                "sprites/projectiles/test-bolt.png",
-                None,
-                None,
-                0.0,
-                None,
-                None,
-            )
+            derive_collection_id("sprites/projectiles/test-bolt.png", None, 0.0)
         );
         assert!(
             (registry
@@ -4732,6 +4725,8 @@ mod tests {
                 address: "reload_started",
                 emitter: crate::emission::Emitter::Entity { id: pawn, origin },
                 weapon: Some("reload_rifle".to_string()),
+                damage_type: None,
+                origin: None,
             }],
             "the tick carries the reload's anchor and weapon, one per delivery",
         );
@@ -5130,8 +5125,11 @@ mod tests {
         let registry = Rc::new(RefCell::new(EntityRegistry::new()));
         let (pawn, target) = {
             let mut registry = registry.borrow_mut();
-            let (pawn, _) = spawn_local_pellet_weapon(&mut registry, "weapon.test.pellet");
+            let (pawn, weapon) = spawn_local_pellet_weapon(&mut registry, "weapon.test.pellet");
             let target = spawn_pellet_target(&mut registry);
+            for (id, name) in [(weapon, "shotgun"), (target, "crate")] {
+                registry.set_component(id, weapon_provenance(name)).unwrap();
+            }
             (pawn, target)
         };
         let mut policy_fires = 0;
@@ -5167,6 +5165,35 @@ mod tests {
         );
         assert_eq!(policy_fires, 1, "target despawn settles before pellet two");
         assert!(!registry.borrow().exists(target));
+
+        // The first pellet removed the body; all eight still say what they hit.
+        let mut bursts = Vec::new();
+        registry
+            .borrow_mut()
+            .drain_impact_particle_requests_into(&mut bursts);
+        assert_eq!(bursts.len(), 8);
+        for (order, burst) in bursts.iter().enumerate() {
+            assert_eq!(
+                burst.target,
+                postretro_foundation::ImpactTarget::Body("crate".into())
+            );
+            assert_eq!(burst.shot.weapon.as_deref(), Some("shotgun"));
+            assert!(burst.direction.abs_diff_eq(Vec3::NEG_Z, 1.0e-5));
+            assert_eq!(burst.order, order as u32);
+        }
+        let Some(crate::emission::Emitter::Contacts(contacts)) = result
+            .weapon_events
+            .iter()
+            .find(|event| event.address == "impact")
+            .map(|event| &event.emitter)
+        else {
+            panic!("the shot's impact carries its contacts");
+        };
+        assert!(
+            contacts
+                .iter()
+                .all(|contact| contact.body.as_deref() == Some("crate"))
+        );
     }
 
     // Regression: a delayed despawn policy left the target live in the
@@ -5277,6 +5304,7 @@ mod tests {
         let impact = weapon::WeaponImpact {
             point: contact,
             normal: Vec3::Z,
+            direction: Vec3::ZERO,
             target: Some(target),
             zone: None,
             outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {
@@ -5479,6 +5507,7 @@ mod tests {
         let impact = weapon::WeaponImpact {
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            direction: Vec3::ZERO,
             target: Some(target),
             zone: Some("head".to_string()),
             outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {
@@ -5536,6 +5565,7 @@ mod tests {
         let impact = weapon::WeaponImpact {
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            direction: Vec3::ZERO,
             target: Some(target),
             zone: Some("over".to_string()),
             outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {

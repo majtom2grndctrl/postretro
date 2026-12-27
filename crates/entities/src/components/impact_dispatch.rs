@@ -6,7 +6,7 @@
 use glam::Vec3;
 
 use super::allegiance::AllegianceStamp;
-use super::health::DamageProducer;
+use super::health::{DamageProducer, HitFacing};
 use crate::registry::EntityId;
 use postretro_foundation::{IrType, IrValue};
 
@@ -93,6 +93,9 @@ pub struct ImpactDispatch {
     /// World-space contact point carried from [`DamageContext::point`].
     /// Evaluator-only: never an IR input, so [`Self::ir_values`] omits it.
     pub point: Option<Vec3>,
+    /// Carried from [`DamageContext::facing`](super::health::DamageContext::facing).
+    /// Evaluator-only, like `point`.
+    pub facing: HitFacing,
 }
 
 impl ImpactDispatch {

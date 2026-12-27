@@ -450,6 +450,7 @@ fn impact_sentiment_step_reaches_every_pawn() {
             &WeaponImpact {
                 point: Vec3::ZERO,
                 normal: Vec3::Z,
+                direction: Vec3::ZERO,
                 target: Some(pawn),
                 zone: None,
                 outcome: ActivationOutcome::Hit(DamagePayload {

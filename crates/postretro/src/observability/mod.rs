@@ -275,21 +275,7 @@ mod tests {
                 follow_glow: false,
             }),
             ComponentKind::BillboardEmitter => {
-                ComponentValue::BillboardEmitter(BillboardEmitterComponent {
-                    rate: 1.0,
-                    burst: None,
-                    spread: 0.0,
-                    lifetime: 1.0,
-                    velocity: [0.0, 0.0, 0.0],
-                    buoyancy: 0.0,
-                    drag: 0.0,
-                    size_over_lifetime: [1.0].into(),
-                    opacity_over_lifetime: [1.0].into(),
-                    color: [1.0, 1.0, 1.0],
-                    sprite: "sprite".into(),
-                    spin_rate: 0.0,
-                    spin_animation: None,
-                })
+                ComponentValue::BillboardEmitter(BillboardEmitterComponent::new("effect"))
             }
             ComponentKind::SpriteVisual => ComponentValue::SpriteVisual(SpriteVisual {
                 collection: "sprite".into(),

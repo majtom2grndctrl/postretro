@@ -132,6 +132,8 @@ where
                     graph: outcome.brain.graph.clone(),
                     path: entered.path,
                 },
+                weapon: None,
+                damage_type: None,
             });
         }
 
@@ -286,6 +288,8 @@ where
                         graph: outcome.brain.graph.clone(),
                         attack: attack_name,
                     },
+                    weapon: None,
+                    damage_type: None,
                 });
             }
         }
@@ -425,6 +429,8 @@ where
                     graph: outcome.brain.graph.clone(),
                     attack: fire.attack_name,
                 },
+                weapon: Some(fire.weapon),
+                damage_type: fire.damage_type,
             });
         }
 

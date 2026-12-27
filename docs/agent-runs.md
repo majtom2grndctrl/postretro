@@ -615,7 +615,7 @@ A bad request returns `{"message":"<what was wrong>","status":"error"}`: malform
 | `max` | integer | Most events to return. |
 | `kinds` | list of strings | Optional. Only these kinds. Leave it out for every kind. |
 
-Event kinds: `run_start`, `producer_state`, `run_end`, `log`, `boot_phases`, `mod_phases`, `load_phases`, `unload`, `geometry_install`, `sh_streaming_window`, `lightmap_streaming_window`, `cpu_timing_window`, `gpu_timing_window`, `bake_stage`, `bake_summary`, `playback_window`, `playback_memory_window`. Unknown keys in the request are ignored.
+Event kinds: `run_start`, `producer_state`, `run_end`, `log`, `boot_phases`, `mod_phases`, `load_phases`, `unload`, `geometry_install`, `sh_streaming_window`, `lightmap_streaming_window`, `cpu_timing_window`, `gpu_timing_window`, `bake_stage`, `bake_summary`, `playback_window`, `playback_memory_window`, `texture_surfaces`. Unknown keys in the request are ignored.
 
 The reply:
 
@@ -632,7 +632,7 @@ The reply:
 | `dropped` | How many events the buffer has dropped to stay within its size. |
 | `run` | The engine run these events belong to. |
 
-The buffer holds about 4096 events and 2048 log lines. The run's opening record, the latest state of each producer, and the latest of each loading event (`boot_phases`, `mod_phases`, `load_phases`, `unload`, `geometry_install`) are always kept, so a client that connects late still sees the last load. `log` events carry the engine's log lines at the level `RUST_LOG` lets through.
+The buffer holds about 4096 events and 2048 log lines. The run's opening record, the latest state of each producer, and the latest of each loading event (`boot_phases`, `mod_phases`, `load_phases`, `unload`, `geometry_install`, `texture_surfaces`) are always kept, so a client that connects late still sees the last load. `log` events carry the engine's log lines at the level `RUST_LOG` lets through.
 
 An error reply names the run and `head`, when it can:
 

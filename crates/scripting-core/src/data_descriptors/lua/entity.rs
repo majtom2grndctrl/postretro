@@ -247,18 +247,7 @@ pub fn entity_descriptor_from_lua(
                 let raw: LuaValue = components_table.get("emitter").map_err(lua_err)?;
                 if !matches!(raw, LuaValue::Nil) {
                     let json = conv::lua_to_json(raw).map_err(lua_err)?;
-                    let lit: BillboardEmitterComponentLit =
-                        serde_json::from_value(json).map_err(|e| {
-                            DescriptorError::InvalidShape {
-                                reason: format!("`components.emitter` invalid: {e}"),
-                            }
-                        })?;
-                    let validated =
-                        lit.validate_into()
-                            .map_err(|e| DescriptorError::InvalidShape {
-                                reason: format!("`components.emitter` invalid: {e}"),
-                            })?;
-                    emitter = Some(validated);
+                    emitter = Some(emitter_component_from_json(&json)?);
                 }
             }
         }

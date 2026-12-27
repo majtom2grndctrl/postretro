@@ -252,6 +252,7 @@ pub fn emit_shot_splash_damage(
         let impact = WeaponImpact {
             point: center,
             normal: Vec3::Y,
+            direction: Vec3::ZERO,
             target: Some(target.entity),
             zone: None,
             outcome: ActivationOutcome::Hit(DamagePayload {

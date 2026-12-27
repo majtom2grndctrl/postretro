@@ -1,9 +1,9 @@
 // Billboard sprite rendering pass: camera-facing quads for scripted
 // `BillboardEmitterComponent` particles, expanded in the vertex shader from
-// a storage buffer of per-sprite instance data. Lit by the full lighting
-// stack (SH ambient + static multi-source specular via the chunk list +
-// dynamic diffuse). Additive sprites test depth and write none; cutout ones
-// cut at half alpha and write it.
+// a storage buffer of per-sprite instance data. Lit by SH ambient, baked direct
+// scatter and runtime lights. Additive sprites scatter direct light forward,
+// test depth and write none; cutout ones cut at half alpha, write it, and glint
+// where they ship a normal map.
 //
 // See: context/lib/rendering_pipeline.md §7.4
 
@@ -13,6 +13,7 @@ mod baked;
 mod bindings;
 mod draw;
 mod draw_params;
+mod grid;
 mod level_collections;
 mod pass;
 mod registration;
@@ -31,6 +32,8 @@ pub(super) use bindings::{
 #[cfg(debug_assertions)]
 pub(super) use bindings::sprite_sheet_bind_group_layout_entries;
 pub(crate) use level_collections::{SmokeLevelCollections, SpriteSheet};
+#[cfg(test)]
+pub(super) use pass::BILLBOARD_SHADER_SOURCE;
 pub use pass::SmokePass;
 pub(crate) use registration::SmokeRegistrar;
 pub(super) use registration::SpriteCollectionAssetSource;

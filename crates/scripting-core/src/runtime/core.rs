@@ -398,8 +398,8 @@ mod tests {
     use crate::components::health::HealthComponent;
     use crate::data_descriptors::{
         BehaviorGraphDescriptor, EntityTypeDescriptor, HealthDescriptor, InventoryDescriptor,
-        MeshDescriptor, ProjectileBodyVisual, ProjectileDescriptor, ProjectileTrailVisual,
-        ProjectileVisual, ResolutionMode, WeaponDescriptor,
+        MeshDescriptor, ProjectileBodyVisual, ProjectileDescriptor, ProjectileVisual,
+        ResolutionMode, WeaponDescriptor,
     };
     use crate::provenance::{DescriptorComponentKind, DescriptorProvenance, DescriptorSpawnPath};
     use crate::registry::{ComponentKind, Transform};
@@ -1413,7 +1413,7 @@ mod tests {
 
     fn projectile_descriptor(
         body: ProjectileBodyVisual,
-        trail_sprite: Option<&str>,
+        trail: Option<&str>,
         speed: f32,
     ) -> ProjectileDescriptor {
         ProjectileDescriptor {
@@ -1423,21 +1423,7 @@ mod tests {
             lifetime_ms: 1_500.0,
             visual: ProjectileVisual {
                 body,
-                trail: trail_sprite.map(|sprite| ProjectileTrailVisual {
-                    sprite: sprite.to_string(),
-                    rate: 30.0,
-                    lifetime: 0.4,
-                    burst: None,
-                    spread: 0.0,
-                    velocity: [0.0; 3],
-                    buoyancy: 0.0,
-                    drag: 0.0,
-                    size_over_lifetime: vec![0.2, 0.0],
-                    opacity_over_lifetime: vec![0.8, 0.0],
-                    color: [1.0; 3],
-                    spin_rate: 0.0,
-                    spin_animation: None,
-                }),
+                trail: trail.map(str::to_owned),
                 light: None,
                 impact_light: None,
             },
@@ -1504,7 +1490,7 @@ mod tests {
                     emissive: 0.0,
                     frame_duration_ms: None,
                 },
-                Some("sprites/old_trail.png"),
+                Some("oldSmoke"),
                 20.0,
             ));
         }
@@ -1531,7 +1517,7 @@ mod tests {
                     model: "models/new_rocket.gltf".to_string(),
                     glow: None,
                 },
-                Some("sprites/new_trail.png"),
+                Some("newSmoke"),
                 35.0,
             ));
         }
@@ -1562,7 +1548,7 @@ mod tests {
         let active_projectile = active_weapon.projectile.as_ref().unwrap();
         assert!((active_projectile.speed - 35.0).abs() <= f32::EPSILON);
         assert_eq!(
-            active_projectile.visual,
+            active_projectile.visual.body,
             old[0]
                 .weapon
                 .as_ref()
@@ -1570,8 +1556,14 @@ mod tests {
                 .projectile
                 .as_ref()
                 .unwrap()
-                .visual,
-            "active-level launches keep only renderer-preloaded projectile visual assets"
+                .visual
+                .body,
+            "active-level launches keep only renderer-preloaded projectile bodies"
+        );
+        assert_eq!(
+            active_projectile.visual.trail.as_deref(),
+            Some("newSmoke"),
+            "a trail names an effect, which waits for no install"
         );
         assert_ne!(
             incoming[0]
@@ -1583,7 +1575,7 @@ mod tests {
                 .unwrap()
                 .visual,
             active_projectile.visual,
-            "the next-level snapshot retains the newly authored body and trail assets"
+            "the next-level snapshot retains the newly authored body"
         );
         assert_eq!(
             incoming[0].weapon.as_ref().unwrap().viewmodel.as_deref(),
@@ -1634,7 +1626,7 @@ mod tests {
                 model: "models/projectile.gltf".to_string(),
                 glow: None,
             },
-            Some("sprites/projectile_trail.png"),
+            Some("rocketSmoke"),
             20.0,
         ));
         projectile_backed.weapon = Some(projectile_weapon);
@@ -1670,7 +1662,7 @@ mod tests {
                 emissive: 0.0,
                 frame_duration_ms: None,
             },
-            Some("sprites/new_trail.png"),
+            Some("newSmoke"),
             24.0,
         ));
         next[0].weapon = Some(weapon);

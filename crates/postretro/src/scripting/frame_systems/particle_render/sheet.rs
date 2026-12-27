@@ -7,9 +7,6 @@ use postretro_sim::particle_pool::ParticleView;
 
 use super::ParticleRenderCollector;
 
-/// Pixels of a sprite's art to a metre of the world.
-const ART_PIXELS_PER_METER: f32 = 32.0;
-
 /// One registered collection's art, and how a projectile body plays it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SpriteArt {
@@ -35,9 +32,9 @@ impl Default for SpriteArt {
 }
 
 impl SpriteArt {
-    /// Metres across at the art's own size.
-    pub(super) fn size(&self) -> f32 {
-        self.width as f32 / ART_PIXELS_PER_METER
+    /// Metres across at the art's own size: a pixel of it to one of the grid.
+    pub(super) fn size(&self, pixels_per_meter: f32) -> f32 {
+        self.width as f32 / pixels_per_meter
     }
 
     /// The frame `particle` shows now.

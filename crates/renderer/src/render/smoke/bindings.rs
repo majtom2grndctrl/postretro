@@ -61,10 +61,11 @@ pub(in crate::render) fn build_instance_bind_group(
 
 /// Group 1 (sprite-frame array) BGL entries: sprite texture (binding 0, FRAGMENT) +
 /// sampler (binding 1, FRAGMENT) + draw-params uniform (binding 2,
-/// VERTEX | FRAGMENT — both stages read its highlight terms) + optional slot
-/// arrays (bindings 3/4, FRAGMENT). No storage buffers here. GPU-free so the
-/// billboard vertex storage-buffer budget can sum it without a device.
-pub(in crate::render) fn sprite_sheet_bind_group_layout_entries() -> [wgpu::BindGroupLayoutEntry; 5]
+/// VERTEX | FRAGMENT — both stages read its glint terms) + optional slot
+/// arrays (bindings 3/4, FRAGMENT) + pixel-grid uniform (binding 5, VERTEX). No
+/// storage buffers here. GPU-free so the billboard vertex storage-buffer budget
+/// can sum it without a device.
+pub(in crate::render) fn sprite_sheet_bind_group_layout_entries() -> [wgpu::BindGroupLayoutEntry; 6]
 {
     [
         wgpu::BindGroupLayoutEntry {
@@ -113,14 +114,24 @@ pub(in crate::render) fn sprite_sheet_bind_group_layout_entries() -> [wgpu::Bind
             },
             count: None,
         },
+        wgpu::BindGroupLayoutEntry {
+            binding: 5,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        },
     ]
 }
 
 /// Group 6 (sprite instance) BGL entry: the single shared per-sprite instance
-/// storage buffer, read by `vs_main` (`sprites[sprite_index]`). This is the only
-/// group-6 storage buffer and one of the six genuinely VERTEX-read storage buffers
-/// in the Billboard Pipeline Layout (the other five live in group 2). `VERTEX`-only
-/// visibility: the fragment stage never reads instances. GPU-free for the budget sum.
+/// storage buffer, read by the vertex stage (`sprites[sprite_index]`). This is the
+/// only group-6 storage buffer and one of the eight VERTEX-read storage buffers in
+/// the Billboard Pipeline Layout (five live in group 2, two in group 3).
+/// `VERTEX`-only visibility: the fragment stage never reads instances. GPU-free for the budget sum.
 pub(in crate::render) fn sprite_instance_bind_group_layout_entries()
 -> [wgpu::BindGroupLayoutEntry; 1] {
     [wgpu::BindGroupLayoutEntry {

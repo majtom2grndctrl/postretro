@@ -6541,7 +6541,7 @@ mod tests {
                 origin: [4.0, 1.0, -2.0],
                 angles: [0.0, std::f32::consts::FRAC_PI_2, 0.0],
                 key_values: vec![
-                    ("rate".to_string(), "12".to_string()),
+                    ("rate_scale".to_string(), "12".to_string()),
                     ("wave".to_string(), "3".to_string()),
                 ],
                 tags: vec!["fx".to_string()],
@@ -6579,7 +6579,7 @@ mod tests {
         let rate = e
             .key_values
             .iter()
-            .find(|(k, _)| k == "rate")
+            .find(|(k, _)| k == "rate_scale")
             .map(|(_, v)| v.as_str());
         let wave = e
             .key_values

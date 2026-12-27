@@ -9,7 +9,7 @@ use postretro_level_format::prm::{
     PrmSlots, cache_filename_for_key,
 };
 use postretro_level_format::sprite_collection::SpriteCollection;
-use postretro_render_cpu::loaded_texture::header_mip_count;
+use postretro_level_format::sprite_mips::sprite_level_count;
 
 /// CPU-only description of a parsed layered sprite `.prm` upload.
 ///
@@ -18,8 +18,9 @@ use postretro_render_cpu::loaded_texture::header_mip_count;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct BakedSpriteArrayPlan {
     pub(super) array_layer_count: u32,
+    /// Levels every slot uploads: those that draw, where the sidecar's own
+    /// chains go on to one texel.
     pub(super) mip_level_count: u32,
-    pub(super) lod_max_clamp: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,7 +37,7 @@ pub(super) type ParsedBakedSpriteArray = (
 );
 
 /// Validate the parts of a parsed `.prm` required by the baked sprite path and
-/// describe its D2-array texture/sampler configuration.
+/// describe its D2-array textures.
 ///
 /// Missing or malformed declared slots decline the baked path so the caller can
 /// retain the PNG decode fallback. The PRM reader already validates the
@@ -97,11 +98,9 @@ pub(super) fn plan_baked_sprite_array(
         }
     }
 
-    let mip_level_count = header_mip_count(slots);
     Some(BakedSpriteArrayPlan {
         array_layer_count: u32::from(header.layer_count),
-        mip_level_count,
-        lod_max_clamp: mip_level_count.saturating_sub(1) as f32,
+        mip_level_count: sprite_level_count(u32::from(diffuse.width), u32::from(diffuse.height)),
     })
 }
 

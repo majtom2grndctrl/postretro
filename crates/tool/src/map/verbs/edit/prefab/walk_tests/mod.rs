@@ -9,6 +9,7 @@ mod held;
 mod inside;
 mod links;
 mod reasons;
+mod severed;
 mod unfit;
 
 use super::place_tests::MAP;

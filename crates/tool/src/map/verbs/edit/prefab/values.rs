@@ -18,6 +18,7 @@ use crate::map::prefab::{
     Comparison, Cut, Held, InstanceName, Labelled, Library, Rebuilt, Source, Unusable, Value,
     differing, protecting,
 };
+use crate::map::query::refs::holds_token;
 use crate::map::references::{Id, References};
 use crate::map::view::View;
 use words::Words;
@@ -99,7 +100,10 @@ pub(in crate::map::verbs::edit) fn judge(run: &Run<'_>) -> Verdict {
         })
         .collect();
     let gave: Vec<Held> = given.iter().map(|given| given.run.clone()).collect();
-    let Some(before) = Comparison::of(view.document, run.now, &gave, definitions) else {
+    let first = run.first.document().entities_by_id();
+    let edited = |id: &Id| run.edited(&first, &given, &prefabs, id);
+    let compared = |held| Comparison::of(view.document, run.now, held, definitions, &edited);
+    let Some(before) = compared(&gave) else {
         return verdict;
     };
     // An instance of another version is held against what it was.
@@ -110,7 +114,7 @@ pub(in crate::map::verbs::edit) fn judge(run: &Run<'_>) -> Verdict {
             present.map_or_else(|| given.run.clone(), |prefab| given.beside(prefab))
         })
         .collect();
-    let beside = (own != gave).then(|| Comparison::of(view.document, run.now, &own, definitions));
+    let beside = (own != gave).then(|| compared(&own));
     // `None` where every instance now holds the prefab's own values.
     let beside = match &beside {
         None => Some(&before),
@@ -213,6 +217,34 @@ impl<'r> Run<'r> {
     fn reached(&self, id: &Id, targets: &[NodeId]) -> bool {
         let read = self.read.get(id);
         read.is_some_and(|read| read.reach.targets().iter().any(|to| targets.contains(to)))
+    }
+
+    /// Whether the run gave the key of `id` what it states. In an instance it
+    /// placed or updated, that is what the prefab's own entity does not.
+    fn edited(
+        &self,
+        first: &ById<'_>,
+        given: &[Given<'_>],
+        prefabs: &BTreeMap<&str, Prefab<'_>>,
+        id: &Id,
+    ) -> bool {
+        let view = &self.after.view;
+        let object = view.object_at(id.from);
+        let mut made = given.iter().filter(|given| given.placed || given.updated);
+        let made =
+            made.find(|made| object.is_some_and(|held| self.after.contains(made.group, held)));
+        let was = match made {
+            Some(made) => {
+                let prefab = prefabs.get(made.prefab.as_str());
+                let at = Words::new(self, made, prefab).counterpart(id.from);
+                prefab
+                    .zip(at)
+                    .map(|(prefab, at)| prefab.index.view.entity(at))
+            }
+            None => self.earlier(first, id.from),
+        };
+        let was = was.and_then(|was| was.property(&id.key));
+        !was.is_some_and(|was| holds_token(was, &id.token))
     }
 
     /// Each instance the run placed or updated, and each it gave a protected

@@ -18,7 +18,7 @@ use super::prefab::worked::Worked;
 use super::prefab::{edited, values};
 use super::print::{Prefab, Report};
 use super::redirects;
-use super::refs::{self, Judged, Settled};
+use super::refs::{self, Edit, Judged, Settled};
 use super::session::Notes;
 use super::written::written_objects;
 use super::{Opening, Seams, light, names, refused, rides};
@@ -125,8 +125,6 @@ pub(super) struct Chain<'a> {
     notes: Vec<Said>,
     warnings: Vec<Said>,
     losses: Vec<refs::Loss>,
-    /// What each reference first reached, once an edit could have turned one.
-    settled: Option<Settled>,
     broken_lights: light::Broken,
     pieces: Lineage,
     copied: Lineage,
@@ -148,7 +146,6 @@ impl<'a> Chain<'a> {
             notes: Vec::new(),
             warnings: Vec::new(),
             losses: Vec::new(),
-            settled: None,
             broken_lights: light::Broken::default(),
             pieces: Lineage::default(),
             copied: Lineage::default(),
@@ -195,30 +192,35 @@ impl<'a> Chain<'a> {
             }
             names
         });
-        let standing = self.standing();
-        let turned =
-            !self.updated.is_empty() || redirects::relevant(standing.document(), &step.doc);
-        let known = if turned {
-            step.lost.references
-        } else {
-            standing.known_references()
-        };
-        for loss in &mut self.losses {
-            loss.follow(&step.doc, &step.lost.rewrites, &step.copied);
-        }
         if let Some(placed) = step.placed {
             self.placed.take(&step.doc, placed);
         }
-        let last = self.standing().next(step.doc, names).knows(known);
-        if turned {
-            let first = self.first;
-            let settled = self
-                .settled
-                .get_or_insert_with(|| Settled::of(&first.references()));
-            let before = self.last.as_ref().unwrap_or(first).document();
-            let rewrites = &step.lost.rewrites;
-            settled.take(before, rewrites, &step.copied, &last.references());
-        }
+        let standing = self.standing();
+        let turned =
+            !self.updated.is_empty() || redirects::relevant(standing.document(), &step.doc);
+        // An edit that can turn none leaves each as it was.
+        let known = match turned {
+            true => None,
+            false => standing.known_references(),
+        };
+        let mut last = standing.next(step.doc, names).knows(known);
+        let first = self.first;
+        let settled = self.last.as_mut().and_then(|last| last.settled.take());
+        last.settled = if turned {
+            let mut settled = settled.unwrap_or_else(|| Settled::of(&first.references()));
+            settled.take(&Edit {
+                first: first.document(),
+                before: self.last.as_ref().unwrap_or(first).document(),
+                after: last.document(),
+                rewrites: &step.lost.rewrites,
+                copied: &step.copied,
+                losses: &step.lost.losses,
+                now: &last.references(),
+            });
+            Some(settled)
+        } else {
+            settled
+        };
         self.last = Some(last);
         say(&mut self.notes, number, step.notes.notes);
         say(&mut self.warnings, number, step.notes.warnings);
@@ -260,7 +262,7 @@ impl<'a> Chain<'a> {
             warnings: self.warnings.iter().map(Said::text).collect(),
         };
         // `None` where no edit could have turned a reference.
-        let references = self
+        let references = last
             .settled
             .as_ref()
             .map(|settled| (settled, first.references(), last.references()));
@@ -279,13 +281,12 @@ impl<'a> Chain<'a> {
         let values = values.unwrap_or_default();
         let broken = references
             .as_ref()
-            .map_or_else(Vec::new, |(settled, read, now)| {
+            .map_or_else(Vec::new, |(settled, _, now)| {
                 let judged = Judged {
                     map: Path::new(&first.input.typed),
                     before: index,
                     after,
                     definitions: &first.definitions,
-                    read,
                     now,
                     settled,
                     losses: &self.losses,
@@ -321,7 +322,9 @@ impl<'a> Chain<'a> {
         let Read { index, links } = self.read.take().unwrap_or_else(|| read(self.first));
         let after = Index::build(self.standing().document());
         let notes = self.judge(&index, &links, &after, None)?;
-        let last = self.last.expect("a run that goes on took a step");
+        let mut last = self.last.expect("a run that goes on took a step");
+        // The next run is judged by the map it reads.
+        last.settled = None;
         Ok((last, notes))
     }
 

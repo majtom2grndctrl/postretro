@@ -42,8 +42,8 @@ impl Changed {
     /// it reached, `None` where that is no matter of the name or tag `value`
     /// gives.
     pub(crate) fn restated<'v>(&self, value: &'v Value) -> Option<&'v str> {
-        // One that reached nothing and now finds a name states it already.
-        let of = if self.lost.is_empty() && self.reads.names_one() {
+        // One that reached nothing and now finds a value states it already.
+        let of = if self.lost.is_empty() && (self.reads.names_one() || self.anew) {
             &self.gained
         } else {
             &self.lost
@@ -71,7 +71,8 @@ fn mended(value: &Value, changed: &[&Changed]) -> Option<String> {
         NAME_KEY if !lost.is_empty() => Some(lost[0].to_string()),
         TAGS_KEY | SPAWNED_TAGS_KEY => {
             let gained = tokens(|changed| &changed.gained);
-            if lost.is_empty() && gained.is_empty() {
+            let anew = changed.iter().all(|held| held.anew);
+            if lost.is_empty() && (gained.is_empty() || anew) {
                 return value.other.clone();
             }
             let mut mended: Vec<&str> = Vec::new();

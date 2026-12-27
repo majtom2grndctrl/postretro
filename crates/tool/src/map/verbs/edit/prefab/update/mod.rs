@@ -209,7 +209,7 @@ fn names_a_map(words: &str) -> bool {
 /// out of the commands it names.
 fn in_map(reason: &str, file: &str) -> String {
     let map = shell_word(file);
-    let verbs = ["`unlink ", "`set ", "`unset "].into_iter();
+    let verbs = ["`unlink ", "`set ", "`unset ", "`remove "].into_iter();
     verbs.fold(reason.to_string(), |reason, verb| {
         let mut parts = reason.split(verb);
         let mut named = parts.next().unwrap_or_default().to_string();

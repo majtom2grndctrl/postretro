@@ -422,7 +422,7 @@ pub(super) fn refs(args: &Args) -> Result<Output, Refusal> {
         query::refs::scripts_for(Path::new(&map.file), &index, &mut scripts)
             .map_err(|error| Refusal::failure(Some(map.file.clone()), Failure::Refused(error)))?;
     }
-    let lines = query::refs::script_matches(&scripts, name);
+    let lines = query::refs::ScriptLines::read(&scripts).matches(name);
     if args.json {
         let out = Fields::new()
             .with("name", name.as_str())

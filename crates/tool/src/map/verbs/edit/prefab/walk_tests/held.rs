@@ -188,7 +188,47 @@ fn a_reference_a_rebuild_would_break_names_its_way_out() {
         leaves(&words),
         vec![unset],
     );
-    walked.take("which drops the reference");
+    walked.take("so that nothing names it");
+
+    // The build refuses a mover with no path.
+    let needed = move || {
+        let hall = bare();
+        done(&hall, "unset", &[MAP, "label:from", "next"]);
+        for (id, x) in [("lift", "64"), ("end", "128")] {
+            let origin = format!("{x},0,512");
+            let label = format!("label={id}");
+            let name = format!("name={id}");
+            let words = [
+                MAP,
+                "kinematic_waypoint",
+                "--origin",
+                &origin,
+                &label,
+                &name,
+            ];
+            done(&hall, "add", &words);
+        }
+        hall.write(
+            MAP,
+            &hall.read(MAP).replace(
+                "\"kinematic_waypoint\"\n\"origin\" \"64 0 512\"",
+                "\"kinematic_mover\"\n\"path\" \"stop\"\n\"origin\" \"64 0 512\"",
+            ),
+        );
+        hall
+    };
+    let path = |hall: &Mod| value(hall, MAP, "kinematic_mover", "path");
+    let another = way(&["set"])
+        .gap("<another>", "end")
+        .asked(move |hall| assert_eq!(path(hall), ["end"]));
+    let gone = way(&["remove"]).asked(move |hall| assert!(path(hall).is_empty()));
+    let walked = walk(
+        "a name the prefab dropped and a mover needs",
+        needed,
+        leaves(&words),
+        vec![another, gone],
+    );
+    walked.take("`kinematic_mover` needs a `path`");
 
     let twice = || beside("next=halt", &post("halt"));
     let other = way(&["set"])

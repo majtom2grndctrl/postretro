@@ -284,52 +284,16 @@ clone label:stop --by 0,64,0
 const NEAR_MARK: &str =
     "add teleport_destination --origin 740,128,82 name=mark label=mm --into group#3";
 
-// Regression: --with-refs on a later line dropped the note that an earlier
-// line had turned the reference it rewrote.
+// Regression: --with-refs on a later line took a reference that an earlier
+// line had turned along with what it fell to. It stays with what it reached.
 #[test]
-fn a_reference_with_refs_rewrote_is_told_by_what_it_first_reached() {
-    let (bench, output) = written(&[NEAR_MARK, "set label:mm name=z --with-refs"]);
-    let notes = redirects(&output).into_iter().map(str::to_string);
-    let mark = "`set label:mark1 name=<another> --with-refs`";
-    let out = "`set label:out3 target=<another>`";
-    one(
-        &notes.collect::<Vec<_>>(),
-        &[
-            "label:out3: target = z, `mark` before --with-refs, now reaches label:mm",
-            "it reached label:mark1 before",
-            mark,
-            out,
-        ],
-    );
-    // The way out it names turns it back.
-    let run = [mark, out].map(|line| line.trim_matches('`').replace("<another>", "own"));
-    ok(&bench.apply(&run.join("\n"), &[]));
+fn a_reference_an_earlier_line_turned_stays_with_what_it_first_reached() {
+    let rename = "set label:mm name=z --with-refs";
+    let (bench, output) = written(&[NEAR_MARK, rename]);
+    assert_eq!(redirects(&output), [""; 0]);
     let removed = bench.run("remove", &["label:mark1"]);
-    let still = "label:out3: target = own";
+    let still = "label:out3: target = mark";
     assert!(removed.stderr.contains(still), "{removed:?}");
-
-    let (bench, output) = written(&[
-        "set label:m1 _tags=a",
-        "set label:trap3 _tags=b --with-refs",
-    ]);
-    let notes = redirects(&output).into_iter().map(str::to_string);
-    one(
-        &notes.collect::<Vec<_>>(),
-        &[
-            "label:scoped1: target_tag = b, `lift` before --with-refs, now reaches label:trap3",
-            "it reached label:m1, label:trap3 before",
-            "give label:m1, label:trap3 a tag of their own, and name it in `target_tag`",
-        ],
-    );
-    // Done as it says, the switch drives both again.
-    let back = "set label:m1 _tags=\"a own\"\nset label:trap3 _tags=\"b own\"\n\
-                set label:scoped1 target_tag=own";
-    let output = bench.apply(back, &[]);
-    ok(&output);
-    let gained = "label:scoped1: target_tag = own";
-    let output = bench.run("set", &["label:m1", "_tags=a"]);
-    ok(&output);
-    assert!(output.stdout.contains(gained), "{}", output.stdout);
 }
 
 // Regression: --with-refs onto a tag in use widened a reference unsaid.

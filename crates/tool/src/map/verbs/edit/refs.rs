@@ -2,37 +2,55 @@
 //! entity, or gives another entity the same name, must not leave a map
 //! reference that reached one target without it: it refuses and lists them,
 //! or with `--with-refs` rewrites the ones that reached a renamed entity.
-//! Each edit records the references it broke, by the compiler's lookup before
-//! and after it, and the last map judges them once: a door and its trigger
-//! removed together pass, and so does a reference a later line of a recipe
-//! repairs.
+//! Each edit records the names and tags it took and gave. The last map is
+//! judged once, by what each reference reached in the map as read: a door and
+//! its trigger removed together pass, and lines that lead to one map get one
+//! verdict in any order.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
+mod carried;
+mod fault;
 mod judged;
+mod names;
 mod rewrite;
 mod settled;
 
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 
 pub(super) use judged::{Judged, judge};
 pub(super) use rewrite::Rewrites;
-pub(super) use settled::Settled;
+pub(super) use settled::{Edit, Settled};
 
 use super::Session;
 use crate::map::document::{Document, Entity, NodeId};
 use crate::map::edit::report::objects;
-use crate::map::query::refs::{SPAWNED_TAGS_KEY, holds_token, name, tags};
-use crate::map::references::{Id, Reach, Reads, References};
+use crate::map::query::refs::{SPAWNED_TAGS_KEY, name, tags};
+use crate::map::references::{Id, Reads};
+use settled::states;
+
+/// How an entity gives what it is found by.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum By {
+    Name,
+    Tag,
+    /// A tag the entity gives and does not carry.
+    Spawned,
+}
 
 /// A name or tag one entity lost: renamed to `new`, or dropped.
 struct Change {
     entity: NodeId,
     old: String,
     new: Option<String>,
-    /// A tag the entity gives and does not carry.
-    spawned: bool,
+    by: By,
+}
+
+impl Change {
+    /// Whether a key that reads `reads` found the entity by it.
+    fn told(&self, reads: Reads) -> bool {
+        reads.by_text() || (self.by == By::Name) == reads.names_one()
+    }
 }
 
 /// What an edit did to names and tags.
@@ -62,19 +80,19 @@ impl Changes {
                     entity: old.id,
                     old: was.to_string(),
                     new: now.map(str::to_string),
-                    spawned: false,
+                    by: By::Name,
                 }));
                 changes
                     .named
                     .extend(now.map(|now| (old.id, now.to_string())));
             }
-            changes.tags(old.id, tags(old), new.map(tags), false);
-            changes.tags(old.id, spawned(old), new.map(spawned), true);
+            changes.tags(old.id, tags(old), new.map(tags), By::Tag);
+            changes.tags(old.id, spawned(old), new.map(spawned), By::Spawned);
         }
         changes
     }
 
-    fn tags(&mut self, entity: NodeId, was: Vec<&str>, now: Option<Vec<&str>>, spawned: bool) {
+    fn tags(&mut self, entity: NodeId, was: Vec<&str>, now: Option<Vec<&str>>, by: By) {
         let now = now.unwrap_or_default();
         let gone: Vec<&str> = was.iter().copied().filter(|t| !now.contains(t)).collect();
         let came: Vec<&str> = now.iter().copied().filter(|t| !was.contains(t)).collect();
@@ -83,18 +101,8 @@ impl Changes {
             entity,
             old: token.to_string(),
             new: renamed.clone(),
-            spawned,
+            by,
         }));
-    }
-
-    /// What took `token` from an entity among `targets`.
-    fn took<'c>(
-        &'c self,
-        token: &'c str,
-        targets: &'c [NodeId],
-    ) -> impl Iterator<Item = &'c Change> {
-        let lost = self.lost.iter().filter(move |change| change.old == token);
-        lost.filter(|change| targets.contains(&change.entity))
     }
 }
 
@@ -119,203 +127,105 @@ pub(super) struct Loss {
     pub(super) line: Option<usize>,
     token: String,
     did: Did,
+    /// Whether it was only given to what spawns, which carries nothing yet.
+    spawned: bool,
     /// The entities it did it to, each as the edit read it.
     owners: Vec<(NodeId, String)>,
     with_refs: bool,
+    /// Whether the verb takes `--with-refs`.
+    takes_refs: bool,
     rebuilds: bool,
-    /// Whether it broke a reference, though a later line mended it.
-    broke: bool,
-    /// The references it broke that still state what they did.
-    broken: Vec<Broken>,
-}
-
-/// A reference that reached a target and lost it.
-#[derive(Clone)]
-struct Broken {
-    id: Id,
-    reads: Reads,
-    /// What it reached.
-    was: Vec<NodeId>,
-    /// What the edit left it.
-    left: Reach,
 }
 
 impl Loss {
-    /// Follow the next edit, which left `document`, rewrote `rewrites` and
-    /// made each of `copied` a copy of another. A reference whose key its
-    /// author changed or removed is no longer broken. One that `--with-refs`
-    /// rewrote names what it fell to, so it is as broken as before, and so is
-    /// a copy.
-    pub(super) fn follow(
-        &mut self,
-        document: &Document,
-        rewrites: &Rewrites,
-        copied: &HashMap<NodeId, NodeId>,
-    ) {
-        if self.broken.is_empty() {
-            return;
+    fn renamed_to(&self) -> Option<&str> {
+        match &self.did {
+            Did::Lost { renamed_to } => renamed_to.as_deref(),
+            Did::Took => None,
         }
-        for held in &mut self.broken {
-            if let Some(new) = rewrites.of(&held.id) {
-                held.id.token.clone_from(new);
-            }
-        }
-        let copies: Vec<Broken> = copied
-            .iter()
-            .flat_map(|(&copy, source)| {
-                let held = self.broken.iter().filter(|held| held.id.from == *source);
-                held.map(move |held| {
-                    let mut held = held.clone();
-                    held.id.from = copy;
-                    held
-                })
-            })
-            .collect();
-        self.broken.extend(copies);
-        self.broken.sort_by_key(|held| held.id.from);
-        let by_id = document.entities_by_id();
-        self.broken.retain(|held| {
-            let from = by_id.get(held.id.from);
-            let value = from.and_then(|from| from.property(&held.id.key));
-            value.is_some_and(|value| holds_token(value, &held.id.token))
-        });
     }
 }
 
-/// Each reference the edit left without what it reached, as `after` states
-/// it, by its change.
-fn breaks(
-    before: &References,
-    after: &References,
-    document: &Document,
-    changes: &Changes,
-    rewrites: &Rewrites,
-) -> Vec<(Id, Broken, Did)> {
-    let by_id = document.entities_by_id();
-    let mut breaks = Vec::new();
-    for read in before.iter() {
-        let was = read.reach.targets();
-        // What rides by its group alone names nothing.
-        if was.is_empty() || read.id.token.is_empty() {
-            continue;
-        }
-        let new = rewrites.of(&read.id);
-        let token = new.unwrap_or(&read.id.token);
-        let id = Id {
-            token: token.clone(),
-            ..read.id.clone()
-        };
-        let stated = by_id
-            .get(id.from)
-            .and_then(|entity| entity.property(&id.key))
-            .is_some_and(|value| holds_token(value, &id.token));
-        if !stated {
-            continue;
-        }
-        let left = match after.get(&id) {
-            Some(now) if now.reads == read.reads => now.reach.clone(),
-            // Nothing carries what a key found by text alone states.
-            None if read.reads.by_text() => Reach::Missing,
-            // The mover of a node, or the key's own meaning, is gone.
-            _ => continue,
-        };
-        let kept = match read.reads.names_one() {
-            true => left == read.reach,
-            false => !left.targets().is_empty(),
-        };
-        if kept {
-            continue;
-        }
-        let did = if changes.took(&read.id.token, was).next().is_some() {
-            let new: HashSet<Option<&str>> = changes
-                .took(&read.id.token, was)
-                .map(|change| change.new.as_deref())
-                .collect();
-            let one = new.iter().next().copied().flatten();
-            Did::Lost {
-                renamed_to: one.filter(|_| new.len() == 1).map(str::to_string),
-            }
-        } else if finds_any(&left, |found| {
-            let mut named = changes.named.iter();
-            named.any(|(entity, name)| *entity == found && *name == id.token)
-        }) {
-            Did::Took
-        } else if new.is_some() {
-            // Rewritten for another mover's node, and lost to this one's.
-            Did::Lost {
-                renamed_to: new.cloned(),
-            }
-        } else {
-            // A change of group and the like: `redirects` reports it.
-            continue;
-        };
-        let broken = Broken {
-            id,
-            reads: read.reads,
-            was: was.to_vec(),
-            left,
-        };
-        breaks.push((read.id.clone(), broken, did));
-    }
-    breaks
-}
-
-/// Whether `is` holds for anything a lookup came to, taken or not.
-fn finds_any(reach: &Reach, is: impl Fn(NodeId) -> bool) -> bool {
-    match reach {
-        Reach::Several(found) => found.iter().copied().any(is),
-        Reach::OtherCopy(found) => is(*found),
-        _ => reach.targets().iter().copied().any(is),
-    }
-}
-
-/// What one edit did to the references of its map.
+/// What one edit did to the names and tags of its map.
 #[derive(Default)]
 pub(super) struct Lost {
     pub(super) losses: Vec<Loss>,
     pub(super) rewrites: Rewrites,
-    /// Every reference of the map it leaves, where it looked them up.
-    pub(super) references: Option<Rc<References>>,
 }
 
-/// What the edit took away, each token once, in the order the file lost it,
-/// with the references it broke. `--with-refs` rewrites a rename's here.
+/// What the edit took away and gave, each token once, in the order the file
+/// lost it. `--with-refs` rewrites here the references to what it renamed.
 pub(super) fn losses(session: &mut Session<'_>) -> Lost {
     let changes = Changes::between(session.run.before, &session.run.doc);
     if changes.lost.is_empty() && changes.named.is_empty() {
         return Lost::default();
     }
-    let opening = session.opening;
-    let definitions = &opening.definitions;
-    let before = opening.references();
-    let mut after = References::of(&session.run.doc, definitions);
     let mut rewrites = Rewrites::default();
-    let mut broken = breaks(&before, &after, &session.run.doc, &changes, &rewrites);
     if session.common.with_refs {
-        for (read, _, did) in &broken {
-            if let Did::Lost {
-                renamed_to: Some(new),
-            } = did
-            {
-                rewrites.insert(read, new.clone());
-            }
-        }
+        let order = followed(session, &changes, &mut rewrites);
         if !rewrites.is_empty() {
-            rewrite::rewrite(session, broken.iter().map(|(read, ..)| read), &rewrites);
-            after = References::of(&session.run.doc, definitions);
-            broken = breaks(&before, &after, &session.run.doc, &changes, &rewrites);
+            rewrite::rewrite(session, order.iter(), &rewrites);
         }
     }
     Lost {
-        losses: record(session, changes, broken),
+        losses: record(session, &changes),
         rewrites,
-        references: Some(Rc::new(after)),
     }
 }
 
-/// `changes` by token, each with what it broke. A name taken, or a tag no
-/// longer given to what spawns, is listed only where it broke something.
-fn record(session: &Session<'_>, changes: Changes, broken: Vec<(Id, Broken, Did)>) -> Vec<Loss> {
+/// Give `rewrites` the new name of each reference that goes with what the
+/// edit renamed, by what it reached in the run's first map: the one target
+/// its name found, or all that its tag did. They come in file order.
+fn followed(session: &Session<'_>, changes: &Changes, rewrites: &mut Rewrites) -> Vec<Id> {
+    let opening = session.opening;
+    let by_id = session.run.doc.entities_by_id();
+    let mut lost: HashMap<NodeId, Vec<&Change>> = HashMap::new();
+    for change in &changes.lost {
+        lost.entry(change.entity).or_default().push(change);
+    }
+    let mut order = Vec::new();
+    for read in opening.references().iter() {
+        let (id, reads) = (&read.id, read.reads);
+        let settled = opening.settled.as_ref();
+        let first = settled.and_then(|settled| settled.follows(id));
+        let targets = first.unwrap_or(&read.reach).targets();
+        // What rides by its group alone names nothing.
+        if id.token.is_empty() {
+            continue;
+        }
+        let took = targets.iter().flat_map(|target| lost.get(target)).flatten();
+        let took = took.filter(|change| change.old == id.token && change.told(reads));
+        let new: HashSet<Option<&str>> = took.map(|change| change.new.as_deref()).collect();
+        let Some(new) = new
+            .iter()
+            .next()
+            .copied()
+            .flatten()
+            .filter(|_| new.len() == 1)
+        else {
+            continue;
+        };
+        // Of several it follows none before the last has gone the same way.
+        let mut standing = targets.iter().filter_map(|&target| by_id.get(target));
+        let went = |target: &Entity| {
+            let now = lost.get(&target.id).into_iter().flatten();
+            let mut now = now.filter(|change| change.old == id.token && change.told(reads));
+            now.next().is_some()
+                || settled.is_some_and(|settled| settled.renamed(target.id, &id.token, new))
+        };
+        let gone = |target: &Entity| !reads.answered(target, &id.token);
+        if states(by_id.get(id.from), id)
+            && standing.all(|target| gone(target) && reads.answered(target, new) && went(target))
+        {
+            rewrites.insert(id, new.to_string());
+            order.push(id.clone());
+        }
+    }
+    order
+}
+
+/// `changes` by token, each with the entities it was done to.
+fn record(session: &Session<'_>, changes: &Changes) -> Vec<Loss> {
     let objects = objects(&session.index.view);
     let owner = |entity: NodeId| {
         let object = objects.get(&entity);
@@ -323,61 +233,41 @@ fn record(session: &Session<'_>, changes: Changes, broken: Vec<(Id, Broken, Did)
         (entity, named.unwrap_or_else(|| "an entity".to_string()))
     };
     let mut losses: Vec<Loss> = Vec::new();
+    let mut known: HashMap<(&str, bool, bool), usize> = HashMap::new();
+    let mut add = |token, did: Did, spawned, entity| {
+        let place = *known
+            .entry((token, spawned, did == Did::Took))
+            .or_insert_with(|| {
+                losses.push(Loss {
+                    line: None,
+                    token: token.to_string(),
+                    did: did.clone(),
+                    spawned,
+                    owners: Vec::new(),
+                    with_refs: session.common.with_refs,
+                    takes_refs: session.common.takes_refs,
+                    rebuilds: session.common.rebuilds,
+                });
+                losses.len() - 1
+            });
+        let loss = &mut losses[place];
+        loss.owners.push(owner(entity));
+        if loss.did != did {
+            loss.did = Did::Lost { renamed_to: None };
+        }
+    };
     for change in &changes.lost {
-        let reaches = |(_, held, did): &(Id, Broken, Did)| {
-            matches!(did, Did::Lost { .. }) && held.was.contains(&change.entity)
-        };
-        let names = |(read, ..): &(Id, Broken, Did)| read.token == change.old;
-        if change.spawned && !broken.iter().any(|held| reaches(held) && names(held)) {
-            continue;
-        }
-        let known = losses.iter_mut().find(|loss| loss.token == change.old);
-        match known {
-            Some(loss) => {
-                loss.owners.push(owner(change.entity));
-                if (Did::Lost {
-                    renamed_to: change.new.clone(),
-                }) != loss.did
-                {
-                    loss.did = Did::Lost { renamed_to: None };
-                }
-            }
-            None => losses.push(Loss {
-                line: None,
-                token: change.old.clone(),
-                did: Did::Lost {
-                    renamed_to: change.new.clone(),
-                },
-                owners: vec![owner(change.entity)],
-                with_refs: session.common.with_refs,
-                rebuilds: session.common.rebuilds,
-                broke: false,
-                broken: Vec::new(),
-            }),
-        }
+        let renamed_to = change.new.clone();
+        let spawned = change.by == By::Spawned;
+        add(
+            change.old.as_str(),
+            Did::Lost { renamed_to },
+            spawned,
+            change.entity,
+        );
     }
-    for (read, held, did) in broken {
-        let took = did == Did::Took;
-        let known = losses
-            .iter_mut()
-            .find(|loss| loss.token == read.token && (loss.did == Did::Took) == took);
-        if let Some(loss) = known {
-            loss.broke = true;
-            loss.broken.push(held);
-            continue;
-        }
-        let named = changes.named.iter();
-        let owners = named.filter(|(_, name)| *name == held.id.token);
-        losses.push(Loss {
-            line: None,
-            token: held.id.token.clone(),
-            did,
-            owners: owners.map(|(entity, _)| owner(*entity)).collect(),
-            with_refs: session.common.with_refs,
-            rebuilds: session.common.rebuilds,
-            broke: true,
-            broken: vec![held],
-        });
+    for (entity, name) in &changes.named {
+        add(name.as_str(), Did::Took, false, *entity);
     }
     losses
 }

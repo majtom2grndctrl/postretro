@@ -4,6 +4,8 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
+#[cfg(test)]
+mod names_tests;
 mod recipe;
 #[cfg(test)]
 mod recipe_tests;

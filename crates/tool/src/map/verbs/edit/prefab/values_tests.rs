@@ -680,3 +680,25 @@ fn a_name_given_back_leaves_no_reference_unsaid() {
         &["path = shut", "--with-refs"],
     );
 }
+
+// Regression: both were `label:shut`, with no word on which file each is in.
+#[test]
+fn a_refusal_says_which_file_two_of_one_address_are_in() {
+    let hall = hall(&[vec![door(&[])], path(&[protects("name")])].concat());
+    let own = held(
+        "kinematic_waypoint",
+        "shut",
+        "",
+        900.0,
+        false,
+        &[("name", "shut")],
+    );
+    hall.write(MAP, &map(&[worldspawn(&[]), own]));
+    let file = hall.path(MAP);
+    let says = format!(
+        "would reach label:shut of {}, not label:shut of prefab `door`",
+        file.display()
+    );
+    let bad = [&FIRST[..], &["shut.name=closed"]].concat();
+    refused(&hall, "place", &bad, &[&says]);
+}

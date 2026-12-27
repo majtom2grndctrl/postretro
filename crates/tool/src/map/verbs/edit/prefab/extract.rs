@@ -39,6 +39,7 @@ use crate::map::view::containers::{LINK_KEY, TB_NAME_KEY};
 use crate::map::view::{ObjectId, View};
 
 mod says;
+mod severed;
 mod unfinished;
 
 /// Which prefab the run writes.
@@ -531,6 +532,8 @@ impl Plan {
             }
         };
         let saved = self.saved(session, &read, &mut || ids.link())?;
+        self.refuse_severed(session, &read, &saved)
+            .map_err(|reason| reason.to_string())?;
         let text = saved.finished.text.replace("\r\n", "\n");
         let text = text.replace('\n', document.newline);
         let prefab = Document::parse(text).map_err(|error| error.to_string())?;

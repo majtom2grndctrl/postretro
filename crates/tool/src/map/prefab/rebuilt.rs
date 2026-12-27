@@ -80,7 +80,7 @@ impl Rebuilt {
     pub(crate) fn compared<'c>(&'c self, definitions: &'c Definitions) -> Option<Comparison<'c>> {
         let now = References::of(&self.document, definitions);
         let instances = std::slice::from_ref(&self.held);
-        Comparison::of(&self.document, &now, instances, definitions)
+        Comparison::of(&self.document, &now, instances, definitions, &|_| false)
     }
 }
 

@@ -17,7 +17,7 @@ use crate::map::view::containers::GROUP_CLASS;
 
 /// The class whose tag no other of its kind may share.
 pub(crate) const POOL_CLASS: &str = "ai_attack_pool";
-const SPAWNER_CLASS: &str = "entity_spawner";
+pub(super) const SPAWNER_CLASS: &str = "entity_spawner";
 /// What a trigger's command drives, movers aside.
 const DRIVEN_CLASSES: [&str; 3] = ["projectile_trap", SPAWNER_CLASS, POOL_CLASS];
 

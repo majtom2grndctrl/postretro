@@ -81,6 +81,8 @@ mod redirects;
 mod redirects_tests;
 mod refs;
 #[cfg(test)]
+mod refs_order_tests;
+#[cfg(test)]
 mod refs_recipe_tests;
 #[cfg(test)]
 mod refs_scope_tests;
@@ -275,7 +277,7 @@ fn plan<'a>(verb: &str, args: &Args, map: &'a Map<'_>) -> Result<Session<'a>, Re
     if !matches!(verb, "brush" | "face") {
         map.needed_by(verb)?;
     }
-    match verb {
+    let session = match verb {
         "set" => set::set(args, map),
         "unset" => set::unset(args, map),
         "add" => add::add(args, map),
@@ -300,7 +302,11 @@ fn plan<'a>(verb: &str, args: &Args, map: &'a Map<'_>) -> Result<Session<'a>, Re
         "carve" => reshape::cut::carve(args, map),
         "intersect" => reshape::cut::intersect(args, map),
         _ => Err(usage(format!("unknown map command `{verb}`"))),
-    }
+    };
+    session.map(|mut session| {
+        session.common.takes_refs = switches(verb).contains(&"--with-refs");
+        session
+    })
 }
 
 /// The objects `terms` select: one, or any number with `--all` or by

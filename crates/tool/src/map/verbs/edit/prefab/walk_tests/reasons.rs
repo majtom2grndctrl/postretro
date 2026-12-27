@@ -43,6 +43,7 @@ fn walks(reason: &Reason) -> Vec<Walk> {
         Reason::ReachesOut { .. } => vec![reaches_out()],
         Reason::NoInstance { .. } => vec![no_instance()],
         Reason::ChangedSince { .. } => changed_since(),
+        Reason::Severs { .. } => super::severed::severs(),
         Reason::KeepsOldName { .. } => vec![keeps_old_name()],
         Reason::Stands { .. } => vec![stands()],
         Reason::CutsReference { .. } => {

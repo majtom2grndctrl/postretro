@@ -3,6 +3,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use glam::DVec3;
@@ -38,6 +39,9 @@ pub(super) struct Saved {
     pub(super) finished: Finished,
     /// By the group's view index in the file.
     pub(super) groups: Vec<usize>,
+    /// The entity of the file each of the group's became, by the latter's
+    /// place in the map's document.
+    pub(super) copies: HashMap<usize, NodeId>,
     /// The parameters the prefab has a value for no more.
     pub(super) lost: Vec<Lost>,
 }
@@ -92,9 +96,13 @@ impl Made<'_, '_> {
 
         let mut run = Transaction::new(read);
         empty(&mut run, theirs.contents.nodes())?;
+        let copies = RefCell::new(HashMap::new());
         let own_values =
             |run: &mut Transaction<'_>, id: NodeId, source: &Entity, kept: Option<&Entity>| {
                 let position = self.view.document.entity_position(source.id);
+                copies
+                    .borrow_mut()
+                    .extend(position.map(|position| (position, id)));
                 let keys = position.and_then(|position| self.protected.get(&position));
                 let keys = keys.map(Vec::as_slice).unwrap_or_default();
                 let sure = position.is_some_and(|position| !unsure.contains(&position));
@@ -125,6 +133,7 @@ impl Made<'_, '_> {
         Ok(Saved {
             finished,
             groups,
+            copies: copies.into_inner(),
             lost,
         })
     }

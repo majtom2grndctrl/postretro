@@ -84,6 +84,12 @@ reasons! {
     ChangedSince { group, prefab, way } =>
         "the name of {group} does not give the version prefab `{prefab}` has now, so a save \
          could drop a change made there since; {way}",
+    /// `extract --overwrite` of an instance whose references go by its values
+    /// for keys the prefab keeps its own for. `ways` says what each way out
+    /// does, and `extract` is this run again.
+    Severs { prefab, values, cuts, ways, extract } =>
+        "prefab `{prefab}` keeps its own {values}, and these would no longer reach there what they do \
+         here: {cuts}. {ways}; then `{extract}`",
     /// `rename-texture` inside instances of a prefab that is not in the run.
     /// `run` is the run with every such prefab's file added.
     KeepsOldName { instances, path, old, run } =>

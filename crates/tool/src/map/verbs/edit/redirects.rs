@@ -13,11 +13,10 @@ use super::chain::Lineage;
 use super::refs::Settled;
 use super::rides::linked_copy;
 use super::session::Notes;
-use crate::map::document::{Document, Entity, NodeId};
+use crate::map::document::{ById, Document, Entity, NodeId};
 use crate::map::edit::report::objects;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::query::refs::{SPAWNED_TAGS_KEY, carries};
 use crate::map::references::{Id, Reach, Reads, Reference, References};
 use crate::map::view::ObjectId;
 
@@ -53,10 +52,9 @@ fn same_keys(old: &Entity, now: &Entity) -> bool {
 }
 
 /// Say of each reference of `now`, the last map's, that reaches another
-/// target than it first did what both are, and how to turn it back. A copy
-/// should reach the copy of what its source reached, or the same target.
-/// What the build would refuse is a warning. `told` names those the run
-/// warned of already.
+/// target than it first did what both are, and how to turn it back. What the
+/// build would refuse is a warning. `told` names those the run warned of
+/// already.
 pub(super) fn report(
     after: &Index<'_>,
     before: &Index<'_>,
@@ -77,7 +75,11 @@ pub(super) fn report(
         let Some(first) = settled.reach(&held.id) else {
             continue;
         };
-        if held.reach == *first {
+        // One the run made reached nothing as read: what the lines after it
+        // gave it instead is the recipe's own doing, unless the build refuses.
+        let several = matches!(held.reach, Reach::Several(_));
+        let made = settled.made(&held.id);
+        if made && !several && !held.reach.targets().is_empty() || !made && held.reach == *first {
             continue;
         }
         if let Reach::Several(nodes) = &held.reach {
@@ -90,9 +92,10 @@ pub(super) fn report(
             before,
             after,
             settled,
-            copied,
+            last: after.view.document.entities_by_id(),
             read: objects(&before.view),
             now: objects(&after.view),
+            shared: shared_out(settled, now),
         });
         let Some((said, refused)) = words.change(held, first) else {
             continue;
@@ -105,14 +108,29 @@ pub(super) fn report(
     }
 }
 
+/// What the references of `now` that find several each found alone before.
+fn shared_out(settled: &Settled, now: &References) -> HashSet<NodeId> {
+    let several = now
+        .iter()
+        .filter(|held| matches!(held.reach, Reach::Several(_)));
+    several
+        .filter_map(|held| match settled.reach(&held.id)? {
+            Reach::One(target) => Some(*target),
+            _ => None,
+        })
+        .collect()
+}
+
 /// What a line of the report reads.
 struct Told<'r> {
     before: &'r Index<'r>,
     after: &'r Index<'r>,
     settled: &'r Settled,
-    copied: &'r Lineage,
+    last: ById<'r>,
     read: HashMap<NodeId, ObjectId>,
     now: HashMap<NodeId, ObjectId>,
+    /// [`shared_out`].
+    shared: HashSet<NodeId>,
 }
 
 impl Told<'_> {
@@ -123,33 +141,17 @@ impl Told<'_> {
             return self.tagged(held, first.targets());
         }
         let Reach::One(was) = *first else {
-            let Reach::One(now) = held.reach else {
-                return None;
-            };
-            let Reach::Several(several) = first else {
-                return None;
-            };
-            let said = format!(
-                "{} now reaches {}; it found {} equally close before, and the build refused that",
-                self.reference(held),
-                self.named(now),
-                several.len()
-            );
-            return Some((said, false));
+            return self.unsettled(held, first);
         };
         let reference = self.reference(held);
-        let from = self.named(held.id.from);
         let key = &held.id.key;
         let token = &held.id.token;
         let before = self.named(was);
+        let turn = || self.turn(held, was);
         Some(match &held.reach {
-            Reach::One(now) if self.is_or_copies(*now, was) => return None,
             Reach::One(now) => {
                 let mend = if self.entity(was).is_some() {
-                    format!(
-                        "To turn it back, give that one a name of its own and name it here: `set \
-                         {before} name=<another> --with-refs`, then `set {from} {key}=<another>`"
-                    )
+                    format!("To turn it back, {}", turn())
                 } else {
                     format!("The run removed that one; to reach another, name it in `{key}`")
                 };
@@ -167,7 +169,7 @@ impl Told<'_> {
                      reached {before} before. {}",
                     nodes.len(),
                     self.list(&nodes),
-                    self.part(&nodes, was, token)
+                    self.part(held, was)
                 );
                 (said, true)
             }
@@ -190,21 +192,62 @@ impl Told<'_> {
         })
     }
 
+    /// As [`Told::change`], for one that names one target and found none
+    /// alone before.
+    fn unsettled(&self, held: &Reference, first: &Reach) -> Option<(String, bool)> {
+        let reference = self.reference(held);
+        let key = &held.id.key;
+        let (said, refused) = match (first, &held.reach) {
+            (Reach::Several(several), Reach::One(now)) => (
+                format!(
+                    "{reference} now reaches {}; it found {} equally close before, and the build \
+                     refused that",
+                    self.named(*now),
+                    several.len()
+                ),
+                false,
+            ),
+            (Reach::Several(several), Reach::Missing | Reach::OtherCopy(_)) => (
+                format!(
+                    "{reference} now reaches nothing; it found {} equally close before. Name in \
+                     `{key}` what the map holds",
+                    several.len()
+                ),
+                true,
+            ),
+            (_, Reach::Several(nodes))
+                if first == &Reach::Missing || self.settled.made(&held.id) =>
+            {
+                (
+                    format!(
+                        "{reference} now finds {} equally close, {}, and the build refuses that. Give \
+                     all but one `{}` a name of its own",
+                        nodes.len(),
+                        self.list(nodes),
+                        held.id.token
+                    ),
+                    true,
+                )
+            }
+            _ => return None,
+        };
+        Some((said, refused))
+    }
+
     /// As [`Told::change`], for a key that reaches all that carry a tag.
     fn tagged(&self, held: &Reference, was: &[NodeId]) -> Option<(String, bool)> {
         let now = held.reach.targets();
-        let as_was = |now: NodeId, was: NodeId| now == was || self.copies(held, now, was);
-        let (kept, came): (Vec<NodeId>, Vec<NodeId>) = now
-            .iter()
-            .partition(|&&now| was.iter().any(|&was| as_was(now, was)));
-        let gone = was.iter().copied();
-        let gone = gone.filter(|&was| !now.iter().any(|&now| as_was(now, was)));
-        let (parted, dropped): (Vec<NodeId>, Vec<NodeId>) =
-            gone.partition(|&gone| self.still_carries(gone, &held.id.token));
-        // `refs` tells of one that lost its tag, but where the run rewrote the
-        // reference.
+        let (kept, came): (Vec<NodeId>, Vec<NodeId>) =
+            now.iter().partition(|&now| was.contains(now));
+        let gone = was.iter().copied().filter(|was| !now.contains(was));
+        let (parted, dropped): (Vec<NodeId>, Vec<NodeId>) = gone.partition(|&gone| {
+            let last = self.last.get(gone);
+            last.is_some_and(|last| held.reads.answered(last, &held.id.token))
+        });
+        // The rename guard tells of one that lost its tag beside another, but
+        // where the run rewrote the reference.
         let rewritten = self.settled.rewritten(&held.id).is_some();
-        let untold = rewritten && !dropped.is_empty() && !now.is_empty();
+        let untold = !dropped.is_empty() && (rewritten || now.is_empty());
         if was.is_empty() || came.is_empty() && parted.is_empty() && !untold {
             return None;
         }
@@ -218,6 +261,14 @@ impl Told<'_> {
                 if nodes.len() == 1 { "its" } else { "their" }
             )
         };
+        if now.is_empty() && (parted.is_empty() || !self.scoped(held.id.from)) {
+            let said = format!(
+                "{reference} now reaches nothing; it reached {} before. Name in `{key}` a tag \
+                 that something it can reach carries",
+                self.list(was)
+            );
+            return Some((said, true));
+        }
         if now.is_empty() {
             let gone = self.list(&parted);
             let said = format!(
@@ -262,27 +313,8 @@ impl Told<'_> {
         Some((said, false))
     }
 
-    /// Whether `held` is a copy, for which reaching `now`, a copy of `was`,
-    /// is as its source did.
-    fn copies(&self, held: &Reference, now: NodeId, was: NodeId) -> bool {
-        self.copied.sources(held.id.from).next().is_some()
-            && self.copied.sources(now).any(|source| source == was)
-    }
-
-    fn is_or_copies(&self, now: NodeId, was: NodeId) -> bool {
-        now == was || self.copied.sources(now).any(|source| source == was)
-    }
-
     fn entity(&self, id: NodeId) -> Option<&Entity> {
-        let last = self.after.view.document;
-        last.entity_position(id).map(|at| &last.entities[at])
-    }
-
-    fn still_carries(&self, id: NodeId, token: &str) -> bool {
-        self.entity(id).is_some_and(|entity| {
-            let spawned = entity.property(SPAWNED_TAGS_KEY).unwrap_or_default();
-            carries(entity, token) || spawned.split_whitespace().any(|tag| tag == token)
-        })
+        self.last.get(id)
     }
 
     fn scoped(&self, id: NodeId) -> bool {
@@ -290,11 +322,31 @@ impl Told<'_> {
             .is_some_and(|entity| entity.property("target_scope").is_some())
     }
 
-    /// How to leave one of `nodes`, which share a name, for a reference that
-    /// reached `was`.
-    fn part(&self, nodes: &[NodeId], was: NodeId, token: &str) -> String {
-        let other = nodes.iter().copied().find(|&node| node != was);
-        let set = other.map_or_else(String::new, |other| {
+    /// The commands that have `held` reach `was` again, whatever else has its
+    /// name.
+    fn turn(&self, held: &Reference, was: NodeId) -> String {
+        format!(
+            "give that one a name of its own and name it here: `set {} name=<another> \
+             --with-refs`, then `set {} {}=<another>`",
+            self.named(was),
+            self.named(held.id.from),
+            held.id.key
+        )
+    }
+
+    /// How to leave one of the several `held` finds for it, which reached
+    /// `was`. `--with-refs` takes along what finds the renamed one alone, so
+    /// where others are lost to these references too, each needs its own.
+    fn part(&self, held: &Reference, was: NodeId) -> String {
+        let nodes = match &held.reach {
+            Reach::Several(nodes) => &nodes[..],
+            _ => &[],
+        };
+        let token = &held.id.token;
+        let mut others = nodes.iter().copied().filter(|&node| node != was);
+        let each =
+            self.entity(was).is_some() && others.clone().any(|other| self.shared.contains(&other));
+        let set = others.next().map_or_else(String::new, |other| {
             format!(
                 ", as `set {} name=<another> --with-refs` does",
                 self.named(other)
@@ -310,10 +362,14 @@ impl Told<'_> {
             .collect();
         match linked_copy(view, &entities) {
             Some(copy) => format!(
-                "A `set` in one linked copy reaches every copy, so `unlink {}` first, then give \
-                 the one there a name of its own{set}",
-                shell_word(self.after.descriptor(ObjectId::Group(copy)))
+                "A `set` in one linked copy reaches every copy, so `unlink {}` first, then {}",
+                shell_word(self.after.descriptor(ObjectId::Group(copy))),
+                match each {
+                    true => self.turn(held, was),
+                    false => format!("give the one there a name of its own{set}"),
+                }
             ),
+            None if each => format!("To turn it back, {}", self.turn(held, was)),
             None => format!("Give all but one `{token}` a name of its own{set}"),
         }
     }

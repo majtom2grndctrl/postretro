@@ -1,28 +1,30 @@
-//! The judgement on the last map: which references an edit's renames and
-//! removals still leave broken, and what the run says of the rest.
+//! The judgement on the last map: which references a run's renames and
+//! removals leave broken, which edit answers for each, and what the run says
+//! of the rest.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::settled::is_nothing;
-use super::{Broken, Did, Loss, Settled, finds_any};
-use crate::map::document::{Document, Entity, NodeId};
-use crate::map::edit::report::objects;
+use super::carried::{carriers, values};
+use super::fault::{Fault, Maps};
+use super::names::Names;
+use super::settled::{First, states};
+use super::{Did, Loss, Settled};
+use crate::map::document::{Entity, NodeId};
 use crate::map::fgd::Definitions;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::query::refs::{
-    carries, holds_token, name, script_line, script_matches, scripts_for,
-};
-use crate::map::references::{Id, Reach, Reads, References, naming};
+use crate::map::meta::NAME_KEY;
+use crate::map::query::refs::{ScriptLines, TAGS_KEY, script_line, scripts_for};
+use crate::map::references::{Id, Naming, Reach, Reads, References, naming};
 use crate::map::verbs::edit::chain::Lineage;
 use crate::map::verbs::edit::redirects::listed;
 use crate::map::verbs::edit::session::Notes;
-use crate::map::view::ObjectId;
+
+const SEAM_CLASS: &str = "level_seam";
 
 /// What [`judge`] reads.
 pub(in crate::map::verbs::edit) struct Judged<'j> {
@@ -30,8 +32,7 @@ pub(in crate::map::verbs::edit) struct Judged<'j> {
     pub(in crate::map::verbs::edit) before: &'j Index<'j>,
     pub(in crate::map::verbs::edit) after: &'j Index<'j>,
     pub(in crate::map::verbs::edit) definitions: &'j Definitions,
-    /// Every reference of the first map, and of the last.
-    pub(in crate::map::verbs::edit) read: &'j References,
+    /// Every reference of the last map.
     pub(in crate::map::verbs::edit) now: &'j References,
     /// What each reference first reached.
     pub(in crate::map::verbs::edit) settled: &'j Settled,
@@ -43,82 +44,100 @@ pub(in crate::map::verbs::edit) struct Judged<'j> {
     pub(in crate::map::verbs::edit) copied: &'j Lineage,
 }
 
-/// Judge the last map: a problem for each edit over the references it broke
-/// and no later one mended, and over those a later line made to a name it
-/// took; with a note on every other value that holds a lost token, and a
-/// warning for each script that names one nothing carries. A reference that
-/// found nothing in the first map either is the author's, and passes.
+/// Judge the last map: a problem for each edit over the references it broke,
+/// and over those the run made to a name it took; with a note on every other
+/// value that holds a lost token, and a warning for each script that names
+/// one nothing carries. A reference that found nothing in the first map
+/// either is the author's, and passes.
 pub(in crate::map::verbs::edit) fn judge(judged: &Judged<'_>, notes: &mut Notes) -> Vec<String> {
     let losses = judged.losses;
     if losses.is_empty() {
         return Vec::new();
     }
-    let names = Names {
-        before: judged.before,
-        after: judged.after,
-        read: objects(&judged.before.view),
-        now: objects(&judged.after.view),
-    };
+    let names = Names::new(judged.before, judged.after);
+    let (first, last) = (judged.before.view.document, judged.after.view.document);
+    let maps = Maps::new(first, last, judged.definitions, judged.copied, &names);
+    let answering = Answering::of(losses);
     let mut left: Vec<Left> = losses.iter().map(|_| Left::default()).collect();
-    // The last edit to break a reference answers for it, one that took a name
-    // away before one that gave it.
-    let mut told: HashSet<Id> = HashSet::new();
-    let answering = || losses.iter().enumerate().rev();
-    let lost = answering().filter(|(_, loss)| loss.did != Did::Took);
-    let took = answering().filter(|(_, loss)| loss.did == Did::Took);
-    for (place, loss) in lost.chain(took) {
-        let left = &mut left[place];
-        for held in &loss.broken {
-            if judged.by_values.contains(&held.id) {
-                told.insert(held.id.clone());
-                continue;
-            }
-            let Some(reach) = judged.still_broken(loss, held, &names) else {
-                continue;
-            };
-            if judged.never_found(&held.id) || !told.insert(held.id.clone()) {
-                continue;
-            }
-            left.broken.push(names.reference(judged, &held.id, &reach));
-            left.mends.push(names.mend(judged, loss, &held.id));
-            match judged.first_target(held) {
-                Some(first) if loss.did == Did::Took => left.reached.push(first),
-                _ => left.reached.extend(&held.was),
-            }
+    let mut told: HashSet<&Id> = HashSet::new();
+    for (id, held) in judged.settled.stated(last) {
+        if judged.by_values.contains(id) {
+            told.insert(id);
+            continue;
+        }
+        let Some(reach) = judged.comes_to(id, held.reads).filter(|_| !held.made) else {
+            continue;
+        };
+        let Some(fault) = maps.fault(id, held, &reach) else {
+            continue;
+        };
+        let Some(place) = answering.of_fault(fault, id, held) else {
+            continue;
+        };
+        told.insert(id);
+        let (left, from) = (&mut left[place], maps.last(id.from));
+        let reference = names.reference(judged.settled, from, id, &reach);
+        left.broken.push(reference);
+        left.mends.push(names.mend(from, &losses[place], id));
+        let targets = held.reach().targets();
+        left.reached.extend(targets);
+        // Whether each took the same new name.
+        let shared = losses[place].renamed_to().is_none_or(|new| {
+            let mut standing = targets.iter().filter_map(|&target| maps.last(target));
+            standing.all(|target| held.reads.answered(target, new))
+        });
+        if !shared && !held.reads.names_one() {
+            left.parted.extend(targets);
+        }
+        if !losses[place].takes_refs {
+            left.renames.extend(targets.iter().filter_map(|&target| {
+                let word = given(maps.last(target)?, held.reads);
+                Some(format!("`set {} {word} --with-refs`", names.of(target)))
+            }));
         }
     }
+
+    let gone = answering.tokens.iter().copied();
+    let gone: HashSet<&str> = gone.collect();
+    let lost = LostTokens {
+        carried: carriers(first, &gone),
+        carries: carriers(last, &gone),
+        values: values(last, &gone),
+        naming: naming(last, judged.definitions, &gone),
+    };
     let mut scripts = BTreeMap::new();
     // The rename guard proceeds without the mod-script warnings when the
     // manifest does not read; `map refs` and `trenchbroom install` refuse it.
     let _ = scripts_for(judged.map, judged.before, &mut scripts);
-    let mut tokens: Vec<&str> = Vec::new();
-    for loss in losses.iter().filter(|loss| loss.did != Did::Took) {
-        if !tokens.contains(&loss.token.as_str()) {
-            tokens.push(&loss.token);
-        }
-    }
-    for token in tokens {
-        judged.other_values(token, &names, notes);
-        if carrier(judged.after.view.document, token).is_some() {
+    let scripts = ScriptLines::read(&scripts);
+    for &token in &answering.tokens {
+        judged.other_values(token, &lost, &answering, &names, notes);
+        if lost.carries.contains_key(token) {
             continue;
         }
-        let of_token = || {
-            let taken = losses.iter().enumerate();
-            taken.filter(|(_, loss)| loss.did != Did::Took && loss.token == token)
-        };
-        for row in &script_matches(&scripts, token) {
-            let owners = of_token().flat_map(|(_, loss)| &loss.owners);
-            notes.warnings.push(format!(
-                "warning: script {} still names `{token}`, which {} no longer carries",
-                script_line(row),
-                names.owners(owners)
-            ));
+        let of_token = || answering.took(token).map(|place| &losses[place]);
+        let rows = scripts.matches(token);
+        if !rows.is_empty() {
+            let owners = names.owners(of_token().flat_map(|loss| &loss.owners));
+            let owners = owners.join(", ");
+            notes.warnings.extend(rows.iter().map(|row| {
+                format!(
+                    "warning: script {} still names `{token}`, which {owners} no longer carries",
+                    script_line(row)
+                )
+            }));
         }
-        // The edit that took it off the last entity to carry it answers for
-        // what a later line made name it too. Where that edit left nothing
-        // naming it, such a reference is the author's, as in runs alone.
-        if let Some((place, _)) = of_token().next_back().filter(|(_, loss)| loss.broke) {
-            left[place].made = judged.made(token, &told, &names);
+        // The last edit to take it answers for what the run made name it,
+        // on a line before or after.
+        if let Some(place) = answering.took(token).next_back() {
+            for id in judged.made(token, &lost, &losses[place], &maps) {
+                if told.contains(&id) {
+                    continue;
+                }
+                let from = maps.last(id.from);
+                let made = names.reference(judged.settled, from, &id, &Reach::Missing);
+                left[place].made.push(made);
+            }
         }
     }
     losses
@@ -129,164 +148,137 @@ pub(in crate::map::verbs::edit) fn judge(judged: &Judged<'_>, notes: &mut Notes)
         .collect()
 }
 
-impl Judged<'_> {
-    /// What a reference `loss` broke comes to in the last map, where it is
-    /// still broken. One the first map holds is judged by what it reached
-    /// there and what stands now, not by the lines between, which can come to
-    /// the same map in another order.
-    fn still_broken(&self, loss: &Loss, held: &Broken, names: &Names<'_>) -> Option<Reach> {
-        let reach = self.comes_to(held)?;
-        let targets = reach.targets();
-        let broken = if !held.reads.names_one() {
-            targets.is_empty()
-        } else if let Some(first) = self.first_target(held) {
-            match loss.did {
-                _ if targets.contains(&first) => false,
-                // While its target keeps the name, only another that took the
-                // name is the guard's to refuse.
-                Did::Took if self.names(first, |name| self.settled.said(&held.id, name)) => {
-                    finds_any(&reach, |found| self.took_name(found, held))
-                }
-                Did::Lost { .. } if self.names(first, |name| name == held.id.token) => false,
-                // Several of which none is what it fell back to are a later
-                // line's doing: `redirects` warns that the build refuses them.
-                _ => {
-                    let several = matches!(reach, Reach::Several(_));
-                    let fell_back = |found| self.fell_back(found, first, held, &reach, names);
-                    targets.is_empty() && !several || finds_any(&reach, fell_back)
-                }
-            }
-        } else {
-            // One the run made, or a copy: what it reaches now and did not
-            // when it broke is a later line's gift.
-            let again = !self.is_copy(held) && self.settled.reach(&held.id) == Some(&reach);
-            targets.is_empty() || reach == held.left && !again
-        };
-        broken.then_some(reach)
-    }
+/// The name or tags `entity` gives a key that reads `reads`, as `set` takes
+/// them.
+fn given(entity: &Entity, reads: Reads) -> String {
+    let key = if reads.names_one() {
+        NAME_KEY
+    } else {
+        TAGS_KEY
+    };
+    let value = entity.property(key).unwrap_or_default();
+    shell_word(&format!("{key}={value}")).into_owned()
+}
 
-    /// What `held` comes to in the last map.
-    fn comes_to(&self, held: &Broken) -> Option<Reach> {
-        if held.reads != Reads::Node {
-            return match self.now.get(&held.id) {
-                Some(now) => Some(now.reach.clone()),
-                None => held.reads.by_text().then_some(Reach::Missing),
+/// Which edit answers for a token.
+struct Answering<'l> {
+    losses: &'l [Loss],
+    /// The edits that took each, in order.
+    lost: HashMap<&'l str, Vec<usize>>,
+    /// Those that gave each name.
+    took: HashMap<&'l str, Vec<usize>>,
+    /// Each token some entity lost, in order.
+    tokens: Vec<&'l str>,
+}
+
+impl<'l> Answering<'l> {
+    fn of(losses: &'l [Loss]) -> Self {
+        let mut answering = Self {
+            losses,
+            lost: HashMap::new(),
+            took: HashMap::new(),
+            tokens: Vec::new(),
+        };
+        let mut seen = HashSet::new();
+        for (place, loss) in losses.iter().enumerate() {
+            let token = loss.token.as_str();
+            let of = match loss.did {
+                Did::Took => &mut answering.took,
+                Did::Lost { .. } => &mut answering.lost,
             };
+            of.entry(token).or_default().push(place);
+            if loss.did != Did::Took && !loss.spawned && seen.insert(token) {
+                answering.tokens.push(token);
+            }
         }
-        let mover = |mover: NodeId| {
-            let mut sources = self.copied.sources(mover);
-            held.id.mover == Some(mover) || sources.any(|source| held.id.mover == Some(source))
+        answering
+    }
+
+    /// The edits that took `token` from what carried it.
+    fn took(&self, token: &str) -> impl DoubleEndedIterator<Item = usize> {
+        let lost = self.lost.get(token).map_or(&[][..], Vec::as_slice);
+        let lost = lost.iter().copied();
+        lost.filter(|&place| !self.losses[place].spawned)
+    }
+
+    /// The last edit that did what broke the reference `id`.
+    fn of_fault(&self, fault: Fault, id: &Id, held: &First) -> Option<usize> {
+        let owns = |place: &usize, nodes: &[NodeId]| {
+            let mut owners = self.losses[*place].owners.iter();
+            owners.any(|(owner, _)| nodes.contains(owner))
         };
-        let mut now = self.now.iter();
-        let now = now.find(|now| {
-            now.id.from == held.id.from
-                && now.id.key == held.id.key
-                && now.id.token == held.id.token
-                && now.id.mover.is_some_and(mover)
+        if let Fault::Took(node) = fault {
+            let took = self.took.get(id.token.as_str())?;
+            return took.iter().copied().rfind(|place| owns(place, &[node]));
+        }
+        let targets = held.reach().targets();
+        let of_token = |(token, places): (&&str, &Vec<usize>)| {
+            let mut places = places.iter().copied();
+            held.said(token)
+                .then(|| places.rfind(|place| owns(place, targets)))?
+        };
+        // Else a rewrite took it along with another reference its value
+        // states, as a node of two movers.
+        let rewrote = || {
+            self.losses
+                .iter()
+                .rposition(|loss| loss.with_refs && loss.renamed_to() == Some(id.token.as_str()))
+        };
+        self.lost.iter().filter_map(of_token).max().or_else(rewrote)
+    }
+}
+
+/// What the maps say of the tokens a run took.
+struct LostTokens<'l> {
+    /// What carried each in the first map.
+    carried: HashMap<&'l str, Vec<NodeId>>,
+    /// What does in the last.
+    carries: HashMap<&'l str, Vec<NodeId>>,
+    /// Each value of the last that holds it, and each key that names it.
+    values: HashMap<&'l str, Vec<(&'l Entity, &'l str, &'l str)>>,
+    naming: HashMap<&'l str, Vec<Naming<'l>>>,
+}
+
+impl Judged<'_> {
+    /// What a reference comes to in the last map.
+    fn comes_to(&self, id: &Id, reads: Reads) -> Option<Reach> {
+        match self.now.get(id) {
+            Some(now) => Some(now.reach.clone()),
+            // Nothing carries what a key found by text alone states. Of
+            // another, the mover of the node or the key's own meaning is gone.
+            None => reads.by_text().then_some(Reach::Missing),
+        }
+    }
+
+    /// The references to `token`, which `loss` took and nothing carries, that
+    /// the run made.
+    fn made(&self, token: &str, lost: &LostTokens<'_>, loss: &Loss, maps: &Maps<'_>) -> Vec<Id> {
+        let mut owners = loss.owners.iter();
+        let seam = owners.any(|(owner, _)| {
+            let owner = maps.read(*owner).or_else(|| maps.last(*owner));
+            owner.is_some_and(|owner| owner.classname() == SEAM_CLASS)
         });
-        now.map(|now| now.reach.clone())
-    }
-
-    /// The one target `held` had in the first map, where that map holds it.
-    fn first_target(&self, held: &Broken) -> Option<NodeId> {
-        let origin = self.origin(held);
-        let read = self.read.get(origin).filter(|_| !self.is_copy(held))?;
-        match read.reach {
-            Reach::One(first) => Some(first),
-            _ => None,
-        }
-    }
-
-    /// What `held` was known by before the run rewrote it. One that names one
-    /// target states one name.
-    fn origin<'h>(&'h self, held: &'h Broken) -> &'h Id {
-        &self.settled.origins(&held.id)[0]
-    }
-
-    fn is_copy(&self, held: &Broken) -> bool {
-        self.origin(held).from != held.id.from
-    }
-
-    /// Whether `node` ends the run with a name that `is` holds for.
-    fn names(&self, node: NodeId, is: impl Fn(&str) -> bool) -> bool {
-        name_in(self.after.view.document, node).is_some_and(is)
-    }
-
-    /// Whether the first map holds `node` without the name `held` stated
-    /// there. One the run added is no rename.
-    fn took_name(&self, node: NodeId, held: &Broken) -> bool {
-        let first = self.before.view.document;
-        first.entity_position(node).is_some()
-            && name_in(first, node) != Some(self.origin(held).token.as_str())
-    }
-
-    /// Whether `held` came to `node` only for want of `first`, its own target:
-    /// `node` had the name all along, and the run neither brought the two
-    /// together nor took `held` away from `first`.
-    fn fell_back(
-        &self,
-        node: NodeId,
-        first: NodeId,
-        held: &Broken,
-        reach: &Reach,
-        names: &Names<'_>,
-    ) -> bool {
-        let name = name_in(self.before.view.document, node);
-        if !name.is_some_and(|name| self.settled.said(&held.id, name)) {
-            return false;
-        }
-        // A node is found by its mover's path, not by where it stands.
-        if held.reads == Reads::Node {
-            return *reach == held.left;
-        }
-        let from = held.id.from;
-        let shared = |around: &dyn Fn(NodeId) -> Vec<NodeId>, node: NodeId| {
-            let (mut shared, other) = (around(from), around(node));
-            shared.retain(|group| other.contains(group));
-            shared
-        };
-        let was = |node: NodeId| names.around_before(node);
-        let now = |node: NodeId| names.around_after(node);
-        let still = now(from);
-        let own = shared(&was, first);
-        own.iter().all(|group| still.contains(group)) && shared(&was, node) == shared(&now, node)
-    }
-
-    /// Whether the first map holds the reference `id`, or what it is a copy
-    /// of, and it found nothing there.
-    fn never_found(&self, id: &Id) -> bool {
-        let first = self.before.view.document;
-        self.settled.origins(id).iter().all(|id| {
-            let from = first.entity_position(id.from);
-            let value = from.and_then(|at| first.entities[at].property(&id.key));
-            let read = || self.read.get(id).map(|read| &read.reach);
-            value.is_some_and(|value| holds_token(value, &id.token))
-                && read().is_none_or(is_nothing)
-        })
-    }
-
-    /// The references to `token`, which nothing carries, that no edit broke:
-    /// a later line made them.
-    fn made(&self, token: &str, told: &HashSet<Id>, names: &Names<'_>) -> Vec<String> {
-        let stated = naming(self.after.view.document, self.definitions, token);
         let mut made = Vec::new();
-        for (from, key, reads) in stated {
+        for &(from, key, reads) in lost.naming.get(token).into_iter().flatten() {
             let id = Id {
                 from: from.id,
                 key: key.to_string(),
                 token: token.to_string(),
                 mover: None,
             };
-            let found = self.now.get(&id);
-            // A `checkpoint` may be a script's, and a node its mover's.
-            if matches!(reads, Reads::Seam | Reads::Node)
-                || found.is_some_and(|now| !now.reach.targets().is_empty())
-                || told.contains(&id)
-                || self.never_found(&id)
-            {
+            // A `checkpoint` may be a script's.
+            if reads == Reads::Seam && !seam || states(maps.read(from.id), &id) {
                 continue;
             }
-            made.push(names.reference(self, &id, &Reach::Missing));
+            if reads != Reads::Node {
+                made.push(id);
+                continue;
+            }
+            // A node is one of each mover its command drives.
+            let now = self.now.iter().map(|now| &now.id);
+            let nodes =
+                now.filter(|now| (now.from, &now.key, &now.token) == (id.from, &id.key, &id.token));
+            made.extend(nodes.cloned());
         }
         made
     }
@@ -294,31 +286,31 @@ impl Judged<'_> {
     /// Note each value of the last map that holds a token an edit took and
     /// is no reference to it, and each reference to a tag that lost one of
     /// several that carry it.
-    fn other_values(&self, token: &str, names: &Names<'_>, notes: &mut Notes) {
-        let first = self.before.view.document;
-        let last = self.after.view.document;
-        let carried = carriers(first, token);
+    fn other_values(
+        &self,
+        token: &str,
+        lost: &LostTokens<'_>,
+        answering: &Answering<'_>,
+        names: &Names<'_>,
+        notes: &mut Notes,
+    ) {
+        let carried = lost.carried.get(token);
         // What carried it at the start carries it again: nothing was lost.
-        if !carried.is_empty() && carried == carriers(last, token) {
+        if carried.is_some() && carried == lost.carries.get(token) {
             return;
         }
-        let stated = naming(last, self.definitions, token);
-        let refers = |entity: &Entity, key: &str| {
-            let mut stated = stated.iter();
-            stated.any(|(from, named, _)| from.id == entity.id && *named == key)
-        };
+        let stated = lost.naming.get(token).map_or(&[][..], Vec::as_slice);
+        let refers: HashSet<(NodeId, &str)> = stated
+            .iter()
+            .map(|(from, key, _)| (from.id, *key))
+            .collect();
+        // A classname is never a name; one line says how many.
         let mut classnames = 0;
         let mut others = Vec::new();
-        for entity in &last.entities {
-            for (key, value) in &entity.properties {
-                if !holds_token(value, token) || refers(entity, key) {
-                    continue;
-                }
-                // A classname is never a name; one line says how many.
-                if key == "classname" {
-                    classnames += 1;
-                    continue;
-                }
+        for &(entity, key, value) in lost.values.get(token).into_iter().flatten() {
+            if key == "classname" {
+                classnames += 1;
+            } else if !refers.contains(&(entity.id, key)) {
                 let from = names.of(entity.id);
                 others.push(format!("left {from}: {key} = {value} (not a reference)"));
             }
@@ -329,11 +321,12 @@ impl Judged<'_> {
             ));
         }
         notes.notes.extend(others);
-        let lost = self.losses.iter().filter(|loss| loss.token == token);
-        let owners: Vec<NodeId> = lost
-            .flat_map(|loss| loss.owners.iter().map(|(owner, _)| *owner))
+        let owners: HashSet<NodeId> = answering
+            .took(token)
+            .flat_map(|place| &self.losses[place].owners)
+            .map(|(owner, _)| *owner)
             .collect();
-        for (from, key, _) in stated {
+        for &(from, key, reads) in stated {
             let id = Id {
                 from: from.id,
                 key: key.to_string(),
@@ -341,17 +334,18 @@ impl Judged<'_> {
                 mover: None,
             };
             // `redirects` tells of one the run rewrote.
-            if self.settled.rewritten(&id).is_some() {
+            if reads.names_one() || self.settled.rewritten(&id).is_some() {
                 continue;
             }
-            let (Some(read), Some(now)) = (self.read.get(&id), self.now.get(&id)) else {
+            let (Some(was), Some(now)) = (self.settled.reach(&id), self.now.get(&id)) else {
                 continue;
             };
-            let (was, now) = (read.reach.targets(), now.reach.targets());
-            if read.reads.names_one() || !was.iter().any(|was| owners.contains(was)) {
+            let was = was.targets();
+            if !was.iter().any(|was| owners.contains(was)) {
                 continue;
             }
-            if let Some(&still) = now.first() {
+            let mut now = now.reach.targets().iter();
+            if let Some(&still) = now.find(|now| was.contains(now)) {
                 let value = from.property(key).unwrap_or_default();
                 notes.notes.push(format!(
                     "left {}: {key} = {value}: `{token}` is still carried by {}",
@@ -359,140 +353,6 @@ impl Judged<'_> {
                     names.of(still)
                 ));
             }
-        }
-    }
-}
-
-fn name_in(document: &Document, node: NodeId) -> Option<&str> {
-    let at = document.entity_position(node)?;
-    name(&document.entities[at]).map(str::trim)
-}
-
-/// The entities of `document` that answer to `token`.
-fn carriers(document: &Document, token: &str) -> BTreeSet<NodeId> {
-    let entities = document.entities.iter();
-    entities
-        .filter(|entity| carries(entity, token))
-        .map(|entity| entity.id)
-        .collect()
-}
-
-fn carrier<'d>(document: &'d Document, token: &str) -> Option<&'d Entity> {
-    let mut entities = document.entities.iter();
-    entities.find(|entity| carries(entity, token))
-}
-
-fn groups_around(index: &Index<'_>, object: Option<&ObjectId>) -> Vec<NodeId> {
-    let view = &index.view;
-    let groups = object.into_iter();
-    let groups = groups.flat_map(|&object| view.enclosing_groups(object));
-    groups
-        .filter_map(|group| view.node_of(ObjectId::Group(group)))
-        .collect()
-}
-
-/// Entities by the address the reader of a message finds them at: the first
-/// map's where it holds them, since a refusal writes nothing.
-struct Names<'j> {
-    before: &'j Index<'j>,
-    after: &'j Index<'j>,
-    read: HashMap<NodeId, ObjectId>,
-    now: HashMap<NodeId, ObjectId>,
-}
-
-impl Names<'_> {
-    fn known(&self, id: NodeId) -> Option<String> {
-        let read = self.read.get(&id);
-        let read = read.map(|&object| self.before.shell_descriptor(object));
-        read.or_else(|| {
-            let now = self.now.get(&id);
-            now.map(|&object| self.after.shell_descriptor(object))
-        })
-        .map(Cow::into_owned)
-    }
-
-    fn of(&self, id: NodeId) -> String {
-        self.known(id).unwrap_or_else(|| "an entity".to_string())
-    }
-
-    /// The groups around `node` in the first map, the innermost first.
-    fn around_before(&self, node: NodeId) -> Vec<NodeId> {
-        groups_around(self.before, self.read.get(&node))
-    }
-
-    fn around_after(&self, node: NodeId) -> Vec<NodeId> {
-        groups_around(self.after, self.now.get(&node))
-    }
-
-    /// Each of `owners` once, one no map here holds as the edit read it.
-    fn owners<'o>(&self, owners: impl Iterator<Item = &'o (NodeId, String)>) -> String {
-        let mut named: Vec<String> = Vec::new();
-        for (id, then) in owners {
-            let read = self.read.get(id);
-            let owner = read.map_or_else(
-                || then.clone(),
-                |&object| self.before.shell_descriptor(object).into_owned(),
-            );
-            if !named.contains(&owner) {
-                named.push(owner);
-            }
-        }
-        named.join(", ")
-    }
-
-    /// The reference `id`, and what it comes to.
-    fn reference(&self, judged: &Judged<'_>, id: &Id, reach: &Reach) -> String {
-        let last = judged.after.view.document;
-        let from = last.entity_position(id.from).map(|at| &last.entities[at]);
-        let value = from.and_then(|from| from.property(&id.key));
-        let value = value.unwrap_or(&id.token);
-        let finds = match reach {
-            Reach::Missing | Reach::All(_) => String::new(),
-            Reach::One(found) => format!("; it now finds {}", self.of(*found)),
-            Reach::Several(found) => format!(
-                "; it now finds {} equally close: {}",
-                found.len(),
-                listed(found, |node| self.of(node))
-            ),
-            Reach::OtherCopy(found) => format!(
-                "; the closest left, {}, is in another copy of its group",
-                self.of(*found)
-            ),
-        };
-        let mover = id.mover.map_or_else(String::new, |mover| {
-            format!(", a node of {}", self.of(mover))
-        });
-        let rewritten = judged
-            .settled
-            .rewritten(id)
-            .map_or_else(String::new, |was| format!(", `{was}` before --with-refs"));
-        format!(
-            "{}: {} = {value}{rewritten}{mover}{finds}",
-            self.of(id.from),
-            id.key
-        )
-    }
-
-    /// The command that gives the reference `id` the name `loss` left in its
-    /// token's stead, or takes the token out.
-    fn mend(&self, judged: &Judged<'_>, loss: &Loss, id: &Id) -> String {
-        let last = judged.after.view.document;
-        let from = last.entity_position(id.from).map(|at| &last.entities[at]);
-        let value = from.and_then(|from| from.property(&id.key));
-        let renamed = match &loss.did {
-            Did::Lost { renamed_to } => renamed_to.as_deref(),
-            Did::Took => None,
-        };
-        let tokens = value.unwrap_or(&id.token).split_whitespace();
-        let tokens = tokens.filter_map(|token| match token == id.token {
-            true => renamed,
-            false => Some(token),
-        });
-        let value = tokens.collect::<Vec<_>>().join(" ");
-        let (from, key) = (self.of(id.from), &id.key);
-        match value.is_empty() {
-            true => format!("`unset {from} {key}`"),
-            false => format!("`set {from} {}`", shell_word(&format!("{key}={value}"))),
         }
     }
 }
@@ -506,7 +366,12 @@ struct Left {
     mends: Vec<String>,
     /// What they reached.
     reached: Vec<NodeId>,
-    /// Those a later line made.
+    /// Of that, what one tag reached and no one tag does now.
+    parted: Vec<NodeId>,
+    /// Where the verb takes no `--with-refs`, the `set` of each new name that
+    /// does.
+    renames: Vec<String>,
+    /// Those the run made.
     made: Vec<String>,
 }
 
@@ -518,11 +383,7 @@ impl Loss {
             Some(line) => format!("line {line}: "),
             None => String::new(),
         };
-        // Of the entities that lost the name, those a broken reference had.
-        let reached = |owner: &&(NodeId, String)| {
-            self.did == Did::Took || left.reached.is_empty() || left.reached.contains(&owner.0)
-        };
-        let owners = names.owners(self.owners.iter().filter(reached));
+        let owners = self.owners_of(names, left).join(", ");
         let _ = match &self.did {
             Did::Lost {
                 renamed_to: Some(new),
@@ -550,55 +411,76 @@ impl Loss {
         if !left.made.is_empty() {
             let _ = write!(
                 problem,
-                "\n    a later line made {}: name there what the map still holds",
+                "\n    the recipe itself made {}: name there what the map still holds",
                 left.made.join(", ")
             );
         }
         problem
     }
 
+    /// Of the entities that lost the name, those a broken reference had; all
+    /// of them where it had none, but went along with one that did.
+    fn owners_of(&self, names: &Names<'_>, left: &Left) -> Vec<String> {
+        let had = |owner: &&(NodeId, String)| left.reached.contains(&owner.0);
+        let some = self.did != Did::Took && self.owners.iter().any(|owner| had(&owner));
+        names.owners(self.owners.iter().filter(|owner| !some || had(owner)))
+    }
+
     fn way_out(&self, names: &Names<'_>, left: &Left) -> String {
-        if let (true, Did::Lost { renamed_to }) = (self.rebuilds, &self.did) {
-            let mends = left.mends.join(" and ");
-            return match renamed_to {
-                Some(new) => format!(
-                    "keep the name in the prefab, or {mends} first, which names `{new}` there"
-                ),
-                None => format!(
-                    "keep the name in the prefab, or {mends} first, which drops the reference"
-                ),
-            };
-        }
-        match (&self.did, self.with_refs) {
-            (
-                Did::Lost {
-                    renamed_to: Some(_),
-                },
-                false,
-            ) => "pass --with-refs to rewrite them".to_string(),
-            (
-                Did::Lost {
-                    renamed_to: Some(new),
-                },
-                true,
-            ) => format!(
-                "--with-refs would not keep them on what they reached: give it a name nothing \
-                 else there has, or rename every node they name to `{new}` in one `set --all`"
-            ),
-            (Did::Lost { renamed_to: None }, true) => {
-                "--with-refs rewrites a rename's references, never a drop's".to_string()
-            }
-            (Did::Lost { renamed_to: None }, false) => {
-                "change or remove them in the same run, or keep the name".to_string()
-            }
-            (Did::Took, _) => {
+        let mends = || left.mends.join(" and ");
+        let new = match &self.did {
+            Did::Took => {
                 let first = left.reached.first().map(|&node| names.of(node));
-                format!(
+                return format!(
                     "give it another name, or first `set {} name=<another> --with-refs`",
                     first.unwrap_or_default()
-                )
+                );
+            }
+            Did::Lost { renamed_to: None } if self.rebuilds => {
+                return format!(
+                    "keep the name in the prefab, or {} first, so that nothing names it",
+                    mends()
+                );
+            }
+            Did::Lost { renamed_to: None } if self.with_refs => {
+                return "--with-refs rewrites a rename's references, never a drop's".to_string();
+            }
+            Did::Lost { renamed_to: None } => {
+                return "change or remove them in the same run, or keep the name".to_string();
+            }
+            Did::Lost {
+                renamed_to: Some(new),
+            } => new,
+        };
+        if self.rebuilds {
+            return format!(
+                "keep the name in the prefab, or {} first, which names `{new}` there",
+                mends()
+            );
+        }
+        if !left.parted.is_empty() {
+            let reached = listed(&once_each(&left.parted), |node| names.of(node));
+            return format!(
+                "--with-refs follows a tag only where all it reached take the same new one: give \
+                 {reached} one tag in one run, or have these name another"
+            );
+        }
+        if self.with_refs {
+            return format!(
+                "--with-refs would not keep them on what they reached: give it a name nothing \
+                 else there has, or rename every node they name to `{new}` in one `set --all`"
+            );
+        }
+        if self.takes_refs {
+            return "pass --with-refs to rewrite them".to_string();
+        }
+        let mut renames: Vec<&str> = Vec::new();
+        for rename in &left.renames {
+            if !renames.contains(&rename.as_str()) {
+                renames.push(rename);
             }
         }
+        format!("first {}, which rewrites them", renames.join(" and "))
     }
 }
 

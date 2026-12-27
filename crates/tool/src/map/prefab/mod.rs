@@ -51,7 +51,7 @@ pub(crate) use state::{
 #[cfg(test)]
 pub(crate) use tests::version_of;
 pub(crate) use values::{
-    Changed, Comparison, Cut, Held, Labelled, Mend, Value, differing, mends, protecting,
+    Changed, Comparison, Cut, Held, Labelled, Mend, Value, differing, is_read, mends, protecting,
 };
 pub(crate) use ways::{Across, Here};
 

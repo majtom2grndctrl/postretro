@@ -3,10 +3,11 @@
 //!
 //! See: context/lib/build_pipeline.md §Map groups
 
+use super::targets::SPAWNER_CLASS;
 use crate::map::document::Entity;
 use crate::map::fgd::{Definitions, KeyType};
 use crate::map::meta::NAME_KEY;
-use crate::map::query::refs::{TAGS_KEY, is_reference};
+use crate::map::query::refs::{SPAWNED_TAGS_KEY, TAGS_KEY, is_reference, name};
 
 /// How a key finds what it names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +56,23 @@ impl Reads {
     /// Whether what answers is found by text alone, wherever it stands.
     pub(crate) fn by_text(self) -> bool {
         matches!(self, Self::Typed | Self::Undeclared)
+    }
+
+    /// Whether `entity` carries `token` where a key that reads so looks for
+    /// it, though a scope or the entity's class may keep the key from it.
+    pub(crate) fn answered(self, entity: &Entity, token: &str) -> bool {
+        let named = || name(entity).map(str::trim) == Some(token);
+        let holds = |key: &str| {
+            let held = entity.property(key).unwrap_or_default();
+            held.split_whitespace().any(|held| held == token)
+        };
+        match self {
+            Self::Driven | Self::Ghosted => holds(TAGS_KEY),
+            Self::Member if entity.classname() == SPAWNER_CLASS => holds(SPAWNED_TAGS_KEY),
+            Self::Member => holds(TAGS_KEY),
+            Self::Typed | Self::Undeclared => named() || holds(TAGS_KEY),
+            _ => named(),
+        }
     }
 }
 
@@ -111,6 +129,27 @@ fn engine_reads(entity: &Entity, key: &str) -> Option<Option<Reads>> {
         GO_TO_NODE.contains(&command.trim())
     };
     Some(read.then_some(*reads))
+}
+
+/// The keys of [`ENGINE`] the compiler takes an entity without.
+const OPTIONAL: &[(&str, &str)] = &[
+    ("light_dynamic", "carrier"),
+    ("light_dynamic_spot", "carrier"),
+    ("kinematic_waypoint", "next"),
+    ("level_seam", "landmark"),
+    ("ghost_link", "ghost_tags"),
+    ("player_spawn", "checkpoint"),
+];
+
+/// Whether the compiler refuses `entity` with no `key`, one that states a
+/// name. A tag to drive is what a scope needs.
+pub(crate) fn is_needed(entity: &Entity, key: &str) -> bool {
+    let of_class = (entity.classname(), key);
+    let listed = |&(class, named, reads): &(&str, &str, Reads)| {
+        (class, named) == of_class
+            && (reads != Reads::Driven || entity.property("target_scope").is_some())
+    };
+    ENGINE.iter().any(listed) && !OPTIONAL.contains(&of_class)
 }
 
 /// The names `value` states to a key that reads `reads`.

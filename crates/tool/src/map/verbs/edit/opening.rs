@@ -6,6 +6,7 @@ use std::cell::OnceCell;
 use std::path::Path;
 use std::rc::Rc;
 
+use super::refs::Settled;
 use crate::map::document::Document;
 use crate::map::edit::new_face::{NewFaces, ProjectDefaults, Resolved};
 use crate::map::fgd::Definitions;
@@ -84,6 +85,9 @@ pub(super) struct Opening {
     sizes: Rc<OnceCell<TextureSizes>>,
     /// The map's references, looked up when first asked for.
     references: OnceCell<Rc<References>>,
+    /// In a run, what each reference reached in its first map; `None` while
+    /// no edit could have turned one.
+    pub(super) settled: Option<Settled>,
 }
 
 /// A map that holds nothing.
@@ -109,6 +113,7 @@ impl Opening {
             unread: true,
             sizes: Rc::default(),
             references: OnceCell::new(),
+            settled: None,
         }
     }
 
@@ -123,6 +128,7 @@ impl Opening {
             unread: false,
             sizes: Rc::clone(&self.sizes),
             references: OnceCell::new(),
+            settled: None,
         }
     }
 
@@ -191,6 +197,7 @@ pub(super) fn open(path: &str) -> Result<(Opened, Opening), Refusal> {
         unread: false,
         sizes: Rc::default(),
         references: OnceCell::new(),
+        settled: None,
     };
     Ok((opened, opening))
 }

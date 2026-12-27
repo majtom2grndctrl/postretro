@@ -373,6 +373,8 @@ pub(super) struct Common {
     pub(super) force_lock: bool,
     /// Rewrite the map references a rename leaves.
     pub(super) with_refs: bool,
+    /// Whether the verb takes `--with-refs`.
+    pub(super) takes_refs: bool,
     /// The run is an update's: it takes no `--with-refs`, and no line beside
     /// it mends what it breaks.
     pub(super) rebuilds: bool,
@@ -383,6 +385,7 @@ impl Common {
         Self {
             force_lock: args.switch("--force-lock"),
             with_refs: args.switch("--with-refs"),
+            takes_refs: false,
             rebuilds: false,
         }
     }

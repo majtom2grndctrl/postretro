@@ -2,8 +2,10 @@
 //!
 //! See: context/lib/testing_guide.md
 
+use super::values_tests::commands;
 use crate::map::prefab::test_mod::Mod;
 use crate::map::test_maps::{entity, map, worldspawn};
+use crate::map::verbs::edit::refs_scope_tests::held;
 
 const PREFAB: &str = "prefabs/lamp.prefab.map";
 const MAP: &str = "maps/hall.map";
@@ -238,4 +240,51 @@ fn a_recipe_protects_as_single_runs_do() {
     // The second copy holds it unprotected still.
     assert_eq!(values(&recipe, MAP, "light"), ["300"; 3]);
     assert_eq!(recipe.read(MAP), single.read(MAP));
+}
+
+// Regression: the refusal offered --with-refs, which `unprotect` does not take.
+#[test]
+fn unprotect_of_a_name_others_go_by_names_a_set_that_works() {
+    let hall = Mod::new();
+    let point = |label: &str, x, name: &str| {
+        held("kinematic_waypoint", label, "", x, false, &[("name", name)])
+    };
+    let leaf = held(
+        "kinematic_mover",
+        "leaf",
+        "",
+        0.0,
+        true,
+        &[("path", "shut")],
+    );
+    hall.write(
+        MAP,
+        &map(&[worldspawn(&[]), leaf, point("shut", 64.0, "shut")]),
+    );
+    done(
+        &hall,
+        "group",
+        &[MAP, "label:leaf", "label:shut", "--name", "door"],
+    );
+    let by = ["--linked", "--by", "0,256,0"];
+    done(&hall, "clone", &[&[MAP, "group:door"][..], &by].concat());
+    let (leaf, shut) = ("group#2/label:leaf", "group#2/label:shut");
+    done(&hall, "protect", &[MAP, leaf, "path"]);
+    done(&hall, "protect", &[MAP, shut, "name"]);
+    done(&hall, "set", &[MAP, shut, "name=ajar", "--with-refs"]);
+    assert_eq!(values(&hall, MAP, "path"), ["shut", "ajar"]);
+
+    let words = [MAP, shut, "name"];
+    let says = ["path = ajar", "first `set ", "which rewrites them"];
+    refused(&hall, "unprotect", &words, &says);
+    let told = hall.run("unprotect", &words).stderr;
+    assert!(!told.contains("pass --with-refs"), "{told}");
+    let way = commands(&told).into_iter().find(|way| way[0] == "set");
+    let mut way = way.expect("a way out");
+    way.insert(1, MAP.to_string());
+    let way: Vec<&str> = way[1..].iter().map(String::as_str).collect();
+    done(&hall, "set", &way);
+    done(&hall, "unprotect", &words);
+    done(&hall, "unprotect", &[MAP, leaf, "path"]);
+    assert_eq!(values(&hall, MAP, "path"), ["shut", "shut"]);
 }

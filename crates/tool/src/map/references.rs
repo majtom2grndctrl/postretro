@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use postretro_level_compiler::format::quake_map::light::is_light_classname;
 use postretro_level_compiler::name_scope::Lookup;
 
-pub(crate) use keys::{Reads, reads, tokens};
+pub(crate) use keys::{Reads, is_needed, reads, tokens};
 use keys::{Statement, statements};
 pub(crate) use targets::POOL_CLASS;
 use targets::Targets;
@@ -165,20 +165,41 @@ pub(crate) fn members(document: &Document, markers: &[NodeId]) -> Vec<HashSet<No
     markers.iter().map(held).collect()
 }
 
-/// Every key of `document` that states `token` as a name to find: the entity,
-/// the key and how it reads.
+/// A key that states a name to find: the entity, the key and how it reads.
+pub(crate) type Naming<'d> = (&'d Entity, &'d str, Reads);
+
+/// Every key of `document` that states one of `wanted` as a name to find, by
+/// that name, in file order.
 pub(crate) fn naming<'d>(
     document: &'d Document,
     definitions: &Definitions,
-    token: &str,
-) -> Vec<(&'d Entity, &'d str, Reads)> {
-    let entities = document.entities.iter();
+    wanted: &HashSet<&str>,
+) -> HashMap<&'d str, Vec<Naming<'d>>> {
+    let mut naming: HashMap<&str, Vec<Naming<'_>>> = HashMap::new();
+    for entity in &document.entities {
+        let stated = statements(entity, definitions, |stated| wanted.contains(stated));
+        for Statement { key, token, reads } in stated {
+            if wanted.contains(token) {
+                let named = naming.entry(token).or_default();
+                named.push((entity, key, reads));
+            }
+        }
+    }
+    naming
+}
+
+/// The waypoints on the path of each mover of `document`.
+pub(crate) fn paths(
+    document: &Document,
+    definitions: &Definitions,
+) -> HashMap<NodeId, HashSet<NodeId>> {
+    let scopes = Scopes::of(document);
+    let targets = Targets::of(document, definitions, &scopes);
+    let node = |at: usize| document.entities[at].id;
+    let entities = document.entities.iter().enumerate();
     entities
-        .flat_map(|entity| {
-            let stated = statements(entity, definitions, |stated| stated == token);
-            let stated = stated.into_iter().filter(|stated| stated.token == token);
-            stated.map(move |stated| (entity, stated.key, stated.reads))
-        })
+        .filter(|(_, entity)| entity.classname() == MOVER_CLASS)
+        .map(|(at, _)| (node(at), targets.path(at).into_iter().map(node).collect()))
         .collect()
 }
 

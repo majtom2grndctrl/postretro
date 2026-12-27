@@ -40,18 +40,21 @@ pub(crate) struct Held {
     pub(crate) values: Vec<Value>,
 }
 
-/// The protected keys of `entity` a lookup can read: a place or a facing
-/// turns with the instance, and is no part of any.
+/// The protected keys of `entity` a lookup can read.
 pub(crate) fn read_keys(entity: &Entity) -> Vec<String> {
     let mut keys = protected_keys(entity);
-    keys.retain(|key| {
-        !(key == "origin"
-            || key == "classname"
-            || key == LABEL
-            || key.starts_with("_tb_")
-            || is_facing_key(key))
-    });
+    keys.retain(|key| is_read(key));
     keys
+}
+
+/// Whether a lookup can read `key`: a place or a facing turns with the
+/// instance, and is no part of any.
+pub(crate) fn is_read(key: &str) -> bool {
+    !(key == "origin"
+        || key == "classname"
+        || key == LABEL
+        || key.starts_with("_tb_")
+        || is_facing_key(key))
 }
 
 /// Each instance of `view`, by group, with the entities of its own that
@@ -146,6 +149,8 @@ pub(crate) struct Changed {
     pub(crate) gained: Vec<NodeId>,
     /// All it comes to with those held, inside the instance or not.
     pub(crate) finds: Reach,
+    /// Whether it reaches no member at all with the other values.
+    pub(crate) anew: bool,
     /// Whether its own key is protected, so what it reaches is the
     /// instance's to give.
     pub(crate) given: bool,
@@ -185,13 +190,15 @@ pub(crate) struct Comparison<'c> {
 }
 
 impl<'c> Comparison<'c> {
-    /// `now` holds the references of `document`. `None` where every instance
+    /// `now` holds the references of `document`, and `edited` tells those
+    /// whose own key was given what they state. `None` where every instance
     /// holds the other values already, which takes no lookup to say.
     pub(crate) fn of(
         document: &Document,
         now: &References,
         instances: &'c [Held],
         definitions: &'c Definitions,
+        edited: &dyn Fn(&Id) -> bool,
     ) -> Option<Self> {
         let values = || instances.iter().flat_map(|held| &held.values);
         values().next()?;
@@ -217,11 +224,16 @@ impl<'c> Comparison<'c> {
             other,
             changed: Vec::new(),
         };
-        comparison.changed = comparison.changes(document, now);
+        comparison.changed = comparison.changes(document, now, edited);
         Some(comparison)
     }
 
-    fn changes(&self, document: &Document, now: &References) -> Vec<Changed> {
+    fn changes(
+        &self,
+        document: &Document,
+        now: &References,
+        edited: &dyn Fn(&Id) -> bool,
+    ) -> Vec<Changed> {
         let by_id = document.entities_by_id();
         // A value can make a reference the other does not.
         let new = now
@@ -253,9 +265,11 @@ impl<'c> Comparison<'c> {
             };
             let (reached, reaches) = (within(was), within(is));
             // A tag nothing beside it had is for the rest of the map, and a
-            // `checkpoint` no seam beside it has is a script's.
+            // `checkpoint` no seam beside it has is a script's. One an edit
+            // gave the key goes by the value held, which no other instance has.
             let one = held.reads.names_one() && held.reads != Reads::Seam;
-            if reached.is_empty() && !one {
+            let anew = reached.is_empty();
+            if anew && !one && !edited(&held.id) {
                 continue;
             }
             let but = |all: &[NodeId], but: &[NodeId]| -> Vec<NodeId> {
@@ -273,6 +287,7 @@ impl<'c> Comparison<'c> {
                 lost,
                 gained,
                 finds: is.map_or(Reach::Missing, |held| held.reach.clone()),
+                anew,
                 given,
             });
         }

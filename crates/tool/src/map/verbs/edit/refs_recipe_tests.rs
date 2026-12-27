@@ -36,11 +36,11 @@ const EXIT_OLD: &str = "set label:exit1 name=old";
 const LOBBY: &str = "set label:exit0 name=lobby --with-refs";
 
 // Regression: a later --with-refs rewrote a reference an earlier line had cut,
-// and the run passed without a word of what it first reached.
+// and the run passed without a word of what it first reached. It follows what
+// it reached in the map as read, so another's new name is none of its own.
 #[test]
 fn with_refs_hides_no_reference_an_earlier_line_cut() {
-    let fell = "label:seamless1: target = lobby, `exit` before --with-refs; it now finds \
-                label:exit0";
+    let fell = "label:seamless1: target = exit; it now finds label:exit2";
     refuses(
         &[EXIT_OLD, LOBBY],
         &[
@@ -56,7 +56,7 @@ fn with_refs_hides_no_reference_an_earlier_line_cut() {
     // Rewritten twice, or copied, it is as broken.
     refuses(
         &[EXIT_OLD, LOBBY, "set label:exit0 name=foyer --with-refs"],
-        &["line 1: renaming", "label:seamless1: target = foyer"],
+        &["line 1: renaming", "label:seamless1: target = exit"],
     );
     refuses(
         &[
@@ -66,7 +66,7 @@ fn with_refs_hides_no_reference_an_earlier_line_cut() {
             "set trigger_teleport[336,16,8..368,48,40] target=old",
             "set @two landmark=mark",
         ],
-        &["line 1: renaming", "target = lobby"],
+        &["line 1: renaming", "target = exit"],
     );
     // The way out it names.
     let (bench, _) = written(&["set label:exit1 name=old --with-refs", LOBBY]);
@@ -74,7 +74,7 @@ fn with_refs_hides_no_reference_an_earlier_line_cut() {
 }
 
 #[test]
-fn an_authors_own_line_mends_a_reference_with_refs_rewrote() {
+fn an_authors_own_line_mends_a_reference_an_earlier_line_cut() {
     for target in ["old", "hall"] {
         let mend = format!("set label:seamless1 target={target}");
         let (bench, _) = written(&[EXIT_OLD, LOBBY, &mend]);
@@ -137,7 +137,7 @@ fn a_name_taken_after_its_owner_lost_it_writes_in_any_order() {
 }
 
 /// Each order of `lines`.
-fn orders(lines: &[&'static str]) -> Vec<Vec<&'static str>> {
+pub(super) fn orders<'l>(lines: &[&'l str]) -> Vec<Vec<&'l str>> {
     let Some((&first, rest)) = lines.split_first() else {
         return vec![Vec::new()];
     };

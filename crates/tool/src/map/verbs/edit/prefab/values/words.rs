@@ -178,6 +178,18 @@ impl<'w> Words<'w> {
     fn clause(&self, changed: &Changed) -> String {
         let named = |node: NodeId| self.read(node);
         let reference = self.reference(changed, &named);
+        // An entity of the prefab's and one of the map's can have one address.
+        let found = match &changed.finds {
+            Reach::Several(found) | Reach::All(found) => found.as_slice(),
+            finds => finds.targets(),
+        };
+        let own = |&node: &NodeId| self.counterpart(node).is_some();
+        let two = self.given.placed && !found.iter().all(own);
+        let named = |node: NodeId| match (two, own(&node)) {
+            (false, _) => self.read(node),
+            (_, true) => format!("{} of prefab `{}`", self.read(node), self.given.prefab),
+            (_, false) => format!("{} of {}", self.read(node), self.map()),
+        };
         let list = |nodes: &[NodeId]| listed(nodes, named);
         let (lost, gained) = (&changed.lost, &changed.gained);
         let how = match &changed.finds {
@@ -190,7 +202,7 @@ impl<'w> Words<'w> {
             }
             _ if gained.is_empty() => format!("would no longer reach {}", list(lost)),
             _ if !lost.is_empty() => format!("would reach {}, not {}", list(gained), list(lost)),
-            _ if changed.reads.names_one() => {
+            _ if changed.reads.names_one() || changed.anew => {
                 let gained = list(gained);
                 format!("would reach {gained}, which it does not with the prefab's own value")
             }
@@ -390,7 +402,7 @@ impl<'w> Words<'w> {
     /// The entity of the prefab that `node`, one of the instance's, is a
     /// copy of: of those of its class and label, the nearest in the
     /// prefab's frame.
-    fn counterpart(&self, node: NodeId) -> Option<usize> {
+    pub(super) fn counterpart(&self, node: NodeId) -> Option<usize> {
         let prefab = &self.prefab?.index.view;
         let after = self.run.after;
         let object @ ObjectId::Entity(at) = after.view.object_at(node)? else {

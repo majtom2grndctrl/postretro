@@ -90,12 +90,24 @@ impl ParticlePool {
     pub fn throw(
         &mut self,
         throw: &EffectThrow<'_>,
+        collection_of: impl FnMut(&str) -> Option<usize>,
+    ) {
+        self.throw_from(throw, throw.point, throw.normal, collection_of);
+    }
+
+    /// [`Self::throw`], for a surface that has moved since: the particles leave
+    /// from `point` by `normal`, and draw as they would have where it was.
+    pub fn throw_from(
+        &mut self,
+        throw: &EffectThrow<'_>,
+        point: Vec3,
+        normal: Vec3,
         mut collection_of: impl FnMut(&str) -> Option<usize>,
     ) {
         let effect = throw.effect;
         let source = EffectSource {
-            point: throw.point,
-            normal: throw.normal,
+            point,
+            normal,
             struck: throw.struck,
             shot: throw.shot,
             axes: Quat::IDENTITY,

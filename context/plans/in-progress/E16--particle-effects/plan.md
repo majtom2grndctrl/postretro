@@ -72,6 +72,10 @@ Clarifications, same meaning:
 - **Row 63, "once per peer".** The lane that carries presentation commands does not resend. A lost packet loses that throw on that peer, as it loses a screen shake. None ever repeats.
 - **Row 69, native resolution on the Mac.** The owner doubts that Mac can run it (2026-12-26), and the spike discarded both native runs there. Its GPU time is taken at half resolution (1280×720), before and after alike, and the report says so. Native is an extra, reported only from a run with a steady memory clock.
 - **Row 56, an audience on a shot's own event.** `playSound` skips a targeted audience there with a warning, since every machine runs the event. A throw does the same.
+- **The least noticeable debris passes through walls first.** The ranking compares only the particles that need a check in that frame, not every live one.
+- **Row 36, a policy's throw.** It covers hits the tick itself resolves. An observer may see a policy's throw a moment before the same hit's own effect, which waits for the shot's cue.
+- **What a moving thing throws from.** Sprites and emitters read an entity's tick pose, not the pose blended between ticks, as `entity_model.md` says of sprites.
+- **A shot whose body is being removed.** A shotgun's later pellets still show their hits when an earlier one's policy removes the body, now or after a delay.
 
 ## Baseline
 Row 69's "before", at `d011958ed`, release with `dev-tools`, no vsync, start pose `114.60,2.44,-138.99,45,0`, nothing colliding. Milliseconds a frame.

@@ -9,7 +9,7 @@ use postretro_foundation::{
     ImpactParticleRequest, ImpactTarget, NamedThrowRequest, ParticleEffectRegistry, SurfaceId,
 };
 use postretro_physics::collision::CollisionWorld;
-use postretro_physics::collision::moving::MoverCollider;
+use postretro_physics::collision::moving::{MoverCollider, MoverPoseSource};
 use postretro_physics::collision::particle_queries::{contact_texture, mover_contact_texture};
 
 use super::level_surfaces::LevelSurfaces;
@@ -32,6 +32,8 @@ pub struct ImpactEffects<'a> {
     pub surfaces: &'a LevelSurfaces,
     pub level: &'a CollisionWorld,
     pub movers: &'a [MoverCollider],
+    /// Where the frame draws them, which is where particles meet them.
+    pub poses: &'a dyn MoverPoseSource,
 }
 
 impl ImpactEffects<'_> {
@@ -43,6 +45,20 @@ impl ImpactEffects<'_> {
             None => contact_texture(self.level, contact.point, contact.radius, contact.normal),
         };
         self.surfaces.of_texture(texture?)
+    }
+
+    /// The point and normal of a contact as its mover is drawn, which may have
+    /// moved on since the hit. A throw from the hit's own would start behind a
+    /// face that has come forward.
+    fn drawn(&self, contact: &ImpactParticleRequest) -> (Vec3, Vec3) {
+        let drawn = contact.mover.and_then(|struck| {
+            let pose = self.poses.pose(struck.mover_id)?.transform;
+            Some((
+                pose.position + pose.rotation * struck.point,
+                pose.rotation * struck.normal,
+            ))
+        });
+        drawn.unwrap_or((contact.point, contact.normal))
     }
 }
 
@@ -65,6 +81,7 @@ pub fn drain_impact_effects(
             ImpactTarget::Body(_) | ImpactTarget::UnknownBody => None,
         };
         let picked = pick_effects(effects.data, &contact.target, surface, &contact.shot);
+        let from = effects.drawn(&contact);
         let orders = [contact.order, contact.order | WEAPON_THROW];
         for (name, order) in [picked.target, picked.weapon].into_iter().zip(orders) {
             let Some(name) = name else { continue };
@@ -77,12 +94,25 @@ pub fn drain_impact_effects(
                 order,
                 age_secs: contact.age_secs,
             };
-            throw_effect(pool, &effects.data.particles, &throw, &mut collection_of);
+            throw_effect(
+                pool,
+                &effects.data.particles,
+                &throw,
+                from,
+                &mut collection_of,
+            );
         }
     }
     for named in registry.take_named_throws() {
         let throw = NamedThrow::from(&named);
-        throw_effect(pool, &effects.data.particles, &throw, &mut collection_of);
+        let from = (throw.point, throw.normal);
+        throw_effect(
+            pool,
+            &effects.data.particles,
+            &throw,
+            from,
+            &mut collection_of,
+        );
     }
 }
 
@@ -112,31 +142,43 @@ impl<'a> From<&'a NamedThrowRequest> for NamedThrow<'a> {
     }
 }
 
-/// The one route from a hit, a policy or a reaction to the pool. An effect this
-/// peer does not have throws nothing, with one warning.
+/// The one route from a hit, a policy or a reaction to the pool. `from` is the
+/// point and normal it leaves by, the throw's own unless what it struck has
+/// moved. An effect this peer does not have throws nothing, with one warning.
 fn throw_effect(
     pool: &mut ParticlePool,
     particles: &ParticleEffectRegistry,
     throw: &NamedThrow<'_>,
+    from: (Vec3, Vec3),
     collection_of: &mut impl FnMut(&str) -> Option<usize>,
 ) {
     let Some(effect) = particles.resolve(throw.effect) else {
         return;
     };
-    let normal = throw.normal.try_normalize();
-    pool.throw(
+    let off_surface = |(point, normal): (Vec3, Vec3)| {
+        let normal = normal.try_normalize();
+        (
+            point + normal.unwrap_or(Vec3::Y) * SURFACE_OFFSET,
+            normal.unwrap_or(Vec3::ZERO),
+        )
+    };
+    let (point, normal) = off_surface((throw.point, throw.normal));
+    let (from, way_out) = off_surface(from);
+    pool.throw_from(
         &EffectThrow {
             effect,
-            point: throw.point + normal.unwrap_or(Vec3::Y) * SURFACE_OFFSET,
-            normal: normal.unwrap_or(Vec3::ZERO),
+            point,
+            normal,
             // A throw with no normal names no surface to stay before.
-            struck: normal.is_some(),
+            struck: normal != Vec3::ZERO,
             shot: throw.direction.try_normalize(),
             velocity: Vec3::ZERO,
             tick: throw.tick,
             order: throw.order,
             age: throw.age_secs,
         },
+        from,
+        way_out,
         collection_of,
     );
 }

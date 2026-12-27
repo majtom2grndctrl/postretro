@@ -255,6 +255,50 @@ fn a_reload_restarts_nothing_and_a_new_place_begins_now() {
 }
 
 #[test]
+fn a_reload_that_moves_layers_neither_stops_a_running_one_nor_repeats_a_spent_one() {
+    let flash = ParticleLayer {
+        burst: [4, 4],
+        rate: 20.0,
+        duration_ms: Some(100.0),
+        ..layer("flash")
+    };
+    let smoke = ParticleLayer {
+        rate: 10.0,
+        ..layer("smoking")
+    };
+    let mut vent = Emitter::new(vec![flash.clone(), smoke.clone()]);
+    vent.show(35, 1.0);
+    assert_eq!((vent.count("flash"), vent.count("smoking")), (4 + 2, 4));
+
+    // The layer before it goes.
+    vent.reload(vec![smoke.clone()]);
+    vent.show(20, 1.0);
+    assert_eq!((vent.count("flash"), vent.count("smoking")), (6, 6));
+    // One comes in before both.
+    let newcomer = ParticleLayer {
+        burst: [3, 3],
+        ..layer("new")
+    };
+    vent.reload(vec![newcomer, flash.clone(), smoke]);
+    vent.show(20, 1.0);
+    assert_eq!((vent.count("flash"), vent.count("smoking")), (6, 8));
+    assert_eq!(vent.count("new"), 3);
+    assert_eq!(vent.run.live(&vent.pool), vent.pool.len());
+
+    // An edit that takes the end off a spent rate starts it again, not its
+    // burst.
+    let endless = ParticleLayer {
+        duration_ms: None,
+        ..flash.clone()
+    };
+    let mut vent = Emitter::new(vec![flash]);
+    vent.show(35, 1.0);
+    vent.reload(vec![endless]);
+    vent.show(20, 1.0);
+    assert!((6 + 3..=6 + 5).contains(&vent.count("flash")));
+}
+
+#[test]
 fn an_emitters_cap_counts_its_particles_from_before_a_reload() {
     let crowd = ParticleLayer {
         burst: [MAX_EMITTER_PARTICLES as u32 - 10; 2],

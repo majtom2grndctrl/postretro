@@ -4,7 +4,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use postretro_entities::components::billboard_emitter::{BillboardEmitterComponent, is_rate_scale};
+use postretro_entities::components::billboard_emitter::{
+    BillboardEmitterComponent, clamp_rate_scale, is_rate_scale,
+};
 use postretro_entities::{EntityId, EntityRegistry};
 
 use postretro_scripting_core::reaction_registry::ReactionError;
@@ -19,8 +21,8 @@ pub(crate) struct SetEmitterRateArgs {
 /// Per-target behavior:
 /// - Missing component → `log::warn!`, skip (tag matched a non-emitter — most
 ///   likely a tag typo).
-/// - `scale < 0.0` → `log::warn!` once and clamp to `0.0`. Continues for the
-///   remaining targets.
+/// - `scale` out of range → `log::warn!` once and clamp to the nearer end.
+///   Continues for the remaining targets.
 /// - Empty target set → no-op, debug log.
 pub(crate) fn dispatch(
     registry: &mut EntityRegistry,
@@ -32,15 +34,13 @@ pub(crate) fn dispatch(
         return Ok(());
     }
 
-    let rate_scale = if is_rate_scale(args.scale) {
-        args.scale
-    } else {
+    let rate_scale = clamp_rate_scale(args.scale);
+    if !is_rate_scale(args.scale) {
         log::warn!(
-            "[Scripting] setEmitterRate: scale {} is negative or non-finite; clamping to 0.0",
+            "[Scripting] setEmitterRate: scale {} is out of range; clamping to {rate_scale:?}",
             args.scale
         );
-        0.0
-    };
+    }
 
     for &id in targets {
         let current = match registry.get_component::<BillboardEmitterComponent>(id) {
@@ -108,12 +108,19 @@ mod tests {
     }
 
     #[test]
-    fn a_negative_scale_clamps_to_zero() {
-        let mut reg = EntityRegistry::new();
-        let id = spawn_emitter(&mut reg, &[]);
-        dispatch(&mut reg, &[id], &SetEmitterRateArgs { scale: -7.5 }).unwrap();
-        let after = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        assert_eq!(after.rate_scale, 0.0);
+    fn a_scale_out_of_range_clamps_to_the_nearer_end() {
+        for (scale, expected) in [
+            (-7.5, 0.0),
+            (f32::NAN, 0.0),
+            (1.0e30, 1_000.0),
+            (f32::INFINITY, 1_000.0),
+        ] {
+            let mut reg = EntityRegistry::new();
+            let id = spawn_emitter(&mut reg, &[]);
+            dispatch(&mut reg, &[id], &SetEmitterRateArgs { scale }).unwrap();
+            let after = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
+            assert_eq!(after.rate_scale, expected, "{scale}");
+        }
     }
 
     // A rate is a layer's to author, so a step that names one must not pass in

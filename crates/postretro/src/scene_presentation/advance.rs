@@ -118,6 +118,7 @@ fn emit_particles(
             surfaces: state.surfaces.by_texture(),
             level: world.collision,
             movers: world.movers,
+            poses: step.mover_poses,
         },
         |sprite| collector.resolve_sprite(sprite),
     );

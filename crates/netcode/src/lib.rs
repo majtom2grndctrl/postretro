@@ -2800,8 +2800,9 @@ fn ingest_hit_declaration(
         }
         // Every validated hitscan pellet is a contact of the shot's one impact:
         // an accepted entity hit, or a presentation-only one. That is a world
-        // contact, or a hit on a body the host has already removed, which deals
-        // nothing and is checked as a world contact is.
+        // contact, or a hit on a body the host has removed or is about to, as
+        // an earlier pellet's policy may have asked: either deals nothing and is
+        // checked as a world contact is. A body the shot passes shows nothing.
         let Some(contact) = rays.next() else {
             continue;
         };
@@ -2817,7 +2818,13 @@ fn ingest_hit_declaration(
             _ if accepted => true,
             ContactHit::World => !on_sky(),
             ContactHit::AbsentBody(_) => true,
-            ContactHit::Entity(target) => !context.registry.exists(target),
+            ContactHit::Entity(target) => {
+                let registry = &*context.registry;
+                !registry.exists(target)
+                    || (!crate::scripting_systems::health::shot_damage_eligible(
+                        registry, target, false,
+                    ) && shot_lands_on(registry, context.friendly_fire, &open.shot, target))
+            }
         };
         if presents
             && (accepted

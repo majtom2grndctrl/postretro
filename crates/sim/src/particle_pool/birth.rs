@@ -5,6 +5,7 @@ use glam::Vec3;
 use postretro_foundation::ParticleLayer;
 
 use super::draws::Draws;
+use super::flight::MIN_STANDOFF;
 use super::source::EffectSource;
 use crate::weapon::spread::sample_cone_direction;
 
@@ -15,7 +16,7 @@ pub(super) struct Motion {
     pub(super) lifetime: f32,
     /// Multiplies the gravity where the particle is.
     pub(super) gravity_scale: f32,
-    /// Share of its speed lost each second.
+    /// How fast it slows, per second.
     pub(super) drag: f32,
     /// Radians a second.
     pub(super) spin: f32,
@@ -79,9 +80,14 @@ impl Birth {
             frame: unit(),
         };
         let rotation = layer.rotation_degrees.at(unit()).to_radians();
+        let off = if layer.collide.is_some() && !source.struck {
+            source.normal.normalize_or(Vec3::Y) * MIN_STANDOFF
+        } else {
+            Vec3::ZERO
+        };
         Self {
-            source: source.point,
-            position: source.start(layer.spawn_area, [unit(), unit(), unit()]),
+            source: source.point + off,
+            position: source.start(layer.spawn_area, [unit(), unit(), unit()]) + off,
             velocity: way * speed + source.velocity * layer.inherit_velocity,
             rotation,
             age,

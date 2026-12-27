@@ -23,6 +23,8 @@ pub(super) struct TestWorld<'a> {
     environment: EnvironmentView<'a>,
     collision: Option<CombinedCollisionWorld<'a>>,
     pub(super) casts: usize,
+    /// Points whose gravity and push were asked for.
+    pulls: usize,
 }
 
 impl<'a> TestWorld<'a> {
@@ -35,6 +37,7 @@ impl<'a> TestWorld<'a> {
             collision: collision
                 .map(|level| CombinedCollisionWorld::static_only(level, MovingBody::Nobody)),
             casts: 0,
+            pulls: 0,
         }
     }
 
@@ -51,6 +54,7 @@ impl<'a> TestWorld<'a> {
 
 impl ParticleWorld for TestWorld<'_> {
     fn accelerations(&mut self, positions: &[Vec3], accelerations: &mut [(f32, Vec3)]) {
+        self.pulls += positions.len();
         resolve_particle_accelerations(self.environment, positions, accelerations);
     }
 
@@ -291,6 +295,81 @@ fn a_piece_makes_no_more_casts_than_its_own_limit() {
     }
     assert_eq!(pool.len(), 1);
     assert_eq!(world.casts, usize::from(MAX_CASTS));
+}
+
+#[test]
+fn a_life_of_minutes_costs_no_more_than_a_few_hundred_path_steps_a_frame() {
+    let volumes = EnvironmentVolumes::build(Vec::new());
+    for gravity in [1.0, 0.0] {
+        let mut long = layer(Some(ParticleCollide::Bounce(0.4)));
+        long.lifetime_ms = DrawRange::fixed(600_000.0);
+        long.gravity_scale = DrawRange::fixed(gravity);
+        let mut pool = ParticlePool::new();
+        throw(&mut pool, &long, Vec3::Y, 1);
+        let mut world = TestWorld::new(&volumes, None);
+        for frame in 0..600 {
+            world.pulls = 0;
+            pool.step_in(1.0 / 60.0, &CollisionBudget::UNLIMITED, &mut world);
+            assert!(world.pulls < 700, "frame {frame}: {} steps", world.pulls);
+        }
+        assert_eq!(pool.len(), 1);
+    }
+}
+
+#[test]
+fn a_piece_on_a_slope_too_steep_to_hold_it_tumbles_down_and_wastes_no_cast() {
+    let volumes = EnvironmentVolumes::build(Vec::new());
+    // Sixty degrees from level, a metre below the throw.
+    let (sin, cos) = 60.0_f32.to_radians().sin_cos();
+    let (out, down) = (Vec3::new(sin, cos, 0.0), Vec3::new(cos, -sin, 0.0));
+    let corners = [(-20.0, -20.0), (20.0, -20.0), (20.0, 20.0), (-20.0, 20.0)];
+    let ramp = CollisionWorld::from_textured_triangles_for_test(
+        corners
+            .map(|(along, across)| down * along + Vec3::Z * across - out)
+            .to_vec(),
+        vec![[0, 1, 2], [0, 2, 3]],
+        vec![0, 0],
+        vec!["ramp".to_owned()],
+    );
+    let mut pool = ParticlePool::new();
+    let chip = layer(Some(ParticleCollide::Bounce(0.3)));
+    throw(&mut pool, &chip, Vec3::NEG_Y, 1);
+    let mut world = TestWorld::new(&volumes, Some(&ramp));
+    let mut met = None;
+    for frame in 0..66 {
+        world.casts = 0;
+        pool.step_in(1.0 / 60.0, &CollisionBudget::UNLIMITED, &mut world);
+        assert!(world.casts <= 2, "frame {frame}: {} casts", world.casts);
+        let chip = only(&pool);
+        assert!(chip.position.dot(out) > -1.0, "never behind the slope");
+        if chip.position.dot(out) < -0.9 {
+            met.get_or_insert(chip.position);
+        }
+    }
+    let gone = (only(&pool).position - met.expect("it reached the slope")).dot(down);
+    assert!(gone > 0.5, "{gone} m down the slope since");
+}
+
+#[test]
+fn a_colliding_emitter_on_a_floor_throws_off_it() {
+    let volumes = EnvironmentVolumes::build(Vec::new());
+    let floor = SurfacedLevel::default()
+        .with_pane(Vec3::NEG_Y, 0.0, 0.1, glass())
+        .build();
+    for collide in [
+        ParticleCollide::Die,
+        ParticleCollide::Stick,
+        ParticleCollide::Bounce(0.4),
+    ] {
+        let mut pool = ParticlePool::new();
+        throw(&mut pool, &layer(Some(collide)), Vec3::Y, 1);
+        let mut world = TestWorld::new(&volumes, Some(&floor));
+        for _ in 0..12 {
+            pool.step_in(1.0 / 60.0, &CollisionBudget::UNLIMITED, &mut world);
+        }
+        let height = only(&pool).position.y;
+        assert!((0.5..1.0).contains(&height), "{collide:?}: {height}");
+    }
 }
 
 #[test]

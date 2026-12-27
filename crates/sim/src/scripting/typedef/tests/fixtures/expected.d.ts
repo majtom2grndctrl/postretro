@@ -101,7 +101,7 @@ declare module "postretro" {
   export type EmitterDescriptor = {
     /** The effect it throws, as `defineParticles` returns it. */
     particles: ParticlesHandle;
-    /** Multiplies the `rate` of each of the effect's layers. Finite and at least 0; defaults to 1. At 0 no `rate` throws, and a `burst` still does. */
+    /** Multiplies the `rate` of each of the effect's layers. From 0 to 1000; defaults to 1. At 0 no `rate` throws, and a `burst` still does. */
     rateScale?: number;
   };
 
@@ -123,7 +123,7 @@ declare module "postretro" {
     opacity: number;
     /** Billboard rotation in radians for this frame. */
     rotation: number;
-    /** RGB tint applied to the sprite. Stored but not drawn. */
+    /** RGB tint of the sprite. Stored but not drawn. */
     tint: readonly [number, number, number];
   };
 
@@ -694,7 +694,7 @@ declare module "postretro" {
   export type ViewClipEvent = {
     /** Sound key under the mod's `sounds/` directory, without its extension. It plays as this weapon's own sounds do, for its wielder alone. In a `reload` entry it replaces the weapon's `reloadStart`, `reloadShell` and `reloadComplete` for the wielder; elsewhere it adds to the weapon's sounds. */
     sound?: string;
-    /** Name of a reaction to run on this player's machine alone, whatever audience its commands name. Only its `playSound`, `rumble`, `flashScreen`, `vignette` and `screenShake` steps run. Non-empty, at most 256 UTF-8 bytes. */
+    /** Name of a reaction to run on this player's machine alone, whatever audience its commands name. Only its `playSound`, `spawnParticles`, `rumble`, `flashScreen`, `vignette` and `screenShake` steps run, and particles leave from the player. Non-empty, at most 256 UTF-8 bytes. */
     emits?: string;
   };
 
@@ -1817,7 +1817,7 @@ declare module "postretro" {
 
   /** Static particle presentation preferences for the entire mod. Never a player option. */
   export type ParticleRenderProfile = {
-    /** Sprite pixels to one metre of world, for every particle whose layer keeps `pixelLook`. Finite and above 0. Optional; defaults to 32. */
+    /** Sprite pixels to one metre of world, for every particle whose layer keeps `pixelLook`. Above 0, at most 4096. Optional; defaults to 32. */
     pixelsPerMeter?: number;
   };
 
@@ -3555,9 +3555,9 @@ declare module "postretro" {
 
   /** One value for every particle, or a `[min, max]` pair each particle draws its own from, evenly. */
   export type ParticleRange = number | readonly [min: number, max: number];
-  /** Red, green and blue, each finite and >= 0. White is `[1, 1, 1]`. */
+  /** Red, green and blue, each from 0 to 1000. White is `[1, 1, 1]`. */
   export type ParticleColor = readonly [red: number, green: number, blue: number];
-  /** Every field of a layer but `burst` and `rate`. An omitted number is 0 unless its field says otherwise. An `...OverLifetime` curve is 1 to 256 values sampled evenly from birth to death, each multiplying the field it names. */
+  /** Every field of a layer but `burst` and `rate`. An omitted number is 0 unless its field says otherwise. Each number has a generous limit; past it the effect is dropped with a warning that names the limit. An `...OverLifetime` curve is 1 to 256 values sampled evenly from birth to death, each multiplying the field it names. */
   export type ParticleLayerFields = {
     /** `"additive"` adds its light and never hides what is behind it: sparks, fire, dust. `"cutout"` covers, cut at half alpha: blood, chips, debris. */
     readonly blend: "additive" | "cutout";
@@ -3583,7 +3583,7 @@ declare module "postretro" {
     readonly inheritVelocity?: number;
     /** Multiplies gravity: 1 falls normally, 0 floats, a negative value rises. */
     readonly gravityScale?: ParticleRange;
-    /** Share of its speed a particle loses each second. At least 0. */
+    /** How fast it slows, per second: 1 leaves about a third of its speed after a second. At least 0. */
     readonly drag?: ParticleRange;
     /** What a particle does where it meets the world: `"die"`, `"stick"` for the rest of its life, or `{ bounce }`, the share of its speed it keeps, from 0 to 1. Omitted, it passes through. */
     readonly collide?: "die" | "stick" | { readonly bounce: number };

@@ -121,6 +121,21 @@ fn a_level_loads_every_registered_effects_sprites_once_each() {
     assert_eq!(ids(&sprites), expected);
 }
 
+// The renderer keeps one upload for each name it is given.
+#[test]
+fn a_folder_is_loaded_by_one_name_however_it_is_spelled_and_a_loose_image_by_its_own() {
+    let body = |sprite: &str| {
+        LevelSprite::body(ProjectileBodySprite {
+            sprite: sprite.to_owned(),
+            emissive: 0.0,
+            frame_duration_ms: None,
+        })
+    };
+    assert_eq!(LevelSprite::particles("Gore\\Drop").asset, "gore/drop");
+    assert_eq!(body("GORE/drop").asset, "gore/drop");
+    assert_eq!(body("Gore/Drop_00.png").asset, "Gore/Drop_00.png");
+}
+
 #[test]
 fn a_bodys_look_is_part_of_its_id_and_its_cadence_counts_the_frames() {
     let body = |emissive, frame_duration_ms| {
@@ -147,6 +162,43 @@ fn a_bodys_look_is_part_of_its_id_and_its_cadence_counts_the_frames() {
     assert!((art.body_loop - 0.15).abs() <= f32::EPSILON);
     assert_eq!(art.body_emissive, 2.5);
     assert_eq!(still.art(loaded).body_loop, 1.0);
+}
+
+// Regression: a suspend dropped the renderer and its art and kept the record of
+// what was loaded, so the next install loaded nothing and particles had no art.
+#[test]
+fn a_platform_suspend_forgets_the_levels_sprites_and_particles() {
+    let mut app = crate::startup::lifecycle::tests::test_app();
+    let state = &mut app.presentation;
+    let smoke = state.particle_render.register_sprite("smoke");
+    let mut layer = ParticleLayer::new(ParticleBlend::Additive, "smoke", DrawRange::fixed(500.0));
+    layer.burst = [1, 1];
+    let effect = ParticleEffect {
+        name: "puff".to_owned(),
+        layers: [layer].into(),
+    };
+    state.particle_pool.throw(
+        &postretro_sim::particle_pool::EffectThrow {
+            effect: &effect,
+            point: glam::Vec3::ZERO,
+            normal: glam::Vec3::Y,
+            shot: None,
+            struck: false,
+            velocity: glam::Vec3::ZERO,
+            tick: 0,
+            order: 0,
+            age: 0.0,
+        },
+        |_| Some(smoke),
+    );
+    state
+        .particle_pool
+        .step(1.0 / 60.0, |_| (0.0, glam::Vec3::ZERO));
+    assert_eq!(state.particle_pool.len(), 1);
+
+    app.suspend_platform();
+    assert!(app.presentation.particle_pool.is_empty());
+    assert!(!app.presentation.particle_render.is_settled("smoke"));
 }
 
 /// A frame file no decoder reads, so that only a baked file can load it.

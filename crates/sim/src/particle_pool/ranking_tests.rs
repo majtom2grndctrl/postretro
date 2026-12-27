@@ -180,6 +180,7 @@ fn a_piece_born_with_no_cast_left_flies_as_if_it_never_collided() {
         let effect = effect("sparks", vec![sparks]);
         // On the last tick of a frame that stalled.
         let throw = EffectThrow {
+            struck: true,
             age: 1.0 / 60.0 - 0.5,
             ..throw_of(&effect)
         };

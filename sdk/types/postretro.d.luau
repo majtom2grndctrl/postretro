@@ -100,7 +100,7 @@ export type EntityTypeDescriptor = {
 export type EmitterDescriptor = {
   --- The effect it throws, as `defineParticles` returns it.
   particles: ParticlesHandle,
-  --- Multiplies the `rate` of each of the effect's layers. Finite and at least 0; defaults to 1. At 0 no `rate` throws, and a `burst` still does.
+  --- Multiplies the `rate` of each of the effect's layers. From 0 to 1000; defaults to 1. At 0 no `rate` throws, and a `burst` still does.
   rateScale: number?,
 }
 
@@ -122,7 +122,7 @@ export type SpriteVisual = {
   opacity: number,
   --- Billboard rotation in radians for this frame.
   rotation: number,
-  --- RGB tint applied to the sprite. Stored but not drawn.
+  --- RGB tint of the sprite. Stored but not drawn.
   tint: {number},
 }
 
@@ -693,7 +693,7 @@ export type ViewmodelMotionDescriptor = {
 export type ViewClipEvent = {
   --- Sound key under the mod's `sounds/` directory, without its extension. It plays as this weapon's own sounds do, for its wielder alone. In a `reload` entry it replaces the weapon's `reloadStart`, `reloadShell` and `reloadComplete` for the wielder; elsewhere it adds to the weapon's sounds.
   sound: string?,
-  --- Name of a reaction to run on this player's machine alone, whatever audience its commands name. Only its `playSound`, `rumble`, `flashScreen`, `vignette` and `screenShake` steps run. Non-empty, at most 256 UTF-8 bytes.
+  --- Name of a reaction to run on this player's machine alone, whatever audience its commands name. Only its `playSound`, `spawnParticles`, `rumble`, `flashScreen`, `vignette` and `screenShake` steps run, and particles leave from the player. Non-empty, at most 256 UTF-8 bytes.
   emits: string?,
 }
 
@@ -1816,7 +1816,7 @@ export type GhostTransparency =
 
 --- Static particle presentation preferences for the entire mod. Never a player option.
 export type ParticleRenderProfile = {
-  --- Sprite pixels to one metre of world, for every particle whose layer keeps `pixelLook`. Finite and above 0. Optional; defaults to 32.
+  --- Sprite pixels to one metre of world, for every particle whose layer keeps `pixelLook`. Above 0, at most 4096. Optional; defaults to 32.
   pixelsPerMeter: number?,
 }
 
@@ -4030,9 +4030,9 @@ declare function defineDefenseLayer(name: string, options: {}?): DefenseLayer
 declare function defineDamageType(name: string, matrix: DamageTypeMatrix, options: {}?): DamageType
 --- One value for every particle, or a `{ min, max }` pair each particle draws its own from, evenly.
 export type ParticleRange = number | {number}
---- Red, green and blue, each finite and >= 0. White is `{ 1, 1, 1 }`.
+--- Red, green and blue, each from 0 to 1000. White is `{ 1, 1, 1 }`.
 export type ParticleColor = {number}
---- One layer of an effect: the particles it throws, how they move and how they look. It needs a `burst`, a `rate` above 0, or both. An omitted number is 0 unless its field says otherwise. An `...OverLifetime` curve is 1 to 256 values sampled evenly from birth to death, each multiplying the field it names.
+--- One layer of an effect: the particles it throws, how they move and how they look. It needs a `burst`, a `rate` above 0, or both. An omitted number is 0 unless its field says otherwise. Each number has a generous limit; past it the effect is dropped with a warning that names the limit. An `...OverLifetime` curve is 1 to 256 values sampled evenly from birth to death, each multiplying the field it names.
 export type ParticleLayer = {
   --- `"additive"` adds its light and never hides what is behind it: sparks, fire, dust. `"cutout"` covers, cut at half alpha: blood, chips, debris.
   blend: "additive" | "cutout",
@@ -4060,7 +4060,7 @@ export type ParticleLayer = {
   inheritVelocity: number?,
   --- Multiplies gravity: 1 falls normally, 0 floats, a negative value rises.
   gravityScale: ParticleRange?,
-  --- Share of its speed a particle loses each second. At least 0.
+  --- How fast it slows, per second: 1 leaves about a third of its speed after a second. At least 0.
   drag: ParticleRange?,
   --- What a particle does where it meets the world: `"die"`, `"stick"` for the rest of its life, or `{ bounce = share }`, the share of its speed it keeps, from 0 to 1. Omitted, it passes through.
   collide: ("die" | "stick" | { bounce: number })?,
@@ -4155,9 +4155,10 @@ declare function spawnParticles(effect: ParticlesHandle, options: SpawnParticles
 --- How a repeat application by the same applier changes its instance:
 --- `"refresh"` resets time left; `"stack"` adds one stack up to `maxStacks`.
 export type StatusStacking = "refresh" | "stack"
---- What a status shows on each afflicted entity: a `particles` effect thrown
---- from the middle of its body while the status is live, its `burst` once as the
---- status starts, and a one-shot `tickSound` every `tickMs`.
+--- What a status shows on each afflicted entity, on every machine: a `particles`
+--- effect thrown from the middle of its body while the status is live (never on
+--- the local player's own pawn), and a one-shot `tickSound` every `tickMs`. Its
+--- `burst` leaves once, as the status starts.
 export type StatusPresentation = { particles: ParticlesHandle?, tickSound: string? }
 --- A status's literal parameters. `damage` in [0, 1e6] per tick per stack (0
 --- is a marker); `type` a registered damage type; `tickMs` in [1, 60000];

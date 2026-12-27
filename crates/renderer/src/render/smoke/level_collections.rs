@@ -51,8 +51,8 @@ impl SmokeLevelCollections {
         ids
     }
 
-    /// Whether any collection is registered. Used by the renderer to skip the
-    /// pass entirely on levels with no emitters.
+    /// Whether any collection is registered. The renderer skips the sprite
+    /// passes where none is.
     pub fn has_any_sheet(&self) -> bool {
         !self.sheets.is_empty()
     }

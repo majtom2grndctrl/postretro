@@ -135,6 +135,7 @@ return defineMod({
     },
     reflections = { style = "smooth" },
     specular = { style = "smooth" },
+    particles = { pixelsPerMeter = 32 },
   },
 })
 ```
@@ -166,15 +167,20 @@ Per-texel sharpness and tint come from a texture's `_p.png` and `_t.png` maps
 debug staged reload that changes the style applies it on the next frame,
 without reloading the level.
 
+`particles.pixelsPerMeter` is how many sprite pixels make one metre of world, for
+every particle that keeps the pixel look: above 0, at most 4096, default `32`.
+Match it to your world's textures. A bad value warns and uses `32`. See
+[particles.md](particles.md).
+
 `ghosts` sets how every ghost-link ghost is made translucent: `"blend"` (the
 default) blends it over the scene, `"dither"` draws it as a fine screen-door
 pattern. An unknown value warns and uses `"blend"`, leaving `bloom`,
 `reflections` and `specular` as written. See [ghost-links.md](ghost-links.md#blend-or-dither).
 
-Every field — and `render`, `bloom`, `reflections` and `specular`
+Every field — and `render`, `bloom`, `reflections`, `specular` and `particles`
 themselves — is optional, and omitting them selects the engine defaults:
-half-resolution smooth bloom, pixel-style reflections, pixel-style highlights
-and blended (`"blend"`) ghosts. Malformed optional values degrade rather than
+half-resolution smooth bloom, pixel-style reflections, pixel-style highlights,
+32 sprite pixels to the metre and blended (`"blend"`) ghosts. Malformed optional values degrade rather than
 abort: a non-object `render` warns and falls back to the complete default
 profile; a non-object `bloom`, `reflections` or `specular` warns and falls back
 to that block's default without touching the others; an unrecognized
@@ -948,6 +954,7 @@ defineEntity({
 | `hitbox` | `{ halfExtents, offset? }` (optional) | One world-aligned direct-impact AABB. **Present ⇒ both hitscan rays and swept projectiles can target it** through the shared hit-zone query (projectile radius expands the tested shape). **Absent ⇒ a zone-bearing skinned model can still be targeted; otherwise it cannot.** Fixed per archetype. |
 | `hitbox.halfExtents` | `[x, y, z]` | Box half-size on each axis, in meters. The engine is Y-up, so the middle component is the vertical half-height. Each element must be finite and `> 0`. |
 | `hitbox.offset` | `[x, y, z]` (optional) | Shifts the box center. Each element must be finite. A descriptor with `behavior` measures it from the feet, so lifting the box by its half-height (e.g. `offset: [0, 0.9, 0]` for a `0.9` vertical half-extent) makes it span the body. Anything else measures it from the entity's transform position. For a pawn with `components.movement` that is its movement capsule's centre, so a box spanning the standing capsule has `offset: [0, 0, 0]` and a vertical half-extent of `halfHeight + radius`. |
+| `impact` | `{ particles, byDamageType? }` (optional) | What a hit on this body throws: an effect, or `false` for none. `byDamageType` answers one type at a time. Omitted, the mod's default for bodies. See [Particles](particles.md#4-say-what-a-hit-throws). |
 
 **Why the hitbox is the targetability switch.** Carrying a hitbox is exactly what
 makes an entity shootable. A shooting target declares both `max` and a `hitbox`.
@@ -1586,6 +1593,7 @@ defineEntity({
 | `clips` | `{ view?, body? }` (optional) | The animation clips this weapon plays by what it is doing. See [Weapon clips](#weapon-clips). |
 | `muzzleOffset` | `[number, number, number]` (optional) | Where projectiles start, in metres from the viewmodel's origin; omitted, they start at the eye. Nothing reads it from the model or its clips: see [Viewmodel muzzle offset](weapon-mounts.md#viewmodel-muzzle-offset). |
 | `viewmodelMotion` | `ViewmodelMotionDescriptor` (optional) | How the first-person weapon moves. See [First-person weapon motion](#first-person-weapon-motion). |
+| `impact` | `{ particles }` (optional) | What this weapon's hits add to, or throw instead of, their target's own effect: `{ add: effect }` or `{ replace: effect }`. See [Particles](particles.md#weapons). |
 | `glow` | `WeaponGlow` (optional) | What the weapon's glowing materials do, in the hand and on a character. It can follow heat, a held charge or the cell. See [Model glow](#model-glow). |
 
 ### Weapon activations
@@ -2479,8 +2487,9 @@ a clip never silences a reload. All other weapon sounds keep playing, and events
 them.
 
 **`emits`** runs a named reaction on that player's machine alone, whatever
-audience its commands name. Only `playSound`, `rumble`, `flashScreen`, `vignette`
-and `screenShake` run. A `wait` delays what follows it, and a reaction it fires
+audience its commands name. Only `playSound`, `spawnParticles`, `rumble`,
+`flashScreen`, `vignette` and `screenShake` run, and particles leave from the
+player. A `wait` delays what follows it, and a reaction it fires
 follows the same rule. Any other step is skipped with a warning, so a clip cannot
 change gameplay.
 
@@ -2930,7 +2939,7 @@ An emitter throws one effect for as long as its entity is there and drawn:
 - a projectile's `visual.trail` and a status's `presentation.particles`.
 
 A layer's `"normal"` direction is the top of the emitter's entity, and a vector
-turns with the entity. `rateScale` multiplies every layer's `rate`, and nothing
+turns with the entity. `rateScale`, from 0 to 1000, multiplies every layer's `rate`, and nothing
 else; [`setEmitterRate`](#setemitterrate) changes it while the game runs. While
 the entity is hidden its emitter's time stops: it goes on where it left off, with
 no burst repeated.
@@ -6583,7 +6592,7 @@ The fog reaction primitives are tag-targeted: when the surrounding reaction's `t
 { scale: number }
 ```
 
-Sets the `rateScale` of every emitter on a target: `0` stops it, `1` is the effect's authored `rate`, `2` twice that. It takes the place of a map entity's `rate_scale`. Particles already out live on, and a `burst` neither repeats nor scales. A negative or non-finite scale clamps to `0` with a warning, and an entity without an emitter is skipped with one. No typed builder exists yet: name a `tag`, as the fog primitives do.
+Sets the `rateScale` of every emitter on a target: `0` stops it, `1` is the effect's authored `rate`, `2` twice that. It takes the place of a map entity's `rate_scale`. Particles already out live on, and a `burst` neither repeats nor scales. A scale outside 0 to 1000 takes the nearer end with a warning, and an entity without an emitter is skipped with one. No typed builder exists yet: name a `tag`, as the fog primitives do.
 
 ### `setFogDensity`
 
@@ -7040,6 +7049,10 @@ for the source's default:
 | Host-only AI cues, death, movers, kill progress, and follow-ups of those host-only sources | Everyone | Host only |
 | Each-machine level load, crossing, UI press, movement, weapon or AI activate/observer presentation, and follow-ups of those sources | This machine | This machine |
 
+Particles need an event that has an emitter, as a hit does. A trigger, a teleport
+and a per-player event have none, so `spawnParticles` in their reactions throws
+nothing, and its `audience` is `"everyone"` or left out.
+
 `audience: "everyone"` reaches every participating player. In a trigger callback,
 `audience: on.activators` selects that edge's activators;
 `audience: on.trigger` selects the players inside that trigger at the fire.
@@ -7116,8 +7129,8 @@ end)
 - **`despawn` may come first.** The throw lands at the same place either way.
 - **`direction` in a layer** follows the hit: its surface normal, and the shot's
   direction where one is known. With neither, the throw goes up.
-- **A reaction needs `at`.** One without it is dropped with a warning when the
-  level installs. A source that publishes no emitter, such as a trigger or a
+- **A reaction needs `at`.** One without it is dropped with an error in the
+  log when the level installs. A source that publishes no emitter, such as a trigger or a
   `fire`, skips the throw with a warning, as it skips a positioned sound.
 - **List your own effects** in `defineMod({ particles: [...] })`. An effect
   your mod does not list draws nothing and warns once.
@@ -8102,9 +8115,9 @@ export function setupLevel() {
   `slot.byPlayer(on.player)` reads that player's value. A plain per-player read
   inside a fired reaction is rejected at load; use `byPlayer(on.player)`. Both
   forms work only in reactions a player event fires, and only before any `wait`.
-- **Presentation plays on that player's machine.** `playSound`,
-  `spawnParticles`, `rumble`, `flashScreen`, `vignette` and `screenShake` in a
-  fired body play only for the player the event is about, on their own machine.
+- **Presentation plays on that player's machine.** `playSound`, `rumble`,
+  `flashScreen`, `vignette` and `screenShake` in a fired body play only for the
+  player the event is about, on their own machine.
   A machine-local effect that cannot be sent to another player — a UI-stack verb, a text edit, a cell write
   (a `createLocalState` cell's `.set(…)`, `:set(…)` in Luau), or `setState` on a
   slot without `network` — is rejected at load.

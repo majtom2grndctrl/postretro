@@ -42,13 +42,13 @@ export function defineSurface(name: string, declaration: SurfaceDeclaration): Su
 export function spawnParticles<O extends SpawnParticlesOptions>(effect: ParticlesHandle, options: O): SpawnParticlesBody<O> {
   if (options != null && (typeof options !== "object" || Array.isArray(options))) throw new TypeError(SPAWN_DIAGNOSTIC);
   const args: Record<string, unknown> = { effect };
-  // A token carries its wire spelling. The engine refuses anything else, and a
-  // missing `at`, with a warning naming the reaction.
+  // A token carries its wire spelling. The engine drops a reaction with anything
+  // else, or with no `at`, and logs an error naming it.
   if (options?.at != null) {
     const wire = (options.at as unknown as { __wire?: unknown }).__wire;
     args.at = wire === "@emitter" ? wire : "@invalid";
   }
-  if (options?.audience !== undefined) {
+  if (options?.audience != null) {
     const audience = options.audience as unknown;
     const wire = typeof audience === "object" && audience !== null ? (audience as { __wire?: unknown }).__wire : audience;
     args.audience = wire === "@activators" || wire === "@trigger" || wire === "@player" || wire === "everyone" ? wire : "@invalid";

@@ -9,17 +9,13 @@ use postretro_visibility::VisibleCells;
 
 impl Harness {
     fn step_and_collect(&mut self, delta: f32, environment: EnvironmentView<'_>) {
-        postretro_sim::scripting_systems::particle_sim::tick_batched(
-            &mut self.pool,
-            delta,
-            |positions, accelerations| {
-                postretro_collision::resolve_particle_accelerations(
-                    environment,
-                    positions,
-                    accelerations,
-                )
-            },
-        );
+        self.pool.step_batched(delta, |positions, accelerations| {
+            postretro_collision::resolve_particle_accelerations(
+                environment,
+                positions,
+                accelerations,
+            )
+        });
         self.collector.collect_at_tick(
             &self.registry,
             &self.pool,

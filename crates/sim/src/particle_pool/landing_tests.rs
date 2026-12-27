@@ -229,12 +229,13 @@ fn a_spawn_area_starts_nothing_behind_the_struck_surface_or_past_a_wall() {
     assert!(clipped.iter().any(|start| start.x > 0.1));
     assert_eq!(casts, 2 * 400, "the way to the start costs a cast too");
     let (free, _) = starts(None, Vec3::NEG_X, false);
+    // Every colliding one starts two millimetres out, away from this wall.
     let moved = free
         .iter()
         .zip(&clipped)
-        .filter(|(free, clipped)| free.distance(**clipped) > 1.0e-4)
+        .filter(|(free, clipped)| free.distance(**clipped) > 2.5e-3)
         .count();
-    let beyond = free.iter().filter(|start| start.x > 0.3).count();
+    let beyond = free.iter().filter(|start| start.x > 0.3025).count();
     assert!(
         beyond > 50 && moved >= beyond && moved < 200,
         "{moved} moved"

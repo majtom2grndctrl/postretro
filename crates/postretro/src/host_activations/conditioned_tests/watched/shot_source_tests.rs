@@ -223,7 +223,7 @@ fn glow_in_hand(watched: &mut Watched, glow: &mut ModelGlow) -> f32 {
     let elapsed_seconds = DT;
     GlowStage {
         endpoint: None,
-        ai: &AiRuntime::new(),
+        npc_weapons: AiRuntime::new().weapons(),
         suppressed: None,
         shots: FrameShots {
             observed: &cues,

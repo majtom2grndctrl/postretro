@@ -68,7 +68,7 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
     registry
         .register_type("ParticleRenderProfile")
         .doc("Static particle presentation preferences for the entire mod. Never a player option.")
-        .field("pixelsPerMeter?", "f32", "Sprite pixels to one metre of world, for every particle whose layer keeps `pixelLook`. Finite and above 0. Optional; defaults to 32.")
+        .field("pixelsPerMeter?", "f32", "Sprite pixels to one metre of world, for every particle whose layer keeps `pixelLook`. Above 0, at most 4096. Optional; defaults to 32.")
         .finish();
     registry
         .register_type("RenderProfile")

@@ -71,6 +71,29 @@ fn a_delayed_and_a_timed_layer_throw_the_same_particles_at_every_frame_rate() {
 }
 
 #[test]
+fn a_late_throw_enters_as_if_it_had_been_on_time() {
+    let blast = blast();
+    let run = |age: f32, frames: usize| {
+        let mut pool = ParticlePool::new();
+        let throw = EffectThrow {
+            age,
+            ..throw_of(&blast)
+        };
+        pool.throw(&throw, |_| Some(0));
+        for _ in 0..frames {
+            coast(&mut pool, 0.05);
+        }
+        by_lifetime(&pool)
+    };
+    let on_time = run(0.0, 20);
+    // Inside the delay, inside the rate's half second and after it.
+    for late in [1, 5, 15] {
+        let late_run = run(late as f32 * 0.05, 20 - late);
+        assert_same(&late_run, &on_time, "a throw presented late");
+    }
+}
+
+#[test]
 fn throws_at_one_point_on_one_tick_differ_and_repeat_exactly() {
     let blast = blast();
     let run = |orders: &[u32], (delta, frames): (f32, usize)| {
@@ -271,6 +294,7 @@ fn a_particles_age_counts_from_its_throw_and_not_from_its_frame() {
         let after = |age: f32| {
             let mut pool = ParticlePool::new();
             let throw = EffectThrow {
+                struck: true,
                 age,
                 ..throw_of(&sparks)
             };

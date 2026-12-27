@@ -79,6 +79,15 @@ impl LayerRun {
         }
     }
 
+    /// Go on as `layer`, edited or not. Returns the block its particles so far
+    /// share.
+    fn adopt(&mut self, layer: &ParticleLayer, collection: Option<usize>) -> Option<BlockRef> {
+        let fresh = LayerClock::new(layer, Draws::new(self.seed), 0.0);
+        self.clock.adopt(layer, fresh);
+        self.collection = collection;
+        self.block.take()
+    }
+
     pub(super) fn finished(&self, layer: &ParticleLayer) -> bool {
         self.clock.finished(layer)
     }
@@ -130,11 +139,18 @@ impl LayerRun {
 pub struct EffectRun {
     seed: u64,
     layers: Arc<[ParticleLayer]>,
-    /// By place in the layers. One whose layer a reload took away stays, so
-    /// putting the layer back does not run it again.
-    runs: Vec<LayerRun>,
+    /// By place in the layers. One whose layer a reload took away stays behind
+    /// them, so putting the layer back does not run it again.
+    runs: Vec<HeldLayer>,
     /// Blocks from before a reload, while their particles live.
     replaced: Vec<BlockRef>,
+}
+
+/// A run and the layer it last ran, by which a reload finds it again.
+#[derive(Clone)]
+struct HeldLayer {
+    layer: ParticleLayer,
+    run: LayerRun,
 }
 
 /// One step of an emitter's shown time.
@@ -171,10 +187,11 @@ impl EffectRun {
     }
 
     /// Take up an effect a reload replaced; the one already running is left
-    /// alone. Nothing starts again: a layer goes on in the time of the one that
-    /// held its place, a burst or a timed rate that is spent stays spent, and
-    /// only a place that never held a layer begins now. Live particles keep the
-    /// layers they were born with.
+    /// alone. Nothing starts again: a layer that is as it was goes on wherever
+    /// it now stands, and an edited one goes on in the time of the one that held
+    /// its place. A burst or a timed rate that is spent stays spent. Only a
+    /// layer with neither begins now. Live particles keep the layers they were
+    /// born with.
     pub fn adopt(
         &mut self,
         effect: &ParticleEffect,
@@ -184,17 +201,42 @@ impl EffectRun {
             return;
         }
         self.layers = Arc::clone(&effect.layers);
-        for (index, layer) in self.layers.iter().enumerate() {
-            let fresh = LayerRun::new(layer, index, self.seed, 0.0, collection_of(&layer.sprite));
-            match self.runs.get_mut(index) {
-                Some(run) => {
-                    run.clock.adopt(fresh.clock);
-                    run.collection = fresh.collection;
-                    self.replaced.extend(run.block.take());
-                }
-                None => self.runs.push(fresh),
+        let mut held: Vec<Option<HeldLayer>> = self.runs.drain(..).map(Some).collect();
+        let mut kept: Vec<Option<HeldLayer>> = self
+            .layers
+            .iter()
+            .map(|layer| {
+                held.iter_mut()
+                    .find(|held| held.as_ref().is_some_and(|held| held.layer == *layer))
+                    .and_then(Option::take)
+            })
+            .collect();
+        for (index, kept) in kept.iter_mut().enumerate() {
+            if kept.is_none() {
+                *kept = held.get_mut(index).and_then(Option::take);
             }
         }
+        // A newcomer draws from a place past every run there is, not from that
+        // of a layer that has moved on.
+        let mut place = held.len();
+        for (layer, kept) in self.layers.iter().zip(kept) {
+            let collection = collection_of(&layer.sprite);
+            let run = match kept {
+                Some(HeldLayer { mut run, .. }) => {
+                    self.replaced.extend(run.adopt(layer, collection));
+                    run
+                }
+                None => {
+                    place += 1;
+                    LayerRun::new(layer, place - 1, self.seed, 0.0, collection)
+                }
+            };
+            self.runs.push(HeldLayer {
+                layer: layer.clone(),
+                run,
+            });
+        }
+        self.runs.extend(held.into_iter().flatten());
     }
 
     /// Throw what falls due in the step. Call it before the pool's own step,
@@ -204,8 +246,9 @@ impl EffectRun {
             .retain(|&block| pool.blocks.live_in(block) > 0);
         let mut room = MAX_EMITTER_PARTICLES.saturating_sub(self.live(pool));
         let source = SourceMotion::new(step.from, step.to);
-        for (layer, run) in self.layers.iter().zip(&mut self.runs) {
-            run.advance(pool, layer, source, step.delta, step.rate_scale, &mut room);
+        for (layer, held) in self.layers.iter().zip(&mut self.runs) {
+            held.run
+                .advance(pool, layer, source, step.delta, step.rate_scale, &mut room);
         }
     }
 
@@ -213,7 +256,7 @@ impl EffectRun {
     pub fn live(&self, pool: &ParticlePool) -> usize {
         self.runs
             .iter()
-            .filter_map(|run| run.block)
+            .filter_map(|held| held.run.block)
             .chain(self.replaced.iter().copied())
             .map(|block| pool.blocks.live_in(block))
             .sum()

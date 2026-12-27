@@ -530,13 +530,12 @@ key, so the PNGs ship beside the sidecar, and validates that the sidecar
 sidecar warns and decodes the PNGs into a renderer-owned `D2Array`, whose mips the
 renderer builds as the bake does (`rendering_pipeline.md` §7.4, Sprite mips), so an
 author sees new art before the next build. A sprite named by one `.png` file, which
-nothing bakes, takes that path unwarned. Optional baked specular/normal arrays are
-retained on the sprite
-sheet for the later billboard material path, but are not yet sampled.
+nothing bakes, takes that path unwarned. A baked normal array gives cutout sprites their glint, and
+the specular array masks it.
 
 ### 6.2 Lighting
 
-Sprite lighting is per-sprite, not per-pixel. Lighting behavior and fallback paths are defined in `rendering_pipeline.md` §7.4.
+A sprite's light is worked out once per sprite; only a cutout's glint is per pixel. Lighting behavior and fallback paths are defined in `rendering_pipeline.md` §7.4.
 
 ---
 

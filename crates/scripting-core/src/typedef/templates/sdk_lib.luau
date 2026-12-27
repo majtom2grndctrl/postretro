@@ -1705,9 +1705,9 @@ declare function defineDefenseLayer(name: string, options: {}?): DefenseLayer
 declare function defineDamageType(name: string, matrix: DamageTypeMatrix, options: {}?): DamageType
 --- One value for every particle, or a `{ min, max }` pair each particle draws its own from, evenly.
 export type ParticleRange = number | {number}
---- Red, green and blue, each finite and >= 0. White is `{ 1, 1, 1 }`.
+--- Red, green and blue, each from 0 to 1000. White is `{ 1, 1, 1 }`.
 export type ParticleColor = {number}
---- One layer of an effect: the particles it throws, how they move and how they look. It needs a `burst`, a `rate` above 0, or both. An omitted number is 0 unless its field says otherwise. An `...OverLifetime` curve is 1 to 256 values sampled evenly from birth to death, each multiplying the field it names.
+--- One layer of an effect: the particles it throws, how they move and how they look. It needs a `burst`, a `rate` above 0, or both. An omitted number is 0 unless its field says otherwise. Each number has a generous limit; past it the effect is dropped with a warning that names the limit. An `...OverLifetime` curve is 1 to 256 values sampled evenly from birth to death, each multiplying the field it names.
 export type ParticleLayer = {
   --- `"additive"` adds its light and never hides what is behind it: sparks, fire, dust. `"cutout"` covers, cut at half alpha: blood, chips, debris.
   blend: "additive" | "cutout",
@@ -1735,7 +1735,7 @@ export type ParticleLayer = {
   inheritVelocity: number?,
   --- Multiplies gravity: 1 falls normally, 0 floats, a negative value rises.
   gravityScale: ParticleRange?,
-  --- Share of its speed a particle loses each second. At least 0.
+  --- How fast it slows, per second: 1 leaves about a third of its speed after a second. At least 0.
   drag: ParticleRange?,
   --- What a particle does where it meets the world: `"die"`, `"stick"` for the rest of its life, or `{ bounce = share }`, the share of its speed it keeps, from 0 to 1. Omitted, it passes through.
   collide: ("die" | "stick" | { bounce: number })?,
@@ -1830,9 +1830,10 @@ declare function spawnParticles(effect: ParticlesHandle, options: SpawnParticles
 --- How a repeat application by the same applier changes its instance:
 --- `"refresh"` resets time left; `"stack"` adds one stack up to `maxStacks`.
 export type StatusStacking = "refresh" | "stack"
---- What a status shows on each afflicted entity: a `particles` effect thrown
---- from the middle of its body while the status is live, its `burst` once as the
---- status starts, and a one-shot `tickSound` every `tickMs`.
+--- What a status shows on each afflicted entity, on every machine: a `particles`
+--- effect thrown from the middle of its body while the status is live (never on
+--- the local player's own pawn), and a one-shot `tickSound` every `tickMs`. Its
+--- `burst` leaves once, as the status starts.
 export type StatusPresentation = { particles: ParticlesHandle?, tickSound: string? }
 --- A status's literal parameters. `damage` in [0, 1e6] per tick per stack (0
 --- is a marker); `type` a registered damage type; `tickMs` in [1, 60000];

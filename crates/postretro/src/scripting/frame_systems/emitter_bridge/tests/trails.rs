@@ -140,6 +140,34 @@ fn a_sprite_copys_first_particles_wait_for_its_first_move_and_leave_against_it()
     assert_close(struck.velocities()[0], Vec3::Z * 3.0);
 }
 
+// A host's view of a client's shot moves by ticks, and most frames hold none.
+#[test]
+fn a_shot_moved_by_ticks_passes_on_its_speed_at_every_frame_rate() {
+    let mut harness = Harness::new(vec![ParticleLayer {
+        rate: 480.0,
+        inherit_velocity: 0.5,
+        ..layer()
+    }]);
+    let id = harness.spawn();
+    harness
+        .registry
+        .set_component(id, copy_of_a_shot())
+        .unwrap();
+    let step = Vec3::X * 0.5;
+    for tick in 1..=8 {
+        harness.registry.snapshot_transforms();
+        harness.place(id, step * tick as f32);
+        for _ in 0..4 {
+            harness.emit(FRAME / 4.0);
+        }
+    }
+    let velocities = harness.velocities();
+    assert!(velocities.len() > 40, "{} thrown", velocities.len());
+    for velocity in velocities {
+        assert!(velocity.distance(Vec3::X * 15.0) < 1.0e-2, "{velocity}");
+    }
+}
+
 #[test]
 fn a_hidden_shots_trail_starts_where_the_shot_is_first_shown() {
     let mut harness = Harness::new(vec![burst(1), rate(60.0)]);

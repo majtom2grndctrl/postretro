@@ -29,8 +29,8 @@ pub const LAYER_OWNED_EMITTER_KEYS: [&str; 13] = [
 pub struct BillboardEmitterComponent {
     /// The effect's name. Empty throws nothing.
     pub particles: String,
-    /// Multiplies every layer's authored rate, and nothing else. Finite and at
-    /// least 0.
+    /// Multiplies every layer's authored rate, and nothing else. From 0 to
+    /// [`MAX_RATE_SCALE`].
     pub rate_scale: f32,
 }
 
@@ -44,7 +44,16 @@ impl BillboardEmitterComponent {
     }
 }
 
+/// The highest rate scale. Far past any sensible one: it keeps a slip from
+/// overflowing the count of particles due.
+pub const MAX_RATE_SCALE: f32 = 1_000.0;
+
 /// Whether `scale` may multiply an emitter's rates.
 pub fn is_rate_scale(scale: f32) -> bool {
-    scale.is_finite() && scale >= 0.0
+    (0.0..=MAX_RATE_SCALE).contains(&scale)
+}
+
+/// The nearest rate scale to `scale`: 0 for one that is no number.
+pub fn clamp_rate_scale(scale: f32) -> f32 {
+    scale.max(0.0).min(MAX_RATE_SCALE)
 }

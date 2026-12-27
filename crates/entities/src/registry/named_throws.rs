@@ -14,7 +14,7 @@ use crate::reactions::emitter::{Emitter, EventMoment, ThrowSite};
 /// from the tick's own, which had all been placed before any reaction ran.
 const EVENT_THROW: u32 = 1 << 30;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct NamedThrows {
     pending: Vec<NamedThrowRequest>,
     /// How many throws each tick's events have made, for the ticks not yet

@@ -75,37 +75,47 @@ fn a_hitscan_on_a_removed_body_out_of_sight_or_range_presents_nothing() {
     }
 }
 
-// A policy that removes the body on the first pellet's kill leaves the pellets
-// behind it their body's name.
+// A policy that removes the body on the first pellet's kill, at once, at the
+// frame's end or after a while, leaves the pellets behind it their contact and
+// their body's name.
 #[test]
 fn pellets_behind_the_one_that_removes_a_body_still_name_it() {
-    let mut fixture = fixture(CollisionWorld::new());
-    fixture.shot_mut().pellet_count = 2;
-    let declaration = fixture.declaration(vec![
-        fixture.record(ON_TARGET, None),
-        fixture.record(ON_TARGET, None),
-    ]);
-    let target = fixture.target;
+    type Removal = fn(&mut EntityRegistry, EntityId);
+    let removals: [Removal; 3] = [
+        |registry, target| registry.despawn(target).unwrap(),
+        |registry, target| impact_effects::despawn(registry, target, None),
+        |registry, target| impact_effects::despawn(registry, target, Some(1000.0)),
+    ];
+    for (case, remove) in removals.into_iter().enumerate() {
+        let mut fixture = fixture(CollisionWorld::new());
+        fixture.shot_mut().pellet_count = 3;
+        let declaration = fixture.declaration(vec![
+            fixture.record(ON_TARGET, None),
+            fixture.record(ON_TARGET, None),
+            fixture.record(ON_TARGET, None),
+        ]);
+        let target = fixture.target;
 
-    let result = ingest_hit_declaration(
-        HostHitIngestContext {
-            registry: &mut fixture.registry,
-            friendly_fire: LiveFriendlyFire::engine_defaults(),
-            collision_world: &fixture.collision_world,
-            allocator: &fixture.allocator,
-            owners: &fixture.owners,
-            open_shots: &mut fixture.open_shots,
-        },
-        7,
-        &declaration,
-        |registry| registry.despawn(target).unwrap(),
-    );
+        let result = ingest_hit_declaration(
+            HostHitIngestContext {
+                registry: &mut fixture.registry,
+                friendly_fire: LiveFriendlyFire::engine_defaults(),
+                collision_world: &fixture.collision_world,
+                allocator: &fixture.allocator,
+                owners: &fixture.owners,
+                open_shots: &mut fixture.open_shots,
+            },
+            7,
+            &declaration,
+            |registry| remove(registry, target),
+        );
 
-    assert!(result.hit_accepted);
-    assert_eq!(result.contacts.len(), 2);
-    for contact in &result.contacts {
-        assert_eq!(contact.hit, ContactHit::Entity(target));
-        assert_eq!(contact.body.as_deref(), Some("grunt"));
+        assert!(result.hit_accepted, "removal {case}");
+        assert_eq!(result.contacts.len(), 3, "removal {case}");
+        for contact in &result.contacts {
+            assert_eq!(contact.hit, ContactHit::Entity(target));
+            assert_eq!(contact.body.as_deref(), Some("grunt"));
+        }
     }
 }
 

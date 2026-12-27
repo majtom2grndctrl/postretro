@@ -194,23 +194,30 @@ fn incomplete_or_mismatched_companions_omit_only_their_slots() {
     assert!(slots[2].is_err());
 }
 
+// The GPU refuses a block-compressed texture whose sides are not whole blocks.
 #[test]
-fn normal_companions_below_the_block_size_are_omitted_with_a_warning() {
-    let fixture = Fixture::new();
-    for frame in ["00", "01"] {
-        fixture.mod_frame(&format!("sparks/sparks_{frame}.png"), (2, 2), RED);
-        fixture.mod_frame(&format!("sparks/sparks_{frame}_normal.png"), (2, 2), BLUE);
+fn normal_companions_that_are_not_whole_blocks_are_omitted_with_a_warning() {
+    for (size, bakes) in [((2, 2), false), ((8, 6), false), ((8, 12), true)] {
+        let fixture = Fixture::new();
+        for frame in ["00", "01"] {
+            fixture.mod_frame(&format!("sparks/sparks_{frame}.png"), size, RED);
+            fixture.mod_frame(&format!("sparks/sparks_{frame}_normal.png"), size, BLUE);
+        }
+
+        let capture = LogCapture::start();
+        let (key, _) = fixture.bake("sparks").expect("the diffuse bakes");
+        if !bakes {
+            capture.assert_logged_once(Level::Warn, "each side must be a multiple of 4");
+        }
+
+        let (header, slots) = fixture.sidecar(&key);
+        assert_eq!(
+            header.slot_mask.contains(PrmSlots::NORMAL),
+            bakes,
+            "{size:?}"
+        );
+        assert_eq!(slots[2].is_ok(), bakes, "{size:?}");
     }
-
-    let capture = LogCapture::start();
-    let (key, _) = fixture
-        .bake("sparks")
-        .expect("diffuse remains valid below the BC5 floor");
-    capture.assert_logged_once(Level::Warn, "below the BC5 4x4 minimum");
-
-    let (header, slots) = fixture.sidecar(&key);
-    assert_eq!(header.slot_mask, PrmSlots::DIFFUSE);
-    assert!(slots[2].is_err());
 }
 
 #[test]

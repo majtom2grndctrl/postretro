@@ -1,6 +1,6 @@
-// Billboard sprite rendering pass: camera-facing quads for scripted
-// `BillboardEmitterComponent` particles, expanded in the vertex shader from
-// a storage buffer of per-sprite instance data. Lit by SH ambient, baked direct
+// Billboard sprite rendering pass: camera-facing quads for particles and
+// projectile bodies, expanded in the vertex shader from a storage buffer of
+// per-sprite instance data. Lit by SH ambient, baked direct
 // scatter and runtime lights. Additive sprites scatter direct light forward,
 // test depth and write none; cutout ones cut at half alpha, write it, and glint
 // where they ship a normal map.

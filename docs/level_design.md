@@ -541,7 +541,7 @@ which way up and how much.
 | Key | Type | Default | What it does |
 |-----|------|---------|--------------|
 | `particles` | string | `""` | The effect's name, as `defineParticles` gives it. Empty draws nothing. |
-| `rate_scale` | float | `1` | Multiplies the effect's rates. `0` is stopped until a script starts it. |
+| `rate_scale` | float | `1` | Multiplies the effect's rates, up to 1000 times. `0` is stopped until a script starts it. |
 | `angles` | angles | `0 0 0` | Turns the emitter. Particles leave by the entity's top, so roll it 90 to blow sideways. |
 | `_tags` | string | `""` | Space-delimited tags, for a reaction's `setEmitterRate`. |
 

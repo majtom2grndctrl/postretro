@@ -24,7 +24,7 @@ use postretro_entities::AmmoReserve;
 #[cfg(test)]
 use postretro_entities::DEFAULT_ENEMY_FACTION_INDEX;
 use postretro_entities::components::billboard_emitter::{
-    BillboardEmitterComponent, LAYER_OWNED_EMITTER_KEYS,
+    BillboardEmitterComponent, LAYER_OWNED_EMITTER_KEYS, is_rate_scale,
 };
 #[cfg(test)]
 use postretro_entities::components::health::HealthComponent;
@@ -111,9 +111,13 @@ fn apply_emitter_kvp_overrides(
                     applied.insert(DescriptorMapOverride::EmitterInitialParticles);
                 }
             }
-            "rate_scale" if parse_into_nonneg_f32(raw, &mut component.rate_scale, entity, key) => {
-                applied.insert(DescriptorMapOverride::EmitterInitialRateScale);
-            }
+            "rate_scale" => match raw.trim().parse::<f32>() {
+                Ok(scale) if is_rate_scale(scale) => {
+                    component.rate_scale = scale;
+                    applied.insert(DescriptorMapOverride::EmitterInitialRateScale);
+                }
+                _ => warn_parse(entity, key, raw),
+            },
             _ => {}
         }
     }

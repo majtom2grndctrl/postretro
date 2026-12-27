@@ -29,8 +29,10 @@ fn smoke_collection(texture_root: &std::path::Path) -> SpriteCollection {
 }
 
 fn layered_slot(format: PrmFormat, fill: u8) -> PrmSlot {
-    let width = 4;
-    let height = 4;
+    sized_slot(format, fill, (4, 4))
+}
+
+fn sized_slot(format: PrmFormat, fill: u8, (width, height): (u16, u16)) -> PrmSlot {
     let level_count = match format {
         PrmFormat::Bc5RgUnorm => bc5_level_count(width, height),
         _ => expected_level_count(width, height),
@@ -198,6 +200,23 @@ fn baked_sprite_plan_accepts_either_specular_slot_format() {
         widened, baseline,
         "the surface map must produce the same upload plan as the single-channel specular"
     );
+}
+
+// Regression: a normal map of any other size panicked as its texture was made.
+#[test]
+fn baked_sprite_plan_declines_a_normal_map_that_is_not_whole_blocks() {
+    for (size, plans) in [((8, 12), true), ((8, 6), false), ((6, 8), false)] {
+        let mut file = companion_bearing_sprite_prm([0xA5; 32]);
+        file.slots[0] = Some(sized_slot(PrmFormat::Rgba8UnormSrgb, 0x10, size));
+        file.slots[1] = Some(sized_slot(PrmFormat::R8Unorm, 0x20, size));
+        file.slots[2] = Some(sized_slot(PrmFormat::Bc5RgUnorm, 0x30, size));
+        let bytes = file.to_bytes().expect("fixture PRM must serialize");
+        let (header, slots) = PrmFile::from_bytes_partial(&bytes);
+        let header = header.expect("fixture header must parse");
+        assert!(slots[2].is_ok(), "{size:?}: the slot itself is sound");
+        let plan = plan_baked_sprite_array(&header, &slots, 2, portable_sprite_texture_limits());
+        assert_eq!(plan.is_some(), plans, "{size:?}");
+    }
 }
 
 /// The other slots keep their exact format contracts: widening slot 1 must

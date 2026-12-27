@@ -5,7 +5,7 @@
 use super::declaration_list::{EntryPath, shape};
 use super::*;
 use postretro_entities::components::billboard_emitter::{
-    BillboardEmitterComponent, LAYER_OWNED_EMITTER_KEYS, is_rate_scale,
+    BillboardEmitterComponent, LAYER_OWNED_EMITTER_KEYS, MAX_RATE_SCALE, is_rate_scale,
 };
 use serde_json::Value;
 
@@ -35,7 +35,7 @@ pub(crate) fn emitter_component_from_json(
     if let Some(scale) = at.optional_number(fields, "rateScale")? {
         if !is_rate_scale(scale) {
             return Err(shape(format!(
-                "`{}` must be finite and at least 0, got {scale}",
+                "`{}` must be from 0 to {MAX_RATE_SCALE}, got {scale}",
                 at.field("rateScale")
             )));
         }

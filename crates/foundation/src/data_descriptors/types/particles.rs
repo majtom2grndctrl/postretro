@@ -161,7 +161,8 @@ pub struct ParticleLayer {
     pub inherit_velocity: f32,
     /// Multiplies the gravity where the particle is.
     pub gravity_scale: DrawRange,
-    /// Share of its speed a particle loses each second.
+    /// How fast it slows, per second: 1 leaves about a third of its speed after
+    /// a second.
     pub drag: DrawRange,
     pub collide: Option<ParticleCollide>,
 

@@ -38,7 +38,8 @@ pub struct Landing {
 }
 
 impl ParticlePool {
-    /// The latest step's landings, in no order that means anything.
+    /// The latest step's landings, in no order that means anything. A piece
+    /// whose whole life passes inside one stalled frame reports none.
     pub fn landings(&self) -> &[Landing] {
         &self.landings
     }

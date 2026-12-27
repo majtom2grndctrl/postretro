@@ -134,6 +134,7 @@ pub(super) fn throws(
             surfaces: &LevelSurfaces::resolve(TEXTURES, &data.surfaces),
             level,
             movers: doors,
+            poses: &crate::collision::moving::EMPTY_MOVER_POSES,
         },
         |sprite| {
             sprites.push(sprite.to_owned());

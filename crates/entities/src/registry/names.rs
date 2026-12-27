@@ -1,5 +1,6 @@
 // Shared copies of the names presentation carries per hit: weapons, damage
 // types and bodies.
+// See: context/lib/entity_model.md §8
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -8,7 +9,7 @@ use std::sync::Arc;
 /// name is still answered, unshared, so names off the wire cannot grow it.
 const MAX_SHARED_NAMES: usize = 4096;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct NameTable {
     names: HashSet<Arc<str>>,
 }

@@ -54,6 +54,7 @@ fn collection(sprite: &str) -> Option<usize> {
 struct Scene {
     level: CollisionWorld,
     movers: Vec<MoverCollider>,
+    poses: DoorPoses,
     data: DataRegistry,
     surfaces: LevelSurfaces,
     registry: EntityRegistry,
@@ -69,6 +70,7 @@ impl Scene {
             surfaces: LevelSurfaces::resolve(names, &data.surfaces),
             level,
             movers: Vec::new(),
+            poses: DoorPoses::default(),
             data,
             registry: EntityRegistry::new(),
             pool: ParticlePool::new(),
@@ -85,6 +87,7 @@ impl Scene {
                 surfaces: &self.surfaces,
                 level: &self.level,
                 movers: &self.movers,
+                poses: &self.poses,
             },
             collection,
         );
@@ -249,6 +252,35 @@ fn a_mover_contact_throws_its_own_faces_effect_after_the_mover_has_gone() {
     };
     assert_eq!(scene.throws(on(5)), ["grit"]);
     assert_eq!(scene.throws(on(99)), ["grit"], "a mover not known here");
+}
+
+#[test]
+fn a_burst_leaves_the_face_where_its_mover_is_drawn_and_draws_as_it_would_have() {
+    let mut scene = Scene::new();
+    scene.movers = vec![textured_door_slab(4, 0.1, 2.0, 1.0, MOSS)];
+    let local = Vec3::new(-0.1, 1.0, 0.0);
+    let struck = ImpactParticleRequest {
+        mover: Some(MoverContact {
+            mover_id: 4,
+            point: local,
+            normal: Vec3::NEG_X,
+        }),
+        ..contact(Vec3::new(20.0, 0.0, 8.0) + local, Vec3::NEG_X)
+    };
+    assert_eq!(scene.throws(struck.clone()), ["spores"]);
+    let still = pieces(&scene.pool);
+
+    // It has come 30 cm toward the shooter since.
+    let shift = Vec3::new(-0.3, 0.0, 0.0);
+    let foot = Vec3::new(20.0, 0.0, 8.0) + shift;
+    scene.poses.set(4, foot, Quat::IDENTITY);
+    assert_eq!(scene.throws(struck), ["spores"]);
+    let moved = pieces(&scene.pool);
+    assert_eq!(moved.len(), still.len());
+    for (moved, still) in moved.iter().zip(&still) {
+        assert!((moved[0] - still[0] - shift.x).abs() < 1e-4);
+        assert!((1..6).all(|field| (moved[field] - still[field]).abs() < 1e-4));
+    }
 }
 
 fn named_at(point: Vec3, normal: Vec3, direction: Vec3) -> ThrowSite {

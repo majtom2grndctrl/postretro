@@ -107,7 +107,7 @@ fn an_emitter_refuses_what_it_cannot_throw_with_vm_parity() {
         r#"particles = "steam""#.into(),
         effect,
     );
-    let range = "`components.emitter.rateScale` must be finite and at least 0";
+    let range = "`components.emitter.rateScale` must be from 0 to 1000";
     refused(
         format!("{steam_js}, rateScale: -1"),
         format!("{steam_lua}, rateScale = -1"),

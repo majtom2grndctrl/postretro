@@ -333,7 +333,7 @@
 [
     origin(origin)
     particles(string) : "Particle effect, by the name its defineParticles gives it. Empty draws nothing" : ""
-    rate_scale(float) : "Multiplies the effect's rates (1 = as authored, 0 = stopped)" : "1"
+    rate_scale(float) : "Multiplies the effect's rates (1 = as authored, 0 = stopped, at most 1000)" : "1"
     angles(angles) : "Turn (pitch yaw roll, degrees). Particles leave by the entity's top" : "0 0 0"
 ]
 

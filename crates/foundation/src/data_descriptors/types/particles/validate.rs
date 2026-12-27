@@ -1,6 +1,7 @@
 // The range each field of a particle effect must keep.
 // Caps leave wide room past any sensible look: they stop a slip that would
 // hang a frame or leave the range of the maths, and no more.
+// See: context/lib/scripting.md §2
 
 use std::fmt;
 
@@ -247,9 +248,11 @@ impl ParticleLayer {
     }
 }
 
-/// Folder names with a `/` between them, staying under the texture root.
+/// Folder names with a `/` between them, staying under the texture root. An
+/// image's own path names no folder.
 fn is_collection_name(name: &str) -> bool {
     !name.contains(['\\', ':'])
+        && !name.trim_end().to_ascii_lowercase().ends_with(".png")
         && name
             .split('/')
             .all(|part| !matches!(part.trim(), "" | "." | ".."))

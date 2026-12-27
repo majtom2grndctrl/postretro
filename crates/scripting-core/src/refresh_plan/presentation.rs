@@ -37,17 +37,30 @@ pub(super) fn plan_light_replace(
     Ok(ComponentValue::Light(refreshed))
 }
 
+/// The effect as now authored. A rate scale the reload did not edit stays as it
+/// is live, so an emitter a reaction stopped stays stopped.
 pub(super) fn plan_emitter_replace(
     entity: EntityId,
     provenance: &DescriptorProvenance,
+    old_descriptor: &EntityTypeDescriptor,
     new_descriptor: &EntityTypeDescriptor,
     registry: &EntityRegistry,
 ) -> Result<ComponentValue, String> {
-    let mut refreshed = new_descriptor
-        .emitter
-        .clone()
-        .ok_or_else(|| "new descriptor has no emitter component".to_string())?;
-    apply_emitter_overrides(entity, provenance, &mut refreshed, registry)?;
+    let authored = |descriptor: &EntityTypeDescriptor| {
+        let mut emitter = descriptor
+            .emitter
+            .clone()
+            .ok_or_else(|| "descriptor has no emitter component".to_string())?;
+        apply_emitter_overrides(entity, provenance, &mut emitter, registry)?;
+        Ok::<_, String>(emitter)
+    };
+    let mut refreshed = authored(new_descriptor)?;
+    if authored(old_descriptor).is_ok_and(|old| old.rate_scale == refreshed.rate_scale) {
+        refreshed.rate_scale = registry
+            .get_component::<BillboardEmitterComponent>(entity)
+            .map_err(|err| format!("live emitter component unavailable: {err}"))?
+            .rate_scale;
+    }
     Ok(ComponentValue::BillboardEmitter(refreshed))
 }
 
@@ -99,6 +112,7 @@ pub(super) fn apply_emitter_overrides(
             }
             DescriptorMapOverride::EmitterInitialRateScale => {
                 component.rate_scale = parse_nonneg_f32(&raw)
+                    .filter(|&scale| is_rate_scale(scale))
                     .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
             }
             _ => {}

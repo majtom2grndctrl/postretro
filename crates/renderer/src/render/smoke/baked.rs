@@ -89,7 +89,11 @@ pub(super) fn plan_baked_sprite_array(
             continue;
         }
         let slot = slots[slot_index].as_ref().ok()?;
+        // A compressed texture's sides must be whole blocks.
+        let is_cut_block = slot.format == PrmFormat::Bc5RgUnorm
+            && !(slot.width.is_multiple_of(4) && slot.height.is_multiple_of(4));
         if !allowed_formats.contains(&slot.format)
+            || is_cut_block
             || (slot.width, slot.height) != (diffuse.width, diffuse.height)
             || u32::from(slot.width) > limits.max_texture_dimension_2d
             || u32::from(slot.height) > limits.max_texture_dimension_2d

@@ -701,7 +701,7 @@ pub fn evaluate_prelude(
             reason: format!("failed to install temporary expression-ref bridge: {e}"),
         })?;
 
-    // Step 6: evaluate `data_script.luau` and lift its fields to globals. The
+    // Step 5: evaluate `data_script.luau` and lift its fields to globals. The
     // private array metatable lets pure builders distinguish empty descriptor
     // arrays from empty descriptor maps when the result crosses through serde.
     globals
@@ -743,7 +743,7 @@ pub fn evaluate_prelude(
             reason: format!("failed to install global `activation`: {e}"),
         })?;
 
-    // Step 6b: evaluate `ui/reactions.luau` for the `postretro/ui` virtual
+    // Step 5b: evaluate `ui/reactions.luau` for the `postretro/ui` virtual
     // module. Do not lift its fields to globals: the UI SDK exposes no
     // author-visible Luau UI bare globals. `onStateCrossing` captures the
     // expression-ref bridge to lower fluent predicates, so the bridge is
@@ -858,7 +858,7 @@ pub fn evaluate_prelude(
     let sky_sdk = eval_sdk_table(lua, SKY_LUAU_SRC, "sky.luau")?;
     let combat_sdk = eval_sdk_table(lua, COMBAT_LUAU_SRC, "combat.luau")?;
 
-    // Step 7: evaluate `runtime.luau` and promote its table to global `runtime`.
+    // Step 6: evaluate `runtime.luau` and promote its table to global `runtime`.
     // The builders are pure (no primitive dependency), so ordering relative to
     // the other steps is irrelevant.
     let runtime: mlua::Value = lua
@@ -875,7 +875,7 @@ pub fn evaluate_prelude(
             reason: format!("failed to install global `runtime`: {e}"),
         })?;
 
-    // Step 8: evaluate `brain.luau` and lift its behavior-graph guard-input
+    // Step 7: evaluate `brain.luau` and lift its behavior-graph guard-input
     // sugar to globals. Pure data assembly like `runtime.luau`; the ordering is
     // free.
     let brain_sdk: Table = lua

@@ -14,7 +14,7 @@ use glam::Vec3;
 
 use super::MapEntity;
 use postretro_entities::components::billboard_emitter::{
-    BillboardEmitterComponent, LAYER_OWNED_EMITTER_KEYS, is_rate_scale,
+    BillboardEmitterComponent, LAYER_OWNED_EMITTER_KEYS, MAX_RATE_SCALE, is_rate_scale,
 };
 use postretro_entities::registry::{EntityId, EntityRegistry, Transform};
 use postretro_foundation::ParticleEffectRegistry;
@@ -92,7 +92,7 @@ fn component_from_entity(entity: &MapEntity) -> BillboardEmitterComponent {
         match raw.trim().parse::<f32>() {
             Ok(scale) if is_rate_scale(scale) => component.rate_scale = scale,
             _ => log::warn!(
-                "[Loader] {origin}: key `rate_scale` has invalid value `{raw}`; using 1",
+                "[Loader] {origin}: key `rate_scale` must be from 0 to {MAX_RATE_SCALE}, got `{raw}`; using 1",
                 origin = entity.diagnostic_origin(),
             ),
         }
@@ -186,12 +186,12 @@ mod tests {
             0.0
         );
         assert!(capture.records().is_empty());
-        for bad in ["bad", "-1", "inf"] {
+        for bad in ["bad", "-1", "inf", "1e30"] {
             let emitter = spawned(&[("particles", "steam"), ("rate_scale", bad)]);
             assert_eq!(emitter.rate_scale, 1.0);
             assert!(warned_of(
                 &capture,
-                &format!("`rate_scale` has invalid value `{bad}`")
+                &format!("`rate_scale` must be from 0 to 1000, got `{bad}`")
             ));
         }
     }

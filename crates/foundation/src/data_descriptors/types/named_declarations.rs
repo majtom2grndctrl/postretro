@@ -55,8 +55,12 @@ pub(super) fn keep_named<T>(
 }
 
 fn check_name(name: &str) -> Result<(), String> {
-    if name.is_empty() {
+    if name.trim().is_empty() {
         return Err("must be a non-empty string".to_owned());
+    }
+    // A map's names are trimmed as they load, so a padded one is never found.
+    if name.trim() != name {
+        return Err(format!("'{name}' starts or ends with a space"));
     }
     if name.len() > MAX_PARTICLE_NAME_BYTES {
         return Err(format!(

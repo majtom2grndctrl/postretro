@@ -310,9 +310,11 @@ pub fn bake_sprite_collection(
             }
             Ok(normal_frames) => {
                 let level_count = bc5_level_count(width_u16, height_u16);
-                if level_count == 0 {
+                // The GPU refuses a compressed texture of any other size.
+                let whole_blocks = width % 4 == 0 && height % 4 == 0;
+                if level_count == 0 || !whole_blocks {
                     log::warn!(
-                        "[prl-build] sprite collection '{name}' normal companion frames are below the BC5 4x4 minimum — omitting the normal slot"
+                        "[prl-build] sprite collection '{name}' normal companion frames are {width}x{height}; each side must be a multiple of 4 — omitting the normal slot"
                     );
                 } else {
                     let mut payload = Vec::new();

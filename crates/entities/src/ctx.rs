@@ -110,7 +110,7 @@ impl ScriptCtx {
             // without going through the level-install startup lifecycle
             // surfaces immediately. That lifecycle seeds from
             // the EnvironmentVolumes header gravity before the first frame. NaN
-            // propagates through `particle_sim::tick` and is visually
+            // propagates through `particle_sim::tick_in` and is visually
             // obvious. The `worldSetGravity` primitive rejects non-finite
             // writes, so scripts cannot reintroduce this sentinel.
             gravity: Rc::new(Cell::new(f32::NAN)),

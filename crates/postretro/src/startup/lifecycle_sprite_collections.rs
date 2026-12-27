@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use postretro_entities::data_registry::DataRegistry;
-use postretro_level_format::sprite_collection::canonical_sprite_name;
+use postretro_level_format::sprite_collection::{canonical_sprite_name, is_loose_sprite};
 
 use crate::render;
 use crate::scripting::builtins::data_archetype::{
@@ -21,7 +21,8 @@ use crate::sprite_collection::{
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct LevelSprite {
     collection_id: String,
-    /// The name as authored, which finds the art.
+    /// The name that finds the art: a folder's in one spelling, so it is
+    /// uploaded once, and a loose image's path as authored.
     asset: String,
     /// A body's emissive strength; a particle carries its own.
     emissive: f32,
@@ -35,7 +36,7 @@ impl LevelSprite {
     fn particles(sprite: &str) -> Self {
         Self {
             collection_id: canonical_sprite_name(sprite),
-            asset: sprite.to_owned(),
+            asset: asset_name(sprite),
             emissive: 0.0,
             frame_duration_ms: None,
         }
@@ -49,7 +50,7 @@ impl LevelSprite {
                 body.frame_duration_ms,
                 body.emissive,
             ),
-            asset: body.sprite,
+            asset: asset_name(&body.sprite),
             emissive: body.emissive,
             frame_duration_ms: body.frame_duration_ms,
         }
@@ -65,6 +66,14 @@ impl LevelSprite {
                 .map_or(1.0, |ms| ms / 1_000.0 * loaded.frame_count as f32),
             body_emissive: self.emissive,
         }
+    }
+}
+
+fn asset_name(sprite: &str) -> String {
+    if is_loose_sprite(sprite) {
+        sprite.to_owned()
+    } else {
+        canonical_sprite_name(sprite)
     }
 }
 

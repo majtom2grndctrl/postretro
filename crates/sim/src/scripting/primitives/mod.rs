@@ -114,7 +114,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .register_type("EmitterDescriptor")
         .doc("Emitter preset attached to `EntityTypeDescriptor.components.emitter`. The entity throws the effect for as long as it is drawn, out of its own top and turning with it.")
         .field("particles", "ParticlesHandle", "The effect it throws, as `defineParticles` returns it.")
-        .field("rateScale?", "f32", "Multiplies the `rate` of each of the effect's layers. Finite and at least 0; defaults to 1. At 0 no `rate` throws, and a `burst` still does.")
+        .field("rateScale?", "f32", "Multiplies the `rate` of each of the effect's layers. From 0 to 1000; defaults to 1. At 0 no `rate` throws, and a `burst` still does.")
         .finish();
     registry
         .register_type("BillboardEmitterComponent")
@@ -137,7 +137,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("size", "f32", "Billboard size multiplier for this frame.")
         .field("opacity", "f32", "Billboard opacity for this frame, in [0, 1].")
         .field("rotation", "f32", "Billboard rotation in radians for this frame.")
-        .field("tint", "[f32; 3]", "RGB tint applied to the sprite. Stored but not drawn.")
+        .field("tint", "[f32; 3]", "RGB tint of the sprite. Stored but not drawn.")
         .finish();
     registry
         .register_type("FogAnimation")

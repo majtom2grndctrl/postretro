@@ -1,6 +1,8 @@
 //! Written presentation snapshots and client clock rebasing.
 
-use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
+use postretro_entities::components::billboard_emitter::{
+    BillboardEmitterComponent, clamp_rate_scale,
+};
 use postretro_entities::components::fog_volume::FogAnimation;
 use postretro_entities::components::light::{LightAnimation, LightComponent};
 use postretro_entities::presentation_binding::PresentationBindingResolver;
@@ -208,7 +210,7 @@ pub(crate) fn apply_presentation_payload(
                 return false;
             };
             // Finite is all the wire promises of it.
-            emitter.rate_scale = state.rate_scale.max(0.0);
+            emitter.rate_scale = clamp_rate_scale(state.rate_scale);
             if registry.set_component(id, emitter).is_err() {
                 return false;
             }
@@ -503,6 +505,29 @@ mod tests {
             seeds.0.iter().map(|seed| seed.2).collect::<Vec<_>>(),
             vec![Some(20.0), Some(20.0), Some(20.0), None, None, None]
         );
+    }
+
+    #[test]
+    fn presentation_state_emitter_scale_past_its_limits_takes_the_nearer_end() {
+        let mut registry = EntityRegistry::new();
+        let id = spawn(&mut registry);
+        registry.set_component(id, emitter()).unwrap();
+        let mut seeds = Seeds::default();
+        for (sent, kept) in [(1.0e30, 1_000.0), (-5.0, 0.0), (3.0, 3.0)] {
+            let state = ComponentPayload::EmitterState(WireEmitterState { rate_scale: sent });
+            assert!(apply_presentation_payload(
+                &mut registry,
+                id,
+                &state,
+                10.0,
+                13.0,
+                &mut seeds
+            ));
+            let applied = registry
+                .get_component::<BillboardEmitterComponent>(id)
+                .unwrap();
+            assert_eq!(applied.rate_scale, kept);
+        }
     }
 
     #[test]

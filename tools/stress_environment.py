@@ -55,7 +55,7 @@ DOORWAY_SHARE = 20      # one in every N volumes, capped by the doorway count
 # volume faces within its lifetime. EMITTER_LIVE_PARTICLES is the `rate *
 # lifetimeMs / 1000` of both, one emitter's steady-state live count at
 # `rate_scale` 1; the runtime caps an emitter at MAX_SPRITES_PER_EMITTER
-# (`MAX_SPRITES` in crates/render-cpu/src/fx/smoke.rs).
+# (`MAX_EMITTER_PARTICLES` in crates/sim/src/particle_pool/budget.rs).
 MAX_SPRITES_PER_EMITTER = 4096
 EMITTER_RISING_EFFECT = "stress_smoke_rising"
 EMITTER_SINKING_EFFECT = "stress_smoke_sinking"

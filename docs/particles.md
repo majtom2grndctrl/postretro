@@ -105,7 +105,7 @@ each multiplying the field it is named for.
 | `speed` | m/s, range | 0 | Starting speed. |
 | `inheritVelocity` | share | 0 | How much of the source's own velocity it leaves with. |
 | `gravityScale` | × gravity, range | 0 | 1 falls, 0 floats, a negative number rises. |
-| `drag` | share a second, range | 0 | How much speed it loses each second. |
+| `drag` | per second, range | 0 | How fast it slows: 1 leaves about a third of its speed after a second. |
 | `collide` | | passes through | `"die"`, `"stick"`, or `{ bounce: 0.4 }`, the share of its speed it keeps. |
 | `size` | m, range | the art's own | How wide it is drawn. |
 | `sizeOverLifetime` | × `size` | flat | |

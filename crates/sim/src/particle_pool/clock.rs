@@ -69,10 +69,17 @@ impl LayerClock {
         }
     }
 
-    /// Take up an edited layer, `fresh` being its clock as if new. A layer past
-    /// its delay keeps all it has done; one still waiting takes the new delay
-    /// and burst, counted from its own beginning.
-    pub(super) fn adopt(&mut self, fresh: Self) {
+    /// Take up an edited `layer`, `fresh` being its clock as if new. A layer
+    /// past its delay keeps all it has done; one still waiting takes the new
+    /// delay and burst, counted from its own beginning.
+    pub(super) fn adopt(&mut self, layer: &ParticleLayer, fresh: Self) {
+        if self.rate_over && layer.duration_ms.is_none() {
+            // A rate with no end has not run out, whatever the one before it
+            // did. It owes nothing for the time between.
+            self.rate_over = false;
+            let next = self.rate.first_number + self.rate.thrown;
+            self.rate = RateClock::new(self.now, next);
+        }
         let Some(burst) = fresh.burst.filter(|_| self.burst.is_some()) else {
             return;
         };
@@ -81,8 +88,13 @@ impl LayerClock {
         self.rate = RateClock::new(self.start, u64::from(burst));
     }
 
-    /// The burst alone, where it is due by the throw itself.
+    /// The burst alone, where it is due by the throw itself. A rate with an end
+    /// runs from the end of the delay, however late the throw is: what it owes
+    /// by now falls due in the coming step, aged.
     pub(super) fn launch(&mut self, layer: &ParticleLayer) -> Batch {
+        if layer.duration_ms.is_some() {
+            self.rate.set(f64::from(layer.rate), self.start);
+        }
         self.burst_by(self.now.max(0.0), self.now - seconds(layer.lifetime_ms.max))
     }
 

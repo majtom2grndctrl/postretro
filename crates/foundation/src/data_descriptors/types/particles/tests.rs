@@ -37,6 +37,7 @@ fn a_field_out_of_range_is_named_by_its_key_path() {
     let cases: &[(&str, Edit)] = &[
         ("sprite", |l| l.sprite.clear()),
         ("sprite", |l| l.sprite = "../secret".to_owned()),
+        ("sprite", |l| l.sprite = "smoke/smoke_00.PNG".to_owned()),
         ("sprite", |l| l.sprite = "/rooted".to_owned()),
         ("sprite", |l| l.sprite = "gore\\drop".to_owned()),
         ("delayMs", |l| l.delay_ms = DrawRange::fixed(-1.0)),
@@ -142,6 +143,8 @@ fn a_bad_entry_drops_alone() {
             Ok(broken),
             Ok(second),
             Ok(spark("")),
+            Ok(spark("  ")),
+            Ok(spark("dust ")),
             Ok(spark(&"n".repeat(MAX_PARTICLE_NAME_BYTES + 1))),
             Ok(spark("smoke")),
         ],

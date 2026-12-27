@@ -28,11 +28,17 @@ const FALLING_STRETCH: f32 = 0.15;
 /// Casts one particle may make. The last covers the rest of its life in one
 /// chord, so no part of a path goes untraced.
 pub(super) const MAX_CASTS: u8 = 12;
+/// Steps a stretch is worked out in before they lengthen, doubling after each
+/// so many more: a life of minutes costs a few hundred, not tens of thousands.
+/// The last stretch flies on straight from here.
+const FINE_STEPS: u32 = 64;
 /// The farthest off a surface a piece stops. Small ones stop half their size
 /// off it, so their art is not sunk in the wall.
 const MAX_STANDOFF: f32 = 0.1;
-/// The nearest, so that a bounce never leaves from the surface itself.
-const MIN_STANDOFF: f32 = 0.002;
+/// The nearest, so that a bounce never leaves from the surface itself. An
+/// emitter's colliding particles start this far out too: a surface its point
+/// lies on is not one they meet.
+pub(super) const MIN_STANDOFF: f32 = 0.002;
 /// The least a stop counts as facing its surface. A path that grazes one would
 /// otherwise back off its whole length.
 const MIN_FACING: f32 = 0.25;
@@ -40,8 +46,11 @@ const MIN_FACING: f32 = 0.25;
 /// would lift a piece about a centimetre.
 const MIN_BOUNCE_SPEED: f32 = 0.5;
 /// How squarely the pull must press a slow piece onto a surface for it to stay
-/// there: the cosine of 45 degrees. Off a steeper one it falls on.
+/// there: the cosine of 45 degrees. Down a steeper one it tumbles on.
 const MIN_HOLD: f32 = std::f32::consts::FRAC_1_SQRT_2;
+/// About how long a tumble keeps a piece off the surface, in seconds: past the
+/// end of its next stretch, which would otherwise meet the surface at once.
+const TUMBLE: f32 = FALLING_STRETCH * 1.2;
 
 /// What the pool asks of the world while particles move.
 pub trait ParticleWorld {
@@ -158,8 +167,16 @@ impl Stretch {
         };
         let from = self.to;
         let (mut to, mut velocity, mut end) = (from, self.exit_velocity, start);
+        let mut steps = 0;
         while end < limit {
-            let step = PATH_STEP.min(limit - end);
+            if last && steps >= FINE_STEPS {
+                to += velocity * (limit - end);
+                end = limit;
+                break;
+            }
+            let longer = (1_u32 << (steps / FINE_STEPS).min(16)) as f32;
+            let step = (PATH_STEP * longer).min(limit - end);
+            steps += 1;
             // Sampled mid-step, so a volume's edge is met neither early nor late.
             let (gravity, push) = pull_at(to + velocity * (step * 0.5), world);
             let turned = accelerate(velocity, motion, gravity, push, step);
@@ -211,11 +228,12 @@ impl Stretch {
                 // The path may already have turned away where its chord hits.
                 let into = arriving.dot(hit.normal).min(0.0);
                 let leaving = (arriving - hit.normal * (2.0 * into)) * keep;
-                stretch.exit_velocity = leaving;
-                if last || settles(leaving, stretch.to, hit.normal, motion, world) {
-                    Then::Rest(contact)
-                } else {
-                    Then::FlyOn
+                match leave(leaving, stretch.to, hit.normal, motion, world) {
+                    Some(velocity) if !last => {
+                        stretch.exit_velocity = velocity;
+                        Then::FlyOn
+                    }
+                    _ => Then::Rest(contact),
                 }
             }
         };
@@ -247,22 +265,26 @@ fn share_before(path: Vec3, hit: &ParticleHit, standoff: f32) -> f32 {
     ((hit.distance - standoff / facing).max(0.0) / length).min(1.0)
 }
 
-/// Whether a piece leaving a surface at `velocity` stays on it instead: too
-/// slow to lift off, and pressed there by the pull. Slow off a wall it falls
-/// on, and with no pull at all it hangs where it stopped.
-fn settles(
+/// How a piece bounced to `velocity` leaves its surface. `None` where it stays
+/// instead: too slow to lift off, and pressed there by the pull. Down a steep
+/// slope it tumbles on, off a wall it falls, and slow with no pull at all it
+/// hangs where it stopped.
+fn leave(
     velocity: Vec3,
     point: Vec3,
     normal: Vec3,
     motion: Motion,
     world: &mut impl ParticleWorld,
-) -> bool {
-    if velocity.length_squared() >= MIN_BOUNCE_SPEED * MIN_BOUNCE_SPEED {
-        return false;
-    }
+) -> Option<Vec3> {
     let (gravity, push) = pull_at(point, world);
     let pull = push + Vec3::Y * (gravity * motion.gravity_scale);
-    -pull.dot(normal) >= pull.length() * MIN_HOLD
+    let press = -pull.dot(normal);
+    if press >= pull.length() * MIN_HOLD {
+        let lifts = velocity.length_squared() >= MIN_BOUNCE_SPEED * MIN_BOUNCE_SPEED;
+        return lifts.then_some(velocity);
+    }
+    let lift = press.max(0.0) * TUMBLE * 0.5;
+    Some(velocity + normal * (lift - velocity.dot(normal)).max(0.0))
 }
 
 /// The gravity and push at one point.

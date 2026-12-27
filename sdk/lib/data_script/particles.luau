@@ -75,8 +75,8 @@ function ParticlesSdk.spawnParticles(effect: ParticlesHandle, options: SpawnPart
     error(SPAWN_DIAGNOSTIC, 2)
   end
   local args: { [string]: any } = { effect = effect }
-  -- The engine refuses any other spelling, and a missing `at`, with a warning
-  -- naming the reaction.
+  -- The engine drops a reaction with any other spelling, or with no `at`, and
+  -- logs an error naming it.
   if options ~= nil and options.at ~= nil then
     local anchored = type(options.at) == "table" and wireOf(options.at) == "@emitter"
     args.at = if anchored then "@emitter" else "@invalid"

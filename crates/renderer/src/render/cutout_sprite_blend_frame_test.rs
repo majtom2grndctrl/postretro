@@ -86,6 +86,29 @@ fn overlapping_cutout_sprites_draw_the_same_frame_in_either_spawn_order() {
     renderer.release_level_resources();
 }
 
+// A burst's chips can hold one depth, and the pool keeps them in no lasting
+// order.
+#[test]
+fn cutout_sprites_at_one_depth_draw_the_same_frame_in_either_spawn_order() {
+    let Some(mut renderer) = glass_renderer() else {
+        return;
+    };
+    let view = view_from(Vec3::ZERO, AT);
+    install(&mut renderer, &room(0), &[BLACK], None, &[]);
+    register_chip(&mut renderer, view, &[[230, 60, 20], [20, 200, 60]]);
+    let chips = [(0, 0.0, 0.2), (1, 0.15, 0.7)].map(|(frame, aside, noise_seed)| SpriteInstance {
+        frame,
+        noise_seed,
+        ..SpriteInstance::plain(AT + Vec3::X * aside, CHIP_SIZE)
+    });
+    let mut frame =
+        |sprites: &[SpriteInstance]| frame_with_sprites(&mut renderer, view, Cutout, sprites).0;
+    let scene = frame(&chips);
+    let swapped = frame(&[chips[1], chips[0]]);
+    assert_eq!(scene.texels, swapped.texels);
+    renderer.release_level_resources();
+}
+
 #[test]
 fn additive_sprite_adds_over_a_cutout_one_and_is_hidden_behind_it() {
     let Some(mut renderer) = glass_renderer() else {

@@ -12,7 +12,7 @@ use super::{EntityId, EntityRegistry, names::NameTable};
 use crate::provenance::DescriptorProvenance;
 
 /// Local impact intake; never visited by presentation transport routing.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct ImpactIntake {
     pub(super) requests: Vec<ImpactParticleRequest>,
     pub(super) dropped: usize,

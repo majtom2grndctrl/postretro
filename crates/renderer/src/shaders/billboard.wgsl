@@ -378,9 +378,19 @@ fn vs_main(@builtin(vertex_index) vidx: u32) -> VertexOutput {
     return sprite_vertex(vidx, false);
 }
 
+// How far toward the eye the seeds spread cutout sprites, in depth-buffer units:
+// about a centimetre ten metres away.
+const DEPTH_SPREAD: f32 = 0.0000076293945;
+
+// Quads square to the camera at one depth tie over their whole overlap. The seed
+// settles which shows, for it goes with the particle and its place in the buffer
+// does not.
 @vertex
 fn vs_cutout(@builtin(vertex_index) vidx: u32) -> VertexOutput {
-    return sprite_vertex(vidx, true);
+    var out = sprite_vertex(vidx, true);
+    out.clip_position.z -=
+        f32(out.noise_seed) / 65536.0 * DEPTH_SPREAD * out.clip_position.w;
+    return out;
 }
 
 fn sprite_vertex(vidx: u32, is_cutout: bool) -> VertexOutput {

@@ -38,11 +38,9 @@ Positions are map units. A bay is 384 wide: bay 1 is x 0 to 384, bay 2 x 384 to 
 | 12 | SUNNY COURT | Under open sky and a sun from the west: additive smoke, cutout smoke, bouncing drops and gore. |
 | 13 | ROCKET | Concrete across the east end of the walkway. The west end wall is the same, in dim light. |
 
-## Manual rows
+## What to look for
 
-The owner judges these (`context/plans/in-progress/E16--particle-effects/index.md`, Acceptance).
-
-| Row | Where to stand | Do | What should be seen |
+| Check | Where to stand | Do | What should be seen |
 |---|---|---|---|
 | Smoke glows with a light behind it | On the walkway at bay 1, x 192, looking north. Then walk into the bay, past the smoke, and look back south at it. | Nothing. | From the walkway the smoke glows toward the lamp. From beyond it, with the lamp behind you, it is plainly duller. |
 | Smoke lit from behind the eye does not flash | In bay 2 under the sign, x 576, looking north. Then in the court, x 4300, looking north-east at station 12, and from beside the backstop looking back west into the sun. | Walk toward the smoke and away. Fire past it. | Even, steady light on the smoke from bay 2, with no flare as you or a muzzle flash light it from behind the eye. In the court it glows when you look toward the sun and not when you look away from it. |

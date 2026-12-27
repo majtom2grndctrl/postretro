@@ -13,16 +13,6 @@ pub use instance::{SPRITE_INSTANCE_MEMBERS, SPRITE_INSTANCE_SIZE, SpriteInstance
 
 // --- Constants ---
 
-/// Soft upper bound on live sprites per emitter, enforced by the emitter
-/// bridge (`scripting/frame_systems/emitter_bridge.rs`) when spawning particles.
-///
-/// This is **not** a render-time cap: the billboard pass sizes its instance
-/// buffer to the frame's total live sprites and draws each collection from its
-/// own dynamic offset, so a single collection may exceed this value without the
-/// silent per-collection truncation that the old fixed 4096-sprite buffer
-/// imposed. It only bounds how many particles one emitter spawns.
-pub const MAX_SPRITES: usize = 4096;
-
 /// Sprite pixels to a metre of the world where a mod sets none: the grid that
 /// sprites with the pixel look are drawn on, and the size of art with none of
 /// its own.

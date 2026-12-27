@@ -92,6 +92,10 @@ someone holding the previous version's bundle takes.
     - `emitter()`, `smokeEmitter`, `sparkEmitter` and `dustEmitter` are gone.
     - `setEmitterRate` takes `{ scale }`, a multiple of the authored rate, where it
       took `{ rate }`. An emitter's `setSpinRate` is gone; a mover's stays.
+    - `getMapEntities("emitter")` gives each `component` as `{ particles, rateScale }`.
+      The old fields are gone from it.
+    - A placement's `initial_rate`, `initial_sprite` and other emitter overrides do
+      nothing, and each warns. `initial_particles` and `initial_rate_scale` work.
 
     In the effect, `lifetimeMs` is in milliseconds, `spreadDegrees` and
     `spinDegreesPerSecond` are in degrees, and `gravityScale` is the old `buoyancy`
@@ -104,7 +108,11 @@ someone holding the previous version's bundle takes.
   emitters, entities, projectile trails and statuses throw it. A turned
   `billboard_emitter` turns its particles with it. A hit throws the effect of the
   surface or the body it strikes, by damage type where you say so, and a weapon can
-  add its own or replace it. See `docs/particles.md`, and "Particle effects" in
+  add its own or replace it. With nothing declared, hits throw sparks, chips, dust or
+  blood by surface and body, where each threw the same spark burst before. A
+  reaction throws an effect with `spawnParticles`. Put `options.particleQuality` on
+  your options menu, and match sprites to your textures with
+  `render.particles.pixelsPerMeter`. See `docs/particles.md`, and "Particle effects" in
   `docs/scripting-reference.md` and "Particle Emitters" in `docs/level_design.md`.
 - Skies. A texture that `materials.toml` gives a `sky` key shows a sky from
   your mod's `skies.ts` or `skies.luau`: flat layers of your own images, with

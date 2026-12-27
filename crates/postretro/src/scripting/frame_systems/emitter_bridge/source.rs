@@ -86,7 +86,7 @@ pub(super) fn trail(
         axes: Quat::IDENTITY,
         velocity: match (simulated, flight) {
             (Some(projectile), Some(flight)) => flight * projectile.speed,
-            _ => moved / delta,
+            _ => travel(registry.presentation(), id, moved, delta),
         },
     };
     if flight.is_none() {
@@ -98,23 +98,28 @@ pub(super) fn trail(
     Some(source)
 }
 
+/// [`travel`], and none for an entity that was moved rather than travelled.
+fn velocity(surface: PresentationSurface<'_>, id: EntityId, moved: Vec3, delta: f32) -> Vec3 {
+    let velocity = travel(surface, id, moved, delta);
+    if velocity.length() > FASTEST_TRAVEL {
+        return Vec3::ZERO;
+    }
+    velocity
+}
+
 /// Metres per second, from the entity's last tick where ticks move it, and
 /// from what it `moved` since the frame before where its drawn pose is set each
 /// frame.
-fn velocity(surface: PresentationSurface<'_>, id: EntityId, moved: Vec3, delta: f32) -> Vec3 {
+fn travel(surface: PresentationSurface<'_>, id: EntityId, moved: Vec3, delta: f32) -> Vec3 {
     let at = |alpha| {
         surface
             .interpolated_transform(id, alpha)
             .map_or(Vec3::ZERO, |pose| pose.position)
     };
     let ticked = at(1.0) - at(0.0);
-    let velocity = if ticked == Vec3::ZERO {
+    if ticked == Vec3::ZERO {
         moved / delta
     } else {
         ticked / TICK_SECS
-    };
-    if velocity.length() > FASTEST_TRAVEL {
-        return Vec3::ZERO;
     }
-    velocity
 }

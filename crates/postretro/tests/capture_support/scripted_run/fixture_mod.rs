@@ -47,8 +47,9 @@ impl FixtureMod {
                 copy_tree(&dev.join(part), &mod_root.join(part));
             }
             fs::copy(dev.join("skies.ts"), mod_root.join("skies.ts")).expect("copy the skies");
-            let worn = "[\"sky/rooftop\"]\nsky = \"rooftop\"\n";
-            fs::write(mod_root.join("materials.toml"), worn).expect("write the materials");
+            // Which faces wear it.
+            let worn = "crates/postretro/tests/fixtures/scripted-run-sky";
+            copy_tree(&workspace_root().join(worn), mod_root);
         })
     }
 

@@ -118,7 +118,8 @@ impl InstanceLink {
                 )
             }
             Unusable::Unread(why) => format!(
-                "{path} does not read as a map: {why}. Mend that file, or get it back from git"
+                "{path} does not read as a map: {why}. Get that file back from git; failing that, \
+                 only the author can mend it"
             ),
             Unusable::OtherFormat { prefab, map } => format!(
                 "{path} is in format {} and this map in {}; only the author can bring them \

@@ -85,7 +85,12 @@ impl Stood {
             let quarter = DMat3::from_cols(x, DVec3::Z.cross(x), DVec3::Z);
             turn.abs_diff_eq(quarter, UPRIGHT)
         })?;
-        Some(format!(" --at {}{turned}", self.pivot_text()))
+        // `place` holds a prefab's corners to whole units unless told not to.
+        let grid = match self.pivot == self.pivot.round() {
+            true => "",
+            false => " --grid none",
+        };
+        Some(format!(" --at {}{turned}{grid}", self.pivot_text()))
     }
 
     /// The values the instance `group` holds that are not the ones `prefab`

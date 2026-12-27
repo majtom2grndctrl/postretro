@@ -46,6 +46,8 @@ pub(super) struct Session<'a> {
     pub(super) pieces: Vec<(NodeId, NodeId)>,
     /// Each entity and brush a run added, with the one it is a copy of.
     pub(super) copied: HashMap<NodeId, NodeId>,
+    /// The prefab instance the run placed, by its group.
+    pub(super) placed: Option<NodeId>,
     /// A face verb's faces changed, counted for the report.
     pub(super) face_report: Option<FaceReport>,
     /// What the run's selections and options named, `--resolve` aside.
@@ -76,6 +78,7 @@ impl<'a> Session<'a> {
             lock_tested: HashSet::new(),
             pieces: Vec::new(),
             copied: HashMap::new(),
+            placed: None,
             face_report: None,
             named: RefCell::default(),
         }
@@ -370,6 +373,9 @@ pub(super) struct Common {
     pub(super) force_lock: bool,
     /// Rewrite the map references a rename leaves.
     pub(super) with_refs: bool,
+    /// The run is an update's: it takes no `--with-refs`, and no line beside
+    /// it mends what it breaks.
+    pub(super) rebuilds: bool,
 }
 
 impl Common {
@@ -377,6 +383,7 @@ impl Common {
         Self {
             force_lock: args.switch("--force-lock"),
             with_refs: args.switch("--with-refs"),
+            rebuilds: false,
         }
     }
 }

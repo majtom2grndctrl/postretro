@@ -168,7 +168,6 @@ Known limits, each on the side of *edited*, so an update asks before it drops an
 - A facing at a fraction of a degree cannot be read back after a turn. That instance reads as edited once its prefab changes.
 - A texture the build finds and TrenchBroom does not, by a suffix or a `textures/` prefix, is wrapped by neither alike. An instance with a wrapped offset on one can read as edited once its prefab changes.
 - After a rename to a texture whose file is not there yet, an outdated instance can read as edited until it is. The run warns.
-- `place` in a recipe followed by a `set` of an unprotected key inside that instance writes an edited instance with no warning.
 
 A group an update adds takes the map's next `_tb_id`, as TrenchBroom gives it, so two branches can each add one under the same id. Groups held before keep theirs, and link ids never meet.
 
@@ -212,43 +211,43 @@ Rows number the bullets in order under each heading of `phases-1-to-3.md`; Prefa
 | Check 5 — exit statuses, folders | `check_exits_by_its_worst_finding`, `a_directory_names_the_map_of_each_finding_and_a_broken_map_ends_the_run` | achievable as stated | pass |
 | Check 6 — the compiler's findings | `tests/map_check.rs`, against a built `prl-build` | achievable as stated | pass |
 | Check 7 — guide and template name `check` | `the_guide_and_template_end_on_check` | achievable as stated | pass |
-| Prefabs 1 — references: a rename or removal in one of two plain copies | `a_rename_in_one_copy_refuses_over_that_copys_reference`, `with_refs_rewrites_only_what_reached_it` | achievable as stated; task 16 |  |
-| Prefabs 2 — references: loose waypoints with one name | `a_rename_refuses_only_over_a_reference_with_one_target` | achievable as stated; task 16 |  |
-| Prefabs 3 — references: scoped tags and landmarks | `a_scoped_switch_loses_its_door_and_refuses`, `removing_a_whole_copy_writes` | achievable as stated; task 16 |  |
-| Prefabs 4 — references: `clone` warns only where the build would | `clone_warns_where_a_reference_finds_two`; its `place` clause at task 20 | achievable as stated; tasks 16, 20 |  |
-| Prefabs 5 — references: `put`, `add`, `group`, `ungroup` report | `container_verbs_report_each_redirected_reference`; `tests/map_references.rs`, one table against `prl-build` | achievable as stated; task 16 |  |
-| Prefabs 6 — `extract` of linked copies | `extract_makes_every_copy_a_current_instance`, `a_copy_edited_by_a_slope_is_a_current_instance` | achievable as stated; tasks 21, 22 |  |
-| Prefabs 7 — scripts that ask for a lost group name | `extract_warns_of_scripts_that_name_the_group`, `update_prefabs_warns_once_a_name` | achievable as stated; tasks 21, 22 |  |
-| Prefabs 8 — `extract`: names, folder, `--overwrite`, failed writes (MA-5) | `extract_refuses_what_no_prefab_may_hold`, `overwrite_saves_in_the_prefabs_frame`, `a_failed_map_write_says_where_the_edit_is`, `a_map_write_that_fails_after_the_prefabs_names_what_was_written` | achievable as stated; task 21 |  |
-| Prefabs 9 — what TrenchBroom saves reads as current (MA-7) | `instances_trenchbroom_saved_read_as_current`, over `trenchbroom-runs/C` and `F`; `nothing_is_written_over_what_trenchbroom_moved` | achievable as stated; tasks 17, 22 |  |
-| Prefabs 10 — facing keys a turn writes | `a_turn_that_adds_a_facing_key_is_no_edit`, `check_leaves_a_turns_angle_alone` | achievable as stated; task 18 |  |
-| Prefabs 11 — what reads as edited | `each_edit_reads_as_edited_and_nothing_else_does`, `a_protected_value_is_no_content` | achievable as stated; task 18 |  |
-| Prefabs 12 — `update-prefabs` rebuilds in place | `update_rebuilds_every_outdated_instance_in_place`, `ids_hold_over_an_update`, `updates_on_two_branches_part_no_group_from_its_id` | achievable as stated; task 22 |  |
-| Prefabs 13 — keys newly protected, dropped or relabelled (MA-8) | `a_newly_protected_key_takes_the_prefabs_value`, `values_an_update_dropped_are_named` | achievable as stated; task 22 |  |
-| Prefabs 14 — a folder of mixed links | `a_folder_updates_what_it_can_and_reports_the_rest`, `a_prefab_with_no_file_is_made_anew_once_for_the_run`, `an_edited_link_is_told_how_many_edits_overwrite_drops`, `a_map_in_the_other_format_is_left` | achievable as stated; task 22 |  |
-| Prefabs 15 — one edited copy holds its link (MA-6) | `one_edited_copy_holds_its_link`, `a_name_that_gives_no_known_version_is_judged_by_its_contents` | achievable as stated; task 22 |  |
-| Prefabs 16 — locked regions (MA-3) | `one_locked_copy_holds_its_link`; its `extract` clauses at task 21, `place` at 20 | achievable as stated; tasks 20–22 |  |
+| Prefabs 1 — references: a rename or removal in one of two plain copies | `a_rename_in_one_copy_refuses_over_that_copys_reference`, `with_refs_rewrites_only_what_reached_it` | achievable as stated | pass |
+| Prefabs 2 — references: loose waypoints with one name | `a_rename_refuses_only_over_a_reference_with_one_target` | achievable as stated | pass |
+| Prefabs 3 — references: scoped tags and landmarks | `a_scoped_switch_loses_its_door_and_refuses`, `removing_a_whole_copy_writes` | achievable as stated | pass |
+| Prefabs 4 — references: `clone` warns only where the build would | `clone_warns_where_a_reference_finds_two`; its `place` clause at task 20 | achievable as stated | pass |
+| Prefabs 5 — references: `put`, `add`, `group`, `ungroup` report | `container_verbs_report_each_redirected_reference`; `tests/map_references.rs`, one table against `prl-build` | achievable as stated | pass |
+| Prefabs 6 — `extract` of linked copies | `extract_makes_every_copy_a_current_instance`, `a_copy_edited_by_a_slope_is_a_current_instance` | achievable as stated | pass |
+| Prefabs 7 — scripts that ask for a lost group name | `extract_warns_of_scripts_that_name_the_group`, `update_prefabs_warns_once_a_name` | achievable as stated | pass |
+| Prefabs 8 — `extract`: names, folder, `--overwrite`, failed writes (MA-5) | `every_reason_names_ways_out_that_work`, `overwrite_saves_in_the_prefabs_frame`, `a_failed_map_write_says_where_the_edit_is`, `a_map_write_that_fails_after_the_prefabs_names_what_was_written` | achievable as stated | pass |
+| Prefabs 9 — what TrenchBroom saves reads as current (MA-7) | `instances_trenchbroom_saved_read_as_current`, over `trenchbroom-runs/C` and `F`; `nothing_is_written_over_what_trenchbroom_moved` | achievable as stated | pass |
+| Prefabs 10 — facing keys a turn writes | `a_turn_that_adds_a_facing_key_is_no_edit`, `check_leaves_a_turns_angle_alone` | achievable as stated | pass |
+| Prefabs 11 — what reads as edited | `each_edit_reads_as_edited_and_nothing_else_does`, `a_protected_value_is_no_content` | achievable as stated | pass |
+| Prefabs 12 — `update-prefabs` rebuilds in place | `update_rebuilds_every_outdated_instance_in_place`, `ids_hold_over_an_update`, `updates_on_two_branches_part_no_group_from_its_id` | achievable as stated | pass |
+| Prefabs 13 — keys newly protected, dropped or relabelled (MA-8) | `a_newly_protected_key_takes_the_prefabs_value`, `values_an_update_dropped_are_named` | achievable as stated | pass |
+| Prefabs 14 — a folder of mixed links | `a_folder_updates_what_it_can_and_reports_the_rest`, `a_prefab_with_no_file_is_made_anew_once_for_the_run`, `an_edited_link_is_told_how_many_edits_overwrite_drops`, `a_map_in_the_other_format_is_left` | achievable as stated | pass |
+| Prefabs 15 — one edited copy holds its link (MA-6) | `one_edited_copy_holds_its_link`, `a_name_that_gives_no_known_version_is_judged_by_its_contents` | achievable as stated | pass |
+| Prefabs 16 — locked regions (MA-3) | `one_locked_copy_holds_its_link`; its `extract` clauses at task 21, `place` at 20 | achievable as stated | pass |
 | Prefabs 17 — `rename-texture` (MA-9) | `a_rename_keeps_instances_in_step`, `an_edit_saves_after_a_rename`, `an_edit_refuses_where_the_prefab_used_the_new_texture_before`, `a_rename_that_leaves_the_prefab_behind_refuses`, `a_write_that_fails_leaves_a_rename_update_prefabs_finishes` | achievable as stated | pass |
-| Prefabs 18 — scaled, lost and misnamed copies | `a_bad_copy_holds_its_link_and_names_its_way_out`, `a_scaled_or_lost_copy_alone_is_replaced_where_it_stands`, `lamps_scaled_alike_in_linked_rooms_are_kept_in_every_room` | achievable as stated; task 22 |  |
-| Prefabs 19 — what `place` and `extract` refuse | `place_refuses_an_unusable_prefab`, `check_warns_of_what_place_refuses`, `a_group_inside_an_instance_reaches_a_prefab` | achievable as stated; tasks 18, 20, 21 |  |
-| Prefabs 20 — two groups of one name inside | `two_leaves_each_keep_their_own_parts`, against a built level | achievable as stated; task 20 |  |
-| Prefabs 21 — link ids and places of groups inside | `groups_inside_follow_only_their_counterparts`; its `extract` and Separate clauses at tasks 21 and 22 | achievable as stated; tasks 20–22 |  |
-| Prefabs 22 — regrouping and renaming inside (MA-4, MA-15) | `each_edit_reads_as_edited_and_nothing_else_does`, `regrouping_the_prefab_makes_its_instances_outdated`, `a_name_typed_in_one_copy_needs_unlink` | achievable as stated; tasks 18, 21, 22 |  |
-| Prefabs 23 — `protect` writes TrenchBroom's form | `protect_writes_and_reads_escaped_keys` | achievable as stated; task 19 |  |
-| Prefabs 24 — `protect` and `unprotect` on linked copies | `protect_marks_one_copy`, `unprotect_takes_the_shared_value` | achievable as stated; task 19 |  |
-| Prefabs 25 — a protected facing key turns (MA-14) | `a_protected_mangle_turns_with_its_instance` | achievable as stated; tasks 20, 22 |  |
-| Prefabs 26 — `place` with values; `ls` of a prefab | `place_sets_only_protected_keys`, `ls_gives_what_place_takes` | achievable as stated; tasks 18, 20 |  |
-| Prefabs 27 — `place`: link, format, stacking, ids | `place_stands_alone_on_its_link`, `place_refuses_where_one_stands`, `link_ids_differ_across_branches` | achievable as stated; task 20 |  |
-| Prefabs 28 — a door prefab placed twice | `two_placed_doors_each_answer_their_own_switch`, against a built level | achievable as stated; task 20 |  |
-| Prefabs 29 — a protected value and each kind of reference | `a_protected_value_cuts_no_reference_inside`, one table over every kind | achievable as stated; tasks 19, 20 |  |
-| Prefabs 30 — a value that holds back a link | `a_cut_reference_holds_its_link_until_the_named_set`, `a_value_that_cuts_a_reference_holds_back_an_overwrite` | achievable as stated; task 22 |  |
-| Prefabs 31 — an unlinked instance | `an_unlinked_instance_still_updates` | achievable as stated; task 22 |  |
-| Prefabs 32 — the steps an edit's warning gives | `the_warnings_steps_give_one_instance_its_own_value`; the warning itself at task 19 | achievable as stated; tasks 19, 22 |  |
-| Prefabs 33 — builds, `ls` and `check` with states | `tests/map_prefabs.rs`, against `prl-build`; `check_warns_once_a_link` | achievable as stated; task 18 |  |
-| Prefabs 34 — prefab verbs in a recipe (MA-12) | `a_recipe_places_and_protects_as_single_runs_do` | achievable as stated; tasks 19, 20 |  |
-| Prefabs 35 — lost-write records for a prefab file (MA-13) | `a_save_that_drops_a_prefab_write_is_told` | achievable as stated; task 21 |  |
+| Prefabs 18 — scaled, lost and misnamed copies | `a_bad_copy_holds_its_link_and_names_its_way_out`, `every_state_and_prefab_of_no_use_names_ways_out_that_work` | achievable as stated | pass |
+| Prefabs 19 — what `place` and `extract` refuse | `every_reason_names_ways_out_that_work`, `check_warns_of_what_place_refuses` | achievable as stated | pass |
+| Prefabs 20 — two groups of one name inside | `two_leaves_each_keep_their_own_parts`, against a built level | achievable as stated | pass |
+| Prefabs 21 — link ids and places of groups inside | `groups_inside_follow_only_their_counterparts`; its `extract` and Separate clauses at tasks 21 and 22 | achievable as stated | pass |
+| Prefabs 22 — regrouping and renaming inside (MA-4, MA-15) | `each_edit_reads_as_edited_and_nothing_else_does`, `regrouping_the_prefab_makes_its_instances_outdated`, `every_reason_names_ways_out_that_work` | achievable as stated | pass |
+| Prefabs 23 — `protect` writes TrenchBroom's form | `protect_writes_and_reads_escaped_keys` | achievable as stated | pass |
+| Prefabs 24 — `protect` and `unprotect` on linked copies | `protect_marks_one_copy`, `unprotect_takes_the_shared_value` | achievable as stated | pass |
+| Prefabs 25 — a protected facing key turns (MA-14) | `a_protected_mangle_turns_with_its_instance` | achievable as stated | pass |
+| Prefabs 26 — `place` with values; `ls` of a prefab | `place_sets_only_protected_keys`, `ls_gives_what_place_takes` | achievable as stated | pass |
+| Prefabs 27 — `place`: link, format, stacking, ids | `place_stands_alone_on_its_link`, `every_reason_names_ways_out_that_work`, `link_ids_differ_across_branches` | achievable as stated | pass |
+| Prefabs 28 — a door prefab placed twice | `two_placed_doors_each_answer_their_own_switch`, against a built level | achievable as stated | pass |
+| Prefabs 29 — a protected value and each kind of reference | `a_protected_value_cuts_no_reference_inside`, one table over every kind | achievable as stated | pass |
+| Prefabs 30 — a value that holds back a link | `a_cut_reference_holds_its_link_until_the_named_set`, `a_value_that_cuts_a_reference_holds_back_an_overwrite` | achievable as stated | pass |
+| Prefabs 31 — an unlinked instance | `an_unlinked_instance_still_updates` | achievable as stated | pass |
+| Prefabs 32 — the steps an edit's warning gives | `the_warnings_steps_give_one_instance_its_own_value`; the warning itself at task 19 | achievable as stated | pass |
+| Prefabs 33 — builds, `ls` and `check` with states | `tests/map_prefabs.rs`, against `prl-build`; `check_warns_once_a_link` | achievable as stated | pass |
+| Prefabs 34 — prefab verbs in a recipe (MA-12) | `a_recipe_places_and_protects_as_single_runs_do` | achievable as stated | pass |
+| Prefabs 35 — lost-write records for a prefab file (MA-13) | `a_save_that_drops_a_prefab_write_is_told` | achievable as stated | pass |
 | Surface 1 — no compiler, level-format or engine file | `git diff --name-only` against the merge base, at each phase's gate | achievable as stated | pass at phases 1 to 3 |
-| Surface 2 — each refusal names a way past that works | `every_blocked_reason_names_a_way_past_that_works` | achievable as stated; phase 4 adds the prefab reasons | pass at phases 1 to 3 |
+| Surface 2 — each refusal names a way past that works | `every_blocked_reason_names_a_way_past_that_works`; for prefabs `every_reason_names_ways_out_that_work`, `everything_no_prefab_may_hold_is_named_with_its_way_out`, `every_state_and_prefab_of_no_use_names_ways_out_that_work`, `every_link_and_lock_that_holds_back_an_update_names_its_way_out`, `a_reference_a_rebuild_would_break_names_its_way_out` | achievable as stated | pass |
 | Surface 3 — the guide's examples run | `agent_guide_prints_doc_and_its_commands_exit_as_stated`, unmarked lines included | achievable as stated for phases 1–3; the prefab lines of the block at phase 4 | pass at phases 1 to 3 |
 | Manual 1 — `new`, container verbs, `clone --linked`, New Map | owner, TrenchBroom 2026.2 | manual; the placed instances at phase 4 |  |
 | Manual 2 — protected `light` across linked copies | owner, before phase 4 | settled otherwise | pass, 2026-12-26: TrenchBroom 2026.2's own map code, run headless, keeps each copy's value in both formats (`trenchbroom-runs/`). The owner took this as the check |
@@ -289,5 +288,5 @@ The integrating executor owns shared contracts, Cargo runs across tasks, commits
 | 21 | `extract`, both forms; the prefab and the map saved as one run; the script warning; lost-write records. Prefabs 8, 35; 6, 7, 16, 19, 21 and 22 in part. | integrating executor | 20 | done: `verbs/edit/prefab/{extract,twins,saved,contents,pairs,rebuild,taken}.rs`, `verbs/edit/beside.rs`; `extract_tests`. `diff`, and so each report and lost-write record, now shows a change of the protected keys, which it dropped with the rest of `_tb_*`. A prefab saved over keeps its own text for what the edit left alone |
 | 22 | `update-prefabs`: the rebuild over many maps, what holds a link back, every way out. Closes the rows above. Prefabs 12–15, 18, 30, 31. | integrating executor | 21 | done: `verbs/edit/prefab/update/`, `prefab/ways.rs` with `ways/{across,stood}.rs`; `update_tests`, `update_held_tests`, `update_ways_tests`. The review of tasks 16 to 21 is folded in; see *Review of the first prefab tasks* |
 | 23 | `rename-texture` keeps instances in step. Prefabs 17. | worker | 22 | done: `prefab/renamed.rs`, `rename_texture/in_step.rs`; `rename_texture_prefab_tests`. Prefab files are written before maps, so a run a write stops leaves instances behind their prefab, where `update-prefabs` finishes the rename. The refusal is `Reason::KeepsOldName`; its command runs as printed. |
-| 24 | The walk test over every prefab reason, each way out run in order. Surface 2. | worker | 23 | |
+| 24 | The walk test over every prefab reason, each way out run in order. Surface 2. | worker | 23 |  done: `verbs/edit/prefab/walk_tests/`, each list an exhaustive match, what no prefab may hold among them (`Unfit`). It found eight messages whose commands did not run or did not help, now mended. A recipe now warns of an edit in an instance it placed, as single runs do. |
 | 25 | Docs, the `AGENTS.md` template, `build_pipeline.md`, the guide's prefab examples; preflight, the second review, the full gate. Then the bundle for Manual 5. Surface 1, 3. | worker, then integrating executor | 24 | |

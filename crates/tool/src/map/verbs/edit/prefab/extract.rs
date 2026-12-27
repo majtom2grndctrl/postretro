@@ -77,6 +77,14 @@ impl Asked {
             pivot: shift.approx().translation,
         })
     }
+
+    /// The options that ask the same of a copy named in its place.
+    fn options(&self) -> String {
+        match self {
+            Self::New { name, .. } => format!("--name {name} --pivot <x,y,z>"),
+            Self::Overwrite => "--overwrite".to_string(),
+        }
+    }
 }
 
 pub(in crate::map::verbs::edit) fn extract(
@@ -185,7 +193,7 @@ fn plan(
             None => return Ok(None),
         },
     };
-    refuse_turned(session, group, &map).map_err(|reason| one(reason.to_string()))?;
+    refuse_turned(session, group, asked, &map).map_err(|reason| one(reason.to_string()))?;
 
     let twins = twins(session, group).map_err(one)?;
     refuse_names(session, group, &twins, asked, &map).map_err(|reason| one(reason.to_string()))?;
@@ -356,7 +364,12 @@ fn overwritten(
 }
 
 /// Refuse a group turned off the quarter turns, and name a copy that is not.
-fn refuse_turned(session: &Session<'_>, group: usize, map: &str) -> Result<(), Reason> {
+fn refuse_turned(
+    session: &Session<'_>,
+    group: usize,
+    asked: &Asked,
+    map: &str,
+) -> Result<(), Reason> {
     let view = &session.index.view;
     if stands_square(view, group) {
         return Ok(());
@@ -372,12 +385,13 @@ fn refuse_turned(session: &Session<'_>, group: usize, map: &str) -> Result<(), R
             && stands_square(view, other)
     });
     let way = match other {
-        Some(other) => format!(
-            "{} is on its link and stands square, so `extract {map} {}` with the same options \
-             saves the same contents",
-            named(other),
-            named(other)
-        ),
+        Some(other) => {
+            let (other, options) = (named(other), asked.options());
+            format!(
+                "{other} is on its link and stands square, so `extract {map} {other} {options}` \
+                 saves the same contents"
+            )
+        }
         None => "only the author can turn it back, in TrenchBroom".to_string(),
     };
     Err(Reason::OffAxes {
@@ -417,15 +431,11 @@ fn refuse_names(
         return Ok(());
     }
     let unlink = ties(session, group, twins).into_iter().map(shell);
-    let form = match asked {
-        Asked::New { name, .. } => format!("--name {name} --pivot <x,y,z>"),
-        Asked::Overwrite => "--overwrite".to_string(),
-    };
     let named = shell(group);
     Err(Reason::NamesDiffer {
         names: names.join(", "),
         unlink: format!("unlink {map} {}", unlink.collect::<Vec<_>>().join(" ")),
-        extract: format!("extract {map} {named} {form}"),
+        extract: format!("extract {map} {named} {}", asked.options()),
         group: named,
     })
 }

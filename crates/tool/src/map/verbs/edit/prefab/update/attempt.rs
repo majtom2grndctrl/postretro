@@ -179,6 +179,7 @@ fn attempt(
     args: &Args,
 ) -> Result<Done, Fault> {
     let mut session = Session::new(standing, args);
+    session.common.rebuilds = true;
     let mut faults: Vec<(usize, Vec<String>)> = Vec::new();
     let mut held: Vec<Vec<Held>> = Vec::new();
     for &at in set {

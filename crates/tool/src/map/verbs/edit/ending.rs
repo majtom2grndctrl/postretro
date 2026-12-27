@@ -44,6 +44,8 @@ pub(super) struct Step {
     pub(super) copied: HashMap<NodeId, NodeId>,
     /// [`Session::chosen`].
     pub(super) chosen: HashSet<NodeId>,
+    /// The prefab instance it placed.
+    pub(super) placed: Option<NodeId>,
     pub(super) face_report: Option<FaceReport>,
     /// The alignment its new faces took, by texture.
     pub(super) new_faces: Vec<(String, Resolved)>,
@@ -92,6 +94,7 @@ impl<'a> Session<'a> {
             pieces: self.pieces,
             copied: self.copied,
             chosen,
+            placed: self.placed,
             face_report: self.face_report,
             new_faces: used
                 .iter()

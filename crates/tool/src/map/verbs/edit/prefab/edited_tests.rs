@@ -174,6 +174,66 @@ fn a_recipe_warns_once_of_an_instance() {
     assert_eq!(told.matches("instance of prefab").count(), 1, "{told}");
 }
 
+/// What a recipe of `lines` says of the instances it leaves edited.
+fn applied(hall: &Mod, lines: &[&str]) -> String {
+    hall.write("maps/hall.recipe", &(lines.join("\n") + "\n"));
+    let told = warned(hall, "apply", &[MAP, "maps/hall.recipe"]);
+    let warnings = told.lines().filter(|line| line.contains(" warning: "));
+    let root = hall.path("").display().to_string();
+    let warnings = warnings.map(|line| line.replace(&root, "") + "\n");
+    warnings.collect()
+}
+
+/// A recipe that places an instance and edits it says what the edit alone
+/// says of one that stood, and only where the instance ends edited.
+#[test]
+fn a_recipe_warns_of_an_instance_it_placed() {
+    const PLACE: &str = "place lamp --at 0,1024,0";
+    let set = |key: &str| format!("set light@0,1024,16 {key}");
+    let dim = set("_falloff_range=128");
+    let single = hall(&[LABEL, PROTECTS]);
+    warned(&single, "place", &[MAP, "lamp", "--at", "0,1024,0"]);
+    let alone = applied(&single, &[&dim]);
+    assert!(alone.contains("does not hold this edit"), "{alone}");
+
+    let recipe = hall(&[LABEL, PROTECTS]);
+    let told = applied(&recipe, &[PLACE, &dim]);
+    assert_eq!(told, alone);
+    assert_eq!(recipe.read(MAP), single.read(MAP));
+
+    // A clone of the one placed is as much an instance the edit left.
+    let copied = hall(&[LABEL, PROTECTS]);
+    let lines = [
+        "lamp = place lamp --at 0,1024,0",
+        "clone @lamp --by 0,512,0",
+        "set light@0,1536,16 _falloff_range=128",
+    ];
+    let told = applied(&copied, &lines);
+    assert_eq!(told.matches("does not hold this edit").count(), 1, "{told}");
+    assert_eq!(copied.alike(MAP), ["current", "current", "edited"]);
+
+    // One placed where a line removed another has its own first state.
+    let again = hall(&[LABEL, PROTECTS]);
+    let lines = [
+        "lamp = place lamp --at 0,1024,0",
+        "remove @lamp",
+        PLACE,
+        &dim,
+    ];
+    assert_eq!(applied(&again, &lines), alone);
+
+    let [bright, back] = [set("light=450"), set("_falloff_range=256")];
+    for lines in [
+        &[PLACE, &bright][..],
+        &[PLACE, &dim, &back],
+        &["lamp = place lamp --at 0,1024,0", &dim, "remove @lamp"],
+    ] {
+        let hall = hall(&[LABEL, PROTECTS]);
+        assert!(!applied(&hall, lines).contains("warning"), "{lines:?}");
+        assert!(hall.alike(MAP).iter().all(|state| state == "current"));
+    }
+}
+
 /// The instances of the map, by descriptor.
 fn instances(hall: &Mod) -> Vec<String> {
     let (_, listed) = hall.json("ls", &[MAP]);

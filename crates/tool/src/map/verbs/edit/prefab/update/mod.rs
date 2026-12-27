@@ -24,7 +24,9 @@ use crate::map::fgd::did_you_mean;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::output::Output;
-use crate::map::prefab::{Across, Here, InstanceName, Library, Source, prefab_of_file, refused};
+use crate::map::prefab::{
+    Across, Here, InstanceName, Library, Source, State, prefab_of_file, refused,
+};
 use crate::map::save::Opened;
 use crate::map::save::batch::Batch;
 use crate::map::select::suggest::close_matches;
@@ -175,21 +177,33 @@ fn asked(args: &Args) -> Result<(Option<&str>, &[String]), Refusal> {
     }
 }
 
+/// Whether the first of `words`, as a shell takes them, is a map's file.
+fn names_a_map(words: &str) -> bool {
+    let first = match words.strip_prefix('\'') {
+        Some(quoted) => quoted.split('\'').next(),
+        None => words.split([' ', '`']).next(),
+    };
+    first.is_some_and(|word| word.ends_with(".map"))
+}
+
 /// `reason` as a run over many maps gives it: an edit of one map leaves the map
-/// out of the `unlink` it names.
+/// out of the commands it names.
 fn in_map(reason: &str, file: &str) -> String {
     let map = shell_word(file);
-    let mut parts = reason.split("`unlink ");
-    let mut named = parts.next().unwrap_or_default().to_string();
-    for part in parts {
-        named.push_str("`unlink ");
-        if !part.starts_with(&*map) {
-            named.push_str(&map);
-            named.push(' ');
+    let verbs = ["`unlink ", "`set ", "`unset "].into_iter();
+    verbs.fold(reason.to_string(), |reason, verb| {
+        let mut parts = reason.split(verb);
+        let mut named = parts.next().unwrap_or_default().to_string();
+        for part in parts {
+            named.push_str(verb);
+            if !names_a_map(part) {
+                named.push_str(&map);
+                named.push(' ');
+            }
+            named.push_str(part);
         }
-        named.push_str(part);
-    }
-    named
+        named
+    })
 }
 
 fn every_map(problems: &[(String, String)]) -> Error {
@@ -375,8 +389,13 @@ impl Unit {
             let held = held.filter(|held| held.objects.iter().any(|object| of.contains(object)));
             return held.map(|held| held.message.clone()).collect();
         }
-        let says = link.says(here, Some(across));
+        // What parts the rooms comes first: nothing else is written before it.
+        // An outdated link then wants no more than the run that left it.
         let apart = self.apart.iter().map(|reason| in_map(reason, here.file));
-        says.into_iter().chain(apart).collect()
+        let says = match (&self.apart, link.state) {
+            (Some(_), State::Outdated) => None,
+            _ => link.says(here, Some(across)),
+        };
+        apart.chain(says).collect()
     }
 }

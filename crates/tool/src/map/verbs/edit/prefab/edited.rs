@@ -3,13 +3,14 @@
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use super::super::Opening;
 use super::super::chain::Lineage;
+use super::placed::Placed;
 use super::steps::{Steps, address};
-use crate::map::document::{ById, Entity, NodeId};
+use crate::map::document::{Entity, NodeId};
 use crate::map::edit::facing::is_facing_key;
 use crate::map::edit::ops::TRANSFORMATION_KEY;
 use crate::map::index::Index;
@@ -29,15 +30,31 @@ pub(in crate::map::verbs::edit) struct Run<'r> {
     pub(in crate::map::verbs::edit) before: &'r Index<'r>,
     pub(in crate::map::verbs::edit) after: &'r Index<'r>,
     pub(in crate::map::verbs::edit) copied: &'r Lineage,
+    pub(in crate::map::verbs::edit) placed: &'r Placed,
     /// The entities and groups the run's own words named.
     pub(in crate::map::verbs::edit) chosen: &'r HashSet<NodeId>,
+}
+
+/// The maps the run found its instances in: the one it read, and for each
+/// instance it placed the one that holds that alone.
+struct Then<'r> {
+    run: &'r Run<'r>,
+    views: Vec<&'r View<'r>>,
+    entities: HashMap<NodeId, &'r Entity>,
+}
+
+/// A group of one of those maps, by the map's place among them.
+#[derive(Clone, Copy)]
+struct Earlier {
+    view: usize,
+    group: usize,
 }
 
 /// An instance the edit left other than it was.
 struct Touched {
     /// The group now, and the one it was, or is a copy of.
     group: usize,
-    earlier: usize,
+    earlier: Earlier,
     /// The entities it holds, file order: each stands for those at its place
     /// in the other copies.
     entities: Vec<usize>,
@@ -57,23 +74,30 @@ struct KeyEdit {
 
 /// One warning a link of instances the edit left other than their prefab.
 pub(in crate::map::verbs::edit) fn warnings(run: &Run<'_>) -> Vec<String> {
-    let (before, after) = (&run.before.view, &run.after.view);
+    let after = &run.after.view;
     if !holds_instance(after) {
         return Vec::new();
     }
-    let path = Path::new(run.file());
+    let placed: Vec<View<'_>> = run.placed.views().collect();
+    let views: Vec<&View<'_>> = std::iter::once(&run.before.view).chain(&placed).collect();
+    let entities = views.iter().flat_map(|view| &view.document.entities);
+    let before = Then {
+        run,
+        entities: entities.map(|entity| (entity.id, entity)).collect(),
+        views,
+    };
+    let path = Path::new(before.file());
     let definitions = &run.first.definitions;
-    let then = members(before);
+    let then: Vec<_> = before.views.iter().map(|view| members(view)).collect();
     let now = members(after);
+    let stood = before.groups();
     let changes = Changes::new(path, definitions);
     // Each group that holds something else now, by the one it was.
     let mut touched = BTreeMap::new();
     for (group, held) in &now {
-        let earlier = run.stood(marker(after, *group), |id| {
-            (0..before.groups.len()).find(|&at| marker(before, at) == id)
-        });
+        let earlier = before.stood(marker(after, *group), |id| stood.get(&id).copied());
         if let Some(earlier) = earlier
-            && !alike(&then[&earlier], held)
+            && !alike(&then[earlier.view][&earlier.group], held)
         {
             touched.insert(*group, earlier);
         }
@@ -87,7 +111,8 @@ pub(in crate::map::verbs::edit) fn warnings(run: &Run<'_>) -> Vec<String> {
         .filter_map(|link| {
             let copies = link.copies.iter().filter_map(|copy| {
                 let (group, earlier) = (copy.group, *touched.get(&copy.group)?);
-                let differs = changes.differ(before, earlier, after, group);
+                let was = before.views[earlier.view];
+                let differs = changes.differ(was, earlier.group, after, group);
                 differs.then(|| Touched {
                     group,
                     earlier,
@@ -95,24 +120,38 @@ pub(in crate::map::verbs::edit) fn warnings(run: &Run<'_>) -> Vec<String> {
                 })
             });
             let copies: Vec<Touched> = copies.collect();
-            (!copies.is_empty()).then(|| run.warning(link, &copies))
+            (!copies.is_empty()).then(|| before.warning(link, &copies))
         })
         .collect()
 }
 
-impl Run<'_> {
+impl<'r> Then<'r> {
     fn file(&self) -> &str {
-        &self.first.input.typed
+        &self.run.first.input.typed
+    }
+
+    /// Every group, by its own entity.
+    fn groups(&self) -> HashMap<NodeId, Earlier> {
+        let views = self.views.iter().enumerate();
+        let groups = views.flat_map(|(at, view)| {
+            (0..view.groups.len())
+                .map(move |group| (marker(view, group), Earlier { view: at, group }))
+        });
+        groups.collect()
     }
 
     /// What `find` finds for `node`, or for what the run copied it from.
     fn stood<T>(&self, node: NodeId, find: impl Fn(NodeId) -> Option<T>) -> Option<T> {
-        let mut nodes = std::iter::once(node).chain(self.copied.sources(node));
+        let mut nodes = std::iter::once(node).chain(self.run.copied.sources(node));
         nodes.find_map(find)
     }
 
+    fn entity(&self, node: NodeId) -> Option<&'r Entity> {
+        self.stood(node, |id| self.entities.get(&id).copied())
+    }
+
     fn named(&self, group: usize) -> String {
-        let named = self.after.shell_descriptor(ObjectId::Group(group));
+        let named = self.run.after.shell_descriptor(ObjectId::Group(group));
         named.into_owned()
     }
 
@@ -174,24 +213,28 @@ impl Run<'_> {
     }
 
     /// The state the instance `earlier` had before the edit.
-    fn state_before(&self, earlier: usize) -> Option<State> {
+    fn state_before(&self, earlier: Earlier) -> Option<State> {
+        if earlier.view > 0 {
+            return Some(State::Current);
+        }
+        let Run { first, before, .. } = self.run;
         let path = Path::new(self.file());
-        let links = instance_links_with(self.before, path, &self.first.definitions, &|group| {
-            group == earlier
+        let links = instance_links_with(before, path, &first.definitions, &|group| {
+            group == earlier.group
         });
         links.first().map(|link| link.state)
     }
 
     /// The copies the run's words named something of.
     fn chosen_in(&self, copies: &[Touched]) -> impl Iterator<Item = usize> {
-        let view = &self.after.view;
+        let view = &self.run.after.view;
         let chosen = |object| {
             let node = view.node_of(object);
-            node.is_some_and(|node| self.chosen.contains(&node))
+            node.is_some_and(|node| self.run.chosen.contains(&node))
         };
         let named = |copy: &Touched| {
             let groups = (0..view.groups.len()).filter(|&group| {
-                let inside = self.after.contains(copy.group, ObjectId::Group(group));
+                let inside = self.run.after.contains(copy.group, ObjectId::Group(group));
                 group == copy.group || inside
             });
             let entities = copy.entities.iter().map(|&at| ObjectId::Entity(at));
@@ -205,7 +248,7 @@ impl Run<'_> {
     /// and give the others what they held.
     fn own_values(&self, keys: &[KeyEdit], copies: &[Touched]) -> String {
         let (named, rest) = keys.split_at(keys.len().min(KEYS_NAMED));
-        let mut steps = Steps::new(&self.first.definitions);
+        let mut steps = Steps::new(&self.run.first.definitions);
         let mut labels: BTreeMap<usize, String> = BTreeMap::new();
         // One copy's mark, and one's label, holds for the link.
         for KeyEdit {
@@ -213,7 +256,7 @@ impl Run<'_> {
         } in named
         {
             let at = copies[owners[0]].entities[*place];
-            let label = steps.protect(self.after, self.file(), at, key);
+            let label = steps.protect(self.run.after, self.file(), at, key);
             labels.extend(label.map(|label| (*place, label)));
         }
         for (at, copy) in copies.iter().enumerate() {
@@ -223,7 +266,13 @@ impl Run<'_> {
                 };
                 let label = labels.get(&edit.place).map(String::as_str);
                 let entity = (copy.entities[edit.place], label);
-                steps.give(self.after, self.file(), entity, &edit.key, was.as_deref());
+                steps.give(
+                    self.run.after,
+                    self.file(),
+                    entity,
+                    &edit.key,
+                    was.as_deref(),
+                );
             }
         }
         if !rest.is_empty() {
@@ -235,17 +284,16 @@ impl Run<'_> {
     /// The `unprotect` for each key the edit took the mark off in one copy
     /// while another keeps it, which `extract` would give them all again.
     fn marks_left(&self, link: &InstanceLink, copies: &[Touched]) -> String {
-        let view = &self.after.view;
+        let view = &self.run.after.view;
         let every: Vec<Vec<usize>> = link
             .copies
             .iter()
             .map(|copy| entities_in(view, copy.group))
             .collect();
-        let by_id = self.before.view.document.entities_by_id();
         let mut left: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
         for copy in copies {
             for (place, &at) in copy.entities.iter().enumerate() {
-                for key in self.freed(&by_id, at) {
+                for key in self.freed(at) {
                     let counterparts = every.iter().filter_map(|held| held.get(place));
                     let marked = counterparts
                         .copied()
@@ -260,7 +308,7 @@ impl Run<'_> {
         }
         let map = shell_word(self.file());
         let steps = left.iter().map(|(key, held)| {
-            let named = held.iter().map(|&at| address(self.after, at, None));
+            let named = held.iter().map(|&at| address(self.run.after, at, None));
             let named: Vec<String> = named.collect();
             let key = shell_word(key);
             format!("`unprotect {map} {} {key}`", named.join(" "))
@@ -275,9 +323,9 @@ impl Run<'_> {
     }
 
     /// The keys entity `at` protected before the edit and does not now.
-    fn freed(&self, by_id: &ById<'_>, at: usize) -> Vec<String> {
-        let entity = self.after.view.entity(at);
-        let before = self.stood(entity.id, |id| by_id.get(id));
+    fn freed(&self, at: usize) -> Vec<String> {
+        let entity = self.run.after.view.entity(at);
+        let before = self.entity(entity.id);
         let mut keys = before.map(protected_keys).unwrap_or_default();
         let now = protected_keys(entity);
         keys.retain(|key| !now.contains(key));
@@ -287,24 +335,25 @@ impl Run<'_> {
     /// The keys the edit changed in `copies`, but those protected, those it
     /// took the mark off, and those a motion of the whole instance turns.
     fn key_edits(&self, copies: &[Touched]) -> Vec<KeyEdit> {
-        let (then, now) = (&self.before.view, &self.after.view);
+        let now = &self.run.after.view;
         let placed = |view: &View<'_>, group: usize| {
             let entity = &view.document.entities[view.groups[group].source];
             entity.property(TRANSFORMATION_KEY).map(str::to_string)
         };
-        let moved = |copy: &Touched| placed(then, copy.earlier) != placed(now, copy.group);
-        let by_id = then.document.entities_by_id();
+        let moved = |Touched { group, earlier, .. }: &Touched| {
+            placed(self.views[earlier.view], earlier.group) != placed(now, *group)
+        };
         // By the entity's place and the key, what each copy held.
         let mut changed: BTreeMap<(usize, &str), BTreeMap<usize, Option<String>>> = BTreeMap::new();
         for (copy, touched) in copies.iter().enumerate() {
             let moved = moved(touched);
             for (place, &at) in touched.entities.iter().enumerate() {
                 let entity = now.entity(at);
-                let Some(before) = self.stood(entity.id, |id| by_id.get(id)) else {
+                let Some(before) = self.entity(entity.id) else {
                     continue;
                 };
                 let mut own = protected_keys(entity);
-                own.extend(self.freed(&by_id, at));
+                own.extend(self.freed(at));
                 let both = before.properties.iter().chain(&entity.properties);
                 let keys: BTreeSet<&str> = both.map(|(key, _)| key.as_str()).collect();
                 for key in keys {
@@ -325,7 +374,7 @@ impl Run<'_> {
             let changed = |copy: &usize| was.contains_key(copy);
             let chosen = |copy: &usize| {
                 let entity = now.entity(copies[*copy].entities[place]);
-                self.chosen.contains(&entity.id)
+                self.run.chosen.contains(&entity.id)
             };
             let mut owners: Vec<usize> = was.keys().copied().filter(chosen).collect();
             if owners.is_empty() {

@@ -3,11 +3,9 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use std::collections::BTreeSet;
-
-use super::place_tests::{LAMP, MAP, done, hall, lamp, links};
-use super::update_tests::{named, place, rooms, rows, update, wider};
-use super::values_tests::{PREFAB, commands, run_all, saved_with, ways};
+use super::place_tests::{LAMP, MAP, done, hall, lamp};
+use super::update_tests::{named, place, rows, update, wider};
+use super::values_tests::{PREFAB, run_all, saved_with, ways};
 use crate::map::test_maps::{entity, set_read_only};
 
 const YARD: &str = "maps/yard.map";
@@ -101,30 +99,6 @@ fn a_rebuild_another_verb_would_refuse_is_left_with_its_reason() {
     assert!(ran[0].2.contains("next"), "{ran:?}");
     assert_eq!(ran[1].1, "rebuilt", "{ran:?}");
     assert_eq!(hall.alike(MAP), ["outdated", "current"]);
-}
-
-#[test]
-fn a_nested_link_updates_once_unlinked() {
-    let hall = rooms();
-    // One beside it in each room, on its link, as TrenchBroom's linked
-    // duplicate leaves it.
-    let lamp = named(&hall, "prefab:lamp").remove(0);
-    done(&hall, "clone", &[MAP, &lamp, "--by", "0,0,64"]);
-    let (instances, _) = links(&hall, MAP);
-    let distinct: BTreeSet<&String> = instances.iter().collect();
-    let distinct: Vec<&String> = distinct.into_iter().collect();
-    hall.write(MAP, &hall.read(MAP).replace(distinct[1], distinct[0]));
-    hall.write(LAMP, &wider());
-    let ran = rows(&hall, &["lamp", MAP]);
-    assert_eq!(ran.len(), 1, "{ran:?}");
-    assert_eq!(ran[0].1, "left", "{ran:?}");
-    assert!(ran[0].2.contains("`unlink "), "{ran:?}");
-    let way = commands(&ran[0].2);
-    let way = way.iter().find(|words| words[0] == "unlink").expect("one");
-    let words: Vec<&str> = way[1..].iter().map(String::as_str).collect();
-    done(&hall, "unlink", &words);
-    let told = update(&hall, &["lamp", MAP]);
-    assert_eq!(hall.alike(MAP), ["current"; 8], "{told}");
 }
 
 #[test]

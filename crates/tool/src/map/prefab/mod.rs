@@ -36,6 +36,8 @@ pub(crate) use library::{Library, Unusable, prefab_of_file, shown};
 pub(crate) use name::{InstanceName, is_allowed, named_in};
 pub(crate) use parameters::{Parameter, listed, parameters};
 pub(crate) use reasons::Reason;
+#[cfg(test)]
+pub(crate) use reasons::Unfit;
 pub(crate) use rebuilt::Rebuilt;
 pub(crate) use refused::{LABEL, Refused, label_wanted, refused, refused_in};
 pub(crate) use renamed::{Behind, Rename, Renamed};

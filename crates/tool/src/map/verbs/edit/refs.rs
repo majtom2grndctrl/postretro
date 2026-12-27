@@ -122,6 +122,7 @@ pub(super) struct Loss {
     /// The entities it did it to, each as the edit read it.
     owners: Vec<(NodeId, String)>,
     with_refs: bool,
+    rebuilds: bool,
     /// Whether it broke a reference, though a later line mended it.
     broke: bool,
     /// The references it broke that still state what they did.
@@ -349,6 +350,7 @@ fn record(session: &Session<'_>, changes: Changes, broken: Vec<(Id, Broken, Did)
                 },
                 owners: vec![owner(change.entity)],
                 with_refs: session.common.with_refs,
+                rebuilds: session.common.rebuilds,
                 broke: false,
                 broken: Vec::new(),
             }),
@@ -372,6 +374,7 @@ fn record(session: &Session<'_>, changes: Changes, broken: Vec<(Id, Broken, Did)
             did,
             owners: owners.map(|(entity, _)| owner(*entity)).collect(),
             with_refs: session.common.with_refs,
+            rebuilds: session.common.rebuilds,
             broke: true,
             broken: vec![held],
         });

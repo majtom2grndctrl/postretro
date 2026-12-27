@@ -13,6 +13,7 @@ use super::beside::Beside;
 use super::ending::{Read, Step};
 use super::face::FaceReport;
 use super::linked::Links;
+use super::prefab::placed::Placed;
 use super::prefab::{edited, values};
 use super::print::{Prefab, Report};
 use super::redirects;
@@ -130,6 +131,7 @@ pub(super) struct Chain<'a> {
     copied: Lineage,
     /// What the edits' own words named, over every step.
     chosen: HashSet<NodeId>,
+    placed: Placed,
     face_reports: Vec<(Option<usize>, FaceReport)>,
     new_faces: Vec<(String, Resolved)>,
     /// The instances an update left as their prefab has them, whose values
@@ -151,6 +153,7 @@ impl<'a> Chain<'a> {
             pieces: Lineage::default(),
             copied: Lineage::default(),
             chosen: HashSet::new(),
+            placed: Placed::default(),
             face_reports: Vec::new(),
             new_faces: Vec::new(),
             updated: HashSet::new(),
@@ -202,6 +205,9 @@ impl<'a> Chain<'a> {
         };
         for loss in &mut self.losses {
             loss.follow(&step.doc, &step.lost.rewrites, &step.copied);
+        }
+        if let Some(placed) = step.placed {
+            self.placed.take(&step.doc, placed);
         }
         let last = self.standing().next(step.doc, names).knows(known);
         if turned {
@@ -351,6 +357,7 @@ impl<'a> Chain<'a> {
                 before: index,
                 after: &after,
                 copied: &self.copied,
+                placed: &self.placed,
                 chosen: &self.chosen,
             });
             notes.warnings.extend(warnings);

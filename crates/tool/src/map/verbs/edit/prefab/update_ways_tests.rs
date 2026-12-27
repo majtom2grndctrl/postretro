@@ -4,10 +4,10 @@
 //! See: context/lib/testing_guide.md
 
 use super::place_tests::{LAMP, MAP, done, hall, lamp, refused, value};
-use super::update_tests::{named, place, rooms, rows, update, wider};
+use super::update_tests::{named, place, rows, update, wider};
 use super::values_tests::commands;
 use crate::map::prefab::test_mod::{Mod, saved_at};
-use crate::map::prefab::tests::{saved, version_of};
+use crate::map::prefab::tests::version_of;
 use crate::map::test_maps::{entity, map, worldspawn};
 
 const YARD: &str = "maps/yard.map";
@@ -26,7 +26,7 @@ fn run(hall: &Mod, way: &[String]) -> String {
 }
 
 /// The map with the `nth` line that states `key` stating `value`.
-fn stated(hall: &Mod, nth: usize, key: &str, value: impl Fn(&str) -> String) {
+pub(super) fn stated(hall: &Mod, nth: usize, key: &str, value: impl Fn(&str) -> String) {
     let text = hall.read(MAP);
     let start = format!("\"{key}\" \"");
     let mut seen = 0;
@@ -45,10 +45,10 @@ fn stated(hall: &Mod, nth: usize, key: &str, value: impl Fn(&str) -> String) {
     hall.write(MAP, &(lines.join("\n") + "\n"));
 }
 
-const PLACEMENT: &str = "_tb_transformation";
+pub(super) const PLACEMENT: &str = "_tb_transformation";
 
 /// `matrix` with the instance's own y axis twice as long.
-fn scaled(matrix: &str) -> String {
+pub(super) fn scaled(matrix: &str) -> String {
     let mut parts: Vec<f64> = matrix
         .split(' ')
         .map(|part| part.parse().expect("a number"))
@@ -121,85 +121,6 @@ fn a_bad_copy_holds_its_link_and_names_its_way_out() {
             assert_eq!(hall.alike(MAP), ["current"; 4]);
         }
     }
-}
-
-#[test]
-fn a_scaled_or_lost_copy_alone_is_replaced_where_it_stands() {
-    for lost in [false, true] {
-        let hall = hall("valve");
-        let words = ["lamp", "--at", "64,0,0", "--rotate", "90", "bulb.light=450"];
-        place(&hall, &words);
-        match lost {
-            true => stated(&hall, 0, PLACEMENT, |_| "lost".to_string()),
-            false => stated(&hall, 0, PLACEMENT, scaled),
-        }
-        let text = hall.read(MAP);
-        let told = rows(&hall, &["lamp", MAP, "--overwrite"]).remove(0).2;
-        assert!(!told.contains("unlink"), "{told}");
-        assert_eq!(told.contains("spans 64,0,16..64,0,16"), lost, "{told}");
-        assert_eq!(
-            told.contains("pivot and turn are not known"),
-            lost,
-            "{told}"
-        );
-        let ways = named_ways(&told, &["place", "remove"]);
-        assert_eq!(ways.len(), 2, "{told}");
-        assert!(ways[0].contains(&"bulb.light=450".to_string()), "{told}");
-        assert_eq!(ways[0].contains(&"--rotate".to_string()), !lost, "{told}");
-        run(&hall, &ways[0]);
-        assert_eq!(value(&hall, MAP, "light", "light"), ["450", "450"]);
-        run(&hall, &ways[1]);
-        assert_eq!(hall.alike(MAP), ["current"], "{told}");
-        assert_eq!(value(&hall, MAP, "light", "light"), ["450"]);
-        if !lost {
-            assert_eq!(value(&hall, MAP, "light", "origin"), ["64 0 16"]);
-        }
-
-        // Or what it holds is kept, as a prefab of its own.
-        hall.write(MAP, &text);
-        let ways = named_ways(&told, &["extract"]);
-        assert_eq!(ways.len(), 1, "{told}");
-        run(&hall, &ways[0]);
-        assert_eq!(hall.alike(MAP), ["current"], "{told}");
-    }
-
-    let hall = hall("valve");
-    place(&hall, &["lamp", "--at", "64,0,0"]);
-    stated(&hall, 0, PLACEMENT, |_| {
-        "1.4142135623730951 -0.7071067811865475 0 0 1.4142135623730951 0.7071067811865476 0 0 0 0 \
-         1 0 0 0 0 1"
-            .to_string()
-    });
-    let told = rows(&hall, &["lamp", MAP]).remove(0).2;
-    assert!(told.contains("only the author can"), "{told}");
-    let ways = named_ways(&told, &["unlink", "extract", "place", "remove"]);
-    assert_eq!(ways, Vec::<Vec<String>>::new(), "{told}");
-}
-
-#[test]
-fn lamps_scaled_alike_in_linked_rooms_are_kept_in_every_room() {
-    let hall = rooms();
-    // The first stands at the origin, so no placement is written there.
-    let text = hall.read(MAP);
-    let (before, first) = text.split_once("\"_tb_group\" \"2\"").expect("a lamp");
-    let still = "\"_tb_transformation\" \"1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1\"\n";
-    hall.write(MAP, &format!("{before}{still}\"_tb_group\" \"2\"{first}"));
-    // Each room's own placement comes before its lamp's, but for the first.
-    for at in [0, 2, 4, 6] {
-        stated(&hall, at, PLACEMENT, scaled);
-    }
-    assert_eq!(hall.alike(MAP), ["edited"; 4]);
-    let told = rows(&hall, &["lamp", MAP]).remove(0).2;
-    let ways = named_ways(&told, &["unlink", "extract", "place", "remove"]);
-    let verbs: Vec<&str> = ways.iter().map(|way| way[0].as_str()).collect();
-    assert_eq!(verbs, ["extract"], "{told}");
-    run(&hall, &ways[0]);
-    assert_eq!(hall.alike(MAP), ["current"; 4]);
-    let room = named(&hall, "room").remove(0);
-    let brush = format!("{room}/label:bulb");
-    done(&hall, "move", &[MAP, &room, "0,0,8"]);
-    done(&hall, "set", &[MAP, &brush, "_falloff_range=99"]);
-    assert_eq!(value(&hall, MAP, "light", "_falloff_range"), ["99"; 4]);
 }
 
 #[test]
@@ -356,20 +277,6 @@ fn nothing_is_written_over_what_trenchbroom_moved() {
             assert_eq!(hall.read(MAP), before, "{name} {format}: {told}");
         }
     }
-    // One at 45 degrees whose slopes a Standard map cannot state aligned.
-    let hall = hall("standard");
-    let prefab = saved("F_door.prefab_standard");
-    hall.write(MAP, &saved_at("F_door-rot45_standard", &prefab));
-    done(
-        &hall,
-        "set",
-        &[super::place_tests::DOOR, "label:bulb", "_falloff_range=99"],
-    );
-    let ran = rows(&hall, &["door", MAP]);
-    assert_eq!(ran[0].1, "left", "{ran:?}");
-    assert!(ran[0].2.contains("Off the quarter turns"), "{ran:?}");
-    update(&hall, &["door", MAP, "--overwrite"]);
-    assert_eq!(hall.alike(MAP), ["current"]);
 }
 
 /// `extract --overwrite` makes every copy an instance of what it saves, so

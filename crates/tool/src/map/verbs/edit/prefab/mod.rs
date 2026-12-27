@@ -17,6 +17,7 @@ mod pairs;
 pub(super) mod place;
 #[cfg(test)]
 pub(super) mod place_tests;
+pub(super) mod placed;
 pub(super) mod protect;
 #[cfg(test)]
 mod protect_tests;
@@ -37,3 +38,5 @@ mod update_ways_tests;
 pub(super) mod values;
 #[cfg(test)]
 pub(super) mod values_tests;
+#[cfg(test)]
+mod walk_tests;

@@ -139,9 +139,12 @@ pub(in crate::map::verbs::edit) fn place<'a>(
     }
 
     let name = format!("prefab:{prefab}@{}", source.version);
-    if let Err(reason) = write(&mut session, &view, &name, prefab, &frame) {
-        session.problems.push(reason);
-        return Ok(session);
+    match write(&mut session, &view, &name, prefab, &frame) {
+        Ok(instance) => session.placed = Some(instance),
+        Err(reason) => {
+            session.problems.push(reason);
+            return Ok(session);
+        }
     }
     for (link, names) in instance::links_inside(&view) {
         session.notes.notes.push(format!(
@@ -174,8 +177,11 @@ fn unused(library: &Library, prefab: &str, map: &str, unusable: Unusable) -> Rea
                 &mut close,
                 &close_matches(prefab, names.iter().map(String::as_str)),
             );
-            if close.is_empty() && !names.is_empty() {
-                close = format!("; there are `{}`", names.join("`, `"));
+            if close.is_empty() {
+                close = match names.is_empty() {
+                    true => ".".to_string(),
+                    false => format!("; there are `{}`.", names.join("`, `")),
+                };
             }
             Reason::NoPrefab {
                 prefab: prefab.to_string(),

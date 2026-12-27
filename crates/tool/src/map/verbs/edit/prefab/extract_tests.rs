@@ -1,11 +1,10 @@
 //! `extract`: the prefab it writes, the instances it leaves, both files or
-//! neither, and every reason it refuses.
+//! neither, and what it takes no word for. `walk_tests` has its refusals.
 //!
 //! See: context/lib/testing_guide.md
 
 use super::place_tests::{DOOR, LAMP, MAP, done, hall, lamp, links, refused, value};
 use crate::map::document::Document;
-use crate::map::prefab::Reason;
 use crate::map::prefab::test_mod::{Mod, saved_at};
 use crate::map::prefab::tests::saved;
 use crate::map::save::batch::{AFTER_PLAN, AFTER_WRITE};
@@ -54,7 +53,7 @@ pub(super) fn named(mod_: &Mod, file: &str, name: &str) -> Vec<String> {
 }
 
 /// The bounds of every brush and light, as drawn, sorted.
-fn drawn(mod_: &Mod, file: &str) -> Vec<String> {
+pub(super) fn drawn(mod_: &Mod, file: &str) -> Vec<String> {
     let document = Document::parse(mod_.read(file)).expect("a map");
     let view = View::of(&document);
     let brushes = view.brushes.iter().map(|brush| brush.bounds);
@@ -385,81 +384,6 @@ fn separate_inside_an_instance_is_cut_by_extract() {
 }
 
 #[test]
-fn a_name_typed_in_one_copy_needs_unlink() {
-    for format in ["standard", "valve"] {
-        let hall = Mod::new();
-        let prefab = saved(&format!("F_door.prefab_{format}"));
-        hall.write(DOOR, &prefab);
-        hall.write(
-            MAP,
-            &saved_at(&format!("F_door-linked-leaf-renamed_{format}"), &prefab),
-        );
-        let copies = named(&hall, MAP, "prefab:door");
-        for copy in &copies {
-            refused(
-                &hall,
-                "extract",
-                &[MAP, copy, "--overwrite"],
-                1,
-                &["\"leaf\" in ", "`unlink "],
-            );
-        }
-        let output = hall.run(
-            "extract",
-            &[MAP, &copies[0], "--name", "new", "--pivot", "0,0,0"],
-        );
-        assert_eq!(output.code, 1, "{output:?}");
-    }
-}
-
-#[test]
-fn a_group_inside_an_instance_reaches_a_prefab() {
-    let hall = hall("valve");
-    done(&hall, "place", &[MAP, "door", "--at", "0,0,0"]);
-    let leaf = named(&hall, MAP, "leaf")[0].clone();
-    let words = [MAP, leaf.as_str(), "--name", "new", "--pivot", "0,0,0"];
-    refused(
-        &hall,
-        "extract",
-        &words,
-        1,
-        &["`clone ", "`ungroup`", "`remove`"],
-    );
-    // The steps it names.
-    let door = named(&hall, MAP, "prefab:door")[0].clone();
-    done(&hall, "clone", &[MAP, &door, "--by", "4096,0,0"]);
-    let copy = named(&hall, MAP, "prefab:door")[1].clone();
-    done(&hall, "ungroup", &[MAP, &copy]);
-    let free = named(&hall, MAP, "leaf");
-    let free = free
-        .iter()
-        .find(|leaf| !leaf.contains('/') || leaf.starts_with("group#"))
-        .cloned();
-    let mut last = free.expect("a leaf");
-    for leaf in named(&hall, MAP, "leaf") {
-        let words = [
-            MAP,
-            &leaf,
-            "--name",
-            "new",
-            "--pivot",
-            "4096,0,0",
-            "--dry-run",
-        ];
-        if hall.run("extract", &words).code == 0 {
-            last = leaf;
-        }
-    }
-    done(
-        &hall,
-        "extract",
-        &[MAP, &last, "--name", "new", "--pivot", "4096,0,0"],
-    );
-    assert_eq!(hall.alike(MAP), ["current"; 2]);
-    assert_eq!(named(&hall, NEW, "knob").len(), 1);
-}
-
-#[test]
 fn a_lamp_in_linked_rooms_becomes_an_instance_in_each() {
     let hall = pillar("valve");
     done(&hall, "group", &[MAP, "group#1", "--name", "room"]);
@@ -528,117 +452,8 @@ fn a_failed_map_write_says_where_the_edit_is() {
     assert_eq!(hall.read(LAMP), lamp());
 }
 
-/// Every reason of `extract`, each reached by a run, whose message then holds
-/// the reason's own words.
 #[test]
-fn extract_refuses_what_no_prefab_may_hold() {
-    // A field no message holds, to find each message's own words by.
-    const FIELD: &str = "\u{1}";
-    for reason in Reason::each(FIELD) {
-        let message = reason.to_string();
-        let says: Vec<&str> = message.split(FIELD).collect();
-        let check = |hall: &Mod, words: &[&str]| refused(hall, "extract", words, 1, &says);
-        match reason {
-            Reason::InPrefabFile { .. }
-            | Reason::NoPrefab { .. }
-            | Reason::UnreadPrefab { .. }
-            | Reason::OtherFormat { .. }
-            | Reason::HeldBack { .. }
-            | Reason::KeepsOldName { .. }
-            | Reason::Stands { .. }
-            | Reason::CutsReference { .. }
-            | Reason::CutsPool { .. }
-            | Reason::TurnsReference { .. } => {}
-            Reason::FromPrefabFile { .. } => {
-                let hall = hall("valve");
-                check(
-                    &hall,
-                    &[DOOR, "group#2", "--name", "new", "--pivot", "0,0,0"],
-                );
-            }
-            Reason::InsideInstance { .. } => {
-                let hall = hall("valve");
-                done(&hall, "place", &[MAP, "door", "--at", "0,0,0"]);
-                let leaf = named(&hall, MAP, "leaf")[0].clone();
-                check(&hall, &[MAP, &leaf, "--name", "new", "--pivot", "0,0,0"]);
-            }
-            Reason::BadName { .. } => {
-                for name in ["Unnamed", "a b", "../new", "new.prefab", "é", ""] {
-                    let hall = pillar("valve");
-                    check(&hall, &[MAP, "group#1", "--name", name, "--pivot", "0,0,0"]);
-                }
-            }
-            Reason::NameTaken { .. } => {
-                let hall = pillar("valve");
-                hall.write(LAMP, &lamp());
-                check(
-                    &hall,
-                    &[MAP, "group#1", "--name", "lamp", "--pivot", "0,0,0"],
-                );
-                assert_eq!(hall.read(LAMP), lamp());
-            }
-            Reason::NameHeld { .. } => {
-                let hall = pillar("valve");
-                hall.write(LAMP, &lamp());
-                hall.write(YARD, &hall.read(MAP));
-                done(&hall, "place", &[YARD, "lamp", "--at", "0,1024,0"]);
-                std::fs::remove_file(hall.path(LAMP)).expect("removes");
-                let words = [MAP, "group#1", "--name", "lamp", "--pivot", "0,0,0"];
-                check(&hall, &words);
-                refused(&hall, "extract", &words, 1, &["maps/yard.map"]);
-                let instance = named(&hall, YARD, "prefab:lamp")[0].clone();
-                check(
-                    &hall,
-                    &[YARD, &instance, "--name", "lamp", "--pivot", "0,0,0"],
-                );
-            }
-            Reason::OffAxes { .. } => {
-                let hall = Mod::new();
-                let prefab = saved("F_door.prefab_valve");
-                hall.write(DOOR, &prefab);
-                hall.write(MAP, &saved_at("F_door-rot45_valve", &prefab));
-                let instance = named(&hall, MAP, "prefab:door")[0].clone();
-                check(
-                    &hall,
-                    &[MAP, &instance, "--name", "new", "--pivot", "0,0,0"],
-                );
-            }
-            Reason::NamesDiffer { .. } => {
-                let hall = Mod::new();
-                let prefab = saved("F_door.prefab_valve");
-                hall.write(DOOR, &prefab);
-                hall.write(MAP, &saved_at("F_door-linked-leaf-renamed_valve", &prefab));
-                let instance = named(&hall, MAP, "prefab:door")[0].clone();
-                check(&hall, &[MAP, &instance, "--overwrite"]);
-            }
-            Reason::ReachesOut { .. } => {
-                let hall = pillar("valve");
-                done(
-                    &hall,
-                    "clone",
-                    &[MAP, "group#1", "--by", "512,0,0", "--linked"],
-                );
-                let copy = named(&hall, MAP, "pillar")[0].clone();
-                done(&hall, "group", &[MAP, &copy, "--name", "room"]);
-                let room = named(&hall, MAP, "room")[0].clone();
-                check(&hall, &[MAP, &room, "--name", "new", "--pivot", "0,0,0"]);
-            }
-            Reason::NoInstance { .. } => {
-                check(&pillar("valve"), &[MAP, "group#1", "--overwrite"]);
-            }
-            Reason::ChangedSince { .. } => {
-                let hall = hall("valve");
-                done(&hall, "place", &[MAP, "lamp", "--at", "0,0,0"]);
-                done(
-                    &hall,
-                    "set",
-                    &[MAP, "group#1/label:bulb", "_falloff_range=99"],
-                );
-                hall.write(LAMP, &lamp().replace("0 0 16", "0 0 32"));
-                check(&hall, &[MAP, "group#1", "--overwrite"]);
-            }
-        }
-    }
+fn extract_takes_no_odd_words_and_no_group_in_a_locked_region() {
     let hall = pillar("valve");
     for words in [
         &[MAP, "group#1"][..],
@@ -649,25 +464,13 @@ fn extract_refuses_what_no_prefab_may_hold() {
     ] {
         refused(&hall, "extract", words, 2, &[]);
     }
-    // A protected entity with no label, and one in a locked region.
-    let labelled = hall.read(MAP);
-    done(&hall, "unset", &[MAP, "group#1/label:bulb", "label"]);
-    let bare = hall.read(MAP);
-    hall.write(
-        MAP,
-        &bare.replace(
-            "\"light\" \"300\"\n",
-            "\"light\" \"300\"\n\"_tb_protected_properties\" \"light\"\n",
-        ),
-    );
-    refused(&hall, "extract", &PLAIN, 1, &["with no `label`"]);
     let region = [
         ("classname", "map_region"),
         ("name", "vault"),
         ("locked", "1"),
     ];
     let region = entity(3, &region, &[plain([-64.0; 3], [256.0; 3])]);
-    hall.write(MAP, &(labelled + &region));
+    hall.write(MAP, &(hall.read(MAP) + &region));
     refused(&hall, "extract", &PLAIN, 1, &["vault"]);
     assert!(!hall.path(NEW).exists());
     let told = done(&hall, "extract", &[&PLAIN[..], &["--force-lock"]].concat());
@@ -814,40 +617,6 @@ fn a_copy_edited_by_a_slope_is_a_current_instance() {
         assert_eq!(hall.alike(MAP), ["outdated"; 3], "{format}");
         done(&hall, "update-prefabs", &["new", MAP]);
         assert_eq!(hall.alike(MAP), ["current"; 3], "{format}");
-        assert_eq!(drawn(&hall, MAP), before, "{format}");
-    }
-}
-
-#[test]
-fn overwrite_from_an_unturned_copy_carries_a_turned_one() {
-    for format in ["standard", "valve"] {
-        let hall = Mod::new();
-        let prefab = saved(&format!("F_door.prefab_{format}"));
-        hall.write(DOOR, &prefab);
-        let map = saved_at(
-            &format!("F_door-linked-rot45-leaf-edited_{format}"),
-            &prefab,
-        );
-        hall.write(MAP, &map);
-        assert!(hall.alike(MAP).iter().all(|state| state == "edited"));
-        let before = drawn(&hall, MAP);
-        let copies = named(&hall, MAP, "prefab:door");
-        assert_eq!(copies.len(), 2);
-        let says = [
-            "off the quarter turns",
-            &copies[0],
-            "saves the same contents",
-        ];
-        refused(
-            &hall,
-            "extract",
-            &[MAP, &copies[1], "--overwrite"],
-            1,
-            &says,
-        );
-        done(&hall, "extract", &[MAP, &copies[0], "--overwrite"]);
-        assert_ne!(hall.read(DOOR), prefab);
-        assert_eq!(hall.alike(MAP), vec!["current"; copies.len()], "{format}");
         assert_eq!(drawn(&hall, MAP), before, "{format}");
     }
 }

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::content::protected_keys;
 use super::name::InstanceName;
+use super::reasons::Unfit;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::view::ObjectId;
@@ -52,22 +53,20 @@ fn refused_within(
         let descriptor = named(object);
         let keys = protected_keys(view.entity(at));
         if keys.iter().any(|key| key == LABEL) {
+            let unfit = Unfit::ProtectsLabel {
+                entity: descriptor.clone(),
+                file: file.to_string(),
+            };
             refused.push(Refused {
                 objects: vec![object],
-                message: format!(
-                    "{descriptor} protects `{LABEL}`, the key that `place` and `update-prefabs` \
-                     find it by; `unprotect {file} {descriptor} {LABEL}`"
-                ),
+                message: unfit.to_string(),
             });
         }
         if label(index, at).is_none() {
             let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
             refused.push(Refused {
                 objects: vec![object],
-                message: format!(
-                    "{descriptor} protects {}",
-                    no_label(&file, &descriptor, &keys)
-                ),
+                message: no_label(&file, descriptor, "protects", &keys),
             });
         }
     }
@@ -79,25 +78,26 @@ fn refused_within(
     for (at, group) in view.groups.iter().enumerate() {
         let object = ObjectId::Group(at);
         if InstanceName::read(&group.name).is_some() && within(object) {
-            let descriptor = named(object);
+            let unfit = Unfit::HoldsInstance {
+                instance: named(object),
+                file: file.to_string(),
+            };
             refused.push(Refused {
                 objects: vec![object],
-                message: format!(
-                    "{descriptor} is a prefab instance, and no prefab holds one; `ungroup {file} \
-                     {descriptor}` leaves what it holds"
-                ),
+                message: unfit.to_string(),
             });
         }
     }
     let holds = |entities: &[usize]| entities.iter().any(|&at| within(ObjectId::Entity(at)));
     let regions = index.meta.regions.iter();
     for region in regions.filter(|region| region.locked && holds(&region.entities)) {
+        let region = region.object;
+        let unfit = Unfit::HoldsLocked {
+            region: named(region),
+        };
         refused.push(Refused {
-            objects: vec![region.object],
-            message: format!(
-                "{} is a locked region, which no verb copies; only the author can unlock it",
-                named(region.object)
-            ),
+            objects: vec![region],
+            message: unfit.to_string(),
         });
     }
     refused
@@ -124,9 +124,8 @@ pub(crate) fn label_wanted(
     let file = shell_word(file);
     let Some(own) = label(index, at) else {
         let descriptor = index.shell_descriptor(ObjectId::Entity(at));
-        let wanted = no_label(&file, &descriptor, keys);
         return Some(LabelWanted {
-            message: format!("{descriptor}: cannot protect {wanted}"),
+            message: no_label(&file, descriptor.into_owned(), "cannot protect", keys),
             unlink: Vec::new(),
         });
     };
@@ -138,12 +137,14 @@ pub(crate) fn label_wanted(
     })
 }
 
-fn no_label(file: &str, descriptor: &str, keys: &[&str]) -> String {
-    format!(
-        "`{}` with no `{LABEL}`, which `place` and `update-prefabs` find it by; `set {file} \
-         {descriptor} {LABEL}=<name>` with a name nothing else in the prefab has",
-        keys.join("`, `")
-    )
+fn no_label(file: &str, entity: String, protects: &str, keys: &[&str]) -> String {
+    let unfit = Unfit::NoLabel {
+        entity,
+        protects: protects.to_string(),
+        keys: keys.join("`, `"),
+        file: file.to_string(),
+    };
+    unfit.to_string()
 }
 
 /// The label of entity `at`; `None` for a blank one.
@@ -162,12 +163,14 @@ fn shared_label(index: &Index<'_>, file: &str, label: &str, held: &[usize]) -> R
         true => String::new(),
         false => format!("`unlink {file} {}` first, then ", groups.join(" ")),
     };
+    let unfit = Unfit::SharedLabel {
+        entities: descriptors.join(" and "),
+        label: label.to_string(),
+        first,
+        file: file.to_string(),
+    };
     Refused {
-        message: format!(
-            "{} share the `{LABEL}` `{label}`, and a protected entity needs one of its own; \
-             {first}`set {file} <one of them> {LABEL}=<name>`",
-            descriptors.join(" and ")
-        ),
+        message: unfit.to_string(),
         objects,
     }
 }

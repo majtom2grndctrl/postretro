@@ -14,6 +14,7 @@ use crate::map::document::{Document, Entity, NodeId};
 use crate::map::edit::report::objects;
 use crate::map::fgd::Definitions;
 use crate::map::index::Index;
+use crate::map::index::descriptor::shell_word;
 use crate::map::query::refs::{
     carries, holds_token, name, script_line, script_matches, scripts_for,
 };
@@ -79,6 +80,7 @@ pub(in crate::map::verbs::edit) fn judge(judged: &Judged<'_>, notes: &mut Notes)
                 continue;
             }
             left.broken.push(names.reference(judged, &held.id, &reach));
+            left.mends.push(names.mend(judged, loss, &held.id));
             match judged.first_target(held) {
                 Some(first) if loss.did == Did::Took => left.reached.push(first),
                 _ => left.reached.extend(&held.was),
@@ -470,6 +472,29 @@ impl Names<'_> {
             id.key
         )
     }
+
+    /// The command that gives the reference `id` the name `loss` left in its
+    /// token's stead, or takes the token out.
+    fn mend(&self, judged: &Judged<'_>, loss: &Loss, id: &Id) -> String {
+        let last = judged.after.view.document;
+        let from = last.entity_position(id.from).map(|at| &last.entities[at]);
+        let value = from.and_then(|from| from.property(&id.key));
+        let renamed = match &loss.did {
+            Did::Lost { renamed_to } => renamed_to.as_deref(),
+            Did::Took => None,
+        };
+        let tokens = value.unwrap_or(&id.token).split_whitespace();
+        let tokens = tokens.filter_map(|token| match token == id.token {
+            true => renamed,
+            false => Some(token),
+        });
+        let value = tokens.collect::<Vec<_>>().join(" ");
+        let (from, key) = (self.of(id.from), &id.key);
+        match value.is_empty() {
+            true => format!("`unset {from} {key}`"),
+            false => format!("`set {from} {}`", shell_word(&format!("{key}={value}"))),
+        }
+    }
 }
 
 /// References one edit leaves broken, each a line of the refusal.
@@ -477,6 +502,8 @@ impl Names<'_> {
 struct Left {
     /// Those it broke.
     broken: Vec<String>,
+    /// For each, the command that has it name what is there after the edit.
+    mends: Vec<String>,
     /// What they reached.
     reached: Vec<NodeId>,
     /// Those a later line made.
@@ -531,6 +558,17 @@ impl Loss {
     }
 
     fn way_out(&self, names: &Names<'_>, left: &Left) -> String {
+        if let (true, Did::Lost { renamed_to }) = (self.rebuilds, &self.did) {
+            let mends = left.mends.join(" and ");
+            return match renamed_to {
+                Some(new) => format!(
+                    "keep the name in the prefab, or {mends} first, which names `{new}` there"
+                ),
+                None => format!(
+                    "keep the name in the prefab, or {mends} first, which drops the reference"
+                ),
+            };
+        }
         match (&self.did, self.with_refs) {
             (
                 Did::Lost {

@@ -11,13 +11,17 @@ use crate::map::index::Index;
 use crate::map::prefab::{self, Library};
 use crate::map::view::ObjectId;
 
-/// Each link of instances that is not current, once.
+/// Each link of instances that is not current, once. One in a prefab's file is
+/// [`unusable`]'s to tell: no verb saves or rebuilds it there.
 pub(super) fn instances(
     index: &Index<'_>,
     file: &Path,
     definitions: &Definitions,
     findings: &mut Findings,
 ) {
+    if prefab::prefab_of_file(file).is_some() {
+        return;
+    }
     let library = Library::of_map(file);
     let shown = file.display().to_string();
     let here = prefab::Here {

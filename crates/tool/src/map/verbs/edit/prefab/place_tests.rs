@@ -1,13 +1,12 @@
 //! `place`: what the instance holds and how it reads back, its link, its
-//! values, and every reason it refuses.
+//! values. `walk_tests` has its refusals.
 //!
 //! See: context/lib/testing_guide.md
 
 use std::collections::BTreeSet;
 
-use super::values_tests::{commands, unholdable};
+use super::values_tests::commands;
 use crate::map::document::Document;
-use crate::map::prefab::Reason;
 use crate::map::prefab::test_mod::Mod;
 use crate::map::prefab::tests::saved;
 use crate::map::test_maps::{entity, map, plain, worldspawn};
@@ -147,24 +146,10 @@ fn place_stands_alone_on_its_link() {
 }
 
 #[test]
-fn place_refuses_where_one_stands() {
+fn place_puts_another_turn_or_prefab_where_one_stands() {
     let hall = hall("valve");
     let place = |more: &[&'static str]| [&[MAP, "lamp", "--at", "8,16,24"][..], more].concat();
     done(&hall, "place", &place(&[]));
-    refused(
-        &hall,
-        "place",
-        &place(&["bulb.light=450"]),
-        1,
-        &[
-            "that pivot and turn already",
-            "`set ",
-            "'group#1/label:<label>'",
-        ],
-    );
-    // The way out it names.
-    done(&hall, "set", &[MAP, "group#1/label:bulb", "light=450"]);
-    assert_eq!(value(&hall, MAP, "light", "light"), ["450"]);
     done(&hall, "place", &place(&["--rotate", "90"]));
     done(&hall, "place", &[MAP, "door", "--at", "8,16,24"]);
     assert_eq!(hall.alike(MAP), ["current"; 3]);
@@ -258,33 +243,6 @@ fn a_word_no_parameter_has_names_what_would_be_one() {
         done(&hall, "protect", &words);
         done(&hall, "place", &[MAP, "lamp", given, "--at", "0,0,0"]);
         done(&hall, "remove", &[MAP, "group:prefab*", "--all"]);
-    }
-}
-
-#[test]
-fn a_prefab_whose_file_is_gone_comes_back_from_git_first() {
-    let hall = hall("valve");
-    done(&hall, "place", &[MAP, "lamp", "--at", "0,0,0"]);
-    hall.write("maps/yard.map", &map(&[worldspawn(&[])]));
-    std::fs::remove_file(hall.path(LAMP)).expect("removes");
-    for file in [MAP, "maps/yard.map"] {
-        let place = [file, "lamp", "--at", "0,512,0"];
-        refused(
-            &hall,
-            "place",
-            &place,
-            1,
-            &["maps/hall.map", "back from git"],
-        );
-        let told = hall.run("place", &place).stderr;
-        assert!(!told.contains("--name lamp"), "{told}");
-        // The way it names failing that.
-        let commands = commands(&told);
-        let check = commands.iter().find(|words| words[0] == "check");
-        let check = check.unwrap_or_else(|| panic!("{told}"));
-        assert!(check[1].ends_with(MAP), "{told}");
-        let found = hall.run("check", &[&check[1]]);
-        assert!(found.stdout.contains("--name <new name>"), "{found:?}");
     }
 }
 
@@ -516,105 +474,5 @@ fn a_recipe_places_and_protects_as_single_runs_do() {
         &[MAP, "maps/hall.recipe"],
         1,
         &["that pivot and turn already"],
-    );
-}
-
-/// Every reason of `place`, each reached by a run, whose message then holds
-/// the reason's own words.
-#[test]
-fn place_refuses_an_unusable_prefab() {
-    // A field no message holds, to find each message's own words by.
-    const FIELD: &str = "\u{1}";
-    let changed = |file: &str, change: &dyn Fn(&str) -> String| {
-        let hall = hall("valve");
-        hall.write(file, &change(&hall.read(file)));
-        hall
-    };
-    let onto = |text: &str, added: &str| format!("{text}{added}");
-    // The run of `values_tests` that gives a value its instance cannot hold.
-    fn cut<'g>(case: &str, given: &'g mut Vec<&'static str>) -> (Vec<Mod>, &'g [&'static str]) {
-        let (hall, words) = unholdable(case);
-        *given = words;
-        (vec![hall], given)
-    }
-    for reason in Reason::each(FIELD) {
-        let place = [MAP, "lamp", "--at", "0,0,0"];
-        let mut given = Vec::new();
-        let (hall, words): (Vec<Mod>, &[&str]) = match reason {
-            Reason::InPrefabFile { .. } => (vec![hall("valve")], &[DOOR, "lamp", "--at", "0,0,0"]),
-            Reason::NoPrefab { .. } => (vec![hall("valve")], &[MAP, "lapm", "--at", "0,0,0"]),
-            Reason::UnreadPrefab { .. } => (vec![changed(LAMP, &|_| "{".to_string())], &place),
-            Reason::OtherFormat { .. } => {
-                let standard = |text: &str| text.replace("Valve", "Standard");
-                (vec![changed(MAP, &standard)], &place)
-            }
-            Reason::HeldBack { .. } => {
-                let bare = |text: &str| text.replace("\"label\" \"bulb\"\n", "");
-                let twice = |text: &str| {
-                    let light = [
-                        ("classname", "light"),
-                        ("origin", "0 0 0"),
-                        ("label", "bulb"),
-                    ];
-                    onto(text, &entity(2, &light, &[]))
-                };
-                let label =
-                    |text: &str| text.replace("properties\" \"light", "properties\" \"label");
-                let nested = |text: &str| {
-                    let group = [
-                        ("classname", "func_group"),
-                        ("_tb_type", "_tb_group"),
-                        ("_tb_name", "prefab:door"),
-                        ("_tb_id", "1"),
-                    ];
-                    onto(text, &entity(2, &group, &[]))
-                };
-                let locked = |text: &str| {
-                    let region = [("classname", "map_region"), ("locked", "1")];
-                    onto(text, &entity(2, &region, &[plain([0.0; 3], [64.0; 3])]))
-                };
-                let halls = [
-                    &bare as &dyn Fn(&str) -> String,
-                    &twice,
-                    &label,
-                    &nested,
-                    &locked,
-                ];
-                (halls.map(|change| changed(LAMP, change)).into(), &place)
-            }
-            Reason::Stands { .. } => {
-                let hall = hall("valve");
-                done(&hall, "place", &place);
-                (vec![hall], &place)
-            }
-            // `rename_texture_prefab_tests` reaches this one, `extract_tests` the others.
-            Reason::KeepsOldName { .. }
-            | Reason::FromPrefabFile { .. }
-            | Reason::InsideInstance { .. }
-            | Reason::BadName { .. }
-            | Reason::NameTaken { .. }
-            | Reason::NameHeld { .. }
-            | Reason::OffAxes { .. }
-            | Reason::NamesDiffer { .. }
-            | Reason::ReachesOut { .. }
-            | Reason::NoInstance { .. }
-            | Reason::ChangedSince { .. } => continue,
-            Reason::CutsReference { .. } => cut("a scoped switch", &mut given),
-            Reason::CutsPool { .. } => cut("a pool's spawner", &mut given),
-            Reason::TurnsReference { .. } => cut("a waypoint's name another there has", &mut given),
-        };
-        for hall in hall {
-            let message = reason.to_string();
-            let says: Vec<&str> = message.split(FIELD).collect();
-            refused(&hall, "place", words, 1, &says);
-        }
-    }
-    let hall = hall("valve");
-    refused(
-        &hall,
-        "place",
-        &[MAP, "lapm", "--at", "0,0,0"],
-        1,
-        &["did you mean `lamp`"],
     );
 }

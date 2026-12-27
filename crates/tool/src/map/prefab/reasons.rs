@@ -14,14 +14,16 @@ reasons! {
     InPrefabFile { prefab, map } =>
         "{map} is the file of prefab `{prefab}`, and no prefab holds an instance of another. To \
          put one's contents in another, `place` both in a map, `ungroup` the first, `put` what it \
-         held `--into` the second, and `extract --overwrite` that",
-    /// No file for the prefab named. `close` names those like it, or is
-    /// blank; `way` is how there comes to be one.
+         held `--into` the second, and `extract --overwrite` that; the save leaves out the value \
+         of each key it protects, so `set` those in {map} after it",
+    /// No file for the prefab named. `close` ends the sentence, with those
+    /// like it where there are some; `way` is how there comes to be one.
     NoPrefab { prefab, path, close, way } =>
-        "there is no prefab `{prefab}`: no file {path}{close}. {way}",
+        "there is no prefab `{prefab}`: no file {path}{close} {way}",
     /// A prefab file that does not read.
     UnreadPrefab { path, why } =>
-        "{path} does not read as a map: {why}. Mend that file, or get it back from git",
+        "{path} does not read as a map: {why}. Get that file back from git; failing that, only \
+         the author can mend it",
     /// A prefab whose faces the map could not hold.
     OtherFormat { path, theirs, map, ours } =>
         "{path} is in format {theirs} and {map} in {ours}, and a prefab and its map share one; \
@@ -86,7 +88,7 @@ reasons! {
     /// entity in it by label.
     Stands { instance, prefab, map, holder } =>
         "{instance} is an instance of `{prefab}` with that pivot and turn already; `set {map} \
-         {holder} <key>=<value>` changes a value it protects, and `remove` takes \
+         {holder} <key>=<value>` changes a value it protects, and `remove {map} {instance}` takes \
          it away",
     /// Protected values that take references inside their instance from what
     /// they reach. `cuts` says which and from what, `keep` gives values that
@@ -104,4 +106,32 @@ reasons! {
     TurnsReference { instance, values, cuts, keep } =>
         "{instance} cannot hold {values}: {cuts}, and a protected value never changes what a \
          reference inside its instance reaches; {keep}",
+}
+
+reasons! {
+    /// What no prefab may hold: `place` and `extract` refuse it, and `check`
+    /// finds it in a prefab file.
+    Unfit:
+
+    /// An entity that protects the key the verbs find it by.
+    ProtectsLabel { entity, file } =>
+        "{entity} protects `label`, the key that `place` and `update-prefabs` find it by; \
+         `unprotect {file} {entity} label`",
+    /// A protected entity with no label. `protects` says whether it does or
+    /// was asked to.
+    NoLabel { entity, protects, keys, file } =>
+        "{entity} {protects} `{keys}` with no `label`, which `place` and `update-prefabs` find it \
+         by; `set {file} {entity} label=<name>` with a name nothing else in the prefab has",
+    /// A label a protected entity shares. `first` parts those that would
+    /// take a new one together, or is blank.
+    SharedLabel { entities, label, first, file } =>
+        "{entities} share the `label` `{label}`, and a protected entity needs one of its own; \
+         {first}`set {file} <one of them> label=<name>`",
+    /// An instance of another prefab.
+    HoldsInstance { instance, file } =>
+        "{instance} is a prefab instance, and no prefab holds one; `ungroup {file} {instance}` \
+         leaves what it holds",
+    /// A locked region.
+    HoldsLocked { region } =>
+        "{region} is a locked region, which no verb copies; only the author can unlock it",
 }

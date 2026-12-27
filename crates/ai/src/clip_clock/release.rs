@@ -5,7 +5,7 @@
 use postretro_entities::components::brain::{BrainComponent, ClipClock};
 use postretro_foundation::ActionVerb;
 
-use super::{CLIP_TIME_SLACK, Moment};
+use super::{CLIP_TIME_SLACK, Moment, timed_owner};
 use crate::attack_turns::attack_index;
 
 /// How many strikes the active leaf's attack may have landed and still fire
@@ -40,8 +40,8 @@ pub(crate) fn whiffed_release(brain: &BrainComponent) -> Option<(usize, u16)> {
 }
 
 /// The leaf is a repeating stance release that has struck: one turn covers
-/// its passes, so once it loses that turn (a target switch, a tick with no
-/// target) it requests no other, and the passes left whiff on the hard gate.
+/// its passes, so once it loses that turn (a reload that changes its draws)
+/// it requests no other, and the passes left whiff on the hard gate.
 pub(crate) fn repeating_release_struck(brain: &BrainComponent) -> bool {
     release_gate(brain).is_some_and(|depth| {
         release_passes(brain, depth) > 1
@@ -104,6 +104,25 @@ pub(super) fn release_gate(brain: &BrainComponent) -> Option<usize> {
         .iter()
         .any(|row| row.after_moment)
         .then_some(depth)
+}
+
+/// The path's leaf is a stance release.
+pub(crate) fn is_release(brain: &BrainComponent) -> bool {
+    release_gate(brain).is_some()
+}
+
+/// The path's attack has a clip moment ahead this entry: one entered on this
+/// run, or whose drawn clip times a moment not yet spent.
+pub(crate) fn awaits_moment(brain: &BrainComponent) -> bool {
+    let clock = &brain.clip_clock;
+    timed_owner(brain).is_some()
+        && (brain.entry_pending || (clock.moment_open && (clock.moment_timed || clock.redraw)))
+}
+
+/// The path's attack reached or lost every clip moment of this entry.
+pub(crate) fn moment_spent(brain: &BrainComponent) -> bool {
+    let clock = &brain.clip_clock;
+    timed_owner(brain).is_some() && !brain.entry_pending && clock.moment_timed && !clock.moment_open
 }
 
 /// Resolve a release with no moment once its clip has played its passes

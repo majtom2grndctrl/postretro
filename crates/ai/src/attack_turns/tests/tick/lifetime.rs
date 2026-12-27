@@ -504,10 +504,11 @@ fn marked_chain_holds_one_turn_without_regrant_gap() {
     );
 }
 
-// B35 / P6: a target switch mid-burst cancels the burst and releases the
-// turn; no shot of that burst lands on the new target.
+// B35 / P6 / P41: a target gone mid-burst cancels the burst and frees its turn
+// the tick after. The other player is not taken while the burst runs, though it
+// stands in reach; no shot of that burst lands on it.
 #[test]
-fn target_switch_mid_burst_cancels_execution_and_releases() {
+fn a_target_gone_mid_burst_cancels_execution_and_releases_before_another_is_taken() {
     let descriptors = [burst_weapon("enemy.burst", 3, 64.0, 160.0)];
     let burst = graph(
         "strike",
@@ -537,12 +538,19 @@ fn target_switch_mid_burst_cancels_execution_and_releases() {
         if tick_index == 2 {
             assert_eq!(
                 enemy_acquired_target(&reg, shooter),
+                None,
+                "the burst's target is not replaced"
+            );
+        }
+        if tick_index == 3 {
+            assert_eq!(
+                enemy_acquired_target(&reg, shooter),
                 Some(second),
-                "fixture: the switch lands on one tick"
+                "the first decide after the burst ranks again"
             );
             assert!(
                 held(&reg, shooter).is_empty(),
-                "the turn on the old target frees"
+                "the turn on the lost target frees"
             );
         }
     }

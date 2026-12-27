@@ -21,10 +21,13 @@ mod span;
 mod warnings;
 mod wield;
 pub(crate) use flinch::{flinch_due, flinch_ends_in_redraw, note_foreign_switch, settle_entry};
+pub(crate) use release::{
+    awaits_moment, is_release, moment_spent, repeating_release_struck, rewind_release,
+    strike_limit, whiffed_release,
+};
 use release::{
     release_gate, release_passes, resolve_on_passes, resolve_release, whiff_unreached_passes,
 };
-pub(crate) use release::{repeating_release_struck, rewind_release, strike_limit, whiffed_release};
 pub(crate) use span::moment_span_ms;
 pub(crate) use warnings::{clips_bound, warn_unclipped_moments};
 pub(crate) use wield::{WieldEvent, wield_event};

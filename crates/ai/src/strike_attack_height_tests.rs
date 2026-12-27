@@ -196,3 +196,150 @@ fn a_release_held_at_a_pane_at_its_moment_starts_the_cooldown_of_a_whiff() {
     }
     panic!("fixture: the release plays out, released {released}");
 }
+
+// ---------------------------------------------------------------------------
+// Walking to it
+// ---------------------------------------------------------------------------
+
+/// A floor to x = 10 and a 30 degree ramp up from there, or floor throughout.
+struct Rise {
+    slope_deg: f32,
+}
+
+impl Rise {
+    const FOOT: f32 = 10.0;
+    const LENGTH: u32 = 32;
+    const WIDTH: u32 = 16;
+    /// Down the middle of a row of nav tiles: the planner stops a route short
+    /// of a slot beside a portal's end, off its ring.
+    const LANE: f32 = 7.0;
+
+    fn height(&self, x: f32) -> f32 {
+        (x - Self::FOOT).max(0.0) * self.slope_deg.to_radians().tan()
+    }
+
+    /// Where a standing body's centre rests at `x`.
+    fn rest(&self, x: f32) -> Vec3 {
+        Vec3::new(x, self.height(x) + chaser_rest_y(), Self::LANE)
+    }
+
+    fn nav(&self) -> NavGraph {
+        let mut section = crate::nav::arena_fixture::tile_grid_section(
+            Self::LENGTH / 2,
+            Self::WIDTH / 2,
+            |_, _| true,
+        );
+        for region in &mut section.regions {
+            region.floor_y_min = self.height(region.x0 as f32 + 0.5);
+            region.floor_y_max = self.height(region.x1 as f32 - 0.5);
+            if region.x0 as f32 >= Self::FOOT {
+                region.slope_deg = self.slope_deg;
+            }
+        }
+        for portal in &mut section.portals {
+            portal.left[1] = self.height(portal.left[0]);
+            portal.right[1] = self.height(portal.right[0]);
+        }
+        NavGraph::from_section(&section)
+    }
+
+    fn collision(&self) -> CollisionWorld {
+        let points = [-1.0, Self::FOOT, Self::LENGTH as f32 + 1.0]
+            .into_iter()
+            .flat_map(|x| [-1.0, Self::WIDTH as f32 + 1.0].map(|z| Vec3::new(x, self.height(x), z)))
+            .collect();
+        CollisionWorld::from_triangles_for_test(
+            points,
+            vec![[0, 2, 3], [0, 3, 1], [2, 4, 5], [2, 5, 3]],
+        )
+    }
+}
+
+#[test]
+fn a_chaser_settles_at_its_standoff_and_strikes_from_there_up_a_ramp_and_over_a_crouch() {
+    let tall = Hitbox {
+        half_extents: Vec3::new(0.2, 0.9, 0.2),
+        offset: Vec3::ZERO,
+    };
+    let crouched = Hitbox {
+        half_extents: Vec3::new(0.2, 0.45, 0.2),
+        offset: Vec3::Y * -0.45,
+    };
+    for (label, slope_deg, hitbox) in [
+        ("up a ramp", 30.0, tall),
+        ("crouched", 0.0, crouched),
+        ("crouched up a ramp", 30.0, crouched),
+    ] {
+        let rise = Rise { slope_deg };
+        let (nav, world) = (rise.nav(), rise.collision());
+        // An untimed attack fires once an entry, so it swings from two.
+        let chase = || authored_state("walk", MotionVerb::ChaseTarget, Some(untimed(JAB)));
+        let swap = |to| vec![edge(to, after_ms(450.0))];
+        let graph = clip_graph(
+            "chase",
+            vec![("chase", chase()), ("again", chase())],
+            vec![("chase", swap("again")), ("again", swap("chase"))],
+            vec![(JAB, swinging(400.0, claw(json!({}))))],
+        );
+        let mut scene = Scene::new(vec![]);
+        let enemy = scene.spawn(0, &graph, "chase");
+        let pawn = scene.pawn;
+        stand(&mut scene, enemy);
+        set_enemy_hitbox(&mut scene.reg, pawn, hitbox);
+        place(&mut scene, enemy, rise.rest(6.0));
+        place(&mut scene, pawn, rise.rest(16.0));
+        let at = |scene: &Scene| {
+            scene
+                .reg
+                .get_component::<Transform>(enemy)
+                .unwrap()
+                .position
+        };
+        let (mut settled, mut landed) = (at(&scene), Vec::new());
+        for tick in 0..600 {
+            if tick == 480 {
+                settled = at(&scene);
+                heal(&mut scene, pawn);
+            }
+            let before = health(&scene, pawn);
+            run_ai_tick_with_navigation_and_impact(
+                &mut scene.reg,
+                &mut scene.runtime,
+                DT,
+                AiTickInputs {
+                    mover_nav: crate::nav::MoverNav::none(),
+                    nav_graph: Some(&nav),
+                    collision_world: Some(&world),
+                    descriptors: &[],
+                    descriptor_generation: 0,
+                    factions: &FactionRegistry::default(),
+                    faction_sentiment: &RefCell::new(FactionSentimentState::default()),
+                    clips: Some(&scene.clips),
+                    schedule: Default::default(),
+                    cpu: None,
+                },
+                |_| {},
+            );
+            if tick >= 480 {
+                let moved = at(&scene).distance(settled);
+                assert!(moved < 0.05, "{label}: tick {tick} moved {moved} m");
+                if health(&scene, pawn) < before {
+                    landed.push(tick);
+                }
+            }
+            agent_steering::tick(
+                &mut scene.reg,
+                &world,
+                Some(&nav),
+                postretro_collision::EnvironmentView::level_only(STEER_GRAVITY),
+                DT,
+            );
+        }
+        let apart = distance_xz(at(&scene), rise.rest(16.0));
+        assert!(
+            (1.7..=2.2).contains(&apart),
+            "{label}: at its 2 m standoff, {apart} m"
+        );
+        assert!(landed.len() >= 4, "{label}: from there: {landed:?}");
+    }
+}

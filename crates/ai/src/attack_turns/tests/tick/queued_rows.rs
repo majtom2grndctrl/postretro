@@ -460,12 +460,11 @@ fn a_rerank_inside_the_margin_between_grant_and_hold_keeps_the_target_and_the_gr
     assert_ne!(enemy_acquired_target(&reg, enemy), Some(second));
 }
 
-// W3 / P39(a): a player nearer by more than the margin takes the target on
-// N+1. The hold is still entered on the turn read held, the old turn ends
-// with its refresh on the old target, and the hold's mark re-requests
-// against the new one.
+// W3 / P39(a) / P40: the grant begins the attack, so a player nearer by more
+// than the margin on N+1 does not take the target either: the hold is entered on
+// the turn it was granted, and nothing refreshes.
 #[test]
-fn a_switch_past_the_margin_between_grant_and_hold_moves_the_turn_to_the_new_target() {
+fn a_player_nearer_past_the_margin_between_grant_and_hold_takes_neither_target_nor_turn() {
     let graph = queue_graph(
         vec![queued(SLAM, always())],
         vec![(SLAM, strike(2.0, 1.0, vec![token("melee")]))],
@@ -480,24 +479,17 @@ fn a_switch_past_the_margin_between_grant_and_hold_moves_the_turn_to_the_new_tar
     tick(&mut reg, &mut runtime);
     assert_eq!(held_on(&reg, enemy, SLAM), vec![first], "granted on N");
 
-    let second = spawn_player(&mut reg, Vec3::new(0.0, 0.0, 0.3));
+    spawn_player(&mut reg, Vec3::new(0.0, 0.0, 0.3));
+    const { assert!(1.5 - 0.3 > TARGET_SWITCH_HYSTERESIS_DISTANCE) };
     tick(&mut reg, &mut runtime);
-    assert_eq!(enemy_acquired_target(&reg, enemy), Some(second));
-    assert_eq!(
-        state(&reg, enemy),
-        hold(SLAM),
-        "entered on the turn read held"
-    );
-    assert_eq!(
-        melee_refreshing(&runtime, first),
-        1,
-        "refresh on the old target"
-    );
+    assert_eq!(enemy_acquired_target(&reg, enemy), Some(first));
+    assert_eq!(state(&reg, enemy), hold(SLAM));
     assert_eq!(
         held_on(&reg, enemy, SLAM),
-        vec![second],
-        "the mark's re-request is granted on the new target"
+        vec![first],
+        "the turn stays on whom it was granted"
     );
+    assert_eq!(melee_refreshing(&runtime, first), 0);
 }
 
 // W4 / P28: starvation. Limit 3 on `melee`; two sweepers keep two `melee`

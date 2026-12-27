@@ -266,3 +266,48 @@ fn a_carried_melee_weapon_swings_only_while_wielded() {
         .collect();
     assert_eq!(sources, [BLADE], "the weapon's own name");
 }
+
+// Switching a carried melee weapon away ends the swing it has open: whom it
+// struck stays struck, and a body that steps in afterwards is not.
+#[test]
+fn a_melee_weapon_switched_away_mid_window_strikes_no_one_more() {
+    let attack = AttackParams {
+        strike: None,
+        weapon: Some(BLADE.to_string()),
+        damage: None,
+        max_range: None,
+        cooldown_ms: None,
+        ..contact_attack(0.0)
+    };
+    for switches in [false, true] {
+        let (mut scene, enemy) = armed(attack.clone());
+        let mut long = swinging(3.0);
+        long.cooldown_ms = Some(9000.0);
+        long.strike.as_mut().unwrap().window =
+            serde_json::from_value(json!({ "startMs": 0, "endMs": 400 })).unwrap();
+        let blade = scene.descriptors[0].weapon.as_mut().unwrap();
+        blade.primary = long.built_in_weapon().unwrap().primary;
+        let late = spawn_player(&mut scene.reg, FAR);
+        stand(&mut scene, late);
+        let mut requests = vec![wield(enemy, BLADE)];
+        let started =
+            (0..60).any(|_| attacks_in(&full_tick(&mut scene, std::mem::take(&mut requests))) > 0);
+        assert!(started, "fixture: it swings the blade");
+        let struck = health(&scene, scene.pawn);
+        assert!(struck < 100.0, "fixture: at its target");
+
+        for tick in 0..20 {
+            let requests = if switches && tick == 2 {
+                vec![wield(enemy, FIRST)]
+            } else {
+                vec![]
+            };
+            if tick == 6 {
+                set_enemy_position(&mut scene.reg, late, IN_ARC);
+            }
+            full_tick(&mut scene, requests);
+        }
+        assert_eq!(health(&scene, scene.pawn), struck, "once");
+        assert_eq!(health(&scene, late) < 100.0, !switches, "{switches}");
+    }
+}

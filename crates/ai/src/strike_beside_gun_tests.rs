@@ -206,3 +206,61 @@ fn a_strike_and_a_burst_each_run_out_whichever_starts_first() {
         );
     }
 }
+
+// P42: the first of two overlapping attacks to end frees nothing. A nearer
+// player, there from the second's start on, is taken on the first decide after
+// the last of them.
+#[test]
+fn the_target_is_kept_until_the_last_of_two_overlapping_attacks_ends() {
+    // The strike's window closes mid-burst, or outlasts the burst.
+    for (label, window_ms, last_live) in [
+        ("the claw ends first", 50, *burst_ticks().last().unwrap()),
+        ("the burst ends first", 600, 40),
+    ] {
+        let bash = AttackParams {
+            draws: Some(Vec::new()),
+            ..bash(window_ms)
+        };
+        let graph = clip_graph(
+            "shoot",
+            vec![
+                ("shoot", firing("shoot")),
+                ("claw", act("aim", Some(untimed(BASH)))),
+                // Engaged, so that it holds a target between attacks.
+                ("rest", authored_state("aim", MotionVerb::ChaseTarget, None)),
+            ],
+            vec![
+                ("shoot", vec![edge("claw", after_ms(60.0))]),
+                ("claw", vec![edge("rest", after_ms(0.0))]),
+            ],
+            vec![(VOLLEY, rifle_attack()), (BASH, bash)],
+        );
+        let mut scene = scene_at(burst_rifle(), IN_REACH);
+        let nearer = bystander(&mut scene, FAR_AWAY);
+        let enemy = spawn_gunner(&mut scene, 0, &graph, "shoot");
+        let open = CollisionWorld::new();
+        let (mut fired, mut kept) = (Vec::new(), Vec::new());
+        for tick in 0..60 {
+            let result = tick_in(&mut scene, &open);
+            if strikes_in(&result) > 0 {
+                fired.push(tick);
+            }
+            if tick == 0 {
+                set_enemy_position(&mut scene.reg, nearer, Vec3::new(-0.3, 1.0, -0.3));
+            }
+            let target = enemy_acquired_target(&scene.reg, enemy);
+            assert!(target.is_some(), "{label}: tick {tick}");
+            if target == Some(scene.pawn) {
+                kept.push(tick);
+            }
+        }
+        assert_eq!(fired.len(), 4, "{label}: three shots and a claw: {fired:?}");
+        let swung = fired.iter().find(|tick| !burst_ticks().contains(tick));
+        let last = if window_ms == 600 {
+            swung.unwrap() + 36
+        } else {
+            last_live
+        };
+        assert_eq!(kept, (0..=last).collect::<Vec<_>>(), "{label}: {fired:?}");
+    }
+}

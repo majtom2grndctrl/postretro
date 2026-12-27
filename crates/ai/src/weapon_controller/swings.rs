@@ -308,6 +308,17 @@ impl AiWeaponControllers {
         })
     }
 
+    /// Whether anything `actor` started still runs: a burst, or a swing with a
+    /// window tick to come.
+    pub(crate) fn attack_live(&self, actor: EntityId) -> bool {
+        self.executing_attack(actor).is_some()
+            || self.actors.get(&actor).is_some_and(|weapons| {
+                let carried = weapons.weapons.values().filter(|weapon| weapon.is_melee());
+                let mut swinging = weapons.strikes.values().chain(carried);
+                swinging.any(AiWeapon::swing_open)
+            })
+    }
+
     /// Close every window of `actor` and end its swings; bodies already struck
     /// stay struck.
     pub(crate) fn cut_swings(&mut self, actor: EntityId) {

@@ -302,12 +302,11 @@ fn a_timed_release_out_of_reach_at_its_moment_whiffs_and_still_resolves() {
     assert_eq!(first_in(&log, RECOVER), Some(LEAVES));
 }
 
-// One turn covers a repeating release. A target switch after the first hit
-// ends that turn, and the release requests no other: the passes left whiff
-// against the new target, in reach though it is, and no second turn is
-// granted while the release lasts.
+// One turn covers a repeating release. A target gone after the first hit is not
+// replaced while the release lasts: the contact passes left whiff, another
+// player in reach though there is, and no second turn is granted.
 #[test]
-fn a_target_switch_after_the_first_hit_whiffs_the_passes_left_under_no_new_turn() {
+fn a_target_gone_after_the_first_hit_whiffs_the_passes_left_under_no_new_turn() {
     let (mut scene, enemy) = combo_scene(0);
     let original = scene.pawn;
     let other = spawn_player(&mut scene.reg, player_spot() + Vec3::new(0.0, 0.0, 0.3));
@@ -330,6 +329,11 @@ fn a_target_switch_after_the_first_hit_whiffs_the_passes_left_under_no_new_turn(
             other_hits.push(tick);
         }
         if scene.state(enemy) == RELEASE {
+            assert_ne!(
+                enemy_acquired_target(&scene.reg, enemy),
+                Some(other),
+                "tick {tick}: the release keeps to whom it began on"
+            );
             grants.extend(
                 scene
                     .brain(enemy)
@@ -339,11 +343,6 @@ fn a_target_switch_after_the_first_hit_whiffs_the_passes_left_under_no_new_turn(
             );
         }
     }
-    assert_eq!(
-        enemy_acquired_target(&scene.reg, enemy),
-        Some(other),
-        "fixture: the enemy switched to the second target"
-    );
     assert!(
         other_hits.is_empty(),
         "the passes left whiff: {other_hits:?}"
@@ -351,7 +350,7 @@ fn a_target_switch_after_the_first_hit_whiffs_the_passes_left_under_no_new_turn(
     assert_eq!(
         grants.len(),
         1,
-        "one grant across the release, none after the switch: {grants:?}"
+        "one grant across the release, none after the loss: {grants:?}"
     );
 }
 

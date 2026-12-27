@@ -175,9 +175,9 @@ fn is_engaged_motion(motion: MotionVerb) -> bool {
 /// A stance's pose and any activity marked for an attack retain too, wherever
 /// they sit: a strike beside a chase, outside any engaging ancestor, keeps its
 /// target and committed aim through a co-op re-rank inside the switch margin
-/// and a tick out of sight, so its turn holds and it releases. Retention is
-/// hysteresis, not a lock: a player nearer by more than the margin still
-/// takes the target.
+/// and a tick out of sight. Retention is hysteresis, not a lock: a player
+/// nearer by more than the margin still takes the target. What locks it, from
+/// an attack's tell to its end, is `kept_target`.
 pub(super) fn engages_active(brain: &BrainComponent) -> bool {
     (0..brain.active_depth()).any(|depth| {
         brain.activity_at_depth(depth).is_some_and(|(_, activity)| {

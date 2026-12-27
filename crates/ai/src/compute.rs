@@ -6,7 +6,7 @@ use super::brain_scope::SelectorChoices;
 use glam::Vec3;
 use postretro_entities::{EntityId, EntityRegistry, EntityStateComponent, LiveFactionSentiment};
 
-use super::{FACTION_STATE_FIELD, heading, perception};
+use super::{FACTION_STATE_FIELD, heading};
 use crate::ai_host::{AiStageFrame, ai_stage};
 use crate::sim::cpu_stages::SimStage;
 
@@ -18,12 +18,11 @@ pub(super) fn entity_faction(registry: &EntityRegistry, entity: EntityId) -> f32
 
 use super::engine_floor::SteeringIntent;
 use super::graph_eval::{action_for_path, engages_path, keeps_target};
-use super::targeting::{is_hostile, target_distance};
 use super::{EnemyOutcome, EnteredActivity};
-use super::{attack_turns, clip_clock, engaged_motion, launch, leap};
+use super::{attack_turns, clip_clock, engaged_motion, kept_target, launch, leap};
 use crate::attack_cut::AttackCut;
 use crate::nav::NavScratch;
-use crate::weapon_controller::WeaponAim;
+use crate::weapon_controller::{AiWeaponControllers, WeaponAim};
 use postretro_foundation::{ActionVerb, MotionVerb};
 
 mod attack;
@@ -48,6 +47,7 @@ pub(super) fn evaluate(
     collision_world: Option<&crate::collision::moving::CombinedCollisionWorld<'_>>,
     factions: &LiveFactionSentiment<'_>,
     turns: &attack_turns::AttackTurnRuntime,
+    weapons: &AiWeaponControllers,
     clips: Option<&crate::scripting_systems::hit_zones::HitZoneStore>,
     cpu: Option<&AiStageFrame>,
     nav_scratch: &mut NavScratch,
@@ -143,6 +143,10 @@ pub(super) fn evaluate(
         // Awareness meters age with the run the same way: a meter a hit set
         // since the last run drains from the hit's tick.
         brain.awareness.age(dt_ms, one_tick_dt_ms);
+        // Whether this NPC is mid-attack, before anything drops or ranks its
+        // target. A reseat ends its attack, whose swings and burst end below.
+        let attack_live = !graph_reseated && weapons.attack_live(snap.id);
+        kept_target::begin_run(&mut brain, attack_live);
         // The respawn drop: whatever this NPC keeps about a pawn that
         // respawned since (its target and slot, turns, wait clock, ledger
         // entry, meter) goes before anything reads it. A stored difference of
@@ -159,26 +163,22 @@ pub(super) fn evaluate(
         let distance_from_anchor = crate::nav::distance_xz(snap.position, brain.home_anchor);
         let prior_acquired_target = brain.acquired_target;
         let targeting_stage = ai_stage(cpu, SimStage::AiTargeting);
-        let (target_selection, evaluate_acquisition) = target::select(
-            registry,
-            &mut brain,
-            programs,
-            target::Query {
-                id: snap.id,
-                position: snap.position,
-                enemy_faction,
-                factions,
-                pawns,
-                nav_graph,
-                collision_world,
-                decide,
-                notice_on_sight,
-                one_tick_dt_ms,
-            },
-        );
+        let target_query = target::Query {
+            id: snap.id,
+            position: snap.position,
+            enemy_faction,
+            factions,
+            pawns,
+            nav_graph,
+            collision_world,
+            decide,
+            notice_on_sight,
+            one_tick_dt_ms,
+        };
+        let (target_selection, evaluate_acquisition) =
+            target::select(registry, &mut brain, programs, target_query);
         drop(targeting_stage);
         let graph_stage = ai_stage(cpu, SimStage::AiGraph);
-        let target = target_selection.map(|selection| selection.target);
 
         // (1) Every named cooldown ticks down before the aggro gate and before
         // any guard reads its selected attack's value. Entries do not freeze
@@ -226,107 +226,100 @@ pub(super) fn evaluate(
         }
 
         drop(graph_stage);
-        let perception_stage = target_selection
-            .is_some()
-            .then(|| ai_stage(cpu, SimStage::AiPerception))
-            .flatten();
-        // The FINALLY selected pawn's identity and distance, or `None` with no
-        // target. This one binding feeds the guard facts and attack range gate,
-        // so neither can disagree about which target they describe.
-        let target_perception = target_selection.and_then(|selection| {
-            perception::perceive_target(
-                registry,
-                los_grace,
-                perception::TargetPerceptionQuery {
-                    enemy: snap.id,
-                    enemy_position: snap.position,
-                    target: selection.target,
-                    nav_graph,
-                    collision_world,
-                    fresh: selection.fresh_perception,
-                    span,
-                },
-            )
-        });
-        drop(perception_stage);
-        let _graph_stage = ai_stage(cpu, SimStage::AiGraph);
-        if target.is_none() {
-            los_grace.remove(snap.id);
-        }
-        // The graph fact and the engine-floor fire gate consume this one
-        // already-debounced perception result. Keep the fire gate independent
-        // of authoring below; it still calls `perception::fire_gate` directly.
-        let target_visible = target_perception.is_some_and(|perception| perception.visible);
-        let enemy_eye_offset = target_perception
-            .map(|perception| perception.enemy_eye - snap.position)
-            .unwrap_or(Vec3::ZERO);
-        let target_aim = target_perception.map(|perception| perception.target_aim);
-
-        let selected_target = target.map(|target| {
-            (
-                target.entity,
-                target_distance(target, snap.position),
-                target.position,
-            )
-        });
-        let distance_to_last_known = sight::remember(
-            &mut brain,
-            snap.position,
-            selected_target,
-            target_visible,
-            dt_ms,
-        );
-        let target_hostile = selected_target.is_some_and(|(target, _, _)| {
-            is_hostile(factions, enemy_faction, entity_faction(registry, target))
-        });
-        let target_reachable = sight::reachable(
+        // The FINALLY selected pawn, one reading of it for the guard facts, the
+        // graph's sight fact and the engine-floor fire gate below, so none can
+        // disagree about which target they describe.
+        let looker = sight::Looker {
+            id: snap.id,
+            position: snap.position,
+            faction: enemy_faction,
+            factions,
+            nav_graph,
+            gate,
+            collision_world,
+            span,
+            evaluate_acquisition,
+            cpu,
+        };
+        let mut sighting = sight::look(
             registry,
             &mut brain,
+            los_grace,
             nav_scratch,
-            sight::RouteQuery {
-                id: snap.id,
-                position: snap.position,
-                target,
-                nav_graph,
-                gate,
-                evaluate_acquisition,
-            },
+            &looker,
+            target_selection,
+            dt_ms,
         );
-        let selected_distance = selected_target.map(|(_, distance, _)| distance);
+        let _graph_stage = ai_stage(cpu, SimStage::AiGraph);
         // Read before transitions: a stance release that resolved without
         // striking, left on this tick, starts its attack's cooldown below.
         let whiffed_release = clip_clock::whiffed_release(&brain);
-        let behavior_step::Outcome {
-            transitioned,
-            resolved,
-            steering,
-            queued_attack,
-            prior_standoff_distance,
-            leap_spot_off_mesh,
-        } = behavior_step::evaluate(
+        let step_inputs = behavior_step::Inputs {
+            id: snap.id,
+            slot,
+            decide,
+            position: snap.position,
+            evaluate_acquisition,
+            distance_from_anchor,
+            animation_done,
+            nav_graph,
+        };
+        let rows = behavior_step::take_rows(
             registry,
             &mut brain,
             programs,
             turns,
             &clip_source,
             selector_memo.get(&snap.id).copied(),
-            behavior_step::Inputs {
-                id: snap.id,
-                slot,
-                decide,
-                position: snap.position,
-                target,
-                selected_target,
-                distance_to_last_known,
-                evaluate_acquisition,
-                distance_from_anchor,
-                target_hostile,
-                target_reachable,
-                target_visible,
-                animation_done,
-                nav_graph,
-            },
+            &step_inputs,
+            &sighting,
         );
+        // One attack ran straight into the next, which may begin on another
+        // target: rank them between the two, before the entered path moves,
+        // aims or asks for its turn.
+        if rows.transitioned && kept_target::next_attack_begins(&mut brain, attack_live) {
+            let (selection, _) = target::select(registry, &mut brain, programs, target_query);
+            if selection.map(|selection| selection.target) == sighting.target {
+                sighting.selection = selection;
+            } else {
+                sighting = sight::look(
+                    registry,
+                    &mut brain,
+                    los_grace,
+                    nav_scratch,
+                    &looker,
+                    selection,
+                    0.0,
+                );
+                behavior_step::retarget(
+                    registry,
+                    &brain,
+                    programs,
+                    turns,
+                    &step_inputs,
+                    &rows,
+                    &sighting,
+                );
+            }
+        }
+        let behavior_step::Rows {
+            transitioned,
+            queued_attack,
+            prior_standoff_distance,
+            ..
+        } = rows;
+        let target_perception = sighting.perception;
+        let target = sighting.target;
+        let selected_distance = sighting.selected.map(|(_, distance, _)| distance);
+        let enemy_eye_offset = target_perception
+            .map(|perception| perception.enemy_eye - snap.position)
+            .unwrap_or(Vec3::ZERO);
+        let target_aim = target_perception.map(|perception| perception.target_aim);
+        let behavior_step::Motion {
+            resolved,
+            steering,
+            leap_spot_off_mesh,
+        } = behavior_step::resolve_motion(registry, &mut brain, programs, &step_inputs, target);
         let motion = resolved.map(|motion| motion.verb);
         // The rows that could take a flinch route have run. The flinch stands
         // through the rest of this tick, so nothing proposes on its last one,
@@ -348,7 +341,7 @@ pub(super) fn evaluate(
         if let Some(target) = brain.acquired_target {
             brain.awareness.hold_target(target);
         }
-        brain.retaliation_acquired_target = match target_selection {
+        brain.retaliation_acquired_target = match sighting.selection {
             Some(selection)
                 if retains_target
                     && selection.retaliation_acquired_target == Some(selection.target.entity) =>

@@ -75,6 +75,9 @@ Clips and presentation
 - Weapon `clips.view` with no `viewmodel` fails load → a strike's `view` and a mode's `clips` do not take that rule.
 - The clips brief's entries also carry `crossfadeMs` and `events` → a strike's `view` and `body` accept them too, as "the entry shapes the clips brief defines".
 - The action track plays clips of the weapon in hand only → a track action names its weapon, and `drawn_viewmodel` and the view track switch together for a quick swing.
+- "A target that dies … a tell ends as it does today without a target" → today a target killed mid-tell stays the target while its body does, so the tell runs on into its release over it. That is unchanged; only a target that leaves returns the tell to its rest (P41).
+- An attack begins when its turn is granted, so a better target between the grant and the tell is not taken.
+- A chaser whose combat slot falls beside a navmesh portal's end can rest up to about 0.8 m outside its standoff. With a still target and a standoff equal to its reach it never swings. A standoff at or under 0.8 of the reach is the documented remedy, which task 10 checks in the dev content.
 
 Scripting and input
 - `InventoryDescriptor` ignores unknown keys → `quickMelee` typos fail load, so the block refuses unknown keys.
@@ -161,16 +164,16 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 56 | direction frames; hitscan impulse bit-equal | 2 | proven |
 | 57 | P23, P24 | 6 | proven |
 | 58 | moment kinds, `release.at`, `at: false`; dev brute ticks against the recorded table | 6, 10 | proven for the converted chain; the recorded ticks wait in `brute_start_tick_tests` for task 10 |
-| 59 | P33 | 6 | charge and jab proven; leap and slam in task 7 |
+| 59 | P33 | 6 | proven: `strike_attack_tests.rs`, `strike_lifecycle_tests.rs` |
 | 60 | catwalk, with and without a clip moment | 6 | proven |
 | 61 | P50 | 6 | proven |
-| 62 | standoff on a ramp, tall NPC over a crouched player, target 5 m up | 6 | proven standing at the standoff; walking to it in task 7 |
+| 62 | standoff on a ramp, tall NPC over a crouched player, target 5 m up | 6 | proven, walked to: `strike_attack_height_tests.rs` |
 | 63 | `queueRange` and `standoffDistance` defaults | 6 | proven |
 | 64 | P25, P26, P38 | 6 | proven |
 | 65 | five-tick window in one dormant run | 6 | proven |
 | 66 | P34, P35 | 6 | proven |
-| 67 | P40–P43, P47 | 7 | achievable as stated |
-| 68 | no-tell attack on a long cooldown; ungranted wind-up switches | 7 | achievable as stated |
+| 67 | P40–P43, P47 | 7 | proven: `kept_target_tests.rs`, `kept_target_loss_tests.rs`, `strike_beside_gun_tests.rs` |
+| 68 | no-tell attack on a long cooldown; ungranted wind-up switches | 7 | proven: `kept_target_tests.rs` |
 | 69 | budget of one held to the window's close | 6 | proven |
 | 70 | P30–P32 | 6 | proven |
 | 71 | strikes under equipment sets, mid-switch; melee `weapon` readiness | 6 | proven |
@@ -199,7 +202,7 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 4 | Host strikes complete: speed, charge, stances, buffer, chain edges, every cut, and the `strikes` dump timed in milliseconds | worker, sim | 2, 3 | done: `sim/melee_tests/{combo,early_press,speed,charge,cuts,values}.rs`, `weapon_speed_tests/attack_speed_tests.rs`, `client_weapon/melee_press_tests.rs`, `tests/headless_strikes.rs`; one resolved-timing table (`strike_timings.rs`) feeds the host's weapons and the dump |
 | 5 | Co-op complete: declared speed and index, every host check, verdict and record lifetime, payload rows, speed resend, cues, the shipped-`App` proof. Ends with a build ready for the row 81 playtest | integrating executor | 4 | done: `conditioned_tests/melee/{across_ticks,combos,cues,cut_short,shipped,speeds,teleported}.rs` on both links, netcode `melee_hit_tests.rs` and `tuning_payload/tests/strikes.rs`; tuning epoch 24; `dev_blade` in the dev loadout, timed in milliseconds until task 9, for the row 81 playtest |
 | 6 | NPC strikes: record the dev brute's contact start ticks first; then the `strike` form, built-in weapons, gates, height-aware queue, holds, swings beside bursts, warnings; and one brute chain (charge, cock, jab) beside the remaining contact attacks | worker, AI | 4 | done: `ai/src/strike_attack_{tests,height_tests,warning_tests}.rs`, `strike_beside_gun_tests.rs`, `clip_clock/strike_tick_tests.rs`, scripting-core `strike_attack_load_tests.rs`; the dev brute's charge and jab converted at their recorded start ticks |
-| 7 | The target kept through an attack, and the tests that pinned the old rule | worker, AI | 6 | |
+| 7 | The target kept through an attack, and the tests that pinned the old rule | worker, AI | 6 | done: `ai/src/kept_target.rs` alone says what attack an NPC is in and on whom; seven tests changed with the rule |
 | 8 | Quick melee: slot, third lane, interrupts, `fists`, command, relevance, warnings, dev binding | worker, sim | 5 | done: one rule set (`weapon/quick_melee.rs`) for the host and the client's prediction, `host_activations/start_guard.rs` as authority; snapshot 34 |
 | 9 | Clips, in two slices, timing then presentation: `hit` spans resolved on the host, the strike in the action record, owner, observer and joiner views, mode poses, the quick viewmodel, NPC attack rate | worker, presentation | 5, 6, 8 | |
 | 10 | Remaining conversions, removal of contact attacks, a dev blade with a swing clip, docs and changelog | worker, content and docs | 7, 9 | |

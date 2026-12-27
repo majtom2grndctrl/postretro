@@ -317,8 +317,8 @@ impl TurnGate<'_> {
     }
 
     /// A rest's own grant lives one evaluation, as a mark's would: its row
-    /// passes on a turn granted since the brain's previous decide, whatever its target
-    /// (after a switch the hold is still entered, and its mark re-requests).
+    /// passes on a turn granted since the brain's previous decide, whose target the
+    /// enemy keeps from the grant on (`kept_target`).
     /// An older turn opens the row only under the path's own mark for its
     /// attack ([`Self::held_under_mark`]). Without that mark it was carried in
     /// by a burst outlasting the strike's recover; were it to open the row,
@@ -346,8 +346,8 @@ impl TurnGate<'_> {
 
     /// Whether the enemy holds the turn of the attack marked on `release`
     /// against the target selected now; true when `release` is unmarked. On
-    /// a switch tick the hold's turn still reads held on the old target until
-    /// arbitration ends it, and a release entered on it would whiff.
+    /// the tick its target is lost the hold's turn still reads held until
+    /// arbitration ends it, and a release begun on it would strike at nobody.
     fn release_held(&self, envelope: &BehaviorGraphEnvelope, release: &str) -> bool {
         let Some(attack) = envelope
             .activities

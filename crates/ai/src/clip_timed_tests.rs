@@ -77,7 +77,7 @@ fn draw_token_zero(scene: &mut Scene, enemy: EntityId, attack: &str) {
     scene
         .runtime
         .programs
-        .sync(&scene.reg, &[], 0, &mut HashSet::new());
+        .sync(&scene.reg, &scene.descriptors, 0, &mut HashSet::new());
     let index = attack_index(&scene.brain(enemy).graph, attack).expect("declared attack");
     let draws = ResolvedDraws::from_slice(&[ResolvedDraw {
         token: AttackTokenId(0),

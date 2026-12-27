@@ -35,12 +35,14 @@ use postretro_foundation::{
 use super::mesh::MeshComponent;
 
 mod attack_turns;
+mod attack_underway;
 mod awareness;
 mod clip_clock;
 pub use attack_turns::{
     AttackPoolId, AttackTokenId, AttackTurnState, HeldTurn, MAX_ATTACK_DRAWS, MAX_HELD_TURNS,
     MAX_UNDRAWN_TURNS, ResolvedDraw, ResolvedDraws, TurnRequest, WaitClock,
 };
+pub use attack_underway::{AttackUnderway, PathAttack, SeatedPath};
 pub use awareness::{
     AWARENESS_FULL_EPSILON, AWARENESS_METER_CAPACITY, AwarenessCheck, AwarenessMeter,
     AwarenessMeters,
@@ -853,8 +855,9 @@ impl BrainComponent {
     /// The respawn drop: forget what this NPC keeps about every pawn that
     /// respawned since it was stamped. `life_of` gives a pawn's life counter
     /// now, `None` for an entity that is no pawn. A target lost this way
-    /// frees its combat slot and retaliation mark; turns on the pawn end
-    /// (arbitration records their refresh and stops a burst on them); the
+    /// frees its combat slot and retaliation mark; turns on the pawn end but
+    /// for a begun release's, which waits for its moment (arbitration
+    /// records their refresh and stops a burst on them); the
     /// wait clock and request on it clear; its ledger entry and meter go, so
     /// it is noticed again through a fresh fill. Returns whether the target
     /// dropped.
@@ -871,8 +874,11 @@ impl BrainComponent {
             self.combat_slot_hold_ticks = 0;
             self.beyond_tactical_range = false;
         }
-        self.attack_turns
-            .retain_held(|turn| !stale(turn.target, turn.target_life));
+        let underway = self.attack_turns.underway;
+        self.attack_turns.retain_held(|turn| {
+            !stale(turn.target, turn.target_life)
+                || underway.is_some_and(|underway| underway.keeps_turn_of(turn.attack))
+        });
         if self
             .attack_turns
             .wait

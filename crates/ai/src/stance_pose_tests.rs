@@ -891,11 +891,11 @@ fn a_due_release_and_a_missing_turn_on_one_evaluation_return_to_the_rest() {
     }
 }
 
-// P2 / P33(a): a hold whose target switches mid-tell carries its tell on when
-// the mark's re-request against the new target is granted, however far the new
-// target stands, and its release may whiff.
+// P2 / P33(a) / P41: a hold whose target goes mid-tell does not carry its tell
+// on against another player: it returns to its rest, and only from there takes
+// the other, whose own grant begins a new tell.
 #[test]
-fn a_hold_whose_target_switches_carries_its_tell_when_the_new_target_is_granted() {
+fn a_hold_whose_target_goes_returns_to_its_rest_before_it_begins_on_another() {
     let graph = stance_graph(vec![edge(HOLD, always())], [160.0, 160.0], vec![]);
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
@@ -908,26 +908,29 @@ fn a_hold_whose_target_switches_carries_its_tell_when_the_new_target_is_granted(
     assert_eq!(held(&reg, enemy), vec![SLAM]);
 
     reg.despawn(near).unwrap();
+    step(&mut reg, &mut runtime);
+    assert_eq!(enemy_state_name(&reg, enemy), HOLD);
+    assert_eq!(enemy_acquired_target(&reg, enemy), None, "not replaced");
+    assert!(held(&reg, enemy).is_empty(), "no turn without a target");
+    step(&mut reg, &mut runtime);
+    assert_eq!(enemy_state_name(&reg, enemy), REST);
+    assert_eq!(enemy_acquired_target(&reg, enemy), Some(far));
+
     let mut states = Vec::new();
-    for _ in 0..12 {
+    for _ in 0..14 {
         step(&mut reg, &mut runtime);
         states.push(enemy_state_name(&reg, enemy));
         if states.last().unwrap() == RELEASE {
             break;
         }
-        assert_eq!(enemy_acquired_target(&reg, enemy), Some(far));
-        assert_eq!(
-            held(&reg, enemy),
-            vec![SLAM],
-            "re-granted on the new target"
-        );
+        assert_eq!(held(&reg, enemy), vec![SLAM], "granted on the new target");
     }
+    assert_eq!(states[0], HOLD, "a new tell: {states:?}");
     assert_eq!(
         states.last().map(String::as_str),
         Some(RELEASE),
         "{states:?}"
     );
-    assert!(!states.iter().any(|state| state == REST), "{states:?}");
     assert_eq!(
         player_hp(&reg, far),
         100.0,
@@ -935,10 +938,11 @@ fn a_hold_whose_target_switches_carries_its_tell_when_the_new_target_is_granted(
     );
 }
 
-// P2 / P33(b): with no room on the new target, the hold returns to its rest
-// on the next evaluation, pose unbroken.
+// P2 / P33(b) / P41: with its target gone and no room on the next, the hold
+// returns to its rest on the next evaluation, pose unbroken, and is granted
+// nothing there.
 #[test]
-fn a_hold_whose_new_target_has_no_room_returns_to_its_rest_unbroken() {
+fn a_hold_whose_target_goes_with_no_room_on_the_next_returns_to_its_rest_unbroken() {
     let graph = stance_graph(vec![edge(HOLD, always())], NEVER, vec![]);
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
@@ -963,19 +967,12 @@ fn a_hold_whose_new_target_has_no_room_returns_to_its_rest_unbroken() {
     let (time, roll, _, _) = pose_facts(&reg, enemy);
 
     reg.despawn(near).unwrap();
-    let switched = step(&mut reg, &mut runtime);
-    assert_eq!(
-        enemy_state_name(&reg, enemy),
-        HOLD,
-        "the switch tick re-requests"
-    );
-    assert!(announced(&switched, &reg, enemy).is_empty());
+    let lost = step(&mut reg, &mut runtime);
+    assert_eq!(enemy_state_name(&reg, enemy), HOLD);
+    assert!(announced(&lost, &reg, enemy).is_empty());
     let returned = step(&mut reg, &mut runtime);
-    assert_eq!(
-        enemy_state_name(&reg, enemy),
-        REST,
-        "no room on the new target"
-    );
+    assert_eq!(enemy_state_name(&reg, enemy), REST);
+    assert_eq!(enemy_acquired_target(&reg, enemy), Some(far));
     assert!(
         announced(&returned, &reg, enemy).is_empty(),
         "no stance sound"
@@ -984,6 +981,10 @@ fn a_hold_whose_new_target_has_no_room_returns_to_its_rest_unbroken() {
     assert_near(now, time + 2.0 * DT_MS, "the pose's timer runs on");
     assert_eq!(now_roll, roll);
     assert_near(damage, 10.0, "the damage sum holds");
+    assert!(
+        held(&reg, enemy).is_empty(),
+        "no room on the new target: the hog holds it"
+    );
 }
 
 // P2 / P33(b): with no target left, the hold returns to its rest on the next
@@ -1028,12 +1029,11 @@ fn hold_due_now(reg: &mut EntityRegistry, runtime: &mut AiRuntime, near: EntityI
 }
 
 // Regression (P16, P33(b)): the release row read the hold's turn whatever its
-// target, so a release due on the tick the target switched to one with no
-// room was entered on the old target's turn, which arbitration ended only
-// later, and whiffed. It now waits for the turn on the new target: the hold
-// returns to its rest on the next evaluation and the release is never entered.
+// target, so a release due on the tick the target was lost was entered on the
+// lost target's turn and whiffed. The hold returns to its rest on the next
+// evaluation, and with no room on the next target the release is never entered.
 #[test]
-fn a_release_due_on_a_switch_to_a_target_with_no_room_is_never_entered() {
+fn a_release_due_as_its_target_goes_is_never_entered_without_room_on_the_next() {
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
     set_limits(&mut runtime, &[1]);
@@ -1052,16 +1052,14 @@ fn a_release_due_on_a_switch_to_a_target_with_no_room_is_never_entered() {
 
     reg.despawn(near).unwrap();
     step(&mut reg, &mut runtime);
-    assert_eq!(enemy_acquired_target(&reg, enemy), Some(far));
-    assert_eq!(
-        enemy_state_name(&reg, enemy),
-        HOLD,
-        "the switch tick waits for the turn on the new target"
-    );
+    assert_eq!(enemy_acquired_target(&reg, enemy), None);
+    assert_eq!(enemy_state_name(&reg, enemy), HOLD, "no target, no turn");
     step(&mut reg, &mut runtime);
-    assert_eq!(enemy_state_name(&reg, enemy), REST, "no room on it");
+    assert_eq!(enemy_state_name(&reg, enemy), REST);
     for _ in 0..8 {
         step(&mut reg, &mut runtime);
+        assert_eq!(enemy_acquired_target(&reg, enemy), Some(far));
+        assert!(held(&reg, enemy).is_empty(), "no room on it");
         assert_ne!(enemy_state_name(&reg, enemy), RELEASE);
     }
 }
@@ -1087,11 +1085,11 @@ fn a_release_due_on_the_tick_its_target_is_lost_is_never_entered() {
     }
 }
 
-// P33(a): a release due on the switch tick waits one evaluation for the mark's
-// re-request, granted against a new target with room that same tick, and is
-// then entered on the new turn; the hold never returns to its rest.
+// P33(a) / P41: a release due as its target goes is entered only after the hold
+// returned to its rest and the next target, with room, granted a turn of its
+// own.
 #[test]
-fn a_release_due_on_a_switch_to_a_target_with_room_is_entered_on_the_new_turn() {
+fn a_release_due_as_its_target_goes_is_entered_only_on_a_turn_of_the_next_target() {
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
     let near = spawn_player(&mut reg, Vec3::new(1.5, 0.0, 0.0));
@@ -1100,19 +1098,18 @@ fn a_release_due_on_a_switch_to_a_target_with_room_is_entered_on_the_new_turn() 
 
     reg.despawn(near).unwrap();
     step(&mut reg, &mut runtime);
-    assert_eq!(enemy_acquired_target(&reg, enemy), Some(far));
+    assert_eq!(enemy_acquired_target(&reg, enemy), None);
     assert_eq!(enemy_state_name(&reg, enemy), HOLD);
-    assert_eq!(
-        held(&reg, enemy),
-        vec![SLAM],
-        "re-granted on the new target"
-    );
     step(&mut reg, &mut runtime);
-    assert_eq!(
-        enemy_state_name(&reg, enemy),
-        RELEASE,
-        "the tell carries on against the new target"
-    );
+    assert_eq!(enemy_state_name(&reg, enemy), REST);
+    assert_eq!(enemy_acquired_target(&reg, enemy), Some(far));
+    step_until(&mut reg, &mut runtime, enemy, HOLD, 12);
+    assert_eq!(held(&reg, enemy), vec![SLAM], "granted on the new target");
+    step(&mut reg, &mut runtime);
+    assert_eq!(enemy_state_name(&reg, enemy), RELEASE);
+    let seated = brain(&reg, enemy);
+    let targets: Vec<_> = seated.attack_turns.held().map(|turn| turn.target).collect();
+    assert_eq!(targets, vec![far]);
 }
 
 // P6 / P23: a strike at the root level beside a chase, under no engaging

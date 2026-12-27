@@ -22,6 +22,7 @@ mod engine_floor;
 mod facing;
 mod graph_eval;
 mod heading;
+mod kept_target;
 mod launch;
 mod leap;
 mod npc_equipment;
@@ -750,6 +751,7 @@ where
             sight_world.as_ref(),
             &live_factions,
             turns,
+            weapons,
             clips,
             cpu,
             nav_scratch,

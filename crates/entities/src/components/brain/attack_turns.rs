@@ -2,6 +2,7 @@
 // clock. Storage only; `postretro-ai` owns every rule that reads or writes it.
 // See: context/lib/entity_model.md §7c (Attack budget)
 
+use super::AttackUnderway;
 use crate::registry::EntityId;
 
 /// Most tokens one attack may draw. Draw lists are stored inline so a brain
@@ -146,6 +147,8 @@ pub struct AttackTurnState {
     held: [Option<HeldTurn>; MAX_HELD_TURNS + MAX_UNDRAWN_TURNS],
     pub request: Option<TurnRequest>,
     pub wait: Option<WaitClock>,
+    /// The attack this enemy is in, which keeps its target.
+    pub underway: Option<AttackUnderway>,
     /// The last AI tick this brain was evaluated on. A gap with no scheduled
     /// skip means it left the AI set, which drops every turn, request and
     /// clock.
@@ -213,7 +216,7 @@ impl AttackTurnState {
         }
     }
 
-    /// Drop every turn, the request and the wait clock.
+    /// Drop every turn, the request, the wait clock and the attack underway.
     pub fn clear(&mut self) {
         let seen_tick = self.seen_tick;
         let decide_span = self.decide_span;

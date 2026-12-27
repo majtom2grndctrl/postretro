@@ -33,6 +33,7 @@ Source re-read at eabf451a, 463 commits past the brief's read. No Decision premi
 - **Main gained skies after the build** (`living-sky`, merged at `b97ab383`). The sky's controls joined the copied presentation state, so they copy, and the live preview's thread moved to the app. A capture run now installs the controls as play does, which puts its skies under the flash limiter. Clouds drift on the animation clock, so they slow with a span: `scripted_run_video_sky`. No script reaches a control in a headless run, which drains no script command.
 - **A rocket that ends on a sky face reports no contact.** In a slow span it flies its full last stretch, behind the face, which hides it.
 - **One of main's tests failed on Linux.** `a_save_reaches_the_frame_of_a_running_level` compared a file's time with a finer clock read just before. The test now stamps its save.
+- **The merge with main failed two tests.** The record of `merge-brushes` output had no room for this brief's maps, so it gained their cases, recorded from today's path. Main's new rule keeps the name `materials.toml` out of every crate but the compiler, so the sky fixture copies that file from a fixture folder.
 
 ## Between ticks: a third candidate
 The prototype weighs the brief's two against one more, which is the expected winner:
@@ -54,7 +55,7 @@ No `advance` runs twice on live state, so the dump and later ticks cannot see th
 - **S** rows read frames through a stand-in encoder: a small program built only for tests, passed through `--ffmpeg`.
 
 ## AC-to-proof
-Rows are numbered in the brief's order. A renamed test updates its row. Results are from `ffe7280c`, `origin/main` merged in, on the container's software adapter; one pass on the owner's hardware is outstanding.
+Rows are numbered in the brief's order. A renamed test updates its row. Results are from `f3e81bbd` and `695cf6fa`, main's skies merged in, on the container's software adapter: the full gate ran on the first, and its two failures and everything after them ran on the second (see *Corrections*). One pass on the owner's hardware is outstanding.
 
 | AC | Row | Proof | Result |
 |---|---|---|---|
@@ -92,8 +93,8 @@ Rows are numbered in the brief's order. A renamed test updates its row. Results 
 | 32 | Spawn facing, teleporter's turn, dump facing (V15) | `facing_*` headless tests; G S for the view | pass |
 | 33 | Command on c shows at c+1, spread in a slow span (V16) | G S `command_shows_on_the_next_frame` | pass |
 | 34 | The Scripting surface runspec runs as written, both cameras | G `documented_video_runspec_runs`, map path replaced | pass |
-| 35 | From a bundle, sheet without ffmpeg and MP4 with it | G `xtask sdk-check` video step | not yet run on this commit; passed before the review fixes |
-| 36 | No `capture` build rejects it | `capture_section_without_feature_fails_before_map_load`, video case; needs a build with `observability` alone | not yet run on this commit |
+| 35 | From a bundle, sheet without ffmpeg and MP4 with it | G `xtask sdk-check` video step | pass |
+| 36 | No `capture` build rejects it | `capture_section_without_feature_fails_before_map_load`, video case; needs a build with `observability` alone | pass |
 | 37 | Owner watches the takes | owner, macOS and Windows; executor supplies the runspecs and container takes | outstanding: owner. The container's takes were sent on 2026-12-26, before the review fixes |
 | 38 | An agent reads a sheet it did not script | executor hands a fresh agent the sheet alone; its answer is recorded here | pass: launch, hit and fade each within one tile |
 | 39 | Wall time, file size, memory, readback and encoding share | reported, not judged; one script for both owner machines, container figures beside them | container 190 s, 1.7 MiB, 2.4 GiB, readback under 1 %, no wait for ffmpeg; macOS and Windows outstanding |

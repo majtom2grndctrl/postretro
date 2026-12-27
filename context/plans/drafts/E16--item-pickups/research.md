@@ -33,9 +33,9 @@ Sources: Quake `items.qc`, Doom `p_inter.c`, Quake III `g_items.c` and `bg_misc.
 | Useless pickup | Refused and left, in all of them | Default |
 | Always-take | Doom bonuses; GZDoom `+AlwaysPickup` | `takeWhen` |
 | Partial use | Whole item consumed, value clamped | Same |
-| Ammo carry limit | Per ammo type; GZDoom adds a backpack maximum | `defineAmmoType({ max })`, expression allowed |
+| Ammo carry limit | Per ammo type; GZDoom adds a backpack maximum | `defineAmmoType({ max })`, always present, expression allowed |
 | Owned weapon | Ammo in Doom, Half-Life, Quake III | `ifOwned`, explicit |
-| Slots full | HL2's single-primary mode: Use drops and equips | Trade on `press` |
+| Slots full | HL2's single-primary mode: Use drops and equips | `whenFull`, and `trade_wieldable` for a separate or held key |
 | Respawn | None in single player; per-item timers in deathmatch, overridden per entity by Quake III `wait` | `respawn_ms` on the point, absent by default |
 | Dropped items | Never respawn | Same |
 | Co-op | Weapons stay (Doom, Quake); keys shared; GZDoom local items; Borderlands 3 offers both shared and per-player loot | `per_player` on the point, `credits` on the item |
@@ -67,6 +67,36 @@ Least new vocabulary. The engine cannot tell whether a reaction would help, so t
 **Ammo carry limits, rival: a map on the player descriptor**, `ammo: { max: { "bullets.light": 200 } }`. No migration. The type name stays a string repeated across weapon, grant and limit, where a typo makes a silent second pool.
 
 **Respawn and once-per-player, rival: on the descriptor.** One place to look. A weapon's name is its identity: ownership (`owned_count`) and `mesh.mounts` key on it. A shotgun that returns in an arena and one that does not in a campaign would be two weapons, both carryable, each needing mounts, with `ifOwned` and `pickedUp(shotgun)` missing the twin. The point already owns the timer, and per-placement timing has precedent: `rearm_ms`, `interval_ms`, `auto_close_ms`.
+
+**Full slots, rival: a hold duration on the item or inventory** (`tradeHoldMs: 1000`). The engine would then time a key that input already times, and a player who rebinds or changes hold timing would find two answers. A command leaves the gesture to the binding: hold, tap, or its own key.
+
+**Coming back, rival: a condition on the point** (`returnsWhen: read(hunt.kills).ge(20)`). Reads well for one point. The counter still needs its own events and reset, and a condition that stays true refills forever. `fire` with a crossing has an edge and a place to put the reset.
+
+| Rule | Built from |
+|---|---|
+| After a time | `respawn_ms`, or `itemSpawns.respawnMs` |
+| After N kills | `npcs().on(entersLifeState("dead"))`, counter, crossing, `fire` |
+| After N shots | `players().on(shotFired(weapon))`, counter, crossing, `fire` |
+| When a wave starts or a door opens | that reaction calls `fire` |
+| When another item is taken | `on("taken")` on that point calls `fire` |
+| When a player is low | `players().on(becomes(read(player.health).lt(20)))` calls `fire` |
+| Every level load | default |
+| Once per run | `keep_taken`, or `itemSpawns.keepTaken` |
+
+## Slot ceiling
+What 32 and 64 cost, measured by a throwaway crate at serde 1.0.230 except where marked †.
+
+| Per player | 10 today | 32 | 64 |
+|---|---|---|---|
+| `Inventory` component | 104 B | 280 B | 536 B |
+| Host recovery table (`activation_cadence`) | 240 B | 768 B | 1,536 B |
+| Carried loadout arrays, before string text † | 560 B | 1,792 B | 3,584 B |
+
+- Memory does not separate them: a few kilobytes per player. Empty slots cost almost nothing on the wire.
+- **serde implements arrays only up to 32.** `[Option<_>; 33]` does not compile under `derive(Serialize)`. `Inventory` and `TuningPayload` derive it, so 64 needs a small array adapter or a `Vec` at those two seams. This is the one real step between 32 and 64.
+- `VaultSparedCharges` packs two bits per slot into a `u32`, enough for 16 slots. 32 needs `u64`, 64 needs `u128`. Both are one-line changes.
+- **Do not go past 64 without boxing.** `EntityRegistry` gives every entity a cell per component kind, each sized by the largest unboxed `ComponentValue`: 800 B as reported in `drafts/registry-column-storage`, unverified. `Inventory` at 64 fits under that. Near 100 slots it would become the largest and grow every cell of every entity.
+- `TuningPayload` holds the full tuning row per slot inline and moves by value, so at 64 its slot array should be heap-allocated.
 
 ## Checking every tick
 The entry edge existed so that a dropped weapon would not jump back into the hand. For weapons an edge costs little. For a medkit it fails visibly: a player at full health steps on it, is shot, and gets nothing until they step off. Doom and Quake re-check every tick. The dropped-item guard needs only the seeded occupants, so it survives without the edge.

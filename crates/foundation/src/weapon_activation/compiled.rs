@@ -152,7 +152,7 @@ impl CompiledShotScales {
 /// One installed action wraps the canonical timing program, with one scale row per
 /// shot. A melee action times one shot per execution, since each strike of its
 /// combo is its own; its scale rows are one per strike.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct CompiledActivation {
     pub timing: ActivationProgram,
     pub trigger: ActivationTrigger,
@@ -390,6 +390,8 @@ pub struct WeaponActivationPrograms {
     pub secondary: Option<Arc<CompiledActivation>>,
     /// One entry per listed attack mode, in list order.
     pub modes: Arc<[ModePrograms]>,
+    /// The table the strikes were last timed from.
+    pub(super) timed_from: Option<Arc<super::StrikeTimings>>,
 }
 /// A mode's compiled lane overrides. `None` in a lane the mode overrides means its
 /// action failed to compile, so that lane resolves no program in that mode.
@@ -448,7 +450,16 @@ impl WeaponActivationPrograms {
             primary: install(primary, "components.weapon.primary"),
             secondary: secondary.and_then(|action| install(action, "components.weapon.secondary")),
             modes,
+            timed_from: None,
         }
+    }
+    /// Whether any action swings strikes. A weapon is melee throughout, so its
+    /// own actions answer for its modes'.
+    pub fn runs_strikes(&self) -> bool {
+        [&self.primary, &self.secondary]
+            .into_iter()
+            .flatten()
+            .any(|program| !program.strikes.is_empty())
     }
     /// The program a lane runs in `mode`: the mode's override, else the weapon's own.
     pub fn lane(

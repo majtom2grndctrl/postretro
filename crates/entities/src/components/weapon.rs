@@ -23,8 +23,10 @@ pub use reload_feedback::{
 };
 
 mod attack_modes;
+mod kept_press;
 mod reload_feedback;
 mod struck;
+pub use kept_press::KeptPress;
 pub use struck::{MAX_STRIKE_VICTIMS, StruckBodies};
 
 pub const UNKNOWN_WEAPON_CREDIT_SOURCE: &str = "weapon.unknown";
@@ -194,6 +196,10 @@ pub struct WeaponComponent {
     /// tick, where it releases if the trigger is still up.
     #[serde(default)]
     pub release_held_over_gate: Option<postretro_foundation::ActivationToken>,
+    /// A press a melee action could not start yet. A mode change leaves it, so
+    /// it starts what its button runs by then; whatever cuts a swing drops it.
+    #[serde(skip)]
+    pub kept_press: Option<KeptPress>,
     #[serde(default = "default_credit_source")]
     pub credit_source: String,
     /// The registered damage type this weapon's hits deal, by name. `None`
@@ -245,8 +251,10 @@ pub struct WeaponComponent {
 
 impl WeaponComponent {
     /// Cancel only future activation work, preserving resources and recovery. A
-    /// combo ends with it, whether its strike is live or has finished.
+    /// combo ends with it, whether its strike is live or has finished, and so
+    /// does a press kept to start next.
     pub fn cancel_activation(&mut self) -> Option<postretro_foundation::ActivationToken> {
+        self.kept_press = None;
         if let WieldableState::Chained(_) = self.state {
             self.state = WieldableState::Idle;
         }
@@ -318,6 +326,19 @@ impl WeaponComponent {
                 );
         }
     }
+
+    /// Time this weapon's strikes by `table`, the host's resolved timing. A
+    /// changed strike cuts a running swing, as any tuning change does.
+    pub fn time_strikes(&mut self, table: &std::sync::Arc<postretro_foundation::StrikeTimings>) {
+        let modes = self.attack_modes.iter().map(|mode| &*mode.name);
+        if self
+            .activation_programs
+            .time_strikes(table, &self.descriptor_identity, modes)
+        {
+            self.cancel_activation();
+        }
+    }
+
     pub fn from_descriptor(desc: &WeaponDescriptor) -> Self {
         Self::from_descriptor_with_canonical(desc, None)
     }
@@ -376,6 +397,7 @@ impl WeaponComponent {
             primary_press_held_over_gate: false,
             secondary_press_held_over_gate: false,
             release_held_over_gate: None,
+            kept_press: None,
             credit_source: resolve_credit_source(desc, canonical_name),
             damage_type: weapon_damage_type(desc),
             ammo,

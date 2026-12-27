@@ -128,7 +128,6 @@ impl CompiledStrike {
             .map(|handle| handle.handle(&format!("{path}.damageType")))
             .transpose()
             .map_err(|reason| DescriptorError::InvalidShape { reason })?;
-        let window = strike.window_or_start();
         Ok(Self {
             name: Arc::from(strike.name.as_str()),
             arc_degrees: strike.arc,
@@ -136,11 +135,7 @@ impl CompiledStrike {
             damage: strike.damage,
             damage_type: damage_type.map(|handle| Arc::from(handle.name())),
             knockback: strike.knockback,
-            timing: StrikeTiming {
-                swing_ms: strike.swing_or_window_ms(),
-                window_ms: (window.start_ms, window.end_ms),
-                chain_ms: strike.chain.map(|chain| (chain.start_ms, chain.end_ms)),
-            },
+            timing: StrikeTiming::authored(strike, last),
         })
     }
 }
@@ -159,6 +154,14 @@ pub struct LiveStrike {
 }
 
 impl LiveStrike {
+    /// What the start of this strike says of it.
+    pub fn declared(self) -> DeclaredStrike {
+        DeclaredStrike {
+            speed_thousandths: self.speed_thousandths,
+            index: self.index,
+        }
+    }
+
     /// First and last client tick the window is open on.
     pub fn window(&self) -> (u32, u32) {
         (
@@ -217,6 +220,12 @@ pub fn composed_recovery_ms(recovery_ms: f32, speed_thousandths: u16) -> f32 {
     }
     let speed = f32::from(speed_thousandths) / f32::from(UNIT_SPEED_THOUSANDTHS);
     composed_duration_ms(recovery_ms.round() as u32, speed, u32::MAX) as f32
+}
+
+/// A wielder's attack speed as its starts declare it.
+pub fn attack_speed_thousandths(speed: f32) -> u16 {
+    let thousandths = (speed * f32::from(UNIT_SPEED_THOUSANDTHS)).round();
+    clamp_speed_thousandths(thousandths as u16)
 }
 
 /// A declared speed held to the range `weaponSpeed` accepts.

@@ -12,6 +12,7 @@ use postretro_entities::{ComponentValue, EntityId, EntityRegistry, Transform};
 use postretro_level_loader::{CoupledCellPair, LevelWorld};
 
 use super::runspec::DumpSpec;
+use super::strikes::{StrikeRecord, strike_records};
 use super::{ALL_KINDS, DumpError};
 
 /// Stable, tool-facing document emitted by batch runs and live queries.
@@ -43,6 +44,10 @@ pub(crate) struct OutputDocument {
     /// Baked cell-to-cell visibility relation, when requested by the dump.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cell_visibility: Option<CellVisibilityDump>,
+    /// Every weapon strike's resolved timing, unless the dump turned it off or
+    /// no level is installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strikes: Option<Vec<StrikeRecord>>,
     /// Batch-only state slots by full name, `null` for a slot holding no value.
     /// Live queries never set it and declare the omission in `out_of_frame`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -319,7 +324,7 @@ pub(crate) fn apply_dump(
 }
 
 /// Assemble a shared output document from caller-supplied map, tick, event, and
-/// player data. Applies the entity filter and requested cell visibility, and
+/// player data. Applies the entity filter and the requested sections, and
 /// starts with the batch headless out-of-frame declaration. The batch driver
 /// adds its slots and marks a capture run's document; live callers pass empty
 /// events, then replace the declaration with their own.
@@ -344,6 +349,9 @@ pub(crate) fn build_output_document(
         cell_visibility: dump
             .cell_visibility
             .then(|| build_cell_visibility_dump(world)),
+        strikes: dump
+            .strikes
+            .then(|| strike_records(registry.strike_timings())),
         slots: None,
         cpu_timing: None,
         memory: None,

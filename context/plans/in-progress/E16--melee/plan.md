@@ -105,22 +105,22 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 13 | head zone on the aim ray, unzoned off it | 2 | proven |
 | 14 | property test against a full walk; 500-body visit count; moved, spawned, displaced and dead bodies | 2, 6 | achievable as stated |
 | 15 | clip with span, without span, unresolved, no numbers; body clip's last frame | 9 | achievable as stated |
-| 16 | headless dump of the example, each `source`; span edit changes one row | 4, 9 | achievable as stated |
-| 17 | speeds below and above 1 per baseline; P8 on host and joined client | 4, 5 | achievable as stated |
+| 16 | headless dump of the example, each `source`; span edit changes one row | 4, 9 | `ms` source proven |
+| 17 | speeds below and above 1 per baseline; P8 on host and joined client | 4, 5 | host proven |
 | 18 | P49 | 5 | achievable as stated |
 | 19 | P28 by a descriptor reload, P29 by unequal clips | 9 | restated with the owner's approval |
 | 20 | late span warnings and the press after each | 9 | achievable as stated |
 | 21 | shipped payload row, epoch, teammate's payload | 5, 9 | achievable as stated |
-| 22 | P6, P7 | 4 | achievable as stated |
-| 23 | P53 and a cross-action press, host and joined client | 4, 5 | achievable as stated |
-| 24 | `rangeScale` and `damageType` against inherited and authored strikes | 4 | achievable as stated |
-| 25 | hold trigger loops the combo after recovery | 4 | achievable as stated |
+| 22 | P6, P7 | 4 | proven |
+| 23 | P53 and a cross-action press, host and joined client | 4, 5 | host proven |
+| 24 | `rangeScale` and `damageType` against inherited and authored strikes | 4 | proven |
+| 25 | hold trigger loops the combo after recovery | 4 | proven |
 | 26 | P39, both links | 1 | proven |
-| 27 | chain shorter than a tick at three rates | 4 | achievable as stated |
-| 28 | charged strike, host and joined client | 4, 5 | achievable as stated |
-| 29 | kept press on three seats; hitscan consumes | 4, 5 | achievable as stated |
-| 30 | kept press across `modeSwitchMs` and a stance change | 4, 5 | achievable as stated |
-| 31 | P37 | 4 | achievable as stated |
+| 27 | chain shorter than a tick at three rates | 4 | proven |
+| 28 | charged strike, host and joined client | 4, 5 | host proven |
+| 29 | kept press on three seats; hitscan consumes | 4, 5 | host proven |
+| 30 | kept press across `modeSwitchMs` and a stance change | 4, 5 | host proven |
+| 31 | P37 | 4 | proven |
 | 32 | combo at each opening tick, lossless link | 5 | achievable as stated |
 | 33 | one refused and one permitted record per host check | 5 | achievable as stated |
 | 34 | P11, P12 | 1 | proven |
@@ -183,7 +183,7 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 1 | First slice: a milliseconds-timed blade on the host/client harness under 250 ms of delay. It tests that the yaw the client sent admits the leading edge of a fast turning sweep, and that both peers agree on the chain after the host refuses a start mid-combo (rows 26, 34) | integrating executor | — | done: `conditioned_tests/melee/{judged_tick,refused_combo}.rs`, both links; `weapon/melee/shape.rs`, `weapon_activation/strike.rs` and `kept_facings.rs` unit tests; wire 53 |
 | 2 | Sweep and lookup: one spatial lookup for the sweep and splash, occlusion, corpses, zones, the 32 bound, knockback direction, host and NPC sweep stages | worker, sim | 1 | done: `sim/strike_stage_tests/`, `registry/volume_index.rs` and `body_line.rs` unit tests, netcode `authored_push_tests.rs`; full suites of every changed crate |
 | 3 | `defineStrike` and melee weapons in both languages: parsers, field table, shape errors, `weaponSpeed.attack`, SDK types, type tests, parity test | worker, scripting | 1 | done for weapons: `runtime/{melee_surface,melee_load,strike_field_load}_tests.rs`, `sdk/type-tests/e16-melee.ts` and its Luau twin. `weaponSpeed.attack` loads and is applied by task 4 |
-| 4 | Host strikes complete: speed, charge, stances, buffer, chain edges, every cut, and the `strikes` dump timed in milliseconds | worker, sim | 2, 3 | |
+| 4 | Host strikes complete: speed, charge, stances, buffer, chain edges, every cut, and the `strikes` dump timed in milliseconds | worker, sim | 2, 3 | done: `sim/melee_tests/{combo,early_press,speed,charge,cuts,values}.rs`, `weapon_speed_tests/attack_speed_tests.rs`, `client_weapon/melee_press_tests.rs`, `tests/headless_strikes.rs`; one resolved-timing table (`strike_timings.rs`) feeds the host's weapons and the dump |
 | 5 | Co-op complete: declared speed and index, every host check, verdict and record lifetime, payload rows, speed resend, cues, the shipped-`App` proof. Ends with a build ready for the row 81 playtest | integrating executor | 4 | |
 | 6 | NPC strikes: record the dev brute's contact start ticks first; then the `strike` form, built-in weapons, gates, height-aware queue, holds, swings beside bursts, warnings; and one brute chain (charge, cock, jab) beside the remaining contact attacks | worker, AI | 4 | |
 | 7 | The target kept through an attack, and the tests that pinned the old rule | worker, AI | 6 | |

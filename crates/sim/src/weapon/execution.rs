@@ -1,6 +1,6 @@
 // See: context/lib/entity_model.md §4, §5 · context/lib/networking.md
 //! Central activation transitions and per-shot resource authority.
-use super::melee::combo;
+use super::starts::{self, StartGate, StartedAction};
 use super::{FireButtonState, WeaponFireAuthorization};
 use postretro_combat_model::activation::{
     ActivationTermination, DueActivationShot, advance_activation, start_activation,
@@ -8,10 +8,10 @@ use postretro_combat_model::activation::{
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_foundation::{
-    ActivationCursor, ActivationInput, ActivationLane, ActivationPhase, ActivationToken,
-    CompiledActivation, CompiledStrike, DeclaredStrike, LiveStrike, ProjectileBodyVisual,
-    ScaledShotValues, ShotId, ShotResourceCost, ShotScaleInputs, WeaponActivationDescriptor,
-    composed_recovery_ms,
+    ActivationCursor, ActivationInput, ActivationLane, ActivationPhase, ActivationRelease,
+    ActivationToken, CompiledActivation, CompiledStrike, DeclaredStrike, LiveStrike,
+    ProjectileBodyVisual, ScaledShotValues, ShotId, ShotResourceCost, ShotScaleInputs,
+    WeaponActivationDescriptor, composed_recovery_ms,
 };
 use std::sync::Arc;
 
@@ -52,6 +52,9 @@ pub struct WeaponActivationAdvance {
     pub initiated: Option<ActivationToken>,
     /// What the start that began this tick says of its strike.
     pub declared: DeclaredStrike,
+    /// A release this machine made for a charge it began from a kept press,
+    /// whose trigger was already up.
+    pub released: Option<ActivationRelease>,
     pub rejected: Option<ActivationToken>,
     pub execution_charge: Option<f32>,
     /// Retained even when this attempt is refused before debit.
@@ -108,6 +111,7 @@ impl PartialEq for WeaponActivationAdvance {
     fn eq(&self, other: &Self) -> bool {
         self.initiated == other.initiated
             && self.declared == other.declared
+            && self.released == other.released
             && self.rejected == other.rejected
             && self.execution_charge == other.execution_charge
             && self.attempted == other.attempted
@@ -144,51 +148,6 @@ pub fn action_descriptor(
     overridden.unwrap_or(match lane {
         ActivationLane::Primary => Some(&weapon.primary),
         ActivationLane::Secondary => weapon.secondary.as_ref(),
-    })
-}
-
-/// The controller chooses a request; remote authority never manufactures held restarts.
-pub fn controller_activation_request(
-    weapon: &WeaponComponent,
-    primary: FireButtonState,
-    secondary: FireButtonState,
-    tick: u32,
-) -> Option<ActivationToken> {
-    let eligible = |lane, button: FireButtonState, consumed: bool| {
-        action_program(weapon, weapon.applied_mode, lane).is_some_and(|program| {
-            match program.trigger {
-                postretro_foundation::ActivationTrigger::Press => button.pressed && !consumed,
-                postretro_foundation::ActivationTrigger::Hold => {
-                    button.active
-                        && (weapon.state.allows_fire()
-                            || weapon.state == WieldableState::ShellLoading)
-                        && (weapon.cooldown_remaining_ms <= 0.0
-                            || weapon
-                                .continued_chain(lane, weapon.applied_mode, tick)
-                                .is_some())
-                        && !weapon.mode_switch_holds(tick)
-                }
-            }
-        })
-    };
-    let lane = if eligible(
-        ActivationLane::Secondary,
-        secondary,
-        weapon.secondary_press_consumed,
-    ) {
-        ActivationLane::Secondary
-    } else if eligible(
-        ActivationLane::Primary,
-        primary,
-        weapon.shoot_press_consumed,
-    ) {
-        ActivationLane::Primary
-    } else {
-        return None;
-    };
-    Some(ActivationToken {
-        start_tick: tick,
-        lane,
     })
 }
 
@@ -331,101 +290,75 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
     weapon.activation_clock = command.tick.wrapping_add(1);
     weapon.tick_bloom(dt_ms.max(0.0));
     weapon.cooldown_remaining_ms = (weapon.cooldown_remaining_ms - dt_ms.max(0.0)).max(0.0);
-    if command.controller_starts && command.input.initiation.is_none() {
-        command.input.initiation =
-            controller_activation_request(weapon, command.primary, command.secondary, command.tick);
-    }
-    // Fresh blocked presses are consumed before any gate decision.
-    if command.primary.pressed {
-        weapon.shoot_press_consumed = true;
-    } else if !command.primary.active {
-        weapon.shoot_press_consumed = false;
-    }
-    if command.secondary.pressed {
-        weapon.secondary_press_consumed = true;
-    } else if !command.secondary.active {
-        weapon.secondary_press_consumed = false;
-    }
-    if let Some(token) = command.input.initiation {
-        let start_mode = weapon.applied_mode;
-        let program = action_program(weapon, start_mode, token.lane).cloned();
-        let shell = weapon.state == WieldableState::ShellLoading && allow_shell_preemption;
-        let start = program.as_deref().and_then(|program| {
-            combo::start_of(
-                weapon,
-                program,
-                start_mode,
-                token,
-                command.input.strike,
-                command.controller_starts,
-            )
-        });
-        let can_start = command.real_command
-            && allow_start
-            && start.is_some_and(|start| start.continues || weapon.cooldown_remaining_ms <= 0.0)
-            // The hold counts client ticks; a start carries its own, which
-            // locally is this command's tick and on the host the owner's.
-            && !weapon.mode_switch_holds(token.start_tick)
-            && (weapon.state.allows_fire() || shell);
-        if let Some((program, start)) = program.zip(start).filter(|_| can_start) {
-            let mut cursor = start_activation(token, command.pawn, command.tick, &program.timing);
-            cursor.mode = start_mode;
-            cursor.strike = start.strike;
-            let mut accepted = true;
-            if shell {
-                // Charged actions cannot interrupt the existing per-shell loop.
-                accepted = program.timing.charge.is_none();
-                if accepted {
-                    let advanced = advance_activation(
-                        &mut cursor,
-                        &program.timing,
-                        command.tick,
-                        command.real_command,
-                        command.input,
-                    );
-                    if let Some(due) = advanced.shot {
-                        let (values, base) = resolve_shot_values(weapon, &program, &cursor, due);
-                        accepted = values.as_ref().is_ok_and(|values| {
-                            predicted
-                                || shot_resource_verdict(weapon, values.resource_cost)
-                                    == WeaponFireAuthorization::Accepted
-                        });
-                        if accepted {
-                            prepared = Some((advanced, values, base));
-                        } else if let Err(error) = values {
-                            warn_invalid_scale(weapon, error.field);
-                        }
-                    } else {
-                        accepted = false;
+    let decision = starts::decide(
+        weapon,
+        &command,
+        StartGate {
+            starts: command.real_command && allow_start,
+            shell_preemption: allow_shell_preemption,
+        },
+    );
+    result.rejected = decision.rejected;
+    if let Some(StartedAction {
+        token,
+        program,
+        strike,
+        release,
+    }) = decision.start
+    {
+        // A kept press may have let go of its trigger before it could start.
+        command.input.release = release.or(command.input.release);
+        let mut cursor = start_activation(token, command.pawn, command.tick, &program.timing);
+        cursor.mode = weapon.applied_mode;
+        cursor.strike = strike;
+        let shell = weapon.state == WieldableState::ShellLoading;
+        let mut accepted = true;
+        if shell {
+            // Charged actions cannot interrupt the existing per-shell loop.
+            accepted = program.timing.charge.is_none();
+            if accepted {
+                let advanced = advance_activation(
+                    &mut cursor,
+                    &program.timing,
+                    command.tick,
+                    command.real_command,
+                    command.input,
+                );
+                if let Some(due) = advanced.shot {
+                    let (values, base) = resolve_shot_values(weapon, &program, &cursor, due);
+                    accepted = values.as_ref().is_ok_and(|values| {
+                        predicted
+                            || shot_resource_verdict(weapon, values.resource_cost)
+                                == WeaponFireAuthorization::Accepted
+                    });
+                    if accepted {
+                        prepared = Some((advanced, values, base));
+                    } else if let Err(error) = values {
+                        warn_invalid_scale(weapon, error.field);
                     }
+                } else {
+                    accepted = false;
                 }
             }
-            if accepted {
-                if shell {
-                    preempt(weapon);
-                }
-                weapon.state = if cursor.phase == ActivationPhase::Charging {
-                    WieldableState::Charging(cursor)
-                } else {
-                    WieldableState::Executing(cursor)
-                };
-                result.program = Some(program.clone());
-                result.initiated = Some(token);
-                result.declared = start.declared();
-                if cursor.phase != ActivationPhase::Charging {
-                    result.execution_charge = Some(1.0);
-                }
+        }
+        if accepted {
+            if shell {
+                preempt(weapon);
+            }
+            weapon.state = if cursor.phase == ActivationPhase::Charging {
+                WieldableState::Charging(cursor)
             } else {
-                result.rejected = Some(token);
+                WieldableState::Executing(cursor)
+            };
+            result.program = Some(program);
+            result.initiated = Some(token);
+            result.declared = strike.map(LiveStrike::declared).unwrap_or_default();
+            result.released = release;
+            if cursor.phase != ActivationPhase::Charging {
+                result.execution_charge = Some(1.0);
             }
         } else {
             result.rejected = Some(token);
-            // A controller's early press is only consumed. A remote start this
-            // machine refuses is one its client began, so the combo it belonged
-            // to ends here as it will there.
-            if !command.controller_starts {
-                weapon.end_refused_combo(token);
-            }
         }
     }
     let Some(mut cursor) = weapon.state.activation_cursor() else {
@@ -533,6 +466,9 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
         cursor,
         matches!(result.terminal, Some((_, ActivationTermination::Completed))),
     );
+    if matches!(result.terminal, Some((_, ActivationTermination::Cancelled))) {
+        weapon.kept_press = None;
+    }
     result
 }
 

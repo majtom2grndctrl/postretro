@@ -453,6 +453,7 @@ impl MachineRig {
             descriptor: None,
             switch: 1.0,
             reload,
+            attack: 1.0,
         };
         let mut registry = self.ctx.registry.borrow_mut();
         registry.set_component(self.pawn, speeds).unwrap();

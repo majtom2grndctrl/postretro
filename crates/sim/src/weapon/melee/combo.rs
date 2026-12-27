@@ -16,16 +16,6 @@ pub(crate) struct Start {
     pub continues: bool,
 }
 
-impl Start {
-    pub fn declared(&self) -> DeclaredStrike {
-        self.strike
-            .map_or(DeclaredStrike::default(), |strike| DeclaredStrike {
-                speed_thousandths: strike.speed_thousandths,
-                index: strike.index,
-            })
-    }
-}
-
 /// The strike a start of `program` begins, or `None` where a remote start
 /// declares another. `controller` starts only supply a speed, 1 when they
 /// declare none: the index is theirs to derive.

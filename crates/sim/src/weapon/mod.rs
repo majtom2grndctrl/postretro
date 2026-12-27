@@ -64,6 +64,7 @@ mod fluid_splash_tests;
 mod impact;
 pub mod melee;
 pub mod spread;
+mod starts;
 
 pub use client_pull::{
     ClientPullEffects, ClientPullPresentation, ClientShotDeclaration, ReplicatedWeaponProjection,

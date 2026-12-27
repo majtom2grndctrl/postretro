@@ -360,6 +360,7 @@ pub(crate) fn transition_to_idle(component: &mut WeaponComponent) {
 
 fn begin_lowering(component: &mut WeaponComponent, duration_ms: u32) {
     component.clear_equip_reload_feedback();
+    component.kept_press = None;
     component.state = WieldableState::Lowering;
     component.state_remaining_ms = duration_ms;
     component.state_total_ms = duration_ms;

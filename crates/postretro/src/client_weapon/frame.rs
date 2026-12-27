@@ -84,10 +84,8 @@ impl ClientWeaponFrame {
             && let Some((_, weapon)) = crate::local_active_wieldable(registry)
             && let Ok(ComponentValue::Weapon(component)) =
                 registry.get_component_value_mut(weapon, ComponentKind::Weapon)
-            && let Some(cursor) = component.state.activation_cursor()
+            && let Some(token) = component.cancel_activation()
         {
-            let token = cursor.token;
-            component.cancel_activation();
             self.records.local_terminal(token);
             capture.terminal(token);
             if self.suppressed == Some((weapon, token)) {
@@ -165,11 +163,12 @@ impl ClientWeaponFrame {
         // action opts out of vault interruption: it keeps charging.
         let gate_cancels =
             fire_blocked && !postretro_sim::weapon::pawn_gate::vault_spares_activation(component);
+        // Every tick, as the host does: a finished strike's combo and a kept
+        // press end with the execution.
         if (!alive || gate_cancels)
-            && let Some(cursor) = component.state.activation_cursor()
+            && let Some(token) = component.cancel_activation()
         {
-            self.records.local_terminal(cursor.token);
-            component.cancel_activation();
+            self.records.local_terminal(token);
         }
         // A selection applies on its press, before the vault's press hold and
         // the start decision, as on the host; the command then sends the mode
@@ -240,13 +239,14 @@ impl ClientWeaponFrame {
         if let Some(token) = advanced.initiated {
             command.activation.initiation = Some(token);
             command.activation.strike = advanced.declared;
+            command.activation.release = advanced.released.or(command.activation.release);
             self.records.request(token, id);
         }
         if let Some(token) = advanced.rejected {
             self.records.local_terminal(token);
-            // A press that swings nothing here is only consumed. The host would
-            // refuse it, and a refused start ends the combo on both.
-            if melee {
+            // A press that swings nothing here is only kept or consumed. The
+            // host would refuse it, and a refused start ends the combo on both.
+            if melee && advanced.initiated.is_none() {
                 command.activation.initiation = None;
             }
         }

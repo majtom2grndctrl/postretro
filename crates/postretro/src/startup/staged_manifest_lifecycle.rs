@@ -316,6 +316,9 @@ impl App {
                     postretro_sim::sim::weapon_speeds::WeaponSpeeds::install(
                         &session.scripting.script_ctx,
                     );
+                    postretro_sim::sim::strike_timings::install_strike_timings(
+                        &session.scripting.script_ctx,
+                    );
                     // The commit replaces the mod's `occupancy` references whole,
                     // before the state schema resets and crossings rebind below.
                     // Families kept across it keep their values.

@@ -42,6 +42,7 @@ fn sample_runspec() -> RunSpec {
             events: true,
             slots: false,
             cell_visibility: true,
+            strikes: false,
         },
         capture: None,
     }
@@ -90,6 +91,7 @@ fn minimal_runspec_defaults_commands_and_dump() {
         !spec.dump.cell_visibility,
         "cell-visibility dumping defaults off"
     );
+    assert!(spec.dump.strikes, "strike timing defaults on");
 }
 
 #[test]

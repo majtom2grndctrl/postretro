@@ -13,6 +13,7 @@ mod live_memory;
 #[cfg(all(test, feature = "observability"))]
 mod npc_fixture;
 mod runspec;
+mod strikes;
 #[cfg(feature = "observability")]
 mod tick_loop;
 
@@ -537,6 +538,7 @@ mod tests {
                     descriptor: Some("player".to_string()),
                     switch: 1.5,
                     reload: 1.0,
+                    attack: 1.0,
                 },
             ),
             ComponentKind::Immersion => ComponentValue::Immersion(

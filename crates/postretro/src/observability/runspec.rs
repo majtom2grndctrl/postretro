@@ -171,6 +171,8 @@ pub(crate) struct DumpSpec {
     pub slots: bool,
     /// Whether the output includes the baked cell-visibility relation.
     pub cell_visibility: bool,
+    /// Whether the output includes every weapon strike's resolved timing.
+    pub strikes: bool,
     /// Live-only: the latest closed CPU stage timing window. Wall-clock timing
     /// has no batch meaning and would break batch byte-identity, so a batch
     /// runspec that requests it is rejected.
@@ -192,6 +194,7 @@ impl Default for DumpSpec {
             events: true,
             slots: true,
             cell_visibility: false,
+            strikes: true,
             cpu_timing: false,
             memory: false,
         }

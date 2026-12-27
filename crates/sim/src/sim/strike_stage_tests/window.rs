@@ -3,6 +3,7 @@
 
 use super::*;
 use postretro_entities::ContactHit;
+use postretro_entities::components::weapon_speed::WeaponSpeedComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_foundation::UNIT_SPEED_THOUSANDTHS;
 
@@ -76,25 +77,19 @@ fn swept_at_speed(blade: &WeaponDescriptor, speed: u16) -> Vec<u32> {
 }
 
 impl Arena {
-    /// A start that declares its speed, as a wielder with an attack speed's does.
+    /// A start by a wielder whose attack speed is `thousandths`.
     fn start_at_speed(&mut self, thousandths: u16) {
-        let input = ActivationInput {
-            initiation: Some(ActivationToken {
-                start_tick: self.tick,
-                lane: ActivationLane::Primary,
-            }),
-            strike: DeclaredStrike {
-                speed_thousandths: thousandths,
-                index: 0,
-            },
-            ..Default::default()
+        let speeds = WeaponSpeedComponent {
+            descriptor: None,
+            switch: 1.0,
+            reload: 1.0,
+            attack: f32::from(thousandths) / 1000.0,
         };
-        self.step_with(
-            input,
-            false,
-            LiveFriendlyFire::engine_defaults(),
-            &mut |_| {},
-        );
+        self.registry
+            .borrow_mut()
+            .set_component(self.pawn, speeds)
+            .unwrap();
+        self.step(true);
     }
 }
 

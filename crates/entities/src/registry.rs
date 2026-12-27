@@ -6,6 +6,7 @@ mod impact_particle_tests;
 mod inventory_ownership;
 mod map_groups;
 mod presentation_surface;
+mod strike_timing;
 mod volume_index;
 pub use map_groups::{MapGroup, MapGroups};
 use presentation_surface::EmergenceOffset;
@@ -1067,6 +1068,7 @@ pub struct EntityRegistry {
     /// The host's evaluator of expression weapon speeds; `None` until the
     /// simulation binds one.
     weapon_speeds: Option<std::rc::Rc<dyn crate::components::weapon_speed::WeaponSpeedSource>>,
+    strike_timing: strike_timing::HostStrikeTiming,
     /// App-side presentation producers enqueue transient spawn facts here. The
     /// registry is the sole bridge between fixed-tick producers and the
     /// frame-time presentation pool; it owns no presentation lifetime or GPU
@@ -1127,6 +1129,7 @@ impl EntityRegistry {
                 postretro_foundation::attack_budget::AttackBudgetVocabulary::shared_default(),
             defense_parameters: None,
             weapon_speeds: None,
+            strike_timing: Default::default(),
             presentation_spawns: Vec::with_capacity(MAX_PENDING_PRESENTATION_SPAWNS),
             impact_particle_requests: Vec::with_capacity(MAX_PENDING_IMPACT_PARTICLE_REQUESTS),
             dropped_impact_particle_requests: 0,
@@ -2067,11 +2070,14 @@ impl EntityRegistry {
     fn store_component(
         &mut self,
         id: EntityId,
-        value: ComponentValue,
+        mut value: ComponentValue,
     ) -> Result<(), RegistryError> {
         let index = self.validate(id)?;
         if let ComponentValue::Inventory(inventory) = &value {
             self.replace_inventory_ownership(id, inventory)?;
+        }
+        if let ComponentValue::Weapon(weapon) = &mut value {
+            self.strike_timing.apply(weapon);
         }
         let kind = value.kind();
         let adds_light =

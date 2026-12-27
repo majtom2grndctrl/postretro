@@ -37,6 +37,7 @@ use crate::scripting::builtins::net_descriptor::spawn_net_slot_pawn;
 use crate::scripting::builtins::npc_equipment::resolved_weapon_names;
 
 mod action_timing_tests;
+mod attack_speed_tests;
 mod client_pass_tests;
 mod npc_timing_tests;
 mod step_stress_tests;

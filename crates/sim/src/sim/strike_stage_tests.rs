@@ -160,16 +160,6 @@ impl Arena {
         friendly_fire: LiveFriendlyFire<'_>,
         on_impact: &mut impl FnMut(&mut EntityRegistry),
     ) -> Vec<WeaponEmission> {
-        self.step_with(Default::default(), pressed, friendly_fire, on_impact)
-    }
-
-    fn step_with(
-        &mut self,
-        input: ActivationInput,
-        pressed: bool,
-        friendly_fire: LiveFriendlyFire<'_>,
-        on_impact: &mut impl FnMut(&mut EntityRegistry),
-    ) -> Vec<WeaponEmission> {
         let button = FireButtonState {
             pressed,
             active: pressed,
@@ -206,7 +196,7 @@ impl Arena {
                 tick: self.tick,
                 pawn: self.pawn.to_raw(),
                 real_command: true,
-                input,
+                input: ActivationInput::default(),
                 controller_starts: true,
                 primary: button,
                 secondary: RELEASED,

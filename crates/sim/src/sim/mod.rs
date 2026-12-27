@@ -76,6 +76,8 @@ pub use tick_start::{
 mod blocking_volume_cost_tests;
 #[cfg(test)]
 mod blocking_volume_shot_tests;
+#[cfg(test)]
+mod melee_tests;
 mod mover_blast;
 #[cfg(test)]
 mod mover_shot_tick_tests;
@@ -95,6 +97,7 @@ pub mod splash;
 pub mod strike_stage;
 #[cfg(test)]
 mod strike_stage_tests;
+pub mod strike_timings;
 pub mod touch;
 #[cfg(test)]
 mod weapon_speed_tests;

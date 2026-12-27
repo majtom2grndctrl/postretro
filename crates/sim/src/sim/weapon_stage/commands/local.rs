@@ -6,7 +6,10 @@ use crate::collision::MovingBody;
 use crate::sim::strike_stage::{self, StrikeWielder, StrikeWorld};
 use crate::sim::weapon_stage::impact::land_weapon_impacts;
 use crate::weapon::melee::sweep::AimRay;
-use postretro_entities::components::weapon_speed::{NEUTRAL_WEAPON_SPEED, switch_speed};
+use postretro_entities::components::weapon_speed::{
+    NEUTRAL_WEAPON_SPEED, attack_speed, switch_speed,
+};
+use postretro_foundation::attack_speed_thousandths;
 
 #[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::too_many_arguments)]
@@ -228,6 +231,10 @@ fn run_local_weapon_command_inner(
         },
     );
     if let Some(activation) = activation.as_mut() {
+        if let Some(pawn) = pawn {
+            activation.input.strike.speed_thousandths =
+                attack_speed_thousandths(attack_speed(&registry, pawn));
+        }
         weapon::pawn_gate::hold_presses_over_gate(
             &mut weapon_component,
             &mut activation.primary,

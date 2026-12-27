@@ -1,5 +1,5 @@
-// Weapon speeds in force on a wielder: how fast it switches and reloads,
-// whichever weapon it holds. Host-only: a client's pawn never carries
+// Weapon speeds in force on a wielder: how fast it switches, reloads and
+// swings, whichever weapon it holds. Host-only: a client's pawn never carries
 // the component, and learns its own switch speed from its tuning payload.
 // See: context/lib/entity_model.md §Components · context/lib/scripting.md §11 (Adopters)
 
@@ -26,6 +26,13 @@ pub struct WeaponSpeedComponent {
     pub switch: f32,
     /// Divides the reload time.
     pub reload: f32,
+    /// Divides a strike's swing, window and chain, and the recovery after it.
+    #[serde(default = "neutral_weapon_speed")]
+    pub attack: f32,
+}
+
+fn neutral_weapon_speed() -> f32 {
+    NEUTRAL_WEAPON_SPEED
 }
 
 impl WeaponSpeedComponent {
@@ -43,13 +50,14 @@ impl WeaponSpeedComponent {
         desc: &WeaponSpeedDescriptor,
         descriptor: Option<&str>,
     ) -> Self {
-        let (switch, reload) = live.map_or((NEUTRAL_WEAPON_SPEED, NEUTRAL_WEAPON_SPEED), |live| {
-            (live.switch, live.reload)
+        let [switch, reload, attack] = live.map_or([NEUTRAL_WEAPON_SPEED; 3], |live| {
+            [live.switch, live.reload, live.attack]
         });
         Self {
             descriptor: descriptor.map(str::to_string),
             switch: seeded_speed(desc.switch.as_ref(), switch),
             reload: seeded_speed(desc.reload.as_ref(), reload),
+            attack: seeded_speed(desc.attack.as_ref(), attack),
         }
     }
 }
@@ -120,6 +128,14 @@ pub fn reload_speed(registry: &EntityRegistry, wielder: EntityId) -> f32 {
         .map_or(NEUTRAL_WEAPON_SPEED, |speeds| speeds.reload)
 }
 
+/// The speed `wielder` swings its strikes at.
+#[must_use]
+pub fn attack_speed(registry: &EntityRegistry, wielder: EntityId) -> f32 {
+    registry
+        .get_component::<WeaponSpeedComponent>(wielder)
+        .map_or(NEUTRAL_WEAPON_SPEED, |speeds| speeds.attack)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,15 +149,17 @@ mod tests {
     }
 
     #[test]
-    fn a_wielder_without_the_block_switches_and_reloads_at_speed_one() {
+    fn a_wielder_without_the_block_acts_at_speed_one() {
         let mut registry = EntityRegistry::new();
         let bare = registry.spawn(Transform::default());
         assert_eq!(switch_speed(&registry, bare), 1.0);
         assert_eq!(reload_speed(&registry, bare), 1.0);
+        assert_eq!(attack_speed(&registry, bare), 1.0);
 
         let quick = registry.spawn(Transform::default());
         let authored = WeaponSpeedDescriptor {
             switch: Some(NumberOrIr::Literal(2.0)),
+            attack: Some(NumberOrIr::Literal(20.0)),
             ..Default::default()
         };
         registry
@@ -152,6 +170,7 @@ mod tests {
             .unwrap();
         assert_eq!(switch_speed(&registry, quick), 2.0);
         assert_eq!(reload_speed(&registry, quick), 1.0);
+        assert_eq!(attack_speed(&registry, quick), 10.0, "held to the range");
     }
 
     #[test]
@@ -160,20 +179,21 @@ mod tests {
             descriptor: Some("quick".to_string()),
             switch: 1.5,
             reload: 2.5,
+            attack: 3.5,
         };
         let edited = WeaponSpeedDescriptor {
             switch: Some(expression()),
             reload: Some(NumberOrIr::Literal(4.0)),
-            ..Default::default()
+            attack: Some(expression()),
         };
         let kept = WeaponSpeedComponent::refreshed(Some(&live), &edited, Some("quick"));
-        assert_eq!((kept.switch, kept.reload), (1.5, 4.0));
+        assert_eq!((kept.switch, kept.reload, kept.attack), (1.5, 4.0, 3.5));
 
         let dropped = WeaponSpeedDescriptor {
             reload: Some(expression()),
             ..Default::default()
         };
         let kept = WeaponSpeedComponent::refreshed(Some(&live), &dropped, Some("quick"));
-        assert_eq!((kept.switch, kept.reload), (1.0, 2.5));
+        assert_eq!((kept.switch, kept.reload, kept.attack), (1.0, 2.5, 1.0));
     }
 }

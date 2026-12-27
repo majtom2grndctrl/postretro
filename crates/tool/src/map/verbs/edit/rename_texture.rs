@@ -21,13 +21,13 @@ use crate::map::edit::Finished;
 use crate::map::editor;
 use crate::map::fgd::did_you_mean;
 use crate::map::lost_write::Loss;
-use crate::map::output::{Failure, Output};
+use crate::map::output::Output;
 use crate::map::query::diff::textures::{TextureSizes, textures_folder};
 use crate::map::save::batch::Batch;
 use crate::map::select::suggest::close_matches;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
-use crate::map::verbs::walk::{MapId, maps_under};
+use crate::map::verbs::walk::maps_named;
 use crate::map::view::ObjectId;
 
 use report::{FileReport, Outcome, Run};
@@ -53,16 +53,6 @@ pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, R
     }
     unwritable_texture("rename-texture", new)?;
     let maps = maps_named(paths)?;
-    if maps.is_empty() {
-        return Err(Refusal::failure(
-            None,
-            Failure::Refused(format!(
-                "no .map file under {}; nothing written",
-                paths.join(", ")
-            )),
-        ));
-    }
-
     let old_key = old.to_lowercase();
     let mut batch = Batch::new(seams.cache.clone());
     let mut run = Run {
@@ -156,30 +146,6 @@ pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, R
 
 fn missing() -> Refusal {
     usage("rename-texture needs an old name, a new name, and one or more maps or directories")
-}
-
-/// Every map the paths reach, in the order typed, each directory walked as
-/// the read verbs walk one. A map reached twice, by two spellings of one
-/// folder entry ([`MapId`]), is listed once, under the first path that
-/// reached it, so the run reads and writes it once.
-fn maps_named(paths: &[String]) -> Result<Vec<String>, Refusal> {
-    let mut seen = HashSet::new();
-    let mut maps = Vec::new();
-    for typed in paths {
-        let path = Path::new(typed);
-        let reached = if path.is_dir() {
-            // The walk's message names the folder.
-            maps_under(path).map_err(|message| Refusal::failure(None, Failure::Input(message)))?
-        } else {
-            vec![path.to_path_buf()]
-        };
-        for map in reached {
-            if seen.insert(MapId::of(&map)) {
-                maps.push(map.display().to_string());
-            }
-        }
-    }
-    Ok(maps)
 }
 
 /// Rename every face of one map named `old` (lowercased) to `new`, testing

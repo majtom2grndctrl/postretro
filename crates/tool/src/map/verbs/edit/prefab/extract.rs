@@ -20,7 +20,7 @@ use super::instance::{Keeps, fresh, links_inside};
 use super::rebuild::{Rebuild, rebuild};
 use super::saved::{Made, Saved};
 use super::taken;
-use super::twins::{Twin, cuts, ties, twins};
+use super::twins::{Twin, cuts, standing, ties, twins};
 use crate::map::dialect::Dialect;
 use crate::map::document::{Document, NodeId};
 use crate::map::exact::ExactMotion;
@@ -323,15 +323,6 @@ fn overwritten(
         way,
     }
     .to_string())
-}
-
-/// The prefab's frame onto the map, for an instance whose place reads.
-fn standing(view: &View<'_>, group: usize) -> Option<Motion> {
-    let entity = &view.document.entities[view.groups[group].source];
-    match entity.property("_tb_transformation") {
-        Some(text) => Some(Motion::placed(&parse_placement(text)?)?.tidy()),
-        None => Some(Motion::shift(DVec3::ZERO)),
-    }
 }
 
 /// Refuse a group turned off the quarter turns, and name a copy that is not.

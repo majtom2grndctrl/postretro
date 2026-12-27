@@ -3,7 +3,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use postretro_level_compiler::name_scope::authored_group_name;
@@ -19,24 +19,33 @@ pub(super) fn warnings(
     was: &[&str],
     now: &str,
 ) -> Result<Vec<String>, String> {
-    let mut names: Vec<String> = was
-        .iter()
-        .filter_map(|name| authored_group_name(name))
-        .collect();
-    names.sort_unstable();
-    names.dedup();
-    names.retain(|name| name != now);
-    if names.is_empty() {
+    let was = was.iter().filter_map(|name| authored_group_name(name));
+    let taken = was.filter(|name| name != now);
+    let taken = taken.map(|name| (name, Some(now.to_string())));
+    told(index, file, &taken.collect())
+}
+
+/// [`warnings`], for names as scripts read them, each with the one its group
+/// has now; `None` for a group that is gone.
+pub(super) fn told(
+    index: &Index<'_>,
+    file: &Path,
+    taken: &BTreeSet<(String, Option<String>)>,
+) -> Result<Vec<String>, String> {
+    if taken.is_empty() {
         return Ok(Vec::new());
     }
     let mut scripts = BTreeMap::new();
     scripts_for(file, index, &mut scripts)?;
     let mut warnings = Vec::new();
-    for name in &names {
+    for (name, now) in taken {
+        let now = match now {
+            Some(now) => format!("; scripts find it as `{now}`"),
+            None => ", which is gone".to_string(),
+        };
         for row in &script_matches(&scripts, name) {
             warnings.push(format!(
-                "warning: script {} names `{name}`, which this run takes from a group; scripts \
-                 find it as `{now}`",
+                "warning: script {} names `{name}`, which this run takes from a group{now}",
                 script_line(row)
             ));
         }

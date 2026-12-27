@@ -13,12 +13,12 @@ use crate::map::verbs::edit::refs_scope_tests::{Keys, held};
 use crate::map::view::View;
 use cases::{Case, Ways, cases};
 
-const PREFAB: &str = "prefabs/door.prefab.map";
+pub(super) const PREFAB: &str = "prefabs/door.prefab.map";
 const MAP: &str = "maps/hall.map";
 const RECIPE: &str = "maps/both.recipe";
 
 /// The second instance of the map, by its entity `label`.
-fn second(label: &str) -> String {
+pub(super) fn second(label: &str) -> String {
     format!("group#2/label:{label}")
 }
 
@@ -33,7 +33,7 @@ fn part(class: &str, label: &str, x: f64, keys: Keys<'_>) -> String {
     held(class, label, "", x, solid.contains(&class), keys)
 }
 
-fn protects(keys: &'static str) -> (&'static str, &'static str) {
+pub(super) fn protects(keys: &'static str) -> (&'static str, &'static str) {
     ("_tb_protected_properties", keys)
 }
 
@@ -59,7 +59,7 @@ const SCOPED: (&str, &str) = ("target_scope", "group");
 
 /// The door prefab: a door, its path, a lamp that rides it, and a switch
 /// for the doors of its group, with `door` and `button` as more keys.
-fn doors(on_door: Keys<'_>, on_button: Keys<'_>) -> Vec<String> {
+pub(super) fn doors(on_door: Keys<'_>, on_button: Keys<'_>) -> Vec<String> {
     let mut parts = vec![door(&[&[("_tags", "door")][..], on_door].concat())];
     parts.extend(path(&[]));
     let lamp = [
@@ -109,7 +109,7 @@ fn refused(hall: &Mod, verb: &str, words: &[&str], says: &[&str]) -> String {
 }
 
 /// Two instances with the prefab's own values.
-fn twice(parts: &[String]) -> Mod {
+pub(super) fn twice(parts: &[String]) -> Mod {
     let hall = hall(parts);
     wrote(&hall, "place", &FIRST);
     wrote(&hall, "place", &SECOND);
@@ -118,7 +118,7 @@ fn twice(parts: &[String]) -> Mod {
 }
 
 /// The commands `text` quotes, in order, each as its words.
-fn commands(text: &str) -> Vec<Vec<String>> {
+pub(super) fn commands(text: &str) -> Vec<Vec<String>> {
     let quoted = text.split('`').skip(1).step_by(2);
     quoted.map(words).collect()
 }
@@ -143,7 +143,7 @@ fn words(command: &str) -> Vec<String> {
 
 /// Run each command, then `place` the second instance with the parameters
 /// quoted among them, bar those named with no value to leave out.
-fn run_all(hall: &Mod, commands: &[Vec<String>]) {
+pub(super) fn run_all(hall: &Mod, commands: &[Vec<String>]) {
     let mut given: Vec<&str> = Vec::new();
     let mut places = false;
     for command in commands {
@@ -164,7 +164,7 @@ fn run_all(hall: &Mod, commands: &[Vec<String>]) {
 }
 
 /// The two ways out of a refusal, or its one.
-fn ways(refusal: &str) -> Vec<Vec<Vec<String>>> {
+pub(super) fn ways(refusal: &str) -> Vec<Vec<Vec<String>>> {
     let (_, ways) = refusal
         .split_once("Either ")
         .or_else(|| refusal.split_once("with no other: "))
@@ -346,7 +346,7 @@ fn what_no_reference_inside_reached_is_not_judged() {
 
 /// The hall with the door of its second instance as an editor save left it,
 /// answering to `tags`.
-fn saved_with(tags: &str) -> Mod {
+pub(super) fn saved_with(tags: &str) -> Mod {
     let hall = twice(&doors(&[protects("_tags")], &[]));
     let text = hall.read(MAP);
     let last = text.rfind("\"_tags\" \"door\"").expect("the door");

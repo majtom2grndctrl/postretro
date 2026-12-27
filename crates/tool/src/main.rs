@@ -156,7 +156,9 @@ COMMANDS:
                        copy, brush, push, clip, carve, intersect,
                        merge-brushes. Run a file of these edits,
                        merge-brushes aside, as one write: apply. Rename a
-                       texture across maps: rename-texture.
+                       texture across maps: rename-texture. Bring
+                       prefab instances up to date across maps:
+                       update-prefabs.
                        `postretro map --help` gives each command's usage;
                        `postretro map --agent-guide` prints the guide for
                        agents and scripts.

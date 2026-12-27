@@ -23,6 +23,11 @@ mod rebuild;
 mod saved;
 mod taken;
 mod twins;
+pub(super) mod update;
+#[cfg(test)]
+mod update_held_tests;
+#[cfg(test)]
+mod update_tests;
 pub(super) mod values;
 #[cfg(test)]
 mod values_tests;

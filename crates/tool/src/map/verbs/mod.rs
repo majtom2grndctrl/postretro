@@ -119,6 +119,7 @@ fn lost_writes(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
         // paths reach it; its first two words are texture names.
         "rename-texture" => return String::new(),
         "diff" => &args.positionals[..args.positionals.len().min(2)],
+        "update-prefabs" => &args.positionals[args.positionals.len().min(usize::from(!args.all))..],
         _ => {
             let words = args.positionals.len();
             let place = args::map_place(verb).min(words);

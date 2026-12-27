@@ -104,6 +104,9 @@ USAGE:
       [--dry-run] [--resolve <note>] [--force-lock] [--json]
   postretro map ungroup <file.map> <term>… [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--json]
+  postretro map update-prefabs <prefab> <file.map or directory>… [--overwrite]
+      [--dry-run] [--force-lock] [--json]
+      (--all in place of <prefab> updates every prefab)
   postretro map retexture <file.map> <term>… <texture> [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--json]
   postretro map rename-texture <old> <new> <file.map or directory>…
@@ -164,14 +167,14 @@ skipping TrenchBroom's autosave/ folders):
   Every object prints a descriptor that selects it again. Run
   `postretro map <command> --help` for a command's selection terms.
 
-EDIT COMMANDS (one map each but rename-texture; a selection names one
-object, or any number with --all or by one descriptor each; --dry-run prints
-the report and writes nothing):
+EDIT COMMANDS (one map each but rename-texture and update-prefabs; a selection
+names one object, or any number with --all or by one descriptor each;
+--dry-run prints the report and writes nothing):
   new       write an empty map, Valve 220 or Standard, for the project's
             TrenchBroom game; a path that exists refuses
   apply     run a recipe, a text file of the edits below without the map, one
-            a line, as one write; rename-texture and merge-brushes run alone.
-            A refusal on any line writes nothing, and `<name> = <verb> …`
+            a line, as one write; new, rename-texture, merge-brushes, extract
+            and update-prefabs run alone. A refusal on any line writes nothing, and `<name> = <verb> …`
             names what a line adds for later lines
   set       set keys: key=value, key*=n, key+=n
   unset     remove one key
@@ -192,6 +195,9 @@ the report and writes nothing):
   place     write an instance of a prefab at a point
   extract   make a prefab of a group, whose copies become its instances;
             --overwrite saves an edited instance over its prefab
+  update-prefabs  bring every instance of a prefab, in every map under the
+                  paths, to what the prefab holds now; an edited one stays
+                  unless --overwrite, and each left alone names its way out
   protect   mark a key as each copy's own: in a prefab, a parameter place
             takes and update-prefabs keeps
   unprotect take that mark off

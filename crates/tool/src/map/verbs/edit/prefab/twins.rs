@@ -9,7 +9,7 @@ use glam::DVec3;
 
 use super::super::Session;
 use super::contents::Contents;
-use crate::map::merge::linked::Motion;
+use crate::map::merge::linked::{Motion, parse_placement};
 use crate::map::view::{ObjectId, View};
 
 /// One copy, the group itself first among them.
@@ -22,6 +22,15 @@ pub(super) struct Twin {
     pub(super) groups: Vec<usize>,
     /// The counterpart of each entity inside, by its place in the document.
     pub(super) entities: Vec<usize>,
+}
+
+/// The prefab's frame onto the map, for an instance whose place reads.
+pub(super) fn standing(view: &View<'_>, group: usize) -> Option<Motion> {
+    let entity = &view.document.entities[view.groups[group].source];
+    match entity.property("_tb_transformation") {
+        Some(text) => Some(Motion::placed(&parse_placement(text)?)?.tidy()),
+        None => Some(Motion::shift(DVec3::ZERO)),
+    }
 }
 
 /// Group `group` and each of its copies. `Err` where they are not proved

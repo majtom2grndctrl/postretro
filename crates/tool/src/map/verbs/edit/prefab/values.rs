@@ -27,10 +27,13 @@ pub(in crate::map::verbs::edit) struct Run<'r> {
     pub(in crate::map::verbs::edit) first: &'r Opening,
     pub(in crate::map::verbs::edit) before: &'r Index<'r>,
     pub(in crate::map::verbs::edit) after: &'r Index<'r>,
-    /// Every reference of the last map.
+    /// Every reference of the first map, and of the last.
+    pub(in crate::map::verbs::edit) read: &'r References,
     pub(in crate::map::verbs::edit) now: &'r References,
     /// What each copy the run made is a copy of.
     pub(in crate::map::verbs::edit) copied: &'r Lineage,
+    /// The instances it updated from their prefabs.
+    pub(in crate::map::verbs::edit) updated: &'r HashSet<NodeId>,
 }
 
 #[derive(Default)]
@@ -43,7 +46,7 @@ pub(in crate::map::verbs::edit) struct Verdict {
     pub(in crate::map::verbs::edit) told: HashSet<Id>,
 }
 
-/// An instance the run placed, or gave a protected value.
+/// An instance the run placed or updated, or gave a protected value.
 struct Given<'r> {
     group: usize,
     /// The instance's own entity.
@@ -52,13 +55,14 @@ struct Given<'r> {
     entities: Vec<&'r Entity>,
     prefab: String,
     placed: bool,
-    /// Its values beside those it held before the run, or for one placed the
-    /// prefab's own.
+    updated: bool,
+    /// Its values beside those it held before the run, or for one placed or
+    /// updated the prefab's own.
     run: Held,
 }
 
-/// Judge every instance the run placed or gave a protected value. Where it
-/// did neither, nothing is looked up.
+/// Judge every instance the run placed, updated or gave a protected value.
+/// Where it did none, nothing is looked up.
 pub(in crate::map::verbs::edit) fn judge(run: &Run<'_>) -> Verdict {
     let mut verdict = Verdict::default();
     let mut given = run.given();
@@ -70,7 +74,8 @@ pub(in crate::map::verbs::edit) fn judge(run: &Run<'_>) -> Verdict {
         .iter()
         .filter_map(|(name, source)| Some((name.as_str(), Prefab::of(source.as_ref().ok()?))))
         .collect();
-    for given in given.iter_mut().filter(|given| given.placed) {
+    let whole = |given: &&mut Given<'_>| given.placed || given.updated;
+    for given in given.iter_mut().filter(whole) {
         if let Some(prefab) = prefabs.get(given.prefab.as_str()) {
             given.run = Held::beside(given.marker, &given.entities, &prefab.labelled);
         }
@@ -131,7 +136,9 @@ pub(in crate::map::verbs::edit) fn judge(run: &Run<'_>) -> Verdict {
         for changed in before.changed.iter().filter(|held| held.instance == at) {
             let id = &changed.id;
             if changed.given {
-                if !changed.lost.is_empty() {
+                // An update tells of what it changes, not of what stood so.
+                let news = !given.updated || run.reached(id, &changed.lost);
+                if !changed.lost.is_empty() && news {
                     verdict.warnings.push(words.to_give(changed));
                     verdict.told.insert(id.clone());
                     verdict.judged.insert(id.clone());
@@ -197,7 +204,14 @@ impl Given<'_> {
 }
 
 impl<'r> Run<'r> {
-    /// Each instance the run placed, and each it gave a protected value.
+    /// Whether the reference `id` reached any of `targets` before the run.
+    fn reached(&self, id: &Id, targets: &[NodeId]) -> bool {
+        let read = self.read.get(id);
+        read.is_some_and(|read| read.reach.targets().iter().any(|to| targets.contains(to)))
+    }
+
+    /// Each instance the run placed or updated, and each it gave a protected
+    /// value.
     fn given(&self) -> Vec<Given<'r>> {
         let view: &'r View<'r> = &self.after.view;
         let first = self.first.document().entities_by_id();
@@ -205,8 +219,9 @@ impl<'r> Run<'r> {
         for (group, entities) in protecting(view) {
             let marker = view.document.entities[view.groups[group].source].id;
             let placed = self.earlier(&first, marker).is_none();
+            let updated = self.updated.contains(&marker);
             let mut values = Vec::new();
-            for entity in entities.iter().filter(|_| !placed) {
+            for entity in entities.iter().filter(|_| !placed && !updated) {
                 if let Some(old) = self.earlier(&first, entity.id)
                     && !old.shares_body(entity)
                 {
@@ -215,7 +230,7 @@ impl<'r> Run<'r> {
             }
             let name = InstanceName::read(&view.groups[group].name);
             if let Some(name) = name
-                && (placed || !values.is_empty())
+                && (placed || updated || !values.is_empty())
             {
                 given.push(Given {
                     group,
@@ -223,6 +238,7 @@ impl<'r> Run<'r> {
                     entities,
                     prefab: name.prefab,
                     placed,
+                    updated,
                     run: Held { marker, values },
                 });
             }

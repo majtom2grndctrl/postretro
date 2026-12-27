@@ -22,7 +22,6 @@ use crate::map::edit::uv;
 use crate::map::geometry::{ON_PLANE_EPSILON, Plane};
 use crate::map::index::Index;
 use crate::map::meta::{NAME_KEY, REGION_CLASS};
-use crate::map::output::Failure;
 use crate::map::references::References;
 use crate::map::style;
 use crate::map::verbs::refusal::Refusal;
@@ -63,6 +62,13 @@ impl<'a> Session<'a> {
     /// close the edit into the step it makes.
     pub(super) fn close(mut self) -> Result<(Step, Read<'a>), Refusal> {
         self.resolve()?;
+        let input = &self.opening.input;
+        self.settled().map_err(|problems| refused(input, &problems))
+    }
+
+    /// [`Session::close`] for a run with no note to resolve: the problems as
+    /// they are, for one that can leave out the edit that has them.
+    pub(super) fn settled(mut self) -> Result<(Step, Read<'a>), Vec<String>> {
         self.region_names();
         self.unwritable_faces();
         self.problems.extend(self.opening.new_faces.refusals());
@@ -75,13 +81,10 @@ impl<'a> Session<'a> {
             let parted = self.links.parted(&self.run.doc);
             self.problems.extend(parted);
         }
-        let input = &self.opening.input;
         if !self.problems.is_empty() {
-            return Err(refused(input, &self.problems));
+            return Err(self.problems);
         }
-        let doc = self.run.settle().map_err(|message| {
-            Refusal::failure(Some(input.typed.clone()), Failure::Refused(message))
-        })?;
+        let doc = self.run.settle().map_err(|message| vec![message])?;
         let used = self.opening.new_faces.used();
         let step = Step {
             doc,

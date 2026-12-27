@@ -32,7 +32,7 @@ pub(crate) use name::{InstanceName, is_allowed, named_in};
 pub(crate) use parameters::{Parameter, listed, parameters};
 pub(crate) use reasons::Reason;
 pub(crate) use rebuilt::Rebuilt;
-pub(crate) use refused::{LABEL, label_wanted, refused, refused_in};
+pub(crate) use refused::{LABEL, Refused, label_wanted, refused, refused_in};
 pub(crate) use same::{same_brush, same_entity};
 pub(crate) use state::{
     Changes, Copy, Edit, InstanceLink, Source, State, holds_instance, instance_links,

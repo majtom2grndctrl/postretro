@@ -40,22 +40,16 @@ pub(super) fn rebuild(
     let Some(ObjectId::Group(group)) = view.object_at(how.node) else {
         return Err("the instance to rebuild is gone".to_string());
     };
-    let ours = Side {
-        contents: Contents {
-            view: prefab,
-            group: None,
-        },
-        back: Motion::shift(DVec3::ZERO),
+    let source = Contents {
+        view: prefab,
+        group: None,
     };
-    let theirs = Side {
-        contents: Contents {
-            view: &view,
-            group: Some(group),
-        },
-        back: how.frame.inverse(),
+    let held = Contents {
+        view: &view,
+        group: Some(group),
     };
-    let pairs = Pairs::of(&ours, &theirs);
-    let kept = pairs.kept(&ours.contents, &theirs.contents);
+    let pairs = pairs(&view, prefab, group, &how.frame);
+    let kept = pairs.kept(&source, &held);
     let mut inner = HashMap::new();
     for own in 0..prefab.groups.len() {
         let stood = pairs.groups.get(&own).map(|&held| {
@@ -66,7 +60,7 @@ pub(super) fn rebuild(
         inner.insert(own, (how.ids)(own, stood)?);
     }
     let id = view.groups[group].id;
-    let nodes = theirs.contents.nodes();
+    let nodes = held.nodes();
     empty(&mut session.run, nodes)?;
     let stand = Stand {
         node: how.node,
@@ -77,4 +71,33 @@ pub(super) fn rebuild(
         keeps: how.keeps,
     };
     instance::fill(session, prefab, &stand, how.named)
+}
+
+/// The group of instance `group` that stands for each group of `prefab`, whose
+/// frame goes to `frame`: the one a [`rebuild`] leaves it as.
+pub(super) fn counterparts(
+    view: &View<'_>,
+    prefab: &View<'_>,
+    group: usize,
+    frame: &Motion,
+) -> HashMap<usize, usize> {
+    pairs(view, prefab, group, frame).groups
+}
+
+fn pairs(view: &View<'_>, prefab: &View<'_>, group: usize, frame: &Motion) -> Pairs {
+    let ours = Side {
+        contents: Contents {
+            view: prefab,
+            group: None,
+        },
+        back: Motion::shift(DVec3::ZERO),
+    };
+    let theirs = Side {
+        contents: Contents {
+            view,
+            group: Some(group),
+        },
+        back: frame.inverse(),
+    };
+    Pairs::of(&ours, &theirs)
 }

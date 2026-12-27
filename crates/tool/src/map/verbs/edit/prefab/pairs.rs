@@ -106,40 +106,42 @@ impl Pairs {
         kept
     }
 
-    /// Level by level: by name, then those left in file order, as a group
-    /// only renamed is the one it was.
+    /// By name where they stand, then by name anywhere, as one put into
+    /// another group since. Those left in one place go in file order, as a
+    /// group only renamed is the one it was.
     fn pair_groups(&mut self, prefab: &Side<'_, '_>, held: &Side<'_, '_>) {
         let (mut left, mut right): (Vec<_>, Vec<_>) = (
             prefab.contents.groups().collect(),
             held.contents.groups().collect(),
         );
-        let mut around = vec![(None, None)];
-        while let Some((ours, theirs)) = around.pop() {
-            let within = |side: &Side<'_, '_>, groups: &[usize], parent: Option<usize>| {
-                let mut inside = groups.to_vec();
-                inside.retain(|&group| {
-                    side.contents.inner(side.contents.view.groups[group].parent) == parent
-                });
-                inside
-            };
-            let mut ours = within(prefab, &left, ours);
-            let mut theirs = within(held, &right, theirs);
+        let (ours, theirs) = (prefab.contents.view, held.contents.view);
+        let named = |a: usize, b: usize| ours.groups[a].name == theirs.groups[b].name;
+        self.pair_levels(&mut left, &mut right, prefab, held, named);
+        take(&mut left, &mut right, &mut self.groups, named);
+        self.pair_levels(&mut left, &mut right, prefab, held, |_, _| true);
+    }
+
+    /// Those `alike` in groups that are each other's, until none are left.
+    fn pair_levels(
+        &mut self,
+        left: &mut Vec<usize>,
+        right: &mut Vec<usize>,
+        prefab: &Side<'_, '_>,
+        held: &Side<'_, '_>,
+        alike: impl Fn(usize, usize) -> bool,
+    ) {
+        loop {
             let mut found = HashMap::new();
-            let name =
-                |side: &Side<'_, '_>, group: usize| side.contents.view.groups[group].name.clone();
-            take(&mut ours, &mut theirs, &mut found, |a, b| {
-                name(prefab, a) == name(held, b)
+            take(left, right, &mut found, |a, b| {
+                let ours = prefab.contents.view.groups[a].parent;
+                let theirs = held.contents.view.groups[b].parent;
+                self.same_group(prefab, ours, held, theirs) && alike(a, b)
             });
-            take(&mut ours, &mut theirs, &mut found, |_, _| true);
-            left.retain(|group| !found.contains_key(group));
-            right.retain(|group| !found.values().any(|taken| taken == group));
-            around.extend(found.iter().map(|(&a, &b)| (Some(a), Some(b))));
+            if found.is_empty() {
+                return;
+            }
             self.groups.extend(found);
         }
-        // One put into another group since.
-        take(&mut left, &mut right, &mut self.groups, |a, b| {
-            prefab.contents.view.groups[a].name == held.contents.view.groups[b].name
-        });
     }
 
     fn same_group(

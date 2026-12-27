@@ -5,7 +5,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use super::{SELECTION, apply, containers, geometry, keys, new, rigid, texture};
+use super::{SELECTION, apply, containers, geometry, keys, new, rigid, texture, update};
 
 /// One verb's own text: its usage, what it does, and the options only it
 /// takes.
@@ -66,6 +66,7 @@ pub(super) fn verb(name: &str) -> Option<String> {
         "apply" => return Some(apply::APPLY.to_string()),
         "new" => return Some(new::NEW.to_string()),
         "rename-texture" => return Some(texture::RENAME_TEXTURE.to_string()),
+        "update-prefabs" => return Some(update::UPDATE_PREFABS.to_string()),
         "brush" => return Some(format!("{}\n\n{EDIT_AFTER}", geometry::BRUSH)),
         "face" => return Some(texture::FACE.to_string()),
         "layer" => return Some(format!("{}\n\n{EDIT_AFTER}", containers::LAYER)),

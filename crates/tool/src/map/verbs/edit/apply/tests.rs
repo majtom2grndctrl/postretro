@@ -231,9 +231,16 @@ fn verbs_in(recipe: &str) -> Vec<String> {
 
 #[test]
 fn a_recipe_of_every_verb_writes_what_its_lines_write_run_singly() {
-    let taken = super::super::EDIT_VERBS
-        .iter()
-        .filter(|verb| !["new", "rename-texture", "apply", "extract"].contains(verb));
+    let taken = super::super::EDIT_VERBS.iter().filter(|verb| {
+        ![
+            "new",
+            "rename-texture",
+            "apply",
+            "extract",
+            "update-prefabs",
+        ]
+        .contains(verb)
+    });
     let covered = verbs_in(EVERY_VERB);
     for verb in taken {
         assert!(

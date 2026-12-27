@@ -1,14 +1,14 @@
 //! The edit verbs: `set`, `unset`, `add`, `remove`, the rigid verbs `move`,
 //! `rotate`, `mirror` and `clone`, the container verbs `group`, `layer`,
-//! `put`, `ungroup` and `unlink`, `protect` and `unprotect`, the face verbs `retexture`,
-//! `rename-texture`, `face set`, `face align` and `face copy`, and the
+//! `put`, `ungroup` and `unlink`, the prefab verbs `extract`, `place`,
+//! `update-prefabs`, `protect` and `unprotect`, the face verbs `retexture`, `rename-texture`, `face set`, `face align` and `face copy`, and the
 //! geometry verbs `brush`,
 //! `push`, `clip`, `carve`, `intersect`, which make brushes and reshape them.
 //! Each opens one map and reads the project manifest above it, resolves its
 //! selection once against the file as read, runs its operations as one
 //! transaction, reports every object it changed, and writes atomically unless
-//! `--dry-run`. `rename-texture` alone runs over many maps, each its own
-//! transaction, saved as one batch. `apply` runs a recipe of the others as
+//! `--dry-run`. `rename-texture` and `update-prefabs` run over many maps, each
+//! its own transaction, saved as one batch. `apply` runs a recipe of the others as
 //! one edit: each line plans against the map the lines before it left.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
@@ -59,6 +59,7 @@ mod linked_sync;
 mod linked_tests;
 #[cfg(test)]
 mod lock_tests;
+mod many;
 mod moves;
 #[cfg(test)]
 pub(crate) mod moves_tests;
@@ -155,6 +156,7 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
     "unlink",
     "place",
     "extract",
+    "update-prefabs",
     "protect",
     "unprotect",
     "retexture",
@@ -196,7 +198,7 @@ pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
         "clone" => &["--dry-run", "--force-lock", "--linked"],
         "protect" => &["--dry-run", "--undeclared", "--force-lock"],
-        "extract" => &["--dry-run", "--force-lock", "--overwrite"],
+        "extract" | "update-prefabs" => &["--dry-run", "--force-lock", "--overwrite"],
         // Every other flag belongs to a line of the recipe.
         "apply" => &["--dry-run"],
         "rotate" | "mirror" | "retexture" | "rename-texture" | "face" | "brush" | "push"
@@ -248,6 +250,7 @@ pub(in crate::map::verbs) fn execute(
 ) -> Result<Output, Refusal> {
     match verb {
         "rename-texture" => return rename_texture::rename_texture(&args, seams),
+        "update-prefabs" => return prefab::update::update_prefabs(&args, seams),
         "apply" => return apply::apply(&args, seams),
         _ => {}
     }

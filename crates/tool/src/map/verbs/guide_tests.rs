@@ -906,11 +906,13 @@ fn help_lists_every_edit_verb_and_each_verb_has_help() {
             help.stdout
         );
         // `brush` names its shape before the map, `face` its command;
-        // `rename-texture` its two names before maps or directories.
+        // `rename-texture` its two names and `update-prefabs` its prefab
+        // before maps or directories.
         let (before, map) = match verb {
             "brush" => ("<shape> ", "<file.map>"),
             "face" => ("set ", "<file.map>"),
             "rename-texture" => ("<old> <new> ", "<file.map or directory>…"),
+            "update-prefabs" => ("<prefab> ", "<file.map or directory>…"),
             _ => ("", "<file.map>"),
         };
         assert!(

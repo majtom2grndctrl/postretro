@@ -204,6 +204,8 @@ Quitting to the menu, joining another game and a clean exit save the character a
 
 The last two are both sound and suit different games, so the author picks. A crash or a killed process always reverts, so a game that must not allow it calls `saveRun()` when something matters.
 
+A purchase can be split where its two halves are saved apart: a price from a world slot under `"revert"`, or a guest's cash on their own machine against the host's run slot. No rule here mends that without giving up one of the saves.
+
 In co-op the run is the host's. Under `"revert"` a guest's own character still saves on their machine, so a guest can keep what they took from a point that reverted for the host.
 
 ## Action key
@@ -233,3 +235,5 @@ Today `assist` is a `hold` beside `use`'s `press` on E, so `use` waits for key-u
 | P19 | The level changes with a menu open on a guest's screen, or on its way there | Open then change, or change then arrive | The guest enters the next level with no menu open |
 | P20 | Two subscriptions to one request have opposite conditions, and the first changes what both read | Every condition is read before any reaction runs | Exactly one runs |
 | P21 | Two players are on a paid door's plate on one tick, each able to pay | The first fire settles whole before the second is judged | One pays; the second changes nothing |
+| P22 | A `transacted` reaction buys again, or a `refused` reaction retries | The second sale's event waits for the next tick's pass | One run per tick, and the tick ends |
+| P23 | A trigger's sale and a button's ask by one player reach one tick, with cash for one | Triggers settle first, then asks | The trigger's sale goes through; the ask is refused |

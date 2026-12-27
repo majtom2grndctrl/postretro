@@ -447,6 +447,42 @@ fn set_ghost_audio_is_declared_on_postretro_audio_and_not_the_root_module() {
     assert!(!root_module.contains("setGhostAudio"));
 }
 
+// Every `postretro/sky` export is declared by that module in both outputs, with
+// a literal Luau `require` overload.
+#[test]
+fn sky_names_are_declared_on_postretro_sky_with_a_require_overload() {
+    use crate::scripting::typedef::register_all;
+    use postretro_entities::ctx::ScriptCtx;
+    use postretro_scripting_core::luau_prelude::POSTRETRO_SKY_MODULE_EXPORTS;
+
+    let mut r = PrimitiveRegistry::new();
+    register_all(&mut r, ScriptCtx::new());
+    let ts = generate_typescript(&r);
+    let luau = generate_luau(&r);
+
+    let sky_module = ts_module_block(&ts, "postretro/sky");
+    let luau_sky = luau
+        .split_once("export type PostretroSkyModule = {\n")
+        .and_then(|(_, rest)| rest.split_once("\n}\n"))
+        .map(|(block, _)| block)
+        .expect("PostretroSkyModule declaration");
+    for export in POSTRETRO_SKY_MODULE_EXPORTS {
+        assert!(
+            sky_module.contains(&format!("export function {export}("))
+                || sky_module.contains(&format!("export function {export}<")),
+            "TypeScript `postretro/sky` missing `{export}`:\n{sky_module}"
+        );
+        assert!(
+            luau_sky.contains(&format!("  {export}: ")),
+            "PostretroSkyModule missing `{export}`"
+        );
+    }
+    assert!(
+        luau.contains("& ((path: \"postretro/sky\") -> PostretroSkyModule)"),
+        "Luau require overload for postretro/sky missing"
+    );
+}
+
 // The allegiance names are declared by `postretro/combat` in both
 // outputs, with a literal Luau `require` overload, and nowhere else: not on
 // the root or UI module and not as Luau bare globals.

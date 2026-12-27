@@ -1,0 +1,420 @@
+// Game: Postretro
+// Format: Valve
+// cyberpunk-gallery: every texture of tools/gen_cyberpunk_textures.py on a face,
+// at scale 1. One hall, x 0 to 1152, lit by warm low and cool high static lights,
+// then a dark corner, x 1152 to 1408, holding the glowing pieces.
+// NOTE: never leave a blank line inside an entity block.
+// entity 0
+{
+"classname" "worldspawn"
+"wad" ""
+"_tb_mod" "dev"
+"_lightmap_density" "0.05"
+// floor, wet roof
+{
+( 640 -16 -16 ) ( 640 304 0 ) ( 640 304 -16 ) cyberpunk/concrete_roof_membrane_wet [ 0 1 0 16 ] [ 0 0 -1 0 ] 0 1 1
+( -16 304 -16 ) ( -16 -16 0 ) ( -16 -16 -16 ) cyberpunk/concrete_roof_membrane_wet [ 0 -1 0 304 ] [ 0 0 -1 0 ] 0 1 1
+( 640 304 -16 ) ( -16 304 0 ) ( -16 304 -16 ) cyberpunk/concrete_roof_membrane_wet [ -1 0 0 640 ] [ 0 0 -1 0 ] 0 1 1
+( -16 -16 -16 ) ( 640 -16 0 ) ( 640 -16 -16 ) cyberpunk/concrete_roof_membrane_wet [ 1 0 0 16 ] [ 0 0 -1 0 ] 0 1 1
+( -16 304 0 ) ( 640 -16 0 ) ( -16 -16 0 ) cyberpunk/concrete_roof_membrane_wet [ 1 0 0 16 ] [ 0 -1 0 304 ] 0 1 1
+( -16 -16 -16 ) ( 640 304 -16 ) ( -16 304 -16 ) cyberpunk/concrete_roof_membrane_wet [ 1 0 0 16 ] [ 0 1 0 16 ] 0 1 1
+}
+// floor, dry roof
+{
+( 768 -16 -16 ) ( 768 304 0 ) ( 768 304 -16 ) cyberpunk/concrete_roof_membrane [ 0 1 0 16 ] [ 0 0 -1 0 ] 0 1 1
+( 640 304 -16 ) ( 640 -16 0 ) ( 640 -16 -16 ) cyberpunk/concrete_roof_membrane [ 0 -1 0 304 ] [ 0 0 -1 0 ] 0 1 1
+( 768 304 -16 ) ( 640 304 0 ) ( 640 304 -16 ) cyberpunk/concrete_roof_membrane [ -1 0 0 768 ] [ 0 0 -1 0 ] 0 1 1
+( 640 -16 -16 ) ( 768 -16 0 ) ( 768 -16 -16 ) cyberpunk/concrete_roof_membrane [ 1 0 0 -640 ] [ 0 0 -1 0 ] 0 1 1
+( 640 304 0 ) ( 768 -16 0 ) ( 640 -16 0 ) cyberpunk/concrete_roof_membrane [ 1 0 0 -640 ] [ 0 -1 0 304 ] 0 1 1
+( 640 -16 -16 ) ( 768 304 -16 ) ( 640 304 -16 ) cyberpunk/concrete_roof_membrane [ 1 0 0 -640 ] [ 0 1 0 16 ] 0 1 1
+}
+// floor, walkway
+{
+( 896 -16 -16 ) ( 896 304 0 ) ( 896 304 -16 ) cyberpunk/grate_walkway [ 0 1 0 16 ] [ 0 0 -1 0 ] 0 1 1
+( 768 304 -16 ) ( 768 -16 0 ) ( 768 -16 -16 ) cyberpunk/grate_walkway [ 0 -1 0 304 ] [ 0 0 -1 0 ] 0 1 1
+( 896 304 -16 ) ( 768 304 0 ) ( 768 304 -16 ) cyberpunk/grate_walkway [ -1 0 0 896 ] [ 0 0 -1 0 ] 0 1 1
+( 768 -16 -16 ) ( 896 -16 0 ) ( 896 -16 -16 ) cyberpunk/grate_walkway [ 1 0 0 -768 ] [ 0 0 -1 0 ] 0 1 1
+( 768 304 0 ) ( 896 -16 0 ) ( 768 -16 0 ) cyberpunk/grate_walkway [ 1 0 0 -768 ] [ 0 -1 0 304 ] 0 1 1
+( 768 -16 -16 ) ( 896 304 -16 ) ( 768 304 -16 ) cyberpunk/grate_walkway [ 1 0 0 -768 ] [ 0 1 0 16 ] 0 1 1
+}
+// floor, corridor
+{
+( 1424 -16 -16 ) ( 1424 304 0 ) ( 1424 304 -16 ) cyberpunk/concrete_floor_corridor [ 0 1 0 16 ] [ 0 0 -1 0 ] 0 1 1
+( 896 304 -16 ) ( 896 -16 0 ) ( 896 -16 -16 ) cyberpunk/concrete_floor_corridor [ 0 -1 0 304 ] [ 0 0 -1 0 ] 0 1 1
+( 1424 304 -16 ) ( 896 304 0 ) ( 896 304 -16 ) cyberpunk/concrete_floor_corridor [ -1 0 0 1424 ] [ 0 0 -1 0 ] 0 1 1
+( 896 -16 -16 ) ( 1424 -16 0 ) ( 1424 -16 -16 ) cyberpunk/concrete_floor_corridor [ 1 0 0 -896 ] [ 0 0 -1 0 ] 0 1 1
+( 896 304 0 ) ( 1424 -16 0 ) ( 896 -16 0 ) cyberpunk/concrete_floor_corridor [ 1 0 0 -896 ] [ 0 -1 0 304 ] 0 1 1
+( 896 -16 -16 ) ( 1424 304 -16 ) ( 896 304 -16 ) cyberpunk/concrete_floor_corridor [ 1 0 0 -896 ] [ 0 1 0 16 ] 0 1 1
+}
+// ceiling, cladding
+{
+( 640 -16 192 ) ( 640 304 208 ) ( 640 304 192 ) cyberpunk/metal_cladding_dark [ 0 1 0 16 ] [ 0 0 -1 208 ] 0 1 1
+( -16 304 192 ) ( -16 -16 208 ) ( -16 -16 192 ) cyberpunk/metal_cladding_dark [ 0 -1 0 304 ] [ 0 0 -1 208 ] 0 1 1
+( 640 304 192 ) ( -16 304 208 ) ( -16 304 192 ) cyberpunk/metal_cladding_dark [ -1 0 0 640 ] [ 0 0 -1 208 ] 0 1 1
+( -16 -16 192 ) ( 640 -16 208 ) ( 640 -16 192 ) cyberpunk/metal_cladding_dark [ 1 0 0 16 ] [ 0 0 -1 208 ] 0 1 1
+( -16 304 208 ) ( 640 -16 208 ) ( -16 -16 208 ) cyberpunk/metal_cladding_dark [ 1 0 0 16 ] [ 0 -1 0 304 ] 0 1 1
+( -16 -16 192 ) ( 640 304 192 ) ( -16 304 192 ) cyberpunk/metal_cladding_dark [ 1 0 0 16 ] [ 0 1 0 16 ] 0 1 1
+}
+// ceiling, services
+{
+( 1424 -16 192 ) ( 1424 304 208 ) ( 1424 304 192 ) cyberpunk/concrete_ceiling_services [ 0 1 0 16 ] [ 0 0 -1 208 ] 0 1 1
+( 640 304 192 ) ( 640 -16 208 ) ( 640 -16 192 ) cyberpunk/concrete_ceiling_services [ 0 -1 0 304 ] [ 0 0 -1 208 ] 0 1 1
+( 1424 304 192 ) ( 640 304 208 ) ( 640 304 192 ) cyberpunk/concrete_ceiling_services [ -1 0 0 1424 ] [ 0 0 -1 208 ] 0 1 1
+( 640 -16 192 ) ( 1424 -16 208 ) ( 1424 -16 192 ) cyberpunk/concrete_ceiling_services [ 1 0 0 -640 ] [ 0 0 -1 208 ] 0 1 1
+( 640 304 208 ) ( 1424 -16 208 ) ( 640 -16 208 ) cyberpunk/concrete_ceiling_services [ 1 0 0 -640 ] [ 0 -1 0 304 ] 0 1 1
+( 640 -16 192 ) ( 1424 304 192 ) ( 640 304 192 ) cyberpunk/concrete_ceiling_services [ 1 0 0 -640 ] [ 0 1 0 16 ] 0 1 1
+}
+// north bay concrete_parapet
+{
+( 128 288 0 ) ( 128 304 128 ) ( 128 304 0 ) cyberpunk/concrete_parapet [ 0 1 0 -288 ] [ 0 0 -1 128 ] 0 1 1
+( 0 304 0 ) ( 0 288 128 ) ( 0 288 0 ) cyberpunk/concrete_parapet [ 0 -1 0 304 ] [ 0 0 -1 128 ] 0 1 1
+( 128 304 0 ) ( 0 304 128 ) ( 0 304 0 ) cyberpunk/concrete_parapet [ -1 0 0 128 ] [ 0 0 -1 128 ] 0 1 1
+( 0 288 0 ) ( 128 288 128 ) ( 128 288 0 ) cyberpunk/concrete_parapet [ 1 0 0 0 ] [ 0 0 -1 128 ] 0 1 1
+( 0 304 128 ) ( 128 288 128 ) ( 0 288 128 ) cyberpunk/concrete_parapet [ 1 0 0 0 ] [ 0 -1 0 304 ] 0 1 1
+( 0 288 0 ) ( 128 304 0 ) ( 0 304 0 ) cyberpunk/concrete_parapet [ 1 0 0 0 ] [ 0 1 0 -288 ] 0 1 1
+}
+// north bay concrete_brick_city
+{
+( 256 288 0 ) ( 256 304 128 ) ( 256 304 0 ) cyberpunk/concrete_brick_city [ 0 1 0 -288 ] [ 0 0 -1 128 ] 0 1 1
+( 128 304 0 ) ( 128 288 128 ) ( 128 288 0 ) cyberpunk/concrete_brick_city [ 0 -1 0 304 ] [ 0 0 -1 128 ] 0 1 1
+( 256 304 0 ) ( 128 304 128 ) ( 128 304 0 ) cyberpunk/concrete_brick_city [ -1 0 0 256 ] [ 0 0 -1 128 ] 0 1 1
+( 128 288 0 ) ( 256 288 128 ) ( 256 288 0 ) cyberpunk/concrete_brick_city [ 1 0 0 -128 ] [ 0 0 -1 128 ] 0 1 1
+( 128 304 128 ) ( 256 288 128 ) ( 128 288 128 ) cyberpunk/concrete_brick_city [ 1 0 0 -128 ] [ 0 -1 0 304 ] 0 1 1
+( 128 288 0 ) ( 256 304 0 ) ( 128 304 0 ) cyberpunk/concrete_brick_city [ 1 0 0 -128 ] [ 0 1 0 -288 ] 0 1 1
+}
+// north bay metal_cladding_dark
+{
+( 384 288 0 ) ( 384 304 128 ) ( 384 304 0 ) cyberpunk/metal_cladding_dark [ 0 1 0 -288 ] [ 0 0 -1 128 ] 0 1 1
+( 256 304 0 ) ( 256 288 128 ) ( 256 288 0 ) cyberpunk/metal_cladding_dark [ 0 -1 0 304 ] [ 0 0 -1 128 ] 0 1 1
+( 384 304 0 ) ( 256 304 128 ) ( 256 304 0 ) cyberpunk/metal_cladding_dark [ -1 0 0 384 ] [ 0 0 -1 128 ] 0 1 1
+( 256 288 0 ) ( 384 288 128 ) ( 384 288 0 ) cyberpunk/metal_cladding_dark [ 1 0 0 -256 ] [ 0 0 -1 128 ] 0 1 1
+( 256 304 128 ) ( 384 288 128 ) ( 256 288 128 ) cyberpunk/metal_cladding_dark [ 1 0 0 -256 ] [ 0 -1 0 304 ] 0 1 1
+( 256 288 0 ) ( 384 304 0 ) ( 256 304 0 ) cyberpunk/metal_cladding_dark [ 1 0 0 -256 ] [ 0 1 0 -288 ] 0 1 1
+}
+// north bay metal_hvac_corrugated
+{
+( 512 288 0 ) ( 512 304 128 ) ( 512 304 0 ) cyberpunk/metal_hvac_corrugated [ 0 1 0 -288 ] [ 0 0 -1 128 ] 0 1 1
+( 384 304 0 ) ( 384 288 128 ) ( 384 288 0 ) cyberpunk/metal_hvac_corrugated [ 0 -1 0 304 ] [ 0 0 -1 128 ] 0 1 1
+( 512 304 0 ) ( 384 304 128 ) ( 384 304 0 ) cyberpunk/metal_hvac_corrugated [ -1 0 0 512 ] [ 0 0 -1 128 ] 0 1 1
+( 384 288 0 ) ( 512 288 128 ) ( 512 288 0 ) cyberpunk/metal_hvac_corrugated [ 1 0 0 -384 ] [ 0 0 -1 128 ] 0 1 1
+( 384 304 128 ) ( 512 288 128 ) ( 384 288 128 ) cyberpunk/metal_hvac_corrugated [ 1 0 0 -384 ] [ 0 -1 0 304 ] 0 1 1
+( 384 288 0 ) ( 512 304 0 ) ( 384 304 0 ) cyberpunk/metal_hvac_corrugated [ 1 0 0 -384 ] [ 0 1 0 -288 ] 0 1 1
+}
+// north bay metal_duct_lagged
+{
+( 640 288 0 ) ( 640 304 128 ) ( 640 304 0 ) cyberpunk/metal_duct_lagged [ 0 1 0 -288 ] [ 0 0 -1 128 ] 0 1 1
+( 512 304 0 ) ( 512 288 128 ) ( 512 288 0 ) cyberpunk/metal_duct_lagged [ 0 -1 0 304 ] [ 0 0 -1 128 ] 0 1 1
+( 640 304 0 ) ( 512 304 128 ) ( 512 304 0 ) cyberpunk/metal_duct_lagged [ -1 0 0 640 ] [ 0 0 -1 128 ] 0 1 1
+( 512 288 0 ) ( 640 288 128 ) ( 640 288 0 ) cyberpunk/metal_duct_lagged [ 1 0 0 -512 ] [ 0 0 -1 128 ] 0 1 1
+( 512 304 128 ) ( 640 288 128 ) ( 512 288 128 ) cyberpunk/metal_duct_lagged [ 1 0 0 -512 ] [ 0 -1 0 304 ] 0 1 1
+( 512 288 0 ) ( 640 304 0 ) ( 512 304 0 ) cyberpunk/metal_duct_lagged [ 1 0 0 -512 ] [ 0 1 0 -288 ] 0 1 1
+}
+// north bay metal_vent_louver
+{
+( 768 288 0 ) ( 768 304 128 ) ( 768 304 0 ) cyberpunk/metal_vent_louver [ 0 1 0 -288 ] [ 0 0 -1 128 ] 0 1 1
+( 640 304 0 ) ( 640 288 128 ) ( 640 288 0 ) cyberpunk/metal_vent_louver [ 0 -1 0 304 ] [ 0 0 -1 128 ] 0 1 1
+( 768 304 0 ) ( 640 304 128 ) ( 640 304 0 ) cyberpunk/metal_vent_louver [ -1 0 0 768 ] [ 0 0 -1 128 ] 0 1 1
+( 640 288 0 ) ( 768 288 128 ) ( 768 288 0 ) cyberpunk/metal_vent_louver [ 1 0 0 -640 ] [ 0 0 -1 128 ] 0 1 1
+( 640 304 128 ) ( 768 288 128 ) ( 640 288 128 ) cyberpunk/metal_vent_louver [ 1 0 0 -640 ] [ 0 -1 0 304 ] 0 1 1
+( 640 288 0 ) ( 768 304 0 ) ( 640 304 0 ) cyberpunk/metal_vent_louver [ 1 0 0 -640 ] [ 0 1 0 -288 ] 0 1 1
+}
+// north bay metal_pipe_wall
+{
+( 896 288 0 ) ( 896 304 128 ) ( 896 304 0 ) cyberpunk/metal_pipe_wall [ 0 1 0 -288 ] [ 0 0 -1 128 ] 0 1 1
+( 768 304 0 ) ( 768 288 128 ) ( 768 288 0 ) cyberpunk/metal_pipe_wall [ 0 -1 0 304 ] [ 0 0 -1 128 ] 0 1 1
+( 896 304 0 ) ( 768 304 128 ) ( 768 304 0 ) cyberpunk/metal_pipe_wall [ -1 0 0 896 ] [ 0 0 -1 128 ] 0 1 1
+( 768 288 0 ) ( 896 288 128 ) ( 896 288 0 ) cyberpunk/metal_pipe_wall [ 1 0 0 -768 ] [ 0 0 -1 128 ] 0 1 1
+( 768 304 128 ) ( 896 288 128 ) ( 768 288 128 ) cyberpunk/metal_pipe_wall [ 1 0 0 -768 ] [ 0 -1 0 304 ] 0 1 1
+( 768 288 0 ) ( 896 304 0 ) ( 768 304 0 ) cyberpunk/metal_pipe_wall [ 1 0 0 -768 ] [ 0 1 0 -288 ] 0 1 1
+}
+// north bay concrete_stairwell_wall
+{
+( 1024 288 0 ) ( 1024 304 128 ) ( 1024 304 0 ) cyberpunk/concrete_stairwell_wall [ 0 1 0 -288 ] [ 0 0 -1 128 ] 0 1 1
+( 896 304 0 ) ( 896 288 128 ) ( 896 288 0 ) cyberpunk/concrete_stairwell_wall [ 0 -1 0 304 ] [ 0 0 -1 128 ] 0 1 1
+( 1024 304 0 ) ( 896 304 128 ) ( 896 304 0 ) cyberpunk/concrete_stairwell_wall [ -1 0 0 1024 ] [ 0 0 -1 128 ] 0 1 1
+( 896 288 0 ) ( 1024 288 128 ) ( 1024 288 0 ) cyberpunk/concrete_stairwell_wall [ 1 0 0 -896 ] [ 0 0 -1 128 ] 0 1 1
+( 896 304 128 ) ( 1024 288 128 ) ( 896 288 128 ) cyberpunk/concrete_stairwell_wall [ 1 0 0 -896 ] [ 0 -1 0 304 ] 0 1 1
+( 896 288 0 ) ( 1024 304 0 ) ( 896 304 0 ) cyberpunk/concrete_stairwell_wall [ 1 0 0 -896 ] [ 0 1 0 -288 ] 0 1 1
+}
+// north bay concrete_tile_glazed
+{
+( 1152 288 0 ) ( 1152 304 128 ) ( 1152 304 0 ) cyberpunk/concrete_tile_glazed [ 0 1 0 -288 ] [ 0 0 -1 128 ] 0 1 1
+( 1024 304 0 ) ( 1024 288 128 ) ( 1024 288 0 ) cyberpunk/concrete_tile_glazed [ 0 -1 0 304 ] [ 0 0 -1 128 ] 0 1 1
+( 1152 304 0 ) ( 1024 304 128 ) ( 1024 304 0 ) cyberpunk/concrete_tile_glazed [ -1 0 0 1152 ] [ 0 0 -1 128 ] 0 1 1
+( 1024 288 0 ) ( 1152 288 128 ) ( 1152 288 0 ) cyberpunk/concrete_tile_glazed [ 1 0 0 -1024 ] [ 0 0 -1 128 ] 0 1 1
+( 1024 304 128 ) ( 1152 288 128 ) ( 1024 288 128 ) cyberpunk/concrete_tile_glazed [ 1 0 0 -1024 ] [ 0 -1 0 304 ] 0 1 1
+( 1024 288 0 ) ( 1152 304 0 ) ( 1024 304 0 ) cyberpunk/concrete_tile_glazed [ 1 0 0 -1024 ] [ 0 1 0 -288 ] 0 1 1
+}
+// north bay concrete_tile_glazed
+{
+( 1280 288 0 ) ( 1280 304 128 ) ( 1280 304 0 ) cyberpunk/concrete_tile_glazed [ 0 1 0 -288 ] [ 0 0 -1 128 ] 0 1 1
+( 1152 304 0 ) ( 1152 288 128 ) ( 1152 288 0 ) cyberpunk/concrete_tile_glazed [ 0 -1 0 304 ] [ 0 0 -1 128 ] 0 1 1
+( 1280 304 0 ) ( 1152 304 128 ) ( 1152 304 0 ) cyberpunk/concrete_tile_glazed [ -1 0 0 1280 ] [ 0 0 -1 128 ] 0 1 1
+( 1152 288 0 ) ( 1280 288 128 ) ( 1280 288 0 ) cyberpunk/concrete_tile_glazed [ 1 0 0 -1152 ] [ 0 0 -1 128 ] 0 1 1
+( 1152 304 128 ) ( 1280 288 128 ) ( 1152 288 128 ) cyberpunk/concrete_tile_glazed [ 1 0 0 -1152 ] [ 0 -1 0 304 ] 0 1 1
+( 1152 288 0 ) ( 1280 304 0 ) ( 1152 304 0 ) cyberpunk/concrete_tile_glazed [ 1 0 0 -1152 ] [ 0 1 0 -288 ] 0 1 1
+}
+// north bay concrete_tile_glazed
+{
+( 1408 288 0 ) ( 1408 304 128 ) ( 1408 304 0 ) cyberpunk/concrete_tile_glazed [ 0 1 0 -288 ] [ 0 0 -1 128 ] 0 1 1
+( 1280 304 0 ) ( 1280 288 128 ) ( 1280 288 0 ) cyberpunk/concrete_tile_glazed [ 0 -1 0 304 ] [ 0 0 -1 128 ] 0 1 1
+( 1408 304 0 ) ( 1280 304 128 ) ( 1280 304 0 ) cyberpunk/concrete_tile_glazed [ -1 0 0 1408 ] [ 0 0 -1 128 ] 0 1 1
+( 1280 288 0 ) ( 1408 288 128 ) ( 1408 288 0 ) cyberpunk/concrete_tile_glazed [ 1 0 0 -1280 ] [ 0 0 -1 128 ] 0 1 1
+( 1280 304 128 ) ( 1408 288 128 ) ( 1280 288 128 ) cyberpunk/concrete_tile_glazed [ 1 0 0 -1280 ] [ 0 -1 0 304 ] 0 1 1
+( 1280 288 0 ) ( 1408 304 0 ) ( 1280 304 0 ) cyberpunk/concrete_tile_glazed [ 1 0 0 -1280 ] [ 0 1 0 -288 ] 0 1 1
+}
+// north cable tray
+{
+( 1408 284 128 ) ( 1408 304 160 ) ( 1408 304 128 ) cyberpunk/metal_cable_tray [ 0 1 0 -284 ] [ 0 0 -1 160 ] 0 1 1
+( 0 304 128 ) ( 0 284 160 ) ( 0 284 128 ) cyberpunk/metal_cable_tray [ 0 -1 0 304 ] [ 0 0 -1 160 ] 0 1 1
+( 1408 304 128 ) ( 0 304 160 ) ( 0 304 128 ) cyberpunk/metal_cable_tray [ -1 0 0 1408 ] [ 0 0 -1 160 ] 0 1 1
+( 0 284 128 ) ( 1408 284 160 ) ( 1408 284 128 ) cyberpunk/metal_cable_tray [ 1 0 0 0 ] [ 0 0 -1 160 ] 0 1 1
+( 0 304 160 ) ( 1408 284 160 ) ( 0 284 160 ) cyberpunk/metal_cladding_dark [ 1 0 0 0 ] [ 0 -1 0 304 ] 0 1 1
+( 0 284 128 ) ( 1408 304 128 ) ( 0 304 128 ) cyberpunk/metal_cladding_dark [ 1 0 0 0 ] [ 0 1 0 -284 ] 0 1 1
+}
+// north wall top
+{
+( 1408 288 160 ) ( 1408 304 192 ) ( 1408 304 160 ) cyberpunk/metal_cladding_dark [ 0 1 0 -288 ] [ 0 0 -1 192 ] 0 1 1
+( 0 304 160 ) ( 0 288 192 ) ( 0 288 160 ) cyberpunk/metal_cladding_dark [ 0 -1 0 304 ] [ 0 0 -1 192 ] 0 1 1
+( 1408 304 160 ) ( 0 304 192 ) ( 0 304 160 ) cyberpunk/metal_cladding_dark [ -1 0 0 1408 ] [ 0 0 -1 192 ] 0 1 1
+( 0 288 160 ) ( 1408 288 192 ) ( 1408 288 160 ) cyberpunk/metal_cladding_dark [ 1 0 0 0 ] [ 0 0 -1 192 ] 0 1 1
+( 0 304 192 ) ( 1408 288 192 ) ( 0 288 192 ) cyberpunk/metal_cladding_dark [ 1 0 0 0 ] [ 0 -1 0 304 ] 0 1 1
+( 0 288 160 ) ( 1408 304 160 ) ( 0 304 160 ) cyberpunk/metal_cladding_dark [ 1 0 0 0 ] [ 0 1 0 -288 ] 0 1 1
+}
+// south wall, parapet
+{
+( 640 -16 0 ) ( 640 0 128 ) ( 640 0 0 ) cyberpunk/concrete_parapet [ 0 1 0 16 ] [ 0 0 -1 128 ] 0 1 1
+( 0 0 0 ) ( 0 -16 128 ) ( 0 -16 0 ) cyberpunk/concrete_parapet [ 0 -1 0 0 ] [ 0 0 -1 128 ] 0 1 1
+( 640 0 0 ) ( 0 0 128 ) ( 0 0 0 ) cyberpunk/concrete_parapet [ -1 0 0 640 ] [ 0 0 -1 128 ] 0 1 1
+( 0 -16 0 ) ( 640 -16 128 ) ( 640 -16 0 ) cyberpunk/concrete_parapet [ 1 0 0 0 ] [ 0 0 -1 128 ] 0 1 1
+( 0 0 128 ) ( 640 -16 128 ) ( 0 -16 128 ) cyberpunk/concrete_parapet [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 0 -16 0 ) ( 640 0 0 ) ( 0 0 0 ) cyberpunk/concrete_parapet [ 1 0 0 0 ] [ 0 1 0 16 ] 0 1 1
+}
+// south wall coping
+{
+( 448 0 112 ) ( 448 4 128 ) ( 448 4 112 ) cyberpunk/concrete_coping [ 0 1 0 0 ] [ 0 0 -1 128 ] 0 1 1
+( 0 4 112 ) ( 0 0 128 ) ( 0 0 112 ) cyberpunk/concrete_coping [ 0 -1 0 4 ] [ 0 0 -1 128 ] 0 1 1
+( 448 4 112 ) ( 0 4 128 ) ( 0 4 112 ) cyberpunk/concrete_coping [ -1 0 0 448 ] [ 0 0 -1 128 ] 0 1 1
+( 0 0 112 ) ( 448 0 128 ) ( 448 0 112 ) cyberpunk/concrete_coping [ 1 0 0 0 ] [ 0 0 -1 128 ] 0 1 1
+( 0 4 128 ) ( 448 0 128 ) ( 0 0 128 ) cyberpunk/concrete_roof_membrane [ 1 0 0 0 ] [ 0 -1 0 4 ] 0 1 1
+( 0 0 112 ) ( 448 4 112 ) ( 0 4 112 ) cyberpunk/concrete_roof_membrane [ 1 0 0 0 ] [ 0 1 0 0 ] 0 1 1
+}
+// south wall coping
+{
+( 640 0 112 ) ( 640 4 128 ) ( 640 4 112 ) cyberpunk/concrete_coping [ 0 1 0 0 ] [ 0 0 -1 128 ] 0 1 1
+( 512 4 112 ) ( 512 0 128 ) ( 512 0 112 ) cyberpunk/concrete_coping [ 0 -1 0 4 ] [ 0 0 -1 128 ] 0 1 1
+( 640 4 112 ) ( 512 4 128 ) ( 512 4 112 ) cyberpunk/concrete_coping [ -1 0 0 640 ] [ 0 0 -1 128 ] 0 1 1
+( 512 0 112 ) ( 640 0 128 ) ( 640 0 112 ) cyberpunk/concrete_coping [ 1 0 0 -512 ] [ 0 0 -1 128 ] 0 1 1
+( 512 4 128 ) ( 640 0 128 ) ( 512 0 128 ) cyberpunk/concrete_roof_membrane [ 1 0 0 -512 ] [ 0 -1 0 4 ] 0 1 1
+( 512 0 112 ) ( 640 4 112 ) ( 512 4 112 ) cyberpunk/concrete_roof_membrane [ 1 0 0 -512 ] [ 0 1 0 0 ] 0 1 1
+}
+// south wall top
+{
+( 640 -16 128 ) ( 640 0 192 ) ( 640 0 128 ) cyberpunk/concrete_brick_city [ 0 1 0 16 ] [ 0 0 -1 192 ] 0 1 1
+( 0 0 128 ) ( 0 -16 192 ) ( 0 -16 128 ) cyberpunk/concrete_brick_city [ 0 -1 0 0 ] [ 0 0 -1 192 ] 0 1 1
+( 640 0 128 ) ( 0 0 192 ) ( 0 0 128 ) cyberpunk/concrete_brick_city [ -1 0 0 640 ] [ 0 0 -1 192 ] 0 1 1
+( 0 -16 128 ) ( 640 -16 192 ) ( 640 -16 128 ) cyberpunk/concrete_brick_city [ 1 0 0 0 ] [ 0 0 -1 192 ] 0 1 1
+( 0 0 192 ) ( 640 -16 192 ) ( 0 -16 192 ) cyberpunk/concrete_brick_city [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 0 -16 128 ) ( 640 0 128 ) ( 0 0 128 ) cyberpunk/concrete_brick_city [ 1 0 0 0 ] [ 0 1 0 16 ] 0 1 1
+}
+// south wall, stairwell
+{
+( 1152 -16 0 ) ( 1152 0 128 ) ( 1152 0 0 ) cyberpunk/concrete_stairwell_wall [ 0 1 0 16 ] [ 0 0 -1 128 ] 0 1 1
+( 640 0 0 ) ( 640 -16 128 ) ( 640 -16 0 ) cyberpunk/concrete_stairwell_wall [ 0 -1 0 0 ] [ 0 0 -1 128 ] 0 1 1
+( 1152 0 0 ) ( 640 0 128 ) ( 640 0 0 ) cyberpunk/concrete_stairwell_wall [ -1 0 0 1152 ] [ 0 0 -1 128 ] 0 1 1
+( 640 -16 0 ) ( 1152 -16 128 ) ( 1152 -16 0 ) cyberpunk/concrete_stairwell_wall [ 1 0 0 -640 ] [ 0 0 -1 128 ] 0 1 1
+( 640 0 128 ) ( 1152 -16 128 ) ( 640 -16 128 ) cyberpunk/concrete_stairwell_wall [ 1 0 0 -640 ] [ 0 -1 0 0 ] 0 1 1
+( 640 -16 0 ) ( 1152 0 0 ) ( 640 0 0 ) cyberpunk/concrete_stairwell_wall [ 1 0 0 -640 ] [ 0 1 0 16 ] 0 1 1
+}
+// south wall upper, ceiling
+{
+( 1408 -16 128 ) ( 1408 0 192 ) ( 1408 0 128 ) cyberpunk/concrete_parapet [ 0 1 0 16 ] [ 0 0 -1 192 ] 0 1 1
+( 640 0 128 ) ( 640 -16 192 ) ( 640 -16 128 ) cyberpunk/concrete_parapet [ 0 -1 0 0 ] [ 0 0 -1 192 ] 0 1 1
+( 1408 0 128 ) ( 640 0 192 ) ( 640 0 128 ) cyberpunk/concrete_parapet [ -1 0 0 1408 ] [ 0 0 -1 192 ] 0 1 1
+( 640 -16 128 ) ( 1408 -16 192 ) ( 1408 -16 128 ) cyberpunk/concrete_parapet [ 1 0 0 -640 ] [ 0 0 -1 192 ] 0 1 1
+( 640 0 192 ) ( 1408 -16 192 ) ( 640 -16 192 ) cyberpunk/concrete_parapet [ 1 0 0 -640 ] [ 0 -1 0 0 ] 0 1 1
+( 640 -16 128 ) ( 1408 0 128 ) ( 640 0 128 ) cyberpunk/concrete_parapet [ 1 0 0 -640 ] [ 0 1 0 16 ] 0 1 1
+}
+// south wall, dark corner
+{
+( 1408 -16 0 ) ( 1408 0 128 ) ( 1408 0 0 ) cyberpunk/concrete_tile_glazed [ 0 1 0 16 ] [ 0 0 -1 128 ] 0 1 1
+( 1152 0 0 ) ( 1152 -16 128 ) ( 1152 -16 0 ) cyberpunk/concrete_tile_glazed [ 0 -1 0 0 ] [ 0 0 -1 128 ] 0 1 1
+( 1408 0 0 ) ( 1152 0 128 ) ( 1152 0 0 ) cyberpunk/concrete_tile_glazed [ -1 0 0 1408 ] [ 0 0 -1 128 ] 0 1 1
+( 1152 -16 0 ) ( 1408 -16 128 ) ( 1408 -16 0 ) cyberpunk/concrete_tile_glazed [ 1 0 0 -1152 ] [ 0 0 -1 128 ] 0 1 1
+( 1152 0 128 ) ( 1408 -16 128 ) ( 1152 -16 128 ) cyberpunk/concrete_tile_glazed [ 1 0 0 -1152 ] [ 0 -1 0 0 ] 0 1 1
+( 1152 -16 0 ) ( 1408 0 0 ) ( 1152 0 0 ) cyberpunk/concrete_tile_glazed [ 1 0 0 -1152 ] [ 0 1 0 16 ] 0 1 1
+}
+// west wall
+{
+( 0 -16 0 ) ( 0 304 192 ) ( 0 304 0 ) cyberpunk/concrete_brick_city [ 0 1 0 16 ] [ 0 0 -1 192 ] 0 1 1
+( -16 304 0 ) ( -16 -16 192 ) ( -16 -16 0 ) cyberpunk/concrete_brick_city [ 0 -1 0 304 ] [ 0 0 -1 192 ] 0 1 1
+( 0 304 0 ) ( -16 304 192 ) ( -16 304 0 ) cyberpunk/concrete_brick_city [ -1 0 0 0 ] [ 0 0 -1 192 ] 0 1 1
+( -16 -16 0 ) ( 0 -16 192 ) ( 0 -16 0 ) cyberpunk/concrete_brick_city [ 1 0 0 16 ] [ 0 0 -1 192 ] 0 1 1
+( -16 304 192 ) ( 0 -16 192 ) ( -16 -16 192 ) cyberpunk/concrete_brick_city [ 1 0 0 16 ] [ 0 -1 0 304 ] 0 1 1
+( -16 -16 0 ) ( 0 304 0 ) ( -16 304 0 ) cyberpunk/concrete_brick_city [ 1 0 0 16 ] [ 0 1 0 16 ] 0 1 1
+}
+// east wall
+{
+( 1424 -16 0 ) ( 1424 304 192 ) ( 1424 304 0 ) cyberpunk/concrete_brick_city [ 0 1 0 16 ] [ 0 0 -1 192 ] 0 1 1
+( 1408 304 0 ) ( 1408 -16 192 ) ( 1408 -16 0 ) cyberpunk/concrete_brick_city [ 0 -1 0 304 ] [ 0 0 -1 192 ] 0 1 1
+( 1424 304 0 ) ( 1408 304 192 ) ( 1408 304 0 ) cyberpunk/concrete_brick_city [ -1 0 0 1424 ] [ 0 0 -1 192 ] 0 1 1
+( 1408 -16 0 ) ( 1424 -16 192 ) ( 1424 -16 0 ) cyberpunk/concrete_brick_city [ 1 0 0 -1408 ] [ 0 0 -1 192 ] 0 1 1
+( 1408 304 192 ) ( 1424 -16 192 ) ( 1408 -16 192 ) cyberpunk/concrete_brick_city [ 1 0 0 -1408 ] [ 0 -1 0 304 ] 0 1 1
+( 1408 -16 0 ) ( 1424 304 0 ) ( 1408 304 0 ) cyberpunk/concrete_brick_city [ 1 0 0 -1408 ] [ 0 1 0 16 ] 0 1 1
+}
+// partition to the dark corner
+{
+( 1152 0 0 ) ( 1152 176 192 ) ( 1152 176 0 ) cyberpunk/metal_pipe_wall [ 0 1 0 0 ] [ 0 0 -1 192 ] 0 1 1
+( 1136 176 0 ) ( 1136 0 192 ) ( 1136 0 0 ) cyberpunk/metal_pipe_wall [ 0 -1 0 176 ] [ 0 0 -1 192 ] 0 1 1
+( 1152 176 0 ) ( 1136 176 192 ) ( 1136 176 0 ) cyberpunk/metal_cable_tray [ -1 0 0 1152 ] [ 0 0 -1 192 ] 0 1 1
+( 1136 0 0 ) ( 1152 0 192 ) ( 1152 0 0 ) cyberpunk/metal_pipe_wall [ 1 0 0 -1136 ] [ 0 0 -1 192 ] 0 1 1
+( 1136 176 192 ) ( 1152 0 192 ) ( 1136 0 192 ) cyberpunk/metal_pipe_wall [ 1 0 0 -1136 ] [ 0 -1 0 176 ] 0 1 1
+( 1136 0 0 ) ( 1152 176 0 ) ( 1136 176 0 ) cyberpunk/metal_pipe_wall [ 1 0 0 -1136 ] [ 0 1 0 0 ] 0 1 1
+}
+// fitting metal_junction_panel
+{
+( 128 0 16 ) ( 128 4 80 ) ( 128 4 16 ) cyberpunk/metal_cladding_dark [ 0 1 0 0 ] [ 0 0 -1 80 ] 0 1 1
+( 64 4 16 ) ( 64 0 80 ) ( 64 0 16 ) cyberpunk/metal_cladding_dark [ 0 -1 0 4 ] [ 0 0 -1 80 ] 0 1 1
+( 128 4 16 ) ( 64 4 80 ) ( 64 4 16 ) cyberpunk/metal_junction_panel [ -1 0 0 128 ] [ 0 0 -1 80 ] 0 1 1
+( 64 0 16 ) ( 128 0 80 ) ( 128 0 16 ) cyberpunk/metal_cladding_dark [ 1 0 0 -64 ] [ 0 0 -1 80 ] 0 1 1
+( 64 4 80 ) ( 128 0 80 ) ( 64 0 80 ) cyberpunk/metal_cladding_dark [ 1 0 0 -64 ] [ 0 -1 0 4 ] 0 1 1
+( 64 0 16 ) ( 128 4 16 ) ( 64 4 16 ) cyberpunk/metal_cladding_dark [ 1 0 0 -64 ] [ 0 1 0 0 ] 0 1 1
+}
+// fitting metal_meter_bank
+{
+( 256 0 16 ) ( 256 4 80 ) ( 256 4 16 ) cyberpunk/metal_cladding_dark [ 0 1 0 0 ] [ 0 0 -1 80 ] 0 1 1
+( 192 4 16 ) ( 192 0 80 ) ( 192 0 16 ) cyberpunk/metal_cladding_dark [ 0 -1 0 4 ] [ 0 0 -1 80 ] 0 1 1
+( 256 4 16 ) ( 192 4 80 ) ( 192 4 16 ) cyberpunk/metal_meter_bank [ -1 0 0 256 ] [ 0 0 -1 80 ] 0 1 1
+( 192 0 16 ) ( 256 0 80 ) ( 256 0 16 ) cyberpunk/metal_cladding_dark [ 1 0 0 -192 ] [ 0 0 -1 80 ] 0 1 1
+( 192 4 80 ) ( 256 0 80 ) ( 192 0 80 ) cyberpunk/metal_cladding_dark [ 1 0 0 -192 ] [ 0 -1 0 4 ] 0 1 1
+( 192 0 16 ) ( 256 4 16 ) ( 192 4 16 ) cyberpunk/metal_cladding_dark [ 1 0 0 -192 ] [ 0 1 0 0 ] 0 1 1
+}
+// fitting metal_fan_grille
+{
+( 384 0 24 ) ( 384 4 88 ) ( 384 4 24 ) cyberpunk/metal_cladding_dark [ 0 1 0 0 ] [ 0 0 -1 88 ] 0 1 1
+( 320 4 24 ) ( 320 0 88 ) ( 320 0 24 ) cyberpunk/metal_cladding_dark [ 0 -1 0 4 ] [ 0 0 -1 88 ] 0 1 1
+( 384 4 24 ) ( 320 4 88 ) ( 320 4 24 ) cyberpunk/metal_fan_grille [ -1 0 0 384 ] [ 0 0 -1 88 ] 0 1 1
+( 320 0 24 ) ( 384 0 88 ) ( 384 0 24 ) cyberpunk/metal_cladding_dark [ 1 0 0 -320 ] [ 0 0 -1 88 ] 0 1 1
+( 320 4 88 ) ( 384 0 88 ) ( 320 0 88 ) cyberpunk/metal_cladding_dark [ 1 0 0 -320 ] [ 0 -1 0 4 ] 0 1 1
+( 320 0 24 ) ( 384 4 24 ) ( 320 4 24 ) cyberpunk/metal_cladding_dark [ 1 0 0 -320 ] [ 0 1 0 0 ] 0 1 1
+}
+// fitting metal_door_bulkhead
+{
+( 512 0 0 ) ( 512 4 128 ) ( 512 4 0 ) cyberpunk/metal_cladding_dark [ 0 1 0 0 ] [ 0 0 -1 128 ] 0 1 1
+( 448 4 0 ) ( 448 0 128 ) ( 448 0 0 ) cyberpunk/metal_cladding_dark [ 0 -1 0 4 ] [ 0 0 -1 128 ] 0 1 1
+( 512 4 0 ) ( 448 4 128 ) ( 448 4 0 ) cyberpunk/metal_door_bulkhead [ -1 0 0 512 ] [ 0 0 -1 128 ] 0 1 1
+( 448 0 0 ) ( 512 0 128 ) ( 512 0 0 ) cyberpunk/metal_cladding_dark [ 1 0 0 -448 ] [ 0 0 -1 128 ] 0 1 1
+( 448 4 128 ) ( 512 0 128 ) ( 448 0 128 ) cyberpunk/metal_cladding_dark [ 1 0 0 -448 ] [ 0 -1 0 4 ] 0 1 1
+( 448 0 0 ) ( 512 4 0 ) ( 448 4 0 ) cyberpunk/metal_cladding_dark [ 1 0 0 -448 ] [ 0 1 0 0 ] 0 1 1
+}
+// fitting metal_status_panel
+{
+( 592 0 56 ) ( 592 4 88 ) ( 592 4 56 ) cyberpunk/metal_cladding_dark [ 0 1 0 0 ] [ 0 0 -1 88 ] 0 1 1
+( 560 4 56 ) ( 560 0 88 ) ( 560 0 56 ) cyberpunk/metal_cladding_dark [ 0 -1 0 4 ] [ 0 0 -1 88 ] 0 1 1
+( 592 4 56 ) ( 560 4 88 ) ( 560 4 56 ) cyberpunk/metal_status_panel [ -1 0 0 592 ] [ 0 0 -1 88 ] 0 1 1
+( 560 0 56 ) ( 592 0 88 ) ( 592 0 56 ) cyberpunk/metal_cladding_dark [ 1 0 0 -560 ] [ 0 0 -1 88 ] 0 1 1
+( 560 4 88 ) ( 592 0 88 ) ( 560 0 88 ) cyberpunk/metal_cladding_dark [ 1 0 0 -560 ] [ 0 -1 0 4 ] 0 1 1
+( 560 0 56 ) ( 592 4 56 ) ( 560 4 56 ) cyberpunk/metal_cladding_dark [ 1 0 0 -560 ] [ 0 1 0 0 ] 0 1 1
+}
+// fitting metal_lamp_caged
+{
+( 624 0 56 ) ( 624 4 88 ) ( 624 4 56 ) cyberpunk/metal_cladding_dark [ 0 1 0 0 ] [ 0 0 -1 88 ] 0 1 1
+( 592 4 56 ) ( 592 0 88 ) ( 592 0 56 ) cyberpunk/metal_cladding_dark [ 0 -1 0 4 ] [ 0 0 -1 88 ] 0 1 1
+( 624 4 56 ) ( 592 4 88 ) ( 592 4 56 ) cyberpunk/metal_lamp_caged [ -1 0 0 624 ] [ 0 0 -1 88 ] 0 1 1
+( 592 0 56 ) ( 624 0 88 ) ( 624 0 56 ) cyberpunk/metal_cladding_dark [ 1 0 0 -592 ] [ 0 0 -1 88 ] 0 1 1
+( 592 4 88 ) ( 624 0 88 ) ( 592 0 88 ) cyberpunk/metal_cladding_dark [ 1 0 0 -592 ] [ 0 -1 0 4 ] 0 1 1
+( 592 0 56 ) ( 624 4 56 ) ( 592 4 56 ) cyberpunk/metal_cladding_dark [ 1 0 0 -592 ] [ 0 1 0 0 ] 0 1 1
+}
+// sign in the dark corner
+{
+( 1408 96 64 ) ( 1408 224 128 ) ( 1408 224 64 ) cyberpunk/metal_cladding_dark [ 0 1 0 -96 ] [ 0 0 -1 128 ] 0 1 1
+( 1404 224 64 ) ( 1404 96 128 ) ( 1404 96 64 ) cyberpunk/glass_sign_marks [ 0 -1 0 224 ] [ 0 0 -1 128 ] 0 1 1
+( 1408 224 64 ) ( 1404 224 128 ) ( 1404 224 64 ) cyberpunk/metal_cladding_dark [ -1 0 0 1408 ] [ 0 0 -1 128 ] 0 1 1
+( 1404 96 64 ) ( 1408 96 128 ) ( 1408 96 64 ) cyberpunk/metal_cladding_dark [ 1 0 0 -1404 ] [ 0 0 -1 128 ] 0 1 1
+( 1404 224 128 ) ( 1408 96 128 ) ( 1404 96 128 ) cyberpunk/metal_cladding_dark [ 1 0 0 -1404 ] [ 0 -1 0 224 ] 0 1 1
+( 1404 96 64 ) ( 1408 224 64 ) ( 1404 224 64 ) cyberpunk/metal_cladding_dark [ 1 0 0 -1404 ] [ 0 1 0 -96 ] 0 1 1
+}
+// tube strip over the sign
+{
+( 1408 96 136 ) ( 1408 224 152 ) ( 1408 224 136 ) cyberpunk/metal_cladding_dark [ 0 1 0 -96 ] [ 0 0 -1 152 ] 0 1 1
+( 1400 224 136 ) ( 1400 96 152 ) ( 1400 96 136 ) cyberpunk/metal_neon_strip [ 0 -1 0 224 ] [ 0 0 -1 152 ] 0 1 1
+( 1408 224 136 ) ( 1400 224 152 ) ( 1400 224 136 ) cyberpunk/metal_cladding_dark [ -1 0 0 1408 ] [ 0 0 -1 152 ] 0 1 1
+( 1400 96 136 ) ( 1408 96 152 ) ( 1408 96 136 ) cyberpunk/metal_cladding_dark [ 1 0 0 -1400 ] [ 0 0 -1 152 ] 0 1 1
+( 1400 224 152 ) ( 1408 96 152 ) ( 1400 96 152 ) cyberpunk/metal_cladding_dark [ 1 0 0 -1400 ] [ 0 -1 0 224 ] 0 1 1
+( 1400 96 136 ) ( 1408 224 136 ) ( 1400 224 136 ) cyberpunk/metal_cladding_dark [ 1 0 0 -1400 ] [ 0 1 0 -96 ] 0 1 1
+}
+// lamp in the dark corner
+{
+( 1232 0 80 ) ( 1232 4 112 ) ( 1232 4 80 ) cyberpunk/metal_cladding_dark [ 0 1 0 0 ] [ 0 0 -1 112 ] 0 1 1
+( 1200 4 80 ) ( 1200 0 112 ) ( 1200 0 80 ) cyberpunk/metal_cladding_dark [ 0 -1 0 4 ] [ 0 0 -1 112 ] 0 1 1
+( 1232 4 80 ) ( 1200 4 112 ) ( 1200 4 80 ) cyberpunk/metal_lamp_caged [ -1 0 0 1232 ] [ 0 0 -1 112 ] 0 1 1
+( 1200 0 80 ) ( 1232 0 112 ) ( 1232 0 80 ) cyberpunk/metal_cladding_dark [ 1 0 0 -1200 ] [ 0 0 -1 112 ] 0 1 1
+( 1200 4 112 ) ( 1232 0 112 ) ( 1200 0 112 ) cyberpunk/metal_cladding_dark [ 1 0 0 -1200 ] [ 0 -1 0 4 ] 0 1 1
+( 1200 0 80 ) ( 1232 4 80 ) ( 1200 4 80 ) cyberpunk/metal_cladding_dark [ 1 0 0 -1200 ] [ 0 1 0 0 ] 0 1 1
+}
+// status panel in the dark corner
+{
+( 1296 0 64 ) ( 1296 4 96 ) ( 1296 4 64 ) cyberpunk/metal_cladding_dark [ 0 1 0 0 ] [ 0 0 -1 96 ] 0 1 1
+( 1264 4 64 ) ( 1264 0 96 ) ( 1264 0 64 ) cyberpunk/metal_cladding_dark [ 0 -1 0 4 ] [ 0 0 -1 96 ] 0 1 1
+( 1296 4 64 ) ( 1264 4 96 ) ( 1264 4 64 ) cyberpunk/metal_status_panel [ -1 0 0 1296 ] [ 0 0 -1 96 ] 0 1 1
+( 1264 0 64 ) ( 1296 0 96 ) ( 1296 0 64 ) cyberpunk/metal_cladding_dark [ 1 0 0 -1264 ] [ 0 0 -1 96 ] 0 1 1
+( 1264 4 96 ) ( 1296 0 96 ) ( 1264 0 96 ) cyberpunk/metal_cladding_dark [ 1 0 0 -1264 ] [ 0 -1 0 4 ] 0 1 1
+( 1264 0 64 ) ( 1296 4 64 ) ( 1264 4 64 ) cyberpunk/metal_cladding_dark [ 1 0 0 -1264 ] [ 0 1 0 0 ] 0 1 1
+}
+}
+// entity 1
+{
+"classname" "player_spawn"
+"origin" "64 144 40"
+"angle" "0"
+}
+// entity 2
+{
+"classname" "light"
+"origin" "208 96 28"
+"light" "260"
+"_color" "255 138 52"
+"_falloff_range" "560"
+"_light_size" "4"
+"delay" "0"
+}
+// entity 3
+{
+"classname" "light"
+"origin" "400 176 172"
+"light" "170"
+"_color" "140 180 255"
+"_falloff_range" "640"
+"_light_size" "4"
+"delay" "0"
+}
+// entity 4
+{
+"classname" "light"
+"origin" "800 80 28"
+"light" "240"
+"_color" "255 138 52"
+"_falloff_range" "520"
+"_light_size" "4"
+"delay" "0"
+}
+// entity 5
+{
+"classname" "light"
+"origin" "1020 184 172"
+"light" "170"
+"_color" "140 180 255"
+"_falloff_range" "560"
+"_light_size" "4"
+"delay" "0"
+}
+// entity 6
+{
+"classname" "light"
+"origin" "1296 144 168"
+"light" "46"
+"_color" "70 230 205"
+"_falloff_range" "420"
+"_light_size" "4"
+"delay" "0"
+}

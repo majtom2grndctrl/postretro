@@ -34,16 +34,32 @@ pub(crate) struct FixtureMod {
 impl FixtureMod {
     /// Assembles the mod and bakes `content/dev/maps/<map_name>.map` in it.
     pub(crate) fn bake(map_name: &str) -> Self {
-        Self::bake_with(map_name, &[])
+        Self::bake_with(map_name, &[], |_| {})
+    }
+
+    /// As [`Self::bake`], a map whose `sky/rooftop` faces wear the dev mod's sky.
+    pub(crate) fn bake_under_sky(map_name: &str) -> Self {
+        // The bake runs the sky's script through its neighbour.
+        postretro_test_built_binary::built_binary("scripts-build");
+        Self::bake_with(map_name, &[], |mod_root| {
+            let dev = workspace_root().join("content/dev");
+            for part in ["skies", "textures/skies", "textures/sky"] {
+                copy_tree(&dev.join(part), &mod_root.join(part));
+            }
+            fs::copy(dev.join("skies.ts"), mod_root.join("skies.ts")).expect("copy the skies");
+            let worn = "[\"sky/rooftop\"]\nsky = \"rooftop\"\n";
+            fs::write(mod_root.join("materials.toml"), worn).expect("write the materials");
+        })
     }
 
     /// As [`Self::bake`], for a test that also loads the level whole, with
     /// [`Self::all_resident`]. Its runs stream as any other's.
     pub(crate) fn bake_loadable_whole(map_name: &str) -> Self {
-        Self::bake_with(map_name, &["--whole-load-sh"])
+        Self::bake_with(map_name, &["--whole-load-sh"], |_| {})
     }
 
-    fn bake_with(map_name: &str, flags: &[&str]) -> Self {
+    /// `add` puts in the mod's folder what this map wants beside the rest.
+    fn bake_with(map_name: &str, flags: &[&str], add: impl FnOnce(&Path)) -> Self {
         let workspace = workspace_root();
         let dev = workspace.join("content/dev");
         let root = tempfile::tempdir().expect("create the fixture project");
@@ -61,6 +77,7 @@ impl FixtureMod {
         ] {
             copy_tree(&dev.join(part), &mod_root.join(part));
         }
+        add(&mod_root);
         let maps = mod_root.join("maps");
         fs::create_dir_all(&maps).expect("create the maps folder");
         let source = maps.join(format!("{map_name}.map"));

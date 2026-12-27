@@ -22,6 +22,7 @@ use crate::scripting_systems::light_bridge::LightBridge;
 use crate::scripting_systems::mesh_render::MeshRenderCollector;
 use crate::scripting_systems::mover_ghost_render::MoverGhostRenderCollector;
 use crate::scripting_systems::particle_render::ParticleRenderCollector;
+use crate::sky::SkyControls;
 use crate::status_presentation::StatusPresentation;
 use crate::viewmodel::motion::layer::ViewmodelMotion;
 use crate::weapon_actions::WeaponActions;
@@ -80,6 +81,10 @@ pub(crate) struct PresentationState {
     pub(crate) billboard_ghost_render: BillboardGhostRenderCollector,
     /// This frame's mover ghost draws and their flash windows.
     pub(crate) mover_ghost_render: MoverGhostRenderCollector,
+
+    /// What script last told each control of the level's skies, and the limiter
+    /// that bounds what it draws. Built at level install, dropped at unload.
+    pub(crate) sky_controls: SkyControls,
 
     /// Render-stage CPU collector for loaded kinematic mover brush instances.
     pub(crate) kinematic_mover_render: KinematicMoverRenderCollector,
@@ -141,6 +146,7 @@ impl PresentationState {
             ghost_render: Default::default(),
             billboard_ghost_render: Default::default(),
             mover_ghost_render: Default::default(),
+            sky_controls: Default::default(),
             kinematic_mover_render: KinematicMoverRenderCollector::new(),
             fluid_surface_render: FluidSurfaceRenderCollector::new(),
             fluid_eye: Default::default(),

@@ -12,6 +12,7 @@ use crate::geometry::GeometryResult;
 mod hit_test;
 mod occlusion;
 mod pad;
+mod sky;
 
 pub(crate) use hit_test::{
     TRACER_TOLERANCE_METERS, TraceRay, TriangleHit, closest_point_on_triangle,
@@ -20,27 +21,32 @@ pub(crate) use hit_test::{
 #[cfg(test)]
 pub(crate) use hit_test::{with_planted_t, with_tolerance};
 pub(crate) use occlusion::{
-    Occluder, RAY_EPSILON, ShadowSegment, ray_clear, segment_clear, segment_clear_remembering,
+    LightRay, Occluder, RAY_EPSILON, ShadowSegment, light_ray_clear, segment_clear,
+    segment_clear_remembering,
 };
 #[cfg(test)]
-pub(crate) use occlusion::{ray_clear_brute_force, segment_clear_brute_force, without_cache_gate};
+pub(crate) use occlusion::{
+    light_ray_clear_brute_force, segment_clear_brute_force, without_cache_gate,
+};
 #[cfg(test)]
 pub(crate) use pad::assert_padded;
 #[cfg(test)]
 pub(crate) use pad::assert_parents_contain_children;
 pub(crate) use pad::pad_bake_tree;
 pub(crate) use pad::{box_pad, pad_box};
+pub(crate) use sky::{AtSky, flag_sky_faces, set_sky_faces};
 
 /// Epoch of the answers this tracer gives: the hit test, τ, the box test,
-/// the bake tree's padding and the occluder-cache gate, or the triangle set
-/// or ids it answers against. Bump it on any change that can move a shadow
-/// or closest-hit answer. Every cached stage whose computation reaches the
-/// tracer takes it as a key input, as the residency stage folds
-/// `PORTAL_WALK_EPOCH`, so one bump re-keys them all (`build_pipeline.md`
-/// §Build Cache).
+/// the bake tree's padding, the occluder-cache gate and what a sky face does
+/// to a ray, or the triangle set or ids it answers against. Bump it on any
+/// change that can move a shadow or closest-hit answer. Every cached stage
+/// whose computation reaches the tracer takes it as a key input, as the
+/// residency stage folds `PORTAL_WALK_EPOCH`, so one bump re-keys them all
+/// (`build_pipeline.md` §Build Cache).
 ///
-/// Current version: 9, a see-through brush's faces are out of the bake tree.
-pub(crate) const TRACER_EPOCH: u32 = 9;
+/// Current version: 10, a sun shines through a face that shows a sky, and
+/// every other ray that ends on one finds no surface there.
+pub(crate) const TRACER_EPOCH: u32 = 10;
 
 /// The first index-buffer offsets of a BVH primitive's triangles.
 pub(crate) fn primitive_triangles(prim: &BvhPrimitive) -> impl Iterator<Item = usize> {

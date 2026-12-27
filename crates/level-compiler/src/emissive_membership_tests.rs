@@ -276,6 +276,7 @@ fn cut_into_triangles(
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     };
     let mut remap = Vec::new();
     for face in 0..geometry.geometry.faces.len() {

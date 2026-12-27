@@ -85,6 +85,12 @@ someone holding the previous version's bundle takes.
 
 ### Added
 
+- Skies. A texture that `materials.toml` gives a `sky` key shows a sky from
+  your mod's `skies.ts` or `skies.luau`: flat layers of your own images, with
+  controls a level script moves for a blackout, a falling tower or a storm. A
+  `light_sun` shines in through sky faces, and the SDK engine redraws the sky
+  when you save its script or an image. See `docs/skies.md`, and "Skies" in
+  `docs/scripting-reference.md` and `docs/level_design.md`.
 - Climbing ability per character. `movement.slopes` gives each player class and
   each enemy its own `climbAngle`, and a `falloff` curve past it: slowing, then
   standing without climbing, then slipping, then losing its footing. A dash or a

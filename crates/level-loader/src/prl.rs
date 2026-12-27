@@ -78,6 +78,8 @@ use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 #[cfg(feature = "load-prl")]
 use postretro_level_format::shadowmask_atlas::{ShadowmaskBlockIndex, SpecOwnerVertex};
 #[cfg(feature = "load-prl")]
+use postretro_level_format::sky::SkySection;
+#[cfg(feature = "load-prl")]
 use postretro_level_format::surface_class::SurfaceClassSection;
 #[cfg(feature = "load-prl")]
 use postretro_level_format::teleporters::TeleportersSection;
@@ -721,6 +723,11 @@ pub struct LevelWorld {
     /// pass by it. Required: loader rejects files where the section is absent.
     #[cfg(feature = "load-prl")]
     pub surface_classes: SurfaceClassSection,
+    /// The level's skies (PRL section 65), images still as stored; `None` for
+    /// a level with no sky face. [`crate::decode_skies`] reads the images, and
+    /// they are gone once uploaded ([`Self::drop_sky_images`]).
+    #[cfg(feature = "load-prl")]
+    pub sky: Option<SkySection>,
     /// Always present — loader rejects files without a BVH section.
     #[cfg(feature = "load-prl")]
     pub bvh: BvhTree,
@@ -1009,6 +1016,8 @@ impl LevelWorld {
             area_glow: AreaGlowSection::default(),
             #[cfg(feature = "load-prl")]
             surface_classes: SurfaceClassSection::default(),
+            #[cfg(feature = "load-prl")]
+            sky: None,
             #[cfg(feature = "load-prl")]
             bvh: BvhTree {
                 nodes: vec![],
@@ -2247,6 +2256,7 @@ mod tests {
             emissive: EmissiveSection::default(),
             area_glow: AreaGlowSection::default(),
             surface_classes: SurfaceClassSection::default(),
+            sky: None,
             bvh: empty_bvh(),
             lights: vec![],
             light_influences: vec![],
@@ -2371,6 +2381,7 @@ mod tests {
             emissive: EmissiveSection::default(),
             area_glow: AreaGlowSection::default(),
             surface_classes: SurfaceClassSection::default(),
+            sky: None,
             bvh: empty_bvh(),
             lights: vec![],
             light_influences: vec![],
@@ -2449,6 +2460,7 @@ mod tests {
             emissive: EmissiveSection::default(),
             area_glow: AreaGlowSection::default(),
             surface_classes: SurfaceClassSection::default(),
+            sky: None,
             bvh: empty_bvh(),
             lights: vec![],
             light_influences: vec![],
@@ -5426,7 +5438,7 @@ mod tests {
     #[test]
     fn load_prl_refuses_a_surface_class_table_that_does_not_fit_the_level() {
         let mut unknown_class = SurfaceClassSection::opaque(2).to_bytes();
-        unknown_class[6] = 3;
+        unknown_class[6] = 4;
         let mut opaque_with_rule = SurfaceClassSection::opaque(2).to_bytes();
         opaque_with_rule[9] = 1;
         let mut unused_rule_bit = SurfaceClassSection::opaque(2).to_bytes();
@@ -5439,8 +5451,12 @@ mod tests {
                 SurfaceClassSection::opaque(1).to_bytes(),
                 "1 texture records for 2 texture names",
             ),
-            ("class", unknown_class, "texture 0 class 3 is unknown"),
-            ("opaque rule", opaque_with_rule, "texture 1 is opaque"),
+            ("class", unknown_class, "texture 0 class 4 is unknown"),
+            (
+                "opaque rule",
+                opaque_with_rule,
+                "texture 1 class 0 stops everything but holds rule bits 0x01",
+            ),
             (
                 "unused rule bit",
                 unused_rule_bit,
@@ -5449,7 +5465,7 @@ mod tests {
             (
                 "version",
                 another_version,
-                "SurfaceClass version 2 is unknown",
+                "SurfaceClass version 3 is unknown",
             ),
         ] {
             let tmp = surface_class_level(table, "postretro_test_surface_class_refused.prl");

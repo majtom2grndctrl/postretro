@@ -125,6 +125,7 @@ impl GeometryBuilder {
             face_index_ranges: self.ranges,
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         }
     }
 }
@@ -341,6 +342,7 @@ pub(crate) fn triangle_faces(triangles: &[[Vec3; 3]]) -> GeometryResult {
         face_index_ranges,
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 

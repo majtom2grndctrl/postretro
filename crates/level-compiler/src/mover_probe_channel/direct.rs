@@ -32,7 +32,7 @@ use crate::lightmap_bake::{DEFAULT_AREA_SAMPLE_COUNT, emitter_radius};
 use crate::map_data::{LightType, MapLight};
 use crate::mover_light_gate::{BOX_SLACK_M, sphere_touches_box};
 use crate::probe_reach::{ProbeReachScene, cells_probe_bounds};
-use crate::ray_traversal::RAY_EPSILON;
+use crate::ray_traversal::{AtSky, RAY_EPSILON};
 use crate::sh_bake::{
     ProbeGridLayout, RaytracingCtx, bake_probe_direct_rgb_posed, incident_radiance_at_point,
     pack_octahedral_irradiance_tile, segment_clear, soft_visibility_seed, vec3_from,
@@ -465,11 +465,11 @@ pub(crate) fn memo_key(
 struct StaticSamples(RefCell<Vec<(Vec3, bool)>>);
 
 impl StaticSamples {
-    fn clear(&self, ctx: &RaytracingCtx<'_>, from: Vec3, to: Vec3) -> bool {
+    fn clear(&self, ctx: &RaytracingCtx<'_>, from: Vec3, to: Vec3, at_sky: AtSky) -> bool {
         if let Some(&(_, clear)) = self.0.borrow().iter().find(|(target, _)| *target == to) {
             return clear;
         }
-        let clear = segment_clear(ctx, from, to);
+        let clear = segment_clear(ctx, from, to, at_sky);
         self.0.borrow_mut().push((to, clear));
         clear
     }
@@ -508,6 +508,7 @@ pub(crate) fn bake_cell(
         return Vec::new();
     }
     let layout = scene.layout;
+    let at_sky = AtSky::for_light(&light.baked);
     let mut visibility: Vec<Vec<u8>> = movers
         .iter()
         .map(|gate| vec![u8::MAX; probes.len() * gate.poses.len()])
@@ -543,8 +544,8 @@ pub(crate) fn bake_cell(
                     seed,
                     DEFAULT_AREA_SAMPLE_COUNT,
                     light.early_out,
-                    |from, to| statics.clear(&scene.ctx, from, to),
-                    |from, to| occluder.blocks(from, to),
+                    |from, to| statics.clear(&scene.ctx, from, to, at_sky),
+                    |from, to| occluder.blocks(scene.ctx.geometry, from, to, at_sky),
                 );
                 if joint.meets_mover() {
                     visibility[mover][slot * pose_count + pose] = joint.surviving_byte();

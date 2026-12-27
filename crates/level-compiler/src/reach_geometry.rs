@@ -19,7 +19,7 @@ use nalgebra::Point3;
 
 use crate::bvh_build::BvhPrimitive;
 use crate::geometry::{GeometryResult, StableFaceId, StableTriangleId};
-use crate::ray_traversal::{ShadowSegment, TraceRay, box_pad, pad_box};
+use crate::ray_traversal::{AtSky, ShadowSegment, TraceRay, box_pad, pad_box};
 
 mod dense;
 
@@ -240,16 +240,15 @@ impl ChangedTriangles {
 
     /// Whether the shadow segment `from → to`, as `segment_clear` and the
     /// footprint's clip test trace it (lifted `RAY_EPSILON`, bounded at its
-    /// end), can meet a changed triangle: its own box query accepts one.
-    pub(crate) fn crosses_segment(&self, from: Vec3, to: Vec3) -> bool {
+    /// end), can meet a changed triangle: its own box query accepts one. The
+    /// whole segment, for a sun's too: a sky an edit moved may have ended the
+    /// baseline's anywhere along it, the lift included.
+    pub(crate) fn crosses_segment(&self, from: Vec3, to: Vec3, at_sky: AtSky) -> bool {
         if self.boxes.is_empty() {
             return false;
         }
-        let Some(segment) = ShadowSegment::new(from, to) else {
-            return false;
-        };
-        let query = segment.ray().query(segment.max_distance());
-        self.offers(&query)
+        ShadowSegment::whole(from, to)
+            .is_some_and(|segment| segment.any_query(at_sky, |query| self.offers(query)))
     }
 
     /// Whether the whole-length segment `from → to`, as the footprint's

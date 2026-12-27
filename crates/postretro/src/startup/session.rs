@@ -418,6 +418,8 @@ pub(crate) fn build_session() -> Result<BootSession> {
         level_spawn_points: Vec::new(),
         spawn_poses: Default::default(),
         presentation: crate::scene_presentation::PresentationState::new(),
+        #[cfg(all(debug_assertions, feature = "dev-tools"))]
+        sky_preview: None,
         anim_time_scale: 1.0,
         boot_state: App::initial_boot_state(),
         splash_frame: 0,

@@ -13,8 +13,8 @@ Generate the full edge diagram on demand with `cargo run -p xtask -- crate-graph
 ## Layers
 
 - **Layer 0 (leaves):** audio, collision, foundation, level-format, memory, net, render-data, stage-timing, telemetry, test-built-binary, test-log-capture, xtask
-- **Layer 1:** entities, level-loader, model, script-compiler
-- **Layer 2:** combat-model, physics, scripting-core, visibility
+- **Layer 1:** entities, level-loader, model, sky
+- **Layer 2:** combat-model, physics, script-compiler, scripting-core, visibility
 - **Layer 3:** camera-route, level-compiler, lighting, render-cpu, ui
 - **Layer 4:** cli, renderer, sim
 - **Layer 5:** ai, netcode
@@ -26,14 +26,15 @@ Crates ranked by how many workspace crates depend on them directly —
 the compile chokepoints. Changing a public type in a high-ranked crate
 recompiles every dependent.
 
+- **level-format** — 14 dependents (camera-route, cli, engine, level-compiler, level-loader, lighting, model, physics, render-cpu, renderer, script-compiler, scripting-core, sim, sky)
 - **foundation** — 13 dependents (ai, combat-model, engine, entities, level-compiler, lighting, model, netcode, physics, renderer, script-compiler, scripting-core, sim)
-- **level-format** — 13 dependents (camera-route, cli, engine, level-compiler, level-loader, lighting, model, physics, render-cpu, renderer, script-compiler, scripting-core, sim)
 - **entities** — 11 dependents (ai, combat-model, engine, lighting, netcode, physics, render-cpu, renderer, scripting-core, sim, ui)
 - **level-loader** — 10 dependents (camera-route, cli, engine, level-compiler, lighting, physics, render-cpu, renderer, sim, visibility)
 - **render-data** — 7 dependents (engine, level-loader, lighting, model, render-cpu, renderer, sim)
 - **model** — 6 dependents (cli, engine, netcode, render-cpu, renderer, sim)
 - **scripting-core** — 6 dependents (engine, lighting, netcode, renderer, sim, ui)
 - **physics** — 5 dependents (ai, engine, level-compiler, netcode, sim)
+- **sky** — 5 dependents (engine, level-compiler, render-cpu, script-compiler, scripting-core)
 - **visibility** — 5 dependents (camera-route, engine, level-compiler, render-cpu, renderer)
 - **collision** — 4 dependents (engine, netcode, physics, sim)
 - **stage-timing** — 4 dependents (engine, renderer, sim, visibility)

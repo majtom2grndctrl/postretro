@@ -207,10 +207,22 @@ impl PreparedCapture {
             &static_entity_shadow_lights,
             mover_probe_channel.as_ref(),
         );
+        let changed_sky = scene
+            .sky
+            .as_ref()
+            .map(|changes| changes.changed(world.sky.as_ref()))
+            .transpose()?;
+        geometry.sky = changed_sky.as_ref().or(world.sky.as_ref());
         if let Some(streaming) = geometry.lightmap_streaming.as_mut() {
             streaming.pool_sizing.first_generation_override = scene.lightmap_first_generation();
         }
         renderer.install_level_geometry(&geometry, gpu_lighting_payloads)?;
+        if let (Some(changes), Some(sky)) = (&scene.sky, &changed_sky) {
+            renderer.set_sky_controls(&changes.values(sky));
+            renderer.set_sky_skipping(changes.skipping.unwrap_or(true));
+        }
+        drop(changed_sky);
+        world.drop_sky_images();
         renderer.install_fluid_surfaces_in_mode(
             &world.environment_volumes.volumes,
             world.reflection_probes.as_ref(),

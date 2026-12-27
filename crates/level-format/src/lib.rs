@@ -69,6 +69,7 @@ pub mod sh_pool_cost;
 pub mod sh_reconstruct;
 pub mod sh_volume;
 pub mod shadowmask_atlas;
+pub mod sky;
 pub mod specular_smoothness;
 pub mod sprite_collection;
 pub mod surface_class;

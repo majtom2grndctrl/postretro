@@ -91,8 +91,9 @@ impl<'a> PatchGather<'a> {
         }
     }
 
-    /// The stored radiance of the patch (or blend) and side `hit` reads;
-    /// zero on a face with no patch.
+    /// The stored radiance of the patch (or blend) and side `hit` reads. Of
+    /// the faces a ray can hit, only one that shows a sky holds no patch, and
+    /// it reads [`SKY_COLOR`].
     pub(crate) fn radiance_at(&self, hit: &Hit, dir: Vec3) -> Vec3 {
         #[cfg(test)]
         crate::bake_counters::bump(|counts| counts.patch_lookups += 1);
@@ -101,11 +102,13 @@ impl<'a> PatchGather<'a> {
             PatchLookup::Nearest => self
                 .patches
                 .lookup(hit.triangle, hit.point, dir)
-                .map_or(Vec3::ZERO, |(patch, side)| self.radiance.get(patch, side)),
+                .map_or(Vec3::from(SKY_COLOR), |(patch, side)| {
+                    self.radiance.get(patch, side)
+                }),
             PatchLookup::Bilinear => self
                 .patches
                 .lookup_bilinear(hit.triangle, hit.point, dir)
-                .map_or(Vec3::ZERO, |(blend, side)| {
+                .map_or(Vec3::from(SKY_COLOR), |(blend, side)| {
                     blend
                         .entries()
                         .iter()

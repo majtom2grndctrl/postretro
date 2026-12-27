@@ -17,7 +17,7 @@ use crate::geometry::GeometryResult;
 use crate::lightmap_bake::hard_ray_target;
 use crate::map_data::{LightType, MapLight};
 use crate::partition::Aabb;
-use crate::ray_traversal::segment_clear;
+use crate::ray_traversal::{AtSky, segment_clear};
 use crate::sh_bake::{
     ProbeGridLayout, ProbeLatticeCoord, light_reaches_point, spot_cone_parameters, vec3_from,
 };
@@ -120,7 +120,17 @@ fn gate_light_probes(
             *mask = candidate.mask(poses, [true; 2], start, end);
             any |= *mask != 0;
         }
-        if !any || !segment_clear(scene.bvh, scene.primitives, scene.geometry, probe, target) {
+        let at_sky = AtSky::for_light(light);
+        if !any
+            || !segment_clear(
+                scene.bvh,
+                scene.primitives,
+                scene.geometry,
+                probe,
+                target,
+                at_sky,
+            )
+        {
             return;
         }
         for (tally, &mask) in tallies.iter_mut().zip(&masks) {

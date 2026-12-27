@@ -220,6 +220,7 @@ impl World {
                     cells: &self.cells,
                     texture_materials: &[],
                     texture_surfaces: &self.surfaces,
+                    sky: None,
                 },
                 Default::default(),
             )

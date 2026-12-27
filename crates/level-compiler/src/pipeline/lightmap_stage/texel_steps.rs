@@ -12,7 +12,7 @@ use crate::chart_raster::{ChartPlacement, chart_interior_dims};
 use crate::geometry::GeometryResult;
 use crate::lightmap_bake::CutParent;
 use crate::lightmap_layer::{LayerTexel, LightmapLayer, SharedAtlas};
-use crate::ray_traversal::segment_clear;
+use crate::ray_traversal::{AtSky, segment_clear};
 use crate::texel_step_detector::{
     ChartSteps, CutSites, TexelRect, TexelStepReport, merge_chart_steps, scan_chart,
 };
@@ -133,7 +133,10 @@ impl<'a> StepDetector<'a> {
                 height: height as u32,
             },
             |ty, row| rows.fill(ty, row),
-            |from, to| segment_clear(self.bvh, self.primitives, self.geometry, from, to),
+            |from, to| {
+                let wall = AtSky::Blocked;
+                segment_clear(self.bvh, self.primitives, self.geometry, from, to, wall)
+            },
             self.threshold,
         )
     }

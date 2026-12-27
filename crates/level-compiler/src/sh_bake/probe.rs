@@ -16,6 +16,7 @@ use super::{
 use crate::lightmap_bake::soft_visibility_early_out;
 use crate::map_data::{LightType, MapLight};
 use crate::mover_probe_channel::{JointVisibility, PosedOccluder, joint_soft_visibility};
+use crate::ray_traversal::AtSky;
 use crate::texel_footprint::ProbeEarlyOut;
 
 /// Indirect-only SH L2 RGB for the per-light delta SH baker (`delta_sh_bake.rs`),
@@ -171,6 +172,7 @@ pub(crate) fn probe_direct_light_term(
     let Some((radiance, l)) = incident_radiance_at_point(light, probe_pos) else {
         return acc;
     };
+    let at_sky = AtSky::for_light(light);
     let mut v = soft_visibility_early_out(
         probe_pos,
         l,
@@ -178,7 +180,7 @@ pub(crate) fn probe_direct_light_term(
         seed,
         crate::lightmap_bake::DEFAULT_AREA_SAMPLE_COUNT,
         early_out,
-        |from, to| segment_clear(ctx, from, to),
+        |from, to| segment_clear(ctx, from, to, at_sky),
     );
     if let Some(occluder) = posed
         && v > 0.0
@@ -215,6 +217,7 @@ pub(crate) fn probe_direct_joint_visibility(
     early_out: ProbeEarlyOut,
     occluder: &PosedOccluder,
 ) -> JointVisibility {
+    let at_sky = AtSky::for_light(light);
     joint_soft_visibility(
         probe_pos,
         l,
@@ -222,8 +225,8 @@ pub(crate) fn probe_direct_joint_visibility(
         seed,
         crate::lightmap_bake::DEFAULT_AREA_SAMPLE_COUNT,
         early_out,
-        |from, to| segment_clear(ctx, from, to),
-        |from, to| occluder.blocks(from, to),
+        |from, to| segment_clear(ctx, from, to, at_sky),
+        |from, to| occluder.blocks(ctx.geometry, from, to, at_sky),
     )
 }
 

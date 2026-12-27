@@ -57,6 +57,7 @@ fn three_leaf_fixture() -> (GeometryResult, BspLeavesSection) {
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     };
     push_quad(&mut geometry, 0.0, 1.0, 1);
     push_quad(&mut geometry, 2.0, 9.0, 1);
@@ -452,6 +453,7 @@ fn cut_face_lit_by_an_animated_light_passes_the_guards_with_matching_overlap_wei
         &prepared.placements,
         &geometry.face_index_ranges,
         0.1,
+        false,
     );
     assert!(!chunks.chunks.is_empty());
     let (animated_list, _) = animated_lights.to_parallel_vecs();
@@ -609,6 +611,7 @@ fn chunks_split_far_inside_a_cut_face_own_every_texel_once() {
         &prepared.placements,
         &geometry.face_index_ranges,
         0.1,
+        false,
     );
     let far_chunks = chunks
         .chunks

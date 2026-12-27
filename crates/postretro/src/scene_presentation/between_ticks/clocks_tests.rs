@@ -5,17 +5,20 @@ use postretro_entities::components::light::{
 use postretro_entities::{
     Component, EmissiveAnimation, EmissiveVolumeComponent, FogVolumeComponent, Transform,
 };
+use postretro_foundation::SkyControlSet;
 use postretro_level_format::emissive::EmissiveVolumeRecord;
 use postretro_level_format::fog_volumes::FogVolumeRecord;
+use postretro_level_format::sky::{SkyControl, SkySection};
 use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
 use postretro_render_cpu::emissive_volume::EMISSIVE_TABLE_ENTRY_BYTES;
 use postretro_render_cpu::flash_limiter::{LimiterFrameInput, pack_limiter_frame};
 use postretro_render_cpu::fog_volume::FogVolume;
 
 use super::*;
+use crate::sky::{SkyControlCall, SkyControls};
 
 const DT: f32 = 1.0 / 60.0;
-/// How long each of the three below takes to rise.
+/// How long each of the four below takes to rise.
 const RISE_MS: f32 = 1000.0;
 
 /// What one step packs for the renderer.
@@ -24,6 +27,7 @@ struct Packed {
     light_radius: f32,
     fog_density: f32,
     glow: f32,
+    sky: f32,
 }
 
 /// Steps `state`'s clocked bridges by `dt` as `advance` does.
@@ -55,10 +59,15 @@ fn step(state: &mut PresentationState, script_ctx: &ScriptCtx, dt: f32) -> Packe
     // Entry 0 is for faces of no volume.
     let glow = bytemuck::pod_read_unaligned(&table[EMISSIVE_TABLE_ENTRY_BYTES..][..4]);
     state.emissive_volume_bridge.finish_presentation(true);
+
+    let drawn = state.sky_controls.present(state.script_time, &limiter);
+    let sky = drawn.expect("a sky control").values[0];
+    state.sky_controls.finish_presentation(true);
     Packed {
         light_radius,
         fog_density,
         glow,
+        sky,
     }
 }
 
@@ -103,8 +112,8 @@ fn animate<T: Component + Clone>(
     registry.set_component(id, volume).unwrap();
 }
 
-/// A level with the flash, a fog volume and a glowing volume, each rising from
-/// the first step on.
+/// A level with the flash, a fog volume, a glowing volume and a sky's control,
+/// each rising from the first step on.
 fn rising() -> (PresentationState, ScriptCtx) {
     let mut state = PresentationState::new();
     let script_ctx = ScriptCtx::new();
@@ -169,6 +178,21 @@ fn rising() -> (PresentationState, ScriptCtx) {
             });
         });
     }
+    let name = "power".to_owned();
+    state.sky_controls = SkyControls::for_level(&SkySection {
+        controls: vec![SkyControl {
+            name: name.clone(),
+            start: 0.0,
+        }],
+        skies: Vec::new(),
+        images: Vec::new(),
+        textures: Vec::new(),
+    });
+    state.sky_controls.queue(SkyControlCall::Set(SkyControlSet {
+        control: name,
+        value: 1.0,
+        period_ms: RISE_MS,
+    }));
     (state, script_ctx)
 }
 
@@ -208,6 +232,7 @@ fn cpu_animated_values_move_within_their_ticks() {
             pair[1].light_radius - pair[0].light_radius,
             pair[1].fog_density - pair[0].fog_density,
             pair[1].glow - pair[0].glow,
+            pair[1].sky - pair[0].sky,
         ];
         assert!(climbed.iter().all(|step| *step > 0.0), "{shown:#?}");
     }

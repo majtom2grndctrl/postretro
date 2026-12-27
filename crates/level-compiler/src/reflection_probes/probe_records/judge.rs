@@ -7,6 +7,7 @@ use glam::Vec3;
 
 use super::record::{ProbeRecordSet, rays_per_row};
 use super::resolve::{ProbeResolver, primary_bound};
+use crate::ray_traversal::AtSky;
 use crate::reflection_probes::capture::{SUPERSAMPLE_OFFSETS, octahedral_direction, sample_uv};
 use crate::reflection_probes::capture_exclusion::ProbeExclusion;
 use crate::reflection_probes::shading::CaptureScene;
@@ -99,7 +100,8 @@ pub(in crate::reflection_probes) fn judge_row(
             {
                 let crossed = Cell::new(false);
                 scene.sdf_direct(&surface, |from, to| {
-                    crossed.set(crossed.get() || changed.crosses_segment(from, to));
+                    let crosses = changed.crosses_segment(from, to, AtSky::Blocked);
+                    crossed.set(crossed.get() || crosses);
                     true
                 });
                 out.shadow = crossed.get();

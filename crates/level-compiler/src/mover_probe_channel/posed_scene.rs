@@ -8,11 +8,13 @@ use std::sync::Arc;
 use glam::{DVec3, Vec3};
 
 use super::posed_solid::{PosedHit, PosedSolid};
+use crate::geometry::GeometryResult;
 use crate::lightmap_bake::{RAY_EPSILON, emitter_radius, hard_ray_target};
 use crate::lightmap_layer::EMITTER_SLACK;
 use crate::map_data::{LightType, MapLight};
 use crate::mover_light_gate::{BOX_SLACK_M, segment_may_touch_box};
 use crate::partition::Aabb;
+use crate::ray_traversal::AtSky;
 use crate::surface_materials::stats::BounceMaterials;
 use crate::surface_radiance::{PatchCountExceeded, PatchSet};
 
@@ -41,8 +43,14 @@ impl PosedScene {
     /// a patch's shadow ray, met as the static tracer meets a static brush
     /// ([`PosedSolid::segment_blocked`]). A patch buried in a posed brush
     /// starts in solid and goes dark.
-    pub(crate) fn segment_blocked(&self, from: Vec3, to: Vec3) -> bool {
-        self.solid.segment_blocked(from, to)
+    pub(crate) fn segment_blocked(
+        &self,
+        world: &GeometryResult,
+        from: Vec3,
+        to: Vec3,
+        at_sky: AtSky,
+    ) -> bool {
+        self.solid.segment_blocked(world, from, to, at_sky)
     }
 
     /// Whether any soft-visibility sample segment from `point` (lifted

@@ -239,6 +239,16 @@ impl ClientShotHost {
         declaration: HitDeclaration,
         tick: u32,
     ) -> Vec<WeaponEmission> {
+        self.ingest_in(&CollisionWorld::new(), server, declaration, tick)
+    }
+
+    fn ingest_in(
+        &mut self,
+        world: &CollisionWorld,
+        server: &mut NetServer,
+        declaration: HitDeclaration,
+        tick: u32,
+    ) -> Vec<WeaponEmission> {
         let mut pending = PendingHitDeclarations::new();
         assert!(pending.push_at(CLIENT_ID, declaration, tick));
         let ready = crate::host_take_ready_hit_declarations(
@@ -254,7 +264,7 @@ impl ClientShotHost {
             server,
             &mut self.registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &CollisionWorld::new(),
+            world,
             &self.allocator,
             &self.owners,
             &mut self.open,
@@ -435,6 +445,35 @@ fn client_projectile_cue_names_its_flight_and_arrival_tick_on_even_and_odd_ticks
                 assert!(bursts[0].distance(contact) < 1.0e-3);
             }
         }
+    }
+}
+
+// No cue reaches an observer and nothing reaches the host's own frame. How the
+// flight itself ends is in `projectile_presentation/host_seat_tests.rs`.
+#[test]
+fn a_client_projectile_that_ends_on_sky_sends_no_cue_and_no_impact() {
+    use crate::collision::test_surfaces::{SurfacedLevel, TextureSurface};
+    for (surface, sent) in [(TextureSurface::Opaque, 1), (TextureSurface::Sky, 0)] {
+        let (mut server, mut observer) = observed_server();
+        let mut host = ClientShotHost::new(24, true, None);
+        host.spawn_flight(24);
+        let contact = Vec3::new(3.5, 0.0, 0.0);
+        let declaration = host.declaration(contact, crate::PRESENTATION_CONTACT_TARGET);
+        let world = SurfacedLevel::default()
+            .with_pane(Vec3::X, 3.5, 0.1, surface)
+            .build();
+
+        let mut impacts = host.ingest_in(&world, &mut server, declaration, 30);
+
+        assert_eq!(received_cues(&mut server, &mut observer).len(), sent);
+        let mut presented = 0;
+        let mut bursts = 0;
+        for tick in 30..=36 {
+            host.finish_tick(tick, &mut impacts);
+            presented += std::mem::take(&mut impacts).len();
+            bursts += host.bursts().len();
+        }
+        assert_eq!((presented, bursts), (sent, sent), "{surface:?}");
     }
 }
 

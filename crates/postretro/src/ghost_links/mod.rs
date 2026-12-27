@@ -45,6 +45,7 @@ use membership::{GhostKey, MembershipTable, ramp_step};
 use movers::GhostMovers;
 use opt_ins::GhostOptIns;
 pub(crate) use opt_ins::warn_if_links_without_opt_ins;
+pub(crate) use replication::host_clock_offset;
 pub(crate) use voices::LocalSound;
 
 /// One installed link: its mapping, the entity holding its live state, and that

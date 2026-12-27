@@ -88,6 +88,8 @@ pub fn presentation_command_to_wire(
         | SystemReactionCommand::AdjustSentiment { .. }
         | SystemReactionCommand::SetFriendlyFire { .. }
         | SystemReactionCommand::SetGhostAudio(_)
+        | SystemReactionCommand::SetSkyControl(_)
+        | SystemReactionCommand::PlaySkyControl(_)
         | SystemReactionCommand::CellWrite { .. }
         | SystemReactionCommand::AppendText { .. }
         | SystemReactionCommand::BackspaceText { .. }

@@ -56,6 +56,7 @@ pub(super) fn polygon_geometry(polygons: &[Vec<Vec3>]) -> GeometryResult {
         face_index_ranges: ranges,
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 

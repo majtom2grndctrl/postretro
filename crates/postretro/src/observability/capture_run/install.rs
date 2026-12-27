@@ -25,6 +25,7 @@ use crate::render::Renderer;
 use crate::scene_presentation::{PresentationCpu, PresentationState, PresentationWorld};
 use crate::scripting_systems::hit_zones::ModelLoadWarningOwner;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
+use crate::sky::SkyControls;
 use crate::startup::StartupTimings;
 use crate::startup::lifecycle::{
     LevelSpriteInputs, LevelSpritePass, ParsedSweepModel, install_level_ghost_links,
@@ -126,8 +127,9 @@ impl CaptureRun {
     }
 
     /// Readies presentation over what segment B spawned, as play does once
-    /// `levelLoad` has fired: ghost links, fluid drift, weapon clips, the
-    /// weapon on the player's body, install-time animations, fog masks and sprites.
+    /// `levelLoad` has fired: ghost links, sky controls, fluid drift, weapon clips,
+    /// the weapon on the player's body, install-time animations, fog masks and
+    /// sprites.
     pub(crate) fn install_presentation(
         &mut self,
         content_root: &Path,
@@ -137,6 +139,7 @@ impl CaptureRun {
     ) {
         let script_ctx = world.script_ctx;
         presentation.ghost_links = install_level_ghost_links(level, script_ctx);
+        presentation.sky_controls = SkyControls::of(level);
         let terminal_velocity = local_terminal_velocity(
             &script_ctx.registry.borrow(),
             &script_ctx.data_registry.borrow(),

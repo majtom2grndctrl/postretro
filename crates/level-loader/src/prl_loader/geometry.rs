@@ -15,6 +15,7 @@ use postretro_render_data::material;
 
 use super::{section_validation, section_validation_from_error, stale_section};
 use crate::prl_container::PrlContainer;
+use crate::prl_sky::read_sky;
 use crate::{FaceMeta, PrlLoadError};
 
 fn derive_material_with_warning(
@@ -108,6 +109,7 @@ pub(super) fn decode_geometry(container: &PrlContainer) -> Result<GeometryDecode
     surface_classes
         .validate_against_level(texture_names.len())
         .map_err(|err| section_validation_from_error("SurfaceClass", err))?;
+    let sky = read_sky(container, &surface_classes)?;
 
     let mut warned_prefixes = HashSet::new();
     let vertices: Vec<WorldVertex> = geom
@@ -167,6 +169,7 @@ pub(super) fn decode_geometry(container: &PrlContainer) -> Result<GeometryDecode
         emissive,
         area_glow,
         surface_classes,
+        sky,
     })
 }
 

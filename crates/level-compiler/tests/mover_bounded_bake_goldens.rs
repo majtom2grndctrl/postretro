@@ -145,18 +145,24 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// their source brush. Every fixture, cache and worker combination, the
 /// corrupt-high row included, reproduced the previous pins with id 43 written
 /// in v9's layout.
+/// Recaptured on `living-sky` (owner-approved) for SurfaceClass (id 64) v2,
+/// which adds the sky class. With its two version words, in the section and in
+/// the table entry, set back to 1 and `TRACER_EPOCH` back to 9, every row
+/// reproduced the previous pins, so no other byte moved. The epoch matters to
+/// the corrupt-high row alone: it changes the keys, which name another first
+/// `high` pose to serve from `low`.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "dc5d2d3a619083079b8021c2d3c30f98f367bbea4dea0f0d468612f83d366eda",
-        ("closet", "high") => "b0fe3c473e9c72b6c5f9ffae5fa01fa5ddf91b05210ab106013daaf1bb0d8f8a",
+        ("closet", "low") => "6b6f21d1332e840365417a23f97a4bb1d4b9921bcb37a346bb8a0f830c9fb616",
+        ("closet", "high") => "aee9edccd2f5ef0be455376807f918389a4316fe85ad0576ed27e756f9b844ae",
         ("closet-two-doors", "low") => {
-            "431ec5342974a579a157e3ac4712d0161669e49f78314d5e45c6c2bae5e9453a"
+            "bdf1bf5aad8604e8e87942ba7c1efce9d3af023abca978f06030527bb349db70"
         }
         ("closet-two-doors", "high") => {
-            "e0ee4cc27d2bab4cb59b71054a6f57cf15e6137180b0e5650239342ab2738d89"
+            "ba9598272adf7fb17d902c0ddb0c44b485bcb51266c8a87287c28e51f3f661e1"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "a4351f497fa36236e18a866092ed8d8e36750aeff0d90335a1d60f0d0b56ccec"
+            "ea1f4919e29542d7cfc85d91dcb7c29d62c31413abe8c3d79f6faae418647f23"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

@@ -171,12 +171,12 @@ impl<'m> Changes<'m> {
 }
 
 /// A link's copies and the prefab they are judged by.
-struct Found {
-    prefab: String,
-    groups: Vec<usize>,
+pub(super) struct Found {
+    pub(super) prefab: String,
+    pub(super) groups: Vec<usize>,
 }
 
-fn found(view: &View<'_>) -> Vec<Found> {
+pub(super) fn found(view: &View<'_>) -> Vec<Found> {
     let names: Vec<_> = view
         .groups
         .iter()

@@ -13,11 +13,11 @@ use crate::map::prefab::tests::saved;
 use crate::map::test_maps::{entity, map, plain, worldspawn};
 use crate::map::view::View;
 
-pub(super) const DOOR: &str = "prefabs/door.prefab.map";
-pub(super) const LAMP: &str = "prefabs/lamp.prefab.map";
-pub(super) const MAP: &str = "maps/hall.map";
+pub(in crate::map::verbs::edit) const DOOR: &str = "prefabs/door.prefab.map";
+pub(in crate::map::verbs::edit) const LAMP: &str = "prefabs/lamp.prefab.map";
+pub(in crate::map::verbs::edit) const MAP: &str = "maps/hall.map";
 
-pub(super) fn done(hall: &Mod, verb: &str, words: &[&str]) -> String {
+pub(in crate::map::verbs::edit) fn done(hall: &Mod, verb: &str, words: &[&str]) -> String {
     let output = hall.run(verb, words);
     assert_eq!(output.code, 0, "{verb} {words:?}: {}", output.stderr);
     output.stdout + &output.stderr
@@ -54,7 +54,7 @@ pub(super) fn lamp() -> String {
 }
 
 /// A mod with both prefabs and an empty map, in `format`.
-pub(super) fn hall(format: &str) -> Mod {
+pub(in crate::map::verbs::edit) fn hall(format: &str) -> Mod {
     let hall = Mod::new();
     hall.write(DOOR, &saved(&format!("F_door.prefab_{format}")));
     let named = |text: String| match format {
@@ -86,7 +86,12 @@ fn different(ids: &[String]) -> bool {
     ids.iter().collect::<BTreeSet<_>>().len() == ids.len()
 }
 
-pub(super) fn value(hall: &Mod, file: &str, classname: &str, key: &str) -> Vec<String> {
+pub(in crate::map::verbs::edit) fn value(
+    hall: &Mod,
+    file: &str,
+    classname: &str,
+    key: &str,
+) -> Vec<String> {
     let document = Document::parse(hall.read(file)).expect("a map");
     let entities = document.entities.iter();
     entities
@@ -551,8 +556,9 @@ fn place_refuses_an_unusable_prefab() {
                 done(&hall, "place", &place);
                 (vec![hall], &place)
             }
-            // `extract_tests` reaches these.
-            Reason::FromPrefabFile { .. }
+            // `rename_texture_prefab_tests` reaches this one, `extract_tests` the others.
+            Reason::KeepsOldName { .. }
+            | Reason::FromPrefabFile { .. }
             | Reason::InsideInstance { .. }
             | Reason::BadName { .. }
             | Reason::NameTaken { .. }

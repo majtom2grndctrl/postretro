@@ -91,6 +91,8 @@ mod remove;
 mod remove_tests;
 mod rename_texture;
 #[cfg(test)]
+mod rename_texture_prefab_tests;
+#[cfg(test)]
 mod rename_texture_tests;
 mod reshape;
 mod retexture;

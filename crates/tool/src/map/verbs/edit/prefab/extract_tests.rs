@@ -544,6 +544,7 @@ fn extract_refuses_what_no_prefab_may_hold() {
             | Reason::UnreadPrefab { .. }
             | Reason::OtherFormat { .. }
             | Reason::HeldBack { .. }
+            | Reason::KeepsOldName { .. }
             | Reason::Stands { .. }
             | Reason::CutsReference { .. }
             | Reason::CutsPool { .. }

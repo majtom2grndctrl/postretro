@@ -15,6 +15,7 @@ mod projection;
 mod reasons;
 mod rebuilt;
 mod refused;
+mod renamed;
 mod same;
 mod state;
 #[cfg(test)]
@@ -37,6 +38,7 @@ pub(crate) use parameters::{Parameter, listed, parameters};
 pub(crate) use reasons::Reason;
 pub(crate) use rebuilt::Rebuilt;
 pub(crate) use refused::{LABEL, Refused, label_wanted, refused, refused_in};
+pub(crate) use renamed::{Behind, Rename, Renamed};
 pub(crate) use same::{same_brush, same_entity};
 pub(crate) use state::{
     Changes, Copy, Edit, InstanceLink, Source, State, holds_instance, instance_links,

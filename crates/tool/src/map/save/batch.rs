@@ -2,9 +2,10 @@
 //! written; the save's own tests (changed on disk since read, read-only)
 //! run on every map the run changes before the first write, so a refusal
 //! anywhere writes nothing anywhere; then each changed map is replaced
-//! atomically on its own, in order. A write that fails partway stops the
-//! run, and the result says which maps were written. A run may make a map
-//! too. `rename-texture`, `update-prefabs` and `extract` save through it.
+//! atomically on its own, in order, those the run puts first before the rest.
+//! A write that fails partway stops the run, and the result says which maps
+//! were written. A run may make a map too. `rename-texture`, `update-prefabs`
+//! and `extract` save through it.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs · context/research/map-editor-cli.md §6.4
 
@@ -34,6 +35,8 @@ pub(crate) struct BatchFile {
     read: Document,
     /// The text and tree the run writes; `None` when it changes nothing.
     planned: Option<Finished>,
+    /// Whether it is written before the others, whatever its position.
+    first: bool,
     /// What a save since the last tool write to this map dropped, read when
     /// the map joined the batch, before any write.
     pub(crate) loss: Option<Loss>,
@@ -100,11 +103,11 @@ pub(crate) struct Unsaved {
 /// What a save wrote.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Saved {
-    /// The maps written, by position in the batch, in order.
+    /// The maps written, by position in the batch, in the order written.
     pub(crate) written: Vec<usize>,
     /// The write that failed and stopped the run; its message says the map
-    /// was left as it was, not that nothing was written. Maps after it were
-    /// not tried; maps before it stay written.
+    /// was left as it was, not that nothing was written. Maps due after it
+    /// were not tried; those written before it stay.
     pub(crate) failed: Option<Unsaved>,
 }
 
@@ -149,6 +152,7 @@ impl Batch {
             disk: Disk::Read(opened),
             read,
             planned,
+            first: false,
             loss,
         });
     }
@@ -167,8 +171,14 @@ impl Batch {
             disk: Disk::New(path),
             read: blank,
             planned: Some(planned),
+            first: false,
             loss: None,
         });
+    }
+
+    /// Write the map at position `at` before those not put first.
+    pub(crate) fn put_first(&mut self, at: usize) {
+        self.files[at].first = true;
     }
 
     pub(crate) fn files(&self) -> &[BatchFile] {
@@ -199,16 +209,21 @@ impl Batch {
 
     /// Write every changed map. First [`Batch::check`] runs on each; any
     /// finding refuses the whole batch, nothing written. Then each map is
-    /// replaced atomically in order, its own save testing it once more,
-    /// and a write record is stored for each map written. The first write
-    /// that fails stops the run.
+    /// replaced atomically in order, those put first before the rest, its
+    /// own save testing it once more, and a write record is stored for each
+    /// map written. The first write that fails stops the run.
     pub(crate) fn save(&self) -> Result<Saved, Vec<Unsaved>> {
         let refused = self.check();
         if !refused.is_empty() {
             return Err(refused);
         }
         let mut written = Vec::new();
-        for (at, file) in self.files.iter().enumerate() {
+        let (first, rest): (Vec<_>, Vec<_>) = self
+            .files
+            .iter()
+            .enumerate()
+            .partition(|(_, file)| file.first);
+        for (at, file) in first.into_iter().chain(rest) {
             let Some(planned) = &file.planned else {
                 continue;
             };

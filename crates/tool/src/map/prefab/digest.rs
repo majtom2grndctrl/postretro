@@ -32,7 +32,7 @@ const DOUBTS: [f64; 5] = [1.0, 0.25, 0.0625, 0.015625, 0.0];
 
 /// A version as an instance's name gives it: the method's letter and eight
 /// hex digits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Version(u32);
 
 impl Version {
@@ -69,21 +69,61 @@ pub(crate) fn version(prefab: &Content<'_>, reads: &Reads<'_>) -> Version {
 
 /// Whether `instance` holds the content of the prefab version `version`.
 pub(crate) fn matches_version(instance: &Content<'_>, version: Version, reads: &Reads<'_>) -> bool {
+    way_to(instance, version, reads).is_some()
+}
+
+/// The version of `after`, which is `before` but for the names of textures,
+/// where `before` held the content of `version`: the one a prefab that held
+/// it too has once its textures take those names. `reads` is of `before`, and
+/// `now` of `after`.
+pub(super) fn carried(
+    (before, reads): (&Content<'_>, &Reads<'_>),
+    (after, now): (&Content<'_>, &Reads<'_>),
+    version: Version,
+) -> Option<Version> {
+    // A name decides no rounding, so the same way of it stands at the same
+    // place among the forms of both.
+    let way = way_to(before, version, reads)?;
+    let forms = way.forms(after, now)?;
+    forms.get(way.at).copied().map(told)
+}
+
+/// One way of rounding what an instance holds.
+struct Way {
+    halves: Halves,
+    doubt: f64,
+    at: usize,
+}
+
+impl Way {
+    fn forms(&self, instance: &Content<'_>, reads: &Reads<'_>) -> Tried {
+        let forms = Forms {
+            frame: instance.frame,
+            reads: *reads,
+            doubt: self.doubt,
+            halves: self.halves,
+        };
+        forms.of(&instance.held)
+    }
+}
+
+/// The way `instance` rounds to the content of `version`, if one does.
+fn way_to(instance: &Content<'_>, version: Version, reads: &Reads<'_>) -> Option<Way> {
     let halves: &[Halves] = if turns(&instance.held, reads) {
         &[Halves::None, Halves::Sixteenths, Halves::Any]
     } else {
         &[Halves::None]
     };
-    halves.iter().any(|&halves| {
-        DOUBTS.into_iter().any(|doubt| {
-            let forms = Forms {
-                frame: instance.frame,
-                reads: *reads,
-                doubt,
+    halves.iter().find_map(|&halves| {
+        DOUBTS.into_iter().find_map(|doubt| {
+            let way = Way {
                 halves,
+                doubt,
+                at: 0,
             };
-            let tried = forms.of(&instance.held);
-            tried.is_some_and(|forms| forms.into_iter().any(|form| told(form) == version))
+            let mut forms = way.forms(instance, reads)?.into_iter();
+            let at = forms.position(|form| told(form) == version)?;
+            Some(Way { at, ..way })
         })
     })
 }

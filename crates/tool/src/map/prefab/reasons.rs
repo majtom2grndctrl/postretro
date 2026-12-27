@@ -77,6 +77,11 @@ reasons! {
     ChangedSince { group, prefab, way } =>
         "the name of {group} does not give the version prefab `{prefab}` has now, so a save \
          could drop a change made there since; {way}",
+    /// `rename-texture` inside instances of a prefab that is not in the run.
+    /// `run` is the run with every such prefab's file added.
+    KeepsOldName { instances, path, old, run } =>
+        "{instances}, and {path} keeps `{old}`, so the next `update-prefabs` would undo the \
+         rename there; `{run}` renames in the prefab too",
     /// An instance already where one would go. `holder` is the term for an
     /// entity in it by label.
     Stands { instance, prefab, map, holder } =>

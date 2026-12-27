@@ -16,7 +16,7 @@ mod instance;
 mod pairs;
 pub(super) mod place;
 #[cfg(test)]
-mod place_tests;
+pub(super) mod place_tests;
 pub(super) mod protect;
 #[cfg(test)]
 mod protect_tests;
@@ -36,4 +36,4 @@ mod update_tests;
 mod update_ways_tests;
 pub(super) mod values;
 #[cfg(test)]
-mod values_tests;
+pub(super) mod values_tests;

@@ -167,6 +167,7 @@ Known limits, each on the side of *edited*, so an update asks before it drops an
 - An entity turned by 22.5° twice in TrenchBroom can drift a degree, and then reads as edited.
 - A facing at a fraction of a degree cannot be read back after a turn. That instance reads as edited once its prefab changes.
 - A texture the build finds and TrenchBroom does not, by a suffix or a `textures/` prefix, is wrapped by neither alike. An instance with a wrapped offset on one can read as edited once its prefab changes.
+- After a rename to a texture whose file is not there yet, an outdated instance can read as edited until it is. The run warns.
 - `place` in a recipe followed by a `set` of an unprotected key inside that instance writes an edited instance with no warning.
 
 A group an update adds takes the map's next `_tb_id`, as TrenchBroom gives it, so two branches can each add one under the same id. Groups held before keep theirs, and link ids never meet.
@@ -227,7 +228,7 @@ Rows number the bullets in order under each heading of `phases-1-to-3.md`; Prefa
 | Prefabs 14 — a folder of mixed links | `a_folder_updates_what_it_can_and_reports_the_rest`, `a_prefab_with_no_file_is_made_anew_once_for_the_run`, `an_edited_link_is_told_how_many_edits_overwrite_drops`, `a_map_in_the_other_format_is_left` | achievable as stated; task 22 |  |
 | Prefabs 15 — one edited copy holds its link (MA-6) | `one_edited_copy_holds_its_link`, `a_name_that_gives_no_known_version_is_judged_by_its_contents` | achievable as stated; task 22 |  |
 | Prefabs 16 — locked regions (MA-3) | `one_locked_copy_holds_its_link`; its `extract` clauses at task 21, `place` at 20 | achievable as stated; tasks 20–22 |  |
-| Prefabs 17 — `rename-texture` (MA-9) | `a_rename_keeps_instances_in_step`, `an_edit_saves_after_a_rename` | achievable as stated; task 23 |  |
+| Prefabs 17 — `rename-texture` (MA-9) | `a_rename_keeps_instances_in_step`, `an_edit_saves_after_a_rename`, `an_edit_refuses_where_the_prefab_used_the_new_texture_before`, `a_rename_that_leaves_the_prefab_behind_refuses`, `a_write_that_fails_leaves_a_rename_update_prefabs_finishes` | achievable as stated | pass |
 | Prefabs 18 — scaled, lost and misnamed copies | `a_bad_copy_holds_its_link_and_names_its_way_out`, `a_scaled_or_lost_copy_alone_is_replaced_where_it_stands`, `lamps_scaled_alike_in_linked_rooms_are_kept_in_every_room` | achievable as stated; task 22 |  |
 | Prefabs 19 — what `place` and `extract` refuse | `place_refuses_an_unusable_prefab`, `check_warns_of_what_place_refuses`, `a_group_inside_an_instance_reaches_a_prefab` | achievable as stated; tasks 18, 20, 21 |  |
 | Prefabs 20 — two groups of one name inside | `two_leaves_each_keep_their_own_parts`, against a built level | achievable as stated; task 20 |  |
@@ -287,6 +288,6 @@ The integrating executor owns shared contracts, Cargo runs across tasks, commits
 | 20 | The one function that writes an instance, link ids seeded by what the run writes, and `place`, alone and in a recipe. Prefabs 20, 27, 28, 29, 34; 4, 16, 19, 21, 25 and 26 in part. | integrating executor | 19 | done: `verbs/edit/prefab/{instance,place}.rs`, `prefab/reasons.rs`; `place_tests`, `tests/map_placed.rs` |
 | 21 | `extract`, both forms; the prefab and the map saved as one run; the script warning; lost-write records. Prefabs 8, 35; 6, 7, 16, 19, 21 and 22 in part. | integrating executor | 20 | done: `verbs/edit/prefab/{extract,twins,saved,contents,pairs,rebuild,taken}.rs`, `verbs/edit/beside.rs`; `extract_tests`. `diff`, and so each report and lost-write record, now shows a change of the protected keys, which it dropped with the rest of `_tb_*`. A prefab saved over keeps its own text for what the edit left alone |
 | 22 | `update-prefabs`: the rebuild over many maps, what holds a link back, every way out. Closes the rows above. Prefabs 12–15, 18, 30, 31. | integrating executor | 21 | done: `verbs/edit/prefab/update/`, `prefab/ways.rs` with `ways/{across,stood}.rs`; `update_tests`, `update_held_tests`, `update_ways_tests`. The review of tasks 16 to 21 is folded in; see *Review of the first prefab tasks* |
-| 23 | `rename-texture` keeps instances in step. Prefabs 17. | worker | 22 | |
+| 23 | `rename-texture` keeps instances in step. Prefabs 17. | worker | 22 | done: `prefab/renamed.rs`, `rename_texture/in_step.rs`; `rename_texture_prefab_tests`. Prefab files are written before maps, so a run a write stops leaves instances behind their prefab, where `update-prefabs` finishes the rename. The refusal is `Reason::KeepsOldName`; its command runs as printed. |
 | 24 | The walk test over every prefab reason, each way out run in order. Surface 2. | worker | 23 | |
 | 25 | Docs, the `AGENTS.md` template, `build_pipeline.md`, the guide's prefab examples; preflight, the second review, the full gate. Then the bundle for Manual 5. Surface 1, 3. | worker, then integrating executor | 24 | |

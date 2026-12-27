@@ -3,11 +3,14 @@
 //! names, takes `<new>` as typed, in every map the paths reach. Only the
 //! name changes; each face line keeps its other bytes. A face in a linked
 //! instance renames in place, in every instance, with no proof: nothing is
-//! carried. Every map is planned first, a refusal in any writes nothing
-//! anywhere, then each map saves on its own (`save::batch`).
+//! carried. A prefab's instances take the version their contents or their
+//! prefab have then in their names (`in_step`). Every map is planned first, a
+//! refusal in any writes nothing anywhere, then each map saves on its own,
+//! prefab files before the rest (`save::batch`).
 //!
-//! See: context/lib/build_pipeline.md §Edit verbs
+//! See: context/lib/build_pipeline.md §Edit verbs, §Checks and prefabs
 
+mod in_step;
 mod report;
 
 use std::collections::{BTreeSet, HashSet};
@@ -30,6 +33,7 @@ use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::verbs::walk::maps_named;
 use crate::map::view::ObjectId;
 
+use in_step::InStep;
 use report::{FileReport, Outcome, Run};
 
 pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
@@ -64,14 +68,16 @@ pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, R
         warnings: Vec::new(),
     };
     let mut held_names = BTreeSet::new();
-    for map in maps {
+    let mut in_step = InStep::new(old, new, &maps);
+    for (at, map) in maps.into_iter().enumerate() {
         let (opened, opening) = match open(&map) {
             Ok(read) => read,
             // Opening reads the map and the project above it; the maps
             // read before it keep their lost-write warnings.
             Err(refusal) => return Ok(run.output(&Outcome::Unopened(map, refusal.failure))),
         };
-        let (mut report, finished) = plan(&opening, &old_key, new, args, &mut held_names);
+        let keep = |session: &mut Session<'_>| in_step.keep(at, session);
+        let (mut report, finished) = plan(&opening, &old_key, new, args, &mut held_names, keep);
         let read = opening
             .input
             .maps
@@ -85,7 +91,11 @@ pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, R
         run.files.push(report);
     }
 
-    if run.files.iter().all(|file| file.matched() == 0) {
+    if run
+        .files
+        .iter()
+        .all(|file| file.matched() == 0 && !file.changes())
+    {
         let close = close_matches(&old_key, held_names.iter().map(String::as_str));
         return Ok(run.output(&Outcome::Unmatched(did_you_mean(&close))));
     }
@@ -100,6 +110,8 @@ pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, R
                 .map(move |problem| (at, problem.clone()))
         })
         .collect();
+    problems.extend(in_step.problems(args));
+    problems.sort_by_key(|(at, _)| *at);
     if !problems.is_empty() {
         // Under --dry-run nothing would be written, so no save test applies.
         if !run.dry_run {
@@ -117,8 +129,10 @@ pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, R
     let unfound = unfound_once_per_root(&run, &batch);
     if run.dry_run {
         run.warn(unfound);
+        run.warnings.extend(in_step.warning());
         return Ok(run.output(&Outcome::Done));
     }
+    in_step.put_prefabs_first(&mut batch);
     let saved = match batch.save() {
         Ok(saved) => saved,
         Err(unsaved) => {
@@ -130,6 +144,7 @@ pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, R
         }
     };
     run.warn(unfound);
+    run.warnings.extend(in_step.warning());
     for &at in &saved.written {
         run.files[at].written = true;
     }
@@ -152,12 +167,15 @@ fn missing() -> Refusal {
 /// each changed face's brush against the locks. Collects the lowercased
 /// names the map holds, for close matches when no map holds `old`. The
 /// finished transaction is `None` when nothing changes or the map refuses.
+/// `keep` then keeps the map's prefab instances in step, and gives how many
+/// took another name.
 fn plan(
     opening: &Opening,
     old: &str,
     new: &str,
     args: &Args,
     held_names: &mut BTreeSet<String>,
+    keep: impl FnOnce(&mut Session<'_>) -> usize,
 ) -> (FileReport, Option<Finished>) {
     let mut session = Session::new(opening, args);
     let mut renamed = Retextured::new(new);
@@ -183,13 +201,14 @@ fn plan(
             }
         }
     }
+    let in_step = keep(&mut session);
     let Session {
         run,
         mut notes,
         mut problems,
         ..
     } = session;
-    let finished = if renamed.faces() == 0 || !problems.is_empty() {
+    let finished = if renamed.faces() + in_step == 0 || !problems.is_empty() {
         None
     } else {
         run.finish().map_err(|message| problems.push(message)).ok()
@@ -202,10 +221,22 @@ fn plan(
             if held == 1 { "it is" } else { "they are" },
         ));
     }
+    if in_step > 0 {
+        notes.notes.push(match in_step {
+            1 => "the name of 1 prefab instance takes a new version, to stay in step with the \
+                  rename"
+                .to_string(),
+            count => format!(
+                "the names of {count} prefab instances take new versions, to stay in step with \
+                 the rename"
+            ),
+        });
+    }
     let report = FileReport {
         name: opening.input.typed.clone(),
         renamed,
         held,
+        in_step,
         notes: notes.notes,
         warnings: Vec::new(),
         problems,
@@ -215,14 +246,14 @@ fn plan(
 }
 
 /// A `<new>` TrenchBroom does not find warns once per textures folder, not
-/// once per map: under the first map the run changes that reads that
+/// once per map: under the first map the run renames in that reads that
 /// folder, by the map's position. Maps that share a content root share the
 /// folder, so a run over one mod's `maps/` warns once.
 fn unfound_once_per_root(run: &Run, batch: &Batch) -> Vec<(usize, String)> {
     let mut folders = HashSet::new();
     let mut warnings = Vec::new();
     for (at, (report, file)) in run.files.iter().zip(batch.files()).enumerate() {
-        if !file.changes() {
+        if !file.changes() || report.renamed.faces() == 0 {
             continue;
         }
         let folder = textures_folder(Path::new(&report.name));

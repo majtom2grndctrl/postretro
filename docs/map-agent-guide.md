@@ -494,7 +494,7 @@ postretro map face align maps/e1m1.map 'brush[400,0,16..512,16,224]:-y' reset   
 | Verb | What it does |
 |---|---|
 | `retexture <map> <terms…> <texture>` | Sets the texture name on every selected face. |
-| `rename-texture <old> <new> <map or dir>…` | Renames a texture on every face of every map the paths reach. |
+| `rename-texture <old> <new> <map or dir>…` | Renames a texture on every face of every map the paths reach, and keeps prefab instances in step. |
 | `face set <map> <terms…> <field>=<value>…` | Sets `offset`, `scale` or `rotation`. `+=` and `*=` add to or scale what the face holds. |
 | `face align <map> <terms…> reset` | Gives each face the alignment a new face of its texture takes. |
 | `face align <map> <terms…> fit [u,v]` | Scales each face so its texture repeats u times across it on one axis and v on the other (default `1,1`). |
@@ -537,7 +537,21 @@ A missing or unreadable texture gives no size, texels or repeats, and a brush th
 
 `rename-texture <old> <new> <map or dir>…` renames in every map the paths name and every `.map` under each directory, recursively, skipping TrenchBroom's `autosave/` folders. A map two paths reach, through a link or a second spelling of a folder, is read and written once; two hard links to one map are two maps, each written on its own. It matches `<old>` case aside, as TrenchBroom and the compiler read names, and writes `<new>` as typed. Only the name changes, though that can open a leak (see Retexturing). Inside a linked group it renames each instance in place, since it carries nothing.
 
-Every map is planned before any is written, and a refusal in any map writes nothing in any: a renamed face in a locked region, a map the run changes that is read-only or changed on disk, or a `postretro.toml` above a map that does not read. A map with no face to rename is never written. Then each changed map is replaced on its own. A write that fails partway stops the run, exit 1, and the report names the maps written. A run in which no face holds `<old>` refuses, with close matches. It takes `--dry-run`, `--force-lock` and `--json`; `<old>` equal to `<new>`, `--resolve`, or a `<new>` a face line cannot hold (see Retexturing), is a bad argument. A `<new>` not under a map's textures folder warns once per textures folder, with close matches, and is written as typed.
+A prefab and its instances rename together. Name the `prefabs/` folder, or the prefab's file, beside the maps:
+
+```sh
+postretro map rename-texture <old> <new> maps/ prefabs/
+```
+
+| Instance | After the rename |
+|---|---|
+| Current or outdated | Stays so. The version in its name changes to go with the new texture, and a note counts the names changed. |
+| Edited | Stays edited. `extract --overwrite` still saves it if it did before. |
+| Moved or turned, where `<new>` is of another size | May read as outdated, if its offsets had wrapped by the old size. `update-prefabs` rebuilds it. |
+
+A run that would rename inside an instance while the prefab's file keeps `<old>` refuses and prints the run with that file added: the next `update-prefabs` would undo the rename. To change the texture of one instance alone, use `retexture`. You can also rename the prefabs in one run and the maps in the next. Then one thing is lost: if the prefab held `<new>` already, an edited instance can no longer be saved over it. Put the new texture's file in place before the rename, since versions count on its size. A run that finds none takes the old texture's size and warns: until a file of that size is there, an outdated instance may read as edited, so run `update-prefabs` only then.
+
+Every map is planned before any is written, and a refusal in any map writes nothing in any: a renamed face in a locked region, a map the run changes that is read-only or changed on disk, or a `postretro.toml` above a map that does not read. A map with no face to rename and no instance's name to change is never written. Then each changed map is replaced on its own, prefab files first. A write that fails partway stops the run, exit 1, and the report names the maps written. The same run again finishes it; `update-prefabs` does so for the instances. A run in which no face holds `<old>` refuses, with close matches. It takes `--dry-run`, `--force-lock` and `--json`; `<old>` equal to `<new>`, `--resolve`, or a `<new>` a face line cannot hold (see Retexturing), is a bad argument. A `<new>` not under a map's textures folder warns once per textures folder, with close matches, and is written as typed.
 
 Under `--json` it prints one object: `old`, `new`, `dry_run`, `warnings`, and a `files` list with each map's `file`, `written`, `renamed` counts, `notes` and `warnings`. A run that refuses or stops adds `error`, with `kind`, `message` and its own `files`, every map the message names, where a one-map verb's error sits beside one `file`. `kind` is `refused` (exit 1) for a refusal, a run that matches no face, and a write that failed partway, as a failed write is in every edit verb; each map's `written` then says which maps were written. A map that cannot be read (`input`, exit 2), or a `postretro.toml` above one that does not read (`refused`), stops the run where the walk reaches it: nothing is written, and the top-level `files` lists the maps read before it. A bad argument, a `<new>` a face line cannot hold, or paths that reach no map stop the run before any map is read; it prints the `file` and `error` object every verb prints.
 

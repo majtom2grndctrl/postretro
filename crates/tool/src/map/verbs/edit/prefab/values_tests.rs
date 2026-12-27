@@ -118,7 +118,7 @@ pub(super) fn twice(parts: &[String]) -> Mod {
 }
 
 /// The commands `text` quotes, in order, each as its words.
-pub(super) fn commands(text: &str) -> Vec<Vec<String>> {
+pub(in crate::map::verbs::edit) fn commands(text: &str) -> Vec<Vec<String>> {
     let quoted = text.split('`').skip(1).step_by(2);
     quoted.map(words).collect()
 }

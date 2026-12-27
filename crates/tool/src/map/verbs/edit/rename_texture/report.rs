@@ -33,6 +33,8 @@ pub(super) struct FileReport {
     pub(super) renamed: Retextured,
     /// Faces named `<old>` that already hold `<new>` byte for byte.
     pub(super) held: usize,
+    /// Prefab instances whose names take another version; a note says so.
+    pub(super) in_step: usize,
     /// `--force-lock` flags, and faces left as they were.
     pub(super) notes: Vec<String>,
     /// About this map: a lost earlier write first, then a new name not
@@ -47,6 +49,11 @@ impl FileReport {
     /// Faces named `<old>`, case aside, renamed or not.
     pub(super) fn matched(&self) -> usize {
         self.renamed.faces() + self.held
+    }
+
+    /// Whether the run writes this map, but for `--dry-run`.
+    pub(super) fn changes(&self) -> bool {
+        self.renamed.faces() + self.in_step > 0
     }
 }
 
@@ -133,12 +140,9 @@ impl Run {
         }
     }
 
-    /// Maps the run renames faces in, written or not.
+    /// Maps the run changes, written or not.
     fn changed(&self) -> usize {
-        self.files
-            .iter()
-            .filter(|file| file.renamed.faces() > 0)
-            .count()
+        self.files.iter().filter(|file| file.changes()).count()
     }
 
     fn written(&self) -> impl Iterator<Item = &str> {
@@ -152,7 +156,7 @@ impl Run {
     fn text(&self, outcome: &Outcome) -> String {
         let mut out = String::new();
         for file in &self.files {
-            if file.renamed.faces() == 0 {
+            if !file.changes() {
                 let _ = writeln!(out, "{}: unchanged", file.name);
             } else {
                 let status = if file.written {
@@ -162,13 +166,11 @@ impl Run {
                 } else {
                     "not written"
                 };
-                let _ = writeln!(
-                    out,
-                    "{}: renamed {} to {}; {status}",
-                    file.name,
-                    faces_text(file.renamed.faces()),
-                    self.new
-                );
+                let renamed = match file.renamed.faces() {
+                    0 => "no face to rename".to_string(),
+                    faces => format!("renamed {} to {}", faces_text(faces), self.new),
+                };
+                let _ = writeln!(out, "{}: {renamed}; {status}", file.name);
                 out.push_str(&file.renamed.rows());
             }
             for note in &file.notes {
@@ -225,6 +227,7 @@ mod tests {
             name: name.to_string(),
             renamed,
             held: 0,
+            in_step: 0,
             notes: Vec::new(),
             warnings: Vec::new(),
             problems: Vec::new(),

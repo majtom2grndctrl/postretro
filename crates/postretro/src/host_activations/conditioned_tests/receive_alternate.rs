@@ -62,7 +62,24 @@ pub(super) struct SnapshotReceive {
     pub(super) declarations: Vec<ShotId>,
 }
 
+/// A client endpoint for `addr` that reads `clock_us` as its time.
+fn client_endpoint(addr: std::net::SocketAddr, clock_us: &Arc<AtomicU64>) -> netcode::NetEndpoint {
+    let mut endpoint = netcode::NetEndpoint::from_role(&netcode::NetRole::Connect { addr }, None)
+        .expect("client endpoint constructs")
+        .expect("connect role yields an endpoint");
+    let netcode::NetEndpoint::Client { time_sync, .. } = &mut endpoint else {
+        unreachable!("the receive endpoint is a client")
+    };
+    **time_sync = netcode::ClientTimeSync::with_virtual_clock(Arc::clone(clock_us));
+    endpoint
+}
+
 impl SnapshotReceive {
+    /// A fresh session's endpoint, still on the fixture's link time.
+    pub(super) fn replace_endpoint(&mut self, addr: std::net::SocketAddr) {
+        self.endpoint = client_endpoint(addr, &self.clock_us);
+    }
+
     pub(super) fn advance_clock(&self, dt: Duration) {
         self.clock_us
             .fetch_add(dt.as_micros() as u64, Ordering::Relaxed);
@@ -234,19 +251,11 @@ impl Fixture {
             .unwrap()
             .active_wieldable()
             .unwrap();
-        let mut endpoint = netcode::NetEndpoint::from_role(
-            &netcode::NetRole::Connect {
-                addr: std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, 1)),
-            },
-            None,
-        )
-        .expect("client endpoint constructs")
-        .expect("connect role yields an endpoint");
         let clock_us = Arc::new(AtomicU64::new(0));
-        let netcode::NetEndpoint::Client { time_sync, .. } = &mut endpoint else {
-            unreachable!("the receive endpoint is a client")
-        };
-        **time_sync = netcode::ClientTimeSync::with_virtual_clock(Arc::clone(&clock_us));
+        let endpoint = client_endpoint(
+            std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, 1)),
+            &clock_us,
+        );
         fixture.receive = Some(SnapshotReceive {
             endpoint,
             clock_us,

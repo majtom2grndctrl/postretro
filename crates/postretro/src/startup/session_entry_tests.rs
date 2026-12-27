@@ -102,8 +102,10 @@ fn follow_into_level(relay: &mut Relay, view: &mut ClientView) -> (u64, SpawnPos
         !view.app.frontend_menu_is_present(),
         "the host's level clears the frontend menu"
     );
-    exchange_until(relay, view, |relay, _| {
+    // The hint crosses the link after the pawn it names is up on the host.
+    exchange_until(relay, view, |relay, view| {
         joined_client_id(relay).is_some_and(|id| relay.pawn(id).is_some())
+            && view.stored_hint().is_some()
     });
     let id = joined_client_id(relay).unwrap();
     let hint = view

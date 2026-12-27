@@ -176,7 +176,7 @@ A press dispatches as `MachineSource::OwnState`: each machine runs the reaction 
 
 With a request, a client can name only what the author declared, and `when` says when the answer may be yes.
 
-A menu that opens for a guest is the other half. A crossing on the guest's machine could open one, but crossings refuse per-player store slots, and `player.*` holds nothing about shops.
+A menu that opens for a guest is the other half. An author could also count players in and out of a shop's trigger with a per-player slot, but a use trigger enters on every press and exits once, and a level change fires no exit. `occupancy` already knows who is inside, so `inside` reads it.
 
 ## Saving a take
 Quitting to the menu, joining another game and a clean exit save the character and world, not the run. A take can write to all three: a weapon or a resource goes to the character, a `persist: "run"` slot to the run.
@@ -205,7 +205,7 @@ Today `assist` is a `hold` beside `use`'s `press` on E, so `use` waits for key-u
 | P4 | Take, fire during the wait, take again before the first wait would have ended | The fire cancels the first wait | The item returns one full delay after the second take |
 | P5 | A per-player item returns to a taker while its removal is unacked, or after a late ack of its earlier baseline | Removal, late ack or return, in either order | The return sends a full baseline, no later removal hides it, and the client draws it |
 | P6 | Take from a `per_player` point, disconnect, rejoin as the same character | The seat hold expires before the rejoin | The character may not take again; a different one may |
-| P7 | A joiner or a restored save holds a count above the default limit and within its own upgraded one | The player's own slot values are read before the count is checked | The count is kept, with no warning |
+| P7 | A joiner or a restored save holds a count or health above the default limit and within its own upgraded one | The player's own slot values are read before either is checked | Both are kept, with no warning |
 | P8 | The switch speed changes and is held back, a pickup is sent during the wait, and the speed then stays put | Row update before the speed's turn | The client's installed speed equals the host's, with the pickup or when the wait ends |
 | P9 | An enemy asks to fire on many ticks with its line blocked, or its shot fails to launch | Start, debit, restore | Its count is unchanged and its refill delay is not restarted |
 | P10 | A reload, a purchase or a take draws on a refilling count | Draw, then the delay | A reload and a purchase restart the delay; `takeResource` does not |
@@ -215,3 +215,7 @@ Today `assist` is a `hold` beside `use`'s `press` on E, so `use` waits for key-u
 | P14 | Take cash and a key from kept points, quit to the menu, Continue | All of a take is saved, or none of it | No item is both gone and undone, or both kept and there again |
 | P15 | Two requests from one player reach one tick | Handled in order; the second sees the first's payment | 60 cash buys one 50-cash item |
 | P16 | A request is sent as its player leaves the shop, or as the level changes | The host reads `when` as it handles the request; one from an earlier level is dropped on arrival | Nothing is sold |
+| P17 | A maximum rises past what it was at level start, and the player heals past the old one | The reading's range is set at install, the maximum moves later | Health reads true on the host and that client, with no clamp and no refused state |
+| P18 | A guest presses twice at the counter within one round trip | Both presses reach the host before the first menu opens | One menu; closing it once clears the screen |
+| P19 | The level changes with a menu open on a guest's screen, or on its way there | Open then change, or change then arrive | The guest enters the next level with no menu open |
+| P20 | Two subscriptions to one request have opposite conditions, and the first changes what both read | Every condition is read before any reaction runs | Exactly one runs |

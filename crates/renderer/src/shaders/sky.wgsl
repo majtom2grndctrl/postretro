@@ -119,9 +119,19 @@ fn texel_address(first_block: u32, image_width: u32, x: u32, y: u32) -> vec3<u32
     );
 }
 
+// Whole-number division is slow on a GPU. WGSL lets a float one land 2.5 ULP
+// out; taken from the middle of a cell, that still finds the right whole number
+// for a million and a half cells either way. By then many share a pixel.
 fn wrapped(value: i32, size: i32) -> i32 {
-    let left = value % size;
-    return select(left, left + size, left < 0);
+    return value - size * i32(floor((f32(value) + 0.5) / f32(size)));
+}
+
+// How far along each axis a blend's `step` reaches, from 0. `beside` is 1 where
+// the next one along has a share. The reference goes over all four and skips the
+// rest: same ones, same order. Pixels near each other run a loop together, so a
+// turn one of them skips still costs it.
+fn neighbour(step: u32, beside: vec2<u32>) -> vec2<u32> {
+    return select(vec2<u32>(0u, step), vec2<u32>(step & 1u, step >> 1u), beside.x == 1u);
 }
 
 fn progress(travel: f32, place: f32) -> f32 {
@@ -376,14 +386,13 @@ fn shade_texel(index: u32, cell: vec2<f32>) -> Lit {
     }
     let part = vec2<f32>(slide.zw) / SHARES;
     var under = Painted(vec3<f32>(0.0), vec2<f32>(0.0), vec3<f32>(0.0), 0.0);
-    for (var step = 0; step < 4; step++) {
-        let back = vec2<i32>(step & 1, step >> 1u);
+    let beside = vec2<u32>(slide.zw > vec2<i32>(0));
+    let count = (1u + beside.x) * (1u + beside.y);
+    for (var step = 0u; step < count; step++) {
+        let back = vec2<i32>(neighbour(step, beside));
         let side = vec2<f32>(back);
         let shares = 1.0 - side + (2.0 * side - 1.0) * part;
         let weight = shares.x * shares.y;
-        if weight <= 0.0 {
-            continue;
-        }
         // Below a horizon image, its bottom row goes on down.
         let texel = vec2<i32>(
             wrapped(column - slide.x - back.x, i32(size.x)),
@@ -429,13 +438,12 @@ fn blend_texels(index: u32, at: vec2<f32>, spans: vec2<f32>) -> Lit {
     // everything and skipping behind it changes nothing.
     let share = floor((corner - first) * SHARES) / SHARES;
     var blended = Lit(vec3<f32>(0.0), 0.0);
-    for (var step = 0u; step < 4u; step++) {
-        let side = vec2<f32>(vec2<u32>(step & 1u, step >> 1u));
+    let beside = vec2<u32>(share > vec2<f32>(0.0));
+    let count = (1u + beside.x) * (1u + beside.y);
+    for (var step = 0u; step < count; step++) {
+        let side = vec2<f32>(neighbour(step, beside));
         let shares = 1.0 - side + (2.0 * side - 1.0) * share;
         let weight = shares.x * shares.y;
-        if weight <= 0.0 {
-            continue;
-        }
         let lit = shade_texel(index, first + side);
         blended.colour += lit.colour * weight;
         blended.hides += lit.hides * weight;

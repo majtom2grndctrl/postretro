@@ -841,7 +841,7 @@ Per-entity state fields are the composition seam between adopters: an impact pol
 
 **Per-tick is accumulator-only.** There is no bare per-tick reaction source. A Number slot may declare `accumulate: (t: TickParams) => delta`; the engine adds that delta each authoritative tick and clamps the result to the slot's declared range. `TickParams.dt` is available only to this schema tracer, never to `defineReaction`. A bare `onTick` reaction is added only if a concrete case blocks on it.
 
-**Trigger-event params have two channels.** `activators` and `trigger` are opaque command-target tokens. They are legal only in trigger-event reactions, `activators` in teleport events too; other sources publish their own tokens (`emitter` and `player`, below). `on.activators` carries `damage`, `grantHealth`, `grantAmmo` and `addSlot` and targets the fire's activators; `on.trigger` carries `arm` and `disarm` and targets the firing volume. `occupancy` is a numeric runtime input: the effective occupant count at the enter or exit fire. It composes through `runtime` like other numeric inputs. Trigger events publish only `enter` and `exit`; occupancy-based conditions use crossings over the `occupancy` family (§5).
+**Trigger-event params have two channels.** `activators` and `trigger` are opaque command-target tokens. They are legal only in trigger-event reactions, `activators` in teleport events too; other sources publish their own tokens (`emitter` and `player`, below). `on.activators` targets the fire's activators (verbs: Entity addressing, below); `on.trigger` carries `arm` and `disarm` and targets the firing volume. `occupancy` is a numeric runtime input: the effective occupant count at the enter or exit fire. It composes through `runtime` like other numeric inputs. Trigger events publish only `enter` and `exit`; occupancy-based conditions use crossings over the `occupancy` family (§5).
 
 **Teleport events.** The host fires a teleporter's `teleport` once per pawn per authoritative teleport, never from prediction or replay, dispatched inside the tick after every pawn has moved, so a disarm it queues governs the very next tick, even within one catch-up frame. `on.activators` resolves to the teleported player; `on.teleporter` carries `arm` and `disarm` for the teleporter that fired. Install drops, with a warning, a bound reaction that reads an input the event does not publish, `occupancy` and `on.trigger` included. A brush's `on_teleport` KVP names a reaction as `on_fire` does. Teleporter `arm` and `disarm`, from a member step, a named primitive or the token, queue in listed order and apply on the host only, at the start of its next movement tick, before the firing test (`movement.md` §6, Teleport). On a connected client they are dropped by the shared role predicate below, whatever path issued them.
 
@@ -863,13 +863,13 @@ Per-entity state fields are the composition seam between adopters: an impact pol
 | trap member | `getMapEntities("trap")` | `fire`, `start({ intervalMs?, phaseMs? })`, `stop` |
 | attack pool member | `getMapEntities("attackPool")` | `start` (also re-assigns while running), `stop` |
 | emitter member | `getMapEntities("emitter")` | none; snapshot only |
-| NPC group | `npcs({ tag? })` | `update`, `damage`, `on(entersLifeState(name), fire)`, `equip(set)`, `wield(weapon)` |
-| player group | `players()` | `damage`, `grantHealth`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn` |
-| activators token | `on.activators` | `damage`, `grantHealth`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn` |
+| NPC group | `npcs({ tag? })` | `update`, `damage`, `applyStatus`, `clearStatus`, `on(entersLifeState(name), fire)`, `equip(set)`, `wield(weapon)` |
+| player group | `players()` | `damage`, `grantHealth`, `grantAmmo`, `grantLayer`, `applyStatus`, `clearStatus`, `addSlot`, `setLifeState`, `respawn` |
+| activators token | `on.activators` | `damage`, `grantHealth`, `grantAmmo`, `grantLayer`, `applyStatus`, `clearStatus`, `addSlot`, `setLifeState`, `respawn` |
 | trigger token | `on.trigger` | `arm`, `disarm` |
 | teleporter token | `on.teleporter` | `arm`, `disarm` |
 | seam token | `on.seam` | `arm`, `disarm` |
-| player token | `on.player` | `damage`, `grantHealth`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn` |
+| player token | `on.player` | `damage`, `grantHealth`, `grantAmmo`, `grantLayer`, `applyStatus`, `clearStatus`, `addSlot`, `setLifeState`, `respawn` |
 
 - **Members.** `getMapEntities(kind, { tag? })` returns the map-placed instances of one kind, in authored map order, as an array the author inspects in JS. No match returns an empty array; an unknown kind (`npc`, `transform`) fails to compile in TS and raises in Luau.
   - Handle methods bake the instance id into steps, returned as step arrays that nest unspread in a body or sequence. A stale id warn-skips at dispatch, generation-checked.

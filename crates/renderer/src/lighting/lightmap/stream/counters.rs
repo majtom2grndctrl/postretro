@@ -13,6 +13,7 @@ use super::drain_phases::LightmapDrainPhase;
 pub(crate) struct LightmapDrainWork {
     pub(crate) landed: bool,
     pub(crate) budgeted: Duration,
+    /// Moves within a pool, and a shrink's into its next generation.
     pub(crate) repack_copies: usize,
     /// Layers copied into, and zeroed in, each pool's next generation.
     pub(crate) growth_layers: PerPool<u32>,
@@ -51,17 +52,24 @@ pub struct LightmapStreamCounters {
     /// two; a move to another layer takes one, or more when the item parks on
     /// the way.
     pub repack_copy_commands: PerPool<u64>,
-    /// Drains whose swap made a grown generation of each pool live.
+    /// Drains whose swap made a generation each pool's demand grew live.
     pub growths: PerPool<u64>,
-    /// Live layers growth slices copied into new generations, each in the
-    /// drain that lands it: a generation dropped before its swap counts only
-    /// the copies that landed.
+    /// Drains whose swap ended a planned resize of each pool: to a smaller
+    /// generation, and back to a larger one.
+    pub shrinks: PerPool<u64>,
+    pub regrows: PerPool<u64>,
+    /// Live layers growth and regrow slices copied into new generations, each
+    /// in the drain that lands it: a generation dropped before its swap counts
+    /// only the copies that landed.
     pub growth_layers_copied: PerPool<u64>,
-    /// Layers of new generations at or past the live count, spare included,
-    /// the upload thread zeroed: counted as their jobs report.
+    /// Block halves shrink slices copied into smaller generations, counted the
+    /// same way.
+    pub shrink_copy_commands: PerPool<u64>,
+    /// Layers of new generations no slice copies whole, spare included, the
+    /// upload thread zeroed: counted as their jobs report.
     pub growth_layers_zeroed: PerPool<u64>,
     /// Texture sets asked for each pool on this level: the first plus one
-    /// per growth, counted in the drain that asks, none for a pool with
+    /// per size change, counted in the drain that asks, none for a pool with
     /// nothing to hold. A repack never adds one.
     pub pool_texture_sets: PerPool<u32>,
     /// Usable layers of each pool's live generation (its textures have one

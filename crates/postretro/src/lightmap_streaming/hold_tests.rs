@@ -395,6 +395,85 @@ fn a_hold_past_its_ceiling_is_counted_and_warned_of() {
     );
 }
 
+/// One frame at camera 0 whose outcome says what `says` sets.
+pub(super) fn frame_that_says(rig: &mut Rig, says: impl FnOnce(&mut LightmapDrainOutcome)) {
+    let batch = rig.portal(0, &[]).expect("no outcome outstanding");
+    assert!(
+        batch.ready.is_empty(),
+        "these frames hand no pair to the renderer"
+    );
+    let mut outcome = outcome(batch, &[], &[], false);
+    says(&mut outcome);
+    rig.controller.apply_outcome(outcome).unwrap();
+}
+
+/// Camera 0 settled with its band turned away: no pair moves from here.
+pub(super) fn settled_rig() -> Rig {
+    let mut rig = Rig::corridor(None);
+    rig.settle(0, &[], headroom(0));
+    rig
+}
+
+// A planned resize's hold past the ceiling is counted apart from the holds
+// that demand opens, and warned of by nobody. The next hold, a repack's, is
+// counted and warned of as ever.
+#[test]
+fn a_planned_resizes_hold_past_the_ceiling_is_counted_and_not_warned_of() {
+    let capture = LogCapture::start();
+    let mut rig = settled_rig();
+    let mut hold = |frames: u32, for_resize: bool| {
+        for frame in 1..=frames {
+            frame_that_says(&mut rig, |outcome| {
+                outcome.held = frame < frames;
+                outcome.held_for_resize = for_resize && outcome.held;
+            });
+        }
+        let counters = rig.controller.counters();
+        (
+            counters.resize_holds_past_ceiling,
+            counters.holds_past_ceiling,
+            counters.longest_hold_frames,
+        )
+    };
+    const AT: u32 = HOLD_CEILING_FRAMES;
+    assert_eq!(hold(AT, true), (0, 0, AT));
+    assert_eq!(hold(AT + 1, true), (1, 0, AT + 1));
+    capture.assert_not_logged(Level::Warn, "past its");
+    assert_eq!(hold(AT + 1, false), (1, 1, AT + 1));
+    capture.assert_logged_once(Level::Warn, "A level hold lasted");
+}
+
+// A growth sized and not let begin waits with the level unheld, so no hold
+// counts it. Its own count warns once, as the wait passes the ceiling and not
+// at an end that may never come. A drain that says otherwise ends the wait,
+// and the next one counts from zero.
+#[test]
+fn a_growths_unheld_wait_has_its_own_count_under_the_same_ceiling() {
+    let capture = LogCapture::start();
+    let mut rig = settled_rig();
+    let mut wait = |frames: u32| {
+        for _ in 0..frames {
+            frame_that_says(&mut rig, |outcome| outcome.growth_waits = true);
+        }
+        let counters = rig.controller.counters();
+        assert_eq!((counters.holds, counters.held_drains), (0, 0));
+        let read = (
+            counters.growth_waits,
+            counters.longest_growth_wait_frames,
+            counters.growth_waits_past_ceiling,
+        );
+        frame_that_says(&mut rig, |_| {});
+        read
+    };
+    const AT: u32 = HOLD_CEILING_FRAMES;
+    assert_eq!(wait(AT), (1, AT, 0));
+    capture.assert_not_logged(Level::Warn, "A pool growth passed");
+    assert_eq!(wait(AT), (2, AT, 0), "the first wait ended");
+    capture.assert_not_logged(Level::Warn, "A pool growth passed");
+    assert_eq!(wait(AT + 5), (3, AT + 5, 1));
+    capture.assert_logged_once(Level::Warn, "A pool growth passed its 24-frame ceiling");
+}
+
 // AC 32 (P14): during Settling a pair waiting on a hold keeps the settle
 // unanswered until it installs.
 #[test]

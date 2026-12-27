@@ -27,15 +27,17 @@ pub(super) enum PairCharge {
 impl LightmapResidencyController {
     /// Submits every read the permits, the in-hand byte bound, and the band
     /// limits allow, in request order: visible, pinned, mandatory by lead
-    /// (nearest first), then band (priority, then lead). A frame whose path
-    /// holds demand submits no new read, and a non-portal frame reads only
-    /// the camera cell's baked set and the pins.
+    /// (nearest first), an optional mirror's, then band (priority, then lead).
+    /// A frame whose path holds demand submits no new read, and a non-portal
+    /// frame reads only the camera cell's baked set and the pins.
     ///
     /// Band reads stop at their half of the permits and bytes, and at the
     /// lightmap pool's band headroom from the last outcome less the slots of
     /// every pair already heading for it; the renderer's refusal stays
     /// authoritative. The mask pool running out stops only the pairs with
-    /// planes: a pair that stores none asks nothing of it.
+    /// planes: a pair that stores none asks nothing of it. A mirror's pair is
+    /// charged as a band one but asks for no headroom: it may take the place of
+    /// any baked band block, whose texels the headroom leaves out.
     ///
     /// Where the pass stops is its verdict on the blocks it left, kept for
     /// the frame's miss causes until the next pass.
@@ -78,14 +80,16 @@ impl LightmapResidencyController {
             }
             let band = target.class == LightmapBlockClass::Band;
             if band {
+                let mirror = target.is_mirror();
                 let wait = self.band_share_wait(&facts).or_else(|| {
-                    (!self.band_room_fits(Lightmap, &facts)).then_some(RequestWait::PoolRoom)
+                    let full = !mirror && !self.band_room_fits(Lightmap, &facts);
+                    full.then_some(RequestWait::PoolRoom)
                 });
                 if let Some(wait) = wait {
                     self.request_verdict.stop(wait, target.rank(block));
                     break;
                 }
-                if facts.texels.mask != 0 {
+                if facts.texels.mask != 0 && !mirror {
                     mask_pool_full = mask_pool_full || !self.band_room_fits(Mask, &facts);
                     if mask_pool_full {
                         self.request_verdict.skip_for_mask_room(target.rank(block));

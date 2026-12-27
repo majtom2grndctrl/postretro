@@ -1,6 +1,6 @@
 //! Loads beside a running level: the pipeline's second commit order, a
-//! test-only seam until a production verb drives it (hub U3 owns that verb,
-//! the seamless swap and its UX). The load shares the loading-screen order's
+//! test-only seam: no production verb drives it yet, and the seamless swap and
+//! its UX are not built. The load shares the loading-screen order's
 //! machinery (its generation in `LevelLoads`, its dispatch rules, its stages,
 //! their retirement and its bundle-ready step), but nothing unloads, no loading
 //! screen starts, and nothing it credits reaches `loading.progress`. Every
@@ -12,14 +12,16 @@
 use std::sync::Arc;
 
 use postretro_level_loader::LevelLoadProgress;
+use postretro_render_cpu::seam_window::SeamWindow;
 
 use super::lifecycle_bundle_ready::BundlePoll;
 use super::*;
 use crate::level_load::LevelCommitReport;
+use crate::startup::level_loads::SetBuild;
 
 /// What one Running frame's poll found of a load beside the running level.
-// The frame loop ignores it; only tests read it, a test-only seam until hub
-// U3 adds a production verb that acts on a held bundle.
+// The frame loop ignores it; only tests read it, a test-only seam: no
+// production verb acts on a held bundle yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BesideLoadStep {
     /// No load runs beside the level.
@@ -42,13 +44,19 @@ impl App {
     /// load credits its own counter, which nothing reads into
     /// `loading.progress`. A load beside the level already in flight is
     /// superseded: cancelled, its stages retiring, reporting nothing.
-    /// Returns false, starting nothing, unless a level is Running.
-    // A test-only seam until hub U3 adds a production verb that starts one.
+    /// With [`SetBuild::Parked`] its set build makes no pool until
+    /// [`Self::release_beside_level_build`]; with [`SetBuild::ThroughSeam`],
+    /// until the fit guard finds room, and [`Self::step_seam_pools`] drops the
+    /// load if its level has no window at that seam.
+    /// Returns false, starting nothing, unless a level is Running that has a
+    /// window at the seam named.
+    // A test-only seam: no production verb starts one yet.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn begin_level_load_beside(
         &mut self,
         map_path: PathBuf,
         content_root: PathBuf,
+        set_build: SetBuild,
     ) -> bool {
         if self.boot_state != BootState::Running {
             log::warn!(
@@ -57,6 +65,21 @@ impl App {
             );
             return false;
         }
+        let exit = match &set_build {
+            SetBuild::ThroughSeam(seam) => {
+                let level = self.level.as_ref();
+                let Some(exit) = level.and_then(|level| SeamWindow::of_level(level, seam)) else {
+                    log::warn!(
+                        "[Loader] the running level has no window at seam `{seam}`; not loading \
+                         {} beside it",
+                        map_path.display()
+                    );
+                    return false;
+                };
+                Some(Arc::new(exit))
+            }
+            SetBuild::AtOnce | SetBuild::Parked => None,
+        };
         // Only a load beside the level can be active while it runs.
         self.cancel_active_level_load();
         let Some(mut load) = self.resolve_level_source(LevelSource::Path(map_path)) else {
@@ -71,10 +94,30 @@ impl App {
             self.level_timings.log_level_line();
         }
         self.level_timings = StartupTimings::new();
-        self.level_loads
-            .start_beside(load, Arc::new(LevelLoadProgress::new()));
+        let progress = Arc::new(LevelLoadProgress::new());
+        let generation = self.level_loads.start_beside(load, set_build, progress);
+        if let Some(exit) = exit {
+            let running = self
+                .renderer
+                .as_ref()
+                .and_then(|renderer| renderer.active_level_set());
+            self.seam_pools.hold(running, generation, exit);
+        }
         self.try_dispatch_level_load();
         true
+    }
+
+    /// Let a parked load beside the running level build its geometry, then
+    /// finish. Does nothing with no such load, a cancelled one included, or
+    /// for one that is not parked. Never waits.
+    // A test-only seam: no production verb parks one yet.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn release_beside_level_build(&mut self) {
+        if let Some(active) = self.level_loads.active_mut()
+            && active.is_beside()
+        {
+            active.release_set_build();
+        }
     }
 
     /// Every Running frame, before its input and game logic: poll a load
@@ -114,13 +157,13 @@ impl App {
     /// level first in the same frame (pin P30). Its checks passed when it was
     /// ready, so nothing here fails. The running level's release drops only its
     /// own set and frees no cache entry; the commit rebuilds the bundle's
-    /// extent-bound groups once if the scene extent moved since its build (pin
-    /// P16), loads its predicted models with no miss and no re-upload, and frees
-    /// the entries only the released level referenced. The commit edge applies
-    /// as on a loading screen (hub U3 owns the visual hand-off), and what the
+    /// extent-bound groups once if the scene extent moved since its build, loads
+    /// its predicted models with no miss and no re-upload, and frees the entries
+    /// only the released level referenced. The commit edge applies as on a
+    /// loading screen (no visual hand-off is built for it yet), and what the
     /// load streamed becomes the running level's. `None`, changing nothing,
     /// when no beside load holds a ready bundle.
-    // A test-only seam until hub U3 adds a production verb that commits one.
+    // A test-only seam: no production verb commits one yet.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn commit_ready_beside_bundle(&mut self) -> Option<LevelCommitReport> {
         if !self.level_loads.beside_active() {
@@ -133,7 +176,7 @@ impl App {
     /// retire through the list every frame polls, a held bundle's set and what
     /// streams into it are released, nothing is reported, and the running level
     /// is untouched (pin P28). Returns whether one was cancelled.
-    pub(in crate::startup) fn cancel_beside_level_load(&mut self) -> bool {
+    pub(crate) fn cancel_beside_level_load(&mut self) -> bool {
         self.level_loads.beside_active() && self.cancel_active_level_load()
     }
 

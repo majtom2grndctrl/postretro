@@ -49,11 +49,13 @@ pub struct ProbeLeft {
     pub installs: usize,
 }
 
-/// What the running level's SH drain left: the time, and what that drain
-/// landed of the frame's one landing bound.
+/// What the running level's SH drain left: the time, what that drain landed
+/// of the frame's one landing bound, and the frame's one zeroing job.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShLeft {
     pub time: Duration,
     pub landed_bytes: u64,
     pub landed_copies: u64,
+    /// The running level's growth asked for no zeroing: one job may go.
+    pub zeroes: bool,
 }

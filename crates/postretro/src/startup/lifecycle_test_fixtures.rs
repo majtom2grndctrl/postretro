@@ -262,6 +262,7 @@ pub(crate) fn test_app() -> App {
         last_relevel: None,
         level_load: None,
         level_loads: Default::default(),
+        seam_pools: Default::default(),
         stage_retirements: Default::default(),
         // Tests run the pool at width 2 whatever the machine.
         load_pool: crate::load_pool::EngineLoadPool::with_width(2),
@@ -501,6 +502,7 @@ pub(crate) fn level_world(
         teleporters: Default::default(),
         ghost_links: Default::default(),
         seams: Default::default(),
+        seam_windows: None,
         blocking_volumes: Vec::new(),
         assemblies: Default::default(),
         environment_push_forces: Vec::new(),

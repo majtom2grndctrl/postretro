@@ -33,6 +33,10 @@ pub enum LightmapBlockClass {
 /// fixed point) that makes the block's cell mandatory from the camera cell,
 /// or 0 for visible and pinned blocks. Under pressure the renderer evicts
 /// `Band` blocks farthest lead first.
+///
+/// A baked band lead is past lead L, so never 0: `Band` with lead 0 is a block
+/// only an optional planar mirror draws. It seats ahead of the rest of the
+/// band, may take their place, and is the last of them evicted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LightmapTarget {
     pub block: u32,
@@ -193,7 +197,8 @@ pub struct PoolReport {
     pub band_headroom_texels: u64,
     /// Whether this drain repacked the pool in place, or grew a new generation.
     /// A growth is demand the compiled bound does not model: the controller,
-    /// which holds the camera cell, warns on it by name.
+    /// which holds the camera cell, warns on it by name. A planned regrow is
+    /// none.
     pub repacked: bool,
     pub grew: bool,
     /// Whether a retiring generation is still awaiting submitted-work-done.
@@ -267,6 +272,12 @@ pub struct LightmapDrainOutcome {
     /// until an outcome reports otherwise the renderer takes only batches
     /// that carry no target and no pair.
     pub held: bool,
+    /// What holds them is a planned resize of a pool, which no demand asked
+    /// for: only of a [`held`](Self::held) outcome.
+    pub held_for_resize: bool,
+    /// A pool growth is sized and its caller makes it wait, the level not
+    /// held: the pairs it would seat stay misses until it begins.
+    pub growth_waits: bool,
     /// The batch's target units the renderer applied: every unit it was
     /// sent, whatever its clock read ([`LightmapDrainBatch::target_units`]).
     pub target_units_applied: usize,

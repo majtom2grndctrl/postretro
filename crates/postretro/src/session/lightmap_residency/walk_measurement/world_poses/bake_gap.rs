@@ -107,6 +107,7 @@ pub(super) fn run_logged(
     let mut modes = WalkModes::from_env();
     modes.reads = ReadsMode::CompletedReads;
     modes.planar = false;
+    modes.speed = None;
     let plans: Vec<(String, Vec3, Vec<FramePose>)> = match before {
         Some(record) => record
             .sequences

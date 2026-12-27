@@ -15,6 +15,7 @@ use super::completed_reads::CompletionGate;
 use super::drain_tally::DrainSample;
 use super::modes::ReadsMode;
 use super::pool_mirror::{PoolMirror, RetireClock};
+use super::seam_region::RegionSwitch;
 use super::sh_walk::{ShCompletionGate, accept_all};
 use crate::cpu_timing::StreamingStage;
 use crate::lightmap_streaming::controller::LightmapResidencyCounters;
@@ -73,6 +74,8 @@ pub(super) struct FrameOutcome {
     /// resident whose latest drain this frame carried and deferred them:
     /// deferred behind a retiring generation (O29).
     pub(super) deferred: u32,
+    /// Those of `deferred` left to wait for a pool's swap, the level unheld.
+    pub(super) awaiting_swap: u32,
     /// Every other drawn block still not resident, demanded or not: one
     /// placed whose batch has yet to land among them.
     pub(super) left_behind: u32,
@@ -116,6 +119,8 @@ pub(super) struct FrameDriver {
     cell_blocks: Vec<Range<u32>>,
     /// Completed-reads mode with SH on, once SH's workers have attached.
     sh_gate: Option<ShCompletionGate>,
+    /// Shrinks and regrows the pools as the eye's cell crosses a region.
+    region: Option<RegionSwitch>,
 }
 
 impl FrameDriver {
@@ -136,7 +141,17 @@ impl FrameDriver {
             gate,
             cell_blocks,
             sh_gate: None,
+            region: None,
         }
+    }
+
+    /// Resizes the pools at `region`'s edge from the next frame.
+    pub(super) fn switch_at(&mut self, region: RegionSwitch) {
+        self.region = Some(region);
+    }
+
+    pub(super) fn region(&self) -> Option<&RegionSwitch> {
+        self.region.as_ref()
     }
 
     /// Streams `sh` beside the lightmap from the next frame; call before the
@@ -186,6 +201,9 @@ impl FrameDriver {
             retiring_at_start: self.mirror.retiring(),
             ..FrameOutcome::default()
         };
+        if let Some(region) = &mut self.region {
+            region.step(input.camera_cell, &mut self.mirror);
+        }
         let growths = self.mirror.stats.growths();
         let cpu = StageFrame::<StreamingStage>::new(TimingGate::ON);
         for drain in 0..self.reads.drains_per_frame() {
@@ -267,11 +285,14 @@ impl FrameDriver {
         out.lightmap_misses = counters.last_frame_miss_buckets;
         out.residency_nanos = cpu.value(StreamingStage::LightmapResidency).unwrap_or(0);
         out.grew = self.mirror.stats.growths() > growths;
+        self.mirror
+            .late_on_hold(out.lightmap_misses.waiting_on_hold);
         let mirror = &self.mirror;
         let mut tally = |blocks: Range<u32>| {
             for block in blocks.filter(|&block| !mirror.landed(block)) {
                 if mirror.deferred_this_frame(block) {
                     out.deferred += 1;
+                    out.awaiting_swap += u32::from(mirror.awaits_swap_this_frame(block));
                     out.deferred_texels += mirror.block_texels(block);
                 } else {
                     out.left_behind += 1;

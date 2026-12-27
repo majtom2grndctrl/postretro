@@ -23,7 +23,7 @@ fn box_brush(min: [i32; 3], max: [i32; 3], texture: &str) -> String {
 
 /// One entity. `properties` are extra `"key" "value"` lines; no blank line,
 /// which would make the `.map` parser drop the remaining entities.
-fn entity(classname: &str, properties: &str, brushes: &[String]) -> String {
+pub(super) fn entity(classname: &str, properties: &str, brushes: &[String]) -> String {
     let mut lines = vec!["{".to_string(), format!("\"classname\" \"{classname}\"")];
     lines.extend(properties.lines().map(str::to_owned));
     lines.extend(brushes.iter().cloned());
@@ -33,7 +33,7 @@ fn entity(classname: &str, properties: &str, brushes: &[String]) -> String {
 
 /// A worldspawn box (entity 0) followed by `entities`, so the first one passed
 /// is map entity 1.
-fn map(entities: &[String]) -> String {
+pub(super) fn map(entities: &[String]) -> String {
     let world = box_brush([128, 128, 0], [256, 256, 128], "world_tex");
     format!(
         "{{\n\"classname\" \"worldspawn\"\n{world}\n}}\n{}",
@@ -41,7 +41,7 @@ fn map(entities: &[String]) -> String {
     )
 }
 
-fn parse(map_text: &str) -> anyhow::Result<MapData> {
+pub(super) fn parse(map_text: &str) -> anyhow::Result<MapData> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let path = std::env::temp_dir().join(format!(
@@ -62,7 +62,7 @@ fn destination(name: &str, origin: &str, angles: &str) -> String {
     )
 }
 
-fn player_spawn() -> String {
+pub(super) fn player_spawn() -> String {
     entity(
         "player_spawn",
         "\"origin\" \"192 192 24\"\n\"angles\" \"0 0 0\"",
@@ -70,14 +70,18 @@ fn player_spawn() -> String {
     )
 }
 
+pub(super) fn seam_box(min: [i32; 3], max: [i32; 3]) -> String {
+    box_brush(min, max, "seam_tex")
+}
+
 /// A two-brush seam: Quake union x 0..96, y 0..32, z 0..64.
-fn seam(extra: &str) -> String {
+pub(super) fn seam(extra: &str) -> String {
     entity(
         SEAM_CLASSNAME,
         extra,
         &[
-            box_brush([0, 0, 0], [32, 32, 64], "seam_tex"),
-            box_brush([64, 0, 0], [96, 32, 64], "seam_tex"),
+            seam_box([0, 0, 0], [32, 32, 64]),
+            seam_box([64, 0, 0], [96, 32, 64]),
         ],
     )
 }

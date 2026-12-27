@@ -259,10 +259,41 @@ impl<N> StreamLanding<N> {
         Ok(())
     }
 
+    /// Until the next call, the thread builds the requests out up to the last
+    /// one `needed` picks, by its number (see [`Self::requested`]) and note,
+    /// before any other load's. Those ahead of it rise with it because it
+    /// cannot go without them: its copies read what they write, and nothing
+    /// lands past them. Their count is bounded: installs up to the load's
+    /// in-hand cap, and evictions and promotions of clusters it holds.
+    pub(crate) fn raise_through(&self, needed: impl Fn(u64, &N) -> bool) {
+        let Some(lane) = self.lane.as_ref() else {
+            return;
+        };
+        let mut below = 0;
+        let mut sent = 0;
+        for (number, pending) in (self.settled + 1..).zip(&self.pending) {
+            sent = pending.ticket.map_or(sent, |ticket| ticket + 1);
+            if needed(number, &pending.note) {
+                below = sent;
+            }
+        }
+        lane.raise_below(below);
+    }
+
     /// Requests not yet landed.
     #[cfg(test)]
     pub(crate) fn out(&self) -> usize {
         self.pending.len()
+    }
+
+    /// The notes of the requests out, each with whether it is raised.
+    #[cfg(test)]
+    pub(crate) fn raised_out(&self) -> impl Iterator<Item = (&N, bool)> {
+        let below = self.lane.as_ref().map_or(0, StreamLane::raised_below);
+        self.pending.iter().map(move |pending| {
+            let raised = pending.ticket.is_some_and(|ticket| ticket < below);
+            (&pending.note, raised)
+        })
     }
 
     /// Requests made so far: the number the latest one carries.

@@ -335,6 +335,23 @@ impl ShGeneration {
         families
     }
 
+    /// Entries and f16 tiles of each sparse family it holds, by section.
+    pub(in crate::render::sh_streaming) fn sparse_capacities(&self) -> SparseCapacities {
+        let mut capacities = SparseCapacities::new();
+        if let Some(indirect) = &self.indirect {
+            capacities.insert(27, (indirect.entry_capacity, indirect.tile_f16_capacity));
+        }
+        for (section_id, direct) in [
+            (DIRECT_DELTA_SECTION, &self.direct_promotion),
+            (ANIMATED_DIRECT_DELTA_SECTION, &self.direct_animated),
+        ] {
+            if let Some(direct) = direct {
+                capacities.insert(section_id, direct.capacity());
+            }
+        }
+        capacities
+    }
+
     /// Bytes the generation allocates, as the memory ledger's rows read it.
     #[cfg(test)]
     pub(in crate::render::sh_streaming) fn bytes(&self) -> u64 {

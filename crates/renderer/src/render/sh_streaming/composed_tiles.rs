@@ -2,8 +2,8 @@
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
 use super::ShResidencyState;
-use super::gpu::AtlasShape;
 use crate::render::composed_tiles::{ComposedAtlas, ComposedAtlases};
+use postretro_level_format::sh_pool_size::AtlasShape;
 use postretro_render_cpu::sh_volume::STREAMED_SH_PHYSICAL_TILE_STRIDE;
 
 impl ShResidencyState {

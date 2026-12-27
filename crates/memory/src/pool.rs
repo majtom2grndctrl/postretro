@@ -595,6 +595,9 @@ mod tests {
             ("total.rs", include_str!("total.rs")),
             ("host.rs", include_str!("host.rs")),
             ("ledger.rs", include_str!("ledger.rs")),
+            ("ledger/entry.rs", include_str!("ledger/entry.rs")),
+            ("ledger/snapshot.rs", include_str!("ledger/snapshot.rs")),
+            ("ledger/summary.rs", include_str!("ledger/summary.rs")),
             ("peaks.rs", include_str!("peaks.rs")),
             ("row.rs", include_str!("row.rs")),
         ];

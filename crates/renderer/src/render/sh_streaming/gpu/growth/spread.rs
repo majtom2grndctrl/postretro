@@ -5,6 +5,7 @@
 
 use super::super::*;
 use crate::render::GpuDevice;
+use crate::render::sh_streaming::pool_demand::PoolCap;
 
 /// The arrived generation's targets a request writes beside the live ones.
 pub(in crate::render::sh_streaming) struct SpreadTargets {
@@ -70,6 +71,31 @@ impl StreamingGpuPools {
                     .zip(dense.textures.direct_format)
             }),
             sparse: generation.sparse_families(),
+        })
+    }
+
+    /// Where a record may end and lie in both generations: the smaller size of
+    /// each family the arrived one replaces, and the live slots where it
+    /// replaces no atlas. `None` outside a spread.
+    pub(in crate::render::sh_streaming) fn spread_room(&self) -> Option<PoolCap> {
+        let generation = self.spread.as_ref()?;
+        let live = self.shape.slots;
+        Some(PoolCap {
+            dense_slots: generation
+                .dense
+                .as_ref()
+                .map_or(live, |dense| dense.shape.slots.min(live)),
+            sparse: generation
+                .sparse_capacities()
+                .into_iter()
+                .map(|(section_id, (entries, tiles))| {
+                    let room = (
+                        entries.min(self.sparse_entry_capacity(section_id)),
+                        tiles.min(self.sparse_tile_f16_capacity(section_id)),
+                    );
+                    (section_id, room)
+                })
+                .collect(),
         })
     }
 
@@ -190,24 +216,5 @@ impl StreamingGpuPools {
             }
         }
         pairs
-    }
-
-    /// Every live dense texture.
-    pub(in crate::render::sh_streaming) fn dense_textures(
-        &self,
-    ) -> impl Iterator<Item = &GpuTexture> {
-        [&self.base, &self.total]
-            .into_iter()
-            .chain(self.direct_base.as_ref())
-            .chain(
-                [
-                    &self.direct_atlas,
-                    &self.direct_handoff,
-                    &self.direct_intermediate,
-                ]
-                .into_iter()
-                .flatten()
-                .map(|pool| &pool.texture),
-            )
     }
 }

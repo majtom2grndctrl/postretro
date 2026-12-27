@@ -10,9 +10,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use postretro_level_format::map_entity::{MapEntityRecord, MapEntitySection};
+use postretro_level_format::prm_key::parse_blake3_key;
 use postretro_model::ModelHandle;
 use postretro_model::gltf_loader::LoadedModel;
-use postretro_render_cpu::material_plan::{parse_blake3_key, plan_submesh_materials};
+use postretro_render_cpu::material_plan::plan_submesh_materials;
 use postretro_render_cpu::texture_prep::prepare_model_texture;
 use postretro_scripting_core::data_descriptors::EntityTypeDescriptor;
 

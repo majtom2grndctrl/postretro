@@ -151,8 +151,8 @@ impl PoolState {
     }
 
     /// Usable layers of the model's generation; its texture has one more.
-    /// While a growth spreads, the model holds the grown count and the live
-    /// textures the old one: this matches the live generation only with no
+    /// While a growth holds the level through its swap, the model holds the
+    /// grown count and the live textures the old one: this matches the live generation only with no
     /// growth pending. For the live count, see
     /// [`LightmapPoolModel::live_layers`].
     pub fn layers(&self) -> u32 {

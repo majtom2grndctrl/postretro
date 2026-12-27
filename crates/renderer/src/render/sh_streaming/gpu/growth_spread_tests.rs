@@ -381,7 +381,8 @@ fn a_growth_holds_sizes_off_frame_spreads_and_swaps_equal() {
     );
     let pools = f.state.gpu.as_ref().unwrap();
     let dense_layers: usize = pools
-        .dense_textures()
+        .live_atlases()
+        .iter()
         .map(|texture| texture.depth_or_array_layers() as usize)
         .sum();
     assert!(
@@ -737,8 +738,8 @@ fn a_grown_generation_is_zeroed_whole_on_the_upload_thread() {
     let _ = take_zeroed(&uploads);
     grow_to_swap(&mut f, &device, &queue, &ALL, &[2, 3, 4]);
     let zeroed = take_zeroed(&uploads);
-    for texture in f.state.gpu.as_ref().unwrap().dense_textures() {
-        assert_layers_zeroed(&zeroed, texture);
+    for texture in f.state.gpu.as_ref().unwrap().live_atlases() {
+        assert_layers_zeroed(&zeroed, &texture);
     }
     let mut grown = 0;
     for buffer in sparse(&f).iter().filter(|buffer| !before.contains(buffer)) {

@@ -9,8 +9,10 @@ use postretro_memory::HostRow;
 use postretro_render_cpu::lightmap_pool::{GrowthSlice, PairLandings, PerPool, PoolKind};
 
 use super::execute::Executed;
-use super::install_job::{GrowthJob, PlanJob, payload_bytes};
-use super::{LightmapDrainPhase, LightmapResidencyDrainError, LightmapStreamState};
+use super::growth::GrowthLane;
+use super::install_job::{GrowthJob, PlanJob, ShrinkJob, payload_bytes};
+use super::textures::Generation;
+use super::{DrainEffects, LightmapDrainPhase, LightmapResidencyDrainError, LightmapStreamState};
 use crate::render::GpuDevice;
 use crate::render::stream_thread::{LaneRank, PayloadHold, StreamJob, StreamThread};
 use crate::render::uploads::stream_landing::{LandingPolicy, StreamFailed, StreamLanding};
@@ -39,8 +41,25 @@ struct Asked {
     copies: PerPool<u64>,
     /// A held level's slice: the hold lasts until it lands.
     holds: bool,
-    /// Live layers copied into a growing generation, and nothing else.
-    growth: Option<(PoolKind, GrowthSlice)>,
+    /// Copies into a pool's next generation, and nothing else.
+    slice: Option<SizeSlice>,
+}
+
+/// One slice of a pool's size change.
+#[derive(Debug, Clone, Copy)]
+struct SizeSlice {
+    kind: PoolKind,
+    copied: Copied,
+    /// The change's last: its landing makes the generation live.
+    swap: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Copied {
+    /// Whole live layers, into a growing generation.
+    Layers(u32),
+    /// Block halves, into a shrinking pool's next one.
+    Blocks(u64),
 }
 
 /// The lane and the batches out on it.
@@ -74,7 +93,7 @@ impl Default for LightmapStream {
 
 impl LightmapStream {
     /// Pairs placed whose batch is still out, and the batches out: each
-    /// drain's requests, its plan and growth slices, land together as one.
+    /// drain's requests, its plan and size-change slices, land together as one.
     pub(super) fn wait(&self) -> (u64, u64) {
         let mut pairs = 0;
         let mut batches = 0;
@@ -96,7 +115,7 @@ impl LightmapStream {
         self.pairs.forget();
     }
 
-    /// `kind`'s growing generation was dropped: none of its copies out is
+    /// `kind`'s next generation was dropped: none of its copies out is
     /// submitted. A pool asks for its next generation only once its last one
     /// has landed and retired, so every copy out is the dropped one's.
     ///
@@ -107,7 +126,14 @@ impl LightmapStream {
     /// drops a growth with copies out, and no play path makes one.
     pub(super) fn drop_growth(&mut self, kind: PoolKind) {
         self.landing
-            .drop_where(|asked| asked.growth.is_some_and(|(grown, _)| grown == kind));
+            .drop_where(|asked| asked.slice.is_some_and(|slice| slice.kind == kind));
+    }
+
+    /// While `awaited`, a size change's slices are built before any other
+    /// load's requests.
+    pub(super) fn raise_slices(&self, awaited: bool) {
+        self.landing
+            .raise_through(|_, asked| awaited && asked.slice.is_some());
     }
 
     fn ask(
@@ -189,6 +215,15 @@ impl LightmapStreamState {
         self.stream.landing.has_out()
     }
 
+    /// Every request out, oldest first: whether it is a size change's slice,
+    /// and whether the thread builds it before any other load's.
+    #[cfg(test)]
+    pub(crate) fn raised_requests(&self) -> Vec<(bool, bool)> {
+        let out = self.stream.landing.raised_out();
+        out.map(|(asked, raised)| (asked.slice.is_some(), raised))
+            .collect()
+    }
+
     /// The payload bytes the stream holds: sent, and not yet built.
     #[cfg(test)]
     pub(super) fn stream_payload_bytes(&self) -> u64 {
@@ -203,9 +238,23 @@ impl LightmapStreamState {
 
     /// Drop every batch out, its payloads and slices on the stream thread.
     /// For a level no later drain fills: the model keeps the places it gave.
-    pub(crate) fn drop_batches(&mut self) {
+    /// A replaced generation goes to the upload thread to drop, its work done
+    /// or not, and so does one not yet live, with its lane, as when the level
+    /// ends: only a drain would have released the one or taken in the other.
+    /// Neither pool resizes from here on.
+    /// Returns what a refused drain landed and no later one will report.
+    pub(crate) fn drop_batches(&mut self) -> DrainEffects {
         self.stream.landing.reset();
         self.stream.pairs = PairLandings::default();
+        self.resizes.decline();
+        self.retire_replaced();
+        self.growth = GrowthLane::new();
+        for kind in PoolKind::ALL {
+            self.model.release_retirement(kind);
+            self.counters.retiring_pool_bytes[kind] = 0;
+            self.counters.growing_pool_bytes[kind] = 0;
+        }
+        std::mem::take(&mut self.landed_effects)
     }
 
     pub(super) fn landing_policy(&self) -> LandingPolicy {
@@ -261,14 +310,22 @@ impl LightmapStreamState {
     }
 
     /// What was just submitted is true from here on: its pairs are
-    /// installed, a hold's slice is done, and a generation whose last live
-    /// layer landed goes live, the old one retiring behind that submission.
+    /// installed, a hold's slice is done, and a generation whose last copy
+    /// landed goes live, the old one retiring behind that submission.
     /// Its copies count here, so a dropped request's never do.
     fn apply_landed(&mut self, queue: &UploadQueue, landed: Vec<Asked>) {
         for asked in landed {
-            match asked.growth {
-                Some((kind, slice)) => {
-                    self.counters.growth_layers_copied[kind] += u64::from(slice.count);
+            match asked.slice {
+                Some(slice) => {
+                    let kind = slice.kind;
+                    match slice.copied {
+                        Copied::Layers(layers) => {
+                            self.counters.growth_layers_copied[kind] += u64::from(layers);
+                        }
+                        Copied::Blocks(copies) => {
+                            self.counters.shrink_copy_commands[kind] += copies;
+                        }
+                    }
                     if slice.swap {
                         self.swap_generation(queue, kind);
                     }
@@ -290,15 +347,26 @@ impl LightmapStreamState {
         self.counters.table_write_runs = self.stream.table_runs.load(Ordering::Relaxed);
     }
 
+    /// The live textures, and across a shrink the block table that addresses
+    /// them, change here together; `landed_effects` has the bind groups follow
+    /// before the frame draws.
     fn swap_generation(&mut self, queue: &UploadQueue, kind: PoolKind) {
-        let next = self.growth.take_landed(kind, &mut self.counters);
+        let Generation { textures, table } = self.growth.take_landed(kind, &mut self.counters);
+        let c = &mut self.counters;
+        // Read first: landing ends the change.
+        let swaps = match (&table, self.model.regrows(kind)) {
+            (Some(_), _) => &mut c.shrinks,
+            (None, true) => &mut c.regrows,
+            (None, false) => &mut c.growths,
+        };
+        swaps[kind] += 1;
         self.model.generation_landed(kind);
+        let table = table.map(|next| std::mem::replace(&mut self.table, next));
+        self.landed_effects.table_replaced |= table.is_some();
         let generation = self.pools[kind]
             .as_mut()
-            .expect("a pool that grew has a generation");
-        generation.replace(queue.raw(), next);
-        let c = &mut self.counters;
-        c.growths[kind] += 1;
+            .expect("a pool that changed size has a generation");
+        generation.replace(queue.raw(), textures, table);
         c.pool_layers[kind] = self.model.live_layers(kind);
         c.active_pool_bytes[kind] = generation.live.bytes();
         c.retiring_pool_bytes[kind] = generation.retiring_bytes();
@@ -308,7 +376,7 @@ impl LightmapStreamState {
     }
 
     /// Ask the stream thread for the drain's plan: its moves, uploads and
-    /// table writes as one request, then each growth slice as its own.
+    /// table writes as one request, then each size change's slice as its own.
     /// Uploaded pairs' payloads leave `ready`. Under the synchronous policy
     /// all of it lands before this returns. Nothing here can refuse the
     /// plan: an error is the stream's, and fatal. Returns what it asked for.
@@ -325,6 +393,11 @@ impl LightmapStreamState {
             .into_iter()
             .filter_map(|kind| plan.pools[kind].growth_slice.map(|slice| (kind, slice)))
             .collect();
+        let shrinks: Vec<_> = PoolKind::ALL
+            .into_iter()
+            .filter_map(|kind| Some((kind, plan.pools[kind].shrink_slice.as_ref()?)))
+            .collect();
+        let shrink_records = shrinks.iter().any(|(_, slice)| !slice.entries.is_empty());
         let copies = PerPool::from_fn(|kind| plan.pools[kind].copies.clone());
         let moves = PoolKind::ALL.iter().any(|&kind| !copies[kind].is_empty());
         let records = moves
@@ -335,13 +408,13 @@ impl LightmapStreamState {
         // turn like any other.
         let reports = !plan.installed.is_empty() || !plan.evicted.is_empty();
         let mut executed = Executed {
-            asked: records || !slices.is_empty(),
+            asked: records || !slices.is_empty() || shrink_records,
             uploads: plan.uploads.len() as u64,
             table_writes: plan.table_writes.len() as u64,
             clears: plan.clears.len() as u64,
             install_bytes: 0,
         };
-        if !executed.asked && !reports {
+        if !executed.asked && !reports && shrinks.is_empty() {
             return Ok(executed);
         }
         self.stream.drains += 1;
@@ -351,7 +424,7 @@ impl LightmapStreamState {
             installs: 0,
             copies: PerPool::default(),
             holds: held,
-            growth: None,
+            slice: None,
         };
         let mut held_slices = 0;
         if records || reports {
@@ -410,7 +483,43 @@ impl LightmapStreamState {
             self.stream.ask(
                 Some(Box::new(GrowthJob { slice, live, next })),
                 Asked {
-                    growth: Some((kind, slice)),
+                    slice: Some(SizeSlice {
+                        kind,
+                        copied: Copied::Layers(slice.count),
+                        swap: slice.swap,
+                    }),
+                    ..asked
+                },
+            )?;
+        }
+        for (kind, slice) in shrinks {
+            let live = self.pools[kind]
+                .as_ref()
+                .expect("a pool that shrinks has a generation")
+                .live
+                .clone();
+            let (next, next_table) = self.growth.shrink_target(kind);
+            held_slices += u32::from(held);
+            // A pool with no resident block swaps on a slice of nothing.
+            let job = (!slice.entries.is_empty()).then(|| {
+                Box::new(ShrinkJob {
+                    format: self.format,
+                    copies: slice.copies.clone(),
+                    entries: slice.entries.clone(),
+                    runs: self.stream.table_runs.clone(),
+                    live,
+                    next,
+                    next_table,
+                }) as Box<dyn StreamJob>
+            });
+            self.stream.ask(
+                job,
+                Asked {
+                    slice: Some(SizeSlice {
+                        kind,
+                        copied: Copied::Blocks(slice.copies.len() as u64),
+                        swap: slice.swap,
+                    }),
                     ..asked
                 },
             )?;

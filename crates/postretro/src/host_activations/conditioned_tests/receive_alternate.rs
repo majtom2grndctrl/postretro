@@ -62,7 +62,7 @@ pub(super) struct SnapshotReceive {
     pub(super) declarations: Vec<ShotId>,
 }
 
-/// A client endpoint for `addr` that reads `clock_us` as its time.
+/// A production client endpoint whose time sync reads `clock_us`.
 fn client_endpoint(addr: std::net::SocketAddr, clock_us: &Arc<AtomicU64>) -> netcode::NetEndpoint {
     let mut endpoint = netcode::NetEndpoint::from_role(&netcode::NetRole::Connect { addr }, None)
         .expect("client endpoint constructs")
@@ -75,7 +75,7 @@ fn client_endpoint(addr: std::net::SocketAddr, clock_us: &Arc<AtomicU64>) -> net
 }
 
 impl SnapshotReceive {
-    /// A fresh session's endpoint, still on the fixture's link time.
+    /// Start a new session's endpoint, still on the fixture's link time.
     pub(super) fn replace_endpoint(&mut self, addr: std::net::SocketAddr) {
         self.endpoint = client_endpoint(addr, &self.clock_us);
     }

@@ -7,6 +7,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use postretro_memory::Claim;
 
@@ -105,6 +106,22 @@ pub(in crate::render::sh_streaming) enum LaneEvent {
     Idle,
 }
 
+/// One retired backing on its way to drop, counted until it has.
+struct Dropping(Arc<AtomicU32>);
+
+impl Dropping {
+    fn new(count: &Arc<AtomicU32>) -> Self {
+        count.fetch_add(1, Ordering::AcqRel);
+        Self(Arc::clone(count))
+    }
+}
+
+impl Drop for Dropping {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// One level's SH generation on its way: the shared lane, one key.
 pub(in crate::render::sh_streaming) struct GenerationLane {
     lane: growth_lane::GrowthLane<(), ShGrowthSpec>,
@@ -113,6 +130,13 @@ pub(in crate::render::sh_streaming) struct GenerationLane {
     /// Bytes of the generation the upload thread reported zeroed and no
     /// drain has counted yet.
     zeroed_bytes: u64,
+    /// Whether the drain may ask for a zeroing job, and whether it did: a
+    /// load beside the running level gets the frame's one job only where that
+    /// level's drain left it.
+    may_zero: bool,
+    zeroing_asked: bool,
+    /// Retired backings sent to drop and not dropped yet.
+    dropping: Arc<AtomicU32>,
     #[cfg(test)]
     pub(in crate::render::sh_streaming) ledger: Arc<std::sync::Mutex<GenerationLedger>>,
 }
@@ -136,6 +160,9 @@ impl GenerationLane {
             lane: growth_lane::GrowthLane::new("Streamed SH"),
             zero_bound,
             zeroed_bytes: 0,
+            may_zero: true,
+            zeroing_asked: false,
+            dropping: Arc::default(),
             #[cfg(test)]
             ledger: Default::default(),
         }
@@ -147,8 +174,31 @@ impl GenerationLane {
         self.zero_bound = bytes;
     }
 
-    /// Create a generation from `spec` on the in-play lane, its jobs in
-    /// `claim`. Returns its id.
+    /// A drain begins: `may_zero` says whether its jobs may zero.
+    pub(in crate::render::sh_streaming) fn open_drain(&mut self, may_zero: bool) {
+        self.may_zero = may_zero;
+        self.zeroing_asked = false;
+    }
+
+    /// The drain asked for a job that zeroes.
+    pub(in crate::render::sh_streaming) fn zeroing_asked(&self) -> bool {
+        self.zeroing_asked
+    }
+
+    /// [`growth_lane::GrowthLane::advance`], holding its next job back where
+    /// the drain may not zero: every job does, a creation's included.
+    fn advance(&mut self) -> Advance {
+        if self.lane.has_next_job(()) {
+            if !self.may_zero {
+                return Advance::Pending;
+            }
+            self.zeroing_asked = true;
+        }
+        self.lane.advance(())
+    }
+
+    /// Create a generation from `spec` on the in-play lane, now or in the
+    /// first later drain that may zero, its jobs in `claim`. Returns its id.
     pub(in crate::render::sh_streaming) fn request(
         &mut self,
         spec: GenerationSpec,
@@ -163,7 +213,7 @@ impl GenerationLane {
             ledger: Arc::clone(&self.ledger),
         };
         let id = self.lane.request((), spec, claim, device, queue);
-        self.lane.advance(());
+        self.advance();
         id
     }
 
@@ -215,7 +265,7 @@ impl GenerationLane {
     }
 
     fn step(&mut self) -> LaneEvent {
-        match self.lane.advance(()) {
+        match self.advance() {
             Advance::Idle => LaneEvent::Idle,
             Advance::Pending => LaneEvent::Pending,
             Advance::Whole { .. } => {
@@ -250,7 +300,17 @@ impl GenerationLane {
     /// in-play lane, ahead of any creation queued after.
     pub(in crate::render::sh_streaming) fn retire(&mut self, leftovers: Box<dyn Send>) {
         let hook = self.retired_hook();
-        self.lane.retire(leftovers, hook);
+        let dropped = Dropping::new(&self.dropping);
+        // The lane drops the leftovers before it runs, or drops, the hook.
+        self.lane.retire(leftovers, move || {
+            hook();
+            drop(dropped);
+        });
+    }
+
+    /// Retired backings are still on their way to drop.
+    pub(in crate::render::sh_streaming) fn is_dropping(&self) -> bool {
+        self.dropping.load(Ordering::Acquire) > 0
     }
 
     fn retired_hook(&self) -> impl FnOnce() + Send + 'static {

@@ -61,22 +61,30 @@ fn reload_while_a_generation_retires_releases_both_pools_and_refuses_the_old_gen
         state.counters().retiring_pool_bytes.total()
     );
     assert!(resources.retiring_bytes() > 0);
-    let flag = Arc::clone(
-        state
-            .retiring_pool(PoolKind::Lightmap)
-            .expect("retiring before any poll")
-            .completion_flag(),
-    );
-    assert!(!flag.load(Ordering::Acquire));
+    // Any submit since can have run the queue callback, if the GPU was quick:
+    // it holds its flag from here only if it has yet to set it. The retiring
+    // set gets a flag of its own, so the reload meets it unfinished.
+    let retiring = resources
+        .stream_state_mut()
+        .and_then(|state| state.retiring_pool_mut(PoolKind::Lightmap))
+        .expect("retiring");
+    let flag = Arc::clone(retiring.completion_flag());
+    let unfinished = retiring.hold_completion();
     let floor = resources.generation_high_water();
     assert_eq!(floor, 5);
 
     // Reload: the new level's resources replace the old ones, as install does.
     drop(resources);
     assert_eq!(
+        Arc::strong_count(&unfinished),
+        1,
+        "only this test holds the flag: the retiring set dropped unfinished"
+    );
+    let pending = !flag.load(Ordering::Acquire);
+    assert_eq!(
         Arc::strong_count(&flag),
-        2,
-        "only this test and the pending queue callback hold the flag: the retiring set dropped"
+        1 + usize::from(pending),
+        "beside this test, only a callback that has yet to run holds the queue's flag"
     );
     let level_b = fixture(&[(8, 8), (8, 8)]);
     let mut resources = streamed_resources(&ctx, &level_b, floor);

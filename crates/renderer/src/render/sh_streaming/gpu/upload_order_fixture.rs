@@ -183,6 +183,14 @@ impl UploadOrderSh {
             payload_fill: PayloadFill::default(),
             mover_rows: Vec::new(),
         };
+        let pool_map = crate::render::sh_streaming::pool_size::sh_pool_map(
+            &fixture.map.base(),
+            &fixture.map.sources(),
+            fixture.state.direct_compose_required,
+            fixture.state.whole_dense_slots,
+        )
+        .expect("the synthetic map sizes a pool");
+        fixture.state.pool_map = Some(pool_map.clone());
         // Only the initial capacities are reduced. Allocation, installation,
         // growth, retirement and submission all run through production code.
         fixture.state.gpu = Some(
@@ -201,6 +209,7 @@ impl UploadOrderSh {
                         ..WholeMapCap::uncapped()
                     },
                     pool_bytes: 0,
+                    map: pool_map,
                 },
                 false,
                 &mut fixture.sh,
@@ -447,7 +456,7 @@ impl UploadOrderSh {
     ) {
         let mut encoder = device.create_command_encoder(&Default::default());
         let before = queue.counts();
-        self.record_compose(device, queue, &mut encoder, self.compose_mask(), true)
+        self.record_compose(device, queue, &mut encoder, self.compose_mask(), true, true)
             .into_iter()
             .collect::<Result<Vec<()>, _>>()
             .expect("real streamed compose dispatch");
@@ -481,7 +490,8 @@ impl UploadOrderSh {
 
     /// Plan one frame's compose under `mask` and record both dispatches, the
     /// indirect one first, as a frame does: what each came to. `gated` samples
-    /// every row, and otherwise the frame's gates pass none.
+    /// every row, and otherwise the frame's gates pass none. `whole` composes
+    /// every resident row, changed or not.
     fn record_compose(
         &mut self,
         device: &GpuDevice,
@@ -489,6 +499,7 @@ impl UploadOrderSh {
         encoder: &mut wgpu::CommandEncoder,
         mask: LightTermMask,
         gated: bool,
+        whole: bool,
     ) -> [Result<(), ShResidencyDrainError>; 2] {
         use crate::render::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
         use crate::render::direct_sh_compose::DirectShDebugOverride;
@@ -531,7 +542,7 @@ impl UploadOrderSh {
                 false,
                 false,
                 true,
-                gated,
+                whole,
                 false,
                 animated.active(),
                 mask,
@@ -583,6 +594,8 @@ impl UploadOrderSh {
 
 #[path = "carried_victim_tests.rs"]
 mod carried_victim_tests;
+#[path = "clearing_cost_measurement.rs"]
+mod clearing_cost_measurement;
 #[path = "creation_zeroing_tests.rs"]
 mod creation_zeroing_tests;
 #[path = "depth_tile_texel_tests.rs"]
@@ -607,6 +620,24 @@ mod mover_depth_tile_tests;
 mod placement_progress_tests;
 #[path = "pool_admission_tests.rs"]
 mod pool_admission_tests;
+#[path = "pool_resize_ask_tests.rs"]
+mod pool_resize_ask_tests;
+#[path = "pool_resize_history_tests.rs"]
+mod pool_resize_history_tests;
+#[path = "pool_resize_open_work_tests.rs"]
+mod pool_resize_open_work_tests;
+#[path = "pool_resize_readback.rs"]
+mod pool_resize_readback;
+#[path = "pool_resize_restore_tests.rs"]
+mod pool_resize_restore_tests;
+#[path = "pool_resize_room_tests.rs"]
+mod pool_resize_room_tests;
+#[path = "pool_resize_support.rs"]
+mod pool_resize_support;
+#[path = "pool_resize_tests.rs"]
+mod pool_resize_tests;
+#[path = "pool_resize_turn_tests.rs"]
+mod pool_resize_turn_tests;
 #[path = "pool_rows_tests.rs"]
 mod pool_rows_tests;
 #[path = "session_clear_tests.rs"]
@@ -615,6 +646,8 @@ mod session_clear_tests;
 mod shared_storage_tests;
 #[path = "stream_tests.rs"]
 mod stream_tests;
+#[path = "window_price_tests.rs"]
+mod window_price_tests;
 #[path = "word_changes_tests.rs"]
 mod word_changes_tests;
 

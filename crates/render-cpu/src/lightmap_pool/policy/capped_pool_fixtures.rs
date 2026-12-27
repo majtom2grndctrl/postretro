@@ -314,7 +314,8 @@ impl History {
                 continue;
             }
             self.band.push(block);
-            step.set.push(band(block, rng.below(8) as u32));
+            // A baked band lead is never 0.
+            step.set.push(band(block, 1 + rng.below(8) as u32));
             if !model.is_resident(block) {
                 step.ready.push(block);
             }

@@ -1,6 +1,6 @@
 use super::*;
 use crate::render::gpu_test_harness::bc_gpu_or_skip;
-use crate::render::sh_streaming::gpu::UploadOrderSh;
+use crate::render::sh_streaming::gpu::{AtlasShapeGpu, UploadOrderSh};
 
 fn word(level: u32, scale: u32, slot: u32) -> u32 {
     (slot << 5) | (scale << 3) | 4 | level

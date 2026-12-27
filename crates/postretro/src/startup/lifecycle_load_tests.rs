@@ -712,6 +712,7 @@ fn an_sh_drain_on_a_gone_set_gives_its_clusters_back() {
                         sh_visible_cells: &cells,
                         camera_cell: Some(0),
                         path: postretro_visibility::VisibilityPath::PrlPortal { walk_reach: 1 },
+                        mirror_is_optional: false,
                     },
                     settling: true,
                 }],
@@ -801,6 +802,7 @@ fn skipped_level_frame(app: &mut App) {
                     sh_visible_cells: &cells,
                     camera_cell: Some(0),
                     path: VisibilityPath::PrlPortal { walk_reach: 1 },
+                    mirror_is_optional: false,
                 },
                 settling: false,
             }],
@@ -3050,6 +3052,7 @@ fn commit_path_has_no_blocking_wait() {
     for name in [
         "begin_level_load_stages",
         "try_take",
+        "release_set_build",
         "poll_prep",
         "poll_prep_with_verdict",
         "keep_prep_outcome",
@@ -3091,7 +3094,7 @@ fn commit_path_has_no_blocking_wait() {
     let residency = include_str!("lifecycle_spawn_residency.rs");
     let hooks = include_str!("../session/level_streaming/hooks.rs");
     let images = include_str!("loading_screen_images.rs");
-    let level_build = include_str!("../../../renderer/src/render/level_build.rs");
+    let pending = include_str!("../../../renderer/src/render/level_build/pending.rs");
     let publish = include_str!("../../../renderer/src/render/renderer_resources/publish.rs");
     let cache = include_str!("../../../renderer/src/render/model_cache.rs");
     for (name, source, function) in [
@@ -3112,7 +3115,7 @@ fn commit_path_has_no_blocking_wait() {
             images,
             "promote_level_tree_images",
         ),
-        ("PendingLevelSet::try_take", level_build, "try_take"),
+        ("PendingLevelSet::try_take", pending, "try_take"),
         ("Renderer::publish_level_set", publish, "publish_level_set"),
         (
             "Renderer::enter_model_cache_offers",

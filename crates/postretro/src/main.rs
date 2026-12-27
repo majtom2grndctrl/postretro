@@ -129,6 +129,7 @@ mod runtime_seams;
 mod runtime_teleporters;
 mod scene_presentation;
 mod seam_crossing;
+mod seam_pools;
 use postretro_sim::scripting;
 // Live session-lifetime container: all session-lifetime state (scripting core,
 // audio, net endpoint, input/UI/modal group, and their bridges and registries),
@@ -1339,6 +1340,9 @@ pub(crate) struct App {
     /// were dispatched, and its progress. See: `startup::level_loads`.
     level_loads: startup::level_loads::LevelLoads,
 
+    /// What size the running level's streamed pools stand at around a seam.
+    seam_pools: seam_pools::SeamPools,
+
     /// A connected client's last `Relevel` naming a known catalog id: the id
     /// and the host level life. A later life naming the active map reinstalls
     /// it; the same life again changes nothing. The reveal declares this life
@@ -1741,6 +1745,9 @@ impl App {
         // dispatch. A cancelled load reports nothing, so a suspended boot
         // load resumes and installs instead of exiting.
         self.cancel_level_load_for_suspend();
+        // The next renderer hands its set ids out from the start, so the level
+        // resumed may take the id of the one these sizes were asked of.
+        self.seam_pools = Default::default();
         // A crossing client's arrival offer clears with the suspend (pin P6),
         // not only at the next install.
         self.spawn_poses.set_seam_offers(Default::default());

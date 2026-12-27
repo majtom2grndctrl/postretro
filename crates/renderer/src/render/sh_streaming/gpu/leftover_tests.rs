@@ -38,6 +38,7 @@ fn a_drain_lands_no_slice_past_what_the_running_level_left_of_the_bound() {
             time: SH_DRAIN_TIME_BUDGET,
             landed_bytes,
             landed_copies,
+            zeroes: true,
         };
         rig.drain_batch(beside(left), &[]).unwrap();
         let landed = &rig.log()[before..];
@@ -76,6 +77,7 @@ fn a_drain_on_a_spent_clock_takes_no_record_of_any_step() {
         time: Duration::ZERO,
         landed_bytes: 0,
         landed_copies: 0,
+        zeroes: true,
     };
     let outcome = rig
         .drain_batch(departing(DrainBounds::Left(none)), &[1])

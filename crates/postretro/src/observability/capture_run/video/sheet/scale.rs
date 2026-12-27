@@ -1,4 +1,5 @@
 // Scaling a frame to a tile's size.
+// See: context/lib/rendering_pipeline.md §7.8
 
 use std::iter::zip;
 

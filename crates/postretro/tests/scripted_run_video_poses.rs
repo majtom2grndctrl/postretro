@@ -154,12 +154,14 @@ fn viewmodel_holds_still_and_dips_by_quarters() {
                 .slow(RELOAD, RELOAD + 2, FACTOR),
         );
     let fixture = FixtureMod::bake("scripted-run-player");
-    // The held gun dips to the left; a reload clip lifts the other.
-    for (weapon_clips, axis, what) in [
-        (false, X, "the dipping gun"),
-        (true, Y, "the gun with a reload clip"),
+    // The held gun dips to the left; a reload clip lifts the other. The first also
+    // authors look lag and kicks, which a video leaves out as a still does.
+    for (weapon_feel, weapon_clips, axis, what) in [
+        (true, false, X, "the dipping gun"),
+        (false, true, Y, "the gun with a reload clip"),
     ] {
         fixture.set_variant(Variant {
+            weapon_feel,
             weapon_clips,
             ..Variant::default()
         });

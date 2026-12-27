@@ -51,10 +51,14 @@ pub(crate) struct PreloadedProbes {
 // Only a scripted run draws views that owe nothing to those before.
 #[cfg(any(test, feature = "observability"))]
 impl PreloadedProbes {
-    /// For a view that owes nothing to those before it. What is resident stays
-    /// named: the pools still hold it.
-    pub(crate) fn forget_cell(&mut self) {
-        self.held_cell = None;
+    pub(crate) fn held_cell(&self) -> Option<u32> {
+        self.held_cell
+    }
+
+    /// The next view from no cell keeps `cell`'s probes, or has none to keep.
+    /// What is resident stays named: the pools still hold it.
+    pub(crate) fn hold_cell(&mut self, cell: Option<u32>) {
+        self.held_cell = cell;
     }
 }
 

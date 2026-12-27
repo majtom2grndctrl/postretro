@@ -450,9 +450,8 @@ impl AiWeaponControllers {
         outcome
     }
 
-    /// `actor`'s instance of the weapon named `canonical`, while it carries one.
-    /// The live state of the weapon named `canonical` that `actor` carries, in
-    /// hand or not.
+    /// The live state of the weapon named `canonical`, in hand or not, while
+    /// `actor` carries one.
     pub fn weapon(&self, actor: EntityId, canonical: &str) -> Option<&WeaponComponent> {
         self.actors
             .get(&actor)?

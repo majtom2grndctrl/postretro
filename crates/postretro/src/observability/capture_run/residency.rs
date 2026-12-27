@@ -72,13 +72,15 @@ impl RunResidency {
 
     /// Before a view's scene is collected: makes everything it settles on
     /// resident. The frames that takes draw at `script_time`, so none runs
-    /// ahead of the view. A streamed run settles its first view alone.
+    /// ahead of the view. A streamed run settles its first view alone. A view
+    /// between two ticks leaves the held cell to the next tick's as it was.
     pub(super) fn settle(
         &mut self,
         level: &LevelWorld,
         renderer: &mut Renderer,
         view: CaptureView<'_>,
         script_time: f64,
+        between_ticks: bool,
     ) -> Result<()> {
         match self {
             // New sessions hold nothing resident, over pools no earlier view's
@@ -88,10 +90,17 @@ impl RunResidency {
                     .restore_streamed_pools()
                     .context("[Capture] empty the streamed pools for a view of its own")?;
                 views.open_sessions(level, renderer)?;
-                views.probes.forget_cell();
+                views.probes.hold_cell(None);
                 views.preload(level, renderer, view, script_time as f32)
             }
-            Self::Kept(views) => views.preload(level, renderer, view, script_time as f32),
+            Self::Kept(views) => {
+                let held_cell = views.probes.held_cell();
+                views.preload(level, renderer, view, script_time as f32)?;
+                if between_ticks {
+                    views.probes.hold_cell(held_cell);
+                }
+                Ok(())
+            }
             Self::Streamed(views) => views.enter_once(level, renderer, view, script_time),
         }
     }

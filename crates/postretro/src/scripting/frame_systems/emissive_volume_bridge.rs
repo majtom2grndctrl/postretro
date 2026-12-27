@@ -262,6 +262,7 @@ impl EmissiveVolumeBridge {
     }
 
     /// The renderer holds what another bridge sent: send the whole table again.
+    #[cfg(all(feature = "capture", feature = "observability"))]
     pub(crate) fn resend(&mut self) {
         self.table.mark_unsent();
     }

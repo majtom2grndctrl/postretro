@@ -174,7 +174,7 @@ impl MeshRenderCollector {
     ///
     /// Animation time-slicing: `camera_pos` is this frame's camera eye
     /// position. Each survivor's distance to it picks a resample stride bucket
-    /// ([`resample_stride`]); the per-entity phase `(frame + seed) % stride`
+    /// ([`ResampleClock::resamples`]); the per-entity phase `(frame + seed) % stride`
     /// then decides whether the instance re-samples this frame. A state change
     /// (entered-stamp fingerprint moved) or an active crossfade FORCES a resample
     /// so a transition is never frozen on a skipped frame. The per-frame resample

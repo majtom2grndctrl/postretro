@@ -42,6 +42,12 @@ fn look(aim: Aim) -> Input {
     }
 }
 
+/// What the dump says of the way the player faces, apart from their body.
+fn dumped_facing_deg(document: &Value) -> f32 {
+    let yaw = document["player"]["facing_yaw"].as_f64();
+    (yaw.expect("a facing") as f32).to_degrees()
+}
+
 fn magazine(document: &Value) -> u64 {
     scripted_run::components(document, "weapon")
         .find(|(_, weapon)| weapon["credit_source"] == "held_gun")
@@ -56,15 +62,23 @@ fn player_pose_equals_the_dumped_eye_override() {
     let fixture = FixtureMod::bake(MAP);
     let aimed = walk(ASKEW);
     let unaimed = Input { aim: None, ..aimed };
-    let spawned = Eye::of_player(&fixture.batch(&Run::new(0)), 0.0);
+    let installed = fixture.batch(&Run::new(0));
+    assert_eq!(dumped_facing_deg(&installed).round(), SPAWN_YAW_DEG);
+    let spawned = Eye::of_player(&installed, 0.0);
     assert_eq!(spawned.yaw_deg.round(), SPAWN_YAW_DEG);
     for (what, input, pitch_deg, yaw_deg) in [
         ("aimed", aimed, ASKEW.pitch_deg, ASKEW.yaw_deg),
         ("with no aim command", unaimed, 0.0, spawned.yaw_deg),
     ] {
         let run = Run::new(TICKS).input(0, input);
-        let eye = Eye::of_player(&fixture.batch(&run), pitch_deg.to_radians());
+        let document = fixture.batch(&run);
+        let eye = Eye::of_player(&document, pitch_deg.to_radians());
         assert_eq!(eye.yaw_deg, yaw_deg, "{what}: the way the player faces");
+        let facing = dumped_facing_deg(&document);
+        assert!(
+            (facing - yaw_deg).abs() < 1e-3,
+            "{what}: the dump faces {facing}, not {yaw_deg}"
+        );
         let run = run.frames([
             Frame::large(TICKS, View::Player),
             Frame::large(TICKS, eye),
@@ -178,11 +192,10 @@ fn facing_keeps_a_teleporters_turn_in_view_until_the_next_aim() {
     ];
     let eyes = expected.map(|(tick, yaw_deg, aim)| {
         let document = fixture.batch(&run(tick));
-        let facing = document["player"]["facing_yaw"].as_f64().expect("a facing") as f32;
+        let facing = dumped_facing_deg(&document);
         assert!(
-            (facing.to_degrees() - yaw_deg).abs() < 1e-3,
-            "tick {tick}: the dump faces {}",
-            facing.to_degrees()
+            (facing - yaw_deg).abs() < 1e-3,
+            "tick {tick}: the dump faces {facing}"
         );
         let eye = Eye::of_player(&document, aim.pitch_deg.to_radians());
         assert!((eye.yaw_deg - yaw_deg).abs() < 1e-3, "tick {tick}: {eye:?}");

@@ -37,8 +37,8 @@ Each map's header comment gives its layout. The last column names the
 ## How a test makes something happen
 
 - **Fuses.** A one-hit NPC stands where the player sees it and no camera does.
-  The player turns to it and shoots it on tick k, and its death runs a reaction
-  on that tick. No fuse hides another from the player.
+  The player turns to it and shoots it, and its death runs a reaction on the
+  tick the shot lands: tick k for a bullet fired on it, later for a rocket. No fuse hides another from the player.
 - **Aim and movement.** The runspec turns the player or walks it.
 - **Variant.** A test may replace `scripts/scripted-run/variant.luau` in its
   copy of the mod: the render profile, an unarmed player, a weapon with look lag
@@ -57,7 +57,7 @@ map −y, its y is map z, and its z is map −x. Yaw 0 looks along map +x.
 ## Run
 
 Every capture test, `scripted_capture.rs` included, failing where there is no
-GPU adapter:
+GPU adapter. `scripted_run_video.rs` also needs `ffmpeg` and `ffprobe` on `PATH`:
 
 ```bash
 POSTRETRO_REQUIRE_GPU=1 cargo test -p postretro-engine --features capture,observability --test 'scripted_*' -- --ignored

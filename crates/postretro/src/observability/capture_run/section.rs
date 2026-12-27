@@ -12,10 +12,11 @@ use super::video::{VideoError, VideoJson, VideoRequest};
 use crate::capture::{
     CameraPose, CaptureReflectionQuality, ViewError, validate_camera, validate_resolution,
 };
-use crate::observability::runspec::named;
+use crate::observability::runspec::{named, present};
 
 /// The captures a runspec asks for, checked as far as the section alone allows.
-/// `parse_runspec` holds each frame's tick to the run's `ticks`.
+/// `parse_runspec` holds each frame's tick, or the video's ticks, to the run's
+/// `ticks`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(try_from = "SectionJson")]
 pub(crate) struct CaptureSection {
@@ -189,13 +190,6 @@ struct FrameJson {
     camera: Option<CameraPose>,
     #[serde(default, deserialize_with = "viewmodel")]
     viewmodel: bool,
-}
-
-/// Reads a key that is there, `null` included, as given.
-fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    deserializer: D,
-) -> Result<Option<T>, D::Error> {
-    T::deserialize(deserializer).map(Some)
 }
 
 fn mode<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<ModeJson>, D::Error> {

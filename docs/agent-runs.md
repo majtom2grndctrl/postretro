@@ -134,7 +134,7 @@ Each entry takes effect on its `tick` (counted from 0) and holds until the next 
 
 Give both. They are the same angles a capture's [`camera`](#capture-scene) takes.
 
-The player starts facing the way their spawn does, looking level, and keeps that facing until an entry sets an `aim`. An aim is absolute, wherever the player faced before. A teleporter that turns the player turns them from the way they face, and they keep the turned facing until the next entry with an `aim`.
+The player starts facing the way their spawn does, looking level, and keeps that facing until an entry sets an `aim`. An aim is absolute, wherever the player faced before. A teleporter that turns the player turns them from the way they face, and they keep the turned facing until the next entry with an `aim`. As in play, a player whose life state sets `look: false` does not turn: an `aim` on such a tick is lost.
 
 Shots start where they do in play: from the player's eye on that tick, wherever the player has moved to, along the way they face. A projectile whose weapon has a `muzzleOffset` starts at the muzzle and meets the crosshair. To hit something, work out the angles from the player's eye to it.
 
@@ -368,7 +368,7 @@ The player draws the weapon in slot 5, turns, and fires at tick 90. The video st
 |---|---|---|---|
 | `output` | string | none | Where the MP4 goes. The name ends in `.mp4`. Needs [ffmpeg](#installing-ffmpeg). Give `output`, `sheet` or both. |
 | `sheet` | string | none | Where the [contact sheet](#the-contact-sheet) goes. The name ends in `.png`. |
-| `sheet_tiles` | integer | 24 | How many stills the sheet holds, 2–256. Naming it without `sheet` is an error. |
+| `sheet_tiles` | integer | 24 | How many stills the sheet holds, 2–256. Naming it without `sheet` is an error. The whole sheet may have up to 200 million pixels, which only very tall, narrow frames exceed. |
 | `resolution` | `[width, height]` | required | Frame size in pixels. Each side 1–8192, and both even with `output`. |
 | `from` | integer | 0 | The first tick in the video. |
 | `to` | integer | `ticks` | The last tick in the video, after `from` and at most `ticks`. |
@@ -393,7 +393,9 @@ Each `slow` entry stretches one span of the video. All three keys are required:
 
 List spans in tick order. They may meet at a tick but not overlap. The example's 32 slowed ticks take 128 frames in place of 32, so its video has 237 frames, or about four seconds.
 
-The extra frames are drawn between ticks, not repeated: the player, characters, movers, projectiles, particles, lights and fog are each part of the way to where the next tick puts them. The game itself still runs at 60 ticks a second, so the document never changes with the `factor`, and in `settled` residency neither does the frame of any whole tick. That sets what a frame between ticks can show:
+The extra frames are drawn between ticks, not repeated: the player, characters, movers, projectiles, particles, lights and fog are each part of the way to where the next tick puts them. The game itself still runs at 60 ticks a second, so the document never changes with the `factor`. In `settled` residency the frame of a whole tick doesn't either, but for two things. A light, shadow or water effect caught part-way through a fade can be up to one tick's step off. And when more lights want shadows than can have them and the camera moves, a different light may cast its shadow for a while.
+
+Because the game only decides things on whole ticks, a frame between ticks shows them this way:
 
 - What a tick starts, spawns, removes or teleports changes on that tick's own frame, never before it. A shot fired on tick 90 appears whole on the frame of tick 91.
 - A projectile that hits flies on to the point it hit. A [ghost](ghost-links.md) of it that lingers then steps back, by less than a tick's flight, to where the tick before had it, which is where play leaves it.
@@ -407,7 +409,7 @@ The sheet's tiles are spread evenly over the video's frames, the first and the l
 
 Read it left to right, then down. The label below each tile is its tick, counted as a capture's `tick` is. In slow motion, `88 1/4` is a quarter of the way from tick 88 to tick 89.
 
-To look closer at a moment you find, narrow `from` and `to` around it, or [capture](#captures) that tick at full size.
+To look closer at a moment you find, narrow `from` and `to` around it, or [capture](#captures) that tick at full size with `"mode": "continuous"`, which draws it as the video does.
 
 #### A camera of its own
 
@@ -460,12 +462,13 @@ The engine runs the `ffmpeg` on your `PATH`. `--ffmpeg <path>` names another: a 
 
 #### When a video fails
 
-A video that breaks a rule above fails before any tick, and the message names the key. The run writes both files only once it has finished: if it fails at any point, a file already at `output` or `sheet` stays as it was.
+A video that breaks a rule above fails before any tick, and the message names the key. The run writes both files only once it has finished: if it fails at any point, a file already at `output` or `sheet` stays as it was. A run you interrupt can leave a `.postretro-capture-….tmp` file beside the output, which is safe to delete.
 
 | Message | What to do |
 |---|---|
 | ``capture.video.output needs ffmpeg, and `ffmpeg` did not start`` | [Install it](#installing-ffmpeg), or name it with `--ffmpeg`. For a sheet alone, leave `output` out. |
 | ``… has no H.264 encoder: it does not list `libx264` `` | This ffmpeg was built without it. Install one that has it. |
+| `… failed before it listed its encoders (exit status: 127): …` | This ffmpeg can't run on your machine. The message goes on with what it printed: a missing library, for one. Install it again, or name another with `--ffmpeg`. |
 | `… gave no list of its encoders within 30 s` | Check that `--ffmpeg` names ffmpeg, and that it runs by hand. |
 | ``capture.video.output … failed: … ended before the video was whole`` | ffmpeg stopped during the run. The message ends with what it printed: a full disk, for one. |
 | ``there is no local pawn at tick …; give the video a `camera` `` | The level has no player, or the player is gone by then. Place a [`camera`](#a-camera-of-its-own), or end the run sooner. |

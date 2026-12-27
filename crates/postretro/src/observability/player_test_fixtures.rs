@@ -22,6 +22,7 @@ use crate::collision::CollisionWorld;
 use crate::kinematic_mover::MoverTickStateTable;
 use crate::scene_presentation::PresentationState;
 use crate::sim::TickEvents;
+pub(super) use crate::startup::lifecycle::tests::script_ctx;
 use crate::viewmodel::test_support::weapon_viewmodel_descriptor;
 
 /// A level load sets it; until one does it is NaN.
@@ -55,11 +56,6 @@ pub(super) fn player_facing(yaw: f32) -> (App, EntityId) {
     registry.mark_local_player_pawn(pawn).unwrap();
     drop(registry);
     (app, pawn)
-}
-
-pub(super) fn script_ctx(app: &App) -> ScriptCtx {
-    let session = app.session.as_ref().expect("the app has a session");
-    session.scripting.script_ctx.clone()
 }
 
 /// A press-to-fire hitscan weapon that reaches across the floor.

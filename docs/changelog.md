@@ -73,9 +73,15 @@ someone holding the previous version's bundle takes.
     `[x, y, z]`, `yaw_deg` is `atan2(-x, -z)` and `pitch_deg` is
     `atan2(y, sqrt(x² + z²))`, from −89 to 89. Drop `origin`: shots start from
     the player's eye, wherever they have moved to. Where `origin` was not at the
-    eye, work the angles out again from the eye to the target. A run that never
-    aims now faces the way the spawn does, where it faced −z before; give it
-    `yaw_deg` 0 to keep that. See "Commands" in `docs/agent-runs.md`.
+    eye, work the angles out again from the eye to the target. For a `direction`
+    straight up or down, write the last heading as `yaw_deg` and 89 or −89 as
+    `pitch_deg`.
+
+    Two runs that already parse may play out differently. Until its first `aim`,
+    a run now faces the way the spawn does, where it faced −z before: to keep
+    that, aim at `yaw_deg` 0, `pitch_deg` 0 on tick 0. And a teleporter's turn
+    now lasts until the next `aim`: to undo it, repeat the `aim` on the tick
+    after the teleport. See "Commands" in `docs/agent-runs.md`.
 
 ### Added
 

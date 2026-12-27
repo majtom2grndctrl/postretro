@@ -1,4 +1,5 @@
 // Which frames a contact sheet shows, and where each tile stands.
+// See: context/lib/rendering_pipeline.md §7.8
 
 use super::label::LABEL_HEIGHT;
 

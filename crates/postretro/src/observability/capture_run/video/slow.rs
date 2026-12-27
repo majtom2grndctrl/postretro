@@ -1,10 +1,15 @@
 // The `capture.video.slow` key: the spans of ticks that play in slow motion.
 // See: context/lib/rendering_pipeline.md §7.8
 
+use std::fmt;
 use std::ops::RangeInclusive;
 
-use serde::Deserialize;
+use serde::de::{SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 use thiserror::Error;
+
+use super::entries::entries;
+use crate::observability::runspec::named;
 
 /// At 60 a tick plays for a second. A factor of 1 slows nothing.
 const FACTOR: RangeInclusive<u32> = 2..=60;
@@ -16,9 +21,45 @@ const FACTOR: RangeInclusive<u32> = 2..=60;
     expecting = "a slow span, with `from`, `to` and `factor`"
 )]
 pub(crate) struct SlowSpan {
+    #[serde(deserialize_with = "from")]
     pub(crate) from: u32,
+    #[serde(deserialize_with = "to")]
     pub(crate) to: u32,
+    #[serde(deserialize_with = "factor")]
     pub(crate) factor: u32,
+}
+
+fn from<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    named("from", deserializer)
+}
+
+fn to<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    named("to", deserializer)
+}
+
+fn factor<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    named("factor", deserializer)
+}
+
+/// Reads the list under the key.
+pub(super) fn slow_spans<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<SlowSpan>, D::Error> {
+    struct Spans;
+
+    impl<'de> Visitor<'de> for Spans {
+        type Value = Vec<SlowSpan>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("capture.video.slow to be a list of slow spans")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, list: A) -> Result<Self::Value, A::Error> {
+            entries("capture.video.slow", list)
+        }
+    }
+
+    deserializer.deserialize_seq(Spans)
 }
 
 #[derive(Debug, Error)]

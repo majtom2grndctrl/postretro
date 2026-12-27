@@ -8,6 +8,7 @@ use std::error::Error;
 use std::fs::{self, File};
 use std::io::{self, Read as _, Write as _};
 use std::path::Path;
+use std::process::Command;
 use std::thread::{park, sleep};
 use std::time::Duration;
 
@@ -62,6 +63,10 @@ enum Mode {
     Slow,
     /// Never answers what encoders it has.
     Hangs,
+    /// Fails before it does anything, as one that lacks a library does.
+    Broken,
+    /// Starts another of itself, a sound one, and waits for it.
+    Launches,
     /// Lists its encoders, none of them for H.264.
     NoH264,
     /// Fails with frames still to come.
@@ -79,6 +84,8 @@ impl Mode {
             Err(_) => Ok(Self::Sound),
             Ok("slow") => Ok(Self::Slow),
             Ok("hangs") => Ok(Self::Hangs),
+            Ok("broken") => Ok(Self::Broken),
+            Ok("launches") => Ok(Self::Launches),
             Ok("no-h264") => Ok(Self::NoH264),
             Ok("dies") => Ok(Self::Dies),
             Ok("fails-at-the-end") => Ok(Self::FailsAtTheEnd),
@@ -91,6 +98,11 @@ impl Mode {
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mode = Mode::of_environment()?;
+    match mode {
+        Mode::Broken => return Err("the stand-in lacks a library".into()),
+        Mode::Launches => return launch(&args),
+        _ => {}
+    }
     if args == ["-hide_banner", "-encoders"] {
         if mode == Mode::Hangs {
             loop {
@@ -130,6 +142,16 @@ fn main() -> Result<(), Box<dyn Error>> {
             Ok(fs::rename(&folder, folder.with_extension("taken"))?)
         }
         _ => Ok(()),
+    }
+}
+
+fn launch(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let mut launched = Command::new(std::env::current_exe()?);
+    let status = launched.args(args).env_remove(MODE_VAR).status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(status.to_string().into())
     }
 }
 

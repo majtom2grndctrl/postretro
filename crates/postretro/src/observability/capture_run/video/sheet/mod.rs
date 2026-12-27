@@ -17,6 +17,12 @@ pub(super) use label::FrameLabel;
 const PAGE: [u8; 4] = [48, 48, 48, 255];
 const INK: [u8; 4] = [255, 255, 255, 255];
 
+/// The size in pixels of a sheet of `tiles` tiles for a video at `resolution`,
+/// which is one a capture can have.
+pub(super) fn page_size(tiles: u32, resolution: [u32; 2]) -> [u32; 2] {
+    SheetLayout::new(tiles, resolution).size()
+}
+
 /// A sheet being filled. It holds the page and never a whole frame.
 pub(super) struct ContactSheet {
     layout: SheetLayout,

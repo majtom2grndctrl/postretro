@@ -109,14 +109,22 @@ fn camera_path_draws_its_poses() {
 fn camera_path_through_a_wall_misses_nothing() {
     const QUALITY: &str = "low";
     const TICKS: u32 = 7;
+    /// Large enough that what SH lights covers more than may stray.
+    const SIZE: [u32; 2] = [640, 480];
+    /// A level loaded whole holds its SH in compressed blocks that straddle
+    /// probes. That puts an actor's dim faces up to 16 of 255 off, 198 pixels of
+    /// them at most. An actor that lacks SH is black.
+    const SH_SLACK: u8 = 32;
+    const MAX_FAINT: usize = 300;
     /// A wall lit by its lightmap, and an actor's body by SH.
     const LIT: [MapPoint; 2] = [[2280.0, -248.0, 120.0], [2224.0, -344.0, 115.0]];
     const MIN_LIGHT: f32 = 0.03;
-    /// The level's pools, seen from above. Static capture runs no script, so
-    /// it does not know the mod's mirror fluid.
-    const POOLS: [[f32; 4]; 2] = [
-        [2072.0, 2232.0, -424.0, -264.0],
-        [2112.0, 2264.0, 192.0, 352.0],
+    /// Two corners of each of the level's pools, and of its glow panel. Static
+    /// capture runs no script, so it knows no mirror fluid and no panel gone dark.
+    const SCRIPTED: [[MapPoint; 2]; 3] = [
+        [[2072.0, -424.0, -2.0], [2232.0, -264.0, -2.0]],
+        [[2112.0, 192.0, -2.0], [2264.0, 352.0, -2.0]],
+        [[2288.0, 216.0, 40.0], [2296.0, 248.0, 72.0]],
     ];
     let poses = [
         (1, eye([2008.0, -344.0, 72.0], 0.0, -20.0, 90.0)),
@@ -130,8 +138,10 @@ fn camera_path_through_a_wall_misses_nothing() {
     let [room, wall, outside, _, above] = poses;
     let fixture = FixtureMod::bake_loadable_whole("scripted-run-approach");
     let run = Run::new(TICKS).reflection_quality(QUALITY);
-    let filmed =
-        |path: &[(u32, Eye)]| fixture.take(&run.clone().video(Video::default().path(path)));
+    let filmed = |path: &[(u32, Eye)]| {
+        let video = Video::default().sized(SIZE).path(path);
+        fixture.take(&run.clone().video(video))
+    };
     let Some(take) = filmed(&[room, wall, outside, above]) else {
         return;
     };
@@ -145,14 +155,16 @@ fn camera_path_through_a_wall_misses_nothing() {
     for (tick, eye) in poses {
         let shot = take.at(tick).seen_from(eye.into());
         let whole = fixture
-            .all_resident(Frame::new(tick, eye), QUALITY)
+            .all_resident(Frame::new(tick, eye).sized(SIZE), QUALITY)
             .expect("the first run's adapter");
-        let pools = POOLS.map(|[x0, x1, y0, y1]| {
-            let corners = [[x0, y0], [x0, y1], [x1, y0], [x1, y1]];
-            corners.map(|[x, y]| shot.project([x, y, -2.0]))
+        let scripted = SCRIPTED.map(|[low, high]| {
+            let corners: [MapPoint; 8] = std::array::from_fn(|corner| {
+                std::array::from_fn(|axis| [low, high][corner >> axis & 1][axis])
+            });
+            corners.map(|corner| shot.project(corner))
         });
-        let in_a_pool = |pixel: &[u32; 2]| {
-            pools.iter().any(|corners| {
+        let is_scripted = |pixel: &[u32; 2]| {
+            scripted.iter().any(|corners| {
                 (0..2).all(|axis| {
                     let at = corners.map(|corner| corner[axis]);
                     let [low, high] = [
@@ -163,13 +175,21 @@ fn camera_path_through_a_wall_misses_nothing() {
                 })
             })
         };
-        let mut apart = pixels_apart(&shot, &whole, SLACK);
-        apart.retain(|pixel| !in_a_pool(pixel));
+        // An actor's paddle is magenta where SH lights it.
+        let lit_by_sh = whole.hue(Hue::Magenta).len();
         assert!(
-            apart.len() <= MAX_STRAY,
-            "at tick {tick}, {} pixels differ from the level loaded whole",
-            apart.len()
+            lit_by_sh > 2 * MAX_STRAY,
+            "at tick {tick}, SH shows on {lit_by_sh} pixels"
         );
+        for (slack, most) in [(SLACK, MAX_FAINT), (SH_SLACK, MAX_STRAY)] {
+            let mut apart = pixels_apart(&shot, &whole, slack);
+            apart.retain(|pixel| !is_scripted(pixel));
+            assert!(
+                apart.len() <= most,
+                "at tick {tick}, {} pixels are over {slack} off the level loaded whole",
+                apart.len()
+            );
+        }
         // The actor's lit side turns away as the camera rises.
         let lit = if tick <= outside.0 {
             &LIT[..]
@@ -194,7 +214,7 @@ fn camera_path_through_a_wall_misses_nothing() {
     let from_the_wall = filmed(&[(1, wall.1), (2, outside.1)]).expect("the first run's adapter");
     for (name, (tick, eye), begun) in [("in the wall", wall, 1), ("outside", outside, 2)] {
         let kept = mirrored(take.at(tick), eye);
-        assert!(kept > 100, "{name}, the reflection covers {kept} pixels");
+        assert!(kept > 1600, "{name}, the reflection covers {kept} pixels");
         // A camera that never stood in a room has no probe to keep.
         assert_eq!(mirrored(from_the_wall.at(begun), eye), 0, "{name}");
     }

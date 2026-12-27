@@ -73,6 +73,7 @@ fn unusable_encoder_fails_before_the_map_loads() {
         (None, None),
         (Some(&not_a_program), None),
         (Some(&stand_in), Some("no-h264")),
+        (Some(&stand_in), Some("broken")),
     ] {
         let said = refusal(encoded.clone(), &|engine| {
             engine.env(NO_PATH.0, NO_PATH.1);
@@ -89,6 +90,15 @@ fn unusable_encoder_fails_before_the_map_loads() {
         }
         assert!(!said.contains(MAP_LOAD), "{said}");
     }
+
+    // A flag that names nothing is not the one on `PATH`, which would do.
+    let said = refusal(encoded.clone(), &|engine| {
+        engine.arg("--ffmpeg");
+    });
+    assert!(
+        said.starts_with("[Headless] `--ffmpeg` needs a path"),
+        "{said}"
+    );
 
     // An encoder that would do, or a run that needs none, gets as far as the map.
     let said = refusal(encoded.clone(), &|engine| {

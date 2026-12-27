@@ -236,6 +236,20 @@ impl FixtureMod {
         Some(Recorded::new(folder, video, &outputs))
     }
 
+    /// As [`Self::record`], writing to a folder that the runspec names `subfolder`
+    /// and no more. The engine starts in the folder above it.
+    pub(crate) fn record_in(&self, subfolder: &str, run: &Run) -> Option<Recorded> {
+        let video = run.video.as_ref().expect("the run records a video");
+        let folder = tempfile::tempdir().expect("create the run's folder");
+        let outputs = run.outputs(&folder.path().join(subfolder));
+        let mut command = self.command(run, folder.path(), Some(&outputs));
+        let relative = run.json(&self.map, Some(&run.outputs(Path::new(subfolder))));
+        fs::write(folder.path().join("run.json"), relative.to_string()).expect("write the runspec");
+        command.current_dir(folder.path());
+        run_or_skip_without_adapter(command)?;
+        Some(Recorded::new(folder, video, &outputs))
+    }
+
     /// Plays `run`, which must ask for a contact sheet alone. `None` without an
     /// adapter.
     pub(crate) fn sheet(&self, run: &Run) -> Option<Sheet> {

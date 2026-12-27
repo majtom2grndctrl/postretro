@@ -203,6 +203,35 @@ fn video_sheet_has_2_to_256_tiles() {
 }
 
 #[test]
+fn video_sheet_that_no_memory_would_hold_is_refused() {
+    let sheet = |width: u32, tiles: u32| {
+        parse_video(&format!(
+            r#"{{ "sheet": "a.png", "sheet_tiles": {tiles}, "resolution": [{width}, 8192] }}"#
+        ))
+    };
+    // Each picture is 320 by 40960.
+    sheet(64, 12).expect("half the page");
+    for (width, tiles) in [(64, 24), (2, 2), (1, 256)] {
+        assert_refused(
+            sheet(width, tiles),
+            &[
+                "capture.video.sheet ",
+                "200 million",
+                "`sheet_tiles`",
+                "`resolution`",
+            ],
+        );
+    }
+    for resolution in ["[8192, 8192]", "[1080, 1920]", "[8192, 1]"] {
+        parse_video(&format!(
+            r#"{{ "sheet": "a.png", "sheet_tiles": 256, "resolution": {resolution} }}"#
+        ))
+        .expect("the most tiles of an everyday shape, and of the widest");
+    }
+    parse_video(r#"{ "output": "a.mp4", "resolution": [2, 8192] }"#).expect("no sheet to hold");
+}
+
+#[test]
 fn video_span_must_hold_a_tick_step_inside_the_run() {
     for keys in [
         r#", "to": 1"#,
@@ -306,6 +335,8 @@ fn video_names_a_key_of_the_wrong_type_and_one_it_does_not_have() {
         ("viewmodel", "1"),
         ("camera", "null"),
         ("camera", "3"),
+        ("slow", "null"),
+        ("slow", "4"),
     ] {
         assert_refused(
             parse(&format!(r#", "{key}": {value}"#)),
@@ -321,6 +352,24 @@ fn video_names_a_key_of_the_wrong_type_and_one_it_does_not_have() {
         );
     }
     assert_refused(parse(r#", "camra": 1"#), &["`camra`"]);
+    let pose = r#"{ "tick": 9, "position": [1.0, 2.0, 3.0], "yaw_deg": 0.0, "pitch_deg": 0.0, "fov_deg": 90.0 }"#;
+    for (field, value, wrong) in [
+        ("tick", "9", "-1"),
+        ("position", "[1.0, 2.0, 3.0]", "[1.0, 2.0]"),
+        ("yaw_deg", "0.0", "null"),
+        ("pitch_deg", "0.0", r#""down""#),
+        ("fov_deg", "90.0", "[]"),
+    ] {
+        let [right, wrong] = [value, wrong].map(|value| format!(r#""{field}": {value}"#));
+        let pose = pose.replace(&right, &wrong);
+        let named = format!("capture.video.camera[1]: {field}: ");
+        assert_refused(parse(&path(&[key(0, 0.0, ""), pose.clone()])), &[&named]);
+        if field != "tick" {
+            let named = format!("capture.video.camera: {field}: ");
+            let standing = pose.replace(r#""tick": 9, "#, "");
+            assert_refused(parse(&camera(&standing)), &[&named]);
+        }
+    }
     // One pose holds for the whole run, so it takes no tick; a path's needs one.
     let without_tick = key(0, 0.0, "").replace(r#""tick": 0, "#, "");
     for (value, field) in [
@@ -385,14 +434,16 @@ fn slow_span_that_breaks_a_rule_is_refused_by_name() {
         (r#"{ "from": 1, "to": 2 }"#, "`factor`"),
         (r#"{ "to": 2, "factor": 4 }"#, "`from`"),
         (r#"{ "from": 1, "factor": 4 }"#, "`to`"),
-        (r#"{ "from": 1, "to": 2, "factor": 2.5 }"#, "2.5"),
+        (r#"{ "from": -1, "to": 2, "factor": 4 }"#, ": from: "),
+        (r#"{ "from": 1, "to": null, "factor": 4 }"#, ": to: "),
+        (r#"{ "from": 1, "to": 2, "factor": 2.5 }"#, ": factor: "),
         (
             r#"{ "from": 1, "to": 2, "factor": 4, "ease": true }"#,
             "`ease`",
         ),
         ("4", "a slow span"),
     ] {
-        let keys = format!(r#", "slow": [{span}]"#);
-        refused(&keys, &["capture.video.slow", named]);
+        let keys = format!(r#", "slow": [{{ "from": 0, "to": 1, "factor": 2 }}, {span}]"#);
+        refused(&keys, &["capture.video.slow[1]: ", named]);
     }
 }

@@ -257,9 +257,12 @@ impl Recorded {
     }
 
     /// Every picture, in order. `tick` is its place in a video of a whole run.
+    /// Decoded as BT.709, limited range, so that the choice is no ffmpeg's own.
+    /// What the file is tagged, [`Self::streams`] says.
     pub(crate) fn shots(&self) -> Vec<Shot> {
         let mut decode = Command::new("ffmpeg");
         decode.args(["-v", "error", "-i"]).arg(&self.path);
+        decode.args(["-vf", "scale=in_color_matrix=bt709:in_range=limited"]);
         decode.args(["-f", "rawvideo", "-pix_fmt", "rgba"]);
         pictures(
             &output_of(decode, Path::new("pipe:1")),

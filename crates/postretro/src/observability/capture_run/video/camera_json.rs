@@ -3,13 +3,17 @@
 
 use std::fmt;
 
-use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
+use serde::de::value::MapAccessDeserializer;
 use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use thiserror::Error;
 
 use super::camera_path::{CameraKey, CameraPath};
-use crate::capture::{CameraPose, ViewError, default_fov_deg, validate_camera};
+use super::entries::entries;
+use crate::capture::{
+    CameraPose, ViewError, default_fov_deg, fov_deg, pitch_deg, position, validate_camera, yaw_deg,
+};
+use crate::observability::runspec::named;
 
 #[derive(Debug, Error)]
 pub(in crate::observability::capture_run) enum CameraError {
@@ -44,12 +48,20 @@ pub(super) enum CameraJson {
     expecting = "a camera pose with the `tick` it holds on"
 )]
 pub(super) struct KeyJson {
+    #[serde(deserialize_with = "tick")]
     tick: u32,
+    #[serde(deserialize_with = "position")]
     position: [f32; 3],
+    #[serde(deserialize_with = "yaw_deg")]
     yaw_deg: f32,
+    #[serde(deserialize_with = "pitch_deg")]
     pitch_deg: f32,
-    #[serde(default = "default_fov_deg")]
+    #[serde(default = "default_fov_deg", deserialize_with = "fov_deg")]
     fov_deg: f32,
+}
+
+fn tick<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    named("tick", deserializer)
 }
 
 // Not an untagged enum: that would answer any bad field with one message that
@@ -62,15 +74,18 @@ impl<'de> Deserialize<'de> for CameraJson {
             type Value = CameraJson;
 
             fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("a camera pose or a list of them, each with a `tick`")
+                formatter.write_str(
+                    "capture.video.camera to be a camera pose or a list of them, each with a `tick`",
+                )
             }
 
             fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<CameraJson, A::Error> {
-                CameraPose::deserialize(MapAccessDeserializer::new(map)).map(CameraJson::Standing)
+                named("capture.video.camera", MapAccessDeserializer::new(map))
+                    .map(CameraJson::Standing)
             }
 
             fn visit_seq<A: SeqAccess<'de>>(self, list: A) -> Result<CameraJson, A::Error> {
-                Vec::deserialize(SeqAccessDeserializer::new(list)).map(CameraJson::Path)
+                entries("capture.video.camera", list).map(CameraJson::Path)
             }
         }
 

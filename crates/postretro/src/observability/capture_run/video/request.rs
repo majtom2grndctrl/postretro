@@ -9,9 +9,10 @@ use thiserror::Error;
 
 use super::camera_json::{CameraError, CameraJson};
 use super::camera_path::CameraPath;
-use super::slow::{SlowError, SlowSpan, check_spans};
+use super::sheet::page_size;
+use super::slow::{SlowError, SlowSpan, check_spans, slow_spans};
 use crate::capture::{ViewError, validate_resolution};
-use crate::observability::runspec::named;
+use crate::observability::runspec::{named, present};
 
 /// A video of a span of the run. It writes `output`, `sheet` or both, each path
 /// resolved against the working directory, as the runspec's `map` is.
@@ -51,6 +52,9 @@ pub(crate) enum VideoView {
 /// How many tiles a sheet may be asked for. Two hold the video's ends.
 const SHEET_TILES: RangeInclusive<u32> = 2..=256;
 const DEFAULT_SHEET_TILES: u32 = 24;
+/// A sheet's whole page is held in memory, at four bytes a pixel. Only frames
+/// many times taller than wide come near this.
+const MOST_SHEET_PIXELS: u64 = 200_000_000;
 
 #[derive(Debug, Error)]
 pub(in crate::observability::capture_run) enum VideoError {
@@ -64,6 +68,11 @@ pub(in crate::observability::capture_run) enum VideoError {
     SheetTiles { tiles: u32 },
     #[error("capture.video.sheet_tiles needs a `sheet` to put them on")]
     TilesWithoutSheet,
+    #[error(
+        "capture.video.sheet would be {width}x{height} pixels, more than {} million; ask for fewer `sheet_tiles` or a `resolution` less tall for its width",
+        MOST_SHEET_PIXELS / 1_000_000
+    )]
+    SheetTooLarge { width: u32, height: u32 },
     // `refusal`, not `source`: the message already carries it.
     #[error("capture.video: {refusal}")]
     Resolution { refusal: ViewError },
@@ -166,11 +175,11 @@ pub(in crate::observability::capture_run) struct VideoJson {
     from: u32,
     #[serde(default, deserialize_with = "to")]
     to: Option<u32>,
-    #[serde(default, deserialize_with = "camera")]
+    #[serde(default, deserialize_with = "present")]
     camera: Option<CameraJson>,
     #[serde(default, deserialize_with = "viewmodel")]
     viewmodel: bool,
-    #[serde(default, deserialize_with = "slow")]
+    #[serde(default, deserialize_with = "slow_spans")]
     slow: Vec<SlowSpan>,
 }
 
@@ -198,14 +207,6 @@ fn to<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Erro
     named("capture.video.to", deserializer).map(Some)
 }
 
-fn slow<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<SlowSpan>, D::Error> {
-    named("capture.video.slow", deserializer)
-}
-
-fn camera<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<CameraJson>, D::Error> {
-    named("capture.video.camera", deserializer).map(Some)
-}
-
 fn viewmodel<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
     named("capture.video.viewmodel", deserializer)
 }
@@ -228,6 +229,9 @@ impl VideoJson {
         let [width, height] = self.resolution;
         if self.output.is_some() && (width % 2 != 0 || height % 2 != 0) {
             return Err(VideoError::OddResolution { width, height });
+        }
+        if let Some(sheet) = &sheet {
+            check_page(sheet.tiles, self.resolution)?;
         }
         check_spans(&self.slow)?;
         let view = match self.camera {
@@ -270,6 +274,14 @@ fn checked_sheet(
         output: sheet,
         tiles,
     }))
+}
+
+fn check_page(tiles: u32, resolution: [u32; 2]) -> Result<(), VideoError> {
+    let [width, height] = page_size(tiles, resolution);
+    if u64::from(width) * u64::from(height) > MOST_SHEET_PIXELS {
+        return Err(VideoError::SheetTooLarge { width, height });
+    }
+    Ok(())
 }
 
 fn has_extension(path: &Path, wanted: &str) -> bool {

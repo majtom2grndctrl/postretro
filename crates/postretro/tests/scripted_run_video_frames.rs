@@ -10,15 +10,19 @@ mod scripted_run;
 #[allow(dead_code)]
 mod support;
 
-use std::time::{Duration, Instant};
-
 use scripted_run::trigger::FUSE;
 use scripted_run::{
-    Aim, Camera, Eye, FixtureMod, Frame, Hue, Input, Mode, Run, STAND_IN_MODE, Shot, Variant,
+    Aim, Camera, Eye, FixtureMod, Frame, Hue, Input, Mode, Run, STAND_IN_MODE, Shot, Take, Variant,
     Video, View, component, first_hit, map_point, of_player, shown_weights,
 };
 
 const RANGE: &str = "scripted-run-range";
+const POOLS: &str = "scripted-run-pools";
+/// On this tick the player of [`turning`] turns to a room whose light then
+/// promotes.
+const TURN: u32 = 10;
+/// A promotion takes 0.3 s, and the light first shows on the tick after the turn.
+const FADE: u32 = 18;
 
 /// A run of the range in which the player looks up a little, walks from tick 4
 /// on and fires a rocket on tick 8.
@@ -44,6 +48,29 @@ fn acting(ticks: u32) -> Run {
             },
         )
         .input(9, walking)
+}
+
+/// A run of the pools in which the renderer's own clock fades a shadow in, from
+/// the tick after [`TURN`].
+fn turning(ticks: u32) -> Run {
+    let look = |yaw_deg| Input {
+        aim: Some(Aim::new(yaw_deg, 0.0)),
+        ..Input::default()
+    };
+    Run::new(ticks).input(0, look(0.0)).input(TURN, look(180.0))
+}
+
+/// How long the engine waited for its encoder to take each frame, in
+/// milliseconds. Needs `postretro_engine::observability` logged at trace.
+fn waits(take: &Take) -> Vec<f64> {
+    take.stderr
+        .lines()
+        .filter_map(|line| line.split_once("waited for the encoder for "))
+        .map(|(_, wait)| {
+            let wait = wait.strip_suffix(" ms").expect("a wait in milliseconds");
+            wait.parse().expect("a wait is a number")
+        })
+        .collect()
 }
 
 // `assert_eq` would print both pictures.
@@ -222,38 +249,53 @@ fn dump_ignores_video_and_factor() {
 #[test]
 #[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video_frames -- --ignored`"]
 fn slowed_drawing_sends_the_same_frames() {
-    const TICKS: u32 = 16;
-    let fixture = FixtureMod::bake(RANGE);
-    let run = acting(TICKS).video(Video::default());
+    /// On this tick the shadow is whole. The next frames repeat its picture.
+    const FULL: u32 = TURN + FADE;
+    /// In all, of milliseconds. Most frames wait for over 300 where drawing one
+    /// takes 20.
+    const MIN_WAIT: f64 = 1000.0;
+    let fixture = FixtureMod::bake(POOLS);
+    let run = turning(FULL + 2).video(Video::default().from(TURN));
     let Some(free) = fixture.take(&run) else {
         return;
     };
+    // The fade shows on each of its ticks, and nothing else moves.
+    for pair in free.shots.windows(2) {
+        let tick = pair[1].frame.tick;
+        assert_eq!(
+            pair[0].image != pair[1].image,
+            tick <= FULL,
+            "the fade at tick {tick}"
+        );
+    }
+
     // It takes 0.4 s over each frame, and the next does not fit the pipe before.
-    let begun = Instant::now();
-    let slowed = fixture
-        .take(&run.env(STAND_IN_MODE, "slow"))
-        .expect("the first run's adapter");
-    assert!(begun.elapsed() > Duration::from_millis(400) * TICKS);
+    // A fade that ran by the wall clock would be over within one of them.
+    let slowed = run
+        .env(STAND_IN_MODE, "slow")
+        .env("RUST_LOG", "postretro_engine::observability=trace");
+    let slowed = fixture.take(&slowed).expect("the first run's adapter");
+    let waits = waits(&slowed);
+    assert_eq!(waits.len(), slowed.shots.len(), "a wait for each frame");
+    assert!(
+        waits.iter().sum::<f64>() > MIN_WAIT,
+        "the slow encoder holds the engine back by {waits:?} ms"
+    );
     assert_same_frames(&free.shots, &slowed.shots, "a slow encoder shows");
 }
 
 #[test]
 #[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video_frames -- --ignored`"]
 fn ticks_before_the_span_are_drawn() {
-    /// On this tick the player turns to a room whose light then promotes.
-    const TURN: u32 = 10;
     const SIZE: [u32; 2] = [320, 240];
-    let look = |yaw_deg| Input {
-        aim: Some(Aim::new(yaw_deg, 0.0)),
-        ..Input::default()
-    };
-    let turning = |ticks| Run::new(ticks).input(0, look(0.0)).input(TURN, look(180.0));
-    let fixture = FixtureMod::bake("scripted-run-pools");
+    /// How far 8-bit colour puts a weight off, over a whole shadow. One tick more
+    /// or less is ten times as much.
+    const ROUNDING: f32 = 0.005;
+    let fixture = FixtureMod::bake(POOLS);
     let eye = Eye::near_player(&fixture.batch(&turning(TURN + 2)), 0.0);
-    // A promotion takes 0.3 s, 18 ticks, and the light first shows on the tick
-    // after the turn: these are its sixth frame, and one 0.3 s after its first.
+    // The light's sixth frame, and one 0.3 s after its first.
     let mut first_frames = Vec::new();
-    for from in [TURN + 6, TURN + 1 + 18] {
+    for from in [TURN + 6, TURN + 1 + FADE] {
         let video = Video::default().sized(SIZE).from(from);
         let Some(take) = fixture.take(&turning(from + 1).video(video)) else {
             return;
@@ -269,7 +311,7 @@ fn ticks_before_the_span_are_drawn() {
     let shown = shown_weights(&baked, &promoted, [&first_frames[0], &first_frames[1]]);
     for (weight, due) in shown.into_iter().zip([1.0 / 3.0, 1.0]) {
         assert!(
-            (weight - due).abs() < 0.1,
+            (weight - due).abs() < ROUNDING,
             "the first recorded frames show weights {shown:?}, one of them due at {due}"
         );
     }

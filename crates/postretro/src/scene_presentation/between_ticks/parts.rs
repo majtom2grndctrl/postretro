@@ -28,8 +28,16 @@ pub(super) fn ease(kept: &mut EntityRegistry, live: &EntityRegistry, id: EntityI
     }
     if let Some((ComponentValue::Mesh(shown), end)) = pair::<MeshComponent>(kept, live, id) {
         shown.origin_offset = shown.origin_offset.lerp(end.origin_offset, fraction);
+        let direction = |mesh: &MeshComponent| Some(mesh.animation.as_ref()?.locomotion_direction);
+        let legs_flip = direction(shown) != direction(end);
         if let (Some(from), Some(to)) = (&mut shown.pose_inputs, &end.pose_inputs) {
+            let heading_yaw = from.heading_yaw;
             ease_pose_inputs(from, to, fraction);
+            if legs_flip {
+                // A body that starts to back away turns half round, and changes
+                // clip, on the tick.
+                from.heading_yaw = heading_yaw;
+            }
         }
     }
     if let Some((ComponentValue::KinematicMover(shown), end)) =

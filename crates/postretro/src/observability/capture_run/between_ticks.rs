@@ -64,7 +64,7 @@ impl CaptureRun {
             contacts: simulated.projectile_contacts,
         };
         let completed_ticks = simulated.tick + 1;
-        for frame in video.frames_before(completed_ticks).collect::<Vec<_>>() {
+        for frame in video.frames_before(completed_ticks) {
             self.draw_moment(&slow, next, frame, &mut video, world)
                 .with_context(|| format!("capture.video failed at tick {}", frame.time()))?;
         }

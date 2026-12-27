@@ -290,6 +290,11 @@ path = "tests/scripted_run_video_camera.rs"
 required-features = ["capture", "observability"]
 
 [[test]]
+name = "scripted_run_video_cuts"
+path = "tests/scripted_run_video_cuts.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
 name = "scripted_run_video_docs"
 path = "tests/scripted_run_video_docs.rs"
 required-features = ["capture", "observability"]
@@ -300,8 +305,33 @@ path = "tests/scripted_run_video_frames.rs"
 required-features = ["capture", "observability"]
 
 [[test]]
+name = "scripted_run_video_history"
+path = "tests/scripted_run_video_history.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_video_light"
+path = "tests/scripted_run_video_light.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
 name = "scripted_run_video_outputs"
 path = "tests/scripted_run_video_outputs.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_video_poses"
+path = "tests/scripted_run_video_poses.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_video_rocket"
+path = "tests/scripted_run_video_rocket.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_video_slow"
+path = "tests/scripted_run_video_slow.rs"
 required-features = ["capture", "observability"]
 
 [[test]]

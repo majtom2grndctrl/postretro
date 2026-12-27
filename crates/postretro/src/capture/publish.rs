@@ -2,7 +2,6 @@
 // sibling temporary files, the PNG write and the staged measurement report.
 // See: context/lib/rendering_pipeline.md §7.8
 
-use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -407,13 +406,9 @@ fn create_capture_temp_file(output: &Path) -> Result<CaptureTempFile> {
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let mut label = OsString::from("capture-");
-    label.push(
-        output
-            .file_name()
-            .unwrap_or_else(|| std::ffi::OsStr::new("capture")),
-    );
-    create_unique_sibling_file(parent, &label).with_context(|| {
+    // Not the output's name: with one near the longest a file may have, this one
+    // would be too long. The preflight makes files with longer labels.
+    create_unique_sibling_file(parent, "output").with_context(|| {
         format!(
             "failed to create a temporary capture file beside `{}`",
             output.display()
@@ -421,12 +416,9 @@ fn create_capture_temp_file(output: &Path) -> Result<CaptureTempFile> {
     })
 }
 
-fn create_unique_sibling_file(
-    parent: &Path,
-    label: impl AsRef<std::ffi::OsStr>,
-) -> Result<CaptureTempFile> {
+fn create_unique_sibling_file(parent: &Path, label: &str) -> Result<CaptureTempFile> {
     for _ in 0..MAX_UNIQUE_FILE_ATTEMPTS {
-        let path = unique_sibling_path(parent, label.as_ref());
+        let path = unique_sibling_path(parent, label);
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => {
                 return Ok(CaptureTempFile {
@@ -443,19 +435,16 @@ fn create_unique_sibling_file(
     bail!("could not create a unique file in `{}`", parent.display())
 }
 
-fn unique_sibling_path(parent: &Path, label: &std::ffi::OsStr) -> PathBuf {
+fn unique_sibling_path(parent: &Path, label: &str) -> PathBuf {
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
     let sequence = NEXT_UNIQUE_FILE_ID.fetch_add(1, Ordering::Relaxed);
-    let mut name = OsString::from(".postretro-capture-");
-    name.push(label);
-    name.push(format!(
-        "-{}-{timestamp:032x}-{sequence:016x}.tmp",
+    parent.join(format!(
+        ".postretro-capture-{label}-{}-{timestamp:032x}-{sequence:016x}.tmp",
         std::process::id()
-    ));
-    parent.join(name)
+    ))
 }
 
 #[cfg(test)]
@@ -628,6 +617,16 @@ mod tests {
             1,
             "successful capture removes its temporary sibling"
         );
+    }
+
+    // Regression: the temporary name held the output's own and grew too long.
+    #[test]
+    fn an_output_with_the_longest_name_a_file_may_have_is_written() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let output = directory.path().join("a".repeat(251) + ".png");
+        preflight_output_path(&output).expect("the name is legal");
+        write_capture_png(&output, &[1, 2, 3, 4], 1, 1, &adapter()).expect("write capture");
+        assert!(output.is_file());
     }
 
     // An adapter name is the driver's own text, so it need not be Latin-1.

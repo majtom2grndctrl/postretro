@@ -66,6 +66,13 @@ fn paddle(part: &Part, shot: &Shot) -> Vec<[u32; 2]> {
     paddle
 }
 
+/// The light that `shot` shows in `part`, summed over its pixels and channels.
+fn light(part: &Part, shot: &Shot) -> i64 {
+    let picture = part.of(shot);
+    let channels = picture.pixels().flat_map(|pixel| &pixel.0[..3]);
+    channels.map(|channel| i64::from(*channel)).sum()
+}
+
 fn recorded(from: u32, to: u32) -> Video {
     Video::default().sized(SIZE).camera(EYE).from(from).to(to)
 }
@@ -189,5 +196,18 @@ fn clocked_flash_fog_and_glow_show_on_every_frame() {
     assert_eq!(take.shots.len(), 13);
     for part in [FLASH, FOG, GLOW] {
         part.assert_moves(&take.shots);
+    }
+    // The flash fades as it widens. These two only climb, and evenly, give or
+    // take the steps of an 8-bit channel.
+    for part in [FOG, GLOW] {
+        let light: Vec<i64> = take.shots.iter().map(|shot| light(&part, shot)).collect();
+        let mean = (light[light.len() - 1] - light[0]) / (light.len() as i64 - 1);
+        assert!(
+            light
+                .windows(2)
+                .all(|pair| (1..2 * mean).contains(&(pair[1] - pair[0]))),
+            "{} does not climb evenly: {light:?}",
+            part.what
+        );
     }
 }

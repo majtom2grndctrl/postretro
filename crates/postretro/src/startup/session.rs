@@ -246,7 +246,7 @@ pub(crate) fn build_session() -> Result<BootSession> {
             runspec_arg,
             session_boot_config.headless_trigger_pool_policy(),
             baked_root.as_deref(),
-            ffmpeg_arg(&args).as_deref(),
+            ffmpeg_arg(&args),
         );
         #[cfg(not(feature = "observability"))]
         {
@@ -674,9 +674,19 @@ fn baked_root_arg(args: &[String]) -> Option<PathBuf> {
 /// Detect `--ffmpeg <path>` / `--ffmpeg=<path>`: the program a headless run
 /// encodes its video with. A flag and not a runspec key, so a shared runspec
 /// never chooses a program to run.
+///
+/// Refused with no value, as `--mod` is: a caller such as
+/// `postretro run --ffmpeg "$FFMPEG"` with `FFMPEG` unset would otherwise get
+/// the one on `PATH`.
 #[cfg(feature = "observability")]
-fn ffmpeg_arg(args: &[String]) -> Option<PathBuf> {
-    path_flag_value(args, FFMPEG_FLAG)
+fn ffmpeg_arg(args: &[String]) -> Result<Option<PathBuf>> {
+    match path_flag_value(args, FFMPEG_FLAG) {
+        None if names_flag(args, FFMPEG_FLAG) => anyhow::bail!(
+            "`{FFMPEG_FLAG}` needs a path — the ffmpeg program that encodes the video; \
+             leave the flag out to use the `ffmpeg` on PATH"
+        ),
+        program => Ok(program),
+    }
 }
 
 /// Detect `--core-root <dir>` / `--core-root=<dir>`: the directory that *holds*
@@ -1455,6 +1465,39 @@ mod tests {
             assert!(
                 error.contains("--mod needs a mod name"),
                 "{args:?}: {error}"
+            );
+        }
+    }
+
+    #[cfg(feature = "observability")]
+    #[test]
+    fn an_ffmpeg_flag_without_a_path_is_refused() {
+        for args in [
+            &["--headless", "run.json", "--ffmpeg"][..],
+            &["--ffmpeg=", "--headless", "run.json"][..],
+            &["--ffmpeg", "--headless", "run.json"][..],
+            &["--ffmpeg", "", "--headless", "run.json"][..],
+            &["--ffmpeg=", "--ffmpeg", "ffmpeg"][..],
+        ] {
+            let error = ffmpeg_arg(&argv(args))
+                .expect_err("an --ffmpeg that names nothing is refused")
+                .to_string();
+            assert!(
+                error.contains("`--ffmpeg` needs a path"),
+                "{args:?}: {error}"
+            );
+        }
+        assert_eq!(
+            ffmpeg_arg(&argv(&["--headless", "run.json"])).unwrap(),
+            None
+        );
+        for args in [
+            &["--ffmpeg", "bin/ffmpeg"][..],
+            &["--ffmpeg=bin/ffmpeg"][..],
+        ] {
+            assert_eq!(
+                ffmpeg_arg(&argv(args)).unwrap(),
+                Some(PathBuf::from("bin/ffmpeg"))
             );
         }
     }

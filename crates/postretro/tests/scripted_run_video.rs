@@ -155,6 +155,25 @@ fn command_shows_on_the_next_frame() {
     }
 }
 
+// Regression: ffmpeg read the first as an option and the second as a protocol.
+#[test]
+#[ignore = "requires a GPU adapter, ffmpeg and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video -- --ignored`"]
+fn relative_output_folder_may_have_any_name() {
+    const TICKS: u32 = 4;
+    let fixture = FixtureMod::bake(RANGE);
+    let run = Run::new(TICKS).video(Video::default().with_sheet());
+    for folder in ["-takes", "takes:9", "-takes:9"] {
+        // Windows allows no `:` in a name.
+        if cfg!(windows) && folder.contains(':') {
+            continue;
+        }
+        let Some(take) = fixture.record_in(folder, &run) else {
+            return;
+        };
+        assert_eq!(take.shots().len() as u32, TICKS + 1, "{folder}");
+    }
+}
+
 #[test]
 #[ignore = "requires a GPU adapter, ffmpeg and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video -- --ignored`"]
 fn encoded_file_holds_the_take() {

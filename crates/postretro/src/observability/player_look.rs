@@ -7,6 +7,7 @@ use postretro_entities::{EntityRegistry, Transform};
 
 use super::AimCommand;
 use crate::camera::Camera;
+use crate::life_state_eye::look_allowed;
 use crate::runtime_teleporters::{
     TeleportIdentity, apply_local_camera_turn, local_teleport_identity,
 };
@@ -41,9 +42,10 @@ impl PlayerLook {
 
     /// Starts a tick with the aim the runspec sets on it, if any. An aim is
     /// absolute, and later ticks do not apply it again: a teleporter's turn
-    /// since then stands.
+    /// since then stands. As in play, a player whose life state forbids looking
+    /// does not turn, and the aim is lost.
     pub(super) fn begin_tick(&mut self, aim: Option<&AimCommand>, registry: &EntityRegistry) {
-        if let Some(aim) = aim {
+        if let Some(aim) = aim.filter(|_| look_allowed(registry)) {
             self.camera = Camera::new(
                 self.camera.position,
                 aim.yaw_deg.to_radians(),

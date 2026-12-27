@@ -399,7 +399,7 @@ The room behind, x -294 to -16, which the player sees into once it turns: a bake
 The corridor leads from the deep room to the far room, x 2016 to 2296, with a
   mirror pool of its own. The twin room has a red panel and the far room a blue one.
 """,
-        "Tests: scripted_run_isolated.rs,\nscripted_run_continuous.rs, scripted_run_video.rs, scripted_run_video_frames.rs.",
+        "Tests: scripted_run_isolated.rs,\nscripted_run_continuous.rs, scripted_run_video.rs,\nscripted_run_video_frames.rs, scripted_run_video_light.rs.",
         **DARK,
     )
     m.shell(

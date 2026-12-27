@@ -104,6 +104,8 @@ mod observability;
 // before boot constructs winit state, so this remains independent of UI.
 #[cfg(feature = "capture")]
 mod capture;
+#[cfg(any(feature = "observability", feature = "capture"))]
+mod json_key;
 mod options;
 mod os_preferences;
 // Camera-route playback: flies the windowed camera along a pose file and

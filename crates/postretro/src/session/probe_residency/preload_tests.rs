@@ -195,7 +195,15 @@ fn a_view_from_a_solid_cell_keeps_the_probes_of_the_last_cell_a_view_stood_in() 
     assert!(!of_the_room.is_empty());
     assert_eq!(from_the_wall(&mut run), of_the_room);
     assert_eq!(from_the_wall(&mut run), of_the_room);
-    run.preloaded.forget_cell();
+
+    // A frame between two ticks looks in from a second room.
+    let held_cell = run.preloaded.held_cell();
+    run.view(1, PORTAL, &nothing);
+    assert_ne!(run.resident(), of_the_room);
+    run.preloaded.hold_cell(held_cell);
+    assert_eq!(from_the_wall(&mut run), of_the_room);
+
+    run.preloaded.hold_cell(None);
     assert!(from_the_wall(&mut run).is_empty(), "the view stands alone");
 }
 

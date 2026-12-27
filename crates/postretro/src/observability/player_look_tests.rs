@@ -4,7 +4,9 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_3};
 
-use postretro_entities::EntityId;
+use postretro_entities::components::player_movement::PlayerMovementComponent;
+use postretro_entities::{Component, ComponentValue, EntityId};
+use postretro_foundation::{LifeStateProfile, enter_life_state};
 use postretro_level_format::environment_volumes::{EnvironmentBrush, EnvironmentPlane};
 use postretro_level_format::teleporters::{TeleportMode, TeleporterRecord, TeleportersSection};
 use postretro_physics::teleporters::Teleporters;
@@ -166,4 +168,32 @@ fn facing_keeps_a_teleporters_turn_until_the_next_aim() {
         -turned.cos() * pitch.cos(),
     );
     assert!((shot - along).length() < 1.0e-5, "{shot} along {along}");
+}
+
+// As play's own look does, and not made up for once they may look again.
+#[test]
+fn facing_ignores_an_aim_while_the_life_state_forbids_looking() {
+    let (mut app, pawn) = player_facing(FRAC_PI_3);
+    let ctx = script_ctx(&app);
+    let look = |look| LifeStateProfile {
+        look,
+        ..Default::default()
+    };
+    let enter = |state, profile: LifeStateProfile| {
+        let mut registry = ctx.registry.borrow_mut();
+        let Ok(ComponentValue::PlayerMovement(movement)) =
+            registry.get_component_value_mut(pawn, PlayerMovementComponent::KIND)
+        else {
+            panic!("the pawn moves");
+        };
+        enter_life_state(movement, state, &profile, 1);
+    };
+    let aim = json!([{ "tick": 0, "aim": { "yaw_deg": -90, "pitch_deg": 20 } }]);
+    enter(1, look(false));
+    for (tick, faced) in faced(&mut app, pawn, aim.clone(), 5).iter().enumerate() {
+        assert_faces(faced, 0.0, FRAC_PI_3, &format!("tick {tick}"));
+    }
+    enter(2, look(true));
+    let turned = faced(&mut app, pawn, aim, 1);
+    assert_faces(&turned[0], 20.0_f32.to_radians(), -FRAC_PI_2, "may look");
 }

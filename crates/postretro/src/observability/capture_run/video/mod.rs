@@ -4,6 +4,7 @@
 mod camera_json;
 mod camera_path;
 mod encoder;
+mod entries;
 mod probe;
 mod process;
 mod publish;

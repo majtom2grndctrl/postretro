@@ -3,14 +3,14 @@
 // See: context/lib/rendering_pipeline.md §7.8
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
 use thiserror::Error;
 
 use super::encoder::{H264_ENCODER, encoder_program};
-use super::process::{Process, Said};
+use super::process::{LONGEST_REASON, Process, Said};
 use crate::startup::cli_flags::FFMPEG_FLAG;
 
 /// A first launch may wait for a virus scan or a cold disk.
@@ -24,6 +24,8 @@ enum Unusable {
     NotStarted(std::io::Error),
     #[error("gave no list of its encoders within {} s", .0.as_secs())]
     NoAnswer(Duration),
+    #[error("failed before it listed its encoders ({status}): {reason}")]
+    Failed { status: ExitStatus, reason: String },
     #[error("has no H.264 encoder: it does not list `{H264_ENCODER}`")]
     NoH264,
 }
@@ -46,22 +48,24 @@ pub(in crate::observability::capture_run) fn check_encoder(ffmpeg: Option<&Path>
 
 /// Runs `question`, which lists a program's encoders, for no longer than `limit`.
 fn ask(mut question: Command, limit: Duration) -> Result<(), Unusable> {
-    let child = question
+    let mut child = question
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(Unusable::NotStarted)?;
+    let mut answer = Said::through(child.stdout.take().expect("it is piped"), LONGEST_ANSWER);
+    let mut errors = Said::through(child.stderr.take().expect("it is piped"), LONGEST_REASON);
+    // After both, so that it is stopped before they wait for it.
     let mut process = Process(child);
-    let answer = process
-        .0
-        .stdout
-        .take()
-        .map(|stdout| Said::through(stdout, LONGEST_ANSWER));
-    if !matches!(process.exit_within(limit), Ok(Some(_))) {
+    let Ok(Some(status)) = process.exit_within(limit) else {
         return Err(Unusable::NoAnswer(limit));
+    };
+    if !status.success() {
+        let reason = errors.reason();
+        return Err(Unusable::Failed { status, reason });
     }
-    if answer.is_some_and(|answer| lists_h264(&answer.text())) {
+    if lists_h264(&answer.text()) {
         Ok(())
     } else {
         Err(Unusable::NoH264)
@@ -96,12 +100,30 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_program_that_never_answers_is_given_up() {
+    /// What the stand-in, misbehaving by `mode`, is found to be.
+    fn answer_of(mode: &str, limit: Duration) -> Result<(), Unusable> {
         let mut question = Command::new(built_binary("stand-in-encoder"));
         question.args(["-hide_banner", "-encoders"]);
-        question.env("STAND_IN_ENCODER", "hangs");
-        let limit = Duration::from_millis(50);
-        assert!(matches!(ask(question, limit), Err(Unusable::NoAnswer(_))));
+        question.env("STAND_IN_ENCODER", mode);
+        ask(question, limit)
+    }
+
+    #[test]
+    fn a_program_that_never_answers_is_given_up() {
+        let answer = answer_of("hangs", Duration::from_millis(50));
+        assert!(matches!(answer, Err(Unusable::NoAnswer(_))));
+    }
+
+    // Regression: it was reported as an ffmpeg with no H.264 encoder.
+    #[test]
+    fn a_program_that_fails_as_it_starts_is_refused_with_its_status_and_its_words() {
+        let unusable = answer_of("broken", ANSWER_TIME).expect_err("it lists nothing");
+        let Unusable::Failed { status, .. } = &unusable else {
+            panic!("{unusable}");
+        };
+        let said = unusable.to_string();
+        for part in [&status.to_string(), "the stand-in lacks a library"] {
+            assert!(said.contains(part), "no `{part}` in: {said}");
+        }
     }
 }

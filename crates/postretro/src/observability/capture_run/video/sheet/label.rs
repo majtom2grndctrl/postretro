@@ -1,4 +1,5 @@
 // What a tile says of its frame, and how it is written.
+// See: context/lib/rendering_pipeline.md §7.8
 
 use std::fmt;
 

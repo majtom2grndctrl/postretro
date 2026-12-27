@@ -3,10 +3,11 @@
 // See: context/lib/rendering_pipeline.md §7.8
 
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use thiserror::Error;
 
 use crate::camera::{LookError, MAX_FOV_DEG, MIN_FOV_DEG, validate_look};
+use crate::json_key::named;
 
 /// Default horizontal field of view in degrees, matching `camera::HFOV`.
 pub(crate) const DEFAULT_FOV_DEG: f32 = 100.0;
@@ -16,15 +17,34 @@ const MAX_CAPTURE_DIMENSION: u32 = 8192;
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) struct CameraPose {
+    #[serde(deserialize_with = "position")]
     pub(crate) position: [f32; 3],
+    #[serde(deserialize_with = "yaw_deg")]
     pub(crate) yaw_deg: f32,
+    #[serde(deserialize_with = "pitch_deg")]
     pub(crate) pitch_deg: f32,
-    #[serde(default = "default_fov_deg")]
+    #[serde(default = "default_fov_deg", deserialize_with = "fov_deg")]
     pub(crate) fov_deg: f32,
 }
 
 pub(crate) const fn default_fov_deg() -> f32 {
     DEFAULT_FOV_DEG
+}
+
+pub(crate) fn position<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[f32; 3], D::Error> {
+    named("position", deserializer)
+}
+
+pub(crate) fn yaw_deg<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+    named("yaw_deg", deserializer)
+}
+
+pub(crate) fn pitch_deg<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+    named("pitch_deg", deserializer)
+}
+
+pub(crate) fn fov_deg<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+    named("fov_deg", deserializer)
 }
 
 /// A capture's reflection tier: the player option's vocabulary, mapped here to

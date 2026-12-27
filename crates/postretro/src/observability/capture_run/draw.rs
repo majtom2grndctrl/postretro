@@ -155,6 +155,7 @@ impl CaptureRun {
             &mut self.renderer,
             capture_view(camera, &visible, presentation),
             presentation.script_time,
+            drawn.between_ticks,
         )?;
         self.renderer.hold_pose_history(drawn.between_ticks);
         if drawn.fresh {

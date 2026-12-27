@@ -136,8 +136,8 @@ The stage, y 400 to 656, seen from x 8, y 528, z 64, facing +x, starts and ends 
   good, a green fog volume with no density until then, and a white light that plays
   one animation, which ends between two ticks, and is blue from then on.
 The closet between them holds the level's one baked light, and keeps the flash of the
-rocket, 8 m wide, off the stage. Crawl holes join the three, so the level has portals
-and streams.
+rocket, which reaches 8 m, off the stage. Crawl holes join the three, so the level
+has portals and streams.
 """,
         "Tests: scripted_run_video_light.rs,\nscripted_run_video_frames.rs.",
         data_script="../scripts/scripted-run/trigger.luau",

@@ -1,4 +1,7 @@
+use std::collections::HashMap;
+
 use glam::Vec3;
+use postretro_entities::components::mesh::{LocomotionDirection, MeshAnimation};
 use postretro_entities::{KinematicMoverConfig, KinematicMoverMode};
 
 use super::super::two_ticks_test_fixtures::{at, two_ticks};
@@ -65,6 +68,37 @@ fn body_turns_the_short_way_and_a_foot_gains_ground_only_on_its_tick() {
     }
     assert!((inputs.feet[0].contact_height - 0.1).abs() < 1e-6);
     assert!(!inputs.feet[1].hit);
+}
+
+// The legs turn half round in one tick when a strafing body starts to back away.
+#[test]
+fn body_that_starts_to_back_away_flips_its_legs_on_the_tick() {
+    let mut before = EntityRegistry::new();
+    let strafer = before.spawn(at(0.0));
+    let body = |direction, heading_deg: f32| {
+        let mut animation = MeshAnimation::new(HashMap::new(), "strafe".into());
+        animation.locomotion_direction = direction;
+        let mut mesh = MeshComponent::animated("strafer".into(), animation);
+        mesh.pose_inputs = Some(PoseInputs {
+            heading_yaw: heading_deg.to_radians(),
+            ..PoseInputs::default()
+        });
+        mesh
+    };
+    before
+        .set_component(strafer, body(LocomotionDirection::Forward, 100.0))
+        .unwrap();
+    let (kept, mut live) = two_ticks(&before);
+    for (direction, heading_deg, shown_deg) in [
+        (LocomotionDirection::Forward, 104.0, 102.0),
+        (LocomotionDirection::Backward, -74.0, 100.0),
+    ] {
+        live.set_component(strafer, body(direction, heading_deg))
+            .unwrap();
+        let shown: MeshComponent = eased(&kept, &live, strafer);
+        let heading = shown.pose_inputs.unwrap().heading_yaw.to_degrees();
+        assert!((heading - shown_deg).abs() < 1e-3, "{heading}");
+    }
 }
 
 /// A door that slides 2 m, resting at `t` of the way or moving through it.

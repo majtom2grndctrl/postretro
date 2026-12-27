@@ -5,8 +5,6 @@
 use glam::Vec2;
 #[cfg(feature = "observability")]
 use serde::Deserializer;
-#[cfg(feature = "observability")]
-use serde::de::Error as _;
 // Without the feature the section is only ever refused, whatever it holds.
 #[cfg(all(feature = "observability", not(feature = "capture")))]
 use serde::de::IgnoredAny as CaptureSection;
@@ -23,6 +21,8 @@ use super::capture_run::{CaptureRequest, CaptureSection, VideoTickError};
 use super::{DumpError, parse_component_kind};
 #[cfg(feature = "observability")]
 use crate::camera::{LookError, validate_look};
+#[cfg(feature = "observability")]
+pub(super) use crate::json_key::named;
 #[cfg(feature = "observability")]
 use crate::movement::MovementInput;
 
@@ -74,20 +74,10 @@ pub(crate) struct RunSpec {
 /// Reads a key that is there, `null` included, as given: only a runspec without
 /// the key is a batch run.
 #[cfg(feature = "observability")]
-fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+pub(super) fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(deserializer).map(Some)
-}
-
-/// serde names the bad value but not the key it sits under, so put the key in
-/// front.
-#[cfg(feature = "observability")]
-pub(super) fn named<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    key: &str,
-    deserializer: D,
-) -> Result<T, D::Error> {
-    T::deserialize(deserializer).map_err(|error| D::Error::custom(format_args!("{key}: {error}")))
 }
 
 #[cfg(feature = "observability")]
@@ -271,7 +261,8 @@ impl DumpSpec {
 #[derive(Debug, Error)]
 pub(crate) enum RunSpecError {
     #[error("invalid runspec: {0}")]
-    Parse(#[from] serde_json::Error),
+    // Not a source: a report prints the chain, and this message holds it whole.
+    Parse(serde_json::Error),
     /// `active_command_at` (`commands.rs`) selects the active entry with a
     /// reverse scan that is only correct if `commands` is sorted strictly
     /// ascending by tick. An out-of-order or duplicate tick silently
@@ -354,7 +345,7 @@ pub(crate) enum RunSpecError {
 /// message.
 #[cfg(feature = "observability")]
 pub(crate) fn parse_runspec(json: &str) -> Result<RunSpec, RunSpecError> {
-    let spec: RunSpec = serde_json::from_str(json)?;
+    let spec: RunSpec = serde_json::from_str(json).map_err(RunSpecError::Parse)?;
     #[cfg(not(feature = "capture"))]
     if spec.capture.is_some() {
         return Err(RunSpecError::CaptureWithoutFeature);

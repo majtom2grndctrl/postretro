@@ -1,7 +1,7 @@
 --!strict
--- A fuse is a one-hit NPC only the player sees. The shot that kills it on tick k
--- puts it in the `dead` state, and the level's `npcEvents` entry for its tag
--- runs a reaction on that same tick.
+-- A fuse is a one-hit NPC only the player sees. On the tick a shot lands and
+-- kills it, it enters the `dead` state, and the level's `npcEvents` entry for
+-- its tag runs a reaction.
 
 local Postretro = require("postretro")
 

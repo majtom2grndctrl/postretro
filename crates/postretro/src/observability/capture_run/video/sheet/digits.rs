@@ -1,4 +1,5 @@
 // The characters a tile's label is written in, as bitmaps.
+// See: context/lib/rendering_pipeline.md §7.8
 
 /// Pixels of a glyph, across and down.
 pub(super) const GLYPH: [u32; 2] = [5, 7];

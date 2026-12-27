@@ -776,11 +776,7 @@ fn release(
         let mut direct_push = impact.clone();
         direct_push.outcome = ActivationOutcome::Hit(DamagePayload {
             amount: 0.0,
-            impulse: postretro_foundation::knockback_impulse(
-                knockback.speed,
-                knockback.upward_bias,
-                direction,
-            ),
+            impulse: knockback.impulse(shot.facing_yaw, direction),
             damage_type: shot.damage_type,
         });
         crate::sim::apply_authorized_shot_impact_damage(

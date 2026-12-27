@@ -1,7 +1,11 @@
 // Weapon activation consumer and resolution seam.
 // See: context/lib/entity_model.md §4, §5 · context/lib/networking.md
 use super::*;
+use crate::body_line::BodyLine;
 use crate::collision::MovingBody;
+use crate::sim::strike_stage::{self, StrikeWielder, StrikeWorld};
+use crate::sim::weapon_stage::impact::land_weapon_impacts;
+use crate::weapon::melee::sweep::AimRay;
 use postretro_entities::components::weapon_speed::{NEUTRAL_WEAPON_SPEED, switch_speed};
 
 #[cfg(any(test, feature = "test-support"))]
@@ -361,7 +365,7 @@ fn run_local_weapon_command_inner(
     // Credit belongs to the weapon that passed the firing state machine, even
     // when this same tick completes a lower or an impact policy repoints the
     // inventory before later pellets land.
-    let fire_snapshot = (
+    let mut fire_snapshot = (
         weapon_id,
         weapon_component.effective().credit_source.to_string(),
     );
@@ -410,6 +414,35 @@ fn run_local_weapon_command_inner(
         )
     };
     events.overheat = machine.overheat;
+    if let Some(open) = machine.activation.open_strike.take()
+        && let Some(pawn) = pawn
+        && let Some(body) = BodyLine::of(&registry, pawn, 0.0)
+        && let Some(swept) = strike_stage::sweep_strike(
+            &registry,
+            StrikeWorld {
+                collision: collision_world,
+                hit_zones: hit_zone_store,
+                friendly_fire,
+                anim_time,
+            },
+            &StrikeWielder {
+                entity: pawn,
+                body,
+                yaw: postretro_foundation::yaw_facing(command.aim_direction),
+                aim: AimRay {
+                    origin: command.aim_origin,
+                    direction: command.aim_direction,
+                },
+            },
+            &mut weapon_component,
+            open,
+        )
+    {
+        // The strike began in its own mode, which a selection may have left.
+        fire_snapshot.1.clone_from(&swept.shot.credit_source);
+        events.impacts = swept.impacts;
+        events.resolved_shot = Some(swept.shot);
+    }
     #[cfg(test)]
     // Determinism tests compare the cast set, including pellets a policy makes
     // inapplicable. Capture it before the first policy runs.
@@ -481,38 +514,22 @@ fn run_local_weapon_command_inner(
         .as_ref()
         .map(|shot| shot.activation.shot_id);
     let mut shot_damaged_pawns = Vec::new();
-    for impact in &events.impacts {
-        weapon::spawn_impact_effect_at(&mut registry, impact.point, impact.normal);
-
-        if let Some(target) = impact.target {
-            // Match the host's per-record target check. A policy run for an
-            // earlier pellet may have removed the shooter or committed the
-            // target to removal; the cast keeps its FX but does no later damage
-            // or policy work.
-            if !pawn.is_some_and(|pawn| registry.exists(pawn)) {
-                continue;
+    land_weapon_impacts(
+        &mut registry,
+        friendly_fire,
+        fire_snapshot.0,
+        pawn,
+        &fire_snapshot.1,
+        &events.impacts,
+        on_impact,
+        |registry, target| {
+            if let Some(shot) = shot_id
+                && crate::sim::player_life::is_player_pawn(registry, target)
+            {
+                shot_damaged_pawns.push(crate::sim::ShotDamagedPawn { shot, pawn: target });
             }
-            if !crate::scripting_systems::health::shot_damage_eligible(&registry, target, false) {
-                continue;
-            }
-        }
-        if let weapon::ActivationOutcome::Hit(payload) = impact.outcome
-            && apply_authorized_weapon_impact_damage(
-                &mut registry,
-                friendly_fire,
-                fire_snapshot.0,
-                pawn,
-                impact,
-                fire_snapshot.1.clone(),
-                payload.amount,
-            )
-            && let (Some(shot), Some(target)) = (shot_id, impact.target)
-            && crate::sim::player_life::is_player_pawn(&registry, target)
-        {
-            shot_damaged_pawns.push(crate::sim::ShotDamagedPawn { shot, pawn: target });
-        }
-        on_impact(&mut registry);
-    }
+        },
+    );
     LocalWeaponCommandResult {
         shot_weapon: events.activate.as_ref().map(|_| weapon_id),
         reload_deliveries: machine.deliveries,

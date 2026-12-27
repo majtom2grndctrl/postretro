@@ -399,9 +399,8 @@ impl AiWeaponControllers {
                     lifetime: projectile.lifetime_ms / 1000.0,
                     damage: shot.activation.values.damage,
                     knockback_impulse: shot.knockback.map_or(Vec3::ZERO, |push| {
-                        postretro_foundation::knockback_impulse(
-                            push.speed,
-                            push.upward_bias,
+                        push.impulse(
+                            postretro_foundation::yaw_facing(shot_aim.direction),
                             shot_aim.direction,
                         )
                     }),

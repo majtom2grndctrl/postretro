@@ -92,6 +92,9 @@ mod scheduled_tick_tests;
 #[cfg(test)]
 mod see_through_shot_tick_tests;
 pub mod splash;
+pub mod strike_stage;
+#[cfg(test)]
+mod strike_stage_tests;
 pub mod touch;
 #[cfg(test)]
 mod weapon_speed_tests;
@@ -783,7 +786,7 @@ pub fn run_death_sweep_with_progress(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::collision::CollisionWorld;
     use crate::kinematic_mover::MoverTickStateTable;
@@ -1207,7 +1210,7 @@ mod tests {
         (pawn, weapon)
     }
 
-    pub(super) fn trigger_movement() -> PlayerMovementComponent {
+    pub(crate) fn trigger_movement() -> PlayerMovementComponent {
         PlayerMovementComponent::from_descriptor(&PlayerMovementDescriptor {
             sounds: None,
             shared: SlopeParams::footing_only(45.0).into(),

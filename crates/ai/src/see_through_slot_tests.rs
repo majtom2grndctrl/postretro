@@ -220,7 +220,7 @@ impl Stalk {
 
     /// Whether shots pass from an eye standing at `spot` to the target's aim.
     fn shot_line_clear(&self, world: &CollisionWorld, spot: Vec3) -> bool {
-        let eye_height = perception::EYE_FACTOR * self.nav.agent_params().height;
+        let eye_height = postretro_sim::body_line::EYE_FACTOR * self.nav.agent_params().height;
         let aim = self.position(self.pawn) + Vec3::Y * player_eye_height(&self.reg, self.pawn);
         line_of_sight_combined(
             spot + Vec3::Y * eye_height,

@@ -22,6 +22,7 @@ pub(super) use commands::{
 };
 pub use commands::{ProjectileSource, projectile_model_body_rotation, spawn_projectile};
 pub(crate) use impact::apply_authorized_splash_impact_damage;
+pub(super) use impact::land_weapon_impacts;
 pub use impact::{
     apply_authorized_shot_impact_damage, apply_authorized_weapon_impact_damage,
     apply_gated_weapon_impact,

@@ -63,6 +63,9 @@ pub struct AuthorizedShot {
     /// the wire.
     pub is_projectile: bool,
     pub fire_origin: Vec3,
+    /// The yaw the pawn fired along: the frame of an authored push direction.
+    /// A strike's is its own tick's instead.
+    pub facing_yaw: f32,
     pub timeout_budget_ticks: u32,
     /// The swing this shot is, for a strike; `range` is then its reach.
     pub melee: Option<MeleeShot>,

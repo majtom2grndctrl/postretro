@@ -24,6 +24,7 @@ const SHOT_AND_SIGHT_SOURCES: &[&str] = &[
     "crates/sim/src/weapon",
     "crates/sim/src/sim/projectile_stage.rs",
     "crates/sim/src/sim/splash.rs",
+    "crates/sim/src/sim/strike_stage.rs",
     "crates/sim/src/sim/mover_blast.rs",
     "crates/sim/src/sim/weapon_stage",
     "crates/sim/src/combat_positioning.rs",
@@ -45,6 +46,10 @@ const COMBINED_CALLS: &[(&str, &str)] = &[
     ),
     ("crates/sim/src/sim/splash.rs", "line_of_sight_combined("),
     (
+        "crates/sim/src/weapon/melee/sweep.rs",
+        "line_of_sight_combined(",
+    ),
+    (
         "crates/sim/src/sim/mover_blast.rs",
         "mover_enclosing_point(",
     ),
@@ -64,7 +69,7 @@ const COMBINED_CALLS: &[(&str, &str)] = &[
 ];
 
 /// Static-only queries. None may appear in a shot or sight site: a ground probe
-/// may cast a ray, and [`VALIDATION_SOURCE`] may read a line of sight.
+/// may cast a ray, and [`VALIDATION_SOURCES`] may read a line of sight.
 const STATIC_QUERIES: &[&str] = &["line_of_sight(", "cast_sphere_exact(", "cast_ray("];
 
 /// The only functions that cast at every surface, see-through ones included, as
@@ -96,9 +101,13 @@ const STATIC_ONLY_WORLDS: &[(&str, &str)] = &[
     ("crates/sim/src/weapon/mod.rs", "tick_resolved"),
 ];
 
-/// The only production home of static line of sight outside physics: host
-/// hit validation (`networking.md` §World-LOS-only validation).
-const VALIDATION_SOURCE: &str = "crates/netcode/src/lib.rs";
+/// The only production homes of static line of sight outside physics: host
+/// hit validation (`networking.md` §World-LOS-only validation), of a declared
+/// shot and of a declared strike.
+const VALIDATION_SOURCES: &[&str] = &[
+    "crates/netcode/src/lib.rs",
+    "crates/netcode/src/melee_hits.rs",
+];
 
 /// Queries whose last argument names the surfaces that stop them.
 const RULED_QUERIES: &[&str] = &[
@@ -284,7 +293,7 @@ fn stray_static_queries(file: &str, text: &str) -> Vec<String> {
         .into_iter()
         .filter(|&(_, query, function)| {
             let allowed = match query {
-                "line_of_sight(" => file == VALIDATION_SOURCE,
+                "line_of_sight(" => VALIDATION_SOURCES.contains(&file),
                 "cast_ray(" => GROUND_PROBES.contains(&(file, function)),
                 _ => false,
             };
@@ -406,13 +415,15 @@ fn static_line_of_sight_remains_only_in_host_hit_validation() {
             }
         }
     }
-    assert!(
-        !sites.is_empty(),
-        "host validation still reads static line of sight"
-    );
+    for source in VALIDATION_SOURCES {
+        assert!(
+            sites.iter().any(|(file, _)| file == source),
+            "{source} no longer reads static line of sight"
+        );
+    }
     let stray: Vec<_> = sites
         .iter()
-        .filter(|(file, _)| file != VALIDATION_SOURCE)
+        .filter(|(file, _)| !VALIDATION_SOURCES.contains(&file.as_str()))
         .collect();
     assert!(
         stray.is_empty(),
@@ -450,12 +461,12 @@ fn every_ruled_query_names_the_shot_rule_but_the_named_sight_queries_and_ground_
             "{file}: {function} no longer casts under a rule"
         );
     }
-    assert!(
-        ruled_sites
-            .iter()
-            .any(|(site, _)| site == VALIDATION_SOURCE),
-        "{VALIDATION_SOURCE} no longer casts under a rule"
-    );
+    for source in VALIDATION_SOURCES {
+        assert!(
+            ruled_sites.iter().any(|(site, _)| site == source),
+            "{source} no longer casts under a rule"
+        );
+    }
 }
 
 #[test]
@@ -578,11 +589,13 @@ fn a_cast_outside_the_named_functions_is_caught_wherever_it_is_written() {
     let stray = |file: &str, function: &str, query: &str| {
         stray_static_queries(file, &format!("fn {function}() {{ {query}w, o); }}")).len()
     };
-    for file in [VALIDATION_SOURCE, ANYWHERE] {
+    for file in [VALIDATION_SOURCES[0], VALIDATION_SOURCES[1], ANYWHERE] {
         assert_eq!(stray(file, "f", "cast_ray("), 1, "{file}");
         assert_eq!(stray(file, "f", "cast_sphere_exact("), 1, "{file}");
     }
-    assert_eq!(stray(VALIDATION_SOURCE, "f", "line_of_sight("), 0);
+    for file in VALIDATION_SOURCES {
+        assert_eq!(stray(file, "f", "line_of_sight("), 0, "{file}");
+    }
     assert_eq!(stray(ANYWHERE, "f", "line_of_sight("), 1);
 
     let wrong = |file: &str, function: &str, rule: &str| {

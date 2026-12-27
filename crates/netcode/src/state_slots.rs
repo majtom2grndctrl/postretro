@@ -2146,6 +2146,7 @@ mod tests {
             .set_component(
                 weapon,
                 WeaponComponent {
+                    struck: Default::default(),
                     mode_switch_hold_until: None,
                     primary_held_past_selection: false,
                     secondary_held_past_selection: false,
@@ -2240,6 +2241,7 @@ mod tests {
             .set_component(
                 weapon,
                 WeaponComponent {
+                    struck: Default::default(),
                     mode_switch_hold_until: None,
                     primary_held_past_selection: false,
                     secondary_held_past_selection: false,

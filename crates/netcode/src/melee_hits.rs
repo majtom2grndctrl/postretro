@@ -7,10 +7,9 @@ use postretro_entities::{EntityId, EntityRegistry};
 use postretro_foundation::PlayerMovementComponent;
 use postretro_net::wire;
 use postretro_physics::collision::{self, CollisionWorld, StopRule};
+use postretro_sim::body_line::BodyLine;
 use postretro_sim::weapon::melee::{
-    push::push_direction,
-    shape::{BodyLine, StrikeShape},
-    sweep::MAX_STRIKE_VICTIMS,
+    push::push_direction, shape::StrikeShape, sweep::MAX_STRIKE_VICTIMS,
 };
 
 use crate::command_queue::kept_facings::KeptFacing;
@@ -91,7 +90,7 @@ fn swing_at(
         .ok()?;
     let reach = open.shot.range * HIT_RANGE_TOLERANCE;
     reach.is_finite().then_some(StrikeShape {
-        body: BodyLine::of_pawn(registry, open.shot.pawn)?,
+        body: BodyLine::of(registry, open.shot.pawn, 0.0)?,
         yaw: crate::wire_convert::facing_in_teleport_frame(
             yaw,
             movement.teleport.accumulated_yaw,
@@ -139,11 +138,7 @@ fn strike(
             amount: shot.damage,
             // The declared point never steers the push.
             impulse: shot.knockback.as_ref().map_or(Vec3::ZERO, |knockback| {
-                postretro_foundation::knockback_impulse(
-                    knockback.speed,
-                    knockback.upward_bias,
-                    push_direction(registry, shot.pawn, target),
-                )
+                knockback.impulse(shape.yaw, push_direction(registry, shot.pawn, target))
             }),
             damage_type: shot.damage_type,
         }),

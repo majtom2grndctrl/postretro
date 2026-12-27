@@ -780,7 +780,7 @@ pub fn correct_predicted_projectile(
         component.knockback_impulse = corrected
             .knockback
             .map_or(Vec3::ZERO, |push| {
-                postretro_foundation::knockback_impulse(push.speed, push.upward_bias, direction)
+                push.impulse(postretro_foundation::yaw_facing(direction), direction)
             })
             .to_array();
         let _ = registry.set_component(id, component);

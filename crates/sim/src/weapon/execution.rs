@@ -57,6 +57,10 @@ pub struct WeaponActivationAdvance {
     /// Retained even when this attempt is refused before debit.
     pub attempted: Option<ShotId>,
     pub shot: Option<ResolvedActivationShot>,
+    /// The strike whose hit window is open this tick, for the host to sweep.
+    /// It counts the machine's own ticks, so for a remote pawn, whose client
+    /// declares its contacts, it means nothing.
+    pub open_strike: Option<ResolvedActivationShot>,
     pub authorization: Option<WeaponFireAuthorization>,
     pub terminal: Option<(ActivationToken, ActivationTermination)>,
     pub overheat: bool,
@@ -108,6 +112,7 @@ impl PartialEq for WeaponActivationAdvance {
             && self.execution_charge == other.execution_charge
             && self.attempted == other.attempted
             && self.shot == other.shot
+            && self.open_strike == other.open_strike
             && self.authorization == other.authorization
             && self.terminal == other.terminal
             && self.overheat == other.overheat
@@ -517,12 +522,67 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
     if result.terminal.is_none() {
         result.terminal = advanced.terminal.map(|reason| (cursor.token, reason));
     }
+    // The window may close on the swing's last tick, which completes it.
+    if matches!(
+        result.terminal,
+        None | Some((_, ActivationTermination::Completed))
+    ) {
+        result.open_strike = open_strike(weapon, &program, &cursor, command.tick, &result.shot);
+    }
     weapon.state = WieldableState::after_advance(
         cursor,
         matches!(result.terminal, Some((_, ActivationTermination::Completed))),
     );
     result
 }
+
+/// The strike `cursor` runs, as its shot resolved, while its window holds `tick`.
+fn open_strike(
+    weapon: &WeaponComponent,
+    program: &Arc<CompiledActivation>,
+    cursor: &ActivationCursor,
+    tick: u32,
+    shot: &Option<ResolvedActivationShot>,
+) -> Option<ResolvedActivationShot> {
+    let strike = cursor.strike?;
+    let ordinal = cursor.ordinal.checked_sub(1)?;
+    // `due_tick` is the swing's last, `live_last` ticks after its shot.
+    let since_shot = tick
+        .wrapping_sub(cursor.due_tick)
+        .wrapping_add(strike.ticks.live_last);
+    if !(strike.ticks.window_first..=strike.ticks.window_last).contains(&since_shot) {
+        return None;
+    }
+    if shot.is_some() {
+        return shot.clone();
+    }
+    let due = DueActivationShot {
+        shot_id: ShotId::from_parts(
+            cursor.pawn,
+            cursor.token.start_tick,
+            cursor.token.lane,
+            ordinal,
+        ),
+        charge: cursor.charge,
+    };
+    let (values, base) = resolve_shot_values(weapon, program, cursor, due);
+    let recovery_ms = composed_recovery_ms(program.recovery_ms, strike.speed_thousandths);
+    Some(ResolvedActivationShot {
+        shot_id: due.shot_id,
+        charge: due.charge,
+        shell_counter: weapon.shells_fired,
+        bloom_degrees: weapon.bloom_accumulator_degrees,
+        // It scaled when it started, by the same inputs.
+        values: values.ok()?,
+        base,
+        program: program.clone(),
+        action: action_descriptor(weapon, cursor.mode, cursor.token.lane)?.clone(),
+        recovery_ms,
+        mode: cursor.mode,
+        strike: Some(strike),
+    })
+}
+
 fn warn_invalid_scale(weapon: &WeaponComponent, field: &'static str) {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};

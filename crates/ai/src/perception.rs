@@ -16,10 +16,7 @@ use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::components::health::HealthComponent;
 use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::{EntityId, EntityRegistry};
-
-/// Fraction of the baked navigation-agent height used as an enemy eye when an
-/// authored health hitbox does not define the exact top-center origin.
-pub(super) const EYE_FACTOR: f32 = 0.9;
+use postretro_sim::body_line::{EYE_FACTOR, npc_eye};
 
 /// Ticks that a retained target remains visible after raw LOS is
 /// first lost. This is host-only feel state; fresh acquisition never uses it.
@@ -95,23 +92,9 @@ pub(super) struct TargetPerceptionQuery<'a> {
     pub(super) span: u32,
 }
 
-/// Derive the one enemy eye point used by LOS consumers. An authored health
-/// hitbox is exact; otherwise the baked navigation-agent height supplies the
-/// consistent fallback for every enemy on the map.
-pub(super) fn enemy_eye(
-    registry: &EntityRegistry,
-    enemy: EntityId,
-    position: Vec3,
-    nav_graph: Option<&NavGraph>,
-) -> Vec3 {
-    if let Ok(health) = registry.get_component::<HealthComponent>(enemy)
-        && let Some(hitbox) = health.hitbox
-    {
-        return position + hitbox.offset + Vec3::Y * hitbox.half_extents.y;
-    }
-
-    let agent_height = nav_graph.map_or(0.0, |graph| graph.agent_params().height);
-    position + Vec3::Y * (EYE_FACTOR * agent_height)
+/// The navmesh's agent height, an NPC's stature where no hitbox gives one.
+pub(super) fn agent_height(nav_graph: Option<&NavGraph>) -> f32 {
+    nav_graph.map_or(0.0, |graph| graph.agent_params().height)
 }
 
 /// Derive the selected pawn's one target-aim point from the transform snapshot
@@ -210,7 +193,7 @@ pub(super) fn perceive_target(
                     return None;
                 }
             };
-            let enemy_eye = enemy_eye(registry, enemy, enemy_position, nav_graph);
+            let enemy_eye = npc_eye(registry, enemy, enemy_position, agent_height(nav_graph));
             RawTargetPerception {
                 target: target.entity,
                 visible: eye_sees_aim(enemy_eye, target_aim, collision_world),
@@ -311,7 +294,7 @@ mod tests {
             )
             .unwrap();
         let position = Vec3::new(1.0, 2.0, 3.0);
-        assert_eq!(enemy_eye(&registry, entity, position, None), position);
+        assert_eq!(npc_eye(&registry, entity, position, 0.0), position);
         assert_eq!(
             target_aim(
                 &registry,

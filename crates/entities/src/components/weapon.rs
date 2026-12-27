@@ -24,6 +24,8 @@ pub use reload_feedback::{
 
 mod attack_modes;
 mod reload_feedback;
+mod struck;
+pub use struck::{MAX_STRIKE_VICTIMS, StruckBodies};
 
 pub const UNKNOWN_WEAPON_CREDIT_SOURCE: &str = "weapon.unknown";
 /// Engine ceiling for the composed hitscan cone half-angle.
@@ -232,6 +234,10 @@ pub struct WeaponComponent {
     /// Idle time since the last resolved shot in milliseconds.
     #[serde(default)]
     pub bloom_idle_ms: f32,
+    /// What this instance's live strike has hit; a strike cut or replaced takes
+    /// its bodies with it.
+    #[serde(skip)]
+    pub struck: StruckBodies,
     /// Bounded endpoint stream with independent HUD and owner-projection cursors.
     #[serde(skip)]
     pub reload_feedback: ReloadFeedbackStream,
@@ -384,6 +390,7 @@ impl WeaponComponent {
             shells_fired: 0,
             bloom_accumulator_degrees: 0.0,
             bloom_idle_ms: 0.0,
+            struck: StruckBodies::default(),
             reload_feedback: ReloadFeedbackStream::default(),
         }
     }
@@ -1252,6 +1259,7 @@ mod tests {
         descriptor.knockback = Some(KnockbackDescriptor {
             speed: 12.0,
             upward_bias: 0.25,
+            direction: None,
         });
         let mut component = WeaponComponent::from_descriptor(&descriptor);
         assert!((component.effective().knockback.unwrap().speed - 12.0).abs() < f32::EPSILON);

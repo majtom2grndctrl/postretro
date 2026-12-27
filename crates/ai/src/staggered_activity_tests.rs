@@ -241,6 +241,7 @@ fn a_launching_break_gives_one_knockdown() {
                 knockback: Some(KnockbackDescriptor {
                     speed,
                     upward_bias: 1.0,
+                    direction: None,
                 }),
                 ..Gun::of(65.0)
             },

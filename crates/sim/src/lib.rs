@@ -13,6 +13,7 @@ pub mod attack_pools;
 pub mod blocked_placement;
 #[cfg(test)]
 mod blocked_placement_tests;
+pub mod body_line;
 pub mod body_spacing;
 pub mod combat_positioning;
 pub mod emission;

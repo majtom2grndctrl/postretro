@@ -443,6 +443,7 @@ pub(in crate::sim) fn run_remote_weapon_commands(
                 splash_on_path_tolerance,
                 is_projectile,
                 fire_origin,
+                facing_yaw: remote_aim_angles(remote).0,
                 timeout_budget_ticks,
                 melee,
             },
@@ -464,6 +465,19 @@ pub(in crate::sim) fn run_remote_weapon_commands(
     }
 }
 
+/// The `(yaw, pitch)` a shot fires along. A delivered start fires along the aim
+/// its own command declared. Intake already rejects non-finite aim, so the
+/// fallback to the delivering command's aim is defence in depth.
+fn remote_aim_angles(remote: &RemotePawnCommand) -> (f32, f32) {
+    remote
+        .start_aim
+        .filter(|aim| aim.yaw.is_finite() && aim.pitch.is_finite())
+        .map_or(
+            (remote.command.movement.facing_yaw, remote.aim_pitch),
+            |aim| (aim.yaw, aim.pitch),
+        )
+}
+
 fn remote_projectile_aim(
     registry: &EntityRegistry,
     remote: &RemotePawnCommand,
@@ -472,16 +486,7 @@ fn remote_projectile_aim(
     let movement = registry
         .get_component::<PlayerMovementComponent>(remote.pawn)
         .ok()?;
-    // A delivered start fires along the aim its own command declared. Intake
-    // already rejects non-finite aim, so the fallback to the delivering
-    // command's aim is defence in depth.
-    let (yaw, pitch) = remote
-        .start_aim
-        .filter(|aim| aim.yaw.is_finite() && aim.pitch.is_finite())
-        .map_or(
-            (remote.command.movement.facing_yaw, remote.aim_pitch),
-            |aim| (aim.yaw, aim.pitch),
-        );
+    let (yaw, pitch) = remote_aim_angles(remote);
     if !yaw.is_finite() || !pitch.is_finite() {
         return None;
     }

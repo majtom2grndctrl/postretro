@@ -4,6 +4,7 @@
 use glam::Vec3;
 use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::{EntityId, EntityRegistry, LiveFactionSentiment};
+use postretro_sim::body_line::npc_eye;
 
 use crate::brain_programs::BrainPrograms;
 use crate::collision::moving::CombinedCollisionWorld;
@@ -68,7 +69,8 @@ pub(super) fn select(
             let target = if evaluate_acquisition {
                 let (candidate_filter, candidate_scope) = programs.candidate_filter_context(id);
                 let offers = target_offers(position, Some(retained.target.entity));
-                let enemy_eye = perception::enemy_eye(registry, id, position, nav_graph);
+                let enemy_eye =
+                    npc_eye(registry, id, position, perception::agent_height(nav_graph));
                 let mut candidate_perception = |candidate| {
                     perception::raw_target_perception(
                         registry,
@@ -129,7 +131,7 @@ pub(super) fn select(
                 .get(id)
                 .map_or_else(|| brain.graph.awareness(), |entry| entry.awareness());
             let (candidate_filter, candidate_scope) = programs.candidate_filter_context(id);
-            let enemy_eye = perception::enemy_eye(registry, id, position, nav_graph);
+            let enemy_eye = npc_eye(registry, id, position, perception::agent_height(nav_graph));
             let mut candidate_perception = |candidate| {
                 perception::raw_target_perception(registry, enemy_eye, candidate, collision_world)
             };

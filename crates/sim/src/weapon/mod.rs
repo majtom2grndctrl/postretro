@@ -742,6 +742,7 @@ pub fn tick_resolved_component(
                 shell_counter,
                 pellet_salt_name,
                 active_slot,
+                postretro_foundation::yaw_facing(command.aim_direction),
             );
             if resolution == ResolutionMode::Hitscan {
                 weapon.apply_bloom_shot();
@@ -892,6 +893,7 @@ fn fire_hitscan(
     shell_counter: u32,
     pellet_salt_name: &str,
     active_slot: usize,
+    facing_yaw: f32,
 ) -> WeaponFireEvents {
     let mut events = WeaponFireEvents {
         resolved_shot: None,
@@ -955,11 +957,7 @@ fn fire_hitscan(
                 };
                 if let ActivationOutcome::Hit(payload) = &mut impact.outcome {
                     payload.impulse = knockback.map_or(Vec3::ZERO, |config| {
-                        postretro_foundation::knockback_impulse(
-                            config.speed,
-                            config.upward_bias,
-                            pellet_direction,
-                        )
+                        config.impulse(facing_yaw, pellet_direction)
                     });
                 }
                 events.impacts.push(impact);
@@ -986,13 +984,8 @@ fn fire_hitscan(
                 range,
                 lifetime: projectile.lifetime_ms / 1000.0,
                 damage,
-                knockback_impulse: knockback.map_or(Vec3::ZERO, |config| {
-                    postretro_foundation::knockback_impulse(
-                        config.speed,
-                        config.upward_bias,
-                        direction,
-                    )
-                }),
+                knockback_impulse: knockback
+                    .map_or(Vec3::ZERO, |config| config.impulse(facing_yaw, direction)),
                 credit_source: credit_source.to_string(),
                 damage_type,
                 descriptor: projectile.clone(),
@@ -2076,6 +2069,7 @@ pub(crate) mod tests {
         component.knockback = Some(KnockbackDescriptor {
             speed: 12.0,
             upward_bias: 0.5,
+            direction: None,
         });
         let weapon_id = spawn_weapon(&mut registry, component);
         let camera = TestAim::forward(Vec3::ZERO);
@@ -3223,7 +3217,7 @@ pub(crate) mod tests {
     /// model origin — a sphere of `radius`. The derived bound is the sphere's box
     /// so the broad phase admits it. Static (no clip), so any anim_time poses the
     /// joint to the origin.
-    fn head_zone_store(
+    pub(crate) fn head_zone_store(
         handle: &str,
         radius: f32,
     ) -> crate::scripting_systems::hit_zones::HitZoneStore {

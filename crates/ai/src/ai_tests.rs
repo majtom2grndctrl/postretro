@@ -74,6 +74,7 @@ use postretro_scripting_core::data_descriptors::{
     PlayerMovementDescriptor, SlopeParams, SpeedParams,
 };
 use postretro_scripting_core::reaction_dispatch::ProgressTracker;
+use postretro_sim::body_line::{EYE_FACTOR, npc_eye};
 use postretro_test_log_capture::LogCapture;
 
 // ---------------------------------------------------------------------------
@@ -537,7 +538,7 @@ fn target_perception_preserves_player_eye_and_aims_brain_peers_from_their_geomet
                 position: agent_position,
                 life: 0,
             },
-            agent_position + Vec3::Y * (perception::EYE_FACTOR * 1.8),
+            agent_position + Vec3::Y * (EYE_FACTOR * 1.8),
             "brain peer nav-agent geometry",
         ),
     ];
@@ -4770,7 +4771,7 @@ fn enemy_eye_height_clears_low_cover_but_full_cover_blocks_fire() {
 }
 
 #[test]
-fn enemy_eye_prefers_hitbox_top_and_uses_nav_height_as_its_fallback() {
+fn npc_eye_prefers_hitbox_top_and_uses_nav_height_as_its_fallback() {
     let mut registry = EntityRegistry::new();
     let position = Vec3::new(3.0, 4.0, 5.0);
     let enemy = spawn_enemy(
@@ -4782,8 +4783,8 @@ fn enemy_eye_prefers_hitbox_top_and_uses_nav_height_as_its_fallback() {
     let nav_graph = reachability_nav_graph(Vec::new());
 
     assert_eq!(
-        perception::enemy_eye(&registry, enemy, position, Some(&nav_graph)),
-        position + Vec3::Y * (perception::EYE_FACTOR * nav_graph.agent_params().height),
+        npc_eye(&registry, enemy, position, nav_graph.agent_params().height),
+        position + Vec3::Y * (EYE_FACTOR * nav_graph.agent_params().height),
         "an enemy without an authored hitbox uses the canonical nav-agent height"
     );
 
@@ -4796,7 +4797,7 @@ fn enemy_eye_prefers_hitbox_top_and_uses_nav_height_as_its_fallback() {
         },
     );
     assert_eq!(
-        perception::enemy_eye(&registry, enemy, position, Some(&nav_graph)),
+        npc_eye(&registry, enemy, position, nav_graph.agent_params().height),
         position + Vec3::new(0.1, 1.45, 0.3),
         "an authored hitbox supplies the exact top-center LOS origin"
     );

@@ -10,6 +10,7 @@ pub mod flash_decay;
 mod group_command_tests;
 pub mod health;
 pub mod hit_zones;
+pub(crate) mod hittable_lookup;
 pub mod mesh_anim;
 pub mod muzzle_pose;
 pub mod particle_sim;

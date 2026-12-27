@@ -10,9 +10,8 @@ use crate::collision::StopRule;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::line_of_sight_combined;
 use crate::scripting_systems::health::splash_damage_eligible;
-use crate::scripting_systems::hit_zones::{
-    HitZoneStore, damageable_volume, for_each_hittable_candidate,
-};
+use crate::scripting_systems::hit_zones::{HitZoneStore, damageable_volume};
+use crate::scripting_systems::hittable_lookup::for_each_hittable_near;
 use crate::sim::allegiance::{AllegianceStamp, allegiance_gate};
 use crate::sim::weapon_stage::apply_authorized_splash_impact_damage;
 use crate::weapon::{ActivationOutcome, DamagePayload, WeaponImpact};
@@ -57,13 +56,11 @@ pub(crate) fn entities_in_sphere(
     }
 
     let mut entities = Vec::new();
-    for_each_hittable_candidate(registry, |entity| {
+    let (min, max) = (center - radius, center + radius);
+    for_each_hittable_near(registry, hit_zone_store, min, max, |entity, volume| {
         if exclude(entity) || !splash_damage_eligible(registry, entity) {
             return;
         }
-        let Some(volume) = damageable_volume(registry, hit_zone_store, entity) else {
-            return;
-        };
         let nearest_point = closest_point_on_aabb(center, volume);
         let distance = center.distance(nearest_point);
         if distance <= radius {
@@ -86,6 +83,8 @@ pub(crate) fn entities_in_sphere(
             });
         }
     });
+    // The lookup has no order of its own; damage lands in slot order.
+    entities.sort_unstable_by_key(|hit| hit.entity.slot_index());
     entities
 }
 

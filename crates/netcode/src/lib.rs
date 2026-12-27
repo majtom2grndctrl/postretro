@@ -2860,11 +2860,7 @@ fn apply_valid_hit_record(
                 let direction = shot
                     .projectile_direction
                     .unwrap_or(point - shot.fire_origin);
-                postretro_foundation::knockback_impulse(
-                    knockback.speed,
-                    knockback.upward_bias,
-                    direction,
-                )
+                knockback.impulse(shot.facing_yaw, direction)
             }),
             damage_type: shot.damage_type,
         }),
@@ -3155,6 +3151,7 @@ pub fn remote_entity_positions(endpoint: &NetEndpoint, registry: &EntityRegistry
 #[cfg(test)]
 mod tests {
     mod allegiance_shot_tests;
+    mod authored_push_tests;
     mod blocking_volume_tests;
     mod life_state_projectile_tests;
     mod mover_enclosure_march_tests;
@@ -4555,6 +4552,7 @@ mod tests {
             splash_on_path_tolerance: None,
             is_projectile: false,
             fire_origin: Vec3::ZERO,
+            facing_yaw: 0.0,
             timeout_budget_ticks: MAX_OPEN_SHOT_AGE_TICKS,
             melee: None,
             damage_type: None,
@@ -4574,6 +4572,7 @@ mod tests {
         shot.knockback = Some(KnockbackDescriptor {
             speed: 12.0,
             upward_bias: 0.0,
+            direction: None,
         });
         fixture.open_shots.record(shot, 7);
         // A delayed declaration arrives after the shooter strafed. Live-eye LOS
@@ -5435,6 +5434,7 @@ mod tests {
                     splash_on_path_tolerance: None,
                     is_projectile: false,
                     fire_origin: Vec3::ZERO,
+                    facing_yaw: 0.0,
                     timeout_budget_ticks: MAX_OPEN_SHOT_AGE_TICKS,
                     melee: None,
                     damage_type: None,

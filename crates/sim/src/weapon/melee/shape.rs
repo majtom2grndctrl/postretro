@@ -3,9 +3,9 @@
 // See: context/lib/entity_model.md §Components (Weapon vocabulary)
 
 use glam::{Vec2, Vec3};
-use postretro_entities::{EntityId, EntityRegistry, Transform};
-use postretro_foundation::PlayerMovementComponent;
 use postretro_render_data::cone_frustum::Aabb;
+
+use crate::body_line::BodyLine;
 
 /// How far each side of the arc the host widens when it judges a declared
 /// point, and how far outside that a point may still lie. The yaw it judges by
@@ -14,33 +14,6 @@ use postretro_render_data::cone_frustum::Aabb;
 /// most at close range.
 pub const ARC_TOLERANCE_DEGREES: f32 = 5.0;
 pub const ARC_POINT_SLACK: f32 = 0.25;
-
-/// A wielder's body for a strike: the upright line from its feet to its eye.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BodyLine {
-    pub feet: Vec3,
-    pub eye: Vec3,
-}
-
-impl BodyLine {
-    /// A player pawn's line, at its live pose.
-    pub fn of_pawn(registry: &EntityRegistry, pawn: EntityId) -> Option<Self> {
-        let center = registry.get_component::<Transform>(pawn).ok()?.position;
-        let capsule = &registry
-            .get_component::<PlayerMovementComponent>(pawn)
-            .ok()?
-            .capsule;
-        Some(Self {
-            feet: center - Vec3::Y * (capsule.half_height + capsule.radius),
-            eye: center + Vec3::Y * capsule.eye_height,
-        })
-    }
-
-    pub fn distance(&self, point: Vec3) -> f32 {
-        let y = point.y.clamp(self.feet.y, self.eye.y.max(self.feet.y));
-        Vec3::new(self.eye.x, y, self.eye.z).distance(point)
-    }
-}
 
 /// Where a strike lands: within `reach` of the body, inside `arc_degrees`
 /// about `yaw`.
@@ -53,6 +26,13 @@ pub struct StrikeShape {
 }
 
 impl StrikeShape {
+    /// The box of everything within reach of the body, whatever the arc.
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        let reach = Vec3::splat(self.reach);
+        let BodyLine { feet, eye } = self.body;
+        (feet.min(eye) - reach, feet.max(eye) + reach)
+    }
+
     /// The point of `volume` nearest the body that the arc covers, with its
     /// distance; `None` when no covered point is within reach.
     pub fn nearest_covered_point(&self, volume: Aabb) -> Option<(Vec3, f32)> {

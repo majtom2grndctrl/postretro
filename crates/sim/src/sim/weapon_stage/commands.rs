@@ -48,7 +48,6 @@ use super::super::{
     PostMovementCommand, ReloadDelivery, RemotePawnCommand, RemoteProjectileFireRejection,
     RemoteProjectilePresentationLaunch,
 };
-use super::impact::apply_authorized_weapon_impact_damage;
 use super::machine::{tick_weapon_machine, tick_weapon_machine_activation};
 use super::state::finish_lowering;
 

@@ -25,7 +25,7 @@ const NPC_RADIUS: f32 = 0.35;
 const NPC_PRESS_DEPTH: f32 = 0.05 + 0.001;
 const TEAMMATE_PRESS_DEPTH: f32 = 0.1 + 0.001;
 /// Centre of every scene, well inside the 64 m nav graph.
-const MID: Vec2 = Vec2::new(32.0, 32.0);
+pub(super) const MID: Vec2 = Vec2::new(32.0, 32.0);
 
 /// Quads over the floor plane, each with the winding that faces the scene.
 #[derive(Default)]
@@ -93,7 +93,7 @@ impl Scene {
     }
 }
 
-fn open_floor() -> CollisionWorld {
+pub(super) fn open_floor() -> CollisionWorld {
     Scene::default().floor((-500.0, 500.0), 0.0).build()
 }
 

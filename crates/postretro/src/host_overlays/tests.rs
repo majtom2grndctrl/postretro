@@ -187,6 +187,7 @@ fn marching_splash_shot(
         splash_on_path_tolerance: Some(0.25),
         is_projectile: true,
         fire_origin: Vec3::ZERO,
+        facing_yaw: 0.0,
         timeout_budget_ticks: 180,
         melee: None,
         damage_type: None,

@@ -4,9 +4,10 @@
 
 use super::*;
 use postretro_foundation::LiveStrike;
+use postretro_sim::body_line::BodyLine;
 use postretro_sim::weapon::melee::{
-    shape::{BodyLine, StrikeShape},
-    sweep::sweep,
+    shape::StrikeShape,
+    sweep::{AimRay, sweep},
 };
 
 mod judged_tick;
@@ -62,6 +63,7 @@ impl Fixture {
                 continue;
             }
             let registry = self.local.borrow();
+            let body = BodyLine::of(&registry, swing.pawn, 0.0).expect("the pawn stands");
             let contacts = sweep(
                 &registry,
                 &self.zones,
@@ -75,12 +77,17 @@ impl Fixture {
                     sim::allegiance::AllegianceStamp::current(&registry, swing.pawn),
                     None,
                 ),
+                0.0,
                 swing.pawn,
                 StrikeShape {
-                    body: BodyLine::of_pawn(&registry, swing.pawn).expect("the pawn stands"),
+                    body,
                     yaw,
                     arc_degrees: swing.arc_degrees,
                     reach: swing.reach,
+                },
+                AimRay {
+                    origin: body.eye,
+                    direction: Vec3::new(-yaw.sin(), 0.0, -yaw.cos()),
                 },
                 &swing.struck,
             );
@@ -105,8 +112,8 @@ impl Fixture {
                         wire::HitRecord {
                             target,
                             point: contact.point.to_array(),
-                            normal: [0.0, 0.0, 1.0],
-                            zone: None,
+                            normal: contact.normal.to_array(),
+                            zone: contact.zone.clone(),
                         }
                     })
                     .collect(),

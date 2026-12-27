@@ -37,6 +37,8 @@ Sweep
 - `enemy_eye` is private to the AI crate, above sim → it moves down, so one helper gives feet and eye for every body.
 - `predict_client_weapon_command` runs before remote bodies are sampled for the frame → the client sweeps in the post-loop fire path, with each tick's own aim.
 - `xtask`'s mover-shot gate lists the shot query sites → it gains the sweep.
+- "In the attacker's yaw frame at the hit" has no answer for a projectile, whose attacker may have turned or died → its authored push uses the yaw it was launched along.
+- `npc_eye` without a health hitbox adds 0.9 of the agent height to the capsule's centre, so the eye floats above the head → task 6 measures it from the feet, since an NPC's reach now runs along that line.
 
 Co-op
 - The action record rejects an action with no `active_weapon_archetype`, reads only the weapon in hand, and for a client's pawn reads only reloads → a strike on the quick lane is valid with empty hands, and strikes are recorded for every pawn. An observer finds the quick weapon through the pawn's class in its own content.
@@ -94,13 +96,13 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 4 | tombstone error per field; grep gate test over content, SDK, type tests, docs | 10 | achievable as stated |
 | 5 | unread-field warning, exactly once, and silent when a weapon lists the strike | 6 | achievable as stated |
 | 6 | unreachable-strike warning at bind and reload, both sides of the limit | 6 | achievable as stated |
-| 7 | sweep shape: behind, past reach, outside arc, a floor above, a low step | 2 | achievable as stated |
-| 8 | wall, closed mover, pane, fence, body between | 2 | achievable as stated |
-| 9 | allegiance rows and corpse `shots` rule through a swing | 2 | achievable as stated |
-| 10 | P1, P2 at 30, 60, 240 Hz | 2 | achievable as stated |
-| 11 | P3, P4, P5 | 2 | achievable as stated |
-| 12 | 40 bodies, nearest 32 | 2 | achievable as stated |
-| 13 | head zone on the aim ray, unzoned off it | 2 | achievable as stated |
+| 7 | sweep shape: behind, past reach, outside arc, a floor above, a low step | 2 | proven |
+| 8 | wall, closed mover, pane, fence, body between | 2 | proven |
+| 9 | allegiance rows and corpse `shots` rule through a swing | 2 | proven |
+| 10 | P1, P2 at 30, 60, 240 Hz | 2 | proven |
+| 11 | P3, P4, P5 | 2 | proven |
+| 12 | 40 bodies, nearest 32 | 2 | proven |
+| 13 | head zone on the aim ray, unzoned off it | 2 | proven |
 | 14 | property test against a full walk; 500-body visit count; moved, spawned, displaced and dead bodies | 2, 6 | achievable as stated |
 | 15 | clip with span, without span, unresolved, no numbers; body clip's last frame | 9 | achievable as stated |
 | 16 | headless dump of the example, each `source`; span edit changes one row | 4, 9 | achievable as stated |
@@ -143,7 +145,7 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 53 | omitted and `false` in both languages | 8 | achievable as stated |
 | 54 | unbound listing, rebind, per-class warning, `hold` refused | 8 | achievable as stated |
 | 55 | engine defaults unchanged; dev mod bindings and conflict report | 8 | achievable as stated |
-| 56 | direction frames; hitscan impulse bit-equal | 2 | achievable as stated |
+| 56 | direction frames; hitscan impulse bit-equal | 2 | proven |
 | 57 | P23, P24 | 6 | achievable as stated |
 | 58 | moment kinds, `release.at`, `at: false`; dev brute ticks against the recorded table | 6, 10 | achievable as stated |
 | 59 | P33 | 6 | achievable as stated |
@@ -179,7 +181,7 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 1 | First slice: a milliseconds-timed blade on the host/client harness under 250 ms of delay. It tests that the yaw the client sent admits the leading edge of a fast turning sweep, and that both peers agree on the chain after the host refuses a start mid-combo (rows 26, 34) | integrating executor | — | done: `conditioned_tests/melee/{judged_tick,refused_combo}.rs`, both links; `weapon/melee/shape.rs`, `weapon_activation/strike.rs` and `kept_facings.rs` unit tests; wire 53 |
-| 2 | Sweep and lookup: one spatial lookup for the sweep and splash, occlusion, corpses, zones, the 32 bound, knockback direction, host and NPC sweep stages | worker, sim | 1 | |
+| 2 | Sweep and lookup: one spatial lookup for the sweep and splash, occlusion, corpses, zones, the 32 bound, knockback direction, host and NPC sweep stages | worker, sim | 1 | done: `sim/strike_stage_tests/`, `registry/volume_index.rs` and `body_line.rs` unit tests, netcode `authored_push_tests.rs`; full suites of every changed crate |
 | 3 | `defineStrike` and melee weapons in both languages: parsers, field table, shape errors, `weaponSpeed.attack`, SDK types, type tests, parity test | worker, scripting | 1 | |
 | 4 | Host strikes complete: speed, charge, stances, buffer, chain edges, every cut, and the `strikes` dump timed in milliseconds | worker, sim | 2, 3 | |
 | 5 | Co-op complete: declared speed and index, every host check, verdict and record lifetime, payload rows, speed resend, cues, the shipped-`App` proof. Ends with a build ready for the row 81 playtest | integrating executor | 4 | |

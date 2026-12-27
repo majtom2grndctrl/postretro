@@ -1831,6 +1831,7 @@ fn conditioned_client_dummy_hit_commits_host_damage_owner_credit_and_despawn() {
             splash_on_path_tolerance: None,
             is_projectile: false,
             fire_origin: Vec3::ZERO,
+            facing_yaw: 0.0,
             timeout_budget_ticks: 180,
             melee: None,
             damage_type: None,

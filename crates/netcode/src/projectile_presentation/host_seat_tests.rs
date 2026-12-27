@@ -482,6 +482,7 @@ fn shot(shot_id: ShotId, range: f32, splash: Option<SplashDescriptor>) -> Author
         splash_on_path_tolerance: marched.then_some(0.25),
         is_projectile: true,
         fire_origin: Vec3::ZERO,
+        facing_yaw: 0.0,
         timeout_budget_ticks: 180,
         melee: None,
         damage_type: None,

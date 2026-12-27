@@ -174,6 +174,7 @@ fn in_the_middle_of(cut: Cut, staggered: bool) -> (Fight, EntityId, EntityId) {
             let knockback = KnockbackDescriptor {
                 speed: 14.0,
                 upward_bias: 1.0,
+                direction: None,
             };
             fight.shoot(
                 striker,

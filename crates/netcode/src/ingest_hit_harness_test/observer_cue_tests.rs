@@ -144,6 +144,7 @@ fn client_shot(
         splash_on_path_tolerance: projectile.then_some(0.5),
         is_projectile: projectile,
         fire_origin: Vec3::ZERO,
+        facing_yaw: 0.0,
         timeout_budget_ticks: MAX_OPEN_SHOT_AGE_TICKS,
         melee: None,
         damage_type: None,

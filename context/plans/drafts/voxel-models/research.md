@@ -73,7 +73,7 @@ The prototype's values:
 | Billow `perSecond`, `depth`, `sharpness` | 0.7, 0.18, 1.5 |
 | Lean `turnsPerSecond`, `cells` | 0.15, 0.8 |
 | `viewShift` | 0.25 |
-| `colors` | `colors.fire` in the surface example, core to tip, at ramp 0, 0.15, 0.45 and 0.75 |
+| `colors` | `colors.fire` in the script example, core to tip, at ramp 0, 0.15, 0.45 and 0.75 |
 
 The 20 s loop at 12 frames a second is this brief's choice, and so is a glow of 2 before *Brightness*.
 
@@ -167,5 +167,7 @@ A dense 256-cell cube shows 393,216 faces, 3 MB at 8 bytes.
 | V3 | The next level keeps a model at the new size | The model is found in the shared cache, with the bounds of its first load | Drawing, bounds and points take the new size |
 | V4 | The SDK's compiler changes; the mod's script and art do not | Stale check, then load | The file is rebuilt before the engine or a payload reads it |
 | V5 | A model or the module fails, then `bake-voxels`, `run` or `dist` runs again with nothing edited | The failed bake, then the stale check | The failure is reported again. `bake-voxels` exits with an error, `run` launches and `dist` stops, as the first time |
-| V6 | A rename that changes only letter case, on a disk that ignores case | One bake writes the new file and deletes the old name | The new file stays |
+| V6 | A rename that changes only letter case, on a disk that ignores case | One bake writes the new file and deletes the old name, or a single-model bake writes and a later bake deletes | The new file stays |
 | V7 | A shared constant changes, one model is baked by name, then `run` or `dist` | The single bake, then the stale check | Every other model the edit reaches is recompiled, and a model it dropped loses its file |
+| V8 | An edit, a bake killed partway, then the edit is undone | The kill falls between writing a model's file and recording it as fresh | The next `run` or `dist` recompiles that model |
+| V9 | Art or a script is saved while a bake runs | The save falls between the compiler's read and its record of what it read | The next bake recompiles the models it reaches |

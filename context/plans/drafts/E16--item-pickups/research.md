@@ -83,7 +83,8 @@ Least new vocabulary. The engine cannot tell whether a reaction would help, so t
 - **The ceiling.** Every reading crosses as `f32`, which counts whole numbers exactly to 16,777,216. Past it, adding 1 changes nothing. Today's reserve is a `u32` and saturates near four billion.
 - **Naming.** "Resource" today means the block that says what a weapon spends, heat included. With cells folded in, the block splits into `ammo` and `heat` and the word is free. The per-shot multiplier `resourceCost` keeps its name: it scales the ammo cost or the heat of a shot, and in-progress melee strikes author it.
 - **`refill: { perSecond, delayMs }`** or the layer's `rechargeRate` and `rechargeDelayMs`. A layer waits on the last hit taken, a resource on the last spend. Different words mark different clocks.
-- **What sharing gives up.** Two copies of one gun with separate charge, and one gun with a bigger battery. The default pickup rule never lets a player hold two of one gun. A later augment can scale `magazine` or shot cost.
+- **Purchases, rivals.** `takeResource` then `grantResource` sells to a player with nothing, because a take stops at zero and the next step still runs. A condition on a reaction step does not exist: `when` belongs to impact effects and map triggers have none, and a check apart from the take can be true for two presses on one tick. A purchase that asks and takes in one step has neither hole.
+- **What sharing gives up.** Two copies of one gun with separate charge, and one gun with a bigger battery. By default a player cannot hold two of one gun. A later augment can scale `magazine` or shot cost.
 - **What whole counts give up.** A cell held fractions, and a scaled cost was fractional. An ammo cost rounds up. An author who wants finer steps picks a larger `max`.
 - **`weaponFeed`, rival: keep `"ammo"` and `"heat"`.** A HUD must then tell a magazine from a bar by a missing value.
 

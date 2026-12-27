@@ -11,6 +11,8 @@ Every source symbol Decisions and Path cite was re-read at `1641350c`, 575 commi
 
 - The owner will ask at least twice for a pull of `origin/main`. Merge only on that word.
 - Melee models arrived 2026-12-26 (`d461cfd2`): `models/{blade,fists,hammer}/view.gltf`, animated first-person views with `hit` spans in clip `extras.events` as `time` and `end` seconds. Tasks 9 and 10 use them. Hammer `sweep` omits its span on purpose, for a script-timed strike. `melee-preview.map` shows every clip.
+- **An NPC's swing is committed once it starts** (2026-12-27). Losing interest, or a closed aggro gate, does not stop it.
+- **The dev hunter's claw deals damage at several points as its arm crosses** (2026-12-27). This replaces its contact ticks in rows 58 and 83. It needs an attack that hits at several clip moments (task 12), since decides run every four ticks and are too coarse to chain attacks inside one swing.
 - `E20--scripted-run-video` may land first. If it does, use it for the presentation rows and to prepare rows 82–85.
 
 ## Corrections
@@ -210,6 +212,7 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 9 | Clips, in two slices, timing then presentation: `hit` spans resolved on the host, the strike in the action record, owner, observer and joiner views, mode poses, the quick viewmodel, NPC attack rate | worker, presentation | 5, 6, 8 | done: `sim/strike_timings/` resolves a level's spans, `ai/src/attack_pace.rs` latches an NPC's speed, `WeaponComponent::swing_shown` is what every view draws |
 | 10 | Remaining conversions, removal of contact attacks, a dev blade with a swing clip, docs and changelog | worker, content and docs | 7, 9 | done: every dev, SDK and docs attack swings a strike; `damage`, `maxRange` and `damageType` are refused by name; `dev-hammer.ts`, `dev-fists.ts`; `runtime/melee_docs_tests.rs` loads the documented examples; `takes/` re-records each clip |
 | 11 | Measurements for row 80 | integrating executor | 10 | done: four `#[ignore]`d rows that print and gate nothing; figures and commands under *Row 80 figures* |
+| 12 | Several clip moments in one attack, a swing committed through a closed aggro gate, and the dev hunter's claw across its arc | worker, AI and scripting | 11 | |
 
 One content gap for row 85: the body library has no melee clip, so the third-person swing needs an owner-supplied Mixamo clip, or the body shows no swing in the dev mod. The blade, fists and hammer views settle the first-person half.
 
@@ -260,7 +263,7 @@ Commands, each `cargo test --release -p <crate> --lib <row> -- --ignored --nocap
 - An NPC's charging melee weapon restarted its charge every tick.
 - A switch or drop cuts a live quick swing on every seat. The Lifecycle Decision names both.
 - A joined client's vault ends the chain and shown swing of a strike the host has already finished, at the client's tick.
-- An NPC swing keeps its turn until its window closes, through its target's respawn and a closed aggro gate. Ruled from the Decision on when an attack swings; the owner has been told, and may choose that standing an NPC down cuts its swing.
+- An NPC swing keeps its turn until its window closes, through its target's respawn and a closed aggro gate. The owner confirmed it: a swing is committed once it starts.
 - An attack's `cooldownMs` has no upper limit. A function in an attack's strike is refused in both languages.
 
 **Round 2** (4 reviewers, over round 1's fixes): no must-fix finding. Its fixes are in progress.

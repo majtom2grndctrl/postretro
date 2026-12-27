@@ -214,6 +214,10 @@ fn streaming_sections(d: &ShStreamingLiveDiagnostics) -> [StreamingSection; 5] {
                         d.miss_buckets.at_whole_map_cap,
                     ),
                 ),
+                (
+                    "Optional mirror's miss episodes",
+                    d.mirror_misses.to_string(),
+                ),
                 ("Re-reads", d.rereads.to_string()),
                 ("Retries", d.retries.to_string()),
                 ("Decoded installed", format_bytes(d.decoded_bytes_installed)),
@@ -344,6 +348,10 @@ fn lightmap_sections(d: &LightmapStreamingLiveDiagnostics) -> [StreamingSection;
                     ),
                 ),
                 (
+                    "Optional mirror's misses, block-frames",
+                    d.mirror_misses.to_string(),
+                ),
+                (
                     "Not resident, block-frames: reach / in flight / permit / in-hand cap",
                     format!(
                         "{} / {} / {} / {}",
@@ -369,10 +377,21 @@ fn lightmap_sections(d: &LightmapStreamingLiveDiagnostics) -> [StreamingSection;
                     ),
                 ),
                 (
-                    "Level holds (pairs waited, longest frames, past ceiling)",
+                    "Level holds (pairs waited, longest frames, past ceiling, resizes past it)",
                     format!(
-                        "{} ({}, {}, {})",
-                        d.holds, d.hold_deferrals, d.longest_hold_frames, d.holds_past_ceiling,
+                        "{} ({}, {}, {}, {})",
+                        d.holds,
+                        d.hold_deferrals,
+                        d.longest_hold_frames,
+                        d.holds_past_ceiling,
+                        d.resize_holds_past_ceiling,
+                    ),
+                ),
+                (
+                    "Growths made to wait (longest frames, past ceiling)",
+                    format!(
+                        "{} ({}, {})",
+                        d.growth_waits, d.longest_growth_wait_frames, d.growth_waits_past_ceiling,
                     ),
                 ),
             ],

@@ -559,6 +559,15 @@
     _tags(string) : "Space-delimited tags" : ""
 ]
 
+// Seam-prefetch brushwork is a non-solid union marking where a seamless seam starts
+// loading its next map. It replaces the region the compiler works out by itself.
+@SolidClass base(MapLabel)
+    color(250 210 120)
+    = level_seam_prefetch : "Seam prefetch region (where a seamless seam starts loading)"
+[
+    seam(string) : "Seam name" : "" : "Required. The `name` of one seamless level_seam in this map; one region per seam."
+]
+
 // Ghost-link brushwork is a non-solid union over one room copy; while armed, its
 // members draw as ghosts at the landmark → target mapping in the other copy.
 @SolidClass base(MapLabel)

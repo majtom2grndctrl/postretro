@@ -242,6 +242,9 @@ struct LightmapStreamingCountersJson {
     shadowmask_bytes_read: u64,
     visible_misses_outside_baked_set: u64,
     visible_misses_not_resident: u64,
+    /// Block-frames missing while only the planar mirror drew them: in
+    /// neither visible-miss bucket, nor in the `miss_*` split.
+    mirror_misses: u64,
     miss_unit: Cow<'static, str>,
     miss_outside_reach: u64,
     miss_read_in_flight: u64,
@@ -266,6 +269,13 @@ struct LightmapStreamingCountersJson {
     hold_deferrals: u64,
     longest_hold_frames: u32,
     holds_past_ceiling: u64,
+    /// Those of a planned pool resize, counted apart; then the waits of a
+    /// sized growth for permission to begin, the longest in frames, and those
+    /// past the same ceiling.
+    resize_holds_past_ceiling: u64,
+    growth_waits: u64,
+    longest_growth_wait_frames: u32,
+    growth_waits_past_ceiling: u64,
 }
 
 impl From<&LightmapStreamingLiveDiagnostics> for LightmapStreamingCountersJson {
@@ -296,6 +306,7 @@ impl From<&LightmapStreamingLiveDiagnostics> for LightmapStreamingCountersJson {
             shadowmask_bytes_read: live.shadowmask_bytes_read,
             visible_misses_outside_baked_set: live.drawn_outside_baked_set,
             visible_misses_not_resident: live.drawn_not_resident,
+            mirror_misses: live.mirror_misses,
             miss_unit: LIGHTMAP_MISS_UNIT.into(),
             miss_outside_reach: live.miss_buckets.outside_reach,
             miss_read_in_flight: live.miss_buckets.read_in_flight,
@@ -317,6 +328,10 @@ impl From<&LightmapStreamingLiveDiagnostics> for LightmapStreamingCountersJson {
             hold_deferrals: live.hold_deferrals,
             longest_hold_frames: live.longest_hold_frames,
             holds_past_ceiling: live.holds_past_ceiling,
+            resize_holds_past_ceiling: live.resize_holds_past_ceiling,
+            growth_waits: live.growth_waits,
+            longest_growth_wait_frames: live.longest_growth_wait_frames,
+            growth_waits_past_ceiling: live.growth_waits_past_ceiling,
         }
     }
 }
@@ -371,6 +386,9 @@ struct ShStreamingLifecycleSummaryJson {
     miss_device_limited: u64,
     miss_at_whole_map_cap: u64,
     miss_failed: u64,
+    /// Episodes of clusters only the planar mirror draws: none of `misses`
+    /// nor its buckets.
+    mirror_misses: u64,
     rereads: u64,
     installs: u64,
     evictions: u64,
@@ -453,6 +471,7 @@ impl From<ShStreamingLifecycleSummary> for ShStreamingLifecycleSummaryJson {
             miss_device_limited: summary.miss_buckets.device_limited,
             miss_at_whole_map_cap: summary.miss_buckets.at_whole_map_cap,
             miss_failed: summary.miss_buckets.failed,
+            mirror_misses: summary.mirror_misses,
             rereads: summary.rereads,
             installs: summary.installs,
             evictions: summary.evictions,

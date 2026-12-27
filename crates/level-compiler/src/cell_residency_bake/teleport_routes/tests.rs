@@ -2,13 +2,14 @@ use super::*;
 use crate::cell_residency_bake::lead_map::{LeadSources, build_lead_map};
 use crate::cell_residency_bake::{cell_residency_set_bake_cached, cell_residency_set_cache_key_of};
 use crate::partition::{BspLeaf, BspTree, CellHull};
+use glam::DQuat;
 use postretro_level_format::cell_locator::{
     CellLocatorChild, CellLocatorNodeRecord, CellLocatorSection,
 };
 use postretro_level_format::cell_visibility::CoupledPairRecord;
 use postretro_level_format::cells::{CELL_FLAG_EXTERIOR, CELL_FLAG_SOLID, CellRecord};
 use postretro_level_format::coded_plane::BlockCodec;
-use postretro_level_format::environment_volumes::EnvironmentPlane;
+use postretro_level_format::environment_volumes::{EnvironmentBrush, EnvironmentPlane};
 use postretro_level_format::portals::PortalsSection;
 use postretro_level_format::teleporters::TeleporterRecord;
 

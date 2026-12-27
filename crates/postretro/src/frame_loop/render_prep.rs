@@ -91,6 +91,7 @@ pub(super) fn run<'stages>(
             streaming_step::run_streaming_step(StreamingStepInputs {
                 streaming: &mut session.streaming,
                 level: world.level,
+                mirror_is_optional: app.seam_pools.at_window_size(),
                 renderer,
                 scene,
                 cpu_timer: &mut app.cpu_timer,

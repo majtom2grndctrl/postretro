@@ -247,7 +247,8 @@ fn run_history(seed: u64, layers: u32, steps: usize, mode: Mode, tally: &Tally) 
             let block = rng.below(extents.len()) as u32;
             let free = !demand.contains(&block) && !remove.contains(&block);
             if free && !set.iter().any(|t: &LightmapTarget| t.block == block) {
-                set.push(band(block, rng.below(8) as u32));
+                // A baked band lead is never 0.
+                set.push(band(block, 1 + rng.below(8) as u32));
                 if !model.is_resident(block) {
                     ready.push(block);
                 }

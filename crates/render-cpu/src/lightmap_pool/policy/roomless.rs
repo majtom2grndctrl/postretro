@@ -113,6 +113,13 @@ impl Roomless {
         self.links.settle();
     }
 
+    /// Whether every wanted item has a place or held room.
+    pub(super) fn is_empty(&self) -> bool {
+        [self.arrived, self.untried, self.tried]
+            .iter()
+            .all(|list| list.head == NIL)
+    }
+
     fn link(&self, item: u32) -> Link {
         self.links.get(item as usize)
     }

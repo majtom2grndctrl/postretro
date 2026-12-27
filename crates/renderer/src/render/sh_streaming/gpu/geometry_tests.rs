@@ -5,14 +5,19 @@ use crate::render::sh_streaming::allocator::FirstFitRanges;
 #[test]
 fn whole_level_geometry_covers_tiny_zero_and_many_layers() {
     let limits = wgpu::Limits::default();
-    let target = AtlasShape::for_slots(40_000, 40_000, &limits).unwrap();
+    let target = AtlasShape::for_slots(40_000, 40_000, &sh_pool_limits(&limits)).unwrap();
     assert_eq!((target.tiles_per_row, target.layers), (71, 8));
-    let minimum = AtlasShape::for_slots(1, 100_000, &limits).unwrap();
+    let minimum = AtlasShape::for_slots(1, 100_000, &sh_pool_limits(&limits)).unwrap();
     assert!(
         u64::from(minimum.tiles_per_layer) * u64::from(limits.max_texture_array_layers) >= 225_000
     );
     assert_eq!(minimum.layers, 1);
-    assert_eq!(AtlasShape::for_slots(1, 0, &limits).unwrap().slots, 1);
+    assert_eq!(
+        AtlasShape::for_slots(1, 0, &sh_pool_limits(&limits))
+            .unwrap()
+            .slots,
+        1
+    );
 }
 
 // The figures `research.md` measured, at the headroom the pool applies.
@@ -20,7 +25,7 @@ fn whole_level_geometry_covers_tiny_zero_and_many_layers() {
 fn the_hallway_grows_by_an_eighth_and_caps_within_a_layer_of_the_map() {
     let limits = wgpu::Limits::default();
     let whole = 731_008;
-    let shape = AtlasShape::for_slots(210_022, whole, &limits).unwrap();
+    let shape = AtlasShape::for_slots(210_022, whole, &sh_pool_limits(&limits)).unwrap();
     assert_eq!((shape.tiles_per_layer, shape.layers), (26_406, 8));
     assert_eq!(shape.slots, 211_248);
 
@@ -40,7 +45,7 @@ fn the_hallway_grows_by_an_eighth_and_caps_within_a_layer_of_the_map() {
 #[test]
 fn growth_lands_within_a_layer_of_what_the_tier_wants() {
     let limits = wgpu::Limits::default();
-    let shape = AtlasShape::for_slots(210_022, 731_008, &limits).unwrap();
+    let shape = AtlasShape::for_slots(210_022, 731_008, &sh_pool_limits(&limits)).unwrap();
     for wanted in [211_249, 250_000, 400_000] {
         let grown = shape
             .grown_for_slots(wanted, wanted, 731_008, &limits)
@@ -57,7 +62,7 @@ fn a_target_past_every_full_layer_pads_by_rows_not_by_a_layer() {
     let limits = wgpu::Limits::default();
     let full = (limits.max_texture_dimension_2d / 8).pow(2);
     let target = full * 8 + 1;
-    let shape = AtlasShape::for_slots(target, target, &limits).unwrap();
+    let shape = AtlasShape::for_slots(target, target, &sh_pool_limits(&limits)).unwrap();
     assert_eq!(shape.layers, 9);
     assert!(shape.tiles_per_layer < full);
     assert!(shape.slots - target < shape.layers * shape.tiles_per_row);
@@ -70,7 +75,7 @@ fn a_small_array_limit_takes_fewer_larger_layers() {
         max_texture_array_layers: 4,
         ..wgpu::Limits::default()
     };
-    let shape = AtlasShape::for_slots(1_000, 1_000, &limits).unwrap();
+    let shape = AtlasShape::for_slots(1_000, 1_000, &sh_pool_limits(&limits)).unwrap();
     assert!(shape.layers <= 4);
     assert!(shape.slots >= 1_000);
 }
@@ -84,7 +89,7 @@ fn the_layer_rule_lets_growth_reach_the_whole_map_within_the_array_limit() {
         ..wgpu::Limits::default()
     };
     let whole = 100_000;
-    let shape = AtlasShape::for_slots(10, whole, &limits).unwrap();
+    let shape = AtlasShape::for_slots(10, whole, &sh_pool_limits(&limits)).unwrap();
     let grown = shape
         .grown_for_slots(whole, whole, whole, &limits)
         .expect("the whole map fits the device");
@@ -211,7 +216,7 @@ fn fixture_churn_fits_fragmentation_headroom() {
         ("stress-warren-hallway-inspection", WARREN_HALLWAY),
     ] {
         let whole = sizes.iter().sum();
-        let chosen = AtlasShape::for_slots(1, whole, &limits).unwrap();
+        let chosen = AtlasShape::for_slots(1, whole, &sh_pool_limits(&limits)).unwrap();
         let chosen_max = chosen.tiles_per_layer * limits.max_texture_array_layers;
         for seed in seeds {
             let peak = churn_peak(sizes, seed, false);
@@ -220,9 +225,14 @@ fn fixture_churn_fits_fragmentation_headroom() {
                 "{name}, seed {seed}, peak {peak}, cap {chosen_max}"
             );
             for (i, (numerator, denominator)) in factors.into_iter().enumerate() {
-                let shape =
-                    AtlasShape::for_slots_with_headroom(1, whole, &limits, numerator, denominator)
-                        .unwrap();
+                let shape = AtlasShape::for_slots_with_headroom(
+                    1,
+                    whole,
+                    &sh_pool_limits(&limits),
+                    numerator,
+                    denominator,
+                )
+                .unwrap();
                 refused[i] |= peak > shape.tiles_per_layer * limits.max_texture_array_layers;
             }
         }

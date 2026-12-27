@@ -77,6 +77,8 @@ counters!(ShCounters, ShStreamingLiveDiagnostics, {
     installs: |d: &ShStreamingLiveDiagnostics| d.installs,
     installed_decoded_bytes: |d: &ShStreamingLiveDiagnostics| d.decoded_bytes_installed,
     misses: |d: &ShStreamingLiveDiagnostics| d.misses,
+    // Apart from `misses`: only a planar mirror draws them, optionally.
+    mirror_misses: |d: &ShStreamingLiveDiagnostics| d.mirror_misses,
     rereads: |d: &ShStreamingLiveDiagnostics| d.rereads,
     evictions: |d: &ShStreamingLiveDiagnostics| d.evictions,
     retries: |d: &ShStreamingLiveDiagnostics| d.retries,
@@ -340,6 +342,9 @@ counters!(LightmapCounters, LightmapStreamingLiveDiagnostics, {
     holds: |d: &LightmapStreamingLiveDiagnostics| d.holds,
     hold_deferrals: |d: &LightmapStreamingLiveDiagnostics| d.hold_deferrals,
     holds_past_ceiling: |d: &LightmapStreamingLiveDiagnostics| d.holds_past_ceiling,
+    resize_holds_past_ceiling: |d: &LightmapStreamingLiveDiagnostics| d.resize_holds_past_ceiling,
+    growth_waits: |d: &LightmapStreamingLiveDiagnostics| d.growth_waits,
+    growth_waits_past_ceiling: |d: &LightmapStreamingLiveDiagnostics| d.growth_waits_past_ceiling,
     failed_installs: |d: &LightmapStreamingLiveDiagnostics| d.failed_installs,
     failed_reads: |d: &LightmapStreamingLiveDiagnostics| d.failed_reads,
     cancelled_reads: |d: &LightmapStreamingLiveDiagnostics| d.cancelled_reads,
@@ -353,6 +358,8 @@ counters!(LightmapCounters, LightmapStreamingLiveDiagnostics, {
     mask_growths: |d: &LightmapStreamingLiveDiagnostics| d.growths.mask,
     missed_outside_baked_set: |d: &LightmapStreamingLiveDiagnostics| d.drawn_outside_baked_set,
     missed_not_resident: |d: &LightmapStreamingLiveDiagnostics| d.drawn_not_resident,
+    // Apart from it: only a planar mirror draws them, optionally.
+    mirror_misses: |d: &LightmapStreamingLiveDiagnostics| d.mirror_misses,
     // `missed_not_resident` split by cause, in block-frames; the line's
     // `(reach …, failed …)` group. Names follow SH's where the cause is the same.
     miss_reach: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.outside_reach,
@@ -396,8 +403,11 @@ pub(crate) struct LightmapGauges {
     pub(crate) install_last_ms: f64,
     pub(crate) install_max_ms: f64,
     /// The longest ended level hold so far, in frames from its request drain
-    /// to the drain that ended it: a repack's last slice or a growth's swap.
+    /// to the drain that ended it: a repack's last slice, or a growth's or a
+    /// planned resize's swap.
     pub(crate) longest_hold_frames: u32,
+    /// The longest a sized growth waited to begin, the level not held.
+    pub(crate) longest_growth_wait_frames: u32,
 }
 
 impl LightmapGauges {
@@ -418,6 +428,7 @@ impl LightmapGauges {
             install_last_ms: now.last_drain_install_micros as f64 / 1000.0,
             install_max_ms: now.max_drain_install_micros as f64 / 1000.0,
             longest_hold_frames: now.longest_hold_frames,
+            longest_growth_wait_frames: now.longest_growth_wait_frames,
         }
     }
 }

@@ -1,5 +1,5 @@
 //! The worst mandatory lightmap and mask pool demand of any camera cell, for
-//! id 58 and the Build Summary.
+//! id 58 and the Build Summary, and of each seam window's, for id 63.
 //! See: context/lib/build_pipeline.md §PRL section IDs (Lightmap pool bound)
 
 use std::cmp::Reverse;
@@ -19,6 +19,7 @@ use rayon::prelude::*;
 
 use crate::cell_residency_bake::camera_cells;
 use crate::governor::Governor;
+use crate::seam_windows::SeamWindowCells;
 
 mod cell_input;
 mod demand;
@@ -27,15 +28,17 @@ mod report;
 mod tests;
 
 use cell_input::BoundCellInput;
-use demand::{LayerPrices, PoolLayers, layers_of};
-pub(crate) use demand::{all_resident_layers, pool_demand};
+use demand::{LayerPrices, layers_of};
+pub(crate) use demand::{PoolLayers, all_resident_layers, pool_demand};
 pub(crate) use report::LightmapPoolReport;
 
-/// The bound's two destinations: id 58 and the Build Summary.
+/// The bound's destinations: id 58, the Build Summary and id 63.
 pub(super) struct LightmapPoolBound {
     /// `None` unless id 22 has blocks and id 51 is emitted.
     pub(super) section: Option<LightmapPoolBoundSection>,
     pub(super) report: LightmapPoolReport,
+    /// Per seam window, in their order; zeros when `section` is `None`.
+    pub(super) windows: Vec<PoolLayers>,
 }
 
 pub(super) struct LightmapPoolBoundInputs<'a> {
@@ -45,6 +48,7 @@ pub(super) struct LightmapPoolBoundInputs<'a> {
     pub(super) directory: &'a ClusterDirectorySection,
     /// `None` when no id 51 was emitted: the level cannot stream.
     pub(super) residency: Option<&'a CellResidencySetSection>,
+    pub(super) windows: &'a [SeamWindowCells],
     /// Bounds the parallel set packing to `-j`.
     pub(super) governor: &'a Governor,
 }
@@ -60,12 +64,15 @@ pub(super) fn resolve_lightmap_pool_bound(
         cells,
         directory,
         residency,
+        windows,
         governor,
     } = inputs;
+    let unstreamed = vec![PoolLayers::default(); windows.len()];
     if lightmap.blocks.is_empty() {
         return Ok(LightmapPoolBound {
             section: None,
             report: LightmapPoolReport::default(),
+            windows: unstreamed,
         });
     }
     let started = Instant::now();
@@ -75,31 +82,51 @@ pub(super) fn resolve_lightmap_pool_bound(
     let bound = match residency {
         Some(residency) => {
             let input = BoundCellInput::new(residency, directory)?;
-            let worst = worst_cell_demand(
-                &camera_cells(cells),
+            let camera_cells = camera_cells(cells);
+            let cell_blocks = CellBlocks::new(lightmap, cells.cells.len())?;
+            let layers = cell_layers(
+                &camera_cells,
                 |cell, set| input.cells_of(cell, set),
-                &CellBlocks::new(lightmap, cells.cells.len())?,
+                &cell_blocks,
                 &demand,
-                prices,
                 governor,
             )?;
-            Some((input.lead(), worst))
+            let worst = WorstDemand::of(&camera_cells, &layers, prices);
+            let windows = window_layers(
+                windows,
+                &camera_cells,
+                &layers,
+                &input,
+                &cell_blocks,
+                &demand,
+            )?;
+            Some((input.lead(), worst, windows))
         }
         None => None,
     };
     let elapsed = started.elapsed();
-    let section = bound.as_ref().map(|(_, worst)| LightmapPoolBoundSection {
-        worst_lightmap_layers: worst.layers.lightmap,
-        worst_mask_layers: worst.layers.mask,
-    });
-    let report = match bound {
-        Some((lead, worst)) => {
-            LightmapPoolReport::streamed(lead, &worst, all_resident, prices, cells, elapsed)
-        }
-        None => LightmapPoolReport::all_resident(all_resident, prices, elapsed),
+    let section = bound
+        .as_ref()
+        .map(|(_, worst, _)| LightmapPoolBoundSection {
+            worst_lightmap_layers: worst.layers.lightmap,
+            worst_mask_layers: worst.layers.mask,
+        });
+    let (report, windows) = match bound {
+        Some((lead, worst, windows)) => (
+            LightmapPoolReport::streamed(lead, &worst, all_resident, prices, cells, elapsed),
+            windows,
+        ),
+        None => (
+            LightmapPoolReport::all_resident(all_resident, prices, elapsed),
+            unstreamed,
+        ),
     };
     report.log();
-    Ok(LightmapPoolBound { section, report })
+    Ok(LightmapPoolBound {
+        section,
+        report,
+        windows,
+    })
 }
 
 /// Each cell's blocks, a contiguous run of ids: the runtime's block map refuses
@@ -168,9 +195,17 @@ struct PeakCell {
 }
 
 impl WorstDemand {
+    /// The worst of `layers`, one per camera cell, taken in cell order.
+    fn of(camera_cells: &[u32], layers: &[PoolLayers], prices: LayerPrices) -> Self {
+        let mut worst = Self::default();
+        for (&cell, &layers) in camera_cells.iter().zip(layers) {
+            worst.offer(cell, layers, prices);
+        }
+        worst
+    }
+
     fn offer(&mut self, cell: u32, layers: PoolLayers, prices: LayerPrices) {
-        self.layers.lightmap = self.layers.lightmap.max(layers.lightmap);
-        self.layers.mask = self.layers.mask.max(layers.mask);
+        self.layers = higher(self.layers, layers);
         let bytes = prices.all_resident_bytes(layers);
         let beats = |peak: PeakCell| (bytes, Reverse(cell)) > (peak.bytes, Reverse(peak.cell));
         if bytes > 0 && self.peak.is_none_or(beats) {
@@ -179,19 +214,17 @@ impl WorstDemand {
     }
 }
 
-/// Pack every camera cell's set and keep the worst. `cell_set` is the bound's
-/// one cell input. Neighbouring cells often hold the same set, so each distinct
-/// block set packs once. Distinct sets pack in parallel on `governor`, each
-/// alone; the worst is then taken in camera-cell order, so the answer never
-/// depends on the worker count.
-fn worst_cell_demand(
+/// Every camera cell's packed layers, in `camera_cells` order. `cell_set` is
+/// the bound's one cell input. Neighbouring cells often hold the same set, so
+/// each distinct block set packs once. Distinct sets pack in parallel on
+/// `governor`, each alone, so the answer never depends on the worker count.
+fn cell_layers(
     camera_cells: &[u32],
     mut cell_set: impl FnMut(u32, &mut Vec<u32>),
     cell_blocks: &CellBlocks,
     demand: &PoolDemand,
-    prices: LayerPrices,
     governor: &Governor,
-) -> anyhow::Result<WorstDemand> {
+) -> anyhow::Result<Vec<PoolLayers>> {
     let mut distinct: HashMap<Box<[u32]>, usize> = HashMap::new();
     let mut sets: Vec<Box<[u32]>> = Vec::new();
     let mut set_of_cell = Vec::with_capacity(camera_cells.len());
@@ -219,13 +252,60 @@ fn worst_cell_demand(
             layers_of(demand, blocks, scratch)
         })
         .collect();
-    let mut worst = WorstDemand::default();
-    for (&cell, &index) in camera_cells.iter().zip(&set_of_cell) {
-        let layers = match &packed[index] {
-            Ok(layers) => *layers,
-            Err(error) => anyhow::bail!("{error:#}"),
-        };
-        worst.offer(cell, layers, prices);
+    set_of_cell
+        .iter()
+        .map(|&index| {
+            packed[index]
+                .as_ref()
+                .copied()
+                .map_err(|error| anyhow::anyhow!("{error:#}"))
+        })
+        .collect()
+}
+
+/// Each window's layers: its worst camera cell's, raised to its seam's own
+/// cells' sets held at once, which a seam spanning cells can need and no one
+/// cell's set shows. That union packs afresh, because a larger set can pack
+/// into fewer layers than a set within it.
+fn window_layers(
+    windows: &[SeamWindowCells],
+    camera_cells: &[u32],
+    cell_layers: &[PoolLayers],
+    input: &BoundCellInput<'_>,
+    cell_blocks: &CellBlocks,
+    demand: &PoolDemand,
+) -> anyhow::Result<Vec<PoolLayers>> {
+    let mut scratch = PackScratch::default();
+    let mut set = Vec::new();
+    let mut blocks = Vec::new();
+    windows
+        .iter()
+        .map(|window| -> anyhow::Result<PoolLayers> {
+            let mut bound = PoolLayers::default();
+            for cell in &window.window {
+                let at = camera_cells.binary_search(cell).map_err(|_| {
+                    anyhow::anyhow!(
+                        "Lightmap pool bound: seam {}'s window names cell {cell}, which no \
+                         camera stands in",
+                        window.seam_index
+                    )
+                })?;
+                bound = higher(bound, cell_layers[at]);
+            }
+            set.clear();
+            for &cell in &window.seam {
+                input.cells_of(cell, &mut set);
+            }
+            cell_blocks.collect(&set, &mut blocks)?;
+            Ok(higher(bound, layers_of(demand, &blocks, &mut scratch)?))
+        })
+        .collect()
+}
+
+/// Each pool's higher figure.
+fn higher(a: PoolLayers, b: PoolLayers) -> PoolLayers {
+    PoolLayers {
+        lightmap: a.lightmap.max(b.lightmap),
+        mask: a.mask.max(b.mask),
     }
-    Ok(worst)
 }

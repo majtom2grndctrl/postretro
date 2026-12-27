@@ -52,6 +52,9 @@ macro_rules! pool_suites {
             mod leftover_tests {
                 include!("leftover_tests.rs");
             }
+            mod no_lead_band_tests {
+                include!("no_lead_band_tests.rs");
+            }
             mod parked_test_fixtures {
                 include!("parked_test_fixtures.rs");
             }

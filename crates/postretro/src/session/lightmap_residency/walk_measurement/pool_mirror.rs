@@ -4,9 +4,10 @@
 // The real `LightmapPoolModel` plans every batch as the renderer's lightmap
 // stream drain does, and the outcome is built the same way. Each pool takes its
 // first generation from the plan the runtime makes, and grows and retires
-// alone. Texture work is not executed; its size is counted from the plan. The
-// model has no device layer limit, so every deferral waits behind a retiring
-// generation (O18).
+// alone: inside one drain, or, with the walk's growth lever, across drains as
+// the engine does (`landing`). Texture work is not executed; its size is
+// counted from the plan. The model has no device layer limit, so every
+// deferral waits behind a retiring generation (O18).
 
 use std::collections::VecDeque;
 use std::time::Instant;
@@ -26,10 +27,16 @@ use postretro_render_cpu::lightmap_pool::{
     plan_streaming_pool,
 };
 
+mod generations;
+mod landing;
+mod size_changes;
 mod stats;
 
-use super::levers::WALK_NS_PER_TARGET_UNIT;
+use super::levers::{CREATION_FRAMES, SizeChangeLevers, WALK_NS_PER_TARGET_UNIT};
+use generations::GenerationLane;
+use landing::Sent;
 
+pub(super) use size_changes::{HoldCause, SizeChangeStats};
 pub(super) use stats::{DrainPlacements, PoolRun, PoolStats, first_parting};
 
 /// Ticks a grown-out generation stays alive before its submitted work is
@@ -87,14 +94,19 @@ pub(super) struct PoolMirror {
     /// Per block: the frame whose latest drain carrying it deferred it, else
     /// 0. A later drain that carries it and places it clears the mark.
     deferred_on: Vec<u64>,
+    /// Per block, likewise: the frame that left its pair waiting for a swap,
+    /// the level unheld.
+    awaiting_swap_on: Vec<u64>,
     /// Per block: its texel area, width × height, the bake-gap gate's unit.
     block_texels: Vec<u64>,
     /// Drains run, preload included.
     drains_run: u64,
     /// Drains a batch takes to land in play; a preload's land in their own.
     landing_drains: u64,
-    /// Each batch out: the drain that asked, and whether it holds the level.
-    out: VecDeque<(u64, bool)>,
+    /// Each drain's jobs out.
+    out: VecDeque<Sent>,
+    /// The generations out on the upload thread.
+    generations: GenerationLane,
     pairs: PairLandings,
     /// Per block: its pair landed and is not evicted, as the controller
     /// heard.
@@ -260,10 +272,12 @@ impl PoolMirror {
             retiring: PerPool::default(),
             frame: 0,
             deferred_on: vec![0; blocks],
+            awaiting_swap_on: vec![0; blocks],
             block_texels,
             drains_run: 0,
             landing_drains: 0,
             out: VecDeque::new(),
+            generations: GenerationLane::new(CREATION_FRAMES),
             pairs: PairLandings::default(),
             landed: vec![false; blocks],
             chain: None,
@@ -318,46 +332,25 @@ impl PoolMirror {
         self
     }
 
+    /// Change pool sizes across drains, as `levers` say; inside one drain
+    /// when they are unset.
+    pub(super) fn size_changes(mut self, levers: SizeChangeLevers) -> Self {
+        if let Some(growth) = levers.growth {
+            growth.apply(&mut self.model);
+        }
+        self.generations = GenerationLane::new(levers.creation_frames.unwrap_or(CREATION_FRAMES));
+        self
+    }
+
+    /// No frame has begun: the settled-entry preload waits for every job.
+    fn preloading(&self) -> bool {
+        self.frame == 0
+    }
+
     /// Whether `block` can be sampled: its batch landed, and the controller
     /// has not heard it evicted.
     pub(super) fn landed(&self, block: u32) -> bool {
         self.landed[block as usize]
-    }
-
-    /// Land the batches due, oldest first; `all` of them after a drain that
-    /// lands its own.
-    fn land_due(&mut self, all: bool) {
-        while let Some(&(asked, holds)) = self.out.front() {
-            if !all && self.drains_run - asked < self.landing_drains {
-                return;
-            }
-            self.out.pop_front();
-            self.pairs.land();
-            if holds {
-                self.model.slices_landed();
-            }
-        }
-    }
-
-    /// The drain's batch goes out. A preload drain's lands at once: it waits
-    /// for every build.
-    fn send_batch(&mut self, was_held: bool) {
-        let plan = self.model.plan();
-        let moves = PoolKind::ALL
-            .iter()
-            .any(|&kind| !plan.pools[kind].copies.is_empty());
-        self.pairs.request(
-            &plan.installed,
-            plan.evicted.iter().map(|eviction| eviction.block),
-        );
-        let holds = moves && (was_held || self.model.level_held());
-        if holds {
-            self.model.slices_requested();
-        }
-        self.out.push_back((self.drains_run, holds));
-        if self.landing_drains == 0 || self.frame == 0 {
-            self.land_due(true);
-        }
     }
 
     pub(super) fn layer_bytes(&self) -> PerPool<u64> {
@@ -368,9 +361,7 @@ impl PoolMirror {
     pub(super) fn active_bytes(&self) -> u64 {
         PoolKind::ALL
             .iter()
-            .map(|&kind| {
-                streamed_pool_bytes(self.model.pool(kind).layers(), self.layer_bytes[kind])
-            })
+            .map(|&kind| streamed_pool_bytes(self.model.live_layers(kind), self.layer_bytes[kind]))
             .sum()
     }
 
@@ -429,6 +420,17 @@ impl PoolMirror {
         self.frame != 0 && self.deferred_on[block as usize] == self.frame
     }
 
+    /// After a frame's last drain: `blocks` drawn blocks waited on a hold.
+    pub(super) fn late_on_hold(&mut self, blocks: u64) {
+        self.stats.size_changes.late_on_hold(blocks);
+    }
+
+    /// Whether this frame's latest drain carrying `block` left its pair to
+    /// wait for a swap.
+    pub(super) fn awaits_swap_this_frame(&self, block: u32) -> bool {
+        self.frame != 0 && self.awaiting_swap_on[block as usize] == self.frame
+    }
+
     /// As the renderer's drain start: each pool releases its own generation
     /// once its work is done, and the other pool's stands.
     fn tick_retirement(&mut self) {
@@ -462,6 +464,7 @@ impl PoolMirror {
             self.model.hold_through_next_drain();
         }
         self.offer_landing_chain();
+        self.offer_generations();
 
         let started = Instant::now();
         self.model.plan_batch(&batch);
@@ -483,7 +486,15 @@ impl PoolMirror {
         }
         let plan_nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         self.run_plan_request();
+        let planned = self
+            .stats
+            .size_changes
+            .drain(&self.model, self.frame, plan_nanos);
+        self.request_generations();
         self.send_batch(was_held);
+        // Slices just sent hold the level until they land.
+        let held = self.model.level_held();
+        self.stats.size_changes.drain_hold(planned, held);
 
         let plan = self.model.plan();
         debug_assert!(
@@ -492,6 +503,10 @@ impl PoolMirror {
         );
         for prepared in &batch.ready {
             self.deferred_on[prepared.block as usize] = 0;
+            self.awaiting_swap_on[prepared.block as usize] = 0;
+        }
+        for &block in &plan.awaiting_swap {
+            self.awaiting_swap_on[block as usize] = self.frame;
         }
         for &block in &plan.deferred {
             self.deferred_on[block as usize] = self.frame;
@@ -499,7 +514,11 @@ impl PoolMirror {
         let submitted = !plan.uploads.is_empty()
             || !plan.table_writes.is_empty()
             || PoolKind::ALL.iter().any(|&kind| {
-                plan.pools[kind].growth.is_some() || !plan.pools[kind].copies.is_empty()
+                let pool = &plan.pools[kind];
+                pool.growth.is_some()
+                    || !pool.copies.is_empty()
+                    || pool.growth_slice.is_some()
+                    || pool.shrink_slice.is_some()
             });
         let mut drain_install_bytes = 0;
         for upload in &plan.uploads {
@@ -557,6 +576,7 @@ impl PoolMirror {
         s.refusals += plan.refused.len() as u64;
         s.failed += plan.failed.len() as u64;
         let mut grew = false;
+        let mut grown_out = PerPool::default();
         for kind in PoolKind::ALL {
             let pool = &plan.pools[kind];
             let live = self.model.pool(kind);
@@ -564,16 +584,22 @@ impl PoolMirror {
             run.record_repack(pool, self.layer_bytes[kind], plan_nanos);
             run.peak_occupied_layers = run.peak_occupied_layers.max(live.occupied_layers());
             run.peak_layers = run.peak_layers.max(live.layers());
+            if pool.growth_request.is_some() && !self.model.regrows(kind) {
+                run.growths += 1;
+                grew = true;
+            }
             if let Some(growth) = pool.growth {
                 run.growths += 1;
                 grew = true;
-                self.retiring[kind] = Some(RetiringGeneration {
-                    bytes: streamed_pool_bytes(growth.from_layers, self.layer_bytes[kind]),
-                    ticks_left: RETIRE_AFTER_TICKS,
-                });
+                grown_out[kind] = Some(growth.from_layers);
             }
         }
-        let held = self.active_bytes() + self.retiring_bytes();
+        for kind in PoolKind::ALL {
+            if let Some(layers) = grown_out[kind] {
+                self.retire(kind, layers);
+            }
+        }
+        let held = self.active_bytes() + self.next_bytes() + self.retiring_bytes();
         let s = &mut self.stats;
         s.peak_pool_bytes = s.peak_pool_bytes.max(held);
         if grew {
@@ -655,6 +681,8 @@ impl PoolMirror {
             },
             pool: plan.report,
             held: self.model.level_held(),
+            held_for_resize: self.model.held_for_resize(),
+            growth_waits: self.model.growth_waits(),
             cut: plan.cut.clone(),
             band_cut: plan.band_cut.clone(),
             target_units_applied: steps.target_units as usize,

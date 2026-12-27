@@ -97,7 +97,6 @@ impl NodeIndex {
         self.flags[ordinal as usize]
     }
 
-    #[cfg(test)]
     pub(super) fn node(&self, ordinal: u32) -> StoredNode {
         self.nodes[ordinal as usize]
     }
@@ -178,8 +177,8 @@ impl NodeSlots {
         }
     }
 
-    /// Every node ordinal, holding a range or not: what a growth's walk
-    /// covers.
+    /// Every node ordinal, holding a range or not: what a resize's walks
+    /// cover.
     pub(super) fn ordinals(&self) -> u32 {
         u32::try_from(self.slots.len()).unwrap_or(u32::MAX)
     }

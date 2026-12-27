@@ -43,6 +43,7 @@ impl<'a> OneLoadFrame<'a> {
             sh_visible_cells: self.sh_visible_cells,
             camera_cell: self.camera_cell,
             path: self.path,
+            mirror_is_optional: false,
         }
     }
 

@@ -2,6 +2,7 @@
 
 use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
+use postretro_level_format::sh_pool_size::AtlasShape;
 use postretro_level_loader::ShStreamBaseMetadata;
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 use postretro_render_cpu::sh_compose::ComposeGridParams;
@@ -31,7 +32,7 @@ use crate::render::sh_compose_dispatch::{
     DynamicComposeGridUpload, build_dynamic_compose_grid_upload_for_rows_into,
 };
 use crate::render::sh_streaming::StreamingShPipelines;
-use crate::render::sh_streaming::gpu::AtlasShape;
+use crate::render::sh_streaming::gpu::AtlasShapeGpu;
 use crate::render::sh_volume::ShVolumeResources;
 
 const BIND_SELECTION_WEIGHTS: u32 = 26;

@@ -3,6 +3,7 @@
 
 use super::surplus_staging::SurplusStaging;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::level_work::LevelWorkGuard;
 use crate::render::{GpuBuffer, GpuDevice};
 use postretro_memory::{Family, Lifetime};
 use std::sync::{
@@ -75,6 +76,8 @@ pub(crate) struct StagingPool {
     /// The lifetime open where the pool was made: its buffers, created on
     /// later frames with no scope open, read in `staging` under it.
     lifetime: Lifetime,
+    /// The pool can create until it drops, on whichever thread holds it.
+    _level_work: Option<LevelWorkGuard>,
 }
 
 impl StagingPool {
@@ -89,6 +92,8 @@ impl StagingPool {
         max_bytes: u64,
         max_buffers: usize,
     ) -> Self {
+        let lifetime =
+            postretro_memory::current_claim().map_or(Lifetime::Device, |claim| claim.lifetime);
         Self {
             state: Arc::new(PoolState {
                 free: Mutex::new(FreeBuffers {
@@ -106,7 +111,8 @@ impl StagingPool {
                 allocation_proof: AllocationProof::default(),
             }),
             minimum,
-            lifetime: postretro_memory::current_claim().map_or(Lifetime::Device, |c| c.lifetime),
+            lifetime,
+            _level_work: device.level_work().begin(lifetime),
         }
     }
 

@@ -30,6 +30,11 @@ pub(super) struct FirstCompose {
     required_epochs: (u64, u64),
     /// A compose failed, and every word under `owed` is taken back.
     withdrawn: bool,
+    /// No frame draws this set, so none composes it.
+    out_of_frame: bool,
+    /// The last frame that drew this set left a landed cluster still waiting
+    /// for its compose: a pass was refused, and may be again every frame.
+    refused: bool,
     /// Compose passes that fail to encode (tests).
     #[cfg(any(test, feature = "test-seams"))]
     failing: Vec<ComposePass>,
@@ -41,12 +46,47 @@ impl ShResidencyState {
         self.first_compose.settle = settle;
     }
 
-    pub(super) fn promotes_before_compose(&self, cluster_id: u32) -> bool {
+    fn promotes_before_compose(&self, cluster_id: u32) -> bool {
         self.first_compose.settle.binary_search(&cluster_id).is_ok()
     }
 
     pub(super) fn early_epochs(&self) -> (u64, u64) {
         self.first_compose.required_epochs
+    }
+
+    /// `drawn` says frames draw this set from here on, and so compose it.
+    pub(super) fn set_drawn(&mut self, drawn: bool) {
+        self.first_compose.out_of_frame = !drawn;
+    }
+
+    /// Some landed cluster `of` holds for will be sampleable by a later drain,
+    /// or some cluster turned so in this one, which its controller has yet to
+    /// hear. A cluster whose compose no frame brings is not one of them: a set
+    /// no frame draws, or a compose the last frame refused.
+    pub(super) fn a_cluster_will_turn_sampleable(&self, of: impl Fn(&u32) -> bool) -> bool {
+        let composed = !self.first_compose.out_of_frame && !self.first_compose.refused;
+        self.stream.promotion_landed()
+            || self.installed.iter().any(|(cluster_id, installed)| {
+                installed.landed
+                    && of(cluster_id)
+                    && !self.sampleable.contains(cluster_id)
+                    && (composed
+                        || !self.pending_promotion.contains(cluster_id)
+                        || self.may_promote(*cluster_id, installed))
+            })
+    }
+
+    /// The next promotion takes `cluster_id`, waiting on nothing.
+    pub(super) fn may_promote(&self, cluster_id: u32, installed: &InstalledCluster) -> bool {
+        self.promotes_before_compose(cluster_id) || self.compose_reached(installed)
+    }
+
+    fn compose_reached(&self, installed: &InstalledCluster) -> bool {
+        rows::installed_cluster_is_sampleable(
+            installed,
+            self.indirect_compose_epoch,
+            self.direct_compose_epoch,
+        )
     }
 
     /// Words of a cluster that asked for compose epochs `required` were
@@ -88,7 +128,10 @@ impl ShResidencyState {
 
     /// The pool holds no word of the old session.
     pub(super) fn forget_first_compose(&mut self) {
-        self.first_compose = FirstCompose::default();
+        self.first_compose = FirstCompose {
+            out_of_frame: self.first_compose.out_of_frame,
+            ..FirstCompose::default()
+        };
     }
 
     /// Before a frame that samples this set submits: `composed` says every
@@ -98,6 +141,21 @@ impl ShResidencyState {
     /// them. Words written here go ahead of the frame's passes. Returns the
     /// clusters that stopped being sampleable.
     pub(in crate::render) fn finish_first_compose(
+        &mut self,
+        queue: &UploadQueue,
+        references: &ProbeDepthTileReferences,
+        composed: bool,
+    ) -> Result<Vec<u32>, ShResidencyDrainError> {
+        let withdrawn = self.settle_owed_rows(queue, references, composed)?;
+        self.first_compose.refused = self
+            .pending_promotion
+            .iter()
+            .filter_map(|cluster_id| self.installed.get(cluster_id))
+            .any(|installed| !self.compose_reached(installed));
+        Ok(withdrawn)
+    }
+
+    fn settle_owed_rows(
         &mut self,
         queue: &UploadQueue,
         references: &ProbeDepthTileReferences,

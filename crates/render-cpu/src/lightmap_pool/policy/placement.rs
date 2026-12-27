@@ -72,7 +72,8 @@ impl LightmapPoolModel {
     /// the shared margin. A pair that needs growth of a pool still retiring,
     /// or a layer past the device limit, defers whole and grows nothing. Band
     /// pairs take what room is free, clear of reserved room, or are refused
-    /// whole; they never repack or grow a pool.
+    /// whole; they never repack or grow a pool. One with no lead, drawn for a
+    /// planar mirror alone, may also evict band blocks that have one.
     ///
     /// Repacks copying more than [`repack_copies_per_drain`](crate::streaming_gpu_limits::StreamingGpuLimits::repack_copies_per_drain)
     /// across both pools spread across drains, a slice a drain. From the
@@ -97,7 +98,9 @@ impl LightmapPoolModel {
     /// ([`take_plan_request`](Self::take_plan_request)), and the first drain
     /// after the worker's result is offered lands it, its copies spreading
     /// as above. A growth that spreads asks for its generation and holds the
-    /// level until a slice drain swaps it in. A new generation's reset
+    /// level until a slice drain swaps it in. A level beside another sizes it
+    /// first and may make it wait, unheld ([`GrowthHold`](super::GrowthHold)).
+    /// A new generation's reset
     /// ([`plan_batch_from_empty`](Self::plan_batch_from_empty)) empties the
     /// pools at once and clears the old table entries a slice a drain.
     pub fn plan_drain(&mut self, request: DrainRequest<'_>) -> &DrainPlan {
@@ -114,6 +117,8 @@ impl LightmapPoolModel {
         self.clear_ended_spread();
         self.touched.clear();
         self.plan.clear();
+        self.settle_growth_hold();
+        self.swap_wait_at_start = self.swap_wait;
         self.report_landed_generations();
         let holds_last_drain = self.landing_hold.take_last_drain();
         self.steps = DrainSteps::default();
@@ -159,6 +164,8 @@ impl LightmapPoolModel {
             return &self.plan;
         }
         self.apply_targets_timed(request);
+        self.lift_growth_caps();
+        self.check_sized_growths();
         self.classify_ready(request.ready, request.waiters, request.cut);
         // The budget starts at the first budgeted step: target changes and
         // sorting are the drain's fixed work.
@@ -190,6 +197,9 @@ impl LightmapPoolModel {
                 });
             }
         }
+        self.count_swap_wait();
+        self.drop_unneeded_growths();
+        self.begin_asked_resize();
         self.finish();
         &self.plan
     }
@@ -457,6 +467,7 @@ impl LightmapPoolModel {
                 self.plan.installed.push(block);
             }
         }
+        self.plan.awaiting_swap.sort_unstable();
         for at in 0..self.touched.len() {
             let touched = self.touched[at];
             if let Some(reason) = touched.reason
@@ -481,10 +492,13 @@ impl LightmapPoolModel {
         }
         // A pair a spread held back, or one waiting for the next drain's
         // chain or for a reset's old entries to clear, did not fail: a later
-        // drain repacks for it again if it must.
+        // drain repacks for it again if it must. Nor did one waiting for a
+        // swap: the swap is what makes its room.
         if !self.scratch.holding && !self.scratch.chain_waits && !self.scratch.reset_waits {
             for &block in &self.plan.deferred {
-                self.deferred_stamp[block as usize] = self.drain;
+                if self.plan.awaiting_swap.binary_search(&block).is_err() {
+                    self.deferred_stamp[block as usize] = self.drain;
+                }
             }
         }
         for kind in PoolKind::ALL {
@@ -527,6 +541,13 @@ impl LightmapPoolModel {
         self.plan
             .evicted
             .sort_unstable_by_key(|eviction| eviction.block);
+        let last_slice = PoolKind::ALL.iter().any(|&kind| {
+            let slice = self.plan.pools[kind].shrink_slice.as_ref();
+            slice.is_some_and(|slice| slice.swap)
+        });
+        if last_slice && !self.landing_hold.later {
+            self.swap_shrink_in_drain();
+        }
         self.plan.report = self.report(self.plan.repacked(), self.plan.grew());
     }
 }

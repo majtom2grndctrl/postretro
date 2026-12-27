@@ -8,6 +8,8 @@ use postretro_render_cpu::lightmap_pool::{
 };
 
 use super::super::payload_hash::PayloadHash;
+use super::size_changes::SizeChangeStats;
+
 /// One pool's share of a run.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct PoolRun {
@@ -112,6 +114,8 @@ pub(crate) struct PoolStats {
     pub(crate) payload_hash: PayloadHash,
     /// Repack chains asked for, landed and dropped, the preload's included.
     pub(crate) plans: PlanCounts,
+    /// Resizes, level holds by cause, and waits for a swap.
+    pub(crate) size_changes: SizeChangeStats,
     /// The play drains' frame-thread nanoseconds and units by reported
     /// drain step (`DrainStep`), over the drains in which that step took a
     /// unit: the walk's ns per unit.

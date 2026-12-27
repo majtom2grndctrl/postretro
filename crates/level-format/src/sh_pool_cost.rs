@@ -21,8 +21,9 @@ pub struct ShDenseSlotTextures {
     pub indirect_format: u32,
     /// Id-35 atlas format, when the level has one.
     pub direct_format: Option<u32>,
-    /// Id 41 or id 45 present: direct compose keeps two final atlases, the
-    /// promotion-free direct atlas and the promotion handoff atlas.
+    /// Id 41 or id 45 present, or id 57 gating a static direct term of id 35:
+    /// direct compose keeps two final atlases, the promotion-free direct atlas
+    /// and the promotion handoff atlas.
     pub direct_compose: bool,
     /// Id 45 present: animated direct compose also keeps an intermediate atlas.
     pub animated_direct_compose: bool,

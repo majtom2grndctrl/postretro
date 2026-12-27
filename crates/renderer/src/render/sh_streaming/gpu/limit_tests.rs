@@ -401,7 +401,7 @@ fn sh_growth_sparse_clamps_every_family_and_preflights_the_whole_transaction() {
                 &device,
                 &raw,
                 &limits,
-                AtlasShape::for_slots(128, 128, &limits).unwrap(),
+                AtlasShape::for_slots(128, 128, &sh_pool_limits(&limits)).unwrap(),
             );
             grow_sparse(
                 &mut f,
@@ -522,7 +522,7 @@ fn sh_growth_sparse_clamps_every_family_and_preflights_the_whole_transaction() {
             &device,
             &raw,
             &limits,
-            AtlasShape::for_slots(128, 128, &limits).unwrap(),
+            AtlasShape::for_slots(128, 128, &sh_pool_limits(&limits)).unwrap(),
         );
         grow_sparse(
             &mut f,
@@ -1167,7 +1167,7 @@ fn pool_geometry_and_charges_match_gpu_for_every_load_shape() {
         let pools = f.state.gpu.as_ref().unwrap();
         assert_eq!(
             pools.shape,
-            AtlasShape::for_slots(pool.dense_slots, whole, &limits).unwrap()
+            AtlasShape::for_slots(pool.dense_slots, whole, &sh_pool_limits(&limits)).unwrap()
         );
         assert_eq!(pool.pool_bytes, pools.active_capacity_bytes);
         assert_eq!(

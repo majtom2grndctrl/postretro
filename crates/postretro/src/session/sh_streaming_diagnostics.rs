@@ -32,6 +32,7 @@ pub(super) fn assemble_live_diagnostics(
     let counters = &controller.counters;
     live.misses = counters.misses;
     live.miss_buckets = counters.miss_buckets;
+    live.mirror_misses = counters.mirror_misses;
     live.rereads = counters.rereads;
     live.installs = counters.installs;
     live.evictions = counters.evictions;
@@ -180,11 +181,12 @@ fn compose_gauges_changed_or_active(
         || now.animated_direct_compose != before.animated_direct_compose
 }
 
-fn cumulative_counters(d: &ShStreamingLiveDiagnostics) -> [u64; 19] {
+fn cumulative_counters(d: &ShStreamingLiveDiagnostics) -> [u64; 20] {
     [
         d.misses,
         // An episode moving into the wait's bucket counts no new miss.
         d.miss_buckets.waiting_on_stream,
+        d.mirror_misses,
         d.rereads,
         d.installs,
         d.evictions,
@@ -241,6 +243,7 @@ fn format_line(
          {misses} miss episodes (reach {miss_reach}, pressure {miss_pressure}, in flight \
          {miss_in_flight}, budget {miss_budget}, stream {miss_stream}, compose {miss_compose}, \
          failed {miss_failed}, device limit {miss_device_limit}, map cap {miss_map_cap}), \
+         {mirror_misses} an optional mirror's, \
          {rereads} re-reads, {evictions} evictions, {retries} retries, {cancelled} cancelled, \
          {discarded} discarded ({discarded_bytes}), {budget_limited} budget-limited drains, \
          {growths} pool growths (+{growth_bytes}), install CPU {install_ms:.2} ms \
@@ -262,6 +265,7 @@ fn format_line(
         installs = delta(|d| d.installs),
         installed_bytes = format_bytes(delta(|d| d.decoded_bytes_installed)),
         misses = delta(|d| d.misses),
+        mirror_misses = delta(|d| d.mirror_misses),
         miss_reach = bucket(|d| d.miss_buckets.outside_reach),
         miss_pressure = bucket(|d| d.miss_buckets.trimmed_by_pressure),
         miss_in_flight = bucket(|d| d.miss_buckets.read_in_flight),
@@ -328,6 +332,7 @@ mod tests {
             permits_in_use: 3,
             counters: ShResidencyCounters {
                 misses: 4,
+                mirror_misses: 13,
                 miss_buckets: postretro_renderer::ShMissBuckets {
                     waiting_on_stream: 3,
                     ..Default::default()
@@ -354,6 +359,7 @@ mod tests {
         assert_eq!(live.lead_clusters, 8);
         assert_eq!(live.permits_in_use, 3);
         assert_eq!(live.misses, 4);
+        assert_eq!(live.mirror_misses, 13);
         assert_eq!(live.cancelled_requests, 5);
         assert_eq!(live.budget_limited_drains, 6);
         assert_eq!(live.reads_issued, 7);
@@ -442,6 +448,19 @@ mod tests {
             log::Level::Info,
             "2 miss episodes (reach 0, pressure 0, in flight 1, budget 1, stream 0, compose 0",
         );
+    }
+
+    // A window whose only change is a miss of the mirror's still closes.
+    #[test]
+    fn log_line_names_an_optional_mirrors_misses_apart() {
+        let capture = LogCapture::start();
+        let mut window = ShStreamingLogWindow::default();
+        let mut live = ShStreamingLiveDiagnostics::default();
+        window.observe(0.0, &live, || None);
+        live.mirror_misses = 3;
+        window.observe(DIAGNOSTICS_LOG_INTERVAL_SECONDS, &live, || None);
+        capture.assert_logged_once(log::Level::Info, "0 miss episodes");
+        capture.assert_logged_once(log::Level::Info, "), 3 an optional mirror's, ");
     }
 
     // AC 35 (P69): the line names the wait's bucket beside the others. An

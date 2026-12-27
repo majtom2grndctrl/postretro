@@ -3,6 +3,9 @@
 
 use glam::{UVec2, Vec3};
 use postretro_level_format::coded_plane::BlockCodec;
+use postretro_level_format::level_load_cost::{
+    LevelLoad, LoadAssets, LoadTerm, ModelLoad, price_level_load,
+};
 use postretro_level_format::sky::SkySection;
 use postretro_memory::RowState;
 use postretro_render_cpu::sky::DrawnControls;
@@ -20,6 +23,7 @@ use crate::render::fluid_reflection_frame_test_fixtures::{
 use crate::render::fluid_reflection_sums_frame_test_fixtures::frame_at;
 use crate::render::glossy_floor_frame_test_fixtures::{floor_frame, store_slack};
 use crate::render::glossy_overlay_frame_test_fixtures::{floor_faces, renderer};
+use crate::render::gpu_test_harness::live_label_bytes;
 use crate::render::sky_frame_test_fixtures::{Scene, SkyReference, frame_bytes, ray_at, worn};
 
 mod beside;
@@ -310,6 +314,38 @@ fn only_a_level_with_a_sky_builds_binds_holds_or_draws_one() {
     // The next level has none: everything goes with the level that had it.
     bare.install(&mut renderer);
     assert_eq!(held_for_a_sky(&renderer), [""; 0]);
+}
+
+struct NoAssets;
+
+impl LoadAssets for NoAssets {
+    fn material_sidecar(&mut self, _: &[u8; 32]) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn model(&mut self, _: &str) -> Option<ModelLoad> {
+        None
+    }
+}
+
+// The fit guard prices a load by this figure before its sky exists.
+#[test]
+fn a_skys_textures_allocate_what_its_section_is_priced_at() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let section = worn(every_rule(0.0).level());
+    install(&mut renderer, &section);
+    let load = LevelLoad {
+        sky: Some(&section),
+        ..LevelLoad::default()
+    };
+    let level = renderer.level().id.lifetime();
+    let blocks = ["Sky Colour Blocks", "Sky Normal Blocks", "Sky Order Blocks"];
+    let held = live_label_bytes(&renderer.device, Some(level), &blocks);
+    let price = price_level_load(&load, &mut NoAssets).bytes(LoadTerm::SkyImages);
+    assert!(held > 0);
+    assert_eq!(held, price);
 }
 
 /// Holds the last frame's sky pixels to `reference` at its own `controls`.

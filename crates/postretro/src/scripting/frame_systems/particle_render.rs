@@ -603,6 +603,7 @@ mod tests {
             teleporters: Default::default(),
             ghost_links: Default::default(),
             seams: Default::default(),
+            seam_windows: None,
             blocking_volumes: Vec::new(),
             assemblies: Default::default(),
             environment_push_forces: Vec::new(),

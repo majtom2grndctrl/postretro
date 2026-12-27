@@ -4,7 +4,10 @@
 // See: context/plans/done/level-load-pipeline/index.md (Acceptance, Off the main thread)
 //      context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use wgpu::util::DeviceExt;
 
 use postretro_memory::{Allocation, Claim, Family, Lifetime, ResourceKind, current_claim};
@@ -57,14 +60,24 @@ thread_local! {
             pipelines: 0,
         })
     };
-    static CREATED_BYTES: Cell<u64> = const { Cell::new(0) };
+    static METER: RefCell<Option<Arc<AtomicU64>>> = const { RefCell::new(None) };
 }
 
-/// The calling thread's running total of the buffer and texture bytes it
-/// recorded, whether or not they are still held. Staging is left out: an
-/// upload that finds no block free makes one, which is not its content's.
-pub(crate) fn created_bytes_on_this_thread() -> u64 {
-    CREATED_BYTES.with(Cell::get)
+/// Run `build`, adding to `meter` the bytes of each buffer and texture it makes
+/// on this thread, as soon as the ledger holds it: another thread that reads
+/// `meter` and then the ledger finds nothing metered that is not held. Staging
+/// is left out: an upload that finds no block free makes one, which is not its
+/// content's.
+pub(crate) fn metered<T>(meter: &Arc<AtomicU64>, build: impl FnOnce() -> T) -> T {
+    /// Puts the outer meter back, should `build` panic too.
+    struct Outer(Option<Arc<AtomicU64>>);
+    impl Drop for Outer {
+        fn drop(&mut self) {
+            METER.set(self.0.take());
+        }
+    }
+    let _outer = Outer(METER.replace(Some(Arc::clone(meter))));
+    build()
 }
 
 /// The calling thread's running totals. Counts only creations routed through
@@ -74,11 +87,15 @@ pub fn gpu_creation_counts() -> GpuCreationCounts {
     COUNTS.with(Cell::get)
 }
 
-fn count_bytes(bytes: u64) {
+fn meter_bytes(bytes: u64) {
     if current_claim().is_some_and(|claim| claim.family == Family::Staging) {
         return;
     }
-    CREATED_BYTES.with(|total| total.set(total.get().saturating_add(bytes)));
+    METER.with_borrow(|meter| {
+        if let Some(meter) = meter {
+            meter.fetch_add(bytes, Ordering::Release);
+        }
+    });
 }
 
 fn count(bump: impl FnOnce(&mut GpuCreationCounts)) {
@@ -138,13 +155,13 @@ pub(crate) fn in_family<T>(family: Family, build: impl FnOnce() -> T) -> T {
 fn track_buffer(device: &GpuDevice, buffer: wgpu::Buffer, label: Option<&str>) -> GpuBuffer {
     // The created size, not the request: `create_buffer_init` pads its
     // contents to the copy alignment.
-    count_bytes(buffer.size());
     let entry = device.ledger().record(Allocation {
         kind: ResourceKind::Buffer,
         bytes: buffer.size(),
         bytes_assumed: false,
         label,
     });
+    meter_bytes(buffer.size());
     Tracked::new(buffer, entry)
 }
 
@@ -154,13 +171,13 @@ fn track_texture(
     desc: &wgpu::TextureDescriptor,
 ) -> GpuTexture {
     let bytes = texture_bytes(desc);
-    count_bytes(bytes.bytes);
     let entry = device.ledger().record(Allocation {
         kind: ResourceKind::Texture,
         bytes: bytes.bytes,
         bytes_assumed: bytes.assumed,
         label: desc.label,
     });
+    meter_bytes(bytes.bytes);
     Tracked::new(texture, entry)
 }
 

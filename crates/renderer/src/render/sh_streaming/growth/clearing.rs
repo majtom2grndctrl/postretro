@@ -12,7 +12,8 @@
 
 use super::super::drain_limits::LimitedStep;
 use super::super::gpu::{
-    GrowthPlan, MoveRequest, ShStreamJob, capture_moment_texels, move_copies, row_move_copies,
+    GrowthPlan, MoveRequest, ShStreamJob, WORD_SPAN_MAX_GAP, capture_moment_texels, move_copies,
+    row_move_copies,
 };
 use super::super::landing::LandingNote;
 use super::super::pool_admission::Departures;
@@ -134,7 +135,7 @@ impl ShResidencyState {
         request: &mut WordRequest,
         references: &ProbeDepthTileReferences,
         victims: Vec<u32>,
-        any_mandatory: bool,
+        mandatory: &[u32],
         departures: &Departures,
         outcome: &mut ShDrainOutcome,
     ) -> Result<(), ShResidencyDrainError> {
@@ -167,12 +168,12 @@ impl ShResidencyState {
             }
         }
         // Without a mandatory set the controller names no victim, and work
-        // still on its way may yet become one, or free its room.
+        // still on its way may yet become one, or free its room. A mandatory
+        // cluster does neither.
         let unsettled = self.open_placement.is_some()
             || !self.open_undos.is_empty()
-            || self.installed.values().any(|installed| !installed.landed)
-            || self.a_cluster_will_turn_sampleable();
-        if !any_mandatory || unsettled {
+            || self.a_victim_is_on_its_way(mandatory);
+        if mandatory.is_empty() || unsettled {
             return Ok(());
         }
         match self.growth.clear_cursor() {
@@ -180,6 +181,18 @@ impl ShResidencyState {
             _ => self.stop_planned_resize(Some(ShPoolResizeEnd::DoesNotFit)),
         }
         Ok(())
+    }
+
+    /// An installed cluster outside `mandatory`, sorted, that is not yet
+    /// sampleable and will be.
+    pub(in crate::render::sh_streaming) fn a_victim_is_on_its_way(
+        &self,
+        mandatory: &[u32],
+    ) -> bool {
+        let optional = |cluster_id: &u32| mandatory.binary_search(cluster_id).is_err();
+        let mut installed = self.installed.iter();
+        installed.any(|(id, installed)| !installed.landed && optional(id))
+            || self.a_cluster_will_turn_sampleable(optional)
     }
 
     /// A range came back to a pool since the open shrink's last pass began.
@@ -475,9 +488,16 @@ impl ShResidencyState {
             mut affinity_rows,
             ..
         } = moves;
-        // Across no gap: a word between two runs may be an open placement's,
-        // whose tiles no request has written yet.
-        merge_word_runs(&mut word_runs, EVICTION_WORD_SPAN_MAX_GAP);
+        // Beside an open placement or undo, across no gap: a word between two
+        // runs may be its, whose tiles no request has written yet. Else as an
+        // install's: every copy more is GPU time in one slice.
+        let gap = match self.open_placement.is_some() || !self.open_undos.is_empty() {
+            true => EVICTION_WORD_SPAN_MAX_GAP,
+            false => WORD_SPAN_MAX_GAP,
+        };
+        merge_word_runs(&mut word_runs, gap);
+        #[cfg(test)]
+        self.growth.move_word_copies.push(word_runs.len());
         request
             .words
             .compose

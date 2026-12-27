@@ -355,10 +355,16 @@ fn a_landed_cluster_is_on_its_way_only_while_something_will_promote_it() {
     let Some(mut set) = Set::new(test) else {
         return;
     };
-    let on_its_way = |set: &Set| set.f.state.a_cluster_will_turn_sampleable();
+    let on_its_way = |set: &Set| set.f.state.a_cluster_will_turn_sampleable(|_| true);
     assert!(!on_its_way(&set), "nothing is installed");
     set.retarget(&[], &[0], &[]);
     assert!(on_its_way(&set), "a frame will compose it");
+    assert!(set.f.state.a_victim_is_on_its_way(&[1]));
+    let mandatory = [0];
+    assert!(
+        !set.f.state.a_victim_is_on_its_way(&mandatory),
+        "no shrink waits for what it may not evict"
+    );
     set.f.state.set_drawn(false);
     assert!(!on_its_way(&set), "no frame draws the set");
     set.f.state.settle_before_compose(vec![0]);
@@ -394,7 +400,7 @@ fn a_settle_cluster_out_of_the_set_is_still_on_its_way_once_promoted() {
     set.f.state.set_landing_policy(policy);
     assert_eq!(set.drain(&[0]).sampleable, [0u32; 0]);
     assert_eq!(set.drain(&[]).sampleable, [0u32; 0]);
-    assert!(set.f.state.a_cluster_will_turn_sampleable());
+    assert!(set.f.state.a_cluster_will_turn_sampleable(|_| true));
     assert_eq!(set.drain(&[]).sampleable, [0]);
-    assert!(!set.f.state.a_cluster_will_turn_sampleable());
+    assert!(!set.f.state.a_cluster_will_turn_sampleable(|_| true));
 }

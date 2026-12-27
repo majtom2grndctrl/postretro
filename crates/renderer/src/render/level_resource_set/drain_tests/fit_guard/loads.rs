@@ -2,6 +2,9 @@
 //! once room exists, and let go of with the load.
 //! See: context/lib/rendering_pipeline.md §3 (Per-load sets), §4 (Seam windows)
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use postretro_level_format::level_load_cost::{LevelLoadCost, LevelModels};
 use postretro_level_format::pool_window_cost::WindowRoleBytes;
 use postretro_model::gltf_loader::LoadedModel;
@@ -9,6 +12,7 @@ use postretro_render_cpu::texture_prep::{PreparedModelMaterials, prepare_model_m
 
 use super::*;
 use crate::render::fit_guard::{GuardedPools, LoadBytes, LoadPrice};
+use crate::render::gpu_create::{GpuCreate, metered};
 use crate::render::level_build::tests::{
     LegacyFixture, MODEL, dev_root, legacy_fixture, parsed_model,
 };
@@ -416,6 +420,48 @@ fn the_staging_a_models_upload_makes_is_not_counted_as_the_loads() {
     let made = play.device_models() - models;
     assert!(made > 0, "the cache is offered the model");
     assert_eq!(load.builder.probe().device_model_bytes(), Some(made));
+}
+
+// Whoever weighs while a model is being made finds each of its bytes held or
+// still to come, never both: the meter follows every buffer and texture.
+#[test]
+fn a_models_bytes_count_as_made_from_its_first_buffer() {
+    let test = "a_models_bytes_count_as_made_from_its_first_buffer";
+    let Some(play) = regrown_alone(test) else {
+        return;
+    };
+    let models = play.device_models();
+    let _models = postretro_memory::scope(Family::Models, Lifetime::Device);
+    let made = Arc::new(AtomicU64::new(0));
+    let buffers = metered(&made, || {
+        [16, 32, 64].map(|size| {
+            let buffer = play
+                .sets
+                .renderer
+                .device
+                .new_buffer(&wgpu::BufferDescriptor {
+                    label: None,
+                    size,
+                    usage: wgpu::BufferUsages::VERTEX,
+                    mapped_at_creation: false,
+                });
+            let held = play.device_models() - models;
+            assert_eq!(made.load(Ordering::Acquire), held);
+            buffer
+        })
+    });
+    let _after = play
+        .sets
+        .renderer
+        .device
+        .new_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 16,
+            usage: wgpu::BufferUsages::VERTEX,
+            mapped_at_creation: false,
+        });
+    assert_eq!(made.load(Ordering::Acquire), 16 + 32 + 64);
+    drop(buffers);
 }
 
 // Only its own models are a load's: neither those of the load it replaces,

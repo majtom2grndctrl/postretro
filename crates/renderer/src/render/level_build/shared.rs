@@ -2,6 +2,7 @@
 // thread: what the parts produced so far, and how the build ends, once.
 // See: context/plans/done/level-load-pipeline/index.md (Staged pipeline, The commit cannot fail on level data)
 
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 
 use super::parking::BuildPart;
@@ -80,9 +81,9 @@ pub(super) struct BuildState {
     pub(super) creations: GpuCreationCountsSum,
     /// The share of `creations` the model parts made (cache misses).
     pub(super) model_creations: GpuCreationCountsSum,
-    /// Bytes of the models offered to the shared cache: the device's in the
-    /// ledger, where no row names the build that made them.
-    pub(super) device_model_bytes: u64,
+    /// Bytes made so far of the models offered to the shared cache: the
+    /// device's in the ledger, where no row names the build that made them.
+    pub(super) device_model_bytes: Arc<AtomicU64>,
     /// The textures and models held back so far; `None` when each queues as
     /// it comes, the default.
     pub(super) parked_assets: Option<Vec<BuildPart>>,

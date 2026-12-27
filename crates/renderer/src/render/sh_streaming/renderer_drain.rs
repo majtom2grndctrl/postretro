@@ -326,7 +326,7 @@ mod tests {
             assert_eq!(outcome.sampleable, [0u32; 0], "no frame has composed it");
             let level = renderer.level_set(set).unwrap();
             let state = level.sh_streaming.as_ref().unwrap();
-            assert_eq!(state.a_cluster_will_turn_sampleable(), composed);
+            assert_eq!(state.a_cluster_will_turn_sampleable(|_| true), composed);
         }
     }
 }

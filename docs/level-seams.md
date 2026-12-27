@@ -130,8 +130,8 @@ these.
 
 ### When the build warns
 
-The build warns when a share is above the limit, and only then. The level still
-builds. The compiler sees one map at a time, so it cannot add the two shares
+The build warns when a share is above the limit. The level still builds. The
+compiler sees one map at a time, so it cannot add the two shares
 together: a map under the limit can still be too large beside a bigger one.
 Check the lines in both maps.
 

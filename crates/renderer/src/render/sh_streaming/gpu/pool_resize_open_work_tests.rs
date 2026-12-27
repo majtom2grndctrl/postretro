@@ -311,6 +311,27 @@ fn a_slice_past_either_generation_is_refused_by_name() {
     eprintln!("[ShResize] a slice past a generation was refused; ran on GPU");
 }
 
+/// The same three bricks, all settled: a moved node's sixteen lines of probes
+/// go in one copy, as an install's do.
+#[test]
+fn a_move_beside_nothing_open_joins_its_words() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH move joins words") else {
+        return;
+    };
+    let map = SyntheticMap::new([24, 4, 4], [1, 1, 1]);
+    let mut level = Level::new(&device, &raw, map, brick_layers(6), true);
+    level.settle(&[3, 4, 5, 0, 1, 2], &[0, 1, 2]);
+    let window = level.window_of(3 * BRICK * 100 / 125, 6);
+    ask(&mut level, ShPoolResize::Shrink(window));
+    assert_eq!(level.step_to_end(), ShPoolResizeEnd::Done);
+    let growth = &level.f.state.growth;
+    assert_eq!(growth.counters.nodes_moved, 3);
+    let copies = &growth.move_word_copies;
+    assert!(copies.iter().all(|&copies| copies == 1), "{copies:?}");
+    level.assert_one_owner();
+    eprintln!("[ShResize] a move joined its words; ran on GPU");
+}
+
 /// Bricks 0 and 2 move down while 1, between them on every line of probes, is
 /// written in the mirror alone.
 #[test]

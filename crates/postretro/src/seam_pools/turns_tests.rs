@@ -322,6 +322,25 @@ fn an_ask_that_came_up_short_holds_back_no_other_size() {
 }
 
 #[test]
+fn a_regrow_to_a_window_that_came_up_short_waits_for_the_eye_to_move() {
+    let want = Want::Window(size(&window(5)));
+    let mut level = Level::new(Some(&window(2)));
+    level.pools.absent.push(Family::Sh);
+    level.step(&want);
+    level.end(AskEnd::Done, &want);
+    assert_eq!(level.log(), ["Lightmap shrink 5", "Lightmap regrow 5"]);
+    for end in [AskEnd::Short, AskEnd::Short] {
+        level.end(end, &want);
+        for _ in 0..4 {
+            level.step(&want);
+        }
+        assert!(level.log().is_empty());
+        level.turns.step(&want, true, true, &mut level.pools);
+        assert_eq!(level.log(), ["Lightmap regrow 5"]);
+    }
+}
+
+#[test]
 fn an_ask_that_came_up_short_gives_way_to_a_family_with_something_new_to_ask() {
     let mut level = Level::new(None);
     let want = Want::Window(size(&window(2)));

@@ -113,6 +113,9 @@ pub(super) struct ShGrowth {
     pub(super) last_size: Option<GrowthSize>,
     #[cfg(test)]
     pub(super) slice_log: Vec<SliceWalk>,
+    /// Compose copies each request of moves makes for its words.
+    #[cfg(test)]
+    pub(super) move_word_copies: Vec<usize>,
     /// Sizes made on the frame thread: capture's synchronous growth only.
     #[cfg(test)]
     pub(super) frame_sizings: u64,
@@ -150,6 +153,8 @@ impl Default for ShGrowth {
             last_size: None,
             #[cfg(test)]
             slice_log: Vec::new(),
+            #[cfg(test)]
+            move_word_copies: Vec::new(),
             #[cfg(test)]
             frame_sizings: 0,
         }

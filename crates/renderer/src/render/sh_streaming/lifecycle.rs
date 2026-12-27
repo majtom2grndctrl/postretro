@@ -152,11 +152,10 @@ impl ShResidencyState {
     ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
         let mut outcome = ShDrainOutcome::default();
         // A shrink short of room evicts what installs leave of them.
-        let any_mandatory = !batch.mandatory.is_empty();
-        let shrink_victims = if self.growth.wants_victims() {
-            batch.victims.clone()
+        let (shrink_victims, mandatory) = if self.growth.wants_victims() {
+            (batch.victims.clone(), batch.mandatory.clone())
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
         let mut request = WordRequest::default();
         let references = sh.depth_tiles.references();
@@ -197,7 +196,7 @@ impl ShResidencyState {
                     &mut request,
                     references,
                     shrink_victims,
-                    any_mandatory,
+                    &mandatory,
                     &departures,
                     &mut outcome,
                 )

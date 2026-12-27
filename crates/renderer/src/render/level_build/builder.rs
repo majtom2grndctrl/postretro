@@ -3,6 +3,7 @@
 // See: context/plans/done/level-load-pipeline/index.md (Staged pipeline, Off-main GPU creation)
 
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 
 use postretro_memory::{Family, Lifetime};
@@ -19,7 +20,7 @@ use super::{
     GeometryExtras, GeometryRest, GeometrySource, LevelBuildError, LevelBuildEvent, LevelBuildPart,
     LevelGeometryParts,
 };
-use crate::render::gpu_create::{created_bytes_on_this_thread, gpu_creation_counts, in_family};
+use crate::render::gpu_create::{gpu_creation_counts, in_family, metered};
 use crate::render::level_resource_set::LevelResourceSet;
 use crate::render::level_world_to_geometry;
 use crate::render::loaded_texture::upload_prepared_textures;
@@ -77,9 +78,11 @@ impl LevelSetBuilderProbe {
     }
 
     /// Bytes the build's models hold as the device's, not as its set's: those
-    /// it offers the shared cache. `None` once every part of it has run.
+    /// it offers the shared cache, one still being made among them. `None` once every part of it has run.
     pub(in crate::render) fn device_model_bytes(&self) -> Option<u64> {
-        Some(self.shared.upgrade()?.state().device_model_bytes)
+        let shared = self.shared.upgrade()?;
+        let bytes = shared.state().device_model_bytes.load(Ordering::Acquire);
+        Some(bytes)
     }
 }
 
@@ -320,19 +323,27 @@ impl LevelSetBuilder {
                 Some(_) => postretro_memory::scope(Family::Models, Lifetime::Device),
                 None => postretro_memory::family(Family::Models),
             };
-            let mut samplers = std::mem::take(&mut shared.state().samplers);
+            let (mut samplers, device_bytes) = {
+                let mut state = shared.state();
+                let samplers = std::mem::take(&mut state.samplers);
+                (samplers, Arc::clone(&state.device_model_bytes))
+            };
             let before = gpu_creation_counts();
-            let bytes_before = created_bytes_on_this_thread();
-            let entry = Arc::new(renderer_models::build_model_entry(
-                &upload.device,
-                &upload.writes,
-                &shared.context.material_bind(),
-                &mut samplers,
-                &model,
-                materials,
-            ));
+            let build = || {
+                renderer_models::build_model_entry(
+                    &upload.device,
+                    &upload.writes,
+                    &shared.context.material_bind(),
+                    &mut samplers,
+                    &model,
+                    materials,
+                )
+            };
+            let entry = Arc::new(match offer {
+                Some(_) => metered(&device_bytes, build),
+                None => build(),
+            });
             let created = gpu_creation_counts().since(before);
-            let bytes = created_bytes_on_this_thread() - bytes_before;
             let mut state = shared.state();
             state.model_creations.add(created);
             if state.ended() {
@@ -341,7 +352,6 @@ impl LevelSetBuilder {
             }
             state.samplers.merge(samplers);
             if let Some(offer) = offer {
-                state.device_model_bytes += bytes;
                 let (key, cached) = offer.into_cached(&entry);
                 state.models.offer(key, cached);
             }

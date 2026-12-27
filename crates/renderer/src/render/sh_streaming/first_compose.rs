@@ -59,15 +59,16 @@ impl ShResidencyState {
         self.first_compose.undrawn = !drawn;
     }
 
-    /// Some landed cluster will be sampleable by a later drain, or turned so
-    /// in this one, which its controller has yet to hear. A cluster whose
+    /// Some landed cluster `of` holds for will be sampleable by a later drain,
+    /// or some cluster turned so in this one, which its controller has yet to hear. A cluster whose
     /// compose no frame brings is not one of them: a set no frame draws, or a
     /// compose the last frame refused.
-    pub(super) fn a_cluster_will_turn_sampleable(&self) -> bool {
+    pub(super) fn a_cluster_will_turn_sampleable(&self, of: impl Fn(&u32) -> bool) -> bool {
         let composed = !self.first_compose.undrawn && !self.first_compose.refused;
         self.stream.promotion_landed()
             || self.installed.iter().any(|(cluster_id, installed)| {
                 installed.landed
+                    && of(cluster_id)
                     && !self.sampleable.contains(cluster_id)
                     && (composed
                         || !self.pending_promotion.contains(cluster_id)

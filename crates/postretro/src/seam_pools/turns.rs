@@ -303,6 +303,8 @@ impl Place {
     /// Where an ask that changed part of the family leaves it.
     fn part_way(&self, ask: &Ask) -> Self {
         let window = match (self, ask) {
+            // Each pool is still at that size or under.
+            (Self::Below(..), Ask::RegrowToWindow(_)) => return self.clone(),
             (_, Ask::Shrink(size)) => &size.window,
             (Self::Below(window, _), _) => window,
             // Nothing regrows from the whole map's size.

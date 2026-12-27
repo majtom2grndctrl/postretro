@@ -1,0 +1,168 @@
+//! Whether an instance holds what its prefab holds now, each part compared
+//! with its counterpart rather than by digest, so nothing falls either side
+//! of an edge.
+//!
+//! The slack is what TrenchBroom's own rounding loses when it moves, turns,
+//! mirrors and saves an instance; its finest grid step, 0.125, is far past
+//! it.
+
+use std::borrow::Borrow;
+
+use glam::DVec3;
+
+use super::content::{Content, Held, Placed, Reads};
+use super::facing::{self, quarter};
+use super::projection::{Projection, trailing};
+use crate::map::document::{Brush, Face};
+use crate::map::edit::facing::carried_origin;
+use crate::map::edit::transform::centres;
+use crate::map::edit::uv;
+use crate::map::merge::linked::{BrushFaces, Motion};
+
+/// On a point entity's `origin`, saved to six digits at every motion.
+const ORIGIN: f64 = 0.05;
+
+/// On a texel, and on the texels a unit times 1000 units.
+const TEXEL: f64 = 1.0 / 128.0;
+const GRADIENT: f64 = TEXEL / 1000.0;
+
+/// Whether `instance` holds what `prefab` holds.
+pub(crate) fn same(prefab: &Content<'_>, instance: &Content<'_>, reads: &Reads<'_>) -> bool {
+    let frame = instance.frame;
+    let same = Same { frame, reads };
+    same.held(&prefab.held, &instance.held)
+}
+
+struct Same<'r> {
+    frame: Motion,
+    reads: &'r Reads<'r>,
+}
+
+impl Same<'_> {
+    fn held(&self, original: &Held<'_>, copy: &Held<'_>) -> bool {
+        self.brushes(&original.brushes, &copy.brushes)
+            && paired(&original.entities, &copy.entities, |a, b| self.entity(a, b))
+            && paired(&original.groups, &copy.groups, |a, b| {
+                a.name == b.name && self.held(a, b)
+            })
+    }
+
+    fn entity(&self, original: &Placed<'_>, copy: &Placed<'_>) -> bool {
+        original.protected == copy.protected
+            && original.plain() == copy.plain()
+            && self.origin(original, copy)
+            && facing::alike(original, copy, &self.frame, self.reads)
+            && self.brushes(&original.entity.brushes, &copy.entity.brushes)
+    }
+
+    fn brushes<B: Borrow<Brush>>(&self, originals: &[B], copies: &[B]) -> bool {
+        match (solids(originals), solids(copies)) {
+            (Some(a), Some(b)) => paired(&a, &b, |a, b| self.brush(a, b)),
+            _ => false,
+        }
+    }
+
+    fn origin(&self, original: &Placed<'_>, copy: &Placed<'_>) -> bool {
+        let (Some(stood), Some(stands)) = (original.origin, copy.origin) else {
+            return original.origin.is_none() && copy.origin.is_none();
+        };
+        let class = original.class(self.reads);
+        original.protects("origin")
+            || carried_origin(&self.frame, &class, stood)
+                .unwrap_or_else(|| self.frame.point(stood))
+                .abs_diff_eq(stands, ORIGIN)
+    }
+
+    fn brush(&self, original: &Solid<'_>, copy: &Solid<'_>) -> bool {
+        let back = self.frame.inverse();
+        let faces = |solid: &Solid<'_>| (0..solid.brush.faces.len()).collect::<Vec<_>>();
+        paired(&faces(original), &faces(copy), |&from, &to| {
+            back.carries(&copy.faces, to, &original.faces, from)
+                && trailing(&original.brush.faces[from]) == trailing(&copy.brush.faces[to])
+                && self.drawn(original, from, &copy.brush.faces[to])
+        })
+    }
+
+    /// Whether face `from` of `original`, carried by the frame, draws its
+    /// texture as `copy` does.
+    fn drawn(&self, original: &Solid<'_>, from: usize, copy: &Face) -> bool {
+        let face = &original.brush.faces[from];
+        let still = Motion::shift(DVec3::ZERO);
+        let normal = original.faces.planes[from].normal;
+        let size = (self.reads.size)(&face.surface.texture);
+        let (stood, stands) = (
+            Projection::of(face, &still),
+            Projection::of(copy, &self.frame),
+        );
+        let alike = |a: Option<Projection>, b: Option<Projection>| match (a, b) {
+            (Some(a), Some(b)) => alike(&a, &b, normal, face.points[0], size),
+            (None, None) => true,
+            _ => false,
+        };
+        if alike(stood, stands) {
+            return true;
+        }
+        // A Standard line cannot hold every projection a turn asks for, so
+        // it is held against the one TrenchBroom's own turn writes.
+        if face.surface.states_axes() || quarter(self.frame.rotation) {
+            return false;
+        }
+        let centre = centres(&original.brush.faces)[from];
+        let carried = Face {
+            points: copy.points,
+            surface: uv::transform_onto(face, centre, &self.frame, &copy.points, size),
+            source: copy.source.clone(),
+        };
+        alike(Projection::of(&carried, &self.frame), stands)
+    }
+}
+
+fn alike(a: &Projection, b: &Projection, normal: DVec3, at: DVec3, size: [u32; 2]) -> bool {
+    let (along_a, along_b) = (a.drawn(normal), b.drawn(normal));
+    let texels = a.at(at) - b.at(at);
+    (0..2).all(|axis| {
+        let size = f64::from(size[axis]);
+        let apart = texels[axis] - size * (texels[axis] / size).round();
+        apart.abs() <= TEXEL && along_a[axis].abs_diff_eq(along_b[axis], GRADIENT)
+    })
+}
+
+/// A brush and its planes, solved once.
+struct Solid<'d> {
+    brush: &'d Brush,
+    faces: BrushFaces<'d>,
+}
+
+impl<'d> Solid<'d> {
+    /// `None` for a brush with a face of no plane.
+    fn read(brush: &'d Brush) -> Option<Self> {
+        Some(Self {
+            brush,
+            faces: BrushFaces::read(brush)?,
+        })
+    }
+}
+
+/// `None` where one of `brushes` has a face of no plane.
+fn solids<B: Borrow<Brush>>(brushes: &[B]) -> Option<Vec<Solid<'_>>> {
+    brushes
+        .iter()
+        .map(|brush| Solid::read(brush.borrow()))
+        .collect()
+}
+
+/// Whether each of `a` has one of `b` to itself that is `like` it, and none
+/// is left. Two that are like one of `b` are like each other, so the first
+/// found will do.
+fn paired<A, B>(a: &[A], b: &[B], like: impl Fn(&A, &B) -> bool) -> bool {
+    let mut taken = vec![false; b.len()];
+    a.len() == b.len()
+        && a.iter().enumerate().all(|(at, one)| {
+            // Most copies keep the order, so the same place is tried first.
+            let order = (at..b.len()).chain(0..at);
+            let found = order
+                .into_iter()
+                .find(|&other| !taken[other] && like(one, &b[other]));
+            found.inspect(|&other| taken[other] = true).is_some()
+        })
+}

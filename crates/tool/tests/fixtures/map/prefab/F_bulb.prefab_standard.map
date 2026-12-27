@@ -1,0 +1,15 @@
+// Game: Postretro
+// Format: Standard
+// Generator: TrenchBroom 2026.2 (Build v2026.2 Release Linux headless-driver)
+// entity 0
+{
+"classname" "worldspawn"
+}
+// entity 1
+{
+"classname" "light"
+"origin" "0 0 16"
+"label" "bulb"
+"light" "300"
+"_falloff_range" "512"
+}

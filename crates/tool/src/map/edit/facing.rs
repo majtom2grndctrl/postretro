@@ -66,21 +66,21 @@ enum Kind {
     Mangle,
 }
 
-/// The key `turned` would write on an entity of `class` holding
-/// `properties`, and the value TrenchBroom writes there after `linear`;
-/// `None` when the transform leaves every facing key alone. `Err` when the
-/// rule cannot be pinned for the class: one no FGD declares, or one whose
-/// model is a Quake `.mdl`; or when a light's `angle`, which holds a yaw
-/// only, would point straight up or down; or when the value it would turn is
-/// not finite.
-pub(crate) fn turned(
+/// A facing as TrenchBroom reads it.
+pub(crate) struct Facing {
+    pub(crate) key: &'static str,
+    kind: Kind,
+    /// The rotation its value describes; none for an absent key.
+    pub(crate) rotation: DMat3,
+}
+
+/// The facing a turn of an entity of `class` holding `properties` rewrites,
+/// whether it holds the key yet or not; `None` when a turn leaves every
+/// facing key alone. `Err` as [`turned`] says.
+pub(crate) fn facing(
     class: &ClassUse<'_>,
     properties: &[(String, String)],
-    linear: DMat3,
-) -> Result<Option<(String, String)>, String> {
-    if linear == DMat3::IDENTITY {
-        return Ok(None);
-    }
+) -> Result<Option<Facing>, String> {
     let classname = class.name;
     let Some(class) = class.found else {
         return Err(format!(
@@ -150,6 +150,37 @@ pub(crate) fn turned(
             value.unwrap_or_default()
         ));
     }
+    Ok(Some(Facing {
+        key,
+        kind,
+        rotation,
+    }))
+}
+
+/// The key `turned` would write on an entity of `class` holding
+/// `properties`, and the value TrenchBroom writes there after `linear`;
+/// `None` when the transform leaves every facing key alone. `Err` when the
+/// rule cannot be pinned for the class: one no FGD declares, or one whose
+/// model is a Quake `.mdl`; or when a light's `angle`, which holds a yaw
+/// only, would point straight up or down; or when the value it would turn is
+/// not finite.
+pub(crate) fn turned(
+    class: &ClassUse<'_>,
+    properties: &[(String, String)],
+    linear: DMat3,
+) -> Result<Option<(String, String)>, String> {
+    if linear == DMat3::IDENTITY {
+        return Ok(None);
+    }
+    let classname = class.name;
+    let Some(Facing {
+        key,
+        kind,
+        rotation,
+    }) = facing(class, properties)?
+    else {
+        return Ok(None);
+    };
     let x = (linear * rotation * DVec3::X).normalize();
     let written = match kind {
         Kind::AngleUpDown if x.z > 0.9 => "-1".to_string(),

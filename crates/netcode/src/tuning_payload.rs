@@ -204,6 +204,7 @@ mod assistable_tests;
 mod tests {
     mod clips;
     mod glow;
+    mod melee_bytes;
     mod strikes;
 
     use std::fs;

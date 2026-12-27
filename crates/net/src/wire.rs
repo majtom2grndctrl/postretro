@@ -1468,6 +1468,9 @@ pub fn decode<'a, T: Decode<'a>>(bytes: &'a [u8]) -> Result<T, WireError> {
 }
 
 #[cfg(test)]
+mod hit_declaration_bytes_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

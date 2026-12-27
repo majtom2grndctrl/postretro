@@ -209,6 +209,45 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 8 | Quick melee: slot, third lane, interrupts, `fists`, command, relevance, warnings, dev binding | worker, sim | 5 | done: one rule set (`weapon/quick_melee.rs`) for the host and the client's prediction, `host_activations/start_guard.rs` as authority; snapshot 35 |
 | 9 | Clips, in two slices, timing then presentation: `hit` spans resolved on the host, the strike in the action record, owner, observer and joiner views, mode poses, the quick viewmodel, NPC attack rate | worker, presentation | 5, 6, 8 | done: `sim/strike_timings/` resolves a level's spans, `ai/src/attack_pace.rs` latches an NPC's speed, `WeaponComponent::swing_shown` is what every view draws |
 | 10 | Remaining conversions, removal of contact attacks, a dev blade with a swing clip, docs and changelog | worker, content and docs | 7, 9 | done: every dev, SDK and docs attack swings a strike; `damage`, `maxRange` and `damageType` are refused by name; `dev-hammer.ts`, `dev-fists.ts`; `runtime/melee_docs_tests.rs` loads the documented examples; `takes/` re-records each clip |
-| 11 | Measurements for row 80 | integrating executor | 10 | |
+| 11 | Measurements for row 80 | integrating executor | 10 | done: four `#[ignore]`d rows that print and gate nothing; figures and commands under *Row 80 figures* |
 
 One content gap for row 85: the body library has no melee clip, so the third-person swing needs an owner-supplied Mixamo clip, or the body shows no swing in the dev mod. The blade, fists and hammer views settle the first-person half.
+
+## Row 80 figures
+
+Release build, one test thread, on a 4-core 2.1 GHz Xeon container. Bytes are exact anywhere; times are this machine's. Row 80 sets no target.
+
+**Bytes.**
+
+| What | Bytes | Packets of 1200 |
+|---|---|---|
+| Hit declaration, 32 victims, no zones | 849 | 1 |
+| Hit declaration, 32 victims, all zoned | 978 | 1 |
+| Tuning payload with no weapon | 1620 | 2 |
+| A melee weapon's row: `dev_blade` / `dev_hammer` / `dev_fists` | +1956 / +1343 / +1242 | 3 |
+| The quick slot: the SDK's `fists` / `dev_fists` | +979 / +1243 | 3 |
+| Blade, hammer and quick `dev_fists` together | 6164 | 6 |
+
+**Lookup upkeep, every body moved, p50 / p99 µs.**
+
+| Bodies | 200 | 2000 |
+|---|---|---|
+| Hitbox, walking | 6.8 / 14.6 | 138 / 221 |
+| Zoned model, walking | 36 / 56 | 448 / 688 |
+
+Inside a real tick the upkeep costs four to five times its isolated figure: 0.03 ms at 200 bodies, 0.5–0.7 ms at 2000.
+
+**Whole host tick with 100 NPCs swinging, p50 / p99 ms.** The budget of a frame is 16.67.
+
+| Scene | 200 bodies | 2000 bodies |
+|---|---|---|
+| Nobody swings | 2.4 / 3.6 | 88 / 141 |
+| 1-tick windows | 3.2 / 7.3 | 93 / 150 |
+| 12-tick windows, 100 open every tick | 3.0 / 6.9 | 97 / 143 |
+| of which every sweep, 12-tick | 0.21 / 0.38 | 1.15 / 1.67 |
+
+- The 2000-body tick misses the frame with nobody swinging. In stack samples of those scenes the reachability search each NPC runs on its decide (`ai/src/compute/sight.rs`) and agent separation scanning every other agent (`sim/src/agent_steering.rs`) led. Both predate melee. The scene is a worst case: every NPC awake, in one cell, with a target.
+- At 2000 bodies the swinging scenes run 4–9 ms over the quiet one; the sweeps explain about 1 ms, and the rest is unattributed. At 200 the p99 rise is combat positioning.
+- Options, none taken: share or limit the reachability searches; a spatial grid for separation; no model handle built per zoned body on upkeep; a compact encoding for the tuning payload.
+
+Commands, each `cargo test --release -p <crate> --lib <row> -- --ignored --nocapture --test-threads=1`: `postretro-net hit_declaration_bytes_row`, `postretro-netcode melee_payload_bytes_row`, `postretro-sim lookup_upkeep_row`, `postretro-ai melee_crowd_row`.

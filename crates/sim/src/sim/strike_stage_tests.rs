@@ -40,6 +40,7 @@ use crate::weapon::{FireButtonState, WeaponFireCommand};
 
 mod lookup;
 mod push;
+mod upkeep;
 mod window;
 
 const RELEASED: FireButtonState = FireButtonState {

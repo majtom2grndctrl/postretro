@@ -1550,6 +1550,9 @@ mod stage_timing;
 #[path = "multi_arena_tests.rs"]
 mod multi_arena;
 
+#[path = "melee_crowd_tests.rs"]
+mod melee_crowd;
+
 #[path = "slope_crowd_tests.rs"]
 mod slope_crowd;
 

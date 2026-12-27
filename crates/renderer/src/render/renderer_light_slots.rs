@@ -516,7 +516,7 @@ impl Renderer {
                 camera_position,
                 camera_near_clip,
                 eligible_lights: &visible_lights,
-                capacity: crate::lighting::spot_shadow::SHADOW_POOL_SIZE,
+                capacity: self.full().spot_shadow_pool.textures.slots,
                 promoted_cap: MAX_PROMOTED_SPOT,
                 promotion_candidate_lookup: &promotion_candidate_lookup,
                 admission,
@@ -586,7 +586,7 @@ impl Renderer {
             level.mirror_lighting.held = held_mirror_only;
             let spot = pool_occupancy(
                 &slot_assignment,
-                crate::lighting::spot_shadow::SHADOW_POOL_SIZE,
+                full.spot_shadow_pool.textures.slots,
                 level,
                 &level.mirror_lighting.held,
             );
@@ -798,16 +798,16 @@ impl Renderer {
         // keyed on.
         const MAT_BYTES: usize = 64;
         let mut fragment_matrices =
-            vec![0u8; MAT_BYTES * crate::lighting::spot_shadow::SHADOW_POOL_SIZE];
+            vec![0u8; MAT_BYTES * crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS];
         let mut vertex_uniforms =
-            vec![0u8; stride * crate::lighting::spot_shadow::SHADOW_POOL_SIZE];
+            vec![0u8; stride * crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS];
         // Reset the per-slot cone-matrix stash; reoccupied slots overwrite, the
         // rest stay `None` so the shadow-depth loop skips them this frame. The
         // entity-occluder gate resets to `false` in lockstep.
         full.spot_shadow_pool.slot_cone_matrices =
-            [None; crate::lighting::spot_shadow::SHADOW_POOL_SIZE];
+            [None; crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS];
         full.spot_shadow_pool.slot_entity_eligible =
-            [false; crate::lighting::spot_shadow::SHADOW_POOL_SIZE];
+            [false; crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS];
         for (light_idx, &slot) in slot_assignment.iter().enumerate() {
             if slot == crate::lighting::spot_shadow::NO_SHADOW_SLOT {
                 continue;
@@ -855,7 +855,7 @@ impl Renderer {
         // retained layer cannot leak through a slot that was vacated or
         // re-tenanted this frame.
         use crate::lighting::cube_shadow::{CUBE_COUNT, CUBE_FACES, CubeShadowPool};
-        use crate::lighting::spot_shadow::{NO_SHADOW_SLOT, SHADOW_POOL_SIZE};
+        use crate::lighting::spot_shadow::{MAX_SPOT_SHADOW_SLOTS, NO_SHADOW_SLOT};
         // Main-view slots feed the cache first: it hands out free layers in
         // input order, so a light only the mirror holds never takes a free
         // layer ahead of a main-view light. Order picks layers, never pixels.
@@ -871,7 +871,7 @@ impl Renderer {
                     candidate_index,
                 )
         };
-        let mut spot_inputs = [(0, 0, Mat4::IDENTITY); SHADOW_POOL_SIZE];
+        let mut spot_inputs = [(0, 0, Mat4::IDENTITY); MAX_SPOT_SHADOW_SLOTS];
         let mut spot_count = 0;
         for mirror_pass in [false, true] {
             for (candidate_index, &slot) in full.spot_shadow_pool.slot_assignment.iter().enumerate()
@@ -1209,7 +1209,7 @@ impl Renderer {
             eye.x,
             eye.y,
             eye.z,
-            crate::lighting::spot_shadow::SHADOW_POOL_SIZE,
+            self.full().spot_shadow_pool.textures.slots,
             self.full().mesh_draws.len(),
             slot_occupancy.count_ones(),
             cube_occupancy.count_ones(),

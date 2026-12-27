@@ -356,7 +356,8 @@ pub(crate) fn build_shadow_vs_resources(
     let shadow_vs_stride = min_ubo_align;
     let shadow_vs_uniform_buffer = device.new_buffer(&wgpu::BufferDescriptor {
         label: Some("Spot Shadow VS Uniforms"),
-        size: (shadow_vs_stride as u64) * (crate::lighting::spot_shadow::SHADOW_POOL_SIZE as u64),
+        size: (shadow_vs_stride as u64)
+            * (crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS as u64),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });

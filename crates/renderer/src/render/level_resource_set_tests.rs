@@ -429,6 +429,42 @@ fn spot_shadow_pool_shared_by_tier() {
     assert!(occupies_a_spot_slot(&renderer));
 }
 
+/// More eligible spots than the tier has slots: every slot fills, none past
+/// the pool's own layers is handed out though the shader's array is longer,
+/// and the lights left unshadowed are the lowest-ranked.
+#[test]
+fn spots_past_the_pools_slots_go_unshadowed() {
+    use crate::lighting::spot_shadow::{DEFAULT_SPOT_SHADOW_SLOTS, NO_SHADOW_SLOT};
+    const WEAK: usize = 12;
+    let test = "spots_past_the_pools_slots_go_unshadowed";
+    let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    // One position, so range alone ranks them; the weak ones come first in
+    // authored order, which must not win them a slot.
+    let mut lights = vec![spot_light(); WEAK + DEFAULT_SPOT_SHADOW_SLOTS];
+    for light in &mut lights[..WEAK] {
+        light.falloff_range /= 2.0;
+    }
+    let level = build_fixture_with(&mut renderer, dir.path(), 0x5A, &lights);
+    publish(&mut renderer, level);
+    capture(&mut renderer, true);
+
+    let pool = &renderer.full().spot_shadow_pool;
+    let layers = pool.textures.array_texture.depth_or_array_layers() as usize;
+    assert_eq!(layers, DEFAULT_SPOT_SHADOW_SLOTS);
+    assert_eq!(pool.textures.slots, layers);
+    assert_eq!(pool.textures.views.len(), layers);
+    assert_eq!(pool.slot_assignment.len(), lights.len());
+    let (weak, strong) = pool.slot_assignment.split_at(WEAK);
+    assert!(weak.iter().all(|&slot| slot == NO_SHADOW_SLOT), "{weak:?}");
+    let mut seated = strong.to_vec();
+    seated.sort_unstable();
+    let every_slot: Vec<u32> = (0..layers as u32).collect();
+    assert_eq!(seated, every_slot);
+}
+
 /// Building a second set beside the active one leaves the active draw
 /// pixel-identical and its depth caches warm. The fixture's dynamic spot is a
 /// dynamic world-depth cache source (no fixture here carries a promoted

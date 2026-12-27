@@ -382,7 +382,7 @@ fn area_glow_factor(entry: vec4<f32>) -> vec3<f32> {
 @group(5) @binding(1) var spot_shadow_compare: sampler_comparison;
 // Uniform (not storage) so we stay under `max_storage_buffers_per_shader_stage`
 // (default limit 8 on some adapters — wgpu refuses the pipeline if we add
-// a 9th). The array length MUST match `SHADOW_POOL_SIZE` in
+// a 9th). The array length MUST match `MAX_SPOT_SHADOW_SLOTS` in
 // `lighting/spot_shadow.rs` (pinned by `light_space_matrices_array_len_matches_pool`);
 // 96 × mat4x4<f32> is 6144 bytes, well under the 16 KiB uniform cap.
 struct LightSpaceMatrices {

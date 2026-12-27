@@ -48,6 +48,8 @@ A gap U1 leaves open by decision. U1 ships a photosensitivity floor only on the 
 
 - **Particle effects** (drafted; `drafts/E16--particle-effects`): layer glow, colour over life, and bursts thrown by scripts or policies ship unclamped (owner, 2026-12-25). They join the shared budget above, so no clamp is built there first.
 
+- **Voxel models** (drafted; `drafts/voxel-models`): a glowing clip is limited by its frame's total glow and mean glow colour. Left here (owner, 2026-12-27): glow that moves within the grid while the total holds, and lit voxels that swap light and dark colours. The build-time warning above should cover the second.
+
 ## Questions for the session
 
 - **Combined sources.** Two sources can each be within limits and strobe together (a light and a UI panel in phase). Is a per-source floor enough, or does a shared CPU budget across primitives earn its cost?

@@ -46,9 +46,9 @@ The flame's 8 MB as ordinary meshes is small against the 2 GiB budget. The ratio
 
 Each combination of model and frame on screen is one draw per pass. Sixteen shared start points cap a looping clip near sixteen. States entered at arbitrary moments can reach the clip's frame count.
 
-## 3. The flame
+## 3. The flame, as content
 
-The owner's prototype (`voxel-fire-v2.jsx`, 2026) evaluates this per cell per rendered frame. `x`, `z` are cells from the centre, `y` cells from the base, `h = y / (height − 1)`, `d = length(x, z)`, `t` seconds. The compiler samples `t` at the clip's frame times.
+The owner's prototype (`voxel-fire-v2.jsx`, 2026) evaluates this per cell per rendered frame. `x`, `z` are cells from the centre, `y` cells from the base, `h = y / (height − 1)`, `d = length(x, z)`, `t` seconds. The dev mod's `voxels/flame.ts` carries it as a `cell` function, and the compiler calls that at the clip's frame times.
 
 - **Envelope.** `R = radius × (1 − h)^(1 / taper)`. A cell is empty past `R`; where `R < 0.3`, past 0.8.
 - **Radial share.** `q = min(d / R, 1)`, 0 where `R` is under 0.01.
@@ -63,11 +63,15 @@ The owner's prototype (`voxel-fire-v2.jsx`, 2026) evaluates this per cell per re
 - **Brightness.** Colour × `0.7 + 1.5 × (density − cutoff)`.
 - **Colour space.** The prototype hands its ramp to the renderer as linear values and tone-maps with ACES. Script colours are linear too, so its numbers carry over; the engine's tone map differs, so the look is still tuned by eye. Past its fourth colour the prototype darkens toward `tip × (0.3, 0.2, 0)`; that tail stays fixed.
 
-Value noise hashes integer lattice points with 32-bit integer arithmetic and smoothstep weights. JavaScript evaluates the hash's products as doubles before truncating, so an integer port cannot match its lattice bit for bit. The acceptance row compares against a port of the shape with one shared hash, and the owner's look read judges the rest.
+In TypeScript the prototype's own hash runs unchanged, so a port matches it cell for cell once both use the repeating noise below. A Luau port needs its own hash.
 
-**From overhead.** The prototype's `v` vanishes straight above. Candidate: with `H` the horizontal length of the full eye direction, use `H² × |r · v̂| + (1 − H²) × (1 − q)` in place of `|r · v|`. It equals the prototype at eye level, has no jump at the pole, and shows a hot centre from above. Every input but the eye is per voxel, so the shader needs the cell, the axis and `q`; `q` can be folded into the stored record.
+**Ramp as two colours.** The prototype moves a voxel along the ramp by at most `viewShift`. Its `color` is the ramp at `h + 0.25 × q × viewShift`, and its `edge` the ramp 0.75 × `viewShift` further on. Between them the engine blends in a straight line, where the prototype follows the ramp's bends: a small difference, judged by eye. Brightness goes into `emissive`, since it passes 1.
 
-**Closing the loop.** 20 s holds 14 billows and 3 lean turns, so both close. The noise does not: `rise` and `flicker` move through an endless field. Making the lattice repeat along the direction of travel, with the distance covered in one loop a whole number of repeats at every octave, closes it without changing its character.
+**Time.** All 240 frames take about 0.6 s in a release QuickJS, on a cloud machine: 30,230 filled cells of 164,640 asked, in about 3,400 shades at 8 bits a channel.
+
+**From overhead.** The prototype's `v` vanishes straight above. Candidate: with `H` the horizontal length of the full eye direction, use `H² × |r · v̂| + (1 − H²) × (1 − q)` in place of `|r · v|`. It equals the prototype at eye level, has no jump at the pole, and shows a hot centre from above. The engine knows no taper, so its `q` is the distance from the centre line over the part's radius.
+
+**Closing the loop.** 20 s holds 14 billows and 3 lean turns, so both close. The noise does not: `rise` and `flicker` move through an endless field. Making the lattice repeat along the direction of travel, with the distance covered in one loop a whole number of repeats at every octave, closes it without changing its character. The function's author does this, and the bake's report shows whether it worked.
 
 **Flashing.** Seen from the front, the flame's brightness swings by more than 10% about 1.35 times a second, some 0.7 flashes a second against a limit of three. A rough measure; the acceptance row runs the real limiter. A second one, of each frame's total, finds at most two transitions in any second against the six allowed. The limiter's rate cap still eases some steps: none at 30 Hz, 0.5% of display frames at 60 and 4.5% at 240, each caught up within about 25 ms.
 
@@ -97,6 +101,8 @@ Smaller choices inside A:
 | Key colour | `"#rrggbb"`, read straight from an image editor | A palette index: PNG has none that survives every editor |
 | Value colour | Linear RGB, as every other script colour | Hex: a second convention for one token file |
 | Where the compiled file lives | `voxels/<name>.voxel`, a path a map can write | Under `baked/`, addressed by content: a map prop could not name it |
+| A part | Plain data: `{ vox: "a.vox" }` | Builder functions, `vox("a.vox")`: each name becomes a global in every TypeScript mod script, so a model named `flame` stops its script loading |
+| A flame | A `cell` function in the mod | An engine part with some fifteen options: one effect, tuned by the engine's names. A mod wanting a pulse or a hologram waits for the engine |
 | What a script passes | The model | The path: a typo surfaces at level load |
 
 ## 5. MagicaVoxel files

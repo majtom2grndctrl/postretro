@@ -13,12 +13,12 @@
 Every building agent gets these in full.
 
 1. **Store and draw only a frame's exposed faces**, by exact range. Never fold, collapse or zero the vertices of a missing voxel or an unused face, and never pad a draw to a maximum.
-2. **Store packed face records**: cell, direction, material and ramp position. Never build or store a buffer of face vertex positions.
+2. **Store packed face records**: cell, direction and material. Never build or store a buffer of face vertex positions.
 3. **A face's colour comes straight from its own record.** No shifted or distorted lookup that corrects for removed voxels.
 4. **One uniform grid.** No octree, and no second resolution of the same frame.
 5. **Choose frames, copies and any face directions by CPU draw range.** Do not split the vertex shader into a cull part and a shading part.
 6. **`extrude` uses the authored depth.** No depth from colour in this brief. A later brightness-to-depth option is open, if it has no colour segmentation with gradient removal by flood fill.
-7. **Flames come from noise, offline.** No flame particle simulation.
+7. **The engine has no flame feature.** The flame shipped in the dev mod and `docs/` comes from noise, offline, with no flame particle simulation.
 8. **A new check comes before** any grid march, splat, point rendering or perspective shortcut for distant models.
 
 Rule 1 is stricter than the claims need. It rules out one rival, a glTF joint per frame, which cost already ruled out (`research.md` §2).
@@ -28,7 +28,7 @@ Rule 1 is stricter than the claims need. It rules out one rival, a glTF joint pe
 1. An offline compiler that writes each frame's exposed faces as packed records.
 2. A vertex shader that builds each face's corners from its record.
 3. Instanced copies grouped by model and frame, with shared loop start points.
-4. A flame grown from noise, coloured by height and viewing angle.
+4. A script function, run offline, that fills cells over time. The shipped flame is one, grown from noise. An unlit voxel's colour depends on viewing angle.
 5. Solid shapes from `.vox`, extruded PNGs and PNG slices.
 
 ## Closest filings
@@ -70,7 +70,7 @@ The Rákos, Lysenko and Quake entries come from general knowledge and search res
 
 ## Limits
 - Keyword searches only. No classification-code or assignee sweep, and no register check.
-- No filing was found for per-frame ranges of packed voxel faces, or for a ramp driven by height and viewing angle.
+- No filing was found for per-frame ranges of packed voxel faces, or for a ramp driven by height and viewing angle. Cells filled by a script function were not searched for on their own.
 - Some later dependent claims were not read.
 
 ## For counsel, before a commercial release

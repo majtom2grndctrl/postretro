@@ -84,4 +84,20 @@ reasons! {
         "{instance} is an instance of `{prefab}` with that pivot and turn already; `set {map} \
          {holder} <key>=<value>` changes a value it protects, and `remove` takes \
          it away",
+    /// Protected values that take references inside their instance from what
+    /// they reach. `cuts` says which and from what, `keep` gives values that
+    /// do not, and `both` makes the references the instance's to give too.
+    CutsReference { instance, values, cuts, keep, both } =>
+        "{instance} cannot hold {values}: {cuts}, and a protected value never changes what a \
+         reference inside its instance reaches. Either {keep}; or {both}",
+    /// As [`Reason::CutsReference`], over the tag of a pool or of its members.
+    CutsPool { instance, values, cuts, both } =>
+        "{instance} cannot hold {values}: {cuts}, and a protected value never changes what a \
+         reference inside its instance reaches. The old tag cannot stay beside the new one, since \
+         an attack pool shares its tags and its members with no other: {both}",
+    /// Protected values that turn references inside their instance to what
+    /// they did not reach, or that no other name would mend.
+    TurnsReference { instance, values, cuts, keep } =>
+        "{instance} cannot hold {values}: {cuts}, and a protected value never changes what a \
+         reference inside its instance reaches; {keep}",
 }

@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 
+use super::values_tests::unholdable;
 use crate::map::document::Document;
 use crate::map::prefab::Reason;
 use crate::map::prefab::test_mod::Mod;
@@ -381,8 +382,15 @@ fn place_refuses_an_unusable_prefab() {
         hall
     };
     let onto = |text: &str, added: &str| format!("{text}{added}");
+    // The run of `values_tests` that gives a value its instance cannot hold.
+    fn cut<'g>(case: &str, given: &'g mut Vec<&'static str>) -> (Vec<Mod>, &'g [&'static str]) {
+        let (hall, words) = unholdable(case);
+        *given = words;
+        (vec![hall], given)
+    }
     for reason in Reason::each(FIELD) {
         let place = [MAP, "lamp", "--at", "0,0,0"];
+        let mut given = Vec::new();
         let (hall, words): (Vec<Mod>, &[&str]) = match reason {
             Reason::InPrefabFile { .. } => (vec![hall("valve")], &[DOOR, "lamp", "--at", "0,0,0"]),
             Reason::NoPrefab { .. } => (vec![hall("valve")], &[MAP, "lapm", "--at", "0,0,0"]),
@@ -441,6 +449,9 @@ fn place_refuses_an_unusable_prefab() {
             | Reason::ReachesOut { .. }
             | Reason::NoInstance { .. }
             | Reason::ChangedSince { .. } => continue,
+            Reason::CutsReference { .. } => cut("a scoped switch", &mut given),
+            Reason::CutsPool { .. } => cut("a pool's spawner", &mut given),
+            Reason::TurnsReference { .. } => cut("a waypoint's name another there has", &mut given),
         };
         for hall in hall {
             let message = reason.to_string();

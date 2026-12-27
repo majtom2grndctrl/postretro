@@ -20,6 +20,9 @@ const DATA_SCRIPT_EXTENSIONS: [&str; 3] = ["ts", "js", "luau"];
 
 pub(crate) const TAGS_KEY: &str = "_tags";
 
+/// The key by which a spawner tags what it spawns.
+pub(crate) const SPAWNED_TAGS_KEY: &str = "spawned_tags";
+
 /// Whether `value` is `name`, space around it aside, or holds it as a
 /// space-delimited token. An empty name matches nothing.
 pub(crate) fn holds_token(value: &str, name: &str) -> bool {

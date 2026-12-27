@@ -95,7 +95,11 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              Refused: a key the prefab does not protect; an instance of the prefab with\n\
              that pivot and turn already; a prefab in the other map format, or one that\n\
              `check` warns of; a map that is itself a prefab's file; a landing in a\n\
-             locked region, without --force-lock.",
+             locked region, without --force-lock; a value that changes what a\n\
+             reference inside the instance reaches, as a tag that takes a door from\n\
+             the switch beside it. The message names the reference and the ways out:\n\
+             keep the old tag beside the new one, or protect the other key too and\n\
+             give both.",
             "\x20 --at <x,y,z>\n\
              \x20            where the prefab's pivot goes\n\
              \x20 --rotate 90|180|270\n\

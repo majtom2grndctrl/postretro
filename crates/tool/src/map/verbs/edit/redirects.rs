@@ -9,14 +9,13 @@
 use std::collections::{HashMap, HashSet};
 
 use super::chain::Lineage;
-use super::refs::SPAWNED_TAGS_KEY;
 use super::rides::linked_copy;
 use super::session::Notes;
 use crate::map::document::{Document, Entity, NodeId};
 use crate::map::edit::report::objects;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::query::refs::carries;
+use crate::map::query::refs::{SPAWNED_TAGS_KEY, carries};
 use crate::map::references::{Id, Reach, Reads, Reference, References};
 use crate::map::view::ObjectId;
 
@@ -113,21 +112,23 @@ fn is_nothing(reach: &Reach) -> bool {
 /// Say of each reference of `now`, the last map's, that reaches another
 /// target than it first did what both are, and how to turn it back. A copy
 /// should reach the copy of what its source reached, or the same target.
-/// What the build would refuse is a warning.
+/// What the build would refuse is a warning. `told` names those the run
+/// warned of already.
 pub(super) fn report(
     after: &Index<'_>,
     before: &Index<'_>,
     settled: &Settled,
     now: &References,
     copied: &Lineage,
+    told: &HashSet<Id>,
     notes: &mut Notes,
 ) {
-    let mut told = None;
+    let mut words = None;
     // Names several share, told once for a reference and its copies.
     let mut shared: HashSet<(&str, &[NodeId])> = HashSet::new();
     for held in now.iter() {
         // `rides` tells of lights.
-        if held.reads == Reads::Mover {
+        if held.reads == Reads::Mover || told.contains(&held.id) {
             continue;
         }
         let Some(first) = settled.first(&held.id, copied) else {
@@ -142,14 +143,14 @@ pub(super) fn report(
                 continue;
             }
         }
-        let told = told.get_or_insert_with(|| Told {
+        let words = words.get_or_insert_with(|| Told {
             before,
             after,
             copied,
             read: objects(&before.view),
             now: objects(&after.view),
         });
-        let Some((said, refused)) = told.change(held, first) else {
+        let Some((said, refused)) = words.change(held, first) else {
             continue;
         };
         if refused {

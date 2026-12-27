@@ -180,8 +180,8 @@ fn a_reference_limited_to_a_group_reaches_its_members_alone() {
             .expect("the reference")
     };
     let within = |held: &Reference, group: &str| {
-        let nodes = References::within(held, &document, marker(group));
-        labels(&document, &nodes, ",")
+        let members = members(&document, &[marker(group)]);
+        labels(&document, &held.within(&members[0]), ",")
     };
     let all = of("loose_all", "target_tag");
     assert_eq!(within(all, "1"), "m1,trap3");
@@ -191,4 +191,20 @@ fn a_reference_limited_to_a_group_reaches_its_members_alone() {
     let landmark = of("seamless1", "landmark");
     assert_eq!(within(landmark, "1"), "mark1");
     assert_eq!(within(landmark, "2"), "");
+}
+
+#[test]
+fn a_seam_another_shares_its_name_with_still_answers_within_its_group() {
+    let twice = MAP.replace("\"name\" \"seam2\"", "\"name\" \"seam0\"");
+    let document = parse(&twice);
+    let references = references(&document);
+    let mut held = references.iter();
+    let held = held.find(|held| label(&document, held.id.from) == "arrival");
+    let held = held.expect("the reference");
+    let Reach::Several(seams) = &held.reach else {
+        panic!("{held:?}");
+    };
+    assert!(held.reach.targets().is_empty());
+    let one = HashSet::from([seams[0]]);
+    assert_eq!(held.within(&one), [seams[0]]);
 }

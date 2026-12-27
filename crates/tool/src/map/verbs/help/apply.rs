@@ -43,10 +43,11 @@ NAMES:
   every other option belongs to its line, so --force-lock and --with-refs on
   one line cover that line.
 
-  Two tests wait for the last line: that no rename or removal of the recipe
-  took a map reference from what it reached, and that the compiler takes
-  every light. So a
-  line may leave either wrong for a later one to put right.
+  Three tests wait for the last line: that no rename or removal of the
+  recipe took a map reference from what it reached, that no protected value
+  it gave a prefab instance changes what a reference inside reaches, and
+  that the compiler takes every light. So a line may leave any of them wrong
+  for a later one to put right.
 
 OPTIONS:
   --dry-run  run every line and every test, print the report and write

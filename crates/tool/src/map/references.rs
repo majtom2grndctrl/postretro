@@ -10,13 +10,14 @@ mod targets;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use postretro_level_compiler::format::quake_map::light::is_light_classname;
 use postretro_level_compiler::name_scope::Lookup;
 
 pub(crate) use keys::{Reads, reads, tokens};
 use keys::{Statement, statements};
+pub(crate) use targets::POOL_CLASS;
 use targets::Targets;
 
 use super::carried_lights::{MOVER_CLASS, Movers, Unbound, Unbound::NotDynamic};
@@ -73,6 +74,19 @@ pub(crate) struct Reference {
     pub(crate) reach: Reach,
 }
 
+impl Reference {
+    /// What it reaches of `members`. A seam counts wherever others share its
+    /// name: a `checkpoint` compares names, and finds none of them closer.
+    pub(crate) fn within(&self, members: &HashSet<NodeId>) -> Vec<NodeId> {
+        let targets = match &self.reach {
+            Reach::Several(seams) if self.reads == Reads::Seam => seams,
+            reach => reach.targets(),
+        };
+        let targets = targets.iter().copied();
+        targets.filter(|target| members.contains(target)).collect()
+    }
+}
+
 /// The references of one map, in file order. A key whose rule only a script
 /// knows is among them where something carries what it states.
 #[derive(Debug, Default)]
@@ -126,32 +140,6 @@ impl References {
     pub(crate) fn get(&self, id: &Id) -> Option<&Reference> {
         self.by_id.get(id).map(|&at| &self.all[at])
     }
-
-    /// What `reference` reaches of the members of one group, the one whose
-    /// own entity is `marker`, at any depth.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "a prefab's protected values are judged by it")
-    )]
-    pub(crate) fn within(
-        reference: &Reference,
-        document: &Document,
-        marker: NodeId,
-    ) -> Vec<NodeId> {
-        let scopes = Scopes::of(document);
-        let by_id = document.entities_by_id();
-        let Some(group) = by_id.get(marker).and_then(|marker| scopes.group(marker)) else {
-            return Vec::new();
-        };
-        let targets = reference.reach.targets().iter().copied();
-        targets
-            .filter(|&target| {
-                by_id
-                    .get(target)
-                    .is_some_and(|target| scopes.holds(group, target))
-            })
-            .collect()
-    }
 }
 
 impl From<Vec<Reference>> for References {
@@ -160,6 +148,21 @@ impl From<Vec<Reference>> for References {
         let by_id = by_id.map(|(at, held)| (held.id.clone(), at)).collect();
         Self { all, by_id }
     }
+}
+
+/// The members, at any depth, of each group whose own entity is one of
+/// `markers`.
+pub(crate) fn members(document: &Document, markers: &[NodeId]) -> Vec<HashSet<NodeId>> {
+    let scopes = Scopes::of(document);
+    let by_id = document.entities_by_id();
+    let group = |marker: NodeId| by_id.get(marker).and_then(|marker| scopes.group(marker));
+    let held = |marker: &NodeId| {
+        let group = group(*marker);
+        let entities = document.entities.iter();
+        let held = entities.filter(|&entity| group.is_some_and(|at| scopes.holds(at, entity)));
+        held.map(|entity| entity.id).collect()
+    };
+    markers.iter().map(held).collect()
 }
 
 /// Every key of `document` that states `token` as a name to find: the entity,

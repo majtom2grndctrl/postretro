@@ -30,6 +30,9 @@ pub(in crate::map::verbs::edit) struct Judged<'j> {
     pub(in crate::map::verbs::edit) read: &'j References,
     pub(in crate::map::verbs::edit) now: &'j References,
     pub(in crate::map::verbs::edit) losses: &'j [Loss],
+    /// The references a prefab instance's protected values decide, which
+    /// `prefab::values` judges.
+    pub(in crate::map::verbs::edit) by_values: &'j HashSet<Id>,
     /// What each copy the run made is a copy of.
     pub(in crate::map::verbs::edit) copied: &'j Lineage,
 }
@@ -55,6 +58,10 @@ pub(in crate::map::verbs::edit) fn judge(judged: &Judged<'_>, notes: &mut Notes)
     let mut told: HashSet<Id> = HashSet::new();
     for (loss, left) in losses.iter().zip(&mut left).rev() {
         for held in &loss.broken {
+            if judged.by_values.contains(&held.id) {
+                told.insert(held.id.clone());
+                continue;
+            }
             let Some(reach) = judged.still_broken(held) else {
                 continue;
             };

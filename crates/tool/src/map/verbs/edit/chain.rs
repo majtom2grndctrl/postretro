@@ -13,7 +13,7 @@ use super::beside::Beside;
 use super::ending::{Read, Step};
 use super::face::FaceReport;
 use super::linked::Links;
-use super::prefab::edited;
+use super::prefab::{edited, values};
 use super::print::{Prefab, Report};
 use super::redirects::{self, Settled};
 use super::refs::{self, Judged};
@@ -252,7 +252,17 @@ impl<'a> Chain<'a> {
             .settled
             .as_ref()
             .map(|settled| (settled, first.references(), last.references()));
-        let mut problems = references.as_ref().map_or_else(Vec::new, |(_, read, now)| {
+        let values = references.as_ref().map(|(_, _, now)| {
+            values::judge(&values::Run {
+                first,
+                before: index,
+                after: &after,
+                now,
+                copied: &self.copied,
+            })
+        });
+        let values = values.unwrap_or_default();
+        let broken = references.as_ref().map_or_else(Vec::new, |(_, read, now)| {
             let judged = Judged {
                 map: path,
                 before: index,
@@ -261,10 +271,13 @@ impl<'a> Chain<'a> {
                 read,
                 now,
                 losses: &self.losses,
+                by_values: &values.judged,
                 copied: &self.copied,
             };
             refs::judge(&judged, &mut notes)
         });
+        let mut problems = values.problems;
+        problems.extend(broken);
         if problems.is_empty() {
             let describe = |entity: &Entity| described(index, &links, entity);
             let broken = &self.broken_lights;
@@ -276,13 +289,22 @@ impl<'a> Chain<'a> {
         notes
             .notes
             .extend(rides::changes(index, &after, &self.copied));
+        notes.warnings.extend(values.warnings);
         // One beside a prefab the run writes holds what that will.
         if beside.is_none() {
             let warnings = edited::warnings(first, index, &after);
             notes.warnings.extend(warnings);
         }
         if let Some((settled, _, now)) = &references {
-            redirects::report(&after, index, settled, now, &self.copied, &mut notes);
+            redirects::report(
+                &after,
+                index,
+                settled,
+                now,
+                &self.copied,
+                &values.told,
+                &mut notes,
+            );
         }
         let sizes = first.sizes();
         let mut entries = report::entries(

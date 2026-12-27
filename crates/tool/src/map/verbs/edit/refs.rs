@@ -19,11 +19,8 @@ pub(super) use judged::{Judged, judge};
 use super::Session;
 use crate::map::document::{Document, Entity, NodeId};
 use crate::map::edit::report::objects;
-use crate::map::query::refs::{holds_token, name, tags};
+use crate::map::query::refs::{SPAWNED_TAGS_KEY, holds_token, name, tags};
 use crate::map::references::{Id, Reach, Reads, References};
-
-/// The key by which a spawner gives tags to what it spawns.
-pub(super) const SPAWNED_TAGS_KEY: &str = "spawned_tags";
 
 /// A name or tag one entity lost: renamed to `new`, or dropped.
 struct Change {

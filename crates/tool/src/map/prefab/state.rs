@@ -333,6 +333,29 @@ impl Source {
             })
         })
     }
+
+    /// Whether group `group` of `view`, of the map at `file`, comes from the
+    /// prefab as it is now, edited since or not: its name says so, or it
+    /// holds what the prefab does.
+    pub(crate) fn made(
+        &self,
+        view: &View<'_>,
+        group: usize,
+        file: &Path,
+        definitions: &Definitions,
+    ) -> bool {
+        let name = InstanceName::read(&view.groups[group].name);
+        if name.and_then(|name| name.version) == Some(self.version) {
+            return true;
+        }
+        let prefab = View::of(&self.document);
+        let instance = Content::of_instance(view, group);
+        instance.is_ok_and(|instance| {
+            reading(file, definitions, |reads| {
+                same(&Content::of_prefab(&prefab), &instance, reads)
+            })
+        })
+    }
 }
 
 /// The prefab as saved, where the instances of `map` can be held against it.

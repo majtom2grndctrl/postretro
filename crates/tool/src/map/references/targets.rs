@@ -11,12 +11,15 @@ use crate::map::carried_lights::MOVER_CLASS;
 use crate::map::document::{Document, Entity, NodeId};
 use crate::map::edit::ops::parse_vector;
 use crate::map::fgd::Definitions;
+use crate::map::query::refs::SPAWNED_TAGS_KEY;
 use crate::map::scopes::Scopes;
 use crate::map::view::containers::GROUP_CLASS;
 
+/// The class whose tag no other of its kind may share.
+pub(crate) const POOL_CLASS: &str = "ai_attack_pool";
 const SPAWNER_CLASS: &str = "entity_spawner";
 /// What a trigger's command drives, movers aside.
-const DRIVEN_CLASSES: [&str; 3] = ["projectile_trap", SPAWNER_CLASS, "ai_attack_pool"];
+const DRIVEN_CLASSES: [&str; 3] = ["projectile_trap", SPAWNER_CLASS, POOL_CLASS];
 
 /// Entities by a tag they carry, in file order.
 type ByTag<'d> = HashMap<&'d str, Vec<usize>>;
@@ -78,7 +81,7 @@ impl<'d> Targets<'d> {
             }
             // A map does not say which of a project's classes is an enemy.
             if class == SPAWNER_CLASS {
-                tag(&mut targets.members, entity, "spawned_tags", at);
+                tag(&mut targets.members, entity, SPAWNED_TAGS_KEY, at);
             } else if class != GROUP_CLASS && !definitions.is_engines(class) {
                 tag(&mut targets.members, entity, "_tags", at);
             }

@@ -1,6 +1,6 @@
-//! The verbs over prefabs and their instances, and what an edit inside an
-//! instance warns of. What an instance is, and its state, is
-//! `map::prefab`'s.
+//! The verbs over prefabs and their instances, what an edit inside an
+//! instance warns of, and the judgement on the protected values a run gave.
+//! What an instance is, and its state, is `map::prefab`'s.
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
@@ -23,3 +23,6 @@ mod rebuild;
 mod saved;
 mod taken;
 mod twins;
+pub(super) mod values;
+#[cfg(test)]
+mod values_tests;

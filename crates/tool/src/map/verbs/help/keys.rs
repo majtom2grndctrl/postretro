@@ -31,7 +31,12 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              written. A class no FGD declares warns and is written. A value that\n\
              holds a double quote or a line break, or ends in a backslash, is a bad\n\
              argument (exit 2). classname, origin (use move), locked and _tb_* keys\n\
-             refuse.",
+             refuse.\n\
+             \n\
+             In a prefab instance, a value for a protected key refuses when it\n\
+             changes what a reference inside the instance reaches, beside what it\n\
+             reaches with the prefab's own value. The message names the reference and\n\
+             the ways out.",
             "  --undeclared  write a key the class's FGD entry does not declare; pass\n\
              \x20               it only when the author asks for it",
         ),
@@ -40,7 +45,8 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              [--resolve <note>] [--force-lock] [--with-refs] [--json]",
             "Remove one key from one entity, or from every match with --all. An\n\
              entity that lacks the key refuses the run, with close matches.\n\
-             classname, origin, locked and _tb_* keys refuse.",
+             classname, origin, locked and _tb_* keys refuse. So does a protected key\n\
+             of a prefab instance that a reference inside it needs, as in set.",
             "",
         ),
         "protect" => (

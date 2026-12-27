@@ -55,7 +55,7 @@ No `advance` runs twice on live state, so the dump and later ticks cannot see th
 - **S** rows read frames through a stand-in encoder: a small program built only for tests, passed through `--ffmpeg`.
 
 ## AC-to-proof
-Rows are numbered in the brief's order. A renamed test updates its row. Results are from `f3e81bbd` and `695cf6fa`, main's skies merged in, on the container's software adapter: the full gate ran on the first, and its two failures and everything after them ran on the second (see *Corrections*). One pass on the owner's hardware is outstanding.
+Rows are numbered in the brief's order. A renamed test updates its row. Results are from `f3e81bbd` and `695cf6fa`, main's skies merged in, on the container's software adapter: the full gate ran on the first, and its two failures and everything after them ran on the second (see *Corrections*). Main's later sky shader change (`c8bcf313`) had the sky tests alone. One pass on the owner's hardware is outstanding.
 
 | AC | Row | Proof | Result |
 |---|---|---|---|
@@ -95,7 +95,7 @@ Rows are numbered in the brief's order. A renamed test updates its row. Results 
 | 34 | The Scripting surface runspec runs as written, both cameras | G `documented_video_runspec_runs`, map path replaced | pass |
 | 35 | From a bundle, sheet without ffmpeg and MP4 with it | G `xtask sdk-check` video step | pass |
 | 36 | No `capture` build rejects it | `capture_section_without_feature_fails_before_map_load`, video case; needs a build with `observability` alone | pass |
-| 37 | Owner watches the takes | owner, macOS and Windows; executor supplies the runspecs and container takes | outstanding: owner. The container's takes were sent on 2026-12-26, before the review fixes |
+| 37 | Owner watches the takes | owner, macOS and Windows; executor supplies the runspecs and container takes | outstanding: owner. The container's takes, recorded on the final code, were sent on 2026-12-27 |
 | 38 | An agent reads a sheet it did not script | executor hands a fresh agent the sheet alone; its answer is recorded here | pass: launch, hit and fade each within one tile |
 | 39 | Wall time, file size, memory, readback and encoding share | reported, not judged; one script for both owner machines, container figures beside them | container 190 s, 1.7 MiB, 2.4 GiB, readback under 1 %, no wait for ffmpeg; macOS and Windows outstanding |
 
@@ -127,7 +127,7 @@ Merge risk: `in-progress/living-sky` and `ready/E16--particle-effects` both reac
 cargo run --profile profiling -p postretro-engine --features capture,observability -- --headless context/plans/in-progress/E20--scripted-run-video/takes/rocket-slow.json
 ```
 
-Each writes an MP4 and a sheet to `target/captures/`. The container's takes went to the owner on 2026-12-26.
+Each writes an MP4 and a sheet to `target/captures/`. The container's takes went to the owner on 2026-12-26, and again on 2026-12-27 from the final code. The slow take's sheet is the same byte for byte in both sets; the other five files match in size.
 
 ### Row 38: a sheet read by an agent that did not script it
 A fresh agent got the sheet of `rocket-slow` and nothing else. Its answers, against the run:

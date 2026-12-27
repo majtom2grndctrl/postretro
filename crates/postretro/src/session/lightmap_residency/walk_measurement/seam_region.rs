@@ -12,13 +12,15 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::ops::Range;
 
+use postretro_camera_route::camera_graph;
 use postretro_level_format::cell_residency_set::{CellResidencySetSection, DEFAULT_LEAD};
 use postretro_level_format::lightmap::LIGHTMAP_POOL_LAYER_EDGE;
 use postretro_level_format::lightmap_pool::{LIGHTMAP_POOL_MARGIN, PackScratch};
 use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::lightmap_pool::{PerPool, PoolDemand, PoolKind, PoolResize};
 
-use super::baked_set::mandatory_blocks;
+use super::super::LightmapLevelView;
+use super::baked_set::{cell_block_ranges, mandatory_blocks};
 use super::levers::WalkRegion;
 use super::pool_mirror::PoolMirror;
 use super::size_change_report::RegionRun;
@@ -143,6 +145,41 @@ impl BoundInputs<'_> {
         }
         worst
     }
+}
+
+/// A window's bound around each of about `places` camera cells of a level,
+/// spread over them, its region reaching `metres`; and a place to stand in the
+/// cell. For a level that carries no windows.
+pub(crate) fn window_bounds(
+    world: &LevelWorld,
+    metres: f32,
+    places: usize,
+) -> Vec<(u32, glam::Vec3, PerPool<u32>)> {
+    let view = LightmapLevelView::of(world).expect("the level streams its lightmap");
+    let index = view.manifest.lightmap_index();
+    let demand = PoolDemand::of_indices(index, view.manifest.shadowmask_index());
+    let cells = index.records.iter().map(|record| record.cell_id);
+    let cell_blocks = cell_block_ranges(cells, world.cells.len());
+    let inputs = BoundInputs {
+        residency_set: view.residency_set,
+        cell_blocks: &cell_blocks,
+        demand: &demand,
+    };
+    let graph = CellGraph::of(world);
+    let (camera_cells, _) = camera_graph(world);
+    let step = (camera_cells.len() / places).max(1);
+    let places = camera_cells.into_iter().step_by(step);
+    let places = places.filter_map(|cell| {
+        let bounds = &world.cells[cell as usize];
+        let middle = (bounds.bounds_min + bounds.bounds_max) / 2.0;
+        (world.locate_cell(middle) == cell as usize).then_some((cell, middle))
+    });
+    places
+        .map(|(cell, middle)| {
+            let window = graph.with_next_doors(&graph.within(cell, metres));
+            (cell, middle, inputs.bound(&window))
+        })
+        .collect()
 }
 
 /// One seam's region and its window's size.

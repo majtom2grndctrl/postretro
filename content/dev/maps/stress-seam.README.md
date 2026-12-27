@@ -92,15 +92,19 @@ shrink.
 
 ### Measured
 
-Offscreen, on 2026-12-26, over three crossings from A alone to B alone. An
+Offscreen, on 2026-12-26, over five crossings from A alone to B alone. An
 offscreen frame makes only part of what levels share, so the second column
 counts all 605.0 MiB of it. Both count each level's own streaming staging, up
 to 110 MiB a level, which the table above leaves out.
 
 | | Offscreen | With all that levels share |
 |---|---|---|
-| Highest peak: A whole, its lightmap shrinking, B's pools not made yet | 1688.7 to 1700.7 | 1788.4 to 1800.4 |
-| Both at window size | 1469.2 to 1482.2 | 1568.9 to 1590.9 |
+| Highest peak: A whole, its lightmap shrinking, B's pools not made yet | 1688.7 to 1705.7 | 1788.4 to 1805.4 |
+| Both at window size | 1469.2 to 1483.2 | 1568.9 to 1610.9 |
+
+Neither column counts a mod's models, which the device keeps whatever the level.
+With the 194.8 MiB the dev mod loads, the highest peak offscreen is 1918.0 to
+1934.0 at 1280 x 720 and 1976.7 at 1920 x 1080.
 
 A's lightmap, masks and SH shrink in that order, one at a time, and B makes its
 pools only after all three. The test that crosses the pair prints every step; it

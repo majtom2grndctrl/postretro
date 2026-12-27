@@ -185,7 +185,7 @@ mod results;
 mod rig;
 #[cfg(test)]
 mod route_file_tests;
-mod seam_region;
+pub(crate) mod seam_region;
 mod sh_walk;
 mod size_change_report;
 #[cfg(test)]

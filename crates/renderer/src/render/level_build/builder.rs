@@ -275,7 +275,7 @@ impl LevelSetBuilder {
     /// [`Self::model`] for a model the shared cache missed: the set also
     /// carries `offer`, so the entry joins the cache when the set commits
     /// (`Renderer::enter_model_cache_offers`). A set that never commits drops the
-    /// offer with it, so no later lookup ever sees the entry (pin P29).
+    /// offer with it, so no later lookup ever sees the entry.
     pub fn offered_model(
         &self,
         handle: impl Into<String>,

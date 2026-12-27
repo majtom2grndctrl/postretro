@@ -48,7 +48,8 @@ pub(super) struct BuiltLevelSet {
     pub(super) model_creations: GpuCreationCounts,
     pub(super) token: Arc<()>,
     /// Bytes the upload thread's writer held unsubmitted when the set was
-    /// delivered: zero (pin P13).
+    /// delivered: zero, since the build submits every write before it hands
+    /// the set over.
     #[cfg(test)]
     pub(super) unsubmitted_at_delivery: u64,
 }

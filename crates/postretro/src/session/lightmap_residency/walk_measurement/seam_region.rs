@@ -1,12 +1,14 @@
-//! A stand-in for a compiled seam window: the cells a level shrinks its pools in, and the bound it shrinks them to.
+//! A seam window computed here, from a chosen cell and distance, in place of a compiled one.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool; Seam windows)
 
-// No level carries window records yet, so the walk computes one as the
-// compiler will: a region of camera cells within a portal distance of one
+// Levels carry window records now, but a record fixes one region per seam, and
+// the walk sweeps the region's cell and distance and runs on levels with no
+// seam at all. So it computes its own, mirroring `plan_seam_windows` in the
+// level compiler: a region of camera cells within a portal distance of one
 // cell, the window that adds every portal neighbour of the region, and the
 // window's bound, the worst mandatory layers of any cell in it, taken as id 58
-// takes the whole map's. The eye's cell alone says which side of the region
-// the level is on.
+// takes the whole map's. Change one and the other with it. The eye's cell
+// alone says which side of the region the level is on.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -261,7 +263,7 @@ impl RegionSwitch {
         }
     }
 
-    /// Once a frame, before its drains, as the engine's policy will run.
+    /// Once a frame, before its drains, as the engine's seam policy runs it.
     pub(super) fn step(&mut self, eye_cell: u32, mirror: &mut PoolMirror) {
         let inside = self.region.holds(eye_cell);
         self.frames_inside += u64::from(inside);

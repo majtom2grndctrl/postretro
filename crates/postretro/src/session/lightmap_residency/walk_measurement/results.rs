@@ -21,7 +21,9 @@
 // `late_blocks_spawn` is the spawn step's. `sh_late` counts SH visible-miss
 // episodes after the spawn step; `sh_late_read_in_flight`,
 // `sh_late_held_by_drain_budget` and `sh_late_waiting_on_stream` (the wait's
-// bucket) are whole-run episode buckets.
+// bucket) are whole-run episode buckets. `lm_mirror_misses` and
+// `sh_mirror_misses` are what only the planar mirror drew while not resident,
+// block-frames and episodes: whole-run, and in none of the counts above.
 //
 // The drain-budget tallies (`budget_tallies`, `drain_tally`) are after the
 // spawn step, each with a `_spawn` twin for the spawn step alone:
@@ -158,6 +160,7 @@ pub(super) fn result_line(keys: &RunKeys<'_>, report: &RunReport) -> Value {
         "sh_late_held_by_drain_budget":
             sh.map(|sh| sh.counters.miss_buckets.held_by_drain_budget),
         "sh_late_waiting_on_stream": sh.map(|sh| sh.counters.miss_buckets.waiting_on_stream),
+        "sh_mirror_misses": sh.map(|sh| sh.counters.mirror_misses),
         "sh_max_drain_decoded_bytes": sh.map(|sh| sh.counters.max_drain_decoded_bytes),
     });
     let sh_workers = sh.and_then(|sh| sh.workers);
@@ -174,6 +177,7 @@ pub(super) fn result_line(keys: &RunKeys<'_>, report: &RunReport) -> Value {
     });
     let counters = report.counters.unwrap_or_default();
     let budget_part = json!({
+        "lm_mirror_misses": counters.mirror_misses,
         "lm_holds": counters.holds,
         "lm_hold_deferrals": counters.hold_deferrals,
         "lm_longest_hold_frames": counters.longest_hold_frames,
@@ -307,9 +311,16 @@ mod tests {
         parse_in_hand_cap, parse_price_scale, parse_slice_count, parse_step_order,
     };
     use super::super::modes::Projection;
+    use super::super::sh_walk::ShRunStats;
     use super::*;
+    use crate::lightmap_streaming::controller::LightmapResidencyCounters;
+    use crate::sh_streaming::controller::ShResidencyCounters;
 
     fn line_with(levers: Levers) -> Value {
+        line_of(levers, &RunReport::default())
+    }
+
+    fn line_of(levers: Levers, report: &RunReport) -> Value {
         let walk = Walk {
             kind: WalkKind::FarPointTour,
             cells: Vec::new(),
@@ -338,7 +349,34 @@ mod tests {
             modes: &modes,
             sh: ShStatus::Off,
         };
-        result_line(&keys, &RunReport::default())
+        result_line(&keys, report)
+    }
+
+    // What only the mirror drew is in neither stream's late counts, so the
+    // line has to carry it on its own.
+    #[test]
+    fn result_line_carries_each_streams_mirror_misses_and_null_for_sh_when_off() {
+        let off = line_with(DEFAULT_LEVERS);
+        assert_eq!(off["lm_mirror_misses"], json!(0));
+        assert_eq!(off["sh_mirror_misses"], Value::Null);
+
+        let report = RunReport {
+            counters: Some(LightmapResidencyCounters {
+                mirror_misses: 7,
+                ..Default::default()
+            }),
+            sh: Some(ShRunStats {
+                counters: ShResidencyCounters {
+                    mirror_misses: 3,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+            ..RunReport::default()
+        };
+        let line = line_of(DEFAULT_LEVERS, &report);
+        assert_eq!(line["lm_mirror_misses"], json!(7));
+        assert_eq!(line["sh_mirror_misses"], json!(3));
     }
 
     // Tagged results tell a capped run from a production one.

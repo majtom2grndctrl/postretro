@@ -64,7 +64,7 @@ fn a_growth_holds_only_while_it_is_sized_and_installs_go_on_beside_its_copy() {
     land_all(&mut rig);
 }
 
-// P67: the size comes back and the start is not permitted. That drain creates
+// The size comes back and the start is not permitted. That drain creates
 // nothing and ends the hold, the level goes on installing what fits, and the
 // growth starts in the first drain it may, at the size it had.
 #[test]
@@ -103,7 +103,7 @@ fn a_growth_refused_once_sized_asks_for_no_generation_and_ends_its_hold() {
     assert_eq!(rig.model.pool(Lightmap).texture_allocations(), 2);
 }
 
-// P74: a sized growth waits many drains, its pair asking again in each. The
+// A sized growth waits many drains, its pair asking again in each. The
 // ask reuses the size: no plan, no hold and no second report of a size, and a
 // band pair installs on a drain between. A changed demand sizes it anew.
 #[test]
@@ -164,7 +164,7 @@ fn growing_over_a_free_rect() -> Rig {
     rig
 }
 
-// P103: a pair placed before its layer's slice is asked for is carried over
+// A pair placed before its layer's slice is asked for is carried over
 // by that slice, whether its batch lands before the ask or is still out at
 // it. One placed after carries its own second write, even one that lands past
 // the swap. The rig checks every block's texels at each landing.
@@ -233,7 +233,7 @@ fn a_failed_install_makes_no_second_write() {
     land_all(&mut rig);
 }
 
-// P104: a block waits for its slice, is evicted, and another pair installs in
+// A block waits for its slice, is evicted, and another pair installs in
 // its rect. The later pair's texels stand in the new pool whether its rect's
 // slice was asked for before or after it, and in the drain that placed it.
 #[test]
@@ -264,7 +264,7 @@ fn a_rect_reused_mid_copy_keeps_its_later_pairs_texels() {
     }
 }
 
-// P106, and P108 with the repack first: one plan repacks the mask pool and
+// With the repack first, one plan repacks the mask pool and
 // sizes the lightmap pool's growth. The repack's slices land under its hold.
 // The growth, permitted throughout, asks for its generation in the drain that
 // ends the hold and copies unheld; the pair installs once both have landed.
@@ -314,7 +314,7 @@ fn a_plan_that_repacks_one_pool_and_grows_the_other_lands_both_in_turn() {
     land_all(&mut rig);
 }
 
-// P108 with the size change first: a pair needs the mask pool repacked while
+// With the size change first, a pair needs the mask pool repacked while
 // the lightmap pool copies. It waits, a counted miss, and opens no hold; the
 // repack is planned once the swap has landed.
 #[test]

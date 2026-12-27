@@ -121,6 +121,11 @@ pub(crate) fn plan_seam_windows(
         let window = dilate_one_hop(std::slice::from_ref(&region), &neighbours).concat();
         let window = keep_camera(window);
         if window.is_empty() {
+            log::warn!(
+                "[Compiler] Seam `{}` is seamless but gets no window: none of its cells, and \
+                 none of its prefetch region's, is one a player can stand in",
+                seams.seams[index].name,
+            );
             continue;
         }
         windows.push(SeamWindowCells {

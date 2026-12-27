@@ -1078,7 +1078,7 @@ fn build_result_follows_its_last_write_submission() {
     assert_eq!(
         pending.unsubmitted_at_delivery,
         Some(0),
-        "every write of the build was submitted before its set was delivered (P13)"
+        "every write of the build was submitted before its set was delivered"
     );
     assert_eq!(
         renderer.level_set(id).unwrap().gpu_textures.len(),

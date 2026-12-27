@@ -2,8 +2,10 @@ use super::*;
 use crate::cell_residency_bake::test_fixtures::{L_SOLID, l_corridor_sections};
 use crate::partition::{Aabb, HullPiece};
 use glam::DVec3;
+use log::Level;
 use postretro_level_format::environment_volumes::EnvironmentPlane;
 use postretro_level_format::seams::{SeamActivation, SeamRecord};
+use postretro_test_log_capture::LogCapture;
 
 /// The L-shaped corridor: cells 0–4 run 10 m each along X, cells 5–10 turn off
 /// cell 4 along Z, and cell 11 is solid. Along portals, cell 0's centre lies
@@ -188,11 +190,10 @@ fn a_classic_seam_gets_no_window_and_keeps_its_place_in_the_numbering() {
     assert!(corridor().plan(&seams(Vec::new()), &[]).is_empty());
 }
 
-#[test]
-fn a_seam_in_solid_alone_gets_no_window_and_an_authored_region_gives_it_one() {
+/// A seamless seam whose one brush sits in the middle of solid cell 11.
+fn buried_seam() -> SeamRecord {
     let mut buried = seam("buried", SeamMode::Seamless, &[]);
     let mut brush = inside(0);
-    // The middle of solid cell 11.
     let shift = 30.0;
     brush.aabb_min[2] += shift;
     brush.aabb_max[2] += shift;
@@ -200,7 +201,12 @@ fn a_seam_in_solid_alone_gets_no_window_and_an_authored_region_gives_it_one() {
         plane.distance += plane.normal[2] * shift;
     }
     buried.brushes = vec![brush];
-    let buried = seams(vec![buried]);
+    buried
+}
+
+#[test]
+fn a_seam_in_solid_alone_gets_no_window_and_an_authored_region_gives_it_one() {
+    let buried = seams(vec![buried_seam()]);
     let corridor = corridor();
     assert!(corridor.cells.cells[L_SOLID as usize].is_solid());
     assert_eq!(corridor.own(&buried), [Vec::<u32>::new()]);
@@ -209,6 +215,39 @@ fn a_seam_in_solid_alone_gets_no_window_and_an_authored_region_gives_it_one() {
     let windows = corridor.plan(&buried, &[authored(0, &[2])]);
     assert!(windows[0].seam.is_empty());
     assert_eq!(windows[0].region, [2]);
+}
+
+#[test]
+fn a_seamless_seam_with_no_window_is_named_in_a_warning_and_one_with_a_window_is_not() {
+    let corridor = corridor();
+    let warnings_for = |seams: &SeamsSection, authored: &[MapSeamPrefetchRegion]| {
+        let capture = LogCapture::start();
+        corridor.plan(seams, authored);
+        capture
+            .records()
+            .into_iter()
+            .filter(|record| record.level == Level::Warn)
+            .map(|record| record.message)
+            .collect::<Vec<_>>()
+    };
+
+    let buried = seams(vec![
+        seam("door", SeamMode::Seamless, &[0]),
+        buried_seam(),
+        seam("lift", SeamMode::Classic, &[4]),
+    ]);
+    let warnings = warnings_for(&buried, &[]);
+    let [warning] = warnings.as_slice() else {
+        panic!("one warning, for the buried seam alone: {warnings:?}");
+    };
+    assert!(warning.contains("`buried`"), "{warning}");
+    assert!(warning.contains("can stand in"), "{warning}");
+
+    let alone = seams(vec![buried_seam()]);
+    assert!(
+        warnings_for(&alone, &[authored(0, &[2])]).is_empty(),
+        "an authored region over cells a player can stand in gives it a window"
+    );
 }
 
 #[test]

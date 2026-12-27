@@ -34,7 +34,9 @@ pub struct SeamWindowRecord {
     /// seam cells' sets: the same leads and families, in the same order. A
     /// level that streams no SH has none.
     pub sh_bound: Vec<ShMandatoryBoundEntry>,
-    /// Id 58's figures likewise; zeros on a level that streams no lightmap.
+    /// Id 58's figures likewise. The compiler writes zeros on a level that
+    /// streams no lightmap; the loader does not check that, and reads whatever
+    /// is stored.
     pub lightmap_layers: PerPool<u32>,
 }
 

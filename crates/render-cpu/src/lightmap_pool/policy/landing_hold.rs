@@ -1,4 +1,6 @@
-// A held level whose slices land in a later drain than the one that plans them: the hold lasts until its last slice lands, and a grown generation goes live at its last copy's landing.
+// A held level whose slices land in a later drain than the one that plans
+// them: the hold lasts until its last slice lands, and a grown generation goes
+// live at its last copy's landing.
 // See: context/lib/rendering_pipeline.md §4 (Streaming frame bounds; Bounded lightmap pool)
 //
 // The renderer plans a slice, then asks its stream thread to build it. The

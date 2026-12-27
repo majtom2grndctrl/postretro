@@ -1,4 +1,6 @@
-// Pack and write: serialize sections to .prl binary, validate via read-back.
+// Pack and write: the root of the packing modules. It declares them and
+// re-exports what the pipeline calls; each submodule encodes one family of
+// sections, plans and writes the .prl, or reports the bounds it prints.
 // See: context/lib/build_pipeline.md §PRL Compilation
 
 use postretro_level_format::SectionId;

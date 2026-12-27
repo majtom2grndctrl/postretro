@@ -43,6 +43,7 @@ fn lightmap_streaming_counters_serialize_every_measured_field() {
         shadowmask_bytes_read: 14,
         drawn_outside_baked_set: 15,
         drawn_not_resident: 16,
+        mirror_misses: 51,
         miss_buckets: postretro_renderer::LightmapMissBuckets {
             outside_reach: 31,
             read_in_flight: 32,
@@ -114,6 +115,7 @@ fn lightmap_streaming_counters_serialize_every_measured_field() {
     let misses = serde_json::json!({
         "visible_misses_outside_baked_set": 15,
         "visible_misses_not_resident": 16,
+        "mirror_misses": 51,
         "miss_unit": "block-frames",
         "miss_outside_reach": 31,
         "miss_read_in_flight": 32,

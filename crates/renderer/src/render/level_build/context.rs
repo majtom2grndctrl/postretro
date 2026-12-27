@@ -28,8 +28,8 @@ use crate::render::smoke::SmokeRegistrar;
 use crate::render::{GpuDevice, GpuTexture, Renderer};
 
 /// The tiers one load builds at, read by the caller when it dispatches the
-/// load (pin P21) and never from live renderer state afterwards: a tier
-/// changed on a later frame does not reach a pending build (pin P27).
+/// load and never from live renderer state afterwards: a tier changed on a
+/// later frame does not reach a pending build.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LevelBuildSnapshotInputs {
     /// The spot shadow pool's resolution (the shadow tier).

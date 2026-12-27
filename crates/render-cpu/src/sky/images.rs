@@ -19,6 +19,7 @@ use super::description::LevelSky;
 
 /// A block's side in texels, and a skip map's tile.
 pub const BLOCK: u32 = SKIP_TILE;
+/// Blocks along a page's side. The shader's shifts are its logarithm.
 const PAGE_BLOCKS: u32 = SKY_PAGE_BLOCKS;
 #[cfg(test)]
 const PAGE_TEXELS: u32 = PAGE_BLOCKS * BLOCK;

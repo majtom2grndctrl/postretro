@@ -108,12 +108,12 @@ pub(crate) enum SetBuild {
     AtOnce,
     /// Once released (`App::release_beside_level_build`): until then the
     /// load reads, preps and uploads the rest, and never gets ready.
-    // A test-only seam until hub U3 adds a production verb that parks one.
+    // A test-only seam: no production verb parks one yet.
     #[cfg_attr(not(test), allow(dead_code))]
     Parked,
     /// Once the renderer's fit guard finds room for them beside the running
     /// level: at the size of the level's window at this seam.
-    // A test-only seam until hub U3 adds a production verb that names one.
+    // A test-only seam: no production verb names one yet.
     #[cfg_attr(not(test), allow(dead_code))]
     ThroughSeam(Arc<str>),
 }
@@ -124,11 +124,12 @@ pub(crate) enum LoadOrder {
     /// The loading-screen order: the installed level unloaded first, the
     /// loading screen up, the bundle settled behind it, then committed.
     LoadingScreen,
-    /// Beside a running level (test-only; hub U3 owns the swap): no unload,
+    /// Beside a running level (test-only: no production verb swaps levels this
+    /// way yet): no unload,
     /// no loading screen, no `loading.progress` credit, and the
     /// uncaptured-error capture stays disarmed. The request's metadata waits
     /// here until the commit installs it.
-    // A test-only seam until hub U3 adds a production verb that starts one.
+    // A test-only seam: no production verb starts one yet.
     #[cfg_attr(not(test), allow(dead_code))]
     Beside(Box<InFlightLevelLoad>),
 }
@@ -191,7 +192,7 @@ impl LevelLoads {
     /// one, under the next generation. `progress` is the load's own counter,
     /// which its stages credit and nothing reads into `loading.progress`.
     /// The caller has already cancelled any active load.
-    // A test-only seam until hub U3 adds a production verb that calls it.
+    // A test-only seam: no production verb calls it yet.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn start_beside(
         &mut self,

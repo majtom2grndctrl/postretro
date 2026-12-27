@@ -44,10 +44,10 @@ fn hold_to_the_swap(rig: &mut Rig, resize: bool) -> DrainPlan {
     panic!("the hold ends");
 }
 
-// P67, P74: the growth is refused. The drain its size lands in ends the hold,
-// and for as long as it waits nothing holds the level: what fits installs, the
-// size is reused, and the wait counts. Permitted, it begins in the next drain,
-// which holds the level to its swap and ends the count.
+// A sized growth is refused permission to start. The drain its size lands in
+// ends the hold, and for as long as it waits nothing holds the level: what fits
+// installs, the size is reused, and the wait counts. Permitted, it begins in
+// the next drain, which holds the level to its swap and ends the count.
 #[test]
 fn a_growth_made_to_wait_holds_nothing_and_once_begun_holds_to_its_swap() {
     let mut rig = full_pool_held(8, 4, true, GrowthHold::OnceBegun);
@@ -133,7 +133,7 @@ fn a_growth_never_made_to_wait_has_one_hold() {
     land_all(&mut rig);
 }
 
-// P106: one plan repacks the mask pool and sizes the lightmap pool's growth.
+// One plan repacks the mask pool and sizes the lightmap pool's growth.
 // Every slice of the repack lands before the growth's generation is asked for.
 // Permitted, the level holds through both without a break; made to wait, the
 // growth holds nothing once the repack is down. The pair installs, whole, once
@@ -223,7 +223,7 @@ fn a_planned_resize_holds_from_its_first_drain_and_waiting_holds_nothing() {
     }
 }
 
-// P107: a layout that does not fit ends its hold in the drain it lands in, and
+// A layout that does not fit ends its hold in the drain it lands in, and
 // nothing plans or holds after it.
 #[test]
 fn a_misfit_ends_its_hold_in_the_drain_it_lands() {

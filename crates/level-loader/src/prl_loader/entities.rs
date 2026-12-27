@@ -279,7 +279,7 @@ impl EntityDecode {
 /// probes' world bindings index. `probe_residency_usable` is whether the
 /// level's id 51 is usable over its cells, which reflection probes need to
 /// stream. `seam_window_level` is what id 63 is checked against.
-/// stream. `emissive_volume_count` is how many volumes id 60 holds, for the map
+/// `emissive_volume_count` is how many volumes id 60 holds, for the map
 /// groups that list them.
 pub(super) fn decode_entities(
     container: &PrlContainer,

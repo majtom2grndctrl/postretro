@@ -97,6 +97,9 @@ pub(crate) struct StreamingView<'a> {
     /// The locator's camera cell; `None` holds id-51 demand.
     pub(crate) camera_cell: Option<usize>,
     pub(crate) path: VisibilityPath,
+    /// The cells only the planar mirror shows are an optional demand: the
+    /// level's pools are at a seam window's size, which counts none of them.
+    pub(crate) mirror_is_optional: bool,
 }
 
 impl<'a> StreamingView<'a> {
@@ -112,6 +115,14 @@ impl<'a> StreamingView<'a> {
             sh_visible_cells: planar.sh_visible_cells(main),
             camera_cell: Some(visible.stats.camera_cell as usize),
             path: visible.stats.path,
+            mirror_is_optional: false,
+        }
+    }
+
+    pub(crate) fn with_optional_mirror(self, mirror_is_optional: bool) -> Self {
+        Self {
+            mirror_is_optional,
+            ..self
         }
     }
 }
@@ -127,6 +138,18 @@ pub(crate) struct LoadFrame<'a> {
     pub(crate) view: StreamingView<'a>,
     /// The load is held, undrawn, until its settle set is resident.
     pub(crate) settling: bool,
+}
+
+impl<'a> LoadFrame<'a> {
+    /// The main view's cells, while the rest of what the frame draws is an
+    /// optional demand. A settle waits on the mirror's cells as on any other.
+    fn optional_beyond(&self) -> Option<&'a VisibleCells> {
+        let view = &self.view;
+        let optional = view.mirror_is_optional
+            && !self.settling
+            && !std::ptr::eq(view.main_visible_cells, view.visible_cells);
+        optional.then_some(view.main_visible_cells)
+    }
 }
 
 /// One load's part of a frame, with the level it streams.

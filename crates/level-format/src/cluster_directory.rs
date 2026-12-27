@@ -49,6 +49,10 @@ pub use bound::{
     BOUND_ENTRY_HEADER_SIZE, BOUND_FAMILY_RECORD_SIZE, MAX_BOUND_ENTRIES, ShMandatoryBoundEntry,
     ShMandatoryBoundFamily, WHOLE_MAP_WORST_CELL,
 };
+pub(crate) use bound::{
+    push_tail as push_bound_tail, read_tail as read_bound_tail,
+    tail_byte_len as bound_tail_byte_len,
+};
 pub use canonical_partition::{CanonicalCellPartition, canonical_cell_partition};
 
 pub const CLUSTER_DIRECTORY_VERSION: u32 = 3;

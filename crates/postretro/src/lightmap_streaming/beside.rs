@@ -11,11 +11,12 @@ impl LightmapResidencyController {
         self.beside = true;
     }
 
-    /// The level is the running one now. A hold or a cut pair still waiting
-    /// waits from here, whatever it waited before.
+    /// The level is the running one now. A hold, a growth or a cut pair still
+    /// waiting waits from here, whatever it waited before.
     pub(crate) fn promote(&mut self) {
         self.beside = false;
         self.hold_frames = 0;
+        self.growth_wait_frames = self.growth_wait_frames.map(|_| 0);
         for &block in &self.cut_queue {
             self.slots[block as usize].cut_since = Some(self.counters.drains);
         }

@@ -46,7 +46,8 @@ pub(super) struct ParkedCompaction {
     /// Every target item, in packing order.
     seats: Vec<Seat>,
     /// Resident band items the target leaves out. Their blocks leave both
-    /// pools before the first copy, which may land on their rects.
+    /// pools before the first copy, which may land on their rects: a block's
+    /// other plane, seated, is neither copied nor settled.
     unseated_band: Vec<u32>,
     steps: Vec<Step>,
     /// Placed seats no copy moves: they sit at their seat's rect already,
@@ -106,9 +107,32 @@ impl LightmapPoolModel {
                 placed: planned.src.is_some(),
             });
         }
+        let mut seated: Vec<u32> = seats.iter().map(|seat| seat.item).collect();
+        seated.sort_unstable();
+        let unseated_band: Vec<u32> = c
+            .band
+            .iter()
+            .copied()
+            .filter(|item| seated.binary_search(item).is_err())
+            .collect();
+        // A seated item of a block that leaves both pools gives its seat back.
+        // Only a mask pool's blocks have two items, so most layouts have none.
+        let mut leaving: Vec<u32> = unseated_band.iter().map(|&i| kind.block_of(i)).collect();
+        leaving.sort_unstable();
+        let leaves = |seat: &Seat| leaving.binary_search(&kind.block_of(seat.item)).is_ok();
+        for seat in seats.iter().filter(|seat| leaves(seat)) {
+            if self.cancelled() {
+                return None;
+            }
+            let freed = allocator.free_checked(seat.slot, cancel);
+            if freed.is_err() {
+                assert!(refused_by_cancel(cancel), "a seat just taken frees");
+                return None;
+            }
+        }
         // A block with no texels yet hops without a copy.
         let mut moved = vec![false; seats.len()];
-        let steps: Vec<Step> = c
+        let mut steps: Vec<Step> = c
             .copy_order
             .hop_blocks()
             .filter(|&seat| c.moves[seat as usize].src.is_some())
@@ -123,16 +147,12 @@ impl LightmapPoolModel {
             copies.len(),
             "one copy per hop of a placed block"
         );
+        steps.retain(|step| !leaves(&seats[step.seat as usize]));
         let unmoved = (0..seats.len() as u32)
-            .filter(|&at| seats[at as usize].placed && !moved[at as usize])
-            .collect();
-        let mut seated: Vec<u32> = seats.iter().map(|seat| seat.item).collect();
-        seated.sort_unstable();
-        let unseated_band = c
-            .band
-            .iter()
-            .copied()
-            .filter(|item| seated.binary_search(item).is_err())
+            .filter(|&at| {
+                let seat = &seats[at as usize];
+                seat.placed && !moved[at as usize] && !leaves(seat)
+            })
             .collect();
         Some(ParkedCompaction {
             allocator,

@@ -73,6 +73,101 @@ time:
 
 ---
 
+## Seamless seams (reserved)
+
+A seamless crossing will hold two maps in memory at once: the one being left and
+the one being entered. To make room, each map will keep only the lighting near
+the seam, its **window**. Crossing this way is not in the game yet. Until it
+ships, `mode` `seamless` changes nothing in play, but the compiler already works
+out each seamless seam's window and prints what it costs, so you can build for
+it now. A classic seam has no window and prints nothing.
+
+### `level_seam_prefetch`
+
+This brush marks where the next map starts loading. Draw it over the space a
+player walks through on the way to the seam, and make it a
+`level_seam_prefetch` with **Entity > Tie to Entity**. Set its `seam` key to the
+`name` of the seam it serves: the brush belongs to that seam by the key, not by
+where it sits. It is never solid and draws nothing.
+
+| Key | Type | Default | What it does |
+|-----|------|---------|--------------|
+| `seam` | string | **required** | The `name` of a seamless `level_seam` in the same map. |
+
+The brush is optional. Without one, the region is everywhere within 61.5 metres
+of the seam, measured along the openings between rooms, not through walls. That
+distance may change before seamless crossing ships. With one, the region is what
+your brushes touch. The seam's own space always counts.
+
+A larger region gives the next map more time to load. It also keeps more
+lighting in memory, because the window covers the region and the rooms that open
+onto it. The build fails if `seam` names no seam in the map, or if two regions
+name the same one. A region naming a classic seam is ignored, with a warning.
+
+### What the build prints
+
+The Build Summary prints one line for each seamless seam that has a window:
+
+```text
+Seam window "airlock": 96.0 MiB of lighting; this map's share while the seam holds two maps: at least 512.3 MiB of 721.5 MiB
+  at least: counts the models this map places and the build can read; scripts may load more
+```
+
+- **The first figure** is the window: the lighting kept while both maps are
+  loaded. On a small map it can be the whole map's lighting.
+- **The second figure** is this map's share: the window plus everything the map
+  always loads, such as geometry, textures and models.
+- **The last figure** is the most a share can be. The engine aims for 2 GiB of
+  graphics memory. Shadow maps, screen buffers and other parts that both maps
+  use come off first, and each map gets half of the rest.
+
+"At least" is normal, and needs no action. The build counts the models your map
+places as `prop_mesh`. It does not count models that scripts load, such as
+enemies, so the real share can be a little or a lot higher. The models of the
+player, their weapons and projectiles load on every map, and the limit is not
+reduced for them. The build does not count them either. Leave room for all of
+these.
+
+### When the build warns
+
+The build warns when a share is above the limit. The level still builds. The
+compiler sees one map at a time, so it cannot add the two shares
+together: a map under the limit can still be too large beside a bigger one.
+Check the lines in both maps.
+
+A seamless seam none of whose space, and none of whose `level_seam_prefetch`
+region's, is somewhere a player can stand has no window. The build warns,
+naming the seam, and prints no line for it. Move the seam, or its region, over
+floor.
+
+The warning says which part is larger. If most of it is the window, tighten the
+seam:
+
+- Put a wall, a bend or a short hallway between the seam and any large open
+  area, so less can be seen from near it.
+- Move the seam away from big rooms.
+- Draw a smaller `level_seam_prefetch`, or add one if the seam has none.
+
+If most of it is what the map always loads, the seam cannot help. The warning
+names the largest part. What to cut depends on which it is:
+
+| The warning names | What to cut |
+|-------------------|-------------|
+| world geometry | Fewer or simpler brushes, or split the map in two. |
+| world textures | Fewer distinct textures, or smaller ones. |
+| sky images | Fewer or smaller sky images. |
+| models | Fewer or smaller models placed as `prop_mesh`. |
+| reflection probes | Fewer water pools and glossy faces, or a smaller `--reflection-probe-tile`. |
+| SH volumes | A larger `--sh-probe-spacing`, or a smaller map. |
+| lightmap | A larger `--lightmap-density`, or a smaller map. |
+| shadowmask | A larger `--lightmap-density`, or a smaller map. |
+| animated lightmap | Fewer animated lights, or a larger `--lightmap-density`. |
+| SDF atlas | A smaller map. |
+
+If none of that is enough, split the map in two.
+
+---
+
 ## What crosses, and how
 
 When a seam fires, the level change waits for the end of the frame. Then every

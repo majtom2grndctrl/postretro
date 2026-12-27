@@ -18,7 +18,7 @@ const ZERO_SUBMIT_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The zero source's bytes: one row at the copy pitch, which holds one texel
 /// block of any format.
-const ZERO_SOURCE_BYTES: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+pub(in crate::render) const ZERO_SOURCE_BYTES: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
 
 /// The zeroing the next submit carries, and what its copies read.
 #[derive(Default)]

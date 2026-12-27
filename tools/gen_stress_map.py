@@ -13,7 +13,8 @@ entity, mover, trigger, and animated-lighting paths under load.
 The `env-volumes` preset adds test zones (stress_zones.py) plus fluid/gravity
 volumes and particle emitters (stress_environment.py). The `street` preset is
 not a warren: it writes the occluder classifier's street map (stress_street.py,
-stress-street.README.md).
+stress-street.README.md). Nor is `seam-pair`: it writes two maps joined by one
+seamless level seam (stress_seam_pair.py, stress-seam.README.md).
 
 The binding engine constraint
 -----------------------------
@@ -206,6 +207,7 @@ import sys
 # when this file is loaded by path (the tests do) rather than run as a script.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stress_environment  # noqa: E402
+import stress_seam_pair  # noqa: E402
 import stress_street  # noqa: E402
 import stress_zones  # noqa: E402
 
@@ -1941,9 +1943,11 @@ def emit_room_lights(out, x0i, x1i, y0i, y1i, zf, zc, crate_bases, rng, lights_m
     return added, n_script
 
 
-def write_map(path, brushes, spawn, generated_by, entities, data_script):
+def write_map(path, brushes, spawn, generated_by, entities, data_script,
+              worldspawn=(), spawn_angle=0):
     """`generated_by` is the knob summary the header names (never a path, so a
-    map written elsewhere stays byte-identical to the committed one)."""
+    map written elsewhere stays byte-identical to the committed one).
+    `worldspawn` holds extra `(key, value)` pairs."""
     lines = []
     lines.append("// Game: Postretro")
     lines.append("// Format: Standard")
@@ -1964,6 +1968,7 @@ def write_map(path, brushes, spawn, generated_by, entities, data_script):
         # .map directory.
         rel = os.path.relpath(data_script, os.path.dirname(os.path.abspath(path)))
         lines.append(f'"data_script" "{rel}"')
+    lines += [f'"{key}" "{value}"' for key, value in worldspawn]
     for n, b in enumerate(brushes):
         lines.append(f"// brush {n}")
         lines.append(b.rstrip("\n"))
@@ -1973,7 +1978,7 @@ def write_map(path, brushes, spawn, generated_by, entities, data_script):
     lines.append("{")
     lines.append('"classname" "player_spawn"')
     lines.append(f'"origin" "{spawn[0]} {spawn[1]} {spawn[2]}"')
-    lines.append('"angle" "0"')
+    lines.append(f'"angle" "{spawn_angle}"')
     lines.append("}")
     for ent in entities:
         n += 1
@@ -2043,6 +2048,44 @@ def write_street(args):
     print(f"wrote {args.out}")
 
 
+def write_seam_pair(args, parser):
+    """Write both maps of the seam-pair preset (stress_seam_pair.py)."""
+    stem = args.out
+    if stem.endswith((".map", "/", os.sep)):
+        parser.error("--preset seam-pair writes two maps: give --out a stem, such as "
+                     "content/dev/maps/stress-seam")
+    if not os.path.isdir(os.path.dirname(os.path.abspath(stem))):
+        parser.error(f"--out: no folder {os.path.dirname(stem)}")
+    bays = tuple(args.hall_bays or stress_seam_pair.DEFAULT_BAYS)
+    paths = [f"{stem}-{style.suffix}.map" for style in stress_seam_pair.STYLES]
+    names = [os.path.splitext(os.path.basename(path))[0] for path in paths]
+    try:
+        sides = stress_seam_pair.generate(bays, names, box_brush, light_entity)
+    except ValueError as error:
+        parser.error(str(error))
+    generated_by = f"--preset seam-pair --hall-bays {bays[0]} {bays[1]}"
+    for path, side in zip(paths, sides):
+        write_map(path, side.brushes, side.spawn, generated_by, side.entities, None,
+                  worldspawn=stress_seam_pair.WORLDSPAWN, spawn_angle=side.spawn_angle)
+        kinds = [kind for kind, _, _ in side.lights]
+        print(f"side {side.suffix}: {len(side.brushes)} world brushes "
+              f"({side.seam_brush_count} in the shared seam block); {len(kinds)} baked lights "
+              f"({kinds.count('hall')} in the hall, {kinds.count('pulse')} pulsing)")
+        for name, point, facing in side.poses:
+            print(f"pose {name:<11} --start-pose={stress_seam_pair.engine_pose(point, facing)}")
+        print(f"wrote {path}")
+    print(f"seam to hall: {stress_seam_pair.path_length_m():.0f} m of approach "
+          f"({stress_seam_pair.needed_path_m():.0f} m needed)")
+
+
+def refuse_unused_knobs(args, parser, used):
+    """A fixed layout ignores the warren's knobs, so naming one is a mistake."""
+    unused = [f"--{name.replace('_', '-')}" for name, value in vars(args).items()
+              if name not in used and value != parser.get_default(name)]
+    if unused:
+        parser.error(f"--preset {args.preset} does not take {', '.join(unused)}")
+
+
 def main(argv):
     # Presets set a known-good bundle of knobs. Each preset value is applied
     # ONLY where the user did not pass that flag explicitly (we default the
@@ -2102,6 +2145,11 @@ def main(argv):
         #           fixed layout: the warren knobs do not apply. See
         #           stress-street.README.md.
         "street": dict(street=True, out="content/dev/maps/stress-street.map"),
+        # seam-pair: two maps joined by one seamless seam (stress_seam_pair.py),
+        #           each with a dense hall well away from it: too big to hold
+        #           both at full size, and small enough at the seam's window. A
+        #           fixed layout but for --hall-bays. See stress-seam.README.md.
+        "seam-pair": dict(seam_pair=True, out="content/dev/maps/stress-seam"),
     }
 
     ap = argparse.ArgumentParser(description=__doc__,
@@ -2118,14 +2166,22 @@ def main(argv):
                          "resolution stress fixture (1000 fluid/gravity volumes, 64 "
                          "enemies, ~10,000 live particles); add --env-volumes 0 for "
                          "its baseline. 'street' => the occluder classifier's street "
-                         "map (fixed layout; the warren knobs do not apply).")
+                         "map (fixed layout; the warren knobs do not apply). "
+                         "'seam-pair' => two maps joined by a seamless level seam; "
+                         "takes only --out and --hall-bays.")
     ap.add_argument("--grid", nargs=3, type=int, default=None,
                     metavar=("NX", "NY", "NZ"),
                     help="cells along X, Y, and vertical layers (default 7 6 3, "
                          "a conservative size for the added corridor shells)")
     ap.add_argument("-o", "--out", default=None,
                     help="map to write (default content/dev/maps/stress-warren.map; "
-                         "the street preset defaults to stress-street.map)")
+                         "the street preset defaults to stress-street.map). The "
+                         "seam-pair preset takes a stem and writes <stem>-a.map and "
+                         "<stem>-b.map (default content/dev/maps/stress-seam)")
+    ap.add_argument("--hall-bays", nargs=2, type=int, default=None, metavar=("NX", "NY"),
+                    help="seam-pair only: size of each map's dense hall in bays of "
+                         f"{stress_seam_pair.BAY} units (default "
+                         f"{stress_seam_pair.DEFAULT_BAYS[0]} {stress_seam_pair.DEFAULT_BAYS[1]})")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--data-script", default=None, metavar="PATH",
                     help="where to write (and reference) the generated data-script "
@@ -2246,6 +2302,8 @@ def main(argv):
                          "marks the ceiling gap. Disable only if the extra step "
                          "brushes make a large grid expensive to build.")
     args = ap.parse_args(argv)
+    if args.hall_bays and args.preset != "seam-pair":
+        ap.error("--hall-bays needs --preset seam-pair")
 
     # Resolve each knob: explicit CLI value wins; else the preset's value (if a
     # preset was named and sets it); else the original committed default.
@@ -2254,6 +2312,10 @@ def main(argv):
         args.out = preset.get("out", "content/dev/maps/stress-warren.map")
     if preset.get("street"):
         write_street(args)
+        return
+    if preset.get("seam_pair"):
+        refuse_unused_knobs(args, ap, used=("preset", "out", "hall_bays"))
+        write_seam_pair(args, ap)
         return
     _DEFAULTS = dict(grid=[7, 6, 3], door_prob=0.15, shaft_prob=0.5,
                      lights="none", light_every=1, crates=0, spot_frac=1.0,

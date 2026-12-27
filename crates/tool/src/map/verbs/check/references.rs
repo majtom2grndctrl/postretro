@@ -32,6 +32,7 @@ const REFERENCES: &[(&str, &str, Reads)] = &[
     ("trigger_teleport", "target", Reads::Name),
     ("trigger_teleport", "landmark", Reads::Name),
     ("level_seam", "landmark", Reads::Name),
+    ("level_seam_prefetch", "seam", Reads::Name),
     ("ghost_link", "landmark", Reads::Name),
     ("ghost_link", "target", Reads::Name),
     ("ghost_link", "ghost_tags", Reads::Tag),

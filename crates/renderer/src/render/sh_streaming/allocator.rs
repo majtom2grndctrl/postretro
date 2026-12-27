@@ -2,13 +2,26 @@
 
 use std::collections::BTreeMap;
 
+use postretro_level_format::sh_pool_size::reserved_tile_f16;
+
 use super::ShResidencyDrainError;
 use super::free_ranges::FreeRanges;
+
+mod row_move;
+
+pub(super) use row_move::SparseRowMove;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::render) struct PoolRange {
     pub(in crate::render) start: u32,
     pub(in crate::render) len: u32,
+}
+
+impl PoolRange {
+    /// One past its last unit; zero for an empty range, which holds none.
+    pub(in crate::render) const fn end(self) -> u32 {
+        self.start.saturating_add(self.len)
+    }
 }
 
 /// First-fit allocation is deliberately deterministic: residency policy never
@@ -98,6 +111,22 @@ impl FirstFitRanges {
             .ok_or(ShResidencyDrainError::SlotOverflow)?;
         self.live += len;
         Ok((PoolRange { start, len }, undo))
+    }
+
+    /// [`Self::allocate_undoable`] for a range that ends by `end`. First fit
+    /// takes the lowest range that holds `len`, so when that one ends past
+    /// it, none lies below: `None`, the pool as it was.
+    pub(super) fn allocate_below(
+        &mut self,
+        len: u32,
+        end: u32,
+    ) -> Result<Option<(PoolRange, AllocationUndo)>, ShResidencyDrainError> {
+        let (range, undo) = self.allocate_undoable(len)?;
+        if range.end() > end {
+            self.undo_allocation(undo);
+            return Ok(None);
+        }
+        Ok(Some((range, undo)))
     }
 
     /// Reverse one allocation. Undos must be applied newest-first.
@@ -472,15 +501,6 @@ impl SparsePool {
 pub(super) struct SparseEvictScratch {
     entries: Vec<PoolRange>,
     tiles: Vec<PoolRange>,
-}
-
-/// The GPU carrier packs two f16 halves per u32. Rows may contain an odd
-/// number of halves, but their allocation must leave one padding half so the
-/// following row can start on an even word boundary.
-pub(super) fn reserved_tile_f16(tile_f16: u32) -> Result<u32, ShResidencyDrainError> {
-    tile_f16
-        .checked_add(tile_f16 & 1)
-        .ok_or(ShResidencyDrainError::SlotOverflow)
 }
 
 #[cfg(test)]

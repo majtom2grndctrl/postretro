@@ -23,6 +23,36 @@ fn images() -> [SkyImage; 4] {
     ]
 }
 
+// By hand: Colour needs 2 blocks and 257, one past a row; Normal and Order fit
+// in the row they always hold.
+#[test]
+fn atlases_grow_by_the_row_and_an_image_past_the_bound_takes_no_room() {
+    let row = |rows: u64, texel_bytes: u64| 2048 * 8 * rows * texel_bytes;
+    let stored = |image: &SkyImage| StoredSkyImage::encode(image, BlockCodec::Zstd);
+    let mut section = SkySection {
+        images: images().iter().map(stored).collect(),
+        ..SkySection::default()
+    };
+    assert_eq!(SkyAtlases::of(&section).bytes(), row(1, 4 + 2 + 1));
+    assert_eq!(
+        SkyAtlases::of(&section).first_blocks,
+        [Some(0), Some(0), Some(0), Some(1)]
+    );
+
+    section
+        .images
+        .push(stored(&image(SkyImageFormat::Colour, 8, 255 * 8)));
+    assert_eq!(SkyAtlases::of(&section).bytes(), row(2, 4) + row(1, 2 + 1));
+
+    // Only a damaged table declares it: 256 MiB, which nothing decodes.
+    let mut damaged = stored(&image(SkyImageFormat::Colour, 8, 8));
+    (damaged.width, damaged.height) = (8192, 8192);
+    let before = SkyAtlases::of(&section).bytes();
+    section.images.push(damaged);
+    let atlases = SkyAtlases::of(&section);
+    assert_eq!((atlases.bytes(), atlases.first_blocks[5]), (before, None));
+}
+
 /// Two skies, two controls, both layer kinds and every helper.
 fn section(codec: BlockCodec) -> SkySection {
     let helper = |rule, orders| SkyHelper {

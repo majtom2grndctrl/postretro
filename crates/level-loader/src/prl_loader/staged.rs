@@ -34,6 +34,7 @@ use postretro_level_format::navmesh::NavMeshSection;
 use postretro_level_format::probe_depth_tiles::ProbeDepthTilesSection;
 use postretro_level_format::reflection_probes::ReflectionProbesSection;
 use postretro_level_format::sdf_atlas::SdfAtlasSection;
+use postretro_level_format::seam_windows::SeamWindowsSection;
 use postretro_level_format::seams::SeamsSection;
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 use postretro_level_format::shadowmask_atlas::{ShadowmaskBlockIndex, SpecOwnerVertex};
@@ -280,6 +281,8 @@ pub struct EntitiesHandOut {
     pub teleporters: TeleportersSection,
     pub ghost_links: GhostLinksSection,
     pub seams: SeamsSection,
+    /// `None` when the level has no such section.
+    pub seam_windows: Option<SeamWindowsSection>,
     pub blocking_volumes: Vec<BlockingVolumeRecord>,
     pub assemblies: AssembliesSection,
     pub environment_volumes: EnvironmentVolumesSection,
@@ -437,6 +440,13 @@ pub(crate) fn load_prl_staged_from_container(
             .cell_residency_set
             .as_ref()
             .is_some_and(|set| set.is_usable(spatial.cells.len())),
+        crate::prl_seam_windows::SeamWindowLevel {
+            cell_count: spatial.cells.len(),
+            mandatory_bound: cluster_directory::mandatory_bound(
+                parsed_cluster_directory.as_ref(),
+                streaming,
+            ),
+        },
         geometry.emissive.volumes.len(),
     )?;
     // Id 57 settles each mover's light ramp, so it decodes before hand-out 4;
@@ -640,6 +650,7 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         teleporters,
         ghost_links,
         seams,
+        seam_windows,
         blocking_volumes,
         assemblies,
         environment_volumes,
@@ -751,6 +762,7 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         teleporters,
         ghost_links,
         seams,
+        seam_windows,
         blocking_volumes,
         assemblies,
         fog_volumes,

@@ -27,7 +27,7 @@ pub(crate) struct TargetSet {
 }
 
 fn encode(class: DrainClass) -> u8 {
-    // Six classes: the index always fits.
+    // Seven classes: the index always fits.
     class.index() as u8 + 1
 }
 

@@ -136,10 +136,11 @@ impl LightmapResidencyController {
     /// resident for the frame that draws it. Outside the baked set counts
     /// every drawn block not mandatory at lead L, resident or not; not
     /// resident counts every drawn block not installed, whatever its class,
-    /// and splits by cause. A frame that draws no cell, one already counted,
-    /// or one of a level beside the running one reports zero.
+    /// and splits by cause: except one only an optional mirror draws, which
+    /// counts in `mirror_misses` instead. A frame that draws no cell, one
+    /// already counted, or one of a level beside the running one reports zero.
     pub(crate) fn count_visible_misses(&mut self) {
-        let (mut outside, mut not_resident) = (0u32, 0u32);
+        let (mut outside, mut not_resident, mut mirror) = (0u32, 0u32, 0u32);
         let mut frame = LightmapMissBuckets::default();
         if std::mem::take(&mut self.misses_due) && !self.beside {
             for &block in self.demand.drawn_blocks() {
@@ -150,7 +151,12 @@ impl LightmapResidencyController {
                 {
                     outside += 1;
                 }
-                if slot.phase != BlockPhase::Installed {
+                if slot.phase == BlockPhase::Installed {
+                    continue;
+                }
+                if self.demand.is_optional_mirror(&self.map, block) {
+                    mirror += 1;
+                } else {
                     not_resident += 1;
                     let cause = self.miss_cause(block);
                     *cause.bucket(&mut frame) += 1;
@@ -161,6 +167,7 @@ impl LightmapResidencyController {
         let counters = &mut self.counters;
         counters.drawn_outside_baked_set += u64::from(outside);
         counters.drawn_not_resident += u64::from(not_resident);
+        counters.mirror_misses += u64::from(mirror);
         counters.last_frame_drawn_outside_baked_set = outside;
         counters.last_frame_drawn_not_resident = not_resident;
         counters.last_frame_miss_buckets = frame;

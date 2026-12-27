@@ -12,7 +12,8 @@ use crate::streaming::drain_budget::{DrainClass, DrainRank};
 
 /// A targeted block's wire class and lead, and its rank on the shared drain
 /// scale: visible → `Visible`, pinned → `Pinned`, mandatory by lead →
-/// `Lead`, band → `Prefetch` at its cluster's authored priority.
+/// `Lead`, drawn by an optional mirror alone → `Mirror`, band → `Prefetch` at
+/// its cluster's authored priority.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BlockTarget {
     pub(crate) class: LightmapBlockClass,
@@ -34,6 +35,19 @@ impl BlockTarget {
         lead: 0,
         priority: 0,
     };
+    /// A band target with no lead, which no baked band block is: the pool
+    /// seats it first of them and frees it last, and may refuse it.
+    const MIRROR: Self = Self {
+        class: LightmapBlockClass::Band,
+        drain_class: DrainClass::Mirror,
+        lead: 0,
+        priority: 0,
+    };
+
+    /// Whether only the mirror draws the block, as an optional demand.
+    pub(crate) fn is_mirror(self) -> bool {
+        self.drain_class == DrainClass::Mirror
+    }
 
     pub(crate) fn wire(self, block: u32) -> LightmapTarget {
         LightmapTarget {
@@ -51,10 +65,13 @@ impl BlockTarget {
     /// resident or on its way: mandatory only while demand names it
     /// mandatory, otherwise visible. The renderer never evicts either, so the
     /// drawn block is not freed under the frame that draws it, and a stale
-    /// mandatory target never lingers in the mandatory gauge.
-    pub(crate) fn held(demanded: Option<Self>) -> Self {
+    /// mandatory target never lingers in the mandatory gauge. One only an
+    /// optional mirror draws keeps that demand's class: it holds no room the
+    /// main view may need.
+    fn held(demanded: Option<Self>, mirror_only: bool) -> Self {
         match demanded {
             Some(target) if target.class == LightmapBlockClass::Mandatory => target,
+            _ if mirror_only => Self::MIRROR,
             _ => Self::VISIBLE,
         }
     }
@@ -75,10 +92,14 @@ struct DemandSlot {
     baked: Baked,
     /// Drawn on the latest portal-walk frame.
     drawn: bool,
+    /// Drawn for the mirror alone, its cells an optional demand.
+    drawn_mirror_only: bool,
     drawn_epoch: u32,
     /// Drawn on the latest non-portal frame: the controller raises its target
     /// to at least visible while its pair is resident or on its way.
     held: bool,
+    /// As `drawn_mirror_only`, of the latest non-portal frame.
+    held_mirror_only: bool,
     held_epoch: u32,
     /// Queued in `BlockDemand::dirty`.
     dirty: bool,
@@ -130,8 +151,10 @@ impl BlockDemand {
                 DemandSlot {
                     baked: Baked::None,
                     drawn: false,
+                    drawn_mirror_only: false,
                     drawn_epoch: 0,
                     held: false,
+                    held_mirror_only: false,
                     held_epoch: 0,
                     dirty: false,
                 };
@@ -176,25 +199,25 @@ impl BlockDemand {
                     if entries.is_empty() {
                         // Current demand stands. Holds follow what this frame
                         // draws, and its visible misses are counted.
-                        self.mark_held(map, frame.visible_cells);
+                        self.mark_held(map, frame);
                         return false;
                     }
                     self.recompute(map, camera_cell, lead, entries);
                 }
                 self.clear_drawn();
-                self.mark_held(map, frame.visible_cells);
+                self.mark_held(map, frame);
                 true
             }
             PathDemand::CameraSet => {
                 self.recompute_if_changed(map, frame.residency_set, camera_cell, lead);
                 self.clear_drawn();
-                self.mark_held(map, frame.visible_cells);
+                self.mark_held(map, frame);
                 true
             }
             PathDemand::PortalWalk => {
                 self.recompute_if_changed(map, frame.residency_set, camera_cell, lead);
                 self.clear_held();
-                self.mark_drawn(map, frame.visible_cells);
+                self.mark_drawn(map, frame);
                 true
             }
         }
@@ -208,7 +231,7 @@ impl BlockDemand {
             self.recompute_if_changed(map, frame.residency_set, frame.camera_cell, frame.lead);
         }
         self.clear_held();
-        self.mark_drawn(map, frame.visible_cells);
+        self.mark_drawn(map, frame);
     }
 
     /// Demand from `camera_cell`'s baked set and the pins alone, with no drawn
@@ -240,6 +263,7 @@ impl BlockDemand {
                 lead,
                 priority: 0,
             }),
+            _ if slot.drawn && slot.drawn_mirror_only => Some(BlockTarget::MIRROR),
             _ if slot.drawn => Some(BlockTarget::VISIBLE),
             Baked::Band(lead) => Some(BlockTarget {
                 class: LightmapBlockClass::Band,
@@ -289,9 +313,28 @@ impl BlockDemand {
         }
     }
 
-    /// Whether the latest non-portal frame drew `block`.
-    pub(crate) fn is_held(&self, block: u32) -> bool {
-        self.slots[block as usize].held
+    /// The target of a `block` whose pair is resident or on its way: a
+    /// non-portal frame that draws it holds it.
+    pub(crate) fn target_of_pair(&self, map: &LevelBlockMap, block: u32) -> Option<BlockTarget> {
+        let demanded = self.target(map, block);
+        let slot = &self.slots[block as usize];
+        if slot.held {
+            Some(BlockTarget::held(demanded, slot.held_mirror_only))
+        } else {
+            demanded
+        }
+    }
+
+    /// Whether the latest frame drew `block` for the mirror alone, as an
+    /// optional demand that no pin and no baked mandatory lead outranks.
+    pub(crate) fn is_optional_mirror(&self, map: &LevelBlockMap, block: u32) -> bool {
+        let slot = &self.slots[block as usize];
+        let mirror_only = if self.drawn_set_is_held {
+            slot.held && slot.held_mirror_only
+        } else {
+            slot.drawn && slot.drawn_mirror_only
+        };
+        mirror_only && !map.facts(block).pinned && !matches!(slot.baked, Baked::Mandatory(_))
     }
 
     /// `block`'s pair came or went. A held block's target depends on whether
@@ -378,16 +421,20 @@ impl BlockDemand {
         self.key = Some((camera_cell, lead));
     }
 
-    fn mark_drawn(&mut self, map: &LevelBlockMap, visible_cells: &VisibleCells) {
+    fn mark_drawn(&mut self, map: &LevelBlockMap, frame: DemandFrame<'_>) {
         self.epoch = self.epoch.wrapping_add(1);
         self.drawn_set_is_held = false;
         std::mem::swap(&mut self.drawn, &mut self.drawn_scratch);
         self.drawn.clear();
-        for block in drawn_blocks_of(map, visible_cells) {
+        for (block, mirror_only) in drawn_blocks_of(map, &frame) {
             let slot = &mut self.slots[block as usize];
+            if mirror_only && slot.drawn_epoch == self.epoch {
+                continue;
+            }
             slot.drawn_epoch = self.epoch;
-            if !slot.drawn {
+            if !slot.drawn || slot.drawn_mirror_only != mirror_only {
                 slot.drawn = true;
+                slot.drawn_mirror_only = mirror_only;
                 self.mark_dirty(block);
             }
             self.drawn.push(block);
@@ -415,16 +462,20 @@ impl BlockDemand {
     /// Records a non-portal frame's drawn blocks as held. A block that
     /// becomes held or stops being held is marked dirty, so the controller
     /// re-evaluates it: raises it while it has a pair, or releases it.
-    fn mark_held(&mut self, map: &LevelBlockMap, visible_cells: &VisibleCells) {
+    fn mark_held(&mut self, map: &LevelBlockMap, frame: DemandFrame<'_>) {
         self.held_epoch = self.held_epoch.wrapping_add(1);
         self.drawn_set_is_held = true;
         std::mem::swap(&mut self.held, &mut self.held_scratch);
         self.held.clear();
-        for block in drawn_blocks_of(map, visible_cells) {
+        for (block, mirror_only) in drawn_blocks_of(map, &frame) {
             let slot = &mut self.slots[block as usize];
+            if mirror_only && slot.held_epoch == self.held_epoch {
+                continue;
+            }
             slot.held_epoch = self.held_epoch;
-            if !slot.held {
+            if !slot.held || slot.held_mirror_only != mirror_only {
                 slot.held = true;
+                slot.held_mirror_only = mirror_only;
                 self.mark_dirty(block);
             }
             self.held.push(block);
@@ -462,9 +513,27 @@ impl BlockDemand {
     }
 }
 
+/// The blocks `frame` draws, and whether only the mirror may: where its cells
+/// are an optional demand the main view's blocks come first, and then every
+/// drawn one, theirs again among them.
+fn drawn_blocks_of<'a>(
+    map: &'a LevelBlockMap,
+    frame: &DemandFrame<'a>,
+) -> impl Iterator<Item = (u32, bool)> + use<'a> {
+    let drawn = frame.visible_cells;
+    let mirror = frame.main_view_cells.map(|_| drawn);
+    blocks_of(map, frame.main_view_cells.unwrap_or(drawn))
+        .map(|block| (block, false))
+        .chain(
+            mirror
+                .into_iter()
+                .flat_map(|cells| blocks_of(map, cells).map(|block| (block, true))),
+        )
+}
+
 /// The blocks of the cells `visible_cells` draws; every block for `DrawAll`.
 /// A cell without charts has no block; a cell may have several.
-fn drawn_blocks_of<'a>(
+fn blocks_of<'a>(
     map: &'a LevelBlockMap,
     visible_cells: &'a VisibleCells,
 ) -> impl Iterator<Item = u32> + 'a {

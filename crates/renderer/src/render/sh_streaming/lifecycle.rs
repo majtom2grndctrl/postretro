@@ -45,6 +45,10 @@ impl ShResidencyState {
         // a bound; a lifted drain and capture's synchronous path have
         // neither. A play drain's both follow the waiting budget.
         let in_force = self.budget_in_force(&batch);
+        self.growth.lane.open_drain(match batch.bounds {
+            DrainBounds::Left(left) => left.zeroes,
+            DrainBounds::Play | DrainBounds::Lifted => true,
+        });
         // What the stream thread built since the last drain lands first, in
         // request order: a lifted drain draws no world, so it lands all.
         self.land_stream(queue, in_force.as_ref().map(|limits| limits.1))?;
@@ -137,7 +141,7 @@ impl ShResidencyState {
     /// released range, so its zeroing lands first); then each ready install,
     /// making its room from carried departures and victims (each victim round
     /// its own request); then the departures the limit leaves room for, in
-    /// the controller's order (the drain's last request).
+    /// the controller's order (one request); then an open shrink's moves.
     fn drain_limited(
         &mut self,
         device: &GpuDevice,
@@ -147,6 +151,12 @@ impl ShResidencyState {
         batch: ShDrainBatch,
     ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
         let mut outcome = ShDrainOutcome::default();
+        // A shrink short of room evicts what installs leave of them.
+        let (shrink_victims, mandatory) = if self.growth.wants_victims() {
+            (batch.victims.clone(), batch.mandatory.clone())
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let mut request = WordRequest::default();
         let references = sh.depth_tiles.references();
         let released = self
@@ -181,12 +191,29 @@ impl ShResidencyState {
         let resume = self.meter.enter(ShDrainPhase::EvictionBookkeeping);
         let left = self
             .evict_departures(&mut request, references, &mut departures, &mut outcome)
+            .and_then(|()| {
+                self.evict_for_shrink(
+                    &mut request,
+                    references,
+                    shrink_victims,
+                    &mandatory,
+                    &departures,
+                    &mut outcome,
+                )
+            })
             .and_then(|()| self.stage_word_changes(&mut request, references))
             .and_then(|()| self.flush_mover_releases(&mut request, &mut sh.mover_channel));
         self.meter.enter(resume);
         let sent = self.send_words(device, queue, &sh.mover_channel, references, request);
         left?;
         sent?;
+        // A shrink's moves last: what they copy, every request above wrote.
+        if self.growth.cap().is_some() {
+            let resume = self.meter.enter(ShDrainPhase::PoolGrowth);
+            let cleared = self.clear_for_shrink(device, queue, sh, &departures);
+            self.meter.enter(resume);
+            cleared?;
+        }
         Ok(outcome)
     }
 

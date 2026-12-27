@@ -218,7 +218,7 @@ fn a_given_up_growth_drops_in_the_next_held_drain_and_gates_the_pool() {
     let mut h = full_pool(4, 8);
     h.drain(&[mandatory(4)], &[], &[4]);
     let growth = h.model.growing(POOL).expect("the drain asks for a generation");
-    h.model.abandon_growth(POOL);
+    h.model.abandon_generation(POOL);
     h.model.plan_drain(DrainRequest::default());
     h.model.abort_drain();
     assert_eq!(h.model.growing(POOL), Some(growth), "an aborted drop drops nothing");

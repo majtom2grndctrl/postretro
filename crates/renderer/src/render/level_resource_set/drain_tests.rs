@@ -1,37 +1,40 @@
-//! Streaming drains that name a level set: a built, unpublished set fills
-//! beside the published one without touching it, keeps what it holds when it
-//! publishes, grows on its own ledger rows, and leaves alone; a set that is
-//! gone never reads as one that streams nothing.
+//! Streaming drains that name a level set: a published set and a built,
+//! unpublished one, and each resource's drain driven on either.
 //! See: context/lib/rendering_pipeline.md §3 (Per-load sets, Stream by key),
 //! §12 (Memory Accounting)
 
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbesSection};
+use postretro_level_format::sh_pool_size::ShPoolBound;
 use postretro_level_loader::{
     LevelWorld, LightmapBlockClass, LightmapDrainBatch, LightmapTarget, PreparedLightmapBlock,
-    PreparedShCluster, ReflectionProbeStreamingMode, ShDrainBatch, ShStreamManifest,
+    PreparedShCluster, ReflectionProbeStreamingMode, ShDrainBatch, ShDrainOutcome,
+    ShStreamManifest,
 };
-use postretro_memory::{Family, MemorySnapshot};
-use postretro_render_cpu::lightmap_pool::{PerPool, StreamedPoolSizing};
+use postretro_memory::{Family, Lifetime, MemorySnapshot};
+use postretro_render_cpu::lightmap_pool::{PerPool, PoolKind, StreamedPoolSizing};
 use postretro_render_cpu::reflection_probe_pool::ProbeInstallMode;
 use postretro_render_data::material::TextureMaterial;
 
-use crate::lighting::lightmap::LightmapResidencyDrainError;
 use crate::lighting::lightmap::test_fixtures::{BlockFixture, block_fixture, zero_texels};
 use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
-use crate::render::mover_channel::depth_test_support::{depth_section, ramp_tile};
 use crate::render::reflection_probe_drain_frame_test::class_drain;
 use crate::render::reflection_probe_pool_frame_test::{Scene, read_buffer};
-use crate::render::renderer_textures::tests::with_one_triangle;
-use crate::render::stream_thread::without_waiting;
 use crate::render::uploads::stream_landing::LandingPolicy;
 use crate::render::{
-    LevelGeometry, LevelGeometryLightmapStreaming, LevelSetId, LevelSetMiss, MoverTravel,
-    PreviousLevelSet, ReflectionProbeDrainBatch, ReflectionProbeDrainError, Renderer,
-    ShSetDrainError, level_world_to_geometry,
+    LevelGeometry, LevelGeometryLightmapStreaming, LevelSetId, LightmapPoolResize,
+    PreviousLevelSet, ReflectionProbeDrainBatch, Renderer, ShPoolResize, ShPoolResizeEnd,
+    level_world_to_geometry,
 };
+
+mod fills;
+mod fit_guard;
+mod frame;
+mod growth;
+mod lightmap_resize;
+mod misses;
 
 const TAG: [u8; 32] = [7; 32];
 /// Wider than half a pool layer and taller than half of one, so each block
@@ -66,10 +69,15 @@ fn load_world() -> LevelWorld {
 }
 
 impl Sets {
+    /// Two lightmap blocks the pools' first layer cannot both hold.
     fn new(test: &str) -> Option<Self> {
+        Self::with_lightmap_blocks(test, 2)
+    }
+
+    fn with_lightmap_blocks(test: &str, blocks: u32) -> Option<Self> {
         let mut renderer = offscreen_renderer_or_skip(test, 16, 16)?;
-        // Two blocks the pools' first layer cannot both hold.
-        let lightmap = block_fixture(&[LAYER_BLOCK; 2], 4, &zero_texels());
+        let extents = vec![LAYER_BLOCK; blocks as usize];
+        let lightmap = block_fixture(&extents, 4, &zero_texels());
         let mut scene = Scene::mixed(128);
         (
             scene.section.water_pool_bound,
@@ -91,9 +99,10 @@ impl Sets {
                     content_tag: TAG,
                     pool_sizing: StreamedPoolSizing {
                         bound: PerPool {
-                            lightmap: 1,
-                            mask: 2,
+                            lightmap: blocks - 1,
+                            mask: 2 * (blocks - 1),
                         },
+                        first_bound: None,
                         first_generation_override: PerPool {
                             lightmap: Some(1),
                             mask: Some(2),
@@ -181,6 +190,18 @@ impl Sets {
     fn grow_sh_in_play(&mut self, set: LevelSetId) {
         self.land_in_later_drains(Resource::Sh, set);
         let before = self.renderer.sh_residency_snapshot(set).unwrap();
+        self.drain_sh_growth_until(set, |_, outcome| outcome.installed == [1]);
+        let after = self.renderer.sh_residency_snapshot(set).unwrap();
+        assert!(after.dense_slot_capacity > before.dense_slot_capacity);
+    }
+
+    /// [`Self::grow_sh_in_play`]'s drains, up to the one `done` ends at. They
+    /// never wait on the upload thread.
+    fn drain_sh_growth_until(
+        &mut self,
+        set: LevelSetId,
+        mut done: impl FnMut(&Self, &ShDrainOutcome) -> bool,
+    ) {
         let mut batch = ShDrainBatch {
             target_add: vec![1],
             ..self.sh_batch(set, &[1])
@@ -188,12 +209,12 @@ impl Sets {
         let mut waiting = false;
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            assert!(Instant::now() < deadline, "the growth never landed");
+            assert!(Instant::now() < deadline, "the growth never got there");
             let outcome = self
                 .renderer
                 .drain_sh_residency(set, batch)
                 .expect("SH drains");
-            if outcome.installed == [1] {
+            if done(self, &outcome) {
                 break;
             }
             let back = !outcome.waiting.is_empty() || !outcome.deferred.is_empty();
@@ -207,8 +228,21 @@ impl Sets {
             };
             self.settled_ledger();
         }
-        let after = self.renderer.sh_residency_snapshot(set).unwrap();
-        assert!(after.dense_slot_capacity > before.dense_slot_capacity);
+    }
+
+    /// What `set` and replaced generations hold on the ledger, settled.
+    fn settled_bytes(&self, set: LevelSetId) -> (u64, u64) {
+        self.settled_ledger();
+        let ledger = self.renderer.device.ledger();
+        (
+            ledger.lifetime_bytes(set.lifetime()),
+            ledger.lifetime_bytes(Lifetime::Retiring),
+        )
+    }
+
+    /// How much of `set`'s work is queued or running on other threads.
+    fn open_work(&self, set: LevelSetId) -> usize {
+        self.renderer.device.level_work().open(set.lifetime())
     }
 
     /// The lightmap's drain on `set`, `ready` in view and offered. Returns the
@@ -422,432 +456,4 @@ fn set_bytes(snapshot: &MemorySnapshot, family: Option<Family>, set: LevelSetId)
         .filter(|row| family.is_none_or(|family| row.family == family))
         .map(|row| row.bytes())
         .sum()
-}
-
-fn fills_alone(test: &str, resource: Resource) {
-    let Some(mut sets) = Sets::new(test) else {
-        return;
-    };
-    let (published, unpublished) = (sets.published, sets.unpublished);
-    assert_eq!(sets.drain(resource, published, true, &[0]), [0]);
-    let running = sets.reading(resource, published);
-    let empty = sets.reading(resource, unpublished);
-
-    assert_eq!(sets.drain(resource, unpublished, true, &[0]), [0]);
-    assert_eq!(
-        sets.reading(resource, published),
-        running,
-        "{resource:?}: the published set is as it was"
-    );
-    let filled = sets.reading(resource, unpublished);
-    assert_ne!(filled.0, empty.0, "{resource:?}: the drained set filled");
-    assert_ne!(filled.1, empty.1, "{resource:?}: and its table names it");
-
-    sets.renderer
-        .publish_level_set(unpublished, PreviousLevelSet::KeepResident);
-    assert_eq!(
-        sets.reading(resource, unpublished),
-        filled,
-        "{resource:?}: publishing keeps what it holds"
-    );
-}
-
-#[test]
-fn an_sh_drain_fills_an_unpublished_set_alone_and_publishing_keeps_it() {
-    let test = "an_sh_drain_fills_an_unpublished_set_alone_and_publishing_keeps_it";
-    fills_alone(test, Resource::Sh);
-}
-
-#[test]
-fn a_lightmap_drain_fills_an_unpublished_set_alone_and_publishing_keeps_it() {
-    let test = "a_lightmap_drain_fills_an_unpublished_set_alone_and_publishing_keeps_it";
-    fills_alone(test, Resource::Lightmap);
-}
-
-#[test]
-fn a_probe_drain_fills_an_unpublished_set_alone_and_publishing_keeps_it() {
-    let test = "a_probe_drain_fills_an_unpublished_set_alone_and_publishing_keeps_it";
-    fills_alone(test, Resource::Probes);
-}
-
-/// `resource` asked for on both sets with the stream thread held, then the
-/// unpublished set released: the release returns while the thread is held,
-/// the thread builds one batch, and it lands on the set that asked for it.
-fn released_lanes(test: &str, resource: Resource) {
-    let Some(mut sets) = Sets::new(test) else {
-        return;
-    };
-    let (published, unpublished) = (sets.published, sets.unpublished);
-    for set in [published, unpublished] {
-        sets.open_for_play(resource, set);
-    }
-    sets.renderer.full().stream_thread.take_work();
-    let park = sets.renderer.full().stream_thread.park();
-    for set in [unpublished, published] {
-        assert!(sets.drain(resource, set, false, &[0]).is_empty());
-    }
-    let ((), waited) = without_waiting(park, || {
-        sets.renderer.release_level_set(unpublished);
-    });
-    assert!(!waited, "{resource:?}: the release waits on no thread");
-
-    let ledger = sets.settled_ledger();
-    let work = sets.renderer.full().stream_thread.take_work();
-    assert_eq!(
-        work.encoders_finished, 1,
-        "{resource:?}: the released set's queued batch is never built"
-    );
-    assert_eq!(
-        set_bytes(&ledger, None, unpublished),
-        0,
-        "{resource:?}: nothing of the released set is left"
-    );
-    let mut landed = Vec::new();
-    for _ in 0..8 {
-        landed.extend(sets.drain(resource, published, false, &[]));
-        sets.renderer.full().stream_thread.wait_idle();
-    }
-    assert_eq!(landed, [0], "{resource:?}: the other set's work lands");
-}
-
-#[test]
-fn releasing_an_unpublished_set_drops_its_sh_batch_and_the_published_ones_lands() {
-    let test = "releasing_an_unpublished_set_drops_its_sh_batch_and_the_published_ones_lands";
-    released_lanes(test, Resource::Sh);
-}
-
-#[test]
-fn releasing_an_unpublished_set_drops_its_lightmap_batch_and_the_published_ones_lands() {
-    let test = "releasing_an_unpublished_set_drops_its_lightmap_batch_and_the_published_ones_lands";
-    released_lanes(test, Resource::Lightmap);
-}
-
-#[test]
-fn releasing_an_unpublished_set_drops_its_probe_batch_and_the_published_ones_lands() {
-    let test = "releasing_an_unpublished_set_drops_its_probe_batch_and_the_published_ones_lands";
-    released_lanes(test, Resource::Probes);
-}
-
-/// The batch out on an unpublished set as it publishes lands on it after.
-#[test]
-fn a_batch_out_at_publish_lands_on_the_published_set() {
-    let test = "a_batch_out_at_publish_lands_on_the_published_set";
-    let Some(mut sets) = Sets::new(test) else {
-        return;
-    };
-    let unpublished = sets.unpublished;
-    let all = [Resource::Sh, Resource::Lightmap, Resource::Probes];
-    for resource in all {
-        sets.open_for_play(resource, unpublished);
-    }
-    let park = sets.renderer.full().stream_thread.park();
-    for resource in all {
-        assert!(sets.drain(resource, unpublished, false, &[0]).is_empty());
-    }
-    sets.renderer
-        .publish_level_set(unpublished, PreviousLevelSet::Retire);
-    drop(park);
-    for resource in all {
-        let mut landed = Vec::new();
-        for _ in 0..8 {
-            sets.renderer.full().stream_thread.wait_idle();
-            landed.extend(sets.drain(resource, unpublished, false, &[]));
-        }
-        assert_eq!(landed, [0], "{resource:?}");
-    }
-}
-
-/// Demand past an unpublished set's pool grows it, and the bytes the growth
-/// added stand on that set's rows until it retires.
-fn growth_rows(test: &str, resource: Resource, family: Family) {
-    let Some(mut sets) = Sets::new(test) else {
-        return;
-    };
-    let (published, unpublished) = (sets.published, sets.unpublished);
-    for set in [published, unpublished] {
-        sets.drain(resource, set, true, &[0]);
-    }
-    let before = sets.settled_ledger();
-    let capacity = |sets: &Sets| match resource {
-        Resource::Sh => {
-            let snapshot = sets.renderer.sh_residency_snapshot(unpublished).unwrap();
-            snapshot.active_capacity_bytes
-        }
-        _ => {
-            let counters = sets.renderer.lightmap_stream_counters(unpublished).unwrap();
-            counters.active_pool_bytes.total()
-        }
-    };
-    let capacity_before = capacity(&sets);
-
-    sets.grow(resource, unpublished);
-    let grown_by = capacity(&sets) - capacity_before;
-    assert!(grown_by > 0, "{resource:?}: the pool grew");
-    let rows = |ledger: &MemorySnapshot, set| set_bytes(ledger, Some(family), set);
-    // The replaced generation leaves some frames on, once no thread and no
-    // submitted work holds it.
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let grown = loop {
-        let ledger = sets.settled_ledger();
-        let left = rows(&ledger, unpublished) == rows(&before, unpublished) + grown_by;
-        if left || Instant::now() >= deadline {
-            break ledger;
-        }
-        sets.drain(resource, unpublished, false, &[]);
-    };
-    assert_eq!(
-        rows(&grown, unpublished) - rows(&before, unpublished),
-        grown_by,
-        "{resource:?}: the growth stands on the set's own rows"
-    );
-    assert_eq!(
-        rows(&grown, published),
-        rows(&before, published),
-        "{resource:?}: and none of it on the published set's"
-    );
-    assert!(grown.unclaimed.is_empty(), "{:?}", grown.unclaimed);
-
-    sets.renderer
-        .publish_level_set(unpublished, PreviousLevelSet::KeepResident);
-    assert_eq!(
-        rows(&sets.settled_ledger(), unpublished),
-        rows(&grown, unpublished),
-        "{resource:?}: publishing keeps the rows"
-    );
-    sets.renderer
-        .publish_level_set(published, PreviousLevelSet::Retire);
-    assert_eq!(
-        set_bytes(&sets.settled_ledger(), None, unpublished),
-        0,
-        "{resource:?}: retirement takes them"
-    );
-}
-
-#[test]
-fn sh_growth_on_an_unpublished_set_stands_on_its_own_ledger_rows() {
-    let test = "sh_growth_on_an_unpublished_set_stands_on_its_own_ledger_rows";
-    growth_rows(test, Resource::Sh, Family::Sh);
-}
-
-#[test]
-fn lightmap_growth_on_an_unpublished_set_stands_on_its_own_ledger_rows() {
-    let test = "lightmap_growth_on_an_unpublished_set_stands_on_its_own_ledger_rows";
-    growth_rows(test, Resource::Lightmap, Family::Lightmap);
-}
-
-/// The staging a probe drain makes is the drained set's, not the device's:
-/// it leaves with the set.
-#[test]
-fn a_probe_drains_staging_stands_on_the_drained_sets_rows() {
-    let test = "a_probe_drains_staging_stands_on_the_drained_sets_rows";
-    let Some(mut sets) = Sets::new(test) else {
-        return;
-    };
-    let unpublished = sets.unpublished;
-    let staging = |ledger: &MemorySnapshot| set_bytes(ledger, Some(Family::Staging), unpublished);
-    let before = staging(&sets.settled_ledger());
-    assert_eq!(sets.drain_probes(unpublished, &[0]), [0]);
-    assert!(staging(&sets.settled_ledger()) > before);
-}
-
-/// Every per-set entry point's answer for `set`.
-fn misses(renderer: &mut Renderer, set: LevelSetId) -> Vec<Option<LevelSetMiss>> {
-    let sh = match renderer.drain_sh_residency(set, ShDrainBatch::default()) {
-        Err(ShSetDrainError::Missed { miss, .. }) => Some(miss),
-        _ => None,
-    };
-    let lightmap = match renderer.drain_lightmap_residency(set, LightmapDrainBatch::default()) {
-        Err(LightmapResidencyDrainError::UnknownSet(set)) => Some(LevelSetMiss::UnknownSet(set)),
-        Err(LightmapResidencyDrainError::NotStreaming) => Some(LevelSetMiss::NotStreaming(set)),
-        _ => None,
-    };
-    let probes = renderer
-        .drain_reflection_probe_residency(ReflectionProbeDrainBatch {
-            set,
-            mode: ProbeInstallMode::Settled,
-            bounds: postretro_level_loader::DrainBounds::Lifted,
-            classes: Vec::new(),
-        })
-        .expect("no stream failed");
-    let probes = match probes.outcome {
-        Err(ReflectionProbeDrainError::UnknownSet(set)) => Some(LevelSetMiss::UnknownSet(set)),
-        Err(ReflectionProbeDrainError::NotStreaming) => Some(LevelSetMiss::NotStreaming(set)),
-        _ => None,
-    };
-    vec![
-        sh,
-        lightmap,
-        probes,
-        renderer.sh_residency_snapshot(set).err(),
-        renderer.sh_chunk_checker(set).err(),
-        renderer.land_sh_synchronously(set).err(),
-        renderer.lightmap_stream_counters(set).err(),
-        renderer.settle_lightmap_plan(set).err(),
-        renderer.land_lightmap_synchronously(set).err(),
-        renderer.drop_lightmap_batches(set).err(),
-        renderer.land_reflection_probes_synchronously(set).err(),
-        renderer.drop_reflection_probe_batches(set).err(),
-    ]
-}
-
-#[test]
-fn a_released_set_reads_unknown_never_not_streaming_and_changes_nothing() {
-    let test = "a_released_set_reads_unknown_never_not_streaming_and_changes_nothing";
-    let Some(mut sets) = Sets::new(test) else {
-        return;
-    };
-    let (published, gone) = (sets.published, sets.unpublished);
-    let all = [Resource::Sh, Resource::Lightmap, Resource::Probes];
-    for resource in all {
-        sets.drain(resource, published, true, &[0]);
-    }
-    let before = all.map(|resource| sets.reading(resource, published));
-    sets.renderer.release_level_set(gone);
-
-    let unknown = misses(&mut sets.renderer, gone);
-    assert_eq!(
-        unknown,
-        vec![Some(LevelSetMiss::UnknownSet(gone)); unknown.len()]
-    );
-    assert_eq!(
-        all.map(|resource| sets.reading(resource, published)),
-        before
-    );
-}
-
-#[test]
-fn a_set_that_streams_nothing_reads_not_streaming_published_or_not() {
-    let test = "a_set_that_streams_nothing_reads_not_streaming_published_or_not";
-    let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
-        return;
-    };
-    let [unpublished, published] = [(); 2].map(|()| {
-        with_one_triangle(&[TextureMaterial::DEFAULT], None, None, &[], |geometry| {
-            let set = renderer
-                .build_level_set(geometry, Default::default())
-                .expect("the whole-loaded set builds");
-            renderer.publish_level_set(set, PreviousLevelSet::KeepResident);
-            set
-        })
-    });
-    for set in [unpublished, published] {
-        let answers = misses(&mut renderer, set);
-        assert_eq!(
-            answers,
-            vec![Some(LevelSetMiss::NotStreaming(set)); answers.len()]
-        );
-    }
-}
-
-/// A gone set's SH drain hands its clusters back by id, for the controller
-/// that offered them.
-#[test]
-fn an_unknown_sets_sh_drain_names_the_clusters_it_did_not_take() {
-    let test = "an_unknown_sets_sh_drain_names_the_clusters_it_did_not_take";
-    let Some(mut sets) = Sets::new(test) else {
-        return;
-    };
-    let gone = sets.unpublished;
-    sets.renderer.release_level_set(gone);
-    let ready = [2, 5].map(|cluster| PreparedShCluster {
-        verdict: Default::default(),
-        generation: 1,
-        content_tag: sets.manifest.content_tag(),
-        chunk: sets.manifest.read_and_decode_cluster(cluster).unwrap(),
-    });
-    let batch = ShDrainBatch {
-        ready: ready.into(),
-        ..ShDrainBatch::default()
-    };
-    assert_eq!(
-        sets.renderer.drain_sh_residency(gone, batch).unwrap_err(),
-        ShSetDrainError::Missed {
-            miss: LevelSetMiss::UnknownSet(gone),
-            ready: vec![2, 5],
-        }
-    );
-}
-
-/// With a mover handed over, no drain writes its live depth tiles, the
-/// unpublished set's or the published one's; one frame writes the published
-/// set's once.
-#[test]
-fn only_the_frame_writes_mover_depth_tiles_and_only_on_the_published_set() {
-    let test = "only_the_frame_writes_mover_depth_tiles_and_only_on_the_published_set";
-    let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
-        return;
-    };
-    let channel = depth_section(vec![(4, 3, ramp_tile(0.25), ramp_tile(2.25))]);
-    let mut world = load_world();
-    renderer.normalize_world_uvs(&mut world);
-    let materials = vec![TextureMaterial::DEFAULT; world.texture_names.len()];
-    let [unpublished, published] = [(); 2].map(|()| {
-        let geometry = LevelGeometry {
-            mover_probe_channel: Some(&channel),
-            ..level_world_to_geometry(&world, &materials)
-        };
-        let set = renderer
-            .build_level_set(&geometry, Default::default())
-            .expect("the streamed set builds");
-        renderer.publish_level_set(set, PreviousLevelSet::KeepResident);
-        set
-    });
-    let written = |renderer: &Renderer| {
-        [unpublished, published].map(|set| {
-            let level = renderer.level_set(set).unwrap();
-            level
-                .sh_volume_resources
-                .mover_channel
-                .depth_tiles_written()
-        })
-    };
-    renderer.set_mover_travel(&[MoverTravel {
-        mover_id: 4,
-        t: 1.0,
-    }]);
-    let manifest = world.sh_stream_manifest().unwrap();
-    for set in [unpublished, published] {
-        let batch = ShDrainBatch {
-            generation: 1,
-            content_tag: manifest.content_tag(),
-            target_reset: Some(vec![0]),
-            ..ShDrainBatch::default()
-        };
-        renderer.drain_sh_residency(set, batch).expect("SH drains");
-    }
-    assert_eq!(written(&renderer), [0, 0], "a drain writes no live tile");
-    crate::render::level_resource_set_tests::capture(&mut renderer, true);
-    assert_eq!(
-        written(&renderer),
-        [0, 1],
-        "the frame writes its own level's"
-    );
-}
-
-/// The drain runs ahead of the frame call, whose CPU stages start clear: its
-/// time still reads under the frame's SH stage.
-#[test]
-fn a_drain_ahead_of_the_frame_counts_in_that_frames_sh_stage() {
-    use crate::render::cpu_stages::RenderStage;
-    let test = "a_drain_ahead_of_the_frame_counts_in_that_frames_sh_stage";
-    let Some(mut sets) = Sets::new(test) else {
-        return;
-    };
-    let published = sets.published;
-    let frame_sh = |renderer: &Renderer| {
-        let stages = renderer.cpu_stages();
-        stages.value(RenderStage::ShDrain).unwrap_or(0)
-    };
-    sets.renderer
-        .set_cpu_timing(postretro_stage_timing::TimingGate::ON);
-    sets.drain_sh(published, true, &[0]);
-    let drained = sets.renderer.drain_cpu.value(RenderStage::ShDrain).unwrap();
-    assert!(drained > 0);
-    crate::render::level_resource_set_tests::capture(&mut sets.renderer, true);
-    assert!(frame_sh(&sets.renderer) >= drained);
-    crate::render::level_resource_set_tests::capture(&mut sets.renderer, true);
-    assert!(
-        frame_sh(&sets.renderer) < drained,
-        "one frame's, never the next one's too"
-    );
 }

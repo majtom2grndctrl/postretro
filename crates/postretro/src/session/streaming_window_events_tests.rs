@@ -481,3 +481,24 @@ fn sh_window_names_the_wait_bucket_and_a_moved_episode_falls_where_it_was() {
     assert_eq!(value["delta"]["miss_stream"], 1);
     assert_eq!(value["delta"]["miss_in_flight"], -1);
 }
+
+#[test]
+fn both_windows_carry_an_optional_mirrors_misses_apart_from_the_rest() {
+    let sh = ShStreamingLiveDiagnostics {
+        misses: 2,
+        mirror_misses: 5,
+        ..Default::default()
+    };
+    let start = ShStreamingLiveDiagnostics::default();
+    let event = ShWindowEvent::new(close(false), &start, &sh, None);
+    assert_eq!((event.delta.misses, event.delta.mirror_misses), (2, 5));
+    let lightmap = LightmapStreamingLiveDiagnostics {
+        drawn_not_resident: 3,
+        mirror_misses: 7,
+        ..Default::default()
+    };
+    let start = LightmapStreamingLiveDiagnostics::default();
+    let event = LightmapWindowEvent::new(close(false), &start, &lightmap, None);
+    let missed = (event.delta.missed_not_resident, event.delta.mirror_misses);
+    assert_eq!(missed, (3, 7));
+}

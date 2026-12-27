@@ -3,7 +3,7 @@
 
 use postretro_render_cpu::streaming_gpu_limits::streaming_gpu_limits;
 
-use super::super::growth::{CreationHold, GenerationEvent};
+use super::super::growth::{CreationHold, GenerationEvent, SizeChange};
 use super::*;
 use crate::render::UploadThread;
 use crate::render::level_pool_zeroing_tests::{Zeroed, take_zeroed};
@@ -140,7 +140,10 @@ fn a_growth_copies_a_bounded_slice_a_drain_and_samples_own_texels_on_both_sides_
         let ledger = stream.state.growth.ledger.lock().unwrap();
         let writes = ledger.growths.values().next().expect("one growth").clone();
         drop(ledger);
-        assert_eq!((writes.kind, writes.growth), (PoolKind::Lightmap, growth));
+        assert_eq!(
+            (writes.kind, writes.change),
+            (PoolKind::Lightmap, SizeChange::Grow(growth))
+        );
         let mut zeroed = writes.zeroed.clone();
         zeroed.sort_unstable();
         assert_eq!(

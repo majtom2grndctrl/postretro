@@ -87,6 +87,35 @@ pub(super) struct ModelSnapshot {
     pools: Vec<PoolSnapshot>,
 }
 
+/// A shrink as an aborted drain must leave it: its next generation's slots and
+/// held room, the blocks it is to copy, and how far it is.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct ShrinkSnapshot(Option<OpenShrink>);
+
+/// The pool, its slots and held room, the queue, and the progress.
+type OpenShrink = (
+    PoolKind,
+    [Vec<Option<Slot>>; 2],
+    Vec<u32>,
+    (bool, usize, bool),
+);
+
+impl ShrinkSnapshot {
+    pub(super) fn is_open(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// Whether its generation arrived, the queued blocks its slices passed, and
+    /// whether the slice that swaps is asked for.
+    pub(super) fn progress(&self) -> Option<(bool, usize, bool)> {
+        self.0.as_ref().map(|open| open.3)
+    }
+
+    pub(super) fn queue(&self) -> &[u32] {
+        self.0.as_ref().map_or(&[], |open| &open.2)
+    }
+}
+
 /// The first entry where two lists differ, for a failure message.
 fn first_difference<T: PartialEq + std::fmt::Debug>(
     label: &str,
@@ -174,6 +203,22 @@ impl LightmapPoolModel {
             targets: self.targets.to_vec(),
             pools: PoolKind::ALL.map(pool).into(),
         }
+    }
+
+    pub(super) fn shrink_snapshot(&self) -> ShrinkSnapshot {
+        ShrinkSnapshot(self.resize.shrink.as_ref().map(|open| {
+            let pool = &open.next.pool;
+            let slots = pool.slots_vec();
+            let held = (0..slots.len() as u32)
+                .map(|item| pool.room.slot(item))
+                .collect();
+            (
+                open.kind,
+                [slots, held],
+                open.next.queue.clone(),
+                (open.arrived, open.copied, open.swap_asked),
+            )
+        }))
     }
 
     fn parked_progress(&self, kind: PoolKind) -> Option<(Option<u32>, bool)> {

@@ -19,9 +19,15 @@ mod pool_state;
 mod repack;
 mod reservation;
 mod reset_spread;
+mod resize;
 mod roomless;
 mod shared;
+mod shrink;
+mod shrink_copy;
+mod shrink_layout;
+mod sized_growth;
 mod spread;
+mod swap_wait;
 mod table_mirror;
 mod targets;
 mod victims;
@@ -53,7 +59,12 @@ pub use plan::{
 pub use pool_state::{PoolOccupancy, PoolState};
 use repack::RepackEntry;
 pub use reset_spread::RESET_CLEARS_PER_DRAIN;
+pub use resize::{PoolResize, ResizeRefusal};
 use shared::Shared;
+pub use shrink::{PoolShrink, SHRINK_EVICTIONS_PER_DRAIN};
+pub use shrink_copy::{GenerationCopy, ShrinkSlice};
+pub use sized_growth::GrowthHold;
+pub use swap_wait::SwapWait;
 use targets::Targets;
 pub use worker_plan::{PlanCancel, PlanCounts, PlanRequest, PlannedChain, RetiredPlanState};
 
@@ -172,7 +183,8 @@ struct Scratch {
     /// The pools the last failed placement found no room in, with every band
     /// block evicted.
     short: PerPool<bool>,
-    /// Extents deferred at the device layer limit this drain, by pool.
+    /// Extents this drain could not place with every band block evicted, by
+    /// pool: at the device layer limit, or while a size change is open.
     device_limited: PerPool<Vec<(u32, u32)>>,
     /// The drain's pairs' items in the pool a repack runs on.
     repack_pending: Vec<u32>,
@@ -219,8 +231,14 @@ pub struct LightmapPoolModel {
     /// Each pool's generation asked for and not yet live, when growth
     /// spreads across drains.
     growth_spread: growth_spread::GrowthSpread,
+    /// The planned resizes asked for, and the shrink begun.
+    resize: resize::ResizeState,
     /// Slices planned and not landed, when the caller lands them later.
     landing_hold: landing_hold::LandingHold,
+    /// The level's wait for a size change's swap, and as it stood at the
+    /// drain's start, for an abort.
+    swap_wait: SwapWait,
+    swap_wait_at_start: SwapWait,
     #[cfg(test)]
     growth_sizing: growth::GrowthSizing,
     /// Repack as the pool did before compaction, so a test can show what
@@ -327,6 +345,7 @@ impl LightmapPoolModel {
         pools: Shared<PerPool<PoolState>>,
     ) -> Self {
         let count = demand.block_count();
+        let full = PerPool::from_fn(|kind| pools[kind].layers);
         Self {
             demand,
             targets,
@@ -337,7 +356,10 @@ impl LightmapPoolModel {
             retiring: PerPool::default(),
             plan_state: worker_plan::PlanState::default(),
             growth_spread: growth_spread::GrowthSpread::default(),
+            resize: resize::ResizeState::new(full),
             landing_hold: landing_hold::LandingHold::default(),
+            swap_wait: SwapWait::default(),
+            swap_wait_at_start: SwapWait::default(),
             #[cfg(test)]
             growth_sizing: growth::GrowthSizing::default(),
             #[cfg(test)]
@@ -440,9 +462,17 @@ impl LightmapPoolModel {
 
     /// Every address of a resident block.
     pub fn addresses(&self, block: u32) -> Option<BlockAddresses> {
-        let pools = &self.pools;
-        let lightmap = pools.lightmap.slot(block).map(placement_of)?;
-        let plane = |plane| pools.mask.slot(mask_item(block, plane)).map(placement_of);
+        self.addresses_in(block, |kind, item| self.pools[kind].slot(item))
+    }
+
+    /// `block`'s addresses as `slot` places its halves.
+    fn addresses_in(
+        &self,
+        block: u32,
+        slot: impl Fn(PoolKind, u32) -> Option<Slot>,
+    ) -> Option<BlockAddresses> {
+        let lightmap = slot(PoolKind::Lightmap, block).map(placement_of)?;
+        let plane = |plane| slot(PoolKind::Mask, mask_item(block, plane)).map(placement_of);
         let masks = match self.demand.has_mask_pool() {
             true => MaskAddresses::Planes([plane(0), plane(1)]),
             false => MaskAddresses::NoPool,
@@ -556,13 +586,14 @@ impl LightmapPoolModel {
     }
 
     /// Each pool as its live generation stands: a growing pool reports the
-    /// layers and headroom it has until its swap.
+    /// layers and headroom it has until its swap. A planned regrow is no
+    /// growth, which would be demand past the pool's first size.
     fn report(&self, repacked: PerPool<bool>, grew: PerPool<bool>) -> LightmapPoolReport {
         PerPool::from_fn(|kind| {
             self.pools[kind].report(
                 self.live_layers(kind),
                 repacked[kind],
-                grew[kind],
+                grew[kind] && !self.plan.pools[kind].regrew,
                 self.retiring[kind],
             )
         })
@@ -605,6 +636,7 @@ impl LightmapPoolModel {
             p.installed.capacity(),
             p.refused.capacity(),
             p.deferred.capacity(),
+            p.awaiting_swap.capacity(),
             p.failed.capacity(),
             p.evicted.capacity(),
             p.cut.capacity(),
@@ -628,10 +660,32 @@ mod budget_pair_tests;
 #[cfg(test)]
 mod gpu_mirror;
 #[cfg(test)]
+mod held_resize_tests;
+#[cfg(test)]
 mod pair_tests;
 #[cfg(test)]
 mod parked_checks;
 #[cfg(test)]
 mod per_pool_tests;
+#[cfg(test)]
+mod resize_refusal_tests;
+#[cfg(test)]
+mod shrink_fixtures;
+#[cfg(test)]
+mod shrink_tests;
+#[cfg(test)]
+mod shrink_undo_tests;
+#[cfg(test)]
+mod shrink_wait_tests;
+#[cfg(test)]
+mod sized_growth_cases;
+#[cfg(test)]
+mod sized_growth_fixtures;
+#[cfg(test)]
+mod sized_growth_proptests;
+#[cfg(test)]
+mod sized_growth_reached;
+#[cfg(test)]
+mod sized_growth_tests;
 #[cfg(test)]
 mod worker_pair_tests;

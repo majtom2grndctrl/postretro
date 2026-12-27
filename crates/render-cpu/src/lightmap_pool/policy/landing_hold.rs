@@ -1,4 +1,6 @@
-// A held level whose slices land in a later drain than the one that plans them: the hold lasts until its last slice lands, and a grown generation goes live at its last copy's landing.
+// A held level whose slices land in a later drain than the one that plans
+// them: the hold lasts until its last slice lands, and a grown generation goes
+// live at its last copy's landing.
 // See: context/lib/rendering_pipeline.md §4 (Streaming frame bounds; Bounded lightmap pool)
 //
 // The renderer plans a slice, then asks its stream thread to build it. The
@@ -21,10 +23,17 @@ pub(super) struct LandingHold {
     /// The hold's last slice landed before this drain planned: it plans as
     /// the hold's last drain.
     last_drain: bool,
-    /// Grown generations that landed since a plan last reported one.
-    live: PerPool<bool>,
+    /// Generations that landed since a plan last reported one.
+    live: PerPool<Option<LandedGeneration>>,
     /// Those the last plan reported, back in `live` should its drain abort.
-    reported: PerPool<bool>,
+    reported: PerPool<Option<LandedGeneration>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LandedGeneration {
+    Grown,
+    Regrown,
+    Shrunk,
 }
 
 impl LandingHold {
@@ -47,7 +56,7 @@ impl LandingHold {
     pub(super) fn unreport_generations(&mut self) {
         let reported = std::mem::take(&mut self.reported);
         for kind in PoolKind::ALL {
-            self.live[kind] |= reported[kind];
+            self.live[kind] = self.live[kind].or(reported[kind]);
         }
     }
 }
@@ -82,12 +91,25 @@ impl LightmapPoolModel {
         self.landing_hold.last_drain = true;
     }
 
-    /// The last live layer's copy into `kind`'s next generation landed: that
-    /// generation is live, and the old one retires. Not part of any drain:
-    /// an abort keeps it.
+    /// The slice that swaps `kind`'s next generation in landed: that
+    /// generation is live, and the old one retires; after a shrink, the two
+    /// block tables likewise. Not part of any drain: an abort keeps it.
     pub fn generation_landed(&mut self, kind: PoolKind) {
-        self.make_generation_live(kind);
-        self.landing_hold.live[kind] = true;
+        let landed = if self.resize.shrinks(kind) {
+            self.land_shrink_swap();
+            LandedGeneration::Shrunk
+        } else {
+            let landed = match self.regrows(kind) {
+                true => LandedGeneration::Regrown,
+                false => LandedGeneration::Grown,
+            };
+            self.make_generation_live(kind);
+            if landed == LandedGeneration::Regrown {
+                self.end_landed_regrow(kind);
+            }
+            landed
+        };
+        self.landing_hold.live[kind] = Some(landed);
     }
 
     /// Report the generations that landed since the last plan: at a drain's
@@ -96,11 +118,15 @@ impl LightmapPoolModel {
     pub fn report_landed_generations(&mut self) {
         let live = std::mem::take(&mut self.landing_hold.live);
         self.landing_hold.reported = live;
-        if !live.any() {
+        if live == PerPool::default() {
             return;
         }
         for kind in PoolKind::ALL {
-            self.plan.pools[kind].generation_live |= live[kind];
+            let plan = &mut self.plan.pools[kind];
+            let regrew = live[kind] == Some(LandedGeneration::Regrown);
+            plan.generation_live |= regrew || live[kind] == Some(LandedGeneration::Grown);
+            plan.regrew |= regrew;
+            plan.generation_shrunk |= live[kind] == Some(LandedGeneration::Shrunk);
         }
         self.plan.report = self.report(self.plan.repacked(), self.plan.grew());
     }

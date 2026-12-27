@@ -194,6 +194,7 @@ fn class_name(class: TargetClass) -> &'static str {
         TargetClass::Visible => "visible",
         TargetClass::Pinned => "pinned",
         TargetClass::Lead => "lead",
+        TargetClass::Mirror => "mirror",
         TargetClass::SeamWarm => "seam-warm",
         TargetClass::Band => "band",
         TargetClass::Hysteresis => "hysteresis",

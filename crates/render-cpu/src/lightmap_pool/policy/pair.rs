@@ -10,13 +10,21 @@ use postretro_level_loader::LightmapRefusal;
 
 use super::drain_steps::LightmapBudgetStep;
 use super::plan::{EvictionReason, PoolGrowth, RepackKind};
-use super::{JournalOp, LightmapPoolModel};
+use super::{JournalOp, LightmapPoolModel, Slot};
 
 impl LightmapPoolModel {
+    /// A free rect for `item` in the current layers of `kind`'s pool.
+    pub(super) fn allocate_item(&mut self, kind: PoolKind, item: u32) -> Option<Slot> {
+        let cancel = self.plan_state.cancel.as_deref();
+        let pool = &mut self.pools[kind];
+        let (width, height) = pool.alloc_extent(item);
+        pool.allocate_in_layers(width, height, cancel)
+    }
+
     /// Land each half with reserved room and allocate the rest in their pools'
     /// current layers, as far as they go. `only` leaves the other pool's halves
     /// out. Returns the pools a half found no room in.
-    fn seat_halves(&mut self, block: u32, only: Option<PoolKind>) -> PerPool<bool> {
+    pub(super) fn seat_halves(&mut self, block: u32, only: Option<PoolKind>) -> PerPool<bool> {
         let mut short = PerPool::default();
         for (kind, item) in self.halves(block) {
             if only.is_some_and(|only| only != kind)
@@ -25,10 +33,7 @@ impl LightmapPoolModel {
             {
                 continue;
             }
-            let cancel = self.plan_state.cancel.as_deref();
-            let pool = &mut self.pools[kind];
-            let (width, height) = pool.alloc_extent(item);
-            match pool.allocate_in_layers(width, height, cancel) {
+            match self.allocate_item(kind, item) {
                 Some(slot) => self.place(kind, item, slot),
                 None => short[kind] = true,
             }
@@ -39,10 +44,16 @@ impl LightmapPoolModel {
     /// Seat every half, evicting band blocks farthest lead first until they
     /// all fit. Evictions stand only when the pair ends up placed, and then
     /// only for victims that cannot go back whole: a failed attempt restores
-    /// every victim and every half, so a pair that then grows or defers costs
-    /// the band nothing. On failure `scratch.short` names the pools still
-    /// short with every band block gone.
+    /// every victim and every half, so a pair that then grows, defers or is
+    /// refused costs the band nothing. On failure `scratch.short` names the
+    /// pools still short with every band block gone.
     pub(super) fn place_without_growth(&mut self, block: u32, only: Option<PoolKind>) -> bool {
+        self.place_evicting(block, only, 0)
+    }
+
+    /// [`Self::place_without_growth`], evicting no band block nearer than
+    /// `nearest`: 1 for a pair with no lead, which is itself of the band.
+    fn place_evicting(&mut self, block: u32, only: Option<PoolKind>, nearest: u32) -> bool {
         let checkpoint = self.journal.len();
         loop {
             let short = self.seat_halves(block, only);
@@ -56,7 +67,16 @@ impl LightmapPoolModel {
                 self.scratch.short = short;
                 return false;
             }
-            let Some(victim) = self.next_victim() else {
+            #[cfg(test)]
+            if nearest > 0 {
+                // The heap may hold this pair's own first half, or the pair
+                // seated before it; the reference list then reads them too.
+                self.scratch.victims_built = false;
+            }
+            let victim = self
+                .next_victim()
+                .filter(|&victim| self.target(victim).is_some_and(|t| t.lead >= nearest));
+            let Some(victim) = victim else {
                 self.scratch.short = short;
                 self.rollback_to(checkpoint);
                 return false;
@@ -227,7 +247,7 @@ impl LightmapPoolModel {
                 self.deferred_stamp[block as usize] = self.drain;
                 continue;
             }
-            if self.past_device_limit(block, &limited) {
+            if self.past_failed_extent(block, &limited) {
                 let checkpoint = self.journal.len();
                 if self.seat_halves(block, None).any() {
                     self.rollback_to(checkpoint);
@@ -277,7 +297,11 @@ impl LightmapPoolModel {
     /// Whether a half of `block` is at least as large, in its own pool, as an
     /// extent that pool already failed to place this drain. Each half reads
     /// its own extent: a mask plane need not be its block's size.
-    fn past_device_limit(&self, block: u32, limited: &PerPool<Vec<(u32, u32)>>) -> bool {
+    pub(super) fn past_failed_extent(
+        &self,
+        block: u32,
+        limited: &PerPool<Vec<(u32, u32)>>,
+    ) -> bool {
         self.halves(block).any(|(kind, item)| {
             let (width, height) = self.pools[kind].alloc_extent(item);
             limited[kind]
@@ -349,7 +373,8 @@ impl LightmapPoolModel {
     }
 
     /// Band pairs take what room is free in any layer, clear of reserved room,
-    /// or are refused whole, naming the pools short of room.
+    /// or are refused whole, naming the pools short of room. One with no lead
+    /// may also take the place of band blocks that have one.
     pub(super) fn place_band(&mut self) {
         let list = std::mem::take(&mut self.scratch.band_ready);
         if self.scratch.holding {
@@ -374,26 +399,32 @@ impl LightmapPoolModel {
                 self.plan.band_cut.push(block);
                 continue;
             }
-            let checkpoint = self.journal.len();
             let short = self.seat_band(block);
             if short.any() {
-                self.rollback_to(checkpoint);
                 self.plan.refused.push(LightmapRefusal { block, short });
             }
         }
         self.scratch.band_ready = list;
     }
 
+    /// Seat a band pair whole, or name the pools short of room for it.
     fn seat_band(&mut self, block: u32) -> PerPool<bool> {
+        if self.target(block).is_some_and(|target| target.lead == 0) {
+            return match self.place_evicting(block, None, 1) {
+                true => PerPool::default(),
+                false => self.scratch.short,
+            };
+        }
+        let checkpoint = self.journal.len();
         let mut short = PerPool::default();
         for (kind, item) in self.halves(block) {
-            let cancel = self.plan_state.cancel.as_deref();
-            let pool = &mut self.pools[kind];
-            let (width, height) = pool.alloc_extent(item);
-            match pool.allocate_in_layers(width, height, cancel) {
+            match self.allocate_item(kind, item) {
                 Some(slot) => self.place(kind, item, slot),
                 None => short[kind] = true,
             }
+        }
+        if short.any() {
+            self.rollback_to(checkpoint);
         }
         short
     }

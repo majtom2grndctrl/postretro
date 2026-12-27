@@ -9,6 +9,7 @@ use postretro_visibility::VisibleCells;
 
 use crate::streaming::cell_demand::DemandFrame;
 
+use super::hold::FrameClusters;
 use super::*;
 
 impl ShResidencyController {
@@ -38,7 +39,10 @@ impl ShResidencyController {
         let was_held = self.is_held();
         let hysteresis_seconds = self.begin_frame_hold(reach.as_ref(), monotonic_seconds);
         let held = self.is_held();
-        let visible = self.frame_visible_clusters(visible, reach.as_ref())?;
+        let FrameClusters {
+            visible,
+            mirror_moved,
+        } = self.frame_visible_clusters(visible, reach.as_ref())?;
         let old_reach = self
             .reach
             .update(reach, &self.topology.hints.cell_to_cluster)?;
@@ -53,6 +57,7 @@ impl ShResidencyController {
             touched.insert(cluster_id);
             touched.extend(&self.index.seam_partners[cluster_id as usize]);
         }
+        touched.extend(mirror_moved);
         if was_held != held {
             // The drawn class, the seam-warm rule and the hysteresis gate
             // all follow the hold.
@@ -100,6 +105,7 @@ impl ShResidencyController {
             )?;
             // A horizon change makes optional work eligible again: the pool
             // may have room for a new view, and only the renderer can say.
+            self.mirror_made_room.clear();
             for cluster_id in std::mem::take(&mut self.index.suppressed) {
                 self.states[cluster_id as usize].suppressed = false;
                 touched.insert(cluster_id);
@@ -220,7 +226,7 @@ impl ShResidencyController {
             }
         };
         if visible.contains(&cluster_id) {
-            merge(TargetDirective::new(self.drawn_class(), 0));
+            merge(TargetDirective::new(self.drawn_class(cluster_id), 0));
         }
         if self.topology.hints.pinned.contains(&cluster_id) {
             merge(TargetDirective::new(TargetClass::Pinned, 0));

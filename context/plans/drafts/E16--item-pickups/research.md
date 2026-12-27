@@ -165,7 +165,15 @@ Work per tick is items × players sphere tests. A thousand items and four player
 
 The trigger form stays for vending machines and doors that cost money. Its HUD can compare `cash.current` with the price the author wrote.
 
-Saving every take at quit was considered and rejected: a key's point would stay empty while the run slot that says "has key" rolled back, and the level could not be finished.
+## Saving a take
+Quitting to the menu, joining another game and a clean exit save the character and world, not the run. A take can write to all three: a weapon or a resource goes to the character, a `persist: "run"` slot to the run.
+
+| Rule | What still breaks |
+|---|---|
+| Takes save with the run only | Kept cash can be taken again after each quit |
+| Every take saves at quit | A key's point stays empty while its "has key" slot rolls back; the level cannot be finished |
+| Takes with a give or weapon save at quit, others with the run | A keycard that also gives cash hits the second row; a priced key is paid for and lost; a skill point from a key repeats. The engine cannot see what a reaction writes, so no sorting rule is right |
+| The run's live progress saves at quit too (recommended) | Nothing above. Run state raised mid-level now survives a quit, as it already survives `restartLevel` |
 
 ## Action key
 Today `assist` is a `hold` beside `use`'s `press` on E, so `use` waits for key-up even with no teammate near, and a one-second hold for trading cannot join them: a key carries one hold. Choosing at key-down from who is in reach frees the hold slot. Cost: a player standing on a downed teammate cannot loot until they step away. Reading the hold first (trade past one second, revive otherwise) would make every revive start on release.
@@ -185,5 +193,5 @@ Today `assist` is a `hold` beside `use`'s `press` on E, so `use` waits for key-u
 | P10 | A reload, a purchase or a take draws on a refilling count | Draw, then the delay | A reload and a purchase restart the delay; `takeResource` does not |
 | P11 | Two players in one use trigger press for one item on one tick | Both presses are routed to the item before the contest | One takes it; neither press works the trigger or seam |
 | P12 | A teammate is downed, revived or walked away from while E is held | The choice is made at key-down | The press keeps what it chose until release |
-| P13 | Two players press for one priced item on one tick | The contest settles before anyone pays | The winner pays; the other's count is unchanged |
-| P14 | Take cash and a key from kept points, quit to the menu, Continue | Each take saves with what it gave | Cash kept and its point empty; the key's slot and its point both as last saved |
+| P13 | Two players press for one priced item on one tick | Only a player who could have it contests; the contest settles before anyone pays | The winner pays; the other's count is unchanged |
+| P14 | Take cash and a key from kept points, quit to the menu, Continue | All of a take is saved, or none of it | No item is both gone and undone, or both kept and there again |

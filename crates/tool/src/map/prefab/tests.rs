@@ -46,7 +46,7 @@ pub(super) fn reading<T>(ask: impl FnOnce(&Reads<'_>) -> T) -> T {
 }
 
 /// The version of the prefab `text`.
-pub(super) fn version_of(text: &str) -> String {
+pub(crate) fn version_of(text: &str) -> String {
     let document = Document::parse(text.to_string()).expect("a map");
     let content = Content::of_prefab(&View::of(&document));
     reading(|reads| version(&content, reads).to_string())

@@ -43,6 +43,32 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              classname, origin, locked and _tb_* keys refuse.",
             "",
         ),
+        "protect" => (
+            "postretro map protect <map> <term>… <key> [--all] [--undeclared]\n      \
+             [--dry-run] [--resolve <note>] [--force-lock] [--json]",
+            "Mark a key on an entity as each copy's own, as TrenchBroom's protected\n\
+             properties do. In a prefab file the key becomes a parameter: place takes\n\
+             a value for it, and update-prefabs keeps the one each instance holds. On\n\
+             a linked copy that copy alone is marked, and a change to the key in one\n\
+             copy no longer reaches the others.\n\
+             \n\
+             place and update-prefabs find the entity by its label, so one without a\n\
+             label of its own in its prefab or group refuses, naming the set that\n\
+             gives it. label, classname, origin, locked and _tb_* keys refuse. A key\n\
+             the entity lacks and its class does not declare refuses with close\n\
+             matches.",
+            "  --undeclared  protect a key the entity lacks and its class's FGD entry\n\
+             \x20               does not declare",
+        ),
+        "unprotect" => (
+            "postretro map unprotect <map> <term>… <key> [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Take the mark protect made off a key. On a linked copy the key takes\n\
+             the value a copy holds unprotected, as in TrenchBroom, turned into this\n\
+             copy's frame where it is a facing. Where no copy holds it unprotected,\n\
+             the value stays. A key the entity does not protect refuses.",
+            "",
+        ),
         "add" => (
             "postretro map add <map> <class> (--origin x,y,z | <term>…) [<key>=<value>…]\n      \
              [--into <group or layer>] [--all] [--undeclared]\n      \

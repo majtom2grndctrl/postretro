@@ -118,7 +118,7 @@ impl<'d> Content<'d> {
 }
 
 /// The keys `entity` protects, sorted, each once.
-pub(super) fn protected_keys(entity: &Entity) -> Vec<String> {
+pub(crate) fn protected_keys(entity: &Entity) -> Vec<String> {
     let mut keys = protected::keys(entity);
     keys.sort_unstable();
     keys.dedup();

@@ -84,6 +84,10 @@ USAGE:
       [--resolve <note>] [--force-lock] [--json]
   postretro map unlink <file.map> <term>… [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--json]
+  postretro map protect <file.map> <term>… <key> [--all] [--undeclared]
+      [--dry-run] [--resolve <note>] [--force-lock] [--json]
+  postretro map unprotect <file.map> <term>… <key> [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
   postretro map group <file.map> [<term>…] --name <name>
       [--into <group or layer>] [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--json]
@@ -178,6 +182,9 @@ the report and writes nothing):
             group that follow it and each other
   unlink    give a copy of a linked group a link of its own, so an edit in
             it lands there alone
+  protect   mark a key as each copy's own: in a prefab, a parameter place
+            takes and update-prefabs keeps
+  unprotect take that mark off
   group     put entities, brushes and groups in a new group, or make an
             empty one for brush and add --into to fill
   layer     make an empty layer, for put to fill

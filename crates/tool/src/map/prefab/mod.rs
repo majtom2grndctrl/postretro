@@ -23,10 +23,15 @@ mod ways;
 
 use crate::map::view::{Bounds, View};
 
+pub(crate) use content::protected_keys;
 pub(crate) use library::{Library, prefab_of_file};
 pub(crate) use parameters::parameters;
-pub(crate) use refused::refused;
-pub(crate) use state::{InstanceLink, holds_instance, instance_links};
+pub(crate) use refused::{LABEL, label_wanted, refused};
+pub(crate) use state::{
+    Changes, InstanceLink, State, holds_instance, instance_links, instance_links_with,
+};
+#[cfg(test)]
+pub(crate) use tests::version_of;
 
 /// The bounds of all `view` holds: a prefab's, measured from its pivot.
 pub(crate) fn bounds(view: &View<'_>) -> Option<Bounds> {

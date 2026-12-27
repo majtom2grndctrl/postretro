@@ -28,6 +28,12 @@ fn read(list: &str) -> Vec<String> {
     keys
 }
 
+/// `keys` as [`PROTECTED`] holds them.
+pub(crate) fn written(keys: &[String]) -> String {
+    let escaped = |key: &String| key.replace('\\', r"\\").replace(';', r"\;");
+    keys.iter().map(escaped).collect::<Vec<_>>().join(";")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -38,5 +44,12 @@ mod tests {
         assert_eq!(read(r"a\;b;c\\;d"), ["a;b", r"c\", "d"]);
         assert_eq!(read(r"a\b;"), [r"a\b"]);
         assert!(read("").is_empty());
+    }
+
+    #[test]
+    fn a_written_list_reads_back() {
+        let keys = ["light", "a;b", r"c\", r"\;"].map(String::from);
+        assert_eq!(written(&keys), r"light;a\;b;c\\;\\\;");
+        assert_eq!(read(&written(&keys)), keys);
     }
 }

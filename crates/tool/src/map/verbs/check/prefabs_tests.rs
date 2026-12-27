@@ -58,12 +58,8 @@ fn check_warns_of_what_place_refuses() {
     let locked = [("name", "shell"), ("locked", "1"), ("label", "x")];
     let region = brushes("map_region", &locked, plain([0.0; 3], [64.0; 3]));
     let cases = [
-        (lamp(&[protects("light")]), 1, "has no `label`"),
-        (
-            lamp(&[("label", " "), protects("light")]),
-            1,
-            "has no `label`",
-        ),
+        (lamp(&[protects("light")]), 1, "no `label`"),
+        (lamp(&[("label", " "), protects("light")]), 1, "no `label`"),
         (
             lamp(&[("label", "a"), protects("label")]),
             1,

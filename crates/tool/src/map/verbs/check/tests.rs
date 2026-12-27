@@ -276,7 +276,7 @@ fn broken(rule: Rule) -> (String, Said, Vec<String>, [&'static str; 2]) {
             lit(&[("_tb_protected_properties", "light")]),
             quiet,
             lamp,
-            ["has no `label`", "label=<name>"],
+            ["no `label`", "label=<name>"],
         ),
         Rule::BuriedLight => (
             on_floor(&[light("32 32 -8", &[])]),

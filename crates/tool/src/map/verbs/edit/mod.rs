@@ -1,6 +1,6 @@
 //! The edit verbs: `set`, `unset`, `add`, `remove`, the rigid verbs `move`,
 //! `rotate`, `mirror` and `clone`, the container verbs `group`, `layer`,
-//! `put`, `ungroup` and `unlink`, the face verbs `retexture`,
+//! `put`, `ungroup` and `unlink`, `protect` and `unprotect`, the face verbs `retexture`,
 //! `rename-texture`, `face set`, `face align` and `face copy`, and the
 //! geometry verbs `brush`,
 //! `push`, `clip`, `carve`, `intersect`, which make brushes and reshape them.
@@ -39,6 +39,9 @@ mod face_carry_tests;
 mod faces;
 mod grid_test;
 mod group_ids;
+mod instances;
+#[cfg(test)]
+mod instances_tests;
 mod light;
 #[cfg(test)]
 mod light_tests;
@@ -70,6 +73,9 @@ mod pivot;
 #[cfg(test)]
 mod pivot_tests;
 mod print;
+mod protect;
+#[cfg(test)]
+mod protect_tests;
 mod reach;
 #[cfg(test)]
 mod reach_tests;
@@ -146,6 +152,8 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
     "put",
     "ungroup",
     "unlink",
+    "protect",
+    "unprotect",
     "retexture",
     "rename-texture",
     "face",
@@ -184,12 +192,12 @@ pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
         "clone" => &["--dry-run", "--force-lock", "--linked"],
+        "protect" => &["--dry-run", "--undeclared", "--force-lock"],
         // Every other flag belongs to a line of the recipe.
         "apply" => &["--dry-run"],
         "rotate" | "mirror" | "retexture" | "rename-texture" | "face" | "brush" | "push"
-        | "clip" | "carve" | "intersect" | "group" | "layer" | "put" | "ungroup" | "unlink" => {
-            &["--dry-run", "--force-lock"]
-        }
+        | "clip" | "carve" | "intersect" | "group" | "layer" | "put" | "ungroup" | "unlink"
+        | "unprotect" => &["--dry-run", "--force-lock"],
         _ => &["--dry-run", "--force-lock", "--with-refs"],
     }
 }
@@ -265,6 +273,8 @@ fn plan<'a>(verb: &str, args: &Args, map: &'a Map<'_>) -> Result<Session<'a>, Re
         "put" => containers::put::put(args, map),
         "ungroup" => containers::ungroup::ungroup(args, map),
         "unlink" => containers::unlink::unlink(args, map),
+        "protect" => protect::protect(args, map),
+        "unprotect" => protect::unprotect(args, map),
         "retexture" => retexture::retexture(args, map),
         "face" => face::face(args, map),
         "brush" => brush::brush(args, map),

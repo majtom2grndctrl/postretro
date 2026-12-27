@@ -34,6 +34,20 @@ impl InstanceLink {
         }
     }
 
+    /// Whether `extract --overwrite` of `group` would save the edits in it.
+    pub(crate) fn saves(&self, group: usize) -> bool {
+        let sound = |copy: &Copy| !copy.edit.as_ref().is_some_and(Edit::holds_back);
+        self.copies.iter().all(sound)
+            && self
+                .copies
+                .iter()
+                .any(|copy| copy.group == group && self.names_present(copy))
+    }
+
+    fn names_present(&self, copy: &Copy) -> bool {
+        self.present.as_ref().ok() == copy.version.as_ref()
+    }
+
     fn without_prefab(
         &self,
         index: &Index<'_>,
@@ -128,7 +142,7 @@ impl InstanceLink {
     /// The command that saves the edit in `copy`: over its own prefab only
     /// where that has not changed since, or the change would be lost.
     fn keeping(&self, copy: &Copy, map: &str, named: &str) -> String {
-        if self.present.as_ref().ok() == copy.version.as_ref() {
+        if self.names_present(copy) {
             format!("`extract {map} {named} --overwrite` saves the edit to the prefab")
         } else {
             format!(

@@ -95,20 +95,71 @@ pub(crate) fn instance_links(
     file: &Path,
     definitions: &Definitions,
 ) -> Vec<InstanceLink> {
-    let found = found(&index.view);
+    instance_links_with(index, file, definitions, &|_| true)
+}
+
+/// [`instance_links`], those with a copy `wanted` takes alone.
+pub(crate) fn instance_links_with(
+    index: &Index<'_>,
+    file: &Path,
+    definitions: &Definitions,
+    wanted: &dyn Fn(usize) -> bool,
+) -> Vec<InstanceLink> {
+    let mut found = found(&index.view);
+    found.retain(|link| link.groups.iter().any(|&group| wanted(group)));
     if found.is_empty() {
         return Vec::new();
     }
+    reading(file, definitions, |reads| {
+        judged(&index.view, found, &Library::of_map(file), reads)
+    })
+}
+
+/// `ask`, with the sizes of the textures of the map at `file`, listed on
+/// first use.
+fn reading<T>(file: &Path, definitions: &Definitions, ask: impl FnOnce(&Reads<'_>) -> T) -> T {
     let sizes = OnceCell::new();
     let size = |texture: &str| {
         let sizes = sizes.get_or_init(|| TextureSizes::for_map(file));
         sizes.size(texture)
     };
-    let reads = Reads {
+    ask(&Reads {
         definitions,
         size: &size,
-    };
-    judged(&index.view, found, &Library::of_map(file), &reads)
+    })
+}
+
+/// Whether an edit of the map at `file` changed what an instance holds.
+pub(crate) struct Changes<'m> {
+    file: &'m Path,
+    definitions: &'m Definitions,
+}
+
+impl<'m> Changes<'m> {
+    pub(crate) fn new(file: &'m Path, definitions: &'m Definitions) -> Self {
+        Self { file, definitions }
+    }
+
+    /// Whether the group that was `earlier` holds other content as `group`,
+    /// wherever either stands. One whose place does not read may.
+    pub(crate) fn differ(
+        &self,
+        before: &View<'_>,
+        earlier: usize,
+        after: &View<'_>,
+        group: usize,
+    ) -> bool {
+        let then = Content::of_instance(before, earlier);
+        let now = Content::of_instance(after, group);
+        let (Ok(then), Ok(mut now)) = (then, now) else {
+            return true;
+        };
+        // From where it stood, not from the prefab's frame.
+        now.frame = now.frame.after(&then.frame.inverse()).tidy();
+        !reading(self.file, self.definitions, |reads| {
+            same(&then, &now, reads)
+        })
+    }
 }
 
 /// A link's copies and the prefab they are judged by.

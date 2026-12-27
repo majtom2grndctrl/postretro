@@ -164,6 +164,9 @@ unset label:lever message
 add light --origin 300,300,64 label=spare light=200 _falloff_range=128
 add map_note --origin 300,300,80 'text=two words  here'
 move label:spare 0,0,16
+protect label:spare light
+protect label:spare _falloff_range
+unprotect label:spare light
 brush box 64,64,0..128,128,64 --texture metal/plate
 brush ramp 200,200,0..264,264,32 --rise +x --texture metal/plate
 brush stairs 200,300,0..264,364,32 --rise +x --steps 2 --texture metal/plate

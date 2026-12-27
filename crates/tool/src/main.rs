@@ -151,9 +151,9 @@ COMMANDS:
                        reports a map's faults before it is handed back. Write an
                        empty map: new. Edit one map in place: set, unset,
                        add, remove, move, rotate, mirror, clone, group,
-                       layer, put, ungroup, unlink, retexture, face set,
-                       face align, face copy, brush, push, clip, carve,
-                       intersect, merge-brushes. Run a file of these edits,
+                       layer, put, ungroup, unlink, protect, unprotect,
+                       retexture, face set, face align, face copy, brush,
+                       push, clip, carve, intersect, merge-brushes. Run a file of these edits,
                        merge-brushes aside, as one write: apply. Rename a
                        texture across maps: rename-texture.
                        `postretro map --help` gives each command's usage;

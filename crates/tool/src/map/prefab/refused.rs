@@ -46,13 +46,12 @@ pub(crate) fn refused(index: &Index<'_>, file: &str) -> Vec<Refused> {
             });
         }
         if label(index, at).is_none() {
+            let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
             refused.push(Refused {
                 objects: vec![object],
                 message: format!(
-                    "{descriptor} protects `{}` and has no `{LABEL}`, which `place` and \
-                     `update-prefabs` find it by; `set {file} {descriptor} {LABEL}=<name>` with \
-                     a name nothing else in the prefab has",
-                    keys.join("`, `")
+                    "{descriptor} protects {}",
+                    no_label(&file, &descriptor, &keys)
                 ),
             });
         }
@@ -85,6 +84,34 @@ pub(crate) fn refused(index: &Index<'_>, file: &str) -> Vec<Refused> {
         });
     }
     refused
+}
+
+/// Why entity `at` of the map `file` cannot protect `keys` before it has a
+/// label of its own among the entities `scope`, and the `set` that gives it.
+pub(crate) fn label_wanted(
+    index: &Index<'_>,
+    file: &str,
+    at: usize,
+    keys: &[&str],
+    scope: &[usize],
+) -> Option<String> {
+    let file = shell_word(file);
+    let Some(own) = label(index, at) else {
+        let descriptor = index.shell_descriptor(ObjectId::Entity(at));
+        let wanted = no_label(&file, &descriptor, keys);
+        return Some(format!("{descriptor}: cannot protect {wanted}"));
+    };
+    let mut held = scope.to_vec();
+    held.retain(|&other| label(index, other) == Some(own));
+    (held.len() > 1).then(|| shared_label(index, &file, own, &held).message)
+}
+
+fn no_label(file: &str, descriptor: &str, keys: &[&str]) -> String {
+    format!(
+        "`{}` with no `{LABEL}`, which `place` and `update-prefabs` find it by; `set {file} \
+         {descriptor} {LABEL}=<name>` with a name nothing else in the prefab has",
+        keys.join("`, `")
+    )
 }
 
 /// The label of entity `at`; `None` for a blank one.

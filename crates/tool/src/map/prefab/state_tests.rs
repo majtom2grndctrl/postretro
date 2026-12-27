@@ -227,7 +227,7 @@ fn a_prefab_no_instance_can_be_held_against_is_no_use() {
                 "only the author can",
             ],
         ),
-        (&unlabelled, ["has no `label`", "label=<name>"]),
+        (&unlabelled, ["no `label`", "label=<name>"]),
     ];
     for (change, words) in cases {
         let hall = hall("valve", "F_door-placed", change);

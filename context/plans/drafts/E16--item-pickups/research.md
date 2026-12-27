@@ -151,7 +151,22 @@ start_empty=1 --level start--> empty --fire--> holds item --taken--> waiting or 
 ```
 - `fire` while holding: nothing. `fire` while waiting: spawns now and cancels the wait.
 - A weapon item leaves as its own instance, so the point must create a fresh one. The point owns the timer; the item cannot.
-- `per_player`: the item stays for the level, because a later joiner may still take it. Takers are recorded by seat, which survives a disconnect. A return clears one seat's record.
+- `per_player`: the item stays for the level, because a later joiner may still take it. A return clears one taker's record. A seat cannot key it for long: a disconnected seat is held 30 seconds (`HOLD_WINDOW`), after which the same character gets a new one. Seat 0 asserts no claim, though the host's selected character has an id (`selected_character_id`).
 
 ## Cost
 Work per tick is items × players sphere tests. A thousand items and four players is four thousand cheap tests. The allocation per item is the real cost, so only overlapped items get table entries. Spatial partitioning stays a non-goal (`entity_model.md` §9) unless the stress row says otherwise. Expressions run only for overlapped pairs.
+
+## Orderings
+| Id | Scenario | Ordering | Expected outcome |
+|---|---|---|---|
+| P1 | Trade for the oldest dropped weapon while the floor is at its limit | The take is counted before the drop | The player holds that weapon, the one given up is on the floor, nothing is removed |
+| P2 | `use`, `trade_wieldable` or `drop` pressed by one player on one tick | Each acts on the items present when the tick began | At most one weapon is taken by trading, and a weapon given up on a tick is not taken back on it |
+| P3 | `respawn_ms` 0 at a point, with and without a mod default | Take, then any later tick | The timer is off for that point; the item returns only by a fire or a level load |
+| P4 | Take, fire during the wait, take again before the first wait would have ended | The fire cancels the first wait | The item returns one full delay after the second take |
+| P5 | A per-player item returns to a taker while its removal is unacked, or after a late ack of its earlier baseline | Removal, late ack or return, in either order | The return sends a full baseline, no later removal hides it, and the client draws it |
+| P6 | Take from a `per_player` point, disconnect, rejoin as the same character | The seat hold expires before the rejoin | The character may not take again; a different one may |
+| P7 | A joiner or a restored save holds a count above the default limit and within its own upgraded one | The player's own slot values are read before the count is checked | The count is kept, with no warning |
+| P8 | The switch speed changes and is held back, a pickup is sent during the wait, and the speed then stays put | Row update before the speed's turn | The client's installed speed equals the host's, with the pickup or when the wait ends |
+| P9 | An enemy asks to fire on many ticks with its line blocked, or its shot fails to launch | Start, debit, restore | Its count is unchanged and its refill delay is not restarted |
+| P10 | A reload, a purchase or a take draws on a refilling count | Draw, then the delay | A reload and a purchase restart the delay; `takeResource` does not |
+| P11 | Two players in one use trigger press for one item on one tick | Both presses are routed to the item before the contest | One takes it; neither press works the trigger or seam |

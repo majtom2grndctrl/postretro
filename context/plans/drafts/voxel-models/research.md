@@ -16,9 +16,11 @@ Derivation behind `index.md`. Counts are from a port of the owner's prototype an
 | The model fragment shader always runs the light path | `skinned_mesh.wgsl` `skinned_shade` |
 | Lit cost on a model: 0.74 ms for a close character at 720p, GTX 1660 Super, of which the probe walk is 0.56 | `rendering_pipeline.md` §9, Cost |
 | A model glow source is one peak per model, from its textures | `model_glow_source` |
-| Payload copy uses a deny list with no `.vox`, `.toml` or `.png` | `dist/payload.rs` `should_exclude` |
+| Payload copy uses a deny list with no `.vox` or `.png`; `.ts` is already on it | `dist/payload.rs` `should_exclude` |
 | `prl-build` resolves every `prop_mesh` model as glTF and warns on failure | `prop_mesh_model_handles`, `bake_model_textures_with` |
 | `run` starts one helper, the engine; `bake-model-textures` cooks in process | `run.rs` `RUN_HELPERS`, `model_textures.rs` |
+| Skies are defined in script and evaluated alone by the build | `scripting.md` §2; `sky_document.rs`, `mod_skies`, `crates/sky` |
+| A name comes from the `const`, for a literal argument or by argument count | `binding_name_sugar.rs` |
 | Every pickup touch grants a weapon | `TouchEffect::Acquire` |
 | Bake code takes transcendentals from `bake_math` | `development_guide.md` §3.7 |
 
@@ -50,16 +52,16 @@ The owner's prototype (`voxel-fire-v2.jsx`, 2026) evaluates this per cell per re
 
 - **Envelope.** `R = radius × (1 − h)^(1 / taper)`. A cell is empty past `R`; where `R < 0.3`, past 0.8.
 - **Radial share.** `q = min(d / R, 1)`, 0 where `R` is under 0.01.
-- **Lean.** Angle `2π × turns_per_second × t`, offset `cells × (cos, sin) × h²`, added to the noise position.
+- **Lean.** Angle `2π × turnsPerSecond × t`, offset `cells × (cos, sin) × h²`, added to the noise position.
 - **Noise position.** `(x × 0.5 + lean.x, y × 0.4 − rise × t, z × 0.5 + lean.z) × frequency`.
 - **Density.** `1 − 0.7q − 0.3h + strength × fbm(position)`, three octaves, each `value noise − 0.5`, halving amplitude and doubling frequency from 0.5 and 1.
 - **Flicker.** `0.25 × value noise(2x + flicker × t, 1.5y + 0.7 × flicker × t, 2z)`.
-- **Billow.** `s = sin(2π × per_second × t)`; offset `sign(s) × |s|^sharpness × depth × (0.3 + 0.7h)`.
+- **Billow.** `s = sin(2π × perSecond × t)`; offset `sign(s) × |s|^sharpness × depth × (0.3 + 0.7h)`.
 - **Filled** where `density + flicker ≥ cutoff + billow`.
-- **Ramp.** `h + (1 − view) × view_shift`, clamped to 0..1, read linearly through `colors`.
+- **Ramp.** `h + (1 − view) × viewShift`, clamped to 0..1, read linearly through `colors`.
 - **View.** `0.75 × |r · v| + 0.25 × (1 − q)`, with `r` the cell's horizontal direction from the axis (view term 1 on the axis) and `v` the horizontal eye direction.
 - **Brightness.** Colour × `0.7 + 1.5 × (density − cutoff)`.
-- **Colour space.** The prototype hands its ramp to the renderer as linear values and tone-maps with ACES. The recipe's hex colours are sRGB with the same digits, so they will not match by number; they are tuned by eye.
+- **Colour space.** The prototype hands its ramp to the renderer as linear values and tone-maps with ACES. Script colours are linear too, so its numbers carry over; the engine's tone map differs, so the look is still tuned by eye. Past its fourth colour the prototype darkens toward `tip × (0.3, 0.2, 0)`; that tail stays fixed.
 
 Value noise hashes integer lattice points with 32-bit integer arithmetic and smoothstep weights. JavaScript evaluates the hash's products as doubles before truncating, so an integer port cannot match its lattice bit for bit. The acceptance row compares against a port of the shape with one shared hash, and the owner's look read judges the rest.
 
@@ -71,27 +73,31 @@ Value noise hashes integer lattice points with 32-bit integer arithmetic and smo
 
 ## 4. Surface rivals
 
-**A. A recipe per model (proposed).** In `index.md`.
+**A. Script, listed in one module (chosen by the owner for shared colours).** In `index.md`. An earlier draft proposed a text file per model, holding that the command line would have to run a mod's whole script to find its models. Skies already answer that: the build runs one listed module, alone. The cost is one extra line per model in `voxels.ts`, and a helper binary for `run`.
 
-**B. A script function.**
-```ts
-export const torch = defineVoxelModel("wall_torch", {
-  clips: { burn: { fps: 12, parts: [{ vox: "bracket.vox" }, { flame: {}, at: [1, 6, 1] }] } },
-});
+**B. A text file per model.**
+```toml
+# models/wall_torch/wall_torch.voxel.toml
+palette = "../../palette.toml"
+[clips.burn]
+parts = [{ vox = "bracket.vox" }, { flame = "fire", at = [1, 6, 1] }]
 ```
-Typed and checked in the editor. But the command line would have to run the mod's scripts to learn what to compile, which is the trap `drafts/sprite-png-retirement` records for script-named sprites, and no map prop could name one without a script.
+Needs no script to compile. A palette file would share colours between voxel models, but not with lights, particles, skies or the interface, which are script. Variants need a second mechanism.
 
-**C. File names alone.** `torch.vox`, with `torch_burn_12fps.vox` and so on. No new file for the simplest case, but no place for materials, parts or a flame.
+**C. File names alone.** `torch_burn_12fps.vox`. No place for materials, parts or a flame.
 
-**D. An engine-made source format**, voxels typed as text. Exact for an agent, but unreadable past a few cells deep. A PNG of slices carries the same information and opens in any image editor.
+**D. Voxels typed as text.** Exact for an agent, but unreadable past a few cells deep. A PNG of slices carries the same information and opens in any image editor.
 
 Smaller choices inside A:
 
 | Choice | Proposed | Rival |
 |---|---|---|
-| Materials for PNG art | Rows keyed by colour, one rule for both sources | `_e`, `_s` sibling images as textures use: exact per pixel, but silent for `.vox` |
-| Where the compiled file lives | Beside the recipe, as `.prl` beside `.map` | Under `baked/`, addressed by content as `.prm` is: the payload would need the sources to find it |
-| What a script names | The compiled `.voxel` | The recipe, mapped to its output: the payload ships no recipe |
+| How art meets shared colours | A map from painted colour to material, one rule for `.vox` and PNG | `_e`, `_s` sibling images as textures use: exact per pixel, but silent for `.vox` and not shareable |
+| A material | A plain object | `defineVoxelMaterial`: a name nothing would look up |
+| Key colour | `"#rrggbb"`, read straight from an image editor | A palette index: PNG has none that survives every editor |
+| Value colour | Linear RGB, as every other script colour | Hex: a second convention for one token file |
+| Where the compiled file lives | `voxels/<name>.voxel`, a path a map can write | Under `baked/`, addressed by content: a map prop could not name it |
+| What a script passes | The model | The path: a typo surfaces at level load |
 
 ## 5. MagicaVoxel files
 
@@ -99,7 +105,7 @@ From the published format text and `ogt_vox.h`. No real animated export has been
 
 - Up to 256 cells an axis per model, z up. Cell `(x, y, z)` maps to engine `(x, z, −y)`, a rotation, so the file's front (−y) meets a model's front (+z).
 - Animation is per node: a transform's `_f` picks its moment, with a position `_t` and one of the grid rotations `_r`; a shape lists its models by `_f`. Held until the next entry.
-- No clip names or frame rate, so the recipe supplies both.
+- No clip names or frame rate, so the script supplies both.
 - Glow is per palette entry (`MATL`, type `_emit`, with strength and flux). Glass and other see-through types compile as solid and warn.
 - Hidden layers and nodes are left out.
 

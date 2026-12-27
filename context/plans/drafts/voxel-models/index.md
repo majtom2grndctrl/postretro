@@ -1,11 +1,11 @@
 # voxel-models
 
-Brief · resumable · reads: `context/lib/rendering_pipeline.md` §7.4, §7.8 (Photosensitivity limiter, Model glow), §9 · `context/lib/resource_management.md` §4.5, §7, §8.2 · `context/lib/build_pipeline.md` §Baked texture mips, §Distribution packaging · `context/lib/development_guide.md` §1.4, §3.7 · `context/lib/testing_guide.md` §Resource bounds · read at eabf451a
+Brief · resumable · reads: `context/lib/rendering_pipeline.md` §7.4, §7.8 (Photosensitivity limiter, Model glow), §9 · `context/lib/resource_management.md` §4.5, §7, §8.2 · `context/lib/scripting.md` §1, §2 (Sky declarations) · `context/lib/build_pipeline.md` §Baked texture mips, §Distribution packaging · `context/lib/development_guide.md` §1.4, §3.7 · `context/lib/testing_guide.md` §Resource bounds · read at a67e16b7
 
-**Sequence:** independent of `ready/E16--particle-effects`; whichever lands second makes an omitted voxel size follow the mod's sprite pixel size. Pickup behaviour is the next brief. `research.md` holds derivation, rivals and the flame recipe; `ip-check.md` holds patent rules that bind every builder.
+**Sequence:** independent of `ready/E16--particle-effects`; whichever lands second makes an omitted voxel size follow the mod's sprite pixel size. Pickup behaviour is the next brief. `research.md` holds derivation, rivals and the flame's formulas; `ip-check.md` holds patent rules that bind every builder.
 
 ## Problem
-Requested capability (owner, 2026-12-26): game worlds that look pixelated like the 90s, with pixels that come to life in ways they couldn't then. Small objects traditionally drawn as sprites have no depth: a flipbook torch turns to face the player from every angle, and a health kit is a flat card. A glTF can show depth, but its clips move joints. Making blocks appear, vanish and change colour in place would take a joint per frame, and draw every frame's blocks at once. When this is done, a modder names a voxel model wherever a model path goes today. Its voxels stay in their grid, and its clips are whole frames of voxels. A wall torch burns with the right perspective from above and below, and an ammo box is pixel art with sides. A modder makes one from a MagicaVoxel file, from PNGs, or from a few numbers that describe a flame.
+Requested capability (owner, 2026-12-26): game worlds that look pixelated like the 90s, with pixels that come to life in ways they couldn't then. Small objects traditionally drawn as sprites have no depth: a flipbook torch turns to face the player from every angle, and a health kit is a flat card. A glTF can show depth, but its clips move joints. Making blocks appear, vanish and change colour in place would take a joint per frame, and draw every frame's blocks at once. When this is done, a modder names a voxel model wherever a model path goes today. Its voxels stay in their grid, and its clips are whole frames of voxels. A wall torch burns with the right perspective from above and below, and an ammo box is pixel art with sides. A modder makes one from a MagicaVoxel file, from PNGs, or from a few numbers that describe a flame. One colour, defined once, can dress every model, light and particle in the mod.
 
 ## Decisions
 Placement: the grid, drawing, lighting, limiter and compiler are engine mechanism. Every shape, colour and clip is mod content. Work that can be done offline is.
@@ -19,7 +19,7 @@ Placement: the grid, drawing, lighting, limiter and compiler are engine mechanis
 - **The whole object still moves smoothly.** Only its voxels are held to the grid.
 
 **Colour and light**
-- **Three rules of the library widen for voxel models**, and change with this work. A flame is grown from noise and a `.vox` carries its own palette, where `resource_management.md` §9 wants authored PNGs: the noise runs in the compiler, never in a shader. Materials come from recipe rows, where its §7 allows sibling files alone: a `.vox` has no image to stand beside. Unlit voxels and the flame ramp join the closed inventory of `rendering_pipeline.md` §13, for voxel models only.
+- **Three rules of the library widen for voxel models**, and change with this work. A flame is grown from noise and a `.vox` carries its own palette, where `resource_management.md` §9 wants authored PNGs: the noise runs in the compiler, never in a shader. Materials come from the mod's script, where its §7 allows sibling files alone: a `.vox` has no image to stand beside, and a sibling file cannot be shared. Unlit voxels and the flame ramp join the closed inventory of `rendering_pipeline.md` §13, for voxel models only.
 - **Voxels are solid.** None blends, so none needs a sort.
 - **A voxel is lit or unlit.** A lit one takes the scene's light through the model material's closed vocabulary: colour, glow and an optional highlight. Highlights keep the model rule, so only promoted static lights draw them. An unlit one draws its own colour times its glow strength and skips lighting.
 - **Unlit voxels cast no shadow.** A torch's light sits inside its flame, which would otherwise shadow it.
@@ -27,15 +27,18 @@ Placement: the grid, drawing, lighting, limiter and compiler are engine mechanis
 - **Every glowing clip passes the flash limiter.** The compiler records how much each frame glows, and the model-glow limiter judges that times the instance's `glow`. This follows `E23--accessibility` I2, and is narrower than the sprite exemption in `ready/E16--particle-effects`. Accepted limit: it judges a frame's total, so glow that moves within the grid at one total is not seen. Nor are lit voxels that swap light and dark colours: `drafts/E23--photosensitivity-source-floor` takes them with sprite animation, and the compiler warns on a clip that would break the limit in white light.
 
 **Making one**
-- **A text recipe names the sources, and `postretro` compiles it to one binary file** beside it. `x.voxel.toml` makes `x.voxel`. The recipe holds what no source carries: clip names, frame rate, voxel size and materials. The compiled file is a build product, ignored by git, as a `.prl` is.
-- **The engine opens only the compiled file.** A missing one draws nothing and warns with the command that makes it.
-- **`postretro bake-voxels` compiles one recipe or the whole project; `run` and `dist` compile what is stale first.** So an edited recipe shows on the next launch. An unchanged source compiles to the same bytes on every OS.
-- **`dist` ships the compiled file and leaves out the recipe and every file only recipes use.**
+- **Voxel models are defined in script** (owner), so assets share colours and materials. They follow skies (`scripting.md` §2, Sky declarations): `voxels.ts` or `voxels.luau` at the mod root lists the mod's models, the build evaluates that module alone with the clock and random numbers pinned, and one validator checks the result.
+- **A material is a plain value, and a model maps painted colours to materials.** Art keeps its own colours as keys, so one map can dress every model, and changing one constant changes them all. A material that gives a `color` repaints; one that does not keeps the painted colour.
+- **A model is named by its `const`**, as a sky is, and compiles to `voxels/<name>.voxel` under the mod root. A script passes the model itself; a map prop, which has no script, writes that path. The compiled file is a build product, ignored by git, as a `.prl` is.
+- **The engine draws only the compiled file.** A missing one draws nothing and warns, naming the command that makes it and the module that must list it. A re-bake shows at the next level load.
+- **`postretro bake-voxels` compiles the mod's models; `run` and `dist` compile what is stale first.** Stale is judged by the checked values and the art's bytes, never by script text, so a comment rebuilds nothing. The same inputs give the same bytes on every OS.
+- **The bake reports what an author without eyes needs:** each model's size, clips, faces, and any painted colour its map does not name.
+- **Source art lives under `voxels/`**, and `dist` leaves the art there out. Luau modules still ship, since a payload reads them.
 - **A clip is built from parts laid in one grid**, later parts covering earlier ones: a still bracket and a moving flame are one model.
 - **Four kinds of part:** `vox`, `extrude`, `slices` and `flame`. MagicaVoxel is the format artists already have. PNGs are what an agent without an editor can write.
 - **A flame is grown from noise by the compiler**, never in the game, and its loop closes. It is always unlit. The owner's prototype supplies the defaults and the look.
 - **`extrude` gives a sprite the thickness its author states.** Depth is never guessed from colour.
-- **A bad recipe fails its compile** and leaves the last compiled file in place; the message names the file and key. Other recipes still compile.
+- **One bad model costs one model.** It keeps its last compiled file, the message names the model and the field, and the rest compile. A script error stops the whole bake and leaves every compiled file as it was.
 
 **Drawing**
 - **Packed faces.** Each frame stores only its exposed faces, a few bytes each, and the vertex shader builds the corners. It is the smallest in memory of the techniques that cost no per-pixel search (`research.md` §2).
@@ -48,94 +51,121 @@ Placement: the grid, drawing, lighting, limiter and compiler are engine mechanis
 - Voxel characters, collision from voxels, voxels broken or changed in play.
 - See-through voxels: they need a sort.
 - 3D chips (`roadmap.md` Epic 16): thrown pieces need their own motion and budget, and may draw through this path later.
+- Recolouring one model from play: each colour variant is its own model, made by an ordinary function. A mesh's `glow` already tints glow live.
+- Live preview on save, which skies have: a level reload shows a re-bake.
 - Coarser versions for distance: the stress run shows whether they earn it.
 
 ### Scripting surface
-No SDK function or field is added. The recipe is the new surface.
+New module `postretro/voxel`. Colours are linear RGB, as sky and particle colours are. A key in a materials map is the colour as an image editor shows it.
 
-```toml
-# content/<mod>/models/wall_torch/wall_torch.voxel.toml
-voxels_per_meter = 11    # omitted: the size of the mod's sprite pixels
-origin = "base"          # the default, bottom centre; or "center", or a cell [x, y, z]
-default_clip = "burn"    # needed only with more than one clip
+```ts
+// scripts/colors.ts: shared with lights, particles and skies
+export const colors = {
+  brass: [0.28, 0.20, 0.09],
+  healing: [0.04, 1, 0.25],
+  fire: { core: [1, 0.97, 0.85], body: [1, 0.82, 0.12], edge: [1, 0.45, 0.02], tip: [0.7, 0.08, 0] },
+} as const;
 
-[clips.burn]
-fps = 12                 # the default
-parts = [
-  { vox = "bracket.vox" },
-  { flame = "fire", at = [1, 6, 1] },    # cells: right, up, toward the front
-]
+// scripts/voxel-materials.ts: what each painted colour becomes, for the whole mod
+import type { VoxelMaterials } from "postretro/voxel";
+import { colors } from "./colors";
 
-[clips.out]
-parts = [{ vox = "bracket.vox" }]
-
-[flames.fire]            # every key is optional; these are the defaults
-size = [7, 14, 7]        # cells
-loop_seconds = 20
-seed = 1
-radius = 2.8             # cells, at the base
-taper = 1.6
-cutoff = 0.38            # higher is thinner
-noise = { frequency = 1.8, strength = 0.6, rise = 3.0, flicker = 4.0 }
-billow = { per_second = 0.7, depth = 0.18, sharpness = 1.5 }
-lean = { turns_per_second = 0.15, cells = 0.8 }
-colors = [[0.0, "#fff7d9"], [0.15, "#ffd11f"], [0.45, "#ff7305"], [0.75, "#b31400"], [1.0, "#360400"]]
-view_shift = 0.25        # 0 paints it one way from every side
-emissive = 2.0
-
-[[materials]]            # a colour in the art, and what it is made of
-color = "#8f97a3"
-specular = 0.4
-```
-```toml
-# models/pickups/medkit.voxel.toml
-[clips.idle]
-parts = [{ extrude = "medkit.png", depth = 5 }]
-
-[[materials]]
-color = "#38ff8a"
-emissive = 3.0
-unlit = true
-```
-```toml
-# models/pickups/orb.voxel.toml: other ways to name frames
-[clips.spin]
-fps = 8
-parts = [{ slices = "orb", depth = 9 }]          # a folder: orb_00.png, orb_01.png …
-[clips.pulse]
-parts = [{ vox = "orb.vox", frames = [12, 23] }] # the file's own frames, both ends included
+export const painted: VoxelMaterials = {
+  "#8f97a3": { color: colors.brass, specular: 0.4 },
+  "#38ff8a": { color: colors.healing, emissive: 3, unlit: true },
+};
 ```
 ```ts
-import { defineEntity } from "postretro";
+// voxels/torches.ts
+import { defineVoxelModel, flame, vox } from "postretro/voxel";
+import { colors } from "../scripts/colors";
+import { painted } from "../scripts/voxel-materials";
 
-export const wallTorch = defineEntity({
+const bracket = vox("bracket.vox");              // voxels/bracket.vox
+
+export const wallTorch = defineVoxelModel({
+  voxelsPerMeter: 11,                            // absent: the size of the mod's sprite pixels
+  materials: painted,
+  defaultClip: "burn",                           // needed only with more than one clip
+  clips: {
+    burn: { fps: 12, parts: [bracket, flame({ at: [1, 6, 1], colors: colors.fire })] },
+    out: { parts: [bracket] },
+  },
+});
+
+// voxels/pickups.ts
+import { defineVoxelModel, extrude, slices, vox } from "postretro/voxel";
+import { painted } from "../scripts/voxel-materials";
+
+export const medkit = defineVoxelModel({
+  materials: painted,
+  clips: { idle: { parts: [extrude("medkit.png", { depth: 5 })] } },
+});
+export const orb = defineVoxelModel({
+  materials: painted,
+  defaultClip: "spin",
+  clips: {
+    spin: { fps: 8, parts: [slices("orb", { depth: 9 })] },          // a folder: orb_00.png, orb_01.png …
+    pulse: { parts: [vox("orb.vox", { frames: [12, 23] })] },        // the file's own frames, both ends included
+  },
+});
+
+// voxels.ts, at the mod root
+import { medkit, orb } from "./voxels/pickups";
+import { wallTorch } from "./voxels/torches";
+export default [medkit, orb, wallTorch];
+```
+```ts
+// an ordinary entity script
+import { defineEntity } from "postretro";
+import { wallTorch } from "../voxels/torches";
+
+export const torchEntity = defineEntity({
   canonicalName: "wall_torch",
   components: {
     mesh: {
-      model: "models/wall_torch/wall_torch.voxel",
+      model: wallTorch,                          // in a map prop: voxels/wallTorch.voxel
       animations: { lit: { clip: "burn", loop: true }, out: { clip: "out" } },
       defaultState: "lit",
     },
   },
 });
 ```
-A part takes one of `vox`, `extrude`, `slices` or `flame`, and an optional `at`. `extrude` and `slices` need `depth`, in cells; a `slices` image lays that many layers side by side, front first. A pixel under half alpha is empty. Paths are relative to the recipe. A clip is as long as its longest part, and shorter parts repeat. A material may also set `smoothness`, and glow set in a `.vox` file is kept unless a material row names its colour.
+Luau passes the name first:
+```lua
+local Voxel = require("postretro/voxel")
+local medkit = Voxel.defineVoxelModel("medkit", {
+  materials = painted,
+  clips = { idle = { parts = { Voxel.extrude("medkit.png", { depth = 5 }) } } },
+})
+```
+- `flame` takes only options, all with defaults, the prototype's: `size: [7, 14, 7]` cells, `loopSeconds: 20`, `seed: 1`, `radius: 2.8` cells at the base, `taper: 1.6`, `cutoff: 0.38` (higher is thinner), `noise: { frequency: 1.8, strength: 0.6, rise: 3, flicker: 4 }`, `billow: { perSecond: 0.7, depth: 0.18, sharpness: 1.5 }`, `lean: { turnsPerSecond: 0.15, cells: 0.8 }`, `viewShift: 0.25` (0 paints it one way from every side), `emissive: 2`, and the four `colors` above.
+- Every part takes `at`, in cells: right, up, toward the front. `extrude` and `slices` need `depth`, in cells; a slices image lays that many layers side by side, front first. A pixel under half alpha is empty.
+- `origin` is `"base"` (bottom centre, the default), `"center"` or a cell. `fps` defaults to 12. A clip is as long as its longest part, and shorter parts repeat.
+- A material takes `color`, `emissive`, `specular`, `smoothness` and `unlit`. Glow set in a `.vox` file stays unless the map names its colour.
+- `defineVoxelModel` takes one argument in TypeScript, so a function can build it: `defineVoxelModel(keycard(colors.red))`.
+- A name is up to 64 characters of `[A-Za-z0-9_-]`, since it names a file.
 
 ## Acceptance
 
 ### Automated
-Recipes and compile
-- [ ] Every recipe in the surface example compiles, and the descriptor loads in TypeScript and in its Luau mirror and shows each named clip.
+Scripts and compile
+- [ ] The surface example compiles in TypeScript and in its Luau mirror to the same files, and its entity shows each named clip.
+- [ ] Changing one shared colour changes every model that uses it, and rebuilds no other. A model built by a function takes its `const`'s name.
+- [ ] A map prop that writes the compiled path draws the model a script gets by passing it.
+- [ ] A throw in the mod's start script leaves its voxel models compiling. A module that reads the clock or draws random numbers gives the same files on every run.
+- [ ] Two names that differ only in letter case, two models with one name, a name the rule refuses, and a mod with both `voxels.ts` and `voxels.luau` are each refused by name.
+- [ ] The bake's report lists each painted colour the map does not name, and stays quiet about map rows a model does not use.
 - [ ] A `.vox` with animated, moved, rotated and layered parts, and one with a single model, compile to the frames expected cell by cell, facing the engine's model front.
 - [ ] A PNG extruded, and a slices sheet, give the expected cells, front and up included. A sheet whose width does not divide by `depth` is refused.
 - [ ] Later parts cover earlier ones. A part placed at negative cells extends the grid instead of being cut. A shorter part repeats, and one that does not end with the clip warns.
-- [ ] `voxels_per_meter` sets the drawn size and bounds in metres, an omitted one takes the default size, and each form of `origin` puts that point on the entity.
-- [ ] A material row gives its colour the authored glow, highlight and unlit state wherever it appears in the art, over what a `.vox` file says; other colours keep the file's.
-- [ ] Each malformed recipe case names its file and key, leaves the previous compiled file unchanged and lets other recipes compile: an unknown key, a missing source, no clips, a clip with no voxels in any frame, a grid or file past its limit, a material colour the art lacks (a warning, not a failure).
-- [ ] One recipe compiles to identical bytes twice, on Windows, macOS and Linux.
+- [ ] `voxelsPerMeter` sets the drawn size and bounds in metres, an omitted one takes the default size, and each form of `origin` puts that point on the entity.
+- [ ] A material gives its painted colour the new colour, glow, highlight and unlit state wherever it appears, over what a `.vox` file says. Without a `color` the painted one stays; colours the map does not name keep the file's look.
+- [ ] Each malformed model names itself and its field, leaves its previous compiled file unchanged and lets the others compile: an unknown field, a missing source, no clips, a clip with no voxels in any frame, a grid or file past its limit. A module that throws changes no file.
+- [ ] One model compiles to identical bytes twice, on Windows, macOS and Linux.
 - [ ] An interrupted compile leaves the old file or the new one, never part of one.
-- [ ] `run` recompiles after an edit to the recipe or any source it names, and touches nothing when none changed.
-- [ ] A `dist` payload holds each compiled file, and no recipe or recipe-only source; a PNG a glTF also uses still ships. The payload draws its voxel models with the project folder gone.
+- [ ] `run` recompiles after an edit to a shared constant or to any art a model names, and rewrites no file after a comment-only edit.
+- [ ] A `dist` payload holds each compiled file and none of the art behind it. A Luau mod's payload still loads an entity whose script passes a voxel model. The payload draws its voxel models with the project folder gone.
 - [ ] A map with a voxel prop bakes with no warning about the model.
 
 Loading and clips
@@ -157,7 +187,7 @@ Drawing
 Flame
 - [ ] The default flame's frames match the prototype's filled cells and ramp positions for given times, apart from the change that closes the loop.
 - [ ] The step from the last frame to the first changes no more cells than the largest step inside the loop. A rate that does not fit the loop is moved to the nearest that does, and the compile says so.
-- [ ] A flame's colours change smoothly as the eye circles it and passes overhead, with no jump at the pole; `view_shift = 0` gives one colour from every side.
+- [ ] A flame's colours change smoothly as the eye circles it and passes overhead, with no jump at the pole; `viewShift: 0` gives one colour from every side.
 
 Flash limiter
 - [ ] A clip that strobes its glow faster than the limiter allows is held to the limit, with and without a declared `glow`, and a clip and `glow` that strobe only together are held too. With the limiter off it passes unchanged.
@@ -169,7 +199,7 @@ Flash limiter
 - [ ] Owner look: a distant torch does not sparkle or crawl enough to distract, at each render resolution.
 - [ ] A torch and a pickup exported from MagicaVoxel itself, animation and glow included, compile and look as they do in the editor.
 - [ ] Measure and report, on both owner machines: a stress level with hundreds of animated torches and lit pickups in one view. Report frame time with and without them, draw calls, GPU memory, and load and compile time. Name the fixture, build and settings.
-- [ ] A build agent with no editor authors a new animated pickup from PNGs and `docs/` alone.
+- [ ] A build agent with no editor authors a new animated pickup from PNGs and `docs/` alone, and puts it on the mod's shared colours.
 
 ## Path
 - **Seam.** `parse_sweep_model`, `ModelSources`, `model_content_key`, `prep_model` and `ModelMissFallback` assume glTF. Clip names and durations already pass through `ModelClipEntry`, so states and phases can follow unchanged. `resolve_sample` is where an entity with no animations rests.
@@ -181,22 +211,26 @@ Flash limiter
 - **First slice.** The default flame compiled, loaded and drawn in the main view beside the prototype: it tests vertex-built faces and the look together. Then shadows, then lit voxels.
 - `dot_vox` (MIT) reads `.vox` frames and materials; it does not flatten transforms.
 - `gltf_loader.rs` is long; voxel loading belongs in its own module or crate.
+- **Script side.** Skies are the template: `scripts-build --sky-document` (`script-compiler` `sky_document.rs`), `level-compiler` `mod_skies`, and `crates/sky`, which holds descriptors and validation and runs no script. A second document kind is the moment to share the evaluator. `binding_name_sugar.rs` must key `defineVoxelModel` on argument count, since its argument may be a call. `run` lists only the engine as a helper (`RUN_HELPERS`); it needs `scripts-build` when the mod has voxel models.
+- **Handles.** The engine needs only the name from a passed model; keep the model's data out of the mesh descriptor.
 
 ## Boundary inventory
 
 | Name | Rust | File | TS / Luau | FGD KVP |
 |---|---|---|---|---|
-| Voxel model path | model handle | `<name>.voxel` | any drawn-model field | `prop_mesh` `model` |
-| Recipe | recipe type | `<name>.voxel.toml`, `snake_case` keys, unknown keys refused | n/a | n/a |
-| Clip name | clip name | UTF-8, case-sensitive | `animations.<state>.clip` | n/a |
-| Command | subcommand | `bake-voxels [<recipe>]` | n/a | n/a |
+| Voxel module | module lookup, as `sky_module` | n/a | `voxels.ts` / `voxels.luau`, default export or return: a list of models | n/a |
+| Model | model handle | `voxels/<name>.voxel` | `defineVoxelModel` value, or that path, in any drawn-model field | `prop_mesh` `model`: that path |
+| Fields | `snake_case` | JSON document, `camelCase`, versioned | `camelCase` in both; unknown fields refused | n/a |
+| Painted colour | 8-bit RGB | `"#rrggbb"`, either case | key of a materials map | n/a |
+| Clip name | clip name | UTF-8, case-sensitive | key of `clips`; `animations.<state>.clip` | n/a |
+| Command | subcommand | `bake-voxels` | n/a | n/a |
 
 ## Wire format
 `.voxel` follows the `.prm` sidecar's conventions: 4-byte magic, little-endian, unsigned integers, exact version match, checked lengths, atomic replace.
 
 | Order | Block | Contents |
 |---|---|---|
-| 1 | Header | magic, `u32` version, digest of recipe and sources, `u32` grid size per axis, `f32` voxels per metre (0 means the mod's sprite pixel size), `f32` origin in cells, `u32` counts of materials, ramps, clips, frames and faces |
+| 1 | Header | magic, `u32` version, digest of checked values and source art, `u32` grid size per axis, `f32` voxels per metre (0 means the mod's sprite pixel size), `f32` origin in cells, `u32` counts of materials, ramps, clips, frames and faces |
 | 2 | Materials | colour, glow strength, specular, smoothness, flags (unlit, ramp) |
 | 3 | Ramps | colour stops and view shift |
 | 4 | Clips | `u16`-prefixed UTF-8 name, `f32` frames per second, first frame, frame count; the default clip is first |
@@ -206,12 +240,12 @@ Flash limiter
 No block is empty but ramps, which writes a zero count. A frame may hold no faces. Every index is checked against its block before use.
 
 ## Open questions
-- Named points on a voxel model, such as a `muzzle`, so a voxel gun can fire from its barrel or a prop can carry another? A rigid glTF has them. Recommended: yes, as `[points]` rows of a name and a cell, since a rigid model's points already bind without a skeleton (`build_rigid_sockets`) — owner — **blocks build**
+- Named points on a voxel model, such as a `muzzle`, so a voxel gun can fire from its barrel or a prop can carry another? A rigid glTF has them. Recommended: yes, as `points: { muzzle: [3, 2, 9] }`, a cell each, since a rigid model's points already bind without a skeleton (`build_rigid_sockets`) — owner — **blocks build**
 - Voxels and sprites sharing one mod-wide pixel size: `ready/E16--particle-effects` ships it as `render.particles.pixelsPerMeter`. Recommended: rename it `render.pixelsPerMeter` in that brief before either builds, since the name becomes a mod's art scale — owner — **blocks build**
-- Does the recipe above read right: one TOML per model, clips made of parts, materials matched by colour? Rivals in `research.md` §4 — owner — **blocks build**
+- Does the script above read right: `voxels.ts` listing models, a clip made of parts, and one map from painted colours to materials? Rivals in `research.md` §4 — owner — **blocks build**
 - The prototype draws its cubes at 0.92 size, so thin dark seams show between them. Recommended: ship solid cubes, since seams multiply the faces drawn about 3.5 times, and compare both in the first slice before adding a `gap` key — owner — **blocks build**
 - Grid, frame and file limits — **delegated**: high enough for deliberate excess, enforced before allocation.
 - How MagicaVoxel's glow settings map to `emissive` — **delegated**: matched by eye against the manual export row.
 - One light value per voxel face, or per pixel as models do — **delegated**: build per pixel, and try per face if the stress run is bound by lit pickups; a visible change goes to the owner.
-- The flame's shipped colours and glow — **delegated**: the prototype's digits are the start, tuned in the engine beside it, then shown in the owner's look read.
-- The fixed size an omitted `voxels_per_meter` takes until particle effects land — **delegated**: tuned beside the dev level's textures.
+- The flame's shipped colours and glow — **delegated**: the prototype's numbers are the start, tuned in the engine beside it, then shown in the owner's look read.
+- The fixed size an omitted `voxelsPerMeter` takes until particle effects land — **delegated**: tuned beside the dev level's textures.

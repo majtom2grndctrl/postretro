@@ -28,9 +28,9 @@ Surface Depth is a per-pixel march on flat triangles (`resource_management.md` �
 
 ## 2. Technique
 
-Default flame, 20 s at 12 frames a second, 240 frames. Per frame: 98 to 147 voxels, mean 126; 188 to 240 exposed faces, mean 219. About a tenth of the voxels appear or vanish each frame. Thirty flames are about 13,000 triangles; the dev `mutant` is 11,271.
+The prototype's flame, 20 s at 12 frames a second, 240 frames. Per frame: 98 to 147 voxels, mean 126; 188 to 240 exposed faces, mean 219. About a tenth of the voxels appear or vanish each frame. Thirty flames are about 13,000 triangles; the dev `mutant` is 11,271.
 
-| Technique | Cost for the default flame | Verdict |
+| Technique | Cost for the prototype's flame | Verdict |
 |---|---|---|
 | **Packed faces, corners built in the vertex shader** | 0.42 MB at 8 bytes a face; about 440 triangles | Chosen |
 | An ordinary mesh per frame | 7.99 MB at 32 bytes a vertex; same triangles | Strongest rival: no new shader. Loses on memory, and stores vertex positions |
@@ -61,7 +61,28 @@ The owner's prototype (`voxel-fire-v2.jsx`, 2026) evaluates this per cell per re
 - **Ramp.** `h + (1 − view) × viewShift`, clamped to 0..1, read linearly through `colors`.
 - **View.** `0.75 × |r · v| + 0.25 × (1 − q)`, with `r` the cell's horizontal direction from the axis (view term 1 on the axis) and `v` the horizontal eye direction.
 - **Brightness.** Colour × `0.7 + 1.5 × (density − cutoff)`.
-- **Colour space.** The prototype hands its ramp to the renderer as linear values and tone-maps with ACES. Script colours are linear too, so its numbers carry over; the engine's tone map differs, so the look is still tuned by eye. Past its fourth colour the prototype darkens toward `tip × (0.3, 0.2, 0)`; that tail stays fixed.
+- **Colour space.** The prototype hands its ramp to the renderer as linear values and tone-maps with ACES. Script colours are linear too, so its numbers carry over; the engine's tone map differs, so the look is still tuned by eye. Past its fourth colour the prototype darkens toward `tip × (0.3, 0.2, 0)`.
+
+The prototype's values:
+
+| Value | Prototype |
+|---|---|
+| Grid | 7 × 14 × 7 cells |
+| `radius`, `taper`, `cutoff` | 2.8 cells, 1.6, 0.38 |
+| Noise `frequency`, `strength`, `rise`, `flicker` | 1.8, 0.6, 3, 4 |
+| Billow `perSecond`, `depth`, `sharpness` | 0.7, 0.18, 1.5 |
+| Lean `turnsPerSecond`, `cells` | 0.15, 0.8 |
+| `viewShift` | 0.25 |
+| `colors` | `colors.fire` in the surface example, core to tip, at ramp 0, 0.15, 0.45 and 0.75 |
+
+The 20 s loop at 12 frames a second is this brief's choice, and so is a glow of 2 before *Brightness*.
+
+Its lattice hash, smoothed with `t² (3 − 2t)` on each axis:
+```js
+let h = (x * 374761393 + y * 668265263 + z * 1274126177) | 0;
+h = ((h ^ (h >> 13)) * 1103515245) | 0;
+return (h & 0x7fffffff) / 0x7fffffff;
+```
 
 In TypeScript the prototype's own hash runs unchanged, so a port matches it cell for cell once both use the repeating noise below. A Luau port needs its own hash.
 
@@ -73,7 +94,7 @@ In TypeScript the prototype's own hash runs unchanged, so a port matches it cell
 
 **Closing the loop.** 20 s holds 14 billows and 3 lean turns, so both close. The noise does not: `rise` and `flicker` move through an endless field. Making the lattice repeat along the direction of travel, with the distance covered in one loop a whole number of repeats at every octave, closes it without changing its character. The function's author does this, and the bake's report shows whether it worked.
 
-**Flashing.** Seen from the front, the flame's brightness swings by more than 10% about 1.35 times a second, some 0.7 flashes a second against a limit of three. A rough measure; the acceptance row runs the real limiter. A second one, of each frame's total, finds at most two transitions in any second against the six allowed. The limiter's rate cap still eases some steps: none at 30 Hz, 0.5% of display frames at 60 and 4.5% at 240, each caught up within about 25 ms.
+**Flashing.** Seen from the front, the flame's brightness swings by more than 10% about 1.35 times a second, some 0.7 flashes a second against a limit of three. Each frame's total, measured roughly, makes at most two transitions in any one second against the six allowed. The acceptance row runs the real limiter. The limiter's rate cap still eases some steps: none at 30 Hz, 0.5% of display frames at 60 and 4.5% at 240, each caught up within about 25 ms.
 
 ## 4. Surface rivals
 
@@ -124,7 +145,7 @@ From the published format text and `ogt_vox.h`. No real animated export has been
 | Resident | Packed faces and small tables, one copy per distinct model | Shared model cache, priced in the memory ledger |
 | Frame | Instances and groups | Existing instance budget; no steady-state allocation |
 
-A dense 256-cell cube shows 393,216 faces, 3 MB at 8 bytes. The default flame is 0.42 MB.
+A dense 256-cell cube shows 393,216 faces, 3 MB at 8 bytes.
 
 ## 7. Orderings
 
@@ -134,3 +155,5 @@ A dense 256-cell cube shows 393,216 faces, 3 MB at 8 bytes. The default flame is
 | V2 | A hot reload commits a new `render.pixelsPerMeter` | During a level, or between a load's start and its commit | The running level keeps its size. A load uses one value for drawing, bounds and points |
 | V3 | The next level keeps a model at the new size | The model is found in the shared cache, with the bounds of its first load | Drawing, bounds and points take the new size |
 | V4 | The SDK's compiler changes; the mod's script and art do not | Stale check, then load | The file is rebuilt before the engine or a payload reads it |
+| V5 | A model or the module fails, then `bake-voxels`, `run` or `dist` runs again with nothing edited | The failed bake, then the stale check | The failure is reported again. `bake-voxels` exits with an error, `run` launches and `dist` stops, as the first time |
+| V6 | A rename that changes only letter case, on a disk that ignores case | One bake writes the new file and deletes the old name | The new file stays |

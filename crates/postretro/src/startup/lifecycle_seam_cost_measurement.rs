@@ -2,7 +2,7 @@
 //! long each pool resize takes and holds the lightmap, what the seam policy and
 //! the fit guard's weighing take each frame, what a held level at window size
 //! adds to a frame, and how much later the running level's data lands when it
-//! waits on a resize of the other's (`lifecycle_seam_waited_on_measurement.rs`).
+//! waits on a resize of the other's (`lifecycle_seam_waited_on_measurement_tests.rs`).
 //!
 //! The stress pair and a dense dev map, freshly baked, on the frames
 //! `lifecycle_beside_frame_cost_measurement.rs` describes. Run one at a time,
@@ -504,5 +504,5 @@ fn how_long_a_resize_holds_a_dense_lightmap() {
 }
 
 #[cfg(feature = "dev-tools")]
-#[path = "lifecycle_seam_waited_on_measurement.rs"]
+#[path = "lifecycle_seam_waited_on_measurement_tests.rs"]
 mod waited_on;

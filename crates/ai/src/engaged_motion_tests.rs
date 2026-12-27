@@ -61,25 +61,12 @@ fn min_travel(metres: f32) -> Option<RepositionParams> {
     })
 }
 
-/// A contact attack in reach of the standoff, slow to cool down so the fire
+/// A strike in reach of the standoff, slow to cool down so the fire
 /// latch shows the one shot an activity entry allows.
 fn shoot_attack() -> BTreeMap<String, AttackParams> {
     BTreeMap::from([(
         "shoot".to_string(),
-        AttackParams {
-            strike: None,
-            sound: None,
-            weapon: None,
-            damage: Some(5.0),
-            max_range: Some(R + 1.0),
-            cooldown_ms: Some(100_000.0),
-            engagement_radius: None,
-            standoff_distance: None,
-            queue_range: None,
-            damage_type: None,
-            draws: None,
-            mode: None,
-        },
+        crate::body_strike_attack(5.0, R + 1.0, 60_000.0),
     )])
 }
 

@@ -1,0 +1,102 @@
+// Game: Postretro
+// Format: Standard
+// The room of the first-person melee takes: two dummies in reach of the player.
+// The level compiler finds textures and models by the map's folder, so copy this
+// file into content/dev/maps/ and bake it there. Nothing but these takes uses it.
+{
+"classname" "worldspawn"
+"_tb_mod" "dev"
+"_tb_def" "external:../../../sdk/TrenchBroom/postretro.fgd"
+"ambient_color" "46 46 54"
+{
+( 400 -16 -16 ) ( 400 336 0 ) ( 400 336 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 336 -16 ) ( -16 -16 0 ) ( -16 -16 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 400 336 -16 ) ( -16 336 0 ) ( -16 336 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 -16 -16 ) ( 400 -16 0 ) ( 400 -16 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 336 0 ) ( 400 -16 0 ) ( -16 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 -16 -16 ) ( 400 336 -16 ) ( -16 336 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 400 -16 144 ) ( 400 336 160 ) ( 400 336 144 ) metal/metal_brushed_012 0 0 0 1 1
+( -16 336 144 ) ( -16 -16 160 ) ( -16 -16 144 ) metal/metal_brushed_012 0 0 0 1 1
+( 400 336 144 ) ( -16 336 160 ) ( -16 336 144 ) metal/metal_brushed_012 0 0 0 1 1
+( -16 -16 144 ) ( 400 -16 160 ) ( 400 -16 144 ) metal/metal_brushed_012 0 0 0 1 1
+( -16 336 160 ) ( 400 -16 160 ) ( -16 -16 160 ) metal/metal_brushed_012 0 0 0 1 1
+( -16 -16 144 ) ( 400 336 144 ) ( -16 336 144 ) metal/metal_brushed_012 0 0 0 1 1
+}
+{
+( 0 -16 0 ) ( 0 336 144 ) ( 0 336 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( -16 336 0 ) ( -16 -16 144 ) ( -16 -16 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( 0 336 0 ) ( -16 336 144 ) ( -16 336 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( -16 -16 0 ) ( 0 -16 144 ) ( 0 -16 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( -16 336 144 ) ( 0 -16 144 ) ( -16 -16 144 ) test/concrete_dark_speckled 0 0 0 1 1
+( -16 -16 0 ) ( 0 336 0 ) ( -16 336 0 ) test/concrete_dark_speckled 0 0 0 1 1
+}
+{
+( 400 -16 0 ) ( 400 336 144 ) ( 400 336 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( 384 336 0 ) ( 384 -16 144 ) ( 384 -16 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( 400 336 0 ) ( 384 336 144 ) ( 384 336 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( 384 -16 0 ) ( 400 -16 144 ) ( 400 -16 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( 384 336 144 ) ( 400 -16 144 ) ( 384 -16 144 ) test/concrete_dark_speckled 0 0 0 1 1
+( 384 -16 0 ) ( 400 336 0 ) ( 384 336 0 ) test/concrete_dark_speckled 0 0 0 1 1
+}
+{
+( 384 -16 0 ) ( 384 0 144 ) ( 384 0 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( 0 0 0 ) ( 0 -16 144 ) ( 0 -16 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( 384 0 0 ) ( 0 0 144 ) ( 0 0 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( 0 -16 0 ) ( 384 -16 144 ) ( 384 -16 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( 0 0 144 ) ( 384 -16 144 ) ( 0 -16 144 ) test/concrete_dark_speckled 0 0 0 1 1
+( 0 -16 0 ) ( 384 0 0 ) ( 0 0 0 ) test/concrete_dark_speckled 0 0 0 1 1
+}
+{
+( 384 320 0 ) ( 384 336 144 ) ( 384 336 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( 0 336 0 ) ( 0 320 144 ) ( 0 320 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( 384 336 0 ) ( 0 336 144 ) ( 0 336 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( 0 320 0 ) ( 384 320 144 ) ( 384 320 0 ) test/concrete_dark_speckled 0 0 0 1 1
+( 0 336 144 ) ( 384 320 144 ) ( 0 320 144 ) test/concrete_dark_speckled 0 0 0 1 1
+( 0 320 0 ) ( 384 336 0 ) ( 0 336 0 ) test/concrete_dark_speckled 0 0 0 1 1
+}
+}
+{
+"classname" "player_spawn"
+"origin" "96 160 24"
+"angles" "0 0 0"
+}
+{
+"classname" "target_dummy"
+"origin" "162 160 0"
+"angles" "0 180 0"
+}
+{
+"classname" "target_dummy"
+"origin" "150 116 0"
+"angles" "0 160 0"
+}
+{
+"classname" "light"
+"origin" "115 80 112"
+"light" "190"
+"_color" "255 236 210"
+"_falloff_range" "420"
+}
+{
+"classname" "light"
+"origin" "115 240 112"
+"light" "190"
+"_color" "190 220 255"
+"_falloff_range" "420"
+}
+{
+"classname" "light"
+"origin" "276 96 112"
+"light" "190"
+"_color" "190 220 255"
+"_falloff_range" "420"
+}
+{
+"classname" "light"
+"origin" "276 224 112"
+"light" "190"
+"_color" "255 214 190"
+"_falloff_range" "420"
+}

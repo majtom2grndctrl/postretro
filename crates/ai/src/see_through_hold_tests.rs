@@ -152,7 +152,7 @@ fn swapping_graph(
         "engage",
         vec![("engage", engage)],
         vec![],
-        vec![(VOLLEY, rifle_attack()), (JAB, contact_attack(0.0))],
+        vec![(VOLLEY, rifle_attack()), (JAB, jab_attack(0.0))],
     )
 }
 
@@ -664,6 +664,9 @@ fn a_held_attack_that_draws_nothing_earns_no_place_in_line() {
         assert_eq!(scene.brain(enemy).attack_turns.wait.is_some(), waits);
     }
 }
+
+// A granted attack that cannot start gives its turn back that tick and commits
+// nothing.
 #[test]
 fn a_near_path_hold_still_starts_its_tokens_refresh_and_a_hold_at_glass_does_not() {
     use postretro_entities::components::brain::{AttackPoolId, AttackTokenId};
@@ -685,6 +688,10 @@ fn a_near_path_hold_still_starts_its_tokens_refresh_and_a_hold_at_glass_does_not
                 refreshing,
                 "{label}, tick {tick}"
             );
+            let brain = scene.brain(enemy);
+            assert!(!brain.attack_turns.holds_any(), "{label}, tick {tick}");
+            assert!(brain.attack_cooldown_remaining_ms.is_empty(), "{label}");
+            assert_eq!(fired(&scene, enemy, 0), 0, "{label}, tick {tick}");
         }
     }
 }
@@ -716,10 +723,7 @@ fn deciding_a_held_start_allocates_nothing_and_asks_at_the_shots_radius() {
         ShotLaunch::Launch(aim)
     };
     let mut on_impact = |_: &mut EntityRegistry| {};
-    let mut host = crate::ai_host::SimAiHost::new(
-        postretro_entities::LiveFriendlyFire::engine_defaults(),
-        &mut on_impact,
-    );
+    let mut host = crate::ai_host::SimAiHost::new(&mut on_impact);
     let snapshot = AllocSnapshot::arm();
     let advance = weapons.advance_actor(
         &mut scene.reg,
@@ -740,14 +744,14 @@ fn deciding_a_held_start_allocates_nothing_and_asks_at_the_shots_radius() {
 }
 
 // ---------------------------------------------------------------------------
-// Contact strikes
+// Strikes
 // ---------------------------------------------------------------------------
 
 /// Within the jab's 2 m reach, beyond a pane at [`NEAR`].
 const IN_REACH: Vec3 = Vec3::new(1.5, 1.0, -0.3);
 
 #[test]
-fn a_contact_strike_is_held_at_glass_and_lands_past_a_fence() {
+fn a_strike_is_held_at_glass_and_lands_past_a_fence() {
     for (label, action) in [
         ("no clip moment", act("aim", Some(untimed(JAB)))),
         ("clip-timed", act("strike", Some(timed(JAB, "kick")))),
@@ -756,7 +760,7 @@ fn a_contact_strike_is_held_at_glass_and_lands_past_a_fence() {
             "jab",
             vec![("jab", action)],
             vec![],
-            vec![(JAB, contact_attack(0.0))],
+            vec![(JAB, jab_attack(0.0))],
         );
         for (surface, lands, holds) in [
             (Some(glass()), false, 1),
@@ -793,7 +797,7 @@ fn a_contact_strike_is_held_at_glass_and_lands_past_a_fence() {
 }
 
 #[test]
-fn a_landed_contact_strike_ends_its_hold_so_the_next_hold_counts() {
+fn a_landed_strike_ends_its_hold_so_the_next_hold_counts() {
     let graph = swapping_graph(
         act("aim", Some(untimed(JAB))),
         act("aim", Some(untimed(JAB))),

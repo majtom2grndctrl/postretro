@@ -2211,7 +2211,7 @@ mod tests {
                 "moveSpeed": 1,
                 "activities": {"idle": {"motion": "hold"}},
                 "transitions": {},
-                "attacks": {"shot": {"weapon": "rifle", "maxRange": 50, "cooldownMs": 100}}
+                "attacks": {"shot": {"weapon": "rifle"}}
             }))
             .unwrap(),
         );

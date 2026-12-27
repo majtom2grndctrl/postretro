@@ -11,7 +11,7 @@ use super::*;
 struct Recorded {
     attack: &'static str,
     tell: &'static str,
-    /// Metres on the ground plane, centre to centre: the contact `maxRange`.
+    /// Metres on the ground plane, centre to centre: the attack's reach.
     reach: f32,
     /// Ticks from the tell's entry to the release's, then to each start.
     release: usize,

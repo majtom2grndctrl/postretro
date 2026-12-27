@@ -1,12 +1,12 @@
-"""Bake a one-joint first-person weapon view into a static third-person mount.
+"""Bake a rigid first-person weapon view into a static third-person mount.
 
 Usage:
     python tools/view_to_mount.py <view.gltf> --out <rig>.gltf \
         [--barrel X Y Z --up X Y Z] [--rotate-euler X Y Z]
 
-The dev melee views (tools/build_dev_melee.py) are skinned to one grip joint, which
-prop_to_gltf.py cannot take. This writes their rest pose about that joint, over the
-view's own textures. With no axes given it prints the ones it measures: the longest
+The dev melee views (tools/build_dev_melee.py) are skinned to a grip joint, a moving
+part or two on joints below it, which prop_to_gltf.py cannot take. This writes their
+rest pose about the grip joint, over the view's own textures. With no axes given it prints the ones it measures: the longest
 axis away from the grip, and the widest across it. Solve the rotation with
 `postretro solve-weapon-mount` (docs/weapon-mounts.md) and pass it back here.
 """
@@ -60,6 +60,17 @@ def measured_axes(points):
     return barrel, up
 
 
+def below(gltf, skin, joint):
+    """The skin's joints at or under `joint`, as indices into its joint list."""
+    nodes, found = [skin["joints"][joint]], set()
+    while nodes:
+        node = nodes.pop()
+        nodes += gltf["nodes"][node].get("children", [])
+        if node in skin["joints"]:
+            found.add(skin["joints"].index(node))
+    return found
+
+
 def bake(source, out, barrel, up, euler):
     gltf = json.loads(source.read_text())
     read = reader(gltf, source.parent)
@@ -68,9 +79,10 @@ def bake(source, out, barrel, up, euler):
     skin = gltf["skins"][0]
     joints, weights = read(attributes["JOINTS_0"]), read(attributes["WEIGHTS_0"])
     bound = set(joints[weights > 0].tolist())
-    if len(bound) != 1:
-        raise SystemExit(f"{source}: expected one bound joint, found {sorted(bound)}")
-    inverse_bind = read(skin["inverseBindMatrices"])[bound.pop()].reshape(4, 4).T
+    grips = [joint for joint in bound if bound <= below(gltf, skin, joint)]
+    if len(grips) != 1:
+        raise SystemExit(f"{source}: no one joint holds every bound joint {sorted(bound)}")
+    inverse_bind = read(skin["inverseBindMatrices"])[grips[0]].reshape(4, 4).T
     grip = np.linalg.inv(inverse_bind.astype(np.float64))[:3, 3]
 
     points = read(attributes["POSITION"]) - grip

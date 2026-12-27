@@ -142,8 +142,7 @@ fn every_route_into_a_staggered_activity_behaves_the_same() {
             ),
         );
         let engage = act("aim", Some(untimed(BLAST)));
-        let mut blast = contact_attack(BLAST_COOLDOWN_MS);
-        blast.max_range = Some(50.0);
+        let blast = crate::body_strike_attack(JAB_DAMAGE, 50.0, BLAST_COOLDOWN_MS);
         let mut out = vec![edge(IDLE, not(brain_input(BRAIN_HAS_TARGET_INPUT)))];
         let mut wildcard = vec![];
         match route {

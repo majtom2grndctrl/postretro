@@ -44,8 +44,8 @@ use postretro_entities::components::mesh::{
 };
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::data_descriptors::{
-    ActionVerb, AttackParams, BehaviorActivityDescriptor, BehaviorGraphDescriptor,
-    BehaviorGraphEnvelope, MotionVerb,
+    ActionVerb, BehaviorActivityDescriptor, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
+    MotionVerb,
 };
 use postretro_entities::provenance::{
     DescriptorComponentKind, DescriptorProvenance, DescriptorSpawnPath,
@@ -1987,20 +1987,9 @@ fn enemy_graph(move_speed: f32, locomotion_animation: &str) -> BehaviorGraphDesc
         patrol: None,
         attacks: BTreeMap::from([(
             "attack".to_string(),
-            AttackParams {
-                strike: None,
-                sound: None,
-                weapon: None,
-                damage: Some(7.0),
-                max_range: Some(2.0),
-                cooldown_ms: Some(1000.0),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            crate::scripting::builtins::data_archetype_test_fixtures::body_strike_attack(
+                7.0, 2.0, 1000.0,
+            ),
         )]),
         engagement_radius: None,
         move_speed,

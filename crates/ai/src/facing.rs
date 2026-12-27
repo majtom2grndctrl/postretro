@@ -139,8 +139,8 @@ pub(super) fn slewed_yaw_toward(rotation: Quat, direction: Vec3, max_delta: f32)
 
 /// Whether `yaw` aims within the attack tolerance of `direction`. A non-finite
 /// heading fails closed so a malformed transform cannot land damage. A finite
-/// vertical eye-to-target segment has no yaw to test, so it preserves melee
-/// contact's established LOS-only behavior.
+/// vertical eye-to-target segment has no yaw to test, so line of sight alone
+/// decides it.
 pub(super) fn yaw_within_attack_tolerance(yaw: f32, direction: Vec3) -> bool {
     if !yaw.is_finite() || !direction.is_finite() {
         return false;

@@ -96,10 +96,18 @@ const cut = defineAttack({ weapon: blade, mode: lowStance, queueRange: 4 });
 const namedStrike = defineAttack({ strike: "claw", cooldownMs: 800 });
 // @ts-expect-error a strike attack keeps its own cooldown
 const noCooldown = defineAttack({ strike: claw });
+// @ts-expect-error damage belongs on the strike
+const attackDamage = defineAttack({ strike: claw, cooldownMs: 800, damage: 4 });
+// @ts-expect-error so does how far it reaches
+const attackRange = defineAttack({ strike: claw, cooldownMs: 800, maxRange: 4 });
+// @ts-expect-error and its damage type
+const attackType = defineAttack({ strike: claw, cooldownMs: 800, damageType: steel });
+// @ts-expect-error an attack names a strike or a weapon
+const neither = defineAttack({ cooldownMs: 800 });
 // @ts-expect-error a strike or a weapon, not both
 const strikeAndWeapon = defineAttack({ strike: claw, cooldownMs: 800, weapon: blade });
 
-void [jab, leap, cut, namedStrike, noCooldown, strikeAndWeapon];
+void [jab, leap, cut, namedStrike, noCooldown, attackDamage, attackRange, attackType, neither, strikeAndWeapon];
 
 // Quick melee swings a weapon handle, the SDK's `fists` among them, or nothing.
 const punches: InventoryDescriptor = { loadout: [blade], quickMelee: fists };

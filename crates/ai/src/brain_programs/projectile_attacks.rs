@@ -87,7 +87,7 @@ pub(super) fn resolve_projectile_attacks(
         .attacks
         .iter()
         .filter_map(|(attack_name, attack)| {
-            // Contact/weapon kind belongs to the retained graph structure.
+            // Which form an attack takes belongs to the retained graph.
             attack.weapon.as_ref()?;
             let attack = effective_attack(graph, live, attack_name).unwrap_or(attack);
             let weapon_name = attack.weapon.as_deref()?;

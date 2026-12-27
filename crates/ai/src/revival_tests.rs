@@ -151,7 +151,7 @@ fn release_graph(passes: Option<u32>, strike: ActionVerb) -> BehaviorGraphDescri
                 )
             }],
         )],
-        vec![(JAB, contact_attack(COOLDOWN_MS))],
+        vec![(JAB, jab_attack(COOLDOWN_MS))],
     )
 }
 
@@ -360,10 +360,10 @@ fn a_heal_applied_ahead_of_a_queued_despawn_leaves_the_death_clip() {
     }
 }
 
-// Regression: an enemy killed and healed by an earlier strike in the pass that
-// entered its activity never announced the entry, and nothing raised it again.
+// Regression: an enemy killed and healed by a strike on the tick it entered its
+// activity never announced the entry, and nothing raised it again.
 #[test]
-fn an_entry_is_announced_once_through_a_kill_and_heal_in_its_own_pass() {
+fn an_entry_is_announced_once_when_a_strike_kills_it_that_tick() {
     /// The first tick past the wait: 95 ms is under six.
     const ENTERS: usize = 6;
     for (killed, revived) in [(false, true), (true, true), (true, false)] {
@@ -377,7 +377,7 @@ fn an_entry_is_announced_once_through_a_kill_and_heal_in_its_own_pass() {
                     ("strike", act("idle", Some(untimed("slam")))),
                 ],
                 vec![("wait", vec![edge("strike", after_ms(95.0))])],
-                vec![("slam", contact_attack(10_000.0))],
+                vec![("slam", jab_attack(10_000.0))],
             );
             scene.spawn(0, &strike, "wait");
             let mut next = act("guard", None);
@@ -417,8 +417,7 @@ fn an_entry_is_announced_once_through_a_kill_and_heal_in_its_own_pass() {
             }
             assert_eq!(struck, [ENTERS], "{label}: fixture");
             assert_eq!(scene.state(enemy), "next", "{label}: the path stands");
-            let expected: &[usize] = if revived { &[ENTERS] } else { &[] };
-            assert_eq!(announced, expected, "{label}");
+            assert_eq!(announced, [ENTERS], "{label}");
         }
     }
 }

@@ -31,13 +31,15 @@ export const heavy  = defineAttackToken({ limit: 1, refreshMs: 4000 });
 "#;
 
 const START_SCRIPT_TS: &str = r#"
-import { attackTurnFree, brain, defineAttack, defineEntity, defineMod } from "postretro";
+import { attackTurnFree, brain, defineAttack, defineEntity, defineMod, defineStrike } from "postretro";
 import { heavy, melee, ranged } from "./budget";
 
 const rifle = defineEntity({ canonicalName: "squad_rifle", components: { weapon: {} } });
 
-const jab = defineAttack({ draws: [melee], damage: 8, maxRange: 2, cooldownMs: 1200 });
-const slam = defineAttack({ draws: [melee.with({ cost: 2 }), heavy], damage: 14, maxRange: 3.5, cooldownMs: 1800 });
+const jabStrike = defineStrike({ arc: 90, reach: 2, damage: 8 });
+const slamStrike = defineStrike({ arc: 140, reach: 3.5, damage: 14 });
+const jab = defineAttack({ draws: [melee], strike: jabStrike, cooldownMs: 1200 });
+const slam = defineAttack({ draws: [melee.with({ cost: 2 }), heavy], strike: slamStrike, cooldownMs: 1800 });
 const shoot = defineAttack({ draws: [ranged], weapon: rifle, standoffDistance: 6 });
 
 export default defineMod({
@@ -99,8 +101,10 @@ local melee, ranged, heavy = Budget.melee, Budget.ranged, Budget.heavy
 
 local rifle = defineEntity({ canonicalName = "squad_rifle", components = { weapon = {} } })
 
-local jab = defineAttack("jab", { draws = { melee }, damage = 8, maxRange = 2, cooldownMs = 1200 })
-local slam = defineAttack("slam", { draws = { melee:with({ cost = 2 }), heavy }, damage = 14, maxRange = 3.5, cooldownMs = 1800 })
+local jabStrike = defineStrike("jabStrike", { arc = 90, reach = 2, damage = 8 })
+local slamStrike = defineStrike("slamStrike", { arc = 140, reach = 3.5, damage = 14 })
+local jab = defineAttack("jab", { draws = { melee }, strike = jabStrike, cooldownMs = 1200 })
+local slam = defineAttack("slam", { draws = { melee:with({ cost = 2 }), heavy }, strike = slamStrike, cooldownMs = 1800 })
 local shoot = defineAttack("shoot", { draws = { ranged }, weapon = rifle, standoffDistance = 6 })
 
 return defineMod({
@@ -376,9 +380,10 @@ fn scripting_surface_example_parses_identically_in_both_runtimes() {
 }
 
 const CLIP_TIMED_TS: &str = r#"
-import { attackTurnFree, brain, defineAttack, defineMod } from "postretro";
+import { attackTurnFree, brain, defineAttack, defineMod, defineStrike } from "postretro";
 
-const jab = defineAttack({ damage: 8, maxRange: 2, cooldownMs: 1200 });
+const jabStrike = defineStrike({ arc: 90, reach: 2, damage: 8 });
+const jab = defineAttack({ strike: jabStrike, cooldownMs: 1200 });
 
 const jabs = {
   initial: "stalk",
@@ -404,7 +409,8 @@ export default defineMod({
 
 const CLIP_TIMED_LUAU: &str = r#"
 local inReach = brain.targetDistance:le(2)
-local jab = defineAttack("jab", { damage = 8, maxRange = 2, cooldownMs = 1200 })
+local jabStrike = defineStrike("jabStrike", { arc = 90, reach = 2, damage = 8 })
+local jab = defineAttack("jab", { strike = jabStrike, cooldownMs = 1200 })
 
 local jabs = {
   initial = "stalk",

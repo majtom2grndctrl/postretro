@@ -7,6 +7,8 @@ import { referenceShotgunEntity } from "./reference-shotgun";
 import { positionalSoundMovementSounds } from "./positional-sound";
 import { incendiaryRifleEntity } from "./status-hazards";
 import { devBladeEntity } from "./dev-blade";
+import { devFistsEntity } from "./dev-fists";
+import { devHammerEntity } from "./dev-hammer";
 import { selectorRifleEntity } from "./selector-rifle";
 import {
   referencePlasmaBoltEntity,
@@ -90,7 +92,11 @@ export const playerEntity = defineEntity({
         selectorRifleEntity,
         // Swings a three-strike combo, two stances on alt-fire (scripts/dev-blade.ts).
         devBladeEntity,
+        // Slams, and sweeps on alt-fire (scripts/dev-hammer.ts).
+        devHammerEntity,
       ],
+      // V punches with these, whatever is in hand (scripts/dev-fists.ts).
+      quickMelee: devFistsEntity,
     },
     // First-person arms, for every weapon with a grip to hold. Lowered so the
     // left arm always reaches the rifle's: at the eye it falls short of the draw.
@@ -113,6 +119,7 @@ export const playerEntity = defineEntity({
         { item: incendiaryRifleEntity, attachments: exoRedMount("rifle") },
         { item: selectorRifleEntity, attachments: exoRedMount("rifle") },
         { item: devBladeEntity, attachments: { hand_r: "models/blade/exo_red.gltf" } },
+        { item: devHammerEntity, attachments: { hand_r: "models/hammer/exo_red.gltf" } },
         { item: wieldableFixtureAutoEntity, attachments: exoRedMount("smg") },
         { item: wieldableFixturePressEntity, attachments: exoRedMount("shotgun") },
         { item: coopHealthWeaponEntity, attachments: exoRedMount("smg") },

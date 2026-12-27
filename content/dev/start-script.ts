@@ -36,6 +36,8 @@ import {
 } from "./scripts/status-hazards";
 import { elementalRifleEntity, overload, shieldedEnemyEntity } from "./scripts/damage-triangle";
 import { devBladeEntity } from "./scripts/dev-blade";
+import { devFistsEntity } from "./scripts/dev-fists";
+import { devHammerEntity } from "./scripts/dev-hammer";
 import { selectorRifleEntity } from "./scripts/selector-rifle";
 import { playerEntity } from "./scripts/player";
 import { setupPlayerDeath } from "./scripts/player-death";
@@ -472,6 +474,8 @@ export default defineMod({
     selectorRifleEntity,
     // DEV FIXTURE: a melee combo and two stances (scripts/dev-blade.ts).
     devBladeEntity,
+    devFistsEntity,
+    devHammerEntity,
     // The traps' single shot, and the limitator's and rifle squads' modal rifle.
     enemyRifleEntity,
     squadRifleEntity,

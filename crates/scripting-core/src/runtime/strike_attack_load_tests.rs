@@ -152,17 +152,6 @@ fn a_strike_attack_refuses_what_its_form_does_not_take() {
             at("weapon"),
             "`slam`",
         ),
-        (striking(json!({ "damage": 4 })), at("damage"), "`slam`"),
-        (
-            striking(json!({ "maxRange": 4 })),
-            at("maxRange"),
-            "`reach`",
-        ),
-        (
-            striking(json!({ "damageType": { "kind": "damageType", "name": "steel" } })),
-            at("damageType"),
-            "`slam`",
-        ),
         (without("cooldownMs"), at("cooldownMs"), "is required"),
         (
             striking(json!({ "cooldownMs": 1.5 })),
@@ -188,15 +177,6 @@ fn a_strike_attack_refuses_what_its_form_does_not_take() {
             at("strike.damageType"),
             "plasma",
         ),
-        // A contact attack still needs a cooldown above 0.
-        (
-            attack(
-                "smash",
-                json!({ "damage": 1, "maxRange": 1, "cooldownMs": 0 }),
-            ),
-            at("cooldownMs"),
-            "> 0",
-        ),
     ];
     for (attack, path, reason) in rows {
         assert_refused(
@@ -205,6 +185,47 @@ fn a_strike_attack_refuses_what_its_form_does_not_take() {
             &["smash", &path, reason],
         );
     }
+}
+
+/// Refuse `field` on an attack that swings with the body, beside a strike or in
+/// place of one, and on one that uses a weapon: each names the attack, where it
+/// stands, and the strike field to write instead.
+fn assert_belongs_on_a_strike(field: &str, value: Value, on_strike: &str) {
+    let site = format!("components.behavior.activities.swing_0.action.attack.{field}`");
+    let put = format!("put `{on_strike}` on a strike from `defineStrike`");
+    let blade_entity = || weapon_entity("blade", blade(json!({})));
+    let mut bare = json!({ "cooldownMs": 800 });
+    bare[field] = value.clone();
+    for (form, attack) in [
+        ("no strike", attack("smash", bare)),
+        ("strike", striking(json!({ field: value }))),
+        (
+            "weapon",
+            attack("smash", json!({ "weapon": blade_entity(), field: value })),
+        ),
+    ] {
+        assert_refused(
+            &[blade_entity(), enemy("brute", &[attack])],
+            &format!("{field} with {form}"),
+            &["attack `smash`", &site, &put],
+        );
+    }
+}
+
+#[test]
+fn damage_on_an_attack_fails_load_and_points_to_its_strike() {
+    assert_belongs_on_a_strike("damage", json!(4), "damage");
+}
+
+#[test]
+fn max_range_on_an_attack_fails_load_and_points_to_its_strikes_reach() {
+    assert_belongs_on_a_strike("maxRange", json!(4), "reach");
+}
+
+#[test]
+fn damage_type_on_an_attack_fails_load_and_points_to_its_strike() {
+    let steel = json!({ "kind": "damageType", "name": "steel" });
+    assert_belongs_on_a_strike("damageType", steel, "damageType");
 }
 
 /// A strike's own fields are judged where the attack handle stands, before its

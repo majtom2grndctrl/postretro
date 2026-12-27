@@ -10,20 +10,28 @@
 //
 // Map-placeable via `"classname" "shadow_hunter"`.
 
-import { brain, candidate, defineAttack, defineEntity } from "postretro";
+import { brain, candidate, defineAttack, defineEntity, defineStrike } from "postretro";
 import { melee } from "./attack-tokens";
 
 const DETECTION_RANGE = 30;
 // The snarl before the sprint: the start of the roar, cut short.
 const ALERT_MS = 500;
 const CLAW_RANGE = 1.8;
+// Where it stands to claw: inside its reach, so it never rests just out of it.
+const CLOSE_STANDOFF = 1.4;
 // A claw plays the punch, whose strike lands about 250 ms in; the hunter
 // stays planted that long before it can claw or chase again.
 const CLAW_MS = 450;
 
 // One `melee` draw: claws take turns with the brutes' jabs and slams on one
 // target.
-const claw = defineAttack({ draws: [melee], damage: 6, maxRange: CLAW_RANGE, cooldownMs: 600 });
+const clawStrike = defineStrike({ arc: 90, reach: CLAW_RANGE, damage: 6 });
+const claw = defineAttack({
+  draws: [melee],
+  strike: clawStrike,
+  standoffDistance: CLOSE_STANDOFF,
+  cooldownMs: 600,
+});
 const LEASH_RANGE = 80;
 const RETURN_ARRIVAL_EPSILON = 1;
 
@@ -79,7 +87,7 @@ export const shadowHunterEntity = defineEntity({
     behavior: {
       initial: "idle",
       moveSpeed: 5,
-      engagementRadius: CLAW_RANGE,
+      engagementRadius: CLOSE_STANDOFF,
       // The engine leaves a dead target to the graph: this and the
       // `targetDied` row turn it from a corpse to the next living target.
       candidateFilter: candidate.died.not(),

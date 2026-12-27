@@ -210,7 +210,7 @@ fn attack(npc: EntityId, launched: bool) -> AiEmission {
         "moveSpeed": 3.0,
         "attacks": {
             "shoot": { "weapon": "rifle" },
-            "bite": { "damage": 10.0, "maxRange": 2.0, "cooldownMs": 800.0 },
+            "bite": { "strike": { "name": "strike", "arc": 90, "reach": 2.0, "damage": 10.0 }, "cooldownMs": 800.0 },
         },
         "activities": { "idle": { "animation": "idle", "motion": "hold" } },
         "transitions": { "*": [] },

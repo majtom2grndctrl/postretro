@@ -35,8 +35,7 @@ local function handle(kind: string, name: string, declaration: any): any
 end
 
 --- Declare an attack: its engine fields (`strike`, `cooldownMs`, `queueRange`,
---- `draws`, ... or `weapon`, or a contact attack's `damage` and `maxRange`)
---- plus the stance it begins and ends in and its `release` and `recover`. Luau passes the name explicitly. Reference the
+--- `draws`, ... or `weapon`) plus the stance it begins and ends in and its `release` and `recover`. Luau passes the name explicitly. Reference the
 --- handle wherever an attack is meant: `action = { attack = slam }`,
 --- `attackTurn`, a behavior's `attacks` list, `attackTurnFree`,
 --- `attackTurnHeld`.

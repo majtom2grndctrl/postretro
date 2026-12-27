@@ -275,7 +275,13 @@ fn dev_mod_loads_clean_with_e16_content() {
     assert_eq!(enemy.health.as_ref().unwrap().layers.len(), 1, "armor");
     let claw = &enemy.behavior.as_ref().unwrap().attacks["claw"];
     assert_eq!(
-        claw.damage_type.as_ref().unwrap().0,
+        claw.strike
+            .as_ref()
+            .unwrap()
+            .damage_type
+            .as_ref()
+            .unwrap()
+            .0,
         serde_json::json!({ "kind": "damageType", "name": "corrosive" })
     );
     let hunter = entity(&manifest, "shadow_hunter");

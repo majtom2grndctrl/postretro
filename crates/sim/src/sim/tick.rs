@@ -570,7 +570,7 @@ where
         // every request issued since the last drain applies first, all in
         // issue order.
         crate::attack_pools::apply_attack_pool_requests(&mut registry);
-        let mut host = SimAiHost::new(friendly_fire, &mut on_impact);
+        let mut host = SimAiHost::new(&mut on_impact);
         let result = run_ai(
             &mut registry,
             tick_dt,
@@ -703,7 +703,7 @@ where
     // Every body has moved: what an NPC swings this tick meets them where a
     // player's swing below does.
     let npc_strike_impacts = if strikes_open {
-        let mut host = SimAiHost::new(friendly_fire, &mut on_impact);
+        let mut host = SimAiHost::new(&mut on_impact);
         let _ = run_ai(
             &mut registry.borrow_mut(),
             tick_dt,

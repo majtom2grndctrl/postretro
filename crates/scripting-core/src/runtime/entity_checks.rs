@@ -70,20 +70,11 @@ fn check_descriptor_references(
             )?;
         }
         for (name, attack) in &behavior.attacks {
-            let strike = attack.strike.as_ref();
-            for (field, handle) in [
-                ("damageType", &attack.damage_type),
-                (
-                    "strike.damageType",
-                    &strike.and_then(|strike| strike.damage_type.clone()),
-                ),
-            ] {
-                if let Some(handle) = handle {
-                    vocabulary.check_damage_type(
-                        &format!("{components}.behavior.attacks.{name}.{field}"),
-                        handle,
-                    )?;
-                }
+            if let Some(handle) = attack.strike.as_ref().and_then(|s| s.damage_type.as_ref()) {
+                vocabulary.check_damage_type(
+                    &format!("{components}.behavior.attacks.{name}.strike.damageType"),
+                    handle,
+                )?;
             }
             attack_budgets.check_draws(
                 &format!("{components}.behavior.attacks.{name}.draws"),
@@ -241,20 +232,11 @@ mod guard_attack_turn_read_tests {
     fn attack_turn_reads_naming_no_archetype_attack_fail_load() {
         let attacks = BTreeMap::from([(
             "slam".to_string(),
-            AttackParams {
-                strike: None,
-                weapon: None,
-                damage: Some(8.0),
-                max_range: Some(2.0),
-                cooldown_ms: Some(1000.0),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                sound: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            serde_json::from_value::<AttackParams>(serde_json::json!({
+                "strike": { "name": "slam", "arc": 90, "reach": 2, "damage": 8 },
+                "cooldownMs": 1000,
+            }))
+            .expect("a strike attack"),
         )]);
         let guard = |name: &str| {
             serde_json::json!({ "transitions": { "idle": [

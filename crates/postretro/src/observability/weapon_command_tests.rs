@@ -1,5 +1,5 @@
 // What a runspec's commands make of the player's weapons over whole headless
-// ticks: which one is in hand, and where its shots start.
+// ticks: which one is in hand, what each press starts, and where a shot starts.
 // See: context/lib/testing_guide.md · context/lib/entity_model.md §7b
 
 use glam::Vec3;
@@ -133,6 +133,102 @@ fn select_slot_switches_where_a_number_key_only_moves_the_selection() {
     assert!(!switching.commit_on_direct_select);
     let entries = json!([{ "tick": 3, "select_slot": 5 }]);
     assert_switches_to_the_fifth(&hands(&mut app, pawn, entries, 30), 3);
+}
+
+/// Fills the player's hand with `weapon` and stands someone 1 m ahead of them.
+fn with_target_ahead(weapon: serde_json::Value) -> (App, EntityId, EntityId) {
+    let (app, pawn) = player_facing(0.0);
+    let ctx = script_ctx(&app);
+    let weapon: WeaponDescriptor = serde_json::from_value(weapon).expect("a weapon");
+    give(&mut ctx.registry.borrow_mut(), pawn, 0, &weapon);
+    let eye = crate::pawn_eye_position(&ctx.registry.borrow(), pawn, Vec3::ZERO).expect("an eye");
+    let target = spawn_target(&app, eye - Vec3::Z);
+    (app, pawn, target)
+}
+
+/// A strike for 1 that lands as it starts and leaves the weapon free 6 ticks on.
+fn tap() -> serde_json::Value {
+    json!({
+        "damage": 1, "range": 2, "resolution": "melee",
+        "primary": {
+            "trigger": "hold", "recoveryMs": 100,
+            "steps": [{ "kind": "strike", "name": "tap", "arc": 90 }],
+        },
+    })
+}
+
+/// The ticks on which `target` loses health.
+fn hurt_on(app: &mut App, target: EntityId, entries: serde_json::Value, ticks: u32) -> Vec<u32> {
+    let mut before = 10.0;
+    let mut hurt = Vec::new();
+    run_ticks(app, &commands(entries), ticks, |tick, _, ctx| {
+        let registry = ctx.registry.borrow();
+        let health = registry
+            .get_component::<HealthComponent>(target)
+            .unwrap()
+            .current;
+        if health < std::mem::replace(&mut before, health) {
+            hurt.push(tick);
+        }
+    });
+    hurt
+}
+
+// The quick weapon repeats while its trigger is held, so a press that lasted as
+// long as its entry does would swing again.
+#[test]
+fn quick_melee_swings_the_quick_weapon_once_on_the_entrys_own_tick() {
+    let (mut app, pawn, target) = with_target_ahead(tap());
+    {
+        let ctx = script_ctx(&app);
+        let mut registry = ctx.registry.borrow_mut();
+        let mut inventory = registry.get_component::<Inventory>(pawn).cloned().unwrap();
+        // The hand is left empty: only the quick weapon can hurt anyone.
+        inventory.quick_melee = inventory.wieldables[0].take();
+        registry.set_component(pawn, inventory).unwrap();
+    }
+    let entries = json!([
+        { "tick": 3, "quick_melee": true },
+        { "tick": 40, "quick_melee": true },
+    ]);
+    assert_eq!(hurt_on(&mut app, target, entries, 60), [3, 40]);
+}
+
+#[test]
+fn alt_fire_is_held_through_its_entry_and_works_the_secondary_action() {
+    let mut weapon = tap();
+    weapon["secondary"] = weapon["primary"].take();
+    weapon["primary"] = json!({
+        "trigger": "press", "recoveryMs": 100,
+        "steps": [{ "kind": "strike", "name": "still", "arc": 90, "damage": 0 }],
+    });
+    let (mut app, _, target) = with_target_ahead(weapon);
+    let entries = json!([{ "tick": 3, "alt_fire": true }, { "tick": 16 }]);
+    assert_eq!(hurt_on(&mut app, target, entries, 40), [3, 9, 15]);
+}
+
+#[test]
+fn an_alt_fire_route_changes_the_mode_once_a_press() {
+    let mut weapon = tap();
+    weapon["modes"] = json!([{ "name": "high" }, { "name": "low" }]);
+    weapon["secondaryRoute"] = json!({ "route": "cycle" });
+    let (mut app, pawn, _) = with_target_ahead(weapon);
+    let entries = json!([
+        { "tick": 3, "alt_fire": true },
+        { "tick": 12 },
+        { "tick": 20, "alt_fire": true },
+    ]);
+    run_ticks(&mut app, &commands(entries), 30, |tick, _, ctx| {
+        let registry = ctx.registry.borrow();
+        let inventory = registry.get_component::<Inventory>(pawn).unwrap();
+        let weapon = inventory.active_wieldable().expect("a weapon in hand");
+        let mode = registry
+            .get_component::<WeaponComponent>(weapon)
+            .unwrap()
+            .applied_mode;
+        let low = (3..20).contains(&tick);
+        assert_eq!(mode, Some(u8::from(low)), "tick {tick}");
+    });
 }
 
 /// The tick the player fires on, at a run and strafing across the aim.

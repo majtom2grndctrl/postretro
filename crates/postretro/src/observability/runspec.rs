@@ -100,6 +100,11 @@ fn select_slot<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>
     named("commands[].select_slot", deserializer)
 }
 
+#[cfg(feature = "observability")]
+fn quick_melee<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    named("commands[].quick_melee", deserializer)
+}
+
 /// One scripted command in the sparse per-tick timeline.
 ///
 /// Movement fields carry the same snake_case names as the engine's
@@ -123,6 +128,9 @@ pub(crate) struct CommandEntry {
     /// Fire button held this entry. Absent → not firing.
     #[serde(default)]
     pub fire: bool,
+    /// Alt-fire button held this entry, as `fire` is. Absent → not held.
+    #[serde(default)]
+    pub alt_fire: bool,
     /// Reload requested this entry. Absent → no reload.
     #[serde(default)]
     pub reload: bool,
@@ -130,6 +138,9 @@ pub(crate) struct CommandEntry {
     /// it applies on the entry's own tick alone, however long the entry holds.
     #[serde(default, deserialize_with = "select_slot")]
     pub select_slot: Option<u32>,
+    /// Swings the player's quick-melee weapon. A press, as `select_slot` is.
+    #[serde(default, deserialize_with = "quick_melee")]
+    pub quick_melee: bool,
 }
 
 #[cfg(feature = "observability")]

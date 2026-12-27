@@ -18,6 +18,8 @@ mod tokens;
 
 use super::*;
 use crate::attack_turns::{AttackBudgets, BudgetTable, TokenBudget, attack_index};
+use crate::weapon_attack as weapon;
+use crate::weapon_controller::SwingRequest;
 use postretro_entities::components::brain::{
     AttackTokenId, AttackTurnState, ResolvedDraw, ResolvedDraws,
 };
@@ -119,38 +121,26 @@ fn wait_since(reg: &EntityRegistry, enemy: EntityId) -> Option<u64> {
     turns(reg, enemy).wait.map(|wait| wait.since_tick)
 }
 
-fn contact(damage: f32, cooldown_ms: f32) -> AttackParams {
-    AttackParams {
-        strike: None,
-        sound: None,
-        weapon: None,
-        damage: Some(damage),
-        max_range: Some(2.0),
-        cooldown_ms: Some(cooldown_ms),
-        engagement_radius: None,
-        standoff_distance: None,
-        queue_range: None,
-        damage_type: None,
-        draws: None,
-        mode: None,
+/// `attack` cleared to swing, as compute hands it to arbitration.
+fn ready_swing(attack: &str) -> PendingAttack {
+    PendingAttack {
+        attack_name: attack.to_string(),
+        effect: AttackOutcome::Swing {
+            request: SwingRequest {
+                attack_name: attack.to_string(),
+                carried: None,
+                clip_moment: false,
+                span_ms: None,
+                speed_thousandths: 1000,
+                later_pass: false,
+                shot_line_clear: true,
+            },
+        },
     }
 }
 
-fn weapon(name: &str) -> AttackParams {
-    AttackParams {
-        strike: None,
-        sound: None,
-        weapon: Some(name.to_string()),
-        damage: None,
-        max_range: None,
-        cooldown_ms: None,
-        engagement_radius: None,
-        standoff_distance: None,
-        queue_range: None,
-        damage_type: None,
-        draws: None,
-        mode: None,
-    }
+fn blow(damage: f32, cooldown_ms: f32) -> AttackParams {
+    crate::body_strike_attack(damage, 2.0, cooldown_ms)
 }
 
 /// A standing activity that fires `attack`.
@@ -203,13 +193,13 @@ fn graph(
     })
 }
 
-/// The standing contact attacker: `strike` fires `attack` once per entry.
+/// The standing attacker: `strike` fires `attack` once per entry.
 fn striker(cooldown_ms: f32) -> BehaviorGraphDescriptor {
     graph(
         "strike",
         vec![("strike", striking("attack"))],
         vec![],
-        vec![("attack", contact(1.0, cooldown_ms))],
+        vec![("attack", blow(1.0, cooldown_ms))],
     )
 }
 
@@ -245,7 +235,7 @@ fn cycling_striker(cooldown_ms: f32) -> BehaviorGraphDescriptor {
                 )],
             ),
         ],
-        vec![("attack", contact(1.0, cooldown_ms))],
+        vec![("attack", blow(1.0, cooldown_ms))],
     )
 }
 
@@ -412,9 +402,9 @@ fn drawing(mut attack: AttackParams, draws: Vec<TokenDraw>) -> AttackParams {
     attack
 }
 
-/// A held-forever contact attack drawing `draws`.
+/// A held-forever strike drawing `draws`.
 fn held_attack(draws: Vec<TokenDraw>) -> AttackParams {
-    drawing(contact(1.0, 100_000.0), draws)
+    drawing(blow(1.0, 60_000.0), draws)
 }
 
 /// Marked activities, one per attack, plus `idle`, which releases.

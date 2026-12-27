@@ -99,8 +99,7 @@ fn holds_turn(scene: &Scene, enemy: EntityId) -> bool {
 fn blocker_graph() -> BehaviorGraphDescriptor {
     let mut guard = act("idle", Some(untimed("slam")));
     guard.attack_turn = Some("slam".to_string());
-    let mut slam = contact_attack(10.0);
-    slam.max_range = Some(0.1);
+    let slam = crate::body_strike_attack(JAB_DAMAGE, 0.1, 10.0);
     clip_graph(
         "guard",
         vec![("guard", guard), ("rest", act("idle", None))],
@@ -251,7 +250,7 @@ fn windup_scene(ms: f32) -> (Scene, EntityId) {
             ("jab", act("attack_jab", Some(hit_jab()))),
         ],
         vec![("windup", vec![edge("jab", after_ms(ms))])],
-        vec![(JAB, contact_attack(10.0))],
+        vec![(JAB, jab_attack(10.0))],
     );
     let enemy = scene.spawn(0, &graph, "windup");
     (scene, enemy)
@@ -294,7 +293,7 @@ fn aim_scene() -> (Scene, EntityId, usize) {
             ("shoot", act("aim_loop", Some(timed(JAB, "kick")))),
         ],
         vec![("aim", vec![edge("shoot", after_ms(1199.0))])],
-        vec![(JAB, contact_attack(10.0))],
+        vec![(JAB, jab_attack(10.0))],
     );
     let enemy = scene.spawn(0, &graph, "aim");
     let passes = loop_pass_ticks(instance_phase(enemy.to_raw(), 1.0), 0.25, 1.0, 200);
@@ -332,7 +331,7 @@ fn strafing_graph(base: &str) -> BehaviorGraphDescriptor {
         "shoot",
         vec![("shoot", shoot)],
         vec![],
-        vec![(JAB, contact_attack(10.0))],
+        vec![(JAB, jab_attack(10.0))],
     )
 }
 
@@ -427,8 +426,8 @@ fn fire11_a_switch_before_the_entry_or_after_the_swing_keeps_it_and_one_before_t
     assert_eq!(states[32], "jab", "and is entered on tick 31");
     assert_eq!(hits, vec![61], "the entry's moment still fires");
 
-    // An earlier slot's contact hit switches the enemy after its compute on
-    // the moment tick, before its own strike: only the earlier swing lands.
+    // An earlier enemy's strike switches this one on its moment tick, before
+    // its own swing is swept: only the earlier one lands.
     let mut scene = Scene::new(vec![one_shot("attack_jab", 1.0, &[("hit", 0.5)])]);
     let striker = clip_graph(
         "wait",
@@ -437,7 +436,7 @@ fn fire11_a_switch_before_the_entry_or_after_the_swing_keeps_it_and_one_before_t
             ("strike", act("idle", Some(untimed("slam")))),
         ],
         vec![("wait", vec![edge("strike", after_ms(499.0))])],
-        vec![("slam", contact_attack(10.0))],
+        vec![("slam", jab_attack(10.0))],
     );
     scene.spawn(0, &striker, "wait");
     let jabber = scene.spawn(1, &jab_graph(hit_jab(), vec![]), "jab");
@@ -573,7 +572,7 @@ fn fire14_clip_time_runs_at_the_rate_the_previous_pose_stage_set() {
             "advance",
             vec![("advance", act("walk", Some(hit_jab())))],
             vec![],
-            vec![(JAB, contact_attack(10.0))],
+            vec![(JAB, jab_attack(10.0))],
         );
         let enemy = scene.spawn(0, &graph, "advance");
         scene.hits_with(45, |scene, tick| {
@@ -603,7 +602,7 @@ fn fire15_a_loop_fires_once_per_entry_at_the_next_pass_from_its_drawn_phase() {
             "shoot",
             vec![("shoot", act("fire_loop", Some(timed(JAB, "kick"))))],
             vec![],
-            vec![(JAB, contact_attack(10.0))],
+            vec![(JAB, jab_attack(10.0))],
         )
     };
     let run = |fillers: usize| {
@@ -644,7 +643,7 @@ fn a_loop_at_two_and_a_half_times_reaches_its_moment_at_clip_time_over_the_rate(
         "combo",
         vec![("combo", act("jab_quick", Some(timed(JAB, "hit"))))],
         vec![],
-        vec![(JAB, contact_attack(10.0))],
+        vec![(JAB, jab_attack(10.0))],
     );
     let enemy = scene.spawn(0, &graph, "combo");
     let phase = instance_phase(enemy.to_raw(), 0.8);
@@ -686,9 +685,7 @@ fn fire16_a_weapon_attack_starts_its_activation_at_the_moment() {
     let shots = |action: ActionVerb| {
         let mut scene = Scene::new(vec![one_shot("attack_jab", 1.0, &[("hit", 0.5)])]);
         scene.descriptors = vec![burst_weapon("enemy.rifle", 3, 100.0)];
-        let mut volley = contact_attack(0.0);
-        volley.weapon = Some("enemy.rifle".to_string());
-        (volley.damage, volley.max_range, volley.cooldown_ms) = (None, None, None);
+        let volley = crate::weapon_attack("enemy.rifle");
         let graph = clip_graph(
             "shoot",
             vec![("shoot", act("attack_jab", Some(action)))],
@@ -879,7 +876,7 @@ fn end2_an_entered_one_shot_reads_not_done_and_fires_its_own_moment() {
             ("flinch", vec![edge("jab", guard_done())]),
             ("jab", vec![edge("stalk", guard_done())]),
         ],
-        vec![(JAB, contact_attack(10.0))],
+        vec![(JAB, jab_attack(10.0))],
     );
     let enemy = scene.spawn(0, &graph, "flinch");
     let mut after = Vec::new();
@@ -983,7 +980,7 @@ fn end4_a_parent_and_its_leaf_read_one_animation_done_on_a_tick() {
 #[test]
 fn surf1_the_surface_example_jab_fires_at_hit_and_leaves_on_animation_done() {
     // The jab is a handle as `defineAttack` builds it; this raw VM has no SDK.
-    const SOURCE: &str = r#"const jab = { kind: "attack", name: "jab", damage: 8, maxRange: 2, cooldownMs: 1200 };
+    const SOURCE: &str = r#"const jab = { kind: "attack", name: "jab", strike: { kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 8 }, cooldownMs: 1200 };
     ({ components: { behavior: {
         initial: "stalk",
         moveSpeed: 3,
@@ -1142,11 +1139,10 @@ fn a_flinch_on_a_dropped_enemys_fresh_mesh_before_the_ai_cancels_the_swing() {
     );
 }
 
-// An earlier slot's contact hit flinches the dropped enemy inside the apply
-// batch on its redraw tick, after its compute: the flinch stays on screen, and
-// the swing never connects.
+// Another enemy's strike flinches the dropped enemy on its redraw tick, after
+// that redraw: the flinch stays on screen, and the swing never connects.
 #[test]
-fn a_contact_flinch_on_the_redraw_tick_wins_over_the_redraw() {
+fn a_strikes_flinch_on_the_redraw_tick_wins_over_the_redraw() {
     let run = |flinch: bool| {
         let mut scene = Scene::new(vec![one_shot("attack_jab", 1.0, &[("hit", 0.5)])]);
         // Enters `strike` and swings on the redraw tick (31): 31 ticks of
@@ -1158,7 +1154,7 @@ fn a_contact_flinch_on_the_redraw_tick_wins_over_the_redraw() {
                 ("strike", act("idle", Some(untimed("slam")))),
             ],
             vec![("wait", vec![edge("strike", after_ms(510.0))])],
-            vec![("slam", contact_attack(10.0))],
+            vec![("slam", jab_attack(10.0))],
         );
         scene.spawn(0, &striker, "wait");
         let jabber = scene.spawn(1, &jab_graph(hit_jab(), vec![]), "jab");
@@ -1291,7 +1287,7 @@ fn a_moment_at_the_start_of_a_redrawn_clip_fires_on_the_next_tick() {
                 ("jab", act("attack_jab", Some(hit_jab()))),
             ],
             vec![("windup", vec![edge("jab", after_ms(99.0))])],
-            vec![(JAB, contact_attack(10.0))],
+            vec![(JAB, jab_attack(10.0))],
         );
         let enemy = scene.spawn(0, &graph, "windup");
         let mut holder = None;
@@ -1363,7 +1359,7 @@ fn a_restore_after_a_flinch_keeps_the_moment_cancelled() {
     );
 }
 
-// An earlier slot's contact hit plays an impact clip on the tick the enemy's
+// Another enemy's strike plays an impact clip on the tick the enemy's
 // own travel variant changes: the swing under way is flinched, and the variant
 // draws nothing over the reaction. Regression: the own switch's count masked
 // the foreign one.
@@ -1381,7 +1377,7 @@ fn a_foreign_switch_under_the_enemys_own_switch_cancels_the_moment() {
                 ("strike", act("idle", Some(untimed("slam")))),
             ],
             vec![("wait", vec![edge("strike", after_ms(165.0))])],
-            vec![("slam", contact_attack(10.0))],
+            vec![("slam", jab_attack(10.0))],
         );
         scene.spawn(0, &striker, "wait");
         let jabber = scene.spawn(1, &strafing_graph("strike"), "shoot");
@@ -1498,7 +1494,7 @@ fn retreating_graph(state: &str) -> BehaviorGraphDescriptor {
         "strike",
         vec![("strike", strike)],
         vec![],
-        vec![(JAB, contact_attack(10.0))],
+        vec![(JAB, jab_attack(10.0))],
     )
 }
 
@@ -1603,7 +1599,7 @@ fn an_entered_one_shots_selector_reads_its_own_clip_on_entry() {
         "flinch",
         vec![("flinch", act("flinch", None)), ("jab", jab)],
         vec![("flinch", vec![edge("jab", guard_done())])],
-        vec![(JAB, contact_attack(10.0))],
+        vec![(JAB, jab_attack(10.0))],
     );
     let enemy = scene.spawn(0, &graph, "flinch");
     let mut after = Vec::new();
@@ -1645,7 +1641,7 @@ fn a_transition_back_onto_the_tracked_clip_reads_its_own_animation_done() {
             ("jab", jab),
         ],
         vec![("pause", vec![edge("jab", not_done)])],
-        vec![(JAB, contact_attack(10.0))],
+        vec![(JAB, jab_attack(10.0))],
     );
     let enemy = scene.spawn(0, &graph, "warm");
     let mut states = Vec::new();
@@ -1825,7 +1821,7 @@ fn entering_an_activity_on_the_playing_clip_restarts_nothing() {
             ("slam_overhead", vec![edge("glare", after_ms(200.0))]),
             ("glare", vec![edge("overhead", after_ms(100.0))]),
         ],
-        vec![(JAB, contact_attack(10.0))],
+        vec![(JAB, jab_attack(10.0))],
     );
     let mut scene = Scene::new(vec![one_shot("smash_windup", 4.0, &[])]);
     let enemy = scene.spawn(0, &graph, "overhead");

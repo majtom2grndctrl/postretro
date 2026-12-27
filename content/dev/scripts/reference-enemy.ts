@@ -133,9 +133,8 @@ const crouch = defineStance({
 // fires at the clip's `hit`, unasked: the slam and the leap 1,200 ms in, the
 // lunge 400 ms, the jab and each of the combo's jabs 100 ms. `slam` and
 // `leap` draw two `melee` and the `heavy`, so another brute's jab, lunge or
-// combo keeps drawing the third `melee` while one slams. The jab and the charge
-// swing a strike, so they hit whoever stands in its arc; the rest are contact
-// attacks, which hit the target alone.
+// combo keeps drawing the third `melee` while one slams. Each swings a strike,
+// so it hits whoever stands in its arc, the target or not.
 const jabStrike = defineStrike({ arc: 90, reach: JAB_RANGE, damage: 8 });
 const jab = defineAttack({
   draws: [melee],
@@ -145,19 +144,19 @@ const jab = defineAttack({
   endingStance: overhead, // the jab drops into the crouch: slam or lunge next
   release: { animation: "punch_strike" },
 });
+const slamStrike = defineStrike({ arc: 140, reach: SLAM_RANGE, damage: 14 });
 const slam = defineAttack({
   draws: [melee.with({ cost: 2 }), heavy],
-  damage: 14,
-  maxRange: SLAM_RANGE,
+  strike: slamStrike,
   cooldownMs: 1800,
   beginningStance: overhead,
   endingStance: coil,
   release: { animation: "smash_strike" },
 });
+const lungeStrike = defineStrike({ arc: 100, reach: LUNGE_RANGE, damage: 10 });
 const lunge = defineAttack({
   draws: [melee],
-  damage: 10,
-  maxRange: LUNGE_RANGE,
+  strike: lungeStrike,
   cooldownMs: 1500,
   beginningStance: overhead,
   endingStance: cock, // the claw lands with the fist drawn for a jab
@@ -184,10 +183,10 @@ const charge = defineAttack({
 // 800 ms, runs from the last. The recover leans back: a held pose that opens
 // the brute up after the flurry, and not the drawn fist, which would read as
 // another tell. It lands coiled in the same lean to catch its breath.
+const comboStrike = defineStrike({ arc: 90, reach: JAB_RANGE, damage: 5 });
 const combo = defineAttack({
   draws: [melee],
-  damage: 5,
-  maxRange: JAB_RANGE,
+  strike: comboStrike,
   cooldownMs: 2400,
   beginningStance: flurry,
   endingStance: coil,
@@ -204,10 +203,10 @@ const combo = defineAttack({
 // it lands about 0.4 m short of its spot, still within slam range, so a
 // target holding still anywhere in the queue is slammed, once steering finds
 // the leap a route on its takeoff tick (a leap takes the first replan slots). It stands up on `idle`, then lands coiled.
+const leapStrike = defineStrike({ arc: 140, reach: SLAM_RANGE, damage: 18 });
 const leap = defineAttack({
   draws: [melee.with({ cost: 2 }), heavy],
-  damage: 18,
-  maxRange: SLAM_RANGE,
+  strike: leapStrike,
   queueRange: LEAP_QUEUE_RANGE,
   standoffDistance: CLOSE_STANDOFF,
   cooldownMs: 6000,
@@ -218,7 +217,8 @@ const leap = defineAttack({
 });
 // `claw` is not wired into the graph; the explicit `attacks` list keeps it on
 // the archetype.
-const claw = defineAttack({ damage: 15, damageType: corrosive, maxRange: 2, cooldownMs: 800 });
+const clawStrike = defineStrike({ arc: 90, reach: 2, damage: 15, damageType: corrosive });
+const claw = defineAttack({ strike: clawStrike, cooldownMs: 800 });
 
 /**
  * The reference enemy exercises the full recursive statechart path, stances

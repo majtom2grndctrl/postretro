@@ -421,8 +421,8 @@ pub struct BrainComponent {
     pub attacks_held_in_activity: [u32; MAX_BEHAVIOR_NESTING_DEPTH],
     /// The holds of attacks with no clip moment, one per attack: which depths
     /// have already counted it, so a hold lasting many ticks counts once at
-    /// each depth. An attack's own launched shot or landed contact strike ends
-    /// its hold; a depth's entry and exit clear that depth for every hold.
+    /// each depth. An attack's own launched shot or started swing ends its
+    /// hold; a depth's entry and exit clear that depth for every hold.
     /// Another attack's shot or strike, or another attack becoming held, leaves
     /// a hold running.
     /// A held attack is one the graph names, so the list stays that short; an
@@ -993,7 +993,7 @@ impl BrainComponent {
         self.held_holds.iter().any(|hold| hold.attack == attack)
     }
 
-    /// A shot of `attack` launched or its contact strike landed: its hold ends,
+    /// A shot of `attack` launched or a swing of it started: its hold ends,
     /// so its next hold counts afresh. Other attacks' holds keep running.
     pub fn end_held_hold(&mut self, attack: &str) {
         self.held_holds.retain(|hold| hold.attack != attack);
@@ -1742,7 +1742,7 @@ mod tests {
 
     fn authored_graph() -> BehaviorGraphDescriptor {
         use crate::data_descriptors::{
-            AttackParams, BehaviorActivityDescriptor, BehaviorGraphEnvelope, GuardedRow, MotionVerb,
+            BehaviorActivityDescriptor, BehaviorGraphEnvelope, GuardedRow, MotionVerb,
         };
         use postretro_foundation::{BRAIN_TARGET_DISTANCE_INPUT, IrNode, IrValue};
 
@@ -1815,20 +1815,11 @@ mod tests {
             patrol: None,
             attacks: std::collections::BTreeMap::from([(
                 "claw".to_string(),
-                AttackParams {
-                    strike: None,
-                    sound: None,
-                    weapon: None,
-                    damage: Some(5.0),
-                    max_range: Some(2.0),
-                    cooldown_ms: Some(900.0),
-                    engagement_radius: None,
-                    standoff_distance: None,
-                    queue_range: None,
-                    damage_type: None,
-                    draws: None,
-                    mode: None,
-                },
+                serde_json::from_value(serde_json::json!({
+                    "strike": { "name": "claw", "arc": 90, "reach": 2, "damage": 5 },
+                    "cooldownMs": 900,
+                }))
+                .expect("a strike attack"),
             )]),
             engagement_radius: None,
             move_speed: 4.0,

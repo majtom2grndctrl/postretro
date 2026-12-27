@@ -138,6 +138,7 @@ fn held_world_participation_removes_retained_and_fresh_targets_until_drop() {
         authored_brain(&graph, "strike"),
         47.0,
     );
+    set_enemy_hitbox(&mut registry, target, THIN_BODY);
     registry.entity_state_mut(target).unwrap().set(
         FACTION_STATE_FIELD,
         postretro_entities::PLAYER_FACTION_INDEX,
@@ -195,7 +196,7 @@ fn held_world_participation_removes_retained_and_fresh_targets_until_drop() {
 }
 
 #[test]
-fn held_world_participation_rechecks_later_actor_and_target_after_contact_callback() {
+fn a_swing_by_or_at_a_body_picked_up_earlier_in_the_sweep_hits_nothing() {
     for hold_actor in [false, true] {
         let graph = standing_attack_graph();
         let mut registry = EntityRegistry::new();
@@ -242,17 +243,18 @@ fn held_world_participation_rechecks_later_actor_and_target_after_contact_callba
                 hold(registry, holder, if hold_actor { later } else { target });
             },
         );
-        assert_eq!(callbacks, 1);
+        assert_eq!(callbacks, 1, "hold actor {hold_actor}: one lands");
         assert_eq!(
             event_addresses(&result.events),
-            vec![Cow::Borrowed(ENEMY_ATTACK_EVENT)]
+            vec![Cow::Borrowed(ENEMY_ATTACK_EVENT); 2],
+            "both swing"
         );
         assert_eq!(
             registry
                 .get_component::<BrainComponent>(later)
                 .unwrap()
                 .activity_attack_count(0),
-            Some(0)
+            Some(1)
         );
     }
 }

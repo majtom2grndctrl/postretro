@@ -193,10 +193,6 @@ impl AiWeaponControllers {
         }
     }
 
-    pub(crate) fn remove_actor(&mut self, actor: EntityId) {
-        self.actors.remove(&actor);
-    }
-
     /// Cancel one actor's burst and swings in flight, keeping its installed
     /// weapons, paid resources and owed recovery.
     pub(crate) fn cancel_actor(&mut self, actor: EntityId) {

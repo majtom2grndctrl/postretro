@@ -40,7 +40,6 @@ pub(super) fn propose(
     }
     Some(PendingAttack {
         attack_name: name.to_string(),
-        cooldown_ms: strike.recovery_ms,
         effect: AttackOutcome::Swing {
             request: SwingRequest {
                 attack_name: name.to_string(),

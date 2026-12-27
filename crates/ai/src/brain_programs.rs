@@ -17,11 +17,8 @@ use postretro_foundation::{
     BehaviorGraphEnvelope, BehaviorLayerDescriptor, BehaviorSelectorEntry, BoundProgram,
     CURRENT_IR_VERSION, GuardedRow, IrType, bind,
 };
-use postretro_physics::movement::body_spacing::{BodySize, min_body_distance};
 
-use super::attack_turns::{
-    ATTACK_DRAW_WARNING, live_behavior, live_descriptor, resolve_graph_draws,
-};
+use super::attack_turns::{ATTACK_DRAW_WARNING, live_behavior, resolve_graph_draws};
 use super::brain_scope::BrainScope;
 use super::candidate_scope::CandidateScope;
 
@@ -281,14 +278,6 @@ impl BrainPrograms {
                         descriptor_generation,
                         warned,
                     );
-                    warn_unreachable_contact_attacks(
-                        registry,
-                        entity,
-                        &brain.graph,
-                        descriptors,
-                        descriptor_generation,
-                        warned,
-                    );
                     entry.tactical_range_m = tactical_range_m(
                         registry,
                         entity,
@@ -310,14 +299,6 @@ impl BrainPrograms {
             if generation_changed {
                 entry.configure_equipment(registry, entity, descriptors);
                 entry.strike_attacks = resolve_strike_attacks(
-                    registry,
-                    entity,
-                    &brain.graph,
-                    descriptors,
-                    descriptor_generation,
-                    warned,
-                );
-                warn_unreachable_contact_attacks(
                     registry,
                     entity,
                     &brain.graph,
@@ -441,55 +422,6 @@ fn tactical_range_m(
         }
     }
     line.metres
-}
-
-/// Prefix of the warn-once keys for a contact attack body spacing keeps out of
-/// reach: one per archetype, attack and descriptor generation.
-const SPACING_REACH_WARNING: &str = "spacing-reach:";
-
-/// Warns of each contact attack that cannot reach a player, because the
-/// archetype's `movement.spacingRadius` holds them farther apart than its
-/// `maxRange`.
-fn warn_unreachable_contact_attacks(
-    registry: &EntityRegistry,
-    entity: postretro_entities::EntityId,
-    graph: &BehaviorGraphDescriptor,
-    descriptors: &[EntityTypeDescriptor],
-    descriptor_generation: u64,
-    warned: &mut HashSet<String>,
-) {
-    let descriptor = live_descriptor(registry, entity, descriptors);
-    let Some(authored) = descriptor
-        .and_then(|descriptor| descriptor.npc_movement.as_ref())
-        .and_then(|movement| movement.shared.spacing_radius)
-    else {
-        return;
-    };
-    let behavior = descriptor
-        .and_then(|descriptor| descriptor.behavior.as_ref())
-        .unwrap_or(graph);
-    let size = registry
-        .get_component::<postretro_entities::components::agent::AgentComponent>(entity)
-        .map_or(BodySize::npc(0.0), |agent| BodySize::npc(agent.radius))
-        .reaching(Some(authored));
-    // The least distance to a player of any size.
-    let distance = min_body_distance(BodySize::player(0.0), size);
-    for (name, attack) in &behavior.attacks {
-        let Some(reach) = attack.max_range.filter(|reach| *reach <= distance) else {
-            continue;
-        };
-        let archetype = registry
-            .get_component::<postretro_entities::provenance::DescriptorProvenance>(entity)
-            .map_or("<unnamed>", |provenance| provenance.canonical_name.as_str());
-        if warned.insert(format!(
-            "{SPACING_REACH_WARNING}{archetype}:{name}:{descriptor_generation}"
-        )) {
-            log::warn!(
-                "[AI] `{archetype}`: attack `{name}` cannot reach a player; its maxRange {reach} m \
-                 is within the {distance:.2} m that spacingRadius {authored} m keeps them away",
-            );
-        }
-    }
 }
 
 /// Bind `envelope` and everything nested in it. `enclosing` is every activity
@@ -668,13 +600,10 @@ mod tests {
             strike: None,
             sound: None,
             weapon: Some(weapon.to_string()),
-            damage: None,
-            max_range: None,
             cooldown_ms: None,
             engagement_radius: None,
             standoff_distance: None,
             queue_range: None,
-            damage_type: None,
             draws: None,
             mode: None,
         }
@@ -829,48 +758,6 @@ mod tests {
             )
             .unwrap();
         (registry, enemy)
-    }
-
-    #[test]
-    fn a_contact_attack_inside_the_spacing_distance_warns_once_per_generation() {
-        use postretro_sim::scripting::builtins::data_archetype_test_fixtures::{
-            behavior_enemy_descriptor, repeating_release_graph,
-        };
-
-        // One 2.5 m attack.
-        let mut descriptor = behavior_enemy_descriptor("jabber");
-        descriptor.behavior = Some(repeating_release_graph("jab"));
-        let mut count = |radius: Option<f32>, generations: &[u64]| {
-            let mut movement = postretro_foundation::NpcMovementDescriptor::default();
-            movement.shared.spacing_radius = radius;
-            descriptor.npc_movement = Some(movement);
-            let registry = registry_with_archetype(&descriptor).0;
-            let mut programs = BrainPrograms::new();
-            let mut warned = HashSet::new();
-            let capture = LogCapture::start();
-            for &generation in generations {
-                programs.sync(
-                    &registry,
-                    std::slice::from_ref(&descriptor),
-                    generation,
-                    &mut warned,
-                );
-            }
-            capture
-                .records()
-                .iter()
-                .filter(|record| {
-                    record.level == Level::Warn
-                        && record
-                            .message
-                            .contains("attack `combo` cannot reach a player")
-                })
-                .count()
-        };
-        assert_eq!(count(None, &[1]), 0);
-        assert_eq!(count(Some(0.75), &[1]), 0);
-        assert_eq!(count(Some(2.3), &[1, 1]), 1);
-        assert_eq!(count(Some(2.3), &[1, 2]), 2);
     }
 
     // AC 36: the tactical line follows the live descriptor on each committed

@@ -11,6 +11,8 @@ mod document;
 mod driver;
 mod live_memory;
 #[cfg(all(test, feature = "observability"))]
+mod melee_example_tests;
+#[cfg(all(test, feature = "observability"))]
 mod npc_fixture;
 #[cfg(feature = "observability")]
 mod player_look;
@@ -200,13 +202,12 @@ mod tests {
     use postretro_entities::components::sprite_visual::SpriteVisual;
     use postretro_entities::components::weapon::WeaponComponent;
     use postretro_entities::{
-        ActionVerb, AirParams, AmmoReserve, AttackParams, BehaviorActivityDescriptor,
-        BehaviorGraphDescriptor, BehaviorGraphEnvelope, CapsuleParams, ComponentValue,
-        DescriptorProvenance, DescriptorSpawnPath, EntityId, FallParams, FogVolumeComponent,
-        GroundParams, KinematicMoverComponent, KinematicMoverMode, MotionVerb,
-        PlayerMovementDescriptor, ResolutionMode, SlopeParams, SpeedParams, Transform,
-        TriggerActivation, TriggerCommand, TriggerFireMode, TriggerVolumeComponent,
-        WeaponDescriptor,
+        ActionVerb, AirParams, AmmoReserve, BehaviorActivityDescriptor, BehaviorGraphDescriptor,
+        BehaviorGraphEnvelope, CapsuleParams, ComponentValue, DescriptorProvenance,
+        DescriptorSpawnPath, EntityId, FallParams, FogVolumeComponent, GroundParams,
+        KinematicMoverComponent, KinematicMoverMode, MotionVerb, PlayerMovementDescriptor,
+        ResolutionMode, SlopeParams, SpeedParams, Transform, TriggerActivation, TriggerCommand,
+        TriggerFireMode, TriggerVolumeComponent, WeaponDescriptor,
     };
     use std::collections::{BTreeSet, HashMap};
 
@@ -416,20 +417,7 @@ mod tests {
                     patrol: None,
                     attacks: std::collections::BTreeMap::from([(
                         "attack".to_string(),
-                        AttackParams {
-                            strike: None,
-                            sound: None,
-                            weapon: None,
-                            damage: Some(5.0),
-                            max_range: Some(2.0),
-                            cooldown_ms: Some(500.0),
-                            engagement_radius: None,
-                            standoff_distance: None,
-                            queue_range: None,
-                            damage_type: None,
-                            draws: None,
-                            mode: None,
-                        },
+                        postretro_sim::scripting::builtins::data_archetype_test_fixtures::body_strike_attack(5.0, 2.0, 500.0),
                     )]),
                     engagement_radius: None,
                     move_speed: 3.0,

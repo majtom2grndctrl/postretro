@@ -52,6 +52,10 @@ pub(crate) use postretro_physics::{kinematic_mover, movement};
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub use postretro_sim as __postretro_sim;
+#[cfg(test)]
+pub(crate) use postretro_sim::scripting::builtins::data_archetype_test_fixtures::{
+    body_strike_attack, weapon_attack,
+};
 pub(crate) use postretro_sim::{
     agent_steering, ai_host, combat_positioning, emission, nav, scripting, scripting_systems, sim,
     weapon,
@@ -115,7 +119,6 @@ use targeting::{scanned_offers, select_target, target_candidate};
 /// names it raised and the app drains them through the sequence-aware named
 /// dispatcher after the tick loop settles.
 pub const ENEMY_ATTACK_EVENT: &str = "enemyAttack";
-const ENEMY_ATTACK_SOURCE_ID: &str = "enemy.attack";
 
 /// Compatibility tolerance for a relationship without authored pair or
 /// archetype data. No finite normal damage total can exceed it, so retaliation
@@ -227,8 +230,7 @@ pub(crate) struct EnemyOutcome {
     state_changed: bool,
     entry_depth: Option<usize>,
     /// Immutable fire resolution selected by compute. The mutable cooldown and
-    /// activity-count commit waits for apply to revalidate the target against
-    /// earlier outcomes in the same batch.
+    /// activity-count commit waits for apply, once the attack starts.
     attack: Option<PendingAttack>,
     /// The attack the active path's action fires this tick, by attack index;
     /// `None` when the path names no attack.
@@ -271,25 +273,15 @@ pub(crate) struct EnteredActivity {
     path: Vec<usize>,
 }
 
-/// One successful fire-latch's engine-owned resolution. Contact attacks keep
-/// their direct-damage path; strike and weapon attacks propose controller input. Apply
-/// advances the persistent component after the immutable registry borrow ends.
+/// One successful fire-latch's engine-owned resolution: input for the weapon
+/// controller. Apply advances the persistent component after the immutable
+/// registry borrow ends.
 pub(crate) struct PendingAttack {
     attack_name: String,
-    cooldown_ms: f32,
     effect: AttackOutcome,
 }
 
 pub(crate) enum AttackOutcome {
-    Contact {
-        damage: f32,
-        /// The attack's damage type by name; `None` deals the mod default.
-        damage_type: Option<String>,
-        /// Proposed on its clip moment: a held strike whiffs that moment.
-        clip_moment: bool,
-        /// Shots pass along the eye's line. Otherwise the strike is held.
-        shot_line_clear: bool,
-    },
     Projectile {
         request: weapon_controller::WeaponAttackRequest,
     },
@@ -298,21 +290,11 @@ pub(crate) enum AttackOutcome {
     },
 }
 
-impl PendingAttack {
-    /// A swing on its clip moment, which no longer asks after its target.
-    fn swings_at_moment(&self) -> bool {
-        matches!(&self.effect, AttackOutcome::Swing { request } if request.clip_moment)
-    }
-}
-
 impl AttackOutcome {
     /// Shots pass along the eye's line. An attack whose line is blocked never
     /// starts: apply holds it.
     fn shot_line_clear(&self) -> bool {
         match self {
-            Self::Contact {
-                shot_line_clear, ..
-            } => *shot_line_clear,
             Self::Projectile { request } => request.shot_line_clear,
             Self::Swing { request } => request.shot_line_clear,
         }

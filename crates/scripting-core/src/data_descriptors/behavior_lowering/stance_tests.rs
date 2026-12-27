@@ -21,8 +21,7 @@ fn stance(name: &str, options: Value) -> Value {
 }
 
 fn attack(name: &str, declaration: Value) -> Value {
-    let mut handle =
-        json!({ "kind": "attack", "name": name, "damage": 10, "maxRange": 3, "cooldownMs": 1000 });
+    let mut handle = json!({ "kind": "attack", "name": name, "strike": { "kind": "strike", "name": "strike", "arc": 90, "reach": 3, "damage": 10 }, "cooldownMs": 1000 });
     handle
         .as_object_mut()
         .unwrap()
@@ -200,7 +199,7 @@ fn a_level_gains_only_the_rests_and_strikes_it_reaches() {
     let mut expected = untouched;
     expected["activities"]["engage"]["layers"]["offense"]["activities"]["stalk"]["action"] =
         json!({ "attack": "charge" });
-    expected["attacks"] = json!({ "charge": { "damage": 10, "maxRange": 3, "cooldownMs": 1000 } });
+    expected["attacks"] = json!({ "charge": { "strike": { "name": "strike", "arc": 90, "reach": 3, "damage": 10 }, "cooldownMs": 1000 } });
     assert_eq!(
         behavior, expected,
         "a level that targets nothing gains nothing"

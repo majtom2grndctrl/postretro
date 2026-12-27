@@ -139,6 +139,7 @@ impl Lowering {
         handle: &Map<String, Value>,
         path: &str,
     ) -> Result<String, DescriptorError> {
+        super::refuse_strike_fields(handle, path)?;
         let mut handle = super::lower_attack_weapon_and_mode(handle, path)?;
         super::lower_attack_strike(&mut handle, path)?;
         let handle = &handle;

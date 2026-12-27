@@ -1553,12 +1553,12 @@ mod tests {
             &entry,
             r#"
             export const overhead = defineStance({ animation: "smash_windup" });
-            const slam = defineAttack({ damage: 14, maxRange: 3.5, cooldownMs: 1800, beginningStance: overhead });
-            const explicitAttack = defineAttack("jab", { damage: 8, maxRange: 2, cooldownMs: 400 });
+            const slam = defineAttack({ strike: { kind: 'strike', name: 'strike', arc: 90, reach: 3.5, damage: 14 }, cooldownMs: 1800, beginningStance: overhead });
+            const explicitAttack = defineAttack("jab", { strike: { kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 8 }, cooldownMs: 400 });
             const explicitStance = defineStance("coil", { animation: "swipe_windup" });
-            const declaration = { damage: 1, maxRange: 1, cooldownMs: 1 };
+            const declaration = { strike: { kind: 'strike', name: 'strike', arc: 90, reach: 1, damage: 1 }, cooldownMs: 1 };
             const held = defineAttack(declaration);
-            const nested = { inline: defineAttack({ damage: 1, maxRange: 1, cooldownMs: 1 }) };
+            const nested = { inline: defineAttack({ strike: { kind: 'strike', name: 'strike', arc: 90, reach: 1, damage: 1 }, cooldownMs: 1 }) };
             export const burst = defineAttackMode({ label: "BURST" });
             const explicitMode = defineAttackMode("semi", { label: "SEMI" });
             const slash = defineStrike({ arc: 100 });

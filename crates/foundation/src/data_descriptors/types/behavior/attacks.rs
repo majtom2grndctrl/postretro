@@ -15,10 +15,9 @@ use crate::{
 
 /// Tuning consumed by a named [`super::ActionVerb::Attack`] entry.
 ///
-/// An attack takes one of three forms. A strike attack swings its `strike` with
+/// An attack takes one of two forms. A strike attack swings its `strike` with
 /// the NPC's body, through a built-in weapon ([`Self::built_in_weapon`]). A
-/// weapon attack names a carried weapon's canonical descriptor. A contact
-/// attack has neither and keeps its combat stats inline.
+/// weapon attack names a carried weapon's canonical descriptor.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AttackParams {
@@ -30,10 +29,6 @@ pub struct AttackParams {
     /// mode when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub damage: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_range: Option<f32>,
     /// How far out a row into this attack waits in line and requests its turn:
     /// at least its reach, which stays the hit distance and the default. A
     /// weapon attack may name one only when its weapon is melee, which the
@@ -51,10 +46,6 @@ pub struct AttackParams {
     /// A weapon attack plays it as well as the weapon's own sounds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<String>,
-    /// A contact attack's damage type. A weapon attack takes its weapon's and a
-    /// strike attack its strike's, so naming one beside either rejects load.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub damage_type: Option<crate::AuthoredHandle>,
     /// The attack tokens this attack draws, each a handle or
     /// `token.with({ cost })`. `None` draws `defaultToken`; an empty list
     /// opts out of the attack budget.
@@ -78,9 +69,7 @@ impl AttackParams {
     /// attack, whose weapon knows. An expression in the strike's scale compiles
     /// here, so a tick reads the reach its bind resolved instead.
     pub fn reach(&self) -> Option<f32> {
-        let Some(strike) = &self.strike else {
-            return self.max_range;
-        };
+        let strike = self.strike.as_ref()?;
         let scale = strike.scale.range.literal().or_else(|| {
             let scales = strike_scales(strike, "strike").ok()?;
             Some(scales.evaluate(1.0).ok()?.range)
@@ -153,18 +142,15 @@ impl AttackParams {
         } else if self.weapon.is_some() {
             self.validate_weapon(path)?;
         } else {
-            self.validate_contact(path)?;
+            return Err(self.neither_form(path));
         }
         // `None` for a weapon attack: its weapon's reach is another descriptor's.
-        let (reach, reach_field) = match &self.strike {
-            Some(_) => (self.reach(), "strike.reach"),
-            None => (self.max_range, "maxRange"),
-        };
+        let reach = self.reach();
         if let Some(queue_range) = self.queue_range {
             positive(&format!("{path}.queueRange"), queue_range)?;
             if let Some(reach) = reach.filter(|reach| queue_range < *reach) {
                 return Err(invalid(format!(
-                    "`{path}.queueRange` must be a finite value >= `{path}.{reach_field}` ({reach}), got {queue_range}; it is how far out the attack waits in line, and `{reach_field}` how far it hits"
+                    "`{path}.queueRange` must be a finite value >= `{path}.strike.reach` ({reach}), got {queue_range}; it is how far out the attack waits in line, and `strike.reach` how far it hits"
                 )));
             }
         }
@@ -172,7 +158,7 @@ impl AttackParams {
             positive(&format!("{path}.engagementRadius"), radius)?;
             if let Some(reach) = reach.filter(|reach| radius > *reach) {
                 return Err(invalid(format!(
-                    "`{path}.engagementRadius` must be <= `{path}.{reach_field}` ({reach}), got {radius}"
+                    "`{path}.engagementRadius` must be <= `{path}.strike.reach` ({reach}), got {radius}"
                 )));
             }
         }
@@ -201,17 +187,6 @@ impl AttackParams {
             if authored {
                 return Err(invalid(format!(
                     "`{path}.{field}` must be omitted when `{path}.strike` is present; the attack swings its strike `{label}` with the body, and a carried weapon's attack names that weapon instead"
-                )));
-            }
-        }
-        for (field, authored, on_strike) in [
-            ("damage", self.damage.is_some(), "damage"),
-            ("maxRange", self.max_range.is_some(), "reach"),
-            ("damageType", self.damage_type.is_some(), "damageType"),
-        ] {
-            if authored {
-                return Err(invalid(format!(
-                    "`{path}.{field}` must be omitted when `{path}.strike` is present; put `{on_strike}` on the strike `{label}`"
                 )));
             }
         }
@@ -251,47 +226,24 @@ impl AttackParams {
         if let Some(mode) = self.mode.as_deref() {
             validate_ascii_identifier(&format!("{path}.mode"), mode)?;
         }
-        if self.damage_type.is_some() {
+        if self.cooldown_ms.is_some() {
             return Err(invalid(format!(
-                "`{path}.damageType` must be omitted when `{path}.weapon` is present; a weapon attack deals its weapon's or attack mode's type"
-            )));
-        }
-        let inline_stats = [
-            ("damage", self.damage),
-            ("maxRange", self.max_range),
-            ("cooldownMs", self.cooldown_ms),
-        ];
-        if let Some((field, _)) = inline_stats.iter().find(|(_, value)| value.is_some()) {
-            return Err(invalid(format!(
-                "`{path}.{field}` must be omitted when `{path}.weapon` is present"
+                "`{path}.cooldownMs` must be omitted when `{path}.weapon` is present"
             )));
         }
         Ok(())
     }
 
-    fn validate_contact(&self, path: &str) -> Result<(), DescriptorError> {
+    /// The refusal of an attack that names neither a strike nor a weapon.
+    fn neither_form(&self, path: &str) -> DescriptorError {
         if self.mode.is_some() {
-            return Err(invalid(format!(
+            return invalid(format!(
                 "`{path}.mode` needs `{path}.weapon`; only a weapon attack fires a mode"
-            )));
+            ));
         }
-        let required = |field: &str, value: Option<f32>| {
-            value.ok_or_else(|| {
-                invalid(format!(
-                    "`{path}.{field}` is required when `{path}.weapon` is absent"
-                ))
-            })
-        };
-        let damage = required("damage", self.damage)?;
-        let max_range = required("maxRange", self.max_range)?;
-        let cooldown_ms = required("cooldownMs", self.cooldown_ms)?;
-        if !damage.is_finite() || damage < 0.0 {
-            return Err(invalid(format!(
-                "`{path}.damage` must be a finite value >= 0.0, got {damage}"
-            )));
-        }
-        positive(&format!("{path}.maxRange"), max_range)?;
-        positive(&format!("{path}.cooldownMs"), cooldown_ms)
+        invalid(format!(
+            "`{path}` needs a `strike` to swing with the body, or a `weapon` to use"
+        ))
     }
 }
 

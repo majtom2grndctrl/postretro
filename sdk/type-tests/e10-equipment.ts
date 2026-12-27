@@ -1,4 +1,4 @@
-import { carries, wields, defineDefenseLayer, defineAttack, defineEntity, defineEquipment, defineGear, npcs, type ActionVerb, type MountDescriptor } from "postretro";
+import { carries, wields, defineDefenseLayer, defineAttack, defineEntity, defineEquipment, defineGear, defineStrike, npcs, type ActionVerb, type MountDescriptor } from "postretro";
 
 const rifle = defineEntity({ canonicalName: "rifle", components: { weapon: {
   damage: 10, range: 30, resolution: "hitscan",
@@ -42,9 +42,9 @@ defineEquipment("bad", { layers: [{ layer: armor, capacity: 1, recharge: 1 }] })
 defineGear("visor", { model: "visor.gltf" });
 // @ts-expect-error Wield accepts a weapon descriptor.
 const stringAction: ActionVerb = { wield: "rifle" };
-const contact = defineAttack("contact", { damage: 1, maxRange: 1, cooldownMs: 100 });
+const jab = defineAttack("jab", { strike: defineStrike("jab", { arc: 90, reach: 1, damage: 1 }), cooldownMs: 100 });
 // @ts-expect-error Attack and Wield are mutually exclusive.
-const mixedAction: ActionVerb = { wield: rifle, attack: contact };
+const mixedAction: ActionVerb = { wield: rifle, attack: jab };
 // @ts-expect-error A mount requires attachments, holstered, or muzzleSocket.
 const emptyMount: MountDescriptor = { item: rifle };
 // @ts-expect-error A built-in muzzle cannot also be an attachment.

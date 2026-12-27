@@ -12,7 +12,8 @@ local broken = Postretro.defineStatus("broken", { damage = 0, tickMs = 100, dura
 local isBroken = hasStatus(broken)
 local notBroken = isBroken["not"](isBroken)
 
-local blast = Postretro.defineAttack("blast", { damage = 8, maxRange = 50, cooldownMs = 500 })
+local blastStrike = Postretro.defineStrike("blastStrike", { arc = 90, reach = 50, damage = 8 })
+local blast = Postretro.defineAttack("blast", { strike = blastStrike, cooldownMs = 500 })
 
 local activities = {
   idle = { animation = "idle", motion = "hold" },

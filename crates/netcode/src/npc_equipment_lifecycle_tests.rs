@@ -144,7 +144,7 @@ impl FullSession {
                 d.behavior=Some(serde_json::from_value(serde_json::json!({"initial":"idle","moveSpeed":1,
                     "activities":{"idle":{"animation":"idle","motion":"hold"},"shoot":{"animation":"idle","motion":"hold","action":{"attack":"rifleShot"}}},
                     "transitions":{"idle":[{"to":"shoot","when":{"op":"const","value":true}}]},
-                    "attacks":{"rifleShot":{"weapon":"rifle","maxRange":100,"cooldownMs":100}}})).unwrap());
+                    "attacks":{"rifleShot":{"weapon":"rifle"}}})).unwrap());
                 let mesh = d.mesh.as_mut().unwrap();
                 mesh.attachments.clear();
                 mesh.mounts

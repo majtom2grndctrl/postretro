@@ -202,20 +202,7 @@ fn test_graph_with(detection_range: f32, aggro_range: f32) -> BehaviorGraphDescr
         patrol: None,
         attacks: BTreeMap::from([(
             "attack".to_string(),
-            AttackParams {
-                strike: None,
-                sound: None,
-                weapon: None,
-                damage: Some(TEST_ATTACK_DAMAGE),
-                max_range: Some(TEST_ATTACK_RANGE),
-                cooldown_ms: Some(TEST_ATTACK_COOLDOWN_MS),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            crate::body_strike_attack(TEST_ATTACK_DAMAGE, TEST_ATTACK_RANGE, TEST_ATTACK_COOLDOWN_MS),
         )]),
         engagement_radius: Some(TEST_ATTACK_RANGE),
         move_speed: TEST_MOVE_SPEED,
@@ -333,6 +320,13 @@ fn player_movement_descriptor() -> PlayerMovementDescriptor {
     }
 }
 
+/// A thin body, so the reach a strike needs to touch it is close to the
+/// distance between centres.
+const THIN_BODY: Hitbox = Hitbox {
+    half_extents: Vec3::new(0.05, 0.9, 0.05),
+    offset: Vec3::ZERO,
+};
+
 /// Spawn the player pawn at `pos` with PlayerMovement (position lookup) and a
 /// 100-HP Health (damage target). Returns the pawn id.
 fn spawn_player(reg: &mut EntityRegistry, pos: Vec3) -> EntityId {
@@ -350,7 +344,7 @@ fn spawn_player(reg: &mut EntityRegistry, pos: Vec3) -> EntityId {
         HealthComponent {
             max: 100.0,
             current: 100.0,
-            hitbox: None,
+            hitbox: Some(THIN_BODY),
             death_handled: false,
             pending_kill_credit: None,
             zone_multipliers: std::collections::HashMap::new(),
@@ -1383,8 +1377,8 @@ fn idle_transitions_to_alert_when_player_enters_detection_range() {
 }
 
 #[test]
-fn idle_transitions_straight_to_attack_when_already_in_contact_range() {
-    // The direct graph declares the contact edge first, so first-true-wins
+fn idle_transitions_straight_to_attack_when_already_in_reach() {
+    // The direct graph declares the attack edge first, so first-true-wins
     // reaches attack when a candidate is already in range.
     assert_eq!(
         step_graph(&tuning(), TEST_IDLE_STATE, 1.0, true),
@@ -3417,7 +3411,7 @@ fn faction_sentiment_backstab_brawl_decay_reaction_persistence_and_fifo() {
 }
 
 // Regression: lethal ready remote damage landed before AI, but the unlatched
-// zero-HP brain still emitted one contact attack before the later death sweep.
+// zero-HP brain still emitted one attack before the later death sweep.
 #[test]
 fn lethal_ready_remote_hit_quiesces_brain_before_same_tick_ai_outcomes() {
     let mut registry = EntityRegistry::new();
@@ -3543,16 +3537,15 @@ fn lethal_ready_remote_hit_quiesces_brain_before_same_tick_ai_outcomes() {
     );
 }
 
-// Regression: a later brain's precomputed projectile outcome still fired after
-// an earlier brain lethally damaged it in the same AI apply batch.
+// Strikes are swept once every enemy has acted, so a gunner killed by one still
+// fires the shot it was due that tick.
 #[test]
-fn same_batch_lethal_contact_quiesces_later_projectile_attack() {
-    let mut contact_graph = standing_attack_graph();
-    contact_graph
-        .attacks
-        .get_mut("attack")
-        .expect("standing graph declares its attack")
-        .damage = Some(25.0);
+fn a_gunner_struck_dead_in_the_sweep_has_fired_its_shot_for_the_tick() {
+    let mut swinging_graph = standing_attack_graph();
+    swinging_graph.attacks.insert(
+        "attack".to_string(),
+        crate::body_strike_attack(25.0, 2.0, 1000.0),
+    );
     let projectile_graph = standing_projectile_attack_graph("enemy.rifle");
     let descriptors = [projectile_weapon_descriptor(
         "enemy.rifle",
@@ -3565,7 +3558,7 @@ fn same_batch_lethal_contact_quiesces_later_projectile_attack() {
     let first = spawn_enemy(
         &mut registry,
         Vec3::ZERO,
-        authored_brain(&contact_graph, "strike"),
+        authored_brain(&swinging_graph, "strike"),
         50.0,
     );
     let second = spawn_enemy(
@@ -3574,6 +3567,7 @@ fn same_batch_lethal_contact_quiesces_later_projectile_attack() {
         authored_brain(&projectile_graph, "strike"),
         25.0,
     );
+    set_enemy_hitbox(&mut registry, second, THIN_BODY);
     registry
         .entity_state_mut(first)
         .expect("first actor remains live")
@@ -3604,17 +3598,9 @@ fn same_batch_lethal_contact_quiesces_later_projectile_attack() {
 
     assert_eq!(
         event_addresses(&result.events),
-        vec![Cow::Borrowed(ENEMY_ATTACK_EVENT)],
-        "only the first actor's contact attack raises an event",
+        vec![Cow::Borrowed(ENEMY_ATTACK_EVENT); 2],
     );
-    assert!(
-        result.projectile_spawns.is_empty(),
-        "the lethally hit second actor must not publish a projectile spawn",
-    );
-    assert!(
-        projectile_ids(&registry).is_empty(),
-        "the lethally hit second actor must not materialize a projectile",
-    );
+    assert_eq!(result.projectile_spawns.len(), 1);
     assert_eq!(player_hp(&registry, first), 50.0);
     let second_health = registry
         .get_component::<HealthComponent>(second)
@@ -3626,16 +3612,15 @@ fn same_batch_lethal_contact_quiesces_later_projectile_attack() {
     );
 }
 
-// Regression: two contact attackers committed their fire state during compute,
-// so the later one still raised an attack against a target the first had killed.
+// Two enemies swing on one tick. The first kills; the second's swing still
+// starts, and hits nothing.
 #[test]
-fn same_batch_contact_fire_rejects_target_killed_by_earlier_outcome() {
+fn a_swing_at_a_target_killed_earlier_in_the_sweep_hits_nothing() {
     let mut killing_graph = standing_attack_graph();
-    killing_graph
-        .attacks
-        .get_mut("attack")
-        .expect("standing graph declares its attack")
-        .damage = Some(100.0);
+    killing_graph.attacks.insert(
+        "attack".to_string(),
+        crate::body_strike_attack(100.0, 2.0, 1000.0),
+    );
     let later_graph = standing_attack_graph();
 
     let mut registry = EntityRegistry::new();
@@ -3674,7 +3659,7 @@ fn same_batch_contact_fire_rejects_target_killed_by_earlier_outcome() {
 
     assert_eq!(
         event_addresses(&result.events),
-        vec![Cow::Borrowed(ENEMY_ATTACK_EVENT)]
+        vec![Cow::Borrowed(ENEMY_ATTACK_EVENT); 2]
     );
     assert_eq!(player_hp(&registry, target), 0.0);
     assert_eq!(
@@ -3687,82 +3672,8 @@ fn same_batch_contact_fire_rejects_target_killed_by_earlier_outcome() {
     let later_brain = registry
         .get_component::<BrainComponent>(later)
         .expect("rejected actor keeps its brain");
-    assert_eq!(later_brain.activity_attack_count(0), Some(0));
-    assert!(
-        !later_brain
-            .attack_cooldown_remaining_ms
-            .contains_key("attack")
-    );
-}
-
-// Regression: a projectile proposal against a target killed earlier in the
-// apply batch still spawned, raised an event, and consumed its fire latch.
-#[test]
-fn same_batch_projectile_fire_rejects_target_killed_by_earlier_outcome() {
-    let mut killing_graph = standing_attack_graph();
-    killing_graph
-        .attacks
-        .get_mut("attack")
-        .expect("standing graph declares its attack")
-        .damage = Some(100.0);
-    let projectile_graph = standing_projectile_attack_graph("enemy.rifle");
-    let descriptors = [projectile_weapon_descriptor(
-        "enemy.rifle",
-        2.0,
-        13.0,
-        300.0,
-    )];
-
-    let mut registry = EntityRegistry::new();
-    let target = spawn_player(&mut registry, Vec3::X);
-    let _first = spawn_enemy(
-        &mut registry,
-        Vec3::ZERO,
-        authored_brain(&killing_graph, "strike"),
-        50.0,
-    );
-    let later = spawn_enemy(
-        &mut registry,
-        Vec3::ZERO,
-        authored_brain(&projectile_graph, "strike"),
-        50.0,
-    );
-
-    let result = run_ai_tick_with_navigation_and_impact(
-        &mut registry,
-        &mut AiRuntime::deciding_every_tick(),
-        0.016,
-        AiTickInputs {
-            mover_nav: crate::nav::MoverNav::none(),
-            nav_graph: None,
-            collision_world: Some(&CollisionWorld::new()),
-            descriptors: &descriptors,
-            descriptor_generation: 1,
-            factions: &FactionRegistry::default(),
-            faction_sentiment: &RefCell::new(FactionSentimentState::default()),
-            clips: None,
-            schedule: Default::default(),
-            cpu: None,
-        },
-        |_| {},
-    );
-
-    assert_eq!(
-        event_addresses(&result.events),
-        vec![Cow::Borrowed(ENEMY_ATTACK_EVENT)]
-    );
-    assert_eq!(player_hp(&registry, target), 0.0);
-    assert!(result.projectile_spawns.is_empty());
-    assert!(projectile_ids(&registry).is_empty());
-    let later_brain = registry
-        .get_component::<BrainComponent>(later)
-        .expect("rejected actor keeps its brain");
-    assert_eq!(later_brain.activity_attack_count(0), Some(0));
-    assert!(
-        !later_brain
-            .attack_cooldown_remaining_ms
-            .contains_key("attack")
-    );
+    assert_eq!(later_brain.activity_attack_count(0), Some(1));
+    assert_eq!(damage_dealers(&registry, target), [first]);
 }
 
 fn queued_despawn_impact_policy() -> ImpactEventDescriptor {
@@ -3779,10 +3690,22 @@ fn queued_despawn_impact_policy() -> ImpactEventDescriptor {
     }
 }
 
+/// Who has damaged `target`, in the order they first did.
+fn damage_dealers(registry: &EntityRegistry, target: EntityId) -> Vec<EntityId> {
+    registry
+        .get_component::<HealthComponent>(target)
+        .expect("the target has health")
+        .contributor_ledger
+        .entries()
+        .iter()
+        .filter_map(|entry| entry.last_attacker)
+        .collect()
+}
+
 // Regression: a positive-HP target with a queued despawn remained registry-live,
-// so a later precomputed contact outcome damaged it and fired policy again.
+// so a later attack on the same tick damaged it and fired policy again.
 #[test]
-fn same_batch_contact_fire_rejects_target_committed_to_despawn_by_earlier_policy() {
+fn a_swing_at_a_target_committed_to_despawn_earlier_in_the_sweep_hits_nothing() {
     let graph = standing_attack_graph();
     let mut registry = EntityRegistry::new();
     let target = spawn_player(&mut registry, Vec3::X);
@@ -3829,7 +3752,7 @@ fn same_batch_contact_fire_rejects_target_committed_to_despawn_by_earlier_policy
 
     assert_eq!(
         event_addresses(&result.events),
-        vec![Cow::Borrowed(ENEMY_ATTACK_EVENT)]
+        vec![Cow::Borrowed(ENEMY_ATTACK_EVENT); 2]
     );
     assert_eq!(policy_fires, 1);
     assert_eq!(player_hp(&registry, target), 92.0);
@@ -3846,233 +3769,8 @@ fn same_batch_contact_fire_rejects_target_committed_to_despawn_by_earlier_policy
     let later_brain = registry
         .get_component::<BrainComponent>(later)
         .expect("rejected actor keeps its brain");
-    assert_eq!(later_brain.activity_attack_count(0), Some(0));
-    assert!(
-        !later_brain
-            .attack_cooldown_remaining_ms
-            .contains_key("attack")
-    );
-}
-
-// Regression: a queued despawn did not invalidate a later precomputed AI
-// projectile outcome against the still-positive-health target.
-#[test]
-fn same_batch_projectile_fire_rejects_target_committed_to_despawn_by_earlier_policy() {
-    let contact_graph = standing_attack_graph();
-    let projectile_graph = standing_projectile_attack_graph("enemy.rifle");
-    let descriptors = [projectile_weapon_descriptor(
-        "enemy.rifle",
-        2.0,
-        13.0,
-        300.0,
-    )];
-    let mut registry = EntityRegistry::new();
-    let target = spawn_player(&mut registry, Vec3::X);
-    let _first = spawn_enemy(
-        &mut registry,
-        Vec3::ZERO,
-        authored_brain(&contact_graph, "strike"),
-        50.0,
-    );
-    let later = spawn_enemy(
-        &mut registry,
-        Vec3::ZERO,
-        authored_brain(&projectile_graph, "strike"),
-        50.0,
-    );
-    registry
-        .set_tags(target, vec!["sameBatchTerminalDespawn".to_string()])
-        .expect("policy target remains live");
-    let mut policies = ImpactPolicyRuntime::new(ScriptCtx::new());
-    policies.replace_global_events(vec![queued_despawn_impact_policy()]);
-    let mut policy_fires = 0;
-
-    let result = run_ai_tick_with_navigation_and_impact(
-        &mut registry,
-        &mut AiRuntime::deciding_every_tick(),
-        0.016,
-        AiTickInputs {
-            mover_nav: crate::nav::MoverNav::none(),
-            nav_graph: None,
-            collision_world: Some(&CollisionWorld::new()),
-            descriptors: &descriptors,
-            descriptor_generation: 1,
-            factions: &FactionRegistry::default(),
-            faction_sentiment: &RefCell::new(FactionSentimentState::default()),
-            clips: None,
-            schedule: Default::default(),
-            cpu: None,
-        },
-        |registry| {
-            policy_fires += 1;
-            policies.evaluate_pending_in_registry(registry);
-        },
-    );
-
-    assert_eq!(
-        event_addresses(&result.events),
-        vec![Cow::Borrowed(ENEMY_ATTACK_EVENT)]
-    );
-    assert_eq!(policy_fires, 1);
-    assert_eq!(player_hp(&registry, target), 92.0);
-    assert!(result.projectile_spawns.is_empty());
-    assert!(projectile_ids(&registry).is_empty());
-    let later_brain = registry
-        .get_component::<BrainComponent>(later)
-        .expect("rejected actor keeps its brain");
-    assert_eq!(later_brain.activity_attack_count(0), Some(0));
-    assert!(
-        !later_brain
-            .attack_cooldown_remaining_ms
-            .contains_key("attack")
-    );
-}
-
-fn immediate_recovery_impact_policy() -> ImpactEventDescriptor {
-    ImpactEventDescriptor {
-        id: "same_batch_recovery".to_string(),
-        is_override: false,
-        levels: Vec::new(),
-        filter_tag: Some("sameBatchRecovery".to_string()),
-        policy: vec![serde_json::json!({
-            "primitive": "setHealth",
-            "target": "@impact.target",
-            "args": {
-                "value": { "op": "const", "value": 25.0 },
-            },
-        })],
-    }
-}
-
-// Regression: synchronous impact-policy recovery made a lethally hit actor
-// look live again before its pre-lethal projectile outcome was applied.
-#[test]
-fn same_batch_recovered_actor_waits_for_fresh_ai_evaluation_before_firing() {
-    let mut contact_graph = standing_attack_graph();
-    contact_graph
-        .attacks
-        .get_mut("attack")
-        .expect("standing graph declares its attack")
-        .damage = Some(25.0);
-    let projectile_graph = standing_projectile_attack_graph("enemy.rifle");
-    let descriptors = [projectile_weapon_descriptor(
-        "enemy.rifle",
-        2.0,
-        13.0,
-        300.0,
-    )];
-
-    let mut registry = EntityRegistry::new();
-    let first = spawn_enemy(
-        &mut registry,
-        Vec3::ZERO,
-        authored_brain(&contact_graph, "strike"),
-        50.0,
-    );
-    let recovered = spawn_enemy(
-        &mut registry,
-        Vec3::X,
-        authored_brain(&projectile_graph, "strike"),
-        25.0,
-    );
-    registry
-        .entity_state_mut(first)
-        .expect("first actor remains live")
-        .set(
-            FACTION_STATE_FIELD,
-            postretro_entities::PLAYER_FACTION_INDEX,
-        );
-    registry
-        .set_tags(recovered, vec!["sameBatchRecovery".to_string()])
-        .expect("recoverable actor remains live");
-    set_enemy_yaw(&mut registry, recovered, -std::f32::consts::FRAC_PI_2);
-
-    let mut policies = ImpactPolicyRuntime::new(ScriptCtx::new());
-    policies.replace_global_events(vec![immediate_recovery_impact_policy()]);
-    let mut runtime = AiRuntime::deciding_every_tick();
-    let first_tick = run_ai_tick_with_navigation_and_impact(
-        &mut registry,
-        &mut runtime,
-        0.016,
-        AiTickInputs {
-            mover_nav: crate::nav::MoverNav::none(),
-            nav_graph: None,
-            collision_world: Some(&CollisionWorld::new()),
-            descriptors: &descriptors,
-            descriptor_generation: 1,
-            factions: &FactionRegistry::default(),
-            faction_sentiment: &RefCell::new(FactionSentimentState::default()),
-            clips: None,
-            schedule: Default::default(),
-            cpu: None,
-        },
-        |registry| policies.evaluate_pending_in_registry(registry),
-    );
-
-    assert_eq!(
-        event_addresses(&first_tick.events),
-        vec![Cow::Borrowed(ENEMY_ATTACK_EVENT)]
-    );
-    assert!(first_tick.projectile_spawns.is_empty());
-    assert!(projectile_ids(&registry).is_empty());
-    let health = registry
-        .get_component::<HealthComponent>(recovered)
-        .expect("policy recovery keeps the actor live");
-    assert_eq!(health.current, 25.0);
-    assert!(
-        !health.death_handled,
-        "AI invalidation must not take ownership from the death sweep",
-    );
-    let recovered_brain = registry
-        .get_component::<BrainComponent>(recovered)
-        .expect("recovered actor keeps its brain");
-    assert_eq!(recovered_brain.activity_attack_count(0), Some(0));
-    assert!(
-        !recovered_brain
-            .attack_cooldown_remaining_ms
-            .contains_key("attack"),
-    );
-
-    let mut tick = |registry: &mut EntityRegistry| {
-        run_ai_tick_with_navigation_and_impact(
-            registry,
-            &mut runtime,
-            0.016,
-            AiTickInputs {
-                mover_nav: crate::nav::MoverNav::none(),
-                nav_graph: None,
-                collision_world: Some(&CollisionWorld::new()),
-                descriptors: &descriptors,
-                descriptor_generation: 1,
-                factions: &FactionRegistry::default(),
-                faction_sentiment: &RefCell::new(FactionSentimentState::default()),
-                clips: None,
-                schedule: Default::default(),
-                cpu: None,
-            },
-            |registry| policies.evaluate_pending_in_registry(registry),
-        )
-    };
-
-    // Its first run back redraws the state it was revived in and fires nothing.
-    let redraw_tick = tick(&mut registry);
-    assert!(redraw_tick.events.is_empty());
-    assert!(redraw_tick.projectile_spawns.is_empty());
-
-    let next_tick = tick(&mut registry);
-
-    assert_eq!(
-        event_addresses(&next_tick.events),
-        vec![Cow::Borrowed(ENEMY_ATTACK_EVENT)]
-    );
-    assert_eq!(next_tick.projectile_spawns.len(), 1);
-    assert_eq!(
-        registry
-            .get_component::<BrainComponent>(recovered)
-            .expect("fresh evaluation commits recovered actor fire state")
-            .activity_attack_count(0),
-        Some(1),
-    );
+    assert_eq!(later_brain.activity_attack_count(0), Some(1));
+    assert_eq!(damage_dealers(&registry, target), [first]);
 }
 
 #[test]
@@ -4605,18 +4303,18 @@ fn attack_applies_configured_damage_once_per_entry_and_respects_cooldown() {
     assert_eq!(player_hp(&reg, pawn), 92.0, "one hit lands");
     assert!(
         projectile_ids(&reg).is_empty(),
-        "a legacy inline contact attack remains direct damage and does not spawn a projectile"
+        "an attack that swings a strike spawns no projectile"
     );
     {
         let health = reg.get_component::<HealthComponent>(pawn).unwrap();
         let entries = health.contributor_ledger.entries();
         assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].source_id, "enemy.attack");
+        assert_eq!(entries[0].source_id, "<unnamed>:attack");
         assert_eq!(entries[0].accumulated_damage, 8.0);
         assert_eq!(entries[0].hit_count, 1);
         assert_eq!(entries[0].last_hit_damage, 8.0);
         assert_eq!(entries[0].last_attacker, Some(enemy));
-        assert_eq!(entries[0].last_weapon, None);
+        assert_eq!(entries[0].last_weapon, Some(enemy), "its own weapon");
         assert_eq!(entries[0].last_hit_zone, None);
     }
 
@@ -4645,7 +4343,7 @@ fn attack_applies_configured_damage_once_per_entry_and_respects_cooldown() {
         let health = reg.get_component::<HealthComponent>(pawn).unwrap();
         let entries = health.contributor_ledger.entries();
         assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].source_id, "enemy.attack");
+        assert_eq!(entries[0].source_id, "<unnamed>:attack");
         assert_eq!(entries[0].accumulated_damage, 8.0);
         assert_eq!(entries[0].hit_count, 1);
         assert_eq!(entries[0].last_hit_damage, 8.0);
@@ -4809,7 +4507,7 @@ fn npc_eye_prefers_hitbox_top_and_uses_nav_height_as_its_fallback() {
 }
 
 #[test]
-fn melee_contact_eye_to_aim_segment_stays_clear_above_the_floor() {
+fn melee_eye_to_aim_segment_stays_clear_above_the_floor() {
     let mut registry = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
     let pawn = spawn_player(&mut registry, Vec3::ZERO);
@@ -4870,20 +4568,7 @@ fn attacks_fired_in_activity_rotates_on_the_tick_after_a_successful_entry_fire()
         patrol: None,
         attacks: BTreeMap::from([(
             "attack".to_string(),
-            AttackParams {
-                strike: None,
-                sound: None,
-                weapon: None,
-                damage: Some(TEST_ATTACK_DAMAGE),
-                max_range: Some(TEST_ATTACK_RANGE),
-                cooldown_ms: Some(TEST_ATTACK_COOLDOWN_MS),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            crate::body_strike_attack(TEST_ATTACK_DAMAGE, TEST_ATTACK_RANGE, TEST_ATTACK_COOLDOWN_MS),
         )]),
         engagement_radius: Some(TEST_ATTACK_RANGE),
         move_speed: TEST_MOVE_SPEED,
@@ -7552,7 +7237,7 @@ fn time_since_damage_fact_ages_from_each_damage_chokepoint_and_clamps() {
         "the hand-authored guard sees the first post-hit AI snapshot"
     );
 
-    // Entity contact/melee already invokes the chokepoint directly.
+    // A strike already invokes the chokepoint directly.
     assert!(apply_damage_with_context(
         &mut registry,
         enemy,
@@ -7681,10 +7366,10 @@ fn candidate_damage_recency_matches_the_brain_fact_on_the_same_ai_tick() {
     assert_eq!(attacker_record.accumulated_damage, 7.0);
 }
 
-// Regression: an earlier-applied enemy's contact hit was overwritten when the
-// victim's pre-hit brain snapshot was published later in the same apply pass.
+// Regression: a hit on an enemy was overwritten when that enemy's pre-hit brain
+// was published later on the same tick.
 #[test]
-fn same_tick_contact_damage_survives_a_later_brain_outcome_publish() {
+fn a_strike_on_an_enemy_that_acted_that_tick_stays_in_its_memory() {
     const DT: f32 = 0.016;
     let attacker_position = Vec3::ZERO;
     let victim_position = Vec3::X;
@@ -7701,6 +7386,7 @@ fn same_tick_contact_damage_survives_a_later_brain_outcome_publish() {
         BrainComponent::from_graph(&damage_recency_graph()),
         50.0,
     );
+    set_enemy_hitbox(&mut registry, victim, THIN_BODY);
     // No descriptor makes a pawn with a brain. One stands in here for any
     // target that remembers who hit it.
     registry
@@ -7721,7 +7407,7 @@ fn same_tick_contact_damage_survives_a_later_brain_outcome_publish() {
 
     let damaged = registry
         .get_component::<BrainComponent>(victim)
-        .expect("contact victim retains its brain");
+        .expect("the victim retains its brain");
     assert!(damaged.time_since_damage_ms.abs() <= EPS);
     assert!(damaged.damage_source_known);
     assert_eq!(damaged.last_known_target_pos, Some(attacker_position));
@@ -7733,7 +7419,7 @@ fn same_tick_contact_damage_survives_a_later_brain_outcome_publish() {
     run_ai_tick(&mut registry, &mut runtime, DT);
     let next_tick = registry
         .get_component::<BrainComponent>(victim)
-        .expect("contact victim retains its brain on the next tick");
+        .expect("the victim retains its brain on the next tick");
     assert!((next_tick.time_since_damage_ms - DT * 1000.0).abs() <= EPS);
     assert!(next_tick.damage_source_known);
     assert_eq!(next_tick.last_known_target_pos, Some(attacker_position));
@@ -7883,7 +7569,7 @@ fn never_seen_brain_keeps_search_memory_and_timer_at_the_no_memory_sentinels() {
 }
 
 /// A three-state pursuit graph over the shared `enemy_mesh` animation names:
-/// `rest` (stand still) → `charge` (travel) → `strike` (contact damage), with
+/// `rest` (stand still) → `charge` (travel) → `strike` (a swing), with
 /// `strike` announcing its entry.
 fn pursuit_graph() -> BehaviorGraphDescriptor {
     let mut strike = authored_state(
@@ -7936,20 +7622,7 @@ fn pursuit_graph() -> BehaviorGraphDescriptor {
         patrol: None,
         attacks: BTreeMap::from([(
             "attack".to_string(),
-            AttackParams {
-                strike: None,
-                sound: None,
-                weapon: None,
-                damage: Some(8.0),
-                max_range: Some(2.0),
-                cooldown_ms: Some(1000.0),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            crate::body_strike_attack(8.0, 2.0, 1000.0),
         )]),
         engagement_radius: None,
         move_speed: 3.5,
@@ -8106,20 +7779,7 @@ fn target_died_latch_becomes_visible_after_a_same_ai_tick_kill_and_sweep() {
     let mut attacker_graph = pursuit_graph();
     attacker_graph.attacks.insert(
         "attack".to_string(),
-        AttackParams {
-            strike: None,
-            sound: None,
-            weapon: None,
-            damage: Some(100.0),
-            max_range: Some(2.0),
-            cooldown_ms: Some(1000.0),
-            engagement_radius: None,
-            standoff_distance: None,
-            queue_range: None,
-            damage_type: None,
-            draws: None,
-            mode: None,
-        },
+        crate::body_strike_attack(100.0, 2.0, 1000.0),
     );
 
     let mut registry = EntityRegistry::new();
@@ -8404,20 +8064,7 @@ fn an_immediate_child_transition_preserves_a_fresh_parent_selector_action_once()
         patrol: None,
         attacks: BTreeMap::from([(
             "attack".to_string(),
-            AttackParams {
-                strike: None,
-                sound: None,
-                weapon: None,
-                damage: Some(8.0),
-                max_range: Some(2.0),
-                cooldown_ms: Some(0.0),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            crate::body_strike_attack(8.0, 2.0, 0.0),
         )]),
         engagement_radius: None,
         move_speed: 3.5,
@@ -8539,7 +8186,7 @@ fn a_guard_fires_mid_attack_cooldown_and_mid_one_shot_clip() {
     // straight into `strike`, so no entry switch requested it.
     set_enemy_animation(&mut reg, enemy, "attack");
 
-    // The pawn steps out of contact range with ~984ms of cooldown left and the
+    // The pawn steps out of reach with ~984ms of cooldown left and the
     // one-shot clip still on screen.
     let mut transform = *reg.get_component::<Transform>(pawn).unwrap();
     transform.position = Vec3::new(6.0, 0.0, 0.0);
@@ -9110,37 +8757,11 @@ fn legacy_reference_behavior_graph() -> BehaviorGraphDescriptor {
         attacks: BTreeMap::from([
             (
                 "jab".to_string(),
-                AttackParams {
-                    strike: None,
-                    sound: None,
-                    weapon: None,
-                    damage: Some(8.0),
-                    max_range: Some(JAB_RANGE),
-                    cooldown_ms: Some(1200.0),
-                    engagement_radius: None,
-                    standoff_distance: None,
-                    queue_range: None,
-                    damage_type: None,
-                    draws: None,
-                    mode: None,
-                },
+                crate::body_strike_attack(8.0, JAB_RANGE, 1200.0),
             ),
             (
                 "slam".to_string(),
-                AttackParams {
-                    strike: None,
-                    sound: None,
-                    weapon: None,
-                    damage: Some(14.0),
-                    max_range: Some(SLAM_RANGE),
-                    cooldown_ms: Some(1800.0),
-                    engagement_radius: Some(SLAM_RANGE),
-                    standoff_distance: None,
-                    queue_range: None,
-                    damage_type: None,
-                    draws: None,
-                    mode: None,
-                },
+                AttackParams { engagement_radius: Some(SLAM_RANGE), ..crate::body_strike_attack(14.0, SLAM_RANGE, 1800.0) },
             ),
         ]),
         engagement_radius: Some(JAB_RANGE),
@@ -9343,7 +8964,7 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
     const CROUCH_BREAK: f32 = 30.0;
 
     let mut charge_release = BehaviorActivityDescriptor {
-        // `at: false`: the charge's contact fires on reach.
+        // `at: false`: the charge's slam starts on reach.
         action: Some(ActionVerb::Attack {
             name: "charge".to_string(),
             at: None,
@@ -9640,32 +9261,22 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
         ]),
     });
     let token = |name: &str| serde_json::json!({ "kind": "attackToken", "name": name });
-    let contact =
-        |damage: f32, max_range: f32, cooldown_ms: f32, draws: Vec<TokenDraw>| AttackParams {
-            strike: None,
-            sound: None,
-            weapon: None,
-            damage: Some(damage),
-            max_range: Some(max_range),
-            cooldown_ms: Some(cooldown_ms),
-            engagement_radius: None,
-            standoff_distance: None,
-            queue_range: None,
-            damage_type: None,
+    let one_melee = || vec![TokenDraw(token("melee"))];
+    let heavy_blow = || {
+        vec![
+            TokenDraw(serde_json::json!({ "token": token("melee"), "cost": 2 })),
+            TokenDraw(token("heavy")),
+        ]
+    };
+    let striking = |name: &str, arc: f32, damage: f32, reach: f32, cooldown_ms: f32, draws| {
+        let mut attack = crate::body_strike_attack(damage, reach, cooldown_ms);
+        let strike = attack.strike.as_mut().expect("a strike attack");
+        strike.name = name.to_string();
+        strike.arc = arc;
+        AttackParams {
             draws: Some(draws),
-            mode: None,
-        };
-    // The same attack swinging a strike of its damage and reach.
-    let striking = |name: &str, arc: f32, attack: AttackParams| AttackParams {
-        strike: Some(Box::new(
-            serde_json::from_value(serde_json::json!({
-                "name": name, "arc": arc, "reach": attack.max_range, "damage": attack.damage,
-            }))
-            .expect("a valid strike"),
-        )),
-        damage: None,
-        max_range: None,
-        ..attack
+            ..attack
+        }
     };
     let strolling = |motion: MotionVerb| BehaviorActivityDescriptor {
         speed: Some(STROLL),
@@ -9876,27 +9487,15 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
         attacks: BTreeMap::from([
             (
                 "jab".to_string(),
-                striking(
-                    "jabStrike",
-                    90.0,
-                    contact(8.0, JAB_RANGE, 800.0, vec![TokenDraw(token("melee"))]),
-                ),
+                striking("jabStrike", 90.0, 8.0, JAB_RANGE, 800.0, one_melee()),
             ),
             (
                 "slam".to_string(),
-                contact(
-                    14.0,
-                    SLAM_RANGE,
-                    1800.0,
-                    vec![
-                        TokenDraw(serde_json::json!({ "token": token("melee"), "cost": 2 })),
-                        TokenDraw(token("heavy")),
-                    ],
-                ),
+                striking("slamStrike", 140.0, 14.0, SLAM_RANGE, 1800.0, heavy_blow()),
             ),
             (
                 "lunge".to_string(),
-                contact(10.0, LUNGE_RANGE, 1500.0, vec![TokenDraw(token("melee"))]),
+                striking("lungeStrike", 100.0, 10.0, LUNGE_RANGE, 1500.0, one_melee()),
             ),
             (
                 "charge".to_string(),
@@ -9906,52 +9505,37 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
                     ..striking(
                         "chargeStrike",
                         120.0,
-                        contact(16.0, CHARGE_REACH, 5000.0, vec![TokenDraw(token("heavy"))]),
+                        16.0,
+                        CHARGE_REACH,
+                        5000.0,
+                        vec![TokenDraw(token("heavy"))],
                     )
                 },
             ),
             (
                 "combo".to_string(),
-                contact(5.0, JAB_RANGE, 2400.0, vec![TokenDraw(token("melee"))]),
+                striking("comboStrike", 90.0, 5.0, JAB_RANGE, 2400.0, one_melee()),
             ),
             (
                 "leap".to_string(),
                 AttackParams {
-                    strike: None,
                     // It queues from 50 m and lands its standoff short of the target.
                     standoff_distance: Some(CLOSE_STANDOFF),
                     queue_range: Some(LEAP_QUEUE_RANGE),
-                    ..contact(
-                        18.0,
-                        SLAM_RANGE,
-                        6000.0,
-                        vec![
-                            TokenDraw(serde_json::json!({ "token": token("melee"), "cost": 2 })),
-                            TokenDraw(token("heavy")),
-                        ],
-                    )
+                    ..striking("leapStrike", 140.0, 18.0, SLAM_RANGE, 6000.0, heavy_blow())
                 },
             ),
-            (
-                "claw".to_string(),
-                AttackParams {
-                    strike: None,
-                    sound: None,
-                    weapon: None,
-                    damage: Some(15.0),
-                    max_range: Some(2.0),
-                    cooldown_ms: Some(800.0),
-                    engagement_radius: None,
-                    standoff_distance: None,
-                    queue_range: None,
-                    damage_type: Some(postretro_foundation::AuthoredHandle(serde_json::json!({
+            ("claw".to_string(), {
+                let mut claw = crate::body_strike_attack(15.0, 2.0, 800.0);
+                let strike = claw.strike.as_mut().expect("a strike attack");
+                strike.name = "clawStrike".to_string();
+                strike.damage_type =
+                    Some(postretro_foundation::AuthoredHandle(serde_json::json!({
                         "kind": "damageType",
                         "name": "corrosive",
-                    }))),
-                    draws: None,
-                    mode: None,
-                },
-            ),
+                    })));
+                claw
+            }),
         ]),
         engagement_radius: Some(CLOSE_STANDOFF),
         move_speed: 3.0,
@@ -10514,7 +10098,7 @@ struct BrainTrace {
 }
 
 /// Where the player stands on `tick` — out of detection, inside detection,
-/// in contact long enough for a slam and the jabs that follow it, backing off,
+/// in reach long enough for a slam and the jabs that follow it, backing off,
 /// and finally past its authored stand-down range.
 fn reference_player_x(tick: u32) -> f32 {
     match tick {
@@ -10969,37 +10553,11 @@ fn attack_cooldown_fact_uses_the_pretransition_attack_and_zero_for_nonattack_sta
         attacks: BTreeMap::from([
             (
                 "jab".to_string(),
-                AttackParams {
-                    strike: None,
-                    sound: None,
-                    weapon: None,
-                    damage: Some(8.0),
-                    max_range: Some(2.0),
-                    cooldown_ms: Some(1200.0),
-                    engagement_radius: None,
-                    standoff_distance: None,
-                    queue_range: None,
-                    damage_type: None,
-                    draws: None,
-                    mode: None,
-                },
+                crate::body_strike_attack(8.0, 2.0, 1200.0),
             ),
             (
                 "slam".to_string(),
-                AttackParams {
-                    strike: None,
-                    sound: None,
-                    weapon: None,
-                    damage: Some(14.0),
-                    max_range: Some(3.5),
-                    cooldown_ms: Some(1800.0),
-                    engagement_radius: Some(3.5),
-                    standoff_distance: None,
-                    queue_range: None,
-                    damage_type: None,
-                    draws: None,
-                    mode: None,
-                },
+                AttackParams { engagement_radius: Some(3.5), ..crate::body_strike_attack(14.0, 3.5, 1800.0) },
             ),
         ]),
         engagement_radius: None,
@@ -11419,12 +10977,12 @@ fn a_brain_seated_outside_its_graph_recovers_to_the_initial_state() {
 }
 
 // ---------------------------------------------------------------------------
-// Acceptance: a named attack's `maxRange` gates damage, and engagement is not
+// Acceptance: a named attack's reach gates damage, and engagement is not
 // motion-shaped
 // ---------------------------------------------------------------------------
 
 /// A stand-and-swing graph: one state, `hold` motion plus the `attack` action
-/// and no exits at all. Nothing but the engine's named `maxRange` gate can stop it
+/// and no exits at all. Nothing but the strike's reach can stop it
 /// dealing damage, and nothing but the ENGAGED test can make it hold a target or
 /// turn toward one.
 fn standing_attack_graph() -> BehaviorGraphDescriptor {
@@ -11444,20 +11002,7 @@ fn standing_attack_graph() -> BehaviorGraphDescriptor {
         patrol: None,
         attacks: BTreeMap::from([(
             "attack".to_string(),
-            AttackParams {
-                strike: None,
-                sound: None,
-                weapon: None,
-                damage: Some(8.0),
-                max_range: Some(2.0),
-                cooldown_ms: Some(1000.0),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            crate::body_strike_attack(8.0, 2.0, 1000.0),
         )]),
         engagement_radius: None,
         move_speed: 3.5,
@@ -11466,23 +11011,9 @@ fn standing_attack_graph() -> BehaviorGraphDescriptor {
 
 fn standing_projectile_attack_graph(weapon_name: &str) -> BehaviorGraphDescriptor {
     let mut graph = standing_attack_graph();
-    graph.attacks.insert(
-        "attack".to_string(),
-        AttackParams {
-            strike: None,
-            sound: None,
-            weapon: Some(weapon_name.to_string()),
-            damage: None,
-            max_range: None,
-            cooldown_ms: None,
-            engagement_radius: None,
-            standoff_distance: None,
-            queue_range: None,
-            damage_type: None,
-            draws: None,
-            mode: None,
-        },
-    );
+    graph
+        .attacks
+        .insert("attack".to_string(), crate::weapon_attack(weapon_name));
     graph
 }
 
@@ -11673,20 +11204,7 @@ fn committed_aim_graph(aim_ms: f32, fire_ms: f32) -> BehaviorGraphDescriptor {
         patrol: None,
         attacks: BTreeMap::from([(
             "shoot".to_string(),
-            AttackParams {
-                strike: None,
-                sound: None,
-                weapon: None,
-                damage: Some(TEST_ATTACK_DAMAGE),
-                max_range: Some(5.0),
-                cooldown_ms: Some(0.0),
-                engagement_radius: Some(5.0),
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            AttackParams { engagement_radius: Some(5.0), ..crate::body_strike_attack(TEST_ATTACK_DAMAGE, 5.0, 0.0) },
         )]),
         engagement_radius: Some(5.0),
         move_speed: TEST_MOVE_SPEED,
@@ -11709,7 +11227,7 @@ fn an_attack_state_deals_no_damage_outside_attack_range() {
     assert_eq!(
         player_hp(&reg, pawn),
         100.0,
-        "the named attack's `maxRange` gates damage, not just the authored transitions"
+        "the named attack's reach gates damage, not just the authored transitions"
     );
     assert_eq!(
         enemy_state_name(&reg, enemy),
@@ -11729,7 +11247,7 @@ fn an_attack_state_deals_no_damage_outside_attack_range() {
         !agent_steering::path_state(&reg, enemy)
             .expect("agent present")
             .has_destination,
-        "a hold attack state outside every maxRange keeps its standoff instead of chasing"
+        "a hold attack state outside every reach keeps its standoff instead of chasing"
     );
 
     // The same state, the same cooldown, the pawn now inside the range.
@@ -11835,7 +11353,7 @@ fn projectile_weapon_attack_uses_resolved_range_and_damages_on_later_projectile_
     assert_eq!(
         player_hp(&registry, pawn),
         100.0,
-        "a projectile fire tick does not apply contact damage"
+        "a projectile fire tick applies no damage yet"
     );
     let projectiles = projectile_ids(&registry);
     let [projectile] = projectiles.as_slice() else {
@@ -12960,20 +12478,7 @@ fn retained_target_survives_los_loss_and_fire_grace_then_holds() {
         patrol: None,
         attacks: BTreeMap::from([(
             "attack".to_string(),
-            AttackParams {
-                strike: None,
-                sound: None,
-                weapon: None,
-                damage: Some(TEST_ATTACK_DAMAGE),
-                max_range: Some(TEST_ATTACK_RANGE),
-                cooldown_ms: Some(0.0),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            crate::body_strike_attack(TEST_ATTACK_DAMAGE, TEST_ATTACK_RANGE, 0.0),
         )]),
         engagement_radius: None,
         move_speed: TEST_MOVE_SPEED,
@@ -13053,7 +12558,11 @@ fn actionless_committed_aim_retains_target_and_fires_through_los_grace() {
         vec![ENEMY_ATTACK_EVENT],
         "cover loss after an actionless committed aim reaches the retained target's LOS grace",
     );
-    assert_eq!(player_hp(&registry, target), 92.0);
+    assert_eq!(
+        player_hp(&registry, target),
+        100.0,
+        "the wall stops the swing itself"
+    );
 }
 
 #[test]
@@ -13426,20 +12935,7 @@ fn retreat_patrol_graph() -> BehaviorGraphDescriptor {
         }),
         attacks: BTreeMap::from([(
             "attack".to_string(),
-            AttackParams {
-                strike: None,
-                sound: None,
-                weapon: None,
-                damage: Some(TEST_ATTACK_DAMAGE),
-                max_range: Some(ATTACK_RANGE),
-                cooldown_ms: Some(TEST_ATTACK_COOLDOWN_MS),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            crate::body_strike_attack(TEST_ATTACK_DAMAGE, ATTACK_RANGE, TEST_ATTACK_COOLDOWN_MS),
         )]),
         engagement_radius: Some(ATTACK_RANGE),
         move_speed: TEST_MOVE_SPEED,
@@ -13544,20 +13040,11 @@ fn position_goal_states_stay_non_engaged_for_unvalidated_graphs() {
         });
         graph.attacks.insert(
             "attack".to_string(),
-            AttackParams {
-                strike: None,
-                sound: None,
-                weapon: None,
-                damage: Some(TEST_ATTACK_DAMAGE),
-                max_range: Some(TEST_ATTACK_RANGE),
-                cooldown_ms: Some(TEST_ATTACK_COOLDOWN_MS),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            crate::body_strike_attack(
+                TEST_ATTACK_DAMAGE,
+                TEST_ATTACK_RANGE,
+                TEST_ATTACK_COOLDOWN_MS,
+            ),
         );
         assert!(matches!(
             graph.envelope.activities["position"].motion,
@@ -13634,20 +13121,7 @@ fn composite_move_to_last_known_suppresses_target_slot_and_action_at_runtime() {
         patrol: None,
         attacks: BTreeMap::from([(
             "attack".to_string(),
-            AttackParams {
-                strike: None,
-                sound: None,
-                weapon: None,
-                damage: Some(TEST_ATTACK_DAMAGE),
-                max_range: Some(TEST_ATTACK_RANGE),
-                cooldown_ms: Some(TEST_ATTACK_COOLDOWN_MS),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            crate::body_strike_attack(TEST_ATTACK_DAMAGE, TEST_ATTACK_RANGE, TEST_ATTACK_COOLDOWN_MS),
         )]),
         engagement_radius: None,
         move_speed: TEST_MOVE_SPEED,
@@ -14203,7 +13677,7 @@ mod stance_pose;
 mod targeting_equivalence;
 
 #[test]
-fn contact_attack_deals_its_damage_type() {
+fn a_strike_deals_its_damage_type() {
     let mut reg = EntityRegistry::new();
     reg.set_defense_vocabulary(std::sync::Arc::new(
         postretro_foundation::defense::DefenseVocabulary {
@@ -14222,9 +13696,10 @@ fn contact_attack_deals_its_damage_type() {
     let mut warned = AiRuntime::deciding_every_tick();
     let mut graph = tuning();
     for attack in graph.attacks.values_mut() {
-        attack.damage_type = Some(postretro_foundation::AuthoredHandle(
-            serde_json::json!({ "kind": "damageType", "name": "heavy" }),
-        ));
+        attack.strike.as_mut().expect("a strike attack").damage_type =
+            Some(postretro_foundation::AuthoredHandle(
+                serde_json::json!({ "kind": "damageType", "name": "heavy" }),
+            ));
     }
     let pawn = spawn_player(&mut reg, Vec3::new(1.0, 0.0, 0.0));
     spawn_enemy(
@@ -14239,16 +13714,15 @@ fn contact_attack_deals_its_damage_type() {
     assert_eq!(
         player_hp(&reg, pawn),
         100.0 - 2.0 * TEST_ATTACK_DAMAGE,
-        "a heavy contact attack is ×2 on health"
+        "a heavy strike is ×2 on health"
     );
 }
 
-// D1 (melee): a contact attack lands through the AI host's damage chokepoint,
-// so the struck enemy's `damageInActivity` counts the points it dealt across
+// D1 (melee): a strike lands through the shared damage chokepoint, so the struck enemy's `damageInActivity` counts the points it dealt across
 // armor and health. The struck brain is a cross-faction enemy, since only a
 // brained target carries the sum.
 #[test]
-fn contact_attack_counts_toward_the_struck_enemys_damage_in_activity() {
+fn a_strike_counts_toward_the_struck_enemys_damage_in_activity() {
     use postretro_entities::components::defense_layers::{DefenseLayer, DefenseLayersComponent};
 
     let factions = crossfire_factions();
@@ -14275,6 +13749,7 @@ fn contact_attack_counts_toward_the_struck_enemys_damage_in_activity() {
     );
     set_crossfire_faction(&mut registry, attacker, CROSSFIRE_RAIDER_FACTION);
     set_crossfire_faction(&mut registry, victim, CROSSFIRE_SENTINEL_FACTION);
+    set_enemy_hitbox(&mut registry, victim, THIN_BODY);
     // Less armor than one blow, so the hit crosses armor into health.
     registry
         .set_component(
@@ -14328,7 +13803,7 @@ fn contact_attack_counts_toward_the_struck_enemys_damage_in_activity() {
 // toward them is `{ damage: 0 }`, still strikes a sentinel in reach; the strike
 // lands nothing. The same strike under the engine's cross-faction row lands.
 #[test]
-fn contact_strike_reads_the_row() {
+fn a_strike_reads_the_friendly_fire_row() {
     for protected in [true, false] {
         let rows = protected.then(|| FriendlyFireDescriptor {
             from_faction: "crossfire.raiders".to_string(),
@@ -14362,6 +13837,7 @@ fn contact_strike_reads_the_row() {
         );
         set_crossfire_faction(&mut registry, attacker, CROSSFIRE_RAIDER_FACTION);
         set_crossfire_faction(&mut registry, victim, CROSSFIRE_SENTINEL_FACTION);
+        set_enemy_hitbox(&mut registry, victim, THIN_BODY);
 
         let events = run_ai_tick_with_navigation_and_impact(
             &mut registry,

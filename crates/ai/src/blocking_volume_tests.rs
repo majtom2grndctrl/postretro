@@ -1,4 +1,4 @@
-// NPC sight, contact strikes and shots pass a blocking volume that a drawn box stops.
+// NPC sight, strikes and shots pass a blocking volume that a drawn box stops.
 // See: context/lib/entity_model.md §7 (Blocking Volumes) · §7c
 
 use super::*;
@@ -123,7 +123,7 @@ fn player_health_after_fight(
 }
 
 #[test]
-fn a_contact_strike_lands_through_every_kind_of_volume_and_not_through_a_drawn_box() {
+fn a_strike_lands_through_every_kind_of_volume_and_not_through_a_drawn_box() {
     let graph = standing_attack_graph();
     let fight = |world: &CollisionWorld| {
         player_health_after_fight(world, &graph, &[], Vec3::new(1.0, 0.0, 0.0))

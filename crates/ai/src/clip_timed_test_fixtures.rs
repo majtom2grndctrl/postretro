@@ -237,21 +237,8 @@ pub(super) fn act(animation: &str, action: Option<ActionVerb>) -> BehaviorActivi
     activity
 }
 
-pub(super) fn contact_attack(cooldown_ms: f32) -> AttackParams {
-    AttackParams {
-        strike: None,
-        sound: None,
-        weapon: None,
-        damage: Some(JAB_DAMAGE),
-        max_range: Some(2.0),
-        cooldown_ms: Some(cooldown_ms),
-        engagement_radius: None,
-        standoff_distance: None,
-        queue_range: None,
-        damage_type: None,
-        draws: None,
-        mode: None,
-    }
+pub(super) fn jab_attack(cooldown_ms: f32) -> AttackParams {
+    crate::body_strike_attack(JAB_DAMAGE, 2.0, cooldown_ms)
 }
 
 pub(super) fn clip_graph(
@@ -292,7 +279,7 @@ pub(super) fn jab_graph(action: ActionVerb, rows: Vec<GuardedRow>) -> BehaviorGr
             ("jab", act("attack_jab", Some(action))),
         ],
         vec![("jab", rows)],
-        vec![(JAB, contact_attack(10.0))],
+        vec![(JAB, jab_attack(10.0))],
     )
 }
 
@@ -402,8 +389,8 @@ impl Scene {
         )
     }
 
-    /// Run `ticks` ticks and return the indices of those on which a contact
-    /// attack hit the player, the first run tick being 0.
+    /// Run `ticks` ticks and return the indices of those on which a strike
+    /// hit the player, the first run tick being 0.
     pub(super) fn hits(&mut self, ticks: usize) -> Vec<usize> {
         self.hits_with(ticks, |_, _| {})
     }

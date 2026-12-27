@@ -35,8 +35,7 @@ pub(super) fn commit_attack_fire(
     registry.set_component(actor, brain).is_ok()
 }
 
-/// A launched shot or a landed contact strike of `attack` ends that attack's
-/// hold, so its next hold counts again. Another attack's leaves it.
+/// A launched shot or a swing of `attack` ends that attack's hold, so its next hold counts again. Another attack's leaves it.
 pub(super) fn end_held_hold(
     registry: &mut postretro_entities::EntityRegistry,
     actor: postretro_entities::EntityId,

@@ -46,8 +46,8 @@ fn ts_mod(case: &Case) -> String {
            const heavy = defineAttackToken("heavy", {{ limit: 1, refreshMs: 4000 }});
            const shock = defineDamageType("shock", {{}});
            {decls}
-           const slam = defineAttack("slam", {{ damage: 14, maxRange: 3, cooldownMs: 1800{draws} }});
-           const jab = defineAttack("jab", {{ damage: 8, maxRange: 2, cooldownMs: 1200 }});
+           const slam = defineAttack("slam", {{ strike: {{ kind: 'strike', name: 'strike', arc: 90, reach: 3, damage: 14 }}, cooldownMs: 1800{draws} }});
+           const jab = defineAttack("jab", {{ strike: {{ kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 8 }}, cooldownMs: 1200 }});
            globalThis.__postretroModManifest = defineMod({{ name: "M", id: "m", version: "1",
              damageTypes: [shock], {fields},
              entities: [{{ canonicalName: "brute", components: {{ behavior: {{
@@ -75,8 +75,8 @@ fn luau_mod(case: &Case) -> String {
            local heavy = defineAttackToken("heavy", {{ limit = 1, refreshMs = 4000 }})
            local shock = defineDamageType("shock", {{}})
            {decls}
-           local slam = defineAttack("slam", {{ damage = 14, maxRange = 3, cooldownMs = 1800{draws} }})
-           local jab = defineAttack("jab", {{ damage = 8, maxRange = 2, cooldownMs = 1200 }})
+           local slam = defineAttack("slam", {{ strike = {{ kind = 'strike', name = 'strike', arc = 90, reach = 3, damage = 14 }}, cooldownMs = 1800{draws} }})
+           local jab = defineAttack("jab", {{ strike = {{ kind = 'strike', name = 'strike', arc = 90, reach = 2, damage = 8 }}, cooldownMs = 1200 }})
            return defineMod({{ name = "M", id = "m", version = "1",
              damageTypes = {{ shock }}, {fields},
              entities = {{ {{ canonicalName = "brute", components = {{ behavior = {{

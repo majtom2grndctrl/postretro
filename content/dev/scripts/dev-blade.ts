@@ -6,33 +6,32 @@
 import { attackMode, defineAttackMode, defineEntity, defineStrike, defineWeaponPlacement } from "postretro";
 import { ballistic } from "./damage-types";
 
-// Timed as the swings in models/blade/view.gltf: `slash`, `overhead`, `rising`.
+// Each clip's `hit` span says when its swing hits, and its length how long the
+// swing is. Both live in models/blade/view.gltf.
 export const slash = defineStrike({
   arc: 100,
-  swingMs: 400,
-  window: { startMs: 120, endMs: 200 },
   chain: { startMs: 260, endMs: 650 },
+  view: { clip: "slash" },
 });
 export const overhead = defineStrike({
   arc: 50,
   reach: 2.6,
   damage: 55,
-  swingMs: 600,
-  window: { startMs: 250, endMs: 330 },
   knockback: { speed: 9, direction: { forward: 1, up: 0.6 } },
+  view: { clip: "overhead" },
 });
 export const rising = defineStrike({
   arc: 60,
   damage: 35,
-  swingMs: 350,
-  window: { startMs: 90, endMs: 170 },
   knockback: { speed: 7, direction: { forward: 0.4, up: 1 } },
+  view: { clip: "rising" },
 });
 
 export const highStance = defineAttackMode({ label: "HIGH" });
 export const lowStance = defineAttackMode({
   label: "LOW",
   primary: { trigger: "press", recoveryMs: 500, steps: [rising] },
+  clips: { view: { idle: { clip: "low_idle", crossfadeMs: 120 } } },
 });
 
 export const devBladeEntity = defineEntity({
@@ -50,6 +49,7 @@ export const devBladeEntity = defineEntity({
       defaultMode: highStance,
       modeSwitchMs: 200,
       viewmodel: "models/blade/view.gltf",
+      clips: { view: { idle: { clip: "high_idle", crossfadeMs: 120 } } },
       placement: defineWeaponPlacement({
         positionFromCenter: { right: 0.25, up: -0.3, forward: 0.5 },
       }),

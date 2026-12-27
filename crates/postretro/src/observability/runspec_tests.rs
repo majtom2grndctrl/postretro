@@ -22,16 +22,20 @@ fn sample_runspec() -> RunSpec {
                     pitch_deg: -10.0,
                 }),
                 fire: false,
+                alt_fire: false,
                 reload: false,
                 select_slot: None,
+                quick_melee: false,
             },
             CommandEntry {
                 tick: 30,
                 movement: MovementCommand::default(),
                 aim: None,
                 fire: true,
+                alt_fire: true,
                 reload: true,
                 select_slot: Some(5),
+                quick_melee: true,
             },
         ],
         dump: DumpSpec {
@@ -115,6 +119,8 @@ fn absent_command_fields_read_as_neutral_input() {
     assert_eq!(entry.movement, MovementCommand::default());
     assert!(entry.aim.is_none());
     assert!(!entry.fire);
+    assert!(!entry.alt_fire);
+    assert!(!entry.quick_melee);
     assert!(!entry.reload);
     assert!(entry.select_slot.is_none());
 
@@ -271,8 +277,10 @@ fn validate_commands_rejects_nan_wish_dir() {
         },
         aim: None,
         fire: false,
+        alt_fire: false,
         reload: false,
         select_slot: None,
+        quick_melee: false,
     }];
     let err = validate_commands(&commands).unwrap_err();
     assert!(
@@ -353,6 +361,17 @@ fn select_slot_takes_the_slots_a_number_key_names() {
     ] {
         let error = one_command(&format!(r#""select_slot": {slot}"#)).expect_err("no such slot");
         assert!(error.to_string().contains(named), "{slot}: {error}");
+    }
+}
+
+#[test]
+fn quick_melee_takes_a_bool_and_names_itself_otherwise() {
+    let spec = one_command(r#""quick_melee": true"#).expect("a press");
+    assert!(spec.commands[0].quick_melee);
+    for value in ["1", r#""yes""#, "null"] {
+        let error = one_command(&format!(r#""quick_melee": {value}"#)).expect_err("not a bool");
+        let error = error.to_string();
+        assert!(error.contains("commands[].quick_melee"), "{value}: {error}");
     }
 }
 

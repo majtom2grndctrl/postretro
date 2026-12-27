@@ -48,7 +48,7 @@ Yaw 0 faces −z. Positive yaw turns toward −x. Positive pitch looks up.
 bin/postretro run --headless <runspec.json>
 ```
 
-A headless run opens no window. Without a `capture` section it needs no GPU either, so it runs on a build server or over SSH. It loads the level, runs your mod's start script, spawns the level's entities, then advances the game a fixed number of ticks at 60 ticks a second, feeding the player the movement, aim, fire and weapon-slot input the runspec scripts. When the last tick ends it prints one JSON document to stdout and exits. With a `capture` section it also writes PNGs at the ticks you name, or a video: see [Captures](#captures) and [Video](#video).
+A headless run opens no window. Without a `capture` section it needs no GPU either, so it runs on a build server or over SSH. It loads the level, runs your mod's start script, spawns the level's entities, then advances the game a fixed number of ticks at 60 ticks a second, feeding the player the movement, aim, fire, weapon-slot and quick-melee input the runspec scripts. When the last tick ends it prints one JSON document to stdout and exits. With a `capture` section it also writes PNGs at the ticks you name, or a video: see [Captures](#captures) and [Video](#video).
 
 The same runspec on the same level and mod prints the same bytes every time. Every object's keys print in sorted order, so you can diff two runs as text.
 
@@ -104,7 +104,7 @@ The runspec is a JSON file. Unknown keys are an error, so a typo fails loudly in
 
 #### Commands
 
-Each entry takes effect on its `tick` (counted from 0) and holds until the next entry's tick, but for `aim` and `select_slot`, which act on that one tick. Ticks before the first entry get no input. List entries in strictly increasing `tick` order; a repeated or out-of-order tick is an error.
+Each entry takes effect on its `tick` (counted from 0) and holds until the next entry's tick, but for `aim`, `select_slot` and `quick_melee`, which act on that one tick. Ticks before the first entry get no input. List entries in strictly increasing `tick` order; a repeated or out-of-order tick is an error.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -112,8 +112,10 @@ Each entry takes effect on its `tick` (counted from 0) and holds until the next 
 | `movement` | object | no movement | Movement input, below. Any key left out is off. |
 | `aim` | object | the way they face | Turns the player to look and shoot along a direction, below. An entry without `aim` leaves the player facing as they were. |
 | `fire` | bool | `false` | Fire held. Going from `false` to `true` is a trigger press. |
+| `alt_fire` | bool | `false` | Alt-fire held, as `fire` is. It works the weapon's secondary action, or changes its mode where alt-fire does that. |
 | `reload` | bool | `false` | Reload requested on every tick of this entry. |
 | `select_slot` | integer | none | Switches to the weapon in this slot, 1–10, as its number key does (the 0 key is slot 10). Below. |
+| `quick_melee` | bool | `false` | Swings the player's quick-melee weapon. Below. |
 
 `movement` keys:
 
@@ -140,6 +142,8 @@ Shots start where they do in play: from the player's eye on that tick, wherever 
 
 `select_slot` is a key press on the entry's own `tick`, however long the entry holds. The weapon is ready after the lower and raise times it takes in play. An empty slot, or the slot already in hand, changes nothing, and a pickup that fills the slot later is not switched to. In a mod whose number keys only move the selection (`commitOnDirectSelect: false`), it still switches. As in play, the press is lost when the player's life state forbids switching, or during a reload where the mod or the weapon sets `blockDuringReload`.
 
+`quick_melee` is a key press on the entry's own `tick` too, however long the entry holds. To swing again, set it in a later entry. It swings the weapon the player's `inventory.quickMelee` names, whatever is in hand, and needs no binding in the mod's `input` block. As in play, a press that comes while the player may not swing does nothing. See [Quick melee](scripting-reference.md#quick-melee).
+
 A command whose `tick` is at or past `ticks` never runs. The engine logs a warning for it, which you see only with `RUST_LOG=warn`.
 
 #### Dump
@@ -152,6 +156,7 @@ A command whose `tick` is at or past `ticks` never runs. The engine logs a warni
 | `cap` | integer | 1000 | Most records to print. The rest are counted in `truncated`. `0` prints none and counts them all. |
 | `events` | bool | `true` | Include the per-tick event lists. |
 | `slots` | bool | `true` | Include the state slots: your stores' values and the `player.*` values a HUD binds to. |
+| `strikes` | bool | `true` | Include the timing of every strike your weapons and enemies swing. |
 | `cell_visibility` | bool | `false` | Include the level's baked cell-to-cell visibility. |
 | `cpu_timing`, `memory` | bool | `false` | Live channel only. A runspec that sets either is refused. |
 
@@ -182,6 +187,9 @@ A successful run prints one JSON document to stdout and nothing else. An abridge
   },
   "player": { "entity": 1, "facing_yaw": 0.0, "health": { "current": 100.0, "max": 100.0 }, "position": [0.0, 0.9, 0.0] },
   "slots": { "player.ammo": null, "player.health": 100.0, "progression.xp": 25.0 },
+  "strikes": [
+    { "action": "primary", "chain_ms": [260, 650], "clip": "slash", "length_ms": 400, "mode": null, "owner": "blade", "source": "clip", "step": 0, "strike": "slash", "window_ms": [120, 200] }
+  ],
   "ticks_run": 180,
   "truncated": 0
 }
@@ -197,10 +205,37 @@ A successful run prints one JSON document to stdout and nothing else. An abridge
 | `player` | The local player at the end of the run: `entity`, `position`, `facing_yaw`, and `health` (`current`, `max`) when the player has health. `facing_yaw` is the way the player faces, in radians: the spawn's facing or the last `aim`, plus any teleporter's turn since, so it can pass a full turn. Absent when no player spawned. |
 | `cell_visibility` | With `dump.cell_visibility` on: `component_ids`, one reachability group per cell of the level (cells in different groups can never see each other), and `coupled_pairs`, the pairs of cells that can, each with `cell_a`, `cell_b`, `distance` and `aperture`. |
 | `slots` | With `dump.slots` on: every slot in your mod's stores, and every `player.*` slot, by its full name, as it stands after the last tick. `null` means the slot holds no value, such as `player.ammo` with a weapon that uses none, or `player.weaponCooldownMs`, which only a co-op guest has. A slot kept per player shows the local player's value. |
+| `strikes` | With `dump.strikes` on: one row per strike of each weapon and each enemy attack the level uses. [Below](#strikes). |
 | `capture` | `true` when the run had a `capture` section. Absent otherwise. |
 | `out_of_frame` | What this document leaves out, so a missing thing is never mistaken for "there is none". `absent_headless` lists what does not exist in a headless run at all; `present_not_dumped` lists what exists but is not printed or not run. |
 
 The names in `present_not_dumped` that are not self-explanatory: `trigger_evaluation`, `event_reactions`, `player_events`, `state_crossings`, `reaction_waits`, `system_commands`, `player_respawns`, `teleporter_commands`, `level_seams`, `ghost_links` and `mover_auto_close` are the parts of play a headless run skips (above). `effect_animation` is the animation of lights, fog volumes, emissive volumes and emitters, which stands still. A run with a `capture` section plays `ghost_links` and `effect_animation`, so its document leaves those two out of the list; everything else it lists is still skipped. `engine_slots` is every engine slot outside `player.*`, such as `screen.flash`, `options.*` and `session.*`. The engine does not keep those up to date in a headless run, so their values would mislead.
+
+#### Strikes
+
+A clip can decide when a strike hits, so an edit to a clip changes your game's balance. The `strikes` rows show what each strike came out as. Compare them before and after an edit. All times are whole milliseconds from the start of the swing, at an attack speed of 1.
+
+| Key | Meaning |
+|---|---|
+| `owner` | The weapon's `canonicalName`. For an enemy's own strike, `<archetype>:<attack>`, as `brute:slam`. |
+| `mode` | The attack mode whose own action lists the strike, or `null` for the weapon's action. |
+| `action` | `primary` or `secondary`. |
+| `step` | The strike's place in the action, from 0. |
+| `strike` | The strike's name. |
+| `length_ms` | How long the swing lasts. |
+| `window_ms` | `[start, end]`: when it hits. |
+| `chain_ms` | `[start, end]`: when a press goes on to the next strike. `null` on an action's last strike. |
+| `clip` | The clip the strike's `view` names, or `null`. |
+| `source` | What timed it, below. |
+
+| `source` | Meaning |
+|---|---|
+| `clip` | A clip's `hit` span: the view clip's for a weapon, the release clip's for an enemy. |
+| `ms` | The numbers in your script. The strike names no clip. |
+| `ms_clip_lacks_hit` | The numbers in your script, because the view clip has no `hit` span. |
+| `ms_clip_missing` | The numbers in your script, because the viewmodel has no clip of that name, or no skin for one to move. |
+
+An enemy attack reads `ms` when its release clip has a `hit` point or none, and also when the level loads no model for that enemy. To see its clip's timing, run a level the enemy is in. Every mod has the SDK's `fists`, so its row is always there. See [What times a swing](scripting-reference.md#what-times-a-swing).
 
 The document carries no schema name or version field.
 

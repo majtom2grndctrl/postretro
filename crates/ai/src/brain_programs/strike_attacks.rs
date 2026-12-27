@@ -190,11 +190,7 @@ pub(super) fn resolve_strike_attacks(
         archetype: archetype.to_string(),
         ..StrikeAttacks::default()
     };
-    if graph
-        .attacks
-        .values()
-        .all(|attack| attack.strike.is_none() && attack.weapon.is_none())
-    {
+    if graph.attacks.is_empty() {
         return resolved;
     }
     let descriptor = live_descriptor(registry, entity, descriptors);

@@ -4,7 +4,7 @@
 
 use glam::Vec2;
 use postretro_ai::AiRuntime;
-use postretro_entities::components::health::HealthComponent;
+use postretro_entities::components::health::{HealthComponent, Hitbox};
 use postretro_entities::{HealthDescriptor, Transform};
 use postretro_foundation::{DashParams, LifeStateProfile, enter_life_state};
 
@@ -775,7 +775,7 @@ fn bodies_that_take_up_no_space_leave_a_walk_untouched() {
     );
 }
 
-// B6. A 2 m attack, at the standoff the reference enemy takes and at one closer
+// B6. A 2 m strike, at the standoff the reference enemy takes and at one closer
 // than the enemy may come.
 #[test]
 fn a_melee_enemy_reaches_a_still_player_and_lands_its_hit() {
@@ -787,6 +787,15 @@ fn a_melee_enemy_reaches_a_still_player_and_lands_its_hit() {
             Vec3::new(MID.x - 5.0, 0.9 + SKIN_DISTANCE, MID.y),
             standoff,
         );
+        let mut body = full_health();
+        body.hitbox = Some(Hitbox {
+            half_extents: Vec3::new(PLAYER_RADIUS, 0.9, PLAYER_RADIUS),
+            offset: Vec3::ZERO,
+        });
+        rig.registry
+            .borrow_mut()
+            .set_component(player, body)
+            .unwrap();
         let stood = rig.at(player);
         let mut ai = AiRuntime::noticing_on_sight();
         for _ in 0..240 {

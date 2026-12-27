@@ -12,7 +12,7 @@ const SKIPPED: usize = 29;
 // schedule skips it: the waiter is never granted, and no refresh starts.
 #[test]
 fn a_skipped_holder_keeps_capacity_and_starts_no_refresh() {
-    let graph = striker(100_000.0);
+    let graph = striker(60_000.0);
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::noticing_on_sight();
     set_limits(&mut runtime, &[1]);

@@ -181,38 +181,35 @@ fn alternating_rifle_graph() -> BehaviorGraphDescriptor {
         value: IrValue::Bool(true),
     };
     test_behavior_graph!({
-        initial: "fire_a".to_string(),
-        activities: BTreeMap::from([
-            ("fire_a".to_string(), fire()),
-            ("fire_b".to_string(), fire()),
-        ]),
-        transitions: BTreeMap::from([
-            ("fire_a".to_string(), vec![edge("fire_b", always())]),
-            ("fire_b".to_string(), vec![edge("fire_a", always())]),
-        ]),
-        candidate_filter: None,
-        retaliation: None,
-        patrol: None,
-        attacks: BTreeMap::from([(
-            "attack".to_string(),
-            AttackParams {
-                strike: None,
-                sound: None,
-                weapon: Some("enemy.rifle".to_string()),
-                damage: None,
-                max_range: None,
-                cooldown_ms: None,
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
-        )]),
-        engagement_radius: None,
-        move_speed: TEST_MOVE_SPEED,
-    })
+            initial: "fire_a".to_string(),
+            activities: BTreeMap::from([
+                ("fire_a".to_string(), fire()),
+                ("fire_b".to_string(), fire()),
+            ]),
+            transitions: BTreeMap::from([
+                ("fire_a".to_string(), vec![edge("fire_b", always())]),
+                ("fire_b".to_string(), vec![edge("fire_a", always())]),
+            ]),
+            candidate_filter: None,
+            retaliation: None,
+            patrol: None,
+            attacks: BTreeMap::from([(
+                "attack".to_string(),
+                AttackParams {
+                    strike: None,
+                    sound: None,
+                    weapon: Some("enemy.rifle".to_string()),
+                    cooldown_ms: None,
+                    engagement_radius: None,
+                    standoff_distance: None,
+                    queue_range: None,
+                    draws: None,
+                    mode: None,
+    },
+            )]),
+            engagement_radius: None,
+            move_speed: TEST_MOVE_SPEED,
+        })
 }
 
 // P13: a door closing on an engaged NPC's retained target. Shots inside the

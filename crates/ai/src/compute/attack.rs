@@ -105,14 +105,12 @@ pub(super) fn propose(
         && selected_target_alive(registry, target.entity)
         && perception::fire_gate(target_perception)
         && within_attack_tolerance
-        && let Some((attack_name, cooldown_ms, outcome)) = programs
+        && let Some((attack_name, outcome)) = programs
             .with_entry_scope(id, |bound, scope| {
                 let action = action_for_path(bound, scope, brain)?;
                 let ActionVerb::Attack { name, .. } = action else {
                     return None;
                 };
-                let attack = brain.graph.attacks.get(name)?;
-
                 if !later_pass
                     && brain
                         .attack_cooldown_remaining_ms
@@ -124,60 +122,31 @@ pub(super) fn propose(
                     return None;
                 }
 
-                if attack.weapon.is_some() {
-                    let resolved = bound.resolved_projectile_attack(name)?;
-                    if distance > resolved.range() {
-                        return None;
-                    }
+                let resolved = bound.resolved_projectile_attack(name)?;
+                if distance > resolved.range() {
+                    return None;
+                }
 
-                    weapon_aim?;
-                    Some((
-                        name.clone(),
-                        resolved.cooldown_ms(),
-                        AttackOutcome::Projectile {
-                            request: WeaponAttackRequest {
-                                canonical_weapon: resolved.canonical_weapon_name().to_string(),
-                                attack_name: name.clone(),
-                                mode: resolved.mode(),
-                                clip_moment,
-                                shot_line_clear,
-                            },
-                        },
-                    ))
-                } else {
-                    let (Some(damage), Some(max_range), Some(cooldown_ms)) =
-                        (attack.damage, attack.max_range, attack.cooldown_ms)
-                    else {
-                        return None;
-                    };
-                    if distance > max_range {
-                        return None;
-                    }
-                    let damage_type = attack
-                        .damage_type
-                        .as_ref()
-                        .and_then(|handle| handle.handle("damageType").ok())
-                        .map(|handle| handle.name().to_string());
-                    Some((
-                        name.clone(),
-                        cooldown_ms,
-                        AttackOutcome::Contact {
-                            damage,
-                            damage_type,
+                weapon_aim?;
+                Some((
+                    name.clone(),
+                    AttackOutcome::Projectile {
+                        request: WeaponAttackRequest {
+                            canonical_weapon: resolved.canonical_weapon_name().to_string(),
+                            attack_name: name.clone(),
+                            mode: resolved.mode(),
                             clip_moment,
                             shot_line_clear,
                         },
-                    ))
-                }
+                    },
+                ))
             })
             .flatten()
     {
-        // This is only an immutable fire proposal. A target can become
-        // dead or disappear while an earlier outcome applies, so the
-        // mutable cooldown/count commit belongs beside the effect in apply.
+        // This is only an immutable fire proposal: the mutable cooldown/count
+        // commit belongs beside the effect in apply.
         return Some(PendingAttack {
             attack_name,
-            cooldown_ms,
             effect: outcome,
         });
     }
@@ -202,7 +171,6 @@ pub(super) fn start_whiff_cooldown(
         && entry_depth.is_some_and(|entry| entry <= depth)
         && let Some((name, cooldown_ms)) =
             attack_turns::attack_name(&brain.graph, attack).and_then(|name| {
-                let params = brain.graph.attacks.get(name)?;
                 // At the speed its swing would have had.
                 let swing_recovery = programs.get(id).and_then(|bound| {
                     let strike = bound.strike_attacks().get(name)?;
@@ -210,7 +178,7 @@ pub(super) fn start_whiff_cooldown(
                 });
                 let cooldown_ms = if let Some(recovery_ms) = swing_recovery {
                     recovery_ms
-                } else if params.weapon.is_some() {
+                } else {
                     programs
                         .with_entry_scope(id, |bound, _| {
                             bound
@@ -218,8 +186,6 @@ pub(super) fn start_whiff_cooldown(
                                 .map(|resolved| resolved.cooldown_ms())
                         })
                         .flatten()?
-                } else {
-                    params.cooldown_ms?
                 };
                 Some((name.to_string(), cooldown_ms))
             })

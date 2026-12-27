@@ -790,13 +790,13 @@ this rig. Both take weapon handles, never strings or gear. A guard naming a
 weapon no set lists fails load; without sets it must name an attack weapon.
 
 A weapon attack is available only while its weapon is wielded and fully raised,
-or carried and built in, and fires projectiles in the attack's selected/default
-mode. A row to an unavailable attack is skipped before animation, turn or token
+or carried and built in, and fires projectiles or swings strikes in the attack's
+selected/default mode. A row to an unavailable attack is skipped before animation, turn or token
 requests, including offense selectors and a compound target's initial descent.
 The next row runs on that decide. An active attack that becomes unavailable
 leaves on the next decide through its first enabled row, else the graph's
 initial activity, and frees its turn, even before a hold's release time or a
-release's moment. Contact attacks remain available.
+release's moment. An attack with its own `strike` is always available.
 Load and hot reload check each set and possible wielded weapon: every reached
 stance rest needs a way out, and the graph's initial descent from its root must
 be available, since that is where an active attack falls back to. A compound
@@ -825,8 +825,8 @@ whose clip times the swap plays at that speed too, so its event comes sooner or
 later with it.
 
 Switch start cancels the outgoing burst. No wieldable weapon attack is available
-until raising ends; built-in and contact attacks can still fire. Switching takes
-no attack turn. Requests follow player switching rules: the weapon in hand and
+until raising ends; built-in weapons and an attack's own `strike` still work.
+Switching takes no attack turn. Requests follow player switching rules: the weapon in hand and
 the current target start nothing; another target mid-lower keeps that lower's
 remaining time, while another request mid-raise lowers the incoming weapon anew.
 Holstered weapons keep ammo/heat/cell state and passive cooling/refill, with
@@ -992,7 +992,7 @@ Luau passes each name explicitly: `Postretro.defineDefenseLayer("shield")`,
   handle: a hit typed by a level's re-declared `shock` drains by the matrix
   `defineMod` registered, whatever matrix the level wrote.
 - **`defaultDamageType`** (optional) is one of `damageTypes`. Anything that
-  names no type deals it: bare melee, crushers, `.damage(n)`. Without one,
+  names no type deals it: an untyped strike, crushers, `.damage(n)`. Without one,
   untyped damage is ×1 on every pool.
 - **Handles cross as `{ kind, name }`.** A handle's accessors never reach the
   manifest. A bare string (`"shield"`) is not a handle.
@@ -1064,8 +1064,7 @@ The impact policy sees the result as facts:
 Contributor credit and AI threat count points dealt, so shield-only damage
 credits its attacker.
 
-**Typed producers.** A weapon's `damageType`, an attack's `damageType` in
-`behavior.attacks` (not beside a `weapon`), a reaction's
+**Typed producers.** A weapon's `damageType`, a mode's, a strike's, a reaction's
 `.damage(n, { type })`, and a mover's `crush_damage_type` key each name a
 type; everything else deals the default. A client's shot takes its type from
 the host's copy of the weapon.
@@ -1442,9 +1441,13 @@ An attack's `draws` lists the tokens it takes. A token alone draws one;
 `token.with({ cost })` draws `cost` (an integer of at least 1).
 
 ```typescript
-const jab  = defineAttack({ draws: [melee], damage: 8, maxRange: 2, cooldownMs: 1200 });
-const slam = defineAttack({ draws: [melee.with({ cost: 2 }), heavy], damage: 14, maxRange: 3.5, cooldownMs: 1800 });
-const chip = defineAttack({ draws: [], damage: 2, maxRange: 2, cooldownMs: 400 });
+const fist  = defineStrike({ arc: 90, reach: 2, damage: 8 });
+const smash = defineStrike({ arc: 140, reach: 3.5, damage: 14 });
+const nip   = defineStrike({ arc: 60, reach: 2, damage: 2 });
+
+const jab  = defineAttack({ draws: [melee], strike: fist, cooldownMs: 1200 });
+const slam = defineAttack({ draws: [melee.with({ cost: 2 }), heavy], strike: smash, cooldownMs: 1800 });
+const chip = defineAttack({ draws: [], strike: nip, cooldownMs: 400 });
 ```
 
 The slam counts two against `melee` and one against `heavy`, while jabs keep
@@ -1548,15 +1551,15 @@ defineEntity({
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `damage` | `number` | Base damage payload per resolved shot. Must be finite and `>= 0.0`. |
+| `damage` | `number` | Base damage payload per resolved shot, or per entity a strike hits. Must be finite and `>= 0.0`. |
 | `damageType` | damage-type handle (optional) | The type each hit deals. Omitted, the hit takes the mod's `defaultDamageType`. |
-| `range` | `number` | Maximum hitscan distance in meters, or the second travel cap for a projectile. Must be finite and `> 0.0`. |
-| `primary` | `WeaponActivationDescriptor` | Required primary action: trigger, recovery, and a bounded shot/wait program. |
+| `range` | `number` | Maximum hitscan distance in meters, the second travel cap for a projectile, or the reach of a strike. Must be finite and `> 0.0`. |
+| `primary` | `WeaponActivationDescriptor` | Required primary action: trigger, recovery, and a bounded shot/wait program, or a melee weapon's strikes. |
 | `secondary` | `WeaponActivationDescriptor` or alt-fire route (optional) | Alternate-fire action. Both actions share weapon tuning, resource storage, and recovery. A route from `attackMode.cycle()` or `attackMode.select(mode)` changes the weapon's mode instead; see [Attack modes](#attack-modes). |
-| `resolution` | `"hitscan" \| "projectile"` | Shot resolution mode. A projectile requires the descriptor-owned `projectile` block below. |
-| `projectile` | `ProjectileDescriptor` (conditional) | Required exactly when `resolution` is `"projectile"`; omit it for hitscan. This is descriptor-owned tuning, never an FGD KVP. |
-| `knockback` | `{ speed, upwardBias? }` (optional) | Direct-hit push independent of damage. Applies per pellet or projectile entity contact; composes with `splash.knockback` when both are authored. |
-| `splash` | `{ radius, minFraction?, selfDamage?, knockback? }` (optional) | Radial damage at a projectile's impact point. It is currently valid only with `resolution: "projectile"`; hitscan weapons must omit it. |
+| `resolution` | `"hitscan" \| "projectile" \| "melee"` | How the weapon's actions hit. A projectile requires the descriptor-owned `projectile` block below. A melee weapon swings: see [Strikes and melee weapons](#strikes-and-melee-weapons). |
+| `projectile` | `ProjectileDescriptor` (conditional) | Required exactly when `resolution` is `"projectile"`; omit it for hitscan and melee. This is descriptor-owned tuning, never an FGD KVP. |
+| `knockback` | `{ speed, upwardBias? }` or `{ speed, direction? }` (optional) | Direct-hit push independent of damage. Applies per pellet, projectile entity contact or entity a strike hits. See [Hit and blast knockback](#hit-and-blast-knockback). Composes with `splash.knockback` when both are authored. |
+| `splash` | `{ radius, minFraction?, selfDamage?, knockback? }` (optional) | Radial damage at a projectile's impact point. It is currently valid only with `resolution: "projectile"`; hitscan and melee weapons must omit it. |
 | `creditSource` | `string` (optional) | Combat attribution source id for damage caused by this weapon. Must be non-empty ASCII, at most 64 bytes, and use only `A-Z`, `a-z`, `0-9`, `_`, `.`, `:`, or `-`. If omitted, the engine uses the resolved canonical weapon name; if no canonical name is available, it uses a stable engine fallback. |
 | `resource` | `{ kind: "ammo", … }`, `{ kind: "heat", … }`, or `{ kind: "cell", … }` (optional) | What each shot spends. Omit the block for unlimited fire. The three kinds are described below the table. |
 | `lowerMs` | `number` (optional) | Whole milliseconds this weapon takes to leave the hand in a switch, `0..=60000`. Default `150`; `0` swaps at once. A larger value fails load. A baseline: the wielder's [`weaponSpeed.switch`](#componentsweaponspeed) divides it. See [Switching time](#switching-time). |
@@ -1581,8 +1584,8 @@ An action has `{ trigger, recoveryMs, steps, charge?, sounds?, emits? }`:
 | Field | Type | Description |
 |-------|------|-------------|
 | `trigger` | `"press" \| "hold"` | `press` starts once per fresh press. `hold` repeats after execution and recovery finish while held. A charged action requires `press`. |
-| `recoveryMs` | `number` | Shared start-gate recovery after each accepted shot, in finite milliseconds `[0, 60000]`. Zero is allowed. Remaining recovery survives completion or cancellation. |
-| `steps` | `ActivationStepDescriptor[]` | At most 64 steps and 16 shots. First and last must be shots, with at least one positive wait between shots. |
+| `recoveryMs` | `number` | Shared start-gate recovery after each accepted shot or strike, in finite milliseconds `[0, 60000]`. Zero is allowed. Remaining recovery survives completion or cancellation. |
+| `steps` | `ActivationStepDescriptor[]` or `Strike[]` | At most 64 steps and 16 shots. First and last must be shots, with at least one positive wait between shots. On a melee weapon, 1 to 16 [strikes](#strikes-and-melee-weapons) instead. |
 | `charge` | `{ minMs, fullMs, interruptedBy? }` (optional) | Finite milliseconds: `0 <= minMs <= fullMs`, `0 < fullMs <= 60000`. Press starts charge; release before `minMs` cancels without spending. Other releases execute using frozen charge. Holding at full charge does not fire. `interruptedBy` is described below; with `interruptedBy.vault: false`, a release during a climb counts as made when the climb ends, so its charge is measured to that moment and a quick tap mid-climb can pass `minMs`. |
 | `sounds` | `{ fire?, impact? }` (optional) | Each authored field overrides the weapon's sound default for that action. A delayed impact uses its originating action's sound. |
 | `emits` | `{ activate?, impact? }` (optional) | Adds named reaction dispatch alongside each built-in event. Aliases must be non-empty, at most 256 UTF-8 bytes, and differ from `activate` or `impact` respectively. |
@@ -1681,6 +1684,7 @@ normal rules apply again.
 | Key | Default | `false` means |
 |-----|---------|---------------|
 | `vault` | `true` | A climb with `movement.vault.allowFire` off does not cancel the charge. It keeps charging through the climb. Releasing the trigger during the climb fires the charged shot on the first tick after it ends, unless the trigger is pressed again first, in which case it keeps charging until the next release. |
+| `quickMelee` | `true` | A press of `quick_melee` does nothing while the weapon charges. The charge goes on, and the press is spent. Left at `true`, the press cancels the charge without firing it and swings. See [Quick melee](#quick-melee). |
 
 A release held over a climb counts as made on the first tick after the climb,
 not when the trigger came up. Its charge is measured from the press to that
@@ -1703,8 +1707,8 @@ secondary: {
 
 The map is closed: an unknown key, a non-boolean value, or an `interruptedBy`
 that is not an object rejects content, and the error names the field. `vault`
-is the only source today; more (taking damage, NPC interactions) will join this
-map. Death, switching, dropping, a reload press and input suspension still
+and `quickMelee` are the sources today; more (taking damage, NPC interactions)
+will join this map. Death, switching, dropping, a reload press and input suspension still
 cancel any charge.
 
 One execution owns the weapon. Secondary wins simultaneous fresh starts;
@@ -1717,7 +1721,8 @@ refunding previous shots or clearing recovery already owed.
 ### Attack modes
 
 An **attack mode** is one configuration a weapon offers: semi, burst and auto
-on a rifle, or shock and corrosive on an elemental gun. You declare a mode
+on a rifle, shock and corrosive on an elemental gun, or a high and a low
+[stance](#stances-for-a-melee-weapon) on a sword. You declare a mode
 once with `defineAttackMode`, list it on every weapon that offers it, and the
 player switches the weapon in hand between its modes. The engine names no
 modes; every mode is your data.
@@ -1769,6 +1774,7 @@ weapon's own value:
 | `damageType` | damage-type handle | The type every hit of the mode's shots deals, hitscan, projectile and splash alike, so impact policies keyed on that type follow the mode. The handle must be one `defineMod({ damageTypes })` lists. |
 | `projectile` | `ProjectileDescriptor` | Makes every shot of the mode a projectile, shaped as a weapon's `projectile`. It replaces a projectile weapon's own. The weapon must fire one pellet. |
 | `splash` | `SplashDescriptor` | Splash for the mode's projectile shots, shaped as a weapon's `splash`. It needs projectile shots: the mode's `projectile`, or a projectile weapon. |
+| `clips` | `{ view?: { idle }, body?: { idle } }` | The pose the weapon rests in, in the shapes a weapon's own [`clips`](#weapon-clips) takes. Only `idle` is allowed. An entry left out plays the weapon's own `idle`. `view` does nothing on a weapon with no `viewmodel`. |
 
 A mode that sets `projectile` or `splash` replaces the weapon's splash, so a
 mode with its own projectile and no `splash` deals no splash. Like any
@@ -1999,8 +2005,9 @@ const shoot = defineAttack({ weapon: squadRifle, standoffDistance: 6 }); // the 
 - NPCs fire only primary, so a mode's `secondary` never fires for one.
 - Attacks on one weapon share its one resource and recovery, whatever their
   modes. An attack waits for another attack's burst on the same weapon to end.
-- The attack's mode must fire projectiles: on a projectile weapon, or a mode
-  with its own `projectile`.
+- The attack's mode must fire projectiles, on a projectile weapon or a mode
+  with its own `projectile`, or swing strikes on a melee weapon. An attack with
+  a melee weapon swings the first strike of the mode's primary action.
 - One modal weapon is one weapon: one `mesh.mounts` entry covers all its
   modes (see `docs/weapon-mounts.md`).
 
@@ -2020,8 +2027,8 @@ lists, because you renamed or removed the mode, the weapon starts in its
 default mode and the log warns once: "[Weapon] `selector_rifle` does not list
 carried attack mode `bolt`; falling back to the default mode". A hot reload
 keeps a mode the weapon still lists and falls back the same way for one it
-dropped. A hot reload or a restore cancels a burst or charge in progress;
-it never resumes.
+dropped. A hot reload or a restore cancels a burst, swing or charge in
+progress; it never resumes.
 
 In co-op the selecting player's machine applies a selection at once and the
 host follows it; nothing extra to author.
@@ -2151,7 +2158,7 @@ Each of these fails load with a message that names the field path, such as:
   `components.weapon.modes[0].secondary` for a mode's own route).
 - A misspelled declaration field: "`components.weapon.modes[0].lable` is not
   an attack-mode field; `defineAttackMode` declares label, primary,
-  secondary, rangeScale, damageType, projectile, splash".
+  secondary, rangeScale, damageType, projectile, splash, clips".
 - One name declared two ways: "`entities[1].components.weapon.modes[0]`
   (`carbine`) declares attack mode "burst" differently from
   `entities[0].components.weapon.modes[0]` (`rifle`); one name is one mode,
@@ -2180,6 +2187,273 @@ Each of these fails load with a message that names the field path, such as:
 
 `attackMode.is` given anything but a mode handle throws at the call:
 "attackMode.is takes an attack-mode handle from defineAttackMode".
+
+### Strikes and melee weapons
+
+A melee weapon swings instead of shooting. Set `resolution: "melee"` and fill
+each action's `steps` with **strikes**. A strike is one swing: how wide it is,
+how far it reaches, when it hits and what may follow it. You declare one with
+`defineStrike`, which returns a handle, as `defineAttack` does.
+
+```typescript
+// scripts/blade.ts — each strike is named by its binding when scripts build
+import { attackMode, defineAttackMode, defineEntity, defineStrike } from "postretro";
+
+const slash = defineStrike({
+  arc: 100,                            // degrees, half to each side
+  swingMs: 400,                        // how long the swing lasts
+  window: { startMs: 120, endMs: 200 }, // when it hits
+  chain: { startMs: 260, endMs: 650 }, // when a press goes on to the next strike
+});
+const overhead = defineStrike({
+  arc: 50,
+  reach: 2.6, // farther than the weapon's `range`
+  damage: 55, // more than the weapon's `damage`
+  swingMs: 600,
+  window: { startMs: 250, endMs: 330 },
+  knockback: { speed: 9, direction: { forward: 1, up: 0.6 } },
+});
+const rising = defineStrike({ arc: 60, swingMs: 350, window: { startMs: 90, endMs: 170 } });
+
+// Two stances. The high one sets nothing, so it is the blade's own combo.
+export const highStance = defineAttackMode({ label: "High" });
+export const lowStance = defineAttackMode({
+  label: "Low",
+  primary: { trigger: "press", recoveryMs: 500, steps: [rising] },
+  clips: { view: { idle: { clip: "low_idle" } } },
+});
+
+export const blade = defineEntity({
+  canonicalName: "blade",
+  components: {
+    weapon: {
+      resolution: "melee",
+      damage: 30,
+      range: 2.2, // reach in metres, from the wielder's body
+      knockback: { speed: 3 }, // away from the wielder
+      primary: { trigger: "press", recoveryMs: 700, steps: [slash, slash, overhead] },
+      secondary: attackMode.cycle(), // alt-fire changes stance
+      modes: [highStance, lowStance],
+      viewmodel: "models/blade/view.gltf",
+      clips: { view: { idle: { clip: "high_idle" } } },
+    },
+  },
+});
+```
+
+Luau passes each name first:
+
+```lua
+local slash = Postretro.defineStrike("slash", {
+  arc = 100,
+  swingMs = 400,
+  window = { startMs = 120, endMs = 200 },
+  chain = { startMs = 260, endMs = 650 },
+})
+```
+
+A strike's name is a label for messages. Nothing looks a strike up by it, so
+two strikes may share one, and one handle may stand in many places: twice in a
+combo, in a mode, in several weapons, in an enemy's attack.
+
+| Field | Accepts | Omitted |
+|-------|---------|---------|
+| `arc` | degrees above 0, at most 360 | required |
+| `reach` | metres above 0 | the weapon's `range`, times the mode's `rangeScale` |
+| `damage` | 0 or more | the weapon's `damage` |
+| `damageType` | a damage-type handle | the mode's, else the weapon's |
+| `swingMs` | whole milliseconds, 0 to 60000 | the end of `window`; with no `window`, the length of its view clip |
+| `window` | `{ startMs, endMs }`, inside `swingMs` | the strike hits on the tick it starts |
+| `chain` | `{ startMs, endMs }`, starting no sooner than `window` ends | required before another strike |
+| `knockback` | a [`knockback`](#hit-and-blast-knockback) block, replacing the weapon's whole | the weapon's |
+| `scale` | `{ damage?, range?, knockbackSpeed?, resourceCost? }`, each a number or an expression over `activation.charge` | 1 each |
+| `view` | a [`view` entry](#weapon-clips): `{ clip, crossfadeMs?, events? }` | no first-person clip |
+| `body` | a [`body` entry](#weapon-clips): `{ state, events? }` | no third-person clip |
+
+An `arc`, a `reach` and a `damage` are enough to try a weapon out. It hits
+before it has any art.
+
+A melee weapon spends its `resource`, plays its `fire` sound and runs its
+`activate` reactions once a strike, as a gun does once a shot. A charged action
+works too: the strike starts on release, and `scale` lets the charge reach it.
+Both actions and every mode of a melee weapon hold strikes. For a gun that can
+also hit, use [quick melee](#quick-melee).
+
+#### What a swing hits
+
+- **Everyone in reach.** While its window is open, a strike hits each body with
+  a part of it within `reach` and inside `arc`. It hits each one once. As for a
+  shot, a body is its [`health.hitbox`](#componentshealth) or its model's hit
+  zones; one with neither is never hit.
+- **Reach is measured from the body.** It runs from the nearest point of the
+  wielder's upright line, feet to eye, so height counts: a target on a
+  catwalk overhead is out of reach.
+- **The arc follows the wielder's facing.** Looking up or down does not tilt it.
+- **Walls block it.** Whatever stops a shot stops a swing. A fence lets it
+  through and glass does not. Other bodies never block it.
+- **Allies are safe** where [friendly fire](#friendly-fire) says a shot would
+  spare them.
+- **Hit zones count along the aim.** A swing aimed at a head hits the head.
+
+The drawn blade never decides a hit. If the model looks as if it should reach,
+raise `reach`.
+
+#### Combos
+
+List several strikes in `steps`, and each press runs one. A press inside the
+last strike's `chain` runs the next strike. Any other press starts again from
+the first, once `recoveryMs` has passed since the last strike began. With the
+blade above, three quick presses slash, slash and bring the blade down.
+
+- Every strike but the last needs a `chain`. The last one's is never read, so a
+  strike can end one combo and sit in the middle of another.
+- A swing cannot be cut short by another press. The next strike waits for the
+  chain to open.
+- A press up to 150 ms early is kept, and starts on the first tick it can.
+- The other action, a mode change, a switch, a drop, a death and a hot reload
+  that changes the strike all end the combo. The next press starts at the first
+  strike.
+- With `trigger: "hold"`, holding the button runs the combo over and over, each
+  round after its recovery.
+
+#### What times a swing
+
+Give a strike clips with `view` and `body`:
+
+```typescript
+const slash = defineStrike({
+  arc: 100,
+  chain: { startMs: 260, endMs: 650 },
+  view: { clip: "slash" },        // a clip in the weapon's own viewmodel
+  body: { state: "blade_slash" }, // a state in the player's `mesh.animations`
+});
+```
+
+Mark the part of the view clip that hits with an event named `hit`, from `time`
+to `end`:
+
+```json
+{ "name": "slash", "extras": { "events": [{ "name": "hit", "time": 0.12, "end": 0.2 }] } }
+```
+
+The clip then times the strike. The swing lasts as long as the clip, and hits
+while the clip is inside the span. Leave `swingMs` and `window` out. Edit the
+clip and the hit moves with it.
+
+| The strike has | Length of the swing | It hits |
+|----------------|---------------------|---------|
+| a `view` clip with a `hit` span | the clip's | during the span |
+| a `view` clip without one, and numbers | `swingMs`; the clip stretches to fit | during `window` |
+| a `view` clip without one, and no numbers | the clip's | on its first tick |
+| no `view` clip | `swingMs` | during `window` |
+
+A `hit` with no `end` is a point, and times no player's swing. `chain` is always
+your own number. The `body` clip stretches to match the swing.
+
+The host's copy of the clip decides, and it sends the numbers to every client.
+An edit to a clip file takes effect at the next level load. To read what each
+strike resolved to, print the [`strikes` section](agent-runs.md#strikes) of a
+headless run.
+
+A strike with a `view` clip shows it in place of the weapon's kick. One without
+kicks the weapon once, by its [`fireKick`](#first-person-weapon-motion).
+
+These never fail load. Each warns once a level, starting `[Strikes]`:
+
+| Warning | What happens |
+|---|---|
+| `its viewmodel has no such clip` | `swingMs` and `window` time the strike. A viewmodel with no skin counts as having no clips. |
+| `the clip has no hit span` | The same. With neither number, the strike lasts the clip's length and hits as it starts. |
+| `its hit span ends … after the chain opens` | The next strike waits for the span to end. |
+| `its hit span ends … after the chain closes` | No strike can follow it. Lengthen `chain`. |
+
+#### Stances for a melee weapon
+
+A stance is an [attack mode](#attack-modes): its own strikes, and a pose of its
+own. The blade above has two. `lowStance` replaces the primary action, so its
+combo is one rising cut, and its `clips` name the pose the blade rests in.
+`highStance` sets nothing, so it is the weapon's own combo and `idle`.
+
+Alt-fire changes stance here through `attackMode.cycle()`, and the mode commands
+work as on any weapon. The new pose fades in over its own `crossfadeMs`, after a
+swing under way ends. Other players see the `body` pose. A combo never carries
+from one stance to the other.
+
+A mode's `rangeScale` and `damageType` change only what a strike leaves to the
+weapon. A strike with its own `reach` or `damageType` keeps it.
+
+#### Quick melee
+
+Quick melee swings a second weapon without putting the first one away. Every
+player with an `inventory` has it. `quickMelee` picks the weapon:
+
+```typescript
+import { fists } from "postretro";
+import { club } from "./club"; // your own melee weapon's `defineEntity` value
+
+inventory: { loadout: [rifle], quickMelee: club }  // your own weapon
+inventory: { loadout: [rifle], quickMelee: fists } // the SDK's; the same as leaving it out
+inventory: { loadout: [rifle], quickMelee: false } // no quick melee
+```
+
+`fists` comes with the SDK: 15 damage at 2 m, one short punch. Every mod has it,
+so never list it in `entities`, and never name an entity `fists`. Your own weapon
+must be a melee weapon with no `ammo`, listed in `entities` like any other.
+
+**Bind the command.** `quick_melee` has no engine default input. Name one for
+each device in your [`input` block](#input-commands-and-the-input-block):
+
+```typescript
+// scripts/input.ts
+import { configureCommand } from "postretro";
+export const quickMelee = configureCommand("quick_melee", {
+  label: "Melee", category: "COMBAT",
+  keyboardMouse: [{ input: "KeyV" }],
+  gamepad: [{ input: "right_shoulder" }],
+});
+// `right_shoulder` cycles attack modes by default. Take it off that command.
+export const freeShoulder = configureCommand("cycle_attack_mode_next", { gamepad: [] });
+```
+
+A mod that sets `quickMelee` to a weapon and names no input for a device gets one
+warning at load for that device. An empty list says you meant it, and logs
+nothing. Either way the controls panel lists the command, so players can bind it.
+
+How it plays:
+
+- It swings the first strike of the weapon's primary action, in its default mode.
+  A press inside the strike's `chain` goes on to the next.
+- It works with any weapon in hand, or none.
+- It cancels a charge without firing it, unless the action sets
+  [`interruptedBy.quickMelee`](#what-interrupts-a-charge) to `false`.
+- It ends a reload, which loses its progress. A shell reload keeps the shells
+  already in. A reload that blocks a switch also blocks quick melee.
+- A burst or a swing under way finishes first. The press is spent, unless it
+  comes within 150 ms of the end.
+- It is refused wherever firing is: a life state without `fire`, a climb with
+  `movement.vault.allowFire` off, and a weapon being lowered or raised.
+- Its weapon takes no slot. No number key, cycle, drop or pickup reaches it.
+- In first person its viewmodel shows for the swing in place of the weapon in
+  hand, in its own `placement`. With no viewmodel, the weapon in hand kicks.
+
+#### Strike load errors
+
+Each of these fails load, naming the entity and the field:
+
+- a string where a strike belongs: "`"slash"` is a bare string; pass the strike
+  handle `defineStrike` returned";
+- a strike on a weapon that is not melee, or a shot or wait on one that is;
+- `pelletCount` above 1, a spread or bloom field, `projectile`, `splash` or
+  `muzzleOffset` on a melee weapon, or `projectile` or `splash` on a mode it
+  lists;
+- a missing `arc`, a value outside the table above, a fraction of a millisecond,
+  or a key the table does not list;
+- a `window` past `swingMs`, or a `chain` that starts before `window` ends;
+- no `chain` on a strike that has another after it;
+- a `knockback` with both `direction` and `upwardBias`;
+- a `quickMelee` weapon that is not melee, spends `ammo`, or is not in
+  `entities`;
+- an entity of your own named `fists`.
 
 ### Switching time
 
@@ -2415,7 +2689,7 @@ clips = {
 | Action | Plays | Length | What a `view` entry replaces |
 |---|---|---|---|
 | `idle` | whenever nothing else does, charging included | loops at its own rate | `idleDrift` |
-| `fire` | from each shot, `primary`, `secondary` and every mode alike | its own; the next shot restarts it | nothing: `fireKick` still adds to it |
+| `fire` | from each shot, `primary`, `secondary` and every mode alike; never from a strike, which [names its own clips](#what-times-a-swing) | its own; the next shot restarts it | nothing: `fireKick` still adds to it |
 | `reload` | during a reload, once per shell for a per-shell one | stretched to the reload, or the shell | `reloadDip`, and the reload sounds below |
 | `draw` | while the weapon comes up | stretched to its raise | the procedural raise |
 | `putAway` | while the weapon goes down | stretched to its lower | the procedural lower |
@@ -2779,7 +3053,21 @@ Direct hits use `weapon.knockback: { speed, upwardBias? }`. `speed` is the added
 velocity magnitude in metres/sec, finite in `0..=1000`. `upwardBias` defaults to
 `0` and must be finite in `0..=1`: the engine blends the normalized shot direction
 toward world up by that fraction, then normalizes again. A zero or cancelled
-direction falls back to up. A hitscan weapon applies push per pellet.
+direction falls back to up. A hitscan weapon applies push per pellet, and a
+strike once per entity it hits. A strike with no `direction` pushes straight
+away from the wielder.
+
+`direction: { right?, up?, forward? }` says which way to push instead, relative
+to where the attacker faces: `forward` is level with the ground, `up` is
+straight up, and a negative number points the other way. Only the proportions
+count, since `speed` sets the push. Each part is a finite number, 0 when left
+out, and at least one is not 0. A projectile pushes relative to the way it was
+launched. `direction` replaces `upwardBias`: a block with both fails load.
+
+```ts
+knockback: { speed: 9, direction: { forward: 1, up: 0.6 } } // an uppercut
+knockback: { speed: 6, direction: { right: -1 } }           // a sweep to the left
+```
 
 A splash projectile adds radial push with `splash.knockback`:
 
@@ -3160,6 +3448,7 @@ return Postretro.defineMod({
 |-------|------|-------------|
 | `switch` | number or Number expression (optional) | [0.1, 10], default 1. Scales `lowerMs` and `raiseMs`. |
 | `reload` | number or Number expression (optional) | [0.1, 10], default 1. Scales `reloadMs`. |
+| `attack` | number or Number expression (optional) | [0.1, 10], default 1. Scales a [strike's](#strikes-and-melee-weapons) swing, `window` and `chain`, and the recovery or cooldown after it. |
 
 Raise a per-owner slot with [`addSlot`](#addslot):
 `on.player.addSlot(skills.quickHands, 0.25)` takes a player who had none from 1
@@ -3195,7 +3484,7 @@ that stays on the host works for every player.
 - an expression that produces a boolean;
 - a per-owner read on an NPC, a read of an engine `player.*` slot or of a
   defense layer, a `byPlayer` read, or a name no store declares;
-- a key other than `switch` or `reload`;
+- a key other than `switch`, `reload` or `attack`;
 - a block on a descriptor with neither `movement` nor `behavior`, such as a
   weapon's.
 
@@ -3221,16 +3510,27 @@ once per descriptor and entry.
   player's switch by the durations the client used, so the two agree on when it
   ends. The host runs every reload.
 
+**Attack speed.** `attack` acts on a melee weapon, quick melee and an NPC's
+strikes. A gun ignores it. At `attack: 2`, a 400 ms swing takes 200 ms, its
+window and chain come twice as soon, and a 700 ms recovery takes 350 ms. The
+swing's clips speed up to match. A strike keeps the speed it started at, so a
+change reaches the next one. In co-op a client swings at the speed the host last
+sent it, and the host times that swing the same way.
+
 **NPCs.** An NPC never reloads, so its `reload` entry does nothing and warns
-once at load. `switch` divides an NPC's lower and raise. Where a clip's `swap`
+once at load. `attack` speeds up an NPC's strikes: the attack's `release` and
+`recover` clips play faster, and its window and cooldown shorten with them. The
+hold of a [stance](#stances) keeps its time, so the warning stays as long. An
+attack that shoots is unchanged, and so is the clip of an attack only a selector
+row offers. `switch` divides an NPC's lower and raise. Where a clip's `swap`
 event ends the lower, the whole `wield` activity plays at the switch speed
 instead: at `switch: 2`, an event one second into the clip swaps the weapon after
 half a second. The activity keeps the speed its switch started with. See
 [Availability and explicit switching](#availability-and-explicit-switching).
 
-**What it does not cover.** Fire rate, melee attacks, and `modeSwitchMs` keep
-their authored times. Changing [attack mode](#attack-modes) holds the weapon's
-next shot, so it belongs with fire rate rather than with `switch`.
+**What it does not cover.** Fire rate and `modeSwitchMs` keep their authored
+times. Changing [attack mode](#attack-modes) holds the weapon's next shot, so it
+belongs with fire rate rather than with `switch`.
 
 ---
 
@@ -3593,15 +3893,17 @@ stand-down, commonly through `brain.targetDistance`. The engine supplies no
 default acquisition or disengagement range.
 
 ```typescript
-import { brain, candidate, defineAttack, defineEntity, defineStance, runtime } from "postretro";
+import {
+  brain, candidate, defineAttack, defineEntity, defineStance, defineStrike, runtime,
+} from "postretro";
 
-// A stance is the pose that warns of a strike; an attack begins in one. Each
-// is a handle named by its binding. The behavior has every attack its rows
-// strike.
+// A stance is the pose that warns of an attack; an attack begins in one, and
+// its strike says what it hits. Each is a handle named by its binding. The
+// behavior has every attack its rows name.
 const raised = defineStance({ animation: "swing_windup" });
+const cut = defineStrike({ arc: 100, reach: 2, damage: 8 });
 const swing = defineAttack({
-  damage: 8,
-  maxRange: 2,
+  strike: cut,
   cooldownMs: 1200,
   beginningStance: raised,
   release: { animation: "swing" }, // fires at the clip's `hit` event
@@ -3683,7 +3985,7 @@ defineEntity({
 | `candidateFilter` | `RuntimeValue` (optional) | Boolean eligibility predicate evaluated once per candidate the engine offers during a ranking scan. It can exclude candidates but cannot rank them and is never checked against a retained target. Use `candidate.distance` here to bound **acquisition**; there is no authored descriptor range field for it. |
 | `retaliation` | `{ windowMs?, damageWeight?, recencyWeight? }` (optional) | Scalar tuning for the engine-owned retaliation preference, not authored ranking logic. `windowMs` defaults to `1500` ms, `damageWeight` to `1`, and `recencyWeight` to `0.001`; all are finite and non-negative. A zero or sub-tick `windowMs` disables retaliation accrual. |
 | `patrol` | `{ points, mode }` (optional) | Anchor-relative XZ route for `motion: "patrol"`. Required when an activity uses `"patrol"`. |
-| `attacks` | `Attack[]` (optional) | Attack handles from `defineAttack`. Omitted, the behavior has the attacks its actions, marks and rows reference; present, the list is exhaustive: a row to an unlisted attack is dropped with a log, and an action or mark naming one fails load. Each attack's declaration is either inline contact stats or a weapon reference. |
+| `attacks` | `Attack[]` (optional) | Attack handles from `defineAttack`. Omitted, the behavior has the attacks its actions, marks and rows reference; present, the list is exhaustive: a row to an unlisted attack is dropped with a log, and an action or mark naming one fails load. Each attack names either a strike or a weapon. |
 | `engagementRadius` | `number` (optional) | Graph-wide combat-slot radius for non-attack activities. |
 | `moveSpeed` | `number` | Locomotion speed in metres/sec for behavior graph movement, seeding the navigation agent. Finite and `> 0`. |
 | `tacticalRange` | `number` (optional) | Metres, default `100`; finite and `> 0`. An engaged enemy whose target is farther than this (horizontal distance) routes toward it under `chaseTarget`, `strafe` and `reposition` instead of claiming a combat slot, and claims slots again once the target is 10 m inside. A value below the archetype's largest attack standoff plus 10 m is raised to that, with a warning at load and on each reload. |
@@ -3730,9 +4032,9 @@ little too much is better than too little.
   sides, so a large value makes it harder to pass in a corridor.
 - **Leave out arms, legs, weapons and lunges.** Those may reach the camera for a
   moment, and break up there instead of showing their inside.
-- **Contact attacks must reach past it.** An enemy's attack lands only when its
-  `maxRange` is more than the whole distance. The engine warns of one that falls
-  short of `spacingRadius` + `0.3` when the enemy spawns, and again when a script
+- **An enemy's strike must reach past it.** A strike whose `reach` stops short of
+  every player's hitbox can never land. The engine warns, naming the attack and
+  the least reach that works, when the enemy spawns and again when a script
   reload changes it.
 - **It changes nothing else.** Hitboxes, wall collision, navigation and the
   space between enemies stay as they are. A value below the capsule's radius has
@@ -3815,43 +4117,71 @@ path.
   unlisted attack fails load. A variant can reuse its parent's graph with a
   shorter list.
 
-`defineAttack` declares an attack in one of two mutually exclusive forms. Use
-the contact form for an immediate direct-impact attack:
+`defineAttack` declares an attack in one of two forms: it names a `strike` or a
+`weapon`, never both and never neither.
+
+**An enemy that hits with its body names a strike:**
 
 ```typescript
-const slam = defineAttack({ damage: 8, damageType: ballistic, maxRange: 2, cooldownMs: 1200 });
+import { defineAttack, defineStrike } from "postretro";
+
+const smash = defineStrike({ arc: 140, reach: 3.5, damage: 14 });
+const slam = defineAttack({ strike: smash, cooldownMs: 1800 });
 ```
 
-`damageType` is an optional damage-type handle beside `damage`; omitted, the
-hit takes the mod's `defaultDamageType`.
+[`defineStrike`](#strikes-and-melee-weapons) takes the same fields here as for a
+weapon. An attack has no weapon to fall back on, so its strike needs `reach` and
+`damage`. A strike with no `damageType` deals the mod's `defaultDamageType`, and
+one with no `knockback` does not push.
 
-A contact attack struck from a stance may add `queueRange`, a finite distance
-of at least its `maxRange`: how far out its tell waits in line and asks for
-its turn. `maxRange` stays how far it hits. Omitted, it is `maxRange`. See
-[Stances](#stances).
+- **It hits everyone it reaches,** not only the target: each player and each
+  hostile body in the arc, once a swing. See
+  [What a swing hits](#what-a-swing-hits).
+- **`cooldownMs` is required,** in whole milliseconds, 0 or more. Each attack
+  keeps its own.
+- **The attack animates the swing.** Its `release` picks the clip, and rows in
+  the behavior chain attacks. So `view`, `body`, `swingMs` and `chain` on the
+  strike do nothing here. A strike that sets one, and that no weapon lists,
+  warns once at load.
+- **The clip can time the hit.** Give the release's clip an event named `hit`. A
+  point strikes on that tick. A span, with an `end`, keeps the strike hitting
+  while the clip is inside it, so a wide swing catches someone who steps in
+  late. With a point or no event, the strike's own `window` counts from the
+  tick the swing starts.
+- **`queueRange` is optional:** how far out the enemy lines up for its turn, at
+  least the strike's `reach`. Omitted, it is the reach. See
+  [Reach, `queueRange`, `standoffDistance` and `engagementRadius`](#reach-queuerange-standoffdistance-and-engagementradius).
+- **The kill feed and logs name it `<archetype>:<attack>`,** as `brute:slam`.
 
-Either form may list `draws`, the attack tokens a turn for it takes; omitted,
+The enemy needs no equipment for it, and no `mesh.mounts` entry. It strikes
+whatever weapon it holds, and a strike and a gun burst can overlap.
+
+Every attack may list `draws`, the attack tokens a turn for it takes; omitted,
 it draws `defaultToken`. See [Attack tokens and budgets](#attack-tokens-and-budgets).
+Every attack may name a `sound`, played at the enemy each time the attack fires.
 
-Use the weapon form when the attack should use a weapon descriptor, including a
-traveling projectile. `weapon` takes the value `defineEntity` returned for the
-weapon, never its name; a string fails load. The weapon supplies the damage,
-range, and cooldown; keep only AI positioning (`engagementRadius` and/or
-`standoffDistance`) on the attack entry:
+**An enemy that uses a weapon names the weapon,** a gun or a melee weapon.
+`weapon` takes the value `defineEntity` returned for it, never its name; a string
+fails load. The weapon supplies the damage, range and cooldown, so keep only
+positioning on the attack:
 
 ```typescript
 import { enemyRifle } from "./weapons"; // the weapon's `defineEntity` value
+import { blade, lowStance } from "./blade";
 
 const shoot = defineAttack({ weapon: enemyRifle, standoffDistance: 6 });
+const cut = defineAttack({ weapon: blade, mode: lowStance });
 ```
 
-Do not mix `weapon` with `damage`, `maxRange`, `queueRange`, or `cooldownMs`; the forms are
-mutually exclusive and descriptor validation rejects the combination. The
-weapon is resolved when the behavior program is built. It must fire
-projectiles in the attack's mode: a projectile `WeaponDescriptor`, or a mode
-with its own `projectile`. An unknown weapon, or one that fires no projectile
-in that mode, makes the attack unavailable: its rows are skipped and the next
-row runs without a turn or whiff. The engine warns about the unsupported attack.
+With a melee weapon, the attack swings the first strike of the weapon's primary
+action, in the attack's mode. The weapon's `recoveryMs` is the cooldown. The
+enemy's `release` animates it, as above, and `queueRange` is allowed. With a gun,
+`queueRange` fails load.
+
+The weapon is resolved when the behavior program is built. It must fire
+projectiles or swing strikes in the attack's mode. An unknown weapon, or a
+hitscan one, makes the attack unavailable: its rows are skipped and the next row
+runs without a turn or whiff. The engine warns about the unsupported attack.
 Carried equipment and the current hand also gate availability; see
 [Availability and explicit switching](#availability-and-explicit-switching).
 
@@ -3859,6 +4189,24 @@ On a weapon that lists attack modes, `mode` names the one the attack fires, a
 handle the weapon lists: `defineAttack({ weapon: squadRifle, mode: rifleBurst,
 standoffDistance: 6 })`. Without `mode`, the attack fires the weapon's default
 mode. See [Attack modes](#attack-modes).
+
+#### An enemy keeps its target through an attack
+
+Once an attack begins, the enemy switches to no other target until the attack is
+over: not to a nearer player, and not to one who hurts it. The player who drew
+the swing gets the swing.
+
+- An attack begins when the enemy gets its turn for it. Waiting for a turn, in a
+  stance or a wind-up of your own, is not part of one, so the enemy may still
+  switch there.
+- It ends when its last strike or shot is done and its `recover` has played. Its
+  cooldown is not part of it.
+- When two attacks overlap, the enemy keeps its target until the last one ends.
+- A target that dies stays the target while its body does, so a tell runs on into
+  its swing. If the target leaves the game, a tell goes back to its stance's
+  rest. A release that has begun still swings at whoever stands there.
+
+The enemy picks its next target afterwards by the usual ranking.
 
 ### Layers, verbs, and animation
 
@@ -3992,9 +4340,10 @@ named events, such as the `hit` where a fist connects; see
 names the event with `at`:
 
 ```typescript
-import { attackTurnFree, brain, defineAttack } from "postretro";
+import { attackTurnFree, brain, defineAttack, defineStrike } from "postretro";
 
-const jab = defineAttack({ damage: 8, maxRange: 2, cooldownMs: 1200 });
+const fist = defineStrike({ arc: 90, reach: 2, damage: 8 });
+const jab = defineAttack({ strike: fist, cooldownMs: 1200 });
 
 const behavior = {
   initial: "stalk",
@@ -4018,8 +4367,11 @@ is `action = { attack = jab, at = "hit" }`, and the exit
 reads `brain.animationDone`.
 
 - **One chance per entry.** The attack fires on the tick the activity's clip
-  reaches the event. Every usual gate applies on that tick: range, sight, a
-  shot not held (see `attacksHeldInActivity`), facing, cooldown and the attack turn. A gate that fails is a miss, and nothing
+  reaches the event. A shot needs every usual gate on that tick: range, sight,
+  facing, cooldown, the attack turn, and nothing holding the shot (see
+  `attacksHeldInActivity`). A strike needs only its cooldown, its turn and no
+  glass in the way: the enemy is seen to swing, so it hits whoever stands
+  there, even if its target has gone. A gate that fails is a miss, and nothing
   fires later in that entry. Leaving before the moment fires nothing. A stance release's `repeat` gives one chance per pass.
 - **The clip is the animation the activity plays.** Activities that share an
   animation state share its clip, so a second activity entered partway through
@@ -4027,8 +4379,10 @@ reads `brain.animationDone`.
   has passed the moment fires nothing; a looping clip fires at its next pass.
 - **Interruptions cancel it.** A knockback launch, or a [flinch](#flinches),
   cancels the moment for that entry.
-- **A weapon attack starts at the moment.** Its later shots keep the weapon's
+- **A gun starts firing at the moment.** Its later shots keep the weapon's
   own timing.
+- **An event with an `end` is a span.** A strike hits through all of it. A gun
+  starts at its beginning.
 - **`at` holds the attack's turn from entry,** as `attackTurn` would, so the
   attack budget is asked before the swing plays. An explicit `attackTurn` for
   the same attack is allowed; one for another attack fails load.
@@ -4075,7 +4429,7 @@ An enemy runs at one of three tiers, chosen on the host every fixed tick:
 - **Perceived** means the enemy stands in a cell some player's cell can see, or within the level's AI wake lead of one (`ai_wake_lead` on worldspawn, default 16 m). Armed ghost links count as seeing through.
 - **Decides land on the decide tick.** Transition rows, `move` and `offense` selectors, a hold's release, a release's exit and `animationDone` all evaluate on decide ticks, so they can land up to one interval (about 67 ms) after the moment they become true. Acting between decides follows the last decide's choices.
 - **Moving between tiers.** An enemy moves up on the tick it becomes perceivable, gains a target, is hit, or has its aggro gate opened, with no catch-up movement. It moves down only after 2 s with none of those.
-- **Noticing.** An enemy without a target notices each candidate through its `awareness`: a candidate seen on two checks in a row fills its meter by the time between the checks over `fillMs`; a first sighting fills nothing, so a reveal or a teleport into view still gives a slow first notice. The first meter to reach full is acquired (a retaliation-ranked attacker first, then the candidate the enemy selected on its previous check, then the nearest), and the others clear. A hit from an attacker fills that attacker's meter at once. Closing the aggro gate empties every meter. An enemy that already has a target ranks and switches targets as before; a switch empties the other meters.
+- **Noticing.** An enemy without a target notices each candidate through its `awareness`: a candidate seen on two checks in a row fills its meter by the time between the checks over `fillMs`; a first sighting fills nothing, so a reveal or a teleport into view still gives a slow first notice. The first meter to reach full is acquired (a retaliation-ranked attacker first, then the candidate the enemy selected on its previous check, then the nearest), and the others clear. A hit from an attacker fills that attacker's meter at once. Closing the aggro gate empties every meter. An enemy that already has a target ranks its candidates on each check and may switch, but [never in the middle of an attack](#an-enemy-keeps-its-target-through-an-attack); a switch empties the other meters.
 
 ### `@brain.*` guard inputs
 
@@ -4090,7 +4444,7 @@ exception is `brain.targetDistance`, which keeps its `1e9` sentinel.
 |------------------|-------------|------|---------|
 | `brain.hasTarget` | `@brain.hasTarget` | `boolean` | Whether the enemy has a selected target this tick. |
 | `brain.targetVisible` | `@brain.targetVisible` | `boolean` | Engine's shared, debounced line-of-sight verdict for the selected target. Level geometry blocks it, and so does a mover where it stands, unless the texture there passes sight, as [fences and glass](level_design.md#fences-grates-and-glass) do by default. So a closed opaque door hides the target, and a shut gate or glass door does not. `false` with no target; independent of range, cooldown, and facing. It is the eye's verdict, which perception and the engine fire gate share; the fire gate also tests the gun's near path and whether the sightline passes shots, so it can read `true` through glass while every attack is held (see `attacksHeldInActivity`). |
-| `brain.targetDistance` | `@brain.targetDistance` | `number` | Distance to the selected target in metres — or the `1e9` no-target sentinel. **Read the trap below before using it.** |
+| `brain.targetDistance` | `@brain.targetDistance` | `number` | Distance to the selected target in metres, along the ground — or the `1e9` no-target sentinel. It ignores height, where an attack's `queueRange` does not. **Read the trap below before using it.** |
 | `brain.timeInActivityMs` | `@brain.timeInActivityMs` | `number` | Milliseconds since the activity whose transition rows are being evaluated was entered. Scope-relative in nested graphs; resets on entry. A stance's pose counts as one activity, so it keeps running from rest to hold and back. |
 | `brain.attackCooldownMs` | `@brain.attackCooldownMs` | `number` | Milliseconds left on the active named attack cooldown; `0` when no action is active or the entry has elapsed. |
 | `brain.acquisitionDue` | `@brain.acquisitionDue` | `boolean` | True on the enemy's decide ticks, where the engine checks acquisition: 15 times a second while it is in view, engaged, `alwaysActive` or recently disturbed, every 2 s while it is dormant. Guards run only on decide ticks, so on any tick a guard sees it reads `true`; kept for graphs written against the retired distance stride. |
@@ -4104,7 +4458,7 @@ exception is `brain.targetDistance`, which keeps its `1e9` sentinel.
 | `brain.targetHostile` | `@brain.targetHostile` | `boolean` | Whether the selected target is hostile; `false` with no target. Use this durable authored fact to stand down a retained target that turns friendly. |
 | `brain.targetReachable` | `@brain.targetReachable` | `boolean` | Cached verdict from the gated, ground-aware route query (`nav::find_path_from`) for the selected target; `false` with no target or on maps without a navmesh. The route is by this enemy's own [`slopes`](#an-enemys-movement-block), so two enemies can read different answers for one target. It answers for walking the navmesh, so it says nothing of a shot, a jump or a fall that would reach the target. It reads door state: `false` while a door docked at a waypoint cuts the only route, `true` again once the door leaves. See [Doors and `targetReachable`](#doors-and-targetreachable). |
 | `brain.attacksFiredInActivity` | `@brain.attacksFiredInActivity` | `number` | Successful action fires since the activity whose rows are being evaluated was entered. Scope-relative. A fire becomes visible to guards on the next tick. |
-| `brain.attacksHeldInActivity` | `@brain.attacksHeldInActivity` | `number` | Attacks held since the activity whose rows are being evaluated was entered, for either of two reasons: something blocks the gun's near path, or, at any distance and for a contact strike too, the sightline crosses a surface that passes sight and stops shots, such as glass. It counts a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Scope-relative; visible to guards on the next tick. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is [not aiming](#when-an-enemy-is-not-aiming), and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only. |
+| `brain.attacksHeldInActivity` | `@brain.attacksHeldInActivity` | `number` | Attacks held since the activity whose rows are being evaluated was entered, for either of two reasons: something blocks the gun's near path, or, at any distance and for a strike too, the sightline crosses a surface that passes sight and stops shots, such as glass. It counts a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a swing that starts ends that attack's hold. Scope-relative; visible to guards on the next tick. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is [not aiming](#when-an-enemy-is-not-aiming), and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only. |
 | `brain.timeSinceDamageMs` | `@brain.timeSinceDamageMs` | `number` | Milliseconds since this enemy last took damage. A never-hit brain reads the `1e9` no-memory sentinel; a landed hit resets it to `0`, then later AI ticks age it back to that sentinel. |
 | `brain.timeSinceTargetVisible` | `@brain.timeSinceTargetVisible` | `number` | Milliseconds since the selected target was last visible. A never-seen brain reads the `1e9` no-memory sentinel; a visible target resets it to `0`, then later AI ticks age it back to that sentinel. |
 | `brain.distanceToLastKnown` | `@brain.distanceToLastKnown` | `number` | XZ distance in metres to the remembered last-known target position, or the `1e9` no-memory sentinel. A bare `gt`/`ge` is true with no memory, so pair an investigate-distance guard with recent sight, or with both recent damage and `damageSourceKnown`. |
@@ -4181,7 +4535,7 @@ attack with only its engine fields, a `beginningStance` and a `release`, make
 a fair cycle with no timing to measure.
 
 ```typescript
-import { brain, defineAttack, defineStance } from "postretro";
+import { brain, defineAttack, defineStance, defineStrike } from "postretro";
 import { heavy, melee } from "./budget"; // the tokens declared above
 
 // Poses. Each is named by its binding: "overhead", "coil", "bellow".
@@ -4194,11 +4548,16 @@ const overhead = defineStance({
 const coil = defineStance({ animation: "swipe_windup" });
 const bellow = defineStance({ animation: "roar" });
 
-// Strikes. Two begin in `overhead`: same pose, different hit.
+// Strikes: what each attack hits.
+const slamStrike = defineStrike({ arc: 140, reach: 3.5, damage: 14 });
+const sweepStrike = defineStrike({ arc: 180, reach: 3.5, damage: 8 });
+const lungeStrike = defineStrike({ arc: 60, reach: 3.5, damage: 10 });
+const chargeStrike = defineStrike({ arc: 120, reach: 2.5, damage: 18 });
+
+// Attacks. Two begin in `overhead`: same pose, different hit.
 const slam = defineAttack({
   draws: [melee.with({ cost: 2 }), heavy],
-  damage: 14,
-  maxRange: 3.5,
+  strike: slamStrike,
   cooldownMs: 1800,
   beginningStance: overhead,
   endingStance: coil, // lands coiled, ready to lunge
@@ -4206,27 +4565,26 @@ const slam = defineAttack({
 });
 const sweep = defineAttack({
   draws: [melee],
-  damage: 8,
-  maxRange: 3.5,
+  strike: sweepStrike,
   cooldownMs: 1200,
   beginningStance: overhead, // ends back in `overhead`
   release: { animation: "swipe_strike" }, // fires at its clip's `hit` by default
 });
 const lunge = defineAttack({
   draws: [melee],
-  damage: 10,
-  maxRange: 3.5,
+  strike: lungeStrike,
   cooldownMs: 1500,
   beginningStance: coil,
   release: { animation: "swipe_strike", at: "hit" },
 });
 const charge = defineAttack({
   draws: [heavy],
-  damage: 18,
-  maxRange: 12,
+  strike: chargeStrike,
+  queueRange: 12, // roars from this far out
+  standoffDistance: 1.5, // runs in well past its reach
   cooldownMs: 4000,
   beginningStance: bellow,
-  release: { animation: "run", motion: "chaseTarget", speed: 2, ms: 1500, at: false }, // hits on reach
+  release: { animation: "run", motion: "chaseTarget", speed: 2, ms: 1500, at: false }, // hits once in reach
   recover: { animation: "idle", ms: 600 }, // required after a moving release
 });
 
@@ -4274,8 +4632,7 @@ local overhead = defineStance("overhead", {
 })
 local slam = defineAttack("slam", {
   draws = { melee:with({ cost = 2 }), heavy },
-  damage = 14,
-  maxRange = 3.5,
+  strike = defineStrike("slamStrike", { arc = 140, reach = 3.5, damage = 14 }),
   cooldownMs = 1800,
   beginningStance = overhead,
   endingStance = coil,
@@ -4299,7 +4656,7 @@ overhead = {
 | `holdMs` | `number` \| `[min, max]` | `[400, 1000]` | How long the pose holds before a strike releases, in milliseconds. Each strike draws its own time in the range. |
 | `breakOn` | `{ damage, to }` | none | Leaves the pose for the sibling activity `to` once `damage` points have landed in it. See [Breaking a pose](#breaking-a-pose). |
 
-#### Strike fields
+#### Attack fields for a stance
 
 An attack that begins in a stance adds these to its engine fields:
 
@@ -4313,10 +4670,12 @@ An attack that begins in a stance adds these to its engine fields:
 - **`release.animation`** plays the strike's own state. It cannot be the
   beginning stance's state: that clip's time would include the wait in line,
   so the strike would whiff whenever the wait ran long.
-- **`release.at`** names the clip event the hit lands on. Omitted, it is
-  `hit` when the clip carries one, so a strike lands on contact unasked.
+- **`release.at`** names the clip event the attack fires on. Omitted, it is
+  `hit` when the clip carries one, so a strike lands with the fist unasked. A
+  `hit` with an `end` is a span, and the strike hits through all of it.
   Otherwise, and with `at: false`, the release fires on the first tick from
-  its entry that its gates pass, silently, as a charge's contact does.
+  its entry that its target is in reach, in sight and ahead of it, as a
+  charge does.
 - **A release lasts until its moment.** Its own rows wait until the moment
   has fired or whiffed. With no moment it lasts until its clip plays through
   once, one pass of a loop. `release.ms` only holds it longer; no `ms` makes a
@@ -4336,10 +4695,10 @@ An attack that begins in a stance adds these to its engine fields:
   so its passes would not keep time. A clip with no moment to time, such as a
   defaulted `hit` the clip lacks, strikes once, and a pass (the clip's length
   over its `playbackRate`) shorter than one 1/60 s game tick lands at most one
-  hit a tick, the passes between whiffing; each warns once when the clips load. If
-  the enemy loses its turn after the first hit, because it switched targets
-  or lost its target, the passes left whiff rather than strike under a new
-  turn. Its loop
+  hit a tick, the passes between whiffing; each warns once when the clips load. The
+  enemy keeps its turn and its target for every pass. If the target dies or
+  leaves the game partway, the passes left still swing at whoever stands
+  there; a gun with no one to aim at whiffs them. Its loop
   starts at the clip's beginning on entry, on the host and every client,
   rather than at the enemy's own offset into the loop, so the first pass
   follows on from the held tell and strikes on that pass. `repeat` is a Luau
@@ -4350,14 +4709,14 @@ An attack that begins in a stance adds these to its engine fields:
   needs a `recover` with its own `animation`, since a recover without one
   holds the release's state and its stride would play in place. Its stride follows its speed against the
   state's `travelSpeed`. `release.at: false` with a fast `chaseTarget` makes a
-  charge that hits on reach: the example's charge hits a target already
-  within 12 m on its first tick.
+  charge that hits as it arrives: the example's charge runs from up to 12 m
+  away and strikes on the first tick its target is within 2.5 m.
 - **`queueRange`** lets a moving strike start farther out than it hits. A
   row to the attack waits in line while the target is within `queueRange`,
-  and the strike lands only within `maxRange`, checked at its moment: a leap
-  that has not closed the gap by then whiffs, and its release still ends.
-  Its combat slot (`engagementRadius`, `standoffDistance`) still defaults
-  from `maxRange`, so a leaper settles at hitting distance.
+  and the strike lands only within its own `reach`: a leap that has not closed
+  the gap by its moment swings at the air. Its combat slot
+  (`engagementRadius`, `standoffDistance`) still defaults from the reach, so a
+  leaper settles at hitting distance.
 - **`recover`** omitted holds the release's state until its clip plays
   through or 600 ms pass, whichever comes first, so a looping release still
   recovers. An authored `recover` lasts its `ms`; without one it leaves the
@@ -4373,10 +4732,10 @@ the release a looping state at a fixed `playbackRate` and a `repeat`:
 
 ```typescript
 const cock = defineStance({ animation: "punch_windup", holdMs: 666 });
+const quickJab = defineStrike({ arc: 90, reach: 2.5, damage: 5 }); // per jab
 const combo = defineAttack({
   draws: [melee],
-  damage: 5, // per hit
-  maxRange: 2.5,
+  strike: quickJab,
   cooldownMs: 2500, // runs from the last jab
   beginningStance: cock,
   release: { animation: "jab_combo", repeat: 3 }, // three jabs, each at the clip's `hit`
@@ -4393,7 +4752,7 @@ In Luau the release is `{ animation = "jab_combo", ["repeat"] = 3 }`.
 
 A leap starts from farther out than it hits. `queueRange` lets the tell wait
 in line from there. `motion: "leap"` closes the gap while the strike plays,
-and the hit lands at its moment only within `maxRange`:
+and the hit lands at its moment only within the strike's `reach`:
 
 - On takeoff the leap picks a **landing spot**: `standoffDistance` short of
   where the target stands, on the line between them. It does not re-aim
@@ -4426,10 +4785,10 @@ its time however fast the leap moves:
 
 ```typescript
 const crouch = defineStance({ animation: "smash_windup", holdMs: 666 });
+const pounce = defineStrike({ arc: 140, reach: 3, damage: 20 }); // the hit
 const leap = defineAttack({
   draws: [heavy],
-  damage: 20,
-  maxRange: 3, // the hit
+  strike: pounce,
   queueRange: 50, // the tell waits in line from 50 m
   standoffDistance: 1.5, // lands 1.5 m short of the target
   cooldownMs: 6000,
@@ -4460,15 +4819,19 @@ Key the approach row by distance, so the leap is the long-range choice:
 - **`{ to: slam }` strikes.** It is legal only in the rows of the rest of
   `slam`'s `beginningStance`.
 - **A row to an attack waits in line.** It passes once the attack's turn is
-  held, the target is within the attack's `queueRange` (or its `maxRange`,
-  when it declares one),
-  the attack is off cooldown, and its `when` passes. While its `when`, range
+  held, the target is within the attack's `queueRange` (the strike's reach,
+  when it declares none), the attack is off cooldown, and its `when` passes. While its `when`, range
   and cooldown pass, the resting enemy asks for the turn and keeps the pose.
   It asks for one attack at a time, the first such row in order, and keeps its
   place in line when the request moves to another row or when it leaves the
   rest and returns on the same target. A costly attack is never starved by
   cheaper ones sharing its tokens. See
   [Attack tokens and budgets](#attack-tokens-and-budgets).
+- **Height counts for the row, not for your guard.** `queueRange` is measured in
+  three dimensions, as the swing is, so an enemy under a catwalk holds its pose
+  and never swings at the air. `brain.targetDistance` is measured along the
+  ground and ignores height. A wind-up you write yourself on
+  `brain.targetDistance` still starts under that catwalk.
 - **`when` is optional** on every row, not only these: omitted, the row is
   always enabled.
 - A level gains only the rests its rows and `initial` reach, directly or as an
@@ -4495,17 +4858,16 @@ rest, so no turn is held across a chain or a re-strike.
   entry. The draw is separate from `brain.activityRoll`, and no guard reads it,
   so branching on the roll in a rest never leaks which strike is coming, or
   when. Only the host draws it.
-- **The tell follows its target.** If the target switches during a hold, the
-  hold asks for the turn against the new target and carries on once it is
-  granted. It returns to its rest only when the new target has no room or no
-  target remains.
+- **The tell keeps its target.** From the hold to the end of the recovery, the
+  enemy [switches to no other](#an-enemy-keeps-its-target-through-an-attack). A
+  target that leaves the game sends a hold back to its rest.
 - **The release is committed.** Damage does not break it. The level's `"*"`
   rows and outer levels' rows still leave it, before its own rows, as they do
   every activity: a `"*"` row to a stance abandons a strike in progress, and
   one that passes on the moment's tick wins, so nothing fires.
-- **The enemy keeps its target and aim** from the rest through the recovery,
-  as it does under an engaging activity, so a strike outside an `engage`
-  composite still lands.
+- **The enemy stays engaged** from the rest through the recovery, as it does
+  under an engaging activity: it keeps a target and faces it, so a strike
+  outside an `engage` composite still lands.
 
 #### The pose
 
@@ -4547,15 +4909,20 @@ release still starts its attack's cooldown, as a hit would: the enemy
 committed, so it does not throw the same strike again at once. A release cut
 short by a flinch or a staggered activity is the exception: it starts no
 cooldown, even after its moment whiffed. One cancelled by a knockback launch
-counts as a whiff. A release whiffs, firing nothing that entry, when at its moment:
+counts as a whiff.
 
-- **the target is out of range,** having stepped back past `maxRange`, or
-  never come within it: a strike queued from its `queueRange` that has not
-  closed the gap by its moment. A tell that follows a new target checks no
-  range, so it can carry on against a far one and whiff;
-- **the target is out of sight,** or the enemy is not facing it;
-- **the attack is held:** cover stands at the gun, or glass stands between the
-  enemy and a target it sees (see `brain.attacksHeldInActivity`);
+**A strike swings whether or not it will hit.** At its moment it goes off and
+hits whoever is in reach and in its arc. Step back, step round or put a wall
+between you, and the same swing hits nothing. If someone else stands there, it
+hits them. With no moment, as with `at: false`, it waits for a target in reach,
+and leaves without swinging if none comes.
+
+A release whiffs, firing nothing that entry, when at its moment:
+
+- **the attack is held:** glass stands between the enemy and a target it sees,
+  or cover stands at the gun (see `brain.attacksHeldInActivity`);
+- **a gun has no shot:** its target is out of range, out of sight or gone, or
+  the enemy is not facing it;
 - **a moving release changed direction before its moment.** A moving enemy
   plays its directional state (`run_left`, `run_backward`) and restarts its
   clip on each change. A moment the clip has not reached within one pass of
@@ -4602,7 +4969,11 @@ Each of these fails load and names the key path:
   `recover.animation`, with a `recover.animation` naming the release's own
   state, or on an animation state that does not loop (naming the attack and
   the state);
-- `queueRange` below `maxRange`, non-finite, or beside `weapon`;
+- an attack with neither `strike` nor `weapon`, or with both; a strike attack
+  with no `cooldownMs`, or with a `mode`; a strike with no `reach` or `damage`;
+- `damage`, `maxRange` or `damageType` on the attack itself: put them on its
+  strike, as `damage`, `reach` and `damageType`;
+- `queueRange` below the reach, non-finite, or beside a `weapon` that shoots;
 - `holdMs` with a negative bound or a minimum above its maximum;
   `breakOn.damage` of zero or below; `breakOn.to` naming no activity at the
   stance's level, or one load generates; any non-finite value; an unknown key
@@ -4677,8 +5048,8 @@ An enemy fires a weapon only from a pose its behavior drew. It holds its fire:
 - while a knockback has it in its airborne clip;
 - on the tick it draws its own animation again after either;
 - after its own switch to an activity's animation failed, until one succeeds.
-  An enemy whose model never loads fires nothing, though its contact strikes
-  still land.
+  An enemy whose model never loads fires nothing, though its strikes still
+  land.
 
 `brain.attacksHeldInActivity` counts none of these. An enemy with no pose at
 all, because its mesh declares no animations or its activity draws none, fires
@@ -5061,8 +5432,9 @@ numeric faction value.
 ### Infighting
 
 Infighting is the engine's retaliation rule: an enemy hit hard enough by a
-non-hostile peer turns on that peer. It needs two things, and either one turns
-it off:
+non-hostile peer turns on that peer. An enemy hit in the middle of an attack
+[finishes that attack](#an-enemy-keeps-its-target-through-an-attack) before it
+turns. Infighting needs two things, and either one turns it off:
 
 - **A tolerance the hits can cross.** Tolerance is damage from one attacker
   inside the retaliation window. The enemy's own `components.tolerance` wins,
@@ -5332,28 +5704,32 @@ Only maps compiled with a current `prl-build` carry the door and lift data the
 fact reads. A map compiled before that reads as if its doors never gate a route.
 See [Movers](level_design.md#movers) for how doors and lifts affect enemies.
 
-### `maxRange`, `engagementRadius`, `standoffDistance`, and `queueRange`
+### Reach, `queueRange`, `standoffDistance` and `engagementRadius`
 
 Four separate knobs that are easy to conflate:
 
-- **A contact attack's `maxRange` gates its direct damage.** It is the distance
-  within which a state selecting that entry actually lands a hit, checked every
-  tick. A state may select an attack at any distance; this is what stops a
-  contact attack connecting from across the room. A weapon attack has no inline
-  `maxRange`: its projectile range and cooldown come from its named weapon
-  descriptor.
+- **A strike's `reach` is how far it hits,** from the enemy's body in every
+  direction, height included. A state may select an attack at any distance; the
+  reach is what stops a jab connecting from across the room. A weapon's reach is
+  its `range`.
+- **`queueRange` sets how far out a stance's tell waits in line** for a strike
+  or a melee weapon. It is at least the reach, and measured the same way.
+  Omitted, it is the reach. It moves no combat slot and lands no hit.
+- **`standoffDistance` sets where the enemy stands to attack.** It controls the
+  ring and scoring the engine uses to place engaged agents around their target.
+  It must be finite and greater than zero. When omitted, it uses that action's
+  resolved `engagementRadius`, including an attack-specific override. An enemy
+  never stands closer than [body spacing](#keeping-players-out-of-a-model)
+  allows.
 - **`engagementRadius` supplies an explicit action combat distance.** When it
-  is omitted, a contact attack falls back to its `maxRange`; a weapon attack
-  falls back to the graph-level engagement behavior. Non-attack states also use
-  the graph-level behavior.
-- **`standoffDistance` sets attack combat positioning.** It controls the ring
-  and scoring the engine uses to place engaged agents around their target. It
-  must be finite and greater than zero. When omitted, it uses that action's
-  resolved `engagementRadius`, including an attack-specific override.
-- **`queueRange` sets how far out a stance's tell waits in line** for a
-  contact attack, at least its `maxRange` (default `maxRange`). It moves no
-  combat slot and lands no hit: `engagementRadius` and `standoffDistance`
-  still default from `maxRange`.
+  is omitted, a strike or a melee weapon falls back to its reach; a gun falls
+  back to the graph-level engagement behavior. Non-attack states also use the
+  graph-level behavior.
+
+**Keep a chaser's `standoffDistance` at 0.8 of its reach or less.** An enemy may
+settle a little outside its standoff, as when others crowd the ring or the floor
+ends there. With the standoff at the full reach, it can stop just too far away to
+swing.
 
 For a non-attack state, `engagementRadius` resolves as the graph-wide authored
 field, else the engine default of **2 m**. A pure-pursuit graph (`chaseTarget`,
@@ -5362,17 +5738,15 @@ would generate no slots at all and pile every chaser onto the target. If your
 pursuers should crowd tighter or hang back, author the graph-wide
 `engagementRadius` outright.
 
-An attack entry's `engagementRadius` defaults to its own `maxRange` only for a
-contact attack. A weapon attack without an explicit `engagementRadius` uses the
+An attack that shoots without an explicit `engagementRadius` uses the
 graph-wide radius (or the 2 m engine default). Set `standoffDistance` when an
-attack should stand at a different distance without changing its damage reach
+attack should stand at a different distance without changing its reach
 or default action distance. Graph-wide and attack-specific positioning are
 separate, so retuning one named attack does not re-space non-attack states or
 other attacks.
 
-Each named attack cooldown is independent. Contact attacks use their inline
-`cooldownMs`; weapon attacks use the cooldown from their named weapon
-descriptor. Switching states never resets another attack's timer, so a graph
+Each named attack cooldown is independent. An attack with a `strike` uses its own
+`cooldownMs`; a weapon attack uses the `recoveryMs` of its weapon. Switching states never resets another attack's timer, so a graph
 can alternate attacks without bypassing those individual cooldowns.
 
 ### The level-wide pursuer
@@ -5449,7 +5823,7 @@ Bare `number` and `boolean` literals auto-wrap, exactly as elsewhere in
 ### Worked example — a stance that breaks
 
 ```typescript
-import { brain, defineAttack, defineEntity, defineStance } from "postretro";
+import { brain, defineAttack, defineEntity, defineStance, defineStrike } from "postretro";
 
 const DETECTION = 16;
 const REACH = 2;
@@ -5461,9 +5835,10 @@ const raised = defineStance({
   holdMs: [600, 1100],
   breakOn: { damage: 30, to: "flinch" },
 });
+const smash = defineStrike({ arc: 140, reach: REACH, damage: 14 });
 const slam = defineAttack({
-  damage: 14,
-  maxRange: REACH,
+  strike: smash,
+  standoffDistance: 0.8 * REACH, // so it never settles just out of reach
   cooldownMs: 1400,
   beginningStance: raised,
   release: { animation: "slam" },
@@ -8817,7 +9192,7 @@ command carries how far the stick is pushed.
 `threshold`). `threshold` defaults to 0.2 s, is clamped to 0.05–5 s, and
 scales with the player's HOLD TIMING accessibility setting. One key may carry a tap and a hold for two
 commands, as Shift does above; the engine resolves which fired. `shoot`,
-`alt_fire` and analog commands accept only `press`; `sprint`, `crouch`, and
+`alt_fire`, `quick_melee` and analog commands accept only `press`; `sprint`, `crouch`, and
 the movement commands (`move_forward`, `move_back`, `move_left`,
 `move_right`) accept `press` and `hold`. A movement `hold` moves only once
 its threshold passes.
@@ -8832,7 +9207,10 @@ and gamepad `west` (see *Assisting a teammate*). The attack-mode cycle commands 
 relevant while any weapon, NPC weapons included, lists two or more modes, and
 `select_attack_mode_N` while any lists N or more; `alt_fire` is relevant while
 a weapon or mode has a secondary activation or an alt-fire route that can
-act (see [Attack modes](#attack-modes)).
+act (see [Attack modes](#attack-modes)). `quick_melee` is relevant while a
+player descriptor with an `inventory` leaves its `quickMelee` on, which it is by
+default. The engine gives it no default input, so
+[bind it yourself](#quick-melee).
 
 **Validation.** Each command and device class is checked on its own.
 `commands` must be a list: anything else, the retired object keyed by command

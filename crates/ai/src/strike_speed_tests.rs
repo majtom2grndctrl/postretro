@@ -192,8 +192,14 @@ fn a_release_and_its_recover_run_at_the_speed_the_release_was_entered_at() {
 
 #[test]
 fn an_attack_that_swings_no_strike_plays_at_its_own_rate() {
-    let (clips, graph) = strike_loop(contact_attack(1000.0));
+    let (clips, graph) = strike_loop(crate::weapon_attack("enemy.rifle"));
     let mut run = Run::new(clips, &graph, "tell", 2.0);
+    run.scene.descriptors = vec![projectile_weapon_descriptor(
+        "enemy.rifle",
+        2.0,
+        13.0,
+        300.0,
+    )];
     let drawn: Vec<_> = (0..110).map(|_| run.tick()).collect();
     assert!(drawn.iter().any(|tick| tick.activity == "recover"));
     assert!(drawn.iter().all(|tick| tick.scale == 1.0), "{drawn:?}");

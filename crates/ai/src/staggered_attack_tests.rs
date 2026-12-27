@@ -44,8 +44,7 @@ fn strike_graph(motion: MotionVerb, staggered: bool) -> BehaviorGraphDescriptor 
     recover.attack_turn = Some(SLAM.to_string());
     let mut down = knockdown("held");
     down.staggered = staggered;
-    let mut slam = contact_attack(COOLDOWN_MS);
-    slam.max_range = Some(50.0);
+    let mut slam = crate::body_strike_attack(JAB_DAMAGE, 50.0, COOLDOWN_MS);
     // Where a leap lands.
     slam.standoff_distance = Some(1.5);
     clip_graph(
@@ -100,8 +99,8 @@ enum Cut {
     /// In the hold, on a turn.
     Hold,
     BeforeMoment,
-    /// Its moment came while the target was out of sight, and no decide has
-    /// left the release since.
+    /// Its moment came with the target behind glass, which holds a swing, and
+    /// no decide has left the release since.
     Whiffed,
     Leap,
     /// Thrown out of the release by a hit it has not yet answered.
@@ -156,7 +155,7 @@ fn in_the_middle_of(cut: Cut, staggered: bool) -> (Fight, EntityId, EntityId) {
         }
         Cut::Whiffed => {
             wait(&mut fight, &releasing);
-            fight.cover(true);
+            fight.glaze();
             wait(&mut fight, &|fight| {
                 crate::clip_clock::whiffed_release(&fight.brain(striker)).is_some()
             });

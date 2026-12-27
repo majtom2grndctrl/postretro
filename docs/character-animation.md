@@ -70,7 +70,8 @@ Three options edit clips as the library is written, so a rebuild repeats them:
 
   An event can also be a span, from `time` to `end`. The converter does not write
   one: add `end` to the event in the glTF by hand, after `time` and inside the
-  clip. See [Weapon viewmodels and arms](#weapon-viewmodels-and-arms).
+  clip. See [The `hit` span](#the-hit-span) and
+  [Weapon viewmodels and arms](#weapon-viewmodels-and-arms).
 
 All three apply to a library or to a character that keeps its own clips, never
 with `--clip-library`.
@@ -134,6 +135,31 @@ Rerunning the conversion undoes it, so run it again after any reconversion.
 A clip library needs clips that store a change from rest. `mixamo_to_gltf.py`
 writes them that way. A clip that needs translation on a non-root joint, such as
 a skinned weapon part, must stay inside the character.
+
+## The `hit` span
+
+A swing hits over a stretch of time, not at one instant. Give its clip an event
+named `hit` with an `end`:
+
+```json
+{ "name": "overhead", "extras": { "events": [{ "name": "hit", "time": 0.25, "end": 0.33 }] } }
+```
+
+Start the span where the blade or fist reaches the front of the body, and end it
+where the follow-through leaves it. Times are seconds from the clip's start.
+
+- **On a player's weapon,** the span goes on the first-person clip that a
+  strike's `view` names. The clip then times the whole strike: the swing lasts as
+  long as the clip, and hits inside the span. A `hit` with no `end` does not time
+  it.
+- **On an enemy,** it goes on the clip the attack's `release` plays. The strike
+  hits everyone who comes within reach during the span. A `hit` with no `end` is
+  fine here: the strike then lands on that tick, or runs its own `window` from
+  it.
+
+The engine takes the times from the clip, so a change to the clip moves the hit.
+It hits by the strike's `reach` and `arc`, never by where the blade is drawn. See
+[What times a swing](scripting-reference.md#what-times-a-swing).
 
 ## Attack clips for gun-wielding enemies
 

@@ -52,7 +52,7 @@ pub struct GuardedRow {
     /// A row to an attack, written only by lowering: the attack, by name, a
     /// stance's rest strikes through this row. The row passes only once that
     /// attack's turn reads held, the target is within its queue distance
-    /// (`queueRange`, else `maxRange`) when it declares one, its own
+    /// (`queueRange`, else its reach) when it declares one, its own
     /// cooldown has elapsed, and its `when` passes;
     /// while all but the turn pass, the resting enemy requests the turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1374,6 +1374,14 @@ mod tests {
         assert!(unknown.to_string().contains("wait"), "{unknown}");
     }
 
+    fn body_strike_attack(damage: f32, reach: f32, cooldown_ms: f32) -> AttackParams {
+        serde_json::from_value(serde_json::json!({
+            "strike": { "name": "strike", "arc": 90, "reach": reach, "damage": damage },
+            "cooldownMs": cooldown_ms,
+        }))
+        .expect("a strike attack")
+    }
+
     #[test]
     fn standoff_distance_defaults_to_per_attack_engagement_radius_override() {
         let graph = BehaviorGraphDescriptor {
@@ -1390,18 +1398,8 @@ mod tests {
             attacks: BTreeMap::from([(
                 "slam".to_string(),
                 AttackParams {
-                    strike: None,
-                    sound: None,
-                    weapon: None,
-                    damage: Some(1.0),
-                    max_range: Some(4.0),
-                    cooldown_ms: Some(1.0),
                     engagement_radius: Some(3.0),
-                    standoff_distance: None,
-                    queue_range: None,
-                    damage_type: None,
-                    draws: None,
-                    mode: None,
+                    ..body_strike_attack(1.0, 4.0, 1.0)
                 },
             )]),
             engagement_radius: Some(2.0),
@@ -1473,18 +1471,8 @@ mod tests {
         let attacks = BTreeMap::from([(
             "slam".to_string(),
             AttackParams {
-                strike: None,
-                sound: None,
-                weapon: None,
-                damage: Some(1.0),
-                max_range: Some(4.0),
-                cooldown_ms: Some(1.0),
-                engagement_radius: None,
                 standoff_distance: Some(0.0),
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
+                ..body_strike_attack(1.0, 4.0, 1.0)
             },
         )]);
 
@@ -1503,8 +1491,7 @@ mod tests {
                 (
                     format!("attack{index}"),
                     serde_json::json!({
-                        "damage": 1.0,
-                        "maxRange": standoff + 1.0,
+                        "strike": { "name": "strike", "arc": 90, "reach": standoff + 1.0, "damage": 1.0 },
                         "cooldownMs": 500.0,
                         "standoffDistance": standoff,
                     }),
@@ -1666,22 +1653,20 @@ mod tests {
     }
 
     #[test]
-    fn validate_attacks_accepts_weapon_entries_and_preserves_contact_wire_shape() {
-        let contact: AttackParams = serde_json::from_value(serde_json::json!({
-            "damage": 8.0,
-            "maxRange": 2.0,
+    fn validate_attacks_accepts_and_preserves_the_wire_shape_of_both_forms() {
+        let claw: AttackParams = serde_json::from_value(serde_json::json!({
+            "strike": { "name": "strike", "arc": 90, "reach": 2.0, "damage": 8.0 },
             "cooldownMs": 1200.0,
             "engagementRadius": 1.5,
             "standoffDistance": 1.0,
         }))
-        .expect("legacy contact attack must deserialize");
-        validate_attacks(&BTreeMap::from([("claw".to_string(), contact.clone())]))
-            .expect("legacy contact attack must remain valid");
+        .expect("strike attack must deserialize");
+        validate_attacks(&BTreeMap::from([("claw".to_string(), claw.clone())]))
+            .expect("strike attack must be valid");
         assert_eq!(
-            serde_json::to_value(contact).expect("contact attack must serialize"),
+            serde_json::to_value(&claw).expect("strike attack must serialize"),
             serde_json::json!({
-                "damage": 8.0,
-                "maxRange": 2.0,
+                "strike": serde_json::to_value(claw.strike).unwrap(),
                 "cooldownMs": 1200.0,
                 "engagementRadius": 1.5,
                 "standoffDistance": 1.0,
@@ -1695,7 +1680,7 @@ mod tests {
         }))
         .expect("weapon attack must deserialize");
         validate_attacks(&BTreeMap::from([("shoot".to_string(), weapon.clone())]))
-            .expect("weapon attack must be valid without inline contact stats");
+            .expect("weapon attack must be valid");
         assert_eq!(
             serde_json::to_value(weapon).expect("weapon attack must serialize"),
             serde_json::json!({
@@ -1707,69 +1692,14 @@ mod tests {
     }
 
     #[test]
-    fn validate_attacks_rejects_each_weapon_inline_stat_conflict_by_field_name() {
-        for (field, attack) in [
-            (
-                "damage",
-                AttackParams {
-                    strike: None,
-                    sound: None,
-                    weapon: Some("enemy_rifle".to_string()),
-                    damage: Some(8.0),
-                    max_range: None,
-                    cooldown_ms: None,
-                    engagement_radius: None,
-                    standoff_distance: None,
-                    queue_range: None,
-                    damage_type: None,
-                    draws: None,
-                    mode: None,
-                },
-            ),
-            (
-                "maxRange",
-                AttackParams {
-                    strike: None,
-                    sound: None,
-                    weapon: Some("enemy_rifle".to_string()),
-                    damage: None,
-                    max_range: Some(12.0),
-                    cooldown_ms: None,
-                    engagement_radius: None,
-                    standoff_distance: None,
-                    queue_range: None,
-                    damage_type: None,
-                    draws: None,
-                    mode: None,
-                },
-            ),
-            (
-                "cooldownMs",
-                AttackParams {
-                    strike: None,
-                    sound: None,
-                    weapon: Some("enemy_rifle".to_string()),
-                    damage: None,
-                    max_range: None,
-                    cooldown_ms: Some(250.0),
-                    engagement_radius: None,
-                    standoff_distance: None,
-                    queue_range: None,
-                    damage_type: None,
-                    draws: None,
-                    mode: None,
-                },
-            ),
-        ] {
-            let error = validate_attacks(&BTreeMap::from([("shoot".to_string(), attack)]))
-                .expect_err("weapon attack must reject an inline contact stat");
-            assert!(
-                error
-                    .to_string()
-                    .contains(&format!("attacks.shoot.{field}")),
-                "{error}"
-            );
-        }
+    fn validate_attacks_rejects_a_cooldown_beside_a_weapon() {
+        let attack: AttackParams =
+            serde_json::from_value(serde_json::json!({ "weapon": "rifle", "cooldownMs": 250.0 }))
+                .expect("the attack parses");
+        let error = validate_attacks(&BTreeMap::from([("shoot".to_string(), attack)]))
+            .expect_err("a weapon attack takes its weapon's recovery")
+            .to_string();
+        assert!(error.contains("attacks.shoot.cooldownMs"), "{error}");
     }
 
     #[test]
@@ -1960,7 +1890,7 @@ mod tests {
         let graph: BehaviorGraphDescriptor = serde_json::from_value(serde_json::json!({
             "initial": "idle",
             "moveSpeed": 3.0,
-            "attacks": { "bite": { "damage": 1.0, "maxRange": 2.0, "cooldownMs": 500.0 } },
+            "attacks": { "bite": { "strike": { "name": "strike", "arc": 90, "reach": 2.0, "damage": 1.0 }, "cooldownMs": 500.0 } },
             "patrol": { "mode": "loop", "points": [[0.0, 0.0], [6.0, 0.0]] },
             "activities": {
                 "idle": { "animation": "idle", "motion": "hold" },
@@ -2087,7 +2017,7 @@ mod tests {
         serde_json::json!({
             "initial": "overhead",
             "moveSpeed": 3.0,
-            "attacks": { "slam": { "damage": 14.0, "maxRange": 3.5, "cooldownMs": 1800.0 } },
+            "attacks": { "slam": { "strike": { "name": "strike", "arc": 90, "reach": 3.5, "damage": 14.0 }, "cooldownMs": 1800.0 } },
             "activities": {
                 "overhead": { "animation": "smash_windup", "motion": "hold", "pose": "overhead" },
                 "slam_overhead": {
@@ -2286,7 +2216,7 @@ mod tests {
         serde_json::json!({
             "initial": "coil",
             "moveSpeed": 3.0,
-            "attacks": { "slam": { "damage": 14.0, "maxRange": 3.5, "cooldownMs": 1800.0 } },
+            "attacks": { "slam": { "strike": { "name": "strike", "arc": 90, "reach": 3.5, "damage": 14.0 }, "cooldownMs": 1800.0 } },
             "activities": {
                 "coil": { "animation": "swipe_windup", "motion": "hold", "pose": "coil" },
                 "slam_release": {
@@ -2519,16 +2449,15 @@ mod tests {
         );
     }
 
-    // `queueRange` is a contact attack's, at least its `maxRange`,
-    // and a weapon attack rejects it as it rejects `maxRange`. Omitted, the
-    // queue distance is `maxRange`; combat slots still derive from `maxRange`.
+    // Omitted, the queue distance is the strike's reach; combat slots derive
+    // from the reach whatever the queue range.
     #[test]
-    fn queue_range_is_a_contact_attacks_at_least_its_max_range() {
+    fn queue_range_is_at_least_the_strikes_reach() {
         let attack = |fields: serde_json::Value| -> AttackParams {
             serde_json::from_value(fields).expect("the attack parses")
         };
         let leap = attack(serde_json::json!({
-            "damage": 30.0, "maxRange": 3.0, "queueRange": 15.0, "cooldownMs": 4000.0
+            "strike": { "name": "strike", "arc": 90, "reach": 3.0, "damage": 30.0 }, "queueRange": 15.0, "cooldownMs": 4000.0
         }));
         validate_attacks(&BTreeMap::from([("leap".to_string(), leap.clone())]))
             .expect("a queue range past the hit distance loads");
@@ -2549,8 +2478,9 @@ mod tests {
         assert_eq!(graph.engagement_radius_for_action(Some(&action)), 3.0);
         assert_eq!(graph.standoff_distance_for_action(Some(&action)), 3.0);
 
-        let jab =
-            attack(serde_json::json!({ "damage": 5.0, "maxRange": 2.0, "cooldownMs": 900.0 }));
+        let jab = attack(
+            serde_json::json!({ "strike": { "name": "strike", "arc": 90, "reach": 2.0, "damage": 5.0 }, "cooldownMs": 900.0 }),
+        );
         assert_eq!(
             jab.queue_distance(),
             Some(2.0),
@@ -2563,15 +2493,15 @@ mod tests {
                 .is_none()
         );
         let equal = attack(serde_json::json!({
-            "damage": 5.0, "maxRange": 2.0, "queueRange": 2.0, "cooldownMs": 900.0
+            "strike": { "name": "strike", "arc": 90, "reach": 2.0, "damage": 5.0 }, "queueRange": 2.0, "cooldownMs": 900.0
         }));
         validate_attacks(&BTreeMap::from([("jab".to_string(), equal)]))
             .expect("a queue range equal to the reach loads");
 
         for (fields, needle) in [
             (
-                serde_json::json!({ "damage": 5.0, "maxRange": 2.0, "queueRange": 1.5, "cooldownMs": 900.0 }),
-                "`components.behavior.attacks.jab.queueRange` must be a finite value >= `components.behavior.attacks.jab.maxRange` (2)",
+                serde_json::json!({ "strike": { "name": "strike", "arc": 90, "reach": 2.0, "damage": 5.0 }, "queueRange": 1.5, "cooldownMs": 900.0 }),
+                "`components.behavior.attacks.jab.queueRange` must be a finite value >= `components.behavior.attacks.jab.strike.reach` (2)",
             ),
             (
                 serde_json::json!({ "weapon": "blade", "queueRange": 0.0 }),

@@ -73,24 +73,6 @@ fn a_strike_attack_refuses_what_its_form_does_not_take() {
             "must be omitted",
         ),
         (
-            json!({ "damage": 5.0 }),
-            json!({}),
-            "damage",
-            "put `damage` on the strike `slam`",
-        ),
-        (
-            json!({ "maxRange": 2.0 }),
-            json!({}),
-            "maxRange",
-            "put `reach` on the strike `slam`",
-        ),
-        (
-            json!({ "damageType": "blunt" }),
-            json!({}),
-            "damageType",
-            "put `damageType` on the strike `slam`",
-        ),
-        (
             json!({ "cooldownMs": null }),
             json!({}),
             "cooldownMs",
@@ -161,13 +143,15 @@ fn a_strike_attack_refuses_what_its_form_does_not_take() {
 }
 
 #[test]
-fn a_zero_cooldown_needs_a_strike() {
-    let contact = json!({ "damage": 5.0, "maxRange": 2.0, "cooldownMs": 0.0 });
-    let error = check(attack(contact)).expect_err("a contact attack never fires every tick");
-    assert!(
-        error.contains("cooldownMs` must be a finite value > 0.0"),
-        "{error}"
-    );
+fn an_attack_names_a_strike_or_a_weapon() {
+    for (fields, says) in [
+        (json!({}), "slam` needs a `strike`"),
+        (json!({ "cooldownMs": 900.0 }), "slam` needs a `strike`"),
+        (json!({ "mode": "burst" }), "slam.mode` needs"),
+    ] {
+        let error = check(attack(fields.clone())).expect_err("neither form");
+        assert!(error.contains(says), "{fields}: {error}");
+    }
 }
 
 #[test]
@@ -229,6 +213,6 @@ fn the_built_in_weapon_swings_the_strike_and_no_clip_or_chain() {
     assert_eq!(strike.window_or_start().end_ms, 200);
     assert_eq!(strike.swing_or_window_ms(), 200);
 
-    let contact = attack(json!({ "damage": 5.0, "maxRange": 2.0, "cooldownMs": 900.0 }));
-    assert!(contact.built_in_weapon().is_none());
+    let carried = attack(json!({ "weapon": "blade" }));
+    assert!(carried.built_in_weapon().is_none());
 }

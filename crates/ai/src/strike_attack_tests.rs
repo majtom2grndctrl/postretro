@@ -41,9 +41,7 @@ fn claw(fields: Value) -> Box<StrikeDescriptor> {
 fn swinging(cooldown_ms: f32, strike: Box<StrikeDescriptor>) -> AttackParams {
     AttackParams {
         strike: Some(strike),
-        damage: None,
-        max_range: None,
-        ..contact_attack(cooldown_ms)
+        ..jab_attack(cooldown_ms)
     }
 }
 

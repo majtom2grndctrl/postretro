@@ -7,6 +7,27 @@ use super::behavior_lowering::{found, shape};
 use super::strict_block::RawBlock;
 use super::{DescriptorError, RawValue, check_strike_step};
 
+/// Refuse the fields that sat on an attack before its strike held them: each
+/// names the attack and the strike field that takes its place.
+pub(crate) fn refuse_strike_fields(
+    attack: &Map<String, Value>,
+    path: &str,
+) -> Result<(), DescriptorError> {
+    for (field, on_strike) in [
+        ("damage", "damage"),
+        ("maxRange", "reach"),
+        ("damageType", "damageType"),
+    ] {
+        if attack.get(field).is_some_and(|value| !value.is_null()) {
+            return Err(shape(format!(
+                "attack {}: `{path}.{field}` is not an attack field; put `{on_strike}` on a strike from `defineStrike`, and name that strike as the attack's `strike`",
+                label(attack.get("name"))
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Judge an attack declaration's `strike`, a handle `defineStrike` returned,
 /// and leave its inline declaration in place. `path` names the attack handle.
 /// Which fields may stand beside it is the descriptor's own check.

@@ -85,8 +85,8 @@ use postretro_entities::components::mesh::{AnimationState, InterruptPolicy, Mesh
 use postretro_entities::components::spawner::SpawnerComponent;
 use postretro_entities::components::touchable::TouchableComponent;
 use postretro_entities::data_descriptors::{
-    ActionVerb, AttackParams, BehaviorActivityDescriptor, BehaviorGraphDescriptor,
-    BehaviorGraphEnvelope, GuardedRow, MotionVerb, TouchMode, TouchableDescriptor,
+    ActionVerb, BehaviorActivityDescriptor, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
+    GuardedRow, MotionVerb, TouchMode, TouchableDescriptor,
 };
 use postretro_entities::provenance::{
     DescriptorComponentKind, DescriptorProvenance, DescriptorSpawnPath,
@@ -468,20 +468,9 @@ fn enemy_behavior_graph() -> BehaviorGraphDescriptor {
         patrol: None,
         attacks: std::collections::BTreeMap::from([(
             "attack".to_string(),
-            AttackParams {
-                strike: None,
-                sound: None,
-                weapon: None,
-                damage: Some(8.0),
-                max_range: Some(2.0),
-                cooldown_ms: Some(1000.0),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            crate::scripting::builtins::data_archetype_test_fixtures::body_strike_attack(
+                8.0, 2.0, 1000.0,
+            ),
         )]),
         engagement_radius: None,
         move_speed: 3.5,

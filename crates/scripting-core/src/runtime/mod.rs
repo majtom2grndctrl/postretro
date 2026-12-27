@@ -42,6 +42,9 @@ pub(crate) use types::{
 #[path = "assist_validation_tests.rs"]
 mod assist_validation_tests;
 #[cfg(all(test, debug_assertions))]
+#[path = "melee_docs_tests.rs"]
+mod melee_docs_tests;
+#[cfg(all(test, debug_assertions))]
 #[path = "melee_load_tests.rs"]
 mod melee_load_tests;
 #[cfg(all(test, debug_assertions))]

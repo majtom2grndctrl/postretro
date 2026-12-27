@@ -115,7 +115,7 @@ fn a_turn_granted_before_a_flinch_ends_unused_and_owes_its_refresh() {
         NEVER,
     );
     let mut reg = EntityRegistry::new();
-    budgets(&mut reg, (1, 100_000.0), (1, 0.0));
+    budgets(&mut reg, (1, 60_000.0), (1, 0.0));
     let mut runtime = AiRuntime::deciding_every_tick();
     let pawn = spawn_player(&mut reg, player_spot());
     let enemy = spawn_resting(&mut reg, 0, &graph);

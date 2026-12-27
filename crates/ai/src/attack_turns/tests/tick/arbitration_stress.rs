@@ -9,7 +9,7 @@
 //     arbitration_stress_row -- --ignored --nocapture --test-threads=1
 //
 // Each wave is 64 or 128 enemies on a marked path toward one player, every
-// one with a ready contact attack, drawing melee, melee+heavy or ranged+heavy
+// one with a ready strike, drawing melee, melee+heavy or ranged+heavy
 // in turn. Limits are melee 3, heavy 1 (4 s refresh), ranged 2, as in the
 // steady-state probe. Two phases per wave, each sampled per call after warmup:
 // - `held`: two holders fill melee and heavy, the head waiter reserves ranged,
@@ -22,8 +22,8 @@
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::EnemyOutcome;
 use crate::attack_turns::arbitrate_attack_turns;
-use crate::{AttackOutcome, EnemyOutcome, PendingAttack};
 
 const WAVES: [usize; 2] = [64, 128];
 const WARMUP_CALLS: usize = 200;
@@ -43,7 +43,7 @@ struct Wave {
 
 impl Wave {
     fn new(enemy_count: usize) -> Self {
-        let graph = marked_graph(vec![(ATTACK, contact(1.0, 100_000.0))]);
+        let graph = marked_graph(vec![(ATTACK, blow(1.0, 60_000.0))]);
         let mut reg = EntityRegistry::new();
         let mut runtime = AiRuntime::deciding_every_tick();
         runtime.turns.budgets = AttackBudgets::new(BudgetTable::new(vec![
@@ -92,7 +92,7 @@ impl Wave {
                     reg.get_component::<BrainComponent>(enemy).unwrap().clone(),
                     target,
                 );
-                outcome.attack = Some(ready_attack());
+                outcome.attack = Some(ready_swing(ATTACK));
                 outcome
             })
             .collect();
@@ -113,7 +113,7 @@ impl Wave {
         for outcome in &mut self.outcomes {
             crate::attack_turns::admit(&mut outcome.brain.attack_turns, tick, false);
             if outcome.attack.is_none() {
-                outcome.attack = Some(ready_attack());
+                outcome.attack = Some(ready_swing(ATTACK));
             }
         }
     }
@@ -154,19 +154,6 @@ impl Wave {
         assert!(outcome.brain.enter_activity_at(0, self.idle));
         outcome.attack = None;
         leaver
-    }
-}
-
-fn ready_attack() -> PendingAttack {
-    PendingAttack {
-        attack_name: ATTACK.to_string(),
-        cooldown_ms: 100_000.0,
-        effect: AttackOutcome::Contact {
-            damage: 1.0,
-            damage_type: None,
-            clip_moment: false,
-            shot_line_clear: true,
-        },
     }
 }
 

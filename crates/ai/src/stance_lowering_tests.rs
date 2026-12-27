@@ -82,12 +82,12 @@ fn strike_source(ending: Option<&str>) -> String {
         )
     });
     format!(
-        r#"import {{ brain, defineAttack, defineEntity, defineMod, defineStance }} from "postretro";
+        r#"import {{ brain, defineAttack, defineEntity, defineMod, defineStance, defineStrike }} from "postretro";
 
         const overhead = defineStance({{ animation: "smash_windup", sound: "{STANCE_SOUND}", holdMs: 450 }});
         const coil = defineStance({{ animation: "swipe_windup", sound: "{STANCE_SOUND}" }});
         const slam = defineAttack({{
-          damage: 8, maxRange: 2, cooldownMs: 1000,
+          strike: defineStrike("slam", {{ arc: 90, reach: 2, damage: 8 }}), cooldownMs: 1000,
           beginningStance: overhead, {ending}
           release: {{ animation: "{STRIKE}" }},
         }});
@@ -291,11 +291,11 @@ fn a_strike_rests_in_its_ending_stance_holding_no_turn() {
 #[test]
 fn a_strike_entered_from_a_chasing_level_stays_planted() {
     let source = format!(
-        r#"import {{ brain, defineAttack, defineEntity, defineMod, defineStance }} from "postretro";
+        r#"import {{ brain, defineAttack, defineEntity, defineMod, defineStance, defineStrike }} from "postretro";
 
         const overhead = defineStance({{ animation: "smash_windup", holdMs: 450 }});
         const slam = defineAttack({{
-          damage: 8, maxRange: 2, cooldownMs: 1000,
+          strike: defineStrike("slam", {{ arc: 90, reach: 2, damage: 8 }}), cooldownMs: 1000,
           beginningStance: overhead, release: {{ animation: "{STRIKE}" }},
         }});
 

@@ -545,7 +545,7 @@ mod tests {
                 "initial": "idle",
                 "moveSpeed": 3.0,
                 "attacks": {
-                    "bite": { "damage": 10.0, "maxRange": 2.0, "cooldownMs": 800.0, "sound": "sfx/bite" },
+                    "bite": { "strike": { "name": "strike", "arc": 90, "reach": 2.0, "damage": 10.0 }, "cooldownMs": 800.0, "sound": "sfx/bite" },
                     "shoot": { "weapon": "enemy.rifle", "sound": "sfx/grunt" }
                 },
                 "activities": {

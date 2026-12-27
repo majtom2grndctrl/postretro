@@ -90,39 +90,36 @@ fn window(surface: TextureSurface) -> CollisionWorld {
 
 fn chase_and_shoot_graph() -> BehaviorGraphDescriptor {
     test_behavior_graph!({
-        initial: "chase".to_string(),
-        activities: BTreeMap::from([(
-            "chase".to_string(),
-            authored_state(
-                "walk",
-                MotionVerb::ChaseTarget,
-                Some(ActionVerb::attack("attack")),
-            ),
-        )]),
-        transitions: BTreeMap::new(),
-        candidate_filter: None,
-        retaliation: None,
-        patrol: None,
-        attacks: BTreeMap::from([(
-            "attack".to_string(),
-            AttackParams {
-                strike: None,
-                sound: None,
-                weapon: Some(RIFLE.to_string()),
-                damage: None,
-                max_range: None,
-                cooldown_ms: None,
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
-        )]),
-        engagement_radius: Some(STANDOFF),
-        move_speed: TEST_MOVE_SPEED,
-    })
+            initial: "chase".to_string(),
+            activities: BTreeMap::from([(
+                "chase".to_string(),
+                authored_state(
+                    "walk",
+                    MotionVerb::ChaseTarget,
+                    Some(ActionVerb::attack("attack")),
+                ),
+            )]),
+            transitions: BTreeMap::new(),
+            candidate_filter: None,
+            retaliation: None,
+            patrol: None,
+            attacks: BTreeMap::from([(
+                "attack".to_string(),
+                AttackParams {
+                    strike: None,
+                    sound: None,
+                    weapon: Some(RIFLE.to_string()),
+                    cooldown_ms: None,
+                    engagement_radius: None,
+                    standoff_distance: None,
+                    queue_range: None,
+                    draws: None,
+                    mode: None,
+    },
+            )]),
+            engagement_radius: Some(STANDOFF),
+            move_speed: TEST_MOVE_SPEED,
+        })
 }
 
 /// A rifle enemy at the standoff due west of its target, deciding at the

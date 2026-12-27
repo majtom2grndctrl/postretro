@@ -19,9 +19,7 @@ fn strike(damage: f32) -> StrikeDescriptor {
 fn swinging(damage: f32) -> AttackParams {
     AttackParams {
         strike: Some(Box::new(strike(damage))),
-        damage: None,
-        max_range: None,
-        ..contact_attack(0.0)
+        ..jab_attack(0.0)
     }
 }
 
@@ -235,14 +233,7 @@ fn a_strike_swings_whatever_is_wielded_and_through_a_switch() {
 
 #[test]
 fn a_carried_melee_weapon_swings_only_while_wielded() {
-    let attack = AttackParams {
-        strike: None,
-        weapon: Some(BLADE.to_string()),
-        damage: None,
-        max_range: None,
-        cooldown_ms: None,
-        ..contact_attack(0.0)
-    };
+    let attack = crate::weapon_attack(BLADE);
     let (mut scene, enemy) = armed(attack);
     let seen = swings_through_a_switch(&mut scene, enemy, BLADE);
     assert_eq!(
@@ -271,14 +262,7 @@ fn a_carried_melee_weapon_swings_only_while_wielded() {
 // struck stays struck, and a body that steps in afterwards is not.
 #[test]
 fn a_melee_weapon_switched_away_mid_window_strikes_no_one_more() {
-    let attack = AttackParams {
-        strike: None,
-        weapon: Some(BLADE.to_string()),
-        damage: None,
-        max_range: None,
-        cooldown_ms: None,
-        ..contact_attack(0.0)
-    };
+    let attack = crate::weapon_attack(BLADE);
     for switches in [false, true] {
         let (mut scene, enemy) = armed(attack.clone());
         let mut long = swinging(3.0);

@@ -29,7 +29,7 @@ const SWEEP: &str = "sweep";
 /// Registered ids under [`install_budgets`]: `defaultToken`, `melee`, `heavy`.
 const MELEE_ID: AttackTokenId = AttackTokenId(1);
 /// A release range no test outlasts.
-const NEVER: [f32; 2] = [100_000.0, 100_000.0];
+const NEVER: [f32; 2] = [60_000.0, 60_000.0];
 /// The stance's `breakOn.damage`.
 const BREAK_DAMAGE: f32 = 25.0;
 
@@ -103,13 +103,11 @@ fn posed(mut activity: BehaviorActivityDescriptor) -> BehaviorActivityDescriptor
     activity
 }
 
-/// A contact strike of `max_range` and `cooldown_ms`, drawing `draws`.
-fn strike(max_range: f32, cooldown_ms: f32, draws: Vec<TokenDraw>) -> AttackParams {
+/// A strike of `reach` and `cooldown_ms`, drawing `draws`.
+fn strike(reach: f32, cooldown_ms: f32, draws: Vec<TokenDraw>) -> AttackParams {
     AttackParams {
-        strike: None,
-        max_range: Some(max_range),
         draws: Some(draws),
-        ..contact(1.0, cooldown_ms)
+        ..crate::body_strike_attack(1.0, reach, cooldown_ms)
     }
 }
 
@@ -263,7 +261,7 @@ fn budgets(reg: &mut EntityRegistry, melee: (u32, f32), heavy: (u32, f32)) {
 }
 
 // W1: a queued row requests only while its `when`, its attack's range and
-// its cooldown pass. With the target a metre past `maxRange` the rest requests
+// its cooldown pass. With the target a metre past the reach the rest requests
 // nothing and keeps the pose; stepping into range, it requests, is granted,
 // and takes the hold on the next evaluation.
 #[test]
@@ -327,17 +325,16 @@ fn a_rest_requests_nothing_while_its_rows_when_is_false() {
     assert_eq!(state(&reg, enemy), hold(SLAM));
 }
 
-// W1: an attack declaring no `maxRange` (a weapon attack) adds no range
+// W1: a weapon attack, whose reach is its weapon's, adds no range
 // gate: a rest whose target stands far off still requests, and takes the hold
 // once granted.
 #[test]
-fn an_attack_with_no_max_range_adds_no_range_gate() {
+fn an_attack_with_no_reach_of_its_own_adds_no_range_gate() {
     let shoot = AttackParams {
-        strike: None,
         draws: Some(vec![token("melee")]),
         ..weapon("rifle")
     };
-    assert_eq!(shoot.max_range, None);
+    assert_eq!(shoot.reach(), None);
     let graph = queue_graph(vec![queued(SLAM, always())], vec![(SLAM, shoot)], NEVER);
     let mut reg = EntityRegistry::new();
     budgets(&mut reg, (3, 0.0), (1, 0.0));
@@ -514,7 +511,7 @@ fn a_costly_queued_strike_reserves_its_tokens_as_head_of_line_and_is_never_starv
             ("sweep_act", vec![edge("idle", after_ms(160.0))]),
             ("idle", vec![edge("sweep_act", after_ms(16.0))]),
         ],
-        vec![(SWEEP, drawing(contact(0.0, 0.0), vec![token("melee")]))],
+        vec![(SWEEP, drawing(blow(0.0, 0.0), vec![token("melee")]))],
     );
     let brute = queue_graph(
         vec![queued(SLAM, flag("ready"))],
@@ -731,7 +728,7 @@ fn a_marks_request_outranks_a_rests_which_outranks_a_pending_unmarked_attack() {
         vec![
             (SLAM, strike(2.0, 1.0, vec![token("melee")])),
             (SWEEP, strike(2.0, 1.0, vec![token("heavy")])),
-            ("jab", contact(1.0, 1.0)),
+            ("jab", blow(1.0, 1.0)),
         ],
         NEVER,
     );
@@ -745,16 +742,7 @@ fn a_marks_request_outranks_a_rests_which_outranks_a_pending_unmarked_attack() {
         .sync(&reg, &[], 0, &mut std::collections::HashSet::new());
     let brain = brain(&reg, enemy);
     let index = |name| attack_index(&brain.graph, name).unwrap();
-    let pending = PendingAttack {
-        attack_name: "jab".to_string(),
-        cooldown_ms: 0.0,
-        effect: AttackOutcome::Contact {
-            damage: 1.0,
-            damage_type: None,
-            clip_moment: false,
-            shot_line_clear: true,
-        },
-    };
+    let pending = ready_swing("jab");
     let request = |mark, queued, pending| {
         next_request(
             &AttackTurnState::default(),

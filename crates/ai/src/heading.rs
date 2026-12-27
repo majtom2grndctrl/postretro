@@ -92,8 +92,8 @@ pub(super) fn resolve(
         query.aim_direction,
         brain.launch.impact_yaw,
     );
-    // If no horizontal yaw is derivable (for example, melee contact's
-    // vertical eye-to-aim segment), apply leaves the transform untouched;
+    // If no horizontal yaw is derivable (for example, a target straight
+    // overhead gives a vertical eye-to-aim segment), apply leaves the transform untouched;
     // the firing check therefore reads that unchanged heading.
     let post_slew_yaw = facing_direction
         .and_then(|direction| {

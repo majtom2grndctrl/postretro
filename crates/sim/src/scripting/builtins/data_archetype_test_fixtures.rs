@@ -114,6 +114,21 @@ pub fn mesh_descriptor(classname: &str, animated: bool) -> EntityTypeDescriptor 
 /// until the target closes, then chase-and-attack. `initial`'s animation is the
 /// mesh's `defaultState`, so this fixture is also rest-pose consistent
 /// (`validate_brain_animation_states`).
+/// An attack that swings one quarter-turn strike with the body, its other
+/// fields omitted.
+pub fn body_strike_attack(damage: f32, reach: f32, cooldown_ms: f32) -> AttackParams {
+    serde_json::from_value(serde_json::json!({
+        "strike": { "name": "strike", "arc": 90, "reach": reach, "damage": damage },
+        "cooldownMs": cooldown_ms,
+    }))
+    .expect("a strike attack")
+}
+
+/// An attack that uses the carried weapon `weapon`, its other fields omitted.
+pub fn weapon_attack(weapon: &str) -> AttackParams {
+    serde_json::from_value(serde_json::json!({ "weapon": weapon })).expect("a weapon attack")
+}
+
 fn sample_behavior_graph() -> BehaviorGraphDescriptor {
     BehaviorGraphDescriptor {
         ai: Default::default(),
@@ -186,23 +201,7 @@ fn sample_behavior_graph() -> BehaviorGraphDescriptor {
         candidate_filter: None,
         retaliation: None,
         patrol: None,
-        attacks: BTreeMap::from([(
-            "claw".to_string(),
-            AttackParams {
-                strike: None,
-                sound: None,
-                weapon: None,
-                damage: Some(8.0),
-                max_range: Some(2.0),
-                cooldown_ms: Some(1200.0),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
-        )]),
+        attacks: BTreeMap::from([("claw".to_string(), body_strike_attack(8.0, 2.0, 1200.0))]),
         engagement_radius: None,
         move_speed: 3.5,
     }
@@ -223,7 +222,7 @@ pub fn repeating_release_graph(state: &str) -> BehaviorGraphDescriptor {
     serde_json::from_value(serde_json::json!({
         "initial": "coil",
         "moveSpeed": 3.0,
-        "attacks": { "combo": { "damage": 5.0, "maxRange": 2.5, "cooldownMs": 2500.0 } },
+        "attacks": { "combo": { "strike": { "name": "strike", "arc": 90, "reach": 2.5, "damage": 5.0 }, "cooldownMs": 2500.0 } },
         "activities": {
             "coil": { "animation": "idle", "motion": "hold", "pose": "coil" },
             "combo_release": {

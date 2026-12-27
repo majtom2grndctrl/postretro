@@ -32,7 +32,6 @@ pub(super) fn advance(clock: &mut ClipClock, mesh: Option<&MeshAnimation>, tick_
 ///
 /// The compute pass calls this before transitions, so a switch landing before
 /// the AI pass on the tick a release is entered plays under the hold's path.
-/// Apply calls it again for a switch an earlier outcome made since.
 pub(crate) fn note_foreign_switch(clock: &mut ClipClock, source: &ClipSource<'_>) -> bool {
     let Some(animation) = source
         .registry

@@ -13,6 +13,8 @@ pub(crate) mod app_dirs;
 mod area_lights_surface_tests;
 #[cfg(test)]
 mod assist_rebind_tests;
+#[cfg(test)]
+mod attack_fields_gate_tests;
 pub(crate) mod audio_profile;
 #[cfg(test)]
 mod blocking_volumes_surface_tests;

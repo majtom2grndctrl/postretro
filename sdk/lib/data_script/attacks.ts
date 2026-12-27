@@ -21,7 +21,7 @@ const ATTACK_MODE_NAME_DIAGNOSTIC = "defineAttackMode without an explicit name i
 const STANCE_NAME_DIAGNOSTIC = "defineStance without an explicit name is binding-name sugar: it needs a direct top-level `const` binding and an object-literal argument, or pass the name explicitly as defineStance(\"name\", { ... })";
 const STRIKE_NAME_DIAGNOSTIC = "defineStrike without an explicit name is binding-name sugar: it needs a direct top-level `const` binding and an object-literal argument, or pass the name explicitly as defineStrike(\"name\", { ... })";
 
-/** Declare an attack: its engine fields (`strike`, `cooldownMs`, `queueRange`, `draws`, ... or `weapon`, or a contact attack's `damage` and `maxRange`) plus the stance it begins and ends in and its `release` and `recover`. Omit `name` only in a TypeScript direct top-level binding declaration compiled by scripts-build, which names it by its binding. Reference the handle wherever an attack is meant: `action: { attack }`, `attackTurn`, a behavior's `attacks` list, `attackTurnFree`, `attackTurnHeld`. */
+/** Declare an attack: its engine fields (`strike`, `cooldownMs`, `queueRange`, `draws`, ... or `weapon`) plus the stance it begins and ends in and its `release` and `recover`. Omit `name` only in a TypeScript direct top-level binding declaration compiled by scripts-build, which names it by its binding. Reference the handle wherever an attack is meant: `action: { attack }`, `attackTurn`, a behavior's `attacks` list, `attackTurnFree`, `attackTurnHeld`. */
 export function defineAttack(declaration: AttackDeclaration): Attack;
 export function defineAttack(name: string, declaration: AttackDeclaration): Attack;
 export function defineAttack(

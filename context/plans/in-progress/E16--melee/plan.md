@@ -77,7 +77,7 @@ Clips and presentation
 - The action track plays clips of the weapon in hand only → a track action names its weapon, and `drawn_viewmodel` and the view track switch together for a quick swing.
 - "A target that dies … a tell ends as it does today without a target" → today a target killed mid-tell stays the target while its body does, so the tell runs on into its release over it. That is unchanged; only a target that leaves returns the tell to its rest (P41).
 - An attack begins when its turn is granted, so a better target between the grant and the tell is not taken.
-- A chaser whose combat slot falls beside a navmesh portal's end can rest up to about 0.8 m outside its standoff. With a still target and a standoff equal to its reach it never swings. A standoff at or under 0.8 of the reach is the documented remedy, which task 10 checks in the dev content.
+- A chaser whose combat slot falls beside a navmesh portal's end can rest up to about 0.8 m outside its standoff. With a still target and a standoff equal to its reach it never swings. A standoff at or under 0.8 of the reach is the documented remedy, which every dev enemy that strikes now keeps.
 
 Scripting and input
 - `InventoryDescriptor` ignores unknown keys → `quickMelee` typos fail load, so the block refuses unknown keys.
@@ -88,6 +88,9 @@ Scripting and input
 
 Tests
 - `guest_leave_after_pickup_saves_the_weapon` failed now and then: its fixture returned once the host had the client's pawn, a message before the client learned it takes part. The fixture now waits for both.
+- The dev hunter's claw hits on entry, 15 to 20 ticks before its arm crosses. It did so as a contact attack, and row 83 keeps its pace. A `hit` event on its `punch` clip would match the two and move its ticks: the owner's choice.
+- `stance-surface`'s charge had a 12 m `maxRange`. As a strike's reach that would hit everyone within 12 m, so it is `queueRange` 12 and reach 2.5.
+- A runspec had no way to alt-fire or quick-melee: commands gain `alt_fire` and `quick_melee`.
 
 ## Delegated answers
 
@@ -106,10 +109,10 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 
 | AC | Proof | Task | Status |
 |---|---|---|---|
-| 1 | melee surface example, TS and Luau to equal descriptors, then driven on a host | 3, 6, 8 | proven, the attacks as descriptors; task 10 drives them on a host |
+| 1 | melee surface example, TS and Luau to equal descriptors, then driven on a host | 3, 6, 8 | proven: `runtime/melee_surface_tests.rs` for the twins, `observability/melee_example_tests.rs` on a host. The example has no model, so its leap lands without flying there; `clip_timed_shipped_tests.rs` flies the dev brute's |
 | 2 | field-table accept/refuse cases in both parsers, first load and reload | 3, 6, 8 | proven |
 | 3 | string strike refused; shared handles and shared names load | 3, 6 | proven |
-| 4 | tombstone error per field; grep gate test over content, SDK, type tests, docs | 10 | achievable as stated |
+| 4 | tombstone error per field; grep gate test over content, SDK, type tests, docs | 10 | proven: `strike_attack_load_tests.rs`, `startup/attack_fields_gate_tests.rs` |
 | 5 | unread-field warning, exactly once, and silent when a weapon lists the strike | 6 | proven |
 | 6 | unreachable-strike warning at bind and reload, both sides of the limit | 6 | proven |
 | 7 | sweep shape: behind, past reach, outside arc, a floor above, a low step | 2 | proven |
@@ -163,7 +166,7 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 55 | engine defaults unchanged; dev mod bindings and conflict report | 8 | proven: `input/quick_melee_tests.rs`, `app/bindings_tests.rs` |
 | 56 | direction frames; hitscan impulse bit-equal | 2 | proven |
 | 57 | P23, P24 | 6 | proven |
-| 58 | moment kinds, `release.at`, `at: false`; dev brute ticks against the recorded table | 6, 10 | proven for the converted chain; the recorded ticks wait in `brute_start_tick_tests` for task 10 |
+| 58 | moment kinds, `release.at`, `at: false`; dev brute ticks against the recorded table | 6, 10 | proven: `brute_start_tick_tests.rs` unchanged through the conversion; `hunter_start_tick_tests.rs` holds the hunter's claw to its contact ticks |
 | 59 | P33 | 6 | proven: `strike_attack_tests.rs`, `strike_lifecycle_tests.rs` |
 | 60 | catwalk, with and without a clip moment | 6 | proven |
 | 61 | P50 | 6 | proven |
@@ -187,7 +190,7 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 79 | one kick or none by view entry | 9 | proven |
 | 80 | payload and declaration bytes, lookup upkeep, tick time; run in this container, so absolute times are this machine's | 11 | measure and report |
 | 81–84 | owner, in-engine | — | manual |
-| 85 | owner, in-engine; needs a dev blade with a swing clip (task 10) | — | manual |
+| 85 | owner, in-engine: dev blade (slot 8), hammer (slot 9), fists on V; `takes/` holds a runspec for each | — | manual |
 | 86 | owner, from a bundle; `sdk-check` and a docs-command pass run first | — | manual |
 
 ## Tasks
@@ -205,7 +208,7 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 7 | The target kept through an attack, and the tests that pinned the old rule | worker, AI | 6 | done: `ai/src/kept_target.rs` alone says what attack an NPC is in and on whom; seven tests changed with the rule |
 | 8 | Quick melee: slot, third lane, interrupts, `fists`, command, relevance, warnings, dev binding | worker, sim | 5 | done: one rule set (`weapon/quick_melee.rs`) for the host and the client's prediction, `host_activations/start_guard.rs` as authority; snapshot 35 |
 | 9 | Clips, in two slices, timing then presentation: `hit` spans resolved on the host, the strike in the action record, owner, observer and joiner views, mode poses, the quick viewmodel, NPC attack rate | worker, presentation | 5, 6, 8 | done: `sim/strike_timings/` resolves a level's spans, `ai/src/attack_pace.rs` latches an NPC's speed, `WeaponComponent::swing_shown` is what every view draws |
-| 10 | Remaining conversions, removal of contact attacks, a dev blade with a swing clip, docs and changelog | worker, content and docs | 7, 9 | |
+| 10 | Remaining conversions, removal of contact attacks, a dev blade with a swing clip, docs and changelog | worker, content and docs | 7, 9 | done: every dev, SDK and docs attack swings a strike; `damage`, `maxRange` and `damageType` are refused by name; `dev-hammer.ts`, `dev-fists.ts`; `runtime/melee_docs_tests.rs` loads the documented examples; `takes/` re-records each clip |
 | 11 | Measurements for row 80 | integrating executor | 10 | |
 
 One content gap for row 85: the body library has no melee clip, so the third-person swing needs an owner-supplied Mixamo clip, or the body shows no swing in the dev mod. The blade, fists and hammer views settle the first-person half.

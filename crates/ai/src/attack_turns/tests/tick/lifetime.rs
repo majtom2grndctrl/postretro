@@ -25,7 +25,7 @@ fn slam_and_jab(slam: AttackParams) -> BehaviorGraphDescriptor {
             ("jab_act", marked(striking("jab"), "jab")),
         ],
         vec![],
-        vec![("slam", slam), ("jab", contact(1.0, 100_000.0))],
+        vec![("slam", slam), ("jab", blow(1.0, 60_000.0))],
     )
 }
 
@@ -34,7 +34,7 @@ fn slam_and_jab(slam: AttackParams) -> BehaviorGraphDescriptor {
 // before grants, and E's jab waits behind W, though E's slot is earlier.
 #[test]
 fn marked_sibling_switch_requests_behind_older_waiters() {
-    let graph = slam_and_jab(contact(1.0, 100_000.0));
+    let graph = slam_and_jab(blow(1.0, 60_000.0));
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
     set_limits(&mut runtime, &[2]);
@@ -160,16 +160,13 @@ fn request_names_fire_step_attack_not_cooldown_seed_attack() {
         "engage",
         vec![("engage", engage)],
         vec![],
-        vec![
-            ("jab", contact(1.0, 100_000.0)),
-            ("slam", contact(1.0, 100_000.0)),
-        ],
+        vec![("jab", blow(1.0, 60_000.0)), ("slam", blow(1.0, 60_000.0))],
     );
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
     set_limits(&mut runtime, &[1]);
     spawn_player(&mut reg, player_spot());
-    let holder = spawn_at(&mut reg, 0, &striker(100_000.0), "strike");
+    let holder = spawn_at(&mut reg, 0, &striker(60_000.0), "strike");
     let mut brain = authored_brain(&graph, "engage");
     brain
         .attack_cooldown_remaining_ms
@@ -192,20 +189,20 @@ fn wait_clock_survives_gaps_and_restarts_on_target_switch() {
             ("away", idle()),
         ],
         vec![],
-        vec![("attack", contact(1.0, 100_000.0))],
+        vec![("attack", blow(1.0, 60_000.0))],
     );
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
     set_limits(&mut runtime, &[1]);
     let near = spawn_player(&mut reg, player_spot());
     let far = spawn_player(&mut reg, Vec3::new(1.5, 0.0, 6.0));
-    let holder = spawn_at(&mut reg, 0, &striker(100_000.0), "strike");
+    let holder = spawn_at(&mut reg, 0, &striker(60_000.0), "strike");
     let waiter = spawn_at(&mut reg, 1, &asker, "ask");
     // The far player's own holder and older waiter.
     let far_holder = spawn_enemy(
         &mut reg,
         Vec3::new(0.0, 0.0, 6.0),
-        authored_brain(&striker(100_000.0), "strike"),
+        authored_brain(&striker(60_000.0), "strike"),
         50.0,
     );
     let far_waiter = spawn_enemy(
@@ -273,7 +270,7 @@ fn unmarked_attacks_sharing_a_token_never_overlap() {
             ("jab_act", vec![edge("slam_act", fired_at_least_once())]),
             ("slam_act", vec![edge("jab_act", fired_at_least_once())]),
         ],
-        vec![("jab", contact(1.0, 160.0)), ("slam", contact(1.0, 160.0))],
+        vec![("jab", blow(1.0, 160.0)), ("slam", blow(1.0, 160.0))],
     );
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
@@ -334,7 +331,7 @@ fn unmarked_burst_holds_turn_through_execution_and_cooldown() {
     set_limits(&mut runtime, &[1]);
     let pawn = spawn_player(&mut reg, player_spot());
     let shooter = spawn_at(&mut reg, 0, &burst, "strike");
-    let neighbor = spawn_at(&mut reg, 1, &striker(100_000.0), "strike");
+    let neighbor = spawn_at(&mut reg, 1, &striker(60_000.0), "strike");
 
     let mut shot_ticks = Vec::new();
     let mut released_at = None;
@@ -370,34 +367,6 @@ fn unmarked_burst_holds_turn_through_execution_and_cooldown() {
         "the neighbor starts only once the turn frees"
     );
     assert_eq!(held(&reg, neighbor), vec!["attack"]);
-}
-
-// B32 / P3: a granted unmarked attack that does not start that tick (an
-// earlier outcome kills its target) releases its turn; nothing commits.
-#[test]
-fn granted_unmarked_attack_that_cannot_start_releases_same_tick() {
-    let mut killing = striker(100_000.0);
-    killing.attacks.get_mut("attack").unwrap().damage = Some(100.0);
-    let mut reg = EntityRegistry::new();
-    let mut runtime = AiRuntime::deciding_every_tick();
-    let pawn = spawn_player(&mut reg, player_spot());
-    let killer = spawn_at(&mut reg, 0, &killing, "strike");
-    let later = spawn_at(&mut reg, 1, &striker(100_000.0), "strike");
-
-    tick(&mut reg, &mut runtime);
-    assert_eq!(player_hp(&reg, pawn), 0.0);
-    assert_eq!(held(&reg, killer), vec!["attack"]);
-    assert!(
-        held(&reg, later).is_empty(),
-        "the unstarted grant is released that tick"
-    );
-    assert_eq!(fired(&reg, later), 0);
-    assert!(
-        !reg.get_component::<BrainComponent>(later)
-            .unwrap()
-            .attack_cooldown_remaining_ms
-            .contains_key("attack")
-    );
 }
 
 /// `engage` nests an offense chain marked for `slam` from windup through

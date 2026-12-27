@@ -94,21 +94,8 @@ fn hold_rows(attack: &str, release: &str, range: [f32; 2]) -> Vec<GuardedRow> {
     ]
 }
 
-fn contact_slam() -> AttackParams {
-    AttackParams {
-        strike: None,
-        sound: None,
-        weapon: None,
-        damage: Some(1.0),
-        max_range: Some(2.0),
-        cooldown_ms: Some(0.0),
-        engagement_radius: None,
-        standoff_distance: None,
-        queue_range: None,
-        damage_type: None,
-        draws: None,
-        mode: None,
-    }
+fn slam_attack() -> AttackParams {
+    crate::body_strike_attack(1.0, 2.0, 0.0)
 }
 
 fn root_graph(
@@ -132,7 +119,7 @@ fn root_graph(
         patrol: None,
         attacks: attacks
             .into_iter()
-            .map(|name| (name.to_string(), contact_slam()))
+            .map(|name| (name.to_string(), slam_attack()))
             .collect(),
         engagement_radius: None,
         move_speed: TEST_MOVE_SPEED,
@@ -213,7 +200,7 @@ fn hog_graph() -> BehaviorGraphDescriptor {
         candidate_filter: None,
         retaliation: None,
         patrol: None,
-        attacks: BTreeMap::from([(SLAM.to_string(), contact_slam())]),
+        attacks: BTreeMap::from([(SLAM.to_string(), slam_attack())]),
         engagement_radius: None,
         move_speed: TEST_MOVE_SPEED,
     })

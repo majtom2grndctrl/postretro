@@ -29,12 +29,11 @@ macro_rules! test_tick_runner {
     // from the same models as the caller's store, for clip-timed attacks.
     ($runtime:expr, $clips:expr) => {
         |registry, tick_dt, step, host| {
-            let friendly_fire = host.friendly_fire();
             let mut on_impact = |registry: &mut $crate::__postretro_entities::EntityRegistry| {
                 host.on_impact(registry)
             };
             let mut concrete_host =
-                $crate::__postretro_sim::ai_host::SimAiHost::new(friendly_fire, &mut on_impact);
+                $crate::__postretro_sim::ai_host::SimAiHost::new(&mut on_impact);
             // The clip store is a type of the other `postretro_sim` build, so
             // the caller's cannot cross this bridge: without one built in AI's
             // build, every clip runs unresolved and a sweep meets authored
@@ -170,7 +169,7 @@ pub(crate) fn run_ai_tick_with_navigation_and_impact(
 }
 
 /// [`run_ai_tick_with_navigation_and_impact`] reading `friendly_fire`, live
-/// rows included, for contact strikes and the swings it sweeps.
+/// rows included, for the swings it sweeps.
 pub(crate) fn run_ai_tick_with_friendly_fire_and_impact(
     registry: &mut EntityRegistry,
     runtime: &mut AiRuntime,
@@ -179,7 +178,7 @@ pub(crate) fn run_ai_tick_with_friendly_fire_and_impact(
     friendly_fire: LiveFriendlyFire<'_>,
     mut on_impact: impl FnMut(&mut EntityRegistry),
 ) -> AiTickResult {
-    let mut host = SimAiHost::new(friendly_fire, &mut on_impact);
+    let mut host = SimAiHost::new(&mut on_impact);
     let (collision_world, mover_nav, clips) =
         (inputs.collision_world, inputs.mover_nav, inputs.clips);
     let result = run_ai_tick_with_host(registry, runtime, tick_dt, inputs, &mut host);

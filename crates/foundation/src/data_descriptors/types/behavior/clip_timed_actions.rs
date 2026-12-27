@@ -124,8 +124,8 @@ mod tests {
             "initial": "stalk",
             "moveSpeed": 3.0,
             "attacks": {
-                "jab": { "damage": 4, "maxRange": 2, "cooldownMs": 500 },
-                "slam": { "damage": 9, "maxRange": 3, "cooldownMs": 1500 }
+                "jab": { "strike": { "name": "strike", "arc": 90, "reach": 2, "damage": 4 }, "cooldownMs": 500 },
+                "slam": { "strike": { "name": "strike", "arc": 90, "reach": 3, "damage": 9 }, "cooldownMs": 1500 }
             },
             "activities": activities,
             "transitions": {}

@@ -1342,18 +1342,10 @@ pub(crate) mod tests {
         let mut drawing = manifest();
         let mut behaved = entity_descriptor();
         let slam = |draws: Option<Vec<TokenDraw>>| postretro_foundation::AttackParams {
-            strike: None,
-            weapon: None,
-            damage: Some(14.0),
-            max_range: Some(3.0),
-            cooldown_ms: Some(1800.0),
-            engagement_radius: None,
-            standoff_distance: None,
-            queue_range: None,
-            sound: None,
-            damage_type: None,
             draws,
-            mode: None,
+            ..postretro_sim::scripting::builtins::data_archetype_test_fixtures::body_strike_attack(
+                14.0, 3.0, 1800.0,
+            )
         };
         let mut behavior = behavior_descriptor();
         behavior.attacks.insert(

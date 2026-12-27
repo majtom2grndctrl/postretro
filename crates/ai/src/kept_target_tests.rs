@@ -54,13 +54,7 @@ impl Form {
 }
 
 fn shooting() -> AttackParams {
-    AttackParams {
-        weapon: Some(GUN.to_string()),
-        damage: None,
-        max_range: None,
-        cooldown_ms: None,
-        ..contact_attack(0.0)
-    }
+    crate::weapon_attack(GUN)
 }
 
 /// How the other player becomes the better target.
@@ -112,10 +106,10 @@ fn clips() -> Vec<ClipSpec> {
 fn telegraphed(form: Form) -> (Scene, EntityId, EntityId) {
     let mut graph = behavior_from_typescript(
         &format!("kept-target-{form:?}"),
-        r#"import { brain, defineAttack, defineEntity, defineMod, defineStance } from "postretro";
+        r#"import { brain, defineAttack, defineEntity, defineMod, defineStance, defineStrike } from "postretro";
         const ready = defineStance({ animation: "windup", holdMs: 200 });
         const slam = defineAttack({
-          damage: 8, maxRange: 3, cooldownMs: 1,
+          strike: defineStrike("blow", { arc: 90, reach: 3, damage: 8 }), cooldownMs: 1,
           beginningStance: ready, release: { animation: "strike" }, recover: { animation: "recoil" },
         });
         export default defineMod({ name: "Kept", id: "kept", version: "1", entities: [

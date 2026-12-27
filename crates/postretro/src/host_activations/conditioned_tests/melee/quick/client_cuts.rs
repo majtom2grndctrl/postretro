@@ -152,10 +152,10 @@ fn conditioned_reload_press_under_a_quick_swing_is_spent_however_far_ahead_the_h
             joined.step(FIRE);
             let stab = PUT_AWAY + 20;
             joined.play(stab, |_| OPEN);
+            joined.step(STAB);
             if stalled {
                 joined.fixture.stall_uplink();
             }
-            joined.step(STAB);
             joined.step(RELOAD);
             // The button stays down past the swing's end: still the same press.
             joined.play(stab + LIVE + 4, |_| RELOAD);

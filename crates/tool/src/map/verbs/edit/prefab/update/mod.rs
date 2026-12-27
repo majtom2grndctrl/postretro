@@ -104,7 +104,7 @@ pub(in crate::map::verbs::edit) fn update_prefabs(
                 .extend(warnings.into_iter().filter(|w| scripts.insert(w.clone()))),
             Err(problem) => problems.push((name.clone(), problem)),
         }
-        let finished = match planned.last.map(|last| finished(last)).transpose() {
+        let finished = match planned.last.map(finished).transpose() {
             Ok(finished) => finished,
             Err(problem) => {
                 problems.push((name.clone(), problem));

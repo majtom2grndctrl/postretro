@@ -238,12 +238,14 @@ impl<'a> Chain<'a> {
     }
 
     /// What speaks against the last map, or else what the run is told of it.
-    /// `index` and `links` are the first map's, `after` is the last one's.
+    /// `index` and `links` are the first map's, `after` is the last one's; `beside` is
+    /// a prefab the run writes too.
     fn judge(
         &self,
         index: &Index<'_>,
         links: &Links,
         after: &Index<'_>,
+        beside: Option<&Beside>,
     ) -> Result<Notes, Vec<String>> {
         let first = self.first;
         let last = self.standing();
@@ -265,6 +267,7 @@ impl<'a> Chain<'a> {
                 now,
                 copied: &self.copied,
                 updated: &self.updated,
+                saved: beside.map(|beside| (beside.prefab.as_str(), &beside.source)),
             })
         });
         let values = values.unwrap_or_default();
@@ -311,7 +314,7 @@ impl<'a> Chain<'a> {
     pub(super) fn judged(mut self) -> Result<(Opening, Notes), Vec<String>> {
         let Read { index, links } = self.read.take().unwrap_or_else(|| read(self.first));
         let after = Index::build(self.standing().document());
-        let notes = self.judge(&index, &links, &after)?;
+        let notes = self.judge(&index, &links, &after, None)?;
         let last = self.last.expect("a run that goes on took a step");
         Ok((last, notes))
     }
@@ -338,7 +341,7 @@ impl<'a> Chain<'a> {
         let doc = last.document();
         let text = proved(doc).map_err(refuse)?;
         let after = Index::build(doc);
-        let judged = self.judge(index, &links, &after);
+        let judged = self.judge(index, &links, &after, beside.as_ref());
         let mut notes = judged.map_err(|problems| refused(input, &problems))?;
         notes.warnings.splice(0..0, first.definitions.warnings());
         // One beside a prefab the run writes holds what that will.

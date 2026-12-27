@@ -55,8 +55,8 @@ pub(super) fn units(opening: &Opening, read: &Read<'_>) -> Vec<Unit> {
     let file = Path::new(&opening.input.typed);
     let found = instance_links(index, file, &opening.definitions);
     let mut tied = Tied::of(&found);
-    for at in 0..found.len() {
-        for copy in &found[at].copies {
+    for (at, link) in found.iter().enumerate() {
+        for copy in &link.copies {
             tied.by_rooms(view, links, at, copy.group);
         }
     }

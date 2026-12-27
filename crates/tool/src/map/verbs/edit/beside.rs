@@ -3,10 +3,12 @@
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
-use crate::map::document::Document;
+use crate::map::document::{Document, NodeId};
 use crate::map::edit::Finished;
+use crate::map::prefab::Source;
 use crate::map::save::Opened;
 use crate::map::save::batch::{Batch, Unsaved};
 use crate::map::verbs::json::Fields;
@@ -19,7 +21,11 @@ pub(super) struct Beside {
     pub(super) opened: Option<Opened>,
     pub(super) read: Document,
     pub(super) finished: Finished,
-    pub(super) version: String,
+    /// Its name, and what it holds once written.
+    pub(super) prefab: String,
+    pub(super) source: Source,
+    /// The instances the run rebuilds from it that were instances before.
+    pub(super) updated: HashSet<NodeId>,
     /// What to do when the map's write fails after the prefab's.
     pub(super) if_map_fails: String,
 }
@@ -73,7 +79,7 @@ impl Beside {
     pub(super) fn json(&self, written: bool) -> Fields {
         Fields::new()
             .with("file", self.file.as_str())
-            .with("version", self.version.as_str())
+            .with("version", self.source.version.to_string())
             .with("written", written)
     }
 }

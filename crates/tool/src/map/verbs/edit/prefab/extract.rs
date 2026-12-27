@@ -4,7 +4,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use glam::{DMat3, DVec3};
@@ -115,7 +115,11 @@ pub(in crate::map::verbs::edit) fn extract(
     let node = session.index.view.node_of(object);
     let (step, read) = session.close()?;
     let (opened, opening) = map.read().expect("the verb read the map");
-    let mut chain = Chain::of_one(opening, read);
+    let rebuilt = |prefab: &Option<Beside>| {
+        let updated = prefab.iter().flat_map(|beside| &beside.updated);
+        updated.copied().collect::<Vec<_>>()
+    };
+    let mut chain = Chain::of_one(opening, read).updating(rebuilt(&prefab));
     chain.take(None, step);
     if resolved {
         let mut session = Session::new(chain.standing(), args).resolved();
@@ -125,6 +129,7 @@ pub(in crate::map::verbs::edit) fn extract(
         };
         prefab = planned(&mut session, group, &asked, first);
         let (step, _) = session.close()?;
+        chain = chain.updating(rebuilt(&prefab));
         chain.take(None, step);
     }
     chain.finish(opened, &How::of(args), seams, prefab)
@@ -552,13 +557,20 @@ impl Plan {
                 )
             }
         };
+        let marker = |twin: &Twin| session.index.view.node_of(ObjectId::Group(twin.group));
+        let updated = match &self.over {
+            Some(_) => self.twins.iter().filter_map(marker).collect(),
+            None => HashSet::new(),
+        };
         Ok(Beside {
             path: library.path(&self.prefab),
             file: shown,
             opened: self.over,
             read,
             finished: saved.finished,
-            version: source.version.to_string(),
+            prefab: self.prefab,
+            source,
+            updated,
             if_map_fails,
         })
     }

@@ -811,6 +811,9 @@ fn a_copy_edited_by_a_slope_is_a_current_instance() {
         // read as edited.
         done(&hall, "set", &[NEW, "label:bulb", "light=9"]);
         assert_eq!(hall.alike(MAP), ["outdated"; 3], "{format}");
+        done(&hall, "update-prefabs", &["new", MAP]);
+        assert_eq!(hall.alike(MAP), ["current"; 3], "{format}");
+        assert_eq!(drawn(&hall, MAP), before, "{format}");
     }
 }
 

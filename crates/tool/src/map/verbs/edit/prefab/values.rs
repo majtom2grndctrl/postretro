@@ -34,6 +34,8 @@ pub(in crate::map::verbs::edit) struct Run<'r> {
     pub(in crate::map::verbs::edit) copied: &'r Lineage,
     /// The instances it updated from their prefabs.
     pub(in crate::map::verbs::edit) updated: &'r HashSet<NodeId>,
+    /// The prefab it writes with the map, by name, as it will be.
+    pub(in crate::map::verbs::edit) saved: Option<(&'r str, &'r Source)>,
 }
 
 #[derive(Default)]
@@ -70,9 +72,12 @@ pub(in crate::map::verbs::edit) fn judge(run: &Run<'_>) -> Verdict {
         return verdict;
     }
     let sources = run.sources(&given);
-    let prefabs: BTreeMap<&str, Prefab<'_>> = sources
+    let read = sources
         .iter()
-        .filter_map(|(name, source)| Some((name.as_str(), Prefab::of(source.as_ref().ok()?))))
+        .filter_map(|(name, source)| Some((name.as_str(), source.as_ref().ok()?)));
+    let prefabs: BTreeMap<&str, Prefab<'_>> = read
+        .chain(run.saved)
+        .map(|(name, source)| (name, Prefab::of(source)))
         .collect();
     let whole = |given: &&mut Given<'_>| given.placed || given.updated;
     for given in given.iter_mut().filter(whole) {
@@ -252,12 +257,17 @@ impl<'r> Run<'r> {
         nodes.find_map(|id| first.get(id))
     }
 
-    /// The prefab of each instance `given`, by name, as saved.
+    /// The prefab of each instance `given`, by name, as on disk, but the one
+    /// the run writes.
     fn sources(&self, given: &[Given<'_>]) -> BTreeMap<String, Result<Source, Unusable>> {
         let path = Path::new(self.first.input.typed.as_str());
         let library = Library::of_map(path);
         let mut sources = BTreeMap::new();
+        let written = self.saved.map(|(name, _)| name);
         for Given { prefab, .. } in given {
+            if written == Some(prefab.as_str()) {
+                continue;
+            }
             sources.entry(prefab.clone()).or_insert_with(|| {
                 let map = self.after.view.document;
                 Source::read(&library, prefab, map, path, &self.first.definitions)

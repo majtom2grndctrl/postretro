@@ -32,6 +32,8 @@ pub(super) mod update;
 mod update_held_tests;
 #[cfg(test)]
 mod update_tests;
+#[cfg(test)]
+mod update_ways_tests;
 pub(super) mod values;
 #[cfg(test)]
 mod values_tests;

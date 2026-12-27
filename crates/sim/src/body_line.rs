@@ -32,11 +32,8 @@ impl BodyLine {
                 eye: position + Vec3::Y * capsule.eye_height,
             });
         }
-        let rise = registry
-            .get_component::<AgentComponent>(body)
-            .map_or(0.0, |agent| agent.half_height() + agent.radius);
         Some(Self {
-            feet: position - Vec3::Y * rise,
+            feet: position - Vec3::Y * agent_rise(registry, body),
             eye: npc_eye(registry, body, position, agent_height),
         })
     }
@@ -47,9 +44,17 @@ impl BodyLine {
     }
 }
 
+/// How far an agent's position, its capsule's centre, stands above its feet.
+/// Any other body stands on its position.
+fn agent_rise(registry: &EntityRegistry, body: EntityId) -> f32 {
+    registry
+        .get_component::<AgentComponent>(body)
+        .map_or(0.0, |agent| agent.half_height() + agent.radius)
+}
+
 /// The one NPC eye point. An authored health hitbox is exact; otherwise the
-/// baked navigation-agent height, 0 without a navmesh, supplies the consistent
-/// fallback for every NPC on the map.
+/// baked navigation-agent height, 0 without a navmesh and measured from the
+/// feet, supplies the consistent fallback for every NPC on the map.
 pub fn npc_eye(
     registry: &EntityRegistry,
     npc: EntityId,
@@ -61,7 +66,7 @@ pub fn npc_eye(
     {
         return position + hitbox.offset + Vec3::Y * hitbox.half_extents.y;
     }
-    position + Vec3::Y * (EYE_FACTOR * agent_height)
+    position + Vec3::Y * (EYE_FACTOR * agent_height - agent_rise(registry, npc))
 }
 
 #[cfg(test)]
@@ -78,13 +83,13 @@ mod tests {
     #[test]
     fn a_line_runs_from_the_sole_of_a_pawn_an_agent_and_a_body_with_neither_capsule() {
         let mut registry = EntityRegistry::new();
-        let mut stand = |height: f32| {
+        let stand = |registry: &mut EntityRegistry, height: f32| {
             registry.spawn(Transform {
                 position: Vec3::new(1.0, height, 2.0),
                 ..Transform::default()
             })
         };
-        let [pawn, agent, plain] = [5.0, 5.0, 5.0].map(&mut stand);
+        let [pawn, agent, plain] = [5.0; 3].map(|height| stand(&mut registry, height));
         registry.set_component(pawn, trigger_movement()).unwrap();
         registry
             .set_component(agent, AgentComponent::new(0.35, 1.8, 0.4, 3.5))
@@ -95,11 +100,17 @@ mod tests {
             half_extents: Vec3::new(0.4, 0.85, 0.4),
             offset: Vec3::Y * -0.05,
         });
+        let bare = stand(&mut registry, 5.0);
+        registry
+            .set_component(bare, AgentComponent::new(0.35, 1.8, 0.4, 3.5))
+            .unwrap();
         registry.set_component(agent, health).unwrap();
 
         let line = |body| BodyLine::of(&registry, body, 1.8).unwrap();
         assert_line(line(pawn), 5.0 - 1.2, 5.5);
         assert_line(line(agent), 5.0 - 0.9, 5.8);
+        // With no hitbox an agent's eye is as far above its feet as any body's.
+        assert_line(line(bare), 5.0 - 0.9, 5.0 - 0.9 + EYE_FACTOR * 1.8);
         assert_line(line(plain), 5.0, 5.0 + EYE_FACTOR * 1.8);
     }
 }

@@ -1986,6 +1986,7 @@ fn enemy_graph(move_speed: f32, locomotion_animation: &str) -> BehaviorGraphDesc
         attacks: BTreeMap::from([(
             "attack".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(7.0),

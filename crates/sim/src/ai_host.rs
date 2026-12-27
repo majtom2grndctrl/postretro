@@ -11,7 +11,9 @@ use postretro_entities::{
 use postretro_foundation::DamagePayload;
 use postretro_physics::collision::CollisionWorld;
 
+use crate::emission::WeaponEmission;
 use crate::nav::NavGraph;
+use crate::sim::strike_stage::StrikeWorld;
 use crate::sim::{EnemyProjectilePresentationSpawn, ProjectileSource, spawn_projectile};
 use crate::weapon::ProjectileLaunch;
 
@@ -56,6 +58,34 @@ pub trait AiHost {
     /// Complete impact dispatch inline before returning. Any health, despawn,
     /// recovery, or sentiment writes are visible to the next AI outcome.
     fn on_impact(&mut self, registry: &mut EntityRegistry);
+
+    /// Some NPC's swing has its hit window open this tick: ask for this tick's
+    /// [`AiStep::Sweep`] once every body has moved.
+    fn open_strikes(&mut self);
+
+    /// An NPC's swing struck this tick, `impact` its cue.
+    fn strike_landed(&mut self, impact: WeaponEmission);
+}
+
+/// One call of the AI runner within a tick.
+pub enum AiStep<'a> {
+    /// The AI stage: every scheduled brain decides and acts.
+    Act(AiTickInputs<'a>),
+    /// Sweep the swings whose window is open against bodies as they stand,
+    /// after steering and the movers' blocking pass. Only on a tick whose
+    /// [`Self::Act`] called [`AiHost::open_strikes`].
+    Sweep(StrikeWorld<'a>),
+}
+
+/// For the test-only duplicate-crate bridge, which cannot name this enum.
+#[cfg(feature = "test-support")]
+impl<'a> AiStep<'a> {
+    pub fn act(self) -> Result<AiTickInputs<'a>, StrikeWorld<'a>> {
+        match self {
+            Self::Act(inputs) => Ok(inputs),
+            Self::Sweep(world) => Err(world),
+        }
+    }
 }
 
 /// Borrowed world data read by one host-side AI tick.
@@ -141,6 +171,7 @@ pub fn ai_stage(
 /// materialized enemy projectiles that require presentation, in commit order;
 /// failed spawn attempts appear in neither collection. Once returned, the host
 /// has completed all synchronous damage and impact work for those outcomes.
+#[derive(Default)]
 pub struct AiTickResult {
     /// Every enemy event this tick, each on its enemy with the descriptor
     /// identity its sounds resolve from.
@@ -175,6 +206,8 @@ impl From<(Vec<postretro_entities::AiEmission>, Vec<(EntityId, String)>)> for Ai
 pub struct SimAiHost<'a> {
     friendly_fire: LiveFriendlyFire<'a>,
     on_impact: &'a mut dyn FnMut(&mut EntityRegistry),
+    strikes_open: bool,
+    strike_impacts: Vec<WeaponEmission>,
 }
 
 impl<'a> SimAiHost<'a> {
@@ -185,7 +218,19 @@ impl<'a> SimAiHost<'a> {
         Self {
             friendly_fire,
             on_impact,
+            strikes_open: false,
+            strike_impacts: Vec::new(),
         }
+    }
+
+    /// Whether this tick's AI left a swing's hit window open.
+    pub fn strikes_open(&self) -> bool {
+        self.strikes_open
+    }
+
+    /// The impact cues of the swings that landed, in the order they did.
+    pub fn into_strike_impacts(self) -> Vec<WeaponEmission> {
+        self.strike_impacts
     }
 
     /// `friendly_fire` is the tick's table, which contact strikes read.
@@ -213,6 +258,13 @@ impl<'a> SimAiHost<'a> {
     #[cfg(feature = "test-support")]
     pub fn on_impact(&mut self, registry: &mut EntityRegistry) {
         self.invoke_on_impact(registry);
+    }
+
+    /// Forward an open swing, and what one struck, across the same bridge.
+    #[cfg(feature = "test-support")]
+    pub fn forward_strikes(&mut self, open: bool, impacts: Vec<WeaponEmission>) {
+        self.strikes_open |= open;
+        self.strike_impacts.extend(impacts);
     }
 
     /// The tick's table, for the test-only duplicate-crate bridge.
@@ -260,5 +312,13 @@ impl AiHost for SimAiHost<'_> {
 
     fn on_impact(&mut self, registry: &mut EntityRegistry) {
         self.invoke_on_impact(registry);
+    }
+
+    fn open_strikes(&mut self) {
+        self.strikes_open = true;
+    }
+
+    fn strike_landed(&mut self, impact: WeaponEmission) {
+        self.strike_impacts.push(impact);
     }
 }

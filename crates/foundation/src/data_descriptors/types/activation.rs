@@ -163,6 +163,18 @@ impl WeaponActivationDescriptor {
             .is_some_and(|charge| !charge.interrupted_by_vault())
     }
 
+    /// Clear what each peer reads from its own content: the action's sounds and
+    /// its strikes' clips.
+    pub fn strip_local_presentation(&mut self) {
+        self.sounds = None;
+        for step in &mut self.steps {
+            if let ActivationStepDescriptor::Strike(strike) = step {
+                strike.view = None;
+                strike.body = None;
+            }
+        }
+    }
+
     pub fn validate(&self, path: &str) -> Result<(), DescriptorError> {
         crate::weapon_activation::CompiledActivation::compile(self, path)?;
         if let Some(sounds) = &self.sounds {

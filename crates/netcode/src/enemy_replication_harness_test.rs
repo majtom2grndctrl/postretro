@@ -469,6 +469,7 @@ fn enemy_behavior_graph() -> BehaviorGraphDescriptor {
         attacks: std::collections::BTreeMap::from([(
             "attack".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(8.0),

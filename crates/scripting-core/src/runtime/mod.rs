@@ -16,6 +16,7 @@ mod saves_manifest;
 mod staged_commit;
 #[cfg(debug_assertions)]
 mod staged_preflight;
+mod strike_attacks;
 mod types;
 #[cfg(debug_assertions)]
 mod visual_deferral;
@@ -47,6 +48,9 @@ mod melee_surface_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "mod_root_test_fixtures.rs"]
 mod mod_root_test_fixtures;
+#[cfg(all(test, debug_assertions))]
+#[path = "strike_attack_load_tests.rs"]
+mod strike_attack_load_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "strike_field_load_tests.rs"]
 mod strike_field_load_tests;

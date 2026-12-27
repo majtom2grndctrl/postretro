@@ -923,3 +923,6 @@ fn a_flinching_or_staggered_enemy_at_glass_counts_no_hold_until_it_can_attack() 
 
 #[path = "see_through_mover_hold_tests.rs"]
 mod see_through_mover_hold;
+
+#[path = "strike_beside_gun_tests.rs"]
+mod strike_beside_gun;

@@ -4715,6 +4715,7 @@ impl App {
                                         ),
                                     ]),
                                     weapon: source_weapon,
+                                    shooter: None,
                                 },
                             );
                         }
@@ -8450,6 +8451,7 @@ mod tests {
                 origin: Vec3::ZERO,
             },
             weapon: None,
+            shooter: None,
         };
         let mut pending = Vec::new();
 
@@ -8823,6 +8825,7 @@ mod tests {
             address: "activate",
             emitter: postretro_sim::emission::entity_emitter(&script_ctx.registry.borrow(), pawn),
             weapon: Some("pistol".to_string()),
+            shooter: None,
         };
 
         let descriptor_sound = {

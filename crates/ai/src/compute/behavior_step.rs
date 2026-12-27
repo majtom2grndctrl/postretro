@@ -19,6 +19,7 @@ use crate::graph_eval::{
 };
 use crate::leap;
 use crate::nav::{self, NavGraph};
+use crate::perception;
 use crate::steering::position_goal_steering;
 use crate::targeting::TargetPawn;
 
@@ -174,7 +175,7 @@ pub(super) fn evaluate(
             prior_standoff_distance = programs
                 .with_entry_scope(id, |bound, scope| {
                     action_for_path(bound, scope, brain)
-                        .map(|action| brain.graph.standoff_distance_for_action(Some(action)))
+                        .map(|action| bound.standoff_distance(Some(action)))
                 })
                 .flatten()
                 .unwrap_or_else(|| brain.graph.standoff_distance_for_action(None));
@@ -185,6 +186,10 @@ pub(super) fn evaluate(
             let selected = target.map(|target| target.entity);
             let pass = programs
                 .with_entry_scope(id, |bound, scope| {
+                    let reach = selected.filter(|_| !bound.strike_attacks().is_empty());
+                    scope.set_target_reach(reach.and_then(|target| {
+                        perception::strike_reach(registry, clip_source.clips, nav_graph, id, target)
+                    }));
                     select_transitions(bound, scope, brain, selected)
                 })
                 .unwrap_or_default();
@@ -222,7 +227,7 @@ pub(super) fn evaluate(
             prior_standoff_distance = programs
                 .with_entry_scope(id, |bound, scope| {
                     action_for_path(bound, scope, brain)
-                        .map(|action| brain.graph.standoff_distance_for_action(Some(action)))
+                        .map(|action| bound.standoff_distance(Some(action)))
                 })
                 .flatten()
                 .unwrap_or_else(|| brain.graph.standoff_distance_for_action(None));
@@ -250,7 +255,14 @@ pub(super) fn evaluate(
             .get_component::<AgentComponent>(id)
             .map_or(nav::default_slopes(), |agent| agent.slopes.as_ref());
         let (steering, off_mesh) = leap::steer(
-            brain, resolved, target, position, steering, nav_graph, slopes,
+            brain,
+            programs.get(id),
+            resolved,
+            target,
+            position,
+            steering,
+            nav_graph,
+            slopes,
         );
         leap_spot_off_mesh = off_mesh;
         // A flinch plants the enemy until it ends, whatever its motion: a

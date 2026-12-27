@@ -7,6 +7,7 @@ use postretro_foundation::{MAX_ACTIVATION_IR_DEPTH, MAX_STRIKE_MS};
 use serde_json::Value;
 
 use super::strict_block::{Fields, Range, invalid, open_listed};
+use super::weapon_clips_block::{body_entry, view_entry};
 use super::{DescriptorError, RawValue, ir_node_from_json};
 
 /// Well past the depth cap of an expression in `scale`, so one too deep is
@@ -27,6 +28,8 @@ const STRIKE_FIELDS: &[&str] = &[
     "chain",
     "knockback",
     "scale",
+    "view",
+    "body",
 ];
 const SPAN_FIELDS: &[&str] = &["startMs", "endMs"];
 const KNOCKBACK_FIELDS: &[&str] = &["speed", "upwardBias", "direction"];
@@ -104,6 +107,12 @@ pub(crate) fn check_strike_step(value: RawValue, path: &str) -> Result<(), Descr
     }
     if let Some((value, path)) = strike.take("scale") {
         check_scale(value, path)?;
+    }
+    if let Some((value, path)) = strike.take("view") {
+        view_entry(value, path)?;
+    }
+    if let Some((value, path)) = strike.take("body") {
+        body_entry(value, path)?;
     }
     Ok(())
 }

@@ -78,11 +78,29 @@ local player = Postretro.defineEntity({
   },
 })
 
+-- An enemy swings its own strike, or a melee weapon it carries.
+local claw: Strike = defineStrike("claw", { arc = 90, reach = 2, damage = 8 })
+local jab: Attack = Postretro.defineAttack("jab", { strike = claw, cooldownMs = 0 })
+local cut: Attack = Postretro.defineAttack("cut", { weapon = blade, mode = lowStance, queueRange = 4 })
+local brute = Postretro.defineEntity({
+  canonicalName = "brute",
+  components = {
+    mesh = { model = "models/brute.gltf", mounts = { { item = blade, attachments = { hand_r = "models/blade.gltf" } } } },
+    behavior = {
+      initial = "idle",
+      moveSpeed = 3,
+      attacks = { jab, cut },
+      activities = { idle = { animation = "idle", action = { attack = jab } } },
+      transitions = {},
+    },
+  },
+})
+
 return Postretro.defineMod({
   name = "Melee",
   id = "melee",
   version = "1",
   damageTypes = { steel },
   stores = { skills },
-  entities = { blade, club, player },
+  entities = { blade, club, player, brute },
 })

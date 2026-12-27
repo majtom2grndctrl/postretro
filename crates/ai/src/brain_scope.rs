@@ -214,6 +214,9 @@ pub(crate) struct BrainScope {
     /// recalled on the ticks between.
     selectors: SelectorTrack,
     equipment: equipment::EquipmentReads,
+    /// The least reach that touches the selected target, in height as well as
+    /// across the ground. No guard reads it; a queued row into a strike does.
+    target_reach: Option<f32>,
 }
 
 /// A selector layer of one activity: its `move` rows or its `offense` rows.
@@ -384,6 +387,7 @@ impl BrainScope {
             status_values: RefCell::new(Vec::new()),
             selectors: SelectorTrack::default(),
             equipment: Default::default(),
+            target_reach: None,
         }
     }
 
@@ -475,6 +479,14 @@ impl BrainScope {
             (IrValue::Bool(true), IrValue::Number(distance)) => Some(distance),
             _ => None,
         }
+    }
+
+    pub(crate) fn set_target_reach(&mut self, reach: Option<f32>) {
+        self.target_reach = reach;
+    }
+
+    pub(crate) fn target_reach(&self) -> Option<f32> {
+        self.target_reach
     }
 
     /// Re-point all registered scope-relative inputs to one active activity's

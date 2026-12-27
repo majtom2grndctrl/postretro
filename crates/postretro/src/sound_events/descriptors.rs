@@ -239,6 +239,7 @@ pub(crate) fn ai_sounds(
                     address: "activate",
                     weapon: params.weapon.clone(),
                     emitter: emission.emitter.clone(),
+                    shooter: None,
                 },
                 scene,
             ) {
@@ -623,6 +624,7 @@ mod tests {
                 ImpactContact::new(Vec3::Y, Vec3::Z, None),
             ]),
             weapon: Some("shotgun".to_string()),
+            shooter: None,
         };
         let request = weapon_emission_sound(&table, &impact, &mut scene).expect("impact plays");
         assert_eq!(request.sound, "sfx/pellet_hit");
@@ -774,6 +776,7 @@ mod tests {
                     address,
                     emitter: emitter(&registry, pawn),
                     weapon: Some("shotgun".into()),
+                    shooter: None,
                 };
                 assert_eq!(
                     weapon_emission_sound(&replacement, &emission, &mut scene)
@@ -795,6 +798,7 @@ mod tests {
                 address: "reload_started",
                 emitter: emitter(&registry, pawn),
                 weapon: Some("shotgun".into()),
+                shooter: None,
             };
             assert_eq!(
                 weapon_emission_sound(&replacement, &reload, &mut scene)
@@ -890,6 +894,7 @@ mod tests {
                 hit: ContactHit::World,
             }]),
             weapon: Some("enemy.rifle".to_string()),
+            shooter: None,
         };
         assert_eq!(
             weapon_emission_sound(&table, &contact, &mut scene).map(|request| request.sound),

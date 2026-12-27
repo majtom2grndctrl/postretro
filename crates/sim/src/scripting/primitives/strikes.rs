@@ -6,7 +6,7 @@ use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
 pub(super) fn register_types(registry: &mut PrimitiveRegistry) {
     registry
         .register_type("StrikeOptions")
-        .doc("One swing of a melee weapon, declared with `defineStrike`. Only `arc` is required; the weapon supplies the rest. Times count from the start of the swing, in whole milliseconds at an attack speed of 1. Unknown keys are rejected.")
+        .doc("One swing of a melee weapon, or of an enemy's `strike` attack, declared with `defineStrike`. Only `arc` is required; the weapon supplies the rest. An attack's strike has no weapon, so it also needs `reach` and `damage`. Times count from the start of the swing, in whole milliseconds at an attack speed of 1. Unknown keys are rejected.")
         .field("arc", "f32", "Full angle of the swing in degrees, half to each side of where the wielder faces. Above 0, at most 360. Required.")
         .field("reach?", "f32", "How far the swing hits, in metres from the wielder's body. Above 0. Defaults to the weapon's `range`.")
         .field("damage?", "f32", "Damage to each entity the swing hits. At least 0. Defaults to the weapon's `damage`.")
@@ -16,6 +16,8 @@ pub(super) fn register_types(registry: &mut PrimitiveRegistry) {
         .field("chain?", "StrikeSpan", "When another press starts the next strike of the action. It must not start before `window` ends. Required on every strike but the last; the last strike ignores it.")
         .field("knockback?", "KnockbackDescriptor", "Push on each entity hit, replacing the weapon's `knockback` whole. Defaults to the weapon's.")
         .field("scale?", "StrikeScale", "Multipliers for this strike, each defaulting to 1.")
+        .field("view?", "ViewClipEntry", "First-person clip of the swing.")
+        .field("body?", "BodyClipEntry", "Body state of the swing, on player pawns only.")
         .finish();
     registry
         .register_type("StrikeSpan")

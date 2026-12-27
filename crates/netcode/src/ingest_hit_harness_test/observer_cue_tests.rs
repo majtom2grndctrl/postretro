@@ -782,3 +782,58 @@ fn presentation_for_shot_answers_after_its_flight_retires_while_the_shot_stays_o
     advance(&mut host);
     assert_eq!(host.presentations.presentation_for_shot(host.shot_id), None);
 }
+
+// A swing lands ticks after it started, when no start cue of that tick can lend
+// its impact an identity: the host player's shots name pawn 0, an enemy's name
+// its own entity.
+#[test]
+fn a_swing_landing_after_its_start_tick_names_its_wielder_as_its_start_did() {
+    let mut registry = EntityRegistry::new();
+    let mut allocator = NetworkIdAllocator::new();
+    for _ in 0..3 {
+        allocator.stamp(registry.spawn(Transform::default()));
+    }
+    // Never replicated, so entity and network ids part ways.
+    registry.spawn(Transform::default());
+    let host = registry.spawn(Transform::default());
+    let enemy = registry.spawn(Transform::default());
+    for (wielder, raw_pawn) in [(host, 0), (enemy, enemy.to_raw())] {
+        let shot = ShotId::from_parts(raw_pawn, 9, ActivationLane::Primary, 0);
+        let cue =
+            |address, shooter| WeaponEmission {
+                sounds: None,
+                action: None,
+                shot_id: Some(shot),
+                address,
+                emitter: match shooter {
+                    None => crate::emission::entity_emitter(&registry, wielder),
+                    Some(_) => crate::emission::Emitter::Contacts(vec![
+                        crate::emission::ImpactContact::new(Vec3::ONE, Vec3::Y, None),
+                    ]),
+                },
+                weapon: None,
+                shooter,
+            };
+        let mut heard = Vec::new();
+        for (emission, tick) in [
+            (cue("activate", None), 9),
+            (cue("impact", Some(wielder)), 14),
+        ] {
+            let events = crate::sim::TickEvents {
+                weapon: vec![emission],
+                ..Default::default()
+            };
+            heard.extend(crate::weapon_cues::host_tick_cues(
+                &mut allocator,
+                &MovementOwners::new(),
+                &HostProjectilePresentations::default(),
+                tick,
+                &events,
+            ));
+        }
+        let network_pawn = allocator.network_id_for_entity(wielder).unwrap();
+        assert_ne!(network_pawn.0, raw_pawn);
+        let pawns: Vec<_> = heard.iter().map(|(cue, _)| cue.shot_id.pawn).collect();
+        assert_eq!(pawns, [network_pawn.0; 2]);
+    }
+}

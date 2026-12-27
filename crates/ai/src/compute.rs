@@ -29,6 +29,7 @@ use postretro_foundation::{ActionVerb, MotionVerb};
 mod attack;
 mod behavior_step;
 mod sight;
+mod swing;
 mod target;
 
 /// Pass 2: evaluate each immutable enemy snapshot into an outcome.
@@ -448,6 +449,8 @@ pub(super) fn evaluate(
             programs,
             attack::Inputs {
                 id: snap.id,
+                clip_source,
+                nav_graph,
                 moment,
                 target,
                 selected_distance,
@@ -456,7 +459,14 @@ pub(super) fn evaluate(
                 weapon_aim,
             },
         );
-        attack::start_whiff_cooldown(&mut brain, programs, snap.id, whiffed_release, entry_depth);
+        attack::start_whiff_cooldown(
+            registry,
+            &mut brain,
+            programs,
+            snap.id,
+            whiffed_release,
+            entry_depth,
+        );
 
         let state_changed = graph_reseated || transitioned || entry_depth.is_some();
         let announce_entry = brain.take_entry_event_pending() && entry_depth.is_some();
@@ -480,7 +490,7 @@ pub(super) fn evaluate(
                         return None;
                     };
                     Some((
-                        brain.graph.standoff_distance_for_action(Some(action)),
+                        bound.standoff_distance(Some(action)),
                         attack_turns::attack_index(&brain.graph, name),
                     ))
                 })

@@ -5,7 +5,7 @@
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_foundation::{
     ACTIVATION_TICKS_PER_SECOND, ActivationToken, CompiledActivation, DeclaredStrike, LiveStrike,
-    UNIT_SPEED_THOUSANDTHS, clamp_speed_thousandths,
+    StrikeTiming, UNIT_SPEED_THOUSANDTHS, clamp_speed_thousandths,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -18,7 +18,8 @@ pub(crate) struct Start {
 
 /// The strike a start of `program` begins, or `None` where a remote start
 /// declares another. `controller` starts only supply a speed, 1 when they
-/// declare none: the index is theirs to derive.
+/// declare none: the index is theirs to derive. `timing` stands in for the
+/// strike's own.
 pub(crate) fn start_of(
     weapon: &WeaponComponent,
     program: &CompiledActivation,
@@ -26,6 +27,7 @@ pub(crate) fn start_of(
     token: ActivationToken,
     declared: DeclaredStrike,
     controller: bool,
+    timing: Option<StrikeTiming>,
 ) -> Option<Start> {
     let chain = (!program.strikes.is_empty())
         .then(|| weapon.continued_chain(token.lane, mode, token.start_tick))
@@ -50,7 +52,7 @@ pub(crate) fn start_of(
         strike: Some(LiveStrike {
             index,
             speed_thousandths,
-            ticks: strike.timing.ticks(
+            ticks: timing.unwrap_or(strike.timing).ticks(
                 speed_thousandths,
                 ACTIVATION_TICKS_PER_SECOND,
                 usize::from(index) + 1 < program.strikes.len(),

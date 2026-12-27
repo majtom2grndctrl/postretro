@@ -19,7 +19,7 @@ pub fn simulate_started_tick_with_presentation_aim<AiResult>(
     anim_time: f64,
     mut presentation_camera_aim: (f32, f32),
     progress_tracker: &mut ProgressTracker,
-    mut run_ai: impl FnMut(&mut EntityRegistry, f32, AiTickInputs<'_>, &mut SimAiHost<'_>) -> AiResult,
+    mut run_ai: impl FnMut(&mut EntityRegistry, f32, AiStep<'_>, &mut SimAiHost<'_>) -> AiResult,
     schedule: Option<crate::npc_tiers::ScheduleInput<'_>>,
     mover_colliders: &[MoverCollider],
     mover_tick_states: &mut MoverTickStateTable,
@@ -562,7 +562,7 @@ where
     let tiers = schedule.as_ref().map(|schedule| &schedule.scheduler.tiers);
     let ai_run = |id| tiers.map_or(crate::ai_host::AiRun::Run, |tiers| tiers.ai_run(id));
     let stage = cpu.scope(SimStage::Ai);
-    let ai_result = {
+    let (ai_result, strikes_open) = {
         let mut registry = registry.borrow_mut();
         // Attack-pool requests apply after this tick's triggers fired and
         // before arbitration: a trigger-bound start acts on this tick, and
@@ -570,10 +570,10 @@ where
         // issue order.
         crate::attack_pools::apply_attack_pool_requests(&mut registry);
         let mut host = SimAiHost::new(friendly_fire, &mut on_impact);
-        run_ai(
+        let result = run_ai(
             &mut registry,
             tick_dt,
-            AiTickInputs {
+            AiStep::Act(AiTickInputs {
                 nav_graph,
                 mover_nav: crate::nav::MoverNav {
                     gate: crate::nav::NavGate::new(mover_tick_states.docks()),
@@ -588,10 +588,10 @@ where
                 clips: Some(hit_zone_store),
                 schedule: crate::ai_host::AiSchedule::scheduled(&ai_run),
                 cpu: Some(&cpu),
-            },
+            }),
             &mut host,
-        )
-        .into()
+        );
+        (result.into(), host.strikes_open())
     };
     let AiTickResult {
         events: ai,
@@ -699,6 +699,25 @@ where
         MovingBody::Nobody,
     );
     weapon_stage::tick_weapon_resources(&mut registry.borrow_mut(), tick_dt);
+    // Every body has moved: what an NPC swings this tick meets them where a
+    // player's swing below does.
+    let npc_strike_impacts = if strikes_open {
+        let mut host = SimAiHost::new(friendly_fire, &mut on_impact);
+        let _ = run_ai(
+            &mut registry.borrow_mut(),
+            tick_dt,
+            AiStep::Sweep(super::strike_stage::StrikeWorld {
+                collision: &shot_world,
+                hit_zones: hit_zone_store,
+                friendly_fire,
+                anim_time,
+            }),
+            &mut host,
+        );
+        host.into_strike_impacts()
+    } else {
+        Vec::new()
+    };
     let remote_weapon_result = weapon_stage::run_remote_weapon_commands(
         &registry,
         &remote_pawn_commands,
@@ -748,6 +767,7 @@ where
     let weapon_impact_points = local_result.weapon_impact_points;
     weapon.extend(remote_weapon_result.weapon_events);
     weapon.extend(trap_output.emissions);
+    weapon.extend(npc_strike_impacts);
     // Projectile contacts fire `impact` as hitscan contacts do, one per
     // shot per tick, whoever fired them.
     weapon.extend(projectile_stage::projectile_impact_emissions(

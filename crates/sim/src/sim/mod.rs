@@ -112,7 +112,7 @@ use std::rc::Rc;
 use glam::{EulerRot, Mat4, Vec3};
 
 use crate::agent_steering;
-use crate::ai_host::{AiTickInputs, AiTickResult, SimAiHost};
+use crate::ai_host::{AiStep, AiTickInputs, AiTickResult, SimAiHost};
 use crate::collision::moving::{
     CombinedCollisionWorld, MoverCollider, MoverPoseSource, cast_ray_combined,
 };
@@ -594,7 +594,7 @@ pub fn simulate_tick<AiResult>(
     _legacy_active_wieldable: Option<EntityId>,
     anim_time: f64,
     _progress_tracker: &mut ProgressTracker,
-    run_ai: impl FnMut(&mut EntityRegistry, f32, AiTickInputs<'_>, &mut SimAiHost<'_>) -> AiResult,
+    run_ai: impl FnMut(&mut EntityRegistry, f32, AiStep<'_>, &mut SimAiHost<'_>) -> AiResult,
     mover_colliders: &[MoverCollider],
     mover_tick_states: &mut MoverTickStateTable,
     remote_pawn_commands: &[RemotePawnCommand],

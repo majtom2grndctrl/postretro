@@ -71,8 +71,9 @@ fn strikes(action: &WeaponActivationDescriptor) -> Vec<&StrikeDescriptor> {
         .collect()
 }
 
+// The leap adds the `recover` a release that moves must have.
 const EXAMPLE_TS: &str = r#"
-import { attackMode, defineAttackMode, defineEntity, defineMod, defineStore, defineStrike, read } from "postretro";
+import { attackMode, brain, defineAttack, defineAttackMode, defineEntity, defineMod, defineStance, defineStore, defineStrike, read } from "postretro";
 
 const slash = defineStrike({
   arc: 100, swingMs: 400,
@@ -122,8 +123,43 @@ export const player = defineEntity({
   },
 });
 
+const jab = defineStrike({ arc: 90, reach: 2, damage: 8 });
+const slam = defineStrike({ arc: 140, reach: 3, damage: 14 });
+
+const cock = defineStance({ animation: "punch_windup", holdMs: [400, 800] });
+const crouch = defineStance({ animation: "leap_windup", holdMs: 666 });
+
+const jabAttack = defineAttack({
+  strike: jab, cooldownMs: 800,
+  beginningStance: cock, release: { animation: "punch_strike" },
+});
+const leap = defineAttack({
+  strike: slam, cooldownMs: 6000, queueRange: 50, standoffDistance: 1.5,
+  beginningStance: crouch, release: { animation: "leap_strike", motion: "leap", speed: 14 },
+  recover: { animation: "idle", ms: 600 },
+});
+
+export const brute = defineEntity({
+  canonicalName: "brute",
+  components: {
+    behavior: {
+      initial: "chase",
+      moveSpeed: 3,
+      activities: { chase: { animation: "walk", motion: "chaseTarget" } },
+      transitions: {
+        chase: [
+          { to: cock, when: brain.targetDistance.le(2) },
+          { to: crouch, when: brain.targetDistance.le(50) },
+        ],
+        cock: [{ to: jabAttack }, { to: "chase", when: brain.targetDistance.gt(2) }],
+        crouch: [{ to: leap }, { to: "chase", when: brain.targetDistance.le(2) }],
+      },
+    },
+  },
+});
+
 export default defineMod({
-  name: "Melee", id: "melee", version: "1", stores: [skills], entities: [blade, player],
+  name: "Melee", id: "melee", version: "1", stores: [skills], entities: [blade, player, brute],
 });
 "#;
 
@@ -176,8 +212,43 @@ local player = defineEntity({
   },
 })
 
+local jab = defineStrike("jab", { arc = 90, reach = 2, damage = 8 })
+local slam = defineStrike("slam", { arc = 140, reach = 3, damage = 14 })
+
+local cock = defineStance("cock", { animation = "punch_windup", holdMs = { 400, 800 } })
+local crouch = defineStance("crouch", { animation = "leap_windup", holdMs = 666 })
+
+local jabAttack = defineAttack("jabAttack", {
+  strike = jab, cooldownMs = 800,
+  beginningStance = cock, release = { animation = "punch_strike" },
+})
+local leap = defineAttack("leap", {
+  strike = slam, cooldownMs = 6000, queueRange = 50, standoffDistance = 1.5,
+  beginningStance = crouch, release = { animation = "leap_strike", motion = "leap", speed = 14 },
+  recover = { animation = "idle", ms = 600 },
+})
+
+local brute = defineEntity({
+  canonicalName = "brute",
+  components = {
+    behavior = {
+      initial = "chase",
+      moveSpeed = 3,
+      activities = { chase = { animation = "walk", motion = "chaseTarget" } },
+      transitions = {
+        chase = {
+          { to = cock, when = brain.targetDistance:le(2) },
+          { to = crouch, when = brain.targetDistance:le(50) },
+        },
+        cock = { { to = jabAttack }, { to = "chase", when = brain.targetDistance:gt(2) } },
+        crouch = { { to = leap }, { to = "chase", when = brain.targetDistance:le(2) } },
+      },
+    },
+  },
+})
+
 return defineMod({
-  name = "Melee", id = "melee", version = "1", stores = { skills }, entities = { blade, player },
+  name = "Melee", id = "melee", version = "1", stores = { skills }, entities = { blade, player, brute },
 })
 "#;
 
@@ -214,6 +285,14 @@ fn the_melee_scripting_example_loads_to_the_same_descriptors_in_ts_and_luau() {
     assert_eq!((high.name.as_str(), &high.primary), ("highStance", &None));
     let rising = strikes(low.primary.as_ref().expect("the low stance swings"));
     assert_eq!(rising[0].name, "rising");
+
+    let attacks = &find(&entities, "brute").behavior.as_ref().unwrap().attacks;
+    let jab = attacks["jabAttack"].built_in_weapon().expect("it swings");
+    assert_eq!(jab.resolution, ResolutionMode::Melee);
+    let swing = strikes(&jab.primary)[0];
+    assert_eq!((swing.damage, swing.reach), (Some(8.0), Some(2.0)));
+    assert_eq!(attacks["jabAttack"].queue_distance(), Some(2.0));
+    assert_eq!(attacks["leap"].queue_distance(), Some(50.0));
 
     let speed = find(&entities, "player").weapon_speed.as_ref().unwrap();
     assert_eq!(speed.switch, None);

@@ -2483,6 +2483,7 @@ fn finish_hit_declaration(
             address: "impact",
             emitter,
             weapon: result.weapon,
+            shooter: None,
         });
     }
     hit_accepted

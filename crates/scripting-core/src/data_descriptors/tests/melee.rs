@@ -78,7 +78,7 @@ fn strike_parsers_refuse_what_the_json_bridge_would_drop() {
             "view: () => 1",
             "view = function() end",
             "view",
-            "is not a strike field",
+            "must be an object",
         ),
     ] {
         let [from_js, from_lua] =

@@ -13,6 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use super::activity_motion::validate_reposition;
 use super::attack_turn_marks::validate_attack_turn_marks;
+use super::attacks::validate_attacks;
 use super::clip_timed_actions::{imply_attack_turn, reject_row_at, validate_action};
 use super::staggered_attacks::validate_staggered_activities;
 use super::stance_defaults::MAX_RELEASE_REPEAT;
@@ -472,7 +473,7 @@ impl BehaviorGraphDescriptor {
             Some(ActionVerb::Attack { name, .. }) => self
                 .attacks
                 .get(name)
-                .and_then(|attack| attack.engagement_radius.or(attack.max_range))
+                .and_then(|attack| attack.engagement_radius.or_else(|| attack.reach()))
                 .unwrap_or_else(|| self.engagement_radius()),
             None | Some(ActionVerb::Wield { .. }) => self.engagement_radius(),
         }
@@ -1283,114 +1284,6 @@ fn validate_motion(
     }
 }
 
-fn validate_attacks(attacks: &BTreeMap<String, AttackParams>) -> Result<(), DescriptorError> {
-    for (name, attack) in attacks {
-        let inline_stats = [
-            ("damage", attack.damage),
-            ("maxRange", attack.max_range),
-            ("queueRange", attack.queue_range),
-            ("cooldownMs", attack.cooldown_ms),
-        ];
-        if attack.weapon.is_some() {
-            if let Some(mode) = attack.mode.as_deref() {
-                crate::data_descriptors::validate_ascii_identifier(
-                    &format!("components.behavior.attacks.{name}.mode"),
-                    mode,
-                )?;
-            }
-            if attack.damage_type.is_some() {
-                return Err(DescriptorError::InvalidShape {
-                    reason: format!(
-                        "`components.behavior.attacks.{name}.damageType` must be omitted when `components.behavior.attacks.{name}.weapon` is present; a weapon attack deals its weapon's or attack mode's type"
-                    ),
-                });
-            }
-            if let Some((field, _)) = inline_stats.iter().find(|(_, value)| value.is_some()) {
-                return Err(DescriptorError::InvalidShape {
-                    reason: format!(
-                        "`components.behavior.attacks.{name}.{field}` must be omitted when `components.behavior.attacks.{name}.weapon` is present"
-                    ),
-                });
-            }
-        } else {
-            if attack.mode.is_some() {
-                return Err(DescriptorError::InvalidShape {
-                    reason: format!(
-                        "`components.behavior.attacks.{name}.mode` needs `components.behavior.attacks.{name}.weapon`; only a weapon attack fires a mode"
-                    ),
-                });
-            }
-            let damage = attack.damage.ok_or_else(|| DescriptorError::InvalidShape {
-                reason: format!(
-                    "`components.behavior.attacks.{name}.damage` is required when `components.behavior.attacks.{name}.weapon` is absent"
-                ),
-            })?;
-            let max_range = attack.max_range.ok_or_else(|| DescriptorError::InvalidShape {
-                reason: format!(
-                    "`components.behavior.attacks.{name}.maxRange` is required when `components.behavior.attacks.{name}.weapon` is absent"
-                ),
-            })?;
-            let cooldown_ms = attack.cooldown_ms.ok_or_else(|| DescriptorError::InvalidShape {
-                reason: format!(
-                    "`components.behavior.attacks.{name}.cooldownMs` is required when `components.behavior.attacks.{name}.weapon` is absent"
-                ),
-            })?;
-
-            if !damage.is_finite() || damage < 0.0 {
-                return Err(DescriptorError::InvalidShape {
-                    reason: format!(
-                        "`components.behavior.attacks.{name}.damage` must be a finite value >= 0.0, got {damage}"
-                    ),
-                });
-            }
-            validate_positive(&format!("attacks.{name}.maxRange"), max_range)?;
-            validate_positive(&format!("attacks.{name}.cooldownMs"), cooldown_ms)?;
-            if let Some(queue_range) = attack.queue_range
-                && (!queue_range.is_finite() || queue_range < max_range)
-            {
-                return Err(DescriptorError::InvalidShape {
-                    reason: format!(
-                        "`components.behavior.attacks.{name}.queueRange` must be a finite value >= `components.behavior.attacks.{name}.maxRange` ({max_range}), got {queue_range}; it is how far out the attack waits in line, and `maxRange` how far it hits"
-                    ),
-                });
-            }
-
-            if let Some(radius) = attack.engagement_radius {
-                validate_positive(&format!("attacks.{name}.engagementRadius"), radius)?;
-                if radius > max_range {
-                    return Err(DescriptorError::InvalidShape {
-                        reason: format!(
-                            "`components.behavior.attacks.{name}.engagementRadius` must be <= `components.behavior.attacks.{name}.maxRange` ({max_range}), got {radius}"
-                        ),
-                    });
-                }
-            }
-        }
-        if attack.weapon.is_some()
-            && let Some(radius) = attack.engagement_radius
-        {
-            validate_positive(&format!("attacks.{name}.engagementRadius"), radius)?;
-        }
-        if let Some(standoff_distance) = attack.standoff_distance {
-            validate_positive(
-                &format!("attacks.{name}.standoffDistance"),
-                standoff_distance,
-            )?;
-        }
-        if let Some(sound) = attack.sound.as_deref() {
-            validate_sound_key(&format!("components.behavior.attacks.{name}.sound"), sound)?;
-        }
-        if let Some(draws) = &attack.draws {
-            crate::attack_budget::check_draw_shapes(
-                &format!("components.behavior.attacks.{name}.draws"),
-                draws,
-            )
-            .map_err(|reason| DescriptorError::InvalidShape { reason })?;
-        }
-    }
-    Ok(())
-}
-
 fn validate_patrol(patrol: Option<&PatrolDescriptor>) -> Result<(), DescriptorError> {
     if let Some(patrol) = patrol {
         for (index, point) in patrol.points.iter().enumerate() {
@@ -1497,6 +1390,7 @@ mod tests {
             attacks: BTreeMap::from([(
                 "slam".to_string(),
                 AttackParams {
+                    strike: None,
                     sound: None,
                     weapon: None,
                     damage: Some(1.0),
@@ -1579,6 +1473,7 @@ mod tests {
         let attacks = BTreeMap::from([(
             "slam".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(1.0),
@@ -1817,6 +1712,7 @@ mod tests {
             (
                 "damage",
                 AttackParams {
+                    strike: None,
                     sound: None,
                     weapon: Some("enemy_rifle".to_string()),
                     damage: Some(8.0),
@@ -1833,6 +1729,7 @@ mod tests {
             (
                 "maxRange",
                 AttackParams {
+                    strike: None,
                     sound: None,
                     weapon: Some("enemy_rifle".to_string()),
                     damage: None,
@@ -1849,6 +1746,7 @@ mod tests {
             (
                 "cooldownMs",
                 AttackParams {
+                    strike: None,
                     sound: None,
                     weapon: Some("enemy_rifle".to_string()),
                     damage: None,
@@ -2676,8 +2574,8 @@ mod tests {
                 "`components.behavior.attacks.jab.queueRange` must be a finite value >= `components.behavior.attacks.jab.maxRange` (2)",
             ),
             (
-                serde_json::json!({ "weapon": "rifle", "queueRange": 15.0 }),
-                "`components.behavior.attacks.jab.queueRange` must be omitted when `components.behavior.attacks.jab.weapon` is present",
+                serde_json::json!({ "weapon": "blade", "queueRange": 0.0 }),
+                "`components.behavior.attacks.jab.queueRange` must be a finite value > 0.0",
             ),
         ] {
             let error = validate_attacks(&BTreeMap::from([("jab".to_string(), attack(fields))]))

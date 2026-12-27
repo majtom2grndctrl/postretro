@@ -192,12 +192,9 @@ impl Host {
             0.0,
             (0.0, 0.0),
             &mut ProgressTracker::new(),
-            |registry: &mut EntityRegistry,
-             dt,
-             inputs: AiTickInputs<'_>,
-             host: &mut SimAiHost<'_>| {
+            |registry: &mut EntityRegistry, dt, step: AiStep<'_>, host: &mut SimAiHost<'_>| {
                 mid_tick(registry);
-                run_ai(registry, dt, inputs, host)
+                run_ai(registry, dt, step, host)
             },
             &[],
             &mut MoverTickStateTable::default(),
@@ -334,7 +331,7 @@ impl Host {
 /// Names the signature the runner's closure is inferred from.
 fn ai_stage<R, F>(run: F) -> F
 where
-    F: FnMut(&mut EntityRegistry, f32, AiTickInputs<'_>, &mut SimAiHost<'_>) -> R,
+    F: FnMut(&mut EntityRegistry, f32, AiStep<'_>, &mut SimAiHost<'_>) -> R,
 {
     run
 }

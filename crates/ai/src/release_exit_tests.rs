@@ -486,6 +486,7 @@ fn clip_copy(spec: &ClipSpec) -> ClipSpec {
         duration: spec.duration,
         looping: spec.looping,
         events: spec.events.clone(),
+        spans: spec.spans.clone(),
         resolved: spec.resolved,
     }
 }

@@ -404,6 +404,7 @@ impl ScriptRuntime {
                 }
             }
             super::npc_reload_speed::warn_unused_reload_speeds(&incoming_descriptors);
+            super::strike_attacks::warn_unread_strike_fields(&incoming_descriptors);
             self.deferred_mesh_descriptors = deferred.then_some(incoming_descriptors);
             ctx.slot_table.borrow_mut().apply_reconcile_plan(store_plan);
             if self.cfg.skip_identity_enforcement {

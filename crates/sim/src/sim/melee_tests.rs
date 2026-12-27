@@ -296,7 +296,7 @@ impl Host {
             0.0,
             (0.0, 0.0),
             &mut ProgressTracker::new(),
-            |_: &mut EntityRegistry, _, _: AiTickInputs<'_>, _: &mut SimAiHost<'_>| AiTickResult {
+            |_: &mut EntityRegistry, _, _: AiStep<'_>, _: &mut SimAiHost<'_>| AiTickResult {
                 events: Vec::new(),
                 projectile_spawns: Vec::new(),
             },

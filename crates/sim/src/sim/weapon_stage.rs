@@ -4731,6 +4731,7 @@ mod tests {
                 address: "reload_started",
                 emitter: crate::emission::Emitter::Entity { id: pawn, origin },
                 weapon: Some("reload_rifle".to_string()),
+                shooter: None,
             }],
             "the tick carries the reload's anchor and weapon, one per delivery",
         );

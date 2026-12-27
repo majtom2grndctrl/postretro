@@ -454,7 +454,7 @@ fn committed_sdk_types_contain_behavior_graph_without_legacy_ai() {
 }
 
 #[test]
-fn sdk_attack_params_discriminate_weapon_and_contact_entries() {
+fn sdk_attack_params_discriminate_strike_contact_and_weapon_entries() {
     use crate::scripting::typedef::register_all;
     use postretro_entities::ctx::ScriptCtx;
 
@@ -473,16 +473,16 @@ fn sdk_attack_params_discriminate_weapon_and_contact_entries() {
     ))
     .expect("read committed postretro.d.luau");
 
-    let ts_attack_union = "export type AttackParams = { weapon?: never; mode?: never; damage: number; damageType?: DamageType; maxRange: number; queueRange?: number; cooldownMs: number; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] } | { weapon: WeaponEntityDescriptor; mode?: AttackMode; damage?: never; damageType?: never; maxRange?: never; queueRange?: never; cooldownMs?: never; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] };";
-    let luau_attack_union = "export type AttackParams = { weapon: never?, mode: never?, damage: number, damageType: DamageType?, maxRange: number, queueRange: number?, cooldownMs: number, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { weapon: WeaponEntityDescriptor, mode: AttackMode?, damage: never?, damageType: never?, maxRange: never?, queueRange: never?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? }";
+    let ts_attack_union = "export type AttackParams = { strike: Strike; cooldownMs: number; weapon?: never; mode?: never; damage?: never; damageType?: never; maxRange?: never; queueRange?: number; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] } | { strike?: never; weapon?: never; mode?: never; damage: number; damageType?: DamageType; maxRange: number; queueRange?: number; cooldownMs: number; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] } | { strike?: never; weapon: WeaponEntityDescriptor; mode?: AttackMode; damage?: never; damageType?: never; maxRange?: never; queueRange?: number; cooldownMs?: never; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] };";
+    let luau_attack_union = "export type AttackParams = { strike: Strike, cooldownMs: number, weapon: never?, mode: never?, damage: never?, damageType: never?, maxRange: never?, queueRange: number?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { strike: never?, weapon: never?, mode: never?, damage: number, damageType: DamageType?, maxRange: number, queueRange: number?, cooldownMs: number, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { strike: never?, weapon: WeaponEntityDescriptor, mode: AttackMode?, damage: never?, damageType: never?, maxRange: never?, queueRange: number?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? }";
 
     assert!(
         generated_ts.contains(ts_attack_union) && committed_ts.contains(ts_attack_union),
-        "TypeScript must expose mutually exclusive contact and weapon attack entries, the weapon a `defineEntity` value"
+        "TypeScript must expose mutually exclusive strike, contact and weapon attack entries, the weapon a `defineEntity` value"
     );
     assert!(
         generated_luau.contains(luau_attack_union) && committed_luau.contains(luau_attack_union),
-        "Luau must expose mutually exclusive contact and weapon attack entries"
+        "Luau must expose mutually exclusive strike, contact and weapon attack entries"
     );
 }
 
@@ -503,6 +503,7 @@ fn committed_sdk_types_contain_the_melee_surface() {
                 "attack?: NumberValue;",
                 "export function defineStrike(options: StrikeOptions): Strike;",
                 "export function defineStrike(name: string, options: StrikeOptions): Strike;",
+                "export type AttackParams = { strike: Strike; cooldownMs: number;",
             ]
             .as_slice(),
         ),
@@ -518,6 +519,7 @@ fn committed_sdk_types_contain_the_melee_surface() {
                 "attack: NumberValue?,",
                 "declare function defineStrike(name: string, options: StrikeOptions): Strike",
                 "defineStrike: typeof(defineStrike),",
+                "export type AttackParams = { strike: Strike, cooldownMs: number,",
             ]
             .as_slice(),
         ),
@@ -613,8 +615,8 @@ fn sdk_attack_draws_admit_token_handles_and_never_strings() {
             .expect("AttackParams is emitted");
         assert_eq!(
             attack_params.matches(draws).count(),
-            2,
-            "both attack shapes declare `{draws}`"
+            3,
+            "every attack shape declares `{draws}`"
         );
         for clause in attack_params.split("draws").skip(1) {
             let element = clause.split(['}', ';', ',']).next().unwrap_or_default();

@@ -33,6 +33,9 @@ mod revival;
 #[path = "staggered_activity_tests.rs"]
 mod staggered_activity;
 
+#[path = "strike_attack_tests.rs"]
+mod strike_attack;
+
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
 use crate::attack_turns::{AttackBudgets, BudgetTable, TokenBudget, attack_index};

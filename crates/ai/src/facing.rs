@@ -2,7 +2,7 @@
 // See: context/lib/entity_model.md §7c (enemy brain component)
 
 use glam::{Quat, Vec3};
-use postretro_foundation::{FacingPolicy, MotionVerb};
+use postretro_foundation::{FacingPolicy, MotionVerb, yaw_facing};
 
 use super::LocomotionIntent;
 use super::engine_floor::SteeringIntent;
@@ -101,6 +101,12 @@ pub(super) fn yaw_rotation_toward(dir: Vec3) -> Option<Quat> {
 pub(super) fn yaw_from_rotation(rotation: Quat) -> f32 {
     let heading = rotation * MESH_FORWARD;
     heading.x.atan2(heading.z)
+}
+
+/// The yaw a strike's arc and push read of a mesh at `rotation`, in the
+/// convention a pawn's view yaw uses.
+pub(super) fn mesh_yaw(rotation: Quat) -> f32 {
+    yaw_facing(rotation * MESH_FORWARD)
 }
 
 /// Advance `current` yaw toward `target` by at most `max_delta` radians along

@@ -91,6 +91,9 @@ pub(crate) fn admit(turns: &mut AttackTurnState, tick: u64, present_last_tick: b
 /// it makes no new requests until it runs again. A turn already released by
 /// switch/availability reconciliation before the snapshot ends and starts its
 /// normal refresh, recorded in the ledger.
+///
+/// A swing keeps its turn until its window closes, whatever becomes of its
+/// target; only a flinch or a reseat ends one.
 pub(crate) fn arbitrate_attack_turns(
     outcomes: &mut [EnemyOutcome],
     skipped: &[SkippedHolder],
@@ -130,6 +133,9 @@ pub(crate) fn arbitrate_attack_turns(
             .executing_attack(outcome.id)
             .map(|name| attack_index(&outcome.brain.graph, name));
         let graph_reseated = outcome.graph_reseated;
+        if graph_reseated {
+            weapons.cut_swings(outcome.id);
+        }
         // Between decides, a queued (marked) grant made since the brain's last
         // decide waits for the next one, where a queued row opens on it or the
         // hold's mark keeps it. At one decide a tick this never holds.
@@ -148,10 +154,18 @@ pub(crate) fn arbitrate_attack_turns(
         } = &mut outcome.brain;
 
         let executing_attack = executing.flatten();
-        let ends_turns = outcome.attack_cut.ends_turns();
+        let (id, attack_cut) = (outcome.id, outcome.attack_cut);
+        let ends_turns = attack_cut.ends_turns();
         turns.retain_held(|turn| {
             if ends_turns {
                 return false;
+            }
+            // A flinch closes the window in apply, before this tick's sweep.
+            if !attack_cut.cancels_burst()
+                && attack_name(graph, turn.attack).is_some_and(|name| weapons.swing_open(id, name))
+            {
+                turn.pool = pool;
+                return true;
             }
             // Switching to another target ends a turn. No target this tick
             // (a path that neither engages nor is due to acquire) is no
@@ -220,7 +234,7 @@ pub(crate) fn arbitrate_attack_turns(
             })
         });
         if cancel_execution {
-            weapons.cancel_actor(outcome.id);
+            weapons.cancel_burst(outcome.id);
         }
 
         // A stagger costs the enemy its place in line: its first request after

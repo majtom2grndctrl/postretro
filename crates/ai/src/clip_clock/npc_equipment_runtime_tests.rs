@@ -449,6 +449,7 @@ fn npc_equipment_runtime_release_whiffed_while_switching_starts_cooldown_when_le
         vec![(
             RELEASE,
             AttackParams {
+                strike: None,
                 weapon: Some(FIRST.to_string()),
                 ..contact_attack(1000.0)
             },

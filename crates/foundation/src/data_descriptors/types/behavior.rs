@@ -220,65 +220,6 @@ impl From<ActionVerb> for RawActionVerb {
     }
 }
 
-/// Tuning consumed by a named [`ActionVerb::Attack`] entry.
-///
-/// Contact attacks retain their inline combat stats. Weapon attacks instead
-/// name a canonical weapon descriptor and leave those stats absent until the
-/// runtime resolves them into derived evaluator state.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct AttackParams {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub weapon: Option<String>,
-    /// The attack mode a weapon attack fires, by name; its weapon's default
-    /// mode when omitted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub damage: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_range: Option<f32>,
-    /// A contact attack's queue distance: how far out a row into it waits in
-    /// line and requests its turn. At least `max_range`, which stays the hit
-    /// distance; omitted, the queue distance is `max_range`. It moves no
-    /// combat slot: `engagement_radius` and `standoff_distance` still default
-    /// from `max_range`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub queue_range: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cooldown_ms: Option<f32>,
-    #[serde(default)]
-    pub engagement_radius: Option<f32>,
-    #[serde(default)]
-    pub standoff_distance: Option<f32>,
-    /// Presentation-only sound key played at the enemy when this attack fires.
-    /// A weapon attack plays it as well as the weapon's own sounds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sound: Option<String>,
-    /// A contact attack's damage type. A weapon attack takes its weapon's,
-    /// so naming one beside `weapon` rejects load.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub damage_type: Option<crate::AuthoredHandle>,
-    /// The attack tokens this attack draws, each a handle or
-    /// `token.with({ cost })`. `None` draws `defaultToken`; an empty list
-    /// opts out of the attack budget.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::attack_budget::deserialize_draws"
-    )]
-    pub draws: Option<Vec<crate::attack_budget::TokenDraw>>,
-}
-
-impl AttackParams {
-    /// How far out a queued row into this attack waits in line and requests
-    /// its turn: `queue_range`, else `max_range`. `None` for a weapon attack,
-    /// which queues at any distance.
-    pub fn queue_distance(&self) -> Option<f32> {
-        self.queue_range.or(self.max_range)
-    }
-}
-
 /// How an authored patrol route moves when it reaches an endpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -348,6 +289,7 @@ where
 
 mod activity_motion;
 mod attack_turn_marks;
+mod attacks;
 mod clip_timed_actions;
 mod recursive;
 mod staggered_attacks;
@@ -356,6 +298,7 @@ pub mod stance_defaults;
 pub use activity_motion::{
     COMBAT_RING_STEP_DEG, DEFAULT_REPOSITION_ARC_DEG, FacingPolicy, RepositionParams,
 };
+pub use attacks::{AttackParams, built_in_weapon_name};
 pub use recursive::*;
 pub use staggered_attacks::attack_inside_staggered;
 

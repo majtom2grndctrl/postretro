@@ -26,7 +26,7 @@ impl StrikeTimingSource {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct StrikeTimingRow {
-    /// Canonical name of the weapon.
+    /// Canonical name of the weapon, a strike attack's built-in one included.
     pub owner: Arc<str>,
     /// The mode whose own action lists the strike; `None` for the weapon's.
     pub mode: Option<Arc<str>>,

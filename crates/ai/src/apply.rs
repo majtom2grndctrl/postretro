@@ -21,6 +21,7 @@ use super::graph_eval::speed_for_path;
 use super::targeting::selected_target_alive;
 use super::{
     AiTickResult, AttackOutcome, ENEMY_ATTACK_EVENT, ENEMY_ATTACK_SOURCE_ID, LocomotionIntent,
+    PendingAttack,
 };
 use crate::agent_steering;
 use crate::ai_host::AiHost;
@@ -201,11 +202,23 @@ where
         // the shared projectile stage resolves its later contact through the
         // same gate and chokepoint.
         let mut weapon_request = None;
+        let mut swing_request = None;
+        let target_lives = outcome.target.is_some_and(|target| {
+            !invalidated_entities.contains(&target.entity)
+                && selected_target_alive(registry, target.entity)
+        });
         // A fresh unmarked grant holds only if its attack starts this tick.
         let mut grant_started = false;
+        // At its clip moment a swing starts whatever became of its target.
+        if let Some(PendingAttack {
+            effect: AttackOutcome::Swing { request },
+            ..
+        }) = outcome.attack.take_if(|pending| pending.swings_at_moment())
+        {
+            swing_request = Some(request);
+        }
         if let (Some(pending), Some(target)) = (outcome.attack.take(), outcome.target)
-            && !invalidated_entities.contains(&target.entity)
-            && selected_target_alive(registry, target.entity)
+            && target_lives
         {
             let attack_name = pending.attack_name.clone();
             let attack_fired = match pending.effect {
@@ -273,6 +286,10 @@ where
                     weapon_request = Some(request);
                     false
                 }
+                AttackOutcome::Swing { request } => {
+                    swing_request = Some(request);
+                    false
+                }
             };
             grant_started |= attack_fired;
             if attack_fired {
@@ -311,6 +328,48 @@ where
         // still starts.
         if outcome.attack_cut.cancels_burst() {
             weapons.cancel_actor(outcome.id);
+        }
+        if let Some(held) = swing_request.take_if(|request| !request.shot_line_clear)
+            && weapons.takes_swing(registry, outcome.id, &held)
+        {
+            commit_withheld_start(
+                registry,
+                outcome.id,
+                &WithheldStart {
+                    attack_name: held.attack_name,
+                    clip_moment: held.clip_moment,
+                    held: true,
+                },
+            );
+        }
+        let swing_target = outcome.target.map(|target| target.entity);
+        for swing in weapons.advance_swings(registry, outcome.id, swing_request, swing_target, host)
+        {
+            let granted = outcome
+                .fresh_unmarked_grant
+                .and_then(|attack| attack_turns::attack_name(&outcome.brain.graph, attack));
+            grant_started |= granted == Some(swing.attack_name.as_str());
+            if commit_attack_fire(
+                registry,
+                outcome.id,
+                swing.attack_name.clone(),
+                swing.recovery_ms,
+                outcome.path_attack,
+            ) {
+                // The swing is out, whether or not it hits.
+                end_held_hold(registry, outcome.id, &swing.attack_name);
+                events.push(AiEmission {
+                    sounds: Some(swing.sounds),
+                    action: Some(swing.action),
+                    shot_id: Some(swing.shot_id),
+                    address: Some(Cow::Borrowed(ENEMY_ATTACK_EVENT)),
+                    emitter: entity_emitter(registry, outcome.id),
+                    cue: AiCue::Attack {
+                        graph: outcome.brain.graph.clone(),
+                        attack: swing.attack_name,
+                    },
+                });
+            }
         }
         let weapon_aim = outcome.weapon_aim.filter(|_| {
             outcome.target.is_some_and(|target| {
@@ -390,6 +449,7 @@ where
             fire.as_ref()
                 .is_some_and(|fire| fire.attack_name == granted)
                 || weapons.executing_attack(outcome.id) == Some(granted)
+                || weapons.swing_open(outcome.id, granted)
         });
         if let Some(skipped) = advance.skipped {
             commit_skipped_shot(registry, outcome.id, skipped, outcome.path_attack);

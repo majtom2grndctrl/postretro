@@ -728,6 +728,7 @@ fn impact_emission(shot_id: ShotId, contact: Vec3) -> WeaponEmission {
         address: "impact",
         emitter: Emitter::Contacts(vec![ImpactContact::new(contact, Vec3::Z, None)]),
         weapon: None,
+        shooter: None,
     }
 }
 

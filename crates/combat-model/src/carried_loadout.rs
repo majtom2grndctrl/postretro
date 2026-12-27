@@ -293,13 +293,14 @@ impl WieldableTuningPayload {
     }
 
     /// Clear the fields each peer resolves from its own descriptors: sound keys,
-    /// and the projectile's `ghost` opt-in, glow and `followGlow`. None is
-    /// predicted simulation tuning, so a host change to one never resends tuning
-    /// or rebuilds a client's pawn. The weapon's own glow has no field here.
+    /// strikes' clips, and the projectile's `ghost` opt-in, glow and
+    /// `followGlow`. None is predicted simulation tuning, so a host change to one
+    /// never resends tuning or rebuilds a client's pawn. The weapon's own glow
+    /// has no field here.
     pub fn strip_local_presentation(&mut self) {
-        self.primary.sounds = None;
+        self.primary.strip_local_presentation();
         if let Some(secondary) = &mut self.secondary {
-            secondary.sounds = None;
+            secondary.strip_local_presentation();
         }
         if let Some(projectile) = &mut self.projectile {
             projectile.ghost = false;
@@ -310,7 +311,7 @@ impl WieldableTuningPayload {
                 .into_iter()
                 .flatten()
             {
-                action.sounds = None;
+                action.strip_local_presentation();
             }
             if let Some(projectile) = &mut mode.projectile {
                 projectile.ghost = false;

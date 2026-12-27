@@ -3,8 +3,9 @@
 // See: context/lib/entity_model.md §7c (Stances and attacks)
 
 use postretro_entities::components::brain::BrainComponent;
+use postretro_entities::components::weapon_speed::attack_speed;
 use postretro_entities::{EntityId, EntityRegistry};
-use postretro_foundation::ActionVerb;
+use postretro_foundation::{ActionVerb, attack_speed_thousandths, composed_recovery_ms};
 
 use crate::brain_programs::BrainPrograms;
 use crate::graph_eval::action_for_path;
@@ -13,10 +14,14 @@ use crate::targeting::{TargetPawn, selected_target_alive};
 use crate::weapon_controller::{WeaponAim, WeaponAttackRequest};
 use crate::{AttackOutcome, PendingAttack, attack_turns, clip_clock, perception};
 
+use super::swing;
+
 /// What the gates read of this tick, after transitions, heading and the clip
 /// clock settled.
-pub(super) struct Inputs {
+pub(super) struct Inputs<'a> {
     pub(super) id: EntityId,
+    pub(super) clip_source: clip_clock::ClipSource<'a>,
+    pub(super) nav_graph: Option<&'a crate::nav::NavGraph>,
     pub(super) moment: clip_clock::Moment,
     pub(super) target: Option<TargetPawn>,
     pub(super) selected_distance: Option<f32>,
@@ -42,10 +47,12 @@ pub(super) fn propose(
     registry: &EntityRegistry,
     brain: &BrainComponent,
     programs: &mut BrainPrograms,
-    inputs: Inputs,
+    inputs: Inputs<'_>,
 ) -> Option<PendingAttack> {
     let Inputs {
         id,
+        clip_source: _,
+        nav_graph: _,
         moment,
         target,
         selected_distance,
@@ -53,6 +60,10 @@ pub(super) fn propose(
         within_attack_tolerance,
         weapon_aim,
     } = inputs;
+    // Nothing starts while a flinch or a redraw holds the enemy's attacks.
+    if !moment.allows_proposal() || clip_clock::holds_attacks(brain, registry, id) {
+        return None;
+    }
     // A repeating release strikes once per pass at its moment, under one
     // turn: a later pass ignores the cooldown its first hit started, and
     // each hit restarts it, so it runs from the release's last hit.
@@ -62,11 +73,32 @@ pub(super) fn propose(
         .checked_sub(1)
         .and_then(|depth| brain.activity_attack_count(depth));
     let later_pass = strike_limit > 1 && leaf_strikes.is_some_and(|strikes| strikes > 0);
+    let swing = leaf_strikes
+        .is_some_and(|strikes| strikes < strike_limit)
+        .then(|| {
+            programs.with_entry_scope(id, |bound, scope| {
+                let ActionVerb::Attack { name, .. } = action_for_path(bound, scope, brain)? else {
+                    return None;
+                };
+                let strike = bound.strike_attacks().get(name)?;
+                let cooling = brain
+                    .attack_cooldown_remaining_ms
+                    .get(name)
+                    .is_some_and(|remaining| *remaining > 0.0);
+                if cooling && !later_pass {
+                    return None;
+                }
+                swing::propose(registry, brain, name, strike, later_pass, &inputs)
+            })
+        })
+        .flatten()
+        .flatten();
+    if swing.is_some() {
+        return swing;
+    }
     let clip_moment = moment == clip_clock::Moment::Reached;
     let shot_line_clear = target_perception.is_some_and(|perception| perception.shot_line_clear);
     if let Some(firing_leaf_depth) = brain.active_depth().checked_sub(1)
-        && moment.allows_proposal()
-        && !clip_clock::holds_attacks(brain, registry, id)
         && let (Some(target), Some(distance)) = (target, selected_distance)
         && brain
             .activity_attack_count(firing_leaf_depth)
@@ -159,6 +191,7 @@ pub(super) fn propose(
 /// recovery cut short is not a whiff, nor is one the enemy left staggered. Set
 /// after this tick's proposal, which the entered path formed.
 pub(super) fn start_whiff_cooldown(
+    registry: &EntityRegistry,
     brain: &mut BrainComponent,
     programs: &mut BrainPrograms,
     id: EntityId,
@@ -171,7 +204,15 @@ pub(super) fn start_whiff_cooldown(
         && let Some((name, cooldown_ms)) =
             attack_turns::attack_name(&brain.graph, attack).and_then(|name| {
                 let params = brain.graph.attacks.get(name)?;
-                let cooldown_ms = if params.weapon.is_some() {
+                // At the speed its swing would have had.
+                let swing_recovery = programs.get(id).and_then(|bound| {
+                    let strike = bound.strike_attacks().get(name)?;
+                    let speed = attack_speed_thousandths(attack_speed(registry, id));
+                    Some(composed_recovery_ms(strike.recovery_ms, speed))
+                });
+                let cooldown_ms = if let Some(recovery_ms) = swing_recovery {
+                    recovery_ms
+                } else if params.weapon.is_some() {
                     programs
                         .with_entry_scope(id, |bound, _| {
                             bound

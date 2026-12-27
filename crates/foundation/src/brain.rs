@@ -155,15 +155,15 @@ pub const BRAIN_DAMAGE_IN_ACTIVITY_INPUT: &str = "@brain.damageInActivity";
 /// decide read the value that decide's check produced.
 pub const BRAIN_AWARENESS_INPUT: &str = "@brain.awareness";
 /// Attacks held since the currently-evaluated activity was entered, a gun's by
-/// a blocked near path, and a gun's or a contact strike's at any distance by a
-/// surface on the sightline that passes sight and stops shots, such as glass:
-/// a clip moment that whiffed on either, a burst shot skipped on a blocked
-/// near path, or an attack with no clip moment when it becomes held (counted
-/// once per hold, and again at each activity entry while still held). A
-/// launched shot or a landed contact strike ends that attack's hold. An
-/// eye-sight failure, a missing muzzle, a shot withheld while the enemy is not
-/// aiming and an obstacle past the near distance that leaves the sightline
-/// clear count nothing.
+/// a blocked near path, and a gun's, a swing's or a contact strike's at any
+/// distance by a surface on the sightline that passes sight and stops shots,
+/// such as glass: a clip moment that whiffed on either, a burst shot skipped on
+/// a blocked near path, or an attack with no clip moment when it becomes held
+/// (counted once per hold, and again at each activity entry while still held).
+/// A launched shot, a swing that starts or a landed contact strike ends that
+/// attack's hold. An eye-sight failure, a missing muzzle, a shot withheld while
+/// the enemy is not aiming and an obstacle past the near distance that leaves
+/// the sightline clear count nothing.
 ///
 /// Scope-relative like [`BRAIN_ATTACKS_FIRED_IN_ACTIVITY_INPUT`]: nested
 /// envelopes evaluate their own rows against their own count, and a hold on

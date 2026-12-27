@@ -11,12 +11,14 @@ use crate::collision::StopRule;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::line_of_sight_combined;
 use crate::nav::NavGraph;
+use crate::scripting_systems::hit_zones::HitZoneStore;
+use crate::weapon::melee::reach::reach_to;
 use postretro_entities::components::agent::AgentComponent;
 use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::components::health::HealthComponent;
 use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::{EntityId, EntityRegistry};
-use postretro_sim::body_line::{EYE_FACTOR, npc_eye};
+use postretro_sim::body_line::{BodyLine, npc_eye};
 
 /// Ticks that a retained target remains visible after raw LOS is
 /// first lost. This is host-only feel state; fresh acquisition never uses it.
@@ -97,6 +99,19 @@ pub(super) fn agent_height(nav_graph: Option<&NavGraph>) -> f32 {
     nav_graph.map_or(0.0, |graph| graph.agent_params().height)
 }
 
+/// The least reach at which a strike of `enemy` touches `target` as both stand.
+/// `None` for a target nothing can hit.
+pub(super) fn strike_reach(
+    registry: &EntityRegistry,
+    hit_zones: Option<&HitZoneStore>,
+    nav_graph: Option<&NavGraph>,
+    enemy: EntityId,
+    target: EntityId,
+) -> Option<f32> {
+    let body = BodyLine::of(registry, enemy, agent_height(nav_graph))?;
+    reach_to(registry, hit_zones, body, target)
+}
+
 /// Derive the selected pawn's one target-aim point from the transform snapshot
 /// carried by targeting.
 ///
@@ -115,17 +130,15 @@ pub(super) fn target_aim(registry: &EntityRegistry, target: TargetPawn) -> Optio
         .get_component::<BrainComponent>(target.entity)
         .ok()?;
 
-    if let Ok(health) = registry.get_component::<HealthComponent>(target.entity)
-        && let Some(hitbox) = health.hitbox
-    {
-        return Some(target.position + hitbox.offset + Vec3::Y * hitbox.half_extents.y);
-    }
-
-    let agent = registry
-        .get_component::<AgentComponent>(target.entity)
-        .ok()?;
-    (agent.height.is_finite() && agent.height > 0.0)
-        .then(|| target.position + Vec3::Y * (EYE_FACTOR * agent.height))
+    let hitbox = registry
+        .get_component::<HealthComponent>(target.entity)
+        .is_ok_and(|health| health.hitbox.is_some());
+    let height = match registry.get_component::<AgentComponent>(target.entity) {
+        _ if hitbox => 0.0,
+        Ok(agent) if agent.height.is_finite() && agent.height > 0.0 => agent.height,
+        _ => return None,
+    };
+    Some(npc_eye(registry, target.entity, target.position, height))
 }
 
 /// Whether the eye sees the aim point. A missing collision world is clear.

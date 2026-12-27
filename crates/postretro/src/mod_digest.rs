@@ -1336,6 +1336,7 @@ pub(crate) mod tests {
         let mut drawing = manifest();
         let mut behaved = entity_descriptor();
         let slam = |draws: Option<Vec<TokenDraw>>| postretro_foundation::AttackParams {
+            strike: None,
             weapon: None,
             damage: Some(14.0),
             max_range: Some(3.0),

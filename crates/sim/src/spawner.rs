@@ -1056,6 +1056,7 @@ mod tests {
         behavior.attacks.insert(
             "slam".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(12.0),

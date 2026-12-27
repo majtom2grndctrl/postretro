@@ -166,6 +166,7 @@ fn nested_fixture(outer_escape: bool) -> BehaviorGraphDescriptor {
         attacks: BTreeMap::from([(
             "slam".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(8.0),

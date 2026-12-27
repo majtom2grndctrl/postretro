@@ -5,6 +5,9 @@ use super::*;
 
 #[path = "queue_stage_timing_tests.rs"]
 mod stage_timing;
+
+#[path = "strike_tick_tests.rs"]
+mod strike_tick;
 use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
 use crate::sim::{PostMovementCommand, SimCommand, TickEvents, TriggerTickContext};
 use postretro_entities::data_descriptors::{
@@ -110,9 +113,12 @@ fn full_tick_with_trigger(
         f64::from(before as u32) * f64::from(DT),
         (0.0, 0.0),
         &mut ProgressTracker::new(),
-        |registry, dt, inputs, host| {
-            let result =
-                crate::run_ai_tick_with_host(registry, &mut scene.runtime, dt, inputs, host);
+        |registry, dt, step, host| {
+            let acting = matches!(step, crate::ai_host::AiStep::Act(_));
+            let result = crate::run_ai_step(registry, &mut scene.runtime, dt, step, host);
+            if !acting {
+                return result;
+            }
             for request in after_ai.drain(..) {
                 registry.queue_npc_equipment_request(request);
             }

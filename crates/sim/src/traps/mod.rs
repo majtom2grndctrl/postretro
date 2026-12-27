@@ -268,6 +268,7 @@ fn launch_trap_shot(registry: &mut EntityRegistry, due: DueShot, output: &mut Tr
             origin: pose.position,
         },
         weapon: Some(canonical_weapon),
+        shooter: None,
     });
 }
 

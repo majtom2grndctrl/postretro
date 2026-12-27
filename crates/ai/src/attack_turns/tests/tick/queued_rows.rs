@@ -106,6 +106,7 @@ fn posed(mut activity: BehaviorActivityDescriptor) -> BehaviorActivityDescriptor
 /// A contact strike of `max_range` and `cooldown_ms`, drawing `draws`.
 fn strike(max_range: f32, cooldown_ms: f32, draws: Vec<TokenDraw>) -> AttackParams {
     AttackParams {
+        strike: None,
         max_range: Some(max_range),
         draws: Some(draws),
         ..contact(1.0, cooldown_ms)
@@ -332,6 +333,7 @@ fn a_rest_requests_nothing_while_its_rows_when_is_false() {
 #[test]
 fn an_attack_with_no_max_range_adds_no_range_gate() {
     let shoot = AttackParams {
+        strike: None,
         draws: Some(vec![token("melee")]),
         ..weapon("rifle")
     };
@@ -1126,6 +1128,7 @@ fn a_burst_outlasting_its_recover_ends_its_turn_in_the_rest_and_a_waiter_is_gran
     // each; each shot's 16 ms cooldown elapses before the next tick's rows.
     let descriptors = [burst_weapon("enemy.burst", 3, 160.0, 16.0)];
     let shoot = AttackParams {
+        strike: None,
         draws: Some(vec![token("melee")]),
         ..weapon("enemy.burst")
     };

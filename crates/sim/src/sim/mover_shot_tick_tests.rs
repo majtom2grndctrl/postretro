@@ -720,7 +720,10 @@ mod same_tick {
                 Some(self.weapon),
                 0.0,
                 &mut ProgressTracker::new(),
-                |registry, _, inputs, _| {
+                |registry, _, step, _| {
+                    let crate::ai_host::AiStep::Act(inputs) = step else {
+                        unreachable!("no swing is open");
+                    };
                     if reverse_in_ai {
                         let mut mover = registry
                             .get_component::<KinematicMoverComponent>(door)
@@ -874,7 +877,10 @@ mod same_tick {
             0.0,
             (0.0, 0.0),
             &mut ProgressTracker::new(),
-            |_, _, inputs, _| {
+            |_, _, step, _| {
+                let crate::ai_host::AiStep::Act(inputs) = step else {
+                    unreachable!("no swing is open");
+                };
                 intake_before_ai.set(intake_door.get().is_some());
                 ai_door = inputs
                     .mover_nav

@@ -58,6 +58,10 @@ NPCs
 - With no target, the surface test reads "blocked" and the NPC's aim is empty → a release that outlives its target must neither count a hold nor cancel its swing (P47).
 - A target that despawns is replaced on the same decide today → the kept target removes that. Seven tests pin the old rule and change with it: `target_switch_mid_burst_cancels_execution_and_releases`, four in `stance_pose_tests.rs` on a hold or release whose target switches, `a_switch_past_the_margin_between_grant_and_hold_moves_the_turn_to_the_new_target`, and `a_target_switch_after_the_first_hit_whiffs_the_passes_left_under_no_new_turn`.
 - `warn_unreachable_contact_attacks` returns early with no authored `spacingRadius` → it always runs, over every declared player.
+- The Scripting surface example's `leap` has a moving release and no `recover`, which `behavior_lowering/declarations.rs` refuses → the rule stays, and the example takes `recover: { animation: "idle", ms: 600 }` wherever it ships.
+- `npc_eye`'s fallback now measures from the feet, so an NPC with no hitbox on a map with no navmesh sees from its feet.
+- `simulate_tick`'s AI callback runs twice on a tick with an open window: `AiStep::Act` decides, `AiStep::Sweep` lands once every body has moved.
+- An impact took its network identity from a start cue of the same tick → a swing that lands later went to observers under the host's own pawn number. A `WeaponEmission` now names its shooter.
 - The list of contact users misses `sdk/type-tests/staggered-knockdown.ts`, its Luau twin, and `docs/weapon-mounts.md`. `shadow-hunter.ts` has no Luau twin.
 
 Clips and presentation
@@ -94,12 +98,12 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 
 | AC | Proof | Task | Status |
 |---|---|---|---|
-| 1 | melee surface example, TS and Luau to equal descriptors, then driven on a host | 3, 6, 8 | weapons proven |
-| 2 | field-table accept/refuse cases in both parsers, first load and reload | 3, 6, 8 | weapons proven |
-| 3 | string strike refused; shared handles and shared names load | 3, 6 | weapons proven |
+| 1 | melee surface example, TS and Luau to equal descriptors, then driven on a host | 3, 6, 8 | weapons proven; attacks proven as descriptors, driven on a host in task 10 |
+| 2 | field-table accept/refuse cases in both parsers, first load and reload | 3, 6, 8 | weapons and attacks proven |
+| 3 | string strike refused; shared handles and shared names load | 3, 6 | proven |
 | 4 | tombstone error per field; grep gate test over content, SDK, type tests, docs | 10 | achievable as stated |
-| 5 | unread-field warning, exactly once, and silent when a weapon lists the strike | 6 | achievable as stated |
-| 6 | unreachable-strike warning at bind and reload, both sides of the limit | 6 | achievable as stated |
+| 5 | unread-field warning, exactly once, and silent when a weapon lists the strike | 6 | proven |
+| 6 | unreachable-strike warning at bind and reload, both sides of the limit | 6 | proven |
 | 7 | sweep shape: behind, past reach, outside arc, a floor above, a low step | 2 | proven |
 | 8 | wall, closed mover, pane, fence, body between | 2 | proven |
 | 9 | allegiance rows and corpse `shots` rule through a swing | 2 | proven |
@@ -107,7 +111,7 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 11 | P3, P4, P5 | 2 | proven |
 | 12 | 40 bodies, nearest 32 | 2 | proven |
 | 13 | head zone on the aim ray, unzoned off it | 2, 5 | proven, a client's declared hit included |
-| 14 | property test against a full walk; 500-body visit count; moved, spawned, displaced and dead bodies | 2, 6 | achievable as stated |
+| 14 | property test against a full walk; 500-body visit count; moved, spawned, displaced and dead bodies | 2, 6 | proven |
 | 15 | clip with span, without span, unresolved, no numbers; body clip's last frame | 9 | achievable as stated |
 | 16 | headless dump of the example, each `source`; span edit changes one row | 4, 9 | `ms` source proven |
 | 17 | speeds below and above 1 per baseline; P8 on host and joined client | 4, 5 | proven |
@@ -150,22 +154,22 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 54 | unbound listing, rebind, per-class warning, `hold` refused | 8 | achievable as stated |
 | 55 | engine defaults unchanged; dev mod bindings and conflict report | 8 | achievable as stated |
 | 56 | direction frames; hitscan impulse bit-equal | 2 | proven |
-| 57 | P23, P24 | 6 | achievable as stated |
-| 58 | moment kinds, `release.at`, `at: false`; dev brute ticks against the recorded table | 6, 10 | achievable as stated |
-| 59 | P33 | 6 | achievable as stated |
-| 60 | catwalk, with and without a clip moment | 6 | achievable as stated |
-| 61 | P50 | 6 | achievable as stated |
-| 62 | standoff on a ramp, tall NPC over a crouched player, target 5 m up | 6 | achievable as stated |
-| 63 | `queueRange` and `standoffDistance` defaults | 6 | achievable as stated |
-| 64 | P25, P26, P38 | 6 | achievable as stated |
-| 65 | five-tick window in one dormant run | 6 | achievable as stated |
-| 66 | P34, P35 | 6 | achievable as stated |
+| 57 | P23, P24 | 6 | proven |
+| 58 | moment kinds, `release.at`, `at: false`; dev brute ticks against the recorded table | 6, 10 | proven for the converted chain; the recorded ticks wait in `brute_start_tick_tests` for task 10 |
+| 59 | P33 | 6 | charge and jab proven; leap and slam in task 7 |
+| 60 | catwalk, with and without a clip moment | 6 | proven |
+| 61 | P50 | 6 | proven |
+| 62 | standoff on a ramp, tall NPC over a crouched player, target 5 m up | 6 | proven standing at the standoff; walking to it in task 7 |
+| 63 | `queueRange` and `standoffDistance` defaults | 6 | proven |
+| 64 | P25, P26, P38 | 6 | proven |
+| 65 | five-tick window in one dormant run | 6 | proven |
+| 66 | P34, P35 | 6 | proven |
 | 67 | P40–P43, P47 | 7 | achievable as stated |
 | 68 | no-tell attack on a long cooldown; ungranted wind-up switches | 7 | achievable as stated |
-| 69 | budget of one held to the window's close | 6 | achievable as stated |
-| 70 | P30–P32 | 6 | achievable as stated |
-| 71 | strikes under equipment sets, mid-switch; melee `weapon` readiness | 6 | achievable as stated |
-| 72 | kill credit, one attack sound per swing, two archetypes sharing a name | 6 | achievable as stated |
+| 69 | budget of one held to the window's close | 6 | proven |
+| 70 | P30–P32 | 6 | proven |
+| 71 | strikes under equipment sets, mid-switch; melee `weapon` readiness | 6 | proven |
+| 72 | kill credit, one attack sound per swing, two archetypes sharing a name | 6 | proven |
 | 73 | P27, host clock and client rate | 9 | achievable as stated |
 | 74 | cue counts per strike and per victim's tick, host and observer | 5 | proven |
 | 75 | observer and mid-swing joiner | 9 | achievable as stated |
@@ -189,7 +193,7 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 3 | `defineStrike` and melee weapons in both languages: parsers, field table, shape errors, `weaponSpeed.attack`, SDK types, type tests, parity test | worker, scripting | 1 | done for weapons: `runtime/{melee_surface,melee_load,strike_field_load}_tests.rs`, `sdk/type-tests/e16-melee.ts` and its Luau twin. `weaponSpeed.attack` loads and is applied by task 4 |
 | 4 | Host strikes complete: speed, charge, stances, buffer, chain edges, every cut, and the `strikes` dump timed in milliseconds | worker, sim | 2, 3 | done: `sim/melee_tests/{combo,early_press,speed,charge,cuts,values}.rs`, `weapon_speed_tests/attack_speed_tests.rs`, `client_weapon/melee_press_tests.rs`, `tests/headless_strikes.rs`; one resolved-timing table (`strike_timings.rs`) feeds the host's weapons and the dump |
 | 5 | Co-op complete: declared speed and index, every host check, verdict and record lifetime, payload rows, speed resend, cues, the shipped-`App` proof. Ends with a build ready for the row 81 playtest | integrating executor | 4 | done: `conditioned_tests/melee/{across_ticks,combos,cues,cut_short,shipped,speeds,teleported}.rs` on both links, netcode `melee_hit_tests.rs` and `tuning_payload/tests/strikes.rs`; tuning epoch 24; `dev_blade` in the dev loadout, timed in milliseconds until task 9, for the row 81 playtest |
-| 6 | NPC strikes: record the dev brute's contact start ticks first; then the `strike` form, built-in weapons, gates, height-aware queue, holds, swings beside bursts, warnings; and one brute chain (charge, cock, jab) beside the remaining contact attacks | worker, AI | 4 | |
+| 6 | NPC strikes: record the dev brute's contact start ticks first; then the `strike` form, built-in weapons, gates, height-aware queue, holds, swings beside bursts, warnings; and one brute chain (charge, cock, jab) beside the remaining contact attacks | worker, AI | 4 | done: `ai/src/strike_attack_{tests,height_tests,warning_tests}.rs`, `strike_beside_gun_tests.rs`, `clip_clock/strike_tick_tests.rs`, scripting-core `strike_attack_load_tests.rs`; the dev brute's charge and jab converted at their recorded start ticks |
 | 7 | The target kept through an attack, and the tests that pinned the old rule | worker, AI | 6 | |
 | 8 | Quick melee: slot, third lane, interrupts, `fists`, command, relevance, warnings, dev binding | integrating executor | 5 | |
 | 9 | Clips: `hit` spans resolved on the host, the strike in the action record, owner, observer and joiner views, mode poses, the quick viewmodel, NPC attack rate | worker, presentation | 5, 6, 8 | |

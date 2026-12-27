@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::activation::ShotScaleDescriptor;
+use super::weapon_clips::{BodyClipEntry, ViewClipEntry};
 use crate::{AuthoredHandle, DescriptorError, KnockbackDescriptor, NumberOrIr};
 
 /// At most this many strikes in one action, the bound a shot action has.
@@ -82,9 +83,28 @@ pub struct StrikeDescriptor {
     pub knockback: Option<KnockbackDescriptor>,
     #[serde(default)]
     pub scale: StrikeScaleDescriptor,
+    /// The swing on the wielder's own view and on its body. An NPC attack's
+    /// `release` animates its swing, so it reads neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<ViewClipEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<BodyClipEntry>,
 }
 
 impl StrikeDescriptor {
+    /// The authored fields only a weapon's swing reads: the release of an NPC's
+    /// attack owns its animation, and the graph what follows it.
+    pub fn weapon_only_fields(&self) -> impl Iterator<Item = &'static str> {
+        [
+            ("view", self.view.is_some()),
+            ("body", self.body.is_some()),
+            ("swingMs", self.swing_ms.is_some()),
+            ("chain", self.chain.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(field, authored)| authored.then_some(field))
+    }
+
     /// The window, at the start tick when none is authored.
     pub fn window_or_start(&self) -> StrikeSpanMs {
         self.window.unwrap_or_default()

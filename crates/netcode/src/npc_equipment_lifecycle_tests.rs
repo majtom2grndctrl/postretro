@@ -280,7 +280,10 @@ impl FullSession {
             f64::from(self.tick) * f64::from(DT),
             (0.0, 0.0),
             &mut ProgressTracker::new(),
-            |reg, dt, inputs, host| {
+            |reg, dt, step, host| {
+                let postretro_sim::ai_host::AiStep::Act(inputs) = step else {
+                    return postretro_ai::run_ai_step(reg, runtime, dt, step, host);
+                };
                 runs.extend(
                     reg.iter_with_kind(ComponentKind::Brain)
                         .map(|(id, _)| (id, inputs.schedule.run(id))),

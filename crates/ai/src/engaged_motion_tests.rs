@@ -67,6 +67,7 @@ fn shoot_attack() -> BTreeMap<String, AttackParams> {
     BTreeMap::from([(
         "shoot".to_string(),
         AttackParams {
+            strike: None,
             sound: None,
             weapon: None,
             damage: Some(5.0),

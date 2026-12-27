@@ -5,8 +5,8 @@ use super::{
 use crate::{
     ActivationCharge, ActivationStepDescriptor, ActivationTrigger, BakedIr, BindingScope,
     BoundProgram, CURRENT_IR_VERSION, DescriptorError, IrNode, IrType, IrValue, MAX_ACTION_STRIKES,
-    NumberOrIr, ResolvedInput, ResolvedOutput, ShotScaleDescriptor, WeaponActivationDescriptor,
-    bind, eval_value_checked,
+    NumberOrIr, ResolvedInput, ResolvedOutput, ShotScaleDescriptor, StrikeDescriptor,
+    WeaponActivationDescriptor, bind, eval_value_checked,
 };
 use std::sync::Arc;
 
@@ -121,7 +121,7 @@ impl CompiledShotScales {
             .map_err(|_| invalid(path, "invalid scale axis count"))?;
         Ok(Self { values })
     }
-    fn evaluate(&self, charge: f32) -> Result<ResolvedShotScales, ActivationScaleError> {
+    pub(crate) fn evaluate(&self, charge: f32) -> Result<ResolvedShotScales, ActivationScaleError> {
         if !charge.is_finite() || !(0.0..=1.0).contains(&charge) {
             return Err(ActivationScaleError { field: "charge" });
         }
@@ -147,6 +147,15 @@ impl CompiledShotScales {
             resource_cost: result[6],
         })
     }
+}
+
+/// The scale row of a strike at `path`, listed by an action or named by an
+/// attack.
+pub(crate) fn strike_scales(
+    strike: &StrikeDescriptor,
+    path: &str,
+) -> Result<CompiledShotScales, DescriptorError> {
+    CompiledShotScales::compile(&strike.scale.to_shot_scale(), &format!("{path}.scale"))
 }
 
 /// One installed action wraps the canonical timing program, with one scale row per
@@ -201,10 +210,7 @@ impl CompiledActivation {
                     let path = format!("{path}.steps[{index}]");
                     let last = index + 1 == action.steps.len();
                     strikes.push(CompiledStrike::compile(strike, &path, last)?);
-                    scales.push(CompiledShotScales::compile(
-                        &strike.scale.to_shot_scale(),
-                        &format!("{path}.scale"),
-                    )?);
+                    scales.push(strike_scales(strike, &path)?);
                 }
             }
         }

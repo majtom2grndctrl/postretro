@@ -1862,18 +1862,19 @@ export type StanceOptions = {
 --- nested in each attack that names it.
 export type Stance = { kind: "stance", name: string } & StanceOptions
 --- An attack's strike: its own animation state, an optional `ms` that only
---- holds it longer, the clip event `at` it fires at (`false` fires on entry),
+--- holds it longer, the clip event `at` it fires at, `hit` when omitted
+--- (`false` fires on entry; an event with an `end` is a melee swing's window),
 --- an optional `motion` and `speed` multiplier replacing the planted hold
 --- (`"leap"` fixes a landing spot the attack's standoff short of the target on
 --- entry (or on the first tick with a target) and arrives there by the clip
 --- moment, `speed` capping its pace; the spot is ground the enemy's own
 --- `slopes` climb, and with no route to it the enemy stands; it never re-aims,
---- so a target that moves off the spot is missed, and it needs a moment, so not `at = false` or a
---- `["repeat"]` above 1), and
---- `["repeat"]` (a Luau keyword, so the key is quoted): how many passes of its
---- clip it plays back to back, striking at `at` on each, a whole number from
---- 1 to 8 (default 1). A repeating release plays a looping state, stands still, never fires
---- on entry, and needs a `recover` with its own animation; one turn and one
+--- so a target that moves off the spot is missed, and it needs a moment, so
+--- not `at = false` or a `["repeat"]` above 1), and `["repeat"]` (a Luau
+--- keyword, so the key is quoted): how many passes of its clip it plays back
+--- to back, striking at `at` on each, a whole number from 1 to 8 (default 1).
+--- A repeating release plays a looping state, stands still, never fires on
+--- entry, and needs a `recover` with its own animation; one turn and one
 --- cooldown cover every pass.
 export type AttackRelease = {
   animation: string,
@@ -1962,8 +1963,8 @@ declare function defineAttackMode(name: string, declaration: AttackModeDeclarati
 --- action; one handle may stand in many places, and two strikes may share a
 --- name.
 export type Strike = { kind: "strike", name: string } & StrikeOptions
---- Declare a strike, one swing of a melee weapon. Luau passes the name
---- explicitly; it labels the strike in messages.
+--- Declare a strike, one swing of a melee weapon or of an enemy's `strike`
+--- attack. Luau passes the name explicitly; it labels the strike in messages.
 declare function defineStrike(name: string, options: StrikeOptions): Strike
 
 --- Lift a number or boolean state ref into the fluent impact-expression algebra.
@@ -2557,7 +2558,7 @@ export type BrainInputs = {
   damageInActivity: RuntimeGuardNode,
   --- Highest awareness of any candidate, 0 to 1; 1 once it has a target. A guard on a decide reads the value that decide's acquisition check produced (number).
   awareness: RuntimeGuardNode,
-  --- Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a contact strike's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number).
+  --- Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's, a swing's or a contact strike's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot, a swing that starts or a landed contact strike ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number).
   attacksHeldInActivity: RuntimeGuardNode,
 }
 

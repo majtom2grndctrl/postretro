@@ -4,6 +4,7 @@
 mod attack_mode;
 mod glow;
 mod health;
+mod melee_attack;
 mod melee_validation;
 mod projectile_attack;
 mod projectile_validation;
@@ -14,6 +15,7 @@ pub use attack_mode::{
     AttackModeDescriptor, AttackModeRoute, MAX_ATTACK_MODES, MAX_MODE_SWITCH_MS,
 };
 pub use health::{AuthoredHandle, DefenseLayerEntry, HealthDescriptor, HitboxDescriptor};
+pub use melee_attack::ResolvedMeleeMode;
 pub use projectile_attack::ResolvedProjectileMode;
 pub use weapon_speed::{WEAPON_SPEED_RANGE, WeaponSpeedDescriptor, composed_duration_ms};
 

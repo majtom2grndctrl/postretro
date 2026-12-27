@@ -28,10 +28,13 @@ use super::candidate_scope::CandidateScope;
 mod attack_rows;
 pub(crate) mod equipment;
 mod projectile_attacks;
+mod strike_attacks;
 pub(crate) use attack_rows::RowLead;
 use attack_rows::row_leads;
 pub(crate) use projectile_attacks::ResolvedProjectileAttack;
 use projectile_attacks::resolve_projectile_attacks;
+use strike_attacks::resolve_strike_attacks;
+pub(crate) use strike_attacks::{ResolvedStrikeAttack, StrikeAttacks, StrikeWeapon};
 
 /// Guards for one descriptor envelope. `wildcard` and every activity's `rows`
 /// remain in their authored declaration order. `None` is a disabled edge. Each
@@ -64,6 +67,7 @@ pub(crate) struct BrainEntityPrograms {
     envelopes: Vec<BoundEnvelope>,
     candidate_filter: Option<BoundProgram<CandidateScope>>,
     resolved_projectile_attacks: HashMap<String, ResolvedProjectileAttack>,
+    strike_attacks: StrikeAttacks,
     /// Each attack's resolved draws, in the graph's attack-name order.
     attack_draws: Vec<ResolvedDraws>,
     /// The entity's clip-timed attacks were checked against its bound clips.
@@ -269,6 +273,14 @@ impl BrainPrograms {
                 );
                 if let Some(entry) = self.entries.get_mut(&entity) {
                     entry.configure_equipment(registry, entity, descriptors);
+                    entry.strike_attacks = resolve_strike_attacks(
+                        registry,
+                        entity,
+                        &brain.graph,
+                        descriptors,
+                        descriptor_generation,
+                        warned,
+                    );
                     warn_unreachable_contact_attacks(
                         registry,
                         entity,
@@ -297,6 +309,14 @@ impl BrainPrograms {
             let generation_changed = entry.descriptor_generation != descriptor_generation;
             if generation_changed {
                 entry.configure_equipment(registry, entity, descriptors);
+                entry.strike_attacks = resolve_strike_attacks(
+                    registry,
+                    entity,
+                    &brain.graph,
+                    descriptors,
+                    descriptor_generation,
+                    warned,
+                );
                 warn_unreachable_contact_attacks(
                     registry,
                     entity,
@@ -374,6 +394,7 @@ pub(super) fn bind_graph(
         envelopes,
         candidate_filter,
         resolved_projectile_attacks,
+        strike_attacks: StrikeAttacks::default(),
         attack_draws,
         clips_checked: false,
         tactical_range_m: BehaviorGraphDescriptor::DEFAULT_TACTICAL_RANGE_M,
@@ -644,6 +665,7 @@ mod tests {
 
     fn weapon_attack(weapon: &str) -> AttackParams {
         AttackParams {
+            strike: None,
             sound: None,
             weapon: Some(weapon.to_string()),
             damage: None,

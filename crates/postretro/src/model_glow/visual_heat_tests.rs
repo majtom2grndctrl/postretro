@@ -52,6 +52,7 @@ fn emitted(address: &'static str, emitter: Emitter, weapon: &str) -> WeaponEmiss
         address,
         emitter,
         weapon: Some(weapon.to_owned()),
+        shooter: None,
     }
 }
 

@@ -45,6 +45,8 @@ fn a_strike_that_omits_every_optional_field_loads_unset() {
                     chain: None,
                     knockback: None,
                     scale: Default::default(),
+                    view: None,
+                    body: None,
                 },
                 "{context}"
             );
@@ -235,9 +237,8 @@ fn each_refused_strike_field_names_its_step() {
             at("scale.damage"),
             "depth 32",
         ),
-        // Later parts of a strike are refused, never read and dropped.
-        (json!({ "view": {} }), at("view"), "is not a strike field"),
-        (json!({ "body": {} }), at("body"), "is not a strike field"),
+        (json!({ "view": {} }), at("view.clip"), "is required"),
+        (json!({ "body": {} }), at("body.state"), "is required"),
         (
             json!({ "pelletCount": 2 }),
             at("pelletCount"),

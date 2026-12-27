@@ -479,7 +479,8 @@ fn unmarked_attack_requests_only_when_fire_gates_pass() {
         50.0,
     );
     set_enemy_yaw(&mut reg, ready, std::f32::consts::PI);
-    let wall = wall_world(0.75, 0.0, 3.0);
+    // From the enemies' feet up.
+    let wall = wall_world(0.75, -0.9, 3.0);
 
     run_ai_tick_with_navigation(&mut reg, &mut runtime, DT, None, Some(&wall));
     for enemy in [out_of_range, behind_wall] {

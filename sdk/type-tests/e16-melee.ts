@@ -1,4 +1,4 @@
-import { activation, attackMode, defineAttackMode, defineDamageType, defineEntity, defineStore, defineStrike, read, type KnockbackDescriptor, type Strike, type WeaponActivationDescriptor, type WeaponSpeedDescriptor } from "postretro";
+import { activation, attackMode, defineAttack, defineAttackMode, defineDamageType, defineEntity, defineStore, defineStrike, read, type KnockbackDescriptor, type Strike, type WeaponActivationDescriptor, type WeaponSpeedDescriptor } from "postretro";
 
 const steel = defineDamageType({ health: 1 });
 
@@ -81,4 +81,17 @@ const furySpeed: WeaponSpeedDescriptor = { attack: read(skills.fury).plus(1) };
 // @ts-expect-error a speed is a number or a Number expression
 const namedSpeed: WeaponSpeedDescriptor = { attack: "fast" };
 
+// An enemy swings its own strike, or a melee weapon it carries.
+const claw = defineStrike({ arc: 90, reach: 2, damage: 8 });
+const jab = defineAttack({ strike: claw, cooldownMs: 0, release: { animation: "punch_strike" } });
+const leap = defineAttack({ strike: claw, cooldownMs: 6000, queueRange: 50, standoffDistance: 1.5 });
+const cut = defineAttack({ weapon: blade, mode: lowStance, queueRange: 4 });
+// @ts-expect-error a strike's name is not a strike
+const namedStrike = defineAttack({ strike: "claw", cooldownMs: 800 });
+// @ts-expect-error a strike attack keeps its own cooldown
+const noCooldown = defineAttack({ strike: claw });
+// @ts-expect-error a strike or a weapon, not both
+const strikeAndWeapon = defineAttack({ strike: claw, cooldownMs: 800, weapon: blade });
+
+void [jab, leap, cut, namedStrike, noCooldown, strikeAndWeapon];
 void [blade, club, noArc, pellets, openWindow, namedType, projectileScale, namedStep, mixed, push, backward, literalSpeed, furySpeed, namedSpeed];

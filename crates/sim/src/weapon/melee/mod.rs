@@ -3,5 +3,6 @@
 
 pub(crate) mod combo;
 pub mod push;
+pub mod reach;
 pub mod shape;
 pub mod sweep;

@@ -7,6 +7,8 @@ use std::sync::Arc;
 use postretro_entities::EntityTypeDescriptor;
 use postretro_foundation::BehaviorGraphDescriptor;
 
+use super::StrikeWeapon;
+
 /// Descriptor-owned projectile tuning resolved once for a weapon-referencing
 /// attack. This stays beside bound programs rather than on `BrainComponent` so
 /// it is derived-only and never serialized with the retained graph.
@@ -89,12 +91,20 @@ pub(super) fn resolve_projectile_attacks(
             attack.weapon.as_ref()?;
             let attack = effective_attack(graph, live, attack_name).unwrap_or(attack);
             let weapon_name = attack.weapon.as_deref()?;
-            let resolved = crate::scripting::builtins::data_archetype::find_descriptor(
+            let weapon = crate::scripting::builtins::data_archetype::find_descriptor(
                 descriptors,
                 weapon_name,
             )
-            .and_then(|descriptor| descriptor.weapon.as_ref())
-            .and_then(|weapon| {
+            .and_then(|descriptor| descriptor.weapon.as_ref());
+            // A melee weapon's attack swings (`strike_attacks`).
+            if weapon.is_some_and(|weapon| {
+                weapon
+                    .resolve_melee_attack_mode(attack.mode.as_deref())
+                    .is_some()
+            }) {
+                return None;
+            }
+            let resolved = weapon.and_then(|weapon| {
                 let mode = weapon.resolve_projectile_attack_mode(attack.mode.as_deref())?.index;
                 let descriptor = weapons
                     .entry(weapon_name)
@@ -113,8 +123,8 @@ pub(super) fn resolve_projectile_attacks(
                     if warned.insert(warning_key) {
                         log::warn!(
                             "[AI] behavior attack `{attack_name}` references weapon `{weapon_name}` \
-                             that is missing, has no weapon descriptor, does not list its mode, or does not fire \
-                             projectiles in that mode; \
+                             that is missing, has no weapon descriptor, does not list its mode, or neither \
+                             fires projectiles nor swings a strike in that mode; \
                              attack disabled"
                         );
                     }
@@ -140,10 +150,19 @@ impl super::BrainEntityPrograms {
     /// Availability reads bind-time resolution, never weapon descriptors on a tick.
     pub(crate) fn attack_available(&self, name: &str) -> bool {
         self.graph.attacks.get(name).is_some_and(|attack| {
-            attack.weapon.is_none()
-                || self
-                    .resolved_projectile_attack(name)
-                    .is_some_and(|resolved| self.wields_weapon(resolved.canonical_weapon_name()))
+            if attack.weapon.is_none() {
+                return true;
+            }
+            let shoots = self
+                .resolved_projectile_attack(name)
+                .map(ResolvedProjectileAttack::canonical_weapon_name);
+            let swings = || match &self.strike_attacks().get(name)?.weapon {
+                StrikeWeapon::Carried { canonical, .. } => Some(canonical.as_str()),
+                StrikeWeapon::BuiltIn(_) => None,
+            };
+            shoots
+                .or_else(swings)
+                .is_some_and(|weapon| self.wields_weapon(weapon))
         })
     }
 }

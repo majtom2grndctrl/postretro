@@ -222,6 +222,7 @@ pub(in crate::sim) fn run_remote_weapon_commands(
             address,
             emitter: entity_emitter(&registry, remote.pawn),
             weapon: descriptor_name(&registry, weapon),
+            shooter: None,
         };
         match machine.authorization {
             WeaponFireAuthorization::Accepted => {

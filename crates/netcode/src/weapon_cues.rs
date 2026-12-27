@@ -153,7 +153,6 @@ pub(crate) fn host_tick_cues(
 ) -> Vec<(WeaponCue, Option<u64>)> {
     let tick = crate::observer_cue_tick(in_tick_counter);
     let mut cues = Vec::new();
-    let mut produced = Vec::<(ShotId, ShotId, Option<u64>)>::new();
     for emission in events.weapon.iter().filter(|e| e.address == "activate") {
         let (Some(raw), Emitter::Entity { id: pawn, .. }) = (emission.shot_id, &emission.emitter)
         else {
@@ -161,7 +160,6 @@ pub(crate) fn host_tick_cues(
         };
         let shot = observer_shot_id(allocator, *pawn, raw);
         let owner = owners.owner_of(*pawn);
-        produced.push((raw, shot, owner));
         if let Some(cue) = freeze_observer_weapon_cue(
             shot,
             NetworkId(shot.pawn),
@@ -185,7 +183,6 @@ pub(crate) fn host_tick_cues(
         };
         let shot = observer_shot_id(allocator, *pawn, raw);
         let owner = owners.owner_of(*pawn);
-        produced.push((raw, shot, owner));
         let extra = match &emission.cue {
             AiCue::Attack { graph, attack } => {
                 graph.attacks.get(attack).and_then(|a| a.sound.as_deref())
@@ -212,14 +209,15 @@ pub(crate) fn host_tick_cues(
         let Some(raw) = emission.shot_id else {
             continue;
         };
-        // Same-tick hitscan uses the explicitly identified producer above.
-        // Later gameplay flights were normalized at mirror registration;
-        // they are local/AI authoritative flights (remote flights use HIT).
-        let (shot, owner) = produced
-            .iter()
-            .find(|(id, _, _)| *id == raw)
-            .map(|(_, shot, owner)| (*shot, *owner))
-            .unwrap_or((raw, None));
+        // A flight's id was normalized at mirror registration: it is a local or
+        // AI authoritative flight (remote flights use HIT). Hitscan and a swing,
+        // which may land ticks after it started, name their shooter instead.
+        let (shot, owner) = emission.shooter.map_or((raw, None), |shooter| {
+            (
+                observer_shot_id(allocator, shooter, raw),
+                owners.owner_of(shooter),
+            )
+        });
         let from_projectile = events
             .local_projectile_contacts
             .iter()

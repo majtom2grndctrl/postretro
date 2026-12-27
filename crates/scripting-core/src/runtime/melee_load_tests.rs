@@ -2,14 +2,14 @@
 //! first load (`run_mod_init`) and reload (`commit_staged_manifest_result`).
 //! See: context/lib/scripting.md §2 (Data context lifecycle) · context/lib/entity_model.md §Components
 
-use postretro_entities::ScriptCtx;
+use postretro_entities::{EntityTypeDescriptor, ScriptCtx};
 use postretro_foundation::{ActivationStepDescriptor, WeaponDescriptor};
 use serde_json::{Value, json};
 
 use super::mod_root_test_fixtures::{ModRoot, reload, runtime};
 
 /// `base` with every key of `fields` set over it.
-fn with(mut base: Value, fields: Value) -> Value {
+pub(super) fn with(mut base: Value, fields: Value) -> Value {
     for (key, value) in fields.as_object().expect("fields are an object") {
         base[key] = value.clone();
     }
@@ -51,7 +51,7 @@ pub(super) fn weapon_entity(name: &str, weapon: Value) -> Value {
     json!({ "canonicalName": name, "components": { "weapon": weapon } })
 }
 
-fn manifest(entities: Vec<Value>) -> Value {
+pub(super) fn manifest(entities: Vec<Value>) -> Value {
     json!({
         "name": "Melee", "id": "melee", "version": "1",
         "damageTypes": [{ "kind": "damageType", "name": "steel", "matrix": { "health": 1 } }],
@@ -59,17 +59,9 @@ fn manifest(entities: Vec<Value>) -> Value {
     })
 }
 
-/// The weapons `root` loads, or why it does not, at each gate on its own live
+/// The entities `root` loads, or why it does not, at each gate on its own live
 /// state.
-fn both_gates(root: &ModRoot) -> [(&'static str, Result<Vec<WeaponDescriptor>, String>); 2] {
-    let weapons = |ctx: &ScriptCtx| {
-        let registry = ctx.data_registry.borrow();
-        registry
-            .entities
-            .iter()
-            .filter_map(|entity| entity.weapon.clone())
-            .collect()
-    };
+fn both_gates(root: &ModRoot) -> [(&'static str, Result<Vec<EntityTypeDescriptor>, String>); 2] {
     let ctx = ScriptCtx::new();
     let mut first = runtime(&ctx);
     let first = first
@@ -77,13 +69,11 @@ fn both_gates(root: &ModRoot) -> [(&'static str, Result<Vec<WeaponDescriptor>, S
         .map_err(|error| error.to_string())
         .map(|_| {
             let manifest = first.mod_manifest().expect("a loaded manifest");
-            let entities = manifest.entities.iter();
-            entities
-                .filter_map(|entity| entity.weapon.clone())
-                .collect()
+            manifest.entities.clone()
         });
     let ctx = ScriptCtx::new();
-    let reloaded = reload(&mut runtime(&ctx), &ctx, root).map(|()| weapons(&ctx));
+    let reloaded = reload(&mut runtime(&ctx), &ctx, root)
+        .map(|()| ctx.data_registry.borrow().entities.clone());
     [("first load", first), ("reload", reloaded)]
 }
 
@@ -93,6 +83,21 @@ pub(super) fn every_load(
     entities: &[Value],
     label: &str,
     judge: impl Fn(&str, Result<Vec<WeaponDescriptor>, String>),
+) {
+    every_entity_load(entities, label, |context, outcome| {
+        let weapons = |entities: Vec<EntityTypeDescriptor>| {
+            let weapons = entities.into_iter().filter_map(|entity| entity.weapon);
+            weapons.collect()
+        };
+        judge(context, outcome.map(weapons));
+    });
+}
+
+/// [`every_load`] for whole entities.
+pub(super) fn every_entity_load(
+    entities: &[Value],
+    label: &str,
+    judge: impl Fn(&str, Result<Vec<EntityTypeDescriptor>, String>),
 ) {
     for lua in [false, true] {
         let root = ModRoot::new(&manifest(entities.to_vec()), lua);

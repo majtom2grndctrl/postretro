@@ -116,6 +116,7 @@ pub(crate) fn projectile_impact_emissions(
                     address: "impact",
                     emitter: Emitter::Contacts(vec![impact]),
                     weapon: contact.source_weapon.clone(),
+                    shooter: None,
                 },
             )),
         }

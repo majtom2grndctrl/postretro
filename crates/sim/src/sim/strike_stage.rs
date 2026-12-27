@@ -141,8 +141,10 @@ fn impact(
 }
 
 /// Sweep and land `open` for a wielder with no local weapon command, as an NPC
-/// has none. `weapon_id` is the entity its damage names. Returns the tick's
-/// impact cue; the strike's `activate` cue belongs to the tick it started on.
+/// has none. `weapon_id` is the entity its damage names, and the cue names the
+/// weapon's own descriptor, since a weapon an NPC carries is no entity. Returns
+/// the tick's impact cue; the strike's `activate` cue belongs to the tick it
+/// started on.
 pub fn run_strike(
     registry: &mut EntityRegistry,
     world: StrikeWorld<'_>,
@@ -154,7 +156,7 @@ pub fn run_strike(
 ) -> Option<WeaponEmission> {
     let swept = sweep_strike(registry, world, wielder, weapon, open)?;
     let emitter = entity_emitter(registry, wielder.entity);
-    let name = descriptor_name(registry, weapon_id);
+    let name = Some(weapon.descriptor_identity.to_string());
     land_weapon_impacts(
         registry,
         world.friendly_fire,

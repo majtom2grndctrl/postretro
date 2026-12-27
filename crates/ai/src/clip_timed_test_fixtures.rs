@@ -54,6 +54,8 @@ pub(super) struct ClipSpec {
     pub(super) duration: f32,
     pub(super) looping: bool,
     pub(super) events: Vec<(&'static str, f32)>,
+    /// Events that last, each from its first time to its second.
+    pub(super) spans: Vec<(&'static str, f32, f32)>,
     /// The state's clip resolved at load. An unresolved state names a clip
     /// the model lacks and holds no clip index.
     pub(super) resolved: bool,
@@ -70,6 +72,7 @@ pub(super) fn one_shot(
         duration,
         looping: false,
         events: events.to_vec(),
+        spans: Vec::new(),
         resolved: true,
     }
 }
@@ -133,10 +136,16 @@ pub(super) fn rig(specs: Vec<ClipSpec>) -> (MeshComponent, HitZoneStore, MeshCli
                 events: spec
                     .events
                     .iter()
-                    .map(|&(name, time)| ClipEvent {
+                    .map(|&(name, time)| (name, time, None))
+                    .chain(
+                        spec.spans
+                            .iter()
+                            .map(|&(name, time, end)| (name, time, Some(end))),
+                    )
+                    .map(|(name, time, end)| ClipEvent {
                         name: name.to_string(),
                         time,
-                        end: None,
+                        end,
                     })
                     .collect(),
             });
@@ -230,6 +239,7 @@ pub(super) fn act(animation: &str, action: Option<ActionVerb>) -> BehaviorActivi
 
 pub(super) fn contact_attack(cooldown_ms: f32) -> AttackParams {
     AttackParams {
+        strike: None,
         sound: None,
         weapon: None,
         damage: Some(JAB_DAMAGE),

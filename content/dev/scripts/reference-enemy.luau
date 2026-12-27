@@ -18,7 +18,7 @@ local STARTLE_MS = 200
 local JAB_RANGE = 2
 local LUNGE_RANGE = 3
 local SLAM_RANGE = 3.5
--- The charge's `maxRange` both opens its queue and lands its contact.
+-- The charge's reach both opens its queue and lands its blow.
 local CHARGE_REACH = 2.5
 -- Combat slots sit inside jab reach, so the brute fights close enough to jab.
 local CLOSE_STANDOFF = 1.5
@@ -100,11 +100,13 @@ local crouch = defineStance("crouch", {
   breakOn = { damage = 30, to = "flinch" },
 })
 
--- Strikes, each firing at its clip's `hit` unasked; the charge on reach.
+-- Strikes, each firing at its clip's `hit` unasked; the charge on reach. The
+-- jab and the charge swing at whoever stands in their arc; the rest are contact
+-- attacks, which hit the target alone.
+local jabStrike = defineStrike("jabStrike", { arc = 90, reach = JAB_RANGE, damage = 8 })
 local jab = defineAttack("jab", {
   draws = { AttackTokens.melee },
-  damage = 8,
-  maxRange = JAB_RANGE,
+  strike = jabStrike,
   cooldownMs = 800,
   beginningStance = cock,
   endingStance = overhead,
@@ -128,11 +130,11 @@ local lunge = defineAttack("lunge", {
   endingStance = cock,
   release = { animation = "swipe_strike" },
 })
--- It runs for a combat slot at jab reach, inside its contact reach.
+-- It runs for a combat slot at jab reach, inside its own reach.
+local chargeStrike = defineStrike("chargeStrike", { arc = 120, reach = CHARGE_REACH, damage = 16 })
 local charge = defineAttack("charge", {
   draws = { AttackTokens.heavy },
-  damage = 16,
-  maxRange = CHARGE_REACH,
+  strike = chargeStrike,
   standoffDistance = CLOSE_STANDOFF,
   cooldownMs = 5000,
   beginningStance = bellow,

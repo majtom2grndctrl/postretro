@@ -282,7 +282,7 @@ enum QueueState {
 }
 
 impl TurnGate<'_> {
-    fn state(&self, attack: &str, scope: &BrainScope) -> QueueState {
+    fn state(&self, bound: &BrainEntityPrograms, attack: &str, scope: &BrainScope) -> QueueState {
         let graph = &self.brain.graph;
         let (Some(index), Some(params)) = (
             crate::attack_turns::attack_index(graph, attack),
@@ -296,13 +296,17 @@ impl TurnGate<'_> {
             .attack_cooldown_remaining_ms
             .get(attack)
             .is_some_and(|remaining| *remaining > 0.0);
-        // How far out the row waits in line (`queueRange`, else `maxRange`);
-        // the strike itself still hits only within `maxRange`.
-        let out_of_range = params.queue_distance().is_some_and(|queue_range| {
-            scope
-                .target_distance()
-                .is_none_or(|distance| distance > queue_range)
-        });
+        // How far out the row waits in line (`queueRange`, else the reach); the
+        // attack itself still hits only within its reach. A strike's is
+        // measured as it sweeps, so a target overhead is out of range.
+        let line = match bound.strike_attacks().get(attack) {
+            Some(strike) => Some((scope.target_reach(), strike.queue_range)),
+            None => params
+                .queue_distance()
+                .map(|range| (scope.target_distance(), range)),
+        };
+        let out_of_range =
+            line.is_some_and(|(distance, range)| distance.is_none_or(|distance| distance > range));
         if cooling || out_of_range {
             QueueState::Closed
         } else if self.granted_last_tick(index) || self.held_under_mark(index) {
@@ -399,7 +403,7 @@ fn first_enabled_target<'a>(
             }
             let gate = match row.queue.as_deref() {
                 None => QueueState::Open,
-                Some(attack) => selection.turns.state(attack, scope),
+                Some(attack) => selection.turns.state(selection.bound, attack, scope),
             };
             if matches!(gate, QueueState::Closed) {
                 return false;

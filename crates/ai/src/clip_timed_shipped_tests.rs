@@ -1779,5 +1779,8 @@ fn shipped_brute_combo_and_leap_land_within_one_decide_interval_at_every_phase()
 #[path = "npc_muzzle_tests.rs"]
 mod npc_muzzle;
 
+#[path = "brute_start_tick_tests.rs"]
+mod brute_start_ticks;
+
 #[path = "corpse_release_tests.rs"]
 mod corpse_release;

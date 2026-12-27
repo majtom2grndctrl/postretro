@@ -6,6 +6,7 @@ use glam::Vec3;
 use postretro_entities::components::brain::BrainComponent;
 use postretro_foundation::{MotionVerb, SlopeParams};
 
+use super::brain_programs::BrainEntityPrograms;
 use super::clip_clock::{self, ClipSource};
 use super::engine_floor::SteeringIntent;
 use super::graph_eval::ResolvedMotion;
@@ -39,8 +40,10 @@ pub(crate) struct LeapTravel {
 /// that moves off the spot is missed at the moment. It travels to the spot
 /// while its moment is ahead; [`pace`] then decides this tick's travel once
 /// the clip clock has settled.
+#[allow(clippy::too_many_arguments)] // one leap's facts, each from its own owner.
 pub(super) fn steer(
     brain: &mut BrainComponent,
+    bound: Option<&BrainEntityPrograms>,
     motion: Option<ResolvedMotion>,
     target: Option<TargetPawn>,
     position: Vec3,
@@ -57,10 +60,12 @@ pub(super) fn steer(
         .is_some_and(|depth| depth <= motion.depth);
     let mut off_mesh = false;
     if entered || brain.leap_spot.is_none() {
-        let standoff = brain.graph.standoff_distance_for_action(
-            brain
-                .activity_at_depth(motion.depth)
-                .and_then(|(_, activity)| activity.action.as_ref()),
+        let action = brain
+            .activity_at_depth(motion.depth)
+            .and_then(|(_, activity)| activity.action.as_ref());
+        let standoff = bound.map_or_else(
+            || brain.graph.standoff_distance_for_action(action),
+            |bound| bound.standoff_distance(action),
         );
         brain.leap_spot = target.map(|target| {
             let spot = landing_spot(target.position, position, standoff);

@@ -50,6 +50,7 @@ mod shot;
 #[cfg(test)]
 mod stat_seam_gate_tests;
 pub use shot::{ResolvedWeaponShot, freeze_weapon_shot};
+mod checkpoint;
 mod client_resolution;
 pub use client_resolution::resolve_client_shot;
 #[cfg(any(test, feature = "test-support"))]
@@ -534,6 +535,7 @@ pub fn mode_select_emission(shooter: &Emitter, weapon: Option<String>) -> Weapon
         address: MODE_SELECT_ADDRESS,
         emitter: shooter.clone(),
         weapon,
+        shooter: None,
     }
 }
 
@@ -570,6 +572,7 @@ impl WeaponFireEvents {
             address,
             emitter: shooter.clone(),
             weapon: weapon.clone(),
+            shooter: None,
         };
         let mut emissions = Vec::with_capacity(3);
         if self.dry_fire {
@@ -599,6 +602,10 @@ impl WeaponFireEvents {
                         .collect(),
                 ),
                 weapon: weapon.clone(),
+                shooter: match shooter {
+                    Emitter::Entity { id, .. } => Some(*id),
+                    Emitter::Contacts(_) => None,
+                },
             });
         }
         if !self.spawned.is_empty() {

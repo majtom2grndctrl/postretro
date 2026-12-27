@@ -447,6 +447,7 @@ fn observer_delivery_and_weapon_aliases_remain_every_machine_through_followups()
             None,
         )]),
         weapon: None,
+        shooter: None,
     };
     // AI's committed shot cue uses the same frozen action alias as a local shot.
     let graph:postretro_entities::BehaviorGraphDescriptor=serde_json::from_value(json!({"initial":"idle","activities":{"idle":{"motion":"hold"}},"transitions":{},"moveSpeed":0.0})).unwrap();

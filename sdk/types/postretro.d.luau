@@ -829,7 +829,7 @@ export type ArmsDescriptor = {
   placement: WeaponPlacementDescriptor?,
 }
 
---- One swing of a melee weapon, declared with `defineStrike`. Only `arc` is required; the weapon supplies the rest. Times count from the start of the swing, in whole milliseconds at an attack speed of 1. Unknown keys are rejected.
+--- One swing of a melee weapon, or of an enemy's `strike` attack, declared with `defineStrike`. Only `arc` is required; the weapon supplies the rest. An attack's strike has no weapon, so it also needs `reach` and `damage`. Times count from the start of the swing, in whole milliseconds at an attack speed of 1. Unknown keys are rejected.
 export type StrikeOptions = {
   --- Full angle of the swing in degrees, half to each side of where the wielder faces. Above 0, at most 360. Required.
   arc: number,
@@ -849,6 +849,10 @@ export type StrikeOptions = {
   knockback: KnockbackDescriptor?,
   --- Multipliers for this strike, each defaulting to 1.
   scale: StrikeScale?,
+  --- First-person clip of the swing.
+  view: ViewClipEntry?,
+  --- Body state of the swing, on player pawns only.
+  body: BodyClipEntry?,
 }
 
 --- Part of a swing, in whole milliseconds from its start. Both are required, from 0 to 60000, and `endMs` must not be less than `startMs`.
@@ -1292,8 +1296,8 @@ export type RepositionParams = {
 --- An attack handle or a carried weapon to wield. `attack` is an attack handle; the behavior has every attack its actions, marks and rows reference, unless its `attacks` list says otherwise. `wield` is a carried weapon to switch to; it belongs only to an activity's own action and never implies a turn, and it defaults to the `swap` clip event (a silent timer fallback when the clip has none). `at` names a clip event, matching `[A-Za-z_][A-Za-z0-9_]*`; a selector row's `at` rejects at load. On an attack, the attack fires on the tick the activity's clip reaches the event, once per entry, instead of on entry, and `at` implies its turn mark. On a `wield`, the switch still starts on entry and `at` names the clip event that swaps the hand.
 export type ActionVerb = { attack: Attack, wield: nil?, at: string? } | { wield: WeaponEntityDescriptor, attack: nil?, at: string? }
 
---- An enemy attack's engine fields, declared with `defineAttack`. A contact attack supplies all three inline combat stats and may name a `damageType` handle. A weapon attack takes the weapon's `defineEntity` value as `weapon`, never its name, and must omit those stats; its effective combat stats resolve later from that descriptor. Its optional `mode`, an attack-mode handle the weapon lists, is the mode it fires; omitted, the weapon's default mode. Positioning fields are valid on either shape. A contact attack's optional `queueRange` (finite, at least `maxRange`, default `maxRange`) is how far out a row into it waits in line and requests its turn; `maxRange` stays how far it hits, and its combat slot (`engagementRadius`, `standoffDistance`) still defaults from `maxRange`. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once.
-export type AttackParams = { weapon: never?, mode: never?, damage: number, damageType: DamageType?, maxRange: number, queueRange: number?, cooldownMs: number, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { weapon: WeaponEntityDescriptor, mode: AttackMode?, damage: never?, damageType: never?, maxRange: never?, queueRange: never?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? }
+--- An enemy attack's engine fields, declared with `defineAttack`, in one of three forms. A strike attack hits with the enemy's body: `strike` takes a handle from `defineStrike`, which must set `reach` and `damage`, and `cooldownMs` is required, whole milliseconds, 0 or more. Everyone the swing reaches is hit, and a target too far above or below is out of reach. The swing reads no `view`, `body`, `swingMs` or `chain`, since `release` animates it and the behavior's rows chain its attacks. A weapon attack takes the weapon's `defineEntity` value as `weapon`, never its name, and an optional `mode`, an attack-mode handle the weapon lists; omitted, it uses the weapon's default mode. With a projectile weapon it shoots; with a melee weapon it swings the first strike of the weapon's primary action. A contact attack supplies `damage`, `maxRange` and `cooldownMs` and may name a `damageType` handle. Optional `queueRange` is how far out a row into the attack waits in line and requests its turn: at least the reach, measured in height too for a strike or a melee weapon; omitted, it is the reach. A weapon that shoots takes none. `engagementRadius` and `standoffDistance` default from the reach. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once.
+export type AttackParams = { strike: Strike, cooldownMs: number, weapon: never?, mode: never?, damage: never?, damageType: never?, maxRange: never?, queueRange: number?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { strike: never?, weapon: never?, mode: never?, damage: number, damageType: DamageType?, maxRange: number, queueRange: number?, cooldownMs: number, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { strike: never?, weapon: WeaponEntityDescriptor, mode: AttackMode?, damage: never?, damageType: never?, maxRange: never?, queueRange: number?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? }
 
 --- How a patrol route continues when it reaches an endpoint. Valid values: `loop`, `pingPong`.
 export type PatrolMode =
@@ -4289,18 +4293,19 @@ export type StanceOptions = {
 --- nested in each attack that names it.
 export type Stance = { kind: "stance", name: string } & StanceOptions
 --- An attack's strike: its own animation state, an optional `ms` that only
---- holds it longer, the clip event `at` it fires at (`false` fires on entry),
+--- holds it longer, the clip event `at` it fires at, `hit` when omitted
+--- (`false` fires on entry; an event with an `end` is a melee swing's window),
 --- an optional `motion` and `speed` multiplier replacing the planted hold
 --- (`"leap"` fixes a landing spot the attack's standoff short of the target on
 --- entry (or on the first tick with a target) and arrives there by the clip
 --- moment, `speed` capping its pace; the spot is ground the enemy's own
 --- `slopes` climb, and with no route to it the enemy stands; it never re-aims,
---- so a target that moves off the spot is missed, and it needs a moment, so not `at = false` or a
---- `["repeat"]` above 1), and
---- `["repeat"]` (a Luau keyword, so the key is quoted): how many passes of its
---- clip it plays back to back, striking at `at` on each, a whole number from
---- 1 to 8 (default 1). A repeating release plays a looping state, stands still, never fires
---- on entry, and needs a `recover` with its own animation; one turn and one
+--- so a target that moves off the spot is missed, and it needs a moment, so
+--- not `at = false` or a `["repeat"]` above 1), and `["repeat"]` (a Luau
+--- keyword, so the key is quoted): how many passes of its clip it plays back
+--- to back, striking at `at` on each, a whole number from 1 to 8 (default 1).
+--- A repeating release plays a looping state, stands still, never fires on
+--- entry, and needs a `recover` with its own animation; one turn and one
 --- cooldown cover every pass.
 export type AttackRelease = {
   animation: string,
@@ -4389,8 +4394,8 @@ declare function defineAttackMode(name: string, declaration: AttackModeDeclarati
 --- action; one handle may stand in many places, and two strikes may share a
 --- name.
 export type Strike = { kind: "strike", name: string } & StrikeOptions
---- Declare a strike, one swing of a melee weapon. Luau passes the name
---- explicitly; it labels the strike in messages.
+--- Declare a strike, one swing of a melee weapon or of an enemy's `strike`
+--- attack. Luau passes the name explicitly; it labels the strike in messages.
 declare function defineStrike(name: string, options: StrikeOptions): Strike
 
 --- Lift a number or boolean state ref into the fluent impact-expression algebra.
@@ -4936,7 +4941,7 @@ export type BrainInputs = {
   damageInActivity: RuntimeGuardNode,
   --- Highest awareness of any candidate, 0 to 1; 1 once it has a target. A guard on a decide reads the value that decide's acquisition check produced (number).
   awareness: RuntimeGuardNode,
-  --- Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a contact strike's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number).
+  --- Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's, a swing's or a contact strike's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot, a swing that starts or a landed contact strike ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number).
   attacksHeldInActivity: RuntimeGuardNode,
 }
 
@@ -5272,7 +5277,7 @@ export type PostretroModule = {
   defineStance: typeof(defineStance),
   --- Declare an attack mode a weapon offers; its handle carries its declaration.
   defineAttackMode: typeof(defineAttackMode),
-  --- Declare a strike, one swing of a melee weapon.
+  --- Declare a strike, one swing of a melee weapon or of an enemy's `strike` attack.
   defineStrike: typeof(defineStrike),
   --- Alt-fire routes: `attackMode.cycle()` and `attackMode.select(mode)`.
   attackMode: AttackModeRoutes,

@@ -131,15 +131,17 @@ struct Reference {
 }
 
 impl Lowering {
-    /// Record one attack handle's declaration, with its `weapon` and `mode`
-    /// resolved to names, and the stances it begins and ends in, by
+    /// Record one attack handle's declaration, with its `strike` judged, its
+    /// `weapon` and `mode` resolved to names, and the stances it begins and ends in, by
     /// [`declare_into`]'s equal-copies rule.
     fn declare(
         &mut self,
         handle: &Map<String, Value>,
         path: &str,
     ) -> Result<String, DescriptorError> {
-        let handle = &super::lower_attack_weapon_and_mode(handle, path)?;
+        let mut handle = super::lower_attack_weapon_and_mode(handle, path)?;
+        super::lower_attack_strike(&mut handle, path)?;
+        let handle = &handle;
         let name = handle_name(handle);
         for field in ["beginningStance", "endingStance"] {
             if let Some(stance) = handle.get(field)

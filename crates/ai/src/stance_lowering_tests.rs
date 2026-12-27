@@ -29,7 +29,7 @@ fn rig() -> Vec<ClipSpec> {
 /// `source`, a TypeScript start script default-exporting `defineMod`, bundled
 /// by scripts-build and initialized as at boot: its first entity's lowered
 /// behavior.
-fn behavior_from_typescript(label: &str, source: &str) -> BehaviorGraphDescriptor {
+pub(super) fn behavior_from_typescript(label: &str, source: &str) -> BehaviorGraphDescriptor {
     let root = std::env::temp_dir().join(format!(
         "postretro-ai-stance-lowering-{label}-{}-{:?}",
         std::process::id(),

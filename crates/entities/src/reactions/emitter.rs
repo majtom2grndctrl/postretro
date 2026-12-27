@@ -79,6 +79,10 @@ pub struct WeaponEmission {
     pub address: &'static str,
     pub emitter: Emitter,
     pub weapon: Option<String>,
+    /// On an impact whose `shot_id` still names its pawn as this machine does,
+    /// the entity that swung or fired. `None` on an impact whose id already
+    /// names a network pawn, and where the emitter is the shooter.
+    pub shooter: Option<EntityId>,
 }
 
 impl WeaponEmission {

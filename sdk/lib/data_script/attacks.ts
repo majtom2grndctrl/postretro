@@ -21,7 +21,7 @@ const ATTACK_MODE_NAME_DIAGNOSTIC = "defineAttackMode without an explicit name i
 const STANCE_NAME_DIAGNOSTIC = "defineStance without an explicit name is binding-name sugar: it needs a direct top-level `const` binding and an object-literal argument, or pass the name explicitly as defineStance(\"name\", { ... })";
 const STRIKE_NAME_DIAGNOSTIC = "defineStrike without an explicit name is binding-name sugar: it needs a direct top-level `const` binding and an object-literal argument, or pass the name explicitly as defineStrike(\"name\", { ... })";
 
-/** Declare an attack: its engine fields (`damage`, `maxRange`, `cooldownMs`, `draws`, ... or `weapon`) plus the stance it begins and ends in and its `release` and `recover`. Omit `name` only in a TypeScript direct top-level binding declaration compiled by scripts-build, which names it by its binding. Reference the handle wherever an attack is meant: `action: { attack }`, `attackTurn`, a behavior's `attacks` list, `attackTurnFree`, `attackTurnHeld`. */
+/** Declare an attack: its engine fields (`strike`, `cooldownMs`, `queueRange`, `draws`, ... or `weapon`, or a contact attack's `damage` and `maxRange`) plus the stance it begins and ends in and its `release` and `recover`. Omit `name` only in a TypeScript direct top-level binding declaration compiled by scripts-build, which names it by its binding. Reference the handle wherever an attack is meant: `action: { attack }`, `attackTurn`, a behavior's `attacks` list, `attackTurnFree`, `attackTurnHeld`. */
 export function defineAttack(declaration: AttackDeclaration): Attack;
 export function defineAttack(name: string, declaration: AttackDeclaration): Attack;
 export function defineAttack(
@@ -54,7 +54,7 @@ export function defineAttackMode(
   return Object.freeze({ ...(declaration ?? {}), kind: "attackMode", name: nameOrDeclaration }) as unknown as AttackMode;
 }
 
-/** Declare a strike: one swing of a melee weapon, with its `arc` in degrees and, optionally, its `reach`, `damage`, `damageType`, `swingMs`, hit `window`, combo `chain`, `knockback` and `scale`. Omit `name` only in a TypeScript direct top-level binding declaration compiled by scripts-build, which names it by its binding. List the handle in the `steps` of a weapon whose `resolution` is `"melee"`; several strikes are a combo, and one handle may stand in many places. The name labels the strike in messages, so two strikes may share one. */
+/** Declare a strike: one swing of a melee weapon or of an enemy's body, with its `arc` in degrees and, optionally, its `reach`, `damage`, `damageType`, `swingMs`, hit `window`, combo `chain`, `knockback` and `scale`. Omit `name` only in a TypeScript direct top-level binding declaration compiled by scripts-build, which names it by its binding. List the handle in the `steps` of a weapon whose `resolution` is `"melee"`; several strikes are a combo, and one handle may stand in many places. Or name it as an attack's `strike`, with its `reach` and `damage` set. The name labels the strike in messages, so two strikes may share one. */
 export function defineStrike(options: StrikeOptions): Strike;
 export function defineStrike(name: string, options: StrikeOptions): Strike;
 export function defineStrike(

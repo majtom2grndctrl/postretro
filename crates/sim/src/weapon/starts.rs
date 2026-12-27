@@ -9,7 +9,7 @@ use postretro_entities::components::weapon::{KeptPress, WeaponComponent};
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_foundation::{
     ACTIVATION_TICKS_PER_SECOND, ActivationLane, ActivationRelease, ActivationToken,
-    ActivationTrigger, CompiledActivation, LiveStrike,
+    ActivationTrigger, CompiledActivation, LiveStrike, StrikeTiming,
 };
 
 use super::FireButtonState;
@@ -27,6 +27,8 @@ pub(super) struct StartGate {
     pub starts: bool,
     /// A start may cut a per-shell reload.
     pub shell_preemption: bool,
+    /// Times a started strike in place of its own.
+    pub timing: Option<StrikeTiming>,
 }
 
 pub(super) struct StartedAction {
@@ -137,6 +139,7 @@ fn open(
         token,
         command.input.strike,
         command.controller_starts,
+        gate.timing,
     )?;
     (continues || weapon.cooldown_remaining_ms <= 0.0).then(|| StartedAction {
         token,

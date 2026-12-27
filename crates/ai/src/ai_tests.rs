@@ -203,6 +203,7 @@ fn test_graph_with(detection_range: f32, aggro_range: f32) -> BehaviorGraphDescr
         attacks: BTreeMap::from([(
             "attack".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(TEST_ATTACK_DAMAGE),
@@ -538,7 +539,8 @@ fn target_perception_preserves_player_eye_and_aims_brain_peers_from_their_geomet
                 position: agent_position,
                 life: 0,
             },
-            agent_position + Vec3::Y * (EYE_FACTOR * 1.8),
+            // An agent's position is its capsule's centre.
+            agent_position + Vec3::Y * (EYE_FACTOR * 1.8 - 0.9),
             "brain peer nav-agent geometry",
         ),
     ];
@@ -4784,8 +4786,8 @@ fn npc_eye_prefers_hitbox_top_and_uses_nav_height_as_its_fallback() {
 
     assert_eq!(
         npc_eye(&registry, enemy, position, nav_graph.agent_params().height),
-        position + Vec3::Y * (EYE_FACTOR * nav_graph.agent_params().height),
-        "an enemy without an authored hitbox uses the canonical nav-agent height"
+        position + Vec3::Y * (EYE_FACTOR * nav_graph.agent_params().height - 0.9),
+        "an enemy without an authored hitbox uses the canonical nav-agent height, from its feet"
     );
 
     set_enemy_hitbox(
@@ -4866,6 +4868,7 @@ fn attacks_fired_in_activity_rotates_on_the_tick_after_a_successful_entry_fire()
         attacks: BTreeMap::from([(
             "attack".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(TEST_ATTACK_DAMAGE),
@@ -7931,6 +7934,7 @@ fn pursuit_graph() -> BehaviorGraphDescriptor {
         attacks: BTreeMap::from([(
             "attack".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(8.0),
@@ -8100,6 +8104,7 @@ fn target_died_latch_becomes_visible_after_a_same_ai_tick_kill_and_sweep() {
     attacker_graph.attacks.insert(
         "attack".to_string(),
         AttackParams {
+            strike: None,
             sound: None,
             weapon: None,
             damage: Some(100.0),
@@ -8397,6 +8402,7 @@ fn an_immediate_child_transition_preserves_a_fresh_parent_selector_action_once()
         attacks: BTreeMap::from([(
             "attack".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(8.0),
@@ -9102,6 +9108,7 @@ fn legacy_reference_behavior_graph() -> BehaviorGraphDescriptor {
             (
                 "jab".to_string(),
                 AttackParams {
+                    strike: None,
                     sound: None,
                     weapon: None,
                     damage: Some(8.0),
@@ -9118,6 +9125,7 @@ fn legacy_reference_behavior_graph() -> BehaviorGraphDescriptor {
             (
                 "slam".to_string(),
                 AttackParams {
+                    strike: None,
                     sound: None,
                     weapon: None,
                     damage: Some(14.0),
@@ -9631,6 +9639,7 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
     let token = |name: &str| serde_json::json!({ "kind": "attackToken", "name": name });
     let contact =
         |damage: f32, max_range: f32, cooldown_ms: f32, draws: Vec<TokenDraw>| AttackParams {
+            strike: None,
             sound: None,
             weapon: None,
             damage: Some(damage),
@@ -9643,6 +9652,18 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
             draws: Some(draws),
             mode: None,
         };
+    // The same attack swinging a strike of its damage and reach.
+    let striking = |name: &str, arc: f32, attack: AttackParams| AttackParams {
+        strike: Some(Box::new(
+            serde_json::from_value(serde_json::json!({
+                "name": name, "arc": arc, "reach": attack.max_range, "damage": attack.damage,
+            }))
+            .expect("a valid strike"),
+        )),
+        damage: None,
+        max_range: None,
+        ..attack
+    };
     let strolling = |motion: MotionVerb| BehaviorActivityDescriptor {
         speed: Some(STROLL),
         ..authored_state("walk", motion, None)
@@ -9852,7 +9873,11 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
         attacks: BTreeMap::from([
             (
                 "jab".to_string(),
-                contact(8.0, JAB_RANGE, 800.0, vec![TokenDraw(token("melee"))]),
+                striking(
+                    "jabStrike",
+                    90.0,
+                    contact(8.0, JAB_RANGE, 800.0, vec![TokenDraw(token("melee"))]),
+                ),
             ),
             (
                 "slam".to_string(),
@@ -9873,10 +9898,13 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
             (
                 "charge".to_string(),
                 AttackParams {
-                    // The charge runs for a slot inside its contact reach.
+                    // The charge runs for a slot inside its own reach.
                     standoff_distance: Some(CLOSE_STANDOFF),
-                    queue_range: None,
-                    ..contact(16.0, CHARGE_REACH, 5000.0, vec![TokenDraw(token("heavy"))])
+                    ..striking(
+                        "chargeStrike",
+                        120.0,
+                        contact(16.0, CHARGE_REACH, 5000.0, vec![TokenDraw(token("heavy"))]),
+                    )
                 },
             ),
             (
@@ -9886,6 +9914,7 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
             (
                 "leap".to_string(),
                 AttackParams {
+                    strike: None,
                     // It queues from 50 m and lands its standoff short of the target.
                     standoff_distance: Some(CLOSE_STANDOFF),
                     queue_range: Some(LEAP_QUEUE_RANGE),
@@ -9903,6 +9932,7 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
             (
                 "claw".to_string(),
                 AttackParams {
+                    strike: None,
                     sound: None,
                     weapon: None,
                     damage: Some(15.0),
@@ -9993,6 +10023,10 @@ fn shipped_reference_behavior_graph() -> BehaviorGraphDescriptor {
         .get("defineStance")
         .expect("attacks.luau exports `defineStance`");
     globals.set("defineStance", define_stance).unwrap();
+    let define_strike: mlua::Function = attack_builders
+        .get("defineStrike")
+        .expect("attacks.luau exports `defineStrike`");
+    globals.set("defineStrike", define_strike).unwrap();
     // A token handle's `with` lives on its metatable, off the wire, as the
     // SDK's does.
     let token_methods: mlua::Table = lua
@@ -10523,6 +10557,15 @@ fn trace_reference_fixture(brain: BrainComponent) -> Vec<BrainTrace> {
     // brute is granted every turn it asks for.
     install_dev_attack_tokens(&mut reg);
     let pawn = spawn_player(&mut reg, Vec3::new(reference_player_x(0), 0.0, 0.0));
+    // The dev player's, for the brute's strikes to land on.
+    set_enemy_hitbox(
+        &mut reg,
+        pawn,
+        Hitbox {
+            half_extents: Vec3::new(0.2, 1.0, 0.2),
+            offset: Vec3::ZERO,
+        },
+    );
     let enemy = spawn_enemy(&mut reg, Vec3::ZERO, brain, 50.0);
     give_reference_armor(&mut reg, enemy);
     // The shipped brute's states, each played once. With no clip store their
@@ -10924,6 +10967,7 @@ fn attack_cooldown_fact_uses_the_pretransition_attack_and_zero_for_nonattack_sta
             (
                 "jab".to_string(),
                 AttackParams {
+                    strike: None,
                     sound: None,
                     weapon: None,
                     damage: Some(8.0),
@@ -10940,6 +10984,7 @@ fn attack_cooldown_fact_uses_the_pretransition_attack_and_zero_for_nonattack_sta
             (
                 "slam".to_string(),
                 AttackParams {
+                    strike: None,
                     sound: None,
                     weapon: None,
                     damage: Some(14.0),
@@ -11397,6 +11442,7 @@ fn standing_attack_graph() -> BehaviorGraphDescriptor {
         attacks: BTreeMap::from([(
             "attack".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(8.0),
@@ -11420,6 +11466,7 @@ fn standing_projectile_attack_graph(weapon_name: &str) -> BehaviorGraphDescripto
     graph.attacks.insert(
         "attack".to_string(),
         AttackParams {
+            strike: None,
             sound: None,
             weapon: Some(weapon_name.to_string()),
             damage: None,
@@ -11624,6 +11671,7 @@ fn committed_aim_graph(aim_ms: f32, fire_ms: f32) -> BehaviorGraphDescriptor {
         attacks: BTreeMap::from([(
             "shoot".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(TEST_ATTACK_DAMAGE),
@@ -11819,10 +11867,11 @@ fn projectile_weapon_attack_uses_resolved_range_and_damages_on_later_projectile_
             .get_component::<Transform>(projectile)
             .expect("projectile carries the enemy-eye origin")
             .position,
-        Vec3::ZERO
+        // With no hitbox and no navmesh, the eye is at the feet.
+        Vec3::new(0.0, -0.9, 0.0)
     );
     assert!(
-        (Vec3::from_array(component.direction) - Vec3::new(1.0, 0.5, 0.0).normalize()).length()
+        (Vec3::from_array(component.direction) - Vec3::new(1.0, 1.4, 0.0).normalize()).length()
             <= EPS,
         "projectile direction follows the same enemy-eye-to-target-aim segment as the fire gate"
     );
@@ -12471,7 +12520,8 @@ fn projectile_attack_rejects_degenerate_aim_before_fire_side_effects() {
     )];
     let mut registry = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
-    let _pawn = spawn_player(&mut registry, Vec3::new(0.0, -0.5, 0.0));
+    // Its aim point, 0.5 m up, on the enemy's eye at its feet.
+    let _pawn = spawn_player(&mut registry, Vec3::new(0.0, -1.4, 0.0));
     let enemy = spawn_enemy(
         &mut registry,
         Vec3::ZERO,
@@ -12908,6 +12958,7 @@ fn retained_target_survives_los_loss_and_fire_grace_then_holds() {
         attacks: BTreeMap::from([(
             "attack".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(TEST_ATTACK_DAMAGE),
@@ -13373,6 +13424,7 @@ fn retreat_patrol_graph() -> BehaviorGraphDescriptor {
         attacks: BTreeMap::from([(
             "attack".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(TEST_ATTACK_DAMAGE),
@@ -13490,6 +13542,7 @@ fn position_goal_states_stay_non_engaged_for_unvalidated_graphs() {
         graph.attacks.insert(
             "attack".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(TEST_ATTACK_DAMAGE),
@@ -13579,6 +13632,7 @@ fn composite_move_to_last_known_suppresses_target_slot_and_action_at_runtime() {
         attacks: BTreeMap::from([(
             "attack".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(TEST_ATTACK_DAMAGE),

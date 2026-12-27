@@ -411,6 +411,7 @@ mod tests {
                     attacks: std::collections::BTreeMap::from([(
                         "attack".to_string(),
                         AttackParams {
+                            strike: None,
                             sound: None,
                             weapon: None,
                             damage: Some(5.0),

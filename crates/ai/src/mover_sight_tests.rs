@@ -196,6 +196,7 @@ fn alternating_rifle_graph() -> BehaviorGraphDescriptor {
         attacks: BTreeMap::from([(
             "attack".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: Some("enemy.rifle".to_string()),
                 damage: None,

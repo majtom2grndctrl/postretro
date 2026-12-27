@@ -240,6 +240,7 @@ impl App {
                 address,
                 emitter: postretro_sim::emission::entity_emitter(registry, queued.pawn),
                 weapon: postretro_sim::emission::descriptor_name(registry, queued.weapon),
+                shooter: None,
             });
         }
         self.client_weapon

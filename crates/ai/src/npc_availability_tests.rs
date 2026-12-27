@@ -21,6 +21,7 @@ fn always() -> IrNode {
 }
 fn attack(weapon: &str) -> AttackParams {
     AttackParams {
+        strike: None,
         weapon: Some(weapon.to_string()),
         ..contact_attack(1000.0)
     }
@@ -62,6 +63,7 @@ fn fixture_graph() -> BehaviorGraphDescriptor {
             (
                 BAD,
                 AttackParams {
+                    strike: None,
                     mode: Some("hitscan".to_string()),
                     ..attack(RIFLE)
                 },

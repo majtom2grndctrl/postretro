@@ -68,7 +68,7 @@ fn clip_set<T>(
     })
 }
 
-fn view_entry(value: RawValue, path: String) -> Result<ViewClipEntry, DescriptorError> {
+pub(super) fn view_entry(value: RawValue, path: String) -> Result<ViewClipEntry, DescriptorError> {
     let allowed = ["clip", "crossfadeMs", "events"];
     let mut entry = open(value, path, "view clip field", &allowed)?;
     Ok(ViewClipEntry {
@@ -80,7 +80,7 @@ fn view_entry(value: RawValue, path: String) -> Result<ViewClipEntry, Descriptor
     })
 }
 
-fn body_entry(value: RawValue, path: String) -> Result<BodyClipEntry, DescriptorError> {
+pub(super) fn body_entry(value: RawValue, path: String) -> Result<BodyClipEntry, DescriptorError> {
     let mut entry = open(value, path, "body clip field", &["state", "events"])?;
     Ok(BodyClipEntry {
         state: entry.required_name("state")?,

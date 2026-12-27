@@ -121,6 +121,7 @@ fn wait_since(reg: &EntityRegistry, enemy: EntityId) -> Option<u64> {
 
 fn contact(damage: f32, cooldown_ms: f32) -> AttackParams {
     AttackParams {
+        strike: None,
         sound: None,
         weapon: None,
         damage: Some(damage),
@@ -137,6 +138,7 @@ fn contact(damage: f32, cooldown_ms: f32) -> AttackParams {
 
 fn weapon(name: &str) -> AttackParams {
     AttackParams {
+        strike: None,
         sound: None,
         weapon: Some(name.to_string()),
         damage: None,

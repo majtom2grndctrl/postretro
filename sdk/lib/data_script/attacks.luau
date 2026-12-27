@@ -34,9 +34,9 @@ local function handle(kind: string, name: string, declaration: any): any
   return table.freeze(fields)
 end
 
---- Declare an attack: its engine fields (`damage`, `maxRange`, `cooldownMs`,
---- `draws`, ... or `weapon`) plus the stance it begins and ends in and its
---- `release` and `recover`. Luau passes the name explicitly. Reference the
+--- Declare an attack: its engine fields (`strike`, `cooldownMs`, `queueRange`,
+--- `draws`, ... or `weapon`, or a contact attack's `damage` and `maxRange`)
+--- plus the stance it begins and ends in and its `release` and `recover`. Luau passes the name explicitly. Reference the
 --- handle wherever an attack is meant: `action = { attack = slam }`,
 --- `attackTurn`, a behavior's `attacks` list, `attackTurnFree`,
 --- `attackTurnHeld`.
@@ -72,12 +72,13 @@ function AttacksSdk.defineAttackMode(...: any): AttackMode
   return handle("attackMode", name, declaration)
 end
 
---- Declare a strike: one swing of a melee weapon, with its `arc` in degrees
---- and, optionally, its `reach`, `damage`, `damageType`, `swingMs`, hit
+--- Declare a strike: one swing of a melee weapon or of an enemy's body, with
+--- its `arc` in degrees and, optionally, its `reach`, `damage`, `damageType`, `swingMs`, hit
 --- `window`, combo `chain`, `knockback` and `scale`. Luau passes the name
 --- explicitly. List the handle in the `steps` of a weapon whose `resolution`
 --- is `"melee"`; several strikes are a combo, and one handle may stand in many
---- places. The name labels the strike in messages, so two strikes may share
+--- places. Or name it as an attack's `strike`, with its `reach` and `damage`
+--- set. The name labels the strike in messages, so two strikes may share
 --- one.
 function AttacksSdk.defineStrike(...: any): Strike
   local name, options = ...

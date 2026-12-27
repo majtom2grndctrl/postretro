@@ -70,11 +70,20 @@ fn check_descriptor_references(
             )?;
         }
         for (name, attack) in &behavior.attacks {
-            if let Some(handle) = &attack.damage_type {
-                vocabulary.check_damage_type(
-                    &format!("{components}.behavior.attacks.{name}.damageType"),
-                    handle,
-                )?;
+            let strike = attack.strike.as_ref();
+            for (field, handle) in [
+                ("damageType", &attack.damage_type),
+                (
+                    "strike.damageType",
+                    &strike.and_then(|strike| strike.damage_type.clone()),
+                ),
+            ] {
+                if let Some(handle) = handle {
+                    vocabulary.check_damage_type(
+                        &format!("{components}.behavior.attacks.{name}.{field}"),
+                        handle,
+                    )?;
+                }
             }
             attack_budgets.check_draws(
                 &format!("{components}.behavior.attacks.{name}.draws"),
@@ -233,6 +242,7 @@ mod guard_attack_turn_read_tests {
         let attacks = BTreeMap::from([(
             "slam".to_string(),
             AttackParams {
+                strike: None,
                 weapon: None,
                 damage: Some(8.0),
                 max_range: Some(2.0),

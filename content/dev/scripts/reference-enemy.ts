@@ -12,6 +12,7 @@ import {
   defineAttack,
   defineEntity,
   defineStance,
+  defineStrike,
   runtime,
 } from "postretro";
 import type { EntityTypeDescriptor } from "postretro";
@@ -31,9 +32,9 @@ const STARTLE_MS = 200;
 const JAB_RANGE = 2;
 const LUNGE_RANGE = 3;
 const SLAM_RANGE = 3.5;
-// The charge's contact reach. Its `maxRange` both opens its queue and lands
-// its contact, so the brute bellows only with its target this close; a target
-// that backs off during the roar is chased down at twice the brute's pace.
+// The charge's reach. It both opens the charge's queue and lands its blow, so
+// the brute bellows only with its target this close; a target that backs off
+// during the roar is chased down at twice the brute's pace.
 const CHARGE_REACH = 2.5;
 // Combat slots sit inside jab reach, so the brute fights close enough to jab.
 const CLOSE_STANDOFF = 1.5;
@@ -132,11 +133,13 @@ const crouch = defineStance({
 // fires at the clip's `hit`, unasked: the slam and the leap 1,200 ms in, the
 // lunge 400 ms, the jab and each of the combo's jabs 100 ms. `slam` and
 // `leap` draw two `melee` and the `heavy`, so another brute's jab, lunge or
-// combo keeps drawing the third `melee` while one slams.
+// combo keeps drawing the third `melee` while one slams. The jab and the charge
+// swing a strike, so they hit whoever stands in its arc; the rest are contact
+// attacks, which hit the target alone.
+const jabStrike = defineStrike({ arc: 90, reach: JAB_RANGE, damage: 8 });
 const jab = defineAttack({
   draws: [melee],
-  damage: 8,
-  maxRange: JAB_RANGE,
+  strike: jabStrike,
   cooldownMs: 800,
   beginningStance: cock,
   endingStance: overhead, // the jab drops into the crouch: slam or lunge next
@@ -160,15 +163,14 @@ const lunge = defineAttack({
   endingStance: cock, // the claw lands with the fist drawn for a jab
   release: { animation: "swipe_strike" },
 });
-// The roar releases into a run at twice the brute's pace, landing its contact
-// on reach: at once if the target held its ground, else when it catches up.
-// It runs for a combat slot at jab reach, well inside its contact reach;
-// without a standoff its slot would sit at `maxRange` and it would pull up
-// short of contact.
+// The roar releases into a run at twice the brute's pace, landing its blow on
+// reach: at once if the target held its ground, else when it catches up. It
+// runs for a combat slot at jab reach, well inside its own; without a standoff
+// its slot would sit at its reach and it would pull up short of the blow.
+const chargeStrike = defineStrike({ arc: 120, reach: CHARGE_REACH, damage: 16 });
 const charge = defineAttack({
   draws: [heavy],
-  damage: 16,
-  maxRange: CHARGE_REACH,
+  strike: chargeStrike,
   standoffDistance: CLOSE_STANDOFF,
   cooldownMs: 5000,
   beginningStance: bellow,

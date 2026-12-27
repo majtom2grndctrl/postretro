@@ -208,7 +208,7 @@ impl Rig {
     fn tick_with<R: Into<AiTickResult>>(
         &mut self,
         inputs: &[(EntityId, MovementInput)],
-        run_ai: impl FnMut(&mut EntityRegistry, f32, AiTickInputs<'_>, &mut SimAiHost<'_>) -> R,
+        run_ai: impl FnMut(&mut EntityRegistry, f32, AiStep<'_>, &mut SimAiHost<'_>) -> R,
     ) {
         let local = self.registry.borrow().local_player_movement_pawn();
         let mut command = sim_command(false, false);

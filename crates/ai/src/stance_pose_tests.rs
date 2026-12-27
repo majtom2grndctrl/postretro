@@ -96,6 +96,7 @@ fn hold_rows(attack: &str, release: &str, range: [f32; 2]) -> Vec<GuardedRow> {
 
 fn contact_slam() -> AttackParams {
     AttackParams {
+        strike: None,
         sound: None,
         weapon: None,
         damage: Some(1.0),

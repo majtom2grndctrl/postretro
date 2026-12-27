@@ -233,6 +233,7 @@ fn single_rifle() -> EntityTypeDescriptor {
 
 fn rifle_attack() -> AttackParams {
     AttackParams {
+        strike: None,
         sound: None,
         weapon: Some(RIFLE.to_string()),
         damage: None,
@@ -2295,6 +2296,7 @@ fn renamed(mut descriptor: EntityTypeDescriptor, name: &str, radius: f32) -> Ent
 
 fn attack_on(weapon: &str) -> AttackParams {
     AttackParams {
+        strike: None,
         weapon: Some(weapon.to_string()),
         ..rifle_attack()
     }
@@ -2397,6 +2399,7 @@ fn a_held_request_for_another_weapon_leaves_the_burst_in_flight_firing() {
     const LONG: &str = "npc.long";
     const SNIPE: &str = "snipe";
     let drawing = |weapon: &str, token: &str| AttackParams {
+        strike: None,
         draws: Some(vec![TokenDraw(serde_json::json!({
             "kind": "attackToken", "name": token
         }))]),
@@ -2703,6 +2706,7 @@ fn under_lip() -> CollisionWorld {
 /// gunner hold turns side by side.
 fn drawing(weapon: &str, token: &str) -> AttackParams {
     AttackParams {
+        strike: None,
         draws: Some(vec![postretro_foundation::attack_budget::TokenDraw(
             serde_json::json!({
                 "kind": "attackToken", "name": token

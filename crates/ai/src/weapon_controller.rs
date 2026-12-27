@@ -4,7 +4,7 @@
 //! Target selection remains in compute. Shot and activation execution follows
 //! apply's actor and target validation. Resources, recovery, and switch timers
 //! advance at the fixed-tick boundary.
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glam::Vec3;
@@ -26,7 +26,10 @@ use crate::weapon::execution::{
 use crate::weapon::{FireButtonState, ProjectileLaunch, freeze_weapon_shot};
 
 mod lifecycle;
+mod swings;
 mod switching;
+
+pub(crate) use swings::SwingRequest;
 
 /// Where a shot starts and which way it flies. Compute's is the eye's; the
 /// launch may replace it with the fired weapon's muzzle aim.
@@ -114,10 +117,27 @@ struct AiWeapon {
     /// cannot launch then leaves the attack unstarted, however many charge
     /// ticks came first.
     first_shot_due: bool,
+    /// What a melee weapon keeps of the swing it runs.
+    swing: swings::Swing,
     incarnation: u64,
 }
 
 impl AiWeapon {
+    fn new(descriptor: Arc<WeaponDescriptor>, canonical: &str, incarnation: u64) -> Self {
+        Self {
+            component: WeaponComponent::from_descriptor_with_canonical(
+                &descriptor,
+                Some(canonical),
+            ),
+            descriptor,
+            attack_name: None,
+            clip_moment: false,
+            first_shot_due: false,
+            swing: swings::Swing::default(),
+            incarnation,
+        }
+    }
+
     /// Start `mode` for real, read what it did, and restore the component
     /// whole: the dry run needs no copy of it. `applied_mode` is not
     /// checkpointed; the next start overwrites it.
@@ -156,7 +176,12 @@ impl AiWeapon {
 
 #[derive(Default)]
 struct ActorWeapons {
-    weapons: HashMap<String, AiWeapon>,
+    /// Carried weapons by canonical name.
+    weapons: BTreeMap<String, AiWeapon>,
+    /// The built-in weapon of each strike attack, by attack name: ready whatever
+    /// the NPC wields, and never in hand.
+    strikes: BTreeMap<String, AiWeapon>,
+    /// The carried weapon whose burst is in flight. A swing never takes it.
     active: Option<String>,
     graph: Option<Arc<postretro_foundation::BehaviorGraphDescriptor>>,
     descriptor_generation: Option<u64>,
@@ -167,12 +192,19 @@ struct ActorWeapons {
 }
 
 impl ActorWeapons {
-    fn cancel_all(&mut self) {
+    fn cancel_burst(&mut self) {
         self.active = None;
         for weapon in self.weapons.values_mut() {
-            weapon.component.cancel_activation();
-            weapon.attack_name = None;
+            if !weapon.is_melee() {
+                weapon.component.cancel_activation();
+                weapon.attack_name = None;
+            }
         }
+    }
+
+    fn cancel_all(&mut self) {
+        self.cancel_burst();
+        self.cut_swings();
     }
 }
 
@@ -183,6 +215,11 @@ pub(crate) struct AiWeaponControllers {
     live_order: Vec<EntityId>,
     descriptors: HashMap<String, Arc<WeaponDescriptor>>,
     descriptor_generation: Option<u64>,
+    /// NPCs with a swing whose window this tick's runs found open, in the order
+    /// they acted. Reused storage.
+    open_strikes: Vec<EntityId>,
+    /// An NPC's stature where no hitbox gives one.
+    agent_height: f32,
 }
 
 impl AiWeaponControllers {
@@ -208,7 +245,7 @@ impl AiWeaponControllers {
             return outcome;
         };
         if aim.is_none() {
-            actor_weapons.cancel_all();
+            actor_weapons.cancel_burst();
         }
         let mut request = request.filter(|request| {
             aim.is_some() && actor_weapons.ready(registry, actor, &request.canonical_weapon)
@@ -276,6 +313,10 @@ impl AiWeaponControllers {
             previous.attack_name = None;
         }
         for (canonical, weapon) in &mut actor_weapons.weapons {
+            // Its swings run beside the burst (`advance_swings`).
+            if weapon.is_melee() {
+                continue;
+            }
             let ready = registry.npc_equipment(actor).is_none_or(|equipment| {
                 equipment.carries(canonical)
                     && (actor_weapons.builtins.contains(canonical)
@@ -299,24 +340,13 @@ impl AiWeaponControllers {
                 });
                 weapon.attack_name = Some(request.attack_name.clone());
             }
-            // AI has no physical release channel. Its controller explicitly
-            // releases at authored full charge; the shared executor retains
-            // all ordinary minimum, clamp, identity and cancellation rules.
-            if let Some(cursor) = weapon.component.state.activation_cursor()
-                && cursor.phase == ActivationPhase::Charging
-                && let Some(timing) = crate::weapon::execution::action_program(
-                    &weapon.component,
-                    cursor.mode,
-                    cursor.token.lane,
-                )
-                .and_then(|program| program.timing.charge)
-                && self.tick.wrapping_sub(cursor.token.start_tick) >= timing.full_ticks
-            {
-                input.release = Some(ActivationRelease {
-                    token: cursor.token,
-                    release_tick: self.tick,
+            input.release = weapon
+                .component
+                .state
+                .activation_cursor()
+                .and_then(|cursor| {
+                    swings::full_charge_release(&weapon.component, cursor, self.tick)
                 });
-            }
             let checkpoint = WeaponActivationCheckpoint::capture(&weapon.component);
             weapon.component.tick_bloom(dt_ms.max(0.0));
             let command = activation_command(
@@ -447,13 +477,21 @@ impl AiWeaponControllers {
         outcome
     }
 
-    /// `actor`'s instance of the weapon named `canonical`, while it carries one.
+    /// `actor`'s instance of the weapon named `canonical`, while it carries one
+    /// or an attack of its own is built on one.
     pub(crate) fn weapon(&self, actor: EntityId, canonical: &str) -> Option<&WeaponComponent> {
-        self.actors
-            .get(&actor)?
+        let actor = self.actors.get(&actor)?;
+        actor
             .weapons
             .get(canonical)
             .map(|weapon| &weapon.component)
+            .or_else(|| {
+                actor
+                    .strikes
+                    .values()
+                    .map(|weapon| &weapon.component)
+                    .find(|weapon| *weapon.descriptor_identity == *canonical)
+            })
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -463,14 +501,7 @@ impl AiWeaponControllers {
         canonical: &str,
         descriptor: &WeaponDescriptor,
     ) -> &mut WeaponComponent {
-        let weapon = AiWeapon {
-            descriptor: Arc::new(descriptor.clone()),
-            component: WeaponComponent::from_descriptor_with_canonical(descriptor, Some(canonical)),
-            attack_name: None,
-            clip_moment: false,
-            first_shot_due: false,
-            incarnation: 0,
-        };
+        let weapon = AiWeapon::new(Arc::new(descriptor.clone()), canonical, 0);
         let weapons = &mut self.actors.entry(actor).or_default().weapons;
         weapons.insert(canonical.to_owned(), weapon);
         &mut weapons.get_mut(canonical).expect("just inserted").component

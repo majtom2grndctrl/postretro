@@ -106,6 +106,7 @@ fn chase_and_shoot_graph() -> BehaviorGraphDescriptor {
         attacks: BTreeMap::from([(
             "attack".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: Some(RIFLE.to_string()),
                 damage: None,

@@ -342,6 +342,7 @@ impl App {
                         shooter.clone()
                     },
                     weapon: name.clone(),
+                    shooter: None,
                 });
             }
             let mut spawned = false;

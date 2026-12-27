@@ -189,6 +189,7 @@ fn sample_behavior_graph() -> BehaviorGraphDescriptor {
         attacks: BTreeMap::from([(
             "claw".to_string(),
             AttackParams {
+                strike: None,
                 sound: None,
                 weapon: None,
                 damage: Some(8.0),

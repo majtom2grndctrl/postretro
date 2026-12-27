@@ -233,7 +233,14 @@ local parting = Postretro.defineParticles("scripted_run_parting", { {
   blend = "additive", sprite = "scripted_run_blue", pixelLook = false,
   burst = 12, lifetimeMs = 2000, spreadDegrees = 57, speed = 1.5, size = 0.15,
 } })
-M.particles = { green, blue, rising, parting }
+-- More at once than one tick has casts for. Those that keep their collision stay
+-- on the walls, and the rest go through them.
+local crowding = Postretro.defineParticles("scripted_run_crowding", { {
+  blend = "additive", sprite = "scripted_run_blue", pixelLook = false,
+  burst = 1000, lifetimeMs = 4000, spreadDegrees = 180, speed = { 3, 5 },
+  size = 0.06, emissive = 1, collide = "stick",
+} })
+M.particles = { green, blue, rising, parting, crowding }
 
 local burst = Postretro.defineEntity({
   canonicalName = "burst",
@@ -244,6 +251,11 @@ local burst = Postretro.defineEntity({
 local riser = Postretro.defineEntity({
   canonicalName = "riser",
   components = { emitter = { particles = rising } },
+})
+
+local crowd = Postretro.defineEntity({
+  canonicalName = "crowd",
+  components = { emitter = { particles = crowding } },
 })
 
 -- A few particles at once, rising and drawing apart.
@@ -273,6 +285,7 @@ M.all = {
   Weapons.launcher, Weapons.trapLauncher, Weapons.flareLauncher,
   player, shadowPlayer, viewer, rocketeer, croucher, runner, fuse, lantern, statue, swinger, mast, changer, turner, walker,
   guard, burst, riser, pacer, switcher, sparks,
+  crowd,
 }
 
 return M

@@ -14,6 +14,9 @@ export const rocketSmoke = defineParticles("rocket_smoke", [
     direction: [0.8, 0.4, 0.2], spreadDegrees: 100, speed: 0.92, gravityScale: -0.03, drag: 1,
     size: 1, sizeOverLifetime: [0.33, 1.6, 2, 2.2, 2.3, 2.4, 2.45, 2.5],
     spinDegreesPerSecond: -86,
+    // Whoever fires looks down the whole trail at the blast behind it: every puff
+    // would pass that light on, and the screen flash.
+    scatterBias: 0,
     color: [0.9, 0.9, 0.9], opacityOverLifetime: [0.9, 0.3, 0],
   },
   // A short tail of flame. At 30 m/s these leave a quarter of a metre apart.

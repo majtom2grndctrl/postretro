@@ -55,5 +55,6 @@ pub fn is_rate_scale(scale: f32) -> bool {
 
 /// The nearest rate scale to `scale`: 0 for one that is no number.
 pub fn clamp_rate_scale(scale: f32) -> f32 {
-    scale.max(0.0).min(MAX_RATE_SCALE)
+    // `max` first: it takes the number where `clamp` would keep a NaN.
+    scale.max(0.0).clamp(0.0, MAX_RATE_SCALE)
 }

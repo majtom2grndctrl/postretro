@@ -180,14 +180,14 @@ impl ParticleLayer {
             }
             None => {}
         }
-        if let ParticleDirection::Along(way) = self.direction {
-            if !way.iter().all(|axis| axis.is_finite()) || way == [0.0; 3] {
-                return Err(check.fail(
-                    "direction",
-                    "must be finite and point somewhere".to_owned(),
-                    way,
-                ));
-            }
+        if let ParticleDirection::Along(way) = self.direction
+            && (!way.iter().all(|axis| axis.is_finite()) || way == [0.0; 3])
+        {
+            return Err(check.fail(
+                "direction",
+                "must be finite and point somewhere".to_owned(),
+                way,
+            ));
         }
         check.within("spreadDegrees", &[self.spread_degrees], 0.0, 180.0)?;
         check.range("speed", self.speed, 0.0, MAX_METRES)?;

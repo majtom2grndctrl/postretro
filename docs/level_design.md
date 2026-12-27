@@ -175,9 +175,10 @@ starts in the free-fly camera.
 
 - **Where the player stands.** Rest the spawn's box on the floor, as
   TrenchBroom does when you drop it there. The bottom of the box is where the
-  player's feet stand, whatever size your mod makes the player. A box floating
-  above the floor starts the player in the air, and they drop. A box sunk into
-  the floor is an error in the map, not something the engine fixes.
+  player's feet stand, whatever size your mod makes the player: 24 units below
+  the spawn's origin. A box floating above the floor starts the player in the
+  air, and they drop. A box sunk into the floor is an error in the map, not
+  something the engine fixes.
 - **Who starts where.** In single player, and for the host of a co-op game, the
   player starts at the first `player_spawn` in the map that is not marked
   `coop_only` and whose `entity_class` is registered. Each player who joins a

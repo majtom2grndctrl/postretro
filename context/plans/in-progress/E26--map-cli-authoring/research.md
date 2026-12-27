@@ -57,6 +57,28 @@ Raising the hall by 64 took one recipe of 7 lines; the 8 linked columns followed
 
 On prefabs, asked what it would do for the same lamp in a second map: copy its lines out of its own recipe and run them there. Links hold within one map only. For a later change it would edit `light` keys in each map, and write a recipe a map or remade lamps for a new shape. It also named a `prop_mesh` for the housing, untried. That is the need phase 4 answers, reached without being told of prefabs.
 
+## Third trial (2026-12-27)
+
+A fresh agent with the bundle of phase 4 and a project of four textures. It could not read the repository, and the request named no command: a room with a lamp and a switched door, both to be shared by many maps; a second map with each twice; then a change to both.
+
+| Result | Trial |
+|---|---|
+| Lamp and door extracted, placed twice in the second map, changed in the prefab files, both maps updated by one run | yes |
+| Each lamp keeps its brightness, each door its own tag; each switch reaches its own door alone | yes, by the built level and by a script that found and moved each door |
+| Hand-written map text | none |
+| `check`, `prl-build` | clean, no warning |
+| `postretro` runs | 78, 13 of them on a throwaway copy |
+| Refusals | 2 on purpose, a tag that would cut a switch from its door, each naming two ways out; 3 selections of its own that matched nothing |
+
+| Friction | Checked | Lands in |
+|---|---|---|
+| The guide's gate recipe left out `start_on_spawn=0`, so the door opened by itself at load | yes | fixed in the guide |
+| The guide's first spawn stood 8 units in the air | yes: the box reaches 24 below the origin | fixed in the guide and `level_design.md` |
+| Nothing names the FGD as the list of each class's keys | yes | fixed in the guide |
+| Nothing says how a door's brushes and its waypoints relate | yes: by offset from the first waypoint | fixed in the guide |
+| A project whose scripts define no `player` spawns nobody, and only the engine's log says so | reported | not this brief: `check` reads no script |
+| No headless input presses a switch | known, `agent-runs.md` says so | not this brief: agent runs |
+
 ## Corrections to earlier records
 
 - The roadmap says `set` and `add` refuse a project's own classes. They write and warn: "class … is not in the engine FGD; its keys are not checked". `rotate` and `mirror` refuse. Run on the f802b3cd binary.

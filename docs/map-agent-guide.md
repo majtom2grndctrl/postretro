@@ -212,12 +212,14 @@ Look at `hall.png`: the whole hall, its lights numbered. The render's `objects` 
 postretro map new maps/foundry.map                                                              # exit 0
 postretro map brush room maps/foundry.map 0,0,0..512,512,192 --wall 16 --texture concrete/wall_03   # exit 0
 postretro map brush box maps/foundry.map 128,128,0..160,160,192 --texture concrete/wall_03       # exit 0
-postretro map add maps/foundry.map player_spawn --origin 64,64,32                               # exit 0
+postretro map add maps/foundry.map player_spawn --origin 64,64,24                               # exit 0
 postretro map add maps/foundry.map light --origin 256,256,144 light=300 _falloff_range=512      # exit 0
 postretro map new maps/foundry.map                                                              # exit 1
 postretro map leaks maps/foundry.map                                                            # exit 0
 postretro map check maps/foundry.map --json                                                     # exit 0
 ```
+
+**The spawn.** The bottom of a `player_spawn`'s box is where the player's feet stand, 24 units below its origin. So on a floor at 0 its origin is at 24.
 
 **The format.** A new map is in the Valve format, which keeps a texture in place on sloped and turned faces. `--format standard` writes the other one. The first `brush` in a map with no faces follows the map's format; later ones follow most of its faces.
 
@@ -275,7 +277,7 @@ Every edit verb takes `--dry-run`, which prints the report and writes nothing, a
 
 **Which objects.** The selection reads the map as it was before the edit. It must name one object, or any number with `--all` or by descriptors that each name one, each edited once. An object inside a selected group or brush entity goes with it, once. Address an object by its `name` or `label` where it has one. A `~N` descriptor follows file order: after any TrenchBroom save, and after a report that lists the object as `readdressed`, resolve it again with `find` before you use it.
 
-**Keys.** Keys are checked against the engine's FGD and the FGDs the project lists under `definitions` in `postretro.toml`. A class declared in several takes its last declaration, the engine's coming first. A listed file, or a class in one, that the tool cannot read is left out with a warning that names the file and line. On a declared class, an undeclared key refuses with close matches. Integer, float and color255 keys are checked for their plain form: an integer is digits with an optional leading minus, within 32 bits; a float is a finite number, as `1.5`, `-2` or `1e3`; a color255 is three integers 0 to 255. A value that is not of that form refuses. Other types are not checked. A value or class name that holds a double quote or a line break, or ends in a backslash, is a bad argument (exit status 2): the backslash would escape the closing quote. A value outside a choices list, or a key on a class no FGD declares, warns and is written. A relative assignment (`*=`, `+=`) on an entity without the key refuses, naming the FGD default; the tool never writes a default for you. In a key the FGD types as integer or colour, results round to whole numbers, and the report notes it. Assignments apply in order, each seeing the last.
+**Keys.** The engine's FGD, `sdk/TrenchBroom/postretro.fgd` in the SDK, lists each class's keys, with what they mean and their defaults. Keys are checked against it and the FGDs the project lists under `definitions` in `postretro.toml`. A class declared in several takes its last declaration, the engine's coming first. A listed file, or a class in one, that the tool cannot read is left out with a warning that names the file and line. On a declared class, an undeclared key refuses with close matches. Integer, float and color255 keys are checked for their plain form: an integer is digits with an optional leading minus, within 32 bits; a float is a finite number, as `1.5`, `-2` or `1e3`; a color255 is three integers 0 to 255. A value that is not of that form refuses. Other types are not checked. A value or class name that holds a double quote or a line break, or ends in a backslash, is a bad argument (exit status 2): the backslash would escape the closing quote. A value outside a choices list, or a key on a class no FGD declares, warns and is written. A relative assignment (`*=`, `+=`) on an entity without the key refuses, naming the FGD default; the tool never writes a default for you. In a key the FGD types as integer or colour, results round to whole numbers, and the report notes it. Assignments apply in order, each seeing the last.
 
 **Texture lock.** `move`, `rotate`, `mirror` and `clone` carry each face's texture with it, as TrenchBroom does with texture lock on. A group takes its members at any depth, and its `_tb_transformation` composes the motion. Texture lock wraps a face's offsets by its texture's size, found as `diff` finds it (see [Texture sizes](#what-changed)). A texture not found, or whose PNG cannot be read, warns, naming it, and its offsets wrap by 1.
 
@@ -449,13 +451,13 @@ This lamp reaches 24 units along +x, so `--rotate 180` hangs it on a wall that f
 
 **What a prefab cannot hold.** An instance of another prefab, a locked region, or a parameter on an entity with no `label` of its own in the prefab. It brings no script: each level's own script does its work. A prefab and its map are in one format, Valve or Standard. Make a name that a map must hold once a parameter, such as a `level_seam`'s `name` or an `ai_attack_pool`'s `_tags`, and give each instance its own.
 
-**A door and its switch.** This recipe makes a sliding door, its two waypoints and a switch that opens it. Every gate can hold the same names and tags: a name is looked up in its own group first, and `target_scope=group` keeps the switch to the door in its own gate. The door's `_tags` is protected, so each gate can carry a tag for a script to find:
+**A door and its switch.** This recipe makes a sliding door, its two waypoints and a switch that opens it. Every gate can hold the same names and tags: a name is looked up in its own group first, and `target_scope=group` keeps the switch to the door in its own gate. The door's `_tags` is protected, so each gate can carry a tag for a script to find. `start_on_spawn=0` keeps the door shut until the switch starts it: left out, the door opens when the level loads. The brushes stand where they are drawn while the door is at its first waypoint, and move as far as the waypoints lie apart. So a new part on the door shifts nothing:
 
 ```text
 # scratch/gate.recipe
 group --name gate
 leaf = brush box 0,0,0..64,16,96 --texture trim/cap
-add kinematic_mover @leaf label=door _tags=door path=shut --into group:gate
+add kinematic_mover @leaf label=door _tags=door path=shut start_on_spawn=0 --into group:gate
 add kinematic_waypoint --origin 32,8,48 name=shut next=open --into group:gate
 add kinematic_waypoint --origin 32,8,144 name=open --into group:gate
 button = brush box 80,0,32..96,16,64 --texture trim/cap

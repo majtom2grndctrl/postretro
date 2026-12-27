@@ -44,12 +44,14 @@ pub struct ParticleView {
     pub emitter: Option<EntityId>,
 }
 
+#[derive(Clone)]
 struct ParameterBlock {
     parameters: ParticleParameters,
     live: usize,
     spin_slot: Option<usize>,
 }
 
+#[derive(Clone)]
 struct SpinSlot {
     emitter: EntityId,
     rate: f32,
@@ -61,6 +63,7 @@ struct SpinSlot {
 /// Game-layer-owned SoA storage. Reserving the bound once keeps admission and
 /// swap-removal allocation-free, even at a new emitter/block high-water mark.
 /// Only a newly minted block clones curve handles; particles hold compact indices.
+#[derive(Clone)]
 pub struct ParticlePool {
     positions: Vec<Vec3>,
     velocities: Vec<Vec3>,

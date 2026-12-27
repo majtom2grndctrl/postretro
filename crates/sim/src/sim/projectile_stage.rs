@@ -12,7 +12,7 @@ use postretro_entities::{
 
 use crate::collision::StopRule;
 use crate::collision::moving::CombinedCollisionWorld;
-use crate::collision::shot_queries::cast_sphere_exact_combined;
+use crate::collision::shot_queries::{cast_sphere_exact_combined, contact_is_sky};
 use crate::emission::{Emitter, ImpactContact, WeaponEmission};
 use crate::scripting_systems::hit_zones::{
     EntityRayHit, HitZoneStore, nearest_entity_hit_ignoring,
@@ -35,6 +35,7 @@ enum PendingProjectileAction {
         projectile: EntityId,
         component: ProjectileComponent,
         impact: WeaponImpact,
+        on_sky: bool,
     },
 }
 
@@ -43,6 +44,9 @@ enum ProjectileResolution<'a> {
         projectile: EntityId,
         component: &'a ProjectileComponent,
         impact: &'a WeaponImpact,
+        /// Ended on a sky face: it still strikes, and leaves nothing to see or
+        /// hear.
+        on_sky: bool,
     },
     Expire {
         component: &'a ProjectileComponent,
@@ -56,6 +60,8 @@ pub enum PredictedProjectileResolution {
         impact: WeaponImpact,
         /// Frozen effective sounds from the originating action.
         source_sounds: Option<std::sync::Arc<postretro_foundation::ActivationSounds>>,
+        /// Whether this contact is presented. False for a hidden flight, and
+        /// for one that ended on a sky face.
         visible: bool,
         /// Weapon descriptor the projectile was fired from.
         source_weapon: Option<String>,
@@ -67,7 +73,8 @@ pub enum PredictedProjectileResolution {
 }
 
 /// One locally simulated projectile's contact, carried out of the tick in
-/// which the projectile despawns.
+/// which the projectile despawns. One that ended on a sky face has none, so
+/// nothing presents it on any peer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectileContactEvent {
     pub projectile: EntityId,
@@ -176,6 +183,7 @@ pub fn advance(
                 projectile,
                 component,
                 impact,
+                on_sky,
             } = resolution
             else {
                 return;
@@ -186,9 +194,11 @@ pub fn advance(
                     damaged_pawns.push(target);
                 }
             };
-            weapon::spawn_impact_effect_at(registry, impact.point, impact.normal);
-            if let Some(config) = component.impact_light.as_ref() {
-                weapon::spawn_projectile_impact_light(registry, impact.point, config);
+            if !on_sky {
+                weapon::spawn_impact_effect_at(registry, impact.point, impact.normal);
+                if let Some(config) = component.impact_light.as_ref() {
+                    weapon::spawn_projectile_impact_light(registry, impact.point, config);
+                }
             }
 
             let stamp = AllegianceStamp::frozen(component.owner_pawn, component.owner_faction);
@@ -254,6 +264,9 @@ pub fn advance(
                     }
                     on_impact(registry);
                 }
+            }
+            if on_sky {
+                return;
             }
             contacts.push(ProjectileContactEvent {
                 projectile,
@@ -348,14 +361,16 @@ pub fn advance_predicted(
         |component| component.predicted_shot_id.is_some(),
         |registry, resolution| match resolution {
             ProjectileResolution::Impact {
-                component, impact, ..
+                component,
+                impact,
+                on_sky,
+                ..
             } => {
-                if component.predicted_visible {
+                let visible = component.predicted_visible && !on_sky;
+                if visible {
                     weapon::spawn_impact_effect_at(registry, impact.point, impact.normal);
                 }
-                if component.predicted_visible
-                    && let Some(config) = component.impact_light.as_ref()
-                {
+                if visible && let Some(config) = component.impact_light.as_ref() {
                     weapon::spawn_projectile_impact_light(registry, impact.point, config);
                 }
                 on_resolution(PredictedProjectileResolution::Impact {
@@ -364,7 +379,7 @@ pub fn advance_predicted(
                         .expect("predicted advance filters to declaration-authorized projectiles"),
                     impact: impact.clone(),
                     source_sounds: component.source_sounds.clone(),
-                    visible: component.predicted_visible,
+                    visible,
                     source_weapon: component.source_weapon.clone(),
                     source_action: component.source_action.clone(),
                 });
@@ -443,11 +458,8 @@ fn advance_matching(
 
         let remaining_range = component.remaining_range.max(0.0);
         let remaining_lifetime = component.remaining_lifetime.max(0.0);
-        let requested_distance = component.speed * dt;
         let lifetime_distance = component.speed * remaining_lifetime;
-        let segment_length = requested_distance
-            .min(remaining_range)
-            .min(lifetime_distance);
+        let segment_length = component.flight_length(dt);
         let expires_after_segment = segment_length >= remaining_range
             || segment_length >= lifetime_distance
             || component.remaining_range <= 0.0
@@ -489,10 +501,18 @@ fn advance_matching(
                 payload.impulse = Vec3::from_array(component.knockback_impulse);
                 payload.damage_type = component.damage_type; // stat-seam: frozen at fire
             }
+            let on_sky = impact.target.is_none()
+                && contact_is_sky(
+                    collision_world.static_world,
+                    impact.point,
+                    component.radius,
+                    impact.normal,
+                );
             pending.push(PendingProjectileAction::Impact {
                 projectile: projectile_id,
                 component,
                 impact,
+                on_sky,
             });
             continue;
         }
@@ -560,6 +580,7 @@ fn advance_matching(
                 projectile,
                 component,
                 impact,
+                on_sky,
             } => {
                 if !registry.exists(projectile) {
                     continue;
@@ -570,6 +591,7 @@ fn advance_matching(
                         projectile,
                         component: &component,
                         impact: &impact,
+                        on_sky,
                     },
                 );
                 let _ = registry.despawn(projectile);

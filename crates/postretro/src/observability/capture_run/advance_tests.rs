@@ -34,6 +34,7 @@ fn offsets(motion: ViewmodelMotionDescriptor) -> Vec<ViewmodelOffset> {
             fired |= rig.weapon_events.iter().any(|e| e.address == "activate");
             let step = WeaponStep {
                 ticks: 1,
+                alpha: TICK_END,
                 dt: TICK_60,
                 weapon_events: &rig.weapon_events,
                 movement_events: &rig.movement_events,

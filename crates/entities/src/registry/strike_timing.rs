@@ -12,7 +12,7 @@ use postretro_foundation::StrikeTimings;
 use crate::components::weapon::WeaponComponent;
 use crate::registry::{ComponentKind, ComponentValue, EntityRegistry};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct HostStrikeTiming {
     table: Arc<StrikeTimings>,
     /// The host / single-player role gate, read at each application.

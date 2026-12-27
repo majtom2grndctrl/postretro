@@ -13,6 +13,7 @@ use crate::bvh_build::BvhPrimitive;
 use crate::geometry::GeometryResult;
 use crate::light_namespaces::{AlphaLightsNs, StaticBakedLights};
 use crate::map_data::{EntityShadowParams, LightType, MapLight, ShadowType};
+use crate::ray_traversal::AtSky;
 
 const DECORATIVE_SPOT_GRID: usize = 16;
 const DECORATIVE_SPOT_RAY_COUNT: usize = DECORATIVE_SPOT_GRID * DECORATIVE_SPOT_GRID;
@@ -152,6 +153,7 @@ fn decorative_spot_fixture(
                 geometry,
                 origin,
                 origin + ray_dir * distance,
+                AtSky::for_light(light),
             ) {
                 blocked += 1;
             }
@@ -239,6 +241,7 @@ mod tests {
             face_index_ranges: vec![],
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         }
     }
 
@@ -275,6 +278,7 @@ mod tests {
             }],
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         }
     }
 

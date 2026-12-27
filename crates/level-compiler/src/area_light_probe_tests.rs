@@ -23,6 +23,7 @@ use crate::lightmap_bake::DEFAULT_AREA_SAMPLE_COUNT;
 use crate::map_data::MapLight;
 use crate::mover_probe_channel::joint_soft_visibility;
 use crate::partition::{Aabb, BspLeaf, BspTree};
+use crate::ray_traversal::AtSky;
 use crate::sh_bake::{
     RaytracingCtx, ShBakeCtx, ShConfig, area_sh_projection, bake_probe_direct_rgb,
     bake_probe_direct_rgb_posed, evaluate_sh_rgb, incident_radiance_at_point, probe_grid_layout,
@@ -134,6 +135,7 @@ impl Scene {
                 .collect(),
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         };
         let (bvh, primitives, _) = build_bvh(&geometry).expect("fixture BVH");
         World {
@@ -161,7 +163,7 @@ impl World {
     }
 
     fn clear(&self, from: Vec3, to: Vec3) -> bool {
-        segment_clear(&self.ctx(), from, to)
+        segment_clear(&self.ctx(), from, to, AtSky::Blocked)
     }
 
     /// Direct SH at `probe` from `light` alone: what id 35 bakes and the

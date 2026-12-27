@@ -1033,6 +1033,7 @@ impl Loopback {
             &Default::default(),
             &Default::default(),
             self.host_bus.script_fields(),
+            &[],
             &Default::default(),
             &mut self.server,
             &mut self.allocator,

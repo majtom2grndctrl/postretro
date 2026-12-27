@@ -26,7 +26,7 @@ use crate::geometry::{GeometryResult, StableFaceId};
 use crate::lightmap_bake::{DEFAULT_AREA_SAMPLE_COUNT, soft_visibility_early_out};
 use crate::map_data::MapLight;
 use crate::mover_probe_channel::MoverBounceRequest;
-use crate::ray_traversal::{ShadowSegment, box_pad, pad_box, triangle_points};
+use crate::ray_traversal::{AtSky, ShadowSegment, box_pad, pad_box, triangle_points};
 use crate::sh_bake::{
     ShConfig, animation_table_bytes, bounce_contribution, light_reaches_point,
     soft_visibility_seed, static_light_refs,
@@ -247,9 +247,10 @@ fn oracle(before: &Scene, after: &Scene, light: &MapLight) -> BTreeSet<(u32, Sid
                 DEFAULT_AREA_SAMPLE_COUNT,
                 ProbeEarlyOut::Off,
                 |from, to| {
-                    let meets = ShadowSegment::new(from, to).is_some_and(|segment| {
-                        let query = segment.ray().query(segment.max_distance());
-                        changed.iter().any(|aabb| query.intersects_aabb(aabb))
+                    let meets = ShadowSegment::whole(from, to).is_some_and(|segment| {
+                        segment.any_query(AtSky::for_light(light), |query| {
+                            changed.iter().any(|aabb| query.intersects_aabb(aabb))
+                        })
                     });
                     crosses.set(crosses.get() || meets);
                     true

@@ -16,7 +16,7 @@ Every source symbol Decisions and Path cite was re-read at `1641350c`, 575 commi
 ## Corrections
 
 Versions and names
-- `WIRE_VERSION` 51, `SNAPSHOT_VERSION` 32, tuning epoch 22 → 52, 33 and 23. This build takes 53, 34 and 24.
+- `WIRE_VERSION` 51, `SNAPSHOT_VERSION` 32, tuning epoch 22 → 52, 33 and 23. `main`'s sky controls took 53 and 34 on 2026-12-27, so this build takes 54, 35 and 24.
 - `spacingRadius` on `behavior` → on `movement`, for players and NPCs alike.
 - The attack gate and target ranking in `compute.rs` → `compute/attack.rs` and `compute/target.rs`.
 - "At promotion `context/lib` takes this contract" → done. Landing drops the markers.
@@ -203,7 +203,7 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 5 | Co-op complete: declared speed and index, every host check, verdict and record lifetime, payload rows, speed resend, cues, the shipped-`App` proof. Ends with a build ready for the row 81 playtest | integrating executor | 4 | done: `conditioned_tests/melee/{across_ticks,combos,cues,cut_short,shipped,speeds,teleported}.rs` on both links, netcode `melee_hit_tests.rs` and `tuning_payload/tests/strikes.rs`; tuning epoch 24; `dev_blade` in the dev loadout, timed in milliseconds until task 9, for the row 81 playtest |
 | 6 | NPC strikes: record the dev brute's contact start ticks first; then the `strike` form, built-in weapons, gates, height-aware queue, holds, swings beside bursts, warnings; and one brute chain (charge, cock, jab) beside the remaining contact attacks | worker, AI | 4 | done: `ai/src/strike_attack_{tests,height_tests,warning_tests}.rs`, `strike_beside_gun_tests.rs`, `clip_clock/strike_tick_tests.rs`, scripting-core `strike_attack_load_tests.rs`; the dev brute's charge and jab converted at their recorded start ticks |
 | 7 | The target kept through an attack, and the tests that pinned the old rule | worker, AI | 6 | done: `ai/src/kept_target.rs` alone says what attack an NPC is in and on whom; seven tests changed with the rule |
-| 8 | Quick melee: slot, third lane, interrupts, `fists`, command, relevance, warnings, dev binding | worker, sim | 5 | done: one rule set (`weapon/quick_melee.rs`) for the host and the client's prediction, `host_activations/start_guard.rs` as authority; snapshot 34 |
+| 8 | Quick melee: slot, third lane, interrupts, `fists`, command, relevance, warnings, dev binding | worker, sim | 5 | done: one rule set (`weapon/quick_melee.rs`) for the host and the client's prediction, `host_activations/start_guard.rs` as authority; snapshot 35 |
 | 9 | Clips, in two slices, timing then presentation: `hit` spans resolved on the host, the strike in the action record, owner, observer and joiner views, mode poses, the quick viewmodel, NPC attack rate | worker, presentation | 5, 6, 8 | |
 | 10 | Remaining conversions, removal of contact attacks, a dev blade with a swing clip, docs and changelog | worker, content and docs | 7, 9 | |
 | 11 | Measurements for row 80 | integrating executor | 10 | |

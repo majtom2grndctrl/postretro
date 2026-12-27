@@ -382,6 +382,7 @@ mod tests {
             }],
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         }
     }
 
@@ -397,7 +398,8 @@ mod tests {
             let (bvh, primitives, _) =
                 crate::bvh_build::build_bvh(&geometry).expect("wall BVH builds");
             let clear = |from, to| {
-                crate::ray_traversal::segment_clear(&bvh, &primitives, &geometry, from, to)
+                let wall = crate::ray_traversal::AtSky::Blocked;
+                crate::ray_traversal::segment_clear(&bvh, &primitives, &geometry, from, to, wall)
             };
             (
                 surface_separates(&chart, a, b, clear),

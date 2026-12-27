@@ -53,7 +53,7 @@ impl ViewChanges {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct HostReload {
     pawn: Option<EntityId>,
     cuts: ReloadCuts,

@@ -15,7 +15,7 @@ use super::shots::HandFirers;
 pub(super) struct NameId(pub(super) u32);
 
 /// Names seen this level. A name seen before costs a lookup, no allocation.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Names(HashMap<String, NameId>);
 
 impl Names {
@@ -32,7 +32,7 @@ impl Names {
 /// Every weapon's `glow`, from this machine's own descriptors. Read by name
 /// rather than off a component: a mount and a remote weapon have no component
 /// here.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct WeaponGlows {
     pub(super) names: Names,
     glows: HashMap<String, (NameId, Arc<WeaponGlowDescriptor>)>,

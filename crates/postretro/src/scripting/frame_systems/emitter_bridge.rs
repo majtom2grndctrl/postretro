@@ -91,6 +91,7 @@ impl EmitterBridgeState {
 /// Emitter bridge owning the per-emitter transient state. Constructed once and
 /// run via [`EmitterBridge::update`] each frame after the script `tick`
 /// dispatch and before the particle simulation.
+#[derive(Clone)]
 pub(crate) struct EmitterBridge {
     states: HashMap<EntityId, EmitterBridgeState>,
     /// Status-presentation emitters attached to afflicted entities, keyed by

@@ -56,6 +56,8 @@ mod ghost_audio_wire;
 pub use ghost_audio_wire::{ghost_audio_from_wire, ghost_audio_to_wire};
 mod ghost_link_wire;
 pub use ghost_link_wire::{ghost_color_filter_from_wire, ghost_link_state_to_wire};
+mod sky_control_wire;
+pub use sky_control_wire::{sky_controls_from_wire, sky_controls_to_wire};
 // The ordered frame stages of the replicated-state → presentation path (snapshot apply,
 // then state-crossing detection). Owns the order via a witness value so `App` and the
 // headless co-op harness cannot each invent their own sequencing.
@@ -185,6 +187,10 @@ mod client_tuning_install_tests;
 // Ghost-link records across a participation reset, over the real relay transport.
 #[cfg(test)]
 mod ghost_link_relay_tests;
+
+// The sky-control record, sent as the host sends it, over the real relay transport.
+#[cfg(test)]
+mod sky_control_relay_tests;
 
 // The integrated in-memory prediction/reconciliation harnesses and their shared test
 // scaffolding. All are test-only: they drive the real seams end to end over a renet
@@ -372,7 +378,9 @@ pub use presentation::{
     ClientOverlayFactState, HostOverlayFactTracker, ingest_client_presentation_messages,
     route_host_presentation_spawns, update_client_overlay_anchors, update_host_overlay_roster,
 };
-pub use projectile_presentation::{HostProjectilePresentations, ProjectileContactPresentation};
+pub use projectile_presentation::{
+    HostProjectilePresentations, ProjectileContact, ProjectileContactPresentation,
+};
 pub use seat::clear_released_seat_slot_values;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
@@ -2315,6 +2323,9 @@ struct HitDeclarationResult {
     fire_accepted: bool,
     hit_accepted: bool,
     projectile_contact: Option<Vec3>,
+    /// `projectile_contact` is on a sky face: the flight ends there, and
+    /// nothing is presented on any peer. `contacts` is then empty.
+    on_sky: bool,
     /// Every validated contact of the shot, for its one `impact` event.
     contacts: Vec<emission::ImpactContact>,
     /// Canonical name of the shot's weapon, whose sounds the impact plays.
@@ -2391,7 +2402,7 @@ pub fn host_flush_pending_hit_declarations(
     mut on_projectile_contact: impl FnMut(
         &EntityRegistry,
         ShotId,
-        Vec3,
+        ProjectileContact,
     ) -> Option<ProjectileContactPresentation>,
     mut on_remote_impact: impl FnMut(emission::WeaponEmission),
 ) -> bool {
@@ -2423,7 +2434,7 @@ pub fn host_flush_pending_hit_declarations(
 /// `client_id` is `None` for an orphaned march, whose client left: no verdict,
 /// and the cue goes to every participant.
 /// `contact_tick` is the host tick counter the contact is known on.
-/// `on_projectile_contact` hears a projectile's contact and names the shot's
+/// `on_projectile_contact` hears where a projectile ended and names the shot's
 /// projectile presentation, which the cue then carries, and when its flight
 /// reaches the contact; a hitscan names none. The cue's tick is
 /// [`observer_cue_tick`] of that arrival.
@@ -2440,7 +2451,7 @@ fn finish_hit_declaration(
     on_projectile_contact: &mut impl FnMut(
         &EntityRegistry,
         ShotId,
-        Vec3,
+        ProjectileContact,
     ) -> Option<ProjectileContactPresentation>,
     on_remote_impact: &mut impl FnMut(emission::WeaponEmission),
 ) -> bool {
@@ -2454,9 +2465,13 @@ fn finish_hit_declaration(
             result.hit_accepted,
         );
     }
-    let projectile = result
-        .projectile_contact
-        .and_then(|point| on_projectile_contact(registry, shot_id, point));
+    let projectile = result.projectile_contact.and_then(|point| {
+        let contact = ProjectileContact {
+            point,
+            on_sky: result.on_sky,
+        };
+        on_projectile_contact(registry, shot_id, contact)
+    });
     let cue_tick = observer_cue_tick(
         contact_tick.wrapping_add(projectile.map_or(0, |projectile| projectile.arrival_ticks)),
     );
@@ -2536,7 +2551,7 @@ pub fn host_ingest_ready_hit_declarations(
     mut on_projectile_contact: impl FnMut(
         &EntityRegistry,
         ShotId,
-        Vec3,
+        ProjectileContact,
     ) -> Option<ProjectileContactPresentation>,
     mut on_remote_impact: impl FnMut(emission::WeaponEmission),
 ) -> bool {
@@ -2637,6 +2652,7 @@ fn ingest_hit_declaration(
             fire_accepted: true,
             hit_accepted: false,
             projectile_contact: None,
+            on_sky: false,
             contacts: Vec::new(),
             weapon,
             deferred: false,
@@ -2657,6 +2673,7 @@ fn ingest_hit_declaration(
             fire_accepted: true,
             hit_accepted: false,
             projectile_contact: None,
+            on_sky: false,
             contacts: Vec::new(),
             weapon,
             deferred: bound,
@@ -2678,8 +2695,17 @@ fn ingest_hit_declaration(
     } else {
         None
     };
+    let on_sky = projectile_record.is_some_and(|record| {
+        record.target == PRESENTATION_CONTACT_TARGET
+            && collision::shot_queries::contact_is_sky(
+                context.collision_world,
+                Vec3::from_array(record.point),
+                open.shot.projectile_radius.unwrap_or(0.0),
+                declared_normal(record),
+            )
+    });
     let mut contacts = Vec::new();
-    if let Some(record) = projectile_record {
+    if let Some(record) = projectile_record.filter(|_| !on_sky) {
         let target = context
             .allocator
             .entity_for_network_id(NetworkId(record.target))
@@ -2737,6 +2763,7 @@ fn ingest_hit_declaration(
                 record,
             )
             .is_some()
+            && !collision::shot_queries::contact_is_sky(context.collision_world, point, 0.0, normal)
         {
             contacts.push(emission::ImpactContact::new(point, normal, None));
         }
@@ -2748,6 +2775,7 @@ fn ingest_hit_declaration(
         fire_accepted: true,
         hit_accepted,
         projectile_contact: projectile_record.map(|record| Vec3::from_array(record.point)),
+        on_sky,
         contacts,
         weapon,
         deferred: false,
@@ -4218,6 +4246,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             server_script_time: 0.0,
             level_tick: 0,
         }
@@ -4419,6 +4448,7 @@ mod tests {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &[],
             &ReplicatedSlotIdentity::default(),
             &mut server,
             &mut allocator,
@@ -4460,6 +4490,7 @@ mod tests {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &[],
             &ReplicatedSlotIdentity::default(),
             &mut server,
             &mut allocator,
@@ -4518,6 +4549,7 @@ mod tests {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &[],
             &ReplicatedSlotIdentity::default(),
             &mut server,
             &mut allocator,
@@ -4841,8 +4873,8 @@ mod tests {
             ready,
             tick,
             |_| {},
-            |_, _, point| {
-                projectile_contacts.push(point);
+            |_, _, contact| {
+                projectile_contacts.push(contact.point);
                 None
             },
             |emission| impacts.push(emission),
@@ -8088,6 +8120,7 @@ mod tests {
                     faction_sentiment_record: None,
                     friendly_fire_record: None,
                     ghost_audio: None,
+                    sky_controls: None,
                     server_script_time: 0.0,
                     level_tick: 0,
                 },
@@ -8171,6 +8204,7 @@ mod tests {
                 faction_sentiment_record: None,
                 friendly_fire_record: None,
                 ghost_audio: None,
+                sky_controls: None,
                 server_script_time: 0.0,
                 level_tick: 0,
             },
@@ -8308,6 +8342,7 @@ mod tests {
                 faction_sentiment_record: None,
                 friendly_fire_record: None,
                 ghost_audio: None,
+                sky_controls: None,
                 server_script_time: 0.0,
                 level_tick: 0,
             },
@@ -8323,6 +8358,7 @@ mod tests {
                 faction_sentiment_record: None,
                 friendly_fire_record: None,
                 ghost_audio: None,
+                sky_controls: None,
                 server_script_time: 0.0,
                 level_tick: 0,
             },
@@ -8655,6 +8691,7 @@ mod tests {
                 faction_sentiment_record: None,
                 friendly_fire_record: None,
                 ghost_audio: None,
+                sky_controls: None,
                 server_script_time: 0.0,
                 level_tick: 0,
             },
@@ -8941,6 +8978,7 @@ mod tests {
                     faction_sentiment_record: None,
                     friendly_fire_record: None,
                     ghost_audio: None,
+                    sky_controls: None,
                     server_script_time: 0.0,
                     level_tick: 0,
                 },

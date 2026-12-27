@@ -833,8 +833,8 @@ mod tests {
                         .current,
                 ));
             },
-            |_, _, point| {
-                projectile_contact = Some(point);
+            |_, _, contact| {
+                projectile_contact = Some(contact.point);
                 None
             },
             |impact| remote_impacts.push(impact),

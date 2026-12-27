@@ -29,6 +29,7 @@ mod scene;
 mod see_through_frame_tests;
 mod setup;
 mod sh;
+mod sky;
 #[cfg(test)]
 mod specular_frame_tests;
 mod view;
@@ -47,8 +48,8 @@ pub(crate) use lightmap::preload_view_lightmap;
 pub(crate) use probes::preload_capture_probes;
 #[cfg(feature = "observability")]
 pub(crate) use publish::{
-    note_software_adapter, path_alias_key, preflight_output_path, publish_capture,
-    reject_path_alias,
+    CaptureTempFile, note_software_adapter, path_alias_key, preflight_output_path, publish_capture,
+    reject_path_alias, require_whole_level, stage_capture_png,
 };
 #[cfg(feature = "observability")]
 pub(crate) use setup::{capture_camera, capture_camera_at};
@@ -56,5 +57,6 @@ pub(crate) use setup::{capture_camera, capture_camera_at};
 pub(crate) use sh::{open_capture_sh, preload_capture_sh};
 #[cfg(feature = "observability")]
 pub(crate) use view::{
-    CameraPose, CaptureReflectionQuality, ViewError, validate_camera, validate_resolution,
+    CameraPose, CaptureReflectionQuality, ViewError, default_fov_deg, fov_deg, pitch_deg, position,
+    validate_camera, validate_resolution, yaw_deg,
 };

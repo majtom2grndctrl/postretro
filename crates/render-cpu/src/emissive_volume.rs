@@ -345,6 +345,11 @@ impl EmissiveVolumeTable {
         }
     }
 
+    /// The GPU holds another table's entries: send every one again.
+    pub fn mark_unsent(&mut self) {
+        self.dirty.fill(true);
+    }
+
     /// The GPU now holds every pending entry.
     pub fn mark_uploaded(&mut self) {
         self.dirty.fill(false);

@@ -1010,12 +1010,16 @@ Bind groups and budgets: §10.
 
 ### 7.3b Sky Faces
 
-Decided, not yet built. Contract: `resource_management.md` §4.9. Sky faces are their own forward sweep with their own pipeline layout, since the forward fragment stage has no texture slot to spare. Each face writes its own depth, so fog and every depth reader treat it as a wall, and a hidden sky costs nothing. It takes no lightmap, probe, dynamic light, decal or reflection.
+Contract: `resource_management.md` §4.9. Sky faces are their own forward sweep with their own pipeline layout, since the forward fragment stage has no texture slot to spare. It is a pass right after forward, with its own GPU timing pair, and writes every colour target forward does. Each face writes its own depth in the pre-pass, so fog and every depth reader treat it as a wall, and a hidden sky costs nothing. It takes no lightmap, probe, dynamic light, decal or reflection.
 
-- **One lit result per texel**, in stepped tones, on a grid fixed in space: clouds slide beneath it. No smooth style exists (`render.specular.style` does not apply).
+- **Images share textures.** Sixteen layers cannot bind one texture each, so a level's sky images are cut into blocks, packed in array pages by format, and read by integer fetch. A texel's address is arithmetic.
+- **One rule, two forms.** `render-cpu` `sky` holds the CPU reference the shader is tested against. It also gives a sky's colour by direction.
+- **Nearest first.** A pixel stops at the first layer that covers it fully.
+- **One lit result per texel**, in stepped tones, on a grid fixed in space: clouds slide beneath it. A cell blends the image texels its pattern has slid under it, by how much of each lies there, and is lit once. Never hold a slide to whole texels: the cells stay still, but the whole layer hops at once. A drifting horizon layer then thins toward its ends. Last, the layer's dither thins the cell, by its place in the tile. No smooth style exists (`render.specular.style` does not apply).
 - **Skipping never changes a pixel.** The bake marks where each layer's image is empty or solid. Only a test can turn skipping off.
-- **Reflections.** The planar mirror draws the sky from its own eye, so it is exact. Screen-space reflections show the sky as if painted on the wall: accepted for the first stride.
-- **Second stride.** A baked reflection whose stored distance is a miss reads the capture by direction, with no box correction.
+- **Reflections.** The planar mirror draws the sky from its own eye, so it is exact. One motion feeds both eyes: the frame packs drift and controls once, then a record per eye. Screen-space reflections show the sky as if painted on the wall: accepted.
+- **Conventions, one per thing, in script, section and shader.** Layer 0 is farthest. `wind` and `facing` are TrenchBroom angles; `wind` is where clouds go. Image row 0 is the top. A horizon image reads left to right for someone looking out, its foot on the horizon at the anchor's height, its bottom row filling all below. An overhead image is a ground plan. An order map's 0 switches first, 254 last, 255 never; a texel finishes its transition within 1/12 of the control's travel, so all are done at 0. City glow comes from the city all round, not from one bearing.
+- **Second stride.** A baked reflection whose stored distance is a miss reads the capture by direction, with no box correction. Not built yet.
 
 ### 7.4 Billboard Sprite Pass
 
@@ -1214,7 +1218,12 @@ Beyond these channels, ghost draws (§7.9), emissive volumes and model glow (bel
 
 *Model glow.* Each drawn copy of a model that declares a `glow` is its own keyed clamp source, judged by what it shows: strength × the luminance of its brightest material's mean glow colour under the glow's tint, capped at 1. A changing tint keeps the history. The strength presented never passes the greater of the one asked and the one last presented, so a tint that darkens shows at once and one that brightens rises at the rate cap. The first- and third-person copies of one weapon hold separate clamps. Every declared glow is limited every frame, drawn or not. An entity whose glow is declared only in some animation states presents its authored glow in the others, so a strobe between declared and undeclared states is still counted. A light that follows a glow has its own swing judged as well, since a body bright enough to read as white throughout would pass a strobe the light shows. That swing is measured against the brightest strength the glow declares, or 1 if that is dimmer, so the limiter slows a light and never caps its brightness. Body and light present one strength: where a tint change leaves them apart, the dimmer. Only the clamp produces a presentable glow, so an unlimited one cannot reach a draw. The mean glow colour is one function over non-black texels, shared by the map bake and the model loader. A red hold on a coloured glow dims; the dip counts as a return, so its release is a budgeted, rate-capped rise. Every appearance counts as an onset: a glow that appears, a model that loads under a lit light, a light that starts to follow. Within budget it appears whole; over budget, or when a glow returns while its history is still kept, it rises from dark. A model loading over budget darkens the light that follows it too. A red refused over budget can still show saturated on a glow colour too short of a channel to pale; a flash it makes there is counted. The other gaps the source floor owns for volumes stay open here too.
 
-*Sky controls* (decided, not yet built). Each control is a source (`resource_management.md` §4.9): it crosses its range in no less than 250 ms, no texel it drives flashes more than three times in any second, and at most three streaks start in any second. A streak refused is not drawn, and none ever runs back along its path. A `stutter` transition's own relightings count toward the three. A blink under 500 ms is raised to it with the limiter on or off. Scripts and the wire carry unlimited values. A budget shared by a whole sky stays open, as for volumes.
+*Sky controls*. Each control is a source (`resource_management.md` §4.9): it crosses its range in no less than 250 ms, no texel it drives flashes more than three times in any second, and at most three streaks start in any second. A streak refused is not drawn, and none ever runs back along its path. A blink under 500 ms is raised to it with the limiter on or off. Scripts and the wire carry unlimited values.
+
+- **One budget per control and layer:** six turns a second, two to a flash. Everything the control does to a layer's texels spends it, stutters and city glow included, after the layer's own blinks take their share. A pass waits until every layer it drives has room.
+- **A layer short of room gives something up, alone:** its stutter cuts, its blinks hold still, or its soft texels leave whole. A quick blink on the signs must never cost the windows their flicker.
+- **A streak's light on its cloud is a second flash.** Only a streak with none in the second before it throws any.
+- **Open:** a blink too slow to count can add a fourth flash beside a control thrown about without pause; counting it would cost a stuttering, blinking city its stutter. Several layers under one pixel each have their own budget, and a budget for a whole sky stays open, as for volumes. A change of a layer's `speed` is not counted.
 
 **World-less capture.** A third capture entry reads back a frame with no level through the real UI-layer and resolve passes, which the scene capture below omits — what a player sees on a Frontend or Loading frame.
 
@@ -1263,10 +1272,10 @@ writes PNGs at chosen ticks. Fields and modes: `docs/agent-runs.md` §Captures.
   capture run; the mod's render profile does. The first-person weapon is opt-in and
   carries weapon actions only, no view feel.
 
-**Scripted-run video.** *(Decided, not yet built.)* A headless scripted run records
-part of itself as video, so an agent or the owner can check motion: flicker,
-popping, trails. Video and scripted stills share one capture path and one
-presentation step.
+**Scripted-run video.** A headless scripted run records part of itself as video, so an
+agent or the owner can check motion: flicker, popping, trails. It is a continuous
+scripted run capture seen through the video's camera, on the same path and the same
+presentation step as stills. Fields: `docs/agent-runs.md` §Video.
 
 - **Tick time, never wall time.** A frame's place in the video follows from its
   tick, so slow drawing neither drops nor repeats one.
@@ -1275,6 +1284,12 @@ presentation step.
   writes nothing that the simulation, the dump or a later tick's presentation
   reads. Stepping presentation several times a tick is simpler, but it plays out a
   different event.
+- **A frame between ticks draws a copy.** The world and its presentation are copied as
+  the last tick left them, moved a fraction of the way, drawn and dropped
+  (`crates/postretro/src/scene_presentation/between_ticks/`). New presentation state
+  joins that copy. The renderer is not copied: history a pass keeps from frame to frame
+  needs its own rule for these frames, or a slow take drifts from the same take at
+  normal speed.
 - **Slow motion may differ from play** (owner, 2026-12-24). Everything that moves
   takes its place between its two tick poses, sprite projectiles included
   (`entity_model.md` §5). Teleports, respawns and hard animation switches stay

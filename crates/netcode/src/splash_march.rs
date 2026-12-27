@@ -10,7 +10,9 @@ use postretro_net::wire;
 
 use crate::collision::StopRule;
 use crate::collision::moving::CombinedCollisionWorld;
-use crate::collision::shot_queries::{cast_sphere_exact_combined, mover_enclosing_point};
+use crate::collision::shot_queries::{
+    cast_sphere_exact_combined, contact_is_sky, mover_enclosing_point,
+};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::sim::allegiance::{AllegianceStamp, ShotAllegiance};
 use postretro_entities::{EntityId, EntityRegistry, LiveFriendlyFire};
@@ -504,6 +506,7 @@ impl Released {
         MarchRelease {
             cursor: self.cursor,
             blast: self.result.projectile_contact,
+            on_sky: self.result.on_sky,
         }
     }
 }
@@ -514,6 +517,8 @@ impl Released {
 pub struct MarchRelease {
     pub cursor: Vec3,
     pub blast: Option<Vec3>,
+    /// The blast is on a sky face: the flight ends there without a flash.
+    pub on_sky: bool,
 }
 
 /// A blast this far behind a flight's pose still counts as at it: float noise
@@ -710,6 +715,7 @@ fn release(
         fire_accepted: true,
         hit_accepted: false,
         projectile_contact: None,
+        on_sky: false,
         contacts: Vec::new(),
         weapon: shot
             .source_weapon
@@ -766,6 +772,13 @@ fn release(
             )
         }
     };
+    let on_sky = impact.target.is_none()
+        && contact_is_sky(
+            world.static_world,
+            impact.point,
+            shot.projectile_radius.unwrap_or(0.0),
+            impact.normal,
+        );
     let direction = shot.projectile_direction.unwrap_or(Vec3::ZERO);
     let attacker = registry.exists(shot.pawn).then_some(shot.pawn);
     // Splash replaces direct health damage, but a declared enemy still takes
@@ -824,11 +837,16 @@ fn release(
         hit_accepted,
         damaged_pawns,
         projectile_contact: Some(impact.point),
-        contacts: vec![crate::emission::ImpactContact::new(
-            impact.point,
-            impact.normal,
-            impact.target,
-        )],
+        on_sky,
+        contacts: if on_sky {
+            Vec::new()
+        } else {
+            vec![crate::emission::ImpactContact::new(
+                impact.point,
+                impact.normal,
+                impact.target,
+            )]
+        },
         ..refused
     }
 }

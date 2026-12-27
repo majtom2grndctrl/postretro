@@ -43,6 +43,8 @@ struct CachedPalette {
 #[derive(Debug, Default)]
 pub(super) struct PaletteCache {
     entries: HashMap<MeshPaletteCacheKey, CachedPalette>,
+    /// Frames read the cache and leave it as it is.
+    held: bool,
 }
 
 impl PaletteCache {
@@ -55,10 +57,19 @@ impl PaletteCache {
         collector_resample || !self.entries.contains_key(&key)
     }
 
+    /// While held, a frame samples and re-uploads as always but stores no run
+    /// and evicts none.
+    pub(super) fn hold(&mut self, held: bool) {
+        self.held = held;
+    }
+
     /// Store a freshly sampled run for `key`, reusing the entry's `Vec` storage
     /// in place (cleared + extended — no realloc on a steady-state hit). Marks the
     /// entry seen this frame so eviction keeps it.
     pub(super) fn store(&mut self, key: MeshPaletteCacheKey, run: &[BonePaletteEntry]) {
+        if self.held {
+            return;
+        }
         let entry = self.entries.entry(key).or_default();
         entry.run.clear();
         entry.run.extend_from_slice(run);
@@ -78,7 +89,7 @@ impl PaletteCache {
     /// the next frame. Called once at the end of the per-frame sample/upload pass,
     /// so the cache holds exactly this frame's planned instances.
     pub(super) fn end_frame(&mut self) {
-        self.entries.retain(|_, e| e.seen_this_frame);
+        self.entries.retain(|_, e| e.seen_this_frame || self.held);
         for e in self.entries.values_mut() {
             e.seen_this_frame = false;
         }

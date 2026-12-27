@@ -19,7 +19,7 @@ use crate::lightmap_bake;
 use crate::map_data::{LightType, MapLight, ShadowType};
 use crate::partition::{BspChild, BspTree, find_leaf_for_point};
 use crate::portals::Portal;
-use crate::ray_traversal::TraceRay;
+use crate::ray_traversal::{AtSky, LightRay, TraceRay, light_ray_clear};
 use crate::reporter::UnitKind;
 
 /// Default chunk edge length in meters. Small enough that per-chunk buckets
@@ -1058,23 +1058,23 @@ pub(crate) fn segment_clear(
 ) -> bool {
     #[cfg(test)]
     crate::bake_counters::begin_ray(crate::bake_counters::RayKind::Shadow);
-    sample_ray(light, sample).is_none_or(|(ray, max_distance)| {
-        crate::ray_traversal::ray_clear(bvh, primitives, geometry, &ray, max_distance)
-    })
+    sample_ray(light, sample)
+        .is_none_or(|ray| light_ray_clear(bvh, primitives, geometry, &ray, AtSky::for_light(light)))
 }
 
 /// The brute-force reference: [`segment_clear`]'s answer with every triangle
 /// tested by the shipped hit test, no BVH and no box test.
 #[cfg(test)]
 fn segment_clear_brute_force(geometry: &GeometryResult, light: &MapLight, sample: Vec3) -> bool {
-    sample_ray(light, sample).is_none_or(|(ray, max_distance)| {
-        crate::ray_traversal::ray_clear_brute_force(geometry, &ray, 0.0, max_distance)
+    sample_ray(light, sample).is_none_or(|ray| {
+        let at_sky = AtSky::for_light(light);
+        crate::ray_traversal::light_ray_clear_brute_force(geometry, &ray, at_sky)
     })
 }
 
-/// The shadow ray from `light` to `sample` and its far bound, or `None`
-/// when the segment is too short to trace.
-fn sample_ray(light: &MapLight, sample: Vec3) -> Option<(TraceRay, f32)> {
+/// The shadow ray from `light` to `sample`, or `None` when the segment is too
+/// short to trace.
+fn sample_ray(light: &MapLight, sample: Vec3) -> Option<LightRay> {
     let (from, to) = match light.light_type {
         LightType::Area => unreachable!("`overlaps_chunk` keeps area lights out of chunk lists"),
         LightType::Point | LightType::Spot => (
@@ -1106,7 +1106,15 @@ fn sample_ray(light: &MapLight, sample: Vec3) -> Option<(TraceRay, f32)> {
     if max_distance <= 0.0 {
         return None;
     }
-    Some((TraceRay::new(from + dir * RAY_EPSILON, dir), max_distance))
+    Some(LightRay {
+        ray: TraceRay::new(from + dir * RAY_EPSILON, dir),
+        // Samples are receivers' own corners, so a wall under a sky has some in
+        // the sky's plane, and `f32` steps are 1 mm at a sun's distance. Look
+        // past the sample by as much: a sky missed would drop a light that
+        // reaches the receiver, and one found just behind only keeps one.
+        receiver: length - RAY_EPSILON + SAMPLE_END_TOLERANCE_METERS,
+        max_distance,
+    })
 }
 
 #[cfg(test)]
@@ -1369,6 +1377,7 @@ mod tests {
             }],
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         }
     }
 
@@ -1464,6 +1473,7 @@ mod tests {
             face_index_ranges: ranges,
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         }
     }
 
@@ -1508,6 +1518,7 @@ mod tests {
             face_index_ranges,
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         }
     }
 
@@ -1537,6 +1548,7 @@ mod tests {
             face_index_ranges: Vec::new(),
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         };
         let bvh = bvh::bvh::Bvh { nodes: Vec::new() };
         let lights = vec![point_light(DVec3::ZERO, 10.0)];

@@ -642,6 +642,42 @@ mod tests {
         );
     }
 
+    // `require("postretro/sky")` is a read-only engine singleton a mod file
+    // cannot shadow, and its names are nowhere else.
+    #[test]
+    fn sky_virtual_module_exposes_the_sky_names_only_through_its_own_id() {
+        let dir = temp_mod_root("sdk_sky_virtual_module");
+        fs::create_dir_all(dir.join("postretro")).unwrap();
+        fs::write(dir.join("postretro/sky.luau"), "return { shadow = true }\n").unwrap();
+
+        let tracker = LuauRequireTracker::new(&dir).unwrap();
+        let lua = build_lua_state_with_require_tracking(&[], None, Some(&dir), Some(&tracker))
+            .expect("lua state");
+
+        let (name, same, write_ok): (String, bool, bool) = lua
+            .load(
+                r#"
+                local Sky = require("postretro/sky")
+                assert(Sky.shadow == nil, "mod-root postretro/sky.luau shadowed the engine module")
+                for _, name in { "defineSky", "defineSkyControl", "overheadLayer", "drivenBy", "streak", "blink" } do
+                  assert(require("postretro")[name] == nil, "root module must not expose " .. name)
+                  assert(rawget(_G, name) == nil, name .. " must not be a bare global")
+                end
+                local writeOk = pcall(function()
+                  Sky.defineSky = nil
+                end)
+                return Sky.defineSkyControl("power").name, Sky == require("postretro/sky"), writeOk
+                "#,
+            )
+            .eval()
+            .expect("postretro/sky resolves");
+
+        assert_eq!(name, "power");
+        assert!(same, "repeated sky require must return the same table");
+        assert!(!write_ok, "postretro/sky module table must reject writes");
+        assert_eq!(tracker.dependency_paths(), Vec::<PathBuf>::new());
+    }
+
     // The allegiance names resolve from `require("postretro/combat")`, a
     // read-only engine singleton a mod file cannot shadow, and from nowhere
     // else: not the root module, not `postretro/ui`, not bare globals.

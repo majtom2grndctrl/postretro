@@ -25,6 +25,9 @@ getrandom.workspace = true
 postretro-foundation = { workspace = true }
 postretro-entities = { workspace = true, features = ["script-ffi"] }
 postretro-level-format = { workspace = true }
+# The document a sky module evaluates to. No `png` feature: the engine decodes
+# no authored image for a sky.
+postretro-sky.workspace = true
 
 [build-dependencies]
 postretro-script-compiler = { path = "../script-compiler" }

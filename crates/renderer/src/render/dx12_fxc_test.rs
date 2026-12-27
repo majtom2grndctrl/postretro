@@ -6,7 +6,8 @@
 // renderer; wgpu's default error handler panics on the first one FXC refuses.
 // The install pipelines (the cull passes, direct-SH promotion compose) build
 // once per renderer on the upload thread after full init, so they are not
-// covered here; an engine launch exercises them.
+// covered here; an engine launch exercises them. The sky pipelines, which only
+// a level with a sky builds, are.
 //
 // Intentional exception to testing_guide.md §3 "No GPU context in tests": FXC
 // only runs inside a DX12 pipeline build. Windows-only, `#[ignore]`-gated
@@ -37,7 +38,14 @@ fn fxc_instance() -> wgpu::Instance {
 #[ignore = "on demand: FXC compiles every renderer pipeline (tens of seconds)"]
 fn dx12_fxc_compiles_every_full_init_pipeline() {
     match Renderer::new_offscreen_on(&fxc_instance(), 64, 64) {
-        Ok(_) => eprintln!("DX12 FXC test ran: every full-init pipeline compiled"),
+        Ok(renderer) => {
+            // Built by the first level with a sky, in every form.
+            let sky = postretro_render_cpu::sky::test_fixtures::every_rule(0.0).level();
+            let full = renderer.full();
+            full.sky
+                .build(&renderer.device, renderer.queue.raw(), &sky, true);
+            eprintln!("DX12 FXC test ran: every full-init pipeline compiled, and the sky's");
+        }
         Err(error) if error.to_string().contains("requires a GPU adapter") => {
             eprintln!("DX12 FXC test skipped: no DX12 adapter ({error:#})");
         }

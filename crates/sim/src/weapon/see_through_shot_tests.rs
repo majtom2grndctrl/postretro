@@ -107,6 +107,17 @@ fn hitscan_crosses_eight_fence_layers() {
     assert_passes(&eight_fences(Vec3::X), "eight layers");
 }
 
+#[test]
+fn hitscan_ends_on_a_sky_face_and_leaves_no_impact() {
+    for with_target in [false, true] {
+        let (_, events) = fire_through(pane(TextureSurface::Sky), with_target);
+        assert!(events.activate.is_some(), "the shot was fired");
+        assert!(events.impacts.is_empty(), "{:?}", events.impacts);
+    }
+    let shielded = pane(TextureSurface::Opaque).with_pane(Vec3::X, 4.0, 0.1, TextureSurface::Sky);
+    assert_stops_at(&shielded, 3.0, "a wall before the sky");
+}
+
 // ---- Muzzle launches, aimed down -Z ----
 
 const MUZZLE: Vec3 = Vec3::new(0.5, 0.0, -0.8);

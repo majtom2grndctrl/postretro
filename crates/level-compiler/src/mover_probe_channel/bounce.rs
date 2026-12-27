@@ -12,6 +12,7 @@ use super::absent_bounces::AbsentLaterBounces;
 use super::posed_scene::PosedScene;
 use crate::bake_control::BakeControl;
 use crate::map_data::MapLight;
+use crate::ray_traversal::AtSky;
 use crate::sh_bake::{RaytracingCtx, bounce_hit, reflected_radiance, segment_clear};
 use crate::surface_radiance::{
     BOUNCE_RAYS_PER_PATCH, LATER_BOUNCE_COUNT, LayerPlan, Patch, PatchRadiance, PatchReachIndex,
@@ -52,6 +53,18 @@ pub(crate) struct PosedRadiance {
     pub(crate) mover: PatchRadiance,
 }
 
+/// Whether nothing blocks the segment `from → to` with `scene` posed in the
+/// static world.
+fn posed_segment_clear(
+    ctx: &RaytracingCtx<'_>,
+    scene: &PosedScene,
+    from: Vec3,
+    to: Vec3,
+    at_sky: AtSky,
+) -> bool {
+    !scene.segment_blocked(ctx.geometry, from, to, at_sky) && segment_clear(ctx, from, to, at_sky)
+}
+
 /// Bounce one with `scene` posed, from the static bounce one. A static
 /// patch's light term changes only where one of its shadow segments can
 /// meet the pose ([`PosedScene::may_shadow`]); there the term is re-shaded
@@ -69,8 +82,6 @@ pub(crate) fn posed_bounce_one(
     scene: &PosedScene,
     control: &BakeControl,
 ) -> PosedRadiance {
-    let static_trace = |from, to| segment_clear(ctx, from, to);
-    let posed_trace = |from, to| !scene.segment_blocked(from, to) && segment_clear(ctx, from, to);
     let mut pairs: Vec<(u32, u32)> = Vec::new();
     for (term_index, term) in terms.iter().enumerate() {
         if !scene.light_may_reach(term.light) {
@@ -94,6 +105,7 @@ pub(crate) fn posed_bounce_one(
                 .map(|&(patch, term)| {
                     let patch = &patches.patches()[patch as usize];
                     let term = &terms[term as usize];
+                    let at_sky = AtSky::for_light(term.light);
                     Side::BOTH.map(|side| {
                         let shade = |trace: &dyn Fn(Vec3, Vec3) -> bool| {
                             shade_patch_side(
@@ -107,8 +119,9 @@ pub(crate) fn posed_bounce_one(
                             )
                             .unwrap_or(Vec3::ZERO)
                         };
-                        let before = shade(&static_trace);
-                        let after = shade(&posed_trace);
+                        let before = shade(&|from, to| segment_clear(ctx, from, to, at_sky));
+                        let after =
+                            shade(&|from, to| posed_segment_clear(ctx, scene, from, to, at_sky));
                         (after - before) * term.occurrences as f32
                     })
                 })
@@ -139,6 +152,7 @@ pub(crate) fn posed_bounce_one(
                     // order, once per light sharing it.
                     let mut sum = Vec3::ZERO;
                     for term in terms {
+                        let at_sky = AtSky::for_light(term.light);
                         let radiance = shade_patch_side(
                             ctx,
                             patch,
@@ -146,7 +160,7 @@ pub(crate) fn posed_bounce_one(
                             term.light,
                             term.axis,
                             term.early_out,
-                            posed_trace,
+                            |from, to| posed_segment_clear(ctx, scene, from, to, at_sky),
                         )
                         .unwrap_or(Vec3::ZERO);
                         for _ in 0..term.occurrences {

@@ -187,12 +187,13 @@ def brush_text(brush, swap):
     return lines + ["}"]
 
 
-def map_text(summary, scene, swap=None):
-    """A Standard-format `.map`: `summary` lines, then worldspawn and the rest."""
+def map_text(summary, scene, swap=None, tool="gen_see_through_maps.py"):
+    """A Standard-format `.map`: `summary` lines, then worldspawn and the rest.
+    `tool` is the script that writes it."""
     brushes, entities = scene
     lines = ["// Game: Generic", "// Format: Standard"]
     lines += [f"// {line}" for line in summary]
-    lines += ["// Written by tools/gen_see_through_maps.py; edit that, not this."]
+    lines += [f"// Written by tools/{tool}; edit that, not this."]
     world = entity("worldspawn", brushes, wad="", _lightmap_density="0.05")
     for index, item in enumerate([world] + entities):
         lines += [f"// entity {index}", "{", f'"classname" "{item["classname"]}"']

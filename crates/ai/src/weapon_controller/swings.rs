@@ -49,7 +49,7 @@ pub(crate) struct StartedSwing {
 }
 
 /// What a weapon keeps of the swing it runs.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Swing {
     /// Whom the attack was aimed at. The sweep hits whoever stands in it.
     target: Option<EntityId>,

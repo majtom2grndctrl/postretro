@@ -45,11 +45,12 @@ use membership::{GhostKey, MembershipTable, ramp_step};
 use movers::GhostMovers;
 use opt_ins::GhostOptIns;
 pub(crate) use opt_ins::warn_if_links_without_opt_ins;
+pub(crate) use replication::host_clock_offset;
 pub(crate) use voices::LocalSound;
 
 /// One installed link: its mapping, the entity holding its live state, and that
 /// state's history over host time.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct InstalledLink {
     mapping: SeamlessMapping,
     entity: Option<EntityId>,
@@ -59,7 +60,7 @@ struct InstalledLink {
 /// A level's ghost links, built at install and dropped at unload. Answers, once
 /// per frame, which ghosts exist, through which link, at what mapped pose and
 /// at what presented membership ([`Self::members`]).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct GhostLinks {
     links: Vec<InstalledLink>,
     /// Link volumes in map order; the point query visits each containing link once.

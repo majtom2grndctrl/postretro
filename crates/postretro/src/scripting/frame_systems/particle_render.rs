@@ -16,6 +16,7 @@ use postretro_render_cpu::smoke::SPRITE_INSTANCE_SIZE;
 use postretro_sim::particle_pool::ParticlePool;
 use postretro_visibility::{Frustum, VisibleCells};
 
+#[derive(Clone)]
 struct CollectionBuffer {
     name: String,
     bytes: Vec<u8>,
@@ -27,7 +28,7 @@ struct CollectionBuffer {
 
 /// One view's visible cells as a bit per cell, refilled each frame into
 /// retained words, so each billboard's membership test is constant-time.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct CellMask {
     words: Vec<u64>,
     /// Whether the view culls by cell: it has a cell list and a world to
@@ -66,7 +67,7 @@ impl CellMask {
 }
 
 /// The main view's cells and, on a frame it draws, the planar mirror's.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct ViewCells {
     main: CellMask,
     mirror: CellMask,
@@ -127,6 +128,7 @@ impl MirrorParticleCull {
 }
 
 /// The game layer owns collection bookkeeping; GPU resources remain in SmokePass.
+#[derive(Clone)]
 pub(crate) struct ParticleRenderCollector {
     buffers: Vec<CollectionBuffer>,
     sprite_to_collection: HashMap<String, usize>,
@@ -561,6 +563,7 @@ mod tests {
             emissive: Default::default(),
             area_glow: Default::default(),
             surface_classes: Default::default(),
+            sky: None,
             bvh: postretro_render_data::geometry::BvhTree {
                 nodes: vec![],
                 leaves: vec![],

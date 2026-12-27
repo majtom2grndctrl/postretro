@@ -43,6 +43,7 @@ mod input_playout;
 mod npc_equipment;
 mod quick_melee;
 pub use npc_equipment::WireNpcEquipment;
+mod sky_controls;
 mod spaced_body;
 pub use spaced_body::WireSpacedBody;
 mod records;
@@ -80,6 +81,10 @@ pub use input_playout::{
     INPUT_PLAYOUT_TARGET_CEILING, INPUT_PLAYOUT_TARGET_FLOOR, InputPlayoutFault, WireInputPlayout,
 };
 pub use quick_melee::WireQuickMelee;
+pub use sky_controls::{
+    MAX_WIRE_SKY_CONTROL_NAME_BYTES, MAX_WIRE_SKY_CONTROLS, SKY_CONTROL_PLAY, SKY_CONTROL_SET,
+    SkyControlFault, WireSkyControl, WireSkyControls,
+};
 pub use teleport::{
     NO_WIRE_TELEPORTER, WireTeleportState, WireTeleporterState, teleport_yaw_is_valid,
 };
@@ -428,8 +433,9 @@ impl WeaponCuesMessage {
 /// Bumped to 32 for the space an entity takes up, on entity records.
 /// Bumped to 33 for the weapon action on entity records and the rate scale on
 /// the mesh-animation payload.
-/// Bumped to 34 for the envelope's per-recipient quick-melee record.
-pub const SNAPSHOT_VERSION: u16 = 34;
+/// Bumped to 34 for the envelope's level-scoped sky-control record.
+/// Bumped to 35 for the envelope's per-recipient quick-melee record.
+pub const SNAPSHOT_VERSION: u16 = 35;
 
 /// The highest [`WirePresentationBinding::kind`] byte a binding may carry.
 pub const MAX_PRESENTATION_BINDING_KIND: u8 = 3;
@@ -574,6 +580,9 @@ pub struct RawSnapshotMessage {
     /// set in every snapshot; `None` means this envelope carries no record (an
     /// envelope a harness or tracker built without one), never "no fields set".
     pub ghost_audio: Option<WireGhostAudioState>,
+    /// The host's level-scoped sky controls a script has moved, whole in every
+    /// snapshot as `ghost_audio` is; `None` means no record, never "none moved".
+    pub sky_controls: Option<WireSkyControls>,
     /// The recipient's input depth and the host's target for it. `None` when
     /// the recipient has no resolved input stream (no owned pawn, or none
     /// resolved yet); the client then holds its time scale at 1. Per
@@ -692,6 +701,8 @@ pub struct SnapshotMessage {
     pub friendly_fire_record: Option<crate::state_slots::RawFriendlyFireRecord>,
     /// The validated level-scoped ghost-audio record, as the raw envelope carried it.
     pub ghost_audio: Option<WireGhostAudioState>,
+    /// The validated level-scoped sky-control record, as the raw envelope carried it.
+    pub sky_controls: Option<WireSkyControls>,
     pub server_script_time: f64,
     /// See [`RawSnapshotMessage::level_tick`].
     pub level_tick: u32,
@@ -796,6 +807,10 @@ pub enum ValidationError {
     /// field bit, a mask disagreeing with its ramps, or a non-finite value or
     /// duration.
     InvalidGhostAudioState(GhostAudioFault),
+    /// The level-scoped sky-control record broke the wire format: too many
+    /// controls, a bad or repeated name, or a kind, value, start or period
+    /// outside its range.
+    InvalidSkyControls(SkyControlFault),
     /// The per-recipient input-playout record named a target outside the
     /// host's floor and ceiling.
     InvalidInputPlayout(InputPlayoutFault),
@@ -848,6 +863,9 @@ impl std::fmt::Display for ValidationError {
             }
             ValidationError::InvalidGhostAudioState(fault) => {
                 write!(f, "invalid ghost audio state: {fault:?}")
+            }
+            ValidationError::InvalidSkyControls(fault) => {
+                write!(f, "invalid sky-control record: {fault:?}")
             }
             ValidationError::InvalidInputPlayout(fault) => {
                 write!(f, "invalid input playout record: {fault:?}")
@@ -964,6 +982,11 @@ impl RawSnapshotMessage {
                 .validate()
                 .map_err(ValidationError::InvalidGhostAudioState)?;
         }
+        if let Some(sky_controls) = &self.sky_controls {
+            sky_controls
+                .validate()
+                .map_err(ValidationError::InvalidSkyControls)?;
+        }
         if let Some(input_playout) = &self.input_playout {
             input_playout
                 .validate()
@@ -986,6 +1009,7 @@ impl RawSnapshotMessage {
             faction_sentiment_record: self.faction_sentiment_record.clone(),
             friendly_fire_record: self.friendly_fire_record.clone(),
             ghost_audio: self.ghost_audio,
+            sky_controls: self.sky_controls.clone(),
             server_script_time: self.server_script_time,
             level_tick: self.level_tick,
         })
@@ -1638,6 +1662,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             input_playout: None,
             quick_melee: None,
         }
@@ -1770,6 +1795,7 @@ mod tests {
                 }],
             }),
             ghost_audio: None,
+            sky_controls: None,
             input_playout: None,
             quick_melee: None,
         };
@@ -2351,6 +2377,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             input_playout: None,
             quick_melee: None,
         };
@@ -2402,6 +2429,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             input_playout: None,
             quick_melee: None,
         };
@@ -2442,6 +2470,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             input_playout: None,
             quick_melee: None,
         };
@@ -2502,6 +2531,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             input_playout: None,
             quick_melee: None,
         };
@@ -2540,6 +2570,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             input_playout: None,
             quick_melee: None,
         };
@@ -2587,6 +2618,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             input_playout: None,
             quick_melee: None,
         };
@@ -2695,6 +2727,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             input_playout: None,
             quick_melee: None,
         };
@@ -2733,6 +2766,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             input_playout: None,
             quick_melee: None,
         };
@@ -2944,6 +2978,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             input_playout: None,
             quick_melee: None,
         };
@@ -3264,6 +3299,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             input_playout: None,
             quick_melee: None,
         };

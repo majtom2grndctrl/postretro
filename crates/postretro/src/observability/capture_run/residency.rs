@@ -18,7 +18,6 @@ use crate::capture::{
     preload_capture_sh, preload_view_lightmap, submit_frame,
 };
 use crate::cpu_timing::StreamingStage;
-use crate::probe_streaming::tables::PerClass;
 use crate::render::{FrameScene, Renderer};
 use crate::scene_presentation::BeforeDraws;
 use crate::session::level_streaming::settle::SettleReport;
@@ -27,6 +26,7 @@ use crate::session::level_streaming::{
     decode_streaming_level_data, prepare_level_streaming,
 };
 use crate::session::lightmap_residency::{LightmapLevelView, LightmapStreamingSession};
+use crate::session::probe_residency::PreloadedProbes;
 use crate::session::sh_residency::ShStreamingSession;
 use crate::streaming::cluster_hints::{ClusterHints, decode_level_hints};
 
@@ -72,13 +72,15 @@ impl RunResidency {
 
     /// Before a view's scene is collected: makes everything it settles on
     /// resident. The frames that takes draw at `script_time`, so none runs
-    /// ahead of the view. A streamed run settles its first view alone.
+    /// ahead of the view. A streamed run settles its first view alone. A view
+    /// between two ticks leaves the held cell to the next tick's as it was.
     pub(super) fn settle(
         &mut self,
         level: &LevelWorld,
         renderer: &mut Renderer,
         view: CaptureView<'_>,
         script_time: f64,
+        between_ticks: bool,
     ) -> Result<()> {
         match self {
             // New sessions hold nothing resident, over pools no earlier view's
@@ -88,24 +90,41 @@ impl RunResidency {
                     .restore_streamed_pools()
                     .context("[Capture] empty the streamed pools for a view of its own")?;
                 views.open_sessions(level, renderer)?;
+                views.probes.hold_cell(None);
                 views.preload(level, renderer, view, script_time as f32)
             }
-            Self::Kept(views) => views.preload(level, renderer, view, script_time as f32),
+            Self::Kept(views) => {
+                let held_cell = views.probes.held_cell();
+                views.preload(level, renderer, view, script_time as f32)?;
+                if between_ticks {
+                    views.probes.hold_cell(held_cell);
+                }
+                Ok(())
+            }
             Self::Streamed(views) => views.enter_once(level, renderer, view, script_time),
         }
     }
 
     /// The streaming step between a view's billboards and its scene, SH's drain
-    /// included.
+    /// included. Streaming steps once a tick, so a view between two ticks draws
+    /// what the last step left.
     pub(super) fn before_draws(
         &mut self,
         level: &LevelWorld,
         renderer: &mut Renderer,
         scene: BeforeDraws<'_>,
+        between_ticks: bool,
     ) -> Result<()> {
         match self {
             Self::Alone(views) | Self::Kept(views) => drain_capture_sh(renderer, views.sh.as_mut()),
-            Self::Streamed(views) => views.stream(level, renderer, scene, false),
+            Self::Streamed(_) if between_ticks => Ok(()),
+            Self::Streamed(views) => {
+                log::debug!(
+                    "[Capture] streaming step at {:.3} s of the run",
+                    scene.script_time
+                );
+                views.stream(level, renderer, scene, false)
+            }
         }
     }
 
@@ -166,8 +185,8 @@ pub(super) struct SettledViews {
     lightmap: Option<LightmapStreamingSession>,
     /// `None` where its SH does not stream.
     sh: Option<ShStreamingSession>,
-    /// What the last preload left in the reflection-probe pools.
-    probes: PerClass<Vec<u32>>,
+    /// What the last preload left of the reflection probes.
+    probes: PreloadedProbes,
 }
 
 impl SettledViews {
@@ -177,7 +196,7 @@ impl SettledViews {
                 .context("[Capture] id-49 cluster hints")?,
             lightmap: None,
             sh: None,
-            probes: PerClass::default(),
+            probes: PreloadedProbes::default(),
         })
     }
 
@@ -191,7 +210,8 @@ impl SettledViews {
     }
 
     /// Reads whatever `view` settles on and does not find. Its probes come out
-    /// alike whatever was resident: only its own are left.
+    /// alike whatever was resident: only its own are left. From inside a wall or
+    /// outside the hull those are the ones of the last cell a view stood in.
     fn preload(
         &mut self,
         level: &LevelWorld,

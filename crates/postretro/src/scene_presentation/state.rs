@@ -22,6 +22,7 @@ use crate::scripting_systems::light_bridge::LightBridge;
 use crate::scripting_systems::mesh_render::MeshRenderCollector;
 use crate::scripting_systems::mover_ghost_render::MoverGhostRenderCollector;
 use crate::scripting_systems::particle_render::ParticleRenderCollector;
+use crate::sky::SkyControls;
 use crate::status_presentation::StatusPresentation;
 use crate::viewmodel::motion::layer::ViewmodelMotion;
 use crate::weapon_actions::WeaponActions;
@@ -31,6 +32,7 @@ use crate::weapon_actions::WeaponActions;
 /// The host owns it beside its session, never inside: a surface teardown and a
 /// level unload clear parts of it with no session present. Clip tables and hit
 /// zones stay out, because the simulation reads them.
+#[derive(Clone)]
 pub(crate) struct PresentationState {
     /// Repacks `GpuLight` bytes when any `LightComponent` is dirty.
     /// See: context/lib/scripting.md.
@@ -79,6 +81,10 @@ pub(crate) struct PresentationState {
     pub(crate) billboard_ghost_render: BillboardGhostRenderCollector,
     /// This frame's mover ghost draws and their flash windows.
     pub(crate) mover_ghost_render: MoverGhostRenderCollector,
+
+    /// What script last told each control of the level's skies, and the limiter
+    /// that bounds what it draws. Built at level install, dropped at unload.
+    pub(crate) sky_controls: SkyControls,
 
     /// Render-stage CPU collector for loaded kinematic mover brush instances.
     pub(crate) kinematic_mover_render: KinematicMoverRenderCollector,
@@ -140,6 +146,7 @@ impl PresentationState {
             ghost_render: Default::default(),
             billboard_ghost_render: Default::default(),
             mover_ghost_render: Default::default(),
+            sky_controls: Default::default(),
             kinematic_mover_render: KinematicMoverRenderCollector::new(),
             fluid_surface_render: FluidSurfaceRenderCollector::new(),
             fluid_eye: Default::default(),
@@ -151,6 +158,25 @@ impl PresentationState {
             script_time: 0.0,
             anim_time: 0.0,
         }
+    }
+
+    /// Fits a fresh copy to draw one moment between two ticks. The renderer
+    /// holds another state's uploads, so the next [`advance`](super::advance)
+    /// sends everything again; and a distant model waits for the tick that
+    /// samples its next pose.
+    #[cfg(all(feature = "capture", feature = "observability"))]
+    pub(super) fn begin_moment(&mut self) {
+        self.resend_uploads();
+        self.mesh_render.hold_distant_poses();
+        self.ghost_render.hold_distant_poses();
+    }
+
+    /// The renderer holds what another state uploaded: the next
+    /// [`advance`](super::advance) sends everything again.
+    #[cfg(all(feature = "capture", feature = "observability"))]
+    pub(crate) fn resend_uploads(&mut self) {
+        self.light_bridge.resend();
+        self.emissive_volume_bridge.resend();
     }
 
     /// Forget every pose captured for a fade, and how far each first-person hand was

@@ -112,7 +112,7 @@ struct ReceivedLook {
 }
 
 /// A connected client's received look filters, one per installed link.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct ReceivedLooks {
     links: Vec<ReceivedLook>,
 }

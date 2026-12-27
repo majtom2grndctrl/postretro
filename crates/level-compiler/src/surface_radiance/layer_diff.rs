@@ -22,6 +22,7 @@ use super::patches::{PatchSet, Side};
 use crate::bake_control::BakeControl;
 use crate::geometry::StableFaceId;
 use crate::map_data::MapLight;
+use crate::ray_traversal::AtSky;
 use crate::reach_geometry::{ChangedShare, ChangedTriangles};
 use crate::sh_bake::{RaytracingCtx, bounce_contribution, segment_clear};
 use crate::texel_footprint::ProbeEarlyOut;
@@ -199,7 +200,8 @@ pub(super) fn shade_layer(
     control: &BakeControl,
 ) -> (SparseLayer, LayerCounts) {
     let early_out = ProbeEarlyOut::for_probe_point(embedded);
-    let trace = |from, to| segment_clear(ctx, from, to);
+    let at_sky = AtSky::for_light(light);
+    let trace = |from, to| segment_clear(ctx, from, to, at_sky);
     #[cfg(test)]
     let _chunks_held = crate::live_bytes::hold(
         "patch layer chunk scratch",
@@ -244,7 +246,8 @@ pub(super) fn shade_layer(
                         (Some(stored), Some(baseline)) => {
                             let mut crosses = false;
                             for_each_side_segment(patch, side, light, light_axis, |from, to| {
-                                crosses = crosses || baseline.changed.crosses_segment(from, to);
+                                crosses =
+                                    crosses || baseline.changed.crosses_segment(from, to, at_sky);
                             });
                             (!crosses).then_some(stored.sides[side as usize])
                         }

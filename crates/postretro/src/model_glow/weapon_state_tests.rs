@@ -70,7 +70,7 @@ fn a_simulating_machine_answers_for_every_holder() {
     let lance = stage.descriptor("lance");
     hold_charge(stage.ai.carry_weapon(npc, "lance", &lance), 30);
 
-    let states = WeaponStates::for_simulation(&stage.registry, &stage.ai, None);
+    let states = WeaponStates::for_simulation(&stage.registry, stage.ai.weapons(), None);
     assert_eq!(states.answer(local, "blaster"), heat(0.25, false));
     assert_eq!(
         states.answer(local, "bolter"),
@@ -295,7 +295,7 @@ fn charge_agrees_with_the_hud_and_clears_with_it() {
             let states = if client {
                 WeaponStates::for_client(&registry, Default::default(), suppressed)
             } else {
-                WeaponStates::for_simulation(&registry, &stage.ai, suppressed)
+                WeaponStates::for_simulation(&registry, stage.ai.weapons(), suppressed)
             };
             let charge = states.answer(pawn, "lance").charge;
             assert_eq!(charge, shown, "{transition}, client {client}");

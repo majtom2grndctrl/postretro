@@ -44,7 +44,7 @@ struct Track {
 
 /// Per-machine status presentation state. Tracks and scratch are reused
 /// frame to frame; they grow only when more entities are afflicted.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct StatusPresentation {
     tracks: Vec<Track>,
     attached: Vec<AttachedEmitter>,

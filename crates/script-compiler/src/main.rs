@@ -30,7 +30,11 @@
 //! scripts-build --in <INPUT.ts> --out <OUTPUT.js> --dep-json
 //! scripts-build --in <INPUT.ts> --out <OUTPUT.js> --light-table <TABLE.json> --manifest-out <MANIFEST.json> [--mod-root <DIR>] [--sdk-root <SDK_LIB_DIR>]
 //! scripts-build --prelude --sdk-root <SDK_LIB_DIR> --out <OUTPUT.js>
+//! scripts-build --sky-document --in <skies.ts|skies.luau> --out <SKIES.json> [--mod-root <DIR>] [--sdk-root <SDK_LIB_DIR>]
 //! ```
+//!
+//! `--sky-document` evaluates a mod's sky module alone and writes the versioned
+//! document `crates/sky` reads (`sky_document.rs`).
 //!
 //! The `--light-table` file is a `LightTable` JSON document. Its lights,
 //! `mapMembers` and `mapGroups` are what build-side `getMapEntities` and
@@ -53,7 +57,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use postretro_level_format::light_membership::LightTable;
 use postretro_script_compiler::{
     bundle_entry, bundle_entry_with_dependencies, light_membership::emit_light_membership_manifest,
-    write_prelude,
+    sky_document::evaluate_sky_document, write_prelude,
 };
 
 fn main() -> ExitCode {
@@ -70,6 +74,26 @@ fn run() -> Result<()> {
     let mode = parse_args()?;
 
     match mode {
+        CliMode::SkyDocument {
+            input,
+            output,
+            mod_root,
+            sdk_root,
+        } => {
+            let mod_root = mod_root
+                .or_else(|| input.parent().map(Path::to_path_buf))
+                .unwrap_or_else(|| PathBuf::from("."));
+            let sdk_root = match sdk_root {
+                Some(sdk_root) => Some(sdk_root),
+                None if is_luau_source(&input) => None,
+                None => Some(sdk_root_beside_current_exe()?),
+            };
+            let entry = std::fs::canonicalize(&input)
+                .with_context(|| format!("failed to locate input `{}`", input.display()))?;
+            let document = evaluate_sky_document(&entry, &mod_root, sdk_root.as_deref())?;
+            atomic_write(&output, document.as_bytes())
+                .with_context(|| format!("failed to write output `{}`", output.display()))?;
+        }
         CliMode::Bundle {
             input,
             output,
@@ -216,6 +240,12 @@ enum CliMode {
         sdk_root: PathBuf,
         output: PathBuf,
     },
+    SkyDocument {
+        input: PathBuf,
+        output: PathBuf,
+        mod_root: Option<PathBuf>,
+        sdk_root: Option<PathBuf>,
+    },
 }
 
 fn parse_args() -> Result<CliMode> {
@@ -228,6 +258,7 @@ fn parse_args() -> Result<CliMode> {
     let mut sdk_root: Option<PathBuf> = None;
     let mut prelude = false;
     let mut dep_json = false;
+    let mut sky_document = false;
     let mut light_table: Option<PathBuf> = None;
     let mut manifest_out: Option<PathBuf> = None;
     let mut mod_root: Option<PathBuf> = None;
@@ -253,6 +284,9 @@ fn parse_args() -> Result<CliMode> {
             }
             "--dep-json" => {
                 dep_json = true;
+            }
+            "--sky-document" => {
+                sky_document = true;
             }
             "--light-table" => {
                 light_table = Some(
@@ -295,6 +329,18 @@ fn parse_args() -> Result<CliMode> {
     let output = output.ok_or_else(|| anyhow!("missing `--out <path>`"))?;
     if light_table.is_some() != manifest_out.is_some() {
         bail!("`--light-table` and `--manifest-out` must be supplied together");
+    }
+    if sky_document {
+        if prelude || dep_json || light_table.is_some() {
+            bail!("`--sky-document` takes only `--in`, `--out`, `--mod-root` and `--sdk-root`");
+        }
+        let input = input.ok_or_else(|| anyhow!("missing `--in <path>`"))?;
+        return Ok(CliMode::SkyDocument {
+            input,
+            output,
+            mod_root,
+            sdk_root,
+        });
     }
     if prelude {
         if input.is_some() {
@@ -370,6 +416,8 @@ USAGE:
     scripts-build --in <INPUT.ts> --out <OUTPUT.js> [--dep-json] [--light-table <TABLE.json> --manifest-out <MANIFEST.json> [--mod-root <DIR>] [--sdk-root <SDK_LIB_DIR>]]
 
     scripts-build --prelude --sdk-root <SDK_LIB_DIR> --out <OUTPUT.js>
+
+    scripts-build --sky-document --in <skies.ts|skies.luau> --out <SKIES.json> [--mod-root <DIR>] [--sdk-root <SDK_LIB_DIR>]
 
     scripts-build -h | --help
 

@@ -10,6 +10,7 @@ use postretro_level_format::geometry::Vertex;
 use super::charts::{Chart, ChartWindow};
 use crate::chart_raster::CHART_PADDING_TEXELS;
 use crate::geometry::{FaceIndexRange, GeometryResult};
+use crate::ray_traversal::set_sky_faces;
 
 /// Texels each sub-chart extends past its cut lines: the bilinear footprint
 /// needs one, the second absorbs the fragment snap and vertex UV
@@ -315,6 +316,14 @@ pub(crate) fn apply_face_cuts(
             .zip(&geometry.see_through)
             .flat_map(|(range, &flag)| std::iter::repeat_n(flag, range.len()))
             .collect();
+    }
+    if !geometry.sky.is_empty() {
+        let shows = face_remap
+            .iter()
+            .enumerate()
+            .flat_map(|(face, range)| std::iter::repeat_n(geometry.shows_sky(face), range.len()))
+            .collect();
+        set_sky_faces(geometry, shows);
     }
     *charts = new_charts;
     CutFaces {

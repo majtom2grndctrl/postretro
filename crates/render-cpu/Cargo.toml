@@ -12,8 +12,9 @@ dev-tools = []
 # Exposes the streamed pool model's own layer count for a targeted set, so the
 # level compiler's tests can check its bound against the runtime, and its
 # per-drain repack copy bound, so the renderer's tests can spread a small
-# repack. Never enabled by production dependencies.
-test-support = []
+# repack. Also exposes the sky fixtures, which a level build's own code bakes
+# from PNGs. Never enabled by production dependencies.
+test-support = ["dep:postretro-sky", "dep:serde_json", "postretro-sky/png"]
 
 [dependencies]
 bytemuck.workspace = true
@@ -25,13 +26,17 @@ postretro-level-format = { workspace = true, features = ["gltf-resolve"] }
 postretro-level-loader.workspace = true
 postretro-model.workspace = true
 postretro-render-data.workspace = true
+postretro-sky = { workspace = true, optional = true }
 postretro-visibility.workspace = true
+serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The shelf allocator's work counters, for the tests that bound a repack's
 # allocator work.
 postretro-level-format = { workspace = true, features = ["gltf-resolve", "work-counters"] }
 postretro-lighting.workspace = true
+postretro-sky = { workspace = true, features = ["png"] }
 proptest.workspace = true
 postretro-test-log-capture.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true

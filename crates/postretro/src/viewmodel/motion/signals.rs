@@ -36,17 +36,16 @@ impl StateTimer {
     }
 
     /// Share of the state's time this frame shows. The timer keeps no
-    /// previous-tick copy, so the frame shows it `(1 − alpha)` of a tick behind
-    /// the latest tick. `None` for a state with no duration.
-    pub(crate) fn presented_progress(&self, tick_dt: f32, alpha: f32) -> Option<f32> {
+    /// previous-tick copy, so the frame shows it as far behind the latest tick as
+    /// `clock` is. `None` for a state with no duration.
+    pub(crate) fn presented_progress(&self, clock: FrameClock) -> Option<f32> {
         if self.total_ms == 0 {
             return None;
         }
         // Same conversion as the sim's countdown, so the end of one tick and
         // the start of the next show the same instant.
-        let tick_ms = f64::from(tick_dt) * 1000.0;
-        let behind_ms = (1.0 - f64::from(alpha.clamp(0.0, 1.0))) * tick_ms;
-        let presented_ms = self.elapsed_ms() - behind_ms;
+        let tick_ms = f64::from(clock.tick_dt) * 1000.0;
+        let presented_ms = self.elapsed_ms() - clock.behind_ticks() * tick_ms;
         Some((presented_ms / f64::from(self.total_ms)).clamp(0.0, 1.0) as f32)
     }
 
@@ -147,7 +146,7 @@ pub(crate) fn reload_cycle(
         return host;
     };
     Some(ReloadCycle {
-        progress: timer.presented_progress(clock.tick_dt, clock.alpha)?,
+        progress: timer.presented_progress(clock)?,
         length_s: timer.total_ms as f32 / 1000.0,
         begins: timer.began_within(clock),
     })

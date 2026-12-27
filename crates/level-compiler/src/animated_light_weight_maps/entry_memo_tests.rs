@@ -109,6 +109,7 @@ fn geometry_of(polygons: &[(Vec<Vec3>, Vec3)]) -> GeometryResult {
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     };
     for (corners, normal) in polygons {
         let tangent = normal.any_orthonormal_vector();
@@ -237,6 +238,7 @@ fn bake(edit: Edit, cache: Option<&StageCache>) -> Baked {
         &prepared.placements,
         &geometry.face_index_ranges,
         DENSITY,
+        false,
     );
     let (animated, _) = animated_lights.to_parallel_vecs();
     let inputs = WeightMapInputs {

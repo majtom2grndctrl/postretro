@@ -34,6 +34,7 @@ use binding_name_sugar::apply_binding_name_sugar;
 pub mod light_membership;
 #[cfg(test)]
 mod sdk_tsconfig_tests;
+pub mod sky_document;
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -468,11 +469,12 @@ fn validate_bare_sdk_imports(module: &swc_ecma_ast::Module, path: &Path) -> Resu
 /// Every engine SDK module id. Imports from these resolve to prelude globals
 /// and are stripped; the generated declarations type each one, and
 /// `sdk/templates/tsconfig.json` maps each one to them (`sdk_tsconfig_tests`).
-const BARE_SDK_SPECIFIERS: [&str; 4] = [
+const BARE_SDK_SPECIFIERS: [&str; 5] = [
     "postretro",
     "postretro/ui",
     "postretro/audio",
     "postretro/combat",
+    "postretro/sky",
 ];
 
 fn is_bare_sdk_specifier(specifier: &str) -> bool {

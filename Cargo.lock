@@ -4437,6 +4437,7 @@ dependencies = [
  "postretro-script-compiler",
  "postretro-scripting-core",
  "postretro-sim",
+ "postretro-sky",
  "postretro-stage-timing",
  "postretro-telemetry",
  "postretro-test-built-binary",
@@ -4508,6 +4509,7 @@ dependencies = [
  "postretro-render-cpu",
  "postretro-render-data",
  "postretro-sim",
+ "postretro-sky",
  "postretro-telemetry",
  "postretro-test-built-binary",
  "postretro-test-log-capture",
@@ -4676,9 +4678,11 @@ dependencies = [
  "postretro-lighting",
  "postretro-model",
  "postretro-render-data",
+ "postretro-sky",
  "postretro-test-log-capture",
  "postretro-visibility",
  "proptest",
+ "serde_json",
  "tempfile",
 ]
 
@@ -4740,6 +4744,7 @@ dependencies = [
  "mlua",
  "postretro-foundation",
  "postretro-level-format",
+ "postretro-sky",
  "rquickjs",
  "serde_json",
  "swc_atoms",
@@ -4768,6 +4773,7 @@ dependencies = [
  "postretro-foundation",
  "postretro-level-format",
  "postretro-script-compiler",
+ "postretro-sky",
  "postretro-test-built-binary",
  "postretro-test-log-capture",
  "rquickjs",
@@ -4809,6 +4815,17 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "postretro-sky"
+version = "0.4.0"
+dependencies = [
+ "libm",
+ "png",
+ "postretro-level-format",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

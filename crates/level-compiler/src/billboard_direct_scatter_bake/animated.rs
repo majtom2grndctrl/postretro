@@ -27,6 +27,7 @@ use crate::probe_light_memo::{
     ProbeLight, ProbeLightMemo, ProbeLightStage, bake_or_load_light_subblocks,
 };
 use crate::probe_reach::{ProbeReachScene, cells_probe_bounds};
+use crate::ray_traversal::AtSky;
 use crate::sh_bake::{RaytracingCtx, ShConfig, vec3_from};
 use crate::texel_footprint::ProbeEarlyOut;
 
@@ -198,6 +199,7 @@ pub(crate) fn bake_animated_billboard_direct_scatter_delta_volumes_with_tally(
         control,
         |animated_index, affinity_cell| {
             let light = &lights[animated_index as usize];
+            let at_sky = AtSky::for_light(light.light);
             let mut block = Vec::with_capacity(
                 BILLBOARD_DIRECT_SCATTER_PROBES_PER_AFFINITY_ENTRY
                     * BILLBOARD_DIRECT_SCATTER_DELTA_RGBA_F16_COUNT,
@@ -213,7 +215,7 @@ pub(crate) fn bake_animated_billboard_direct_scatter_delta_volumes_with_tally(
                                 light.seed_axis,
                                 light.early_out,
                                 layout.probe_seed(probe),
-                                |from, to| segment_clear(&ray_ctx, from, to),
+                                |from, to| segment_clear(&ray_ctx, from, to, at_sky),
                             )
                         });
                 block.extend_from_slice(&rgba);

@@ -117,6 +117,7 @@ pub(super) fn polygon_geometry(polygons: &[Polygon]) -> (GeometryResult, Vec<Opt
         face_index_ranges: ranges,
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     };
     (geometry, polygons.iter().map(|p| p.brush).collect())
 }

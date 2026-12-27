@@ -61,6 +61,7 @@ fn empty_geometry() -> GeometryResult {
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -334,6 +335,7 @@ fn compile(mut geometry: GeometryResult, lights: &[MapLight], run: Run) -> Compi
         &prepared.placements,
         &geometry.face_index_ranges,
         DENSITY,
+        false,
     );
     assert!(!chunks.chunks.is_empty(), "the fixture bakes weight maps");
     let (animated_list, _) = animated_lights.to_parallel_vecs();
@@ -721,6 +723,7 @@ fn animated_lm_weight_maps_key_changes_with_tracer_epoch() {
         &prepared.placements,
         &geometry.face_index_ranges,
         DENSITY,
+        false,
     );
     let (animated_list, _) = animated_lights.to_parallel_vecs();
     let inputs = WeightMapInputs {

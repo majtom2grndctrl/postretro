@@ -224,6 +224,9 @@ pub(in crate::render) struct LevelResourceSet {
     /// Whether any of them is translucent: false spares the opaque sweeps
     /// their look for glass.
     pub(in crate::render) has_translucent_texture: bool,
+    /// The level's skies, drawn by forward's own sweep of them. `None` spares
+    /// every sweep its look for a sky face.
+    pub(in crate::render) sky: Option<super::sky::SkyLevel>,
     /// The faces those textures are on. Only the sorted stage draws them.
     pub(in crate::render) panes: sorted_stage::LevelPanes,
 
@@ -435,6 +438,16 @@ impl LevelResourceSet {
             .get(bucket as usize)
             .is_some_and(|texture| texture.reflects)
             && !self.bucket_is_translucent(bucket)
+            && !self.bucket_is_sky(bucket)
+    }
+
+    /// Whether material bucket `bucket`'s texture is a window onto a sky. Its
+    /// faces keep the pre-pass, like any wall's, and take no light, highlight
+    /// or reflection.
+    pub(in crate::render) fn bucket_is_sky(&self, bucket: u32) -> bool {
+        self.sky
+            .as_ref()
+            .is_some_and(|sky| sky.sky_of(bucket).is_some())
     }
 
     /// Whether material bucket `bucket`'s texture is a cutout, whose faces the
@@ -619,6 +632,7 @@ impl Renderer {
             cells: &[],
             texture_materials: &[],
             texture_surfaces: &[],
+            sky: None,
         };
         self.install_level_geometry(&geometry, Default::default())
             .expect("level resources install");

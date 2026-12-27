@@ -8,3 +8,8 @@ license.workspace = true
 
 [dependencies]
 serde_json.workspace = true
+
+# A program tests start, never a test itself.
+[[example]]
+name = "stand-in-encoder"
+harness = false

@@ -36,6 +36,8 @@ mod test_runners;
 mod travel_variants;
 mod weapon_controller;
 
+pub use weapon_controller::AiWeaponControllers;
+
 #[cfg(test)]
 #[path = "ai_tests.rs"]
 mod ai_tests;
@@ -394,14 +396,9 @@ impl AiRuntime {
         self.weapons.cancel_activations();
     }
 
-    /// The live state of the weapon named `canonical` that `actor` carries, in
-    /// hand or not. Weapons an NPC carries are held here, not in the registry.
-    pub fn weapon(
-        &self,
-        actor: EntityId,
-        canonical: &str,
-    ) -> Option<&postretro_entities::components::weapon::WeaponComponent> {
-        self.weapons.weapon(actor, canonical)
+    /// The weapons the NPCs carry.
+    pub fn weapons(&self) -> &AiWeaponControllers {
+        &self.weapons
     }
 
     /// Hand `actor` a fresh `canonical` weapon, without a brain to carry it.

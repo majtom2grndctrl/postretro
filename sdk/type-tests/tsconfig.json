@@ -7,13 +7,13 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "target": "ES2022",
-    "baseUrl": ".",
     "paths": {
       "postretro": ["../types/postretro.d.ts"],
       "postretro/ui": ["../types/postretro.d.ts"],
       "postretro/audio": ["../types/postretro.d.ts"],
-      "postretro/combat": ["../types/postretro.d.ts"]
+      "postretro/combat": ["../types/postretro.d.ts"],
+      "postretro/sky": ["../types/postretro.d.ts"]
     }
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "sky/**/*.ts"]
 }

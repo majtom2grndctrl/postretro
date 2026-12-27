@@ -6,6 +6,7 @@ use glam::{DVec3, Vec3};
 use postretro_level_format::geometry::{FaceMeta, GeometrySection, Vertex};
 use postretro_level_format::texture_names::TextureNamesSection;
 
+use super::AtSky;
 use crate::bvh_build::{BvhPrimitive, build_bvh};
 use crate::geometry::{FaceIndexRange, GeometryResult};
 use crate::map_data::{FalloffModel, LightType, MapLight, ShadowType};
@@ -48,6 +49,7 @@ pub(super) fn triangles_geometry(triangles: &[[Vec3; 3]]) -> GeometryResult {
         face_index_ranges,
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -86,16 +88,17 @@ impl Scene {
         let length = (to - from).length();
         let dir = (to - from) / length;
         let ctx = self.ctx();
+        let (geometry, wall) = (&self.geometry, AtSky::Blocked);
         let probes =
             crate::reflection_probes::SceneTracer::new(&self.bvh, &self.primitives, &self.geometry);
         vec![
             (
                 "lightmap segment_clear",
-                !super::segment_clear(&self.bvh, &self.primitives, &self.geometry, from, to),
+                !super::segment_clear(&self.bvh, &self.primitives, geometry, from, to, wall),
             ),
             (
                 "sh segment_clear",
-                !crate::sh_bake::segment_clear(&ctx, from, to),
+                !crate::sh_bake::segment_clear(&ctx, from, to, wall),
             ),
             (
                 "chunk light list segment_clear",
@@ -109,7 +112,7 @@ impl Scene {
             ),
             (
                 "scatter segment_clear",
-                !crate::billboard_direct_scatter_bake::segment_clear(&ctx, from, to),
+                !crate::billboard_direct_scatter_bake::segment_clear(&ctx, from, to, wall),
             ),
             (
                 "sh gather closest hit",

@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 use mlua::chunk::Compiler;
 use mlua::{Function, Lua, Table};
+use postretro_foundation::script_sandbox::LUAU_STRICT_GLOBALS_INDEX;
 
 use super::error::ScriptError;
 use super::luau_require::{LuauRequireTracker, install_require_resolver};
@@ -186,6 +187,24 @@ pub fn build_lua_state_with_require_tracking(
     mod_root: Option<&Path>,
     require_tracker: Option<&LuauRequireTracker>,
 ) -> Result<Lua, ScriptError> {
+    build_lua_state_then(
+        primitives,
+        archetypes,
+        mod_root,
+        require_tracker,
+        |_| Ok(()),
+    )
+}
+
+/// [`build_lua_state_with_require_tracking`], running `before_freeze` on the
+/// state while its globals can still be replaced.
+pub(crate) fn build_lua_state_then(
+    primitives: &[ScriptPrimitive],
+    archetypes: Option<&ArchetypeAccumulator>,
+    mod_root: Option<&Path>,
+    require_tracker: Option<&LuauRequireTracker>,
+    before_freeze: impl FnOnce(&Lua) -> mlua::Result<()>,
+) -> Result<Lua, ScriptError> {
     let lua = Lua::new();
     let virtual_modules = if mod_root.is_some() {
         Some(LuauVirtualModuleRegistry::new())
@@ -228,6 +247,10 @@ pub fn build_lua_state_with_require_tracking(
     //    and after primitive install because the prelude calls them.
     super::luau_prelude::evaluate_prelude(&lua, virtual_modules.as_ref())?;
 
+    before_freeze(&lua).map_err(|e| ScriptError::InvalidArgument {
+        reason: e.to_string(),
+    })?;
+
     // 7. Freeze `_G`.
     lua.sandbox(true)
         .map_err(|e| ScriptError::InvalidArgument {
@@ -243,20 +266,6 @@ pub fn build_lua_state_with_require_tracking(
 
     Ok(lua)
 }
-
-/// The sandboxed globals' `__index`: a read of a global nothing declared
-/// raises at the read, naming it and the script line. `fallback` is the frozen
-/// `_G` every SDK and builtin global reads through.
-const STRICT_GLOBALS_INDEX_LUAU: &str = r#"
-local fallback, raise, describe = ...
-return function(_, key)
-  local value = fallback[key]
-  if value == nil then
-    raise("undeclared global `" .. describe(key) .. "`; check the spelling, or declare it with `local`", 2)
-  end
-  return value
-end
-"#;
 
 /// Make a read of an undeclared global raise in a data-script VM, so a
 /// misspelled handle or guard-builder global fails load naming the global
@@ -279,7 +288,7 @@ fn install_strict_globals(lua: &Lua) -> Result<(), ScriptError> {
     let raise: Function = fallback.get("error").map_err(err)?;
     let describe: Function = fallback.get("tostring").map_err(err)?;
     let index: Function = lua
-        .load(STRICT_GLOBALS_INDEX_LUAU)
+        .load(LUAU_STRICT_GLOBALS_INDEX)
         .set_name("postretro/strict_globals")
         .call((fallback, raise, describe))
         .map_err(err)?;

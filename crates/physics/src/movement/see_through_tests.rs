@@ -149,4 +149,5 @@ fn vault_finds_the_top_of_a_fence_as_it_does_an_opaque_block() {
     );
     assert!(on_fence.x > RISER_X);
     assert_eq!(on_fence, vault_onto(TextureSurface::Opaque));
+    assert_eq!(on_fence, vault_onto(TextureSurface::Sky));
 }

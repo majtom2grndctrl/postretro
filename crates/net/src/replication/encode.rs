@@ -279,6 +279,7 @@ impl ServerReplication {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             // Per recipient: the host sets it after this encode.
             input_playout: None,
         })

@@ -314,3 +314,11 @@ const TS_COMBAT_SDK_MODULE_BLOCK: &str = include_str!("templates/combat_sdk_modu
 pub fn ts_combat_sdk_module_block() -> &'static str {
     TS_COMBAT_SDK_MODULE_BLOCK
 }
+
+const TS_SKY_SDK_MODULE_BLOCK: &str = include_str!("templates/sky_sdk_module.d.ts");
+
+/// `declare module "postretro/sky"`: sky, layer and control declarations,
+/// appended after the combat module. Source of truth: `sdk/lib/sky.ts`.
+pub fn ts_sky_sdk_module_block() -> &'static str {
+    TS_SKY_SDK_MODULE_BLOCK
+}

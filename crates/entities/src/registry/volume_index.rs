@@ -95,7 +95,7 @@ impl Entry {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct VolumeIndex {
     /// Slots written since the last query, each once.
     changed: Vec<u16>,
@@ -410,6 +410,20 @@ mod tests {
         assert_eq!(found(&registry, min, max), [reused]);
         registry.clear_for_level_unload();
         assert!(found(&registry, min, max).is_empty());
+    }
+
+    // A slowed video poses a copy of the world between two ticks of the real one.
+    #[test]
+    fn a_copy_answers_for_its_own_bodies() {
+        let mut registry = EntityRegistry::new();
+        let body = registry.spawn(cube(Vec3::ZERO, 1.0));
+        let (min, max) = (Vec3::splat(-2.0), Vec3::splat(2.0));
+        assert_eq!(found(&registry, min, max), [body]);
+
+        let mut copy = registry.clone();
+        copy.set_component(body, cube(Vec3::X * 40.0, 1.0)).unwrap();
+        assert!(found(&copy, min, max).is_empty());
+        assert_eq!(found(&registry, min, max), [body]);
     }
 
     #[test]

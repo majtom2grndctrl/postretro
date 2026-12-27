@@ -67,9 +67,30 @@ someone holding the previous version's bundle takes.
     step onto a ledge more than 1 cm taller than their step height, where before
     they climbed one up to about 10 cm taller. Lower the ledge, or raise the
     player's `ground.stepHeight` or the map's `nav_step_height`.
+13. **Give a runspec's `aim` two angles.** A headless run now refuses
+    `aim.origin` and `aim.direction`, naming them as unknown fields. Write
+    `aim: { yaw_deg, pitch_deg }`, both in degrees. For an old `direction` of
+    `[x, y, z]`, `yaw_deg` is `atan2(-x, -z)` and `pitch_deg` is
+    `atan2(y, sqrt(x² + z²))`, from −89 to 89. Drop `origin`: shots start from
+    the player's eye, wherever they have moved to. Where `origin` was not at the
+    eye, work the angles out again from the eye to the target. For a `direction`
+    straight up or down, write the last heading as `yaw_deg` and 89 or −89 as
+    `pitch_deg`.
+
+    Two runs that already parse may play out differently. Until its first `aim`,
+    a run now faces the way the spawn does, where it faced −z before: to keep
+    that, aim at `yaw_deg` 0, `pitch_deg` 0 on tick 0. And a teleporter's turn
+    now lasts until the next `aim`: to undo it, repeat the `aim` on the tick
+    after the teleport. See "Commands" in `docs/agent-runs.md`.
 
 ### Added
 
+- Skies. A texture that `materials.toml` gives a `sky` key shows a sky from
+  your mod's `skies.ts` or `skies.luau`: flat layers of your own images, with
+  controls a level script moves for a blackout, a falling tower or a storm. A
+  `light_sun` shines in through sky faces, and the SDK engine redraws the sky
+  when you save its script or an image. See `docs/skies.md`, and "Skies" in
+  `docs/scripting-reference.md` and `docs/level_design.md`.
 - Climbing ability per character. `movement.slopes` gives each player class and
   each enemy its own `climbAngle`, and a `falloff` curve past it: slowing, then
   standing without climbing, then slipping, then losing its footing. A dash or a
@@ -148,6 +169,21 @@ someone holding the previous version's bundle takes.
   particles, dynamic lights, fog, ghosts and animated characters. Such a run
   needs a GPU; one without the section still needs none. See "Captures" in
   `docs/agent-runs.md`.
+- A headless run records a video. `capture.video` in the runspec writes a span
+  of the run as an MP4 at 60 frames a second, from the player's view or from a
+  camera that stands still or flies through poses you list. The MP4 needs your
+  own ffmpeg, from your `PATH` or named with `--ffmpeg`. See "Video" in
+  `docs/agent-runs.md`.
+- Contact sheets. `sheet` in `capture.video` writes one PNG of stills spread
+  over the video, each labelled with its tick, for a coding agent or a report
+  that cannot play a video. It needs no ffmpeg. See "The contact sheet" in
+  `docs/agent-runs.md`.
+- Slow motion. `slow` in `capture.video` shows spans of ticks 2 to 60 times
+  slower, with everything that moves drawn between ticks too. The game runs as
+  it did, so the document stays the same. See "Slow motion" in
+  `docs/agent-runs.md`.
+- A runspec switches weapons. `select_slot` on a command is a press of that
+  slot's number key. See "Commands" in `docs/agent-runs.md`.
 - An activity can declare `staggered: true`, for a knockdown, a stun or a pose
   held until a reveal. Entering it ends the attack in progress. Until it leaves,
   the enemy attacks nothing, keeps its target, does not turn to it and ignores a

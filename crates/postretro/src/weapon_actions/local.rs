@@ -77,7 +77,7 @@ impl LocalTracks<'_> {
 ///
 /// A state's timer is zeroed when it ends, and several reload steps can end in one
 /// tick, so neither one reading nor a frame's worth of them would do.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct LocalWeapon {
     /// Ticks watched. No other clock counts every tick on every kind of peer.
     tick: u32,
@@ -95,7 +95,7 @@ impl LocalWeapon {
 
     /// The instant a frame at `clock` shows, on the tracks' timeline.
     pub(super) fn presented(&self, clock: FrameClock) -> f64 {
-        self.latest_tick() + f64::from(clock.alpha.clamp(0.0, 1.0))
+        self.latest_tick() + 1.0 - clock.behind_ticks()
     }
 
     pub(super) fn pawn(&self) -> Option<EntityId> {

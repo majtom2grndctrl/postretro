@@ -43,7 +43,7 @@ pub struct FadeKey {
 
 /// One captured pose: per-joint local TRS ahead of the pose modifiers, tagged with
 /// the fade it was captured for.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct StoredPose {
     tag: SnapshotTag,
     pose: Vec<LocalTrs>,
@@ -59,7 +59,7 @@ struct StoredPose {
 /// out of it, so a culled body's is dropped and captured again when it returns.
 ///
 /// Retired buffers are reused, and a frame that captures nothing allocates nothing.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct FadePoseStore {
     entries: HashMap<FadeKey, StoredPose>,
     spare: Vec<Vec<LocalTrs>>,

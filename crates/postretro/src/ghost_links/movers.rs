@@ -17,7 +17,7 @@ pub(crate) const UNMATCHED_GHOST_TAG_WARNING: &str = "matches no mover";
 /// level file's mover `_tags`, so a host and a client that load the same level
 /// resolve the same sets. Movers have no descriptor; a link's `ghost_tags` is
 /// their only opt-in, and it is per link.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct GhostMovers {
     /// Every mover some link lists, by mover id: its local bounds center, or
     /// `None` for a mover with no geometry, which joins at its origin.

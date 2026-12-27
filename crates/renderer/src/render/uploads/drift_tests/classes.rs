@@ -68,6 +68,11 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
             "",
             "upload_texture_data" | "upload_texture_array_data",
         ) => Some("load"),
+        ("render/sky/level.rs", "", "write_blocks")
+            if site.receiver == Receiver::Named(QUEUE_WRITES.into()) =>
+        {
+            Some("load (a level's sky images, as each is decoded)")
+        }
         ("render/sh_atlas.rs", "", "upload_depth_moment_texture") => Some("load"),
         ("render/sh_depth_tiles.rs", "ShDepthTiles", "new") => Some("load"),
         ("render/sdf_atlas.rs", "SdfAtlasResources", "new") => Some("load"),

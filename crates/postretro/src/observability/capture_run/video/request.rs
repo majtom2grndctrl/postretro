@@ -69,7 +69,7 @@ pub(in crate::observability::capture_run) enum VideoError {
     #[error("capture.video.sheet_tiles needs a `sheet` to put them on")]
     TilesWithoutSheet,
     #[error(
-        "capture.video.sheet would be {width}x{height} pixels, more than {} million; ask for fewer `sheet_tiles` or a `resolution` less tall for its width",
+        "capture.video.sheet would be {width}x{height} pixels with all its tiles, more than {} million; ask for fewer `sheet_tiles` or a `resolution` less tall for its width",
         MOST_SHEET_PIXELS / 1_000_000
     )]
     SheetTooLarge { width: u32, height: u32 },

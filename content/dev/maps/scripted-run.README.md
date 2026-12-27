@@ -38,7 +38,8 @@ Each map's header comment gives its layout. The last column names the
 
 - **Fuses.** A one-hit NPC stands where the player sees it and no camera does.
   The player turns to it and shoots it, and its death runs a reaction on the
-  tick the shot lands: tick k for a bullet fired on it, later for a rocket. No fuse hides another from the player.
+  tick the shot lands: tick k for a bullet fired on it, later for a rocket. No
+  fuse hides another from the player.
 - **Aim and movement.** The runspec turns the player or walks it.
 - **Variant.** A test may replace `scripts/scripted-run/variant.luau` in its
   copy of the mod: the render profile, an unarmed player, a weapon with look lag

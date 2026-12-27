@@ -45,8 +45,8 @@ use super::{
 /// never returns a `BootSession`, so `main` never drives a windowless event loop.
 /// Success prints the JSON document to stdout and exits 0; any failure prints a
 /// diagnostic to stderr and exits non-zero with no stdout output. `baked_root`
-/// is `--baked-root`'s directory and `ffmpeg` is `--ffmpeg`'s program, or why the
-/// flag was refused; only a capture run reads either.
+/// is `--baked-root`'s directory and `ffmpeg` is `--ffmpeg`'s program, which only
+/// a capture run reads, or why the flag was refused, which fails any run.
 pub(crate) fn run_headless(
     runspec_arg: Option<&str>,
     trigger_pool_policy: TriggerPoolSeedPolicy,

@@ -1,7 +1,4 @@
-use std::collections::HashMap;
-
 use glam::Vec3;
-use postretro_entities::components::mesh::{LocomotionDirection, MeshAnimation};
 use postretro_entities::{KinematicMoverConfig, KinematicMoverMode};
 
 use super::super::two_ticks_test_fixtures::{at, two_ticks};
@@ -70,34 +67,50 @@ fn body_turns_the_short_way_and_a_foot_gains_ground_only_on_its_tick() {
     assert!(!inputs.feet[1].hit);
 }
 
-// The legs turn half round in one tick when a strafing body starts to back away.
+// Regression: slow motion swept the legs round where play turns them in one tick.
 #[test]
-fn body_that_starts_to_back_away_flips_its_legs_on_the_tick() {
+fn legs_that_snap_round_under_a_steadier_aim_do_so_on_the_tick() {
     let mut before = EntityRegistry::new();
-    let strafer = before.spawn(at(0.0));
-    let body = |direction, heading_deg: f32| {
-        let mut animation = MeshAnimation::new(HashMap::new(), "strafe".into());
-        animation.locomotion_direction = direction;
-        let mut mesh = MeshComponent::animated("strafer".into(), animation);
+    let runner = before.spawn(at(0.0));
+    let body = |[aim_deg, heading_deg]: [f32; 2]| {
+        let mut mesh = MeshComponent::stateless("runner".into());
         mesh.pose_inputs = Some(PoseInputs {
+            aim_yaw: aim_deg.to_radians(),
             heading_yaw: heading_deg.to_radians(),
             ..PoseInputs::default()
         });
         mesh
     };
-    before
-        .set_component(strafer, body(LocomotionDirection::Forward, 100.0))
-        .unwrap();
-    let (kept, mut live) = two_ticks(&before);
-    for (direction, heading_deg, shown_deg) in [
-        (LocomotionDirection::Forward, 104.0, 102.0),
-        (LocomotionDirection::Backward, -74.0, 100.0),
+    // Each pair is the aim and the heading, in degrees.
+    for (what, from, to, shown) in [
+        ("strafes on", [0.0, 100.0], [0.0, 104.0], [0.0, 102.0]),
+        ("backs away", [0.0, 100.0], [0.0, -74.0], [0.0, 100.0]),
+        ("starts to strafe", [0.0, 0.0], [0.0, 90.0], [0.0, 0.0]),
+        ("reverses a strafe", [0.0, -90.0], [0.0, 90.0], [0.0, -90.0]),
+        (
+            "turns where it stands",
+            [0.0, 0.0],
+            [120.0, 120.0],
+            [60.0, 60.0],
+        ),
+        ("turns as it runs", [0.0, 0.0], [170.0, 180.0], [85.0, 90.0]),
+        (
+            "turns left as it runs",
+            [0.0, 0.0],
+            [-170.0, 175.0],
+            [-85.0, -92.5],
+        ),
     ] {
-        live.set_component(strafer, body(direction, heading_deg))
-            .unwrap();
-        let shown: MeshComponent = eased(&kept, &live, strafer);
-        let heading = shown.pose_inputs.unwrap().heading_yaw.to_degrees();
-        assert!((heading - shown_deg).abs() < 1e-3, "{heading}");
+        before.set_component(runner, body(from)).unwrap();
+        let (kept, mut live) = two_ticks(&before);
+        live.set_component(runner, body(to)).unwrap();
+        let mesh: MeshComponent = eased(&kept, &live, runner);
+        let inputs = mesh.pose_inputs.unwrap();
+        let yaws = [inputs.aim_yaw, inputs.heading_yaw].map(f32::to_degrees);
+        for (yaw, wanted) in yaws.into_iter().zip(shown) {
+            let off = (yaw - wanted + 180.0).rem_euclid(360.0) - 180.0;
+            assert!(off.abs() < 1e-3, "one that {what}: {yaws:?}");
+        }
     }
 }
 

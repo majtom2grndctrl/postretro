@@ -368,7 +368,7 @@ The player draws the weapon in slot 5, turns, and fires at tick 90. The video st
 |---|---|---|---|
 | `output` | string | none | Where the MP4 goes. The name ends in `.mp4`. Needs [ffmpeg](#installing-ffmpeg). Give `output`, `sheet` or both. |
 | `sheet` | string | none | Where the [contact sheet](#the-contact-sheet) goes. The name ends in `.png`. |
-| `sheet_tiles` | integer | 24 | How many stills the sheet holds, 2–256. Naming it without `sheet` is an error. The whole sheet may have up to 200 million pixels, which only very tall, narrow frames exceed. |
+| `sheet_tiles` | integer | 24 | How many stills the sheet holds, 2–256. Naming it without `sheet` is an error. With all of them the sheet may have up to 200 million pixels, which only very tall, narrow frames exceed. |
 | `resolution` | `[width, height]` | required | Frame size in pixels. Each side 1–8192, and both even with `output`. |
 | `from` | integer | 0 | The first tick in the video. |
 | `to` | integer | `ticks` | The last tick in the video, after `from` and at most `ticks`. |

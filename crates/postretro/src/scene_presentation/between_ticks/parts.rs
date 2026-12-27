@@ -14,7 +14,10 @@ use postretro_physics::kinematic_mover::{
     MoverPathArcLengths, mover_is_docked_closed, mover_path_fraction,
     set_mover_phase_at_path_fraction,
 };
-use postretro_sim::sim::frame_timing::lerp_angle;
+
+/// Legs that turn this much further than the aim in one tick do so on the tick,
+/// as in play: a body starts, stops or reverses a strafe, or starts to back away.
+const LEGS_SNAP: f32 = 75.0 * std::f32::consts::PI / 180.0;
 
 /// Moves the parts of `id` in `kept` `fraction` of the way to `live`'s.
 pub(super) fn ease(kept: &mut EntityRegistry, live: &EntityRegistry, id: EntityId, fraction: f32) {
@@ -28,16 +31,8 @@ pub(super) fn ease(kept: &mut EntityRegistry, live: &EntityRegistry, id: EntityI
     }
     if let Some((ComponentValue::Mesh(shown), end)) = pair::<MeshComponent>(kept, live, id) {
         shown.origin_offset = shown.origin_offset.lerp(end.origin_offset, fraction);
-        let direction = |mesh: &MeshComponent| Some(mesh.animation.as_ref()?.locomotion_direction);
-        let legs_flip = direction(shown) != direction(end);
         if let (Some(from), Some(to)) = (&mut shown.pose_inputs, &end.pose_inputs) {
-            let heading_yaw = from.heading_yaw;
             ease_pose_inputs(from, to, fraction);
-            if legs_flip {
-                // A body that starts to back away turns half round, and changes
-                // clip, on the tick.
-                from.heading_yaw = heading_yaw;
-            }
         }
     }
     if let Some((ComponentValue::KinematicMover(shown), end)) =
@@ -68,8 +63,14 @@ fn pair<'a, T: Component>(
 
 fn ease_pose_inputs(shown: &mut PoseInputs, end: &PoseInputs, fraction: f32) {
     shown.aim_pitch = part_way(shown.aim_pitch, end.aim_pitch, fraction);
-    shown.aim_yaw = lerp_angle(shown.aim_yaw, end.aim_yaw, fraction);
-    shown.heading_yaw = lerp_angle(shown.heading_yaw, end.heading_yaw, fraction);
+    // The legs turn the way the aim does, even where the other way is shorter.
+    let aim_turn = shortest_turn(shown.aim_yaw, end.aim_yaw);
+    let legs_turn = shortest_turn(shown.heading_yaw, end.heading_yaw);
+    let legs_further = shortest_turn(aim_turn, legs_turn);
+    shown.aim_yaw += aim_turn * fraction;
+    if legs_further.abs() < LEGS_SNAP {
+        shown.heading_yaw += (aim_turn + legs_further) * fraction;
+    }
     for (foot, end) in shown.feet.iter_mut().zip(&end.feet) {
         // A foot that finds or loses the ground does so on the tick.
         if foot.hit && end.hit {
@@ -100,6 +101,12 @@ fn ease_mover(shown: &mut KinematicMoverComponent, end: &KinematicMoverComponent
         // A mover in motion seals nothing.
         shown.was_active_this_tick = true;
     }
+}
+
+/// The signed angle from one yaw to another the short way round, in radians.
+fn shortest_turn(from: f32, to: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (to - from + PI).rem_euclid(TAU) - PI
 }
 
 fn part_way(from: f32, to: f32, fraction: f32) -> f32 {

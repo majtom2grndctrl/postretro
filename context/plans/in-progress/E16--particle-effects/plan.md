@@ -1,7 +1,7 @@
 # E16--particle-effects — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: d011958ed
 
 ## Resume state
@@ -9,12 +9,12 @@ read at: d011958ed
 - **Source verification:** four read-only reviewers re-opened the symbols cited by Decisions, Path and `research.md` at `d011958ed`: simulation, renderer, scripting and assets, netcode. The integrator re-read the cue build and delivery, projectile retirement, hit ingestion, audience routing, the presentation step, the sprite lookup, bake and install, and the frame's pass order.
 - **Baseline binaries:** `target/particle-baseline-a67e16b75/` holds the release engine (`dev-tools`), `prl-build` and `scripts-build` from the spike. No source outside `context/` changed between `a67e16b75` and `d011958ed`, so they are the "before the first commit" side of rows 65 and 69. `target/` is not committed: if it is lost, rebuild at `d011958ed`.
 - **Builds on the Windows machine** take a slot from the session "Windows PostRetro Agent" first: every Cargo build, test, bake, capture and GPU run (owner, 2026-12-26). Workers run no Cargo.
-- **After approval** every task runs through preflight and review with no per-task check-in. Stop only for a false Decision premise or a material change to a Decision or Acceptance row.
+- **Approved** by the owner 2026-12-26, the cue's shot origin included. Every task runs through preflight and review with no per-task check-in. Stop only for a false Decision premise or a material change to a Decision or Acceptance row.
 
 ## Corrections
 No false Decision premise. Claims that moved, or that the brief leaves out, each with the approach.
 
-**One wire addition for the owner to confirm**
+**One wire addition, confirmed by the owner**
 - `research.md`, an observer derives a shot's direction from "anchor to contact, or the drawn projectile's travel" → an impact cue's only anchor is its contacts, so a hitscan has no start point there. A projectile's travel is zero, or absent, when the cue comes late. Row 60 asks for the direction on every peer. → `WeaponCue` also gains one optional **shot origin** (three `f32`) on an impact cue, in the same version bump. Direction is contact minus origin, per pellet. `WeaponCueContact` stays unchanged, as §Wire format says. The host knows the origin of every shot (`AuthorizedShot::fire_origin` for a client's).
 
 **Hits**

@@ -51,8 +51,8 @@ Run 2026-12-25. The 60 ms no longer appears. H3 and H4 hold. H5 holds for one sh
 **Machine and method.** Intel Mac, Radeon Pro 5300M, 2560×1440 window. Base `c10f491f3`; prototype `5b917baa4` on a local throwaway branch, not pushed. One build switches modes every few frames in one run. GPU figures are the median time of the sprite pass in a Metal System Trace, so they include everything that pass draws. "Third" is an 854×480 scene, "half" 1280×720. The stress map is `stress-env-volumes`, baked coarse (`--sh-probe-spacing 10.0 --lightmap-density 0.25`), at the recorded pose.
 
 **Not covered**
-- Native resolution. The memory clock swung between 194 and 1,370 MHz in both native runs, so both are discarded.
-- The GTX 1660 Super. Not run; whether it was free was not checked.
+- Native resolution on the Mac. The memory clock swung between 194 and 1,370 MHz in both native runs, so both are discarded. H1 ran at native on the GTX 1660 Super (below).
+- H2 to H5 on the GTX 1660 Super. H3 and H4 need the prototype, which stayed on the Mac.
 - Cutout's place in the frame. The prototype drew cutout sprites in today's sprite pass, not with the opaque scene.
 - How any of it looks.
 
@@ -65,6 +65,25 @@ Run 2026-12-25. The 60 ms no longer appears. H3 and H4 hold. H5 holds for one sh
 - Overdraw is what remains: 2,000 one-metre puffs in the same place take 7.1 ms at third without shimmer.
 
 **For the brief.** One direction per sprite is still worth having, for close smoke and not for the recorded pose.
+
+#### H1 on the GTX 1660 Super
+
+Run 2026-12-26 at `a67e16b75`, unmodified: release with `dev-tools`, Vulkan, 2560×1440 native, vsync off, the same coarse bake, about 9,950 live sprites. GPU figures are the engine's own pass timers (`rendering_pipeline.md` §12), as ranges over steady 120-readback windows. One run per row, except the close `smoke_puff` pose, which ran twice.
+
+| Pose | Sprite | Sprite pass | Frame |
+|---|---|---|---|
+| Recorded | `smoke_puff` | 0.09 ms | 44–48 ms |
+| 1.5 m from a plume | `smoke_puff` | 7.4–7.8 ms | 50–51 ms |
+| 1.5 m from a plume | `smoke_puff_isotropic` | 2.9–3.0 ms | 45 ms |
+
+- **No 60 ms here either.** The scatter compose pass, the old record's other suspect, takes 0.01 ms at both poses. The timed passes add up to the frame to within about 1 ms, so no untimed pass hides the cost.
+- **Close smoke is where shimmer costs.** It takes about 2.6 times the isotropic pass, about 4.6 ms more. That is the most that one direction per sprite could save at this pose; it was not itself run here.
+- Overdraw keeps the other 2.9 ms, as on the Mac.
+- The two close `smoke_puff` runs agree to within about 0.2 ms once the plume fills.
+- At the recorded pose the view changes by itself 70–80 s after launch, with no input. The cause was not traced. The rows above use only earlier windows.
+- An earlier run at the recorded pose, with a desktop menu over the window, is discarded. It read 0.16–0.22 ms.
+- Model textures were not baked, so models drew placeholders. The sprite pass does not read them, but frame times on this card should not be compared with other records.
+- Outside this spike: `fluid_surface` takes 18–20 ms at both poses, the largest pass in the frame.
 
 ### H2. A single hit
 

@@ -181,6 +181,7 @@ Read verbs let agents list, find, show, measure, diff and draw a map: `ls`, `fin
 
 - **A skip or refusal over a prefab names the way out too,** as one over a link does (§Edit verbs). Where that command drops an author's edit, the message first names the one that keeps it.
 - **A prefab is a map file; an instance is a group named for it.** Prefabs lie flat in the mod's `prefabs/`, so the file name is the identity. The group's name also holds a digest of the prefab's content. Saving the file is the release, and no version number can conflict between branches.
+- **A prefab carries map text only:** no script, and no other prefab. Each level's own script looks its groups up.
 - **An instance is a full copy.** The build needs no prefab file, and a missing or outdated one never fails it. `check` and `ls` are to report such instances.
 - **Each placed instance has a link of its own.** One locked, scaled or edited copy then holds back only itself. Code that looks for repeats of a prefab goes by name and content, not link id.
 - **An author's edit is never overwritten unasked.** An update rebuilds only instances that still match a version of their prefab. An edited one is saved to the prefab, kept under a new name, or dropped by an explicit flag.

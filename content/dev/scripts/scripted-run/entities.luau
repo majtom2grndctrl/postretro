@@ -217,11 +217,12 @@ local green = Postretro.defineParticles("scripted_run_green", { {
   spreadDegrees = 17, speed = 1, gravityScale = -0.2, drag = 0.8,
   size = 0.3, sizeOverLifetime = { 1, 5 }, opacityOverLifetime = { 0, 0.8, 0.6, 0 },
 } })
--- Forty slow particles at once, gone after twelve ticks.
+-- Forty particles at once, gone after twelve ticks. They are fast enough that
+-- some pixel changes in a seventh of a tick.
 local blue = Postretro.defineParticles("scripted_run_blue", { {
   blend = "additive", sprite = "scripted_run_blue", pixelLook = false,
   burst = 40, lifetimeMs = 200,
-  spreadDegrees = 172, speed = 0.5,
+  spreadDegrees = 172, speed = 2,
   size = 0.3,
 } })
 local rising = Postretro.defineParticles("scripted_run_rising", { {

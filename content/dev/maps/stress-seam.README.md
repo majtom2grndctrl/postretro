@@ -82,12 +82,12 @@ The window's lightmap and mask figures are the smallest pools the engine makes.
 Its cells need only 4 lightmap layers in either map, against 27 in A's hall and
 24 in B's.
 
-Every level shares another 605.0 MiB. Against the 2048 MiB target:
+Every level shares another 413.0 MiB. Against the 2048 MiB target:
 
-- both whole: 2521.6, over by 473.6;
-- both at window size: 1442.7, 605.3 to spare.
+- both whole: 2329.6, over by 281.6;
+- both at window size: 1250.7, 797.3 to spare.
 
-A whole beside B at window size comes to 1985.6, so it fits until A starts to
+A whole beside B at window size comes to 1793.6, so it fits until A starts to
 shrink.
 
 ### Measured

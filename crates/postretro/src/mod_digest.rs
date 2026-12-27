@@ -659,6 +659,7 @@ pub(crate) mod tests {
         weapon_speed.weapon_speed = Some(postretro_foundation::WeaponSpeedDescriptor {
             switch: Some(postretro_foundation::NumberOrIr::Literal(1.25)),
             reload: None,
+            attack: None,
         });
 
         let mut inventory = entity_descriptor();

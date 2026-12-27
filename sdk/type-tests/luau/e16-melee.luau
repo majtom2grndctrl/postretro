@@ -1,0 +1,88 @@
+--!strict
+-- Luau twin of ../e16-melee.ts: strikes, a melee weapon and attack speed, with
+-- the types they are declared as. An engine test loads it as a mod.
+
+local Postretro = require("postretro")
+local activation, attackMode, defineStrike = Postretro.activation, Postretro.attackMode, Postretro.defineStrike
+
+local steel = Postretro.defineDamageType("steel", { health = 1 })
+
+-- Luau passes a strike's name. Only `arc` is required.
+local plain: Strike = defineStrike("plain", { arc = 100 })
+local slash: Strike = defineStrike("slash", {
+  arc = 100,
+  swingMs = 400,
+  window = { startMs = 120, endMs = 200 },
+  chain = { startMs = 260, endMs = 650 },
+})
+local push: KnockbackDescriptor = { speed = 9, direction = { forward = 1, up = 0.6 } }
+local overhead: Strike = defineStrike("overhead", {
+  arc = 50,
+  reach = 2.6,
+  damage = 55,
+  damageType = steel,
+  swingMs = 600,
+  window = { startMs = 250, endMs = 330 },
+  knockback = push,
+  scale = { damage = activation.charge:times(5):plus(1), range = 1.5, knockbackSpeed = 0, resourceCost = 2 },
+})
+
+-- One handle stands in many places: twice in a combo, and in two weapons.
+local combo: WeaponActivationDescriptor = { trigger = "press", recoveryMs = 700, steps = { slash, slash, overhead } }
+local highStance = Postretro.defineAttackMode("highStance", { label = "High", rangeScale = 1.2, damageType = steel })
+local lowStance = Postretro.defineAttackMode("lowStance", {
+  label = "Low",
+  primary = { trigger = "press", recoveryMs = 500, steps = { plain } },
+})
+local blade = Postretro.defineEntity({
+  canonicalName = "blade",
+  components = {
+    weapon = {
+      resolution = "melee",
+      damage = 30,
+      range = 2.2,
+      knockback = { speed = 3 },
+      primary = combo,
+      secondary = attackMode.cycle(),
+      modes = { highStance, lowStance },
+    },
+  },
+})
+
+-- Attack speed sits beside the other weapon speeds.
+local skills = Postretro.defineStore("skills", {
+  fury = { type = "number", default = 0, range = { 0, 1 }, perOwner = true, network = "ownerPrivate" },
+})
+local speed: WeaponSpeedDescriptor = { attack = Postretro.read(skills.fury):plus(1) }
+local club = Postretro.defineEntity({
+  canonicalName = "club",
+  components = {
+    weapon = {
+      resolution = "melee",
+      damage = 12,
+      range = 1.8,
+      primary = { trigger = "hold", recoveryMs = 300, steps = { slash } },
+    },
+  },
+})
+local player = Postretro.defineEntity({
+  canonicalName = "player",
+  components = {
+    movement = {
+      capsule = { radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 },
+      ground = { speed = { walk = 7, run = 11, crouch = 3 }, accel = 10, stepHeight = 0.3 },
+      air = { forwardSteer = 0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0 },
+      fall = { terminalVelocity = 40 },
+    },
+    weaponSpeed = speed,
+  },
+})
+
+return Postretro.defineMod({
+  name = "Melee",
+  id = "melee",
+  version = "1",
+  damageTypes = { steel },
+  stores = { skills },
+  entities = { blade, club, player },
+})

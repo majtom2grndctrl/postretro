@@ -178,6 +178,7 @@ export {
   defineAttack,
   defineStance,
   defineAttackMode,
+  defineStrike,
   attackMode,
   read,
   fromRuntime,

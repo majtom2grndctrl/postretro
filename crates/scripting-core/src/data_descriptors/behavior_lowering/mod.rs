@@ -56,7 +56,7 @@ pub(crate) fn lowering_runs() -> usize {
 
 /// Lower an authored `components.behavior` value in place: resolve attack
 /// handles to the names the engine reads, drop rows an explicit `attacks`
-/// list excludes, expand each level's stances and strikes into activities,
+/// list excludes, expand each level's stances and their attacks into activities,
 /// and build the name-keyed `attacks` map from their declarations.
 /// `archetype` names the entity in drop logs.
 pub(crate) fn lower_behavior(
@@ -341,7 +341,7 @@ fn take_attack_list(
     Ok(Some(listed))
 }
 
-/// Expand this envelope's stances and strikes, then each nested envelope's.
+/// Expand this envelope's stances and their attacks, then each nested envelope's.
 /// A nested level may leave through an outer row: the enclosing level's
 /// `"*"` rows to anywhere but the composite holding it (the engine skips a
 /// `"*"` row into the current activity), its rows out of the composite, or an

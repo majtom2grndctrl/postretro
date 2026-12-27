@@ -354,6 +354,7 @@ fn picked_up_weapon_uses_the_new_wielders_speed() {
         let speed = WeaponSpeedDescriptor {
             switch: Some(NumberOrIr::Literal(5.0)),
             reload: Some(NumberOrIr::Literal(5.0)),
+            attack: None,
         };
         registry
             .set_component(

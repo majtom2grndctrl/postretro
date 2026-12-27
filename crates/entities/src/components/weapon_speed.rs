@@ -142,7 +142,7 @@ mod tests {
         let quick = registry.spawn(Transform::default());
         let authored = WeaponSpeedDescriptor {
             switch: Some(NumberOrIr::Literal(2.0)),
-            reload: None,
+            ..Default::default()
         };
         registry
             .set_component(
@@ -164,13 +164,14 @@ mod tests {
         let edited = WeaponSpeedDescriptor {
             switch: Some(expression()),
             reload: Some(NumberOrIr::Literal(4.0)),
+            ..Default::default()
         };
         let kept = WeaponSpeedComponent::refreshed(Some(&live), &edited, Some("quick"));
         assert_eq!((kept.switch, kept.reload), (1.5, 4.0));
 
         let dropped = WeaponSpeedDescriptor {
-            switch: None,
             reload: Some(expression()),
+            ..Default::default()
         };
         let kept = WeaponSpeedComponent::refreshed(Some(&live), &dropped, Some("quick"));
         assert_eq!((kept.switch, kept.reload), (1.0, 2.5));

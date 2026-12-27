@@ -148,7 +148,7 @@ export function lowerWeaponSpeedReferences(descriptor: import("postretro").Entit
   const speed: unknown = descriptor.components?.weaponSpeed;
   if (speed === null || typeof speed !== "object") return;
   const fields = speed as Record<string, unknown>;
-  for (const field of ["switch", "reload"]) {
+  for (const field of ["switch", "reload", "attack"]) {
     if (fields[field] !== undefined) fields[field] = loweredValue(fields[field]);
   }
 }

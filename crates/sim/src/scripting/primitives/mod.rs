@@ -15,6 +15,7 @@ pub(crate) mod manifest;
 mod mesh_types;
 mod movement_types;
 pub mod store;
+mod strikes;
 mod viewmodel_motion;
 mod weapon_clips;
 pub(crate) mod world;
@@ -288,6 +289,10 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
             "projectile",
             "Launch a straight-line projectile that resolves contact on a later simulation pass. Without `splash`, contact applies one direct hit; with `splash`, contact anchors radial damage and applies no separate direct hit.",
         )
+        .variant(
+            "melee",
+            "Swing strikes from `defineStrike`. Every action the weapon and its modes hold lists strikes in place of shots, and the weapon takes no spread, bloom, `projectile`, `splash` or `muzzleOffset`, and no `pelletCount` above 1.",
+        )
         .finish();
     registry
         .register_type("ProjectileDescriptor")
@@ -302,7 +307,8 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .register_type("KnockbackDescriptor")
         .doc("Direct-hit velocity change independent of damage. Omit the block for no direct knockback.")
         .field("speed", "f32", "Added speed in metres/sec. Must be finite in 0..=1000; 0 disables push.")
-        .field("upwardBias?", "f32", "Blend hit travel direction toward world up before normalization. Defaults to 0; finite in 0..=1. A zero or cancelled direction falls back to up.")
+        .field("upwardBias?", "f32", "Blend hit travel direction toward world up before normalization. Defaults to 0; finite in 0..=1. A zero or cancelled direction falls back to up. Never beside `direction`.")
+        .field("direction?", "KnockbackDirection", "Which way to push, relative to where the attacker faces. Defaults to the shot's travel direction, or straight away from the wielder for a strike. Never beside `upwardBias`.")
         .finish();
     registry
         .register_type("SplashKnockbackDescriptor")
@@ -475,6 +481,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     viewmodel_motion::register_types(registry);
     weapon_clips::register_types(registry);
+    strikes::register_types(registry);
     glow::register_types(registry);
     registry
         .register_type("ActivationCharge")
@@ -530,10 +537,10 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("WeaponActivationDescriptor")
-        .doc("Bounded primary or secondary action data. At most 64 steps and 16 shots; first/last steps are shots and every pair of shots has a positive wait. One execution owns the weapon; actions share resources and recovery. No callback or runtime repetition is retained.")
+        .doc("Bounded primary or secondary action data. A shot action has at most 64 steps and 16 shots; its first/last steps are shots and every pair of shots has a positive wait. A melee action has 1 to 16 strikes; each press runs one. One execution owns the weapon; actions share resources and recovery. No callback or runtime repetition is retained.")
         .field("trigger", "ActivationTrigger", "Press starts once per fresh edge; hold restarts after execution and recovery while held. Charge requires press.")
-        .field("recoveryMs", "f32", "Shared start-gate recovery after each accepted shot, in finite milliseconds [0, 60000]. Zero is allowed; remaining recovery survives completion/cancellation.")
-        .field("steps", "Vec<ActivationStepDescriptor>", "Closed shot/wait program: at most 64 steps, 16 shots, first and last shots, positive waits between shots, and at most 60 seconds of quantized waits.")
+        .field("recoveryMs", "f32", "Shared start-gate recovery after each accepted shot or strike, in finite milliseconds [0, 60000]. Zero is allowed; remaining recovery survives completion/cancellation.")
+        .field("steps", "WeaponSteps", "Strike handles from `defineStrike`, 1 to 16, on a melee weapon; more than one is a combo. On any other weapon, a closed shot/wait program: at most 64 steps, 16 shots, first and last shots, positive waits between shots, and at most 60 seconds of quantized waits.")
         .field("charge?", "ActivationCharge", "Optional charge timing for press only. minMs may be 0 and must be <= fullMs; fullMs is positive and <= 60000.")
         .field("sounds?", "ActivationSounds", "Optional per-action fire/impact overrides of weapon defaults.")
         .field("emits?", "ActivationEmits", "Optional named reactions added alongside built-in activate/impact events.")
@@ -541,10 +548,10 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
     registry
         .register_type("WeaponDescriptor")
         .doc("Authored weapon component preset. Descriptor-owned tuning data; maps do not override these params. Spawn-time player equip materializes a separate wieldable instance entity from this descriptor.")
-        .field("knockback?", "KnockbackDescriptor", "Optional direct-hit push. Applies per hitscan pellet or projectile entity contact, independently of damage. Composes with splash.knockback when both are authored.")
-        .field("damage", "f32", "Base weapon damage. Hitscan shells apply it per pellet; direct projectiles apply it on contact; splash applies it at the blast center before distance falloff. Must be finite and ≥ 0.")
+        .field("knockback?", "KnockbackDescriptor", "Optional direct-hit push. Applies per hitscan pellet, projectile entity contact or entity a strike hits, independently of damage. Composes with splash.knockback when both are authored.")
+        .field("damage", "f32", "Base weapon damage. Hitscan shells apply it per pellet; direct projectiles apply it on contact; splash applies it at the blast center before distance falloff; a strike applies it to each entity it hits unless it sets its own. Must be finite and ≥ 0.")
         .field("damageType?", "DamageType", "Optional damage type this weapon deals, a handle `defineMod({ damageTypes })` registers. Omit to deal the mod's `defaultDamageType`. Applies to every direct hit and splash.")
-        .field("pelletCount?", "u32", "Pellets resolved per hitscan shell. Range: 1..=32; defaults to 1. Projectile weapons require exactly 1.")
+        .field("pelletCount?", "u32", "Pellets resolved per hitscan shell. Range: 1..=32; defaults to 1. Projectile and melee weapons require exactly 1.")
         .field("spreadDegrees?", "f32", "Uniform-cone half-angle in degrees for each shell's pellets. Range: 0..=45; defaults to 0 (exact aim axis).")
         .field("bloomPerShotDegrees?", "f32", "Hitscan-only sustained-fire bloom added after each resolved hitscan shell, in degrees. Range: 0..=45; defaults to 0.")
         .field("bloomMaxDegrees?", "f32", "Maximum hitscan-only sustained-fire bloom above base spread, in degrees. Range: 0..=45; defaults to 0.")
@@ -552,12 +559,12 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("bloomDecayDelayMs?", "f32", "Idle delay before hitscan-only sustained-fire bloom begins to decay, in milliseconds. Must be finite and >= 0; defaults to 0.")
         .field("movementSpreadDegrees?", "f32", "Maximum movement-derived hitscan spread at authored run speed, in degrees. Range: 0..=45; defaults to 0.")
         .field("spreadVerticalBias?", "f32", "Upward tilt applied to the hitscan spread cone axis. Range: 0..=1; defaults to 0 (no tilt).")
-        .field("range", "f32", "Maximum hitscan distance in metres, or the second travel cap for a projectile. Must be finite and > 0.")
-        .field("primary", "WeaponActivationDescriptor", "Required primary action. Press/hold trigger, recovery, and bounded shot/wait steps; use activation.shot() and activation.wait().")
+        .field("range", "f32", "Maximum hitscan distance in metres, the second travel cap for a projectile, or the reach of a strike that sets none. Must be finite and > 0.")
+        .field("primary", "WeaponActivationDescriptor", "Required primary action. Press/hold trigger, recovery, and bounded shot/wait steps from activation.shot() and activation.wait(), or strikes from `defineStrike` on a melee weapon.")
         .field("secondary?", "WeaponSecondary", "Optional alternate-fire action using the same weapon tuning, resource storage, and recovery, or an alt-fire route from `attackMode.cycle()` or `attackMode.select(mode)` that changes the weapon's mode instead. Secondary wins simultaneous fresh starts; both wait until the current execution finishes. A route acts only on a weapon listing two or more modes; a `select` route names a listed mode.")
-        .field("resolution", "ResolutionMode", "Shot resolution mode. `projectile` requires the descriptor-owned `projectile` block.")
-        .field("projectile?", "ProjectileDescriptor", "Required exactly when `resolution` is `projectile`; omit for hitscan. Projectile tuning is descriptor-owned and never an FGD KVP.")
-        .field("splash?", "SplashDescriptor", "Optional radial damage applied at projectile impact. It is a peer of `projectile`, not projectile travel tuning, and must be omitted for hitscan weapons; `radius` must be finite and greater than 0.")
+        .field("resolution", "ResolutionMode", "How the weapon's actions hit. `projectile` requires the descriptor-owned `projectile` block; `melee` takes strikes.")
+        .field("projectile?", "ProjectileDescriptor", "Required exactly when `resolution` is `projectile`; omit for hitscan and melee. Projectile tuning is descriptor-owned and never an FGD KVP.")
+        .field("splash?", "SplashDescriptor", "Optional radial damage applied at projectile impact. It is a peer of `projectile`, not projectile travel tuning, and must be omitted for hitscan and melee weapons; `radius` must be finite and greater than 0.")
         .field("creditSource?", "String", "Optional combat attribution source id for this weapon. Must be non-empty ASCII, at most 64 bytes, and use only [A-Za-z0-9_.:-]. Omit to use the resolved canonical weapon name at spawn.")
         .field("viewmodel?", "String", "Optional content-relative model rendered as this weapon's first-person viewmodel. Must be non-empty, use forward slashes, and contain neither an absolute path nor parent traversal.")
         .field("sounds?", "WeaponSounds", "Optional sound keys for this weapon's events, played whoever wields it. Each key names a sound under the mod's `sounds/` directory without its extension (`sfx/pistol_fire`). Presentation only; resolved fire/impact keys accompany observer cues, while weapon tuning excludes sound keys.")

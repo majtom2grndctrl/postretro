@@ -770,6 +770,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defineAttack",
     "defineStance",
     "defineAttackMode",
+    "defineStrike",
     "attackMode",
     "read",
     "fromRuntime",

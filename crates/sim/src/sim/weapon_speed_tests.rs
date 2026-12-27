@@ -44,7 +44,11 @@ mod step_stress_tests;
 const DT: f32 = 1.0 / 60.0;
 
 fn speeds(switch: Option<NumberOrIr>, reload: Option<NumberOrIr>) -> Option<WeaponSpeedDescriptor> {
-    Some(WeaponSpeedDescriptor { switch, reload })
+    Some(WeaponSpeedDescriptor {
+        switch,
+        reload,
+        attack: None,
+    })
 }
 
 fn npc(name: &str, weapon_speed: Option<WeaponSpeedDescriptor>) -> EntityTypeDescriptor {

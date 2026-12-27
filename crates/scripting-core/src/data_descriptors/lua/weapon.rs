@@ -2,7 +2,7 @@
 use super::super::*;
 use super::entity::validate_optional_string_field_lua;
 use super::glow::weapon_glows_from_lua;
-use super::strict_block::own_field_from_lua;
+use super::strict_block::{field_from_lua, own_field_from_lua, raw_value_from_lua};
 
 pub(super) fn weapon_descriptor_from_lua(
     raw: LuaValue,
@@ -18,6 +18,9 @@ pub(super) fn weapon_descriptor_from_lua(
         validate_optional_weapon_placement_shape_lua(weapon)?;
         validate_optional_projectile_shapes_lua(weapon)?;
         validate_optional_weapon_sound_keys_lua(weapon)?;
+        if let Some(knockback) = field_from_lua(weapon, "knockback", KNOCKBACK_BLOCK_DEPTH)? {
+            check_knockback(knockback, "components.weapon.knockback")?;
+        }
         validate_activation_shapes(weapon, "components.weapon")?;
         validate_mode_activation_shapes(weapon)?;
     }
@@ -30,7 +33,7 @@ pub(super) fn weapon_descriptor_from_lua(
         weapon.remove(GLOW_KEY);
     }
     lower_weapon_attack_modes(&mut json)?;
-    validate_optional_knockback_object(&json, "components.weapon.knockback")?;
+    refuse_spread_on_melee(&json)?;
     if let Some(splash) = json.get("splash") {
         validate_optional_knockback_object(splash, "components.weapon.splash.knockback")?;
     }
@@ -231,9 +234,9 @@ fn validate_activation_shapes(parent: &Table, prefix: &str) -> Result<(), Descri
             });
         };
         let length = steps.raw_len();
-        if length > postretro_foundation::MAX_ACTIVATION_STEPS {
+        if !(1..=postretro_foundation::MAX_ACTIVATION_STEPS).contains(&length) {
             return Err(DescriptorError::InvalidShape {
-                reason: format!("`{path}.steps` must contain at most 64 steps"),
+                reason: format!("`{path}.steps` must contain 1–64 steps"),
             });
         }
         for entry in steps.clone().pairs::<LuaValue, LuaValue>() {
@@ -246,20 +249,36 @@ fn validate_activation_shapes(parent: &Table, prefix: &str) -> Result<(), Descri
         }
         for index in 1..=length {
             let raw: LuaValue = steps.get(index).map_err(lua_err)?;
-            let LuaValue::Table(step) = raw else {
-                return Err(DescriptorError::InvalidShape {
-                    reason: format!("`{path}.steps[{}]` must be an object", index - 1),
-                });
-            };
-            optional_table_field_lua(
-                &step,
-                "scale",
-                &format!("{path}.steps[{}].scale", index - 1),
-                true,
-            )?;
+            validate_step(raw, &format!("{path}.steps[{}]", index - 1))?;
         }
     }
     Ok(())
+}
+
+fn validate_step(raw: LuaValue, path: &str) -> Result<(), DescriptorError> {
+    let step = match &raw {
+        LuaValue::Table(step) => step,
+        LuaValue::String(text) => {
+            return Err(step_is_a_string(path, &text.to_str().map_err(lua_err)?));
+        }
+        _ => {
+            return Err(DescriptorError::InvalidShape {
+                reason: format!("`{path}` must be an object"),
+            });
+        }
+    };
+    let kind = match step.get::<LuaValue>("kind").map_err(lua_err)? {
+        LuaValue::String(kind) => Some(kind.to_str().map_err(lua_err)?.to_string()),
+        _ => None,
+    };
+    if !step_is_a_strike(path, kind.as_deref())? {
+        optional_table_field_lua(step, "scale", &format!("{path}.scale"), true)?;
+        return Ok(());
+    }
+    match raw_value_from_lua(raw, STRIKE_BLOCK_DEPTH)? {
+        Some(strike) => check_strike_step(strike, path),
+        None => Ok(()),
+    }
 }
 
 /// `charge.interruptedBy` reaches the JSON bridge only as a closed map of

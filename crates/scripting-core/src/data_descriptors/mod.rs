@@ -86,6 +86,7 @@ mod runtime_manifest;
 mod saves_manifest;
 mod shared_movement_block;
 mod strict_block;
+mod strike_block;
 mod swim_block;
 mod text_shadows;
 mod trigger_events;
@@ -176,6 +177,7 @@ pub use presentation_overlays::{drain_presentation_overlays_js, drain_presentati
 pub use runtime_manifest::*;
 pub(crate) use shared_movement_block::*;
 pub(crate) use strict_block::{MAX_INHERITANCE_WALK, RawBlock, RawValue};
+pub(crate) use strike_block::*;
 pub(crate) use swim_block::*;
 pub(crate) use text_shadows::*;
 pub use validate::*;

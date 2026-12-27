@@ -38,6 +38,7 @@ pub(super) fn skilled() -> Option<WeaponSpeedDescriptor> {
     Some(WeaponSpeedDescriptor {
         switch: skill(HANDS),
         reload: skill(LOADER),
+        attack: None,
     })
 }
 
@@ -144,6 +145,7 @@ impl Fixture {
         client_descriptors[0].weapon_speed = Some(WeaponSpeedDescriptor {
             switch: Some(NumberOrIr::Literal(CLIENT_OWN_SPEED)),
             reload: Some(NumberOrIr::Literal(CLIENT_OWN_SPEED)),
+            attack: None,
         });
 
         // Three tables of one schema: only the host's ever holds a stat.

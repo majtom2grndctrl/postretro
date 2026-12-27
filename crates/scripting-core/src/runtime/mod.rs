@@ -39,8 +39,17 @@ pub(crate) use types::{
 #[path = "assist_validation_tests.rs"]
 mod assist_validation_tests;
 #[cfg(all(test, debug_assertions))]
+#[path = "melee_load_tests.rs"]
+mod melee_load_tests;
+#[cfg(all(test, debug_assertions))]
+#[path = "melee_surface_tests.rs"]
+mod melee_surface_tests;
+#[cfg(all(test, debug_assertions))]
 #[path = "mod_root_test_fixtures.rs"]
 mod mod_root_test_fixtures;
+#[cfg(all(test, debug_assertions))]
+#[path = "strike_field_load_tests.rs"]
+mod strike_field_load_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "weapon_speed_load_tests.rs"]
 mod weapon_speed_load_tests;

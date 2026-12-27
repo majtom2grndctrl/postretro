@@ -44,6 +44,7 @@ impl Run {
                 owner: None,
             })),
             reload: None,
+            attack: None,
         };
         let component = WeaponSpeedComponent::from_descriptor(&weapon_speed, Some(CLASS));
         let ctx = ScriptCtx::new();

@@ -1,9 +1,9 @@
 --!nocheck
--- Attack, stance and attack-mode declarations: `defineAttack`, `defineStance`,
--- `defineAttackMode` and the `attackMode` alt-fire routes. A handle carries its
--- whole declaration, so a behavior or weapon that references it needs no
--- separate registration; load-time lowering in the engine resolves handles to
--- the names the runtime descriptor uses.
+-- Attack, stance, attack-mode and strike declarations: `defineAttack`,
+-- `defineStance`, `defineAttackMode`, `defineStrike` and the `attackMode`
+-- alt-fire routes. A handle carries its whole declaration, so a behavior or
+-- weapon that references it needs no separate registration; load-time lowering
+-- in the engine resolves handles to the names the runtime descriptor uses.
 -- Part chunk of `data_script.luau`: evaluated before it, its builders merged
 -- into the returned table.
 -- See: context/lib/scripting.md §2 (Attack and stance declarations)
@@ -11,7 +11,7 @@
 local AttacksSdk = {}
 
 -- Captured at load: the bridge global is cleared once the SDK prelude returns.
--- A standalone load (a test) has none and builds no `attackMode.is` refs.
+-- A standalone load (a test) has none and builds no refs.
 local expressionRefs = rawget(_G, "__postretroExpressionRefs")
 
 local ATTACK_NAME_DIAGNOSTIC =
@@ -21,6 +21,8 @@ local ATTACK_MODE_NAME_DIAGNOSTIC =
 local ATTACK_MODE_IS_DIAGNOSTIC = "attackMode.is takes an attack-mode handle from defineAttackMode"
 local STANCE_NAME_DIAGNOSTIC =
   "defineStance needs its name: Luau passes it explicitly, as defineStance(name, { ... })"
+local STRIKE_NAME_DIAGNOSTIC =
+  "defineStrike needs its name: Luau passes it explicitly, as defineStrike(name, { ... })"
 
 -- A handle is its declaration plus `kind` and `name`, frozen. Nested handles
 -- (an attack's stances, its draws' tokens) stay the frozen handles they are.
@@ -68,6 +70,32 @@ function AttacksSdk.defineAttackMode(...: any): AttackMode
     error(ATTACK_MODE_NAME_DIAGNOSTIC, 2)
   end
   return handle("attackMode", name, declaration)
+end
+
+--- Declare a strike: one swing of a melee weapon, with its `arc` in degrees
+--- and, optionally, its `reach`, `damage`, `damageType`, `swingMs`, hit
+--- `window`, combo `chain`, `knockback` and `scale`. Luau passes the name
+--- explicitly. List the handle in the `steps` of a weapon whose `resolution`
+--- is `"melee"`; several strikes are a combo, and one handle may stand in many
+--- places. The name labels the strike in messages, so two strikes may share
+--- one.
+function AttacksSdk.defineStrike(...: any): Strike
+  local name, options = ...
+  if type(name) ~= "string" then
+    error(STRIKE_NAME_DIAGNOSTIC, 2)
+  end
+  local fields = table.clone(options or {})
+  setmetatable(fields, nil)
+  -- A fluent ref keeps its node outside the table, so it would not survive
+  -- serialization. Anything else crosses as authored, for the engine to judge.
+  if type(fields.scale) == "table" then
+    local scale = {}
+    for axis, value in pairs(fields.scale) do
+      scale[axis] = expressionRefs.loweredValue(value)
+    end
+    fields.scale = table.freeze(scale)
+  end
+  return handle("strike", name, fields)
 end
 
 --- Alt-fire routes: a weapon's or mode's `secondary` may take one in place of

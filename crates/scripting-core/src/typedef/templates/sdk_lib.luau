@@ -1957,6 +1957,15 @@ declare attackMode: AttackModeRoutes
 --- `modes` offers the mode; no separate registration.
 declare function defineAttackMode(name: string, declaration: AttackModeDeclaration): AttackMode
 
+--- A strike handle from `defineStrike`. It crosses as
+--- `{ kind, name, ...options }`. List it in the `steps` of a melee weapon's
+--- action; one handle may stand in many places, and two strikes may share a
+--- name.
+export type Strike = { kind: "strike", name: string } & StrikeOptions
+--- Declare a strike, one swing of a melee weapon. Luau passes the name
+--- explicitly; it labels the strike in messages.
+declare function defineStrike(name: string, options: StrikeOptions): Strike
+
 --- Lift a number or boolean state ref into the fluent impact-expression algebra.
 declare read: ((ref: StateRef<number>) -> NumberRef) & ((ref: StateRef<boolean>) -> BoolRef)
 --- Lift raw `runtime.*` output into the fluent impact-expression algebra.

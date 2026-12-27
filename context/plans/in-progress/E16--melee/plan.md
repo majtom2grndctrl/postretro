@@ -90,9 +90,9 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 
 | AC | Proof | Task | Status |
 |---|---|---|---|
-| 1 | melee surface example, TS and Luau to equal descriptors, then driven on a host | 3, 6, 8 | achievable as stated |
-| 2 | field-table accept/refuse cases in both parsers, first load and reload | 3, 6, 8 | achievable as stated |
-| 3 | string strike refused; shared handles and shared names load | 3, 6 | achievable as stated |
+| 1 | melee surface example, TS and Luau to equal descriptors, then driven on a host | 3, 6, 8 | weapons proven |
+| 2 | field-table accept/refuse cases in both parsers, first load and reload | 3, 6, 8 | weapons proven |
+| 3 | string strike refused; shared handles and shared names load | 3, 6 | weapons proven |
 | 4 | tombstone error per field; grep gate test over content, SDK, type tests, docs | 10 | achievable as stated |
 | 5 | unread-field warning, exactly once, and silent when a weapon lists the strike | 6 | achievable as stated |
 | 6 | unreachable-strike warning at bind and reload, both sides of the limit | 6 | achievable as stated |
@@ -182,7 +182,7 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 |---|---|---|---|---|
 | 1 | First slice: a milliseconds-timed blade on the host/client harness under 250 ms of delay. It tests that the yaw the client sent admits the leading edge of a fast turning sweep, and that both peers agree on the chain after the host refuses a start mid-combo (rows 26, 34) | integrating executor | — | done: `conditioned_tests/melee/{judged_tick,refused_combo}.rs`, both links; `weapon/melee/shape.rs`, `weapon_activation/strike.rs` and `kept_facings.rs` unit tests; wire 53 |
 | 2 | Sweep and lookup: one spatial lookup for the sweep and splash, occlusion, corpses, zones, the 32 bound, knockback direction, host and NPC sweep stages | worker, sim | 1 | done: `sim/strike_stage_tests/`, `registry/volume_index.rs` and `body_line.rs` unit tests, netcode `authored_push_tests.rs`; full suites of every changed crate |
-| 3 | `defineStrike` and melee weapons in both languages: parsers, field table, shape errors, `weaponSpeed.attack`, SDK types, type tests, parity test | worker, scripting | 1 | |
+| 3 | `defineStrike` and melee weapons in both languages: parsers, field table, shape errors, `weaponSpeed.attack`, SDK types, type tests, parity test | worker, scripting | 1 | done for weapons: `runtime/{melee_surface,melee_load,strike_field_load}_tests.rs`, `sdk/type-tests/e16-melee.ts` and its Luau twin. `weaponSpeed.attack` loads and is applied by task 4 |
 | 4 | Host strikes complete: speed, charge, stances, buffer, chain edges, every cut, and the `strikes` dump timed in milliseconds | worker, sim | 2, 3 | |
 | 5 | Co-op complete: declared speed and index, every host check, verdict and record lifetime, payload rows, speed resend, cues, the shipped-`App` proof. Ends with a build ready for the row 81 playtest | integrating executor | 4 | |
 | 6 | NPC strikes: record the dev brute's contact start ticks first; then the `strike` form, built-in weapons, gates, height-aware queue, holds, swings beside bursts, warnings; and one brute chain (charge, cock, jab) beside the remaining contact attacks | worker, AI | 4 | |

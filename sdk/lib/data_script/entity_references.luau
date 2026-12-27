@@ -170,7 +170,7 @@ local function lowerWeaponSpeedReferences(descriptor: EntityTypeDescriptor)
   if type(speed) ~= "table" then
     return
   end
-  for _, field in { "switch", "reload" } do
+  for _, field in { "switch", "reload", "attack" } do
     if speed[field] ~= nil then
       speed[field] = loweredValue(speed[field])
     end

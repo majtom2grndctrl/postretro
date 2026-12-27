@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 
 use super::{Declared, DescriptorError, kind_of, shape};
 
-/// The release motions a strike may take. A position goal cannot carry an
+/// The release motions an attack may take. A position goal cannot carry an
 /// attack, so `moveToAnchor`, `moveToLastKnown` and `patrol` are left out.
 const RELEASE_MOTIONS: &[&str] = &["hold", "chaseTarget", "strafe", "reposition", "leap"];
 
@@ -29,8 +29,8 @@ const RECOVER_FIELDS: &[&str] = &["animation", "ms"];
 /// Every stance and attack a behavior's handles declare, by name.
 pub(super) struct Catalog {
     pub(super) stances: BTreeMap<String, StanceDecl>,
-    /// Attacks that begin in a stance, by name: the ones a row may strike.
-    pub(super) strikes: BTreeMap<String, StrikeDecl>,
+    /// Attacks that begin in a stance, by name: the ones a row may lead to.
+    pub(super) stanced_attacks: BTreeMap<String, StancedAttack>,
 }
 
 pub(super) struct StanceDecl {
@@ -50,9 +50,9 @@ pub(super) struct BreakOn {
     pub(super) to: String,
 }
 
-/// An attack's strike: the stances it begins and ends in, its release and its
-/// optional recover.
-pub(super) struct StrikeDecl {
+/// An attack that begins in a stance: the stances it begins and ends in, its
+/// release and its optional recover.
+pub(super) struct StancedAttack {
     pub(super) beginning: String,
     pub(super) ending: String,
     pub(super) release: Release,
@@ -92,7 +92,7 @@ impl Catalog {
     ) -> Result<Self, DescriptorError> {
         let mut catalog = Catalog {
             stances: BTreeMap::new(),
-            strikes: BTreeMap::new(),
+            stanced_attacks: BTreeMap::new(),
         };
         for (name, declared) in stances {
             catalog
@@ -100,8 +100,8 @@ impl Catalog {
                 .insert(name.clone(), parse_stance(name, declared)?);
         }
         for (name, declared) in attacks {
-            if let Some(strike) = parse_strike(name, declared, &catalog)? {
-                catalog.strikes.insert(name.clone(), strike);
+            if let Some(attack) = parse_stanced_attack(name, declared, &catalog)? {
+                catalog.stanced_attacks.insert(name.clone(), attack);
             }
         }
         Ok(catalog)
@@ -205,12 +205,13 @@ fn break_on(value: &Value, path: &str, stance: &str) -> Result<BreakOn, Descript
     Ok(BreakOn { damage, to })
 }
 
-/// An attack's strike, or `None` for an attack that begins in no stance.
-fn parse_strike(
+/// The attack's stances, release and recover, or `None` for an attack that
+/// begins in no stance.
+fn parse_stanced_attack(
     name: &str,
     declared: &Declared,
     catalog: &Catalog,
-) -> Result<Option<StrikeDecl>, DescriptorError> {
+) -> Result<Option<StancedAttack>, DescriptorError> {
     let path = &declared.path;
     let fields = &declared.declaration;
     let beginning = present(fields, "beginningStance").map(stance_name);
@@ -298,7 +299,7 @@ fn parse_strike(
             release.animation
         )));
     }
-    Ok(Some(StrikeDecl {
+    Ok(Some(StancedAttack {
         ending: ending.unwrap_or_else(|| beginning.clone()),
         beginning,
         release,

@@ -257,6 +257,8 @@ export type PostretroModule = {
   defineStance: typeof(defineStance),
   --- Declare an attack mode a weapon offers; its handle carries its declaration.
   defineAttackMode: typeof(defineAttackMode),
+  --- Declare a strike, one swing of a melee weapon.
+  defineStrike: typeof(defineStrike),
   --- Alt-fire routes: `attackMode.cycle()` and `attackMode.select(mode)`.
   attackMode: AttackModeRoutes,
   --- Read a state ref into an expression value.

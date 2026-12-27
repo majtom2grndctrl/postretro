@@ -299,6 +299,7 @@ fn a_clients_own_authored_speed_never_times_its_switch() {
         Some(postretro_foundation::WeaponSpeedDescriptor {
             switch: Some(postretro_foundation::NumberOrIr::Literal(CLIENT_OWN_SPEED)),
             reload: Some(postretro_foundation::NumberOrIr::Literal(CLIENT_OWN_SPEED)),
+            attack: None,
         })
     );
     assert_no_speed_component(&fixture.local.borrow());

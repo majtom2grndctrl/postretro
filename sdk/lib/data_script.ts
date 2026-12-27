@@ -59,7 +59,7 @@ export type { Assist, AssistSide, Effect, EffectOrGroup, GatedEffect, Impact, Im
 import { attackTokenDeclarationOf } from "./data_script/attack_budget";
 export { defaultToken, defineAttackToken } from "./data_script/attack_budget";
 export { defineGear, defineEquipment } from "./data_script/equipment";
-export { attackMode, defineAttack, defineAttackMode, defineStance } from "./data_script/attacks";
+export { attackMode, defineAttack, defineAttackMode, defineStance, defineStrike } from "./data_script/attacks";
 export type {
   TriggerEventDescriptor,
   TriggerEventReaction,

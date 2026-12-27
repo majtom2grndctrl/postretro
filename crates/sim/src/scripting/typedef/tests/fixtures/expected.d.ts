@@ -312,7 +312,7 @@ declare module "postretro" {
     inventory?: InventoryDescriptor | null;
     /** Weapon tuning preset. Weapon archetypes are instantiated as wieldable entities when named by `components.inventory.loadout`. */
     weapon?: WeaponDescriptor | null;
-    /** How fast this player or NPC switches and reloads whatever weapon it wields. Valid only beside `movement` or `behavior`; omit for the weapon's authored durations. */
+    /** How fast this player or NPC switches, reloads and swings whatever weapon it wields. Valid only beside `movement` or `behavior`; omit for the weapon's authored durations. */
     weaponSpeed?: WeaponSpeedDescriptor | null;
     /** First-person arms this player shows while the weapon in hand has a grip socket. Valid only beside `movement`. */
     arms?: ArmsDescriptor | null;
@@ -369,12 +369,14 @@ declare module "postretro" {
     /** Require an explicit use press while overlapping before touch policy can take the item. */
     | "press";
 
-  /** Valid values: `hitscan`, `projectile`. */
+  /** Valid values: `hitscan`, `projectile`, `melee`. */
   export type ResolutionMode =
     /** Resolve instantly against the world collision ray: surfaces that stop shots, on static geometry and on movers at their current pose. */
     | "hitscan"
     /** Launch a straight-line projectile that resolves contact on a later simulation pass. Without `splash`, contact applies one direct hit; with `splash`, contact anchors radial damage and applies no separate direct hit. */
-    | "projectile";
+    | "projectile"
+    /** Swing strikes from `defineStrike`. Every action the weapon and its modes hold lists strikes in place of shots, and the weapon takes no spread, bloom, `projectile`, `splash` or `muzzleOffset`, and no `pelletCount` above 1. */
+    | "melee";
 
   /** Settings for a projectile that travels in a straight line and hits later. This block is required when the weapon's `resolution` is `projectile`; it controls the projectile itself, not map placement. */
   export type ProjectileDescriptor = {
@@ -394,8 +396,10 @@ declare module "postretro" {
   export type KnockbackDescriptor = {
     /** Added speed in metres/sec. Must be finite in 0..=1000; 0 disables push. */
     speed: number;
-    /** Blend hit travel direction toward world up before normalization. Defaults to 0; finite in 0..=1. A zero or cancelled direction falls back to up. */
+    /** Blend hit travel direction toward world up before normalization. Defaults to 0; finite in 0..=1. A zero or cancelled direction falls back to up. Never beside `direction`. */
     upwardBias?: number;
+    /** Which way to push, relative to where the attacker faces. Defaults to the shot's travel direction, or straight away from the wielder for a strike. Never beside `upwardBias`. */
+    direction?: KnockbackDirection;
   };
 
   /** Radial push using the blast radius and occlusion, independently of damage and selfDamage. */
@@ -826,6 +830,61 @@ declare module "postretro" {
     placement?: WeaponPlacementDescriptor;
   };
 
+  /** One swing of a melee weapon, declared with `defineStrike`. Only `arc` is required; the weapon supplies the rest. Times count from the start of the swing, in whole milliseconds at an attack speed of 1. Unknown keys are rejected. */
+  export type StrikeOptions = {
+    /** Full angle of the swing in degrees, half to each side of where the wielder faces. Above 0, at most 360. Required. */
+    arc: number;
+    /** How far the swing hits, in metres from the wielder's body. Above 0. Defaults to the weapon's `range`. */
+    reach?: number;
+    /** Damage to each entity the swing hits. At least 0. Defaults to the weapon's `damage`. */
+    damage?: number;
+    /** Damage type of the swing, a handle `defineMod({ damageTypes })` registers. Defaults to the weapon's. */
+    damageType?: DamageType;
+    /** Length of the swing in milliseconds, 0 to 60000. Defaults to the end of `window`, or 0 without one. */
+    swingMs?: number;
+    /** When the swing hits. It hits each entity at most once, and must end within `swingMs`. Defaults to the moment the swing starts. */
+    window?: StrikeSpan;
+    /** When another press starts the next strike of the action. It must not start before `window` ends. Required on every strike but the last; the last strike ignores it. */
+    chain?: StrikeSpan;
+    /** Push on each entity hit, replacing the weapon's `knockback` whole. Defaults to the weapon's. */
+    knockback?: KnockbackDescriptor;
+    /** Multipliers for this strike, each defaulting to 1. */
+    scale?: StrikeScale;
+  };
+
+  /** Part of a swing, in whole milliseconds from its start. Both are required, from 0 to 60000, and `endMs` must not be less than `startMs`. */
+  export type StrikeSpan = {
+    /** Start of the span. */
+    startMs: number;
+    /** End of the span. */
+    endMs: number;
+  };
+
+  /** Multipliers for one strike, each defaulting to 1. Each is a number or a Number expression that reads only `activation.charge`. */
+  export type StrikeScale = {
+    /** Damage multiplier. 0 to 64. */
+    damage?: NumberValue;
+    /** Reach multiplier. Above 0, at most 64. */
+    range?: NumberValue;
+    /** Knockback speed multiplier. 0 to 64. */
+    knockbackSpeed?: NumberValue;
+    /** Ammo, heat or cell cost multiplier. Above 0, at most 64; ammo costs round up. */
+    resourceCost?: NumberValue;
+  };
+
+  /** What an action runs: shots and waits, or strikes on a weapon whose `resolution` is `melee`. One action never holds both. */
+  export type WeaponSteps = ReadonlyArray<ActivationStepDescriptor> | ReadonlyArray<Strike>;
+
+  /** Which way a hit pushes, relative to where the attacker faces. Only the direction counts, not the length. Each axis defaults to 0, and at least one must not be 0. */
+  export type KnockbackDirection = {
+    /** Toward the attacker's right. Negative pushes left. */
+    right?: number;
+    /** Straight up. Negative pushes down. */
+    up?: number;
+    /** The way the attacker faces, level with the ground. Negative pulls toward the attacker. */
+    forward?: number;
+  };
+
   /** One glow brightness and tint. Unknown keys reject content. */
   export type GlowLevel = {
     /** Multiplies the material's `extras.emissive`: 1 is as authored, 0 is dark. Finite, at least 0. The product stops at the renderer's emissive ceiling. */
@@ -1034,14 +1093,14 @@ declare module "postretro" {
     /** A positive fixed-tick delay in milliseconds. */
     | ({ kind: "wait" } & ActivationWaitStep);
 
-  /** Bounded primary or secondary action data. At most 64 steps and 16 shots; first/last steps are shots and every pair of shots has a positive wait. One execution owns the weapon; actions share resources and recovery. No callback or runtime repetition is retained. */
+  /** Bounded primary or secondary action data. A shot action has at most 64 steps and 16 shots; its first/last steps are shots and every pair of shots has a positive wait. A melee action has 1 to 16 strikes; each press runs one. One execution owns the weapon; actions share resources and recovery. No callback or runtime repetition is retained. */
   export type WeaponActivationDescriptor = {
     /** Press starts once per fresh edge; hold restarts after execution and recovery while held. Charge requires press. */
     trigger: ActivationTrigger;
-    /** Shared start-gate recovery after each accepted shot, in finite milliseconds [0, 60000]. Zero is allowed; remaining recovery survives completion/cancellation. */
+    /** Shared start-gate recovery after each accepted shot or strike, in finite milliseconds [0, 60000]. Zero is allowed; remaining recovery survives completion/cancellation. */
     recoveryMs: number;
-    /** Closed shot/wait program: at most 64 steps, 16 shots, first and last shots, positive waits between shots, and at most 60 seconds of quantized waits. */
-    steps: ReadonlyArray<ActivationStepDescriptor>;
+    /** Strike handles from `defineStrike`, 1 to 16, on a melee weapon; more than one is a combo. On any other weapon, a closed shot/wait program: at most 64 steps, 16 shots, first and last shots, positive waits between shots, and at most 60 seconds of quantized waits. */
+    steps: WeaponSteps;
     /** Optional charge timing for press only. minMs may be 0 and must be <= fullMs; fullMs is positive and <= 60000. */
     charge?: ActivationCharge;
     /** Optional per-action fire/impact overrides of weapon defaults. */
@@ -1052,13 +1111,13 @@ declare module "postretro" {
 
   /** Authored weapon component preset. Descriptor-owned tuning data; maps do not override these params. Spawn-time player equip materializes a separate wieldable instance entity from this descriptor. */
   export type WeaponDescriptor = {
-    /** Optional direct-hit push. Applies per hitscan pellet or projectile entity contact, independently of damage. Composes with splash.knockback when both are authored. */
+    /** Optional direct-hit push. Applies per hitscan pellet, projectile entity contact or entity a strike hits, independently of damage. Composes with splash.knockback when both are authored. */
     knockback?: KnockbackDescriptor;
-    /** Base weapon damage. Hitscan shells apply it per pellet; direct projectiles apply it on contact; splash applies it at the blast center before distance falloff. Must be finite and ≥ 0. */
+    /** Base weapon damage. Hitscan shells apply it per pellet; direct projectiles apply it on contact; splash applies it at the blast center before distance falloff; a strike applies it to each entity it hits unless it sets its own. Must be finite and ≥ 0. */
     damage: number;
     /** Optional damage type this weapon deals, a handle `defineMod({ damageTypes })` registers. Omit to deal the mod's `defaultDamageType`. Applies to every direct hit and splash. */
     damageType?: DamageType;
-    /** Pellets resolved per hitscan shell. Range: 1..=32; defaults to 1. Projectile weapons require exactly 1. */
+    /** Pellets resolved per hitscan shell. Range: 1..=32; defaults to 1. Projectile and melee weapons require exactly 1. */
     pelletCount?: number;
     /** Uniform-cone half-angle in degrees for each shell's pellets. Range: 0..=45; defaults to 0 (exact aim axis). */
     spreadDegrees?: number;
@@ -1074,17 +1133,17 @@ declare module "postretro" {
     movementSpreadDegrees?: number;
     /** Upward tilt applied to the hitscan spread cone axis. Range: 0..=1; defaults to 0 (no tilt). */
     spreadVerticalBias?: number;
-    /** Maximum hitscan distance in metres, or the second travel cap for a projectile. Must be finite and > 0. */
+    /** Maximum hitscan distance in metres, the second travel cap for a projectile, or the reach of a strike that sets none. Must be finite and > 0. */
     range: number;
-    /** Required primary action. Press/hold trigger, recovery, and bounded shot/wait steps; use activation.shot() and activation.wait(). */
+    /** Required primary action. Press/hold trigger, recovery, and bounded shot/wait steps from activation.shot() and activation.wait(), or strikes from `defineStrike` on a melee weapon. */
     primary: WeaponActivationDescriptor;
     /** Optional alternate-fire action using the same weapon tuning, resource storage, and recovery, or an alt-fire route from `attackMode.cycle()` or `attackMode.select(mode)` that changes the weapon's mode instead. Secondary wins simultaneous fresh starts; both wait until the current execution finishes. A route acts only on a weapon listing two or more modes; a `select` route names a listed mode. */
     secondary?: WeaponSecondary;
-    /** Shot resolution mode. `projectile` requires the descriptor-owned `projectile` block. */
+    /** How the weapon's actions hit. `projectile` requires the descriptor-owned `projectile` block; `melee` takes strikes. */
     resolution: ResolutionMode;
-    /** Required exactly when `resolution` is `projectile`; omit for hitscan. Projectile tuning is descriptor-owned and never an FGD KVP. */
+    /** Required exactly when `resolution` is `projectile`; omit for hitscan and melee. Projectile tuning is descriptor-owned and never an FGD KVP. */
     projectile?: ProjectileDescriptor;
-    /** Optional radial damage applied at projectile impact. It is a peer of `projectile`, not projectile travel tuning, and must be omitted for hitscan weapons; `radius` must be finite and greater than 0. */
+    /** Optional radial damage applied at projectile impact. It is a peer of `projectile`, not projectile travel tuning, and must be omitted for hitscan and melee weapons; `radius` must be finite and greater than 0. */
     splash?: SplashDescriptor;
     /** Optional combat attribution source id for this weapon. Must be non-empty ASCII, at most 64 bytes, and use only [A-Za-z0-9_.:-]. Omit to use the resolved canonical weapon name at spawn. */
     creditSource?: string;
@@ -1191,6 +1250,8 @@ declare module "postretro" {
     switch?: NumberValue;
     /** Reload speed: scales the weapon's `reloadMs`. Defaults to 1. An NPC never reloads, so authoring it beside `behavior` without `movement` warns once per load. */
     reload?: NumberValue;
+    /** Attack speed of a melee weapon: scales a strike's `swingMs`, `window` and `chain`, and the recovery after it. A strike keeps the speed it started at. Defaults to 1. A weapon that shoots ignores it. */
+    attack?: NumberValue;
   };
 
   /** What a behavior activity does with the enemy's movement. Closed vocabulary: the engine owns steering; the activity picks the mode. Valid values: `chaseTarget`, `moveToAnchor`, `moveToLastKnown`, `patrol`, `hold`, `freeze`, `strafe`, `reposition`, `leap`. */
@@ -3741,6 +3802,12 @@ declare module "postretro" {
   /** Declare an attack mode. Omit `name` only in a TypeScript direct top-level binding declaration whose argument is an object literal; scripts-build names it by its binding. A weapon that lists the handle in `modes` offers the mode; no separate registration. Every mode name is nonempty ASCII of at most 64 bytes in `[A-Za-z0-9_.:-]`; a binding name becomes the mode name, so `$burst` fails load at `.name`. */
   export function defineAttackMode(declaration: AttackModeDeclaration): AttackMode;
   export function defineAttackMode(name: string, declaration: AttackModeDeclaration): AttackMode;
+
+  /** A strike handle from `defineStrike`. It crosses as `{ kind, name, ...options }`. List it in the `steps` of a melee weapon's action; one handle may stand in many places, and two strikes may share a name. */
+  export type Strike = { readonly kind: "strike"; readonly name: string } & Readonly<StrikeOptions>;
+  /** Declare a strike, one swing of a melee weapon. Omit `name` only in a TypeScript direct top-level binding declaration whose argument is an object literal; scripts-build names it by its binding. The name labels the strike in messages. */
+  export function defineStrike(options: StrikeOptions): Strike;
+  export function defineStrike(name: string, options: StrikeOptions): Strike;
 
   /** Lift a number or boolean state ref into the fluent impact-expression algebra. */
   export function read(ref: StateRef<number>): NumberRef;

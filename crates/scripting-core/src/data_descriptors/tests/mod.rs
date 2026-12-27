@@ -24,6 +24,7 @@ mod life_state_commands;
 mod life_states;
 mod loading_manifest;
 mod maps;
+mod melee;
 mod mesh;
 mod mounts;
 mod movement_climb_jump;

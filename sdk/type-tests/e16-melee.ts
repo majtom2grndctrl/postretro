@@ -1,0 +1,84 @@
+import { activation, attackMode, defineAttackMode, defineDamageType, defineEntity, defineStore, defineStrike, read, type KnockbackDescriptor, type Strike, type WeaponActivationDescriptor, type WeaponSpeedDescriptor } from "postretro";
+
+const steel = defineDamageType({ health: 1 });
+
+// A strike is a handle named by its binding. Only `arc` is required.
+const plain: Strike = defineStrike({ arc: 100 });
+const slash = defineStrike({
+  arc: 100,
+  swingMs: 400,
+  window: { startMs: 120, endMs: 200 },
+  chain: { startMs: 260, endMs: 650 },
+});
+const overhead = defineStrike({
+  arc: 50,
+  reach: 2.6,
+  damage: 55,
+  damageType: steel,
+  swingMs: 600,
+  window: { startMs: 250, endMs: 330 },
+  knockback: { speed: 9, direction: { forward: 1, up: 0.6 } },
+  scale: { damage: activation.charge.times(5).plus(1), range: 1.5, knockbackSpeed: 0, resourceCost: 2 },
+});
+const rising = defineStrike("rising", { arc: 60 });
+
+// One handle stands in many places: twice in a combo, in a mode, in two weapons.
+const combo: WeaponActivationDescriptor = { trigger: "press", recoveryMs: 700, steps: [slash, slash, overhead] };
+const lowStance = defineAttackMode({ label: "Low", primary: { trigger: "press", recoveryMs: 500, steps: [rising] } });
+const highStance = defineAttackMode({ label: "High", rangeScale: 1.2, damageType: steel });
+const blade = defineEntity({
+  canonicalName: "blade",
+  components: {
+    weapon: {
+      resolution: "melee",
+      damage: 30,
+      range: 2.2,
+      knockback: { speed: 3 },
+      primary: combo,
+      secondary: attackMode.cycle(),
+      modes: [highStance, lowStance],
+    },
+  },
+});
+const club = defineEntity({
+  canonicalName: "club",
+  components: {
+    weapon: {
+      resolution: "melee",
+      damage: 12,
+      range: 1.8,
+      primary: { trigger: "hold", recoveryMs: 300, steps: [plain] },
+      secondary: { trigger: "press", recoveryMs: 900, charge: { minMs: 100, fullMs: 800 }, steps: [overhead] },
+    },
+  },
+});
+
+// @ts-expect-error a strike needs its arc
+const noArc = defineStrike({ reach: 2 });
+// @ts-expect-error a strike has no pellets
+const pellets = defineStrike({ arc: 90, pelletCount: 2 });
+// @ts-expect-error a window needs both ends
+const openWindow = defineStrike({ arc: 90, window: { startMs: 10 } });
+// @ts-expect-error a damage type is a handle, not its name
+const namedType = defineStrike({ arc: 90, damageType: "steel" });
+// @ts-expect-error a strike has no projectile to scale
+const projectileScale = defineStrike({ arc: 90, scale: { projectileSpeed: 2 } });
+// @ts-expect-error a strike's name is not a strike
+const namedStep: WeaponActivationDescriptor = { trigger: "press", recoveryMs: 0, steps: ["slash"] };
+// @ts-expect-error an action holds strikes or shots, not both
+const mixed: WeaponActivationDescriptor = { trigger: "press", recoveryMs: 0, steps: [slash, activation.shot()] };
+
+const push = { speed: 4, direction: { right: -1 } } satisfies KnockbackDescriptor;
+// @ts-expect-error a direction names right, up and forward
+const backward: KnockbackDescriptor = { speed: 4, direction: { back: 1 } };
+
+// Attack speed sits beside the other weapon speeds.
+const skills = defineStore({
+  fury: { type: "number", default: 0, range: [0, 1], perOwner: true, network: "ownerPrivate" },
+});
+const literalSpeed: WeaponSpeedDescriptor = { attack: 1.5 };
+const furySpeed: WeaponSpeedDescriptor = { attack: read(skills.fury).plus(1) };
+// @ts-expect-error a speed is a number or a Number expression
+const namedSpeed: WeaponSpeedDescriptor = { attack: "fast" };
+
+void [blade, club, noArc, pellets, openWindow, namedType, projectileScale, namedStep, mixed, push, backward, literalSpeed, furySpeed, namedSpeed];

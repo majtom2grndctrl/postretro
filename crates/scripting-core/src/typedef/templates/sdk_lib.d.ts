@@ -1167,6 +1167,12 @@
   export function defineAttackMode(declaration: AttackModeDeclaration): AttackMode;
   export function defineAttackMode(name: string, declaration: AttackModeDeclaration): AttackMode;
 
+  /** A strike handle from `defineStrike`. It crosses as `{ kind, name, ...options }`. List it in the `steps` of a melee weapon's action; one handle may stand in many places, and two strikes may share a name. */
+  export type Strike = { readonly kind: "strike"; readonly name: string } & Readonly<StrikeOptions>;
+  /** Declare a strike, one swing of a melee weapon. Omit `name` only in a TypeScript direct top-level binding declaration whose argument is an object literal; scripts-build names it by its binding. The name labels the strike in messages. */
+  export function defineStrike(options: StrikeOptions): Strike;
+  export function defineStrike(name: string, options: StrikeOptions): Strike;
+
   /** Lift a number or boolean state ref into the fluent impact-expression algebra. */
   export function read(ref: StateRef<number>): NumberRef;
   export function read(ref: StateRef<boolean>): BoolRef;

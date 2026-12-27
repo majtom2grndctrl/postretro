@@ -167,7 +167,7 @@ impl CompiledActivation {
         path: &str,
     ) -> Result<Self, DescriptorError> {
         if action.steps.is_empty() || action.steps.len() > MAX_ACTIVATION_STEPS {
-            return Err(invalid(path, "must contain 1–64 steps"));
+            return Err(invalid(&format!("{path}.steps"), "must contain 1–64 steps"));
         }
         duration(action.recovery_ms, true, &format!("{path}.recoveryMs"))?;
         let charge = action
@@ -209,11 +209,12 @@ impl CompiledActivation {
             }
         }
         if !strikes.is_empty() {
+            let path = format!("{path}.steps");
             if !steps.is_empty() {
-                return Err(invalid(path, "holds strikes or shots, not both"));
+                return Err(invalid(&path, "holds strikes or shots, not both"));
             }
             if strikes.len() > MAX_ACTION_STRIKES {
-                return Err(invalid(path, "must list at most 16 strikes"));
+                return Err(invalid(&path, "must list at most 16 strikes"));
             }
             steps.push(ActivationStep::Shot);
         }

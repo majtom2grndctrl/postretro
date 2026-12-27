@@ -4,6 +4,7 @@
 mod attack_mode;
 mod glow;
 mod health;
+mod melee_validation;
 mod projectile_attack;
 mod projectile_validation;
 mod weapon_speed;

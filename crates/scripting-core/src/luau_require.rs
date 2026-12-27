@@ -475,6 +475,7 @@ mod tests {
                 "defineAttack",
                 "defineStance",
                 "defineAttackMode",
+                "defineStrike",
                 "attackMode",
                 "read",
                 "fromRuntime",

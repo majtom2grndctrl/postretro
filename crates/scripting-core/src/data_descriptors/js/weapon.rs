@@ -1,7 +1,9 @@
 // Weapon-only raw VM guards and descriptor lowering.
 use super::super::*;
 use super::glow::weapon_glows_from_js;
-use super::strict_block::{has_own_string_key_js, own_field_from_js};
+use super::strict_block::{
+    field_from_js, has_own_string_key_js, own_field_from_js, raw_value_from_js,
+};
 
 pub(super) fn weapon_descriptor_from_js<'js>(
     ctx: &Ctx<'js>,
@@ -17,6 +19,9 @@ pub(super) fn weapon_descriptor_from_js<'js>(
         validate_optional_weapon_model_paths_js(weapon)?;
         validate_optional_weapon_placement_shape_js(weapon)?;
         validate_optional_projectile_shapes_js(weapon)?;
+        if let Some(knockback) = field_from_js(weapon, "knockback", KNOCKBACK_BLOCK_DEPTH)? {
+            check_knockback(knockback, "components.weapon.knockback")?;
+        }
         validate_activation_shapes(weapon, "components.weapon")?;
         validate_mode_activation_shapes(weapon)?;
     }
@@ -38,7 +43,7 @@ pub(super) fn weapon_descriptor_from_js<'js>(
     {
         projectile.remove("ghost");
     }
-    validate_optional_knockback_object(&json, "components.weapon.knockback")?;
+    refuse_spread_on_melee(&json)?;
     if let Some(splash) = json.get("splash") {
         validate_optional_knockback_object(splash, "components.weapon.splash.knockback")?;
     }
@@ -227,29 +232,45 @@ fn validate_activation_shapes(parent: &Object<'_>, prefix: &str) -> Result<(), D
                 reason: format!("`{path}.steps` must be an array"),
             });
         };
-        if steps.len() > postretro_foundation::MAX_ACTIVATION_STEPS {
+        if !(1..=postretro_foundation::MAX_ACTIVATION_STEPS).contains(&steps.len()) {
             return Err(DescriptorError::InvalidShape {
-                reason: format!("`{path}.steps` must contain at most 64 steps"),
+                reason: format!("`{path}.steps` must contain 1–64 steps"),
             });
         }
         for index in 0..steps.len() {
             let raw: JsValue = steps.get(index).map_err(js_err)?;
-            if raw.type_of() != rquickjs::Type::Object {
-                return Err(DescriptorError::InvalidShape {
-                    reason: format!("`{path}.steps[{index}]` must be an object"),
-                });
-            }
-            if let Some(step) = raw.as_object() {
-                optional_object_field_js(
-                    step,
-                    "scale",
-                    &format!("{path}.steps[{index}].scale"),
-                    true,
-                )?;
-            }
+            validate_step(raw, &format!("{path}.steps[{index}]"))?;
         }
     }
     Ok(())
+}
+
+fn validate_step(raw: JsValue<'_>, path: &str) -> Result<(), DescriptorError> {
+    if let Some(text) = raw.as_string() {
+        return Err(step_is_a_string(path, &text.to_string().map_err(js_err)?));
+    }
+    let step = match raw.as_object() {
+        Some(step) if raw.type_of() == rquickjs::Type::Object => step,
+        _ => {
+            return Err(DescriptorError::InvalidShape {
+                reason: format!("`{path}` must be an object"),
+            });
+        }
+    };
+    let kind: JsValue = step.get("kind").map_err(js_err)?;
+    let kind = kind
+        .as_string()
+        .map(|kind| kind.to_string())
+        .transpose()
+        .map_err(js_err)?;
+    if !step_is_a_strike(path, kind.as_deref())? {
+        optional_object_field_js(step, "scale", &format!("{path}.scale"), true)?;
+        return Ok(());
+    }
+    match raw_value_from_js(raw, STRIKE_BLOCK_DEPTH)? {
+        Some(strike) => check_strike_step(strike, path),
+        None => Ok(()),
+    }
 }
 
 /// `charge.interruptedBy` reaches the JSON bridge only as a closed map of

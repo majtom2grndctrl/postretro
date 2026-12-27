@@ -486,6 +486,50 @@ fn sdk_attack_params_discriminate_weapon_and_contact_entries() {
     );
 }
 
+// E16 melee: strikes are handles an action's `steps` list, and attack speed
+// and a push's direction sit on the blocks they belong to.
+#[test]
+fn committed_sdk_types_contain_the_melee_surface() {
+    for (file, needles) in [
+        (
+            "postretro.d.ts",
+            [
+                "| \"melee\"",
+                "steps: WeaponSteps;",
+                "export type WeaponSteps = ReadonlyArray<ActivationStepDescriptor> | ReadonlyArray<Strike>;",
+                "window?: StrikeSpan;",
+                "scale?: StrikeScale;",
+                "direction?: KnockbackDirection;",
+                "attack?: NumberValue;",
+                "export function defineStrike(options: StrikeOptions): Strike;",
+                "export function defineStrike(name: string, options: StrikeOptions): Strike;",
+            ]
+            .as_slice(),
+        ),
+        (
+            "postretro.d.luau",
+            [
+                "| \"melee\"",
+                "steps: WeaponSteps,",
+                "export type WeaponSteps = {ActivationStepDescriptor | Strike}",
+                "window: StrikeSpan?,",
+                "scale: StrikeScale?,",
+                "direction: KnockbackDirection?,",
+                "attack: NumberValue?,",
+                "declare function defineStrike(name: string, options: StrikeOptions): Strike",
+                "defineStrike: typeof(defineStrike),",
+            ]
+            .as_slice(),
+        ),
+    ] {
+        let path = format!("{}/../../sdk/types/{file}", env!("CARGO_MANIFEST_DIR"));
+        let committed = fs::read_to_string(&path).expect("read committed types");
+        for needle in needles {
+            assert!(committed.contains(needle), "{file} lacks `{needle}`");
+        }
+    }
+}
+
 // E16 attack modes: a weapon lists `defineAttackMode` handles, names its
 // default by handle, takes a route as its secondary, and keys `modeSelect`;
 // both SDKs declare the definer and the `attackMode` routes.

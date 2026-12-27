@@ -608,7 +608,7 @@ fn repeating_releases_loop(
 /// descriptor references, then lower them to canonical archetype names for
 /// this runtime descriptor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InventoryDescriptor {
     #[serde(default)]
     pub loadout: Vec<String>,

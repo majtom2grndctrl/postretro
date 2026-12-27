@@ -1559,6 +1559,8 @@ mod tests {
             const nested = { inline: defineAttack({ damage: 1, maxRange: 1, cooldownMs: 1 }) };
             export const burst = defineAttackMode({ label: "BURST" });
             const explicitMode = defineAttackMode("semi", { label: "SEMI" });
+            const slash = defineStrike({ arc: 100 });
+            const explicitStrike = defineStrike("rising", { arc: 60 });
             "#,
         )
         .unwrap();
@@ -1569,6 +1571,8 @@ mod tests {
             ("defineAttack", "slam"),
             ("defineAttackMode", "burst"),
             ("defineAttackMode", "semi"),
+            ("defineStrike", "slash"),
+            ("defineStrike", "rising"),
         ] {
             assert!(
                 js.contains(&format!("{call}(\"{name}\"")),
@@ -1587,6 +1591,7 @@ mod tests {
             "explicitAttack",
             "explicitStance",
             "explicitMode",
+            "explicitStrike",
             "held",
             "nested",
             "inline",

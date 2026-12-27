@@ -50,7 +50,7 @@ impl WeaponSpeeds {
             } else {
                 LayerScopeEntity::Other
             });
-            let [switch, reload] = authored
+            let [switch, reload, _attack] = authored
                 .entries()
                 .map(|(path, value)| expressions.bind_entry(name, path, value));
             if switch.is_literal() && reload.is_literal() {

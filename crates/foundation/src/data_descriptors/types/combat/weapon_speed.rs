@@ -1,5 +1,6 @@
-// Weapon speed descriptor: the wielder's multipliers on its weapons' switch
-// and reload durations, authored on an entity's `components.weaponSpeed` block.
+// Weapon speed descriptor: the wielder's multipliers on its weapons' switch,
+// reload and swing durations, authored on an entity's `components.weaponSpeed`
+// block.
 // See: context/lib/entity_model.md §Components
 
 use serde::{Deserialize, Serialize};
@@ -35,14 +36,19 @@ pub struct WeaponSpeedDescriptor {
     /// Scales `reloadMs`.
     #[serde(default)]
     pub reload: Option<NumberOrIr>,
+    /// Scales a strike's swing, window and chain, and the recovery after it. A
+    /// weapon that shoots ignores it.
+    #[serde(default)]
+    pub attack: Option<NumberOrIr>,
 }
 
 impl WeaponSpeedDescriptor {
     /// Every entry the block may author, with its key path.
-    pub fn entries(&self) -> [(&'static str, Option<&NumberOrIr>); 2] {
+    pub fn entries(&self) -> [(&'static str, Option<&NumberOrIr>); 3] {
         [
             ("components.weaponSpeed.switch", self.switch.as_ref()),
             ("components.weaponSpeed.reload", self.reload.as_ref()),
+            ("components.weaponSpeed.attack", self.attack.as_ref()),
         ]
     }
 

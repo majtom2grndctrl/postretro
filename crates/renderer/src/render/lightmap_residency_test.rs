@@ -264,6 +264,7 @@ fn offscreen_renderer_meter_is_empty_with_no_active_set() {
             cells: &[],
             texture_materials: &[],
             texture_surfaces: &[],
+            sky: None,
         };
         renderer
             .install_level_geometry(&geometry, payloads)

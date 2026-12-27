@@ -12,6 +12,7 @@ use crate::delta_sh_bake::unit_radiance_light;
 use crate::fixture_pipeline::FixturePipeline;
 use crate::light_seed_axis::light_seed_axis;
 use crate::lightmap_bake::soft_visibility_one_sample;
+use crate::ray_traversal::AtSky;
 use crate::surface_materials::stats::BounceMaterials;
 use crate::texture_mips::{StageTextureBytes, TextureIndex, bake_materials_into};
 use postretro_level_format::geometry::NO_TEXTURE;
@@ -360,7 +361,7 @@ fn mixed_resolved_and_unresolved_hits_keep_exact_legacy_grey_at_every_saturation
                 0,
                 |_| 0,
                 DEFAULT_AREA_SAMPLE_COUNT,
-                |from, to| segment_clear(&ctx, from, to),
+                |from, to| segment_clear(&ctx, from, to, AtSky::for_light(light)),
             );
             assert!(visibility > 0.0, "fixture reference ray must be lit");
             let radiance = contribution * visibility;

@@ -90,6 +90,7 @@ fn cube_geometry() -> GeometryResult {
         }],
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -171,7 +172,7 @@ fn visible_scatter_bake_trace_blocks_an_occluded_light() {
         probe,
         [(&point, 0, ProbeEarlyOut::Agreed)],
         0,
-        |from, to| segment_clear(&trace_ctx, from, to),
+        |from, to| segment_clear(&trace_ctx, from, to, AtSky::Blocked),
     );
 
     assert_vec3_close(actual, Vec3::ZERO);
@@ -451,6 +452,7 @@ fn triangle_geometry(triangles: &[[[f32; 3]; 3]]) -> GeometryResult {
             .collect(),
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -503,8 +505,14 @@ fn bounded_segment_clear_matches_brute_force_around_a_blocker() {
                 -13.0,
             ] {
                 let to = Vec3::new(x, end_y, z);
-                let full = crate::ray_traversal::segment_clear_brute_force(&geometry, from, to);
-                assert_eq!(segment_clear(&ctx, from, to), full, "{from} -> {to}");
+                let at_sky = AtSky::Blocked;
+                let full =
+                    crate::ray_traversal::segment_clear_brute_force(&geometry, from, to, at_sky);
+                assert_eq!(
+                    segment_clear(&ctx, from, to, at_sky),
+                    full,
+                    "{from} -> {to}"
+                );
                 if full {
                     clear += 1;
                 } else {

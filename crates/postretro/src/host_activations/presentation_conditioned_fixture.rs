@@ -761,6 +761,7 @@ impl Harness {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &[],
             &slot_identity(&session.scripting),
             &mut self.server,
             &mut self.allocator,

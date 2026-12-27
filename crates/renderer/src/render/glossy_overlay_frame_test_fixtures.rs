@@ -391,6 +391,7 @@ pub(super) fn with_faces<R>(
         cells: &cells,
         texture_materials: &[],
         texture_surfaces: &[],
+        sky: None,
     })
 }
 

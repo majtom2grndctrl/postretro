@@ -481,6 +481,7 @@ impl Room {
             cells: &cells,
             texture_materials: &[],
             texture_surfaces: &[],
+            sky: None,
         })
     }
 

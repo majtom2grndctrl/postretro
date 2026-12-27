@@ -1,7 +1,7 @@
 // Class pass: which map textures are see-through, by their own diffuse alpha
 // and the mod's `materials.toml`, before the tree is built; and the brushes
 // that wear one.
-// See: context/lib/build_pipeline.md §Compiler pipeline · resource_management.md §4.8
+// See: context/lib/build_pipeline.md §Compiler pipeline · resource_management.md §4.8, §4.9
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -14,6 +14,7 @@ use crate::cache::StageCache;
 use crate::diffuse_alpha::DiffuseAlphas;
 use crate::map_data::{BrushVolume, MapData, MapKinematicMover};
 use crate::materials_toml::{AuthoredRule, AuthoredSurface, MaterialEntry, MaterialsToml};
+use crate::mover_light_gate::mover_labels;
 use crate::texture_mips::{TextureIndex, normalize_map_texture_name};
 
 /// The class and rules of every texture on a static or mover brush side, by
@@ -23,6 +24,16 @@ use crate::texture_mips::{TextureIndex, normalize_map_texture_name};
 pub(crate) struct SurfaceClasses {
     /// The see-through textures alone, in name order; any other name is opaque.
     see_through: BTreeMap<String, SeeThroughTexture>,
+    /// The sky each texture names, by the same names. None of these is
+    /// see-through, whatever its alpha.
+    skies: BTreeMap<String, SkyChoice>,
+}
+
+/// The sky a texture's `materials.toml` table names.
+pub(crate) struct SkyChoice {
+    pub(crate) sky: String,
+    /// The file, line and table that name it, as a warning opens.
+    pub(crate) place: String,
 }
 
 /// One see-through texture, as the Build Summary reports it.
@@ -62,7 +73,13 @@ impl SurfaceClasses {
     ) -> Self {
         let mut alphas = DiffuseAlphas::new(cache);
         let mut see_through = BTreeMap::new();
+        let mut skies = BTreeMap::new();
         for (name, wearers) in worn_textures(map_data) {
+            // Before its alpha is read: a sky texture with holes is no cutout.
+            if let Some(choice) = sky_choice(&name, materials) {
+                skies.insert(name, choice);
+                continue;
+            }
             if let Some((surface, source)) = classify(&name, textures, materials, &mut alphas) {
                 see_through.insert(
                     name,
@@ -75,7 +92,7 @@ impl SurfaceClasses {
             }
         }
         alphas.log_cache_use();
-        Self { see_through }
+        Self { see_through, skies }
     }
 
     /// Classes naming each texture of `see_through` at its default rules.
@@ -92,10 +109,20 @@ impl SurfaceClasses {
                 (normalize_map_texture_name(name), texture)
             })
             .collect();
-        Self { see_through }
+        Self {
+            see_through,
+            ..Self::default()
+        }
     }
 
-    /// The surface of the texture a map spells `name`.
+    /// Every worn texture that names a sky, by normalized name, whether or not
+    /// the mod has that sky.
+    pub(crate) fn skies(&self) -> &BTreeMap<String, SkyChoice> {
+        &self.skies
+    }
+
+    /// The surface of the texture a map spells `name`. One that names a sky
+    /// reads opaque here: whether that sky bakes is settled later.
     pub(crate) fn surface(&self, name: &str) -> TextureSurface {
         self.see_through
             .get(&normalize_map_texture_name(name))
@@ -164,6 +191,54 @@ impl SurfaceClasses {
             .find(|name| self.see_through.contains_key(name))
     }
 
+    /// Warn once of each of `brushes` that wears a sky texture and a
+    /// see-through one: it seals nothing, so its sky side lets in no sunlight.
+    /// `labels` names the brushes.
+    pub(crate) fn warn_see_through_skies(&self, brushes: &[BrushVolume], labels: &[String]) {
+        if self.skies.is_empty() {
+            return;
+        }
+        for (brush, label) in brushes.iter().zip(labels) {
+            let Some(clear) = self.see_through_texture(brush) else {
+                continue;
+            };
+            let mut worn = brush.sides.iter();
+            let sky = worn.find_map(|side| {
+                let name = normalize_map_texture_name(&side.texture);
+                self.skies.contains_key(&name).then_some(name)
+            });
+            if let Some(sky) = sky {
+                log::warn!(
+                    "[prl-build] {label} wears the sky texture '{sky}' and the see-through \
+                     texture '{clear}', so it seals nothing and no sunlight enters through its \
+                     sky side. Split it into two brushes"
+                );
+            }
+        }
+    }
+
+    /// Warn once of each mover that wears a sky texture: a mover shows no sky.
+    pub(crate) fn warn_sky_movers(&self, movers: &[MapKinematicMover]) {
+        for (mover, label) in movers.iter().zip(mover_labels(movers)) {
+            let worn: BTreeSet<String> = mover
+                .brush_volumes
+                .iter()
+                .flat_map(|brush| &brush.sides)
+                .map(|side| normalize_map_texture_name(&side.texture))
+                .filter(|name| self.skies.contains_key(name))
+                .map(|name| format!("'{name}'"))
+                .collect();
+            if worn.is_empty() {
+                continue;
+            }
+            let worn = Vec::from_iter(worn).join(", ");
+            log::warn!(
+                "[prl-build] {label} wears sky texture(s) {worn}, but a mover cannot show a \
+                 sky: it draws each texture's own PNG as an opaque wall"
+            );
+        }
+    }
+
     /// The class table over `texture_names`, in their order.
     pub(crate) fn section(&self, texture_names: &[String]) -> SurfaceClassSection {
         SurfaceClassSection {
@@ -188,6 +263,7 @@ impl SurfaceClasses {
                 SurfaceClass::Opaque => "opaque",
                 SurfaceClass::Cutout => "cutout",
                 SurfaceClass::Translucent => "translucent",
+                SurfaceClass::Sky => "sky",
             };
             let source = match texture.source {
                 ClassSource::Alpha => "alpha holes",
@@ -252,6 +328,38 @@ fn worn_textures(map_data: &MapData) -> BTreeMap<String, Wearers> {
     worn
 }
 
+/// The sky `materials` gives the texture normalized `name`, warning once if its
+/// table also sets a key that a sky overrules.
+fn sky_choice(name: &str, materials: &MaterialsToml) -> Option<SkyChoice> {
+    let entry = materials.entry(name)?;
+    let sky = entry.sky.as_ref()?;
+    let place = format!(
+        "{}:{}: [\"{}\"]",
+        materials.path().display(),
+        sky.line,
+        entry.key
+    );
+    let overruled: Vec<&str> = [
+        ("surface", entry.surface.is_some()),
+        ("shots", entry.shots.is_some()),
+        ("sight", entry.sight.is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(key, set)| set.then_some(key))
+    .collect();
+    if !overruled.is_empty() {
+        log::warn!(
+            "[prl-build] {place} sky wins over {}, which it ignores: a sky face is a wall that \
+             stops movement, shots and sight. Remove one or the other",
+            overruled.join(", ")
+        );
+    }
+    Some(SkyChoice {
+        sky: sky.name.clone(),
+        place,
+    })
+}
+
 /// The surface of the texture normalized `name`, and what set its class;
 /// `None` for an opaque one.
 fn classify(
@@ -282,7 +390,7 @@ fn classify(
         }
     };
     let with_rules: fn(SeeThroughRules) -> TextureSurface = match class {
-        SurfaceClass::Opaque => {
+        SurfaceClass::Opaque | SurfaceClass::Sky => {
             if let Some(entry) = entry {
                 warn_ignored_rules(entry, materials);
             }

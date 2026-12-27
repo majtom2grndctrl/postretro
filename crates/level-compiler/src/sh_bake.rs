@@ -98,6 +98,8 @@ const _: () = assert!(RAYS_PER_PROBE.is_multiple_of(DEFAULT_AREA_SAMPLE_COUNT));
 /// double-count it at runtime.
 const BOUNCE_ALBEDO: f32 = crate::surface_materials::stats::GREY_BOUNCE_ALBEDO;
 
+/// What every gather and capture ray that leaves the level brings back: one
+/// that hits nothing, and one that ends on a face that shows a sky.
 pub(crate) const SKY_COLOR: [f32; 3] = [0.0, 0.0, 0.0];
 
 /// Offset to avoid self-intersections at the probe origin and shadow-ray hit points.

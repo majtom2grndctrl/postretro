@@ -1,0 +1,23 @@
+{
+  "map": "content/dev/maps/sky-perf-brick.prl",
+  "camera": {
+    "position": [
+      -19.5072,
+      5.08,
+      -22.7584
+    ],
+    "yaw_deg": 0.0,
+    "pitch_deg": 25.0,
+    "fov_deg": 100.0
+  },
+  "resolution": [
+    1920,
+    1080
+  ],
+  "output": "target/captures/sky-perf-brick.png",
+  "measurement": {
+    "report": "target/captures/sky-perf-brick.measure.json",
+    "warmup_frames": 120,
+    "sample_frames": 1200
+  }
+}

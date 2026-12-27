@@ -18,7 +18,7 @@ use crate::chart_raster::{
 };
 use crate::lightmap_bake::{Chart, light_contribution_and_direction};
 use crate::map_data::ShadowType;
-use crate::ray_traversal::segment_clear;
+use crate::ray_traversal::{AtSky, segment_clear};
 use crate::texel_footprint::{
     ClipBand, ClipReach, ProbeEarlyOut, TexelFrame, TexelSampler, TexelSite, lead_in_clear,
 };
@@ -328,8 +328,19 @@ impl<'a> FaceSetup<'a> {
             };
             return (texels, detector);
         };
-        let clear =
-            |from, to| segment_clear(inputs.bvh, inputs.primitives, inputs.geometry, from, to);
+        let clear = |from, to, at_sky| {
+            segment_clear(
+                inputs.bvh,
+                inputs.primitives,
+                inputs.geometry,
+                from,
+                to,
+                at_sky,
+            )
+        };
+        let at_sky = AtSky::for_light(light);
+        let light_clear = |from, to| clear(from, to, at_sky);
+        let wall_clear = |from, to| clear(from, to, AtSky::Blocked);
         let lead_in = |from, to| {
             lead_in_clear(
                 inputs.bvh,
@@ -381,7 +392,8 @@ impl<'a> FaceSetup<'a> {
                         frame: self.frame,
                         may_clip: clip_reach.is_none_or(|reach| reach.may_clip(tx, ty)),
                     };
-                    let visibility = sampler.visibility(light, &site, clear, clear, lead_in);
+                    let visibility =
+                        sampler.visibility(light, &site, light_clear, wall_clear, lead_in);
                     grid[cell] = visibility;
                     // The visibility fraction scales the weight, so a
                     // penumbra texel carries a fraction and the shadow's
@@ -422,7 +434,7 @@ impl<'a> FaceSetup<'a> {
                     *texel = (!visibility.is_nan()).then_some(visibility);
                 }
             },
-            clear,
+            wall_clear,
             inputs.step_threshold,
         )
         .map(|steps| StepScan {

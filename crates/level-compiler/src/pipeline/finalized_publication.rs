@@ -168,6 +168,8 @@ pub(super) struct FinalizedPrlPackInputs<'a> {
     pub(super) area_glow: Option<&'a postretro_level_format::area_glow::AreaGlowSection>,
     /// SurfaceClass (id 64): written for every map.
     pub(super) surface_classes: &'a SurfaceClassSection,
+    /// Sky (id 65): written only when a drawn face shows one.
+    pub(super) sky: Option<&'a postretro_level_format::sky::SkySection>,
     pub(super) sdf_atlas: Option<&'a SdfAtlasSection>,
     pub(super) navmesh: Option<&'a NavMeshSection>,
     pub(super) kinematic_geometry: Option<&'a KinematicGeometrySection>,
@@ -239,6 +241,7 @@ pub(super) fn write_finalized_prl(
         emissive,
         area_glow,
         surface_classes,
+        sky,
         sdf_atlas,
         navmesh,
         kinematic_geometry,
@@ -300,6 +303,7 @@ pub(super) fn write_finalized_prl(
         emissive,
         area_glow,
         surface_classes,
+        sky,
         sdf_atlas,
         navmesh,
         kinematic_geometry,

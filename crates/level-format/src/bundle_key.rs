@@ -55,7 +55,8 @@ impl<'a> BundleSources<'a> {
 /// keeps it apart from every opaque key: no PNG and no presence mask starts so.
 fn key_for_class(class: SurfaceClass, opaque_key: [u8; 32]) -> [u8; 32] {
     let tag: u8 = match class {
-        SurfaceClass::Opaque => return opaque_key,
+        // A sky texture draws its own PNG wherever its sky cannot, as a wall does.
+        SurfaceClass::Opaque | SurfaceClass::Sky => return opaque_key,
         SurfaceClass::Cutout => 1,
         SurfaceClass::Translucent => 2,
     };

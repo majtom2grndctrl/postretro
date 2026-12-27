@@ -20,6 +20,7 @@ use crate::bvh_build::BvhPrimitive;
 use crate::geometry::GeometryResult;
 use crate::lightmap_layer::{geometry_world_aabb, layer_influence_aabb, outward_f32_box};
 use crate::map_data::MapLight;
+use crate::ray_traversal::AtSky;
 use crate::reach_geometry::{TriangleBox, reach_digest, reach_triangles};
 use crate::sh_bake::ProbeGridLayout;
 use crate::surface_materials::stats::BounceMaterials;
@@ -63,7 +64,27 @@ impl<'a> ProbeReachScene<'a> {
     /// [`occluder_digest`] of [`Self::light_triangles`]: the reach a direct
     /// probe-point entry's key folds.
     pub(crate) fn light_reach(&self, light: &MapLight, probes: Option<(DVec3, DVec3)>) -> [u8; 32] {
-        occluder_digest(&self.light_triangles(light, probes))
+        let triangles = self.light_triangles(light, probes);
+        let sky = match AtSky::for_light(light) {
+            AtSky::Lit => self.sky_ranks(&triangles),
+            AtSky::Blocked => Vec::new(),
+        };
+        occluder_digest(&triangles, &sky)
+    }
+
+    /// The positions in `triangles` of those that show a sky.
+    fn sky_ranks(&self, triangles: &[TriangleBox]) -> Vec<u64> {
+        if self.geometry.sky.is_empty() {
+            return Vec::new();
+        }
+        (0..)
+            .zip(triangles)
+            .filter(|(_, triangle)| {
+                let face = self.geometry.face_of_triangle(triangle.offset);
+                self.geometry.shows_sky(face)
+            })
+            .map(|(rank, _)| rank)
+            .collect()
     }
 
     /// [`Self::light_reach`] with the bounce albedo a gather hit on a reach
@@ -126,13 +147,21 @@ impl<'a> ProbeReachScene<'a> {
 /// the digest, while adding or removing a coincident face still changes the
 /// count. `sorted` is in stable-id order; dropping the variant reorders
 /// nothing, since faces that differ only by variant fold identical bytes.
-fn occluder_digest(sorted: &[TriangleBox]) -> [u8; 32] {
+/// `sky` names, by position, the triangles a sun shines through; with none
+/// the digest is what it was before a texture could show a sky.
+fn occluder_digest(sorted: &[TriangleBox], sky: &[u64]) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"postretro probe occluder reach v1\0");
     hasher.update(&(sorted.len() as u64).to_le_bytes());
     for triangle in sorted {
         hasher.update(&triangle.id.face.geometry.to_le_bytes());
         hasher.update(&triangle.id.ordinal.to_le_bytes());
+    }
+    if !sky.is_empty() {
+        hasher.update(b"sky\0");
+        for rank in sky {
+            hasher.update(&rank.to_le_bytes());
+        }
     }
     *hasher.finalize().as_bytes()
 }

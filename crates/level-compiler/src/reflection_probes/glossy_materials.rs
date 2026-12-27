@@ -27,9 +27,9 @@ impl GlossyMaterials {
     /// Reads the specular slot of every material a face of `geometry` uses,
     /// once each, from its `.prm` under `prm_root` (`texture_keys` names the
     /// sidecar; an absent or zero key means the material has no slots). A
-    /// translucent texture of `surface_classes` reflects nothing whatever its
-    /// specular map holds, and its slot is not read: the runtime never draws
-    /// it glossy, so a probe for it would serve no pixel.
+    /// translucent or sky texture of `surface_classes` reflects nothing
+    /// whatever its specular map holds, and its slot is not read: the runtime
+    /// never draws it glossy, so a probe for it would serve no pixel.
     pub(crate) fn read(
         geometry: &GeometryResult,
         surface_classes: &SurfaceClassSection,
@@ -51,7 +51,10 @@ impl GlossyMaterials {
             .enumerate()
             .map(|(index, (name, &used))| {
                 used.then(|| {
-                    if surface_classes.texture(index).class() == SurfaceClass::Translucent {
+                    if matches!(
+                        surface_classes.texture(index).class(),
+                        SurfaceClass::Translucent | SurfaceClass::Sky
+                    ) {
                         return Ok(false);
                     }
                     let _permit = governor.enter();

@@ -17,6 +17,8 @@ mod frame_mover_tests;
 #[cfg(test)]
 mod frame_port_tests;
 #[cfg(test)]
+mod frame_sky_tests;
+#[cfg(test)]
 mod frame_test_fixtures;
 #[cfg(test)]
 mod frame_tests;
@@ -235,6 +237,14 @@ impl PlanarReflectionPass {
         }
         queue.write_buffer(&self.uniform_buffer, 0, &data);
         self.uploaded_camera = Some(data);
+    }
+
+    /// Where this frame's mirror looks from, for what no uniform of its own
+    /// carries. `None` without a mirror view or targets.
+    pub fn mirror_eye(&self) -> Option<glam::Vec3> {
+        self.camera
+            .filter(|_| self.targets.is_some())
+            .map(|camera| camera.eye)
     }
 
     /// Rewrite the light count in the uniform [`Self::upload_camera`] wrote

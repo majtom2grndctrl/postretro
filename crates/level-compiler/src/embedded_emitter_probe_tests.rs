@@ -42,7 +42,7 @@ use crate::map_data::{
     DEFAULT_LIGHT_SIZE, FalloffModel, LightAnimation, LightType, MapLight, ShadowType,
 };
 use crate::partition::{Aabb, BspLeaf, BspTree};
-use crate::ray_traversal::segment_clear;
+use crate::ray_traversal::{AtSky, segment_clear};
 use crate::sh_bake::{ShBakeCtx, ShConfig, incident_radiance_at_point};
 use crate::texel_footprint::{EmbeddedEmitters, ProbeEarlyOut};
 
@@ -122,6 +122,7 @@ impl Scene {
             face_index_ranges: self.ranges,
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         }
     }
 }
@@ -169,7 +170,16 @@ impl Fixture {
     }
 
     fn trace(&self) -> impl Fn(Vec3, Vec3) -> bool + '_ {
-        |from, to| segment_clear(&self.bvh, &self.primitives, &self.geometry, from, to)
+        |from, to| {
+            segment_clear(
+                &self.bvh,
+                &self.primitives,
+                &self.geometry,
+                from,
+                to,
+                AtSky::Blocked,
+            )
+        }
     }
 
     fn classify(&self, lights: &[MapLight]) -> EmbeddedEmitters {
@@ -1318,7 +1328,7 @@ fn flagged_point_and_sdf_lights_shade_their_patches_at_full_set_visibility() {
     };
     let patches = PatchSet::build(&fixture.geometry);
     let reach = crate::surface_radiance::PatchReachIndex::new(patches.patches());
-    let trace = |from, to| crate::sh_bake::segment_clear(&ctx, from, to);
+    let trace = |from, to| crate::sh_bake::segment_clear(&ctx, from, to, AtSky::Blocked);
     let n = DEFAULT_AREA_SAMPLE_COUNT;
     for (index, light) in lights.iter().enumerate() {
         let layer = shade_light_layer(

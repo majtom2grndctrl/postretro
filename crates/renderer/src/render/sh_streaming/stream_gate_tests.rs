@@ -118,7 +118,7 @@ fn engine_files() -> Vec<(String, String)> {
             .strip_prefix(&root)
             .unwrap()
             .to_string_lossy()
-            .into_owned();
+            .replace('\\', "/");
         if relative.ends_with(".rs") && !relative.contains("test") {
             files.push((relative, std::fs::read_to_string(&path).unwrap()));
         }

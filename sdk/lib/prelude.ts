@@ -170,6 +170,40 @@ export {
 export type { GhostAudioFields } from "./audio";
 export { setGhostAudio } from "./audio";
 
+// `postretro/sky`: installed as globals for stripped imports, never part of
+// the root `postretro` module surface.
+export type {
+  BlinkHelper,
+  BlinkOptions,
+  DrivenByHelper,
+  DrivenByOptions,
+  HorizonLayer,
+  OverheadLayer,
+  Sky,
+  SkyColor,
+  SkyControl,
+  SkyDeclaration,
+  SkyDrivenNumber,
+  SkyGlow,
+  SkyLayer,
+  SkyLayers,
+  SkyOrderPlace,
+  SkyTransition,
+  SkyVisible,
+  StreakHelper,
+  StreakOptions,
+} from "./sky";
+export {
+  defineSky,
+  defineSkyLayer,
+  defineSkyControl,
+  overheadLayer,
+  horizonLayer,
+  drivenBy,
+  streak,
+  blink,
+} from "./sky";
+
 // `postretro/combat`: installed as globals for stripped imports, never part of
 // the root `postretro` module surface.
 export {

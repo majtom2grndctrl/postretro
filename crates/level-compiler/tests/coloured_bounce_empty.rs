@@ -345,6 +345,7 @@ fn explicit_empty_and_unused_name_material_seams_keep_grey_and_empty_face_keys()
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     };
     let fold = |stats, saturation| {
         let mut hasher = blake3::Hasher::new();

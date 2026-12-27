@@ -18,6 +18,7 @@ use crate::lightmap_bake::{
     DEFAULT_AREA_SAMPLE_COUNT, fold_soft_visibility_constants, soft_visibility_early_out,
 };
 use crate::map_data::{FalloffModel, LightType, MapLight};
+use crate::ray_traversal::AtSky;
 use crate::reach_geometry::TriangleBox;
 use crate::sh_bake::{
     RaytracingCtx, bounce_contribution, reflected_radiance, segment_clear, soft_visibility_seed,
@@ -454,7 +455,8 @@ pub(crate) fn shade_light_layer(
     control: &BakeControl,
 ) -> SparseLayer {
     let early_out = ProbeEarlyOut::for_probe_point(embedded);
-    let trace = |from, to| segment_clear(ctx, from, to);
+    let at_sky = AtSky::for_light(light);
+    let trace = |from, to| segment_clear(ctx, from, to, at_sky);
     #[cfg(test)]
     let _chunks_held = crate::live_bytes::hold(
         "patch layer chunk scratch",

@@ -300,6 +300,10 @@ impl Renderer {
         full.mesh_pass.write_viewmodel_main_uniform(queue, &data);
         full.last_camera_position = camera_position;
         full.last_view_proj = view_proj;
+        if let Some(sky) = level.as_mut().and_then(|level| level.sky.as_mut()) {
+            let mirror = full.planar_reflection.mirror_eye();
+            sky.write_views(queue, camera_position, mirror, f64::from(time));
+        }
         // Cache this frame's `time` so the skinned-mesh group-2 params uniform
         // (`MeshLightParams.time`) is written from the SAME render-clock value —
         // the scripted-light curves the mesh dynamic loop evaluates must share the

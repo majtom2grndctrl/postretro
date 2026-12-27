@@ -48,6 +48,8 @@ mod raised_room_tests;
 #[cfg(test)]
 pub(crate) mod reference_maps;
 #[cfg(test)]
+mod sky_tests;
+#[cfg(test)]
 mod tests;
 
 pub(crate) use absent_bounces::AbsentLaterBounces;

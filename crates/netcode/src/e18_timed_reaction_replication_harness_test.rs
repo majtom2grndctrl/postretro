@@ -678,6 +678,7 @@ impl TimedAlarmHarness {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             input_playout: None,
             server_script_time: 0.0,
             level_tick: 0,

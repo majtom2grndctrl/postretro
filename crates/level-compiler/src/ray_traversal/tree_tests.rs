@@ -10,9 +10,9 @@ use postretro_level_format::lightmap::LIGHTMAP_POOL_LAYER_EDGE;
 
 use super::test_fixtures::{Scene, XorShift, triangles_geometry};
 use super::{
-    Occluder, TRACER_TOLERANCE_METERS, TraceRay, assert_padded, box_pad, primitive_triangles,
-    segment_clear_brute_force, segment_clear_remembering, triangle_points, with_planted_t,
-    with_tolerance, without_cache_gate,
+    AtSky, Occluder, TRACER_TOLERANCE_METERS, TraceRay, assert_padded, box_pad,
+    primitive_triangles, segment_clear_brute_force, segment_clear_remembering, triangle_points,
+    with_planted_t, with_tolerance, without_cache_gate,
 };
 use crate::bake_counters::counted;
 use crate::bvh_build::{BvhPrimitive, build_bvh, build_bvh_exact};
@@ -294,6 +294,7 @@ fn assert_cache_independent(scene: &Scene, from: Vec3, to: Vec3) -> bool {
         &scene.geometry,
         from,
         to,
+        AtSky::Blocked,
         &Cell::new(None),
     );
     for prim in &scene.primitives {
@@ -311,6 +312,7 @@ fn assert_cache_independent(scene: &Scene, from: Vec3, to: Vec3) -> bool {
                     &scene.geometry,
                     from,
                     to,
+                    AtSky::Blocked,
                     &cached
                 ),
                 empty,
@@ -370,7 +372,7 @@ fn cached_occluders_agree_with_brute_force_at_shared_edges_and_vertices() {
                     let answer = assert_cache_independent(&scene, origin, to);
                     assert_eq!(
                         answer,
-                        segment_clear_brute_force(&scene.geometry, origin, to)
+                        segment_clear_brute_force(&scene.geometry, origin, to, AtSky::Blocked)
                     );
                     assert!(
                         z.abs() == 1.0 || !answer,
@@ -402,7 +404,7 @@ fn one_primitive_tree_gates_its_cached_occluder_on_the_primitives_box() {
     ] {
         assert_eq!(
             assert_cache_independent(&scene, from, to),
-            segment_clear_brute_force(&scene.geometry, from, to),
+            segment_clear_brute_force(&scene.geometry, from, to, AtSky::Blocked),
             "{from} -> {to}"
         );
     }
@@ -448,6 +450,7 @@ fn cached_sliver_past_the_prune_limit_answers_as_an_empty_cache() {
                 &scene.geometry,
                 from,
                 to,
+                AtSky::Blocked,
                 cache,
             )
         };
@@ -494,6 +497,7 @@ fn segment_short_of_a_box_tests_none_of_its_triangles() {
                     &scene.geometry,
                     Vec3::ZERO,
                     Vec3::new(5.0, 0.0, 0.0),
+                    AtSky::Blocked,
                     &Cell::new(cache),
                 ));
             };

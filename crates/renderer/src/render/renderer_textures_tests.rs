@@ -200,5 +200,6 @@ pub(in crate::render) fn with_one_triangle<R>(
         cells: &cells,
         texture_materials: materials,
         texture_surfaces: &[],
+        sky: None,
     })
 }

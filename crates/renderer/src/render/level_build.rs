@@ -132,6 +132,7 @@ pub(in crate::render) struct LevelBuildContext {
     pub(in crate::render) glossy: GlossyLevelLayout,
     /// The renderer's own: a build adds the pipelines its cutouts need.
     pub(in crate::render) cutout_fill: Arc<CutoutFillPipelines>,
+    pub(in crate::render) sky: Arc<super::sky::SkyPipelines>,
     /// The mover pass's own: a build adds the pipelines its see-through movers
     /// need.
     pub(in crate::render) see_through_movers: Arc<SeeThroughMoverPipelines>,
@@ -221,6 +222,7 @@ impl Renderer {
             reflection_probes: full.reflection_probe_sums.level_layout(),
             glossy: full.glossy_overlay.level_layout(),
             cutout_fill: Arc::clone(&full.cutout_fill),
+            sky: Arc::clone(&full.sky),
             see_through_movers: Arc::clone(full.kinematic_brush.see_through_pipelines()),
             cutout_ghosts: Arc::clone(full.kinematic_ghost.cutout_pipelines()),
             mirror: full.planar_reflection.mirror_layout(),

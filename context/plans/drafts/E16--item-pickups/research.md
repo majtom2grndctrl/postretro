@@ -64,6 +64,8 @@ Least new vocabulary. The engine cannot tell whether a reaction would help, so t
 
 **Rival C: widen `entity_spawner` instead of adding `item_spawn`.** One entity for both. It is stateless and creates `count` per fire, so repeated fires pile items up, and respawn needs something that remembers its item. Its keys (`equipment`, `keep_corpse`) mean nothing for items.
 
+**Ammo types as handles.** `defineAmmoType` and `ammoTypes` are new. The pattern is not: `defineDamageType`, `defineDefenseLayer`, `defineAttackToken` and `defineStatus` each return a handle named by its binding and registered in `defineMod`. Two earlier briefs left it out on purpose: `done/E16--ammo-resource` and `done/E16--resource-grant-chokepoint` keep free-form strings, and the second says a carry cap waits for a declared-ammo-type registry or another home.
+
 **Ammo carry limits, rival: a map on the player descriptor**, `ammo: { max: { "bullets.light": 200 } }`. No migration. The type name stays a string repeated across weapon, grant and limit, where a typo makes a silent second pool.
 
 **Respawn and once-per-player, rival: on the descriptor.** One place to look. A weapon's name is its identity: ownership (`owned_count`) and `mesh.mounts` key on it. A shotgun that returns in an arena and one that does not in a campaign would be two weapons, both carryable, each needing mounts, with `ifOwned` and `pickedUp(shotgun)` missing the twin. The point already owns the timer, and per-placement timing has precedent: `rearm_ms`, `interval_ms`, `auto_close_ms`.
@@ -92,11 +94,26 @@ What 32 and 64 cost, measured by a throwaway crate at serde 1.0.230 except where
 | Host recovery table (`activation_cadence`) | 240 B | 768 B | 1,536 B |
 | Carried loadout arrays, before string text † | 560 B | 1,792 B | 3,584 B |
 
-- Memory does not separate them: a few kilobytes per player. Empty slots cost almost nothing on the wire.
+- Memory does not separate them: a few kilobytes per player. An empty slot is a few bytes on the wire; §Tuning traffic covers full ones.
 - **serde implements arrays only up to 32.** `[Option<_>; 33]` does not compile under `derive(Serialize)`. `Inventory` and `TuningPayload` derive it, so 64 needs a small array adapter or a `Vec` at those two seams. This is the one real step between 32 and 64.
 - `VaultSparedCharges` packs two bits per slot into a `u32`, enough for 16 slots. 32 needs `u64`, 64 needs `u128`. Both are one-line changes.
 - **Do not go past 64 without boxing.** `EntityRegistry` gives every entity a cell per component kind, each sized by the largest unboxed `ComponentValue`: 800 B as reported in `drafts/registry-column-storage`, unverified. `Inventory` at 64 fits under that. Near 100 slots it would become the largest and grow every cell of every entity.
 - `TuningPayload` holds the full tuning row per slot inline and moves by value, so at 64 its slot array should be heap-allocated.
+
+## Tuning traffic
+The host sends each client its pawn's tuning as one JSON message holding a full row per carried weapon. `SentTuning` compares the whole struct, so any difference resends all of it. A row includes the weapon's host instance and applied mode, so a pickup, drop, trade or mode change is a difference. A changing switch speed resends at most four times a second. Ammo and health are not in it.
+
+Measured from the real row type with synthetic weapons, without movement tuning: a plain hitscan weapon is 972 bytes and one with two modes 1,294. Projectile weapons and longer mode lists cost more.
+
+| Weapons carried | One send | At four a second |
+|---|---|---|
+| 10 | 10 to 13 KB | 39 to 52 KB/s |
+| 32 | 31 to 41 KB | 125 to 166 KB/s |
+| 64 | 62 to 83 KB | 249 to 332 KB/s |
+
+- The transport allows 60,000 bytes per send (`connection_config`), so a full 64-weapon message needs at least two. A lost piece waits 100 ms or more for its resend.
+- The cost follows weapons carried, not the ceiling, so it does not separate 32 from 64.
+- Rival: a more compact encoding. It shrinks every figure by a constant and leaves the growth.
 
 ## Checking every tick
 The entry edge existed so that a dropped weapon would not jump back into the hand. For weapons an edge costs little. For a medkit it fails visibly: a player at full health steps on it, is shot, and gets nothing until they step off. Doom and Quake re-check every tick. The dropped-item guard needs only the seeded occupants, so it survives without the edge.

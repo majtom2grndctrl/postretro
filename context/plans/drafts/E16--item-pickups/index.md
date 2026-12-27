@@ -46,6 +46,7 @@ Requested capability (owner): mappers place items, or points where items appear,
 **Co-op**
 - **`credits` on the item says who receives its gives:** `"taker"` (default), or `"everyone"`, where one take credits every player, for shared cash. `"everyone"` on a weapon fails load. On a `per_player` point it would pay everyone once per player, so the point warns and hands the item out once. The host decides every take.
 - **The host sends each player the item their `use` would take and the weapon `trade_wieldable` would take**, owner-private. A client cannot work it out: it lacks its own reserves by type. The prompt trails by about a round trip; the take is never predicted.
+- **After the first send, the host resends only the parts of a pawn's tuning that changed:** one weapon's row, movement, environment, life states, or the switch speed. Today any change resends every carried weapon, so a pickup costs more the more a player carries, and pickups and trades make it frequent (`research.md` §Tuning traffic). A client still receives the whole at participation, and still predicts only with the host's numbers.
 
 **Feedback**
 - **The prompt is HUD state, not an engine widget:** `player.pickup.available`, `.label` and `.swaps` for `use`, and `player.trade.available` and `.label` for `trade_wieldable`. `.swaps` is true when `use` would trade. Label text comes from the item's `label`, else its canonical name.
@@ -217,10 +218,14 @@ Luau mirrors the scripts: `Postretro.defineAmmoType("shells", { max = 50 })`, `P
 - [ ] Two players contending on one tick for an ordinary point give one take. A `credits: "everyone"` item credits each player once, with one of them already at the limit.
 - [ ] A `per_player` point: each player takes once; the item disappears for the taker, host included, and stays for the others; a later joiner may take it; a player who disconnects and rejoins may not, nor one who takes from a `keep_taken` point and returns to the level. With `respawn_ms`, it returns to each taker on their own timer. A weapon taken there and dropped goes to one player. With a `credits: "everyone"` item, the point warns once and gives one take.
 - [ ] A client's prompt names the item the host would give that press, reaches no other peer, and clears when the item is taken by someone else. An item with no `label` shows its canonical name.
-- [ ] Peers on the previous wire version are refused at join.
+- [ ] A pickup, a drop, a trade and a mode change each send the rows of the slots they touch and no other. A switch-speed change and a level-gravity change send no weapon row. Carrying 63 other weapons adds nothing to a pickup's update.
+- [ ] After each of those, and after a pickup and a mode change on one tick, a lost and resent update, a same-name weapon replacing another in its slot, and a demotion and return, the client's installed tuning equals the host's. An update to one weapon neither cancels nor retimes a switch or shot on another.
+- [ ] An update that fails to decode, or arrives with nothing installed, leaves the client predicting nothing, as a malformed payload does today.
+- [ ] Peers on the previous wire version or tuning epoch are refused, as today.
 
 **Capacity**
 - [ ] A stress fixture with 1,000 placed items and four players: the touch pass allocates nothing for items no player overlaps. Its time per tick is reported.
+- [ ] Reported, for a client carrying 10 and 64 weapons: bytes of the first tuning send, of a pickup's update, and per second under a switch speed that changes every tick; and the host's time per frame to find changed tuning.
 
 ### Manual
 - [ ] Dev map with a medkit, shells, armor, cash, a key that opens an ambush, a triggered `item_spawn` and three weapons in a pile: automatic items feel immediate, and the prompt follows the look between the three weapons.
@@ -233,6 +238,7 @@ Luau mirrors the scripts: `Postretro.defineAmmoType("shells", { max = 50 })`, `P
 - Grants: `crates/entities/src/components/grant.rs`; `GrantOutcome` gains a no-change result. `seed_weapon_reserve` is the seeding path, `restore_carried_reserve` the restore path.
 - Expressions over the taker: `PlayerConditionScope`. Handles and binding names: `defineDefenseLayer`. Builder namespace: `activation`.
 - Slots: raise `WIELDABLE_SLOT_CAPACITY` to 64 and keep the fixed arrays; the authored limit is a check at acquisition. Two things break past 32, both in `research.md` §Slot ceiling: serde's array support and `VaultSparedCharges`. The constant's comment ties it to the number row, and that tie ends here.
+- Tuning: `SentTuning`, `tuning_payload_for_pawn` and `host_resend_changed_tuning` on the host, `replace_client_tuning` on the client. Control is reliable and ordered, so an update always follows its whole. The host now clones and compares every row for every client each frame; at 64 rows, detect changes without building the payload.
 - Trading: `trade_wieldable` follows `drop` through input, the wire command and the tick. `assist` defaults to a hold on the same key, and a key carries one hold, so in a game with revives the recipe needs another key until `drafts/input-contextual-priority` makes `assist` a press.
 - Kept takes: the run save in `coop--character-and-run-saves`; the ledger document already allows named sections and readers skip unknown ones.
 - Dev weapons with starting reserves of 400 and 600 need a `max`.
@@ -251,7 +257,7 @@ Luau mirrors the scripts: `Postretro.defineAmmoType("shells", { max = 50 })`, `P
 | Gives | closed enum | `kind`: `"health"`, `"ammo"`, `"layer"`, `"slot"` | `give.health`, `.ammo`, `.layer`, `.slot` | n/a |
 | Who is credited | closed enum | `"taker"`, `"everyone"` | same | n/a |
 | Ammo type | registered name and `max` | name string, as today; the host applies `max` | `defineAmmoType`; `ammoTypes` in `defineMod` | n/a |
-| Weapon slots | fields on the inventory descriptor | the tuning payload's slot array grows | `inventory.slots`, `inventory.whenFull`: `"leave"`, `"trade"` | n/a |
+| Weapon slots | fields on the inventory descriptor | tuning rows by slot, §Wire format | `inventory.slots`, `inventory.whenFull`: `"leave"`, `"trade"` | n/a |
 | Trade command | `Command`, `Action` variants | §Wire format | `"trade_wieldable"` | n/a |
 | Shot event | `PlayerEventTrigger` variant | `"shotFired"` | `shotFired(weapon?)` | n/a |
 | Item point defaults | mod defaults struct | n/a | `itemSpawns: { respawnMs, keepTaken }` in `defineMod` | n/a |
@@ -261,9 +267,10 @@ Luau mirrors the scripts: `Postretro.defineAmmoType("shells", { max = 50 })`, `P
 | Item point | point component | not replicated | `getMapEntities("itemSpawn")`: `fire()`, `on("taken", fire)` | `item_spawn`: `item`, `start_empty` (0/1), `respawn_ms`, `per_player` (0/1), `keep_taken` (blank inherits, 0/1), `on_taken` |
 
 ## Wire format
-Every message is bitcode, which fixes integer width, lengths and byte order. Snapshot, command and tuning layouts change, so `SNAPSHOT_VERSION`, `WIRE_VERSION` and the tuning epoch all advance.
+Every message is bitcode, which fixes integer width, lengths and byte order. Tuning is the exception: JSON the net crate carries as opaque bytes. Snapshot, command and tuning layouts change, so `SNAPSHOT_VERSION`, `WIRE_VERSION` and the tuning epoch all advance.
 - **Prompted item:** an optional struct on the recipient's own pawn record, in both `FullBaseline` and `Delta`, as `WireAssistFacts` is. Fields in order: `use_item: Option<NetworkId>`, `use_trades: bool`, `trade_item: Option<NetworkId>`. Absent means no prompt of either kind. On any other record it is invalid.
 - **Trade press:** `trade_pressed: bool` on the movement command, directly after the drop press.
+- **Tuning:** the existing `Tuning` Control message, so no message is added. Its JSON leads with `epoch`, then is either the whole payload or an update. An update holds only changed parts: `movement`, `environment`, life-state names, profiles and revision together, `weapon_switch_speed`, and `rows`, a list of slot index and row, where a null row empties the slot. An absent part is unchanged. The spawn slot travels only in the whole.
 - **Per-player removal:** the existing `Despawn` record, sent to one recipient and resent until acked. The entity stays live for everyone else.
 - **Kept takes (save, not wire):** a named section of the run's ledger document, a list of maps by catalog id. Each map lists its emptied points by item name and authored position, so an edit elsewhere in the map disturbs no record. A `per_player` entry lists its takers' seat claims; an ordinary entry has none. A missing section means nothing was taken. An entry matching no point is dropped.
 

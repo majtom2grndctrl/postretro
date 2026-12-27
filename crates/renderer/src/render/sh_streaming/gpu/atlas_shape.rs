@@ -1,5 +1,5 @@
-//! The dense atlas's shape on a device: its texture extent, and growth in whole
-//! layers.
+//! What a device allows a pool: the limits its size reads, and the dense atlas's
+//! shape there, its texture extent and growth in whole layers.
 //! See: context/lib/rendering_pipeline.md §4 (Pool growth at device limits)
 
 use postretro_level_format::sh_pool_size::{AtlasShape, PHYSICAL_TILE_DIMENSION, ShPoolLimits};

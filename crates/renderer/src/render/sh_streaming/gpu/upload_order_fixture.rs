@@ -624,6 +624,8 @@ mod pool_admission_tests;
 mod pool_resize_ask_tests;
 #[path = "pool_resize_history_tests.rs"]
 mod pool_resize_history_tests;
+#[path = "pool_resize_open_work_tests.rs"]
+mod pool_resize_open_work_tests;
 #[path = "pool_resize_readback.rs"]
 mod pool_resize_readback;
 #[path = "pool_resize_restore_tests.rs"]

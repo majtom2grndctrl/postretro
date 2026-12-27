@@ -18,6 +18,7 @@ use super::super::landing::LandingNote;
 use super::super::pool_admission::Departures;
 use super::super::pool_demand::PoolCap;
 use super::super::requests::{WordRequest, merge_word_runs};
+use super::super::word_changes::EVICTION_WORD_SPAN_MAX_GAP;
 use super::super::*;
 use super::Phase;
 use super::resize::ShPoolResizeEnd;
@@ -169,7 +170,8 @@ impl ShResidencyState {
         // still on its way may yet become one, or free its room.
         let unsettled = self.open_placement.is_some()
             || !self.open_undos.is_empty()
-            || self.installed.values().any(|installed| !installed.landed);
+            || self.installed.values().any(|installed| !installed.landed)
+            || self.a_cluster_will_turn_sampleable();
         if !any_mandatory || unsettled {
             return Ok(());
         }
@@ -367,7 +369,7 @@ impl ShResidencyState {
 
     /// The nodes and rows an open placement or undo names, each sorted: it
     /// holds the addresses it was planned at.
-    fn named_by_open_work(&self) -> (Vec<u32>, Vec<(u32, u32)>) {
+    pub(super) fn named_by_open_work(&self) -> (Vec<u32>, Vec<(u32, u32)>) {
         let journals = || {
             self.open_placement
                 .iter()
@@ -473,7 +475,9 @@ impl ShResidencyState {
             mut affinity_rows,
             ..
         } = moves;
-        merge_word_runs(&mut word_runs, super::super::gpu::WORD_SPAN_MAX_GAP);
+        // Across no gap: a word between two runs may be an open placement's,
+        // whose tiles no request has written yet.
+        merge_word_runs(&mut word_runs, EVICTION_WORD_SPAN_MAX_GAP);
         request
             .words
             .compose

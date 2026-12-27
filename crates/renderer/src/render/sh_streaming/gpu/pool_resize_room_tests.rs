@@ -3,7 +3,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool; Seam windows)
 
 use super::pool_resize_support::{
-    BRICK, Level, brick_layers, node_ends, play_limits, tail_resident,
+    BRICK, Frames, Level, brick_layers, node_ends, play_limits, tail_resident,
 };
 use super::*;
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
@@ -334,4 +334,79 @@ fn a_shrink_short_of_room_takes_what_a_departure_just_freed() {
     assert_eq!(level.shape(), brick_layers(2));
     assert_eq!(level.f.state.sampleable, BTreeSet::from([4, 5]));
     eprintln!("[ShResize] a departure's room was taken; ran on GPU");
+}
+
+/// A shrink to two layers with 4 and 5 demanded and optional cluster 0 placed
+/// just before it, so the shrink is short of room while 0's install lands and
+/// its compose is still to come.
+fn shrink_beside_an_arrival(device: &GpuDevice, raw: &wgpu::Queue) -> Level {
+    let mut level = tail_resident(device, raw);
+    level.hint(0);
+    assert_eq!(level.step().placed, [0]);
+    let window = level.window(2);
+    level
+        .f
+        .state
+        .ask_pool_resize(ShPoolResize::Shrink(window))
+        .unwrap();
+    level
+}
+
+fn landed_unsampled(level: &Level, cluster: u32) -> bool {
+    let state = &level.f.state;
+    let landed = state.installed.get(&cluster).is_some_and(|at| at.landed);
+    landed && !state.sampleable.contains(&cluster)
+}
+
+/// The controller names only what is sampled, so the last optional cluster in
+/// the way is no victim until its compose and its promotion are done.
+#[test]
+fn a_shrink_short_of_room_waits_for_a_landed_cluster_to_turn_sampleable() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH shrink beside an arrival") else {
+        return;
+    };
+    let mut level = shrink_beside_an_arrival(&device, &raw);
+    let (mut waited, mut gone, mut end) = (0, Vec::<u32>::new(), None);
+    level.step_until("the shrink ended", |level, outcome| {
+        waited += u32::from(outcome.victims_wanted && landed_unsampled(level, 0));
+        gone.extend(&outcome.evicted);
+        end = level.f.state.take_pool_resize_end();
+        end.is_some()
+    });
+    assert_eq!(end, Some(ShPoolResizeEnd::Done));
+    assert!(waited > 0, "it was short while the cluster was on its way");
+    assert_eq!(gone, [0]);
+    assert_eq!(level.shape(), brick_layers(2));
+    assert_eq!(level.f.state.sampleable, BTreeSet::from([4, 5]));
+    level.assert_one_owner();
+    eprintln!("[ShResize] a shrink waited {waited} drains for its victim; ran on GPU");
+}
+
+/// A level no frame draws, or whose every compose is refused, promotes no
+/// cluster: the shrink ends rather than wait for one, and once frames compose
+/// again the next ask fits.
+#[test]
+fn a_shrink_ends_when_no_compose_will_make_the_landed_cluster_sampleable() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH shrink with no compose") else {
+        return;
+    };
+    for frames in [Frames::None, Frames::Refused] {
+        let mut level = shrink_beside_an_arrival(&device, &raw);
+        level.frames = frames;
+        assert_eq!(level.step_to_end(), ShPoolResizeEnd::DoesNotFit);
+        assert!(landed_unsampled(&level, 0), "it never turned sampleable");
+        assert_eq!(level.shape(), brick_layers(6));
+
+        level.frames = Frames::Compose;
+        level.step_until_sampled(0);
+        let window = level.window(2);
+        level
+            .f
+            .state
+            .ask_pool_resize(ShPoolResize::Shrink(window))
+            .unwrap();
+        assert_eq!(level.step_to_end(), ShPoolResizeEnd::Done);
+        assert_eq!(level.f.state.sampleable, BTreeSet::from([4, 5]));
+    }
+    eprintln!("[ShResize] a shrink ended with no compose to come; ran on GPU");
 }

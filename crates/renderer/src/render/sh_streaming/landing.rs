@@ -156,6 +156,11 @@ impl ShStream {
         self.landing.requested()
     }
 
+    /// A cluster turned sampleable since the drain's outcome last said so.
+    pub(super) fn promotion_landed(&self) -> bool {
+        !self.landed_promotions.is_empty()
+    }
+
     /// Every request up to the one numbered `request` has landed, or a
     /// reset dropped it.
     pub(super) fn settled_through(&self, request: u64) -> bool {

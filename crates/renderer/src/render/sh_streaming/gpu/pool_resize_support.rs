@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use super::limit_tests::{finish_retirement, replace_pools};
 use super::*;
+use crate::render::sh_streaming::compose_plan::ComposePass;
 use crate::render::sh_streaming::drain_limits::{DrainCeilings, DrainLimits};
 use crate::render::sh_streaming::growth::ledger::GenerationEvent;
 use crate::render::sh_streaming::{ShPoolResizeEnd, ShPoolStep, ShPoolStepKind, ShPoolStepStage};
@@ -70,6 +71,18 @@ pub(super) struct Level {
     /// Every sparse row's tiles carry a value of their own too: the composed
     /// atlases then hold more than the base.
     pub(super) lit_rows: bool,
+    /// What this level's frames compose.
+    pub(super) frames: Frames,
+}
+
+/// Whether a frame draws the level, and what its compose comes to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Frames {
+    Compose,
+    /// The device refuses the indirect compose each time.
+    Refused,
+    /// The level is not the one drawn.
+    None,
 }
 
 impl Level {
@@ -111,6 +124,7 @@ impl Level {
             held: false,
             victims_wanted: false,
             lit_rows,
+            frames: Frames::Compose,
         }
     }
 
@@ -204,6 +218,7 @@ impl Level {
                 .partition(|cluster| self.mandatory.contains(cluster));
             first.into_iter().chain(rest).collect()
         };
+        self.f.state.set_drawn(self.frames != Frames::None);
         let joining = std::mem::take(&mut self.joining);
         let leaving = std::mem::take(&mut self.leaving);
         // The payload reads the state's own tables, so none changes yet.
@@ -271,17 +286,28 @@ impl Level {
     /// Compose what changed under [`Self::mask`], as play does, and finish it
     /// on the GPU.
     pub(super) fn compose(&mut self) {
+        let refused: &[_] = match self.frames {
+            Frames::Compose => &[],
+            Frames::Refused => &[ComposePass::Indirect],
+            Frames::None => return,
+        };
+        self.f.state.fail_compose_passes(refused);
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        for pass in self.f.record_compose(
+        let passes = self.f.record_compose(
             &self.device,
             &self.queue,
             &mut encoder,
             self.mask,
             true,
             false,
-        ) {
-            pass.expect("the frame composes");
-        }
+        );
+        let composed = passes.iter().all(Result::is_ok);
+        assert!(composed || self.frames == Frames::Refused, "{passes:?}");
+        let references = self.f.sh.depth_tiles.references();
+        self.f
+            .state
+            .finish_first_compose(&self.queue, references, composed)
+            .expect("the frame's words");
         self.queue.submit([encoder.finish()]);
         self.device
             .poll(wgpu::PollType::wait_indefinitely())

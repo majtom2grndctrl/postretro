@@ -348,3 +348,53 @@ fn an_evicted_uncomposed_cluster_is_hidden_before_its_zeros_land() {
     rig.land_everything();
     assert_eq!(rig.sampled_words(), rig.f.state.sampled_words);
 }
+
+#[test]
+fn a_landed_cluster_is_on_its_way_only_while_something_will_promote_it() {
+    let test = "a_landed_cluster_is_on_its_way_only_while_something_will_promote_it";
+    let Some(mut set) = Set::new(test) else {
+        return;
+    };
+    let on_its_way = |set: &Set| set.f.state.a_cluster_will_turn_sampleable();
+    assert!(!on_its_way(&set), "nothing is installed");
+    set.retarget(&[], &[0], &[]);
+    assert!(on_its_way(&set), "a frame will compose it");
+    set.f.state.set_drawn(false);
+    assert!(!on_its_way(&set), "no frame draws the set");
+    set.f.state.settle_before_compose(vec![0]);
+    assert!(on_its_way(&set), "it needs no compose");
+    set.f.state.settle_before_compose(Vec::new());
+
+    set.f.state.set_drawn(true);
+    set.f.state.fail_compose_passes(&[ComposePass::Indirect]);
+    set.frame(LightTermMask::ALL);
+    assert!(!on_its_way(&set), "the frame's compose was refused");
+    set.f.state.fail_compose_passes(&[]);
+    set.frame(LightTermMask::ALL);
+    assert!(on_its_way(&set), "a later one was not");
+    set.f.state.set_drawn(false);
+    assert!(
+        on_its_way(&set),
+        "composed, it only waits for its promotion"
+    );
+    assert_eq!(set.drain(&[]).sampleable, [0]);
+    assert!(!on_its_way(&set), "its controller has heard");
+}
+
+/// Its promotion is out, and no later settle set or compose takes it back.
+#[test]
+fn a_settle_cluster_out_of_the_set_is_still_on_its_way_once_promoted() {
+    let test = "a_settle_cluster_out_of_the_set_is_still_on_its_way_once_promoted";
+    let Some(mut set) = Set::new(test) else {
+        return;
+    };
+    set.f.state.set_drawn(false);
+    set.retarget(&[], &[0], &[]);
+    let policy = LandingPolicy::FixedCount(2);
+    set.f.state.set_landing_policy(policy);
+    assert_eq!(set.drain(&[0]).sampleable, [0u32; 0]);
+    assert_eq!(set.drain(&[]).sampleable, [0u32; 0]);
+    assert!(set.f.state.a_cluster_will_turn_sampleable());
+    assert_eq!(set.drain(&[]).sampleable, [0]);
+    assert!(!set.f.state.a_cluster_will_turn_sampleable());
+}

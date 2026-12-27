@@ -77,7 +77,8 @@ impl Renderer {
         mut batch: ShDrainBatch,
     ) -> Result<ShDrainOutcome, ShSetDrainError> {
         // Frames compose the published set: its clusters wait for that.
-        if self.active_level_set() == Some(set) {
+        let drawn = self.active_level_set() == Some(set);
+        if drawn {
             batch.settle.clear();
         }
         let cpu = std::rc::Rc::clone(&self.drain_cpu);
@@ -115,6 +116,7 @@ impl Renderer {
         };
         // What the drain makes lives as long as the set, published or not.
         let _lifetime = postretro_memory::lifetime(set.lifetime());
+        state.set_drawn(drawn);
         state.attach_stream(stream_thread, lane_rank);
         // A growth's generation builds on the renderer's upload thread, ahead
         // of any level load queued there.
@@ -271,5 +273,60 @@ impl Renderer {
     ) -> postretro_level_loader::ShChunkVerdict {
         let checker = self.sh_chunk_checker(set).ok().flatten();
         postretro_level_loader::check_sh_chunk(checker.as_deref(), chunk)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use postretro_level_loader::{PreparedShCluster, load_prl};
+    use postretro_render_data::material::TextureMaterial;
+
+    use super::*;
+    use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
+    use crate::render::{PreviousLevelSet, level_world_to_geometry};
+
+    #[test]
+    fn a_landed_cluster_waits_for_frames_on_the_published_set_alone() {
+        let test = "a_landed_cluster_waits_for_frames_on_the_published_set_alone";
+        let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
+            return;
+        };
+        let (_temp, path) = super::super::write_nine_cluster_prl();
+        let mut manifest = None;
+        let [unpublished, published] = [(); 2].map(|()| {
+            let mut world = load_prl(path.to_str().unwrap()).unwrap();
+            manifest = world.sh_stream_manifest().cloned();
+            renderer.normalize_world_uvs(&mut world);
+            let payloads = world.take_gpu_lighting_payloads();
+            let materials = vec![TextureMaterial::DEFAULT; world.texture_names.len()];
+            let geometry = level_world_to_geometry(&world, &materials);
+            let set = renderer.build_level_set(&geometry, payloads).unwrap();
+            renderer.publish_level_set(set, PreviousLevelSet::KeepResident);
+            set
+        });
+        let manifest = manifest.expect("the level streams SH");
+        for (set, generation, composed) in [(published, 1, true), (unpublished, 2, false)] {
+            renderer.land_sh_synchronously(set).unwrap();
+            let chunk = manifest.read_and_decode_cluster(0).unwrap();
+            let batch = ShDrainBatch {
+                generation,
+                content_tag: manifest.content_tag(),
+                target_reset: Some(vec![1]),
+                mandatory: vec![0],
+                ready: vec![PreparedShCluster {
+                    verdict: renderer.check_sh_chunk(set, &chunk),
+                    generation,
+                    content_tag: manifest.content_tag(),
+                    chunk,
+                }],
+                ..ShDrainBatch::default()
+            };
+            let outcome = renderer.drain_sh_residency(set, batch).unwrap();
+            assert_eq!(outcome.installed, [0]);
+            assert_eq!(outcome.sampleable, [0u32; 0], "no frame has composed it");
+            let level = renderer.level_set(set).unwrap();
+            let state = level.sh_streaming.as_ref().unwrap();
+            assert_eq!(state.a_cluster_will_turn_sampleable(), composed);
+        }
     }
 }

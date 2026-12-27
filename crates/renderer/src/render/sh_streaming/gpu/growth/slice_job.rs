@@ -5,6 +5,7 @@
 
 use super::super::*;
 use crate::render::sh_streaming::PoolRange;
+use crate::render::sh_streaming::pool_demand::PoolCap;
 
 /// One slice of a spread: whole records, named by the frame thread.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -26,6 +27,8 @@ pub(in crate::render::sh_streaming) struct SliceRow {
 /// The two generations a slice copies between, taken when it is sent.
 pub(in crate::render::sh_streaming) struct GrowthSliceTargets {
     shape: AtlasShape,
+    /// Where a record may end and lie in both.
+    room: PoolCap,
     dense: Vec<(GpuTexture, GpuTexture)>,
     sparse: Vec<(u32, SparseFamilyBuffers, SparseFamilyBuffers)>,
 }
@@ -41,6 +44,7 @@ impl StreamingGpuPools {
         );
         GrowthSliceTargets {
             shape: self.shape,
+            room: self.spread_room().unwrap_or_default(),
             dense,
             sparse: self.spread_sparse_pairs(),
         }
@@ -139,9 +143,11 @@ pub(in crate::render::sh_streaming) fn write_growth_slice(
         if range
             .start
             .checked_add(range.len)
-            .is_none_or(|end| end > targets.shape.slots)
+            .is_none_or(|end| end > targets.room.dense_slots)
         {
-            return Err(ShResidencyDrainError::SlotOverflow);
+            return Err(ShResidencyDrainError::GpuCapacity {
+                reason: "a growth slice copies slots past one of its two generations",
+            });
         }
         for (origin, extent) in slot_regions(targets.shape, range.start, range.len) {
             for (live, next) in &targets.dense {
@@ -158,6 +164,14 @@ pub(in crate::render::sh_streaming) fn write_growth_slice(
             .ok_or(ShResidencyDrainError::GpuCapacity {
                 reason: "a growth slice names a sparse family that is not growing",
             })?;
+        if !targets
+            .room
+            .holds_row(row.section_id, (row.entries, row.tiles))
+        {
+            return Err(ShResidencyDrainError::GpuCapacity {
+                reason: "a growth slice copies a sparse row past one of its two generations",
+            });
+        }
         let pair = u64::from(row.row) * 8;
         uploads.copy_buffer_range(&live.row_pairs, pair, &next.row_pairs, pair, 8)?;
         let entries = u64::from(row.entries.start) * 4;

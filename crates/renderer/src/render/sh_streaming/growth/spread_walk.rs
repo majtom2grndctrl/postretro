@@ -93,6 +93,13 @@ impl ShResidencyState {
     /// and so are copy commands, at the base landing bound's, so one slice
     /// lands in about one drain. Returns the slice and whether it is the
     /// last.
+    ///
+    /// A record that ends past either generation is skipped. Only an open
+    /// placement or undo holds one: a finish past the live sizes, or past a
+    /// shrink's, is refused (`check_pool_room`), and a shrink creates nothing
+    /// until every live range ends within its own. Nothing of an unfinished
+    /// placement is in the live pool to copy, and its request, if it is ever
+    /// sent, writes every generation that stands then.
     fn walk_spread(&self, cursor: &mut SpreadCursor) -> Walked {
         let SliceBounds {
             slots: slot_bound,
@@ -105,6 +112,7 @@ impl ShResidencyState {
         let (shape, pairs) = self.gpu.as_ref().map_or((None, 0), |pools| {
             (Some(pools.shape), pools.spread_dense_pair_count())
         });
+        let both = self.gpu.as_ref().and_then(StreamingGpuPools::spread_room);
         let mut out = Walked::default();
         let (mut slots, mut bytes) = (0u32, 0u64);
         let room = |slots: u32, bytes: u64, out: &Walked| {
@@ -121,7 +129,17 @@ impl ShResidencyState {
                 }
                 let ordinal = cursor.next_node;
                 out.walked += 1;
-                if let Some(range) = self.node_slots.get(ordinal) {
+                let range = self.node_slots.get(ordinal).filter(|range| {
+                    let copied = both
+                        .as_ref()
+                        .is_none_or(|both| range.end() <= both.dense_slots);
+                    debug_assert!(
+                        copied || self.named_by_open_work().0.contains(&ordinal),
+                        "node {ordinal} is resident past a generation"
+                    );
+                    copied
+                });
+                if let Some(range) = range {
                     let copies = shape.map_or(0, |shape| {
                         super::super::gpu::slot_region_count(shape, range.start, range.len) * pairs
                     });
@@ -152,6 +170,16 @@ impl ShResidencyState {
                         return out;
                     }
                     out.walked += 1;
+                    if both
+                        .as_ref()
+                        .is_some_and(|both| !both.holds_row(section_id, (entries, tiles)))
+                    {
+                        debug_assert!(
+                            self.named_by_open_work().1.contains(&(section_id, row)),
+                            "id-{section_id} row {row} is resident past a generation"
+                        );
+                        continue;
+                    }
                     let row_bytes = u64::from(entries.len) * 8 + u64::from(tiles.len) * 2 + 8;
                     let copies = if self.gpu.is_some() {
                         super::super::gpu::row_copies(entries.len, tiles.len)

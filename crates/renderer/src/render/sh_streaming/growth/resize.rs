@@ -262,7 +262,8 @@ impl ShResidencyState {
     }
 
     /// What the pools hold now, in a bound's units: demand, and any optional
-    /// clusters beside it. As a shrink ends `DoesNotFit` it is demand alone.
+    /// clusters beside it. As a shrink ends `DoesNotFit` it is demand, and any
+    /// cluster no frame's compose made sampleable.
     pub(in crate::render) fn held_storage(&self) -> ShPoolBound {
         let families = self.pool_map.iter().flat_map(|map| &map.families);
         ShPoolBound {

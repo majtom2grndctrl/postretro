@@ -149,6 +149,13 @@ glass at partial alpha: `glass_tank`, `glass_amber`, `glass_shots_pass`, and `gl
 Its test checks every texel. Run with `python3 tools/gen_see_through_fixtures.py`; its tests run with
 `python3 -m unittest discover -s tools/tests -p test_gen_see_through_fixtures.py`.
 
+### `gen_impact_sprites.py`
+
+Generates the sprites the engine's own effects draw, `core/textures/impact/{spark,dust,chip,blood}`, as grey
+frames that each layer's `color` tints. Standard library only, no randomness. Run with
+`python3 tools/gen_impact_sprites.py`; its tests run with
+`python3 -m unittest discover -s tools/tests -p test_gen_impact_sprites.py`.
+
 ### `gen_see_through_maps.py`
 
 Generates the `see-through-playtest` and `see-through-movers` dev maps, `see-through-floors` with the features of both

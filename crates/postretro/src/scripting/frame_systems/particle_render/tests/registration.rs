@@ -1,4 +1,4 @@
-// Collection registration, grouping, fallback warnings and retained buffers.
+// Collection registration, grouping, unloaded sprites and retained buffers.
 
 use super::*;
 
@@ -22,12 +22,10 @@ fn collect_packs_one_particle_into_registered_collection_buffer() {
     assert_eq!(pairs.len(), 1);
     let (name, bytes) = pairs[0];
     assert_eq!(name, "smoke");
-    assert_eq!(bytes.len(), SPRITE_INSTANCE_SIZE);
-    // Byte sanity: position.x at offset 0 and age at offset 12.
-    let px = f32::from_ne_bytes(bytes[0..4].try_into().unwrap());
-    let age = f32::from_ne_bytes(bytes[12..16].try_into().unwrap());
-    assert!((px - 1.0).abs() < 1e-6);
-    assert!((age - 0.4).abs() < 1e-6);
+    let sprites = unpacked(bytes);
+    assert_eq!(sprites.len(), 1);
+    assert_eq!(sprites[0].position, Vec3::new(1.0, 2.0, 3.0));
+    assert!((sprites[0].opacity - 0.5).abs() < 1e-4);
 }
 
 #[test]
@@ -78,97 +76,50 @@ fn different_collections_produce_separate_draws() {
 }
 
 #[test]
-fn unregistered_collection_falls_back_to_default_and_warns_once() {
+fn a_sprite_the_level_never_loaded_draws_nothing_and_warns_once() {
     use log::Level;
     use postretro_test_log_capture::LogCapture;
 
     let registry = EntityRegistry::new();
     let mut particles = ParticlePool::new();
     let mut collector = ParticleRenderCollector::new();
-    collector.register_sprite("smoke"); // first registered = default
-    collector.register_sprite("spark");
+    let smoke = collector.register_sprite("smoke");
+    collector.note_missing("reported");
     let capture = LogCapture::start();
-    spawn_particle(&mut particles, &mut collector, Vec3::ZERO, "ghost");
-    spawn_particle(&mut particles, &mut collector, Vec3::ZERO, "ghost");
-
-    collector.collect(&registry, &particles, None, &VisibleCells::DrawAll);
-    let pairs: Vec<(&str, &[u8])> = collector.iter_collections().collect();
-    // Both ghost particles bucket into the default ("smoke") collection.
-    let smoke_bytes = pairs.iter().find(|(n, _)| *n == "smoke").unwrap().1;
-    assert_eq!(smoke_bytes.len(), 2 * SPRITE_INSTANCE_SIZE);
-    capture.assert_logged_once(
-        Level::Warn,
-        "[ParticleRender] collection id 'ghost' was not registered at level load",
-    );
-    // A second collect tick must not add a duplicate warning.
-    collector.collect(&registry, &particles, None, &VisibleCells::DrawAll);
-    capture.assert_logged_once(
-        Level::Warn,
-        "[ParticleRender] collection id 'ghost' was not registered at level load",
-    );
-}
-
-#[test]
-fn distinct_unregistered_collections_each_warn_once() {
-    use log::Level;
-    use postretro_test_log_capture::LogCapture;
-
-    let registry = EntityRegistry::new();
-    let mut particles = ParticlePool::new();
-    let mut collector = ParticleRenderCollector::new();
-    collector.register_sprite("smoke");
-    let capture = LogCapture::start();
-    spawn_particle(&mut particles, &mut collector, Vec3::ZERO, "ghost-a");
-    spawn_particle(&mut particles, &mut collector, Vec3::ZERO, "ghost-a");
-    spawn_particle(&mut particles, &mut collector, Vec3::ZERO, "ghost-b");
-
+    for sprite in ["ghost-a", "ghost-b", "ghost-a"] {
+        assert_eq!(collector.resolve_sprite(sprite), None);
+        spawn_particle(&mut particles, &mut collector, Vec3::ZERO, sprite);
+    }
     collector.collect(&registry, &particles, None, &VisibleCells::DrawAll);
 
-    capture.assert_logged_once(
-        Level::Warn,
-        "[ParticleRender] collection id 'ghost-a' was not registered at level load",
+    assert_eq!(
+        collector.iter_collections().count(),
+        0,
+        "no other sprite stands in"
     );
-    capture.assert_logged_once(
-        Level::Warn,
-        "[ParticleRender] collection id 'ghost-b' was not registered at level load",
-    );
+    for sprite in ["ghost-a", "ghost-b"] {
+        capture.assert_logged_once(
+            Level::Warn,
+            &format!("[ParticleRender] sprite '{sprite}' was not loaded with this level"),
+        );
+    }
+    assert_eq!(collector.resolve_sprite("reported"), None);
+    capture.assert_not_logged(Level::Warn, "'reported'");
+    assert_eq!(collector.resolve_sprite("Smoke"), Some(smoke));
+
+    // The next level loads it, and warns afresh of what it did not.
+    collector.reset_for_level();
+    let ghost = collector.register_sprite("ghost-a");
+    assert_eq!(collector.resolve_sprite("ghost-a"), Some(ghost));
+    assert_eq!(collector.resolve_sprite("ghost-b"), None);
     assert_eq!(
         capture
             .records()
             .iter()
-            .filter(|record| {
-                record.level == Level::Warn
-                    && record.message.contains("was not registered at level load")
-            })
+            .filter(|record| record.message.contains("'ghost-b' was not loaded"))
             .count(),
-        2,
-        "warning granularity is one record per unregistered collection id"
+        2
     );
-}
-
-#[test]
-fn map_only_collection_renders_to_its_own_bucket_when_registered() {
-    // Regression for the AC: a `billboard_emitter` map entity with
-    // `sprite = "dust"` and no script preset referencing "dust" must still
-    // render into the "dust" collection rather than the default fallback.
-    let registry = EntityRegistry::new();
-    let mut particles = ParticlePool::new();
-    let mut collector = ParticleRenderCollector::new();
-    collector.register_sprite("smoke"); // default, from a script preset
-    collector.register_sprite("dust"); // from a map-only sweep
-    spawn_particle(
-        &mut particles,
-        &mut collector,
-        Vec3::new(5.0, 0.0, 0.0),
-        "dust",
-    );
-
-    collector.collect(&registry, &particles, None, &VisibleCells::DrawAll);
-    let pairs: Vec<(&str, &[u8])> = collector.iter_collections().collect();
-    assert_eq!(pairs.len(), 1);
-    assert_eq!(pairs[0].0, "dust");
-    // No warning emitted: the collection id was registered at level load.
-    assert!(collector.warned_unregistered.is_empty());
 }
 
 #[test]
@@ -201,28 +152,7 @@ fn collect_clears_buffers_between_frames_without_dropping_capacity() {
 }
 
 #[test]
-fn collect_with_no_registrations_drops_particles_silently() {
-    use log::Level;
-    use postretro_test_log_capture::LogCapture;
-
-    // If level load harvested zero sprites (no emitters anywhere), the
-    // collector has no fallback target. Particles existing in that state
-    // are anomalous; collect must not panic and must produce no draws.
-    let registry = EntityRegistry::new();
-    let mut particles = ParticlePool::new();
-    let mut collector = ParticleRenderCollector::new();
-    spawn_particle(&mut particles, &mut collector, Vec3::ZERO, "smoke");
-    let capture = LogCapture::start();
-
-    collector.collect(&registry, &particles, None, &VisibleCells::DrawAll);
-    assert!(collector.iter_collections().next().is_none());
-    capture.assert_not_logged(Level::Warn, "was not registered at level load");
-}
-
-#[test]
 fn collection_indices_keep_batching_and_reset_level_registration() {
-    use log::Level;
-    use postretro_test_log_capture::LogCapture;
     let registry = EntityRegistry::new();
     let mut particles = ParticlePool::new();
     let mut collector = ParticleRenderCollector::new();
@@ -234,23 +164,10 @@ fn collection_indices_keep_batching_and_reset_level_registration() {
     spawn_particle(&mut particles, &mut collector, Vec3::ZERO, "smoke");
     collector.collect(&registry, &particles, None, &VisibleCells::Culled(vec![0]));
     let capacity = collector.buffers[smoke].bytes.capacity();
-    let capture = LogCapture::start();
-    assert_eq!(collector.resolve_collection("unknown"), Some(smoke));
-    assert_eq!(collector.resolve_collection("unknown"), Some(smoke));
-    capture.assert_logged_once(Level::Warn, "collection id 'unknown' was not registered");
     particles.clear();
     collector.reset_for_level();
     assert!(collector.iter_collections().next().is_none());
     assert_eq!(collector.resolve_collection("smoke"), None);
     assert_eq!(collector.register_sprite("smoke"), smoke);
     assert_eq!(collector.buffers[smoke].bytes.capacity(), capacity);
-    assert_eq!(collector.resolve_collection("unknown"), Some(smoke));
-    assert_eq!(
-        capture
-            .records()
-            .iter()
-            .filter(|record| record.level == Level::Warn)
-            .count(),
-        2
-    );
 }

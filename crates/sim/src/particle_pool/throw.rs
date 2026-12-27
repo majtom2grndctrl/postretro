@@ -1,103 +1,151 @@
-// Throwing one layer of an effect into the pool.
+// Throwing an effect at a point, and the thrown layers still waiting or running.
 // See: context/lib/entity_model.md §8.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use glam::Vec3;
-use postretro_foundation::ParticleLayer;
+use glam::{Quat, Vec3};
+use postretro_foundation::{ParticleEffect, ParticleLayer};
 
-use super::{Look, ParameterBlock, ParticleDraws, ParticlePool};
-use crate::trigger_pools::SplitMix64;
-use crate::weapon::spread::sample_cone_direction;
+use super::ParticlePool;
+use super::budget::Limit;
+use super::draws::effect_seed;
+use super::run::LayerRun;
+use super::source::{EffectSource, SourceMotion};
 
-/// One layer thrown at one point.
-pub struct LayerThrow<'a> {
-    pub layer: &'a ParticleLayer,
-    /// The layer's sprite collection, as the collector numbers it.
-    pub collection: usize,
-    pub origin: Vec3,
-    /// The way out: the middle of the cone the particles leave in.
+/// Thrown layers that may wait out a delay or run a rate at once. A plain burst
+/// is over as it is thrown and never counts.
+pub const MAX_UNFINISHED_LAYERS: usize = 1_024;
+/// Effects one session names for a rate no throw can end.
+const MAX_REPORTED_EFFECTS: usize = 256;
+
+/// One effect thrown at one point.
+pub struct EffectThrow<'a> {
+    pub effect: &'a ParticleEffect,
+    pub point: Vec3,
+    /// The way out; zero means up.
     pub normal: Vec3,
-    /// Every draw of the throw comes from this, so equal seeds throw alike.
-    pub seed: u64,
+    /// The shot's unit direction, where one was fired.
+    pub shot: Option<Vec3>,
+    /// The source's velocity.
+    pub velocity: Vec3,
+    /// The tick it was thrown on and its order within it. With the effect and
+    /// the point, they seed every draw.
+    pub tick: u64,
+    pub order: u32,
+    /// Seconds from the throw's moment to the start of the coming step:
+    /// negative where that moment lies inside the frame.
+    pub age: f32,
 }
 
-/// A throw's draws, in a fixed order.
-struct Draws(SplitMix64);
+/// A layer with a delay to wait out or a rate to run. It holds the layers it
+/// was thrown with, whatever becomes of its source or its effect.
+struct ThrownLayer {
+    layers: Arc<[ParticleLayer]>,
+    index: usize,
+    run: LayerRun,
+    source: EffectSource,
+}
 
-impl Draws {
-    /// The next draw in `[0, 1)`.
-    fn unit(&mut self) -> f32 {
-        (self.0.next_u64() >> 40) as f32 / (1 << 24) as f32
+pub(super) struct ThrownLayers {
+    unfinished: Vec<ThrownLayer>,
+    /// Effects already reported for a rate with no end.
+    endless: BTreeSet<String>,
+}
+
+impl ThrownLayers {
+    pub(super) fn new() -> Self {
+        Self {
+            unfinished: Vec::with_capacity(MAX_UNFINISHED_LAYERS),
+            endless: BTreeSet::new(),
+        }
     }
 
-    /// A whole number from `min` to `max`, both included.
-    fn count(&mut self, [min, max]: [u32; 2]) -> u32 {
-        let span = max.saturating_sub(min);
-        let step = (f64::from(self.unit()) * (f64::from(span) + 1.0)) as u32;
-        min + step.min(span)
+    pub(super) fn clear(&mut self) {
+        self.unfinished.clear();
+    }
+
+    fn report_endless(&mut self, name: &str, layer: usize) {
+        if self.endless.len() >= MAX_REPORTED_EFFECTS || self.endless.contains(name) {
+            return;
+        }
+        self.endless.insert(name.to_owned());
+        log::warn!(
+            "[Particles] `{name}` was thrown, and its layers[{layer}] has a `rate` with no \
+             `durationMs`; a throw emits nothing from it"
+        );
     }
 }
 
 impl ParticlePool {
-    /// Throw the layer's burst. Past the live budget the rest is dropped, and
-    /// those already thrown are unchanged. Returns how many were thrown.
-    pub fn throw_layer(&mut self, throw: &LayerThrow<'_>) -> usize {
-        let layer = throw.layer;
-        let mut draws = Draws(SplitMix64::new(throw.seed));
-        let count = draws.count(layer.burst) as usize;
-        let mut block = None;
-        for thrown in 0..count {
-            if !self.admit() {
-                return thrown;
+    /// Throw every layer of an effect. `collection_of` numbers a sprite's
+    /// collection as the collector does; a layer whose sprite has none throws
+    /// nothing. A burst with no delay enters the pool now, and the rest as it
+    /// falls due.
+    pub fn throw(
+        &mut self,
+        throw: &EffectThrow<'_>,
+        mut collection_of: impl FnMut(&str) -> Option<usize>,
+    ) {
+        let effect = throw.effect;
+        let source = EffectSource {
+            point: throw.point,
+            normal: throw.normal,
+            shot: throw.shot,
+            axes: Quat::IDENTITY,
+            velocity: throw.velocity,
+        };
+        let [x, y, z] = throw.point.to_array().map(|axis| u64::from(axis.to_bits()));
+        let seed = effect_seed(&effect.name, [x, y, z, throw.tick, u64::from(throw.order)]);
+        for (index, layer) in effect.layers.iter().enumerate() {
+            if layer.rate > 0.0 && layer.duration_ms.is_none() {
+                self.thrown.report_endless(&effect.name, index);
             }
-            // Minted with its first particle, so a refused throw leaves none.
-            let block = *block.get_or_insert_with(|| {
-                self.mint_block(ParameterBlock {
-                    size_curve: Arc::clone(&layer.size_over_lifetime),
-                    opacity_curve: Arc::clone(&layer.opacity_over_lifetime),
-                    look: Look {
-                        color_curve: Arc::clone(&layer.color_over_lifetime),
-                        emissive_curve: Arc::clone(&layer.emissive_over_lifetime),
-                        frames: layer.frames,
-                        stretch: layer.stretch_ms / 1000.0,
-                        scatter_bias: layer.scatter_bias,
-                        pixel_look: layer.pixel_look,
-                    },
-                    collection: throw.collection,
-                    blend: layer.blend,
-                    collide: layer.collide,
-                    draws: None,
-                    live: 0,
-                    spin_slot: None,
-                })
-            });
-            let direction = sample_cone_direction(
-                throw.normal,
-                layer.spread_degrees.to_radians(),
-                draws.unit(),
-                draws.unit(),
-            );
-            let speed = layer.speed.at(draws.unit());
-            let own = ParticleDraws {
-                lifetime: layer.lifetime_ms.at(draws.unit()) / 1000.0,
-                gravity_scale: layer.gravity_scale.at(draws.unit()),
-                drag: layer.drag.at(draws.unit()),
-                size: {
-                    let size = draws.unit();
-                    layer.size.map(|range| range.at(size))
-                },
-                color: {
-                    let shade = draws.unit();
-                    let [from, to] = layer.color;
-                    std::array::from_fn(|c| from[c] + (to[c] - from[c]) * shade)
-                },
-                emissive: layer.emissive.at(draws.unit()),
-                frame: draws.unit(),
+            let Some(collection) = collection_of(&layer.sprite) else {
+                continue;
             };
-            let rotation = layer.rotation_degrees.at(draws.unit()).to_radians();
-            self.push(block, own, throw.origin, direction * speed, rotation);
+            let mut run = LayerRun::new(layer, index, seed, throw.age, Some(collection));
+            run.launch(self, layer, source);
+            if run.finished(layer) {
+                continue;
+            }
+            if self.thrown.unfinished.len() >= MAX_UNFINISHED_LAYERS {
+                self.budget.warn(Limit::ThrownLayers);
+                continue;
+            }
+            self.thrown.unfinished.push(ThrownLayer {
+                layers: Arc::clone(&effect.layers),
+                index,
+                run,
+                source,
+            });
         }
-        count
+    }
+
+    /// Thrown layers still waiting or running.
+    pub fn unfinished_layers(&self) -> usize {
+        self.thrown.unfinished.len()
+    }
+
+    /// Throw what falls due from earlier throws in the coming step.
+    pub(super) fn run_thrown(&mut self, delta: f32) {
+        // Lent out while its layers throw into the pool; its storage comes back.
+        let mut unfinished = std::mem::take(&mut self.thrown.unfinished);
+        unfinished.retain_mut(|thrown| {
+            let layer = &thrown.layers[thrown.index];
+            // Only a rate with an end runs in a throw.
+            let rate_scale = if layer.duration_ms.is_some() {
+                1.0
+            } else {
+                0.0
+            };
+            let source = SourceMotion::still(thrown.source);
+            let mut room = usize::MAX;
+            thrown
+                .run
+                .advance(self, layer, source, delta, rate_scale, &mut room);
+            !thrown.run.finished(layer)
+        });
+        self.thrown.unfinished = unfinished;
     }
 }

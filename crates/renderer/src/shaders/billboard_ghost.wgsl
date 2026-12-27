@@ -6,9 +6,9 @@
 // camera (0), the real billboard pass's sprite-sheet group (1) and the ghost
 // sprite instances (2), bound per collection at a dynamic offset as the
 // billboard pass binds its own. `corner_for_vertex`, `corner_data`,
-// `camera_right_up`, `sample_post_retro` and the flipbook frame selection are
-// `billboard.wgsl`'s verbatim, so a ghost quad covers and samples exactly what
-// its projectile's does; a test pins the copies equal. One fragment entry:
+// `camera_right_up` and `sample_post_retro` are `billboard.wgsl`'s verbatim,
+// so a ghost quad covers and samples exactly what its projectile's does; a
+// test pins the copies equal. One fragment entry:
 // billboard ghosts always blend, additively as every billboard does, so their
 // draw order changes no pixel.
 
@@ -19,16 +19,12 @@ struct CameraUniforms {
 
 @group(1) @binding(0) var sprite_texture: texture_2d_array<f32>;
 @group(1) @binding(1) var sprite_sampler: sampler;
-struct SpriteDrawParams {
-    // x = animation frame count (u32 bits), z = lifetime (seconds).
-    params: vec4<f32>,
-    params2: vec4<f32>,
-};
-@group(1) @binding(2) var<uniform> draw_params: SpriteDrawParams;
 
 struct GhostSpriteInstance {
-    // xyz = mapped world position, w = age (seconds).
-    position_and_age: vec4<f32>,
+    // The mapped world position.
+    position: vec3<f32>,
+    // Array layer of the sheet.
+    frame: u32,
     size: f32,
     rotation: f32,
     // The packed look (`GhostInstanceLook::pack`); its opacity already folds
@@ -94,8 +90,6 @@ fn vs_main(@builtin(vertex_index) vidx: u32) -> VertexOutput {
     let sprite_index = vidx / 6u;
     let cd = corner_data(corner_for_vertex(vidx));
     let inst = sprites[sprite_index];
-    let sprite_pos = inst.position_and_age.xyz;
-    let age = inst.position_and_age.w;
 
     let basis = camera_right_up(uniforms.view_proj);
     let cs = cos(inst.rotation);
@@ -103,17 +97,12 @@ fn vs_main(@builtin(vertex_index) vidx: u32) -> VertexOutput {
     let rx = cd.x * cs - cd.y * sn;
     let ry = cd.x * sn + cd.y * cs;
     let half = inst.size * 0.5;
-    let world_pos = sprite_pos + basis[0] * (rx * half) + basis[1] * (ry * half);
-
-    let frame_count = max(bitcast<u32>(draw_params.params.x), 1u);
-    let lifetime = max(draw_params.params.z, 1.0e-6);
-    let frame_duration = lifetime / f32(frame_count);
-    let frame_idx = u32(floor(age / max(frame_duration, 1.0e-6))) % frame_count;
+    let world_pos = inst.position + basis[0] * (rx * half) + basis[1] * (ry * half);
 
     var out: VertexOutput;
     out.clip_position = uniforms.view_proj * vec4<f32>(world_pos, 1.0);
     out.uv = vec2<f32>(cd.z, cd.w);
-    out.frame_idx = frame_idx;
+    out.frame_idx = inst.frame;
     out.look = inst.look;
     return out;
 }

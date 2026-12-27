@@ -144,29 +144,34 @@ struct AnimationDescriptor {
 @group(3) @binding(17) var billboard_direct_scatter: texture_3d<f32>;
 
 // --- Group 6: sprite instance storage buffer ---
+// `render-cpu` `SPRITE_INSTANCE_MEMBERS` states what each member packs.
 struct SpriteInstance {
-    // Offsets match SPRITE_INSTANCE_SIZE in src/fx/smoke.rs.
-    // xyz = world position, w = age (seconds).
-    position_and_age: vec4<f32>,
-    // x = size (world units), y = rotation (radians), z = opacity, w = pad.
-    size_rot_opacity_pad: vec4<f32>,
+    position_xy: vec2<f32>,
+    position_z: f32,
+    // Metres across.
+    size: f32,
+    // Half floats: red and green, then blue and emissive strength.
+    color_emissive: vec2<u32>,
+    // Half floats: the stretch vector. The last 16 bits are the rotation.
+    stretch_rotation: vec2<u32>,
+    // Opacity in the low 16 bits, the frame's array layer in the high.
+    opacity_frame: u32,
+    // Scatter bias, flags and noise seed.
+    look: u32,
 };
 @group(6) @binding(0) var<storage, read> sprites: array<SpriteInstance>;
 
-// --- Per-draw push: sprite timing, intensity, and material classification ---
+// --- Per-draw push: highlight and material classification ---
 // A single uniform buffer carrying per-collection draw parameters. Lives in
 // group 1 binding 2 so it rides with the sprite sheet bind group; a separate
 // group would burn a bind group slot we don't have spare.
 struct SpriteDrawParams {
-    // x = animation frame count (u32 in f32 bits — reinterpret).
-    // y = spec_intensity (f32).
-    // z = lifetime (f32, seconds).
-    // w = additive emissive strength (f32).
-    params: vec4<f32>,
-    // x = shimmer flag (NORMAL slot present; 0.0 or 1.0).
-    // y = static-specular Blinn-Phong exponent.
-    // zw = reserved for future per-collection material controls.
-    params2: vec4<f32>,
+    spec_intensity: f32,
+    // Static-specular Blinn-Phong exponent.
+    spec_exponent: f32,
+    // 1.0 where the collection has a NORMAL slot, else 0.0.
+    shimmer: f32,
+    pad: f32,
 };
 @group(1) @binding(2) var<uniform> draw_params: SpriteDrawParams;
 
@@ -187,12 +192,17 @@ struct VertexOutput {
     // sprite material and adds the shimmer-only static-specular lobe.
     @location(3) lighting: vec3<f32>,
     // Integer texture-array layer; flat interpolation keeps all fragments of a
-    // quad on the frame selected from its sprite age.
+    // quad on its instance's frame.
     @location(4) @interpolate(flat) frame_idx: u32,
     // Per-instance rotation must not interpolate across the two triangles;
     // fragment shimmer rotates its camera-facing tangent frame by this angle.
     @location(5) @interpolate(flat) rotation: f32,
+    // The sprite's colour, and in alpha its emissive strength.
+    @location(6) @interpolate(flat) color_emissive: vec4<f32>,
 };
+
+// Radians in one step of an instance's packed rotation.
+const SPRITE_ROTATION_STEP: f32 = 6.283185307179586 / 65536.0;
 
 // Corner lookup table: the vertex shader expands each sprite into two triangles
 // (6 vertices), with corners indexed by `lookup[vertex_index % 6]` into a
@@ -250,11 +260,8 @@ fn vs_main(@builtin(vertex_index) vidx: u32) -> VertexOutput {
     let cd = corner_data(corner);
 
     let inst = sprites[sprite_index];
-    let sprite_pos = inst.position_and_age.xyz;
-    let age = inst.position_and_age.w;
-    let size = inst.size_rot_opacity_pad.x;
-    let rotation = inst.size_rot_opacity_pad.y;
-    let opacity = inst.size_rot_opacity_pad.z;
+    let sprite_pos = vec3<f32>(inst.position_xy, inst.position_z);
+    let rotation = f32(inst.stretch_rotation.y >> 16u) * SPRITE_ROTATION_STEP;
 
     // Camera-facing basis from the view matrix.
     let basis = camera_right_up(uniforms.view_proj);
@@ -267,16 +274,8 @@ fn vs_main(@builtin(vertex_index) vidx: u32) -> VertexOutput {
     let rx = cd.x * cs - cd.y * sn;
     let ry = cd.x * sn + cd.y * cs;
 
-    let half = size * 0.5;
+    let half = inst.size * 0.5;
     let world_pos = sprite_pos + right * (rx * half) + up * (ry * half);
-
-    // Frame index from age.
-    let frame_count = max(bitcast<u32>(draw_params.params.x), 1u);
-    let lifetime = max(draw_params.params.z, 1.0e-6);
-    let frame_duration = lifetime / f32(frame_count);
-    let frame_idx = u32(floor(age / max(frame_duration, 1.0e-6))) % frame_count;
-    // Each decoded frame occupies one texture-array layer, so the UV remains
-    // within the frame's native dimensions.
 
     // Per-vertex lighting, at the sprite center (`sprite_pos`). SH indirect and
     // isotropic static specular use the camera-facing normal `N = V`. Shimmer
@@ -331,8 +330,8 @@ fn vs_main(@builtin(vertex_index) vidx: u32) -> VertexOutput {
     // gate only requires no panic / no black sprites in the fallback, which the
     // early-skip delivers.
     var static_specular = vec3<f32>(0.0);
-    let spec_int = max(draw_params.params.y, 0.0);
-    if use_specular && draw_params.params2.x == 0.0
+    let spec_int = max(draw_params.spec_intensity, 0.0);
+    if use_specular && draw_params.shimmer == 0.0
         && chunk_grid.has_chunk_grid != 0u && spec_int > 0.0 {
         let local = sprite_pos - chunk_grid.grid_origin;
         let cell = vec3<i32>(floor(local / max(chunk_grid.cell_size, 1.0e-6)));
@@ -364,7 +363,7 @@ fn vs_main(@builtin(vertex_index) vidx: u32) -> VertexOutput {
                     V,
                     N,
                     sl.color_and_pad.xyz,
-                    draw_params.params2.y,
+                    draw_params.spec_exponent,
                     spec_int,
                 ) * (atten * cone);
                 static_specular = static_specular + contribution;
@@ -394,12 +393,17 @@ fn vs_main(@builtin(vertex_index) vidx: u32) -> VertexOutput {
 
     var out: VertexOutput;
     out.clip_position = uniforms.view_proj * vec4<f32>(world_pos, 1.0);
+    // Each frame is one texture-array layer, so the UV spans its own art.
     out.uv = vec2<f32>(cd.z, cd.w);
     out.world_position = sprite_pos;
-    out.opacity = opacity;
+    out.opacity = f32(inst.opacity_frame & 0xffffu) / 65535.0;
     out.lighting = lighting;
-    out.frame_idx = frame_idx;
+    out.frame_idx = inst.opacity_frame >> 16u;
     out.rotation = rotation;
+    out.color_emissive = vec4<f32>(
+        unpack2x16float(inst.color_emissive.x),
+        unpack2x16float(inst.color_emissive.y),
+    );
     return out;
 }
 
@@ -590,15 +594,15 @@ fn sample_billboard_direct_scatter(world_pos: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let surface = sprite_surface(in);
-    let sprite_sample = surface.texel;
+    let alpha = surface.albedo.a;
     let lighting = in.lighting + surface.highlight;
-    let lit_rgb = sprite_sample.rgb * lighting * in.opacity;
+    let lit_rgb = surface.albedo.rgb * lighting * in.opacity;
     // Emissive is self-only: it intentionally does not use LightTermMask.
-    let emissive_rgb = sprite_sample.rgb * draw_params.params.w * in.opacity;
+    let emissive_rgb = surface.albedo.rgb * in.color_emissive.a * in.opacity;
     // Alpha channel is used as the additive blend factor; driver expects
     // straight color. The pipeline's blend state is set to additive
     // (src=ONE, dst=ONE) so the alpha here is not consumed for blending.
-    return vec4<f32>((lit_rgb + emissive_rgb) * sprite_sample.a, sprite_sample.a * in.opacity);
+    return vec4<f32>((lit_rgb + emissive_rgb) * alpha, alpha * in.opacity);
 }
 
 // Cutout sprites: the art's covering half, opaque.
@@ -612,11 +616,11 @@ struct CutoutColour {
 
 fn cutout_colour(in: VertexOutput) -> CutoutColour {
     let surface = sprite_surface(in);
-    if surface.texel.a < SPRITE_CUT_ALPHA {
+    if surface.albedo.a < SPRITE_CUT_ALPHA {
         discard;
     }
-    let base = surface.texel.rgb * (in.lighting + vec3<f32>(draw_params.params.w));
-    return CutoutColour(base, surface.texel.rgb * surface.highlight);
+    let base = surface.albedo.rgb * (in.lighting + vec3<f32>(in.color_emissive.a));
+    return CutoutColour(base, surface.albedo.rgb * surface.highlight);
 }
 
 @fragment
@@ -642,7 +646,8 @@ fn fs_cutout_highlight_free(in: VertexOutput) -> CutoutOutputs {
 }
 
 struct SpriteSurface {
-    texel: vec4<f32>,
+    // The art's texel in the sprite's own colour, and the art's alpha.
+    albedo: vec4<f32>,
     // A shimmer collection's static-specular light; zero for the others.
     highlight: vec3<f32>,
 };
@@ -665,7 +670,7 @@ fn sprite_surface(in: VertexOutput) -> SpriteSurface {
     // vertex result. Shimmer collections skip that vertex loop and calculate
     // exactly one static-specular term here from their per-texel normal/mask.
     var shimmer_specular = vec3<f32>(0.0);
-    if draw_params.params2.x != 0.0 {
+    if draw_params.shimmer != 0.0 {
         let normal_sample = sample_post_retro(
             sprite_normal,
             sprite_sampler,
@@ -706,7 +711,7 @@ fn sprite_surface(in: VertexOutput) -> SpriteSurface {
 
         const LIGHT_TERM_SPECULAR: u32 = 0x40u;
         let use_specular = (uniforms.light_term_mask & LIGHT_TERM_SPECULAR) != 0u;
-        let spec_int = max(draw_params.params.y, 0.0) * spec_mask;
+        let spec_int = max(draw_params.spec_intensity, 0.0) * spec_mask;
         // Retain every safety guard from the vertex static-specular loop before
         // touching chunk-list buffers. Unlike the isotropic scatter path, do
         // not omit non-SDF records: this view-dependent lobe is not represented
@@ -749,7 +754,7 @@ fn sprite_surface(in: VertexOutput) -> SpriteSurface {
                         V,
                         N,
                         sl.color_and_pad.xyz,
-                        draw_params.params2.y,
+                        draw_params.spec_exponent,
                         spec_int,
                     ) * (atten * cone);
                 }
@@ -757,5 +762,6 @@ fn sprite_surface(in: VertexOutput) -> SpriteSurface {
         }
     }
 
-    return SpriteSurface(sprite_sample, shimmer_specular);
+    let albedo = vec4<f32>(sprite_sample.rgb * in.color_emissive.rgb, sprite_sample.a);
+    return SpriteSurface(albedo, shimmer_specular);
 }

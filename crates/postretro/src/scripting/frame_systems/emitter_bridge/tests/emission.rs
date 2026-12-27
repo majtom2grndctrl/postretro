@@ -201,24 +201,16 @@ fn spawned_particles_latch_emitter_reference_and_spin_rate() {
 }
 
 #[test]
-fn trail_particles_stamp_the_registered_collection_id_without_fallback() {
+fn trail_particles_stamp_their_sprites_collection_however_it_is_spelled() {
     use postretro_visibility::VisibleCells;
     let mut registry = EntityRegistry::new();
     let mut component = base_component(0.0);
-    component.sprite = "smoke_puff/smoke_puff_00.png".into();
+    component.sprite = "Trails/Smoke_Puff".into();
     component.lifetime = 0.45;
     component.burst = Some(1);
     let emitter = spawn_emitter(&mut registry, component.clone());
     let mut bridge = Harness::new();
-    let expected = derive_collection_id(
-        &component.sprite,
-        Some(component.lifetime),
-        None,
-        0.0,
-        None,
-        None,
-    );
-    let expected_index = bridge.collector.register_sprite(&expected);
+    let expected_index = bridge.collector.register_sprite("trails/smoke_puff");
     update_bridge(&mut bridge, &mut registry, 1.0 / 60.0, 0.0);
     let particle = bridge.pool.iter().next().unwrap();
     assert_eq!(particle.collection, expected_index);
@@ -232,7 +224,7 @@ fn trail_particles_stamp_the_registered_collection_id_without_fallback() {
             .iter_collections()
             .map(|(name, _)| name)
             .collect::<Vec<_>>(),
-        vec![expected.as_str()]
+        ["trails/smoke_puff"]
     );
 }
 

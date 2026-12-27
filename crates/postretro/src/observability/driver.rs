@@ -42,14 +42,16 @@ use super::{
 /// whole batch synchronously and terminates the process with an exit code — it
 /// never returns a `BootSession`, so `main` never drives a windowless event loop.
 /// Success prints the JSON document to stdout and exits 0; any failure prints a
-/// diagnostic to stderr and exits non-zero with no stdout output. `baked_root`
-/// is `--baked-root`'s directory, which only a capture run reads.
+/// diagnostic to stderr and exits non-zero with no stdout output. `core_root`
+/// holds the engine's own art. `baked_root` is `--baked-root`'s directory, which
+/// only a capture run reads.
 pub(crate) fn run_headless(
     runspec_arg: Option<&str>,
     trigger_pool_policy: TriggerPoolSeedPolicy,
+    core_root: &postretro_ui::CoreRoot,
     baked_root: Option<&Path>,
 ) -> ! {
-    match run_headless_inner(runspec_arg, trigger_pool_policy, baked_root) {
+    match run_headless_inner(runspec_arg, trigger_pool_policy, core_root, baked_root) {
         Ok(json) => {
             // stdout carries ONLY the document; a single write after the full
             // build guarantees no partial JSON on any earlier failure.
@@ -71,6 +73,7 @@ pub(crate) fn run_headless(
 fn run_headless_inner(
     runspec_arg: Option<&str>,
     trigger_pool_policy: TriggerPoolSeedPolicy,
+    core_root: &postretro_ui::CoreRoot,
     #[cfg_attr(
         not(feature = "capture"),
         allow(unused_variables, reason = "a run without a renderer reads no bake")
@@ -133,6 +136,15 @@ fn run_headless_inner(
         .context("mod-init failed")?;
     require_headless_mod_manifest(session.scripting.script_runtime.mod_manifest().is_some())?;
     session.scripting.drain_manifest_registrations();
+    crate::startup::effect_sprites::warn_missing_effect_sprites(
+        &session
+            .scripting
+            .script_ctx
+            .data_registry
+            .borrow()
+            .particles,
+        &crate::startup::effect_sprites::sprite_texture_roots(&content_root, core_root),
+    );
 
     // 5. World install, segments A then B, with the map lights' entities between
     //    them as in play: they take the first registry ids, so an entity here has
@@ -371,7 +383,13 @@ fn run_headless_inner(
     };
     #[cfg(feature = "capture")]
     if let Some(run) = capture_run.as_mut() {
-        run.install_presentation(&content_root, &mut presentation, &world, presentation_world);
+        run.install_presentation(
+            &content_root,
+            core_root,
+            &mut presentation,
+            &world,
+            presentation_world,
+        );
         run.present_installed_level(ticks.ai_runtime(), &mut presentation, presentation_world)?;
     }
 

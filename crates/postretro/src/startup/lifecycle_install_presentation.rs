@@ -36,72 +36,47 @@ pub(crate) fn upload_level_fog_masks(
     renderer.install_fog_cell_masks_for_level(world.fog_cell_masks.clone());
 }
 
-/// Which collections a sprite pass registers.
-#[derive(Clone, Copy)]
-pub(crate) enum LevelSpritePass {
-    /// Every collection the level holds.
-    Install,
-    /// Those `levelLoad` brought in: what the pass before had no candidate for.
-    AfterLevelLoad,
-}
-
-/// What a sprite pass finds a level's collections in.
+/// What a level's sprite collections are found in.
 pub(crate) struct LevelSpriteInputs<'a> {
     pub(crate) map_entities: &'a [postretro_level_format::map_entity::MapEntityRecord],
     pub(crate) script_ctx: &'a postretro_entities::ScriptCtx,
     pub(crate) content_root: &'a Path,
+    pub(crate) core_root: &'a postretro_ui::CoreRoot,
     pub(crate) prm_cache_root: &'a Path,
     /// A connected client's: its host-replicated placements never spawned, so
     /// their sprites come from the map records.
     pub(crate) suppress: bool,
 }
 
-/// Sprite collections for every distinct emitter `sprite` in the registry,
-/// map-spawned and descriptor-spawned alike, plus descriptor projectile
-/// bodies and trails, suppressed descriptor emitters, resolved spawner
-/// emitters and the weapon impact collection. Deferred presentation must
-/// have its assets ready before gameplay; uploads stay renderer-owned.
+/// Registers every sprite collection the level can draw that is not registered
+/// yet ([`lifecycle_sprite_collections::level_sprites`]), so that what spawns
+/// or is thrown during play has its art ready. Uploads stay renderer-owned.
 pub(crate) fn install_level_sprites(
     renderer: &mut render::Renderer,
     particle_render: &mut crate::scripting_systems::particle_render::ParticleRenderCollector,
     inputs: LevelSpriteInputs<'_>,
-    pass: LevelSpritePass,
 ) {
     let LevelSpriteInputs {
         map_entities,
         script_ctx,
         content_root,
+        core_root,
         prm_cache_root,
         suppress,
     } = inputs;
-    let candidates = {
-        let data_registry = script_ctx.data_registry.borrow();
-        let projectile_sprites =
-            crate::scripting::builtins::data_archetype::projectile_presentation_assets(
-                &data_registry.entities,
-            )
-            .1;
-        lifecycle_sprite_collections::discover_sprite_collection_candidates(
-            &script_ctx.registry.borrow(),
-            projectile_sprites,
-            if suppress { map_entities } else { &[] },
-            &data_registry.entities,
-        )
-    };
+    let sprites = lifecycle_sprite_collections::level_sprites(
+        &script_ctx.registry.borrow(),
+        &script_ctx.data_registry.borrow(),
+        if suppress { map_entities } else { &[] },
+    );
     let sources = lifecycle_sprite_collections::SpriteSources {
-        texture_root: &content_root.join("textures"),
-        prm_cache_root,
-        map_billboard_collections: &lifecycle_sprite_collections::map_billboard_sprite_collections(
-            map_entities,
+        texture_roots: &crate::startup::effect_sprites::sprite_texture_roots(
+            content_root,
+            core_root,
         ),
+        prm_cache_root,
     };
-    let register = match pass {
-        LevelSpritePass::Install => lifecycle_sprite_collections::install_sprite_collections,
-        LevelSpritePass::AfterLevelLoad => {
-            lifecycle_sprite_collections::install_new_sprite_collections
-        }
-    };
-    register(renderer, particle_render, &sources, candidates);
+    lifecycle_sprite_collections::install_sprites(renderer, particle_render, &sources, &sprites);
 }
 
 impl App {
@@ -159,15 +134,13 @@ impl App {
         }
     }
 
-    /// The level's sprite collections ([`install_level_sprites`]). The pass
-    /// after `levelLoad` also settles the fallback collection over what the
-    /// level now holds. Returns the GPU objects registration created on this
+    /// The level's sprite collections ([`install_level_sprites`]), those already
+    /// registered aside. Returns the GPU objects registration created on this
     /// thread: a named, counted exception at a load's commit.
     pub(super) fn install_level_sprite_collections(
         &mut self,
         prm_cache_root: &Path,
         suppress: bool,
-        pass: LevelSpritePass,
     ) -> postretro_renderer::GpuCreationCounts {
         let before = postretro_renderer::gpu_creation_counts();
         let (Some(renderer), Some(session)) = (self.renderer.as_mut(), self.session.as_ref())
@@ -184,10 +157,10 @@ impl App {
                     .map_or(&[][..], |world| world.map_entities.as_slice()),
                 script_ctx: &session.scripting.script_ctx,
                 content_root: &self.content_root,
+                core_root: &self.core_root,
                 prm_cache_root,
                 suppress,
             },
-            pass,
         );
         postretro_renderer::gpu_creation_counts().since(before)
     }

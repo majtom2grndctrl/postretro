@@ -81,7 +81,7 @@ fn after_a_shot(wall: &str, frames: u32) -> PresentationState {
     let mut state = PresentationState::new();
     state
         .particle_render
-        .register_sprite(crate::weapon::impact_collection_id());
+        .register_sprite(crate::weapon::impact_sprite_collection());
     state.particle_render.register_sprite(CHIP);
     let world = PresentationWorld {
         script_ctx: &script_ctx,

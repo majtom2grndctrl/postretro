@@ -159,7 +159,7 @@ export const referenceRocketEntity = defineEntity({
             fadeMs: 340.0,
           },
           trail: {
-            sprite: "smoke_puff/smoke_puff_00.png",
+            sprite: "smoke_puff_isotropic",
             rate: 60.0,
             lifetime: 1.75,
             spread: 1.75,

@@ -337,7 +337,7 @@
     spread(float) : "Cone half-angle in radians" : "0.4"
     buoyancy(float) : "Buoyancy (-1=falls, 0=floats, >0=rises)" : "0.2"
     drag(float) : "Velocity damping per second" : "0.8"
-    sprite(string) : "Sprite sheet collection name" : "smoke"
+    sprite(string) : "Sprite folder under textures/, by path" : "smoke"
     initial_velocity_x(float) : "Initial velocity X" : "0.0"
     initial_velocity_y(float) : "Initial velocity Y" : "0.8"
     initial_velocity_z(float) : "Initial velocity Z" : "0.0"

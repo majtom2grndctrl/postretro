@@ -2,13 +2,14 @@
 // See: context/lib/entity_model.md §8.
 
 use super::flight::MAX_CASTS;
-use super::tests::close_vec;
+use super::tests::{close, close_vec, effect, throw_of};
 use super::*;
 use postretro_collision::{
     ConvexLeaf, EnvironmentView, EnvironmentVolume, EnvironmentVolumes, LeafPlane,
     resolve_particle_accelerations,
 };
-use postretro_foundation::{DrawRange, ParticleLayer};
+use postretro_entities::EntityRegistry;
+use postretro_foundation::{DrawRange, ParticleCollide};
 use postretro_physics::collision::CollisionWorld;
 use postretro_physics::collision::particle_queries::{ParticleHit, cast_particle};
 use postretro_physics::collision::test_surfaces::{SurfacedLevel, TextureSurface, glass};
@@ -90,14 +91,14 @@ fn layer(collide: Option<ParticleCollide>) -> ParticleLayer {
     }
 }
 
-fn throw(pool: &mut ParticlePool, layer: &ParticleLayer, normal: Vec3, seed: u64) -> usize {
-    pool.throw_layer(&LayerThrow {
-        layer,
-        collection: 3,
-        origin: Vec3::ZERO,
+fn throw(pool: &mut ParticlePool, layer: &ParticleLayer, normal: Vec3, tick: u64) {
+    let effect = effect("debris", vec![layer.clone()]);
+    let throw = EffectThrow {
         normal,
-        seed,
-    })
+        tick,
+        ..throw_of(&effect)
+    };
+    pool.throw(&throw, |_| Some(3));
 }
 
 fn only(pool: &ParticlePool) -> ParticleView {
@@ -190,7 +191,8 @@ fn a_piece_that_sticks_never_draws_beyond_a_wall_and_rests_at_its_landing() {
     chips.speed = DrawRange::new(2.0, 8.0);
     for (delta, frames) in [(1.0 / 20.0, 28), (1.0 / 240.0, 336), (0.5, 2)] {
         let mut pool = ParticlePool::new();
-        assert_eq!(throw(&mut pool, &chips, Vec3::Y, 11), 200);
+        throw(&mut pool, &chips, Vec3::Y, 11);
+        assert_eq!(pool.len(), 200);
         let mut world = TestWorld::new(&volumes, Some(&room));
         for _ in 0..frames {
             pool.step_in(&registry, delta, &mut world);
@@ -217,6 +219,31 @@ fn a_piece_that_sticks_never_draws_beyond_a_wall_and_rests_at_its_landing() {
         let still = resting(&pool);
         assert!(landed.iter().all(|position| still.contains(position)));
     }
+}
+
+#[test]
+fn a_settled_piece_keeps_the_turn_it_landed_with() {
+    let registry = EntityRegistry::new();
+    let volumes = EnvironmentVolumes::build(Vec::new());
+    let room = room();
+    let mut chip = layer(Some(ParticleCollide::Stick));
+    chip.rotation_degrees = DrawRange::fixed(90.0);
+    chip.spin_degrees_per_second = DrawRange::fixed(360.0);
+    let turned = |delta: f32, frames: usize| {
+        let mut pool = ParticlePool::new();
+        throw(&mut pool, &chip, Vec3::NEG_Y, 1);
+        let mut world = TestWorld::new(&volumes, Some(&room));
+        for _ in 0..frames {
+            pool.step_in(&registry, delta, &mut world);
+        }
+        assert_eq!(only(&pool).velocity, Vec3::ZERO);
+        only(&pool).rotation
+    };
+    let landed = turned(0.01, 60);
+    // It fell a metre at about 5 m/s, turning once a second.
+    assert!((1.3..2.0).contains(&(landed / std::f32::consts::FRAC_PI_2)));
+    close(turned(0.01, 120), landed);
+    close(turned(0.6, 1), landed);
 }
 
 #[test]
@@ -253,16 +280,16 @@ fn a_piece_makes_no_more_casts_than_its_own_limit() {
 }
 
 #[test]
-fn a_throw_draws_its_layer_and_repeats_from_its_seed() {
+fn a_throw_draws_its_layer_and_repeats_from_its_tick() {
     let mut chips = layer(None);
     chips.burst = [4, 7];
     chips.lifetime_ms = DrawRange::new(500.0, 900.0);
     chips.speed = DrawRange::new(3.0, 7.0);
     chips.spread_degrees = 35.0;
     chips.size = Some(DrawRange::new(0.05, 0.2));
-    let thrown = |seed: u64| {
+    let thrown = |tick: u64| {
         let mut pool = ParticlePool::new();
-        throw(&mut pool, &chips, Vec3::Z, seed);
+        throw(&mut pool, &chips, Vec3::Z, tick);
         pool.iter()
             .map(|chip| {
                 assert_eq!(chip.blend, ParticleBlend::Cutout);
@@ -272,8 +299,8 @@ fn a_throw_draws_its_layer_and_repeats_from_its_seed() {
             .collect::<Vec<_>>()
     };
     let mut counts = [false; 8];
-    for seed in 0..64 {
-        let burst = thrown(seed);
+    for tick in 0..64 {
+        let burst = thrown(tick);
         counts[burst.len()] = true;
         for (velocity, lifetime, size) in &burst {
             assert!((3.0 - 1e-3..=7.0 + 1e-3).contains(&velocity.length()));
@@ -281,8 +308,8 @@ fn a_throw_draws_its_layer_and_repeats_from_its_seed() {
             assert!((0.5..=0.9).contains(lifetime));
             assert!((0.05..=0.2).contains(size));
         }
-        assert_eq!(burst, thrown(seed));
-        assert_ne!(burst, thrown(seed + 1));
+        assert_eq!(burst, thrown(tick));
+        assert_ne!(burst, thrown(tick + 1));
     }
     assert_eq!(counts, [false, false, false, false, true, true, true, true]);
 }

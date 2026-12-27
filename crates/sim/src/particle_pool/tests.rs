@@ -1,10 +1,68 @@
 // Pool lifecycle, parameter ownership and allocation contracts.
-// See: context/plans/in-progress/perf-particle-sim-cost/index.md.
+// See: context/lib/entity_model.md §8.
+
+use std::sync::Arc;
 
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
-use postretro_entities::Transform;
+use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
+use postretro_entities::{EntityRegistry, Transform};
+use postretro_foundation::ParticleEffect;
 use postretro_test_log_capture::LogCapture;
+
+pub(super) fn effect(name: &str, layers: Vec<ParticleLayer>) -> ParticleEffect {
+    ParticleEffect {
+        name: name.to_owned(),
+        layers: layers.into(),
+    }
+}
+
+/// `effect` thrown up from the origin as a step begins.
+pub(super) fn throw_of(effect: &ParticleEffect) -> EffectThrow<'_> {
+    EffectThrow {
+        effect,
+        point: Vec3::ZERO,
+        normal: Vec3::Y,
+        shot: None,
+        velocity: Vec3::ZERO,
+        tick: 1,
+        order: 0,
+        age: 0.0,
+    }
+}
+
+/// Step with nothing pulling or pushing.
+pub(super) fn coast(pool: &mut ParticlePool, delta: f32) {
+    pool.step(&EntityRegistry::new(), delta, |_| (0.0, Vec3::ZERO));
+}
+
+pub(super) fn warnings(capture: &LogCapture, text: &str) -> usize {
+    capture
+        .records()
+        .iter()
+        .filter(|record| record.level == log::Level::Warn && record.message.contains(text))
+        .count()
+}
+
+/// Every particle by its lifetime, which a layer of ranges draws apart for
+/// each: pool order carries no meaning.
+pub(super) fn by_lifetime(pool: &ParticlePool) -> Vec<ParticleView> {
+    let mut particles: Vec<_> = pool.iter().collect();
+    particles.sort_by(|a, b| a.lifetime.total_cmp(&b.lifetime));
+    particles
+}
+
+/// The same particles, in the same places.
+pub(super) fn assert_same(actual: &[ParticleView], expected: &[ParticleView], run: &str) {
+    assert_eq!(actual.len(), expected.len(), "{run}: how many");
+    for (actual, expected) in actual.iter().zip(expected) {
+        close(actual.lifetime, expected.lifetime);
+        close_vec(actual.velocity, expected.velocity);
+        let apart = actual.position.distance(expected.position);
+        assert!(apart < 2e-3, "{run}: {apart} m apart");
+        assert!((actual.age - expected.age).abs() < 1e-3, "{run}: age");
+    }
+}
 
 pub(super) fn parameters() -> ParticleParameters {
     ParticleParameters {
@@ -313,12 +371,12 @@ fn dense_spin_slots_recycle_without_reaching_orphans_or_other_emitters() {
 }
 
 #[test]
-fn global_budget_mixes_impacts_and_emitters_drops_without_mint_or_eviction() {
+fn additive_budget_mixes_impacts_and_emitters_drops_without_mint_or_eviction() {
     let registry = EntityRegistry::new();
     let mut pool = ParticlePool::new();
     let id = EntityId::from_raw(0);
     let params = parameters();
-    for _ in 0..MAX_LIVE_PARTICLES - 5 {
+    for _ in 0..MAX_ADDITIVE_PARTICLES - 5 {
         spawn(&mut pool, id, &params);
     }
     for index in 0..IMPACT_PARTICLE_COUNT {
@@ -331,15 +389,15 @@ fn global_budget_mixes_impacts_and_emitters_drops_without_mint_or_eviction() {
     assert!(!pool.spawn_emitter(EntityId::from_raw(2), &changed, Vec3::ZERO, Vec3::ZERO, 0.0));
     assert_eq!(pool.parameter_block_count(), original_blocks);
     assert_eq!(pool.spin_slot_count(), 1);
-    assert_eq!(pool.len(), MAX_LIVE_PARTICLES);
-    assert_eq!(pool.live_count(id), MAX_LIVE_PARTICLES - 5);
+    assert_eq!(pool.len(), MAX_ADDITIVE_PARTICLES);
+    assert_eq!(pool.live_count(id), MAX_ADDITIVE_PARTICLES - 5);
     pool.step(&registry, 0.3, |_| (0.0, Vec3::ZERO));
-    assert_eq!(pool.len(), MAX_LIVE_PARTICLES - 5);
+    assert_eq!(pool.len(), MAX_ADDITIVE_PARTICLES - 5);
     for _ in 0..5 {
         spawn(&mut pool, id, &changed);
     }
-    assert_eq!(pool.len(), MAX_LIVE_PARTICLES);
-    assert_eq!(pool.live_count(id), MAX_LIVE_PARTICLES);
+    assert_eq!(pool.len(), MAX_ADDITIVE_PARTICLES);
+    assert_eq!(pool.live_count(id), MAX_ADDITIVE_PARTICLES);
 }
 
 #[test]
@@ -348,7 +406,7 @@ fn overflow_warning_throttles_and_clear_resets_clock_and_warning() {
     let mut pool = ParticlePool::new();
     let id = EntityId::from_raw(0);
     let params = parameters();
-    for _ in 0..MAX_LIVE_PARTICLES {
+    for _ in 0..MAX_ADDITIVE_PARTICLES {
         spawn(&mut pool, id, &params);
     }
     pool.set_current_time(50.0);
@@ -360,19 +418,12 @@ fn overflow_warning_throttles_and_clear_resets_clock_and_warning() {
     pool.set_current_time(51.0);
     assert!(!pool.spawn_impact(Vec3::ZERO, Vec3::ZERO, 0));
     pool.clear();
-    for _ in 0..MAX_LIVE_PARTICLES {
+    for _ in 0..MAX_ADDITIVE_PARTICLES {
         spawn(&mut pool, id, &params);
     }
     pool.set_current_time(0.1);
     assert!(!pool.spawn_impact(Vec3::ZERO, Vec3::ZERO, 0));
-    let warnings = capture
-        .records()
-        .into_iter()
-        .filter(|record| {
-            record.level == log::Level::Warn && record.message.contains("[Particles] live budget")
-        })
-        .count();
-    assert_eq!(warnings, 3);
+    assert_eq!(warnings(&capture, "[Particles] live budget"), 3);
 }
 
 #[test]

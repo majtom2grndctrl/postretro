@@ -1,22 +1,17 @@
 // Asset-level sprite texture arrays: their GPU resources, the per-level cache
-// and the upload from a baked sidecar or decoded PNG frames.
+// and the upload from a baked file or decoded PNG frames.
 // See: context/lib/rendering_pipeline.md §7.4
 
 use std::collections::{HashMap, hash_map::Entry};
-use std::path::Path;
 
 use postretro_level_format::prm::PrmSlots;
-use postretro_level_format::sprite_collection::{SpriteSlot, collection_frame_paths};
+use postretro_level_format::sprite_collection::{find_sprite_collection, is_loose_sprite};
 use postretro_render_cpu::loaded_texture::slot_layer_levels;
+use postretro_render_cpu::smoke::{load_collection_frames, load_sprite_frames};
 
-use super::SmokePass;
-use super::array_plan::{
-    SpriteArrayFallback, log_sprite_frame_count_past_device_limit, plan_sprite_array,
-    warn_sprite_array_invalid_input,
-};
-use super::baked::{
-    SpriteTextureLimits, load_baked_sprite_array, should_attempt_baked_sprite_load,
-};
+use super::array_plan::{log_sprite_frame_count_past_device_limit, plan_sprite_array};
+use super::baked::{SpriteTextureLimits, load_baked_sprite_array};
+use super::{SmokePass, SpriteCollectionAssetSource};
 use crate::render::gpu_create::GpuCreate;
 use crate::render::loaded_texture::{prm_format_to_wgpu, upload_texture_array_data};
 use crate::render::{GpuDevice, GpuTexture};
@@ -41,10 +36,7 @@ pub(super) struct SpriteAssetResources {
     /// Baked optional normal array. Its presence classifies the collection as
     /// shimmer and selects the fragment static-specular path.
     pub(super) normal_view: Option<wgpu::TextureView>,
-    /// Number of animation frames. One for a fallback array layer.
-    pub(super) frame_count: u32,
-    /// Slots parsed from the baked sidecar. Decode fallback assets are
-    /// diffuse-only, matching their runtime PNG upload.
+    /// Slots parsed from the baked file. Decoded assets are diffuse-only.
     pub(super) slot_mask: PrmSlots,
     /// Baked sidecars need their asset-specific mip clamp. Decoded PNG assets
     /// continue using the pass-wide single-mip sampler.
@@ -119,38 +111,38 @@ impl<T> SpriteAssetCache<T> {
 }
 
 impl SmokePass {
-    /// Upload one asset's frame arrays. The asset reference, never a collection
-    /// id, selects this path: collection ids encode draw contracts and are not
-    /// filesystem references.
+    /// Upload one asset's frame arrays: a collection's from its baked file, or
+    /// from its PNGs when that is missing; a loose image's from its PNG. `None`
+    /// when there is nothing to draw, which is logged.
     pub(super) fn upload_sprite_asset(
         device: &GpuDevice,
         queue: &dyn crate::render::queue_writes::QueueWrites,
-        asset: &str,
-        texture_root: &Path,
-        prm_cache_root: &Path,
-        baked_sidecar_eligible: bool,
+        source: &SpriteCollectionAssetSource<'_>,
     ) -> Option<SpriteAssetResources> {
-        let collection_frame_count =
-            collection_frame_paths(texture_root, asset, SpriteSlot::Diffuse).len();
+        let &SpriteCollectionAssetSource {
+            asset,
+            texture_roots,
+            prm_cache_root,
+        } = source;
+        let collection = if is_loose_sprite(asset) {
+            None
+        } else {
+            let found = find_sprite_collection(texture_roots, asset);
+            if found.is_none() {
+                log::warn!("[Smoke] no sprite folder holds frames for '{asset}'; it draws nothing");
+                return None;
+            }
+            found
+        };
         let limits = device.limits();
         let sprite_texture_limits = SpriteTextureLimits {
             max_texture_array_layers: limits.max_texture_array_layers,
             max_texture_dimension_2d: limits.max_texture_dimension_2d,
         };
-        let baked_sprite =
-            should_attempt_baked_sprite_load(baked_sidecar_eligible, asset, collection_frame_count)
-                .then(|| {
-                    load_baked_sprite_array(
-                        texture_root,
-                        prm_cache_root,
-                        asset,
-                        collection_frame_count,
-                        sprite_texture_limits,
-                    )
-                    .map(|(header, slots, plan)| (header, slots, plan, collection_frame_count))
-                })
-                .flatten();
-        if let Some((header, slots, baked_plan, collection_frame_count)) = baked_sprite {
+        let baked_sprite = collection.as_ref().and_then(|collection| {
+            load_baked_sprite_array(collection, prm_cache_root, sprite_texture_limits)
+        });
+        if let Some((header, slots, baked_plan)) = baked_sprite {
             let diffuse_slot = slots[0]
                 .as_ref()
                 .expect("baked sprite plan requires a parsed diffuse slot");
@@ -213,49 +205,39 @@ impl SmokePass {
                 specular_view,
                 normal_texture,
                 normal_view,
-                frame_count: collection_frame_count as u32,
                 slot_mask: header.slot_mask,
                 baked_lod_max_clamp: Some(baked_plan.lod_max_clamp),
             });
         }
 
-        // A cache miss, malformed sidecar, or direct PNG reference reaches the
-        // unchanged decoded-frame array upload below. Keep this after the baked
-        // branch so a valid sidecar never pays the PNG pixel-decode cost.
-        let frames = postretro_render_cpu::smoke::load_sprite_frames(texture_root, asset)
-            .unwrap_or_default();
+        let frames = match &collection {
+            Some(collection) => load_collection_frames(collection),
+            None => load_sprite_frames(texture_roots, asset),
+        }
+        .unwrap_or_default();
         let max_texture_array_layers = limits.max_texture_array_layers;
-        let Some(plan) = plan_sprite_array(
-            &frames,
-            max_texture_array_layers,
-            limits.max_texture_dimension_2d,
-        ) else {
-            log::warn!("[Smoke] Asset '{asset}' had no usable normalized frame array");
+        let max_edge = limits.max_texture_dimension_2d;
+        if frames
+            .iter()
+            .any(|frame| frame.width > max_edge || frame.height > max_edge)
+        {
+            log::error!(
+                "[Smoke] Asset '{asset}' is wider or taller than device maxTextureDimension2D {max_edge}; it draws nothing"
+            );
+            device.withhold("sprite images");
+            return None;
+        }
+        let Some(plan) = plan_sprite_array(&frames, max_texture_array_layers) else {
+            log::warn!("[Smoke] Asset '{asset}' has no frame that can be read; it draws nothing");
             return None;
         };
-        match plan.fallback {
-            Some(SpriteArrayFallback::FrameLayerLimit) => {
-                log_sprite_frame_count_past_device_limit(
-                    asset,
-                    plan.requested_frame_count,
-                    max_texture_array_layers,
-                );
-                device.withhold("sprite animation frames");
-            }
-            Some(SpriteArrayFallback::InvalidInput) => {
-                warn_sprite_array_invalid_input(asset);
-                let edge = limits.max_texture_dimension_2d;
-                if frames
-                    .iter()
-                    .any(|frame| frame.width > edge || frame.height > edge)
-                {
-                    log::error!(
-                        "[Smoke] Asset '{asset}' is wider or taller than device maxTextureDimension2D {edge}; it draws as plain white"
-                    );
-                    device.withhold("sprite images");
-                }
-            }
-            None => {}
+        if plan.over_layer_limit() {
+            log_sprite_frame_count_past_device_limit(
+                asset,
+                plan.requested_frame_count,
+                max_texture_array_layers,
+            );
+            device.withhold("sprite animation frames");
         }
         let frames = plan.frames;
         let width = plan.width;
@@ -275,8 +257,7 @@ impl SmokePass {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        let fallback_pixel = [255u8; 4];
-        let upload_layer = |layer: u32, data: &[u8]| {
+        for (layer, frame) in frames.iter().enumerate() {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &diffuse_texture,
@@ -284,11 +265,11 @@ impl SmokePass {
                     origin: wgpu::Origin3d {
                         x: 0,
                         y: 0,
-                        z: layer,
+                        z: layer as u32,
                     },
                     aspect: wgpu::TextureAspect::All,
                 },
-                data,
+                &frame.data,
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(width * 4),
@@ -300,13 +281,6 @@ impl SmokePass {
                     depth_or_array_layers: 1,
                 },
             );
-        };
-        if plan.fallback == Some(SpriteArrayFallback::InvalidInput) {
-            upload_layer(0, &fallback_pixel);
-        } else {
-            for (layer, frame) in frames.iter().enumerate() {
-                upload_layer(layer as u32, &frame.data);
-            }
         }
         let diffuse_view = diffuse_texture.create_view(&wgpu::TextureViewDescriptor {
             label: Some(&format!("Sprite Frame Array View: {asset}")),
@@ -322,7 +296,6 @@ impl SmokePass {
             specular_view: None,
             normal_texture: None,
             normal_view: None,
-            frame_count,
             slot_mask: PrmSlots::DIFFUSE,
             baked_lod_max_clamp: None,
         })

@@ -1,8 +1,6 @@
 // Weapon impact effect, routed through one spawn chokepoint.
 // See: context/lib/entity_model.md §5
 
-use std::sync::LazyLock;
-
 use glam::Vec3;
 use postretro_entities::FalloffKind;
 use postretro_entities::components::light::{LightAnimation, LightComponent, LightKind};
@@ -16,53 +14,17 @@ use postretro_physics::collision::CollisionWorld;
 use postretro_physics::collision::particle_queries::contact_texture;
 
 use crate::impact_effects;
-use crate::particle_pool::{LayerThrow, ParticlePool};
-use crate::sprite_collection::derive_collection_id;
-use crate::trigger_pools::SplitMix64;
+use crate::particle_pool::{EffectThrow, ParticlePool};
 
-const IMPACT_SPRITE_COLLECTION: &str = "impact";
+/// The engine's own sparks, as a collection id: already canonical.
+const IMPACT_SPRITE_COLLECTION: &str = "impact/spark";
 
-const IMPACT_LIFETIME: f32 = 0.18;
-const IMPACT_EMISSIVE: f32 = 0.0;
-const IMPACT_SPEC_INTENSITY: f32 = 0.45;
-const IMPACT_SPEC_EXPONENT: f32 = 4.0;
 /// Spark particles in one impact burst. Tests count in multiples of this.
 pub use crate::particle_pool::IMPACT_PARTICLE_COUNT;
 const SURFACE_OFFSET: f32 = 0.03;
 
-static IMPACT_COLLECTION_ID: LazyLock<String> = LazyLock::new(|| {
-    derive_collection_id(
-        IMPACT_SPRITE_COLLECTION,
-        Some(IMPACT_LIFETIME),
-        None,
-        IMPACT_EMISSIVE,
-        Some(IMPACT_SPEC_INTENSITY),
-        Some(IMPACT_SPEC_EXPONENT),
-    )
-});
-
 pub fn sprite_collection() -> &'static str {
     IMPACT_SPRITE_COLLECTION
-}
-
-pub fn lifetime() -> f32 {
-    IMPACT_LIFETIME
-}
-
-pub fn emissive() -> f32 {
-    IMPACT_EMISSIVE
-}
-
-pub fn spec_intensity() -> f32 {
-    IMPACT_SPEC_INTENSITY
-}
-
-pub fn spec_exponent() -> f32 {
-    IMPACT_SPEC_EXPONENT
-}
-
-pub fn collection_id() -> &'static str {
-    &IMPACT_COLLECTION_ID
 }
 
 /// Spawn the M10 default world-hit burst at `point`, oriented to eject away
@@ -210,45 +172,36 @@ pub fn drain_impact_effects(
     for (order, request) in requests.drain(..).enumerate() {
         match effects.at(&request) {
             Some(effect) => {
-                throw_effect(pool, effect, &request, order as u64, &mut collection_of);
+                throw_effect(pool, effect, &request, order as u32, &mut collection_of);
             }
             None => throw_default_burst(pool, &request),
         }
     }
 }
 
-/// Throw each of `effect`'s layers off the contact. `order` is the contact's
-/// place among its frame's, so two at one point throw apart.
+/// Throw `effect` off the contact. `order` is the contact's place among its
+/// frame's, so two at one point throw apart.
 fn throw_effect(
     pool: &mut ParticlePool,
     effect: &ParticleEffect,
     contact: &ImpactParticleRequest,
-    order: u64,
+    order: u32,
     collection_of: &mut impl FnMut(&str) -> Option<usize>,
 ) {
     let (normal, _, _) = impact_frame(contact.normal);
-    let origin = contact.point + normal * SURFACE_OFFSET;
-    let mut seeds = contact
-        .point
-        .to_array()
-        .into_iter()
-        .fold(SplitMix64::new(order), |mut seeds, axis| {
-            SplitMix64::new(seeds.next_u64() ^ u64::from(axis.to_bits()))
-        });
-    for layer in effect.layers.iter() {
-        // Drawn for every layer, so one with no sprite here shifts no other's.
-        let seed = seeds.next_u64();
-        let Some(collection) = collection_of(&layer.sprite) else {
-            continue;
-        };
-        pool.throw_layer(&LayerThrow {
-            layer,
-            collection,
-            origin,
+    pool.throw(
+        &EffectThrow {
+            effect,
+            point: contact.point + normal * SURFACE_OFFSET,
             normal,
-            seed,
-        });
-    }
+            shot: None,
+            velocity: Vec3::ZERO,
+            tick: 0,
+            order,
+            age: 0.0,
+        },
+        collection_of,
+    );
 }
 
 fn throw_default_burst(pool: &mut ParticlePool, request: &ImpactParticleRequest) {
@@ -278,6 +231,7 @@ mod tests {
     use postretro_foundation::ProjectileImpactLight;
 
     const EPSILON: f32 = 1.0e-5;
+    const IMPACT_LIFETIME: f32 = 0.18;
 
     fn drain(registry: &mut EntityRegistry) -> ParticlePool {
         let mut pool = ParticlePool::new();

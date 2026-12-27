@@ -8,6 +8,7 @@ use postretro_level_format::surface_class::{SeeThroughRules, TextureSurface};
 use postretro_level_loader::{FalloffModel, LightType, MapLight, ShadowType};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
+use postretro_render_cpu::smoke::SpriteInstance;
 use postretro_render_cpu::surface_depth::{SurfaceDepthQuality, SurfaceDepthTier};
 use postretro_render_data::material::Material;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
@@ -412,13 +413,13 @@ fn opaque_glass_with_a_height_map_draws_flat() {
 
 const PUFF: &str = "glass-proof/puff";
 
-/// One upright billboard instance at `position`, `size` metres across, at age
-/// 0 and full opacity.
+/// One glowing billboard instance at `position`, `size` metres across.
 fn puff(position: Vec3, size: f32) -> Vec<u8> {
-    [position.x, position.y, position.z, 0.0, size, 0.0, 1.0, 0.0]
-        .iter()
-        .flat_map(|value: &f32| value.to_ne_bytes())
-        .collect()
+    let puff = SpriteInstance {
+        emissive: 4.0,
+        ..SpriteInstance::plain(position, size)
+    };
+    puff.pack().to_vec()
 }
 
 /// Give the installed level the puffs' sheet. An install drops the last level's
@@ -430,14 +431,11 @@ fn register_puffs(renderer: &mut Renderer, view: View) {
     renderer.register_smoke_collection(
         PUFF,
         "smoke_puff_isotropic",
-        &content.join("textures"),
+        &[content.join("textures")],
         &content.join("cache"),
         SpriteCollectionRegistration {
-            baked_sidecar_eligible: false,
             spec_intensity: 0.0,
             spec_exponent: 16.0,
-            lifetime: 1.0,
-            emissive: 4.0,
         },
     );
 }

@@ -15,7 +15,6 @@ use super::spawn::spawn_one;
 use super::state::{EmitterBridgeState, emitter_seed, rate_limited_warn};
 use crate::scripting_systems::eval_curve;
 use crate::scripting_systems::particle_render::ParticleRenderCollector;
-use crate::sprite_collection::derive_collection_id;
 
 impl EmitterBridge {
     /// Cache an applied spin tween. A supplied age is sampled without adding
@@ -159,14 +158,7 @@ impl EmitterBridge {
             // Resolve once per emitter frame, never per particle. The immutable
             // block is minted lazily by the pool only if a spawn succeeds.
             let collection = collector
-                .resolve_collection(&derive_collection_id(
-                    &component.sprite,
-                    Some(component.lifetime),
-                    None,
-                    0.0,
-                    None,
-                    None,
-                ))
+                .resolve_sprite(&component.sprite)
                 .unwrap_or(usize::MAX);
             let parameters = ParticleParameters {
                 lifetime: component.lifetime,

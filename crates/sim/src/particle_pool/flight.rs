@@ -8,10 +8,11 @@
 //! past a wall its trace met.
 
 use glam::Vec3;
-use postretro_foundation::ParticleCollide;
+use postretro_foundation::{ParticleBlend, ParticleCollide};
 use postretro_physics::collision::particle_queries::ParticleHit;
 
-use super::{ParticleDraws, ParticlePool};
+use super::ParticlePool;
+use super::birth::Motion;
 
 /// The step the path is worked out in.
 const PATH_STEP: f32 = 1.0 / 60.0;
@@ -40,12 +41,14 @@ pub trait ParticleWorld {
 }
 
 /// How a particle moves.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Flight {
+    /// Free, and not stepped yet: its first step covers its whole age.
+    New,
     /// By each frame's own step, through anything.
     Free,
-    /// Along a traced stretch.
-    Flying(Stretch),
+    /// Along its traced stretch.
+    Flying,
     /// At rest until its life ends.
     Resting,
 }
@@ -61,7 +64,6 @@ pub(super) struct Stretch {
     /// The path's own velocity at `to`, which the next stretch leaves with.
     exit_velocity: Vec3,
     casts: u8,
-    collide: ParticleCollide,
     then: Then,
 }
 
@@ -73,23 +75,20 @@ enum Then {
     End,
 }
 
-impl Flight {
-    /// A particle at its throw, with nothing traced yet.
-    pub(super) fn thrown(position: Vec3, velocity: Vec3, collide: ParticleCollide) -> Self {
-        Self::Flying(Stretch {
+impl Stretch {
+    /// A particle at its birth, with nothing traced yet.
+    pub(super) fn launched(position: Vec3, velocity: Vec3) -> Self {
+        Self {
             from: position,
             to: position,
             start: 0.0,
             end: 0.0,
             exit_velocity: velocity,
             casts: 0,
-            collide,
             then: Then::FlyOn,
-        })
+        }
     }
-}
 
-impl Stretch {
     fn position_at(&self, age: f32) -> Vec3 {
         let span = self.end - self.start;
         if span <= 0.0 {
@@ -99,15 +98,22 @@ impl Stretch {
             .lerp(self.to, ((age - self.start) / span).clamp(0.0, 1.0))
     }
 
-    /// Where the path goes from the end of this one, traced.
-    fn next(&self, draws: ParticleDraws, world: &mut impl ParticleWorld) -> Self {
+    /// Where the path goes from the end of this one, traced for a particle
+    /// `size` metres across.
+    fn next(
+        &self,
+        motion: Motion,
+        size: Option<f32>,
+        collide: ParticleCollide,
+        world: &mut impl ParticleWorld,
+    ) -> Self {
         let casts = self.casts + 1;
         let last = casts >= MAX_CASTS;
         let start = self.end;
         let limit = if last {
-            draws.lifetime
+            motion.lifetime
         } else {
-            (start + draws.lifetime * MAX_STRETCH_SHARE).min(draws.lifetime)
+            (start + motion.lifetime * MAX_STRETCH_SHARE).min(motion.lifetime)
         };
         let from = self.to;
         let (mut to, mut velocity, mut end) = (from, self.exit_velocity, start);
@@ -118,7 +124,7 @@ impl Stretch {
             let mut acceleration = [(0.0, Vec3::ZERO)];
             world.accelerations(&[sampled], &mut acceleration);
             let [(gravity, push)] = acceleration;
-            let turned = accelerate(velocity, draws, gravity, push, step);
+            let turned = accelerate(velocity, motion, gravity, push, step);
             // A steady pull bends a path this far off its chord.
             let bend = (end + step - start) * (turned - self.exit_velocity).length() / 8.0;
             if !last && end > start && bend > MAX_BEND {
@@ -136,28 +142,25 @@ impl Stretch {
             end,
             exit_velocity: velocity,
             casts,
-            collide: self.collide,
             then: Then::FlyOn,
         };
         if let Some(hit) = world.cast(from, to) {
-            stretch.stop_at(hit, draws);
+            stretch.stop_at(hit, size, collide);
         }
         stretch
     }
 
-    fn stop_at(&mut self, hit: ParticleHit, draws: ParticleDraws) {
+    fn stop_at(&mut self, hit: ParticleHit, size: Option<f32>, collide: ParticleCollide) {
         let path = self.to - self.from;
         let length = path.length();
         let direction = path / length;
-        let standoff = draws
-            .size
-            .map_or(MAX_STANDOFF, |size| (size * 0.5).min(MAX_STANDOFF));
+        let standoff = size.map_or(MAX_STANDOFF, |size| (size * 0.5).min(MAX_STANDOFF));
         let facing = (-direction.dot(hit.normal)).max(MIN_FACING);
         let travel = (hit.distance - standoff / facing).max(0.0);
         self.to = self.from + direction * travel;
         self.end = self.start + (self.end - self.start) * (travel / length);
         self.exit_velocity = Vec3::ZERO;
-        self.then = match self.collide {
+        self.then = match collide {
             _ if !hit.holds => Then::End,
             ParticleCollide::Die => Then::End,
             // A bounce rests until its own path is traced.
@@ -169,24 +172,25 @@ impl Stretch {
 /// `velocity` after `delta` seconds of gravity, push and drag.
 pub(super) fn accelerate(
     mut velocity: Vec3,
-    draws: ParticleDraws,
+    motion: Motion,
     gravity: f32,
     push: Vec3,
     delta: f32,
 ) -> Vec3 {
-    velocity.y += gravity * draws.gravity_scale * delta;
+    velocity.y += gravity * motion.gravity_scale * delta;
     velocity += push * delta;
-    velocity * (1.0 - draws.drag * delta).max(0.0)
+    velocity * (1.0 - motion.drag * delta).max(0.0)
 }
 
 impl ParticlePool {
     /// Bring a flying particle to its age, tracing each stretch it reaches.
     pub(super) fn fly(&mut self, index: usize, world: &mut impl ParticleWorld) {
-        let draws = self.draws[index];
+        let motion = self.motions[index];
         let age = self.ages[index];
-        while let Flight::Flying(stretch) = self.flights[index] {
+        loop {
+            let stretch = self.stretches[index];
             // One whose life is over is about to go: nothing left to trace.
-            if age < stretch.end || age >= draws.lifetime {
+            if age < stretch.end || age >= motion.lifetime {
                 self.positions[index] = stretch.position_at(age);
                 let span = stretch.end - stretch.start;
                 if span > 0.0 {
@@ -196,19 +200,34 @@ impl ParticlePool {
             }
             match stretch.then {
                 Then::FlyOn => {
-                    self.flights[index] = Flight::Flying(stretch.next(draws, world));
+                    let block = self.blocks.get(self.block_indices[index] as usize);
+                    let collide = block.collide.expect("a flying particle collides");
+                    let size = self.shades[index].size;
+                    self.stretches[index] = stretch.next(motion, size, collide, world);
                 }
                 Then::Rest => {
-                    self.positions[index] = stretch.to;
-                    self.velocities[index] = Vec3::ZERO;
-                    self.flights[index] = Flight::Resting;
+                    self.rest(index, &stretch);
+                    return;
                 }
                 Then::End => {
                     self.positions[index] = stretch.to;
-                    self.ages[index] = draws.lifetime;
+                    self.ages[index] = motion.lifetime;
                     return;
                 }
             }
+        }
+    }
+
+    /// Leave a particle where its stretch ended, turned as it was then.
+    fn rest(&mut self, index: usize, stretch: &Stretch) {
+        self.positions[index] = stretch.to;
+        self.velocities[index] = Vec3::ZERO;
+        self.rotations[index] += self.motions[index].spin * stretch.end;
+        self.motions[index].spin = 0.0;
+        self.flights[index] = Flight::Resting;
+        let block = self.blocks.get(self.block_indices[index] as usize);
+        if block.blend == ParticleBlend::Cutout {
+            self.settled.settle(index);
         }
     }
 }

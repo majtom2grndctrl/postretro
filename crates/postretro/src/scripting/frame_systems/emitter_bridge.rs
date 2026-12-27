@@ -14,8 +14,6 @@ use state::EmitterBridgeState;
 #[cfg(test)]
 use crate::scripting_systems::particle_render::ParticleRenderCollector;
 #[cfg(test)]
-use crate::sprite_collection::derive_collection_id;
-#[cfg(test)]
 use glam::Vec3;
 #[cfg(test)]
 use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;

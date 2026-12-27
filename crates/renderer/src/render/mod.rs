@@ -161,6 +161,8 @@ mod specular_slot_fixtures;
 #[cfg(test)]
 mod specular_style_frame_tests;
 #[cfg(test)]
+mod sprite_look_frame_test;
+#[cfg(test)]
 mod surface_depth_range_tests;
 #[cfg(test)]
 mod world_specular_harness;
@@ -450,7 +452,8 @@ pub use sh_streaming::{
 use sh_volume::{ShVolumeResources, ShVolumeSections};
 use smoke::SmokePass;
 pub use smoke::{
-    SpriteCollectionDraw, SpriteCollectionRegistration, sprite_specular_exponent_is_valid,
+    LoadedSpriteArt, SpriteCollectionDraw, SpriteCollectionRegistration,
+    sprite_specular_exponent_is_valid,
 };
 #[cfg(feature = "dev-tools")]
 pub use uploads::{PlaybackGpuSample, PlaybackGpuSpan};

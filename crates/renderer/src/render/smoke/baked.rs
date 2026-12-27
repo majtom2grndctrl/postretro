@@ -1,5 +1,5 @@
-// Baked sprite-collection `.prm` sidecar: eligibility, parsing and the upload
-// plan it must satisfy.
+// Baked sprite-collection `.prm` sidecar: parsing and the upload plan it must
+// satisfy.
 // See: context/lib/rendering_pipeline.md §7.4
 
 use std::path::Path;
@@ -8,14 +8,13 @@ use postretro_level_format::prm::{
     PORTABLE_MAX_TEXTURE_ARRAY_LAYERS, PrmFile, PrmFormat, PrmHeader, PrmReadError, PrmSlot,
     PrmSlots, cache_filename_for_key,
 };
-use postretro_level_format::sprite_collection::sprite_collection_filename_key;
+use postretro_level_format::sprite_collection::SpriteCollection;
 use postretro_render_cpu::loaded_texture::header_mip_count;
 
 /// CPU-only description of a parsed layered sprite `.prm` upload.
 ///
-/// `array_layer_count` is checked against the shared collection directory scan
-/// before this plan is accepted. The lifecycle's draw contract independently
-/// keeps its existing decoded-PNG frame-count source.
+/// `array_layer_count` is checked against the collection's frame files before
+/// this plan is accepted.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct BakedSpriteArrayPlan {
     pub(super) array_layer_count: u32,
@@ -106,19 +105,23 @@ pub(super) fn plan_baked_sprite_array(
     })
 }
 
-/// Parse a collection's content-addressed sidecar and accept it only when it
-/// still describes the shared collection directory's frame count. Any failure
-/// is a normal cache miss: callers continue through the PNG fallback path.
+/// Read a collection's content-addressed sidecar and accept it only when it
+/// still describes the collection's frame count. Any failure warns, and the
+/// caller decodes the PNGs.
 pub(super) fn load_baked_sprite_array(
-    texture_root: &Path,
+    sprite: &SpriteCollection,
     prm_cache_root: &Path,
-    collection: &str,
-    collection_frame_count: usize,
     limits: SpriteTextureLimits,
 ) -> Option<ParsedBakedSpriteArray> {
-    let key = sprite_collection_filename_key(texture_root, collection);
+    let collection = &sprite.name;
+    let key = sprite.filename_key();
     let prm_path = prm_cache_root.join(format!("{}.prm", cache_filename_for_key(&key)));
-    let bytes = std::fs::read(&prm_path).ok()?;
+    let Ok(bytes) = std::fs::read(&prm_path) else {
+        log::warn!(
+            "[Smoke] Collection '{collection}' has no baked file for its images as they are now; using PNG fallback. Building a map bakes it"
+        );
+        return None;
+    };
     let (header_result, slots) = PrmFile::from_bytes_partial(&bytes);
     let header = match header_result {
         Ok(header) => header,
@@ -137,8 +140,7 @@ pub(super) fn load_baked_sprite_array(
         );
         return None;
     }
-    let Some(plan) = plan_baked_sprite_array(&header, &slots, collection_frame_count, limits)
-    else {
+    let Some(plan) = plan_baked_sprite_array(&header, &slots, sprite.diffuse.len(), limits) else {
         log::warn!(
             "[Smoke] Collection '{collection}' sidecar {} is incompatible with its collection or device limits; using PNG fallback",
             prm_path.display()
@@ -146,19 +148,4 @@ pub(super) fn load_baked_sprite_array(
         return None;
     };
     Some((header, slots, plan))
-}
-
-pub(super) fn is_direct_sprite_reference(collection: &str) -> bool {
-    Path::new(collection)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
-}
-
-pub(super) fn should_attempt_baked_sprite_load(
-    baked_sidecar_eligible: bool,
-    collection: &str,
-    collection_frame_count: usize,
-) -> bool {
-    baked_sidecar_eligible && collection_frame_count > 0 && !is_direct_sprite_reference(collection)
 }

@@ -19,14 +19,7 @@ struct Harness {
 impl Harness {
     fn new() -> Self {
         let mut collector = ParticleRenderCollector::new();
-        collector.register_sprite(&derive_collection_id(
-            "smoke",
-            Some(5.0),
-            None,
-            0.0,
-            None,
-            None,
-        ));
+        collector.register_sprite("smoke");
         Self {
             bridge: EmitterBridge::new(),
             pool: ParticlePool::new(),

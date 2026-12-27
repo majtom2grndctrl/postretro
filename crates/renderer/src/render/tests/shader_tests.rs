@@ -284,7 +284,7 @@ fn billboard_light_term_mask_gates_vertex_and_shimmer_terms() {
             && vertex.contains("let use_baked_direct_scatter = use_baked_direct_static")
             && vertex.contains("|| (uniforms.has_scatter == SCATTER_MODE_COMPOSED_ANIMATED && use_baked_direct_animated);")
             && vertex.contains("if use_baked_direct_scatter {")
-            && vertex.contains("if use_specular && draw_params.params2.x == 0.0")
+            && vertex.contains("if use_specular && draw_params.shimmer == 0.0")
             && fragment.contains("if use_specular && chunk_grid.has_chunk_grid != 0u && spec_int > 0.0 {")
             && vertex.contains("if use_dynamic_direct {")
             && vertex.contains("for (var i: u32 = 0u; i < uniforms.light_count; i = i + 1u)")

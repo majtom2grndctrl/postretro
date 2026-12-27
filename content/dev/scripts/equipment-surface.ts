@@ -28,7 +28,7 @@ export const equipmentSurfaceRifle = defineEntity({
       primary: { trigger: "press", recoveryMs: 750, steps: [activation.shot()] },
       projectile: {
         speed: 20, radius: 0.15, lifetimeMs: 2000,
-        visual: { body: { kind: "sprite", sprite: "projectiles/plasma_blue_diamond.png", size: 0.55, emissive: 2.5 } },
+        visual: { body: { kind: "sprite", sprite: "projectiles/plasma_blue_diamond", size: 0.55, emissive: 2.5 } },
       },
       modes: [equipmentBurst, equipmentLong], defaultMode: equipmentBurst,
     },
@@ -42,7 +42,7 @@ export const equipmentSurfacePlasma = defineEntity({
       primary: { trigger: "press", recoveryMs: 500, steps: [activation.shot()] },
       projectile: {
         speed: 25, radius: 0.15, lifetimeMs: 2000,
-        visual: { body: { kind: "sprite", sprite: "projectiles/plasma_blue_diamond.png", size: 0.75, emissive: 3 } },
+        visual: { body: { kind: "sprite", sprite: "projectiles/plasma_blue_diamond", size: 0.75, emissive: 3 } },
       },
     },
   },

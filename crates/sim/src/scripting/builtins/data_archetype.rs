@@ -356,21 +356,22 @@ pub fn weapon_presentation_models(descriptors: &[EntityTypeDescriptor]) -> Vec<S
     ordered
 }
 
-/// One projectile sprite collection that must be uploaded before a weapon can
-/// materialize its flight entity. The renderer owns the upload; this is only
-/// descriptor-driven level-install discovery.
+/// A sprite some projectile's body draws, and the look it is given.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ProjectileSpriteCollection {
-    pub collection: String,
-    /// Required loop period when this consumer advances billboard age. Static
-    /// projectile bodies leave it unconstrained because they always pack age zero.
-    pub lifetime: Option<f32>,
+pub struct ProjectileBodySprite {
+    pub sprite: String,
     pub emissive: f32,
-    /// A projectile body cadence is translated to the collection's loop period
-    /// only after the actual frame count is known at level install.
+    /// `None` holds the first frame.
     pub frame_duration_ms: Option<f32>,
-    /// Stable author-facing origin used when collection draw contracts conflict.
-    pub source: String,
+}
+
+/// What the projectiles of a weapon table draw with.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ProjectilePresentationAssets {
+    /// Each once, in table order.
+    pub models: Vec<String>,
+    pub trail_sprites: Vec<String>,
+    pub body_sprites: Vec<ProjectileBodySprite>,
 }
 
 /// Collect projectile body and trail presentation assets from the full weapon
@@ -379,40 +380,22 @@ pub struct ProjectileSpriteCollection {
 /// must be enrolled from descriptor data up front.
 pub fn projectile_presentation_assets(
     descriptors: &[EntityTypeDescriptor],
-) -> (Vec<String>, Vec<ProjectileSpriteCollection>) {
+) -> ProjectilePresentationAssets {
     let mut seen_models = HashSet::new();
-    let mut models = Vec::new();
-    let mut sprites = Vec::new();
+    let mut assets = ProjectilePresentationAssets::default();
 
-    for (descriptor_index, descriptor) in descriptors.iter().enumerate() {
+    for descriptor in descriptors {
         let Some(weapon) = descriptor.weapon.as_ref() else {
             continue;
         };
-        let canonical_name = descriptor
-            .canonical_name
-            .as_deref()
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("descriptor[{descriptor_index}]"));
+        let name = descriptor.canonical_name.as_deref().unwrap_or_default();
         // stat-seam: descriptor-keyed enrolment of every projectile the weapon
-        // and its modes fly; a mode's sources name the mode.
-        for (presentation_name, projectile) in weapon.presentation_projectiles(&canonical_name) {
-            let descriptor_name = match postretro_foundation::split_projectile_presentation_name(
-                &presentation_name,
-            ) {
-                (weapon_name, Some(mode)) => format!("{weapon_name}.modes.{mode}"),
-                (weapon_name, None) => weapon_name.to_string(),
-            };
-
+        // and its modes fly.
+        for (_, projectile) in weapon.presentation_projectiles(name) {
             if let Some(trail) = projectile.visual.trail.as_ref()
                 && !trail.sprite.is_empty()
             {
-                sprites.push(ProjectileSpriteCollection {
-                    collection: trail.sprite.clone(),
-                    lifetime: Some(trail.lifetime),
-                    emissive: 0.0,
-                    frame_duration_ms: None,
-                    source: format!("{descriptor_name}.projectile.visual.trail"),
-                });
+                assets.trail_sprites.push(trail.sprite.clone());
             }
 
             match &projectile.visual.body {
@@ -422,27 +405,23 @@ pub fn projectile_presentation_assets(
                     frame_duration_ms,
                     ..
                 } if !sprite.is_empty() => {
-                    sprites.push(ProjectileSpriteCollection {
-                        collection: sprite.clone(),
-                        // No-cadence bodies pack age 0.0, so another valid consumer
-                        // may choose the collection loop period without changing them.
-                        lifetime: None,
+                    assets.body_sprites.push(ProjectileBodySprite {
+                        sprite: sprite.clone(),
                         emissive: *emissive,
                         frame_duration_ms: *frame_duration_ms,
-                        source: format!("{descriptor_name}.projectile.visual.body"),
                     });
                 }
                 ProjectileBodyVisual::Model { model, .. }
                     if !model.is_empty() && seen_models.insert(model.clone()) =>
                 {
-                    models.push(model.clone());
+                    assets.models.push(model.clone());
                 }
                 _ => {}
             }
         }
     }
 
-    (models, sprites)
+    assets
 }
 
 /// Collect world-mesh models for wieldables that can later leave an inventory.
@@ -3039,7 +3018,7 @@ mod tests {
     }
 
     #[test]
-    fn projectile_presentation_assets_retains_every_collection_consumer_contract() {
+    fn projectile_presentation_assets_hold_every_model_trail_and_body_a_weapon_flies() {
         // Regression: flight entities materialize after the registry-based level
         // sweep, so their models and sprite collections must come from descriptors.
         let mut sprite = weapon_descriptor("plasma");
@@ -3090,11 +3069,8 @@ mod tests {
                     model: "models/rocket.gltf".to_string(),
                     glow: None,
                 },
-                // Deliberately shares the first weapon's trail collection with a
-                // conflicting lifetime. Harvest must retain both contracts so
-                // level install can report the conflict instead of first-wins.
                 trail: Some(ProjectileTrailVisual {
-                    sprite: "sprites/trail.png".to_string(),
+                    sprite: "sprites/smoke".to_string(),
                     rate: 20.0,
                     lifetime: 0.75,
                     burst: None,
@@ -3113,54 +3089,18 @@ mod tests {
             },
         });
 
-        let (models, sprites) = projectile_presentation_assets(&[sprite, rocket]);
-
-        assert_eq!(models, vec!["models/rocket.gltf"]);
-        assert_eq!(sprites.len(), 3);
-        let expected = [
-            (
-                "sprites/trail.png",
-                Some(0.5),
-                0.0,
-                None,
-                "plasma.projectile.visual.trail",
-            ),
-            (
-                "sprites/plasma.png",
-                None,
-                2.5,
-                Some(60.0),
-                "plasma.projectile.visual.body",
-            ),
-            (
-                "sprites/trail.png",
-                Some(0.75),
-                0.0,
-                None,
-                "rocket.projectile.visual.trail",
-            ),
-        ];
-        for (actual, (collection, lifetime, emissive, frame_duration_ms, source)) in
-            sprites.iter().zip(expected)
-        {
-            assert_eq!(actual.collection, collection);
-            assert_eq!(actual.source, source);
-            match (actual.lifetime, lifetime) {
-                (Some(actual), Some(expected)) => {
-                    assert!((actual - expected).abs() <= f32::EPSILON)
-                }
-                (None, None) => {}
-                values => panic!("lifetime mismatch: {values:?}"),
+        assert_eq!(
+            projectile_presentation_assets(&[sprite, rocket]),
+            ProjectilePresentationAssets {
+                models: vec!["models/rocket.gltf".to_string()],
+                trail_sprites: vec!["sprites/trail.png".to_string(), "sprites/smoke".to_string()],
+                body_sprites: vec![ProjectileBodySprite {
+                    sprite: "sprites/plasma.png".to_string(),
+                    emissive: 2.5,
+                    frame_duration_ms: Some(60.0),
+                }],
             }
-            assert!((actual.emissive - emissive).abs() <= f32::EPSILON);
-            match (actual.frame_duration_ms, frame_duration_ms) {
-                (Some(actual), Some(expected)) => {
-                    assert!((actual - expected).abs() <= f32::EPSILON)
-                }
-                (None, None) => {}
-                values => panic!("frame duration mismatch: {values:?}"),
-            }
-        }
+        );
     }
 
     #[test]

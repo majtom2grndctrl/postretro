@@ -4,8 +4,8 @@
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
 use postretro_foundation::ImpactParticleRequest;
-use postretro_render_cpu::smoke::SPRITE_INSTANCE_SIZE;
-use postretro_sim::particle_pool::{IMPACT_PARTICLE_COUNT, MAX_LIVE_PARTICLES};
+use postretro_render_cpu::smoke::{SPRITE_INSTANCE_SIZE, SpriteInstance};
+use postretro_sim::particle_pool::{IMPACT_PARTICLE_COUNT, MAX_ADDITIVE_PARTICLES};
 use postretro_visibility::VisibleCells;
 
 struct FrameHarness {
@@ -17,17 +17,10 @@ struct FrameHarness {
 }
 
 impl FrameHarness {
-    fn new(lifetime: f32) -> Self {
+    fn new() -> Self {
         let mut collector = ParticleRenderCollector::new();
-        collector.register_sprite(&derive_collection_id(
-            "smoke",
-            Some(lifetime),
-            None,
-            0.0,
-            None,
-            None,
-        ));
-        let impact = collector.register_sprite(crate::weapon::impact_collection_id());
+        collector.register_sprite("smoke");
+        let impact = collector.register_sprite(crate::weapon::impact_sprite_collection());
         let mut pool = ParticlePool::new();
         pool.configure_impact_collection(impact);
         Self {
@@ -105,7 +98,7 @@ impl FrameHarness {
             opacity_curve: [1.0].into(),
             collection: self
                 .collector
-                .resolve_collection(crate::weapon::impact_collection_id())
+                .resolve_sprite(crate::weapon::impact_sprite_collection())
                 .unwrap(),
             tint: [1.0; 3],
         };
@@ -160,7 +153,7 @@ fn rewrite(
 
 #[test]
 fn emitter_cap_counts_old_and_new_parameter_blocks_together() {
-    let mut harness = FrameHarness::new(5.0);
+    let mut harness = FrameHarness::new();
     let mut emitter = component(5.0);
     emitter.burst = Some((MAX_SPRITES - 2) as u32);
     let id = harness.spawn(emitter);
@@ -211,14 +204,14 @@ fn emitter_cap_counts_old_and_new_parameter_blocks_together() {
 
 #[test]
 fn emitter_burst_fills_only_remaining_global_budget_without_evicting_survivors() {
-    let mut harness = FrameHarness::new(5.0);
-    let filler = harness.fill(MAX_LIVE_PARTICLES - 3, 100.0);
+    let mut harness = FrameHarness::new();
+    let filler = harness.fill(MAX_ADDITIVE_PARTICLES - 3, 100.0);
     let mut emitter = component(5.0);
     emitter.burst = Some(8);
     let id = harness.spawn(emitter);
     harness.update(0.01, 0.01);
-    assert_eq!(harness.pool.len(), MAX_LIVE_PARTICLES);
-    assert_eq!(harness.pool.live_count(filler), MAX_LIVE_PARTICLES - 3);
+    assert_eq!(harness.pool.len(), MAX_ADDITIVE_PARTICLES);
+    assert_eq!(harness.pool.live_count(filler), MAX_ADDITIVE_PARTICLES - 3);
     assert_eq!(harness.pool.live_count(id), 3);
     assert!(
         harness
@@ -232,8 +225,8 @@ fn emitter_burst_fills_only_remaining_global_budget_without_evicting_survivors()
 
 #[test]
 fn impact_intake_precedes_several_emitters_at_shared_global_budget() {
-    let mut harness = FrameHarness::new(5.0);
-    let filler = harness.fill(MAX_LIVE_PARTICLES - IMPACT_PARTICLE_COUNT - 4, 100.0);
+    let mut harness = FrameHarness::new();
+    let filler = harness.fill(MAX_ADDITIVE_PARTICLES - IMPACT_PARTICLE_COUNT - 4, 100.0);
     let ids: Vec<_> = (0..3)
         .map(|_| {
             let mut emitter = component(5.0);
@@ -247,7 +240,7 @@ fn impact_intake_precedes_several_emitters_at_shared_global_budget() {
         Vec3::Y,
     );
     harness.drain();
-    assert_eq!(harness.pool.len(), MAX_LIVE_PARTICLES - 4);
+    assert_eq!(harness.pool.len(), MAX_ADDITIVE_PARTICLES - 4);
     assert_eq!(
         harness
             .pool
@@ -257,10 +250,10 @@ fn impact_intake_precedes_several_emitters_at_shared_global_budget() {
         IMPACT_PARTICLE_COUNT
     );
     harness.update(0.01, 0.01);
-    assert_eq!(harness.pool.len(), MAX_LIVE_PARTICLES);
+    assert_eq!(harness.pool.len(), MAX_ADDITIVE_PARTICLES);
     assert_eq!(
         harness.pool.live_count(filler),
-        MAX_LIVE_PARTICLES - IMPACT_PARTICLE_COUNT - 4
+        MAX_ADDITIVE_PARTICLES - IMPACT_PARTICLE_COUNT - 4
     );
     assert_eq!(harness.pool.live_count(ids[0]), 4);
     assert_eq!(harness.pool.live_count(ids[1]), 0);
@@ -268,15 +261,15 @@ fn impact_intake_precedes_several_emitters_at_shared_global_budget() {
     harness.drain();
     assert_eq!(
         harness.pool.len(),
-        MAX_LIVE_PARTICLES,
+        MAX_ADDITIVE_PARTICLES,
         "drained requests never replay"
     );
 }
 
 #[test]
 fn blocked_rate_drops_backlog_and_retains_fraction_when_budget_room_frees() {
-    let mut harness = FrameHarness::new(5.0);
-    harness.fill(MAX_LIVE_PARTICLES, 0.2);
+    let mut harness = FrameHarness::new();
+    harness.fill(MAX_ADDITIVE_PARTICLES, 0.2);
     let mut emitter = component(5.0);
     emitter.rate = 10.0;
     let id = harness.spawn(emitter);
@@ -301,7 +294,7 @@ fn blocked_rate_drops_backlog_and_retains_fraction_when_budget_room_frees() {
 
 #[test]
 fn intake_and_emitter_spawns_step_once_before_same_frame_collection() {
-    let mut harness = FrameHarness::new(5.0);
+    let mut harness = FrameHarness::new();
     let mut emitter = component(5.0);
     emitter.burst = Some(1);
     let id = harness.spawn(emitter);
@@ -334,10 +327,14 @@ fn intake_and_emitter_spawns_step_once_before_same_frame_collection() {
         harness.bytes_len(),
         (IMPACT_PARTICLE_COUNT + 1) * SPRITE_INSTANCE_SIZE
     );
+    let stepped: Vec<_> = harness
+        .pool
+        .iter()
+        .map(|particle| particle.position)
+        .collect();
     for (_, bytes) in harness.collector.iter_collections() {
         for instance in bytes.as_chunks::<SPRITE_INSTANCE_SIZE>().0 {
-            let age = f32::from_ne_bytes(instance[12..16].try_into().unwrap());
-            assert!((age - 0.05).abs() < 1e-6);
+            assert!(stepped.contains(&SpriteInstance::unpack(instance).position));
         }
     }
     assert_eq!(
@@ -351,19 +348,12 @@ fn intake_and_emitter_spawns_step_once_before_same_frame_collection() {
 
 #[test]
 fn same_frame_emitter_rewrite_changes_only_later_spawn_snapshot() {
-    let mut harness = FrameHarness::new(5.0);
+    let mut harness = FrameHarness::new();
     let mut emitter = component(5.0);
     emitter.burst = Some(1);
     let id = harness.spawn(emitter);
     harness.update(0.01, 0.01);
-    let dust_collection = harness.collector.register_sprite(&derive_collection_id(
-        "dust",
-        Some(10.0),
-        None,
-        0.0,
-        None,
-        None,
-    ));
+    let dust_collection = harness.collector.register_sprite("dust");
     rewrite(&mut harness, id, |emitter| {
         emitter.lifetime = 10.0;
         emitter.sprite = "dust".into();
@@ -447,7 +437,7 @@ fn full_particle_frame_allocations_are_independent_of_live_count_with_rewrites()
         control.allocs_since() > 0,
         "the binary allocation probe must be active"
     );
-    let mut harness = FrameHarness::new(0.02);
+    let mut harness = FrameHarness::new();
     let volumes = postretro_collision::EnvironmentVolumes::build(vec![
         allocation_test_volume(
             postretro_collision::ContentsMask::GRAVITY | postretro_collision::ContentsMask::PUSH,
@@ -527,7 +517,7 @@ fn allocation_test_volume(
 // raw (unblended) Transform.
 #[test]
 fn emitter_bridge_emits_nothing_for_undrawn_emitter_and_resumes_when_shown() {
-    let mut harness = FrameHarness::new(5.0);
+    let mut harness = FrameHarness::new();
     let mut emitter = component(5.0);
     emitter.rate = 10.0;
     emitter.burst = Some(3);
@@ -581,7 +571,7 @@ fn emitter_bridge_emits_nothing_for_undrawn_emitter_and_resumes_when_shown() {
 // emits at its body's raw pose plus the current emergence offset.
 #[test]
 fn emitter_bridge_emits_at_the_raw_pose_plus_the_emergence_offset() {
-    let mut harness = FrameHarness::new(5.0);
+    let mut harness = FrameHarness::new();
     let mut emitter = component(5.0);
     emitter.burst = Some(3);
     emitter.velocity = [0.0; 3];

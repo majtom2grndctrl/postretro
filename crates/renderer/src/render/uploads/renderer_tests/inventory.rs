@@ -130,14 +130,11 @@ fn real_map_steady_state_stages_binary_prewrites_and_window_only_writers() {
     renderer.register_smoke_collection(
         "upload-inventory",
         "smoke_puff",
-        &root.join("textures"),
+        &[root.join("textures")],
         &root.join("cache"),
         crate::render::SpriteCollectionRegistration {
-            baked_sidecar_eligible: false,
             spec_intensity: 0.0,
             spec_exponent: 16.0,
-            lifetime: 1.0,
-            emissive: 0.0,
         },
     );
     let (promotion_selection, receiver_position, eye) = promotion_receiver_pose(&renderer);
@@ -175,7 +172,7 @@ fn real_map_steady_state_stages_binary_prewrites_and_window_only_writers() {
             },
         )
         .collect();
-    let particles = [0.0f32, 0.0, 0.0, 0.25, 1.0, 0.0, 1.0, 0.0];
+    let particles = postretro_render_cpu::smoke::SpriteInstance::plain(Vec3::ZERO, 1.0).pack();
     let fog: Vec<_> = world
         .fog_volumes
         .iter()
@@ -405,7 +402,7 @@ fn real_map_steady_state_stages_binary_prewrites_and_window_only_writers() {
                 &[crate::render::SpriteCollectionDraw {
                     collection: "upload-inventory",
                     blend: postretro_foundation::ParticleBlend::Additive,
-                    instances: bytemuck::cast_slice(&particles),
+                    instances: &particles,
                 }],
                 &[],
                 frame as f64 + 1.0,

@@ -1,5 +1,5 @@
-// Per-instance packing: what turns a live particle or projectile body into
-// billboard `SpriteInstance` bytes, and a body's flipbook age.
+// The billboard `SpriteInstance` a live particle or projectile body draws as,
+// and a body's flipbook age.
 // See: context/lib/entity_model.md §8 · context/lib/rendering_pipeline.md §7.4
 
 use glam::Vec3;
@@ -7,7 +7,10 @@ use postretro_entities::components::projectile::ProjectileComponent;
 use postretro_entities::components::sprite_visual::SpriteVisual;
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_entities::registry::{EntityId, EntityRegistry};
-use postretro_render_cpu::smoke::SPRITE_INSTANCE_SIZE;
+use postretro_render_cpu::smoke::SpriteInstance;
+use postretro_sim::particle_pool::ParticleView;
+
+use super::sheet::SpriteArt;
 
 /// A gameplay projectile's flipbook age: its flight age while an authored
 /// cadence advances it, else 0 (a static body).
@@ -59,20 +62,40 @@ pub(crate) fn projectile_sprite_body(
     })
 }
 
-/// Match billboard.wgsl SpriteInstance's two vec4s. Tint has no GPU channel.
-pub(super) fn pack_sprite_instance(
-    position: Vec3,
-    age: f32,
+/// `particle` as it draws now, `size` metres across, showing `art`.
+pub(super) fn particle_sprite(
+    particle: &ParticleView,
     size: f32,
-    rotation: f32,
-    opacity: f32,
-    out: &mut Vec<u8>,
-) {
-    let start_len = out.len();
-    for value in [
-        position.x, position.y, position.z, age, size, rotation, opacity, 0.0,
-    ] {
-        out.extend_from_slice(&value.to_ne_bytes());
+    art: &SpriteArt,
+) -> SpriteInstance {
+    SpriteInstance {
+        position: particle.position,
+        size,
+        rotation: particle.rotation,
+        opacity: particle.opacity,
+        color: particle.color,
+        emissive: particle.emissive,
+        frame: art.particle_frame(particle),
+        stretch: particle.velocity * particle.stretch,
+        scatter_bias: particle.scatter_bias,
+        pixel_look: particle.pixel_look,
+        noise_seed: particle.frame_draw,
     }
-    debug_assert_eq!(out.len() - start_len, SPRITE_INSTANCE_SIZE);
+}
+
+/// A projectile body at `position` and flipbook age `age`, showing `art` in its
+/// own colours: the body's tint is not drawn.
+pub(super) fn body_sprite(
+    position: Vec3,
+    visual: &SpriteVisual,
+    age: f32,
+    art: &SpriteArt,
+) -> SpriteInstance {
+    SpriteInstance {
+        rotation: visual.rotation,
+        opacity: visual.opacity,
+        emissive: art.body_emissive,
+        frame: art.body_frame(age),
+        ..SpriteInstance::plain(position, visual.size)
+    }
 }

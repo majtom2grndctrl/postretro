@@ -1,7 +1,8 @@
 // Billboard WGSL parse, validation, layout and source-marker tests.
 
-use postretro_render_cpu::smoke::SPRITE_INSTANCE_SIZE;
+use postretro_render_cpu::smoke::{SPRITE_INSTANCE_MEMBERS, SPRITE_INSTANCE_SIZE};
 
+use super::super::SPRITE_DRAW_PARAMS_SIZE;
 use super::super::pass::BILLBOARD_SHADER_SOURCE;
 
 /// Billboard shader must parse cleanly and declare the expected entry
@@ -41,28 +42,52 @@ fn billboard_wgsl_passes_naga_validation() {
     .expect("billboard shader must pass naga validation");
 }
 
-/// The `SpriteInstance` WGSL struct must match the CPU-side
-/// `SPRITE_INSTANCE_SIZE` byte layout.
-#[test]
-fn billboard_wgsl_sprite_instance_stride_matches_cpu() {
-    // Parse the full concatenated source: `billboard.wgsl` references
-    // symbols from `sh_sample.wgsl` and cannot parse standalone. The
-    // `SpriteInstance` struct span is identical regardless of the appended
-    // helper source.
+/// The byte size of a struct in the billboard source, and each member's name
+/// and offset. Parses the full concatenated source: `billboard.wgsl` references
+/// symbols from `sh_sample.wgsl` and cannot parse standalone.
+fn struct_layout(name: &str) -> (usize, Vec<(String, usize)>) {
     let module = naga::front::wgsl::parse_str(BILLBOARD_SHADER_SOURCE).unwrap();
-    let span = module
+    module
         .types
         .iter()
-        .find_map(|(_, ty)| match (&ty.name, &ty.inner) {
-            (Some(name), naga::TypeInner::Struct { span, .. }) if name == "SpriteInstance" => {
-                Some(*span)
+        .find_map(|(_, ty)| match &ty.inner {
+            naga::TypeInner::Struct { members, span } if ty.name.as_deref() == Some(name) => {
+                let members = members
+                    .iter()
+                    .map(|member| {
+                        let name = member.name.clone().expect("a named member");
+                        (name, member.offset as usize)
+                    })
+                    .collect();
+                Some((*span as usize, members))
             }
             _ => None,
         })
-        .expect("billboard.wgsl should declare struct SpriteInstance");
+        .unwrap_or_else(|| panic!("billboard.wgsl should declare struct {name}"))
+}
+
+/// The `SpriteInstance` WGSL struct must match the CPU-side byte layout.
+#[test]
+fn billboard_wgsl_sprite_instance_layout_matches_cpu() {
+    let (span, members) = struct_layout("SpriteInstance");
+    assert_eq!(span, SPRITE_INSTANCE_SIZE);
+    let packed = SPRITE_INSTANCE_MEMBERS.map(|(name, offset)| (name.to_owned(), offset));
+    assert_eq!(members, packed);
+}
+
+#[test]
+fn billboard_wgsl_draw_params_layout_matches_cpu() {
+    let (span, members) = struct_layout("SpriteDrawParams");
+    assert_eq!(span, SPRITE_DRAW_PARAMS_SIZE);
+    let packed = [
+        ("spec_intensity", 0),
+        ("spec_exponent", 4),
+        ("shimmer", 8),
+        ("pad", 12),
+    ];
     assert_eq!(
-        span as usize, SPRITE_INSTANCE_SIZE,
-        "billboard.wgsl SpriteInstance stride ({span}) must match SPRITE_INSTANCE_SIZE ({SPRITE_INSTANCE_SIZE})",
+        members,
+        packed.map(|(name, offset)| (name.to_owned(), offset))
     );
 }
 
@@ -75,9 +100,9 @@ fn billboard_fragment_adds_emissive_without_a_light_term_mask_gate() {
 
     assert!(
         fragment
-            .contains("let emissive_rgb = sprite_sample.rgb * draw_params.params.w * in.opacity;")
+            .contains("let emissive_rgb = surface.albedo.rgb * in.color_emissive.a * in.opacity;")
     );
-    assert!(fragment.contains("(lit_rgb + emissive_rgb) * sprite_sample.a"));
+    assert!(fragment.contains("(lit_rgb + emissive_rgb) * alpha"));
     // Shimmer now legitimately reads `light_term_mask` for its static
     // specular lobe. The emissive expression remains an unconditional
     // local assignment and does not consume that mask.
@@ -93,7 +118,7 @@ fn billboard_emissive_obeys_instance_opacity() {
         .expect("billboard shader must define fs_main");
     assert!(
         fragment
-            .contains("let emissive_rgb = sprite_sample.rgb * draw_params.params.w * in.opacity;"),
+            .contains("let emissive_rgb = surface.albedo.rgb * in.color_emissive.a * in.opacity;"),
         "billboard emissive must use the same instance opacity as scene-lit RGB"
     );
 }
@@ -107,7 +132,7 @@ fn billboard_shader_samples_the_flat_frame_array_layer() {
     assert!(shader.contains("@location(4) @interpolate(flat) frame_idx: u32,"));
     assert!(shader.contains("@location(5) @interpolate(flat) rotation: f32,"));
     assert!(shader.contains("out.uv = vec2<f32>(cd.z, cd.w);"));
-    assert!(shader.contains("out.frame_idx = frame_idx;"));
+    assert!(shader.contains("out.frame_idx = inst.opacity_frame >> 16u;"));
     assert!(shader.contains("layer: u32,"));
     assert!(shader.contains("textureDimensions(tex, 0)"));
     assert!(shader.contains("textureSampleGrad(tex, samp, uv_recon, i32(layer), ddx, ddy);"));

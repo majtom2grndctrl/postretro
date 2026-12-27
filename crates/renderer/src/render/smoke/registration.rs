@@ -2,7 +2,7 @@
 // bind group and draw params built for each collection id.
 // See: context/lib/rendering_pipeline.md §7.4
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::draw_params::{build_draw_params, sprite_shimmer_flag};
 use super::{SmokeLevelCollections, SmokePass, SpriteSheet};
@@ -12,16 +12,19 @@ use crate::render::gpu_create::GpuCreate;
 /// Level-install policy and draw constants for one sprite collection.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpriteCollectionRegistration {
-    /// True only when the collection comes from a map-authored billboard emitter.
-    pub baked_sidecar_eligible: bool,
     /// Per-collection static-light specular response.
     pub spec_intensity: f32,
     /// Per-collection static-light Blinn-Phong exponent.
     pub spec_exponent: f32,
-    /// Animation loop and particle lifetime in seconds.
-    pub lifetime: f32,
-    /// Additive HDR self-illumination strength.
-    pub emissive: f32,
+}
+
+/// The art a registered collection draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoadedSpriteArt {
+    /// Frames in the sheet, at least one.
+    pub frame_count: u32,
+    /// Pixels across one frame.
+    pub width: u32,
 }
 
 /// Filesystem inputs for loading one asset's shared sprite arrays. This stays
@@ -29,7 +32,8 @@ pub struct SpriteCollectionRegistration {
 /// asset reference selects the deduplicated texture upload.
 pub(in crate::render) struct SpriteCollectionAssetSource<'a> {
     pub(in crate::render) asset: &'a str,
-    pub(in crate::render) texture_root: &'a Path,
+    /// In search order: the mod's, then the engine's.
+    pub(in crate::render) texture_roots: &'a [PathBuf],
     pub(in crate::render) prm_cache_root: &'a Path,
 }
 
@@ -50,7 +54,7 @@ pub(crate) struct SmokeRegistrar {
 
 impl SmokeRegistrar {
     /// [`SmokePass::register_collection`] into `level`, from the cloned
-    /// layouts.
+    /// layouts. `None` when nothing was registered, which is logged.
     pub(crate) fn register_collection(
         &self,
         level: &mut SmokeLevelCollections,
@@ -59,44 +63,33 @@ impl SmokeRegistrar {
         collection_id: &str,
         asset_source: SpriteCollectionAssetSource<'_>,
         registration: SpriteCollectionRegistration,
-    ) {
+    ) -> Option<LoadedSpriteArt> {
         if !sprite_specular_exponent_is_valid(registration.spec_exponent) {
             log::warn!(
                 "[Smoke] collection id '{collection_id}' rejected: specular exponent must be finite and greater than zero (got {})",
                 registration.spec_exponent,
             );
-            return;
+            return None;
         }
         if level.sheets.contains_key(collection_id) {
             log::warn!(
                 "[Smoke] duplicate collection id '{collection_id}' rejected; level installation must resolve one draw contract"
             );
-            return;
+            return None;
         }
 
-        if level
+        level
             .sprite_assets
             .get_or_try_upload(asset_source.asset, || {
-                SmokePass::upload_sprite_asset(
-                    device,
-                    queue,
-                    asset_source.asset,
-                    asset_source.texture_root,
-                    asset_source.prm_cache_root,
-                    registration.baked_sidecar_eligible,
-                )
-            })
-            .is_none()
-        {
-            return;
-        }
+                SmokePass::upload_sprite_asset(device, queue, &asset_source)
+            })?;
 
         let sprite_asset = level
             .sprite_assets
             .resource(asset_source.asset)
             .expect("successful sprite asset upload must populate the cache");
         // `NORMAL` presence is the sole shimmer discriminator. The exact same
-        // predicate controls params2.x and whether optional slot views are
+        // predicate controls the shimmer flag and whether optional slot views are
         // exposed to the fragment shader, so a collection can never be flagged
         // shimmer while sampling placeholder normal data (or vice versa). A
         // shimmer collection may omit SPECULAR; that input then receives the
@@ -135,13 +128,13 @@ impl SmokeRegistrar {
             })
         });
         let sampler = baked_sampler.as_ref().unwrap_or(&self.sampler);
-        let frame_count = sprite_asset.frame_count;
         let slot_mask = sprite_asset.slot_mask;
+        let art = LoadedSpriteArt {
+            frame_count: sprite_asset.diffuse_texture.depth_or_array_layers(),
+            width: sprite_asset.diffuse_texture.width(),
+        };
         let params_bytes = build_draw_params(
-            frame_count,
             registration.spec_intensity,
-            registration.lifetime,
-            registration.emissive,
             registration.spec_exponent,
             slot_mask,
         );
@@ -182,20 +175,20 @@ impl SmokeRegistrar {
             SpriteSheet {
                 bind_group,
                 params: params_buffer,
-                frame_count,
                 slot_mask,
             },
         );
         level
             .sprite_assets
             .record_collection(collection_id, asset_source.asset);
+        Some(art)
     }
 }
 
 impl SmokePass {
     /// Register one collection id. The collection owns a group-1 bind group
     /// and `SpriteDrawParams` uniform; its asset reference owns the deduped
-    /// texture arrays and views beneath it.
+    /// texture arrays and views beneath it. `None` when nothing was registered.
     pub fn register_collection(
         &self,
         level: &mut SmokeLevelCollections,
@@ -204,7 +197,7 @@ impl SmokePass {
         collection_id: &str,
         asset_source: SpriteCollectionAssetSource<'_>,
         registration: SpriteCollectionRegistration,
-    ) {
+    ) -> Option<LoadedSpriteArt> {
         self.registrar().register_collection(
             level,
             device,
@@ -212,7 +205,7 @@ impl SmokePass {
             collection_id,
             asset_source,
             registration,
-        );
+        )
     }
 
     /// What [`Self::register_collection`] binds from the pass, cloned so a

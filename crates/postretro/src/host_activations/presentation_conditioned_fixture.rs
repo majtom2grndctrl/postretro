@@ -539,6 +539,9 @@ fn sample_deltas(app: &mut App, clock: f64, delta: f32, spin_delta: f32) -> Vec<
         .presentation
         .emissive_volume_bridge
         .update(&mut registry, clock, None);
+    for sprite in ["smoke", "fixture.png"] {
+        app.presentation.particle_render.register_sprite(sprite);
+    }
     app.presentation.emitter_bridge.update(
         &mut registry,
         delta,

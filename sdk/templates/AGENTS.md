@@ -30,7 +30,7 @@ postretro run                                    # boot the mod
 postretro run content/base/maps/arena.prl        # open one level
 postretro run --headless runs/spawn.json > out.json   # scripted run, JSON to stdout, optional PNGs (agent-runs.md)
 postretro run --capture scenes/hall.json         # render the level as authored to a PNG (agent-runs.md)
-prl-build content/base/maps/arena.map --baked-root baked \
+prl-build content/base/maps/arena.map --baked-root baked --core-root <SDK>/core \
   --cache-dir .build-caches/prl-cache -o content/base/maps/arena.prl   # compile one level
 postretro map find content/base/maps/arena.map class:light   # read or edit a .map in place
 postretro map check content/base/maps/arena.map   # what is wrong with a map; run it last
@@ -38,6 +38,6 @@ postretro types                                  # refresh .postretro/types/
 postretro dist                                   # bake every catalogued level and build a player payload
 ```
 
-`postretro --help`, `postretro map --help` and `postretro-engine --help` list everything else. Pass `--baked-root baked` to every `prl-build`: a wrong value reports no error, and every world texture renders as a placeholder. Scripts need no build step; the authoring engine compiles `.ts` on launch and hot-reloads edits.
+`postretro --help`, `postretro map --help` and `postretro-engine --help` list everything else. Pass `--baked-root baked` to every `prl-build`: a wrong value reports no error, and every world texture renders as a placeholder. `--core-root` names the SDK's `core/` folder, whose own sprites bake beside the mod's. Scripts need no build step; the authoring engine compiles `.ts` on launch and hot-reloads edits.
 
 Before you hand a map back, run `postretro map check` on it: mend each error, and say which warnings you left and why.

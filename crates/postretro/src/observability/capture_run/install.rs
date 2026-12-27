@@ -25,9 +25,9 @@ use crate::scripting_systems::hit_zones::ModelLoadWarningOwner;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
 use crate::startup::StartupTimings;
 use crate::startup::lifecycle::{
-    LevelSpriteInputs, LevelSpritePass, ParsedSweepModel, install_level_ghost_links,
-    install_level_into_renderer, install_level_sprites, start_installed_presentation_animations,
-    upload_level_fog_masks, upload_parsed_models,
+    LevelSpriteInputs, ParsedSweepModel, install_level_ghost_links, install_level_into_renderer,
+    install_level_sprites, start_installed_presentation_animations, upload_level_fog_masks,
+    upload_parsed_models,
 };
 use crate::startup::worker::resolve_prm_root;
 
@@ -116,6 +116,7 @@ impl CaptureRun {
     pub(crate) fn install_presentation(
         &mut self,
         content_root: &Path,
+        core_root: &postretro_ui::CoreRoot,
         presentation: &mut PresentationState,
         level: &LevelWorld,
         world: PresentationWorld<'_>,
@@ -153,10 +154,10 @@ impl CaptureRun {
                 map_entities: &level.map_entities,
                 script_ctx,
                 content_root,
+                core_root,
                 prm_cache_root: &self.prm_cache_root,
                 suppress: false,
             },
-            LevelSpritePass::Install,
         );
     }
 }

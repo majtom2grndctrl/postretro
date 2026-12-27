@@ -339,13 +339,11 @@ fn collect_keeps_rotated_quad_overlapping_frustum_with_center_outside() {
             .next()
             .expect("overlapping quad draws")
             .1;
-        assert_eq!(bytes.len(), SPRITE_INSTANCE_SIZE);
-        let position_x = f32::from_ne_bytes(bytes[0..4].try_into().unwrap());
-        let size = f32::from_ne_bytes(bytes[16..20].try_into().unwrap());
-        let rotation = f32::from_ne_bytes(bytes[20..24].try_into().unwrap());
-        assert!((position_x - 1.2).abs() < 1e-6);
-        assert!((size - 2.0).abs() < 1e-6);
-        assert!((rotation - std::f32::consts::FRAC_PI_4).abs() < 1e-6);
+        let sprites = unpacked(bytes);
+        assert_eq!(sprites.len(), 1);
+        assert!((sprites[0].position.x - 1.2).abs() < 1e-6);
+        assert!((sprites[0].size - 2.0).abs() < 1e-6);
+        assert!((sprites[0].rotation - std::f32::consts::FRAC_PI_4).abs() < 1e-4);
     }
 }
 

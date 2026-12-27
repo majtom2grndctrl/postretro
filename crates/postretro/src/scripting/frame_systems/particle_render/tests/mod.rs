@@ -9,12 +9,13 @@ use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry, Tran
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_level_loader::{CellData, LevelWorld};
 use postretro_render_cpu::planar_reflection::MirrorCamera;
-use postretro_render_cpu::smoke::SPRITE_INSTANCE_SIZE;
+use postretro_render_cpu::smoke::{SPRITE_INSTANCE_SIZE, SpriteInstance};
 use postretro_sim::particle_pool::ParticlePool;
 use postretro_visibility::{Frustum, VisibleCells};
 
 mod bodies;
 mod culling;
+mod look;
 mod mirror;
 mod registration;
 mod scale;
@@ -150,6 +151,13 @@ fn two_cell_world() -> LevelWorld {
         back: postretro_level_loader::CellLocatorChild::Cell(1),
     }];
     world
+}
+
+/// The sprites packed `bytes` hold.
+fn unpacked(bytes: &[u8]) -> Vec<SpriteInstance> {
+    let (instances, rest) = bytes.as_chunks::<SPRITE_INSTANCE_SIZE>();
+    assert!(rest.is_empty(), "whole instances only");
+    instances.iter().map(SpriteInstance::unpack).collect()
 }
 
 /// Spawn through the production pool path. Collection names resolve only here.

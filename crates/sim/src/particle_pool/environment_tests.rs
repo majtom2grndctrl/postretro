@@ -7,6 +7,7 @@ use postretro_collision::{
     ConvexLeaf, EnvironmentView, EnvironmentVolume, EnvironmentVolumes, LeafPlane,
     resolve_particle_acceleration, resolve_particle_accelerations,
 };
+use postretro_entities::EntityRegistry;
 
 fn volume(gravity: Option<f32>, push: Option<Vec3>, priority: i32) -> EnvironmentVolume {
     let min = Vec3::new(-1.0, -10.0, -1.0);

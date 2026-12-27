@@ -65,7 +65,7 @@ export function enemyRifleProjectile(): ProjectileDescriptor {
     visual: {
       body: {
         kind: "sprite",
-        sprite: "projectiles/plasma_blue_diamond.png",
+        sprite: "projectiles/plasma_blue_diamond",
         size: 0.55,
         emissive: 2.5,
       },
@@ -75,7 +75,7 @@ export function enemyRifleProjectile(): ProjectileDescriptor {
         falloffRange: 4.0,
       },
       trail: {
-        sprite: "smoke_puff/smoke_puff_00.png",
+        sprite: "smoke_puff_isotropic",
         rate: 32,
         lifetime: 0.45,
         spread: 0.06,

@@ -95,8 +95,8 @@ impl SmokePass {
     ///
     /// **Buffer sizing / growth.** The frame's regions are laid out back-to-back,
     /// each padded up to the 256-byte storage dynamic-offset alignment so its
-    /// start offset is a legal dynamic offset (the 32-byte per-instance stride is
-    /// unchanged *within* a region). The group-6 bind group binds an explicit
+    /// start offset is a legal dynamic offset (instances pack at their own stride
+    /// *within* a region). The group-6 bind group binds an explicit
     /// `window` (a monotonic high-water mark of the largest single draw's
     /// padded region), so wgpu's `maximum_dynamic_offset = capacity - window`
     /// stays `>= last_offset`. The buffer is recreated larger when

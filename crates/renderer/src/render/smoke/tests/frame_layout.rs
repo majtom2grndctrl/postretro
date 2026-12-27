@@ -26,7 +26,7 @@ fn align_up_rounds_to_256_byte_boundary() {
     assert_eq!(align_up_to_dynamic_offset(1), 256);
     assert_eq!(align_up_to_dynamic_offset(256), 256);
     assert_eq!(align_up_to_dynamic_offset(257), 512);
-    // One 32-byte instance still pads up to a full 256-byte region.
+    // One instance still pads up to a full 256-byte region.
     assert_eq!(align_up_to_dynamic_offset(SPRITE_INSTANCE_SIZE), 256);
 }
 
@@ -56,7 +56,7 @@ fn plan_layout_single_collection_starts_at_zero_with_full_count() {
 
 #[test]
 fn plan_layout_offsets_are_256_aligned_and_non_overlapping() {
-    // 10 instances = 320 bytes → padded to 512; next region starts at 512.
+    // 10 instances = 400 bytes → padded to 512; next region starts at 512.
     let a = packed(10);
     let b = packed(3);
     let layout = plan_frame_layout(&[additive("smoke", &a), additive("spark", &b)]).unwrap();
@@ -71,7 +71,7 @@ fn plan_layout_offsets_are_256_aligned_and_non_overlapping() {
             "every collection's dynamic offset must be 256-byte aligned",
         );
     }
-    // Region 0 spans bytes [0, 320) of live data within its 512-byte padded
+    // Region 0 spans bytes [0, 400) of live data within its 512-byte padded
     // region, so region 1 at offset 512 cannot overlap it.
     assert!(placements[1].offset as usize >= a.len());
 }
@@ -101,7 +101,7 @@ fn plan_layout_capacity_covers_min_binding_size_window_at_every_offset() {
     // window — NOT the dynamic-offset gate (see the note in `SmokePass::new`).
     // The capacity must still clear that floor for *every* collection's
     // offset, so each region holds at least one instance. The per-collection
-    // padded region (≥ 256 B) the capacity reserves dominates the 32-byte
+    // padded region (≥ 256 B) the capacity reserves dominates the one-stride
     // floor, so this holds by construction; the test pins it so a future
     // capacity-formula change can't silently violate the binding contract.
     let a = packed(10);
@@ -130,8 +130,8 @@ fn plan_layout_capacity_covers_the_largest_collection_window() {
     // The dynamic-offset bind-group window is sized to the largest region,
     // so the reported capacity must cover `last_offset + largest_window`
     // even when the largest collection is not last.
-    let big = packed(100); // 3200 B → padded 3328 (13 × 256)
-    let small = packed(2); // 64 B → padded 256
+    let big = packed(100); // 4000 B → padded 4096 (16 × 256)
+    let small = packed(2); // 80 B → padded 256
     let layout = plan_frame_layout(&[additive("big", &big), additive("small", &small)]).unwrap();
     let last = layout.placements.last().unwrap();
     let largest_window = align_up_to_dynamic_offset(100 * SPRITE_INSTANCE_SIZE);
@@ -160,10 +160,10 @@ fn plan_layout_capacity_covers_the_largest_collection_window() {
 fn dynamic_offset_never_exceeds_maximum_for_every_collection() {
     // A spread of collection sizes (largest is NOT last) so the window is
     // driven by an interior collection and the gate is non-trivial.
-    let a = packed(7); // 224 B → padded 256
-    let big = packed(300); // 9600 B → padded 9728 (38 × 256)
-    let c = packed(40); // 1280 B → padded 1280 (5 × 256)
-    let d = packed(1); // 32 B → padded 256
+    let a = packed(7); // 280 B → padded 512
+    let big = packed(300); // 12000 B → padded 12032 (47 × 256)
+    let c = packed(40); // 1600 B → padded 1792 (7 × 256)
+    let d = packed(1); // 40 B → padded 256
     let layout = plan_frame_layout(&[
         additive("a", &a),
         additive("big", &big),

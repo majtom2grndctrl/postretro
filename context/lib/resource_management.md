@@ -46,7 +46,9 @@ textures/fireball/fireball_02.png
 
 Frame ordering derives from the numeric suffix. Playback rate is defined by the entity or particle system consuming the animation, not by the texture data.
 
-**Collections for effects (decided, not yet built).** An effect names a collection by its path under a texture root, at any depth: `gore/blood_drop`. Letter case is ignored. A mod's collection replaces the engine's of the same name whole; the two never mix. The build bakes every collection in the mod and engine roots, because no map names them. Names are checked when a mod loads and after a script reload, so a wrong one warns before anything throws it.
+**Sprite names.** An effect, an emitter and a projectile name a collection by its path under a texture root, at any depth: `gore/blood_drop`. Letter case is ignored. A mod's collection replaces the engine's of the same name whole; the two never mix. The build bakes every collection in the mod and engine roots, because no map names them. Names are checked when a mod loads and after a script reload, so an effect's wrong one warns before anything throws it. One resolver, `postretro-level-format::sprite_collection`, serves the build, the runtime and the check, so all three find the same frames.
+
+A folder with no matching frame is no collection and replaces nothing. Names that differ by case alone have one fixed winner and a warning. A sprite with no art draws nothing: no other sprite and no placeholder stands in for it.
 
 ---
 
@@ -518,17 +520,17 @@ Camera-facing textured quads used for pickups, projectiles, and decorative eleme
 
 ### 6.1 Asset Format
 
-Loaded from PNG at runtime. Sprite sheets are not used — each frame is an individual PNG. Animated sprites follow the sequential naming convention described in section 1.3.
+Sprite sheets are not used: each frame is an individual PNG, in a collection named by its folder (§1.3).
 
-Map-placed `_NN` collections prefer a content-addressed layered `.prm` sidecar at
-load: every frame is one `D2Array` layer with its own mip chain. The renderer
+Every collection loads from a content-addressed layered `.prm` sidecar, whatever
+names it: every frame is one `D2Array` layer with its own mip chain. The renderer
 re-hashes diffuse/specular/normal frame sets through the shared sprite-collection
-key, validates that the sidecar `layer_count` matches the shared directory frame
-count, and falls back without aborting when the sidecar is missing or invalid.
-The baked path uses linear mip filtering; the fallback remains a renderer-owned,
-single-mip `D2Array` with one decoded frame per layer. Direct `.png` references,
-runtime-only descriptor sprites, and impact sprites therefore retain the same
-decode fallback. Optional baked specular/normal arrays are retained on the sprite
+key, so the PNGs ship beside the sidecar, and validates that the sidecar
+`layer_count` matches the shared directory frame count. A missing or invalid
+sidecar warns and decodes the PNGs into a renderer-owned, single-mip `D2Array`, so
+an author sees new art before the next build. A sprite named by one `.png` file,
+which nothing bakes, takes that path unwarned. The baked path uses linear mip
+filtering. Optional baked specular/normal arrays are retained on the sprite
 sheet for the later billboard material path, but are not yet sampled.
 
 ### 6.2 Lighting

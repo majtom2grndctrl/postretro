@@ -12,9 +12,9 @@ use crate::render::gpu_create::GpuCreate;
 /// Storage-buffer dynamic-offset alignment required by wgpu / WebGPU
 /// (`min_storage_buffer_offset_alignment`, 256 on every targeted backend).
 /// Each collection's region in the shared instance buffer starts at a multiple
-/// of this so it can be addressed by a group-6 dynamic offset. The 32-byte
-/// per-instance stride is unchanged *within* a region (256 is a multiple of
-/// 32, so the alignment padding is always a whole number of instance slots).
+/// of this so it can be addressed by a group-6 dynamic offset. Instances pack at
+/// `SPRITE_INSTANCE_SIZE` *within* a region; the padding after its last one is
+/// never drawn.
 pub(super) const STORAGE_DYNAMIC_OFFSET_ALIGNMENT: usize = 256;
 
 /// Round `bytes` up to the next multiple of `STORAGE_DYNAMIC_OFFSET_ALIGNMENT`.
@@ -61,9 +61,8 @@ pub(in crate::render) fn build_instance_bind_group(
 
 /// Group 1 (sprite-frame array) BGL entries: sprite texture (binding 0, FRAGMENT) +
 /// sampler (binding 1, FRAGMENT) + draw-params uniform (binding 2,
-/// VERTEX | FRAGMENT — `vs_main` reads `draw_params` for frame count / lifetime
-/// and the spec-intensity term) + optional slot arrays (bindings 3/4,
-/// FRAGMENT). No storage buffers here. GPU-free so the
+/// VERTEX | FRAGMENT — both stages read its highlight terms) + optional slot
+/// arrays (bindings 3/4, FRAGMENT). No storage buffers here. GPU-free so the
 /// billboard vertex storage-buffer budget can sum it without a device.
 pub(in crate::render) fn sprite_sheet_bind_group_layout_entries() -> [wgpu::BindGroupLayoutEntry; 5]
 {

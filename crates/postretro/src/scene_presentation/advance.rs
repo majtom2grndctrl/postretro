@@ -92,7 +92,7 @@ fn emit_particles(
     state.particle_pool.set_current_time(state.script_time);
     let impact_collection = state
         .particle_render
-        .resolve_collection(crate::weapon::impact_collection_id())
+        .find_collection(crate::weapon::impact_sprite_collection())
         .unwrap_or(usize::MAX);
     state
         .particle_pool
@@ -108,7 +108,7 @@ fn emit_particles(
             particles: &data.particles,
             world: world.collision,
         },
-        |sprite| collector.resolve_collection(sprite),
+        |sprite| collector.resolve_sprite(sprite),
     );
     state.emitter_bridge.update(
         &mut registry,

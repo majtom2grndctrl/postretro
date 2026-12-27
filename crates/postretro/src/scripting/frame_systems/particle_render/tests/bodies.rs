@@ -1,6 +1,28 @@
-// Projectile bodies and display copies: what packs, at which pose and age.
+// Projectile bodies and display copies: what packs, at which pose and frame.
 
 use super::*;
+
+/// Frames in the animated sheet.
+const FRAMES: u32 = 4;
+/// The frame it shows at 0.18 s and at 11 ticks of flight.
+const LATE_FRAME: u32 = 3;
+
+/// Register an animated sheet, 50 ms a frame.
+fn register_animated(collector: &mut ParticleRenderCollector, sprite: &str) {
+    let collection = collector.register_sprite(sprite);
+    collector.set_sprite_art(
+        collection,
+        SpriteArt {
+            frame_count: FRAMES,
+            body_loop: 0.05 * FRAMES as f32,
+            ..SpriteArt::default()
+        },
+    );
+}
+
+fn frames(bytes: &[u8]) -> Vec<u32> {
+    unpacked(bytes).iter().map(|sprite| sprite.frame).collect()
+}
 
 #[test]
 fn collect_packs_registry_projectile_sprite_body_without_pool_particles() {
@@ -23,10 +45,10 @@ fn collect_packs_registry_projectile_sprite_body_without_pool_particles() {
     assert_eq!(name, "sprites/plasma.png");
     assert_eq!(bytes.len(), SPRITE_INSTANCE_SIZE);
     let px = f32::from_ne_bytes(bytes[0..4].try_into().unwrap());
-    let age = f32::from_ne_bytes(bytes[12..16].try_into().unwrap());
     assert!((px - 1.0).abs() < 1e-6);
-    assert!(
-        age.abs() <= f32::EPSILON,
+    assert_eq!(
+        frames(bytes),
+        [0],
         "persistent projectile bodies use frame zero"
     );
 }
@@ -60,11 +82,11 @@ fn collect_packs_a_sprite_body_at_its_raw_pose_plus_the_emergence_offset() {
 }
 
 #[test]
-fn collect_packs_projectile_age_only_when_flipbook_is_active() {
+fn collect_advances_a_projectile_frame_only_when_flipbook_is_active() {
     let mut registry = EntityRegistry::new();
     let particles = ParticlePool::new();
     let mut collector = ParticleRenderCollector::new();
-    collector.register_sprite("sprites/animated-plasma");
+    register_animated(&mut collector, "sprites/animated-plasma");
     let projectile = spawn_projectile_sprite(
         &mut registry,
         Vec3::new(1.0, 2.0, 3.0),
@@ -85,8 +107,7 @@ fn collect_packs_projectile_age_only_when_flipbook_is_active() {
         .next()
         .expect("static projectile is collected")
         .1;
-    let age = f32::from_ne_bytes(bytes[12..16].try_into().unwrap());
-    assert_eq!(age.to_bits(), 0.0_f32.to_bits());
+    assert_eq!(frames(bytes), [0]);
 
     let mut component = registry
         .get_component::<ProjectileComponent>(projectile)
@@ -102,8 +123,7 @@ fn collect_packs_projectile_age_only_when_flipbook_is_active() {
         .next()
         .expect("animated projectile is collected")
         .1;
-    let age = f32::from_ne_bytes(bytes[12..16].try_into().unwrap());
-    assert!((age - 0.18).abs() < 1e-6);
+    assert_eq!(frames(bytes), [LATE_FRAME]);
 }
 
 #[test]
@@ -116,7 +136,7 @@ fn collect_keeps_single_and_multi_frame_bodies_static_without_cadence() {
         "sprites/projectiles/multi-frame-collection",
     ];
     for (index, sprite) in cases.iter().enumerate() {
-        collector.register_sprite(sprite);
+        register_animated(&mut collector, sprite);
         let projectile =
             spawn_projectile_sprite(&mut registry, Vec3::new(index as f32, 0.0, 0.0), sprite);
         let mut component = registry
@@ -136,10 +156,9 @@ fn collect_keeps_single_and_multi_frame_bodies_static_without_cadence() {
             .find(|(name, _)| *name == sprite)
             .expect("registered body is collected")
             .1;
-        let age = f32::from_ne_bytes(bytes[12..16].try_into().unwrap());
         assert_eq!(
-            age.to_bits(),
-            0.0_f32.to_bits(),
+            frames(bytes),
+            [0],
             "{sprite} remains on frame zero until frameDurationMs is authored"
         );
     }
@@ -150,7 +169,7 @@ fn collect_delayed_remote_projectile_uses_original_fixed_spawn_tick() {
     let mut registry = EntityRegistry::new();
     let particles = ParticlePool::new();
     let mut collector = ParticleRenderCollector::new();
-    collector.register_sprite("sprites/animated-plasma");
+    register_animated(&mut collector, "sprites/animated-plasma");
     let id = registry.spawn(Transform {
         position: Vec3::new(1.0, 2.0, 3.0),
         ..Transform::default()
@@ -201,8 +220,7 @@ fn collect_delayed_remote_projectile_uses_original_fixed_spawn_tick() {
         .next()
         .expect("remote projectile is collected")
         .1;
-    let age = f32::from_ne_bytes(bytes[12..16].try_into().unwrap());
-    assert_eq!(age.to_bits(), 0.0_f32.to_bits());
+    assert_eq!(frames(bytes), [0]);
 
     registry
         .set_projectile_presentation_age(
@@ -226,22 +244,21 @@ fn collect_delayed_remote_projectile_uses_original_fixed_spawn_tick() {
         .next()
         .expect("animated remote projectile is collected")
         .1;
-    let age = f32::from_ne_bytes(bytes[12..16].try_into().unwrap());
-    let expected = 11.0 * crate::frame_timing::TICK_DURATION.as_secs_f32();
-    assert!(
-        (age - expected).abs() < 1e-6,
+    assert_eq!(
+        frames(bytes),
+        [LATE_FRAME],
         "delayed materialization catches up from the authoritative spawn tick"
     );
 }
 
 #[test]
-fn collect_matches_flipbook_age_across_local_predicted_and_presentation_bodies() {
+fn collect_matches_flipbook_frame_across_local_predicted_and_presentation_bodies() {
     let mut registry = EntityRegistry::new();
     let particles = ParticlePool::new();
     let mut collector = ParticleRenderCollector::new();
     const SPRITE: &str = "sprites/projectiles/animated-plasma";
     let elapsed = 11.0 * crate::frame_timing::TICK_DURATION.as_secs_f32();
-    collector.register_sprite(SPRITE);
+    register_animated(&mut collector, SPRITE);
 
     let local = spawn_projectile_sprite(&mut registry, Vec3::ZERO, SPRITE);
     let predicted = spawn_projectile_sprite(&mut registry, Vec3::X, SPRITE);
@@ -312,14 +329,11 @@ fn collect_matches_flipbook_age_across_local_predicted_and_presentation_bodies()
         .find(|(name, _)| *name == SPRITE)
         .expect("all three bodies share the animated collection")
         .1;
-    assert_eq!(bytes.len(), 3 * SPRITE_INSTANCE_SIZE);
-    for instance in bytes.as_chunks::<SPRITE_INSTANCE_SIZE>().0 {
-        let age = f32::from_ne_bytes(instance[12..16].try_into().unwrap());
-        assert!(
-            (age - elapsed).abs() < 1e-6,
-            "all three vantage paths must produce the same flipbook frame clock"
-        );
-    }
+    assert_eq!(
+        frames(bytes),
+        [LATE_FRAME; 3],
+        "all three vantage paths must show the same flipbook frame"
+    );
 }
 
 /// A replicated projectile display copy (presentation provenance, no
@@ -442,4 +456,32 @@ fn collect_does_not_broaden_bare_sprite_visual_into_projectile_rendering() {
     collector.collect(&registry, &particles, None, &VisibleCells::DrawAll);
 
     assert_eq!(collector.iter_collections().count(), 0);
+}
+
+#[test]
+fn a_body_draws_its_collections_glow_and_its_arts_own_colours() {
+    const SPRITE: &str = "sprites/plasma.png";
+    let mut registry = EntityRegistry::new();
+    let mut collector = ParticleRenderCollector::new();
+    let collection = collector.register_sprite(SPRITE);
+    collector.set_sprite_art(
+        collection,
+        SpriteArt {
+            body_emissive: 2.5,
+            ..SpriteArt::default()
+        },
+    );
+    spawn_projectile_sprite(&mut registry, Vec3::ZERO, SPRITE);
+    collector.collect(
+        &registry,
+        &ParticlePool::new(),
+        None,
+        &VisibleCells::DrawAll,
+    );
+    let (_, bytes) = collector.iter_collections().next().expect("the body draws");
+    let [body] = unpacked(bytes)[..] else {
+        panic!("one body");
+    };
+    assert_eq!((body.emissive, body.color), (2.5, [1.0; 3]));
+    assert_eq!(body.size, 0.4);
 }

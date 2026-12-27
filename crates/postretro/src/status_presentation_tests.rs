@@ -20,7 +20,6 @@ use postretro_sim::particle_pool::ParticlePool;
 use super::StatusPresentation;
 use crate::scripting_systems::emitter_bridge::EmitterBridge;
 use crate::scripting_systems::particle_render::ParticleRenderCollector;
-use crate::sprite_collection::derive_collection_id;
 
 /// Frame length most tests advance by, in milliseconds.
 const FRAME_MS: f32 = 100.0;
@@ -355,14 +354,7 @@ fn status_emitter_spawns_nothing_for_an_entity_despawned_before_render() {
 
     registry.despawn(despawned).unwrap();
     let mut collector = ParticleRenderCollector::new();
-    collector.register_sprite(&derive_collection_id(
-        "ember",
-        Some(0.6),
-        None,
-        0.0,
-        None,
-        None,
-    ));
+    collector.register_sprite("ember");
     let mut pool = ParticlePool::new();
     let mut bridge = EmitterBridge::new();
     bridge.update_attached(
@@ -404,14 +396,7 @@ fn status_presentation_attaches_no_emitter_for_undrawn_entity_and_keeps_its_tick
     );
 
     let mut collector = ParticleRenderCollector::new();
-    collector.register_sprite(&derive_collection_id(
-        "ember",
-        Some(0.6),
-        None,
-        0.0,
-        None,
-        None,
-    ));
+    collector.register_sprite("ember");
     let mut pool = ParticlePool::new();
     let mut bridge = EmitterBridge::new();
     bridge.update_attached(

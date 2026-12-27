@@ -148,7 +148,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("size", "f32", "Billboard size multiplier for this frame.")
         .field("opacity", "f32", "Billboard opacity for this frame, in [0, 1].")
         .field("rotation", "f32", "Billboard rotation in radians for this frame.")
-        .field("tint", "[f32; 3]", "RGB tint applied to the sprite. CPU-side only at this stage; the GPU sprite instance layout has no color channel yet.")
+        .field("tint", "[f32; 3]", "RGB tint applied to the sprite. Stored but not drawn.")
         .finish();
     registry
         .register_type("FogAnimation")
@@ -357,7 +357,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
     registry
         .register_type("ProjectileSpriteBodyVisual")
         .doc("The settings used when `body.kind` is `sprite`. A sprite is a flat image that always turns to face the camera.")
-        .field("sprite", "String", "The image to draw, as a non-empty path relative to the mod's content textures, such as `projectiles/plasma_blue_orb.png`. Use forward slashes and do not use `..` to go up folders.")
+        .field("sprite", "String", "The sprite to draw: the folder of its numbered frames, as a non-empty path under `textures/`, such as `projectiles/plasma_blue_orb`. Letter case does not matter. Use forward slashes and do not use `..` to go up folders.")
         .field("size?", "f32", "The sprite's width and height in metres. The default is `0.35`. Use a finite number greater than 0.")
         .field("opacity?", "f32", "How transparent the sprite is: `1` is fully visible and `0` is invisible. The default is `1`. Any finite number is accepted.")
         .field("rotation?", "f32", "How far to turn the flat sprite, in radians. `0` leaves it upright; about `1.57` is a quarter turn. The default is `0`; use a finite number.")
@@ -389,7 +389,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
     registry
         .register_type("ProjectileTrailVisual")
         .doc("Optional sprite-particle trail that follows a projectile, such as smoke or sparks. It is visual only: changing it never changes the projectile's damage or collision.")
-        .field("sprite", "String", "The image used for every trail particle, as a non-empty path relative to the mod's content textures, such as `smoke_puff/smoke_puff_00.png`. Use forward slashes and do not use `..` to go up folders.")
+        .field("sprite", "String", "The sprite every trail particle draws: the folder of its numbered frames, as a non-empty path under `textures/`, such as `smoke_puff`. Letter case does not matter. Use forward slashes and do not use `..` to go up folders.")
         .field("rate?", "f32", "How many new particles to make every second. For example, `30` makes about 30 particles per second. The default is `30`; use `0` to stop the continuous trail. Use a finite number of 0 or greater.")
         .field("lifetime?", "f32", "How long each trail particle stays on screen, in seconds. For example, `0.4` is just under half a second. The default is `0.4`; use a finite number greater than 0.")
         .field("burst?", "Option<u32>", "An optional one-time number of particles to make when the projectile appears. Use a whole number of 0 or greater, such as `8` for an opening puff. Leave it out when you do not want that one-off burst.")

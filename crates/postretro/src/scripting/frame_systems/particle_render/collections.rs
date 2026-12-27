@@ -1,14 +1,17 @@
 // Sprite collection registration, per-collection instance buffers and the
-// unregistered-id warning.
+// warning for a sprite the level never loaded.
 // See: context/lib/rendering_pipeline.md §7.4
 
 use postretro_foundation::ParticleBlend;
+use postretro_level_format::sprite_collection::canonical_sprite_name;
 
 use super::ParticleRenderCollector;
+use super::sheet::SpriteArt;
 use crate::render::SpriteCollectionDraw;
 
 pub(super) struct CollectionBuffer {
     pub(super) name: String,
+    pub(super) art: SpriteArt,
     /// The main view's additive sprites this frame, projectile bodies among them.
     pub(super) bytes: Vec<u8>,
     /// The main view's cutout sprites this frame.
@@ -43,6 +46,7 @@ impl ParticleRenderCollector {
             .unwrap_or_else(|| {
                 self.buffers.push(CollectionBuffer {
                     name: collection.to_owned(),
+                    art: SpriteArt::default(),
                     bytes: Vec::new(),
                     cutout_bytes: Vec::new(),
                     mirror_bytes: Vec::new(),
@@ -53,51 +57,58 @@ impl ParticleRenderCollector {
         self.buffers[index].registered = true;
         self.sprite_to_collection
             .insert(collection.to_owned(), index);
-        self.default_collection.get_or_insert(index);
         index
     }
 
-    /// Whether `collection` is registered for the loaded level.
-    pub(crate) fn is_registered(&self, collection: &str) -> bool {
-        self.sprite_to_collection.contains_key(collection)
+    /// The index of `collection`, where the loaded level registered it.
+    pub(crate) fn find_collection(&self, collection: &str) -> Option<usize> {
+        self.sprite_to_collection.get(collection).copied()
     }
 
-    /// Make a registered collection the one an unregistered id falls back to,
-    /// in place of the first registered.
-    pub(crate) fn set_default_collection(&mut self, collection: &str) {
-        if let Some(&index) = self.sprite_to_collection.get(collection) {
-            self.default_collection = Some(index);
-        }
+    /// Note that install found nothing to draw for `collection`, and logged it.
+    pub(crate) fn note_missing(&mut self, collection: &str) {
+        self.reported_missing.insert(collection.to_owned());
     }
 
-    /// Resolve once when minting a parameter block, outside the particle hot loop.
-    /// Projectile bodies also use this path because they retain string components.
+    /// Whether install has settled `collection` for the loaded level, with art
+    /// or without.
+    pub(crate) fn is_settled(&self, collection: &str) -> bool {
+        self.find_collection(collection).is_some() || self.reported_missing.contains(collection)
+    }
+
+    /// The collection particles of `sprite`, as an author spells it, draw from.
+    /// Resolve once when minting a parameter block, outside the particle hot
+    /// loop.
+    pub(crate) fn resolve_sprite(&mut self, sprite: &str) -> Option<usize> {
+        // Most names are spelled as they are registered, which allocates nothing.
+        self.find_collection(sprite)
+            .or_else(|| self.resolve_collection(&canonical_sprite_name(sprite)))
+    }
+
+    /// [`Self::resolve_sprite`] for an exact id, which a projectile's body holds.
+    /// `None`, which draws nothing, for one the level never loaded: each warns
+    /// once a level.
     pub(crate) fn resolve_collection(&mut self, collection: &str) -> Option<usize> {
-        if let Some(&index) = self.sprite_to_collection.get(collection) {
-            return Some(index);
-        }
-        let fallback = self.default_collection?;
-        if !self.warned_unregistered.contains(collection) {
-            self.warned_unregistered.insert(collection.to_owned());
+        let found = self.find_collection(collection);
+        if found.is_none() && !self.reported_missing.contains(collection) {
+            self.reported_missing.insert(collection.to_owned());
             log::warn!(
-                "[ParticleRender] collection id '{collection}' was not registered at level load; \
-                 falling back to default collection '{}'. \
-                 Add it to the level-load definition sweep.",
-                self.buffers[fallback].name,
+                "[ParticleRender] sprite '{collection}' was not loaded with this level; it draws \
+                 nothing until the next level install"
             );
         }
-        Some(fallback)
+        found
     }
 
     /// Forget level registrations and warnings while retaining high-water scratch.
     pub(crate) fn reset_for_level(&mut self) {
         self.sprite_to_collection.clear();
-        self.default_collection = None;
-        self.warned_unregistered.clear();
+        self.reported_missing.clear();
         self.cells.main.clear();
         self.cells.mirror.clear();
         for buffer in &mut self.buffers {
             buffer.clear();
+            buffer.art = SpriteArt::default();
             buffer.registered = false;
         }
     }

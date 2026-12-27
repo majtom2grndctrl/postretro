@@ -9,7 +9,6 @@ use super::EmitterBridge;
 use super::spawn::spawn_one;
 use super::state::{EmitterBridgeState, emitter_seed, rate_limited_warn};
 use crate::scripting_systems::particle_render::ParticleRenderCollector;
-use crate::sprite_collection::derive_collection_id;
 
 impl EmitterBridge {
     /// Emit each status emitter attached this frame at its entity's body
@@ -55,14 +54,7 @@ impl EmitterBridge {
             state.step = state.step.wrapping_add(1);
             state.rand_state ^= state.step;
             let collection = collector
-                .resolve_collection(&derive_collection_id(
-                    &component.sprite,
-                    Some(component.lifetime),
-                    None,
-                    0.0,
-                    None,
-                    None,
-                ))
+                .resolve_sprite(&component.sprite)
                 .unwrap_or(usize::MAX);
             let parameters = ParticleParameters {
                 lifetime: component.lifetime,

@@ -108,7 +108,7 @@ fn bake_world_materials_at(
 /// back the tail's per-texture units: the TextureMips stage's.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn bake_remaining_textures(
-    input: &Path,
+    args: &Args,
     texture_names: &[String],
     map_entities: &[map_data::MapEntityRecord],
     texture_root: &Path,
@@ -139,7 +139,7 @@ pub(super) fn bake_remaining_textures(
         materials.glow.extend(fluid.glow);
         units += fluid.units;
     }
-    let content_root = content_root_for_map(input);
+    let content_root = content_root_for_map(&args.input);
     units += bake_model_textures(
         map_entities,
         &content_root,
@@ -149,6 +149,7 @@ pub(super) fn bake_remaining_textures(
     units += bake_sprite_textures(
         map_entities,
         texture_root,
+        args.core_root.as_deref(),
         prm_root,
         &mut materials.texture_bytes,
     );
@@ -264,7 +265,7 @@ pub(super) fn run_texture_mips(inputs: TextureMipsInputs<'_>) -> anyhow::Result<
     } = inputs;
     let stage_start = begin_stage(reporter.as_ref(), StageId::TextureMips);
     let (emissive_textures, texture_tail_units) = bake_remaining_textures(
-        &args.input,
+        args,
         texture_names,
         map_entities,
         texture_root,

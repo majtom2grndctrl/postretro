@@ -37,6 +37,7 @@ mod coop_activation_tests;
 pub(crate) mod data_script_staleness;
 #[cfg(test)]
 mod e16_content_tests;
+pub(crate) mod effect_sprites;
 #[cfg(test)]
 mod emissive_volumes_surface_tests;
 mod entry_pose;

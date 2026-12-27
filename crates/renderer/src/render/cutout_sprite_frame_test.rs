@@ -7,6 +7,7 @@ use std::path::Path;
 use glam::{UVec2, Vec3};
 use postretro_foundation::ParticleBlend;
 use postretro_render_cpu::fog_volume::FogVolume;
+use postretro_render_cpu::smoke::SpriteInstance;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
 use super::cutout_frame_test_fixtures::{
@@ -21,60 +22,68 @@ use super::{
     SpriteCollectionRegistration,
 };
 
-const CHIP: &str = "chip";
+pub(super) const CHIP: &str = "chip";
 /// Metres across.
-const CHIP_SIZE: f32 = 1.6;
+pub(super) const CHIP_SIZE: f32 = 1.6;
 
-/// The sheet's one frame: its left half opaque, its right half just short of
-/// the cut.
-fn write_chip(root: &Path, colour: [u8; 3]) {
+/// A sheet with a frame per colour: its left half opaque, its right half just
+/// short of the cut.
+fn write_chip(root: &Path, frames: &[[u8; 3]]) {
     let folder = root.join(CHIP);
     std::fs::create_dir_all(&folder).expect("the sheet's folder");
-    let [r, g, b] = colour;
-    image::RgbaImage::from_fn(8, 8, |x, _| {
-        image::Rgba([r, g, b, if x < 4 { 255 } else { 120 }])
-    })
-    .save(folder.join(format!("{CHIP}_00.png")))
-    .expect("the sheet writes");
+    for (frame, &[r, g, b]) in frames.iter().enumerate() {
+        image::RgbaImage::from_fn(8, 8, |x, _| {
+            image::Rgba([r, g, b, if x < 4 { 255 } else { 120 }])
+        })
+        .save(folder.join(format!("{CHIP}_{frame:02}.png")))
+        .expect("the sheet writes");
+    }
 }
 
-/// Give the installed level the chip's sheet, showing its own colour alone. An
-/// install's uploads leave the queue first, which a frame sees to.
-fn register_chip(renderer: &mut Renderer, view: View, colour: [u8; 3]) {
+/// Give the installed level the chip's sheet, a frame per colour. An install's
+/// uploads leave the queue first, which a frame sees to.
+pub(super) fn register_chip(renderer: &mut Renderer, view: View, frames: &[[u8; 3]]) {
     scene_texels(renderer, view);
     let root = tempfile::tempdir().expect("a sheet folder");
-    write_chip(root.path(), colour);
+    write_chip(root.path(), frames);
     renderer.register_smoke_collection(
         CHIP,
         CHIP,
-        root.path(),
+        &[root.path().to_path_buf()],
         root.path(),
         SpriteCollectionRegistration {
-            baked_sidecar_eligible: false,
             spec_intensity: 0.0,
             spec_exponent: 16.0,
-            lifetime: 1.0,
-            emissive: 1.0,
         },
     );
 }
 
-/// A frame through `view` with one chip at `position`, or none: its scene
-/// colour, and its bytes with fog over them.
+/// [`frame_with_sprites`] with one glowing chip at `position`, or none.
 fn frame_with_chip(
     renderer: &mut Renderer,
     view: View,
     position: Option<Vec3>,
 ) -> (SceneTexels, Vec<u8>) {
+    let chip = position.map(|at| SpriteInstance {
+        emissive: 1.0,
+        ..SpriteInstance::plain(at, CHIP_SIZE)
+    });
+    frame_with_sprites(renderer, view, ParticleBlend::Cutout, chip.as_slice())
+}
+
+/// A frame through `view` with `sprites` from the chip's sheet: its scene
+/// colour, and its bytes with fog over them.
+pub(super) fn frame_with_sprites(
+    renderer: &mut Renderer,
+    view: View,
+    blend: ParticleBlend,
+    sprites: &[SpriteInstance],
+) -> (SceneTexels, Vec<u8>) {
     let all = VisibleCells::DrawAll;
-    let instances: Vec<u8> = position
-        .into_iter()
-        .flat_map(|at| [at.x, at.y, at.z, 0.0, CHIP_SIZE, 0.0, 1.0, 0.0])
-        .flat_map(f32::to_ne_bytes)
-        .collect();
+    let instances: Vec<u8> = sprites.iter().flat_map(SpriteInstance::pack).collect();
     let draws = [SpriteCollectionDraw {
         collection: CHIP,
-        blend: ParticleBlend::Cutout,
+        blend,
         instances: &instances,
     }];
     let bytes = renderer
@@ -94,7 +103,7 @@ fn frame_with_chip(
             None,
             view.view_proj,
             view.eye,
-            &draws[..usize::from(position.is_some())],
+            &draws[..usize::from(!sprites.is_empty())],
             &[],
             0.0,
             ClearColor {
@@ -112,7 +121,7 @@ fn frame_with_chip(
 }
 
 /// The middle of the chip's opaque half and of its cut one, on screen.
-fn halves(view: View, position: Vec3) -> [UVec2; 2] {
+pub(super) fn halves(view: View, position: Vec3) -> [UVec2; 2] {
     let out = (view.eye - position).normalize();
     let right = Vec3::Y.cross(out).normalize();
     [-1.0, 1.0].map(|side| pixel_at(view, position + right * (side * CHIP_SIZE * 0.25), FRAME))
@@ -128,7 +137,7 @@ fn water_covers_a_cutout_sprite_below_it_and_is_covered_by_one_above() {
     let (below, above) = (Vec3::new(0.0, -1.0, 5.0), Vec3::new(0.0, 1.0, 3.0));
     let mut frame = |units: &[Unit], chip| {
         install_scene(&mut renderer, units);
-        register_chip(&mut renderer, view, [230, 60, 20]);
+        register_chip(&mut renderer, view, &[[230, 60, 20]]);
         frame_with_chip(&mut renderer, view, chip).0
     };
     let dry = frame(&[], None);
@@ -198,7 +207,7 @@ fn fog_ends_at_a_cutout_sprite_as_it_does_at_a_wall() {
         let mut faces = room(0).to_vec();
         faces.extend(walled.then(|| upright([-3.0, 3.0], [-3.0, 3.0], at.z, 0)));
         install(&mut renderer, &faces, &[BLACK], None, &[]);
-        register_chip(&mut renderer, view, [0; 3]);
+        register_chip(&mut renderer, view, &[[0; 3]]);
         fill_with_fog(&mut renderer);
         frame_with_chip(&mut renderer, view, chip).1
     };

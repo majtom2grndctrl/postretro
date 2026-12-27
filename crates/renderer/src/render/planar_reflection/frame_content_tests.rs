@@ -21,15 +21,14 @@ use postretro_render_cpu::ghost_instance::{
 use postretro_render_cpu::mesh_instances::{
     MeshInstanceInput, MeshPaletteCacheKey, MeshPresentation, MirrorReach,
 };
-use postretro_render_cpu::smoke::SPRITE_INSTANCE_SIZE;
+use postretro_render_cpu::smoke::SpriteInstance;
 
 /// The skinned twin of the AC 12 mover: a two-sided magenta quad, 1.4 m wide
 /// and 1.8 m tall about its bottom centre, at its model origin.
 const SKINNED: &str = "planar-content/quad";
 
 /// The two sprite collections: a projectile-style billboard and a pool
-/// particle, over one isotropic smoke sheet, both emissive so they read
-/// bright against the black wall they reflect over.
+/// particle, over one isotropic smoke sheet.
 const BILLBOARD: &str = "planar-content/billboard";
 const PARTICLE: &str = "planar-content/particle";
 
@@ -96,27 +95,24 @@ fn register_sprites(renderer: &mut Renderer) {
         renderer.register_smoke_collection(
             collection,
             "smoke_puff_isotropic",
-            &root.join("textures"),
+            &[root.join("textures")],
             &root.join("cache"),
             crate::render::SpriteCollectionRegistration {
-                baked_sidecar_eligible: false,
                 spec_intensity: 0.0,
                 spec_exponent: 16.0,
-                lifetime: 1.0,
-                emissive: 4.0,
             },
         );
     }
 }
 
-/// One packed billboard instance, upright, at age 0 and full opacity.
+/// One packed billboard instance, emissive so it reads bright against the
+/// black wall it reflects over.
 fn sprite(position: Vec3, size: f32) -> Vec<u8> {
-    let bytes: Vec<u8> = [position.x, position.y, position.z, 0.0, size, 0.0, 1.0, 0.0]
-        .iter()
-        .flat_map(|value| value.to_ne_bytes())
-        .collect();
-    assert_eq!(bytes.len(), SPRITE_INSTANCE_SIZE);
-    bytes
+    let sprite = SpriteInstance {
+        emissive: 4.0,
+        ..SpriteInstance::plain(position, size)
+    };
+    sprite.pack().to_vec()
 }
 
 /// The billboard scene: the base pool under a tall black wall, at very high
@@ -435,7 +431,7 @@ fn planar_gpu_ghosts_and_viewmodel_stay_out_of_the_mirror() {
     let mut ghost_sprites = Vec::new();
     pack_ghost_sprite_instance(
         SKINNED_AT + Vec3::Y * 0.9,
-        0.0,
+        0,
         1.0,
         0.0,
         OPAQUE_GHOST,

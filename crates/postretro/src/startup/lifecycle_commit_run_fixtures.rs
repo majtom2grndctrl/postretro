@@ -32,9 +32,10 @@ pub(super) const GRUNT: &str = "stage_grunt";
 pub(super) const LAMP: &str = "stage_lamp";
 pub(super) const RAIDER: &str = "stage_raider";
 pub(super) const WAVE: &str = "stage_wave";
-pub(super) const LAMP_SPRITE: &str = "stage_lamp_smoke";
-pub(super) const RAIDER_SPRITE: &str = "stage_raider_smoke";
-pub(super) const PUFF_SPRITE: &str = "stage_puff_smoke";
+/// Three of the dev mod's collections.
+pub(super) const LAMP_SPRITE: &str = "smoke_puff";
+pub(super) const RAIDER_SPRITE: &str = "smoke_puff_isotropic";
+pub(super) const PUFF_SPRITE: &str = "plasma_bolt";
 /// The placed lamp's authored emitter rate.
 pub(super) const LAMP_RATE: f32 = 3.0;
 
@@ -54,11 +55,6 @@ fn emitter(sprite: &str) -> BillboardEmitterComponent {
         spin_rate: 0.0,
         spin_animation: None,
     }
-}
-
-/// The collection id an emitter of `sprite` draws from.
-pub(super) fn collection_id(sprite: &str) -> String {
-    crate::sprite_collection::derive_collection_id(sprite, Some(0.5), None, 0.0, None, None)
 }
 
 fn enemy(classname: &str) -> EntityTypeDescriptor {

@@ -4,7 +4,6 @@
 //! See: context/lib/boot_sequence.md §3
 
 use super::lifecycle_commit_run::CommitState;
-use super::lifecycle_install_presentation::LevelSpritePass;
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
 use super::{
@@ -196,11 +195,9 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         Some("sprite_collections"),
         Presented,
         |app, state| {
-            state.count_sprites(app.install_level_sprite_collections(
-                &state.prm_cache_root,
-                state.role.suppress,
-                LevelSpritePass::Install,
-            ));
+            state.count_sprites(
+                app.install_level_sprite_collections(&state.prm_cache_root, state.role.suppress),
+            );
         },
     ),
     world("level_load", None, |handles, _| {
@@ -226,11 +223,9 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         Some("level_load_sprites"),
         Presented,
         |app, state| {
-            state.count_sprites(app.install_level_sprite_collections(
-                &state.prm_cache_root,
-                state.role.suppress,
-                LevelSpritePass::AfterLevelLoad,
-            ));
+            state.count_sprites(
+                app.install_level_sprite_collections(&state.prm_cache_root, state.role.suppress),
+            );
         },
     ),
     world("link_bindings", None, |handles, state| {

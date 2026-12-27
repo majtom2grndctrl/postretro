@@ -246,7 +246,7 @@ impl SmokePass {
         // a dynamic offset and `array<SpriteInstance>` (runtime-sized), it tells
         // wgpu the bound window must cover at least one instance. The bound
         // window we actually pass (`build_instance_bind_group`'s explicit `size`)
-        // is `frame_max_region` ≥ 256 B ≥ this 32-byte floor, so it is always
+        // is `frame_max_region` ≥ 256 B, more than one stride, so it is always
         // satisfied.
         //
         // NOTE: `min_binding_size` does NOT gate the dynamic offset in wgpu
@@ -348,7 +348,7 @@ impl SmokePass {
             mapped_at_creation: false,
         });
         // Seed the window at one storage-alignment unit (256 B): strictly less
-        // than the initial capacity (32768 B), so `maximum_dynamic_offset =
+        // than the initial capacity (1024 instances), so `maximum_dynamic_offset =
         // capacity - window > 0` even before any growth, and a multiple of the
         // 256-byte storage alignment (invariant 3). `upload_instances` grows it
         // monotonically to each frame's `frame_max_region` as needed; the first

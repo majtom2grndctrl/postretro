@@ -13,11 +13,7 @@ use postretro_visibility::{Frustum, VisibleCells};
 
 use super::ParticleRenderCollector;
 use super::culling::{MirrorParticleCull, quad_outside_frustum};
-use super::pack::{gameplay_sprite_age, pack_sprite_instance, presentation_sprite_age};
-
-/// Metres across for a layer that keeps its art's own size, until the pixel
-/// grid says what that is.
-const ART_SIZE: f32 = 0.125;
+use super::pack::{body_sprite, gameplay_sprite_age, particle_sprite, presentation_sprite_age};
 
 impl ParticleRenderCollector {
     #[cfg(test)]
@@ -89,7 +85,15 @@ impl ParticleRenderCollector {
         });
 
         for particle in particles.iter() {
-            let (position, size) = (particle.position, particle.across(ART_SIZE));
+            let Some(buffer) = self
+                .buffers
+                .get_mut(particle.collection)
+                .filter(|buffer| buffer.registered)
+            else {
+                continue;
+            };
+            let position = particle.position;
+            let size = particle.across(buffer.art.size());
             let main =
                 !frustum.is_some_and(|frustum| quad_outside_frustum(position, size, frustum));
             let reflected = mirror_cull
@@ -98,14 +102,11 @@ impl ParticleRenderCollector {
             if !main && !reflected {
                 continue;
             }
-            let Some(buffer) = self
-                .buffers
-                .get_mut(particle.collection)
-                .filter(|buffer| buffer.registered)
-            else {
-                continue;
-            };
             let (main, reflected) = self.cells.hold(world, position, main, reflected);
+            if !main && !reflected {
+                continue;
+            }
+            let sprite = particle_sprite(&particle, size, &buffer.art).pack();
             let (own, mirrored) = match particle.blend {
                 ParticleBlend::Additive => (&mut buffer.bytes, Some(&mut buffer.mirror_bytes)),
                 // The mirror draws no cutout sprite yet.
@@ -115,14 +116,7 @@ impl ParticleRenderCollector {
                 .into_iter()
                 .filter_map(|(keep, bytes)| bytes.filter(|_| keep))
             {
-                pack_sprite_instance(
-                    position,
-                    particle.age,
-                    size,
-                    particle.rotation,
-                    particle.opacity,
-                    bytes,
-                );
+                bytes.extend_from_slice(&sprite);
             }
         }
 
@@ -192,6 +186,7 @@ impl ParticleRenderCollector {
             return;
         };
         let buffer = &mut self.buffers[index];
+        let sprite = body_sprite(transform.position, visual, age, &buffer.art).pack();
         for bytes in [
             (main, &mut buffer.bytes),
             (reflected, &mut buffer.mirror_bytes),
@@ -199,14 +194,7 @@ impl ParticleRenderCollector {
         .into_iter()
         .filter_map(|(keep, bytes)| keep.then_some(bytes))
         {
-            pack_sprite_instance(
-                transform.position,
-                age,
-                visual.size,
-                visual.rotation,
-                visual.opacity,
-                bytes,
-            );
+            bytes.extend_from_slice(&sprite);
         }
     }
 }

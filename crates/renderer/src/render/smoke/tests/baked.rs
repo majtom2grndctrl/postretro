@@ -7,12 +7,9 @@ use postretro_level_format::prm::{
     PORTABLE_MAX_TEXTURE_ARRAY_LAYERS, PrmFile, PrmFormat, PrmHeader, PrmSlot, PrmSlots,
     STAGE_VERSION, bc5_level_count, cache_filename_for_key, expected_level_count,
 };
-use postretro_level_format::sprite_collection::sprite_collection_filename_key;
+use postretro_level_format::sprite_collection::{SpriteCollection, find_sprite_collection};
 
-use super::super::baked::{
-    SpriteTextureLimits, is_direct_sprite_reference, load_baked_sprite_array,
-    plan_baked_sprite_array, should_attempt_baked_sprite_load,
-};
+use super::super::baked::{SpriteTextureLimits, load_baked_sprite_array, plan_baked_sprite_array};
 
 static NEXT_SPRITE_PRM_FIXTURE_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -25,6 +22,10 @@ fn temp_sprite_prm_fixture_root(test_name: &str) -> std::path::PathBuf {
     ));
     fs::create_dir_all(root.join("smoke")).expect("fixture collection must be created");
     root
+}
+
+fn smoke_collection(texture_root: &std::path::Path) -> SpriteCollection {
+    find_sprite_collection(&[texture_root], "smoke").expect("the fixture collection has frames")
 }
 
 fn layered_slot(format: PrmFormat, fill: u8) -> PrmSlot {
@@ -120,7 +121,7 @@ fn companion_sidecar_uses_the_shared_sprite_key_and_baked_plan_values() {
 
     let cache_root = texture_root.join("cache");
     fs::create_dir_all(&cache_root).expect("fixture cache must be created");
-    let key = sprite_collection_filename_key(&texture_root, "smoke");
+    let key = smoke_collection(&texture_root).filename_key();
     let filename = format!("{}.prm", cache_filename_for_key(&key));
     let fixture_path = cache_root.join(&filename);
     fs::write(
@@ -137,10 +138,8 @@ fn companion_sidecar_uses_the_shared_sprite_key_and_baked_plan_values() {
     );
 
     let (header, slots, plan) = load_baked_sprite_array(
-        &texture_root,
+        &smoke_collection(&texture_root),
         &cache_root,
-        "smoke",
-        2,
         portable_sprite_texture_limits(),
     )
     .expect("shared key must resolve the companion-bearing sidecar");
@@ -243,7 +242,7 @@ fn incompatible_sprite_slot_schema_declines_to_png_fallback() {
     .unwrap();
     let cache_root = texture_root.join("cache");
     fs::create_dir_all(&cache_root).unwrap();
-    let key = sprite_collection_filename_key(&texture_root, "smoke");
+    let key = smoke_collection(&texture_root).filename_key();
     let mut file = companion_bearing_sprite_prm(key);
     file.slots[2] = Some(layered_slot(PrmFormat::Rgba8Unorm, 0x30));
     fs::write(
@@ -255,10 +254,8 @@ fn incompatible_sprite_slot_schema_declines_to_png_fallback() {
 
     assert!(
         load_baked_sprite_array(
-            &texture_root,
+            &smoke_collection(&texture_root),
             &cache_root,
-            "smoke",
-            2,
             portable_sprite_texture_limits(),
         )
         .is_none(),
@@ -321,7 +318,7 @@ fn mismatched_baked_bundle_hash_declines_to_png_fallback() {
     .expect("diffuse frame must be written");
     let cache_root = texture_root.join("cache");
     fs::create_dir_all(&cache_root).expect("fixture cache must be created");
-    let lookup_key = sprite_collection_filename_key(&texture_root, "smoke");
+    let lookup_key = smoke_collection(&texture_root).filename_key();
     let fixture_path = cache_root.join(format!("{}.prm", cache_filename_for_key(&lookup_key)));
     fs::write(
         &fixture_path,
@@ -334,10 +331,8 @@ fn mismatched_baked_bundle_hash_declines_to_png_fallback() {
     let capture = LogCapture::start();
     assert!(
         load_baked_sprite_array(
-            &texture_root,
+            &smoke_collection(&texture_root),
             &cache_root,
-            "smoke",
-            2,
             portable_sprite_texture_limits(),
         )
         .is_none(),
@@ -349,20 +344,23 @@ fn mismatched_baked_bundle_hash_declines_to_png_fallback() {
 }
 
 #[test]
-fn direct_png_references_never_attempt_the_collection_sidecar_path() {
-    assert!(is_direct_sprite_reference("effects/impact.PNG"));
-    assert!(!is_direct_sprite_reference("smoke"));
-}
+fn a_collection_with_no_baked_file_warns_and_leaves_its_pngs_to_be_decoded() {
+    use log::Level;
+    use postretro_test_log_capture::LogCapture;
 
-#[test]
-fn baked_sidecar_attempt_requires_map_eligible_numbered_collection() {
-    assert!(should_attempt_baked_sprite_load(true, "smoke", 2));
-    assert!(!should_attempt_baked_sprite_load(false, "smoke", 2));
-    assert!(!should_attempt_baked_sprite_load(false, "impact", 2));
-    assert!(!should_attempt_baked_sprite_load(
-        true,
-        "effects/impact.png",
-        1
-    ));
-    assert!(!should_attempt_baked_sprite_load(true, "missing", 0));
+    let texture_root = temp_sprite_prm_fixture_root("missing-sidecar");
+    fs::write(texture_root.join("smoke/smoke_00.png"), b"diffuse frame").unwrap();
+
+    let capture = LogCapture::start();
+    assert!(
+        load_baked_sprite_array(
+            &smoke_collection(&texture_root),
+            &texture_root.join("cache"),
+            portable_sprite_texture_limits(),
+        )
+        .is_none()
+    );
+    capture.assert_logged_once(Level::Warn, "Collection 'smoke' has no baked file");
+
+    fs::remove_dir_all(&texture_root).unwrap();
 }

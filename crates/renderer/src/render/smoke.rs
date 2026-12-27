@@ -34,12 +34,11 @@ pub(crate) use level_collections::{SmokeLevelCollections, SpriteSheet};
 pub use pass::SmokePass;
 pub(crate) use registration::SmokeRegistrar;
 pub(super) use registration::SpriteCollectionAssetSource;
-pub use registration::{SpriteCollectionRegistration, sprite_specular_exponent_is_valid};
+pub use registration::{
+    LoadedSpriteArt, SpriteCollectionRegistration, sprite_specular_exponent_is_valid,
+};
 pub(super) use upload::CollectionPlacement;
 pub use upload::SpriteCollectionDraw;
 
-/// Byte size of `SpriteDrawParams` (two `vec4<f32>` values = 32 B).
-///
-/// The first `vec4` remains byte-for-byte compatible with the former layout;
-/// `params2` starts at byte 16.
-pub const SPRITE_DRAW_PARAMS_SIZE: usize = 32;
+/// Byte size of `SpriteDrawParams` in `billboard.wgsl`: four `f32`s.
+pub const SPRITE_DRAW_PARAMS_SIZE: usize = 16;

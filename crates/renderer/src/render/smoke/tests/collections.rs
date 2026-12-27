@@ -9,32 +9,22 @@ use super::super::{SPRITE_DRAW_PARAMS_SIZE, sprite_specular_exponent_is_valid};
 
 #[test]
 fn draw_params_layout() {
-    let bytes = build_draw_params(8, 0.3, 3.0, 2.5, 12.0, PrmSlots::DIFFUSE | PrmSlots::NORMAL);
+    let bytes = build_draw_params(0.3, 12.0, PrmSlots::DIFFUSE | PrmSlots::NORMAL);
     assert_eq!(bytes.len(), SPRITE_DRAW_PARAMS_SIZE);
-    // `params` retains the former 16-byte layout exactly.
-    let count = u32::from_ne_bytes(bytes[0..4].try_into().unwrap());
-    assert_eq!(count, 8);
-    let spec = f32::from_ne_bytes(bytes[4..8].try_into().unwrap());
+    let spec = f32::from_ne_bytes(bytes[0..4].try_into().unwrap());
     assert!((spec - 0.3).abs() < 1e-6);
-    let lifetime = f32::from_ne_bytes(bytes[8..12].try_into().unwrap());
-    assert!((lifetime - 3.0).abs() < 1e-6);
-    let emissive = f32::from_ne_bytes(bytes[12..16].try_into().unwrap());
-    assert!((emissive - 2.5).abs() < 1e-6);
-    let shimmer = f32::from_ne_bytes(bytes[16..20].try_into().unwrap());
-    assert_eq!(shimmer, 1.0);
-    let exponent = f32::from_ne_bytes(bytes[20..24].try_into().unwrap());
+    let exponent = f32::from_ne_bytes(bytes[4..8].try_into().unwrap());
     assert!((exponent - 12.0).abs() < 1e-6);
-    assert_eq!(bytes[24..32], [0; 8]);
+    let shimmer = f32::from_ne_bytes(bytes[8..12].try_into().unwrap());
+    assert_eq!(shimmer, 1.0);
+    assert_eq!(bytes[12..16], [0; 4]);
 }
 
 #[test]
 fn diffuse_only_draw_params_keep_shimmer_clear_and_pack_default_exponent() {
-    let bytes = build_draw_params(8, 0.3, 3.0, 0.0, 4.0, PrmSlots::DIFFUSE);
-    assert_eq!(bytes.len(), SPRITE_DRAW_PARAMS_SIZE);
-    assert_eq!(bytes[12..16], [0; 4]);
-    assert_eq!(f32::from_ne_bytes(bytes[16..20].try_into().unwrap()), 0.0);
-    assert_eq!(f32::from_ne_bytes(bytes[20..24].try_into().unwrap()), 4.0);
-    assert_eq!(bytes[24..32], [0; 8]);
+    let bytes = build_draw_params(0.3, 4.0, PrmSlots::DIFFUSE);
+    assert_eq!(f32::from_ne_bytes(bytes[4..8].try_into().unwrap()), 4.0);
+    assert_eq!(f32::from_ne_bytes(bytes[8..12].try_into().unwrap()), 0.0);
 }
 
 #[test]

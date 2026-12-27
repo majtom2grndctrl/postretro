@@ -5,9 +5,8 @@
 use serde::{Deserialize, Serialize};
 
 /// Per-frame visual state of a sprite entity, authored by projectile presentation
-/// and consumed by the billboard render integration. `tint` is
-/// CPU-side only at this stage — the GPU `SpriteInstance` layout has no color
-/// channel yet (documented as a non-goal in the plan).
+/// and consumed by the billboard render integration. `tint` is stored but not
+/// drawn.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpriteVisual {
     /// Render collection id, derived from an asset reference and draw contract.

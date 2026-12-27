@@ -2620,8 +2620,7 @@ weapon: {
     visual: {
       body: {
         kind: "sprite",
-        // A bare collection name loads textures/plasma_bolt/plasma_bolt_00.png,
-        // _01.png, and so on.
+        // Draws textures/plasma_bolt/plasma_bolt_00.png, _01.png, and so on.
         sprite: "plasma_bolt",
         size: 0.35,
         emissive: 3.0,
@@ -2639,7 +2638,7 @@ weapon: {
         fadeMs: 180,
       },
       trail: {
-        sprite: "smoke_puff/smoke_puff_00.png",
+        sprite: "smoke_puff",
         rate: 36,
         lifetime: 0.6,
         spread: 0.08,
@@ -2692,11 +2691,11 @@ the firing client keeps its predicted burst and every other player sees one
 impact burst at the blast point.
 
 `visual.body` is a required discriminated union. Use either a sprite body,
-`{ kind: "sprite", sprite: "projectiles/plasma_blue_orb.png" }`, or a rigid
-glTF body, `{ kind: "model", model: "models/rocket.gltf" }`. Sprite paths
-are relative to the mod's `textures/` directory; model paths are relative to
-the mod content root. Both must be non-empty portable forward-slash paths with
-no parent traversal. Sprite bodies additionally accept `size`, `opacity`,
+`{ kind: "sprite", sprite: "projectiles/plasma_blue_orb" }`, or a rigid
+glTF body, `{ kind: "model", model: "models/rocket.gltf" }`. A sprite is
+[named by its folder](#sprite-folders) under `textures/`; model paths are
+relative to the mod content root. Both must be non-empty portable
+forward-slash paths with no parent traversal. Sprite bodies additionally accept `size`, `opacity`,
 `rotation`, and `tint`; all have sensible defaults. A model body accepts a
 [`glow`](#model-glow).
 
@@ -2707,11 +2706,9 @@ Sprite bodies also accept these presentation-only controls:
 | `emissive` | `number` (optional) | Additive HDR self-light strength. It defaults to `0`, preserving the ordinary scene-lit billboard. Values around `2`–`4` make a full-bright bolt and can bloom; use a finite value `>= 0`. It affects only sprite bodies. |
 | `frameDurationMs` | `number` (optional) | Per-frame hold time for a numbered collection. Omit it to keep frame zero static, even when the collection contains several images. Use a finite value `> 0`. |
 
-For one still, point `sprite` at a `.png`. For a flipbook, use a bare collection
-name such as `plasma_bolt`; the engine loads
-`textures/plasma_bolt/plasma_bolt_00.png`, `_01.png`, and onward. The sequence
-loops at `frameDurationMs` while the projectile travels. A multi-frame collection
-without `frameDurationMs` deliberately remains static.
+A folder with one frame is a still. The frames of a longer one loop at
+`frameDurationMs` while the projectile travels; without `frameDurationMs` the
+body deliberately stays on the first.
 
 `visual.light` is an optional dynamic point light that follows the projectile.
 It is cosmetic, casts no entity shadows, and never changes collision or damage.
@@ -2742,9 +2739,9 @@ For example, a model rocket can combine `{ kind: "model", model:
 is replicated as projectile state: each peer materializes the same descriptor
 presentation locally.
 
-`visual.trail` is optional. Its `sprite` follows the same texture-relative path
-rule. It accepts the billboard-emitter controls `rate`, `lifetime`, `burst`,
-`spread`, `velocity`, `buoyancy`, `drag`, `sizeOverLifetime`,
+`visual.trail` is optional. Its `sprite` is named the same way. It accepts the
+billboard-emitter controls `rate`, `lifetime`, `burst`, `spread`, `velocity`,
+`buoyancy`, `drag`, `sizeOverLifetime`,
 `opacityOverLifetime`, `color`, `spinRate`, and `spinAnimation`; omitted fields
 use the descriptor defaults. `rate`, `spread`, and `drag` are finite and
 non-negative; `lifetime` is finite and positive; the lifetime curves must be
@@ -2766,6 +2763,34 @@ Weapon reload outcomes can fire the reaction event names `reload_started`,
 `reload_started` and one `reload_shell_loaded` for each credited shell. It ends
 with `reload_completed` or `reload_cancelled`, except when its pawn is lost as
 a step expires: the loop silently returns to idle with neither terminal event.
+
+### Sprite folders
+
+Emitters, projectile bodies and trails, and particle effects name a sprite by the
+folder that holds its frames, at any depth under your mod's `textures/`. Each frame
+starts with the folder's own name and ends with its number:
+
+```
+textures/gore/blood_drop/blood_drop_00.png
+textures/gore/blood_drop/blood_drop_01.png
+```
+
+That sprite is `gore/blood_drop`. A folder with one frame is a still. Letter case
+does not matter, and a name uses forward slashes with no `..`.
+
+The engine brings its own under `core/textures/`: `impact/spark`, `impact/dust`,
+`impact/chip` and `impact/blood`, all grey, for a layer's `color` to tint. A folder of
+yours with the same name replaces the engine's whole. A folder with no frame named
+after it replaces nothing.
+
+`prl-build` bakes every sprite folder, whether or not the map uses it, so rebuild a
+level after you add or change frames. Until then the engine reads the PNGs and the
+log says so.
+
+A sprite that finds no art draws nothing. When your mod loads, and again when a
+script reloads, the log names each effect layer whose sprite is missing and the
+nearest folder there is. A level loads its sprites when it starts, so an effect you
+move to a new sprite while playing draws again from the next level load.
 
 ### Hit and blast knockback
 

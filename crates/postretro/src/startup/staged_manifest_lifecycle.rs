@@ -316,6 +316,18 @@ impl App {
                     postretro_sim::sim::weapon_speeds::WeaponSpeeds::install(
                         &session.scripting.script_ctx,
                     );
+                    crate::startup::effect_sprites::warn_missing_effect_sprites(
+                        &session
+                            .scripting
+                            .script_ctx
+                            .data_registry
+                            .borrow()
+                            .particles,
+                        &crate::startup::effect_sprites::sprite_texture_roots(
+                            &self.content_root,
+                            &self.core_root,
+                        ),
+                    );
                     // The commit replaces the mod's `occupancy` references whole,
                     // before the state schema resets and crossings rebind below.
                     // Families kept across it keep their values.

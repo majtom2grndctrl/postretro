@@ -144,7 +144,7 @@ export type SpriteVisual = {
   opacity: number,
   --- Billboard rotation in radians for this frame.
   rotation: number,
-  --- RGB tint applied to the sprite. CPU-side only at this stage; the GPU sprite instance layout has no color channel yet.
+  --- RGB tint applied to the sprite. Stored but not drawn.
   tint: {number},
 }
 
@@ -475,7 +475,7 @@ export type ProjectileImpactLight = {
 
 --- The settings used when `body.kind` is `sprite`. A sprite is a flat image that always turns to face the camera.
 export type ProjectileSpriteBodyVisual = {
-  --- The image to draw, as a non-empty path relative to the mod's content textures, such as `projectiles/plasma_blue_orb.png`. Use forward slashes and do not use `..` to go up folders.
+  --- The sprite to draw: the folder of its numbered frames, as a non-empty path under `textures/`, such as `projectiles/plasma_blue_orb`. Letter case does not matter. Use forward slashes and do not use `..` to go up folders.
   sprite: string,
   --- The sprite's width and height in metres. The default is `0.35`. Use a finite number greater than 0.
   size: number?,
@@ -508,7 +508,7 @@ export type ProjectileBodyVisual =
 
 --- Optional sprite-particle trail that follows a projectile, such as smoke or sparks. It is visual only: changing it never changes the projectile's damage or collision.
 export type ProjectileTrailVisual = {
-  --- The image used for every trail particle, as a non-empty path relative to the mod's content textures, such as `smoke_puff/smoke_puff_00.png`. Use forward slashes and do not use `..` to go up folders.
+  --- The sprite every trail particle draws: the folder of its numbered frames, as a non-empty path under `textures/`, such as `smoke_puff`. Letter case does not matter. Use forward slashes and do not use `..` to go up folders.
   sprite: string,
   --- How many new particles to make every second. For example, `30` makes about 30 particles per second. The default is `30`; use `0` to stop the continuous trail. Use a finite number of 0 or greater.
   rate: number?,

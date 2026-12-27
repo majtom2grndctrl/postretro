@@ -8893,7 +8893,7 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
     let release = |animation: &str, attack: &str, ending: &str| BehaviorActivityDescriptor {
         action: Some(ActionVerb::Attack {
             name: attack.to_string(),
-            at: Some("hit".to_string()),
+            at: Some("hit".into()),
             at_default: true,
         }),
         attack_turn: Some(attack.to_string()),

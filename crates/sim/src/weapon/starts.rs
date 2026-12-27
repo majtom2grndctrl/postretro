@@ -45,6 +45,8 @@ pub(super) struct StartGate {
     pub shell_preemption: bool,
     /// Times a started strike in place of its own.
     pub timing: Option<StrikeTiming>,
+    /// The ordinal of a started action's first shot.
+    pub ordinal: u8,
 }
 
 pub(super) struct StartedAction {

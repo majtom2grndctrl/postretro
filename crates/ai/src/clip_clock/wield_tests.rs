@@ -45,7 +45,7 @@ fn advance(
     clip_clock::begin_tick(brain, &source, DT);
     let entry = entry.then_some(0);
     assert_eq!(
-        clip_clock::settle(brain, &source, entry, TravelVariant::Base),
+        clip_clock::settle(brain, &source, entry, TravelVariant::Base, 1),
         clip_clock::Moment::Untimed
     );
     clip_clock::wield_event(brain, &source, 0, event)

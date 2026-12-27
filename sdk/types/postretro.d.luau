@@ -1300,8 +1300,8 @@ export type RepositionParams = {
   minTravel: number?,
 }
 
---- An attack handle or a carried weapon to wield. `attack` is an attack handle; the behavior has every attack its actions, marks and rows reference, unless its `attacks` list says otherwise. `wield` is a carried weapon to switch to; it belongs only to an activity's own action and never implies a turn, and it defaults to the `swap` clip event (a silent timer fallback when the clip has none). `at` names a clip event, matching `[A-Za-z_][A-Za-z0-9_]*`; a selector row's `at` rejects at load. On an attack, the attack fires on the tick the activity's clip reaches the event, once per entry, instead of on entry, and `at` implies its turn mark. On a `wield`, the switch still starts on entry and `at` names the clip event that swaps the hand.
-export type ActionVerb = { attack: Attack, wield: nil?, at: string? } | { wield: WeaponEntityDescriptor, attack: nil?, at: string? }
+--- An attack handle or a carried weapon to wield. `attack` is an attack handle; the behavior has every attack its actions, marks and rows reference, unless its `attacks` list says otherwise. `wield` is a carried weapon to switch to; it belongs only to an activity's own action and never implies a turn, and it defaults to the `swap` clip event (a silent timer fallback when the clip has none). `at` names a clip event, matching `[A-Za-z_][A-Za-z0-9_]*`; a selector row's `at` rejects at load. On an attack, `at` takes one event or a list of them, the attack fires on the tick the activity's clip reaches each, once per entry, instead of on entry, and `at` implies its turn mark. On a `wield`, the switch still starts on entry and `at` names the clip event that swaps the hand.
+export type ActionVerb = { attack: Attack, wield: nil?, at: (string | {string})? } | { wield: WeaponEntityDescriptor, attack: nil?, at: string? }
 
 --- An enemy attack's engine fields, declared with `defineAttack`, in one of two forms. A strike attack hits with the enemy's body: `strike` takes a handle from `defineStrike`, which must set `reach` and `damage`, and `cooldownMs` is required, whole milliseconds, 0 or more. Everyone the swing reaches is hit, and a target too far above or below is out of reach. The swing reads no `view`, `body`, `swingMs` or `chain`, since `release` animates it and the behavior's rows chain its attacks. A weapon attack takes the weapon's `defineEntity` value as `weapon`, never its name, and an optional `mode`, an attack-mode handle the weapon lists; omitted, it uses the weapon's default mode. With a projectile weapon it shoots; with a melee weapon it swings the first strike of the weapon's primary action. Optional `queueRange` is how far out a row into the attack waits in line and requests its turn: at least the reach, measured in height too for a strike or a melee weapon; omitted, it is the reach. A weapon that shoots takes none. `engagementRadius` and `standoffDistance` default from the reach. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once.
 export type AttackParams = { strike: Strike, cooldownMs: number, weapon: never?, mode: never?, queueRange: number?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { strike: never?, weapon: WeaponEntityDescriptor, mode: AttackMode?, queueRange: number?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? }
@@ -4306,15 +4306,17 @@ export type StanceOptions = {
 --- nested in each attack that names it.
 export type Stance = { kind: "stance", name: string } & StanceOptions
 --- An attack's release: its own animation state, an optional `ms` that only
---- holds it longer, the clip event `at` it fires at, `hit` when omitted
---- (`false` fires on entry; an event with an `end` is a melee swing's window),
---- an optional `motion` and `speed` multiplier replacing the planted hold
+--- holds it longer, the clip event `at` it fires at, or a list of them, `hit`
+--- when omitted (`false` fires on entry; an event with an `end` is a melee
+--- swing's window; each event of a list, in the order the clip plays them,
+--- starts the strike anew, so one body can be hit once at each, under one
+--- turn), an optional `motion` and `speed` multiplier replacing the planted hold
 --- (`"leap"` fixes a landing spot the attack's standoff short of the target on
 --- entry (or on the first tick with a target) and arrives there by the clip
 --- moment, `speed` capping its pace; the spot is ground the enemy's own
 --- `slopes` climb, and with no route to it the enemy stands; it never re-aims,
 --- so a target that moves off the spot is missed, and it needs a moment, so
---- not `at = false` or a `["repeat"]` above 1), and `["repeat"]` (a Luau
+--- not `at = false`, a list of events or a `["repeat"]` above 1), and `["repeat"]` (a Luau
 --- keyword, so the key is quoted): how many passes of its clip it plays back
 --- to back, striking at `at` on each, a whole number from 1 to 8 (default 1).
 --- A repeating release plays a looping state, stands still, never fires on
@@ -4323,7 +4325,7 @@ export type Stance = { kind: "stance", name: string } & StanceOptions
 export type AttackRelease = {
   animation: string,
   ms: number?,
-  at: (string | false)?,
+  at: (string | {string} | false)?,
   motion: ("hold" | "chaseTarget" | "strafe" | "reposition" | "leap")?,
   speed: number?,
   ["repeat"]: number?,

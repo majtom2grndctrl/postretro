@@ -62,7 +62,7 @@ fn damage_at_least(points: f32) -> IrNode {
 fn defaulted_hit() -> ActionVerb {
     ActionVerb::Attack {
         name: SLAM.to_string(),
-        at: Some("hit".to_string()),
+        at: Some("hit".into()),
         at_default: true,
     }
 }

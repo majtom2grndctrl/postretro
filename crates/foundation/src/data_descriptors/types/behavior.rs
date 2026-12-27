@@ -80,23 +80,24 @@ impl MotionVerb {
 /// What an activity does besides moving. An attack name resolves against the
 /// root graph's `attacks` map, including from nested layers.
 ///
-/// Authored as exactly one of `{ attack: NAME, at?: EVENT }` and
+/// Authored as exactly one of `{ attack: NAME, at?: EVENT | EVENTS }` and
 /// `{ wield: WEAPON, at?: EVENT }`; unknown keys reject. Stance lowering may
 /// add `atDefault: true` only to an attack; authors never write that marker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawActionVerb", into = "RawActionVerb")]
 pub enum ActionVerb {
-    /// Fire the attack `name`. `at` names a clip event: the attack fires on
-    /// the tick the activity's clip reaches it, once per entry, instead of on
-    /// entry. Only an activity's own action may carry it, and it implies the
-    /// attack's turn mark (`entity_model.md` §7c, Clip-timed attacks).
+    /// Fire the attack `name`. `at` names one clip event or several: the attack
+    /// fires on the tick the activity's clip reaches each, once per entry,
+    /// instead of on entry. Only an activity's own action may carry it, and it
+    /// implies the attack's turn mark (`entity_model.md` §7c, Clip-timed
+    /// attacks).
     ///
     /// `at_default` marks an `at` that stance lowering filled in (a release's
     /// omitted `at` defaults to `hit`): a clip without the event binds
     /// silently and fires as without `at` (Stances and attacks, Release exit).
     Attack {
         name: String,
-        at: Option<String>,
+        at: Option<ClipMoments>,
         at_default: bool,
     },
     /// Switch to a carried weapon; absent `at` uses the default swap event.
@@ -121,7 +122,7 @@ impl ActionVerb {
     pub fn attack_at(name: &str, event: &str) -> ActionVerb {
         ActionVerb::Attack {
             name: name.to_string(),
-            at: Some(event.to_string()),
+            at: Some(event.into()),
             at_default: false,
         }
     }
@@ -158,7 +159,7 @@ struct RawActionVerb {
     )]
     wield: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    at: Option<String>,
+    at: Option<ClipMoments>,
     #[serde(
         default,
         rename = "atDefault",
@@ -190,7 +191,10 @@ impl TryFrom<RawActionVerb> for ActionVerb {
                 at: raw.at,
                 at_default: raw.at_default.unwrap_or(false),
             }),
-            (None, Some(name)) if raw.at_default.is_none() => Ok(Self::Wield { name, at: raw.at }),
+            (None, Some(name)) if raw.at_default.is_none() => Ok(Self::Wield {
+                name,
+                at: raw.at.map(ClipMoments::only).transpose()?,
+            }),
             (None, Some(_)) => Err("`atDefault` belongs only to an attack action".into()),
             _ => Err("an action must name exactly one of `attack` or `wield`".into()),
         }
@@ -213,7 +217,7 @@ impl From<ActionVerb> for RawActionVerb {
             ActionVerb::Wield { name, at } => Self {
                 attack: None,
                 wield: Some(name),
-                at,
+                at: at.as_deref().map(ClipMoments::from),
                 at_default: None,
             },
         }
@@ -290,6 +294,7 @@ where
 mod activity_motion;
 mod attack_turn_marks;
 mod attacks;
+mod clip_moments;
 mod clip_timed_actions;
 mod recursive;
 mod staggered_attacks;
@@ -299,6 +304,7 @@ pub use activity_motion::{
     COMBAT_RING_STEP_DEG, DEFAULT_REPOSITION_ARC_DEG, FacingPolicy, RepositionParams,
 };
 pub use attacks::{AttackParams, built_in_weapon_name};
+pub use clip_moments::{ClipMoments, MAX_CLIP_MOMENTS};
 pub use recursive::*;
 pub use staggered_attacks::attack_inside_staggered;
 

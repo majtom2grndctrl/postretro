@@ -56,7 +56,6 @@ fn heavy_turn(target: EntityId, pool: AttackPoolId) -> AttackTurnState {
         draws: draws(&[(HEAVY_ID.0, 1)]),
         until_cooldown: true,
         granted_tick: 0,
-        stood_down: false,
     }));
     turns
 }

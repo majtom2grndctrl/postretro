@@ -1,5 +1,4 @@
-// When the dev shadow hunter's claw starts, against the ticks recorded from its
-// contact form before it became a strike.
+// When each claw of the dev shadow hunter's swing lands, and what it takes.
 // See: context/lib/entity_model.md §7c (Stances and attacks)
 
 use super::*;
@@ -8,13 +7,18 @@ use super::*;
 /// claw's 1.8 m reach.
 const APART: f32 = 1.79;
 
-/// Ticks from `engage`'s entry to each claw, at 60 Hz, on a target standing
-/// still in the claw's reach. Read from the contact attack at `7773bbbb`.
-const CONTACT_STARTS: [usize; 7] = [1, 37, 73, 109, 146, 182, 218];
+/// Ticks from the first claw's entry to each start of the claw, at 60 Hz, on a
+/// target standing still in its reach.
+const STARTS: [usize; 6] = [0, 36, 72, 108, 144, 180];
+/// Ticks from a claw's start to each hit of its cross.
+const CROSS: [usize; 3] = [13, 16, 18];
 
-/// Ticks from `engage`'s entry to each start of the claw in four seconds of it,
-/// and the health each took.
-fn claw_starts() -> (Vec<usize>, Vec<f32>) {
+/// Ticks from the first claw's entry to each claw's, and to each hit with the
+/// health it took, over `ticks`; `each` runs before every one.
+fn claws(
+    ticks: usize,
+    mut each: impl FnMut(&mut Shipped, usize),
+) -> (Vec<usize>, Vec<(usize, f32)>, Vec<Vec3>) {
     let floor = OpenFloor::wide();
     let (world, nav) = (floor.collision_world(), floor.nav_graph());
     let home = brute_home();
@@ -26,32 +30,60 @@ fn claw_starts() -> (Vec<usize>, Vec<f32>) {
         "shadow_hunter",
         home,
     );
-    let (mut engaged, mut starts, mut lost) = (None, Vec::new(), Vec::new());
-    for tick in 0..(8.0 / DT) as usize {
-        if engaged.is_some_and(|from| tick - from >= (4.0 / DT) as usize) {
-            break;
+    let (mut first, mut starts) = (None, Vec::new());
+    let (mut hits, mut stood) = (Vec::new(), Vec::new());
+    for tick in 0..(4.0 / DT) as usize + ticks {
+        if let Some(first) = first {
+            if tick - first >= ticks {
+                break;
+            }
+            each(&mut shipped, tick - first);
         }
-        let cooldown = shipped.cooldown(hunter, "claw");
+        let was = shipped.path(hunter);
         let hp = player_hp(&shipped.reg, shipped.player);
         shipped.tick_and_steer(&world, &nav);
         shipped.pose_rate(hunter);
-        if engaged.is_none() && shipped.path(hunter).starts_with("engage") {
-            engaged = Some(tick);
+        if shipped.path(hunter) == "claw" {
+            if was != "claw" {
+                starts.push(tick - *first.get_or_insert(tick));
+            }
+            let at = shipped.reg.get_component::<Transform>(hunter).unwrap();
+            stood.push(at.position);
         }
-        if shipped.cooldown(hunter, "claw") > cooldown {
-            starts.push(tick - engaged.expect("the hunter claws only while engaged"));
-            lost.push(hp - player_hp(&shipped.reg, shipped.player));
+        let lost = hp - player_hp(&shipped.reg, shipped.player);
+        if lost != 0.0 {
+            hits.push((tick - first.expect("it hits only while clawing"), lost));
         }
     }
-    (starts, lost)
+    (starts, hits, stood)
 }
 
 #[test]
-fn shipped_hunter_claws_start_on_the_ticks_their_contact_form_did() {
-    let (starts, lost) = claw_starts();
-    assert_eq!(starts, CONTACT_STARTS);
+fn shipped_hunter_claws_hit_three_times_as_the_arm_crosses() {
+    let (starts, hits, _) = claws(200, |_, _| {});
+    assert_eq!(starts, STARTS);
+    let expected: Vec<(usize, f32)> = STARTS
+        .iter()
+        .flat_map(|start| CROSS.map(|hit| (start + hit, 2.0)))
+        .filter(|(tick, _)| *tick < 200)
+        .collect();
+    assert_eq!(hits, expected, "each claw takes 6, 2 at a time");
+}
+
+// Stepping back after the first hit spares the target the rest, and the hunter
+// stays planted until its claw is done.
+#[test]
+fn shipped_hunter_stays_planted_through_its_cross() {
+    let (starts, hits, stood) = claws(30, |shipped, tick| {
+        if tick == CROSS[0] + 1 {
+            shipped.place_player(brute_home() + Vec3::X * 4.0);
+        }
+    });
+    assert_eq!(starts, [0]);
+    assert_eq!(hits, [(CROSS[0], 2.0)]);
+    let planted = stood[0];
     assert!(
-        lost.iter().all(|lost| *lost == 6.0),
-        "each claw lands its 6 on its start tick: {lost:?}"
+        stood.iter().all(|at| at.distance(planted) < 0.05),
+        "{stood:?}"
     );
 }

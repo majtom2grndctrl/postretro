@@ -93,9 +93,9 @@ pub(crate) fn admit(turns: &mut AttackTurnState, tick: u64, present_last_tick: b
 /// normal refresh, recorded in the ledger.
 ///
 /// A swing keeps its turn until its window closes, whatever becomes of its
-/// target and even once its enemy is stood down; only a flinch or a reseat ends
-/// one. A release that began with its turn keeps it the same way through its
-/// last clip moment.
+/// target; only a flinch or a reseat ends one. A release that began with its
+/// turn keeps it the same way through its last clip moment. A closed aggro gate
+/// waits for both.
 pub(crate) fn arbitrate_attack_turns(
     outcomes: &mut [EnemyOutcome],
     skipped: &[SkippedHolder],
@@ -119,14 +119,13 @@ pub(crate) fn arbitrate_attack_turns(
         let target = outcome.target.map(|target| target.entity);
         let target_life = outcome.target.map_or(0, |target| target.life);
         let pool = attack_pool_of(budgets, &outcome.brain);
-        // Closing aggro takes the enemy out of the AI set. Its swing runs on, so
-        // that swing's turn counts until the window closes.
-        if !outcome.brain.aggro_armed {
-            let (id, graph) = (outcome.id, &outcome.brain.graph);
-            outcome.brain.attack_turns.stand_down(|attack| {
-                attack_name(graph, attack).is_some_and(|name| weapons.swing_open(id, name))
-            });
+        // Standing down for a closed aggro gate takes the enemy out of the AI set.
+        if !outcome.brain.acts() {
+            outcome.brain.attack_turns.clear();
         }
+        // One finishing a committed swing first keeps that swing's turn alone,
+        // and asks for none.
+        let finishing = outcome.brain.stand_down_due;
         let switch_action = crate::npc_equipment::wield_action(&outcome.brain).is_some();
         let mark = path_mark(&outcome.brain);
         // A flinching enemy asks for nothing until its flinch ends, whether
@@ -147,11 +146,11 @@ pub(crate) fn arbitrate_attack_turns(
         // hold's mark keeps it. At one decide a tick this never holds.
         let awaiting_decide =
             (!outcome.decide).then_some(outcome.brain.attack_turns.last_decide_tick);
-        // One turn covers a repeating release's passes: once it has struck, a
-        // turn it lost (a reload that changes its draws) is not requested
-        // again, so the passes left whiff on the hard gate below rather than
-        // strike under a second turn.
-        let spent_release = crate::clip_clock::repeating_release_struck(&outcome.brain);
+        // One turn covers every moment of an attack: once it has struck, a turn
+        // it lost (a reload that changes its draws) is not requested again, so
+        // the moments left whiff on the hard gate below rather than strike under
+        // a second turn.
+        let turn_is_spent = crate::clip_clock::turn_is_spent(&outcome.brain);
         let BrainComponent {
             attack_turns: turns,
             graph,
@@ -174,8 +173,9 @@ pub(crate) fn arbitrate_attack_turns(
                 turn.pool = pool;
                 return true;
             }
-            if turn.stood_down {
-                return false;
+            if finishing {
+                turn.pool = pool;
+                return underway.is_some_and(|underway| underway.keeps_turn_of(turn.attack));
             }
             // Switching to another target ends a turn; an enemy mid-attack
             // makes no switch (`kept_target`). No target this tick (it is
@@ -230,7 +230,7 @@ pub(crate) fn arbitrate_attack_turns(
         // reseat that may not be the current graph, so a reseat cancels
         // whatever executes. An invalid-path reseat keeps the graph, so the
         // name check below would spare an undrawn burst.
-        let mut cancel_execution = graph_reseated && executing.is_some();
+        let mut cancel_execution = (graph_reseated || finishing) && executing.is_some();
         roster.ended_for(outcome.id, turns, |turn| {
             cancel_execution |= executing_attack == Some(turn.attack);
             ledger.record(
@@ -259,7 +259,7 @@ pub(crate) fn arbitrate_attack_turns(
         }
 
         let request = target
-            .filter(|_| !spent_release && !switch_action && !flinching && !ends_turns)
+            .filter(|_| !turn_is_spent && !finishing && !switch_action && !flinching && !ends_turns)
             .and_then(|target| {
                 next_request(
                     turns,
@@ -376,7 +376,6 @@ pub(crate) fn arbitrate_attack_turns(
             draws: request.draws,
             until_cooldown: !request.marked,
             granted_tick: *tick,
-            stood_down: false,
         });
         debug_assert!(held, "a request is made only with a free turn slot");
         turns.wait = None;
@@ -505,7 +504,7 @@ fn holds_turn_for(
 ) -> bool {
     let turns = &brain.attack_turns;
     attack_index(&brain.graph, &pending.attack_name).is_some_and(|attack| {
-        turns.attackable().any(|turn| {
+        turns.held().any(|turn| {
             turn.attack == attack
                 && target.map_or_else(
                     || {

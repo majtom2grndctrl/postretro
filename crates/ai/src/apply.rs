@@ -2,11 +2,13 @@
 // draws and emissions, in outcome order.
 // See: context/lib/entity_model.md §7c
 
-mod commit;
+pub(super) mod commit;
 mod draw;
 mod steer;
 
-use commit::{commit_attack_fire, commit_skipped_shot, commit_withheld_start, end_held_hold};
+use commit::{
+    AttackCooldown, commit_attack_fire, commit_skipped_shot, commit_withheld_start, end_held_hold,
+};
 #[cfg(test)]
 pub(super) use draw::should_switch_animation;
 use draw::{make_own_draw, plan_own_draw};
@@ -90,7 +92,7 @@ where
 
         let path_state = agent_steering::path_state(registry, outcome.id);
         // The stride reads steering velocity alone: knockback never picks it.
-        let locomotion_intent = if outcome.brain.aggro_armed {
+        let locomotion_intent = if outcome.brain.acts() {
             path_state
                 .as_ref()
                 .map(|path| LocomotionIntent::from_velocity(path.steering_velocity()))
@@ -151,15 +153,14 @@ where
         if let Some(held) = swing_request.take_if(|request| !request.shot_line_clear)
             && weapons.takes_swing(registry, outcome.id, &held)
         {
-            commit_withheld_start(
-                registry,
-                outcome.id,
-                &WithheldStart {
-                    attack_name: held.attack_name,
-                    clip_moment: held.clip_moment,
-                    held: true,
-                },
-            );
+            let withheld = WithheldStart {
+                attack_name: held.attack_name,
+                clip_moment: held.clip_moment,
+                held: true,
+            };
+            for _ in &held.moments {
+                commit_withheld_start(registry, outcome.id, &withheld);
+            }
         }
         let swing_target = outcome.target.map(|target| target.entity);
         for swing in weapons.advance_swings(registry, outcome.id, swing_request, swing_target, host)
@@ -172,7 +173,7 @@ where
                 registry,
                 outcome.id,
                 swing.attack_name.clone(),
-                swing.recovery_ms,
+                swing.cooldown,
                 outcome.path_attack,
             ) {
                 // The swing is out, whether or not it hits.
@@ -283,7 +284,7 @@ where
                 registry,
                 outcome.id,
                 fire.attack_name.clone(),
-                fire.recovery_ms,
+                AttackCooldown::restart(fire.recovery_ms),
                 outcome.path_attack,
             )
         {

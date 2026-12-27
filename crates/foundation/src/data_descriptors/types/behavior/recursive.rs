@@ -1228,16 +1228,23 @@ fn validate_guard(when: &IrNode, path: &str) -> Result<(), DescriptorError> {
 
 /// A leaf's own `leap`: it paces itself to arrive by its own attack's clip
 /// moment, so the leaf's action must fire `at` a clip event, and the moment
-/// comes once: a repeating release (`passes` above 1) has no one moment to
-/// arrive by.
+/// comes once: a list of events, or a repeating release (`passes` above 1), has
+/// no one moment to arrive by.
 fn validate_leap(activity: &BehaviorActivityDescriptor, path: &str) -> Result<(), DescriptorError> {
-    if !matches!(
-        activity.action,
-        Some(ActionVerb::Attack { at: Some(_), .. })
-    ) {
+    let Some(ActionVerb::Attack {
+        at: Some(moments), ..
+    }) = &activity.action
+    else {
         return Err(DescriptorError::InvalidShape {
             reason: format!(
                 "`{path}.motion` is \"leap\", which arrives at its attack's clip moment, so `{path}.action` must name an attack with `at`"
+            ),
+        });
+    };
+    if moments.count() > 1 {
+        return Err(DescriptorError::InvalidShape {
+            reason: format!(
+                "`{path}.motion` is \"leap\", which arrives at one clip moment, so `{path}.action.at` must name one clip event"
             ),
         });
     }
@@ -2255,7 +2262,7 @@ mod tests {
             release.action,
             Some(ActionVerb::Attack {
                 name: "slam".to_string(),
-                at: Some("hit".to_string()),
+                at: Some("hit".into()),
                 at_default: true,
             })
         );
@@ -2435,6 +2442,13 @@ mod tests {
         reject(
             &|json| json["activities"]["slam_release"]["passes"] = serde_json::json!(2),
             "`components.behavior.activities.slam_release.motion` is \"leap\", which arrives at one clip moment, so `components.behavior.activities.slam_release.passes` must be 1",
+        );
+        reject(
+            &|json| {
+                json["activities"]["slam_release"]["action"]["at"] =
+                    serde_json::json!(["hit", "hit_2"]);
+            },
+            "so `components.behavior.activities.slam_release.action.at` must name one clip event",
         );
         reject(
             &|json| {

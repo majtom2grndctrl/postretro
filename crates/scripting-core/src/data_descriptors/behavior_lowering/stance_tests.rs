@@ -708,6 +708,37 @@ fn malformed_stances_attacks_and_rows_reject_load_with_pathed_errors() {
             ],
         ),
         (
+            "release.at listing nothing",
+            with_sweep(|a| a["release"]["at"] = json!([])),
+            vec![format!("{sweep_row}.release.at` lists no clip event")],
+        ),
+        (
+            "release.at an empty Luau table",
+            with_sweep(|a| a["release"]["at"] = json!({})),
+            vec![format!("{sweep_row}.release.at` lists no clip event")],
+        ),
+        (
+            "release.at repeating a name",
+            with_sweep(|a| a["release"]["at"] = json!(["hit", "hit_2", "hit"])),
+            vec![format!("{sweep_row}.release.at[2]` names \"hit\" again")],
+        ),
+        (
+            "release.at listing a bad name",
+            with_sweep(|a| a["release"]["at"] = json!(["hit", "2hit"])),
+            vec![
+                format!("{sweep_row}.release.at[1]` (\"2hit\")"),
+                "must name a clip event".to_string(),
+            ],
+        ),
+        (
+            "release.at listing false",
+            with_sweep(|a| a["release"]["at"] = json!(["hit", false])),
+            vec![
+                format!("{sweep_row}.release.at[1]`"),
+                "found `false`".to_string(),
+            ],
+        ),
+        (
             "release.at a number",
             with_sweep(|a| a["release"]["at"] = json!(3)),
             vec![

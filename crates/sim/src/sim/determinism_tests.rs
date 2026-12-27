@@ -5028,7 +5028,7 @@ fn clip_timed_jab_graph() -> BehaviorGraphDescriptor {
         "attack",
         Some(ActionVerb::Attack {
             name: "attack".to_string(),
-            at: Some("hit".to_string()),
+            at: Some("hit".into()),
             at_default: false,
         }),
     );

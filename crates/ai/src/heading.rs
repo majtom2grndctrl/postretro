@@ -68,7 +68,7 @@ pub(super) fn resolve(
     );
     let steering_velocity = path_state.map(|path| path.steering_velocity());
     let facing_policy = resolve_facing_policy(
-        brain.aggro_armed.then(|| declared_facing(brain)).flatten(),
+        brain.acts().then(|| declared_facing(brain)).flatten(),
         query.motion,
         || {
             verb_facing_policy(

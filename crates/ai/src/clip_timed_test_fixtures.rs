@@ -211,7 +211,7 @@ pub(super) fn rig(specs: Vec<ClipSpec>) -> (MeshComponent, HitZoneStore, MeshCli
 pub(super) fn timed(attack: &str, event: &str) -> ActionVerb {
     ActionVerb::Attack {
         name: attack.to_string(),
-        at: Some(event.to_string()),
+        at: Some(event.into()),
         at_default: false,
     }
 }

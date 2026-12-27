@@ -5,17 +5,31 @@
 use postretro_entities::components::brain::{BrainComponent, ClipClock};
 use postretro_foundation::ActionVerb;
 
+use super::moments::moments_at;
 use super::{CLIP_TIME_SLACK, Moment, timed_owner};
 use crate::attack_turns::attack_index;
 
 /// How many strikes the active leaf's attack may have landed and still fire
-/// this tick: on its moment's tick a repeating release strikes once per pass,
-/// up to its pass count; anything else strikes once per entry.
-pub(crate) fn strike_limit(brain: &BrainComponent, moment: Moment) -> u32 {
-    if moment != Moment::Reached {
+/// this tick: once per entry, unless it fires at several clip moments, over one
+/// pass or more. The clock spends each of those once, and one moment of a gun
+/// may land a whole burst, so none is counted.
+pub(crate) fn strike_limit(brain: &BrainComponent, moment: &Moment) -> u32 {
+    if !moment.is_clip_moment() {
         return 1;
     }
-    release_gate(brain).map_or(1, |depth| release_passes(brain, depth))
+    let repeats = release_gate(brain).is_some_and(|depth| release_passes(brain, depth) > 1);
+    if repeats || moment_count(brain) > 1 {
+        u32::MAX
+    } else {
+        1
+    }
+}
+
+/// How many moments a pass of the path's clip-timed attack names.
+fn moment_count(brain: &BrainComponent) -> u32 {
+    timed_owner(brain)
+        .and_then(|depth| moments_at(brain, depth))
+        .map_or(1, |at| at.count() as u32)
 }
 
 /// The leaf's stance release resolved without striking and neither a flinch
@@ -39,16 +53,18 @@ pub(crate) fn whiffed_release(brain: &BrainComponent) -> Option<(usize, u16)> {
     Some((depth, attack_index(&brain.graph, name)?))
 }
 
-/// The leaf is a repeating stance release that has struck: one turn covers
-/// its passes, so once it loses that turn (a reload that changes its draws)
-/// it requests no other, and the passes left whiff on the hard gate.
-pub(crate) fn repeating_release_struck(brain: &BrainComponent) -> bool {
-    release_gate(brain).is_some_and(|depth| {
-        release_passes(brain, depth) > 1
-            && brain
-                .activity_attack_count(depth)
-                .is_some_and(|strikes| strikes > 0)
-    })
+/// The leaf's attack has struck, and one turn covers more of it: a repeating
+/// stance release, or an attack with a later moment ahead. Once it loses that
+/// turn (a reload that changes its draws) it requests no other, and the moments
+/// left whiff on the hard gate.
+pub(crate) fn turn_is_spent(brain: &BrainComponent) -> bool {
+    let struck = brain
+        .active_depth()
+        .checked_sub(1)
+        .and_then(|leaf| brain.activity_attack_count(leaf))
+        .is_some_and(|strikes| strikes > 0);
+    let repeats = || release_gate(brain).is_some_and(|depth| release_passes(brain, depth) > 1);
+    struck && (repeats() || (moment_count(brain) > 1 && awaits_moment(brain)))
 }
 
 /// The pass count (`passes`) of the release at `depth`: 1 unless it repeats.
@@ -60,34 +76,42 @@ pub(super) fn release_passes(brain: &BrainComponent, depth: usize) -> u32 {
         .max(1)
 }
 
-/// Every moment resolves: the next pass's moment, still unreached once that
-/// many passes of the clip have played since entry, is a whiff, as a montage
+/// Every moment resolves: the next pass's moments, still unreached once that
+/// many passes of the clip have played since entry, are whiffs, as a montage
 /// ending without its hit frame. A repeating release then waits on the pass
 /// after it.
 pub(super) fn whiff_unreached_passes(clock: &mut ClipClock, passes: u32) {
-    while clock.moment_open && played_passes(clock, clock.release_moments + 1) {
-        clock.release_moments += 1;
-        clock.moment_open = clock.release_moments < passes;
+    while clock.moment_open && played_passes(clock, clock.passes_done + 1) {
+        end_pass(clock, passes);
     }
 }
 
-/// The release's rows open once its moment is spent: a single pass at its
-/// moment, a repeating one once every pass's moment resolved and its passes
+/// The pass under way has no moment left: the latch waits on the next pass's,
+/// or closes after the last.
+pub(super) fn end_pass(clock: &mut ClipClock, passes: u32) {
+    clock.passes_done += 1;
+    clock.moments_done = 0;
+    clock.moment_open = clock.passes_done < passes;
+}
+
+/// The release's rows open once its last moment is spent: a single pass at that
+/// moment, a repeating one once every pass's moments resolved and its passes
 /// have played. A latch closed with passes still owed (a knockback launch,
 /// a foreign switch) cancels them, and resolves at once.
 pub(super) fn resolve_release(clock: &mut ClipClock, passes: u32) {
     clock.release_resolved |= !clock.moment_open
-        && (passes <= 1 || clock.release_moments < passes || played_passes(clock, passes));
+        && (passes <= 1 || clock.passes_done < passes || played_passes(clock, passes));
 }
 
 /// A mesh handed back to the brain draws the release's clip from its start, so
 /// the pass it was in plays again in full: only the passes already struck or
 /// whiffed count as played. Without this the time played before the hand-off
-/// would end the last pass before its hit.
+/// would end the last pass before its hit. The moments that pass already reached
+/// stay spent.
 pub(crate) fn rewind_release(clock: &mut ClipClock) {
     if !clock.release_resolved {
         let pass = clock.clip.map_or(0.0, |facts| f64::from(facts.duration));
-        clock.release_elapsed = pass * f64::from(clock.release_moments);
+        clock.release_elapsed = pass * f64::from(clock.passes_done);
     }
 }
 

@@ -13,7 +13,8 @@ pub(crate) struct StrikeRecord {
     /// The mode whose own action lists the strike; `null` for the weapon's.
     pub mode: Option<String>,
     pub action: String,
-    /// Position in the action's `steps`, from 0.
+    /// Position in the action's `steps`, or among an enemy attack's clip moments,
+    /// from 0.
     pub step: u8,
     pub strike: String,
     pub length_ms: u32,

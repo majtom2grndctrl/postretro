@@ -28,7 +28,7 @@ use crate::targeting::{TargetPawn, target_candidate};
 /// one is waiting, not attacking.
 pub(crate) fn begin_run(brain: &mut BrainComponent, live: bool) {
     let before = brain.attack_turns.underway.take();
-    if !brain.aggro_armed {
+    if !brain.acts() {
         return;
     }
     let path = path_attack(brain, before.and_then(|underway| underway.path));
@@ -39,7 +39,7 @@ pub(crate) fn begin_run(brain: &mut BrainComponent, live: bool) {
         .map(|underway| (underway.target, underway.target_life))
         .or_else(|| Some((brain.acquired_target?, brain.acquired_target_life)))
         .or_else(|| {
-            let turn = brain.attack_turns.attackable().next()?;
+            let turn = brain.attack_turns.held().next()?;
             Some((turn.target, turn.target_life))
         });
     // An attack begun on nobody may still take a target.
@@ -189,9 +189,11 @@ fn offers_attack(activity: &BehaviorActivityDescriptor) -> bool {
         })
 }
 
-/// Whether the path the rows left may begin an attack on this run.
+/// Whether the path the rows left may begin an attack on this run. An enemy due
+/// to stand down begins none.
 fn may_attack(brain: &BrainComponent) -> bool {
     !brain.is_staggered()
+        && !brain.stand_down_due
         && (path_mark(brain).is_some()
             || (0..brain.active_depth()).any(|depth| {
                 brain
@@ -205,7 +207,7 @@ fn may_attack(brain: &BrainComponent) -> bool {
 fn holds_queued_grant(brain: &BrainComponent) -> bool {
     let mark = path_mark(brain);
     let turns = &brain.attack_turns;
-    turns.attackable().any(|turn| {
+    turns.held().any(|turn| {
         !turn.until_cooldown
             && mark != Some(turn.attack)
             && turn.granted_tick >= turns.last_decide_tick

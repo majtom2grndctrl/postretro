@@ -36,7 +36,8 @@ pub(super) struct Query<'a> {
 }
 
 /// The target selected this tick, and whether acquisition was evaluated. A
-/// closed aggro gate selects nothing.
+/// brain a closed aggro gate stood down selects nothing, and one finishing its
+/// swing first takes nobody new.
 pub(super) fn select(
     registry: &EntityRegistry,
     brain: &mut BrainComponent,
@@ -55,7 +56,7 @@ pub(super) fn select(
         notice_on_sight,
         one_tick_dt_ms,
     } = query;
-    if !brain.aggro_armed {
+    if !brain.acts() {
         return (None, false);
     }
     if let Some(kept) = kept_target::kept(registry, brain, position) {
@@ -72,6 +73,10 @@ pub(super) fn select(
         .then_some(brain.acquired_target)
         .flatten();
     let retained = retained_target.and_then(|entity| target_candidate(registry, entity, position));
+    if brain.stand_down_due {
+        let kept = retained.map(|retained| retained_selection(brain, retained.target));
+        return (kept, decide);
+    }
     let (target, evaluate_acquisition) = if let Some(retained) = retained {
         // A retained target is re-checked for a switch only on a
         // decide; between decides it is kept.

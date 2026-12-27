@@ -275,19 +275,28 @@ pub fn advance_weapon_activation(
     )
 }
 
-/// [`advance_weapon_activation`] for an NPC's swing. `timing` replaces the
-/// strike's own times on a start: a release whose clip event is a span opens
-/// its window for that long, whatever `window` the strike authors.
+/// What the NPC controller sets on a swing it starts.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NpcSwingStart {
+    /// Replaces the strike's own times: a clip event that is a span opens its
+    /// window for that long, whatever `window` the strike authors.
+    pub timing: Option<StrikeTiming>,
+    /// The shot's ordinal, which tells swings started on one tick apart.
+    pub ordinal: u8,
+}
+
+/// [`advance_weapon_activation`] for an NPC's swing. `start` reads only on a
+/// command that starts one.
 pub fn advance_npc_swing(
     weapon: &mut WeaponComponent,
     command: ActivationCommand,
-    timing: Option<StrikeTiming>,
-    allow_start: bool,
+    start: NpcSwingStart,
 ) -> WeaponActivationAdvance {
     let gate = StartGate {
-        permission: StartPermission::open_if(allow_start),
+        permission: StartPermission::Open,
         shell_preemption: false,
-        timing,
+        timing: start.timing,
+        ordinal: start.ordinal,
     };
     // The controller ages every carried weapon's recovery itself.
     advance(weapon, command, 0.0, false, gate, true, |_| {})
@@ -328,6 +337,7 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
         permission,
         shell_preemption: allow_shell_preemption,
         timing: None,
+        ordinal: 0,
     };
     advance(
         weapon,
@@ -384,6 +394,7 @@ fn advance(
         let mut cursor = start_activation(token, command.pawn, command.tick, &program.timing);
         cursor.mode = weapon.applied_mode;
         cursor.strike = strike;
+        cursor.ordinal = gate.ordinal;
         let shell = weapon.state == WieldableState::ShellLoading;
         let mut accepted = true;
         if shell {

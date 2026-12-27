@@ -130,6 +130,10 @@ someone holding the previous version's bundle takes.
   their own, and a clip's `hit` span times the swing. `weaponSpeed.attack` speeds
   it up. Enemies swing strikes too, with their bodies or with a weapon they carry.
   See "Strikes and melee weapons" in `docs/scripting-reference.md`.
+- Several hits in one enemy swing. An attack's `at` takes a list of clip events,
+  `at: ["hit_right", "hit_front", "hit_left"]`, and the attack hits at each, on
+  one turn and one cooldown. See "Several hits in one clip" in
+  `docs/scripting-reference.md`.
 - Quick melee. `inventory.quickMelee` names a melee weapon the player swings
   without putting the one in hand away. Bind the new `quick_melee` command in your
   `input` block to use it. A runspec's command entry takes `quick_melee` too. See
@@ -285,6 +289,10 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- An enemy's swing is committed. Setting `aggro: false` on an enemy partway
+  through a swing lets it finish, and it stands down then. An enemy still in its
+  tell, or firing a gun, stands down at once as before. See "A swing is
+  committed" in `docs/scripting-reference.md`.
 - Players and enemies climb ramps and stairs at their own speed. Before, no climb
   rose faster than about 1.2 m/s, so a run up a 30° ramp fell to a crawl, and
   ordinary stairs could stop one. Landing on a ramp now keeps your speed. Treads
@@ -358,6 +366,9 @@ someone holding the previous version's bundle takes.
 
 ### Fixed
 
+- An enemy whose release repeats with a burst weapon fires its burst on every
+  pass. Before, it stopped once it had fired as many shots as the release has
+  passes.
 - A script reload that edits a player's `movement` reaches players at any height.
   Before, one whose new capsule reached below world height 0 kept the old values,
   and one on a higher floor sank into it if the capsule grew. The feet now stay

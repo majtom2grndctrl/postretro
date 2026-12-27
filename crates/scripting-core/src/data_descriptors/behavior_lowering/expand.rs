@@ -401,7 +401,7 @@ fn release_activity(stanced: &StancedAttack, attack: &str) -> Value {
     let release = &stanced.release;
     let action = match &release.at {
         At::Default => json!({ "attack": attack, "at": "hit", "atDefault": true }),
-        At::Named(event) => json!({ "attack": attack, "at": event }),
+        At::Named(moments) => json!({ "attack": attack, "at": moments }),
         At::OnEntry => json!({ "attack": attack }),
     };
     let mut activity = json!({

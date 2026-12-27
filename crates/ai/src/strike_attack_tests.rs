@@ -31,6 +31,12 @@ mod turns;
 #[path = "charged_swing_tests.rs"]
 mod charged;
 
+#[path = "strike_moment_tests.rs"]
+mod moments;
+
+#[path = "committed_swing_tests.rs"]
+mod committed;
+
 const DAMAGE: f32 = 8.0;
 /// Past every test strike's reach, on the enemy's own bearing.
 const AWAY: Vec3 = Vec3::new(5.0, 0.0, 0.0);
@@ -382,17 +388,22 @@ fn an_enemy_killed_with_its_window_open_strikes_no_one_more() {
     }
 }
 
-/// A release of three passes over `clip` from clip time 0, its player 1.5 m
-/// ahead.
-fn three_passes(clip: ClipSpec, attack: AttackParams) -> (Scene, EntityId) {
+/// A release of `passes` over `clip` from clip time 0, firing `action`, its
+/// player 1.5 m ahead.
+fn release_of(
+    passes: u32,
+    clip: ClipSpec,
+    action: ActionVerb,
+    attack: AttackParams,
+) -> (Scene, EntityId) {
     let mut scene = Scene::new(vec![clip]);
     let leave = GuardedRow {
         after_moment: true,
         ..edge("stalk", after_ms(0.0))
     };
-    let mut graph = jab_graph(hit_jab(), vec![leave]);
+    let mut graph = jab_graph(action, vec![leave]);
     graph.attacks.insert(JAB.to_string(), attack);
-    graph.envelope.activities.get_mut("jab").unwrap().passes = Some(3);
+    graph.envelope.activities.get_mut("jab").unwrap().passes = Some(passes);
     let animation = scene.mesh.animation.take().unwrap();
     scene.mesh.animation = Some(animation.with_zero_phase_states(ZeroPhaseStates::of(
         postretro_foundation::repeating_release_states(&graph),
@@ -497,65 +508,6 @@ fn a_swings_window_and_cooldown_run_at_the_speed_it_started_with() {
     // 50 ms to 100 ms.
     let open: Vec<usize> = (0..20).filter(|&tick| hit_at(tick)).collect();
     assert_eq!(open, vec![3, 4, 5, 6]);
-}
-
-// ---------------------------------------------------------------------------
-// Repeats, dormant runs and rebinds
-// ---------------------------------------------------------------------------
-
-#[test]
-fn every_pass_of_a_release_swings_and_the_cooldown_runs_from_the_last() {
-    // Passes 150 ms apart, each closing the 200 ms window before it, by a point
-    // or by a span.
-    let short = json!({ "window": { "startMs": 0, "endMs": 200 } });
-    let point = ClipSpec {
-        looping: true,
-        ..one_shot("attack_jab", 0.15, &[("hit", 0.05)])
-    };
-    let span = ClipSpec {
-        looping: true,
-        duration: 0.15,
-        ..spanning("attack_jab", &[("hit", 0.05, 0.1)])
-    };
-    for (label, clip, strike) in [("point", point, short), ("span", span, json!({}))] {
-        let (mut scene, enemy) = three_passes(clip, swinging(1000.0, claw(strike)));
-        let hits = scene.hits(40);
-        assert_eq!(hits.len(), 3, "{label}: one hit a pass: {hits:?}");
-        for pair in hits.windows(2) {
-            assert_eq!(pair[1] - pair[0], 9, "{label}: {hits:?}");
-        }
-        let elapsed = (39 - hits[2]) as f32 * 1000.0 * DT;
-        let left = cooldown(&scene, enemy, JAB);
-        assert!(
-            (left - (1000.0 - elapsed)).abs() < 20.0,
-            "{label}: {left} ms left {elapsed} ms after the last"
-        );
-    }
-}
-
-#[test]
-fn a_window_inside_a_dormant_run_resolves_once() {
-    // Five ticks from the start.
-    let strike = claw(json!({ "window": { "startMs": 17, "endMs": 83 } }));
-    let (mut scene, _) = swing_scene(
-        one_shot("attack_jab", 1.0, &[]),
-        untimed(JAB),
-        swinging(9000.0, strike),
-        vec![],
-    );
-    let pawn = scene.pawn;
-    tick_as(&mut scene, AiRun::Run);
-    assert_eq!(health(&scene, pawn), 100.0, "its window is not open yet");
-    for _ in 0..7 {
-        tick_as(&mut scene, AiRun::Skip);
-    }
-    assert_eq!(health(&scene, pawn), 100.0);
-    tick_as(&mut scene, AiRun::RunDormant { decide: false });
-    assert_eq!(health(&scene, pawn), 100.0 - DAMAGE, "one hit, on its run");
-    for _ in 0..8 {
-        tick_as(&mut scene, AiRun::RunDormant { decide: false });
-    }
-    assert_eq!(health(&scene, pawn), 100.0 - DAMAGE, "and no other");
 }
 
 // ---------------------------------------------------------------------------

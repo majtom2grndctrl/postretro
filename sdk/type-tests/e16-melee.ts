@@ -1,4 +1,4 @@
-import { activation, attackMode, defineAttack, defineAttackMode, defineDamageType, defineEntity, defineStore, defineStrike, fists, read, type AttackModeClips, type InventoryDescriptor, type KnockbackDescriptor, type Strike, type WeaponActivationDescriptor, type WeaponSpeedDescriptor } from "postretro";
+import { activation, attackMode, defineAttack, defineAttackMode, defineDamageType, defineEntity, defineStance, defineStore, defineStrike, fists, read, type ActionVerb, type AttackModeClips, type InventoryDescriptor, type KnockbackDescriptor, type Strike, type WeaponActivationDescriptor, type WeaponSpeedDescriptor } from "postretro";
 
 const steel = defineDamageType({ health: 1 });
 
@@ -107,6 +107,17 @@ const neither = defineAttack({ cooldownMs: 800 });
 // @ts-expect-error a strike or a weapon, not both
 const strikeAndWeapon = defineAttack({ strike: claw, cooldownMs: 800, weapon: blade });
 
+// `at` names one clip event or a list of them, on a release and on an action.
+const rest = defineStance({ animation: "idle" });
+const flurry = defineAttack({ strike: claw, cooldownMs: 800, beginningStance: rest, release: { animation: "flurry", at: ["hit", "hit_2"] } });
+const sweeping: ActionVerb = { attack: jab, at: ["hit", "hit_2"] };
+const single: ActionVerb = { attack: jab, at: "hit" };
+// @ts-expect-error `false` fires on entry, so it stands in no list
+const entryInList = defineAttack({ strike: claw, cooldownMs: 800, beginningStance: rest, release: { animation: "flurry", at: ["hit", false] } });
+// @ts-expect-error a wield swaps the hand at one event
+const twoSwaps: ActionVerb = { wield: blade, at: ["swap", "swap_2"] };
+
+void [flurry, sweeping, single, entryInList, twoSwaps];
 void [jab, leap, cut, namedStrike, noCooldown, attackDamage, attackRange, attackType, neither, strikeAndWeapon];
 
 // Quick melee swings a weapon handle, the SDK's `fists` among them, or nothing.

@@ -52,7 +52,7 @@ pub(super) fn propose(
         id,
         clip_source: _,
         nav_graph: _,
-        moment,
+        ref moment,
         target,
         selected_distance,
         target_perception,
@@ -63,15 +63,19 @@ pub(super) fn propose(
     if !moment.allows_proposal() || clip_clock::holds_attacks(brain, registry, id) {
         return None;
     }
-    // A repeating release strikes once per pass at its moment, under one
-    // turn: a later pass ignores the cooldown its first hit started, and
-    // each hit restarts it, so it runs from the release's last hit.
+    // An enemy due to stand down finishes the swing it is in, moment by moment.
+    if brain.stand_down_due && !moment.is_clip_moment() {
+        return None;
+    }
+    // An entry strikes at every one of its moments, on every pass, under one
+    // turn: a later one ignores the cooldown an earlier one started. That
+    // cooldown runs from the first swing of the last pass.
     let strike_limit = clip_clock::strike_limit(brain, moment);
     let leaf_strikes = brain
         .active_depth()
         .checked_sub(1)
         .and_then(|depth| brain.activity_attack_count(depth));
-    let later_pass = strike_limit > 1 && leaf_strikes.is_some_and(|strikes| strikes > 0);
+    let later_moment = strike_limit > 1 && leaf_strikes.is_some_and(|strikes| strikes > 0);
     let swing = leaf_strikes
         .is_some_and(|strikes| strikes < strike_limit)
         .then(|| {
@@ -84,10 +88,10 @@ pub(super) fn propose(
                     .attack_cooldown_remaining_ms
                     .get(name)
                     .is_some_and(|remaining| *remaining > 0.0);
-                if cooling && !later_pass {
+                if cooling && !later_moment {
                     return None;
                 }
-                swing::propose(registry, brain, name, strike, later_pass, &inputs)
+                swing::propose(registry, brain, name, strike, later_moment, &inputs)
             })
         })
         .flatten()
@@ -95,7 +99,7 @@ pub(super) fn propose(
     if swing.is_some() {
         return swing;
     }
-    let clip_moment = moment == clip_clock::Moment::Reached;
+    let clip_moment = moment.is_clip_moment();
     let shot_line_clear = target_perception.is_some_and(|perception| perception.shot_line_clear);
     if let Some(firing_leaf_depth) = brain.active_depth().checked_sub(1)
         && let (Some(target), Some(distance)) = (target, selected_distance)
@@ -111,7 +115,7 @@ pub(super) fn propose(
                 let ActionVerb::Attack { name, .. } = action else {
                     return None;
                 };
-                if !later_pass
+                if !later_moment
                     && brain
                         .attack_cooldown_remaining_ms
                         .get(name)

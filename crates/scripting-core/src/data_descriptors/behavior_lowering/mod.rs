@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 
 use super::DescriptorError;
 
+mod clip_moments;
 mod declarations;
 mod expand;
 mod floor;
@@ -300,6 +301,9 @@ impl Lowering {
                 )));
             }
             return Ok(());
+        }
+        if let Some(at) = action.get("at").filter(|at| !at.is_null()) {
+            clip_moments::clip_moments(at, &format!("{path}.at"), "")?;
         }
         let attack_path = format!("{path}.attack");
         match action.get_mut("attack") {

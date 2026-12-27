@@ -8,16 +8,20 @@ use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::{EntityRegistry, Transform};
 use postretro_foundation::{
-    ActivationCursor, ActivationSounds, DeclaredStrike, ResolutionMode, StrikeTiming,
+    ActivationCursor, ActivationSounds, DeclaredStrike, MAX_CLIP_MOMENTS, ResolutionMode,
+    StrikeTiming,
 };
 use postretro_sim::body_line::BodyLine;
 
 use super::*;
+use crate::apply::commit::AttackCooldown;
 use crate::facing::mesh_yaw;
 use crate::perception::target_aim;
 use crate::sim::strike_stage::{StrikeWielder, StrikeWorld, run_strike};
 use crate::targeting::TargetPawn;
-use crate::weapon::execution::{ResolvedActivationShot, action_program, advance_npc_swing};
+use crate::weapon::execution::{
+    NpcSwingStart, ResolvedActivationShot, action_program, advance_npc_swing,
+};
 use crate::weapon::melee::sweep::AimRay;
 
 /// One attack's swing, as compute proposed it.
@@ -29,16 +33,39 @@ pub(crate) struct SwingRequest {
     /// Proposed on its clip moment, where only the turn, the cooldown and the
     /// surface hold gate it.
     pub clip_moment: bool,
-    /// Milliseconds the moment's span has left at speed 1, which then time the
-    /// window.
-    pub span_ms: Option<u32>,
+    /// The swings it starts, in order: one for each clip moment the run reached,
+    /// each closing the window of the one before. Never empty.
+    pub moments: Vec<SwingMoment>,
     /// The attack speed its activity latched, which divides its window and its
     /// recovery.
     pub speed_thousandths: u16,
-    /// Another pass of a release that already swung: no recovery gates it.
-    pub later_pass: bool,
+    /// An earlier moment of this entry already swung: no recovery gates it.
+    pub later_moment: bool,
     /// No surface that passes sight stops the blow.
     pub shot_line_clear: bool,
+}
+
+/// When one swing of a request starts, and for how long.
+#[derive(Clone, Copy)]
+pub(crate) struct SwingMoment {
+    /// Ticks before this one it starts on, inside the run that reached it.
+    pub ago_ticks: u32,
+    /// Milliseconds its moment's span keeps the window open at speed 1.
+    pub span_ms: Option<u32>,
+    /// The pass of the clip its moment belongs to.
+    pub pass: Option<u32>,
+    /// It starts the attack's recovery; a later moment of one pass does not.
+    pub starts_cooldown: bool,
+}
+
+impl SwingMoment {
+    /// A swing no clip times.
+    pub(crate) const NOW: Self = Self {
+        ago_ticks: 0,
+        span_ms: None,
+        pass: None,
+        starts_cooldown: true,
+    };
 }
 
 /// A swing that started this tick, whether or not it hits.
@@ -47,8 +74,12 @@ pub(crate) struct StartedSwing {
     pub sounds: Arc<ActivationSounds>,
     pub action: Arc<WeaponActivationDescriptor>,
     pub shot_id: ShotId,
-    pub recovery_ms: f32,
+    pub cooldown: AttackCooldown,
 }
+
+/// Most swings one weapon starts on one tick: as many as an attack may name
+/// moments, and as many shot ordinals as a shot id holds.
+const MAX_SAME_TICK_SWINGS: u8 = MAX_CLIP_MOMENTS as u8;
 
 /// What a weapon keeps of the swing it runs.
 #[derive(Clone, Default)]
@@ -57,6 +88,9 @@ pub(super) struct Swing {
     target: Option<EntityId>,
     /// The strike this run found open, until the tick's sweep takes it.
     open: Option<ResolvedActivationShot>,
+    /// Strikes this run found open and a later moment of it then closed, in
+    /// order, swept before `open`. Empty but on a run over several moments.
+    closed: Vec<ResolvedActivationShot>,
 }
 
 impl AiWeapon {
@@ -90,7 +124,7 @@ impl AiWeapon {
     }
 
     /// Whether `request` would start on this weapon now.
-    fn takes(&self, request: &SwingRequest) -> bool {
+    fn takes(&self, request: &SwingRequest, later_moment: bool) -> bool {
         // A charge under way is this swing already: no request restarts it.
         if self
             .cursor()
@@ -101,44 +135,91 @@ impl AiWeapon {
         // The brain keeps each attack's own cooldown. A carried weapon recovers
         // on its own too, whichever attack swung it, and one attack's swing
         // never closes another's.
-        let recovered = request.later_pass || self.component.cooldown_remaining_ms <= 0.0;
+        let recovered = later_moment || self.component.cooldown_remaining_ms <= 0.0;
         let free =
             self.cursor().is_none() || self.attack_name.as_ref() == Some(&request.attack_name);
         request.carried.is_none() || (recovered && free)
     }
 
-    /// Start `request` on `tick`, closing the window its last swing left open.
-    fn start_swing(
+    /// Start every swing of `request` by `tick`, each closing the window the one
+    /// before left open. A window closed inside this run is still swept once.
+    fn start_swings(
         &mut self,
-        request: SwingRequest,
+        request: &SwingRequest,
         target: Option<EntityId>,
         tick: u32,
         actor: EntityId,
-    ) -> Option<StartedSwing> {
-        if !self.takes(&request) {
-            return None;
+        started: &mut Vec<StartedSwing>,
+    ) {
+        let mut later_moment = request.later_moment;
+        let mut same_tick = 0;
+        let mut previous = None;
+        for moment in &request.moments {
+            if !self.takes(request, later_moment) {
+                return;
+            }
+            let start = tick.wrapping_sub(moment.ago_ticks);
+            // Shots that start on one tick are told apart by their ordinals.
+            same_tick = if previous == Some(start) {
+                same_tick + 1
+            } else {
+                0
+            };
+            if same_tick >= MAX_SAME_TICK_SWINGS {
+                continue;
+            }
+            previous = Some(start);
+            // Windows run up to the tick before; this one is the new swing's.
+            started.extend(self.run_swing(start.wrapping_sub(1), actor));
+            self.swing.closed.extend(self.swing.open.take());
+            let Some(swing) = self.start_swing(request, *moment, start, same_tick, actor) else {
+                return;
+            };
+            self.swing.target = target;
+            started.extend(swing);
+            later_moment = true;
         }
+    }
+
+    /// Start one swing on `tick`. `None` when the weapon refuses it; the inner
+    /// `None` is a charge, whose blow comes later.
+    fn start_swing(
+        &mut self,
+        request: &SwingRequest,
+        moment: SwingMoment,
+        tick: u32,
+        ordinal: u8,
+        actor: EntityId,
+    ) -> Option<Option<StartedSwing>> {
         let checkpoint = WeaponActivationCheckpoint::capture(&self.component);
+        let recovering_ms = self.component.cooldown_remaining_ms;
         self.component.cancel_activation();
         self.component.cooldown_remaining_ms = 0.0;
-        self.component.applied_mode = request.carried.and_then(|(_, mode)| mode);
+        self.component.applied_mode = request.carried.as_ref().and_then(|(_, mode)| *mode);
+        if ordinal > 0 {
+            // The executor runs a weapon once a tick, and this is another swing.
+            self.component.last_activation_tick = None;
+        }
         let mut command = start_command(tick, actor);
         command.input.strike = DeclaredStrike {
             speed_thousandths: request.speed_thousandths,
             index: 0,
         };
-        let timing = request.span_ms.map(StrikeTiming::open_for);
-        let advanced = advance_npc_swing(&mut self.component, command, timing, true);
+        let start = NpcSwingStart {
+            timing: moment.span_ms.map(StrikeTiming::open_for),
+            ordinal,
+        };
+        let advanced = advance_npc_swing(&mut self.component, command, start);
         if advanced.initiated.is_none() || (advanced.shot.is_none() && self.cursor().is_none()) {
             checkpoint.restore(&mut self.component);
             return None;
         }
-        self.attack_name = Some(request.attack_name);
-        self.swing = Swing {
-            target,
-            open: advanced.open_strike,
-        };
-        advanced.shot.map(|shot| self.started(shot))
+        if !moment.starts_cooldown {
+            self.component.cooldown_remaining_ms = recovering_ms;
+        }
+        self.attack_name = Some(request.attack_name.clone());
+        self.swing.open = advanced.open_strike;
+        Some(advanced.shot.map(|shot| self.started(shot, moment)))
     }
 
     /// Run a live swing through `tick`. One whose NPC sat out ticks catches up
@@ -159,12 +240,13 @@ impl AiWeapon {
                 ..ActivationInput::default()
             };
             let command = activation_command(next, actor, input, false, true);
-            let advanced = advance_npc_swing(&mut self.component, command, None, true);
+            let advanced =
+                advance_npc_swing(&mut self.component, command, NpcSwingStart::default());
             if advanced.open_strike.is_some() {
                 self.swing.open = advanced.open_strike;
             }
             if let Some(shot) = advanced.shot {
-                started = Some(self.started(shot));
+                started = Some(self.started(shot, SwingMoment::NOW));
             }
         }
         if self.cursor().is_none() {
@@ -173,14 +255,18 @@ impl AiWeapon {
         started
     }
 
-    fn started(&self, shot: ResolvedActivationShot) -> StartedSwing {
+    fn started(&self, shot: ResolvedActivationShot, moment: SwingMoment) -> StartedSwing {
         let shot = freeze_weapon_shot(&self.component, shot);
         StartedSwing {
             attack_name: self.attack_name.clone().unwrap_or_default(),
             sounds: shot.sounds.clone(),
             action: Arc::clone(shot.action()),
             shot_id: shot.activation.shot_id,
-            recovery_ms: shot.activation.recovery_ms,
+            cooldown: AttackCooldown {
+                recovery_ms: shot.activation.recovery_ms,
+                starts: moment.starts_cooldown,
+                pass: moment.pass,
+            },
         }
     }
 }
@@ -256,7 +342,7 @@ impl AiWeaponControllers {
         self.actors
             .get_mut(&actor)
             .and_then(|weapons| weapons.swing_weapon(registry, actor, request))
-            .is_some_and(|weapon| weapon.takes(request))
+            .is_some_and(|weapon| weapon.takes(request, request.later_moment))
     }
 
     /// Start `request` and run every swing in flight up to this tick, noting
@@ -275,19 +361,20 @@ impl AiWeaponControllers {
         let Some(weapons) = self.actors.get_mut(&actor) else {
             return started;
         };
-        weapons
-            .swinging()
-            .for_each(|weapon| weapon.swing.open = None);
+        weapons.swinging().for_each(|weapon| {
+            weapon.swing.open = None;
+            weapon.swing.closed.clear();
+        });
         if let Some(request) = request
             && let Some(weapon) = weapons.swing_weapon(registry, actor, &request)
         {
-            started.extend(weapon.start_swing(request, target, tick, actor));
+            weapon.start_swings(&request, target, tick, actor, &mut started);
         }
         let mut open = false;
         for weapon in weapons.swinging() {
             // A charge its NPC lets go of this tick.
             started.extend(weapon.run_swing(tick, actor));
-            open |= weapon.swing.open.is_some();
+            open |= weapon.swing.open.is_some() || !weapon.swing.closed.is_empty();
         }
         if open {
             self.open_strikes.push(actor);
@@ -314,12 +401,16 @@ impl AiWeaponControllers {
     /// Whether anything `actor` started still runs: a burst, or a swing with a
     /// window tick to come.
     pub(crate) fn attack_live(&self, actor: EntityId) -> bool {
-        self.executing_attack(actor).is_some()
-            || self.actors.get(&actor).is_some_and(|weapons| {
-                let carried = weapons.weapons.values().filter(|weapon| weapon.is_melee());
-                let mut swinging = weapons.strikes.values().chain(carried);
-                swinging.any(AiWeapon::swing_open)
-            })
+        self.executing_attack(actor).is_some() || self.any_swing_open(actor)
+    }
+
+    /// Whether any swing of `actor` still has a window tick to run.
+    pub(crate) fn any_swing_open(&self, actor: EntityId) -> bool {
+        self.actors.get(&actor).is_some_and(|weapons| {
+            let carried = weapons.weapons.values().filter(|weapon| weapon.is_melee());
+            let mut swinging = weapons.strikes.values().chain(carried);
+            swinging.any(AiWeapon::swing_open)
+        })
     }
 
     /// Close every window of `actor` and end its swings; bodies already struck
@@ -347,28 +438,32 @@ impl AiWeaponControllers {
             };
             let mut stopped = false;
             for weapon in weapons.swinging() {
-                let Some(strike) = weapon.swing.open.take() else {
-                    continue;
-                };
-                stopped = stopped
-                    || host.is_quiescent(registry, actor)
-                    || registry.is_inventory_owned(actor)
-                    || reacted_since_acting(registry, actor);
-                let wielder = wielder(registry, actor, weapon.swing.target, agent_height);
-                let Some(wielder) = wielder.filter(|_| !stopped) else {
-                    continue;
-                };
-                let landed = run_strike(
-                    registry,
-                    world,
-                    &wielder,
-                    actor,
-                    &mut weapon.component,
-                    strike,
-                    &mut |registry| host.on_impact(registry),
-                );
-                if let Some(impact) = landed {
-                    host.strike_landed(impact);
+                let Swing {
+                    target,
+                    open,
+                    closed,
+                } = &mut weapon.swing;
+                for strike in closed.drain(..).chain(open.take()) {
+                    stopped = stopped
+                        || host.is_quiescent(registry, actor)
+                        || registry.is_inventory_owned(actor)
+                        || reacted_since_acting(registry, actor);
+                    let wielder = wielder(registry, actor, *target, agent_height);
+                    let Some(wielder) = wielder.filter(|_| !stopped) else {
+                        continue;
+                    };
+                    let landed = run_strike(
+                        registry,
+                        world,
+                        &wielder,
+                        actor,
+                        &mut weapon.component,
+                        strike,
+                        &mut |registry| host.on_impact(registry),
+                    );
+                    if let Some(impact) = landed {
+                        host.strike_landed(impact);
+                    }
                 }
             }
             if stopped {

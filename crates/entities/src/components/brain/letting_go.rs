@@ -1,6 +1,6 @@
-// What a brain lets go of at once: everything of its fight when its aggro gate
-// closes, and everything of a pawn that respawned. Turns stay for the swings
-// already out.
+// What a brain lets go of at once: everything of its fight when it stands down
+// for a closed aggro gate, and everything of a pawn that respawned, whose turns
+// stay for the swings already out.
 // See: context/lib/entity_model.md §7c
 
 use super::BrainComponent;
@@ -8,13 +8,14 @@ use crate::registry::EntityId;
 
 impl BrainComponent {
     /// The closed gate's stand-down, for a run that finds the gate reopened
-    /// since a close it has not yet run under: the target, its retaliation
-    /// mark and combat slot drop, every request and wait clock ends, and every
-    /// turn but one whose attack `swing_open` names, and the path reseats to
-    /// `initial`. Returns whether the path moved.
-    pub fn stand_down_closed_gate(&mut self, swing_open: impl Fn(u16) -> bool) -> bool {
+    /// since a close it has not yet stood down for: the target, its retaliation
+    /// mark and combat slot drop, every turn, request and wait clock ends, and
+    /// the path reseats to `initial`. The caller lets a committed swing end
+    /// first. Returns whether the path moved.
+    pub fn stand_down_closed_gate(&mut self) -> bool {
+        self.stand_down_due = false;
         self.drop_target();
-        self.attack_turns.stand_down(swing_open);
+        self.attack_turns.clear();
         !self.is_seated_at_initial() && self.reseat_to_initial()
     }
 
@@ -96,7 +97,6 @@ mod tests {
             draws: ResolvedDraws::NONE,
             until_cooldown: true,
             granted_tick: 1,
-            stood_down: false,
         }
     }
 
@@ -157,8 +157,7 @@ mod tests {
 
     // P41: a close latches until the NPC's next run, whatever opens the gate
     // again before it; the stand-down that run applies drops the target, its
-    // slot and turns, and leaves the meters the close emptied. The turn of a
-    // swing still open counts on, and starts nothing.
+    // slot and turns, and leaves the meters the close emptied.
     #[test]
     fn closing_the_aggro_gate_latches_its_stand_down_until_the_next_run() {
         let target = EntityId::from_raw(7);
@@ -171,12 +170,12 @@ mod tests {
         for attack in [0, 1] {
             assert!(brain.attack_turns.hold(turn(attack, target)));
         }
-        assert!(!brain.aggro_closed_since_run, "a fresh brain has no close");
+        assert!(!brain.stand_down_due, "a fresh brain has no close");
 
         brain.set_aggro_armed(false);
         brain.set_aggro_armed(true);
         assert!(brain.aggro_armed);
-        assert!(brain.aggro_closed_since_run, "the reopen keeps the latch");
+        assert!(brain.stand_down_due, "the reopen keeps the latch");
         assert!(brain.awareness.is_empty(), "the close emptied the meters");
         assert_eq!(
             brain.acquired_target,
@@ -184,14 +183,13 @@ mod tests {
             "the target stands until the run"
         );
 
-        brain.stand_down_closed_gate(|attack| attack == 1);
+        brain.stand_down_closed_gate();
+        assert!(!brain.stand_down_due, "it stands down once a close");
         assert_eq!(brain.acquired_target, None);
         assert_eq!(brain.combat_slot, None);
         assert_eq!(brain.combat_slot_hold_ticks, 0);
         assert!(!brain.beyond_tactical_range);
-        let held: Vec<_> = brain.attack_turns.held().map(|turn| turn.attack).collect();
-        assert_eq!(held, [1], "its swing is open");
-        assert!(!brain.attack_turns.holds_any(), "and it attacks on none");
+        assert!(!brain.attack_turns.holds_any());
         assert!(brain.is_seated_at_initial());
     }
 }

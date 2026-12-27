@@ -22,6 +22,8 @@ pub struct StrikeTimingRow {
     /// The mode whose own action lists the strike; `None` for the weapon's.
     pub mode: Option<Arc<str>>,
     pub lane: ActivationLane,
+    /// Its place in the action; on an attack that swings at several clip
+    /// moments, the moment's in clip order.
     pub step: u8,
     pub strike: Arc<str>,
     /// No chain on an action's last strike, where an authored one is unread.
@@ -58,24 +60,29 @@ impl StrikeTimings {
         }
     }
 
-    /// List the strike of an NPC's attack, whose built-in weapon is `weapon`.
-    /// `span`: the release clip that times it, and how long its span holds the
-    /// window open from the swing's start.
+    /// List the strike of an NPC's attack, whose built-in weapon is `weapon`: a
+    /// row for each of `moments`, the clip moments it swings at in clip order,
+    /// or one with none. Each is the release clip whose span times that swing,
+    /// and how long the span holds the window open from the swing's start;
+    /// `None` for a moment with no length.
     pub fn add_attack(
         &mut self,
         owner: &str,
         weapon: &WeaponDescriptor,
-        span: Option<(&str, u32)>,
+        moments: &[Option<(&str, u32)>],
     ) {
-        let first = self.rows.len();
-        self.add_actions(&owner.into(), None, [Some(&weapon.primary), None], None);
-        let Some((clip, span_ms)) = span else {
-            return;
-        };
-        for row in &mut self.rows[first..] {
-            row.timing = StrikeTiming::open_for(span_ms);
-            row.clip = Some(clip.into());
-            row.source = StrikeTimingSource::Clip;
+        let owner = owner.into();
+        for (step, span) in (0..).zip(if moments.is_empty() { &[None] } else { moments }) {
+            let first = self.rows.len();
+            self.add_actions(&owner, None, [Some(&weapon.primary), None], None);
+            for row in &mut self.rows[first..] {
+                row.step = step;
+                if let Some((clip, span_ms)) = *span {
+                    row.timing = StrikeTiming::open_for(span_ms);
+                    row.clip = Some(clip.into());
+                    row.source = StrikeTimingSource::Clip;
+                }
+            }
         }
     }
 

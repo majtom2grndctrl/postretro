@@ -103,6 +103,15 @@ local boxer = Postretro.defineEntity({
 local claw: Strike = defineStrike("claw", { arc = 90, reach = 2, damage = 8 })
 local jab: Attack = Postretro.defineAttack("jab", { strike = claw, cooldownMs = 0 })
 local cut: Attack = Postretro.defineAttack("cut", { weapon = blade, mode = lowStance, queueRange = 4 })
+-- `at` names one clip event or a list of them, on a release and on an action.
+local ready: Stance = Postretro.defineStance("ready", { animation = "idle" })
+local flurry: Attack = Postretro.defineAttack("flurry", {
+  strike = claw,
+  cooldownMs = 800,
+  beginningStance = ready,
+  release = { animation = "flurry", at = { "hit", "hit_2" } },
+})
+local jabs: ActionVerb = { attack = jab, at = { "hit", "hit_2" } }
 local brute = Postretro.defineEntity({
   canonicalName = "brute",
   components = {
@@ -110,9 +119,12 @@ local brute = Postretro.defineEntity({
     behavior = {
       initial = "idle",
       moveSpeed = 3,
-      attacks = { jab, cut },
-      activities = { idle = { animation = "idle", action = { attack = jab } } },
-      transitions = {},
+      attacks = { jab, cut, flurry },
+      activities = {
+        idle = { animation = "idle", action = { attack = jab } },
+        jabs = { animation = "jabs", action = jabs },
+      },
+      transitions = { idle = { { to = ready } }, ready = { { to = flurry }, { to = "idle" } } },
     },
   },
 })

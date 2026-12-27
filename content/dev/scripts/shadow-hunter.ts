@@ -19,18 +19,19 @@ const ALERT_MS = 500;
 const CLAW_RANGE = 1.8;
 // Where it stands to claw: inside its reach, so it never rests just out of it.
 const CLOSE_STANDOFF = 1.4;
-// A claw plays the punch, whose strike lands about 250 ms in; the hunter
-// stays planted that long before it can claw or chase again.
-const CLAW_MS = 450;
+// A claw plays the punch, planted for this long before it can claw or chase
+// again. This sets the pace: a claw about every 600 ms.
+const CLAW_MS = 580;
 
 // One `melee` draw: claws take turns with the brutes' jabs and slams on one
 // target.
-const clawStrike = defineStrike({ arc: 90, reach: CLAW_RANGE, damage: 6 });
+const clawStrike = defineStrike({ arc: 90, reach: CLAW_RANGE, damage: 2 });
 const claw = defineAttack({
   draws: [melee],
   strike: clawStrike,
   standoffDistance: CLOSE_STANDOFF,
-  cooldownMs: 600,
+  // It runs from the claw's first hit, so it must end before the next claw's.
+  cooldownMs: 500,
 });
 const LEASH_RANGE = 80;
 const RETURN_ARRIVAL_EPSILON = 1;
@@ -94,29 +95,13 @@ export const shadowHunterEntity = defineEntity({
       activities: {
         idle: { animation: "idle", motion: "hold" },
         alert: { animation: "snarl", motion: "hold" },
-        engage: {
-          animation: "run",
-          layers: {
-            move: [
-              { when: brain.targetDistance.le(CLAW_RANGE), motion: "hold" },
-              "chaseTarget",
-            ],
-            offense: {
-              initial: "approach",
-              activities: {
-                approach: { animation: "run" },
-                claw: { animation: "attack_claw", action: { attack: claw } },
-              },
-              transitions: {
-                approach: [
-                  { to: "claw", when: brain.targetDistance.le(CLAW_RANGE) },
-                ],
-                claw: [
-                  { to: "approach", when: brain.timeInActivityMs.ge(CLAW_MS) },
-                ],
-              },
-            },
-          },
+        chase: { animation: "run", motion: "chaseTarget" },
+        // The arm crosses the body from about 215 to 340 ms, and hurts on the
+        // right, in front and on the left: 6 in all to whoever stands through it.
+        claw: {
+          animation: "attack_claw",
+          motion: "hold",
+          action: { attack: claw, at: ["hit_right", "hit_front", "hit_left"] },
         },
         retreat: { animation: "run", motion: "moveToAnchor" },
       },
@@ -133,10 +118,12 @@ export const shadowHunterEntity = defineEntity({
             ),
           },
         ],
-        alert: [{ to: "engage", when: brain.timeInActivityMs.ge(ALERT_MS) }],
-        engage: [
+        alert: [{ to: "chase", when: brain.timeInActivityMs.ge(ALERT_MS) }],
+        chase: [
           { to: "retreat", when: brain.distanceFromAnchor.gt(LEASH_RANGE) },
+          { to: "claw", when: brain.targetDistance.le(CLAW_RANGE) },
         ],
+        claw: [{ to: "chase", when: brain.timeInActivityMs.ge(CLAW_MS) }],
         retreat: [
           { to: "idle", when: brain.distanceFromAnchor.le(RETURN_ARRIVAL_EPSILON) },
         ],

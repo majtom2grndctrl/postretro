@@ -3,10 +3,11 @@
 
 use std::collections::BTreeMap;
 
-use postretro_foundation::is_clip_event_name;
+use postretro_foundation::ClipMoments;
 use postretro_foundation::stance_defaults::{DEFAULT_HOLD_MS, MAX_RELEASE_REPEAT};
 use serde_json::{Map, Value};
 
+use super::clip_moments::clip_moments;
 use super::{Declared, DescriptorError, kind_of, shape};
 
 /// The release motions an attack may take. A position goal cannot carry an
@@ -74,7 +75,7 @@ pub(super) struct Release {
 pub(super) enum At {
     /// Omitted: at `hit` when the clip carries it, else on entry (`atDefault`).
     Default,
-    Named(String),
+    Named(ClipMoments),
     /// `at: false`: on entry.
     OnEntry,
 }
@@ -324,18 +325,11 @@ fn parse_release(value: &Value, path: &str, attack: &str) -> Result<Release, Des
     let at = match present(fields, "at") {
         None => At::Default,
         Some(Value::Bool(false)) => At::OnEntry,
-        Some(Value::String(event)) if is_clip_event_name(event) => At::Named(event.clone()),
-        Some(Value::String(event)) => {
-            return Err(shape(format!(
-                "`{path}.at` (\"{event}\") must name a clip event matching `[A-Za-z_][A-Za-z0-9_]*`"
-            )));
-        }
-        Some(other) => {
-            return Err(shape(format!(
-                "`{path}.at` must name a clip event, or be `false` to fire on entry; found {}",
-                describe(other)
-            )));
-        }
+        Some(at) => At::Named(clip_moments(
+            at,
+            &format!("{path}.at"),
+            ", or be `false` to fire on entry",
+        )?),
     };
     let motion = match present(fields, "motion") {
         None => None,
@@ -371,6 +365,14 @@ fn parse_release(value: &Value, path: &str, attack: &str) -> Result<Release, Des
         if matches!(at, At::OnEntry) {
             return Err(shape(format!(
                 "`{path}.motion`: attack \"{attack}\"'s release leaps (`motion: \"leap\"`), which arrives at its moment, but fires on entry (`at: false`), which has none to arrive by; name a clip event, or leave `at` out for `hit`"
+            )));
+        }
+        if let At::Named(moments) = &at
+            && moments.count() > 1
+        {
+            return Err(shape(format!(
+                "`{path}.at`: attack \"{attack}\"'s release fires at {} clip events but leaps (`motion: \"leap\"`), which arrives at one moment; name one clip event, or plant the release",
+                moments.count()
             )));
         }
         if repeat > 1 {
@@ -527,7 +529,7 @@ fn number(value: &Value, path: &str) -> Result<f64, DescriptorError> {
     }
 }
 
-fn describe(value: &Value) -> String {
+pub(super) fn describe(value: &Value) -> String {
     match value {
         Value::Bool(flag) => format!("`{flag}`"),
         Value::String(text) => format!("\"{text}\""),

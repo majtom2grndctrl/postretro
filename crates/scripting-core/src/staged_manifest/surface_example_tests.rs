@@ -458,7 +458,7 @@ fn clip_timed_surface_example_lowers_identically_in_both_runtimes() {
         jab.action,
         Some(ActionVerb::Attack {
             name: "jab".to_string(),
-            at: Some("hit".to_string()),
+            at: Some("hit".into()),
             at_default: false,
         })
     );

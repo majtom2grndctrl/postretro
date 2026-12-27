@@ -3981,7 +3981,7 @@ defineEntity({
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `initial` | `string` \| `Stance` | Activity entered at spawn and when the aggro gate closes. Names root `activities`, or is a stance handle to start in its rest. |
+| `initial` | `string` \| `Stance` | Activity entered at spawn and when the aggro gate closes, once [a swing under way](#a-swing-is-committed) has ended. Names root `activities`, or is a stance handle to start in its rest. |
 | `activities` | `{ [name]: Activity }` | Non-empty named activities. Raw JSON with duplicate keys is rejected. TypeScript reports duplicate object-literal keys (`ts1117`); JavaScript and Luau maps retain the last value before the descriptor bridge. |
 | `transitions` | `{ [sourceOrStar]: Transition[] }` | Ordered source-keyed rows. A source names an activity or a stance's rest; `"*"` is graph-level scope. Every destination is an activity at this level, a stance or an attack; see [Stances](#stances). |
 | `candidateFilter` | `RuntimeValue` (optional) | Boolean eligibility predicate evaluated once per candidate the engine offers during a ranking scan. It can exclude candidates but cannot rank them and is never checked against a retained target. Use `candidate.distance` here to bound **acquisition**; there is no authored descriptor range field for it. |
@@ -4066,7 +4066,7 @@ An activity is either a leaf or a composite:
 |-------|------|-------------|
 | `animation` | `string` | Required on a leaf; optional locomotion animation on a composite. Names `components.mesh.animations`. |
 | `motion` | `MotionVerb` (leaf sugar) | A one-entry `move` selector. |
-| `action` | `{ attack: Attack, at?: string }` (leaf sugar) | A one-entry `offense` selector (with `at` there is no selector equivalent; selector rows reject `at`). In a nested graph, it fires at most once on the first tick in its active firing leaf for which the applicable gates are open. With `at`, it fires at a clip event instead; see [Firing at a clip event](#firing-at-a-clip-event). |
+| `action` | `{ attack: Attack, at?: string \| string[] }` (leaf sugar) | A one-entry `offense` selector (with `at` there is no selector equivalent; selector rows reject `at`). In a nested graph, it fires at most once on the first tick in its active firing leaf for which the applicable gates are open. With `at`, it fires at a clip event, or at each of a list, instead; see [Firing at a clip event](#firing-at-a-clip-event). |
 | `layers` | `{ move?, offense?, ... }` | Composite-only layers. A selector row has `when` plus `motion` or `action`; a nested layer is another envelope. A `move` selector must end with a bare motion fallback. |
 | `onEnter` | `string` (optional) | Named event fired on every activity entry, including initial descent, transition entry, and graph reseat. |
 | `facing` | `"target"` \| `"travel"` (optional) | Which way the enemy faces while this activity is active, including the motion its own `move` layer picks. Omitted, the motion's default applies; in a staggered activity it is `"travel"`. |
@@ -4210,6 +4210,24 @@ the swing gets the swing.
   rest. A release that has begun still swings at whoever stands there.
 
 The enemy picks its next target afterwards by the usual ranking.
+
+#### A swing is committed
+
+Once an enemy starts a swing, closing its aggro gate does not stop it. It
+finishes the swing, every hit of it, and then stands down in `initial`. Opening
+the gate again before then changes nothing: it still stands down, and then picks
+a target afresh.
+
+- The swing starts when the enemy enters the release, or the activity, whose clip
+  plays it. It ends when the last hit's window closes. With no clip event to time
+  it, it starts when the strike swings.
+- A tell is not a swing yet. An enemy waiting in a stance, holding a pose or
+  winding up in an activity of its own stands down at once. So does one firing a
+  gun.
+- While it finishes, it starts no other attack and takes no other target.
+- Death, a [flinch](#flinches), a [staggered activity](#staggered-activities), a
+  knockback launch and your own rows still end a swing at once, except that a hit
+  window already open lasts through a row of yours.
 
 ### Layers, verbs, and animation
 
@@ -4396,6 +4414,41 @@ Load rejects `at` on a selector row's action, since a row plays no animation of
 its own. An event name starts with a letter or underscore and holds only
 letters, digits and underscores; any other `at` fails load.
 
+#### Several hits in one clip
+
+Give `at` a list, and the attack fires at each event in it. Here an arm sweeps
+across the body and hurts on the right, in front and on the left:
+
+```typescript
+const rake = defineStrike({ arc: 90, reach: 1.8, damage: 2 });
+const claw = defineAttack({ strike: rake, cooldownMs: 500 });
+
+const activity = {
+  animation: "attack_claw",
+  action: { attack: claw, at: ["hit_right", "hit_front", "hit_left"] },
+};
+```
+
+In Luau, `at = { "hit_right", "hit_front", "hit_left" }`. A stance's
+`release.at` takes a list too.
+
+- **Each event is a swing of its own,** with its own attack sound, so one body can
+  be hit once per event: whoever stands through all three takes 6 here. Someone
+  who steps in for the second takes 4.
+- **They fire in the clip's order,** whatever order the list has. Two on one tick
+  both hit.
+- **One turn, one target and one cooldown cover them all.** The cooldown runs
+  from the first event, so keep `cooldownMs` below the time from one attack's
+  first event to the next one's.
+- **A release lasts until its last event,** and `repeat` plays every event on
+  each pass.
+- **A gun fires at each event** it can, as it does on each pass of a `repeat`.
+- **An event the clip lacks** warns once, and the others still fire. With none of
+  them, the attack fires as without `at`.
+
+Load rejects an empty list, a name listed twice, `false` in a list, and more
+than 16 events.
+
 ### Evaluation rules
 
 These are the rules you cannot author a graph without.
@@ -4417,7 +4470,9 @@ These are the rules you cannot author a graph without.
    row, and every row you write to an activity or stance, still runs every
    tick, except that a [flinch](#flinches) holds back rows into an attack.
 5. **The aggro gate skips evaluation.** When disarmed, it forces root `initial`
-   and clears steering. Re-arming resumes ordinary evaluation.
+   and clears steering, as soon as [a swing under way](#a-swing-is-committed)
+   has ended. Until then your rows run as usual. Re-arming resumes ordinary
+   evaluation.
 
 ### Noticing and tick rates
 
@@ -4675,20 +4730,22 @@ An attack that begins in a stance adds these to its engine fields:
   so the attack would whiff whenever the wait ran long.
 - **`release.at`** names the clip event the attack fires on. Omitted, it is
   `hit` when the clip carries one, so a strike lands with the fist unasked. A
-  `hit` with an `end` is a span, and the strike hits through all of it.
+  `hit` with an `end` is a span, and the strike hits through all of it. A list
+  fires it at [each event](#several-hits-in-one-clip).
   Otherwise, and with `at: false`, the release fires on the first tick from
   its entry that its target is in reach, in sight and ahead of it, as a
   charge does.
-- **A release lasts until its moment.** Its own rows wait until the moment
-  has fired or whiffed. With no moment it lasts until its clip plays through
+- **A release lasts until its moment,** the last one of a list. Its own rows wait
+  until the moment has fired or whiffed. With no moment it lasts until its clip plays through
   once, one pass of a loop. `release.ms` only holds it longer; no `ms` makes an
   attack miss.
 - **`release.repeat`** plays the clip that many passes back to back, a whole
-  number from 1 to 8 (default 1), and strikes once per pass at its moment.
+  number from 1 to 8 (default 1), and strikes on each pass at its moment, or at
+  each of a list.
   The release then lasts until its last pass has played, not just until its
   last moment. One turn and one cooldown cover every pass: a later pass never
-  waits on the cooldown an earlier hit started, each hit restarts it, and so
-  it runs from the last. A [flinch](#flinches) cancels the passes left. A repeating
+  waits on the cooldown an earlier one started, each pass's first hit restarts
+  it, and so it runs from the last pass. A [flinch](#flinches) cancels the passes left. A repeating
   release plays a looping state (`loop: true`), since a client replays each
   pass from the state alone; it cannot use `at: false`, which has no moment
   to strike at each pass, and it needs a `recover` with its own `animation`,
@@ -4697,8 +4754,9 @@ An attack that begins in a stance adds these to its engine fields:
   `"hold"`): a moving release restarts its clip on each change of direction,
   so its passes would not keep time. A clip with no moment to time, such as a
   defaulted `hit` the clip lacks, strikes once, and a pass (the clip's length
-  over its `playbackRate`) shorter than one 1/60 s game tick lands at most one
-  hit a tick, the passes between whiffing; each warns once when the clips load. The
+  over its `playbackRate`) shorter than one 1/60 s game tick makes a gun whiff
+  the passes between, since it starts at most once a tick; each warns once when
+  the clips load. The
   enemy keeps its turn and its target for every pass. If the target dies or
   leaves the game partway, the passes left still swing at whoever stands
   there; a gun with no one to aim at whiffs them. Its loop
@@ -4778,8 +4836,8 @@ and the hit lands at its moment only within the strike's `reach`:
   until the moment. From the moment on it stands, even short of its spot.
 - Crowding and getting unstuck push a leaper at its `moveSpeed`, not its
   top speed.
-- A leap needs a moment to land by: it rejects `at: false` and a `repeat`
-  above 1. If its clip lacks the defaulted `hit`, it flies at its top speed
+- A leap needs one moment to land by: it rejects `at: false`, a list of more
+  than one event, and a `repeat` above 1. If its clip lacks the defaulted `hit`, it flies at its top speed
   and warns once. If its clip lacks an event named by `at`, the moment
   resolves on the release's first tick, so the leap stands.
 
@@ -4864,7 +4922,8 @@ rest, so no turn is held across a chain or a repeated attack.
 - **The tell keeps its target.** From the hold to the end of the recovery, the
   enemy [switches to no other](#an-enemy-keeps-its-target-through-an-attack). A
   target that leaves the game sends a hold back to its rest.
-- **The release is committed.** Damage does not break it. The level's `"*"`
+- **The release is committed.** Damage does not break it, and a closed aggro
+  gate [waits for its swing](#a-swing-is-committed). The level's `"*"`
   rows and outer levels' rows still leave it, before its own rows, as they do
   every activity: a `"*"` row to a stance abandons an attack in progress, and
   one that passes on the moment's tick wins, so nothing fires.
@@ -4931,8 +4990,8 @@ A release whiffs, firing nothing that entry, when at its moment:
   clip on each change. A moment the clip has not reached within one pass of
   the clip, counted since the release began, whiffs, and the release leaves.
 
-A named `at` the clip cannot time, because the event is missing or the clip
-did not load, warns once and resolves on the release's first tick: it fires if
+A named `at` the clip cannot time, because every event it names is missing or
+the clip did not load, warns once and resolves on the release's first tick: it fires if
 its gates pass then.
 
 #### The co-op floor
@@ -4963,10 +5022,11 @@ Each of these fails load and names the key path:
   `recover`;
 - a release whose `animation` is its beginning stance's state;
 - `release.at` that is not an event name (a letter or underscore, then
-  letters, digits and underscores) and not `false`;
+  letters, digits and underscores), a list of 1 to 16 different ones, or `false`;
 - `release.motion` other than `hold`, `chaseTarget`, `strafe`,
   `reposition` or `leap`; a `speed` of zero or below; a negative `ms`;
-- `release.motion: "leap"` with `at: false` or a `repeat` above 1;
+- `release.motion: "leap"` with `at: false`, a list of more than one event, or a
+  `repeat` above 1;
 - `release.repeat` that is not a whole number from 1 to 8; a `repeat` above 1
   with `at: false`, with a `motion` other than `hold`, without a
   `recover.animation`, with a `recover.animation` naming the release's own
@@ -6288,7 +6348,7 @@ npcs({ tag: "closet" });      // NPCs carrying "closet"
 players();                    // every player
 ```
 
-- `npcs()` reaches brain-driven characters that are not players, friendly or hostile alike. `update(fields)` applies a partial update to each NPC's state; its one field is `aggro: boolean`, and spawned NPCs arrive with it set. `damage(amount)` damages each NPC.
+- `npcs()` reaches brain-driven characters that are not players, friendly or hostile alike. `update(fields)` applies a partial update to each NPC's state; its one field is `aggro: boolean`, and spawned NPCs arrive with it set. Setting it `false` lets [a swing under way](#a-swing-is-committed) finish first. `damage(amount)` damages each NPC.
 - `npcs().equip(set)` replaces equipment with a declared set; `npcs().wield(weapon)` explicitly switches to a carried weapon. Both queue for the next tick's start, in reaction order. See [Runtime equip and lifecycle](#runtime-equip-and-lifecycle).
 - `players()` reaches every player bound to a seat. A player whose connection is in a disconnect hold is skipped until they reclaim their seat. In single player it reaches you.
 - A group has no members and no length. `npcs().length` and `npcs().map(…)` are type errors in TypeScript; `#g`, `g[1]` and `g.length` raise in Luau.

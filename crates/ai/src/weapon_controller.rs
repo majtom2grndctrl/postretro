@@ -29,7 +29,7 @@ mod lifecycle;
 mod swings;
 mod switching;
 
-pub(crate) use swings::SwingRequest;
+pub(crate) use swings::{SwingMoment, SwingRequest};
 
 /// Where a shot starts and which way it flies. Compute's is the eye's; the
 /// launch may replace it with the fired weapon's muzzle aim.

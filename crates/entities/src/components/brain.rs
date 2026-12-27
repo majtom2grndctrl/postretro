@@ -324,15 +324,16 @@ pub struct BrainComponent {
     /// so absent values default open.
     #[serde(default = "default_aggro_armed")]
     pub aggro_armed: bool,
-    /// The aggro gate closed since this brain last ran. Set by
-    /// [`Self::set_aggro_armed`]`(false)` and cleared by the AI at the brain's
-    /// next run, which stands it down as a closed gate does (target, combat
-    /// slot and turns dropped, but for an open swing's turn, and the path reseated
-    /// to `initial`) even when the gate has reopened by then. Until that run a hit
-    /// is still judged against the target it holds. Old serialized brains carry no
-    /// pending close.
+    /// The aggro gate closed and this brain has yet to stand down for it. Set
+    /// by [`Self::set_aggro_armed`]`(false)` and cleared by the AI at the
+    /// brain's next run, which stands it down (target, combat slot and turns
+    /// dropped, path reseated to `initial`) even when the gate has reopened by
+    /// then. A swing already begun is committed: the brain finishes it first,
+    /// starting nothing else, and stands down on the run after it. Until then a
+    /// hit is still judged against the target it holds. Old serialized brains
+    /// carry no pending close.
     #[serde(default)]
-    pub aggro_closed_since_run: bool,
+    pub stand_down_due: bool,
     /// Cached nav-path verdict for the selected target. It is recomputed on
     /// acquisition-due ticks and deliberately omitted from serialized brain
     /// state so a restored brain never trusts a path query from an older map
@@ -539,7 +540,7 @@ impl BrainComponent {
             attack_turns: AttackTurnState::default(),
             attack_pool: None,
             aggro_armed: true,
-            aggro_closed_since_run: false,
+            stand_down_due: false,
             target_reachable: false,
             acquired_target: None,
             acquired_target_life: 0,
@@ -836,14 +837,21 @@ impl BrainComponent {
     /// Open or close the aggro gate. Closing it empties every awareness
     /// meter at the close itself, even if it reopens before the NPC next
     /// runs: the next sighting of anyone is a first sighting. A close also
-    /// latches [`Self::aggro_closed_since_run`], so the NPC's next run stands
-    /// it down even when the gate has reopened by then.
+    /// latches [`Self::stand_down_due`], so the NPC stands down even when the
+    /// gate has reopened by its next run.
     pub fn set_aggro_armed(&mut self, armed: bool) {
         if !armed {
             self.awareness.empty();
-            self.aggro_closed_since_run = true;
+            self.stand_down_due = true;
         }
         self.aggro_armed = armed;
+    }
+
+    /// Whether this brain's body follows its path: its aggro gate is open, or a
+    /// closed one waits for a committed swing to end
+    /// ([`Self::stand_down_due`]).
+    pub fn acts(&self) -> bool {
+        self.aggro_armed || self.stand_down_due
     }
 
     /// Lookup used by the allocation-free candidate refresh path.
@@ -1080,10 +1088,7 @@ impl BrainComponent {
         // entered one starts its own. A flinch belongs to the mesh, not the
         // activity: only an entry that draws over it ends it, which the AI
         // tick decides once the path has settled.
-        self.clip_clock.release_elapsed = 0.0;
-        self.clip_clock.release_resolved = false;
-        self.clip_clock.release_moments = 0;
-        self.clip_clock.release_cut_short = false;
+        self.clip_clock.begin_entry();
         self.entry_pending = false;
         self.entry_event_pending = false;
         self.active_activity_path_len = depth;

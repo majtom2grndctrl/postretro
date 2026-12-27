@@ -1,10 +1,9 @@
 //! Load-time checks for an activity's action: `action.at`, an attack fired at
-//! a clip event, and the turn mark it implies; `validate_action`; and wield
+//! clip events, and the turn mark it implies; `validate_action`; and wield
 //! rejection where a wield cannot start a switch.
 //! See: context/lib/entity_model.md §7c (Clip-timed attacks, Equipment and switching).
 
-use super::{ActionVerb, AttackParams, BehaviorActivityDescriptor};
-use crate::clip_events::is_clip_event_name;
+use super::{ActionVerb, AttackParams, BehaviorActivityDescriptor, ClipMoments};
 use crate::data_descriptors::DescriptorError;
 use std::collections::BTreeMap;
 
@@ -12,21 +11,24 @@ use std::collections::BTreeMap;
 /// instead of never matching. `atDefault` marks a defaulted `at`, so it
 /// needs one beside it.
 pub(super) fn validate_at_name(action: &ActionVerb, path: &str) -> Result<(), DescriptorError> {
-    let (at, at_default) = match action {
-        ActionVerb::Attack { at, at_default, .. } => (at, *at_default),
-        ActionVerb::Wield { at, .. } => (at, false),
+    let problem = match action {
+        ActionVerb::Attack {
+            at: None,
+            at_default: true,
+            ..
+        } => Some(format!(
+            "`{path}.atDefault` marks a defaulted `at`, but `{path}.at` is absent"
+        )),
+        ActionVerb::Attack { at, .. } => at
+            .as_ref()
+            .and_then(|moments| moments.problem(&format!("{path}.at"))),
+        ActionVerb::Wield { at, .. } => at
+            .as_deref()
+            .and_then(|event| ClipMoments::from(event).problem(&format!("{path}.at"))),
     };
-    match at.as_deref() {
-        Some(event) if !is_clip_event_name(event) => Err(DescriptorError::InvalidShape {
-            reason: format!(
-                "`{path}.at` (\"{event}\") must name a clip event matching `[A-Za-z_][A-Za-z0-9_]*`"
-            ),
-        }),
-        None if at_default => Err(DescriptorError::InvalidShape {
-            reason: format!("`{path}.atDefault` marks a defaulted `at`, but `{path}.at` is absent"),
-        }),
-        _ => Ok(()),
-    }
+    problem.map_or(Ok(()), |reason| {
+        Err(DescriptorError::InvalidShape { reason })
+    })
 }
 
 /// A selector row selects no animation, so it has no clip to time an attack
@@ -171,6 +173,38 @@ mod tests {
             .validate()
             .expect("the serialized descriptor, its implied mark now explicit, loads");
         assert_eq!(reparsed, graph);
+    }
+
+    #[test]
+    fn action_at_takes_a_list_and_refuses_a_malformed_one_with_its_path() {
+        let jab_at = |at: serde_json::Value| {
+            load(serde_json::json!({
+                "stalk": { "animation": "attack_jab", "action": { "attack": "jab", "at": at } }
+            }))
+        };
+        let listed = serde_json::json!(["hit_2", "hit"]);
+        let graph = jab_at(listed.clone()).expect("a list loads");
+        let stalk = &graph.envelope.activities["stalk"];
+        assert_eq!(stalk.attack_turn.as_deref(), Some("jab"));
+        let json = serde_json::to_value(&graph).expect("serializes");
+        assert_eq!(json["activities"]["stalk"]["action"]["at"], listed);
+        for (at, says) in [
+            (serde_json::json!([]), "action.at` lists no clip event"),
+            (serde_json::json!(["hit", "hit"]), "action.at[1]` names"),
+            (
+                serde_json::json!(["hit", "hit-2"]),
+                "action.at[1]` (\"hit-2\")",
+            ),
+        ] {
+            let error = jab_at(at).expect_err("refused");
+            assert!(
+                error.contains(&format!("components.behavior.activities.stalk.{says}")),
+                "{error}"
+            );
+        }
+        let wield = serde_json::json!({ "wield": "rifle", "at": ["drawn", "drawn_2"] });
+        let error = serde_json::from_value::<ActionVerb>(wield).unwrap_err();
+        assert!(error.to_string().contains("one clip event"), "{error}");
     }
 
     #[test]
@@ -345,7 +379,7 @@ mod tests {
             jab.action,
             Some(ActionVerb::Attack {
                 name: "jab".to_string(),
-                at: Some("hit".to_string()),
+                at: Some("hit".into()),
                 at_default: true,
             })
         );

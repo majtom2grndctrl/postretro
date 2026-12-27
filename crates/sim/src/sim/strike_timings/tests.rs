@@ -8,7 +8,7 @@ use postretro_foundation::StrikeTimingRow;
 use postretro_test_log_capture::LogCapture;
 use serde_json::{Value, json};
 
-use super::test_models::add_model;
+use super::test_models::{add_marked_model, add_model};
 use super::*;
 use crate::scripting::builtins::data_archetype_test_fixtures::{
     behavior_enemy_descriptor, mesh_descriptor,
@@ -271,29 +271,30 @@ fn a_problem_warns_once_a_level_and_a_new_one_warns_through_a_reload() {
 // Attacks
 // ---------------------------------------------------------------------------
 
+/// A graph whose `claw` attack swings `strike`, its action firing it with the
+/// fields of `at`.
+fn clawing(strike: Value, at: &Value) -> postretro_foundation::BehaviorGraphDescriptor {
+    let mut action = json!({ "attack": "claw" });
+    let at = at.as_object().unwrap().clone();
+    action.as_object_mut().unwrap().extend(at);
+    serde_json::from_value(json!({
+        "initial": "idle", "moveSpeed": 3.0,
+        "attacks": { "claw": { "cooldownMs": 900, "strike": strike } },
+        "activities": {
+            "idle": { "animation": "idle", "motion": "hold" },
+            "claw_release": {
+                "animation": "attack", "motion": "hold", "attackTurn": "claw",
+                "action": action,
+            },
+        },
+        "transitions": {},
+    }))
+    .unwrap()
+}
+
 #[test]
 fn an_attacks_row_is_timed_by_its_release_clips_span_or_its_numbers_and_never_warns() {
     let capture = LogCapture::start();
-    let graph = |attack: Value, at: Value| {
-        let mut action = json!({ "attack": "claw" });
-        action
-            .as_object_mut()
-            .unwrap()
-            .extend(at.as_object().unwrap().clone());
-        serde_json::from_value(json!({
-            "initial": "idle", "moveSpeed": 3.0,
-            "attacks": { "claw": { "cooldownMs": 900, "strike": attack } },
-            "activities": {
-                "idle": { "animation": "idle", "motion": "hold" },
-                "claw_release": {
-                    "animation": "attack", "motion": "hold", "attackTurn": "claw",
-                    "action": action,
-                },
-            },
-            "transitions": {},
-        }))
-        .unwrap()
-    };
     let numbers = json!({
         "name": "rake", "arc": 90, "reach": 2, "damage": 8,
         "window": { "startMs": 0, "endMs": 90 },
@@ -315,7 +316,7 @@ fn an_attacks_row_is_timed_by_its_release_clips_span_or_its_numbers_and_never_wa
         let mut models = HitZoneStore::new();
         add_model(&mut models, "decraniated", 1, &[("attack_clip", 1.0, hit)]);
         let mut brute = behavior_enemy_descriptor("brute");
-        brute.behavior = Some(graph(numbers.clone(), at.clone()));
+        brute.behavior = Some(clawing(numbers.clone(), &at));
         let mesh = brute.mesh.as_mut().unwrap();
         mesh.animations.get_mut("attack").unwrap().playback_rate = Some(2.0);
         let ctx = declaring(vec![brute]);
@@ -324,4 +325,40 @@ fn an_attacks_row_is_timed_by_its_release_clips_span_or_its_numbers_and_never_wa
         assert_eq!(read(&ctx), [expected], "{hit:?} {at}");
     }
     assert!(warnings(&capture).is_empty());
+}
+
+// A row for each event its clip has, in the clip's order: a span its own window,
+// a point the strike's.
+#[test]
+fn an_attack_of_several_moments_has_a_row_for_each() {
+    let numbers = json!({
+        "name": "rake", "arc": 90, "reach": 2, "damage": 8,
+        "window": { "startMs": 0, "endMs": 90 },
+    });
+    let events = vec![
+        ("last", 0.6, Some(0.65)),
+        ("first", 0.2, Some(0.24)),
+        ("point", 0.4, None),
+    ];
+    let mut models = HitZoneStore::new();
+    let clips = [("attack_clip", 1.0, events)];
+    add_marked_model(&mut models, "decraniated", 1, &clips);
+    let mut brute = behavior_enemy_descriptor("brute");
+    let at = json!({ "at": ["last", "gone", "point", "first"] });
+    brute.behavior = Some(clawing(numbers, &at));
+    let ctx = declaring(vec![brute]);
+    install_strike_timings(&ctx, Some(&models));
+    let clip = || Some("attack_clip".to_string());
+    assert_eq!(
+        read(&ctx),
+        [
+            (40, (0, 40), clip(), "clip"),
+            (90, (0, 90), None, "ms"),
+            (50, (0, 50), clip(), "clip"),
+        ]
+    );
+    let rows = rows(&ctx);
+    assert!(rows.iter().all(|row| &*row.owner == "brute:claw"));
+    let steps: Vec<_> = rows.iter().map(|row| row.step).collect();
+    assert_eq!(steps, [0, 1, 2]);
 }

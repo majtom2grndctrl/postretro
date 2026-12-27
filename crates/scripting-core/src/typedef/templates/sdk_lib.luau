@@ -1866,15 +1866,17 @@ export type StanceOptions = {
 --- nested in each attack that names it.
 export type Stance = { kind: "stance", name: string } & StanceOptions
 --- An attack's release: its own animation state, an optional `ms` that only
---- holds it longer, the clip event `at` it fires at, `hit` when omitted
---- (`false` fires on entry; an event with an `end` is a melee swing's window),
---- an optional `motion` and `speed` multiplier replacing the planted hold
+--- holds it longer, the clip event `at` it fires at, or a list of them, `hit`
+--- when omitted (`false` fires on entry; an event with an `end` is a melee
+--- swing's window; each event of a list, in the order the clip plays them,
+--- starts the strike anew, so one body can be hit once at each, under one
+--- turn), an optional `motion` and `speed` multiplier replacing the planted hold
 --- (`"leap"` fixes a landing spot the attack's standoff short of the target on
 --- entry (or on the first tick with a target) and arrives there by the clip
 --- moment, `speed` capping its pace; the spot is ground the enemy's own
 --- `slopes` climb, and with no route to it the enemy stands; it never re-aims,
 --- so a target that moves off the spot is missed, and it needs a moment, so
---- not `at = false` or a `["repeat"]` above 1), and `["repeat"]` (a Luau
+--- not `at = false`, a list of events or a `["repeat"]` above 1), and `["repeat"]` (a Luau
 --- keyword, so the key is quoted): how many passes of its clip it plays back
 --- to back, striking at `at` on each, a whole number from 1 to 8 (default 1).
 --- A repeating release plays a looping state, stands still, never fires on
@@ -1883,7 +1885,7 @@ export type Stance = { kind: "stance", name: string } & StanceOptions
 export type AttackRelease = {
   animation: string,
   ms: number?,
-  at: (string | false)?,
+  at: (string | {string} | false)?,
   motion: ("hold" | "chaseTarget" | "strafe" | "reposition" | "leap")?,
   speed: number?,
   ["repeat"]: number?,

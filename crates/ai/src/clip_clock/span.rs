@@ -1,24 +1,25 @@
-// The clip event a moment fell on, where it is a span: how long a strike
-// started on that moment keeps its window open.
+// The clip events an attack's moments fell on, where they are spans: how long a
+// strike started on one keeps its window open.
 // See: context/lib/entity_model.md §7c (Clip-timed attacks)
 
 use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::components::mesh::MeshComponent;
-use postretro_foundation::ActionVerb;
 
+use super::moments::moments_at;
 use super::{ClipSource, timed_owner};
 
-/// Milliseconds from now to the end of the span whose start this tick's
-/// [`Moment::Reached`] is, at the rate its state plays at attack speed 1; 0 when
-/// the enemy's run stepped past the end. `None` for an event with no length. The
-/// swing divides by the attack speed itself.
-///
-/// [`Moment::Reached`]: super::Moment::Reached
-pub(crate) fn moment_span_ms(brain: &BrainComponent, source: &ClipSource<'_>) -> Option<u32> {
-    let (_, activity) = brain.activity_at_depth(timed_owner(brain)?)?;
-    let ActionVerb::Attack { at, .. } = activity.action.as_ref()? else {
-        return None;
-    };
+/// Milliseconds the span at place `event` of the attack's `at` keeps a window
+/// open, at the rate its state plays at attack speed 1. `from_now`: only what is
+/// left of it, 0 when the enemy's run stepped past its end; else the whole
+/// span, for one a later moment of the run followed. `None` for an event with no
+/// length. The swing divides by the attack speed itself.
+pub(crate) fn moment_span_ms(
+    brain: &BrainComponent,
+    source: &ClipSource<'_>,
+    event: usize,
+    from_now: bool,
+) -> Option<u32> {
+    let name = moments_at(brain, timed_owner(brain)?)?.iter().nth(event)?;
     let state = brain.clip_clock.state.as_deref()?;
     let mesh = source
         .registry
@@ -30,13 +31,12 @@ pub(crate) fn moment_span_ms(brain: &BrainComponent, source: &ClipSource<'_>) ->
         .clips?
         .get_by_name(&mesh.model)?
         .state_clip(declared.clip_index, &declared.clip)?;
-    let event = clip
-        .events
-        .iter()
-        .find(|event| Some(&event.name) == at.as_ref())?;
+    let event = clip.events.iter().find(|event| event.name == name)?;
     let end = f64::from(event.end?);
     let mut time = brain.clip_clock.time;
-    if declared.looping {
+    if !from_now {
+        time = f64::from(event.time);
+    } else if declared.looping {
         time = time.rem_euclid(f64::from(clip.duration).max(f64::EPSILON));
         // The run stepped over the clip's end, and the span's with it.
         if time < f64::from(event.time) - super::CLIP_TIME_SLACK {

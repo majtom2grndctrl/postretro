@@ -20,6 +20,26 @@ pub fn add_model(
     joints: usize,
     clips: &[(&str, f32, Hit)],
 ) {
+    let marked: Vec<_> = clips
+        .iter()
+        .map(|&(name, duration, hit)| {
+            let hit = hit.map(|(time, end)| (HIT_EVENT, time, end));
+            (name, duration, Vec::from_iter(hit))
+        })
+        .collect();
+    add_marked_model(models, model, joints, &marked);
+}
+
+/// An event's name, when it is, and when it ends if it lasts.
+pub type Mark<'a> = (&'a str, f32, Option<f32>);
+
+/// [`add_model`], with every event of each clip.
+pub fn add_marked_model(
+    models: &mut HitZoneStore,
+    model: &str,
+    joints: usize,
+    clips: &[(&str, f32, Vec<Mark<'_>>)],
+) {
     let joint = || Joint {
         parent: None,
         inverse_bind: glam::Mat4::IDENTITY.to_cols_array_2d(),
@@ -27,18 +47,18 @@ pub fn add_model(
     };
     let clips = clips
         .iter()
-        .map(|&(name, duration, hit)| AnimationClip {
+        .map(|(name, duration, events)| AnimationClip {
             name: name.to_string(),
-            duration,
+            duration: *duration,
             joints: Vec::new(),
             travel_speed: None,
-            events: hit
-                .map(|(time, end)| ClipEvent {
-                    name: HIT_EVENT.to_string(),
+            events: events
+                .iter()
+                .map(|&(name, time, end)| ClipEvent {
+                    name: name.to_string(),
                     time,
                     end,
                 })
-                .into_iter()
                 .collect(),
         })
         .collect();

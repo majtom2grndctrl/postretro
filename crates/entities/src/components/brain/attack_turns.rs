@@ -114,9 +114,6 @@ pub struct HeldTurn {
     /// The AI tick the turn was granted on. A rest's queued row passes on a
     /// turn only on the evaluation after its grant.
     pub granted_tick: u64,
-    /// A closed aggro gate stood its holder down while this attack's swing was
-    /// open. The turn counts until that window closes, and starts no attack.
-    pub stood_down: bool,
 }
 
 /// The one turn an enemy asked for on its latest tick, while ungranted.
@@ -172,20 +169,14 @@ impl AttackTurnState {
         self.held.iter().flatten()
     }
 
-    /// The held turns its enemy may attack on: all but those a closed aggro
-    /// gate left to a swing already out.
-    pub fn attackable(&self) -> impl Iterator<Item = &HeldTurn> {
-        self.held().filter(|turn| !turn.stood_down)
-    }
-
-    /// Whether the enemy may attack on any turn.
+    /// Whether the enemy holds any turn.
     pub fn holds_any(&self) -> bool {
-        self.attackable().next().is_some()
+        self.held().next().is_some()
     }
 
-    /// Whether the enemy may attack on a turn of `attack`.
+    /// Whether the enemy holds a turn of `attack`.
     pub fn holds_attack(&self, attack: u16) -> bool {
-        self.attackable().any(|turn| turn.attack == attack)
+        self.held().any(|turn| turn.attack == attack)
     }
 
     /// Whether a turn drawing `draws` fits beside the turns held now. Drawn
@@ -239,17 +230,5 @@ impl AttackTurnState {
             last_decide_tick,
             ..Self::default()
         };
-    }
-
-    /// [`Self::clear`] for a closed aggro gate: a turn whose attack `swing_open`
-    /// names stays counted, for that swing alone.
-    pub fn stand_down(&mut self, swing_open: impl Fn(u16) -> bool) {
-        let held = self.held;
-        self.clear();
-        self.held = held;
-        self.retain_held(|turn| {
-            turn.stood_down = true;
-            swing_open(turn.attack)
-        });
     }
 }

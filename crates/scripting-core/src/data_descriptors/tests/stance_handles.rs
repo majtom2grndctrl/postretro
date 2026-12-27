@@ -10,6 +10,8 @@ use std::time::Duration;
 use super::super::*;
 use super::common::*;
 
+mod clip_moments;
+
 /// One authoring of a brute that takes `overhead` and strikes `slam` from it.
 /// Each fragment is spliced in verbatim: `stance` and `slam` extend the two
 /// handles, `initial` is the root's `initial` expression, `transitions` adds
@@ -546,7 +548,7 @@ fn a_leaping_release_loads_and_rejects_with_its_path_in_both_runtimes() {
     assert_eq!(release.speed, Some(14.0));
     assert!(matches!(
         release.action,
-        Some(postretro_foundation::ActionVerb::Attack { at: Some(ref at), .. }) if at == "hit"
+        Some(postretro_foundation::ActionVerb::Attack { at: Some(ref at), .. }) if *at == "hit".into()
     ));
 
     assert_rejects_in_both(

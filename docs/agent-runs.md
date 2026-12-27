@@ -220,7 +220,7 @@ A clip can decide when a strike hits, so an edit to a clip changes your game's b
 | `owner` | The weapon's `canonicalName`. For an enemy's own strike, `<archetype>:<attack>`, as `brute:slam`. |
 | `mode` | The attack mode whose own action lists the strike, or `null` for the weapon's action. |
 | `action` | `primary` or `secondary`. |
-| `step` | The strike's place in the action, from 0. |
+| `step` | The strike's place in the action, from 0. For an enemy attack that hits at several clip events, one row for each, counted in the clip's order. |
 | `strike` | The strike's name. |
 | `length_ms` | How long the swing lasts. |
 | `window_ms` | `[start, end]`: when it hits. |
@@ -230,12 +230,12 @@ A clip can decide when a strike hits, so an edit to a clip changes your game's b
 
 | `source` | Meaning |
 |---|---|
-| `clip` | A clip's `hit` span: the view clip's for a weapon, the release clip's for an enemy. |
+| `clip` | A span in a clip: the view clip's `hit` for a weapon, the release clip's event for an enemy. |
 | `ms` | The numbers in your script. The strike names no clip, or its weapon has no `viewmodel`. |
 | `ms_clip_lacks_hit` | The numbers in your script, because the view clip has no `hit` span. With no numbers, the clip's own length, hitting as it starts. |
 | `ms_clip_missing` | The numbers in your script, because the viewmodel has no clip of that name, or no skin for one to move. |
 
-An enemy attack reads `ms` when its release clip has a `hit` point or none, and also when the level loads no model for that enemy. To see its clip's timing, run a level the enemy is in. Every mod has the SDK's `fists`, so its row is always there. See [What times a swing](scripting-reference.md#what-times-a-swing).
+An enemy attack reads `ms` when its event in the clip is a point or missing, and also when the level loads no model for that enemy. To see its clip's timing, run a level the enemy is in. Every mod has the SDK's `fists`, so its row is always there. See [What times a swing](scripting-reference.md#what-times-a-swing).
 
 The document carries no schema name or version field.
 

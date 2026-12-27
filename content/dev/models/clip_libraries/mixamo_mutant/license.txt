@@ -26,6 +26,10 @@ Packaging notes (PostRetro):
 * Built with:
     mixamo_to_gltf.py --library --base Mutant.fbx \
       --in-place smash smash_b hit_reaction
+* punch carries three events by hand, back to back over the right arm's cross:
+  hit_right (215 to 257 ms), hit_front (257 to 300 ms) and hit_left (300 to
+  342 ms), named for where the hand is. The converter writes no span, so a
+  rebuild drops them: add them again to the clip's extras.events, in seconds.
 * The converter's default output faces +Z, the front AI facing aims, so root
   motion runs the way bound bodies face.
 * smash, smash_b and hit_reaction are pinned in place: the jump attacks land

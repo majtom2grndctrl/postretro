@@ -216,37 +216,8 @@ fn a_closed_aggro_gate_ends_no_turn_before_the_window_closes() {
     }
 }
 
-// The turn left to the swing holds the enemy to nobody: a gate that closed drops
-// its target, and one that opens again has it rank whoever stands there.
-#[test]
-fn a_reopened_gate_takes_a_new_target_with_the_window_open() {
-    for reopens_on in [34, 37] {
-        let (mut scene, enemy, _) = one_turn_between_two();
-        let (pawn, nearer) = (scene.pawn, second_player(&mut scene, AWAY));
-        for tick in 0..=reopens_on {
-            if tick == 34 {
-                assert_eq!(enemy_acquired_target(&scene.reg, enemy), Some(pawn));
-                place(&mut scene, nearer, Vec3::new(-0.5, 0.0, -0.3));
-                set_gate(&mut scene, enemy, false);
-            }
-            if tick == reopens_on {
-                set_gate(&mut scene, enemy, true);
-            }
-            scene.tick();
-            if (34..reopens_on).contains(&tick) {
-                assert_eq!(enemy_acquired_target(&scene.reg, enemy), None);
-            }
-        }
-        assert_eq!(
-            enemy_acquired_target(&scene.reg, enemy),
-            Some(nearer),
-            "reopens on {reopens_on}"
-        );
-    }
-}
-
-// Nor does it start another swing: the enemy, seated in its strike afresh, asks
-// for a turn once the old one ends.
+// Nor does an enemy due to stand down start another swing: seated in its strike
+// afresh once the window closes, it asks for a turn once the old one ends.
 #[test]
 fn a_turn_left_by_a_closed_gate_starts_no_other_swing() {
     let strike = claw(json!({ "window": { "startMs": 0, "endMs": 400 } }));

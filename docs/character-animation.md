@@ -49,7 +49,8 @@ Three options edit clips as the library is written, so a rebuild repeats them:
   landing on its `hit` event. See
   [Stances](scripting-reference.md#stances).
 - `--event punch:hit=620` names a moment in a clip: `hit`, 620 ms into `punch`.
-  An enemy attack can fire on it. The clip stores it in its extras, in seconds:
+  An enemy attack can fire on it, or on [several in one
+  clip](scripting-reference.md#several-hits-in-one-clip). The clip stores it in its extras, in seconds:
 
   ```json
   { "name": "punch", "extras": { "events": [{ "name": "hit", "time": 0.62 }] } }
@@ -155,7 +156,9 @@ where the follow-through leaves it. Times are seconds from the clip's start.
 - **On an enemy,** it goes on the clip the attack's `release` plays. The strike
   hits everyone who comes within reach during the span. A `hit` with no `end` is
   fine here: the strike then lands on that tick, or runs its own `window` from
-  it.
+  it. An arm that crosses the body can carry a span for each part of the cross,
+  under names of your own, which the attack's `at` lists. See
+  [Several hits in one clip](scripting-reference.md#several-hits-in-one-clip).
 
 The engine takes the times from the clip, so a change to the clip moves the hit.
 It hits by the strike's `reach` and `arc`, never by where the blade is drawn. See

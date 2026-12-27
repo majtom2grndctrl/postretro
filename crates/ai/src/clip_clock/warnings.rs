@@ -6,7 +6,7 @@
 use postretro_entities::components::brain::TravelVariant;
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::{EntityId, EntityRegistry};
-use postretro_foundation::ActionVerb;
+use postretro_foundation::{ActionVerb, ClipMoments};
 
 use super::wield;
 use crate::scripting_systems::hit_zones::HitZoneStore;
@@ -29,11 +29,12 @@ pub(crate) fn clips_bound(
         .is_none_or(|mesh| clips.get_by_name(&mesh.model).is_some())
 }
 
-/// Warn once per entity class and drawn state for every clip-timed attack its
-/// clip cannot time: the clip did not resolve, or lacks the event. Checks each
-/// activity whose own action fires `at` an event, in its own state and every
-/// travel variant of it the mesh can draw. The attack then fires as without
-/// `at`. A state the mesh does not declare is spawn validation's warning.
+/// Warn once per entity class and drawn state for every clip event an attack
+/// fires at and its clip cannot time: the clip did not resolve, or lacks the
+/// event. Checks each activity whose own action names events in `at`, in its own
+/// state and every travel variant of it the mesh can draw. The attack then fires
+/// at the events the clip has, or with none of them as without `at`. A state the
+/// mesh does not declare is spawn validation's warning.
 ///
 /// Also warns for each explicit wield event whose clip cannot time it
 /// ([`wield::warn_unclipped_wields`]), then each repeating release
@@ -50,7 +51,7 @@ pub(crate) fn warn_unclipped_moments(
     let mut timed = Vec::new();
     collect_timed_activities(&graph.envelope, &mut timed);
     let mut repeating = Vec::new();
-    collect_repeating_releases(&graph.envelope, &mut repeating);
+    collect_repeating_releases(&graph.envelope, graph, &mut repeating);
     if timed.is_empty() && repeating.is_empty() {
         return;
     }
@@ -62,7 +63,7 @@ pub(crate) fn warn_unclipped_moments(
         .or(mesh.map(|mesh| mesh.model.as_str()))
         .unwrap_or("<unnamed>");
     let states = mesh.and_then(|mesh| mesh.animation.as_ref().map(|animation| (mesh, animation)));
-    for (base, event) in timed {
+    for (base, at) in timed {
         for variant in TravelVariant::ALL {
             let name = format!("{base}{}", variant.suffix());
             let Some((mesh, declared)) =
@@ -75,22 +76,28 @@ pub(crate) fn warn_unclipped_moments(
             let clip = clips
                 .get_by_name(&mesh.model)
                 .and_then(|model| model.state_clip(declared.clip_index, &declared.clip));
+            let has = |event: &str| clip.is_some_and(|clip| clip.event_time(event).is_some());
             let problem = match clip {
                 // A variant whose clip does not resolve is never drawn: the
                 // base clip plays in its place, as `travel_variants::presentable`
                 // picks.
                 None if variant != TravelVariant::Base => continue,
                 None => "did not resolve",
-                Some(clip) if clip.event_time(event).is_none() => "has no such event",
-                Some(_) => continue,
+                Some(_) => "has no such event",
             };
-            if warned.insert(format!("{UNCLIPPED_MOMENT_WARNING}{class}:{name}:{event}")) {
-                log::warn!(
-                    "[AI] `{class}` animation state `{name}`: clip `{clip}` {problem}, so attack \
-                     event `{event}` cannot time it; the attack fires as without `at`. Warned \
-                     once per entity class and state.",
-                    clip = declared.clip,
-                );
+            let outcome = if at.iter().any(has) {
+                "never fires; the attack still fires at its others"
+            } else {
+                "cannot time it; the attack fires as without `at`"
+            };
+            for event in at.iter().filter(|event| !has(event)) {
+                if warned.insert(format!("{UNCLIPPED_MOMENT_WARNING}{class}:{name}:{event}")) {
+                    log::warn!(
+                        "[AI] `{class}` animation state `{name}`: clip `{clip}` {problem}, so \
+                         attack event `{event}` {outcome}. Warned once per entity class and state.",
+                        clip = declared.clip,
+                    );
+                }
             }
         }
     }
@@ -104,11 +111,11 @@ pub(crate) fn warn_unclipped_moments(
 const REPEATING_RELEASE_WARNING: &str = "repeat:";
 
 /// Warn once per entity class and attack for a repeating release
-/// (`passes > 1`) that cannot strike once per pass: its moment, named or the
-/// defaulted `hit`, cannot be timed on its state's clip, so it strikes once;
-/// or a pass (`clip duration / playbackRate`) is shorter than a tick, so the
-/// clock reaches one moment a tick and the passes in between whiff. A planted
-/// release draws only its base state, at its fixed rate.
+/// (`passes > 1`) that cannot strike on every pass: none of its moments, named
+/// or the defaulted `hit`, can be timed on its state's clip, so it strikes once;
+/// or it fires a weapon and a pass (`clip duration / playbackRate`) is shorter
+/// than a tick, which a weapon fires once in at most. A swing counts every pass.
+/// A planted release draws only its base state, at its fixed rate.
 fn warn_repeating_releases(
     repeating: &[RepeatingRelease<'_>],
     class: &str,
@@ -126,9 +133,9 @@ fn warn_repeating_releases(
             .get_by_name(&mesh.model)
             .and_then(|model| model.state_clip(declared.clip_index, &declared.clip));
         let (attack, state, passes) = (release.attack, release.state, release.passes);
-        let untimed = match (clip, release.event) {
+        let untimed = match (clip, release.at) {
             (None, _) => Some("did not resolve"),
-            (Some(clip), Some(event)) if clip.event_time(event).is_none() => {
+            (Some(clip), Some(at)) if at.iter().all(|event| clip.event_time(event).is_none()) => {
                 Some("has no such event")
             }
             _ => None,
@@ -143,12 +150,16 @@ fn warn_repeating_releases(
                      be timed and the release strikes once, not once per pass. Warned once per \
                      entity class and attack.",
                     clip = declared.clip,
-                    event = release.event.unwrap_or_default(),
+                    event = release.at.map_or(String::new(), |at| {
+                        at.iter().collect::<Vec<_>>().join("`, `")
+                    }),
                 );
             }
             continue;
         }
-        let Some(clip) = clip else { continue };
+        let Some(clip) = clip.filter(|_| !release.swings) else {
+            continue;
+        };
         let rate = declared.playback_rate();
         let pass = clip.duration / rate;
         if pass < tick_dt
@@ -157,8 +168,8 @@ fn warn_repeating_releases(
             log::warn!(
                 "[AI] `{class}` attack `{attack}`: its release repeats {passes} passes on state \
                  `{state}`, but a pass lasts {pass_ms:.1} ms (clip `{clip}`, {duration_ms:.1} ms, \
-                 at playbackRate {rate}), shorter than one {tick_ms:.1} ms tick, so it strikes \
-                 at most once a tick and the passes in between whiff. Warned once per entity \
+                 at playbackRate {rate}), shorter than one {tick_ms:.1} ms tick, and a gun fires \
+                 at most once a tick, so the passes in between are lost. Warned once per entity \
                  class and attack.",
                 clip = declared.clip,
                 pass_ms = pass * 1000.0,
@@ -169,18 +180,21 @@ fn warn_repeating_releases(
     }
 }
 
-/// A repeating stance release: its attack, state, pass count and moment.
+/// A repeating stance release: its attack, state, pass count and moments.
 struct RepeatingRelease<'a> {
     attack: &'a str,
     state: &'a str,
     passes: u32,
-    /// The clip event it strikes at, named or the defaulted `hit`.
-    event: Option<&'a str>,
+    /// The clip events it strikes at, named or the defaulted `hit`.
+    at: Option<&'a ClipMoments>,
+    /// It swings a strike of its own rather than fire a weapon.
+    swings: bool,
 }
 
 /// Every activity, at any depth, that repeats its passes (`passes > 1`).
 fn collect_repeating_releases<'a>(
     envelope: &'a postretro_foundation::BehaviorGraphEnvelope,
+    graph: &postretro_foundation::BehaviorGraphDescriptor,
     repeating: &mut Vec<RepeatingRelease<'a>>,
 ) {
     for activity in envelope.activities.values() {
@@ -193,36 +207,40 @@ fn collect_repeating_releases<'a>(
                 attack: name,
                 state,
                 passes,
-                event: at.as_deref(),
+                at: at.as_ref(),
+                swings: graph
+                    .attacks
+                    .get(name)
+                    .is_some_and(|attack| attack.strike.is_some()),
             });
         }
         for layer in activity.layers.values() {
             if let postretro_foundation::BehaviorLayerDescriptor::Graph(child) = layer {
-                collect_repeating_releases(child, repeating);
+                collect_repeating_releases(child, graph, repeating);
             }
         }
     }
 }
 
-/// Every activity, at any depth, whose own action fires at a clip event: its
-/// animation state and the event.
+/// Every activity, at any depth, whose own action fires at clip events: its
+/// animation state and the events.
 fn collect_timed_activities<'a>(
     envelope: &'a postretro_foundation::BehaviorGraphEnvelope,
-    timed: &mut Vec<(&'a str, &'a str)>,
+    timed: &mut Vec<(&'a str, &'a ClipMoments)>,
 ) {
     for activity in envelope.activities.values() {
         // A defaulted `at` (a stance release's `hit`) binds silently: a clip
         // without it fires as `at: false` by design.
         if let (
             Some(ActionVerb::Attack {
-                at: Some(event),
+                at: Some(at),
                 at_default: false,
                 ..
             }),
             Some(state),
         ) = (activity.action.as_ref(), activity.animation.as_deref())
         {
-            timed.push((state, event));
+            timed.push((state, at));
         }
         for layer in activity.layers.values() {
             if let postretro_foundation::BehaviorLayerDescriptor::Graph(child) = layer {

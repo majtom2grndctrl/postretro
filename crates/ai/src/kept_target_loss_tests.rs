@@ -122,7 +122,7 @@ fn a_repeating_release_whose_target_goes_swings_its_passes_left_on_one_turn() {
         looping: true,
         ..one_shot("attack_jab", 0.15, &[("hit", 0.05)])
     };
-    let (mut scene, enemy) = three_passes(clip, swinging(1000.0, claw(json!({}))));
+    let (mut scene, enemy) = release_of(3, clip, hit_jab(), swinging(1000.0, claw(json!({}))));
     one_token(&mut scene, 1);
     draw_token_zero(&mut scene, enemy, JAB);
     let pawn = scene.pawn;

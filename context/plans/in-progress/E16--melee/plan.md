@@ -90,7 +90,7 @@ Scripting and input
 
 Tests
 - `guest_leave_after_pickup_saves_the_weapon` failed now and then: its fixture returned once the host had the client's pawn, a message before the client learned it takes part. The fixture now waits for both.
-- The dev hunter's claw hits on entry, 15 to 20 ticks before its arm crosses. It did so as a contact attack, and row 83 keeps its pace. A `hit` event on its `punch` clip would match the two and move its ticks: the owner's choice.
+- The dev hunter's claw used to hit on entry, before its arm crossed, as its contact attack did. By the owner's ruling its `punch` clip now has three `hit` spans, on the right, in front and on the left. Each is a hit of 2, on ticks 13, 16 and 18 of the claw. Claws still start every 36 ticks.
 - `stance-surface`'s charge had a 12 m `maxRange`. As a strike's reach that would hit everyone within 12 m, so it is `queueRange` 12 and reach 2.5.
 - A runspec had no way to alt-fire or quick-melee: commands gain `alt_fire` and `quick_melee`.
 
@@ -168,7 +168,7 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 55 | engine defaults unchanged; dev mod bindings and conflict report | 8 | proven: `input/quick_melee_tests.rs`, `app/bindings_tests.rs` |
 | 56 | direction frames; hitscan impulse bit-equal | 2 | proven |
 | 57 | P23, P24 | 6 | proven |
-| 58 | moment kinds, `release.at`, `at: false`; dev brute ticks against the recorded table | 6, 10 | proven: `brute_start_tick_tests.rs` unchanged through the conversion; `hunter_start_tick_tests.rs` holds the hunter's claw to its contact ticks |
+| 58 | moment kinds, `release.at`, `at: false`; dev brute ticks against the recorded table | 6, 10 | proven: `brute_start_tick_tests.rs` unchanged through the conversion; `hunter_start_tick_tests.rs` holds the hunter's claw to the ticks of its three hits, by the owner's ruling |
 | 59 | P33 | 6 | proven: `strike_attack_tests.rs`, `strike_lifecycle_tests.rs` |
 | 60 | catwalk, with and without a clip moment | 6 | proven |
 | 61 | P50 | 6 | proven |
@@ -212,7 +212,7 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 9 | Clips, in two slices, timing then presentation: `hit` spans resolved on the host, the strike in the action record, owner, observer and joiner views, mode poses, the quick viewmodel, NPC attack rate | worker, presentation | 5, 6, 8 | done: `sim/strike_timings/` resolves a level's spans, `ai/src/attack_pace.rs` latches an NPC's speed, `WeaponComponent::swing_shown` is what every view draws |
 | 10 | Remaining conversions, removal of contact attacks, a dev blade with a swing clip, docs and changelog | worker, content and docs | 7, 9 | done: every dev, SDK and docs attack swings a strike; `damage`, `maxRange` and `damageType` are refused by name; `dev-hammer.ts`, `dev-fists.ts`; `runtime/melee_docs_tests.rs` loads the documented examples; `takes/` re-records each clip |
 | 11 | Measurements for row 80 | integrating executor | 10 | done: four `#[ignore]`d rows that print and gate nothing; figures and commands under *Row 80 figures* |
-| 12 | Several clip moments in one attack, a swing committed through a closed aggro gate, and the dev hunter's claw across its arc | worker, AI and scripting | 11 | |
+| 12 | Several clip moments in one attack, a swing committed through a closed aggro gate, and the dev hunter's claw across its arc | worker, AI and scripting | 11 | built: `strike_moment_tests.rs`, `committed_swing_tests.rs`, `hunter_start_tick_tests.rs`; round 4's fixes in progress |
 
 One content gap for row 85: the body library has no melee clip, so the third-person swing needs an owner-supplied Mixamo clip, or the body shows no swing in the dev mod. The blade, fists and hammer views settle the first-person half.
 

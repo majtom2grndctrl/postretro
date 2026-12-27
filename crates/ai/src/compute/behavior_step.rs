@@ -76,7 +76,7 @@ pub(super) fn take_rows(
         nav_graph,
         ..
     } = inputs;
-    if !brain.aggro_armed {
+    if !brain.acts() {
         // THE AGGRO GATE, and the only thing that suppresses evaluation. Its
         // v1 disengage policy is hold: a closed brain consults neither target
         // selection nor its guards, and standing down clears steering outright
@@ -293,7 +293,7 @@ pub(super) fn resolve_motion(
         nav_graph,
         ..
     } = inputs;
-    if !brain.aggro_armed {
+    if !brain.acts() {
         return Motion {
             resolved: None,
             steering: SteeringIntent::Clear,

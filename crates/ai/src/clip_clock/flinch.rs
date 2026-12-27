@@ -100,7 +100,7 @@ fn cap_reached(clock: &ClipClock) -> bool {
 /// behind a closed aggro gate. Only an activity that routes its flinch holds
 /// it for the decide that takes the route.
 pub(crate) fn flinch_ends_in_redraw(brain: &BrainComponent, decide: bool) -> bool {
-    flinch_due(&brain.clip_clock) && (decide || !brain.aggro_armed || !routes_flinches(brain))
+    flinch_due(&brain.clip_clock) && (decide || !brain.acts() || !routes_flinches(brain))
 }
 
 /// An entry this tick owes its draw over whatever the mesh shows, so it ends a

@@ -15,7 +15,6 @@ fn holding(target: EntityId, cost: u32) -> AttackTurnState {
         draws: draws(&[(MELEE, cost)]),
         until_cooldown: true,
         granted_tick: 0,
-        stood_down: false,
     }));
     turns
 }

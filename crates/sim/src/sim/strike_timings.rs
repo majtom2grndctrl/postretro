@@ -32,9 +32,10 @@ pub fn install_strike_timings(ctx: &ScriptCtx, models: Option<&HitZoneStore>) {
         }
         for (attack_name, attack) in descriptor.behavior.iter().flat_map(|graph| &graph.attacks) {
             if let Some(weapon) = attack.built_in_weapon() {
-                let span = models
-                    .and_then(|models| release::span_of_attack(descriptor, attack_name, models));
-                table.add_attack(&built_in_weapon_name(name, attack_name), &weapon, span);
+                let moments = models.map_or_else(Vec::new, |models| {
+                    release::moments_of_attack(descriptor, attack_name, models)
+                });
+                table.add_attack(&built_in_weapon_name(name, attack_name), &weapon, &moments);
             }
         }
     }

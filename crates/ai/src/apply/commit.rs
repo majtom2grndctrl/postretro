@@ -7,6 +7,26 @@ use postretro_entities::components::brain::BrainComponent;
 use crate::attack_turns;
 use crate::weapon_controller::{SkippedShot, WithheldStart};
 
+/// What a shot or a swing does to its attack's cooldown.
+pub(crate) struct AttackCooldown {
+    pub(crate) recovery_ms: f32,
+    /// `false` leaves the one running: an earlier moment of the same pass of the
+    /// clip started it.
+    pub(crate) starts: bool,
+    /// The pass of the clip a swing at a clip moment belongs to.
+    pub(crate) pass: Option<u32>,
+}
+
+impl AttackCooldown {
+    pub(crate) fn restart(recovery_ms: f32) -> Self {
+        Self {
+            recovery_ms,
+            starts: true,
+            pass: None,
+        }
+    }
+}
+
 /// Commit a fired attack's cooldown and fire counts. A burst shot of an
 /// attack the active path no longer fires counts for the attack that started
 /// it: it restarts that attack's cooldown but leaves the active leaf's fire
@@ -15,7 +35,7 @@ pub(super) fn commit_attack_fire(
     registry: &mut postretro_entities::EntityRegistry,
     actor: postretro_entities::EntityId,
     attack_name: String,
-    cooldown_ms: f32,
+    cooldown: AttackCooldown,
     path_attack: Option<u16>,
 ) -> bool {
     let Ok(mut brain) = registry.get_component::<BrainComponent>(actor).cloned() else {
@@ -24,9 +44,12 @@ pub(super) fn commit_attack_fire(
     let the_paths_attack = path_attack.is_none_or(|attack| {
         attack_turns::attack_name(&brain.graph, attack) == Some(attack_name.as_str())
     });
-    brain
-        .attack_cooldown_remaining_ms
-        .insert(attack_name, cooldown_ms);
+    if cooldown.starts {
+        brain
+            .attack_cooldown_remaining_ms
+            .insert(attack_name, cooldown.recovery_ms);
+        brain.clip_clock.cooldown_pass = cooldown.pass.or(brain.clip_clock.cooldown_pass);
+    }
     if the_paths_attack {
         brain.record_successful_attack_fire();
     } else {

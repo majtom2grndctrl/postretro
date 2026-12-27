@@ -216,7 +216,7 @@ fn an_untimed_release_its_death_cut_short_does_not_strike_before_it_leaves() {
     for phase in 0..crate::decide::DECIDE_INTERVAL_TICKS as usize {
         let defaulted = ActionVerb::Attack {
             name: JAB.to_string(),
-            at: Some("hit".to_string()),
+            at: Some("hit".into()),
             at_default: true,
         };
         let graph = release_graph(None, defaulted);

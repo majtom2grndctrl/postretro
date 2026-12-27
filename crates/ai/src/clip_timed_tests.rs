@@ -1747,7 +1747,7 @@ fn clip_clock_steady_state_allocates_nothing() {
     let clock = brain.clip_clock.clone();
     crate::clip_clock::begin_tick(&mut brain, &source, DT);
     let done = crate::clip_clock::animation_done(&brain.clip_clock, &source);
-    let moment = crate::clip_clock::settle(&mut brain, &source, None, TravelVariant::Base);
+    let moment = crate::clip_clock::settle(&mut brain, &source, None, TravelVariant::Base, 1);
     scene
         .runtime
         .programs
@@ -1790,11 +1790,21 @@ fn wave_allocs_per_tick(action: ActionVerb) -> f64 {
 #[test]
 fn clip_timed_wave_allocates_no_more_per_tick_than_an_untimed_one() {
     let untimed = wave_allocs_per_tick(untimed(JAB));
-    let timed = wave_allocs_per_tick(hit_jab());
-    assert!(
-        timed <= untimed,
-        "clip-timed {timed:.1} vs untimed {untimed:.1} allocations per tick"
-    );
+    // At one moment, and at a list with the clip's among it.
+    for action in [
+        hit_jab(),
+        ActionVerb::Attack {
+            name: JAB.to_string(),
+            at: Some(["hit", "hit_2", "hit_3"].into()),
+            at_default: false,
+        },
+    ] {
+        let timed = wave_allocs_per_tick(action);
+        assert!(
+            timed <= untimed,
+            "clip-timed {timed:.1} vs untimed {untimed:.1} allocations per tick"
+        );
+    }
 }
 
 // C2 on the host: entering an activity whose clip already plays restarts

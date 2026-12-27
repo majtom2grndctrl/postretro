@@ -30,6 +30,7 @@ use postretro_foundation::{ActionVerb, MotionVerb};
 
 mod attack;
 mod behavior_step;
+mod committed;
 mod sight;
 mod swing;
 mod target;
@@ -100,24 +101,39 @@ pub(super) fn evaluate(
         if graph_reseated {
             brain.attack_turns.clear();
         }
-        // A swing in flight keeps its turn, whatever the brain lets go of below.
+        // A swing in flight keeps its turn on a pawn that respawned.
         let graph = Arc::clone(&brain.graph);
         let swing_open = |attack| {
             attack_turns::attack_name(&graph, attack)
                 .is_some_and(|name| weapons.swing_open(snap.id, name))
         };
-        // An aggro gate closed since this brain last ran stands it down at
-        // this run even if it has reopened since: the closed gate's drop of
-        // target, slot and turns but an open swing's, and its reseat to
-        // `initial`. A run under a closed gate does the same below. Either way
-        // the selector rows it recorded before the close are stale, so its
-        // first armed run decides afresh.
-        if std::mem::take(&mut brain.aggro_closed_since_run) && brain.aggro_armed {
-            brain.stand_down_closed_gate(swing_open);
+        let clip_source = clip_clock::ClipSource {
+            registry,
+            clips,
+            id: snap.id,
+        };
+        // A closed aggro gate stands this brain down even if it has reopened
+        // since: the drop of target, slot and turns, and the reseat to
+        // `initial`. A run under a gate still closed does the same below. A
+        // committed swing ends first. Either way the selector rows recorded
+        // before are stale then, so its first armed run decides afresh.
+        if brain.stand_down_due
+            && (graph_reseated
+                || !committed::swings(
+                    &brain,
+                    &clip_source,
+                    programs.get(snap.id),
+                    weapons.any_swing_open(snap.id),
+                ))
+        {
+            if brain.aggro_armed {
+                brain.stand_down_closed_gate();
+            }
+            brain.stand_down_due = false;
             selector_memo.remove(&snap.id);
         }
-        // A closed gate records no rows, and those from before the close go.
-        if !brain.aggro_armed {
+        // A brain standing down records no rows.
+        if !brain.acts() {
             selector_memo.remove(&snap.id);
         }
         // A brain back in the AI set recalls nothing from before it left.
@@ -212,11 +228,6 @@ pub(super) fn evaluate(
         if !brain.entry_pending {
             brain.tick_activity_timers(dt_ms);
         }
-        let clip_source = clip_clock::ClipSource {
-            registry,
-            clips,
-            id: snap.id,
-        };
         let recovered = std::mem::take(&mut brain.clip_clock.recovered);
         clip_clock::begin_tick(&mut brain, &clip_source, tick_dt);
         // Read before transitions: a `"*"` or ancestor row, or the flinch
@@ -447,6 +458,7 @@ pub(super) fn evaluate(
             &clip_source,
             entry_depth,
             tick_heading.travel_variant,
+            span,
         );
         attack_pace::settle(
             &mut brain,
@@ -527,7 +539,7 @@ pub(super) fn evaluate(
                 )
             })
             .flatten();
-        if decide && brain.aggro_armed {
+        if decide && brain.acts() {
             let scope = programs.scope_mut();
             scope.record_decide(turns.tick, queued_attack);
             selector_memo.insert(snap.id, scope.selector_choices());

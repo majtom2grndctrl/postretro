@@ -301,6 +301,20 @@ export const mapCatalog = defineMapCatalog([
     name: "Stress Seam B",
     tags: ["seam", "stress"],
   },
+  // The horde seam pair: one open seamless seam, `horde_seam`, with 270 NPCs
+  // in B. See maps/horde-seam.README.md.
+  {
+    id: "horde-seam-a",
+    path: "maps/horde-seam-a.prl",
+    name: "Horde Seam A",
+    tags: ["seam", "stress"],
+  },
+  {
+    id: "horde-seam-b",
+    path: "maps/horde-seam-b.prl",
+    name: "Horde Seam B",
+    tags: ["seam", "combat", "stress"],
+  },
 ]);
 
 function hasTag(entry: ModMapEntry, tag: string): boolean {

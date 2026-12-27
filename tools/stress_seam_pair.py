@@ -21,6 +21,8 @@ hall, other materials and other lights, so a crossing reads as the next room.
 
 Everything is in map units (1 u = 0.0254 m), Quake axes, Z up. Nothing here
 draws randomness: the maps are a pure function of this file and the hall's bays.
+`horde_seam_pair.py` lays out another pair with this module's carving and
+placing helpers.
 """
 
 import math
@@ -230,16 +232,16 @@ def shell(spaces, keep_out=None):
     return boxes
 
 
-def seam_block():
-    """The seam block's solids: BLOCK less the hallway."""
-    x0, y0, z0, x1, y1, z1 = BLOCK
-    xs = sorted({x0, x1} | {v for r in HALLWAY for v in (r[0], r[2])})
-    ys = sorted({y0, y1} | {v for r in HALLWAY for v in (r[1], r[3])})
+def seam_block(block=BLOCK, hallway=HALLWAY, height=HALL_H):
+    """The seam block's solids: `block` less the hallway, whose floor is at 0."""
+    x0, y0, z0, x1, y1, z1 = block
+    xs = sorted({x0, x1} | {v for r in hallway for v in (r[0], r[2])})
+    ys = sorted({y0, y1} | {v for r in hallway for v in (r[1], r[3])})
     by_span = {}
     for i in range(len(xs) - 1):
         for j in range(len(ys) - 1):
             x, y = (xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2
-            opens = [(0, HALL_H)] if any(_inside(r, x, y) for r in HALLWAY) else []
+            opens = [(0, height)] if any(_inside(r, x, y) for r in hallway) else []
             for span in _solid_spans(opens, z0, z1):
                 by_span.setdefault(span, set()).add((i, j))
     return [(xs[a], ys[b], lo, xs[c + 1], ys[d + 1], hi)
@@ -265,6 +267,31 @@ def engine_pose(point, facing_deg):
     x, y, z = point
     yaw = (facing_deg + 180) % 360 - 180
     return f"{-y * UNIT_M:.2f},{(z + 32) * UNIT_M:.2f},{-x * UNIT_M:.2f},{yaw:.0f},0"
+
+
+def add_solids(side, boxes, textures, box_brush):
+    """World brushes. `textures` are (wall, floor, ceiling)."""
+    for box in boxes:
+        side.boxes.append(box)
+        side.brushes.append(box_brush(*box, *textures))
+
+
+def add_light(side, light_entity, kind, point, color, falloff, intensity, **keys):
+    side.lights.append((kind, tuple(point), falloff))
+    side.entities.append(light_entity("static", point, color, falloff, intensity,
+                                      False, None, **keys))
+
+
+def add_seam(side, name, target, block, hallway, height, box_brush):
+    """The seam's own space: its solids, then the seamless `level_seam` that
+    fills its hallway. Call it first, so both files open with the same brushes."""
+    add_solids(side, seam_block(block, hallway, height), SEAM_TEX, box_brush)
+    side.seam_brush_count = len(side.boxes)
+    seam = ["{", '"classname" "level_seam"', f'"name" "{name}"',
+            f'"target" "{target}"', '"mode" "seamless"']
+    for x0, y0, x1, y1 in hallway:
+        seam.append(box_brush(x0, y0, 0, x1, y1, height, *SEAM_TEX).rstrip("\n"))
+    side.entities.append(seam + ["}"])
 
 
 def hall_solids(style, box, bays):
@@ -313,24 +340,10 @@ PULSE_FALLOFF = 144
 def build_side(style, target, bays, box_brush, light_entity):
     side = Side(style.suffix)
 
-    def solid(boxes, side_tex, floor_tex, ceiling_tex):
-        for box in boxes:
-            side.boxes.append(box)
-            side.brushes.append(box_brush(*box, side_tex, floor_tex, ceiling_tex))
+    def light(*args, **keys):
+        add_light(side, light_entity, *args, **keys)
 
-    def light(kind, point, color, falloff, intensity, **keys):
-        side.lights.append((kind, tuple(point), falloff))
-        side.entities.append(light_entity("static", point, color, falloff, intensity,
-                                          False, None, **keys))
-
-    # The seam's own space first, so both files open with the same brushes.
-    solid(seam_block(), *SEAM_TEX)
-    side.seam_brush_count = len(side.boxes)
-    seam = ["{", '"classname" "level_seam"', f'"name" "{SEAM_NAME}"',
-            f'"target" "{target}"', '"mode" "seamless"']
-    for x0, y0, x1, y1 in HALLWAY:
-        seam.append(box_brush(x0, y0, 0, x1, y1, HALL_H, *SEAM_TEX).rstrip("\n"))
-    side.entities.append(seam + ["}"])
+    add_seam(side, SEAM_NAME, target, BLOCK, HALLWAY, HALL_H, box_brush)
     for x, y in HALLWAY_LIGHTS:
         light("seam", (x, y, HALLWAY_LIGHT_Z), (235, 235, 225), HALLWAY_FALLOFF, 160,
               bake_only=True)
@@ -338,12 +351,12 @@ def build_side(style, target, bays, box_brush, light_entity):
     # Everything else, laid out as map A and turned for map B.
     turned = style.turned
     side.spaces = {name: turned_box(box, turned) for name, box in side_spaces(bays).items()}
-    wall, floor, ceiling = style.textures
-    solid(shell(list(side.spaces.values()), keep_out=(BLOCK[0], BLOCK[1], BLOCK[3], BLOCK[4])),
-          wall, floor, ceiling)
+    add_solids(side, shell(list(side.spaces.values()),
+                           keep_out=(BLOCK[0], BLOCK[1], BLOCK[3], BLOCK[4])),
+               style.textures, box_brush)
     hall = hall_box(bays)
-    solid([turned_box(b, turned) for b in hall_solids(style, hall, bays)],
-          style.pillar_tex, style.pillar_tex, style.pillar_tex)
+    add_solids(side, [turned_box(b, turned) for b in hall_solids(style, hall, bays)],
+               (style.pillar_tex,) * 3, box_brush)
 
     def at(point):
         return turned_point(point, turned)

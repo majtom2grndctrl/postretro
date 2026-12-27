@@ -13,8 +13,9 @@ entity, mover, trigger, and animated-lighting paths under load.
 The `env-volumes` preset adds test zones (stress_zones.py) plus fluid/gravity
 volumes and particle emitters (stress_environment.py). The `street` preset is
 not a warren: it writes the occluder classifier's street map (stress_street.py,
-stress-street.README.md). Nor is `seam-pair`: it writes two maps joined by one
-seamless level seam (stress_seam_pair.py, stress-seam.README.md).
+stress-street.README.md). Nor are `seam-pair` and `horde-seam`: each writes two
+maps joined by one seamless level seam (stress_seam_pair.py, stress-seam.README.md;
+horde_seam_pair.py, horde-seam.README.md).
 
 The binding engine constraint
 -----------------------------
@@ -206,6 +207,7 @@ import sys
 # Sibling content module; the directory is added so the import also resolves
 # when this file is loaded by path (the tests do) rather than run as a script.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import horde_seam_pair  # noqa: E402
 import stress_environment  # noqa: E402
 import stress_seam_pair  # noqa: E402
 import stress_street  # noqa: E402
@@ -1944,7 +1946,7 @@ def emit_room_lights(out, x0i, x1i, y0i, y1i, zf, zc, crate_bases, rng, lights_m
 
 
 def write_map(path, brushes, spawn, generated_by, entities, data_script,
-              worldspawn=(), spawn_angle=0):
+              worldspawn=(), spawn_angle=0, nav_cell_size="1.0"):
     """`generated_by` is the knob summary the header names (never a path, so a
     map written elsewhere stays byte-identical to the committed one).
     `worldspawn` holds extra `(key, value)` pairs."""
@@ -1958,9 +1960,9 @@ def write_map(path, brushes, spawn, generated_by, entities, data_script,
     lines.append('"ambient_color" "64 64 72"')
     # The navmesh bake is unconditional and scales with footprint/cell_size^2; at
     # the default 0.25 m it dominates compile time for a map this large (minutes).
-    # This map is a render/visibility stress test, not a pathfinding test, so bake
-    # it coarse.
-    lines.append('"nav_cell_size" "1.0"')
+    # Most of these maps are render/visibility stress tests, not pathfinding
+    # tests, so they bake it coarse.
+    lines.append(f'"nav_cell_size" "{nav_cell_size}"')
     lines.append('"wad" ""')
     lines.append('"_tb_mod" "dev"')
     if data_script:
@@ -2048,34 +2050,58 @@ def write_street(args):
     print(f"wrote {args.out}")
 
 
-def write_seam_pair(args, parser):
-    """Write both maps of the seam-pair preset (stress_seam_pair.py)."""
+def pair_paths(args, parser, styles):
+    """The two maps' paths and catalog ids, from the stem in --out."""
     stem = args.out
     if stem.endswith((".map", "/", os.sep)):
-        parser.error("--preset seam-pair writes two maps: give --out a stem, such as "
+        parser.error(f"--preset {args.preset} writes two maps: give --out a stem, such as "
                      "content/dev/maps/stress-seam")
     if not os.path.isdir(os.path.dirname(os.path.abspath(stem))):
         parser.error(f"--out: no folder {os.path.dirname(stem)}")
+    paths = [f"{stem}-{style.suffix}.map" for style in styles]
+    return paths, [os.path.splitext(os.path.basename(path))[0] for path in paths]
+
+
+def write_side(path, side, generated_by, contents, **write_args):
+    """Write one map of a pair and print what it holds and where to stand."""
+    write_map(path, side.brushes, side.spawn, generated_by, side.entities, None,
+              spawn_angle=side.spawn_angle, **write_args)
+    print(f"side {side.suffix}: {len(side.brushes)} world brushes "
+          f"({side.seam_brush_count} in the shared seam block); {contents}")
+    for name, point, facing in side.poses:
+        print(f"pose {name:<11} --start-pose={stress_seam_pair.engine_pose(point, facing)}")
+    print(f"wrote {path}")
+
+
+def write_seam_pair(args, parser):
+    """Write both maps of the seam-pair preset (stress_seam_pair.py)."""
     bays = tuple(args.hall_bays or stress_seam_pair.DEFAULT_BAYS)
-    paths = [f"{stem}-{style.suffix}.map" for style in stress_seam_pair.STYLES]
-    names = [os.path.splitext(os.path.basename(path))[0] for path in paths]
+    paths, names = pair_paths(args, parser, stress_seam_pair.STYLES)
     try:
         sides = stress_seam_pair.generate(bays, names, box_brush, light_entity)
     except ValueError as error:
         parser.error(str(error))
-    generated_by = f"--preset seam-pair --hall-bays {bays[0]} {bays[1]}"
     for path, side in zip(paths, sides):
-        write_map(path, side.brushes, side.spawn, generated_by, side.entities, None,
-                  worldspawn=stress_seam_pair.WORLDSPAWN, spawn_angle=side.spawn_angle)
         kinds = [kind for kind, _, _ in side.lights]
-        print(f"side {side.suffix}: {len(side.brushes)} world brushes "
-              f"({side.seam_brush_count} in the shared seam block); {len(kinds)} baked lights "
-              f"({kinds.count('hall')} in the hall, {kinds.count('pulse')} pulsing)")
-        for name, point, facing in side.poses:
-            print(f"pose {name:<11} --start-pose={stress_seam_pair.engine_pose(point, facing)}")
-        print(f"wrote {path}")
+        write_side(path, side, f"--preset seam-pair --hall-bays {bays[0]} {bays[1]}",
+                   f"{len(kinds)} baked lights ({kinds.count('hall')} in the hall, "
+                   f"{kinds.count('pulse')} pulsing)",
+                   worldspawn=stress_seam_pair.WORLDSPAWN)
     print(f"seam to hall: {stress_seam_pair.path_length_m():.0f} m of approach "
           f"({stress_seam_pair.needed_path_m():.0f} m needed)")
+
+
+def write_horde_seam(args, parser):
+    """Write both maps of the horde-seam preset (horde_seam_pair.py)."""
+    paths, names = pair_paths(args, parser, horde_seam_pair.STYLES)
+    sides = horde_seam_pair.generate(names, box_brush, light_entity, enemy_entity)
+    for path, side, style in zip(paths, sides, horde_seam_pair.STYLES):
+        walks = horde_seam_pair.npc_walks_m(style)
+        reach = f", {min(walks):.0f} to {max(walks):.0f} m from the seam" if walks else ""
+        write_side(path, side, "--preset horde-seam",
+                   f"{len(side.lights)} baked lights; {len(walks)} NPCs{reach}",
+                   worldspawn=horde_seam_pair.WORLDSPAWN,
+                   nav_cell_size=horde_seam_pair.NAV_CELL_SIZE)
 
 
 def refuse_unused_knobs(args, parser, used):
@@ -2150,6 +2176,10 @@ def main(argv):
         #           both at full size, and small enough at the seam's window. A
         #           fixed layout but for --hall-bays. See stress-seam.README.md.
         "seam-pair": dict(seam_pair=True, out="content/dev/maps/stress-seam"),
+        # horde-seam: two maps joined by one open seamless seam
+        #           (horde_seam_pair.py), the second full of NPCs. A fixed
+        #           layout. See horde-seam.README.md.
+        "horde-seam": dict(horde_seam=True, out="content/dev/maps/horde-seam"),
     }
 
     ap = argparse.ArgumentParser(description=__doc__,
@@ -2168,7 +2198,9 @@ def main(argv):
                          "its baseline. 'street' => the occluder classifier's street "
                          "map (fixed layout; the warren knobs do not apply). "
                          "'seam-pair' => two maps joined by a seamless level seam; "
-                         "takes only --out and --hall-bays.")
+                         "takes only --out and --hall-bays. 'horde-seam' => two maps "
+                         "joined by an open seamless seam, the second full of NPCs; "
+                         "takes only --out.")
     ap.add_argument("--grid", nargs=3, type=int, default=None,
                     metavar=("NX", "NY", "NZ"),
                     help="cells along X, Y, and vertical layers (default 7 6 3, "
@@ -2176,8 +2208,9 @@ def main(argv):
     ap.add_argument("-o", "--out", default=None,
                     help="map to write (default content/dev/maps/stress-warren.map; "
                          "the street preset defaults to stress-street.map). The "
-                         "seam-pair preset takes a stem and writes <stem>-a.map and "
-                         "<stem>-b.map (default content/dev/maps/stress-seam)")
+                         "seam-pair and horde-seam presets take a stem and write "
+                         "<stem>-a.map and <stem>-b.map (default "
+                         "content/dev/maps/stress-seam or content/dev/maps/horde-seam)")
     ap.add_argument("--hall-bays", nargs=2, type=int, default=None, metavar=("NX", "NY"),
                     help="seam-pair only: size of each map's dense hall in bays of "
                          f"{stress_seam_pair.BAY} units (default "
@@ -2316,6 +2349,10 @@ def main(argv):
     if preset.get("seam_pair"):
         refuse_unused_knobs(args, ap, used=("preset", "out", "hall_bays"))
         write_seam_pair(args, ap)
+        return
+    if preset.get("horde_seam"):
+        refuse_unused_knobs(args, ap, used=("preset", "out"))
+        write_horde_seam(args, ap)
         return
     _DEFAULTS = dict(grid=[7, 6, 3], door_prob=0.15, shaft_prob=0.5,
                      lights="none", light_every=1, crates=0, spot_frac=1.0,

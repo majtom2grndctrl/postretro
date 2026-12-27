@@ -35,7 +35,7 @@ Default flame, 20 s at 12 frames a second, 240 frames. Per frame: 98 to 147 voxe
 | **Packed faces, corners built in the vertex shader** | 0.42 MB at 8 bytes a face; about 440 triangles | Chosen |
 | An ordinary mesh per frame | 7.99 MB at 32 bytes a vertex; same triangles | Strongest rival: no new shader. Loses on memory, and stores vertex positions |
 | One glTF joint per frame, scaled 0 or 1 in steps | No engine work; every copy submits all 240 frames, about 105,000 triangles | Rejected on cost; it also collapses unused faces, against `ip-check.md` rule 1 |
-| An instanced cube per voxel | Hidden faces drawn; draw ranges per copy | Loses to packed faces on both |
+| An instanced cube per voxel | Fewest records, about 30,000 against 52,584 faces; hidden faces drawn; draw ranges per copy | Loses on faces drawn |
 | Grid march in the pixel shader | 0.16 MB; 5 to 7 grid reads per box pixel, 61 to 65% of which hit nothing; must write depth | First alternative for a very dense object. Needs its own IP check |
 | Ray-box splats | One quad per voxel; must write depth | Pays off in huge scenes of tiny voxels |
 | Slice planes | 7 to 10 samples per pixel; shows gaps at some angles | Rejected on look |
@@ -69,7 +69,7 @@ Value noise hashes integer lattice points with 32-bit integer arithmetic and smo
 
 **Closing the loop.** 20 s holds 14 billows and 3 lean turns, so both close. The noise does not: `rise` and `flicker` move through an endless field. Making the lattice repeat along the direction of travel, with the distance covered in one loop a whole number of repeats at every octave, closes it without changing its character.
 
-**Flashing.** Seen from the front, the flame's brightness swings by more than 10% about 1.35 times a second, some 0.7 flashes a second against a limit of three. A rough measure; the acceptance row runs the real limiter.
+**Flashing.** Seen from the front, the flame's brightness swings by more than 10% about 1.35 times a second, some 0.7 flashes a second against a limit of three. A rough measure; the acceptance row runs the real limiter. A second one, of each frame's total, finds at most two transitions in any second against the six allowed. The limiter's rate cap still eases some steps: none at 30 Hz, 0.5% of display frames at 60 and 4.5% at 240, each caught up within about 25 ms.
 
 ## 4. Surface rivals
 
@@ -119,3 +119,12 @@ From the published format text and `ogt_vox.h`. No real animated export has been
 | Frame | Instances and groups | Existing instance budget; no steady-state allocation |
 
 A dense 256-cell cube shows 393,216 faces, 3 MB at 8 bytes. The default flame is 0.42 MB.
+
+## 7. Orderings
+
+| Id | Scenario | Ordering | Expected |
+|---|---|---|---|
+| V1 | A clip or a state changes to a brighter frame | The limiter judges before meshes are collected (`scene_presentation`) | It judges the frame each copy draws, on the display frame that draws it. No bright frame takes a dark frame's result |
+| V2 | A hot reload commits a new `render.pixelsPerMeter` | During a level, or between a load's start and its commit | The running level keeps its size. A load uses one value for drawing, bounds and points |
+| V3 | The next level keeps a model at the new size | The model is found in the shared cache, with the bounds of its first load | Drawing, bounds and points take the new size |
+| V4 | The SDK's compiler changes; the mod's script and art do not | Stale check, then load | The file is rebuilt before the engine or a payload reads it |

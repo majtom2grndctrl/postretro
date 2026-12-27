@@ -4,6 +4,7 @@
 
 use super::brain_scope::SelectorChoices;
 use glam::Vec3;
+use postretro_entities::components::brain::SeatedPath;
 use postretro_entities::{EntityId, EntityRegistry, EntityStateComponent, LiveFactionSentiment};
 
 use super::{FACTION_STATE_FIELD, heading};
@@ -19,7 +20,7 @@ pub(super) fn entity_faction(registry: &EntityRegistry, entity: EntityId) -> f32
 use super::engine_floor::SteeringIntent;
 use super::graph_eval::{action_for_path, engages_path, keeps_target};
 use super::{EnemyOutcome, EnteredActivity};
-use super::{attack_turns, clip_clock, engaged_motion, kept_target, launch, leap};
+use super::{attack_pace, attack_turns, clip_clock, engaged_motion, kept_target, launch, leap};
 use crate::attack_cut::AttackCut;
 use crate::nav::NavScratch;
 use crate::weapon_controller::{AiWeaponControllers, WeaponAim};
@@ -254,6 +255,11 @@ pub(super) fn evaluate(
         // Read before transitions: a stance release that resolved without
         // striking, left on this tick, starts its attack's cooldown below.
         let whiffed_release = clip_clock::whiffed_release(&brain);
+        let whiff_speed = whiffed_release.map(|(_, attack)| {
+            let name = attack_turns::attack_name(&brain.graph, attack).unwrap_or_default();
+            attack_pace::speed_thousandths(&brain, registry, snap.id, name)
+        });
+        let left = SeatedPath::of(&brain);
         let step_inputs = behavior_step::Inputs {
             id: snap.id,
             slot,
@@ -433,6 +439,14 @@ pub(super) fn evaluate(
             entry_depth,
             tick_heading.travel_variant,
         );
+        attack_pace::settle(
+            &mut brain,
+            programs.get(snap.id).map(|bound| bound.strike_attacks()),
+            registry,
+            snap.id,
+            entry_depth.is_some(),
+            left,
+        );
         // A leap arrives at its spot by the moment the clock now reads, and
         // stands once the latch it steered on has closed.
         let (steering, leap_travel) = leap::pace(&brain, &clip_source, motion, steering);
@@ -453,11 +467,10 @@ pub(super) fn evaluate(
             },
         );
         attack::start_whiff_cooldown(
-            registry,
             &mut brain,
             programs,
             snap.id,
-            whiffed_release,
+            whiffed_release.zip(whiff_speed),
             entry_depth,
         );
 

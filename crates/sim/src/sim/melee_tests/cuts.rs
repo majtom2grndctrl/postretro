@@ -57,7 +57,7 @@ fn a_cut_swing_keeps_its_victims_and_sweeps_no_more() {
 fn retiming_a_strike_cuts_its_swing_and_reinstalling_the_same_timing_does_not() {
     let mut host = Host::new(blade());
     host.tap(3, &[0]);
-    install_strike_timings(&host.ctx);
+    install_strike_timings(&host.ctx, None);
     assert!(host.weapon(BLADE).state.activation_cursor().is_some());
 
     let slower: postretro_entities::WeaponDescriptor =
@@ -66,7 +66,7 @@ fn retiming_a_strike_cuts_its_swing_and_reinstalling_the_same_timing_does_not() 
         }))
         .unwrap();
     let mut table = StrikeTimings::default();
-    table.add_weapon("blade", &slower);
+    table.add_weapon("blade", &slower, &|_| None);
     let role = host.ctx.owner_slot_writes_enabled.clone();
     host.ctx
         .registry
@@ -91,7 +91,7 @@ fn a_connected_client_keeps_the_timing_its_weapon_was_given() {
             "blade",
             blade_with(|blade| blade["primary"]["steps"][0]["swingMs"] = json!(900)),
         ));
-    install_strike_timings(&host.ctx);
+    install_strike_timings(&host.ctx, None);
     host.step(OPEN);
     let weapon = host.weapon(BLADE);
     let combo = weapon.activation_programs.primary.unwrap();
@@ -120,7 +120,7 @@ impl Host {
             .borrow_mut()
             .replace_entity_types(new);
         WeaponSpeeds::install(&self.ctx);
-        install_strike_timings(&self.ctx);
+        install_strike_timings(&self.ctx, None);
     }
 
     pub(super) fn set_health(&mut self, current: f32) {

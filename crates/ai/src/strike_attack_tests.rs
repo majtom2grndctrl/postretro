@@ -22,6 +22,9 @@ mod kept_target;
 #[path = "strike_lifecycle_tests.rs"]
 mod lifecycle;
 
+#[path = "strike_speed_tests.rs"]
+mod speed;
+
 const DAMAGE: f32 = 8.0;
 /// Past every test strike's reach, on the enemy's own bearing.
 const AWAY: Vec3 = Vec3::new(5.0, 0.0, 0.0);

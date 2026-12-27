@@ -8,7 +8,7 @@ use super::attack::Inputs;
 use crate::brain_programs::{ResolvedStrikeAttack, StrikeWeapon};
 use crate::targeting::selected_target_alive;
 use crate::weapon_controller::SwingRequest;
-use crate::{AttackOutcome, PendingAttack, clip_clock, perception};
+use crate::{AttackOutcome, PendingAttack, attack_pace, clip_clock, perception};
 
 /// The swing of the path's attack `name`, off cooldown. With no clip moment it
 /// waits for a live target in sight, ahead and within reach, which its sweep
@@ -53,6 +53,7 @@ pub(super) fn propose(
                     .then(|| clip_clock::moment_span_ms(brain, source))
                     .flatten(),
                 later_pass,
+                speed_thousandths: attack_pace::speed_thousandths(brain, registry, source.id, name),
                 // Only a surface the target is seen through holds a swing. With
                 // the target out of sight or gone, the sweep judges what it meets.
                 shot_line_clear: inputs

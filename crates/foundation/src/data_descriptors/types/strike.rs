@@ -116,7 +116,9 @@ impl StrikeDescriptor {
     }
 
     /// Everything but `scale`, which compiles with the action. `path` names the
-    /// step this strike is listed at.
+    /// step this strike is listed at. A window may outlast the chain's opening
+    /// here, since a host's row carries what its clip resolved to; load refuses
+    /// authored numbers that do.
     pub fn validate(&self, path: &str) -> Result<(), DescriptorError> {
         let invalid = |field: &str, reason: String| {
             Err(DescriptorError::InvalidShape {
@@ -169,13 +171,11 @@ impl StrikeDescriptor {
         if self.swing_ms.is_some_and(|swing| window.end_ms > swing) {
             return invalid("window.endMs", "must not pass `swingMs`".into());
         }
-        if let Some(chain) = self.chain {
-            if chain.start_ms > chain.end_ms {
-                return invalid("chain", "must not end before it starts".into());
-            }
-            if chain.start_ms < window.end_ms {
-                return invalid("chain.startMs", "must not precede `window.endMs`".into());
-            }
+        if self
+            .chain
+            .is_some_and(|chain| chain.start_ms > chain.end_ms)
+        {
+            return invalid("chain", "must not end before it starts".into());
         }
         Ok(())
     }

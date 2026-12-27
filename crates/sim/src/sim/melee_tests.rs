@@ -29,6 +29,7 @@ use crate::scripting::builtins::data_archetype_test_fixtures::{
 use crate::scripting::builtins::net_descriptor::spawn_net_slot_pawn;
 
 mod charge;
+mod clips;
 mod combo;
 mod cuts;
 mod early_press;
@@ -216,7 +217,7 @@ impl Host {
             }
         }
         WeaponSpeeds::install(&ctx);
-        install_strike_timings(&ctx);
+        install_strike_timings(&ctx, None);
         let descriptors = ctx.data_registry.borrow().entities.clone();
         let pawn = spawn_net_slot_pawn(
             &placement("player_spawn", &[]),

@@ -7,6 +7,7 @@ use crate::client_weapon::TickAim;
 use postretro_sim::sim::strike_stage::StrikeWorld;
 
 mod across_ticks;
+mod clip_timed;
 mod combos;
 mod cues;
 mod cut_short;

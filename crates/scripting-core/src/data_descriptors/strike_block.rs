@@ -74,10 +74,13 @@ pub(crate) fn step_is_a_strike(path: &str, kind: Option<&str>) -> Result<bool, D
 }
 
 /// Judge one strike handle field by field. What holds between fields, such as
-/// a window that ends inside its swing, is the descriptor's own check.
+/// a window that ends inside its swing, is the descriptor's own check, but for
+/// one rule: a chain that opens inside its window. Only here is a window known
+/// to be authored. A host's tuning row carries the window its clip resolved to,
+/// which may end after the chain opens.
 pub(crate) fn check_strike_step(value: RawValue, path: &str) -> Result<(), DescriptorError> {
     let mut strike = open_listed(value, path.to_string(), "strike field", STRIKE_FIELDS)?;
-    strike.required_name("name")?;
+    let name = strike.required_name("name")?;
     strike.required("arc", Range::positive(360.0))?;
     strike.number("reach", Range::above_zero())?;
     strike.number("damage", Range::non_negative())?;
@@ -89,18 +92,15 @@ pub(crate) fn check_strike_step(value: RawValue, path: &str) -> Result<(), Descr
         )));
     }
     whole_ms(&mut strike, "swingMs")?;
-    for (key, kind) in [
-        ("window", "strike window field"),
-        ("chain", "strike chain field"),
-    ] {
-        if let Some((value, path)) = strike.take(key) {
-            let mut span = open_listed(value, path, kind, SPAN_FIELDS)?;
-            for key in SPAN_FIELDS {
-                if whole_ms(&mut span, key)?.is_none() {
-                    return Err(invalid(format!("`{}` is required", span.path_of(key))));
-                }
-            }
-        }
+    let window = whole_ms_span(&mut strike, "window", "strike window field")?;
+    let chain = whole_ms_span(&mut strike, "chain", "strike chain field")?;
+    if let (Some([_, window_ends]), Some([chain_opens, _])) = (window, chain)
+        && chain_opens < window_ends
+    {
+        return Err(invalid(format!(
+            "`{}.startMs` must not precede `window.endMs` (strike `{name}`)",
+            strike.path_of("chain")
+        )));
     }
     if let Some((value, path)) = strike.take("knockback") {
         check_knockback(value, &path)?;
@@ -163,6 +163,23 @@ fn check_scale(value: RawValue, path: String) -> Result<(), DescriptorError> {
         }
     }
     Ok(())
+}
+
+/// Both ends of the span `key`, if authored.
+fn whole_ms_span(
+    strike: &mut Fields,
+    key: &str,
+    kind: &'static str,
+) -> Result<Option<[f64; 2]>, DescriptorError> {
+    let Some((value, path)) = strike.take(key) else {
+        return Ok(None);
+    };
+    let mut span = open_listed(value, path, kind, SPAN_FIELDS)?;
+    let mut end = |key| {
+        whole_ms(&mut span, key)?
+            .ok_or_else(|| invalid(format!("`{}` is required", span.path_of(key))))
+    };
+    Ok(Some([end("startMs")?, end("endMs")?]))
 }
 
 /// Whole milliseconds a `u32` field can hold; JSON would refuse the rest

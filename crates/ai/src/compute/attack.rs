@@ -3,9 +3,8 @@
 // See: context/lib/entity_model.md §7c (Stances and attacks)
 
 use postretro_entities::components::brain::BrainComponent;
-use postretro_entities::components::weapon_speed::attack_speed;
 use postretro_entities::{EntityId, EntityRegistry};
-use postretro_foundation::{ActionVerb, attack_speed_thousandths, composed_recovery_ms};
+use postretro_foundation::{ActionVerb, composed_recovery_ms};
 
 use crate::brain_programs::BrainPrograms;
 use crate::graph_eval::action_for_path;
@@ -189,16 +188,16 @@ pub(super) fn propose(
 /// every moment whiffed, starts its attack's cooldown as a hit would,
 /// so a whiffed leap is not queued again at once. A release a flinch or a
 /// recovery cut short is not a whiff, nor is one the enemy left staggered. Set
-/// after this tick's proposal, which the entered path formed.
+/// after this tick's proposal, which the entered path formed. `whiffed_release`:
+/// its depth and attack, and the speed it ran at.
 pub(super) fn start_whiff_cooldown(
-    registry: &EntityRegistry,
     brain: &mut BrainComponent,
     programs: &mut BrainPrograms,
     id: EntityId,
-    whiffed_release: Option<(usize, u16)>,
+    whiffed_release: Option<((usize, u16), u16)>,
     entry_depth: Option<usize>,
 ) {
-    if let Some((depth, attack)) = whiffed_release
+    if let Some(((depth, attack), speed)) = whiffed_release
         && !brain.is_staggered()
         && entry_depth.is_some_and(|entry| entry <= depth)
         && let Some((name, cooldown_ms)) =
@@ -207,7 +206,6 @@ pub(super) fn start_whiff_cooldown(
                 // At the speed its swing would have had.
                 let swing_recovery = programs.get(id).and_then(|bound| {
                     let strike = bound.strike_attacks().get(name)?;
-                    let speed = attack_speed_thousandths(attack_speed(registry, id));
                     Some(composed_recovery_ms(strike.recovery_ms, speed))
                 });
                 let cooldown_ms = if let Some(recovery_ms) = swing_recovery {

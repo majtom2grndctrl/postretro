@@ -153,6 +153,16 @@ fn leads_to_recovery(brain: &BrainComponent, depth: usize, attack: u16) -> bool 
         })
 }
 
+/// Whether the leaf fires nothing and waits for nothing: a wind-up or a
+/// recovery, under whatever mark holds.
+pub(crate) fn leaf_only_acts_out(brain: &BrainComponent) -> bool {
+    brain
+        .active_depth()
+        .checked_sub(1)
+        .and_then(|depth| brain.activity_at_depth(depth))
+        .is_some_and(|(_, leaf)| !offers_attack(leaf) && !waits_under_mark(leaf))
+}
+
 /// An ancestor marked for a whole stance or fight holds its turn through the
 /// rest and the approach below it, which are no part of the attack.
 fn waits_under_mark(leaf: &BehaviorActivityDescriptor) -> bool {

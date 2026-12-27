@@ -287,6 +287,7 @@ impl App {
                     StagedManifestBuildStatus::NoStartScript => Vec::new(),
                     StagedManifestBuildStatus::Failed => Vec::new(),
                 };
+                let level_installed = self.has_installed_level();
                 if let Some(session) = self.session.as_mut() {
                     let mod_id = session
                         .scripting
@@ -323,6 +324,7 @@ impl App {
                     );
                     postretro_sim::sim::strike_timings::install_strike_timings(
                         &session.scripting.script_ctx,
+                        level_installed.then_some(&session.hit_zone_store),
                     );
                     // The commit replaces the mod's `occupancy` references whole,
                     // before the state schema resets and crossings rebind below.

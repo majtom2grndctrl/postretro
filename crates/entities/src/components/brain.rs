@@ -34,10 +34,12 @@ use postretro_foundation::{
 
 use super::mesh::MeshComponent;
 
+mod attack_pace;
 mod attack_turns;
 mod attack_underway;
 mod awareness;
 mod clip_clock;
+pub use attack_pace::AttackPace;
 pub use attack_turns::{
     AttackPoolId, AttackTokenId, AttackTurnState, HeldTurn, MAX_ATTACK_DRAWS, MAX_HELD_TURNS,
     MAX_UNDRAWN_TURNS, ResolvedDraw, ResolvedDraws, TurnRequest, WaitClock,
@@ -304,6 +306,10 @@ pub struct BrainComponent {
     /// a restored brain holds nothing and arbitrates from scratch.
     #[serde(skip)]
     pub attack_turns: AttackTurnState,
+    /// The attack speed the strike under way runs at, from its release to the
+    /// end of its recover.
+    #[serde(skip)]
+    pub attack_pace: Option<AttackPace>,
     /// The `ai_attack_pool` this enemy takes turns in, assigned by a pool's
     /// start or a tagged spawn's join and cleared by its stop. `None` is the
     /// default pool. Serialized: a restored enemy keeps its assignment rather
@@ -527,6 +533,7 @@ impl BrainComponent {
             clip_clock: ClipClock::default(),
             engaged_motion: EngagedMotionMemory::None,
             leap_spot: None,
+            attack_pace: None,
             attack_turns: AttackTurnState::default(),
             attack_pool: None,
             aggro_armed: true,
@@ -1030,6 +1037,7 @@ impl BrainComponent {
             .activities
             .keys()
             .position(|name| name == &self.graph.envelope.initial);
+        self.attack_pace = None;
         // A reseat seats the graph afresh, a pose included: it never carries
         // a pose's facts, even onto a pose-mate of the activity it replaces.
         initial_index.is_some_and(|index| self.enter_activity_at_inner(0, index, emit_event, false))

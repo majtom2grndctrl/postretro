@@ -171,7 +171,6 @@ impl AiWeaponControllers {
         mut quiescent: impl FnMut(&EntityRegistry, EntityId) -> bool,
     ) {
         self.tick = self.tick.wrapping_add(1);
-        let timings = Arc::clone(registry.strike_timings());
         for index in 0..self.live_order.len() {
             let id = self.live_order[index];
             if !self.actors.contains_key(&id) {
@@ -180,15 +179,11 @@ impl AiWeaponControllers {
             self.replay_operations(registry, id);
             let actor = self.actors.get_mut(&id).unwrap();
             for (name, weapon) in &mut actor.weapons {
-                weapon.component.time_strikes(&timings);
                 advance_authoritative_weapon_resource(&mut weapon.component, dt_ms);
                 if actor.hand.as_ref() == Some(name) || actor.builtins.contains(name) {
                     weapon.component.cooldown_remaining_ms =
                         (weapon.component.cooldown_remaining_ms - dt_ms.max(0.0)).max(0.0);
                 }
-            }
-            for weapon in actor.strikes.values_mut() {
-                weapon.component.time_strikes(&timings);
             }
             if registry.is_inventory_owned(id) || quiescent(registry, id) {
                 registry.clear_npc_wield_source(id);

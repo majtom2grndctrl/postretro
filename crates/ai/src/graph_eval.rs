@@ -2,7 +2,7 @@
 // AI tick. The transition ordering contract lives entirely in
 // `select_transitions`.
 
-use postretro_entities::components::brain::BrainComponent;
+use postretro_entities::components::brain::{BrainComponent, TravelVariant};
 #[cfg(test)]
 use postretro_foundation::BehaviorGraphDescriptor;
 use postretro_foundation::{
@@ -384,6 +384,15 @@ pub(super) fn animation_for_path(brain: &BrainComponent, moving: bool) -> Option
         return rest_animation(&brain.graph);
     }
     leaf.animation.as_deref()
+}
+
+/// The animation behind the state the clip clock tracks: the path's own, whose
+/// travel variants share it, or the drawn state itself at a locomotion rest.
+pub(crate) fn drawn_animation(brain: &BrainComponent) -> Option<&str> {
+    let drawn = brain.clip_clock.state.as_deref()?;
+    let base = animation_for_path(brain, true)
+        .filter(|base| TravelVariant::of_state(base, drawn).is_some());
+    Some(base.unwrap_or(drawn))
 }
 
 /// Whether a nested leaf is locomotion by inheritance: it declares no motion,

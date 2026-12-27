@@ -34,6 +34,7 @@ const PINNED_STAGES: &str = "
     h model_tables             -
     h model_install            -
     h model_bindings           model_bindings
+    h strike_timings           -
     h first_player_bind        -
     h progress_membership      progress_membership
       host_registration        host_registration
@@ -134,6 +135,7 @@ fn stages_run_after_what_they_read() {
             "respawn_placements",
             "seat 0's placement is taken",
         ),
+        ("model_bindings", "strike_timings", "clips time the strikes"),
         (
             "progress_membership",
             "level_load",

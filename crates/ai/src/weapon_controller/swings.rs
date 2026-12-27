@@ -6,11 +6,9 @@
 use glam::Quat;
 use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::components::mesh::MeshComponent;
-use postretro_entities::components::weapon_speed::attack_speed;
 use postretro_entities::{EntityRegistry, Transform};
 use postretro_foundation::{
     ActivationCursor, ActivationSounds, DeclaredStrike, ResolutionMode, StrikeTiming,
-    attack_speed_thousandths,
 };
 use postretro_sim::body_line::BodyLine;
 
@@ -31,8 +29,12 @@ pub(crate) struct SwingRequest {
     /// Proposed on its clip moment, where only the turn, the cooldown and the
     /// surface hold gate it.
     pub clip_moment: bool,
-    /// Milliseconds the moment's span has left, which then time the window.
+    /// Milliseconds the moment's span has left at speed 1, which then time the
+    /// window.
     pub span_ms: Option<u32>,
+    /// The attack speed its activity latched, which divides its window and its
+    /// recovery.
+    pub speed_thousandths: u16,
     /// Another pass of a release that already swung: no recovery gates it.
     pub later_pass: bool,
     /// No surface that passes sight stops the blow.
@@ -105,7 +107,6 @@ impl AiWeapon {
         target: Option<EntityId>,
         tick: u32,
         actor: EntityId,
-        speed_thousandths: u16,
     ) -> Option<StartedSwing> {
         if !self.takes(&request) {
             return None;
@@ -116,14 +117,10 @@ impl AiWeapon {
         self.component.applied_mode = request.carried.and_then(|(_, mode)| mode);
         let mut command = start_command(tick, actor);
         command.input.strike = DeclaredStrike {
-            speed_thousandths,
+            speed_thousandths: request.speed_thousandths,
             index: 0,
         };
-        let timing = request.span_ms.map(|length| StrikeTiming {
-            swing_ms: length,
-            window_ms: (0, length),
-            chain_ms: None,
-        });
+        let timing = request.span_ms.map(StrikeTiming::open_for);
         let advanced = advance_npc_swing(&mut self.component, command, timing, true);
         if advanced.initiated.is_none() || (advanced.shot.is_none() && self.cursor().is_none()) {
             checkpoint.restore(&mut self.component);
@@ -277,8 +274,7 @@ impl AiWeaponControllers {
         if let Some(request) = request
             && let Some(weapon) = weapons.swing_weapon(registry, actor, &request)
         {
-            let speed = attack_speed_thousandths(attack_speed(registry, actor));
-            started.extend(weapon.start_swing(request, target, tick, actor, speed));
+            started.extend(weapon.start_swing(request, target, tick, actor));
         }
         let mut open = false;
         for weapon in weapons.swinging() {

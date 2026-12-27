@@ -9,6 +9,7 @@ use glam::{Quat, Vec3};
 
 mod apply;
 mod attack_cut;
+mod attack_pace;
 mod attack_turns;
 mod brain_programs;
 mod brain_scope;

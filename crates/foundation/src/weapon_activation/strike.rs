@@ -43,6 +43,16 @@ pub struct ChainTicks {
 }
 
 impl StrikeTiming {
+    /// A swing that is all window, for `length_ms` from its start: an NPC's on a
+    /// clip moment with a span.
+    pub fn open_for(length_ms: u32) -> Self {
+        Self {
+            swing_ms: length_ms,
+            window_ms: (0, length_ms),
+            chain_ms: None,
+        }
+    }
+
     /// The ticks a swing at this speed runs on. Tick `k` spans
     /// `[k, k + 1)` tick lengths, and a span is open on every tick it touches.
     /// `continues`: a later strike follows in the action; without one the chain

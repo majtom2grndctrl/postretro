@@ -265,6 +265,8 @@ pub struct HitZoneStore {
     /// Failed CPU model loads already reported for this level. The renderer owns
     /// graphical-path diagnostics; this set deduplicates renderer-free installs.
     model_load_warnings: HashSet<String>,
+    /// What strike timing already reported of this level's viewmodel clips.
+    strike_timing_warnings: RefCell<HashSet<String>>,
     /// Handles whose loaded model carries a presentation pose
     /// stack. The collector uses this cache-side metadata to opt those models
     /// out of animation time-slicing without carrying the stack per instance.
@@ -300,6 +302,7 @@ impl HitZoneStore {
             revision: 0,
             attachment_resolution_warnings: RefCell::new(HashSet::new()),
             model_load_warnings: HashSet::new(),
+            strike_timing_warnings: RefCell::new(HashSet::new()),
             pose_modified_models: HashSet::new(),
             foot_probe_candidates: RefCell::new(Vec::new()),
             foot_probe_pose: RefCell::new(FootProbePose::default()),
@@ -313,6 +316,7 @@ impl HitZoneStore {
         self.revision = 0;
         self.attachment_resolution_warnings.get_mut().clear();
         self.model_load_warnings.clear();
+        self.strike_timing_warnings.get_mut().clear();
         self.pose_modified_models.clear();
         self.foot_probe_candidates.get_mut().clear();
     }
@@ -481,6 +485,12 @@ impl HitZoneStore {
     #[cfg(feature = "test-support")]
     pub fn mark_attachment_resolution_warning(&self, key: String) -> bool {
         self.attachment_resolution_warnings.borrow_mut().insert(key)
+    }
+
+    /// Whether `message` is new to this level, noting it.
+    pub(crate) fn mark_strike_timing_warning(&self, message: &str) -> bool {
+        let mut warned = self.strike_timing_warnings.borrow_mut();
+        !warned.contains(message) && warned.insert(message.to_owned())
     }
 
     /// True when `handle` has precise capsule zones available. Renderer

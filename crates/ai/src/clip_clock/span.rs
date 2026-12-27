@@ -9,8 +9,9 @@ use postretro_foundation::ActionVerb;
 use super::{ClipSource, timed_owner};
 
 /// Milliseconds from now to the end of the span whose start this tick's
-/// [`Moment::Reached`] is, at the rate its clip draws; 0 when the enemy's run
-/// stepped past the end. `None` for an event with no length.
+/// [`Moment::Reached`] is, at the rate its state plays at attack speed 1; 0 when
+/// the enemy's run stepped past the end. `None` for an event with no length. The
+/// swing divides by the attack speed itself.
 ///
 /// [`Moment::Reached`]: super::Moment::Reached
 pub(crate) fn moment_span_ms(brain: &BrainComponent, source: &ClipSource<'_>) -> Option<u32> {
@@ -44,7 +45,7 @@ pub(crate) fn moment_span_ms(brain: &BrainComponent, source: &ClipSource<'_>) ->
     }
     // A state entered this tick is not on the mesh yet.
     let rate = if animation.current_state == state {
-        animation.drawn_rate()
+        animation.rate
     } else {
         declared.playback_rate()
     };

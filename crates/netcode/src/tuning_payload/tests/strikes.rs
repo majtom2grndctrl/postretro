@@ -10,7 +10,7 @@ use postretro_entities::components::weapon_speed::WeaponSpeedComponent;
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_entities::registry::{EntityId, EntityRegistry, Transform};
 use postretro_foundation::{
-    ActivationStepDescriptor, StrikeDescriptor, StrikeSpanMs, StrikeTimings,
+    ActivationStepDescriptor, StrikeClip, StrikeDescriptor, StrikeSpanMs, StrikeTimings,
     WeaponActivationDescriptor, WeaponDescriptor,
 };
 
@@ -198,7 +198,7 @@ fn the_payload_carries_the_timing_the_weapon_runs_on_over_the_one_it_authors() {
         }
     }
     let mut table = StrikeTimings::default();
-    table.add_weapon("blade", &resolved);
+    table.add_weapon("blade", &resolved, &|_| None);
     let authoritative = std::rc::Rc::new(std::cell::Cell::new(true));
     host.registry.set_strike_timings(table, authoritative);
 
@@ -221,6 +221,52 @@ fn the_payload_carries_the_timing_the_weapon_runs_on_over_the_one_it_authors() {
         ),
         expected
     );
+}
+
+// A clip's span may end after the chain its strike authors has opened. No load
+// accepts that of authored numbers.
+#[test]
+fn a_window_that_outlasts_the_chains_opening_reaches_the_client_and_times_it_alike() {
+    let mut host = Host::new();
+    let pawn = host.player();
+    let mut seen = blade();
+    seen.viewmodel = Some("models/blade/view.gltf".to_string());
+    let ActivationStepDescriptor::Strike(slash) = &mut seen.primary.steps[0] else {
+        panic!("a blade only strikes");
+    };
+    slash.view = serde_json::from_value(serde_json::json!({ "clip": "long_cut" })).unwrap();
+    // The chain is open from 260 ms to 650.
+    for end in [0.5, 0.8] {
+        let mut table = StrikeTimings::default();
+        table.add_weapon("blade", &seen, &|clip| {
+            (clip == "long_cut").then(|| StrikeClip::from_seconds(0.9, Some((0.1, end))))
+        });
+        let authoritative = std::rc::Rc::new(std::cell::Cell::new(true));
+        host.registry.set_strike_timings(table, authoritative);
+        let encoded = encode_tuning_payload(&host.payload(pawn));
+        assert!(!String::from_utf8_lossy(&encoded).contains("long_cut"));
+        let received = decode_tuning_payload(&encoded).expect("the row is accepted");
+        let end_ms = (end * 1000.0) as u32;
+        assert_eq!(
+            row_timing(&received)[0],
+            ("slash", Some(900), Some((100, end_ms)))
+        );
+
+        let installed = received.wieldables[0].as_ref().unwrap().weapon_descriptor();
+        let client = WeaponComponent::from_descriptor_with_canonical(&installed, Some("blade"));
+        let inventory = host.registry.get_component::<Inventory>(pawn).unwrap();
+        let held = inventory.wieldables[0].unwrap();
+        let hosts = host
+            .registry
+            .get_component::<WeaponComponent>(held)
+            .unwrap();
+        let ticks = [&client, hosts].map(|weapon| {
+            let combo = weapon.activation_programs.primary.as_ref().unwrap();
+            [500, 1000, 1183].map(|speed| combo.strikes[0].timing.ticks(speed, 60, true))
+        });
+        assert_eq!(ticks[0], ticks[1], "a span to {end} s");
+        assert_eq!(ticks[0][1].chain.is_some(), end < 0.65);
+    }
 }
 
 // Every wieldable slot stays as it is: the quick weapon has a row of its own.

@@ -120,13 +120,13 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 12 | 40 bodies, nearest 32 | 2 | proven |
 | 13 | head zone on the aim ray, unzoned off it | 2, 5 | proven, a client's declared hit included |
 | 14 | property test against a full walk; 500-body visit count; moved, spawned, displaced and dead bodies | 2, 6 | proven |
-| 15 | clip with span, without span, unresolved, no numbers; body clip's last frame | 9 | last frames proven; clip timing with 9a |
-| 16 | headless dump of the example, each `source`; span edit changes one row | 4, 9 | `ms` source proven |
+| 15 | clip with span, without span, unresolved, no numbers; body clip's last frame | 9 | proven |
+| 16 | headless dump of the example, each `source`; span edit changes one row | 4, 9 | proven |
 | 17 | speeds below and above 1 per baseline; P8 on host and joined client | 4, 5 | proven |
 | 18 | P49 | 5 | proven |
-| 19 | P28 by a descriptor reload, P29 by unequal clips | 9 | restated with the owner's approval |
-| 20 | late span warnings and the press after each | 9 | achievable as stated |
-| 21 | shipped payload row, epoch, teammate's payload | 5, 9 | payload rows, the quick row and speed proven |
+| 19 | P28 by a descriptor reload, P29 by unequal clips | 9 | proven, as restated with the owner's approval |
+| 20 | late span warnings and the press after each | 9 | proven |
+| 21 | shipped payload row, epoch, teammate's payload | 5, 9 | proven |
 | 22 | P6, P7 | 4 | proven |
 | 23 | P53 and a cross-action press, host and joined client | 4, 5 | proven |
 | 24 | `rangeScale` and `damageType` against inherited and authored strikes | 4 | proven |
@@ -178,7 +178,7 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 70 | P30–P32 | 6 | proven |
 | 71 | strikes under equipment sets, mid-switch; melee `weapon` readiness | 6 | proven |
 | 72 | kill credit, one attack sound per swing, two archetypes sharing a name | 6 | proven |
-| 73 | P27, host clock and client rate | 9 | achievable as stated |
+| 73 | P27, host clock and client rate | 9 | proven |
 | 74 | cue counts per strike and per victim's tick, host and observer | 5 | proven |
 | 75 | observer and mid-swing joiner | 9 | proven |
 | 76 | P48 | 9 | proven |
@@ -204,7 +204,7 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 6 | NPC strikes: record the dev brute's contact start ticks first; then the `strike` form, built-in weapons, gates, height-aware queue, holds, swings beside bursts, warnings; and one brute chain (charge, cock, jab) beside the remaining contact attacks | worker, AI | 4 | done: `ai/src/strike_attack_{tests,height_tests,warning_tests}.rs`, `strike_beside_gun_tests.rs`, `clip_clock/strike_tick_tests.rs`, scripting-core `strike_attack_load_tests.rs`; the dev brute's charge and jab converted at their recorded start ticks |
 | 7 | The target kept through an attack, and the tests that pinned the old rule | worker, AI | 6 | done: `ai/src/kept_target.rs` alone says what attack an NPC is in and on whom; seven tests changed with the rule |
 | 8 | Quick melee: slot, third lane, interrupts, `fists`, command, relevance, warnings, dev binding | worker, sim | 5 | done: one rule set (`weapon/quick_melee.rs`) for the host and the client's prediction, `host_activations/start_guard.rs` as authority; snapshot 35 |
-| 9 | Clips, in two slices, timing then presentation: `hit` spans resolved on the host, the strike in the action record, owner, observer and joiner views, mode poses, the quick viewmodel, NPC attack rate | worker, presentation | 5, 6, 8 | |
+| 9 | Clips, in two slices, timing then presentation: `hit` spans resolved on the host, the strike in the action record, owner, observer and joiner views, mode poses, the quick viewmodel, NPC attack rate | worker, presentation | 5, 6, 8 | done: `sim/strike_timings/` resolves a level's spans, `ai/src/attack_pace.rs` latches an NPC's speed, `WeaponComponent::swing_shown` is what every view draws |
 | 10 | Remaining conversions, removal of contact attacks, a dev blade with a swing clip, docs and changelog | worker, content and docs | 7, 9 | |
 | 11 | Measurements for row 80 | integrating executor | 10 | |
 

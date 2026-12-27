@@ -5,6 +5,7 @@ mod mode_numbers;
 mod modes;
 mod scaled;
 mod strike;
+mod strike_clip;
 mod strike_timings;
 pub use compiled::*;
 pub use lane::*;
@@ -12,6 +13,7 @@ pub use mode_numbers::*;
 pub use modes::*;
 pub use scaled::*;
 pub use strike::*;
+pub use strike_clip::*;
 pub use strike_timings::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

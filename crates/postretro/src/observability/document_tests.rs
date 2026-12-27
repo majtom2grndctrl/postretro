@@ -343,7 +343,7 @@ fn build_document_omits_strikes_when_flag_off() {
     }))
     .unwrap();
     let mut timings = postretro_foundation::StrikeTimings::default();
-    timings.add_weapon("blade", &blade);
+    timings.add_weapon("blade", &blade, &|_| None);
     reg.set_strike_timings(timings, Default::default());
     let strikes = |on: bool| {
         let dump = DumpSpec {

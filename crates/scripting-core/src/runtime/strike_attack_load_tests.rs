@@ -239,6 +239,13 @@ fn a_strike_no_handle_holds_is_refused_where_the_attack_stands() {
             format!("`{site}.window.endMs`"),
             "is required",
         ),
+        (
+            slam(json!({
+                "window": { "startMs": 0, "endMs": 200 }, "chain": { "startMs": 199, "endMs": 300 },
+            })),
+            format!("`{site}.chain.startMs`"),
+            "must not precede `window.endMs`",
+        ),
     ] {
         assert_refused(
             &[enemy("brute", &[striking(json!({ "strike": strike }))])],

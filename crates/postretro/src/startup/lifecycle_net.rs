@@ -341,6 +341,11 @@ impl App {
                     seats.clear_pawn_bindings_for_level_unload(&mut registry);
                 }
             }
+            // The clips that timed strikes went with the level's models.
+            postretro_sim::sim::strike_timings::install_strike_timings(
+                &session.scripting.script_ctx,
+                None,
+            );
             session.presentation_pool.clear_world_instances();
             session.client_overlay_facts.clear();
             session.host_overlay_fact_tracker.clear();

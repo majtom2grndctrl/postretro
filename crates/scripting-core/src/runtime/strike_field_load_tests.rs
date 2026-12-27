@@ -258,6 +258,29 @@ fn each_refused_strike_field_names_its_step() {
     assert_refused(vec![(swinging(bare), at("arc").as_str(), "is required")]);
 }
 
+// Load alone holds this rule, so it holds it for every list of strikes.
+#[test]
+fn a_chain_that_opens_inside_its_window_is_refused_in_every_action() {
+    let late = || {
+        action(vec![strike(json!({
+            "window": { "startMs": 0, "endMs": 200 }, "chain": { "startMs": 199, "endMs": 300 },
+        }))])
+    };
+    let of_mode = |lane: &str| blade(json!({ "modes": [mode(json!({ lane: late() }))] }));
+    let reason = "must not precede `window.endMs` (strike `slash`)";
+    let at = |action: &str| format!("`components.weapon.{action}.steps[0].chain.startMs`");
+    assert_refused(vec![
+        (blade(json!({ "primary": late() })), &at("primary"), reason),
+        (
+            blade(json!({ "secondary": late() })),
+            &at("secondary"),
+            reason,
+        ),
+        (of_mode("primary"), &at("modes[0].primary"), reason),
+        (of_mode("secondary"), &at("modes[0].secondary"), reason),
+    ]);
+}
+
 #[test]
 fn a_strike_damage_type_no_mod_registers_is_refused() {
     let rust = strike(json!({ "damageType": { "kind": "damageType", "name": "rust" } }));

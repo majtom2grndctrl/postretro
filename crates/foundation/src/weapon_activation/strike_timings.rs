@@ -1,28 +1,19 @@
 //! Resolved strike timing: one row per strike of every weapon a mod commits.
-//! Weapons run on these numbers and the run dump prints them.
+//! Players' weapons run on these numbers and the run dump prints them.
 //! See: context/lib/entity_model.md §Components (Weapon activations)
 use std::sync::Arc;
 
-use super::{ActivationLane, CompiledActivation, StrikeTiming, WeaponActivationPrograms};
+use super::{
+    ActivationLane, CompiledActivation, StrikeClip, StrikeTiming, StrikeTimingSource,
+    WeaponActivationPrograms,
+};
 use crate::{
-    ActivationStepDescriptor, AttackModeDescriptor, StrikeDescriptor, StrikeSpanMs,
-    WeaponActivationDescriptor, WeaponDescriptor,
+    ActivationStepDescriptor, AttackModeDescriptor, StrikeSpanMs, WeaponActivationDescriptor,
+    WeaponDescriptor,
 };
 
-/// Where a strike's length and window came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StrikeTimingSource {
-    /// Its authored milliseconds; it names no clip.
-    Ms,
-}
-
-impl StrikeTimingSource {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Ms => "ms",
-        }
-    }
-}
+/// A viewmodel's clips, by name.
+pub type ViewClips<'a> = &'a dyn Fn(&str) -> Option<StrikeClip>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct StrikeTimingRow {
@@ -35,6 +26,8 @@ pub struct StrikeTimingRow {
     pub strike: Arc<str>,
     /// No chain on an action's last strike, where an authored one is unread.
     pub timing: StrikeTiming,
+    /// The view clip it names on a weapon that has a view, resolved or not; for
+    /// an attack, the release clip whose span times it.
     pub clip: Option<Arc<str>>,
     pub source: StrikeTimingSource,
 }
@@ -51,15 +44,38 @@ impl StrikeTimings {
         &self.rows
     }
 
-    /// Resolve every strike of the weapon named `owner`.
-    pub fn add_weapon(&mut self, owner: &str, weapon: &WeaponDescriptor) {
+    /// Resolve every strike of the weapon named `owner`. `view` finds a clip of
+    /// its viewmodel by name; a weapon with no viewmodel reads none.
+    pub fn add_weapon(&mut self, owner: &str, weapon: &WeaponDescriptor, view: ViewClips<'_>) {
+        let view = weapon.viewmodel.as_ref().map(|_| view);
         let owner: Arc<str> = owner.into();
         let own = [Some(&weapon.primary), weapon.secondary.as_ref()];
-        self.add_actions(&owner, None, own);
+        self.add_actions(&owner, None, own, view);
         for mode in &weapon.modes {
             let name = Arc::from(mode.name.as_str());
             let own = [mode.primary.as_ref(), mode.secondary.as_ref()];
-            self.add_actions(&owner, Some(&name), own);
+            self.add_actions(&owner, Some(&name), own, view);
+        }
+    }
+
+    /// List the strike of an NPC's attack, whose built-in weapon is `weapon`.
+    /// `span`: the release clip that times it, and how long its span holds the
+    /// window open from the swing's start.
+    pub fn add_attack(
+        &mut self,
+        owner: &str,
+        weapon: &WeaponDescriptor,
+        span: Option<(&str, u32)>,
+    ) {
+        let first = self.rows.len();
+        self.add_actions(&owner.into(), None, [Some(&weapon.primary), None], None);
+        let Some((clip, span_ms)) = span else {
+            return;
+        };
+        for row in &mut self.rows[first..] {
+            row.timing = StrikeTiming::open_for(span_ms);
+            row.clip = Some(clip.into());
+            row.source = StrikeTimingSource::Clip;
         }
     }
 
@@ -68,6 +84,7 @@ impl StrikeTimings {
         owner: &Arc<str>,
         mode: Option<&Arc<str>>,
         [primary, secondary]: [Option<&WeaponActivationDescriptor>; 2],
+        view: Option<ViewClips<'_>>,
     ) {
         for (lane, action) in [
             (ActivationLane::Primary, primary),
@@ -81,15 +98,21 @@ impl StrikeTimings {
                 let Ok(step) = u8::try_from(index) else {
                     break;
                 };
+                let last = index + 1 == steps.len();
+                let named = view.zip(strike.view.as_ref());
+                let (timing, source) = match named {
+                    Some((view, entry)) => StrikeTiming::with_clip(strike, last, view(&entry.clip)),
+                    None => (StrikeTiming::authored(strike, last), StrikeTimingSource::Ms),
+                };
                 self.rows.push(StrikeTimingRow {
                     owner: owner.clone(),
                     mode: mode.cloned(),
                     lane,
                     step,
                     strike: Arc::from(strike.name.as_str()),
-                    timing: StrikeTiming::authored(strike, index + 1 == steps.len()),
-                    clip: None,
-                    source: StrikeTimingSource::Ms,
+                    timing,
+                    clip: named.map(|(_, entry)| entry.clip.as_str().into()),
+                    source,
                 });
             }
         }
@@ -218,21 +241,5 @@ fn write_action(
         let (start_ms, end_ms) = compiled.timing.window_ms;
         strike.swing_ms = Some(compiled.timing.swing_ms);
         strike.window = Some(StrikeSpanMs { start_ms, end_ms });
-    }
-}
-
-impl StrikeTiming {
-    /// The timing `strike` authors in milliseconds. `last`: nothing follows it,
-    /// so its chain is unread.
-    pub(super) fn authored(strike: &StrikeDescriptor, last: bool) -> Self {
-        let window = strike.window_or_start();
-        Self {
-            swing_ms: strike.swing_or_window_ms(),
-            window_ms: (window.start_ms, window.end_ms),
-            chain_ms: strike
-                .chain
-                .filter(|_| !last)
-                .map(|chain| (chain.start_ms, chain.end_ms)),
-        }
     }
 }

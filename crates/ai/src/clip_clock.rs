@@ -332,15 +332,18 @@ pub(super) fn seconds_to_moment(brain: &BrainComponent, source: &ClipSource<'_>)
     }
     let (event, facts) = event_timing(brain, source, timed_owner(brain)?)?;
     let state = clock.state.as_deref()?;
-    // The rate the clock advances at: the mesh's drawn rate once it draws
-    // the tracked state (`begin_tick`), else 1.
+    // The rate the clock advances at (`begin_tick`): the mesh's drawn rate, or
+    // for a state apply has yet to draw, the rate it will be drawn at.
     let rate = source
         .registry
         .get_component::<MeshComponent>(source.id)
         .ok()
         .and_then(|mesh| mesh.animation.as_ref())
         .filter(|animation| animation.current_state == state)
-        .map_or(1.0, |animation| f64::from(animation.drawn_rate()));
+        .map_or_else(
+            || undrawn_rate(brain, source, state),
+            |animation| f64::from(animation.drawn_rate()),
+        );
     if rate <= 0.0 {
         return None;
     }
@@ -353,6 +356,20 @@ pub(super) fn seconds_to_moment(brain: &BrainComponent, source: &ClipSource<'_>)
         event
     };
     Some(((pass - now) / rate).max(0.0) as f32)
+}
+
+/// The rate `state` will play at once drawn: its declared rate times the attack
+/// speed its activity latched.
+fn undrawn_rate(brain: &BrainComponent, source: &ClipSource<'_>, state: &str) -> f64 {
+    let declared = source
+        .registry
+        .get_component::<MeshComponent>(source.id)
+        .ok()
+        .and_then(|mesh| mesh.animation.as_ref()?.states.get(state))
+        .map_or(1.0, |declared| declared.playback_rate());
+    let pace = brain.attack_pace.as_ref();
+    let scale = pace.and_then(|pace| pace.rate_scale(state)).unwrap_or(1.0);
+    f64::from(declared) * f64::from(scale)
 }
 
 /// The brain's own draw put the tracked state on the mesh from its clip's start

@@ -241,7 +241,7 @@ impl LightmapPoolModel {
             let Some(sized) = self.growth_spread.sized[kind].take() else {
                 continue;
             };
-            self.start_growth(kind, sized.growth, false);
+            self.start_growth(kind, sized.growth, None);
             self.pools[kind].texture_allocations += 1;
             self.journal.push(JournalOp::BeginSized { kind, sized });
             begun = true;

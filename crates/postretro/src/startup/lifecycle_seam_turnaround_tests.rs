@@ -5,7 +5,9 @@
 //! See: context/lib/rendering_pipeline.md §4 (Seam windows, Fit guard)
 
 use super::level::CELLS;
-use super::walk::{Sizes, left_case_short_of_sh};
+use super::walk::{
+    CROWDED_HOP_RING, CROWDED_REGION, Sizes, left_case_short_of_lightmap, left_case_short_of_sh,
+};
 use super::*;
 use crate::render::{GuardedPools, ShPoolStepKind, ShPoolStepStage};
 
@@ -219,6 +221,53 @@ fn a_held_level_settling_past_its_window_grows_in_its_own_turn_and_warns_of_noth
     assert!(!causes.is_empty() && causes.iter().all(own), "{causes:?}");
     assert_eq!(walk.sizes, [window], "the running level's never moved");
     assert_eq!(warnings(&capture), NONE);
+}
+
+// The lightmap's demand did not fit its window once, and is as large each time
+// the eye is back. Asked before the SH, the lightmap ends its turn at once, and
+// is not asked again while the eye stays.
+#[test]
+fn a_lightmap_that_cannot_shrink_leaves_the_sh_its_turn_each_time_the_eye_is_back() {
+    let test = "a_lightmap_that_cannot_shrink_leaves_the_sh_its_turn_each_time_the_eye_is_back";
+    let (left, entered) = (left_case_short_of_lightmap(), entered_case(SEAM));
+    let Some(mut walk) = Walk::start_heavier(test, &left, CROWDED_REGION) else {
+        return;
+    };
+    let SeamSizes { whole, window } = SeamSizes::left(walk.world(), SEAM);
+    let sh_alone = (whole.0, window.1);
+    let running = walk.pair.running();
+    let kind = PoolKind::Lightmap;
+    walk.enter(SEAM, &entered, sh_alone);
+    let may_fit = walk.pair.renderer().lightmap_shrink_may_fit(running, kind);
+    assert_eq!(may_fit, Ok(false), "it was tried");
+
+    // Of two families that both stand whole, the one that moved last goes last.
+    walk.look_from(CROWDED_HOP_RING);
+    walk.until_at(whole);
+    walk.frames(LONG_WAIT);
+    walk.look_from(CROWDED_REGION);
+    walk.until("the SH shrink begun", Walk::sh_resize_begun);
+    walk.look_from(CROWDED_HOP_RING);
+    walk.until_at(whole);
+    walk.frames(LONG_WAIT);
+
+    walk.look_from(CROWDED_REGION);
+    walk.frame();
+    let asked = |walk: &Walk| {
+        let renderer = walk.pair.renderer();
+        let lightmap = renderer.asked_lightmap_pool_resize(running, kind).unwrap();
+        let sh = renderer.asked_sh_pool_resize(running).unwrap();
+        (lightmap.is_some(), sh.is_some())
+    };
+    assert_eq!(asked(&walk), (true, false), "the lightmap goes first");
+    walk.until("the SH's turn", |walk| asked(walk) == (false, true));
+    walk.until_at(sh_alone);
+    walk.frame();
+    for _ in 0..LONG_WAIT {
+        walk.frame();
+        assert_eq!(asked(&walk), (false, false), "asked again");
+    }
+    assert_eq!(walk.sizes_now(), sh_alone);
 }
 
 impl Walk {

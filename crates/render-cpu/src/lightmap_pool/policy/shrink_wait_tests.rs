@@ -266,3 +266,55 @@ fn a_regrow_begins_after_a_repack_of_its_own_drain() {
     }
     finish(&mut rig);
 }
+
+// A hold's waiter seats, and a pair finds no room but by a repack, which waits a
+// drain for the waiter's texels. A regrow asked for meanwhile goes behind it:
+// ahead, the pair would miss until the regrow swaps.
+#[test]
+fn a_regrow_begins_after_the_repack_a_seated_waiter_put_off() {
+    let mut rig = mask_pool_due_a_repack();
+    rig.model.set_repack_copies_per_drain(256);
+    rig.model.lose_plan_worker();
+    rig.model.ask_resize(Lightmap, PoolResize::Regrow(5));
+    let plan = rig.drain(
+        DrainRequest {
+            waiters: &[6],
+            ..request(&[mandatory(2), mandatory(6)], &[0], &[2, 6])
+        },
+        1,
+    );
+    assert_eq!((&plan.installed, &plan.deferred), (&vec![6], &vec![2]));
+    assert_eq!(plan.pools.mask.repack, None, "put off");
+    assert_eq!(plan.pools.lightmap.growth_request, None);
+    let plan = rig.drain(request(&[], &[], &[2]), 1);
+    assert_eq!(plan.installed, vec![2]);
+    assert!(plan.pools.mask.repack.is_some());
+    while rig.model.growing(Lightmap).is_none() {
+        rig.drain(DrainRequest::default(), 1);
+    }
+    finish(&mut rig);
+}
+
+// A new generation's reset clears its last old entry in the very drain whose
+// pairs found no room, and they wait for the next to grow the pool. A regrow
+// asked for goes behind that growth.
+#[test]
+fn a_regrow_begins_after_the_growth_a_reset_put_off() {
+    let mut rig = full_pool_held(4, 2, false, GrowthHold::OnceBegun);
+    rig.model.ask_resize(Lightmap, PoolResize::Regrow(5));
+    let targets = [mandatory(1), mandatory(2), mandatory(3)];
+    let reset = DrainRequest {
+        target_reset: Some(&targets),
+        ready: &[1, 2, 3],
+        ..DrainRequest::default()
+    };
+    let plan = rig.plan_reset(reset, 0);
+    assert_eq!(plan.deferred, vec![1, 2, 3]);
+    assert_eq!(plan.pools.lightmap.growth_request, None);
+    rig.send_reset();
+    assert!(!rig.model.reset_spreading(), "it cleared them all");
+    let plan = size_growth(&mut rig, &[], &[1, 2, 3]);
+    assert!(plan.pools.lightmap.growth_sized.is_some());
+    assert!(rig.model.growing(Lightmap).is_some() && !rig.model.regrows(Lightmap));
+    finish(&mut rig);
+}

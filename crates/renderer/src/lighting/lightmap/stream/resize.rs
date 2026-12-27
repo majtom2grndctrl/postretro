@@ -3,7 +3,9 @@
 
 use postretro_level_format::lightmap_pool::streamed_pool_bytes;
 use postretro_level_format::pool_window_cost::WindowedLightmapPools;
-use postretro_render_cpu::lightmap_pool::{GrowthHold, PerPool, PoolKind, PoolResize};
+use postretro_render_cpu::lightmap_pool::{
+    GrowthHold, PerPool, PoolKind, PoolResize, ResizeRefusal,
+};
 
 use super::{LightmapStreamState, StreamingPoolPlan};
 use crate::render::UPLOAD_STAGING_BLOCK_BYTES;
@@ -23,11 +25,13 @@ pub enum LightmapPoolResizeEnd {
     /// The pool is at the size asked, its old generation perhaps still
     /// retiring. The ask is closed.
     Done,
-    /// The mandatory and visible blocks do not fit the smaller pool. Nothing
-    /// changed; the ask stands, and tries again once demand falls.
+    /// The mandatory and visible blocks do not fit the smaller pool, now or
+    /// when it was last asked to shrink so far, and are no fewer since.
+    /// Nothing changed; the ask stands, and tries again once demand falls.
     DoesNotFit,
-    /// The next generation could not be built, and is gone. The live pool is
-    /// as it was; the ask stands, as after [`Self::DoesNotFit`].
+    /// The next generation could not be built, and is gone, or none can be: no
+    /// thread is left to plan a shrink, or the last growth was given up. The
+    /// live pool is as it was; the ask stands, as after [`Self::DoesNotFit`].
     Abandoned,
 }
 
@@ -76,6 +80,9 @@ pub(super) struct PlannedResizes {
     /// Its generation was given up; the model has yet to drop it.
     given_up: PerPool<bool>,
     ended: PerPool<Option<LightmapPoolResizeEnd>>,
+    /// The ask that stands has ended once: the model refusing it, drain after
+    /// drain, is no other end.
+    answered: PerPool<bool>,
     /// The layers the last growth pairs needed left each pool at, until read.
     grown_to: PerPool<Option<u32>>,
     /// No shrink goes below these layers.
@@ -93,6 +100,7 @@ impl PlannedResizes {
             asked: PerPool::default(),
             given_up: PerPool::default(),
             ended: PerPool::default(),
+            answered: PerPool::default(),
             grown_to: PerPool::default(),
             least_layers: PerPool::default(),
             declined: false,
@@ -111,6 +119,7 @@ impl PlannedResizes {
         self.asked = PerPool::default();
         self.given_up = PerPool::default();
         self.ended = PerPool::default();
+        self.answered = PerPool::default();
         self.grown_to = PerPool::default();
         self.least_layers = PerPool::default();
         self.declined = false;
@@ -118,6 +127,11 @@ impl PlannedResizes {
 
     pub(super) fn note_given_up(&mut self, given_up: PerPool<bool>) {
         self.given_up = PerPool::from_fn(|kind| self.given_up[kind] || given_up[kind]);
+    }
+
+    fn end(&mut self, kind: PoolKind, end: LightmapPoolResizeEnd) {
+        self.ended[kind] = Some(end);
+        self.answered[kind] = true;
     }
 
     /// A bound past the device's layers sizes to them, or a pool at the limit
@@ -173,6 +187,7 @@ impl LightmapStreamState {
         self.model.ask_resize(kind, layers);
         self.resizes.asked[kind] = Some(resize);
         self.resizes.ended[kind] = None;
+        self.resizes.answered[kind] = false;
         true
     }
 
@@ -270,14 +285,23 @@ impl LightmapStreamState {
             let dropped = pool.growth_dropped || pool.shrink_dropped;
             let given_up = dropped && std::mem::take(&mut resizes.given_up[kind]);
             if given_up && !from_empty {
-                resizes.ended[kind] = Some(LightmapPoolResizeEnd::Abandoned);
+                resizes.end(kind, LightmapPoolResizeEnd::Abandoned);
             }
             if pool.shrink_misfit {
-                resizes.ended[kind] = Some(LightmapPoolResizeEnd::DoesNotFit);
+                resizes.end(kind, LightmapPoolResizeEnd::DoesNotFit);
+            }
+            if let (Some(refusal), false) = (pool.resize_refused, resizes.answered[kind]) {
+                resizes.end(
+                    kind,
+                    match refusal {
+                        ResizeRefusal::DoesNotFit => LightmapPoolResizeEnd::DoesNotFit,
+                        ResizeRefusal::CannotBuild => LightmapPoolResizeEnd::Abandoned,
+                    },
+                );
             }
             if resizes.asked[kind].is_some() && self.model.asked_resize(kind).is_none() {
                 resizes.asked[kind] = None;
-                resizes.ended[kind] = Some(LightmapPoolResizeEnd::Done);
+                resizes.end(kind, LightmapPoolResizeEnd::Done);
             }
         }
     }

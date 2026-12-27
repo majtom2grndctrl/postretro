@@ -7,7 +7,9 @@
 // else open in either pool: no size change, repack, plan or generation still
 // retiring, and no growth a waiting pair needs, which goes first. Until then
 // it costs nothing and holds nothing. Once it begins it holds the level to its
-// swap, unless the level's `GrowthHold` copies beside installs.
+// swap, unless the level's `GrowthHold` copies beside installs. One that can
+// neither begin nor is waiting for anything is refused, and each drain says so
+// while it stands.
 //
 // A regrow copies as a growth does, with no pair waiting on it. A shrink is
 // planned first (`shrink_layout`), then copies block by block (`shrink`).
@@ -35,10 +37,22 @@ impl PoolResize {
     }
 }
 
+/// Why an asked resize cannot begin, though nothing it waits for is left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResizeRefusal {
+    /// As many demanded texels stand as a shrink to these layers, or to more,
+    /// last had no room for.
+    DoesNotFit,
+    /// No planning worker is left to lay a shrink out, or the pool takes no
+    /// more layers, its last growth given up.
+    CannotBuild,
+}
+
 /// A shrink whose layout did not fit, or whose generation was given up: the
 /// layers it asked for, and the pool's mandatory and visible demand then, in
 /// slot texels. Each plan holds the level, so none is asked for that many
-/// layers or fewer until demand falls below it. No eviction lifts this.
+/// layers or fewer until demand falls below it. No eviction lifts this. Demand
+/// cannot fall below none: there the next ask lifts it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Misfit {
     pub(super) layers: u32,
@@ -99,6 +113,7 @@ impl LightmapPoolModel {
         assert!(self.growth_spreads(), "a resize spreads across drains");
         let (PoolResize::Shrink(layers) | PoolResize::Regrow(layers)) = resize;
         assert!(layers > 0, "a pool keeps a layer");
+        self.resize.misfit[kind].take_if(|misfit| misfit.texels == 0);
         self.resize.asked[kind] = Some(resize);
     }
 
@@ -113,7 +128,7 @@ impl LightmapPoolModel {
     pub fn withdraw_resize(&mut self, kind: PoolKind) -> bool {
         let begun = match self.resize.asked[kind] {
             Some(PoolResize::Shrink(to)) => self.shrinking(kind).is_some_and(|s| s.to_layers == to),
-            Some(PoolResize::Regrow(_)) => self.regrows(kind),
+            Some(PoolResize::Regrow(to)) => self.regrowing_to(kind) == Some(to),
             None => false,
         };
         if !begun {
@@ -142,6 +157,7 @@ impl LightmapPoolModel {
         let waits = self.size_change_open()
             || self.plan_out()
             || self.scratch.spreading
+            || self.scratch.chain_waits
             || self.reset_spreading()
             || self.retiring.any()
             || self.repack_copies_out();
@@ -159,12 +175,13 @@ impl LightmapPoolModel {
             if self.resize.refused {
                 continue;
             }
-            let begins = match ask {
+            let begun = match ask {
                 PoolResize::Shrink(layers) => self.request_shrink(kind, layers),
                 PoolResize::Regrow(layers) => self.begin_regrow(kind, layers),
             };
-            if begins {
-                return;
+            match begun {
+                Ok(()) => return,
+                Err(refusal) => self.plan.pools[kind].resize_refused = Some(refusal),
             }
         }
     }
@@ -200,20 +217,20 @@ impl LightmapPoolModel {
     }
 
     /// Ask for the generation of a regrow to `layers`, or as many as the pool
-    /// may hold. False when it holds that many.
-    fn begin_regrow(&mut self, kind: PoolKind, layers: u32) -> bool {
+    /// may hold. Refused when it holds that many.
+    fn begin_regrow(&mut self, kind: PoolKind, layers: u32) -> Result<(), ResizeRefusal> {
         let pool = &mut self.pools[kind];
         let growth = PoolGrowth {
             from_layers: pool.layers,
             to_layers: layers.min(pool.max_layers),
         };
         if growth.to_layers <= growth.from_layers {
-            return false;
+            return Err(ResizeRefusal::CannotBuild);
         }
         pool.texture_allocations += 1;
-        self.start_growth(kind, growth, true);
+        self.start_growth(kind, growth, Some(layers));
         self.journal.push(JournalOp::BeginRegrow { kind });
-        true
+        Ok(())
     }
 
     /// Undo of [`JournalOp::BeginRegrow`].

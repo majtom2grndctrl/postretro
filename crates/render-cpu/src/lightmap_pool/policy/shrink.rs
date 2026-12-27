@@ -22,7 +22,7 @@
 use postretro_level_format::lightmap_pool::PoolKind;
 
 use super::plan::EvictionReason;
-use super::resize::{Misfit, PoolResize};
+use super::resize::{Misfit, PoolResize, ResizeRefusal};
 use super::shrink_layout::NextGeneration;
 use super::worker_plan::{PlanWork, PlannedChain};
 use super::{JournalOp, LightmapPoolModel};
@@ -78,28 +78,36 @@ impl LightmapPoolModel {
         (open.kind == kind).then_some(open.shrink)
     }
 
-    /// Ask the planning worker to lay `kind`'s pool out in `layers`. False
+    /// Ask the planning worker to lay `kind`'s pool out in `layers`. Refused
     /// while the last such layout's misfit stands, or with no worker: a layout
     /// packed on the frame thread would be a hitch.
-    pub(super) fn request_shrink(&mut self, kind: PoolKind, layers: u32) -> bool {
+    pub(super) fn request_shrink(
+        &mut self,
+        kind: PoolKind,
+        layers: u32,
+    ) -> Result<(), ResizeRefusal> {
+        if !self.plan_state.off_thread {
+            return Err(ResizeRefusal::CannotBuild);
+        }
         let misfit = self.resize.misfit[kind].is_some_and(|misfit| {
             layers <= misfit.layers && self.plan_state.demand_texels[kind] >= misfit.texels
         });
-        if misfit || !self.plan_state.off_thread {
-            return false;
+        if misfit {
+            return Err(ResizeRefusal::DoesNotFit);
         }
         self.request_plan(PlanWork::Shrink {
             kind,
             to_layers: layers,
         });
-        true
+        Ok(())
     }
 
     /// False while as many demanded texels stand as the last layout of a
-    /// smaller `kind` pool had no room for.
+    /// smaller `kind` pool had no room for: asked again, it would be refused.
     pub fn shrink_may_fit(&self, kind: PoolKind) -> bool {
-        self.resize.misfit[kind]
-            .is_none_or(|misfit| self.plan_state.demand_texels[kind] < misfit.texels)
+        self.resize.misfit[kind].is_none_or(|misfit| {
+            misfit.texels == 0 || self.plan_state.demand_texels[kind] < misfit.texels
+        })
     }
 
     /// The blocks a drain evicts for a layout, for a test of small pools.

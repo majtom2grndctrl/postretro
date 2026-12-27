@@ -388,7 +388,7 @@ proptest! {
 fn reached(resizes: bool, run: impl Fn(&Case) -> Reached) -> Reached {
     let mut runner = TestRunner::deterministic();
     let mut total = Reached::default();
-    for _ in 0..768 {
+    for _ in 0..1024 {
         let case = case(resizes).new_tree(&mut runner).unwrap().current();
         total.add(&run(&case));
     }

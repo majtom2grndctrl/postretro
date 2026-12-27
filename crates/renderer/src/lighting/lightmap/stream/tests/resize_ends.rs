@@ -130,6 +130,53 @@ fn a_shrink_that_does_not_happen_changes_nothing() {
     }
 }
 
+// An ask the model cannot begin ends in the first drain that lands, once and
+// with nothing held: the same demand again after a misfit, and any shrink once
+// no thread is left to plan one. It stands until taken back.
+#[test]
+fn an_ask_that_cannot_begin_ends_in_its_first_drain() {
+    let test = "an_ask_that_cannot_begin_ends_in_its_first_drain";
+    for kind in PoolKind::ALL {
+        let Some((mut stream, _)) = scattered(test, &[]) else {
+            return;
+        };
+        let ends_at_once = |stream: &mut Stream, end| {
+            stream.state.fail_next_execute = true;
+            assert!(stream.try_drain(stream.empty()).is_err());
+            assert_eq!(stream.state.take_resize_end(kind), None, "undone");
+            drains(stream, 1);
+            assert_eq!(stream.state.take_resize_end(kind), Some(end));
+            drains(stream, 3);
+            assert_eq!(stream.state.take_resize_end(kind), None, "heard once");
+            assert!(stream.state.withdraw_resize(kind));
+        };
+
+        let too_tight = PoolResize::Shrink(TIGHT[kind] - 1);
+        stream.ask(kind, too_tight);
+        stream.drain(stream.empty());
+        stream.drain_out_hold();
+        let misfit = LightmapPoolResizeEnd::DoesNotFit;
+        assert_eq!(stream.state.take_resize_end(kind), Some(misfit));
+        stream.ask(kind, PoolResize::Regrow(WIDE_OPEN[kind]));
+        drains(&mut stream, 1);
+        let done = Some(LightmapPoolResizeEnd::Done);
+        assert_eq!(stream.state.take_resize_end(kind), done);
+        for _ in 0..2 {
+            stream.ask(kind, too_tight);
+            ends_at_once(&mut stream, misfit);
+        }
+
+        let (parked, release) = stream.state.planner.park_later(true);
+        parked.recv().expect("the worker parks");
+        stream.ask(kind, PoolResize::Shrink(TIGHT[kind]));
+        assert!(stream.drain(stream.empty()).held_for_resize);
+        drop(release);
+        assert!(stream.state.planner.wait_for_end(), "the worker panicked");
+        ends_at_once(&mut stream, LightmapPoolResizeEnd::Abandoned);
+        stream.assert_samples_own_texels();
+    }
+}
+
 // A regrow whose generation cannot be built ends the same way, at the smaller
 // size, and one that can still follows once demand falls.
 #[test]

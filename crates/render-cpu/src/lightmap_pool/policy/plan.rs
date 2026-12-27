@@ -131,6 +131,9 @@ pub struct PoolPlan {
     /// do not fit it: the pool stays as it is, and none is asked for again
     /// until demand falls.
     pub shrink_misfit: bool,
+    /// The resize asked for could not begin, and waits for nothing: the pool
+    /// stays as it is. Said by every drain that finds the ask still refused.
+    pub resize_refused: Option<super::ResizeRefusal>,
     /// This drain's slice of a shrink's blocks: its own job, after the drain's.
     pub shrink_slice: Option<super::ShrinkSlice>,
     /// The smaller generation went live, and the second table with it: in this
@@ -175,6 +178,7 @@ impl PoolPlan {
         self.growth_dropped = false;
         self.shrink_request = None;
         self.shrink_misfit = false;
+        self.resize_refused = None;
         self.shrink_slice = None;
         self.generation_shrunk = false;
         self.shrink_dropped = false;

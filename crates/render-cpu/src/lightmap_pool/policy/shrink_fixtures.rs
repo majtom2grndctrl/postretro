@@ -91,12 +91,14 @@ pub(super) fn sparse(hold: GrowthHold) -> Rig {
 }
 
 /// The mask pool holds blocks 0 and 1 around a gap that block 2 fits only once
-/// repacked. The lightmap pool holds them and blocks 3 to 5, half layers.
+/// repacked. The lightmap pool holds them and blocks 3 to 5, half layers, and
+/// has room for 6.
 pub(super) fn mask_pool_due_a_repack() -> Rig {
     let blocks = [
         ((64, 24), A),
         ((64, 16), A),
         ((64, 40), A),
+        (HALF, NONE),
         (HALF, NONE),
         (HALF, NONE),
         (HALF, NONE),

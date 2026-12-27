@@ -61,7 +61,7 @@ pub use plan::{
 pub use pool_state::{PoolOccupancy, PoolState};
 use repack::RepackEntry;
 pub use reset_spread::RESET_CLEARS_PER_DRAIN;
-pub use resize::PoolResize;
+pub use resize::{PoolResize, ResizeRefusal};
 pub use second_writes::GenerationCopy;
 use shared::Shared;
 pub use shrink::{PoolShrink, SHRINK_EVICTIONS_PER_DRAIN};
@@ -671,6 +671,8 @@ mod pair_tests;
 mod parked_checks;
 #[cfg(test)]
 mod per_pool_tests;
+#[cfg(test)]
+mod resize_refusal_tests;
 #[cfg(test)]
 mod shrink_fixtures;
 #[cfg(test)]

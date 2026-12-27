@@ -37,6 +37,11 @@ pub(super) const OUTSIDE: u32 = 2;
 pub(super) const ENTRY_REGION: u32 = 2;
 pub(super) const ENTRY_HOP_RING: u32 = 3;
 
+/// The seam's cell of [`left_case_short_of_lightmap`], and one in its window
+/// alone whose lightmap demand takes as many texels.
+pub(super) const CROWDED_REGION: u32 = 3;
+pub(super) const CROWDED_HOP_RING: u32 = 2;
+
 /// What a search for the least target goes up by.
 pub(super) const STEP: u64 = 256 * 1024;
 
@@ -61,6 +66,19 @@ pub(super) fn left_case_short_of_sh() -> CommitCase {
             windows.records[1].sh_bound = windows.records[0].sh_bound.clone();
         }),
         ..left_case()
+    }
+}
+
+/// The heavier level with its one seam in the fourth cell, and that window's
+/// lightmap bound cut below what the cell's own demand takes.
+pub(super) fn left_case_short_of_lightmap() -> CommitCase {
+    CommitCase {
+        edit_world: Some(|world| {
+            lit(world);
+            let windows = world.seam_windows.as_mut().expect("it has windows");
+            windows.records[0].lightmap_layers.lightmap = 1;
+        }),
+        ..case("left", Weight::Heavier, &[(SEAM, CROWDED_REGION)])
     }
 }
 

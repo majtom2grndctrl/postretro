@@ -55,9 +55,10 @@ pub(super) struct PendingGrowth {
     copied: u32,
     /// The caller gave it up: the next held drain drops it.
     abandoned: bool,
-    /// A planned regrow (`resize`), sized to no pair: its layers become the
-    /// pool's at the swap, whatever holds the level meanwhile.
-    planned: bool,
+    /// The layers a planned regrow (`resize`) was asked for, which its pool's
+    /// limit may cut. Sized to no pair: its layers become the pool's at the
+    /// swap, whatever holds the level meanwhile.
+    asked: Option<u32>,
 }
 
 /// A pool whose generation was given up: its layer limit stands at its live
@@ -189,13 +190,18 @@ impl LightmapPoolModel {
 
     /// Whether a planned regrow of `kind` is begun and not yet live.
     pub fn regrows(&self, kind: PoolKind) -> bool {
-        self.growth_spread.pending[kind].is_some_and(|pending| pending.planned)
+        self.regrowing_to(kind).is_some()
+    }
+
+    /// The layers that regrow was asked for.
+    pub(super) fn regrowing_to(&self, kind: PoolKind) -> Option<u32> {
+        self.growth_spread.pending[kind]?.asked
     }
 
     /// Whether the pool's layer count stays the live generation's until
     /// `pending` swaps.
     fn adds_layers_at_swap(&self, pending: PendingGrowth) -> bool {
-        pending.planned || self.sizes_growth_apart()
+        pending.asked.is_some() || self.sizes_growth_apart()
     }
 
     /// Usable layers the pool's model holds while `pending` is begun.
@@ -206,9 +212,9 @@ impl LightmapPoolModel {
         }
     }
 
-    /// Ask for `kind`'s next generation, and copy nothing yet. `planned`: a
-    /// regrow no pair waits on.
-    pub(super) fn start_growth(&mut self, kind: PoolKind, growth: PoolGrowth, planned: bool) {
+    /// Ask for `kind`'s next generation, and copy nothing yet. `asked`: the
+    /// layers of a regrow no pair waits on.
+    pub(super) fn start_growth(&mut self, kind: PoolKind, growth: PoolGrowth, asked: Option<u32>) {
         debug_assert!(
             self.growth_spread.pending[kind].is_none(),
             "one generation a pool asked for at a time"
@@ -218,7 +224,7 @@ impl LightmapPoolModel {
             arrived: false,
             copied: 0,
             abandoned: false,
-            planned,
+            asked,
         });
         self.plan.pools[kind].growth_request = Some(growth);
     }
@@ -227,7 +233,7 @@ impl LightmapPoolModel {
     pub(super) fn request_growths(&mut self) {
         for kind in PoolKind::ALL {
             if let Some(growth) = self.plan.pools[kind].growth.take() {
-                self.start_growth(kind, growth, false);
+                self.start_growth(kind, growth, None);
                 self.journal.push(JournalOp::BeginGrowth { kind });
             }
         }
@@ -305,7 +311,7 @@ impl LightmapPoolModel {
                 let compaction_spent = self.pools[kind].room.compaction_spent;
                 self.make_generation_live(kind);
                 self.plan.pools[kind].generation_live = true;
-                self.plan.pools[kind].regrew = pending.planned;
+                self.plan.pools[kind].regrew = pending.asked.is_some();
                 self.journal.push(JournalOp::SwapGeneration {
                     kind,
                     pending,

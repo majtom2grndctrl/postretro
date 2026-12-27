@@ -124,7 +124,7 @@ fn a_reset_in_any_phase_drops_the_shrink_and_keeps_its_ask() {
 
 // The caller could not build the generation. The next drain drops the shrink,
 // held or not, with the live pool as it was, installs in it since included. The
-// ask waits as after a misfit: for demand to fall.
+// ask, or one made anew, is refused as after a misfit until demand falls.
 #[test]
 fn a_shrink_whose_generation_is_given_up_waits_for_demand_to_fall() {
     for hold in HOLDS {
@@ -141,7 +141,10 @@ fn a_shrink_whose_generation_is_given_up_waits_for_demand_to_fall() {
         let plan = rig.drain(DrainRequest::default(), 0);
         assert!(plan.pools.lightmap.shrink_dropped && plan.evicted.is_empty());
         for _ in 0..4 {
-            rig.drain(DrainRequest::default(), 1);
+            rig.model.ask_resize(Lightmap, PoolResize::Shrink(2));
+            let plan = rig.drain(DrainRequest::default(), 1);
+            let refused = plan.pools.lightmap.resize_refused;
+            assert_eq!(refused, Some(ResizeRefusal::DoesNotFit));
             assert!(!rig.model.level_held() && !rig.model.size_change_open());
         }
         assert_eq!(rig.model.live_layers(Lightmap), 4);
@@ -150,8 +153,9 @@ fn a_shrink_whose_generation_is_given_up_waits_for_demand_to_fall() {
     }
 }
 
-// No worker is left to lay a shrink out, and the frame thread packs none. One
-// already begun finishes, and a regrow needs no layout.
+// No worker is left to lay a shrink out, and the frame thread packs none: each
+// drain refuses the ask. One already begun finishes, and a regrow needs no
+// layout.
 #[test]
 fn a_model_that_lost_its_worker_begins_no_shrink() {
     let mut rig = sparse(GrowthHold::WhilePlanning);
@@ -162,7 +166,9 @@ fn a_model_that_lost_its_worker_begins_no_shrink() {
     rig.model.release_retirement(Lightmap);
     rig.model.ask_resize(Lightmap, PoolResize::Shrink(2));
     for _ in 0..3 {
-        rig.drain(DrainRequest::default(), 1);
+        let plan = rig.drain(DrainRequest::default(), 1);
+        let refused = plan.pools.lightmap.resize_refused;
+        assert_eq!(refused, Some(ResizeRefusal::CannotBuild));
         assert!(!rig.model.level_held() && !rig.model.size_change_open());
     }
     rig.model.ask_resize(Lightmap, PoolResize::Regrow(4));

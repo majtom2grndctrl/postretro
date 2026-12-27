@@ -161,17 +161,18 @@ pub(crate) fn build_full_renderer(
     let promoted_depth_cache: Option<PromotedDepthCache> = None;
     let dynamic_depth_cache = DynamicDepthCacheGpu::over(Default::default());
     {
-        use crate::lighting::spot_shadow::{SHADOW_DEPTH_FORMAT, SHADOW_POOL_SIZE};
-        // Depth32Float = 4 B/texel; MiB = bytes >> 20. Derived from the fixed
+        use crate::lighting::spot_shadow::SHADOW_DEPTH_FORMAT;
+        let slots = spot_shadow_pool.textures.slots;
+        // Depth32Float = 4 B/texel; MiB = bytes >> 20. Derived from the pool's
         // slot count and configured resolution so diagnostics match allocation.
-        let vram_mib = (SHADOW_POOL_SIZE as u64
+        let vram_mib = (slots as u64
             * spot_shadow_map_resolution as u64
             * spot_shadow_map_resolution as u64
             * 4)
             >> 20;
         log::info!(
             "[Renderer] Spot shadow pool initialized ({} × {}×{} {:?} = {} MiB VRAM)",
-            SHADOW_POOL_SIZE,
+            slots,
             spot_shadow_map_resolution,
             spot_shadow_map_resolution,
             SHADOW_DEPTH_FORMAT,

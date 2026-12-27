@@ -11,7 +11,7 @@ use super::dynamic_depth_cache::{
     DynamicCacheAllocation, DynamicCacheTexture, DynamicCacheTextures,
 };
 use super::promoted_depth_cache::PromotedDepthTextures;
-use crate::lighting::spot_shadow::SpotShadowTextures;
+use crate::lighting::spot_shadow::{DEFAULT_SPOT_SHADOW_SLOTS, SpotShadowTextures};
 
 /// Every GPU texture coupled to one spot shadow resolution: the live spot
 /// pool's, and the promoted and dynamic world-depth caches', each cache
@@ -29,6 +29,15 @@ pub(in crate::render) struct ShadowTier {
 
 impl ShadowTier {
     pub(in crate::render) fn new(device: &GpuDevice, resolution: u32) -> Self {
+        Self::with_spot_slots(device, resolution, DEFAULT_SPOT_SHADOW_SLOTS)
+    }
+
+    /// [`Self::new`] with the spot pool's slot count named.
+    pub(in crate::render) fn with_spot_slots(
+        device: &GpuDevice,
+        resolution: u32,
+        spot_slots: usize,
+    ) -> Self {
         // The tier outlives any one set, so it reads under the device whatever
         // lifetime its caller has open. Claimed here because the main-thread
         // install builds a tier at a new resolution with no scope open.
@@ -37,7 +46,7 @@ impl ShadowTier {
             postretro_memory::Lifetime::Device,
         );
         Self {
-            spot: Arc::new(SpotShadowTextures::new(device, resolution)),
+            spot: Arc::new(SpotShadowTextures::new(device, resolution, spot_slots)),
             promoted: OnceLock::new(),
             dynamic_spot: OnceLock::new(),
             dynamic_cube: OnceLock::new(),

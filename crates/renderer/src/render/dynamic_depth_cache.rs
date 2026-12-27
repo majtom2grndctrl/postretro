@@ -345,7 +345,7 @@ impl DynamicDepthCache {
         cubes: &[(u32, usize, [Mat4; CUBE_FACES])],
     ) -> DynamicDepthCachePlan {
         // Rescan the bounded slot inputs for each cache layer. This avoids
-        // allocating temporary key vectors every frame (at most 3*96 + 4*6).
+        // allocating temporary key vectors every frame (at most 3 per spot slot + 4*6).
         retain_active(&mut self.spot, |key| {
             spots
                 .iter()

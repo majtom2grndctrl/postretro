@@ -82,29 +82,34 @@ The window's lightmap and mask figures are the smallest pools the engine makes.
 Its cells need only 4 lightmap layers in either map, against 27 in A's hall and
 24 in B's.
 
-Every level shares another 605.0 MiB. Against the 2048 MiB target:
+Every level shares another 413.0 MiB. Against the 2048 MiB target:
 
-- both whole: 2521.6, over by 473.6;
-- both at window size: 1442.7, 605.3 to spare.
+- both whole: 2329.6, over by 281.6;
+- both at window size: 1250.7, 797.3 to spare.
 
-A whole beside B at window size comes to 1985.6, so it fits until A starts to
-shrink.
+A whole beside B at window size comes to 1793.6. That fits even while A shrinks,
+when its old pools and the new ones are held together. Streaming staging comes
+on top.
 
 ### Measured
 
-Offscreen, on 2026-12-26, over five crossings from A alone to B alone. An
-offscreen frame makes only part of what levels share, so the second column
-counts all 605.0 MiB of it. Both count each level's own streaming staging, up
+Offscreen, from A alone to B alone, at 48 spot shadow slots: one crossing, on
+2026-12-27. An offscreen frame makes only part of what levels share, so the
+second column counts all 413.0 MiB of it. Both count each level's own streaming staging, up
 to 110 MiB a level, which the table above leaves out.
 
 | | Offscreen | With all that levels share |
 |---|---|---|
-| Highest peak: A whole, its lightmap shrinking, B's pools not made yet | 1688.7 to 1705.7 | 1788.4 to 1805.4 |
-| Both at window size | 1469.2 to 1483.2 | 1568.9 to 1610.9 |
+| Highest peak: A whole, its lightmap shrinking, B's pools not made yet | 1497.7 | 1597.4 |
+| Both at window size | 1279.2 | 1410.9 |
+
+Five crossings on 2026-12-26, at 96 slots, peaked at 1688.7 to 1705.7
+offscreen, 17 MiB apart.
 
 Neither column counts a mod's models, which the device keeps whatever the level.
-With the 194.8 MiB the dev mod loads, the highest peak offscreen is 1918.0 to
-1934.0 at 1280 x 720 and 1976.7 at 1920 x 1080.
+With the 194.8 MiB the dev mod loads, the highest peak offscreen at 96 slots was
+1918.0 to 1934.0 at 1280 x 720 and 1976.7 at 1920 x 1080. That has not been
+measured again at 48, which holds 192 MiB less.
 
 A's lightmap, masks and SH shrink in that order, one at a time, and B makes its
 pools only after all three. The test that crosses the pair prints every step; it

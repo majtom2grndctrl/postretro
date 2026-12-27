@@ -141,7 +141,7 @@ pub struct FogParams {
     pub point_count: u32,
     /// Number of valid `FogSpotLight` records uploaded this frame. Same
     /// reasoning as `point_count`: the spots buffer is sized for
-    /// `SHADOW_POOL_SIZE` capacity and never shrinks, so the shader must
+    /// `MAX_SPOT_SHADOW_SLOTS` capacity and never shrinks, so the shader must
     /// bound its loop on a CPU-tracked count instead of
     /// `arrayLength(&fog_spots)`.
     pub spot_count: u32,

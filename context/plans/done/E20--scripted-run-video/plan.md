@@ -1,7 +1,7 @@
 # E20--scripted-run-video — plan of record
 
 mode: resumable
-status: approved
+status: done (landed 2026-12-27; owner check 37, the macOS and Windows figures of row 39 and one GPU pass on owner hardware outstanding)
 read at: eabf451a
 
 ## Corrections
@@ -124,7 +124,7 @@ Merge risk: `in-progress/living-sky` and `ready/E16--particle-effects` both reac
 `takes/rocket-normal.json`, `takes/rocket-slow.json` (4x from tick 88 to 136) and `takes/rocket-fly.json` (4x, a camera beside the rocket's path), on `campaign-test`. The rocket leaves at tick 90, hits at 114, and its light is gone at 135. From the workspace root, with the level baked and the model textures of `sci_fi_weapon`, `rocket` and `exo_red` baked:
 
 ```bash
-cargo run --profile profiling -p postretro-engine --features capture,observability -- --headless context/plans/in-progress/E20--scripted-run-video/takes/rocket-slow.json
+cargo run --profile profiling -p postretro-engine --features capture,observability -- --headless context/plans/done/E20--scripted-run-video/takes/rocket-slow.json
 ```
 
 Each writes an MP4 and a sheet to `target/captures/`. The container's takes went to the owner on 2026-12-26, and again on 2026-12-27 from the final code. The slow take's sheet is the same byte for byte in both sets; the other five files match in size.

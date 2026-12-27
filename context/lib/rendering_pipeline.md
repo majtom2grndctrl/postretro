@@ -1272,10 +1272,10 @@ writes PNGs at chosen ticks. Fields and modes: `docs/agent-runs.md` §Captures.
   capture run; the mod's render profile does. The first-person weapon is opt-in and
   carries weapon actions only, no view feel.
 
-**Scripted-run video.** *(Decided, not yet built.)* A headless scripted run records
-part of itself as video, so an agent or the owner can check motion: flicker,
-popping, trails. Video and scripted stills share one capture path and one
-presentation step.
+**Scripted-run video.** A headless scripted run records part of itself as video, so an
+agent or the owner can check motion: flicker, popping, trails. It is a continuous
+scripted run capture seen through the video's camera, on the same path and the same
+presentation step as stills. Fields: `docs/agent-runs.md` §Video.
 
 - **Tick time, never wall time.** A frame's place in the video follows from its
   tick, so slow drawing neither drops nor repeats one.
@@ -1284,6 +1284,12 @@ presentation step.
   writes nothing that the simulation, the dump or a later tick's presentation
   reads. Stepping presentation several times a tick is simpler, but it plays out a
   different event.
+- **A frame between ticks draws a copy.** The world and its presentation are copied as
+  the last tick left them, moved a fraction of the way, drawn and dropped
+  (`crates/postretro/src/scene_presentation/between_ticks/`). New presentation state
+  joins that copy. The renderer is not copied: history a pass keeps from frame to frame
+  needs its own rule for these frames, or a slow take drifts from the same take at
+  normal speed.
 - **Slow motion may differ from play** (owner, 2026-12-24). Everything that moves
   takes its place between its two tick poses, sprite projectiles included
   (`entity_model.md` §5). Teleports, respawns and hard animation switches stay

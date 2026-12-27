@@ -37,7 +37,7 @@ use crate::render_preparation::VisibleRenderPreparation;
 use crate::scene_presentation::{PresentationState, prepare_planar_mirror};
 use crate::startup::presented_pose::PresentedPose;
 
-#[path = "lifecycle_seam_cost_measurement.rs"]
+#[path = "lifecycle_seam_cost_measurement_tests.rs"]
 mod seam_cost;
 
 /// The default window's scene extent at a scale factor of 2.

@@ -31,7 +31,7 @@ pub(super) struct FirstCompose {
     /// A compose failed, and every word under `owed` is taken back.
     withdrawn: bool,
     /// No frame draws this set, so none composes it.
-    undrawn: bool,
+    out_of_frame: bool,
     /// The last frame that drew this set left a landed cluster still waiting
     /// for its compose: a pass was refused, and may be again every frame.
     refused: bool,
@@ -56,15 +56,15 @@ impl ShResidencyState {
 
     /// `drawn` says frames draw this set from here on, and so compose it.
     pub(super) fn set_drawn(&mut self, drawn: bool) {
-        self.first_compose.undrawn = !drawn;
+        self.first_compose.out_of_frame = !drawn;
     }
 
     /// Some landed cluster `of` holds for will be sampleable by a later drain,
-    /// or some cluster turned so in this one, which its controller has yet to hear. A cluster whose
-    /// compose no frame brings is not one of them: a set no frame draws, or a
-    /// compose the last frame refused.
+    /// or some cluster turned so in this one, which its controller has yet to
+    /// hear. A cluster whose compose no frame brings is not one of them: a set
+    /// no frame draws, or a compose the last frame refused.
     pub(super) fn a_cluster_will_turn_sampleable(&self, of: impl Fn(&u32) -> bool) -> bool {
-        let composed = !self.first_compose.undrawn && !self.first_compose.refused;
+        let composed = !self.first_compose.out_of_frame && !self.first_compose.refused;
         self.stream.promotion_landed()
             || self.installed.iter().any(|(cluster_id, installed)| {
                 installed.landed
@@ -129,7 +129,7 @@ impl ShResidencyState {
     /// The pool holds no word of the old session.
     pub(super) fn forget_first_compose(&mut self) {
         self.first_compose = FirstCompose {
-            undrawn: self.first_compose.undrawn,
+            out_of_frame: self.first_compose.out_of_frame,
             ..FirstCompose::default()
         };
     }

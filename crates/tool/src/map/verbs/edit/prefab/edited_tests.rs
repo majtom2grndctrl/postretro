@@ -399,11 +399,54 @@ fn a_line_on_another_copy_owns_nothing_of_the_value() {
         "{told}"
     );
 
-    // Each copy given the value by a line of its own keeps it.
-    let hall = self::hall(&[LABEL]);
-    let told = applied(&hall, &[&clone, &bright("group#3"), &bright("@a")]);
-    take_steps(&hall, &told);
-    assert_eq!(value(&hall, MAP, "light", "light"), ["450"; 2], "{told}");
+    // Each copy given the value by a line that names it keeps it, though the
+    // line changes nothing there.
+    let both = "set group#3/label:bulb @a/label:bulb light=450".to_string();
+    for (first, last) in [
+        (bright("group#3"), bright("@a")),
+        (bright("group#3"), both.clone()),
+        (bright("@a"), both),
+    ] {
+        let hall = self::hall(&[LABEL]);
+        let told = applied(&hall, &[&clone, &first, &last]);
+        take_steps(&hall, &told);
+        let held = value(&hall, MAP, "light", "light");
+        assert_eq!(held, ["450"; 2], "{first}, {last}: {told}");
+    }
+}
+
+/// No prefab holds an instance, so `extract` is named only once none is left.
+#[test]
+fn an_instance_put_in_another_is_ungrouped_before_a_save() {
+    let hall = hall(&[LABEL]);
+    let place = [MAP, "lamp", "--at", "0,1024,0"];
+    warned(&hall, "place", &place);
+    let told = warned(&hall, "put", &[MAP, "group#4", "--into", "group#3"]);
+    assert!(!told.contains("--overwrite"), "{told}");
+    assert!(told.contains("`check "), "{told}");
+
+    let ways = |hall: &Mod| {
+        let said = hall.run("check", &[MAP]).stdout;
+        let said = said.lines().find(|line| line.contains("edited: "));
+        let said = said.expect("a finding").to_string();
+        let ways = said.split('`').skip(1).step_by(2);
+        ways.map(str::to_string).collect::<Vec<_>>()
+    };
+    let run = |way: &str| {
+        let words: Vec<&str> = way.split(' ').map(|word| word.trim_matches('\'')).collect();
+        warned(&hall, words[0], &words[1..]);
+    };
+    let first = ways(&hall);
+    assert!(
+        !first.iter().any(|way| way.starts_with("extract ")),
+        "{first:?}"
+    );
+    let ungroup = first.iter().find(|way| way.starts_with("ungroup "));
+    run(ungroup.expect("the way past it"));
+    let then = ways(&hall);
+    let save = then.iter().find(|way| way.starts_with("extract "));
+    run(save.expect("the way to keep it"));
+    assert_eq!(hall.alike(MAP), ["current"]);
 }
 
 #[test]

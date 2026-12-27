@@ -13,6 +13,7 @@ use super::chain::Lineage;
 use super::refs::Settled;
 use super::rides::linked_copy;
 use super::session::Notes;
+use crate::map::carried_lights::MOVER_CLASS;
 use crate::map::document::{ById, Document, Entity, NodeId};
 use crate::map::edit::report::objects;
 use crate::map::index::Index;
@@ -96,6 +97,7 @@ pub(super) fn report(
             read: objects(&before.view),
             now: objects(&after.view),
             shared: shared_out(settled, now),
+            looped: looped(after.view.document, now),
         });
         let Some((said, refused)) = words.change(held, first) else {
             continue;
@@ -121,6 +123,33 @@ fn shared_out(settled: &Settled, now: &References) -> HashSet<NodeId> {
         .collect()
 }
 
+/// The movers and waypoints of `document` on a path that comes to one of its
+/// waypoints twice, which the build refuses.
+fn looped(document: &Document, now: &References) -> HashSet<NodeId> {
+    let steps = now.iter().filter(|held| held.reads == Reads::Waypoint);
+    let steps: HashMap<NodeId, NodeId> = steps
+        .filter_map(|held| match held.reach {
+            Reach::One(target) => Some((held.id.from, target)),
+            _ => None,
+        })
+        .collect();
+    let entities = document.entities.iter();
+    let movers = entities.filter(|entity| entity.classname() == MOVER_CLASS);
+    let mut looped = HashSet::new();
+    for mover in movers {
+        let mut path = HashSet::from([mover.id]);
+        let mut at = mover.id;
+        while let Some(&next) = steps.get(&at) {
+            if !path.insert(next) {
+                looped.extend(path);
+                break;
+            }
+            at = next;
+        }
+    }
+    looped
+}
+
 /// What a line of the report reads.
 struct Told<'r> {
     before: &'r Index<'r>,
@@ -131,6 +160,8 @@ struct Told<'r> {
     now: HashMap<NodeId, ObjectId>,
     /// [`shared_out`].
     shared: HashSet<NodeId>,
+    /// [`looped`].
+    looped: HashSet<NodeId>,
 }
 
 impl Told<'_> {
@@ -150,17 +181,27 @@ impl Told<'_> {
         let turn = || self.turn(held, was);
         Some(match &held.reach {
             Reach::One(now) => {
-                let mend = if self.entity(was).is_some() {
+                let looped = held.reads == Reads::Waypoint && self.looped.contains(&held.id.from);
+                let removed = self.entity(was).is_none();
+                // Made anew in its place, it is what the author named.
+                if removed && !looped && self.named(*now) == before {
+                    return None;
+                }
+                let refused = match looped {
+                    true => " Its path then goes round in a loop, and the build refuses that.",
+                    false => "",
+                };
+                let mend = if !removed {
                     format!("To turn it back, {}", turn())
                 } else {
                     format!("The run removed that one; to reach another, name it in `{key}`")
                 };
                 let said = format!(
                     "{reference} now reaches {}, the closest of that name; it reached {before} \
-                     before. {mend}",
+                     before.{refused} {mend}",
                     self.named(*now)
                 );
-                (said, false)
+                (said, looped)
             }
             Reach::Several(now) => {
                 let nodes: Vec<NodeId> = now.clone();

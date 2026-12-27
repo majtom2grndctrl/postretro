@@ -126,7 +126,7 @@ Five reviewers on `0345dd300`, then one on the fixes. What changed a contract or
 
 - **Two kinds of untidy file broke byte equality with single runs.** A multi-line value rewritten in a CRLF file took LF inside. An entity moved off the end of a file with no final line ending left a blank line, or a comment on the brace's own line, which `group` alone refused as an internal error. The writer now ends both as the file does. Then 2,250 random recipes (17,874 lines) over untidy maps wrote what their lines write singly.
 - **A malformed selection anywhere stops the recipe before any line runs**, one beside an unbound name or an owned key included. A term a map's own class might print still waits for the map.
-- **The edit that last took a name away answers for every reference to it**, one a later line made included. Where nothing named it when it went, a reference made since is the author's, as in single runs.
+- **The edit that last took a name away answers for every reference to it**, one a later line made included. That holds in any order of the lines: *Reviews of the finished phase 4* changed it.
 - **What later lines undo is not told**: names taken and put back, textures on brushes made and removed. One case is still told: a texture new on a brush since removed, where a brush that already wore it was moved in the same recipe.
 
 Left: a verb's internal error names no line, and a refusal by one of the last two tests has no `error.line`, which the guide says. The second round's fixes are reviewed with phase 3.
@@ -167,9 +167,34 @@ Known limits, each on the side of *edited*, so an update asks before it drops an
 - An entity turned by 22.5° twice in TrenchBroom can drift a degree, and then reads as edited.
 - A facing at a fraction of a degree cannot be read back after a turn. That instance reads as edited once its prefab changes.
 - A texture the build finds and TrenchBroom does not, by a suffix or a `textures/` prefix, is wrapped by neither alike. An instance with a wrapped offset on one can read as edited once its prefab changes.
-- After a rename to a texture whose file is not there yet, an outdated instance can read as edited until it is. The run warns.
+- After a rename to a texture whose file is not there yet, an instance, outdated or current, can read as edited until it is. The run warns, and so does the finding.
 
 A group an update adds takes the map's next `_tb_id`, as TrenchBroom gives it, so two branches can each add one under the same id. Groups held before keep theirs, and link ids never meet.
+
+## Reviews of the finished phase 4
+
+Five reviewers on `f72fea9ac` (tracer, adversarial, references, contracts, hygiene), then two on the fixes. The first round found one crash, three recipes that wrote a broken reference without a word, and about a dozen should-fixes; the second one regression in each half of the fixes. All are fixed with a test. What changed a contract or a result:
+
+- **A recipe is judged by the map as read and the finished map, never by the order of its lines.** A recipe that takes a name away and leaves a reference to it now refuses in every order. Before, some orders wrote it. An entity that is new, that takes the name in the same run, or that is a copy of one the run removed stands in for the one that went; that writes, with a note.
+- **A path that an edit turns into a loop is a warning**, since no build takes it.
+- **A protected value or a save may not part a reference.** `set --with-refs` on a protected tag, and `extract --overwrite` of a prefab whose own values would cut one, refuse and name the ways out.
+- **An unreadable file stops what would count on it**: `extract --name` while any map of the mod cannot be read, since it cannot tell whether the name is taken, and `rename-texture` over an unreadable prefab.
+- **An instance whose faces were restated by a rebuild reads as current**, and `update-prefabs` says it rebuilt it. An instance nested in another no longer stops the run.
+- **Dropped edits are counted by prefab over the whole run**, and warnings on definitions and lost writes are in `--json` too.
+- **The steps a warning prints after a recipe name each copy the author's lines named**, so following them takes back nothing the author set.
+
+Random sequences of real writes check the whole: each edit is found again, saved or dropped by name, after every command.
+
+Known limits, beside those above:
+
+- Several unlinked copies with one edit, one of them saved: the others read as current, then as edited once the prefab changes again, unless `update-prefabs` runs after the save.
+- With a texture's file missing, an offset of one texel or less is not seen as an edit, nor is any in an instance that stands at the origin and never moved.
+- An edited instance cannot be saved over its prefab where two different texture renames ran over the prefabs before either ran over the maps. The guide says so.
+- On a link with one edited copy, a texture rename gives that copy its siblings' new version, and it still reads as edited.
+- `--with-refs` carries no reference that dangled as read, and `set name=… --with-refs` refuses on a protected waypoint where the key that names it is not protected.
+- `place` says nothing of a prefab whose own references were broken by hand; `check` of the map does.
+- Saving an instance of one prefab over another drops the protected values of the first. The message names the `set` that gives them back.
+- A light a mover carries by their group alone is not guarded by a refusal; a note reports it.
 
 ## AC-to-proof
 
@@ -198,7 +223,7 @@ Rows number the bullets in order under each heading of `phases-1-to-3.md`; Prefa
 | Apply 1 — same bytes as single runs, every verb | `a_recipe_of_every_verb_writes_what_its_lines_write_run_singly`, `a_recipe_over_an_untidy_map_writes_what_its_lines_write_run_singly`, `suffixes_and_comments_follow_line_by_line`, `words_split_as_a_shell_splits_them` | achievable as stated | pass |
 | Apply 2 — later lines reach earlier results | `a_brush_made_cut_and_pushed_writes_what_three_runs_write`, `later_lines_work_on_what_a_line_turned`, `a_name_holds_the_pieces_of_what_a_line_cut` | achievable as stated | pass |
 | Apply 3 — refusals and malformed lines | `a_refusal_or_a_malformed_line_writes_nothing`, `a_term_no_map_can_print_is_malformed_before_any_line_runs`, `a_malformed_line_stops_the_run_before_one_no_recipe_takes`, `verbs_that_write_or_read_elsewhere_refuse_and_say_to_run_alone` | achievable as stated | pass |
-| Apply 4 — references and lights at the end (MA-1) | `references_are_judged_on_the_last_map`, `a_reference_made_to_a_name_a_line_took_refuses`, `a_reference_the_author_left_dangling_does_not_refuse`, `lights_are_judged_on_the_last_map` | achievable as stated | pass |
+| Apply 4 — references and lights at the end (MA-1) | `references_are_judged_on_the_last_map`, `a_reference_made_to_a_name_a_line_took_refuses_in_any_order`, `a_reference_the_author_left_dangling_does_not_refuse`, `lights_are_judged_on_the_last_map` | achievable as stated | pass |
 | Apply 5 — bound names | `a_name_holds_the_outermost_objects_its_line_made`, `names_that_hold_nothing_or_are_not_bound_refuse`, `a_name_scopes_a_term_to_the_one_group_it_holds`, `a_name_in_a_linked_copy_holds_the_copy_its_line_named`, `a_row_of_groups_keeps_its_name_through_cuts` | achievable as stated | pass |
 | Apply 6 — locks per line | `a_force_lock_covers_its_own_line` | achievable as stated | pass |
 | Apply 7 — report over the whole run | `the_report_compares_the_first_map_with_the_last`, `a_lights_mover_is_reported_once_or_not_at_all`, `what_later_lines_undo_is_not_told` | achievable as stated | pass |
@@ -214,7 +239,7 @@ Rows number the bullets in order under each heading of `phases-1-to-3.md`; Prefa
 | Prefabs 1 — references: a rename or removal in one of two plain copies | `a_rename_in_one_copy_refuses_over_that_copys_reference`, `with_refs_rewrites_only_what_reached_it` | achievable as stated | pass |
 | Prefabs 2 — references: loose waypoints with one name | `a_rename_refuses_only_over_a_reference_with_one_target` | achievable as stated | pass |
 | Prefabs 3 — references: scoped tags and landmarks | `a_scoped_switch_loses_its_door_and_refuses`, `removing_a_whole_copy_writes` | achievable as stated | pass |
-| Prefabs 4 — references: `clone` warns only where the build would | `clone_warns_where_a_reference_finds_two`; its `place` clause at task 20 | achievable as stated | pass |
+| Prefabs 4 — references: `clone` warns only where the build would | `clone_warns_where_a_reference_finds_two`, `a_second_place_warns_where_an_outside_door_finds_two` | achievable as stated | pass |
 | Prefabs 5 — references: `put`, `add`, `group`, `ungroup` report | `container_verbs_report_each_redirected_reference`; `tests/map_references.rs`, one table against `prl-build` | achievable as stated | pass |
 | Prefabs 6 — `extract` of linked copies | `extract_makes_every_copy_a_current_instance`, `a_copy_edited_by_a_slope_is_a_current_instance` | achievable as stated | pass |
 | Prefabs 7 — scripts that ask for a lost group name | `extract_warns_of_scripts_that_name_the_group`, `update_prefabs_warns_once_a_name` | achievable as stated | pass |
@@ -226,12 +251,12 @@ Rows number the bullets in order under each heading of `phases-1-to-3.md`; Prefa
 | Prefabs 13 — keys newly protected, dropped or relabelled (MA-8) | `a_newly_protected_key_takes_the_prefabs_value`, `values_an_update_dropped_are_named` | achievable as stated | pass |
 | Prefabs 14 — a folder of mixed links | `a_folder_updates_what_it_can_and_reports_the_rest`, `a_prefab_with_no_file_is_made_anew_once_for_the_run`, `an_edited_link_is_told_how_many_edits_overwrite_drops`, `a_map_in_the_other_format_is_left` | achievable as stated | pass |
 | Prefabs 15 — one edited copy holds its link (MA-6) | `one_edited_copy_holds_its_link`, `a_name_that_gives_no_known_version_is_judged_by_its_contents` | achievable as stated | pass |
-| Prefabs 16 — locked regions (MA-3) | `one_locked_copy_holds_its_link`; its `extract` clauses at task 21, `place` at 20 | achievable as stated | pass |
+| Prefabs 16 — locked regions (MA-3) | `one_locked_copy_holds_its_link`, `place_into_a_locked_region_refuses`, `extract_takes_no_odd_words_and_no_group_in_a_locked_region` | achievable as stated | pass |
 | Prefabs 17 — `rename-texture` (MA-9) | `a_rename_keeps_instances_in_step`, `an_edit_saves_after_a_rename`, `an_edit_refuses_where_the_prefab_used_the_new_texture_before`, `a_rename_that_leaves_the_prefab_behind_refuses`, `a_write_that_fails_leaves_a_rename_update_prefabs_finishes` | achievable as stated | pass |
 | Prefabs 18 — scaled, lost and misnamed copies | `a_bad_copy_holds_its_link_and_names_its_way_out`, `every_state_and_prefab_of_no_use_names_ways_out_that_work` | achievable as stated | pass |
 | Prefabs 19 — what `place` and `extract` refuse | `every_reason_names_ways_out_that_work`, `check_warns_of_what_place_refuses` | achievable as stated | pass |
 | Prefabs 20 — two groups of one name inside | `two_leaves_each_keep_their_own_parts`, against a built level | achievable as stated | pass |
-| Prefabs 21 — link ids and places of groups inside | `groups_inside_follow_only_their_counterparts`; its `extract` and Separate clauses at tasks 21 and 22 | achievable as stated | pass |
+| Prefabs 21 — link ids and places of groups inside | `groups_inside_follow_only_their_counterparts`, `separate_inside_an_instance_is_cut_by_extract` | achievable as stated | pass |
 | Prefabs 22 — regrouping and renaming inside (MA-4, MA-15) | `each_edit_reads_as_edited_and_nothing_else_does`, `regrouping_the_prefab_makes_its_instances_outdated`, `every_reason_names_ways_out_that_work` | achievable as stated | pass |
 | Prefabs 23 — `protect` writes TrenchBroom's form | `protect_writes_and_reads_escaped_keys` | achievable as stated | pass |
 | Prefabs 24 — `protect` and `unprotect` on linked copies | `protect_marks_one_copy`, `unprotect_takes_the_shared_value` | achievable as stated | pass |
@@ -242,7 +267,7 @@ Rows number the bullets in order under each heading of `phases-1-to-3.md`; Prefa
 | Prefabs 29 — a protected value and each kind of reference | `a_protected_value_cuts_no_reference_inside`, one table over every kind | achievable as stated | pass |
 | Prefabs 30 — a value that holds back a link | `a_cut_reference_holds_its_link_until_the_named_set`, `a_value_that_cuts_a_reference_holds_back_an_overwrite` | achievable as stated | pass |
 | Prefabs 31 — an unlinked instance | `an_unlinked_instance_still_updates` | achievable as stated | pass |
-| Prefabs 32 — the steps an edit's warning gives | `the_warnings_steps_give_one_instance_its_own_value`; the warning itself at task 19 | achievable as stated | pass |
+| Prefabs 32 — the steps an edit's warning gives | `the_warnings_steps_give_one_instance_its_own_value`, and the rest of `edited_tests` for the warning | achievable as stated | pass |
 | Prefabs 33 — builds, `ls` and `check` with states | `tests/map_prefabs.rs`, against `prl-build`; `check_warns_once_a_link` | achievable as stated | pass |
 | Prefabs 34 — prefab verbs in a recipe (MA-12) | `a_recipe_places_and_protects_as_single_runs_do` | achievable as stated | pass |
 | Prefabs 35 — lost-write records for a prefab file (MA-13) | `a_save_that_drops_a_prefab_write_is_told` | achievable as stated | pass |

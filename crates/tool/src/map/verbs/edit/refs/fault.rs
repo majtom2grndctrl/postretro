@@ -108,8 +108,12 @@ impl<'m> Maps<'m> {
         if found.is_empty() {
             return Some(Fault::Lost);
         }
-        // One that is new, or took the name, stands in for the target.
-        let fell_back = |found| had(found) && self.stood_behind(id, reads, target, found);
+        // One that is new, or took the name, stands in for the target. So does
+        // a copy of a target the run removed; of one renamed it hides the loss.
+        let removed = self.last(target).is_none();
+        let copy = |found| removed && self.root(found) == target;
+        let fell_back =
+            |found| had(found) && !copy(found) && self.stood_behind(id, reads, target, found);
         others.any(fell_back).then_some(Fault::Lost)
     }
 

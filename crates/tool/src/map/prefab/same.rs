@@ -40,21 +40,25 @@ pub(crate) fn same(prefab: &Content<'_>, instance: &Content<'_>, reads: &Reads<'
 /// Whether a face of `instance`, in the entities and the groups in it too, was
 /// [`slid`].
 pub(super) fn holds_slid(instance: &Content<'_>, reads: &Reads<'_>) -> bool {
-    fn any(held: &Held<'_>, slid: &dyn Fn(&Brush) -> bool) -> bool {
-        held.brushes.iter().any(|brush| slid(brush))
-            || held
-                .entities
-                .iter()
-                .any(|placed| placed.entity.brushes.iter().any(slid))
-            || held.groups.iter().any(|group| any(group, slid))
-    }
-    any(&instance.held, &|brush| {
-        let mut faces = brush.faces.iter();
-        faces.any(|face| {
-            let wraps = (reads.wraps)(&face.surface.texture);
-            slid(face, &instance.frame, wraps)
-        })
+    any_face(&instance.held, &|face| {
+        let wraps = (reads.wraps)(&face.surface.texture);
+        slid(face, &instance.frame, wraps)
     })
+}
+
+/// Whether nothing finds the file of a texture in `instance`.
+pub(super) fn holds_unfound(instance: &Content<'_>, reads: &Reads<'_>) -> bool {
+    any_face(&instance.held, &|face| {
+        (reads.wraps)(&face.surface.texture).drawn == NOT_FOUND
+    })
+}
+
+/// Whether `is` holds for a face in `held`, in its entities and groups too.
+fn any_face(held: &Held<'_>, is: &dyn Fn(&Face) -> bool) -> bool {
+    let brushes = held.entities.iter().flat_map(|held| &held.entity.brushes);
+    let mut faces = held.brushes.iter().copied().chain(brushes);
+    faces.any(|brush| brush.faces.iter().any(is))
+        || held.groups.iter().any(|group| any_face(group, is))
 }
 
 /// Whether the texture of `face`, of an instance at `frame`, was given an

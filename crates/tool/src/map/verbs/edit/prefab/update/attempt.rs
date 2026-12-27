@@ -63,7 +63,8 @@ pub(super) struct Written {
 /// All go in one write, since two may pass only together. What the finished
 /// map refuses is halved until a unit refuses alone; those are tried again
 /// once others are written, which may be what they waited for, and else
-/// [`together`], as halving may have parted two that wait for each other.
+/// [`together`], as halving may have parted two at one depth that wait for
+/// each other.
 pub(super) fn write(first: &Opening, jobs: &[Job<'_>], args: &Args) -> Written {
     let mut written = Written {
         last: None,

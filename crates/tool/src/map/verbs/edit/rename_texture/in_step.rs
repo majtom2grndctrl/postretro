@@ -148,7 +148,8 @@ impl<'r> InStep<'r> {
             format!(
                 "`{new}` has no file here yet, so the versions in the names of prefab instances \
                  take it to be the size of `{old}`; until a file of that size is there, an \
-                 outdated instance may read as edited, so run `update-prefabs` only then"
+                 instance may read as edited, so put the file in place before `check` or \
+                 `update-prefabs`"
             )
         })
     }

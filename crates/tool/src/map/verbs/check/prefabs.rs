@@ -43,7 +43,11 @@ pub(super) fn unusable(index: &Index<'_>, file: &str, findings: &mut Findings) {
     // Every verb looks for a prefab by its file's name.
     let name = prefab::prefab_of_file(Path::new(file)).filter(|name| !prefab::is_allowed(name));
     if let Some(name) = name {
-        let near = Some(prefab::plain(&name)).filter(|near| prefab::is_allowed(near));
+        let is_free = |near: &String| {
+            let there = Path::new(file).with_file_name(format!("{near}.prefab.map"));
+            prefab::is_allowed(near) && !there.exists()
+        };
+        let near = Some(prefab::plain(&name)).filter(is_free);
         let near = near.map(|near| format!(", such as `{near}.prefab.map`"));
         let message = format!(
             "no map can hold an instance of this prefab: {}. Rename the file to one{}",

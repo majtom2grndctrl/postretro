@@ -372,6 +372,43 @@ fn groups_inside_follow_only_their_counterparts() {
     assert_eq!(hall.alike(MAP), ["edited", "current"]);
 }
 
+/// A door outside that names a waypoint in an instance finds two once a second
+/// stands beside it. The instances' own keep to their own, so nothing is said.
+#[test]
+fn a_second_place_warns_where_an_outside_door_finds_two() {
+    let hall = hall("valve");
+    let point = |at: usize, name: &str, next: &str| {
+        let origin = format!("0 0 {}", at * 64);
+        let keys = [
+            ("classname", "kinematic_waypoint"),
+            ("origin", &origin),
+            ("label", name),
+            ("name", name),
+            ("next", next),
+        ];
+        entity(at, &keys, &[])
+    };
+    let track = map(&[
+        worldspawn(&[]),
+        point(1, "shut", "open"),
+        point(2, "open", ""),
+    ]);
+    hall.write("prefabs/track.prefab.map", &track);
+    let place = |x: &str| done(&hall, "place", &[MAP, "track", "--at", x]);
+    assert!(!place("0,0,0").contains("now finds"));
+    assert!(!place("512,0,0").contains("now finds"));
+    done(&hall, "remove", &[MAP, "group#2"]);
+
+    let leaf = [MAP, "0,64,0..64,80,96", "--texture", "wall"];
+    done(&hall, "brush", &[&["box"][..], &leaf].concat());
+    let keys = ["path=shut", "label=leaf"];
+    let mover = [MAP, "kinematic_mover", "brush[0,64,0..64,80,96]"];
+    done(&hall, "add", &[&mover[..], &keys].concat());
+    let told = place("512,0,0");
+    let warned = "warning: label:leaf: path = shut now finds 2 equally close";
+    assert!(told.contains(warned), "{told}");
+}
+
 #[test]
 fn place_into_a_locked_region_refuses() {
     let hall = hall("valve");

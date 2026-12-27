@@ -18,7 +18,7 @@ use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::prefab::{
     Changes, InstanceLink, LABEL, Library, State, holds_instance, instance_links_with,
-    protected_keys,
+    protected_keys, refused_in,
 };
 use crate::map::view::{ObjectId, View};
 
@@ -182,7 +182,7 @@ impl<'r> Then<'r> {
                  {prefab} {map}`, then make it again"
             );
         }
-        if !link.saves(group) {
+        if !link.saves(group) || !refused_in(self.run.after, self.file(), group).is_empty() {
             return format!(
                 "{edit} does not hold this edit; `check {map}` says how to keep what the instance \
                  holds"

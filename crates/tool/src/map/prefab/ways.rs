@@ -10,7 +10,7 @@ use super::content::stands_square;
 use super::library::{Library, Unusable};
 use super::name::InstanceName;
 use super::reasons::Reason;
-use super::refused::LABEL;
+use super::refused::{LABEL, refused_in};
 use super::state::{Copy, Edit, InstanceLink, State};
 use super::values::Labelled;
 use crate::map::fgd::Definitions;
@@ -175,14 +175,19 @@ impl InstanceLink {
             ),
         };
         match &copy.edit {
-            Some(Edit::Content { off_axes }) => {
+            Some(Edit::Content {
+                off_axes: doubts_axes,
+                no_file: doubts_file,
+            }) => {
                 let keep = self.keeping(here, &named);
-                let doubt = if *off_axes {
-                    " Off the quarter turns a Standard map does not keep every texture \
-                     alignment, so this may be no edit at all."
-                } else {
-                    ""
-                };
+                let off_axes = " Off the quarter turns a Standard map does not keep every texture \
+                                alignment, so this may be no edit at all.";
+                let no_file = " A texture in it has no file here, and the comparison goes by a \
+                               texture's size, so this may be no edit at all: put the file in \
+                               place, then look again.";
+                let doubts = [(off_axes, *doubts_axes), (no_file, *doubts_file)];
+                let doubts = doubts.iter().filter(|(_, holds)| *holds);
+                let doubt: String = doubts.map(|(says, _)| *says).collect();
                 format!(
                     "edited: {named} holds what neither prefab `{prefab}` nor the version in its \
                      name does. {keep}; {}.{doubt}",
@@ -282,7 +287,18 @@ impl InstanceLink {
             .filter(|copy| matches!(copy.edit, Some(Edit::Content { .. })))
             .filter(|copy| stands_square(view, copy.group))
             .collect();
-        if let Some(copy) = saved.iter().find(|copy| self.names_present(copy)) {
+        let refused = saved.iter().find_map(|copy| {
+            let refused = refused_in(&here.index, here.file, copy.group);
+            (!refused.is_empty()).then_some(refused)
+        });
+        if let Some(refused) = refused {
+            let refused: Vec<String> = refused.into_iter().map(|held| held.message).collect();
+            format!(
+                "`extract` cannot save the edit as it stands: {}; `check {map}` then names the \
+                 command that keeps it",
+                refused.join("; ")
+            )
+        } else if let Some(copy) = saved.iter().find(|copy| self.names_present(copy)) {
             let copy = here.named(copy.group);
             format!("`extract {map} {copy} --overwrite` saves the edit to the prefab")
         } else if let Some(copy) = saved.first() {

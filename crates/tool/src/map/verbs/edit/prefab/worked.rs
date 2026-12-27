@@ -17,8 +17,11 @@ use crate::map::view::{ObjectId, View};
 /// One edit's part.
 #[derive(Default)]
 pub(in crate::map::verbs::edit) struct Edit {
-    /// By entity, each key it set or took away.
+    /// By entity, each key it set or took away. A linked copy that held the
+    /// value already has none.
     keys: HashMap<NodeId, Vec<SetKey>>,
+    /// The entities and groups its own words named.
+    chosen: HashSet<NodeId>,
     /// The groups it altered something in that its words named, but those it
     /// moved whole.
     groups: HashSet<NodeId>,
@@ -28,8 +31,6 @@ struct SetKey {
     key: String,
     /// Whether the value is another than before the edit.
     changed: bool,
-    /// Whether the edit's own words named the entity.
-    named: bool,
 }
 
 /// Every edit's, first to last.
@@ -61,7 +62,6 @@ impl Edit {
                 keys.entry(*entity).or_default().push(SetKey {
                     key: key.clone(),
                     changed: old != value.as_deref(),
-                    named: chosen.contains(entity),
                 });
             }
         }
@@ -84,6 +84,7 @@ impl Edit {
         Self {
             keys,
             groups: groups.filter(worked).filter(stays).collect(),
+            chosen: chosen.clone(),
         }
     }
 
@@ -113,7 +114,10 @@ impl Worked {
         let mut owners: Vec<usize> = Vec::new();
         for edit in &self.0 {
             let set = |copy: &Of| edit.set(copy.entity, key);
-            let named = |&at: &usize| set(&copies[at]).is_some_and(|set| set.named);
+            if copies.iter().all(|copy| set(copy).is_none()) {
+                continue;
+            }
+            let named = |&at: &usize| edit.chosen.contains(&copies[at].entity);
             let mut named: Vec<usize> = (0..copies.len()).filter(named).collect();
             if copies.iter().filter_map(set).any(|set| set.changed) {
                 if named.is_empty() {

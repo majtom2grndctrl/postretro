@@ -12,7 +12,7 @@ use super::digest::{Version, matches_version, version};
 use super::library::{Library, Unusable};
 use super::name::InstanceName;
 use super::refused::refused;
-use super::same::{holds_slid, same};
+use super::same::{holds_slid, holds_unfound, same};
 use crate::map::dialect::Dialect;
 use crate::map::document::Document;
 use crate::map::fgd::Definitions;
@@ -49,8 +49,9 @@ impl State {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Edit {
     /// It holds something else. `off_axes` where that may be rounding alone:
-    /// a Standard map loses some alignments off the quarter turns.
-    Content { off_axes: bool },
+    /// a Standard map loses some alignments off the quarter turns. `no_file`
+    /// where a texture in it has none, whose size is then not known.
+    Content { off_axes: bool, no_file: bool },
     /// Its name, given here, names no prefab.
     Renamed(String),
     /// Its name names another prefab than its link's, given here.
@@ -443,6 +444,7 @@ impl<'d> Compared<'d> {
             Some(_) => edited(Edit::Content {
                 off_axes: self.dialect == Some(Dialect::Standard)
                     && !is_square(&instance.frame.rotation),
+                no_file: holds_unfound(&instance, reads),
             }),
         }
     }

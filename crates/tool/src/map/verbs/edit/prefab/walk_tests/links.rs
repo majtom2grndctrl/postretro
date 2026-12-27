@@ -224,24 +224,37 @@ fn outdated() -> Vec<Walk> {
 
 fn edits() -> Vec<Walk> {
     let after = |edit: &Edit| match edit {
-        Edit::Content { off_axes: false } => Some(Edit::Content { off_axes: true }),
-        Edit::Content { off_axes: true } => Some(Edit::Renamed(String::new())),
+        Edit::Content {
+            off_axes: false, ..
+        } => Some(Edit::Content {
+            off_axes: true,
+            no_file: false,
+        }),
+        Edit::Content { off_axes: true, .. } => Some(Edit::Renamed(String::new())),
         Edit::Renamed(_) => Some(Edit::OtherPrefab(String::new())),
         Edit::OtherPrefab(_) => Some(Edit::Scaled),
         Edit::Scaled => Some(Edit::PlaceLost),
         Edit::PlaceLost => None,
     };
     let walks = |edit| match edit {
-        Edit::Content { off_axes: false } => content(),
-        Edit::Content { off_axes: true } => maybe_rounding(),
+        Edit::Content {
+            off_axes: false, ..
+        } => content(),
+        Edit::Content { off_axes: true, .. } => maybe_rounding(),
         Edit::Renamed(_) => renamed(),
         Edit::OtherPrefab(_) => other_prefab(),
         Edit::Scaled => scaled_apart(),
         Edit::PlaceLost => place_lost(),
     };
-    every(Edit::Content { off_axes: false }, after)
-        .flat_map(walks)
-        .collect()
+    every(
+        Edit::Content {
+            off_axes: false,
+            no_file: false,
+        },
+        after,
+    )
+    .flat_map(walks)
+    .collect()
 }
 
 fn range(hall: &Mod, file: &str) -> Vec<String> {

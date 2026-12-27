@@ -6,6 +6,7 @@
 use super::clone_tests::ok;
 use super::tests::{Bench, assert_refused_unchanged};
 use crate::map::output::Output;
+use crate::map::test_maps::{entity, map, plain, worldspawn};
 
 pub(super) const REFERENCES: &str = include_str!("../../../../tests/fixtures/map/references.map");
 
@@ -111,6 +112,21 @@ fn a_name_taken_after_its_owner_lost_it_writes_in_any_order() {
     }
     assert!(texts.windows(2).all(|two| two[0] == two[1]));
 
+    // So does a copy of one the run removed, and one made anew at the same
+    // address needs no word. A copy of one renamed hides no loss.
+    let copy = "two = clone label:exit1 --by 0,0,32";
+    let own = "set @two label=spare";
+    let (_, output) = written(&[copy, own, "remove label:exit1"]);
+    let said = redirects(&output).join("\n");
+    assert!(
+        said.contains("target = exit now reaches label:spare"),
+        "{said}"
+    );
+    let anew = "add teleport_destination --origin 740,128,82 name=exit label=exit1 --into group#1";
+    let (_, output) = written(&["remove label:exit1", anew]);
+    assert_eq!(redirects(&output), [""; 0]);
+    refuses(&[copy, own, EXIT_OLD], &["renaming `exit` to `old`"]);
+
     // An existing entity that takes the name from one that keeps it refuses,
     // whatever else came nearer in between.
     let near = "add teleport_destination --origin 740,128,82 name=mark label=mm --into group#3";
@@ -198,4 +214,52 @@ fn a_name_a_line_gave_and_a_later_one_took_back_writes() {
     assert_eq!(redirects(&output), [""; 0]);
     let (_, output) = written(&[near, "remove label:mm"]);
     assert_eq!(redirects(&output), [""; 0]);
+}
+
+/// Whoever takes the name of a waypoint that went may turn a path back on
+/// itself, which no build takes.
+#[test]
+fn a_path_turned_into_a_loop_is_a_warning() {
+    let point = |at: usize, name: &str, next: &str| {
+        let origin = format!("0 0 {}", at * 64);
+        let keys = [
+            ("classname", "kinematic_waypoint"),
+            ("label", name),
+            ("name", name),
+            ("next", next),
+            ("origin", &origin),
+        ];
+        entity(at, &keys, &[])
+    };
+    let keys = [
+        ("classname", "kinematic_mover"),
+        ("name", "lift"),
+        ("path", "s1"),
+    ];
+    let text = map(&[
+        worldspawn(&[]),
+        entity(1, &keys, &[plain([0.0; 3], [16.0; 3])]),
+        point(2, "s1", "s2"),
+        point(3, "s2", "s3"),
+        point(4, "s3", ""),
+    ]);
+    let lines = ["remove label:s3", "set label:s1 name=s3 --with-refs"];
+    for lines in [lines, [lines[1], lines[0]]] {
+        let output = Bench::new(&text).apply(&lines.join("\n"), &[]);
+        ok(&output);
+        let said = redirects(&output).join("\n");
+        assert!(
+            said.contains("warning: label:s2: next = s3 now reaches label:s1"),
+            "{said}"
+        );
+        assert!(
+            said.contains("in a loop, and the build refuses that"),
+            "{said}"
+        );
+    }
+    // One no mover takes builds.
+    let idle = text.replace("\"path\" \"s1\"", "\"path\" \"s4\"");
+    let output = Bench::new(&idle).apply(&lines.join("\n"), &[]);
+    let said = redirects(&output).join("\n");
+    assert!(!said.contains("in a loop"), "{said}");
 }

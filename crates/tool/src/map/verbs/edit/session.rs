@@ -89,6 +89,13 @@ impl<'a> Session<'a> {
         Ok(selected)
     }
 
+    /// The one object the verb takes, for a verb with no `--all`.
+    pub(super) fn select_one(&self, terms: &[String]) -> Result<ObjectId, Refusal> {
+        let selected = select(&self.opening.input, &self.index, terms, None)?;
+        self.named.borrow_mut().extend(&selected);
+        Ok(selected[0])
+    }
+
     /// The one object an option's value selects as read (`--resolve`,
     /// `--into`); `--all` does not reach it. A selection that names nothing
     /// or several joins the run's problems, so it is reported with every

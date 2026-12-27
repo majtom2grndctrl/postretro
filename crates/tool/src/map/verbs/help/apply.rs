@@ -39,9 +39,9 @@ NAMES:
              that face of each brush the name holds, as in @plate:+z
 
   Every edit verb is a line but new, merge-brushes, rename-texture, extract
-  and update-prefabs, which run alone, as read commands do. --dry-run and --json belong to the run;
-  every other option belongs to its line, so --force-lock and --with-refs on
-  one line cover that line.
+  and update-prefabs, which run alone, as read commands do. --dry-run and
+  --json belong to the run; every other option belongs to its line, so
+  --force-lock and --with-refs on one line cover that line.
 
   Three tests wait for the last line: that no rename or removal of the
   recipe took a map reference from what it reached, that no protected value

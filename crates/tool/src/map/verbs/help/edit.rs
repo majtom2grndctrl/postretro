@@ -83,11 +83,18 @@ pub(super) fn verb(name: &str) -> Option<String> {
         _ => about.to_string(),
     };
     let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n");
-    // `place` names a prefab where the others select.
-    let selects = name != "place";
-    let options = if selects {
+    // `place` names a prefab where the others select, and `extract` takes one
+    // group.
+    let exit = match name {
+        "place" => containers::PLACE_EXIT,
+        "extract" => containers::EXTRACT_EXIT,
+        _ => EDIT_EXIT,
+    };
+    if name != "place" {
         text.push_str(SELECTION);
         text.push_str("\n\n");
+    }
+    let options = if !matches!(name, "place" | "extract") {
         EDIT_OPTIONS.to_string()
     } else {
         let (head, tail) = EDIT_OPTIONS
@@ -139,10 +146,6 @@ pub(super) fn verb(name: &str) -> Option<String> {
         text.push_str(extra);
     }
     text.push_str("\n\n");
-    text.push_str(if selects {
-        EDIT_EXIT
-    } else {
-        containers::PLACE_EXIT
-    });
+    text.push_str(exit);
     Some(text)
 }

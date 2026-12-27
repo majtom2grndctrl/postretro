@@ -2,7 +2,7 @@
 
 This guide is for agents and scripts that read and edit TrenchBroom `.map` files. `postretro map --agent-guide` prints it.
 
-The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the prefab verbs `extract`, `place`, `protect`, `unprotect`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps, `update-prefabs` rebuilds prefab instances across many maps, and `new` writes an empty map. `apply` runs a file of edits on one map as one write; see [Several edits as one](#several-edits-as-one). See also [Starting a map](#starting-a-map), [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Building and reshaping brushes](#building-and-reshaping-brushes) and [Retexturing and aligning faces](#retexturing-and-aligning-faces). Run `check` last, before you hand a map back; see [Before you hand a map back](#before-you-hand-a-map-back).
+The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the prefab verbs `extract`, `place`, `protect`, `unprotect`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps, `update-prefabs` rebuilds prefab instances across many maps, and `new` writes an empty map. `apply` runs a file of edits on one map as one write; see [Several edits as one](#several-edits-as-one). See also [Starting a map](#starting-a-map), [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Prefabs](#prefabs), [Building and reshaping brushes](#building-and-reshaping-brushes) and [Retexturing and aligning faces](#retexturing-and-aligning-faces). Run `check` last, before you hand a map back; see [Before you hand a map back](#before-you-hand-a-map-back).
 
 No command needs a project. Every edit verb reads the project's `postretro.toml` when one lies above the map, for the project's own entity classes (**Keys**, under [Editing](#editing)) and the alignment a new face takes ([New-face alignment](#new-face-alignment)), and refuses when that file does not read. The read verbs do not read it, except `refs`, which searches the project's scripts, and `check`, which reads the project's entity classes. Both refuse a `postretro.toml` that does not read.
 
@@ -51,7 +51,7 @@ Messages go to stderr, each prefixed `postretro map:`. A name that matches nothi
 
 | Verb | What it does |
 |---|---|
-| `ls <map or dir>` | Each map summarized: counts, layers, groups, regions, notes. |
+| `ls <map or dir>` | Each map summarized: counts, layers, groups, regions, notes, the state of each prefab instance, and a prefab's bounds and parameters. |
 | `find <map or dir> <terms…>` | The objects the selection matches. |
 | `show <map or dir> <terms…>` | One object in full: keys, bounds, volume, container, layer, link, regions. Descriptors that each name one object show them all; `--all` shows every match. |
 | `get <map or dir> <terms…> <key>` | One key's value on one object, or on each that a descriptor of its own names; `--all` on every match. |
@@ -269,7 +269,7 @@ postretro map remove maps/e1m1.map 'group#212/label:booth_fill' --resolve map_no
 | `protect <map> <terms…> <key>` | Marks a key on an entity as each linked copy's own. In a prefab file the key becomes a parameter. |
 | `unprotect <map> <terms…> <key>` | Takes that mark off. A linked copy takes the value a copy holds unprotected. |
 
-[Turning, mirroring and cloning](#turning-mirroring-and-cloning) covers `rotate`, `mirror`, `clone` and `unlink`; [Groups and layers](#groups-and-layers) covers `group`, `layer`, `put` and `ungroup`.
+[Turning, mirroring and cloning](#turning-mirroring-and-cloning) covers `rotate`, `mirror`, `clone` and `unlink`; [Groups and layers](#groups-and-layers) covers `group`, `layer`, `put` and `ungroup`; [Prefabs](#prefabs) covers `extract`, `place`, `update-prefabs`, `protect` and `unprotect`.
 
 Every edit verb takes `--dry-run`, which prints the report and writes nothing, and `--json`. `--resolve <note>` removes that `map_note` in the same write, for a note the edit answers. It removes the note once, even when the run also removes or changes it, and a note inside a linked instance goes from every instance. Anything but a `map_note` refuses. A `--resolve` or `--into` that names nothing, or several objects, refuses along with the run's other refusals. `add` puts the new entity in the default layer, or `--into` a group or layer, after its last child. `classname`, `origin` (use `move`), `locked` and `_tb_*` keys (use the container verbs) refuse in `set` and `unset`. Worldspawn, layers and faces refuse in `remove`, `move`, `rotate`, `mirror` and `clone`. A brush entity's last brush refuses in `remove`; `move` moves it. `region:<name>` in any of the five takes every entity of the region.
 
@@ -384,6 +384,82 @@ postretro map ungroup maps/e1m1.map group:door_lamps                            
 **Linked groups.** A whole linked copy goes into a group or layer and stays linked. An object inside a copy refuses, as the `put` above does, and so does an `--into` that is a copy or is inside one: the other copies would no longer match. The message names the copy to `unlink` first, if that one copy should differ. `ungroup` dissolves the copy you name and leaves the others linked. A link inside that copy that reaches past it is cut, so that the copies left still take edits, and the report names each link cut.
 
 **Locked regions.** `group`, `put` and `ungroup` refuse an object in a locked region without `--force-lock`. A locked region's own entities and brushes refuse either way.
+
+## Prefabs
+
+A prefab is a group kept in a file of its own, to place in any map of the mod. Make one of a fixture that several maps share, or whose copies differ in a value or two. For copies in one map that always stay alike, `clone --linked` is enough.
+
+- **The prefab** is a map file, `prefabs/<name>.prefab.map`, in the folder that holds `maps/`. Its origin is the pivot. Read and edit it as you do any map; only `place` and `extract` refuse to work in it.
+- **An instance** is a group named `prefab:<name>@<version>` that holds a copy of all the prefab holds, so a map builds without the file. The tool writes that name: do not change it. The version is computed from the prefab's content, so a saved change makes a new version by itself.
+- **A parameter** is a key the prefab protects. Each instance keeps its own value for it, whatever changes in the prefab.
+
+The commands below make a prefab of a lamp, hang a second one, change the prefab in its file, then change it again from an instance, in order; each line reads the files the lines before it leave.
+
+```sh
+postretro map brush box maps/foundry.map 0,240,96..16,272,128 --texture trim/cap                 # exit 0
+postretro map add maps/foundry.map light --origin 24,256,112 label=bulb light=300 _falloff_range=256   # exit 0
+postretro map group maps/foundry.map 'brush[0,240,96..16,272,128]' label:bulb --name wall_lamp   # exit 0
+postretro map protect maps/foundry.map label:bulb light                                          # exit 0
+postretro map extract maps/foundry.map group:wall_lamp --name wall_lamp --pivot 0,256,112        # exit 0
+postretro map ls prefabs/                                                                        # exit 0
+postretro map place maps/foundry.map wall_lamp --at 512,256,112 --rotate 180 bulb.light=450      # exit 0
+postretro map place maps/foundry.map wall_lamp --at 512,256,112 --rotate 180                     # exit 1
+postretro map set maps/foundry.map 'group#2/label:bulb' light=500                                # exit 0
+postretro map set prefabs/wall_lamp.prefab.map label:bulb _color='255 200 160'                   # exit 0
+postretro map check maps/foundry.map                                                             # exit 0
+postretro map update-prefabs wall_lamp maps/                                                     # exit 0
+postretro map set maps/foundry.map 'group#1/label:bulb' _falloff_range=384                       # exit 0
+postretro map extract maps/foundry.map 'group#1' --overwrite                                     # exit 0
+postretro map update-prefabs wall_lamp maps/                                                     # exit 0
+```
+
+**Make one.** Group the parts, give each entity that needs a parameter a `label`, `protect` the key, then `extract`. Take as `--pivot` the point where the thing meets its wall or floor. The group, and every copy on its link, becomes an instance where it stands. Scripts then find it by the prefab's name, as `getMapGroups("wall_lamp")`; `extract` warns of each script line that asks for the group's old name.
+
+**Place it.** Run `ls prefabs/` first. It gives each prefab's bounds from the pivot, and its parameters with the prefab's values, in the form `place` takes:
+
+```text
+  bounds: 0,-16,-16..24,16,16
+  parameters: bulb.light=300
+```
+
+This lamp reaches 24 units along +x, so `--rotate 180` hangs it on a wall that faces -x. `place` reports the group it added, here `group#2`. To change a parameter later, `set` it there. A key that is no parameter refuses in `place`, and the message names the `protect` that makes it one. So does a second instance at the same pivot and turn. [References](#editing) covers a tag or name as a parameter.
+
+**Change it.** Edit the prefab's file, or edit one instance and save it back with `extract --overwrite`. Then run `update-prefabs` over every map: it rebuilds the other instances where they stand, and each keeps its own values. An edit inside an instance is in no prefab until you save it, and a warning says so. Moving, turning, mirroring or cloning a whole instance is no such edit, and neither is a new value for a parameter.
+
+`update-prefabs` exits 0 even when it leaves an instance alone. Read its report: it lists every instance with its state and, for each left alone, the reason and the command that gets past it.
+
+**States.** `ls` gives the state of each instance, and `check` warns of each that is not current.
+
+| State | Meaning | What to do |
+|---|---|---|
+| `current` | It holds what the prefab holds. | Nothing. |
+| `outdated` | The prefab changed after the instance was made. | `update-prefabs <name> <maps>`. |
+| `edited` | Something inside the instance changed, or its name, scale or place did. | If the edit is yours, the message names the command that saves it, and the one that drops it. If not, ask the author which they want. |
+| `no usable prefab` | The file is missing, does not read, holds what no prefab may, or is in the other map format. The map still builds. | Get a missing file back from git. For the rest, the message says what is wrong and who can mend it. |
+
+**When to ask the author.** An edit you did not make may be their work. Ask before you run either of these on it: `extract --overwrite`, which gives the edit to every instance in every map at its next update, or `update-prefabs --overwrite`, which drops every edit to that prefab's instances in the maps you name. To keep an edit for one instance alone, `extract` it with a new `--name`. Where a message says that only the author can do something, stop there and tell them.
+
+**Several alike.** Each `place` gives an instance a link of its own, so an edit in one stays in it, and one that cannot be updated holds back no other. Copies made with `clone --linked` follow each other at once, and share one state: an edit in one makes them all `edited`. Either way `update-prefabs` reaches them all.
+
+**In a linked room.** Place an instance first, `put` it in the room's group, then `clone --linked` the room; `put` moves nothing into a room that already has linked copies. An edit or an update inside then lands in every room alike, except that a parameter changes only in the copy you select. An instance in a linked room prints as `group[…]`. `find maps/ 'group:prefab:wall_lamp@*'` lists every instance of the lamp.
+
+**What a prefab cannot hold.** An instance of another prefab, a locked region, or a parameter on an entity with no `label` of its own in the prefab. It brings no script: each level's own script does its work. A prefab and its map are in one format, Valve or Standard. Make a name that a map must hold once a parameter, such as a `level_seam`'s `name` or an `ai_attack_pool`'s `_tags`, and give each instance its own.
+
+**In TrenchBroom.** The author opens `prefabs/wall_lamp.prefab.map` as any map, changes it round its origin and saves it. Then you run `update-prefabs`, with the maps closed there, and the author reopens them. They may move an instance or turn it to any angle, and it still updates, though in a Standard map one off the quarter turns can read as `edited`. `extract` takes only an instance on a quarter turn.
+
+**In a recipe.** `place`, `protect` and `unprotect` work as lines. `extract` and `update-prefabs` write other files too, so run them alone. [Several edits as one](#several-edits-as-one) covers the rest.
+
+```text
+# scratch/bay.recipe
+lamp = place wall_lamp --at 256,0,112 --rotate 90 bulb.light=200
+row = clone @lamp --linked --by 96,0,0
+set @lamp/label:bulb light=250
+```
+
+```sh
+postretro map apply maps/foundry.map scratch/bay.recipe   # exit 0
+postretro map check maps/foundry.map                      # exit 0
+```
 
 ## Building and reshaping brushes
 
@@ -588,9 +664,9 @@ postretro map apply maps/e1m1.map scratch/lamps.recipe --json      # exit 0
 
 A name binds once. One bound to a line that adds nothing refuses, and so does one that holds nothing any more. Write `@lamp`, never `$lamp`: a shell that writes the recipe expands `$lamp` to nothing, and `remove $lamp class:light --all` would then remove every light in the map.
 
-**What waits for the last line.** References, protected values and lights are tested once, on the finished map, each reference against what it reached after the lines before. A line may rename a door and a later one repair the trigger that names it, give a placed door a tag of its own and a later one give it to the switch, or add a light and a later one complete it. Locks, linked groups, `--grid` and every other test hold line by line.
+**What waits for the last line.** References, protected values and lights are tested once, on the finished map, each reference against what it reached in the map before the recipe, or once a line gave it something to reach. A line may rename a door and a later one repair the trigger that names it, give a placed door a tag of its own and a later one give it to the switch, or add a light and a later one complete it. Locks, linked groups, `--grid` and every other test hold line by line.
 
-**Options.** `--dry-run` and `--json` go on `apply`; a line that carries either is malformed. Every other option belongs to its line, so `--force-lock` or `--with-refs` covers that line alone. `new`, `merge-brushes`, `rename-texture`, `update-prefabs` and the read verbs refuse in a recipe: run them alone.
+**Options.** `--dry-run` and `--json` go on `apply`; a line that carries either is malformed. Every other option belongs to its line, so `--force-lock` or `--with-refs` covers that line alone. `new`, `merge-brushes`, `rename-texture`, `extract`, `update-prefabs` and the read verbs refuse in a recipe: run them alone.
 
 **The report** compares the map before the first line with the map after the last, so an object one line adds and another removes is not in it. A line's own note, warning or face count starts with its number. Under `--json`, `names` gives the descriptors each name holds at the end, `face_edits` the face verbs' counts by `line`, and a failure's `error` the `line` it stopped on. A refusal names objects as the lines above it left them, though nothing was written. A refusal by one of those three tests is about the whole recipe, so its `error` has no `line`: each problem starts with the line behind it, and names objects as the map on disk holds them.
 
@@ -657,6 +733,8 @@ postretro map check <map or dir> [--prl-build <path>]
 ```
 
 Run `check` last, on every map you changed. An edit tests only what it touches, so it does not say that a spawner has no `archetype`, that a trigger names nothing, or that the void reaches a light. `check` reads the whole map, asks the compiler for its own refusal, leaks and warnings, and names each fault with the objects it holds for and what mends it.
+
+If you changed a prefab, run `update-prefabs` over `maps/` before `check`, and check `prefabs/` too. The compiler does not read a prefab file, so also check a map that holds an instance.
 
 Mend each error. Weigh each warning against the task: a warning can be meant, and one you leave belongs in your hand-off. Then run `check` again.
 

@@ -47,6 +47,17 @@ EXIT STATUS:
      disk or is read-only; a postretro.toml above the map that does not read
   2  bad arguments, a selection, or a map that cannot be read";
 
+/// `extract`'s exit statuses: it takes one group, and writes two files.
+pub(super) const EXTRACT_EXIT: &str = "\
+EXIT STATUS:
+  0  done, or nothing to save
+  1  refused, and nothing written: nothing matches; the selection names more
+     than one object; a group, name or instance refused above; either file
+     changed on disk or is read-only; a postretro.toml above the map that
+     does not read. Also a map write that failed after its prefab's: the
+     message says what was written and what to do
+  2  bad arguments, a malformed term, or a map that cannot be read";
+
 pub(super) fn entry(name: &str) -> Option<Entry> {
     Some(match name {
         "group" => (
@@ -126,9 +137,9 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              [--resolve <note>] [--force-lock] [--json]",
             "Make a prefab of a group. The run writes `prefabs/<name>.prefab.map` in the\n\
              mod, with --pivot at its origin, and makes the group and every copy on its\n\
-             link an instance of it, where they stand. Both files are written, or\n\
-             neither. A key any copy protects becomes a parameter, and each copy keeps\n\
-             its own value; `protect` a key first to make it one.\n\
+             link an instance of it, where they stand. Both files are tested before\n\
+             either is written. A key any copy protects becomes a parameter, and each\n\
+             copy keeps its own value; `protect` a key first to make it one.\n\
              \n\
              With --overwrite, save an edited instance over its own prefab, in that\n\
              prefab's frame. The prefab keeps its own value for each parameter. Other\n\

@@ -17,7 +17,7 @@ The docs are Markdown files in the SDK install's `docs/` folder, beside the `bin
 ## Layout
 
 - `postretro.toml`: the project marker; `mod` names the folder under `content/`.
-- `content/<mod>/`: the game. `start-script.ts` is the entry script; `maps/` holds `.map` sources and compiled `.prl` levels.
+- `content/<mod>/`: the game. `start-script.ts` is the entry script; `maps/` holds `.map` sources and compiled `.prl` levels; `prefabs/` holds groups to use in many maps, each a `.prefab.map` file.
 - `baked/`, `.build-caches/`, `dist/`: generated. Never edit them.
 - `.postretro/types/`: generated script types the mod's `tsconfig.json` reads.
 
@@ -39,5 +39,7 @@ postretro dist                                   # bake every catalogued level a
 ```
 
 `postretro --help`, `postretro map --help` and `postretro-engine --help` list everything else. Pass `--baked-root baked` to every `prl-build`: a wrong value reports no error, and every world texture renders as a placeholder. Scripts need no build step; the authoring engine compiles `.ts` on launch and hot-reloads edits.
+
+To put a prefab in a map, use `postretro map place`; never rename the group it makes. After a prefab changes, run `postretro map update-prefabs` over `maps/`, then `check` ("Prefabs" in `map-agent-guide.md`).
 
 Before you hand a map back, run `postretro map check` on it: mend each error, and say which warnings you left and why.

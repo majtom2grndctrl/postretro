@@ -308,6 +308,37 @@ fn place_takes_no_selection() {
 }
 
 #[test]
+fn extract_takes_one_group_and_no_all() {
+    let hall = hall("valve");
+    done(&hall, "place", &[MAP, "lamp", "--at", "0,0,0"]);
+    done(&hall, "place", &[MAP, "lamp", "--at", "256,0,0"]);
+    let before = hall.read(MAP);
+    let words = [MAP, "group#1", "--overwrite", "--all"];
+    refused(
+        &hall,
+        "extract",
+        &words,
+        2,
+        &["unknown extract option \"--all\""],
+    );
+    // What names several is told to name one, never of a flag it lacks.
+    for several in [&["group:prefab*"][..], &["group#1", "group#2"]] {
+        let words = [&[MAP][..], several, &["--overwrite"]].concat();
+        let output = hall.run("extract", &words);
+        assert_eq!(output.code, 1, "{output:?}");
+        assert!(
+            output.stderr.contains("matches 2 objects; name one"),
+            "{output:?}"
+        );
+        assert!(!output.stderr.contains("--all"), "{output:?}");
+    }
+    assert_eq!(hall.read(MAP), before);
+    let help = hall.run("extract", &["--help"]).stdout;
+    assert!(help.contains("SELECTION"), "{help}");
+    assert!(!help.contains("--all"), "{help}");
+}
+
+#[test]
 fn protect_wants_a_label_of_its_own_in_the_instance() {
     let hall = hall("valve");
     for at in ["0,0,0", "0,512,0"] {

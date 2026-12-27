@@ -92,10 +92,7 @@ pub(in crate::map::verbs::edit) fn extract(
     let opening = map.open()?;
     let first = opening.document();
     let mut session = Session::new(opening, args);
-    let selected = session.select(&args.positionals, false)?;
-    let [object] = selected[..] else {
-        return Err(usage("extract takes one group"));
-    };
+    let object = session.select_one(&args.positionals)?;
     let group = match object {
         ObjectId::Group(group) => Some(group),
         _ => {

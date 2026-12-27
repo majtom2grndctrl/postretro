@@ -2,6 +2,8 @@
 //!
 //! See: context/lib/testing_guide.md
 
+mod prefabs;
+
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -293,7 +295,10 @@ fn resolved(words: &[String], project: &Project, out: &Path) -> Vec<String> {
     for word in words {
         let next = if after_output {
             out.join(word).display().to_string()
-        } else if word.starts_with("maps/") || word.starts_with("scratch/") {
+        } else if ["maps/", "scratch/", "prefabs/", "runs/"]
+            .iter()
+            .any(|folder| word.starts_with(folder))
+        {
             project.mod_root().join(word).display().to_string()
         } else {
             word.clone()
@@ -697,6 +702,12 @@ fn agent_guide_states_required_facts() {
         "Every edit verb reads the file before it plans.",
         "The report names where each field came from",
         "The read verbs do not read it",
+        // Prefabs: what a run that exits 0 may have left, what is the
+        // author's, what the tool names, and the last step after a change.
+        "`update-prefabs` exits 0 even when it leaves an instance alone.",
+        "An edit you did not make may be their work.",
+        "The tool writes that name: do not change it.",
+        "run `update-prefabs` over `maps/` before `check`, and check `prefabs/` too",
     ] {
         assert!(guide.contains(phrase), "the guide states: {phrase}");
     }

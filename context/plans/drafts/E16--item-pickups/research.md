@@ -15,7 +15,7 @@ Derivation for `index.md`. Read at dad04ed3. Items marked † come from a resear
 | Every overlap table is a per-item map built each tick, empty or not. | `overlaps`, `occupants` |
 | Grants return `Applied` when nothing changed: full health, full layer, saturated ammo. | `GrantOutcome` (`entities/src/components/grant.rs`) |
 | Ammo has no cap. Pools are free-form strings. | `AmmoReserve`, `grant_ammo` |
-| Inventory is a fixed ten slots with no authored limit. | `WIELDABLE_SLOT_CAPACITY`, `InventoryDescriptor` |
+| Inventory is a fixed ten slots with no authored limit. Cycling reaches any slot; direct selection has ten commands. | `WIELDABLE_SLOT_CAPACITY`, `InventoryDescriptor`, `CycleWieldableNext`, `SelectWieldable10` |
 | Spawners refuse any archetype that is not an AI enemy. | `resolve_spawners_for_level` |
 | No other script verb spawns an entity, and nothing drops on death. † | |
 | A use edge reaches triggers, then seams, then touch. None consumes it. | `sim/tick.rs` † |
@@ -33,12 +33,12 @@ Sources: Quake `items.qc`, Doom `p_inter.c`, Quake III `g_items.c` and `bg_misc.
 | Useless pickup | Refused and left, in all of them | Default |
 | Always-take | Doom bonuses; GZDoom `+AlwaysPickup` | `takeWhen` |
 | Partial use | Whole item consumed, value clamped | Same |
-| Ammo cap | Per ammo type; GZDoom adds a backpack maximum | `defineAmmoType({ max })`, expression allowed |
+| Ammo carry limit | Per ammo type; GZDoom adds a backpack maximum | `defineAmmoType({ max })`, expression allowed |
 | Owned weapon | Ammo in Doom, Half-Life, Quake III | `ifOwned`, explicit |
 | Slots full | HL2's single-primary mode: Use drops and equips | Trade on `press` |
-| Respawn | None in single player; per-item timers in deathmatch | `respawnMs`, absent by default |
+| Respawn | None in single player; per-item timers in deathmatch, overridden per entity by Quake III `wait` | `respawn_ms` on the point, absent by default |
 | Dropped items | Never respawn | Same |
-| Co-op | Weapons stay (Doom, Quake); keys shared; GZDoom local items; Borderlands 3 offers both shared and per-player loot | `coop` |
+| Co-op | Weapons stay (Doom, Quake); keys shared; GZDoom local items; Borderlands 3 offers both shared and per-player loot | `per_player` on the point, `credits` on the item |
 | Choosing among several | HL2: view trace, then nearest the view line | Nearest the line of sight |
 | Fire on pickup | `SUB_UseTargets`, `G_UseTargets`. Half-Life fires even when the pickup failed. | `on_taken`, success only |
 | Starts hidden | Quake III `targetname` items | `start_empty` |
@@ -64,7 +64,9 @@ Least new vocabulary. The engine cannot tell whether a reaction would help, so t
 
 **Rival C: widen `entity_spawner` instead of adding `item_spawn`.** One entity for both. It is stateless and creates `count` per fire, so repeated fires pile items up, and respawn needs something that remembers its item. Its keys (`equipment`, `keep_corpse`) mean nothing for items.
 
-**Ammo caps, rival: a map on the player descriptor**, `ammo: { max: { "bullets.light": 200 } }`. No migration. The type name stays a string repeated across weapon, grant and cap, where a typo makes a silent second pool.
+**Ammo carry limits, rival: a map on the player descriptor**, `ammo: { max: { "bullets.light": 200 } }`. No migration. The type name stays a string repeated across weapon, grant and limit, where a typo makes a silent second pool.
+
+**Respawn and once-per-player, rival: on the descriptor.** One place to look. A weapon's name is its identity: ownership (`owned_count`) and `mesh.mounts` key on it. A shotgun that returns in an arena and one that does not in a campaign would be two weapons, both carryable, each needing mounts, with `ifOwned` and `pickedUp(shotgun)` missing the twin. The point already owns the timer, and per-placement timing has precedent: `rearm_ms`, `interval_ms`, `auto_close_ms`.
 
 ## Checking every tick
 The entry edge existed so that a dropped weapon would not jump back into the hand. For weapons an edge costs little. For a medkit it fails visibly: a player at full health steps on it, is shot, and gets nothing until they step off. Doom and Quake re-check every tick. The dropped-item guard needs only the seeded occupants, so it survives without the edge.
@@ -73,12 +75,12 @@ A consequence to accept: a player with full slots standing on an `auto` weapon w
 
 ## Lifecycle of a point
 ```
-start_empty=0 --level start--> holds item --taken--> waiting (respawnMs) --> holds item
+start_empty=0 --level start--> holds item --taken--> waiting (respawn_ms) --> holds item
 start_empty=1 --level start--> empty --fire--> holds item --taken--> waiting or empty
 ```
 - `fire` while holding: nothing. `fire` while waiting: spawns now and cancels the wait.
 - A weapon item leaves as its own instance, so the point must create a fresh one. The point owns the timer; the item cannot.
-- `"each"`: the item stays for the level, because a later joiner may still take it. Takers are recorded by seat, which survives a disconnect. A return clears one seat's record.
+- `per_player`: the item stays for the level, because a later joiner may still take it. Takers are recorded by seat, which survives a disconnect. A return clears one seat's record.
 
 ## Cost
 Work per tick is items × players sphere tests. A thousand items and four players is four thousand cheap tests. The allocation per item is the real cost, so only overlapped items get table entries. Spatial partitioning stays a non-goal (`entity_model.md` §9) unless the stress row says otherwise. Expressions run only for overlapped pairs.

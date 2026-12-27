@@ -44,11 +44,11 @@ Seams between cubes keep every voxel's hidden faces in view: 181,380 faces in th
 
 The flame's 8 MB as ordinary meshes is small against the 2 GiB budget. The ratio matters for dense clips: a solid 256-cell cube is 3 MB a frame packed and about 60 MB as ordinary meshes. Packed faces cost a second geometry path in every pass that draws models.
 
-Each combination of model and frame on screen is one draw per pass. Sixteen shared start points cap a looping clip near sixteen. States entered at arbitrary moments can reach the clip's frame count.
+Each combination of model and frame on screen is one draw per view; shadow maps draw each caster. Sixteen shared start points cap a looping clip near sixteen. States entered at arbitrary moments can reach the clip's frame count.
 
 ## 3. The flame, as content
 
-The owner's prototype (`voxel-fire-v2.jsx`, 2026) evaluates this per cell per rendered frame. `x`, `z` are cells from the centre, `y` cells from the base, `h = y / (height − 1)`, `d = length(x, z)`, `t` seconds. The dev mod's `voxels/flame.ts` carries it as a `cell` function, and the compiler calls that at the clip's frame times.
+The owner's prototype (`voxel-fire-v2.jsx`, beside this file) evaluates this per cell per rendered frame. `x`, `z` are cells from the centre, `y` cells from the base, `h = y / (height − 1)`, `d = length(x, z)`, `t` seconds. The dev mod's `voxels/flame.ts` carries it as a `cell` function, and the compiler calls that at the clip's frame times.
 
 - **Envelope.** `R = radius × (1 − h)^(1 / taper)`. A cell is empty past `R`; where `R < 0.3`, past 0.8.
 - **Radial share.** `q = min(d / R, 1)`, 0 where `R` is under 0.01.

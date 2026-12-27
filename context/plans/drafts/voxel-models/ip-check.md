@@ -70,7 +70,7 @@ The Rákos, Lysenko and Quake entries come from general knowledge and search res
 
 ## Limits
 - Keyword searches only. No classification-code or assignee sweep, and no register check.
-- No filing was found for per-frame ranges of packed voxel faces, or for a ramp driven by height and viewing angle. Cells filled by a script function were not searched for on their own.
+- No filing was found for per-frame ranges of packed voxel faces, or for flame colours driven by height and viewing angle. The change toward `edge`, and cells filled by a script function, were not searched for on their own.
 - Some later dependent claims were not read.
 
 ## For counsel, before a commercial release

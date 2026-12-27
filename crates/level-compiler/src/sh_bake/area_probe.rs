@@ -9,6 +9,7 @@ use crate::area_light::{AreaEmitter, reach_window};
 use crate::lightmap_bake::{AreaProbeVisibility, DEFAULT_AREA_SAMPLE_COUNT, area_probe_visibility};
 use crate::map_data::MapLight;
 use crate::mover_probe_channel::PosedOccluder;
+use crate::ray_traversal::AtSky;
 use crate::texel_footprint::ProbeEarlyOut;
 
 /// `sh_math::sh_basis_l2` in f64: the repo's real L2 basis (Ramamoorthi–Hanrahan,
@@ -94,7 +95,7 @@ pub(super) fn accumulate_area_direct(
         seed,
         DEFAULT_AREA_SAMPLE_COUNT,
         early_out,
-        |from, to| segment_clear(ctx, from, to),
+        |from, to| segment_clear(ctx, from, to, AtSky::for_light(light)),
     ) else {
         return;
     };

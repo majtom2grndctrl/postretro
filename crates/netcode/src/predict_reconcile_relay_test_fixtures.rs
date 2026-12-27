@@ -825,6 +825,7 @@ impl RelayHarness {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &[],
             &ReplicatedSlotIdentity::default(),
             &mut self.server,
             &mut self.allocator,

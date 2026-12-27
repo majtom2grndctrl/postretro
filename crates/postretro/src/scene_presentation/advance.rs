@@ -59,6 +59,7 @@ pub(crate) fn advance(
     update_lights(state, renderer, world, step.alpha);
     update_fog(state, renderer, world);
     update_emissive_volumes(state, renderer, world, limiter, cpu);
+    update_sky(state, renderer, limiter);
     judge_ghosts::judge_ghosts(
         state,
         world,
@@ -304,4 +305,17 @@ fn update_emissive_volumes(
     }
     cpu.emissive
         .add_count(EmissiveStage::Uploaded, uploaded_entries);
+}
+
+/// The sky's controls, after this frame's calls and the host's record have
+/// landed. Ramps run on the script clock and the limiter on presented-frame
+/// time. A level with no sky control sends nothing.
+fn update_sky(
+    state: &mut PresentationState,
+    renderer: &mut Renderer,
+    limiter: LimiterFrameUniform,
+) {
+    if let Some(drawn) = state.sky_controls.present(state.script_time, &limiter) {
+        renderer.draw_sky_controls(drawn);
+    }
 }

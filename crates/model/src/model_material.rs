@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use postretro_level_format::emissive::EMISSIVE_VALUE_CEILING;
+use postretro_level_format::emissive::clamp_authored;
 use postretro_level_format::gltf_resolve::resolve_material_base_color_path;
 use postretro_level_format::model_bundle::ModelBundle;
 use postretro_level_format::prm::cache_filename_for_key;
@@ -133,21 +133,11 @@ fn read_emissive_strength(
         );
         return default;
     }
-    if number < 0.0 {
-        log::warn!(
-            "[Model] {model} material {label}: extras.emissive {number} is negative; reading 0"
-        );
-        return 0.0;
+    let (strength, clamped) = clamp_authored(number, &number);
+    if let Some((problem, read)) = clamped {
+        log::warn!("[Model] {model} material {label}: extras.emissive {problem}; {read}");
     }
-    if number > f64::from(EMISSIVE_VALUE_CEILING) {
-        log::warn!(
-            "[Model] {model} material {label}: extras.emissive {number} is above the ceiling \
-             {EMISSIVE_VALUE_CEILING}; reading {EMISSIVE_VALUE_CEILING}"
-        );
-        return EMISSIVE_VALUE_CEILING;
-    }
-    // `-0` is not negative; adding 0 stores it as 0.
-    number as f32 + 0.0
+    strength
 }
 
 #[cfg(test)]
@@ -157,6 +147,7 @@ mod tests {
     use postretro_level_format::bundle_key::{
         BUNDLE_SIBLING_SUFFIXES, BundleSources, bundle_hash_for,
     };
+    use postretro_level_format::emissive::EMISSIVE_VALUE_CEILING;
     use postretro_test_log_capture::LogCapture;
 
     fn document(extras: &str) -> gltf::Gltf {

@@ -77,7 +77,7 @@ fn client_direct_projectile_hit_declared_past_glass_is_still_accepted() {
 }
 
 /// A client splash rocket of `radius` flying +X through `world`.
-fn rocket_fixture(world: CollisionWorld, radius: f32) -> HitIngestFixture {
+pub(super) fn rocket_fixture(world: CollisionWorld, radius: f32) -> HitIngestFixture {
     let mut fixture = HitIngestFixture::new(world);
     fixture.configure_projectile_splash(radius);
     fixture.shot_mut().range = 30.0;
@@ -85,7 +85,7 @@ fn rocket_fixture(world: CollisionWorld, radius: f32) -> HitIngestFixture {
     fixture
 }
 
-fn assert_blast_at(result: &HitDeclarationResult, x: f32, what: &str) {
+pub(super) fn assert_blast_at(result: &HitDeclarationResult, x: f32, what: &str) {
     let blast = result
         .projectile_contact
         .unwrap_or_else(|| panic!("{what}: no blast"));
@@ -95,7 +95,7 @@ fn assert_blast_at(result: &HitDeclarationResult, x: f32, what: &str) {
     );
 }
 
-fn hurt(fixture: &HitIngestFixture, target: EntityId) -> bool {
+pub(super) fn hurt(fixture: &HitIngestFixture, target: EntityId) -> bool {
     fixture
         .registry
         .get_component::<HealthComponent>(target)
@@ -157,6 +157,42 @@ fn leaving_clients_march_passes_a_fence_and_lands_at_glass() {
             assert_eq!(released.client_id, None);
             let what = format!("{surface:?}, radius {radius}");
             assert_blast_at(&released.result, lands_at - radius, &what);
+        }
+    }
+}
+
+#[test]
+fn march_blast_on_a_sky_face_strikes_and_has_no_contact_to_present() {
+    for radius in [0.0, 0.5] {
+        let mut fixture = rocket_fixture(pane_before_wall(4.0, TextureSurface::Sky), radius);
+        let beside = fixture.spawn_splash_target(Vec3::new(3.4, 0.0, 0.8));
+        let point = Vec3::new(4.0 - radius, 0.0, 0.0);
+        let declaration = fixture.declaration(vec![world_contact(point, Vec3::NEG_X)]);
+
+        let (_, result) = fixture.march_result(7, &declaration);
+
+        assert_blast_at(&result, point.x, &format!("radius {radius}"));
+        assert!(result.on_sky, "radius {radius}");
+        assert!(result.contacts.is_empty(), "radius {radius}");
+        assert!(hurt(&fixture, beside), "radius {radius}: the blast strikes");
+    }
+}
+
+#[test]
+fn a_contact_declared_on_a_sky_face_settles_the_shot_and_presents_nothing() {
+    for (surface, presented) in [(TextureSurface::Opaque, 1), (TextureSurface::Sky, 0)] {
+        for projectile in [false, true] {
+            let mut fixture = HitIngestFixture::new(pane_before_wall(2.0, surface));
+            fixture.shot_mut().is_projectile = projectile;
+            let point = Vec3::new(2.0, 0.5, 0.0);
+            let declaration = fixture.declaration(vec![world_contact(point, Vec3::NEG_X)]);
+
+            let result = fixture.ingest_result(7, &declaration);
+
+            let what = format!("{surface:?}, projectile {projectile}");
+            assert!(result.fire_accepted, "{what}");
+            assert_eq!(result.contacts.len(), presented, "{what}");
+            assert_eq!(result.projectile_contact, projectile.then_some(point));
         }
     }
 }

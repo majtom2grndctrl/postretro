@@ -10,6 +10,7 @@ use super::*;
 use crate::bvh_build::build_bvh;
 use crate::lightmap_bake::{soft_visibility, soft_visibility_one_sample};
 use crate::map_data::LightType;
+use crate::ray_traversal::AtSky;
 
 /// Floor at y = 0 with a half-plane occluder at y = 2.5 over +X: a soft
 /// light overhead throws a wide penumbra across the floor near x = 0.
@@ -106,7 +107,7 @@ fn one_sample_lattice_mean_equals_escalated_full_set_fraction() {
         primitives: &primitives,
         geometry: &geo,
     };
-    let trace = |from, to| segment_clear(&ctx, from, to);
+    let trace = |from, to| segment_clear(&ctx, from, to, AtSky::Blocked);
     let soft = soft_point_light(DVec3::new(0.0, 5.0, 0.0), 2.0);
     let hard = soft_point_light(DVec3::new(0.0, 5.0, 0.0), 0.0);
     let n = DEFAULT_AREA_SAMPLE_COUNT;
@@ -191,7 +192,7 @@ fn one_sample_bounce_summed_over_every_pass_offset_is_the_lattice_sum_exactly() 
         primitives: &primitives,
         geometry: &geo,
     };
-    let trace = |from, to| segment_clear(&ctx, from, to);
+    let trace = |from, to| segment_clear(&ctx, from, to, AtSky::Blocked);
     let soft = soft_point_light(DVec3::new(0.0, 5.0, 0.0), 2.0);
     let directions = sphere_directions(RAYS_PER_PROBE, SAMPLING_LATTICE_OFFSET);
     let n = DEFAULT_AREA_SAMPLE_COUNT;
@@ -250,7 +251,7 @@ fn one_sample_bounce_mean_converges_to_full_set_fraction() {
         primitives: &primitives,
         geometry: &geo,
     };
-    let trace = |from, to| segment_clear(&ctx, from, to);
+    let trace = |from, to| segment_clear(&ctx, from, to, AtSky::Blocked);
     let soft = soft_point_light(DVec3::new(0.0, 5.0, 0.0), 2.0);
     let directions = sphere_directions(RAYS_PER_PROBE, SAMPLING_LATTICE_OFFSET);
     let scale = BOUNCE_ALBEDO / std::f32::consts::PI;

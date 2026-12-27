@@ -14,6 +14,7 @@ use super::grid::probe_index_to_xyz;
 use super::probe::probe_gather_directions;
 use super::{ProbeGridLayout, segment_clear, vec3_from};
 use crate::cache::StageCache;
+use crate::ray_traversal::AtSky;
 
 const STATIC_DOOR: &str = "mover-closet-static-door";
 
@@ -81,7 +82,7 @@ fn probes_with_a_valid_neighbour_across_the_door(
                             let inset = (to - from).normalize() * 1.0e-3;
                             layout.validity[neighbour] != 0
                                 && crosses(door_box(), from, to)
-                                && !segment_clear(&ray, from + inset, to - inset)
+                                && !segment_clear(&ray, from + inset, to - inset, AtSky::Blocked)
                         })
                     })
                 })

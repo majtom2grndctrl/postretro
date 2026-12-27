@@ -706,6 +706,7 @@ mod tests {
             face_index_ranges,
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         };
 
         // Minimal BSP: root node splitting on the YZ plane (normal = +X).
@@ -754,6 +755,7 @@ mod tests {
             face_index_ranges: vec![],
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         };
         let tree = BspTree {
             nodes: vec![],
@@ -1137,6 +1139,7 @@ mod tests {
             face_index_ranges,
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         };
 
         // Minimal BSP: split on the XZ plane (normal = +Y). y >= 0 → empty,

@@ -13,7 +13,7 @@ use crate::chart_raster::{chart_texel_seed, chart_texel_world_position};
 use crate::governor::permits_held_on_this_thread;
 use crate::lightmap_layer::{ChartTally, ReachPhase, SkipStats};
 use crate::lightmap_reach::test_fixtures::{ReachFixture, Wall, point_light, room_a_centre};
-use crate::ray_traversal::{TraceRay, segment_clear_brute_force, triangle_points};
+use crate::ray_traversal::{AtSky, TraceRay, segment_clear_brute_force, triangle_points};
 use crate::texel_footprint::{ClipBand, ProbeEarlyOut, TexelFrame, TexelSampler, TexelSite};
 
 fn two_rooms_light() -> [MapLight; 1] {
@@ -203,8 +203,8 @@ fn brute_force_visibility(
     sampler.visibility(
         light,
         &site,
-        |from, to| segment_clear_brute_force(geometry, from, to),
-        |from, to| segment_clear_brute_force(geometry, from, to),
+        |from, to| segment_clear_brute_force(geometry, from, to, AtSky::for_light(light)),
+        |from, to| segment_clear_brute_force(geometry, from, to, AtSky::Blocked),
         front_faces_clear,
     )
 }

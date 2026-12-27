@@ -1,5 +1,6 @@
 use super::*;
 use log::Level;
+use postretro_level_format::emissive::EMISSIVE_VALUE_CEILING;
 use postretro_test_log_capture::LogCapture;
 
 const PATH: &str = "mod/materials.toml";
@@ -408,4 +409,33 @@ fn a_surface_key_outside_its_two_values_warns_with_its_line_and_reads_as_absent(
     }
     let warnings = capture.records().len();
     assert_eq!(warnings, 4, "one warning per bad value");
+}
+
+#[test]
+fn a_sky_key_names_a_sky_and_a_bad_one_warns_with_its_line() {
+    let capture = LogCapture::start();
+    let longest = "a".repeat(64);
+    let parsed = parse(&format!(
+        "[\"sky/roof\"]\nemissive = 2\nsky = \"rooftop_01.night:a-b\"\n\
+         [\"sky/long\"]\nsky = \"{longest}\"\n"
+    ));
+    let roof = parsed.entry("sky/roof").unwrap().sky.as_ref().unwrap();
+    assert_eq!((roof.name.as_str(), roof.line), ("rooftop_01.night:a-b", 3));
+    assert_eq!(emissive(&parsed, "sky/roof"), Some(2.0));
+    let long = parsed.entry("sky/long").unwrap().sky.as_ref().unwrap();
+    assert_eq!(long.name, longest);
+    capture.assert_nothing_above(Level::Info);
+
+    let parsed = parse(&format!(
+        "[\"t/a\"]\nsky = \"two words\"\n[\"t/b\"]\nsky = \"\"\n\
+         [\"t/c\"]\nsky = \"{longest}a\"\n[\"t/d\"]\nsky = true\n"
+    ));
+    for (table, line) in [("t/a", 2), ("t/b", 4), ("t/c", 6), ("t/d", 8)] {
+        assert!(parsed.entry(table).unwrap().sky.is_none(), "{table}");
+        capture.assert_logged_once(
+            Level::Warn,
+            &format!("mod/materials.toml:{line}: [\"{table}\"] sky must be a sky's name"),
+        );
+    }
+    assert_eq!(capture.records().len(), 4, "one warning per bad value");
 }

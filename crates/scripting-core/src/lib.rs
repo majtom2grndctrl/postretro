@@ -105,6 +105,8 @@ pub mod reaction_registry;
 pub mod refresh_plan;
 pub mod runtime;
 pub mod sequence;
+#[cfg(debug_assertions)]
+pub mod sky_module;
 pub mod staged_manifest;
 pub mod state_crossings;
 pub mod store_bridge;
@@ -119,3 +121,5 @@ pub mod watcher;
 // on `debug_assertions`.
 #[cfg(not(debug_assertions))]
 use notify_debouncer_full as _;
+#[cfg(not(debug_assertions))]
+use postretro_sky as _;

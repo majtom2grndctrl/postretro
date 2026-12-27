@@ -13,6 +13,7 @@ use crate::map_data::{
     MapPathNode, ShadowType,
 };
 use crate::mover_light_gate::{MoverPoses, Terminus};
+use crate::ray_traversal::AtSky;
 use crate::sh_bake::{RaytracingCtx, soft_visibility_seed};
 use crate::sh_bake::{bake_probe_direct_rgb_posed, probe_direct_joint_visibility};
 use crate::texel_footprint::ProbeEarlyOut;
@@ -71,7 +72,7 @@ pub(super) fn solid(brushes: Vec<BrushVolume>) -> PosedSolid {
     PosedSolid::new(&mover, pose, &TextureNamesSection { names: Vec::new() })
 }
 
-fn soft_light(origin: DVec3, light_size: f32) -> MapLight {
+pub(super) fn soft_light(origin: DVec3, light_size: f32) -> MapLight {
     MapLight {
         origin,
         carrier: String::new(),
@@ -96,7 +97,7 @@ fn soft_light(origin: DVec3, light_size: f32) -> MapLight {
     }
 }
 
-fn geometry_of(triangles: &[[[f32; 3]; 3]]) -> GeometryResult {
+pub(super) fn geometry_of(triangles: &[[[f32; 3]; 3]]) -> GeometryResult {
     let vertex = |position| {
         Vertex::new(
             position,
@@ -129,6 +130,7 @@ fn geometry_of(triangles: &[[[f32; 3]; 3]]) -> GeometryResult {
             .collect(),
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -205,12 +207,13 @@ fn brute_force_counts(scene: &Scene) -> (u32, u32) {
     let l = (scene.light.origin.as_vec3() - PROBE).normalize();
     let origin = PROBE + l * RAY_EPSILON;
     let seed = soft_visibility_seed(PROBE_INDEX, 0, GLOBAL_LIGHT_INDEX);
+    let (geometry, wall) = (&scene.geometry, AtSky::Blocked);
     let (mut static_clear, mut posed_clear) = (0, 0);
     for i in 0..DEFAULT_AREA_SAMPLE_COUNT {
         let target = area_sample_target(PROBE, &scene.light, seed, i, DEFAULT_AREA_SAMPLE_COUNT);
-        if crate::ray_traversal::segment_clear(&bvh, &primitives, &scene.geometry, origin, target) {
+        if crate::ray_traversal::segment_clear(&bvh, &primitives, geometry, origin, target, wall) {
             static_clear += 1;
-            if !scene.occluder.blocks(origin, target) {
+            if !scene.occluder.blocks(geometry, origin, target, wall) {
                 posed_clear += 1;
             }
         }
@@ -292,7 +295,8 @@ fn a_segment_from_inside_a_posed_brush_is_blocked_toward_every_light() {
     let occluder = occluder(vec![containing, beside]);
     let blocked = |light: &MapLight| {
         let from = PROBE + (light.origin.as_vec3() - PROBE).normalize() * RAY_EPSILON;
-        occluder.blocks(from, light.origin.as_vec3())
+        let world = geometry_of(&[]);
+        occluder.blocks(&world, from, light.origin.as_vec3(), AtSky::Blocked)
     };
     assert!(blocked(&up), "no other brush hides the light above");
     assert!(blocked(&east));
@@ -365,10 +369,11 @@ fn a_posed_brush_meets_grazing_segments_and_rays_as_the_static_tracer_does() {
         primitives: &primitives,
         geometry: &geometry,
     };
+    let wall = AtSky::Blocked;
     let segment = |from: Vec3, to: Vec3| {
         let static_blocked =
-            !crate::ray_traversal::segment_clear(&bvh, &primitives, &geometry, from, to);
-        let posed_blocked = posed.segment_blocked(from, to);
+            !crate::ray_traversal::segment_clear(&bvh, &primitives, &geometry, from, to, wall);
+        let posed_blocked = posed.segment_blocked(&geometry, from, to, wall);
         assert_eq!(
             posed_blocked, static_blocked,
             "segment {from} → {to}: posed {posed_blocked}, static {static_blocked}"
@@ -481,7 +486,7 @@ fn a_probe_a_hair_off_a_posed_face_reads_one_inside_verdict_in_every_posed_trace
                 "gather ray from x = 1 {offset:+} along {dir}: distance {distance}"
             );
             assert_eq!(
-                occluder.blocks(probe, probe + dir * 10.0),
+                occluder.blocks(ctx.geometry, probe, probe + dir * 10.0, AtSky::Blocked),
                 inside,
                 "direct segment from x = 1 {offset:+} along {dir}"
             );
@@ -634,7 +639,8 @@ fn a_probe_within_the_lift_of_a_face_keeps_the_per_ray_rule_and_one_past_it_is_e
             "{depth_m} m: every lifted ray starts in solid exactly when enclosed"
         );
         assert!(
-            !occluder.blocks(probe, probe + Vec3::X * 10.0) || enclosed,
+            !occluder.blocks(ctx.geometry, probe, probe + Vec3::X * 10.0, AtSky::Blocked)
+                || enclosed,
             "{depth_m} m: a segment out through the near face escapes"
         );
         let layout = ProbeGridLayout {

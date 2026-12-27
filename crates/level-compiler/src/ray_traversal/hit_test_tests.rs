@@ -6,7 +6,7 @@ use proptest::prelude::*;
 
 use super::test_fixtures::{MT_DET_FLOOR, Scene, XorShift, axis_frame, moller_trumbore};
 use super::{
-    RAY_EPSILON, TRACER_TOLERANCE_METERS, TraceRay, box_pad, segment_clear,
+    AtSky, RAY_EPSILON, TRACER_TOLERANCE_METERS, TraceRay, box_pad, segment_clear,
     segment_clear_brute_force, with_tolerance,
 };
 
@@ -199,8 +199,10 @@ fn down_through(x: f32, z: f32) -> (Vec3, Vec3) {
 
 fn blocked(triangles: &[[Vec3; 3]], from: Vec3, to: Vec3) -> bool {
     let scene = Scene::new(triangles);
-    let traced = !segment_clear(&scene.bvh, &scene.primitives, &scene.geometry, from, to);
-    let reference = !segment_clear_brute_force(&scene.geometry, from, to);
+    let geometry = &scene.geometry;
+    let wall = AtSky::Blocked;
+    let traced = !segment_clear(&scene.bvh, &scene.primitives, geometry, from, to, wall);
+    let reference = !segment_clear_brute_force(geometry, from, to, wall);
     assert_eq!(
         traced, reference,
         "BVH and brute force disagree on {from} -> {to}"

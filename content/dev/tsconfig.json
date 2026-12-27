@@ -10,7 +10,8 @@
       "postretro": ["../../.postretro/types/postretro.d.ts"],
       "postretro/ui": ["../../.postretro/types/postretro.d.ts"],
       "postretro/audio": ["../../.postretro/types/postretro.d.ts"],
-      "postretro/combat": ["../../.postretro/types/postretro.d.ts"]
+      "postretro/combat": ["../../.postretro/types/postretro.d.ts"],
+      "postretro/sky": ["../../.postretro/types/postretro.d.ts"]
     }
   },
   "include": ["**/*.ts"]

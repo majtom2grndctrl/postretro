@@ -46,5 +46,7 @@ mlua.workspace = true
 # light pass reserves only what the runtime installs.
 postretro-foundation.workspace = true
 postretro-level-format = { workspace = true, features = ["serde"] }
+# The sky document's version. No `png` feature: nothing here reads an image.
+postretro-sky.workspace = true
 rquickjs.workspace = true
 serde_json.workspace = true

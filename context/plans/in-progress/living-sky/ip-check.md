@@ -59,6 +59,7 @@ Dates are release or publication years, some from general knowledge. Confirm bef
 | S11 | No cloud pass blends depth and weight into a buffer and lights from the result. |
 | S12 | No normal, edge light or edge thickness is derived from an order map. A lit edge on parting clouds is painted into the cloud normals. |
 | S13 | No shipped tool fills an order map by window, or finds windows in an image. |
+| S23 | A `dither` tile is a painted image that stores order alone, fixed to the grid. How far it frays is one engine constant (S9), and no code generates the tile (S1). |
 | S14 | Order maps drive flat sky images only. Using one on a building's walls in the level needs a new check. |
 | S8 | A bake treats a sky face as the end of a ray, with a colour, as Half-Life and Quake III did. |
 
@@ -71,7 +72,7 @@ Worth asking before a commercial release:
 - The NetEase filings, if the game ships in China: a native reading of CN114359081B, and a watch on CN118142175A.
 - Whether a wider search is worth its cost.
 
-Not screened: a baked reflection read by direction where its distance is a miss. Baked sky light scaled live by a control meets a rule the project already has: `context/research/gi-rtx-lite/ip-check.md` §Design rules, on US12293451B2.
+A baked reflection read by direction where its distance is a miss is screened in `ip-check-reflections.md`: build with rules S15–S22. Baked sky light scaled live by a control meets a rule the project already has: `context/research/gi-rtx-lite/ip-check.md` §Design rules, on US12293451B2.
 
 ## Searches with nothing on point
 English and some Chinese queries: parallax cloud skyboxes; cloud normal-map lighting by game companies; texel-quantised lighting; still-lattice clouds; cylindrical skylines; sky brushes in light bakes. The outside review found no dated example of lightning revealed from a painted order; it did not search for lit cloud under a bolt, still cells, or tile classification.

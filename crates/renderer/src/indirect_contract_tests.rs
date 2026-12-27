@@ -143,7 +143,13 @@ fn site_violations(sites: &[Site]) -> Vec<String> {
                             | "filled"
                     )
                 );
-                whole && (depth || forward || overlay || march)
+                let sky = is_owner(
+                    site,
+                    "render/renderer_sky_frame.rs",
+                    "Renderer",
+                    "record_sky_sweep",
+                ) && site.pipeline.as_deref() == Some("pipeline");
+                whole && (depth || forward || overlay || march || sky)
             }
             ("method", "indirect_buffer") => {
                 is_owner(
@@ -455,7 +461,7 @@ fn indirect_contract_production_consumers_keep_guarded_ownership() {
         ("path", "INDIRECT", 1),
         ("call", "ComputeCullPipeline::new", 1),
         ("method", "draw_indirect", 2),
-        ("method", "draw_indirect_subset", 13),
+        ("method", "draw_indirect_subset", 14),
         ("call", "Instance::new", 2),
         ("call", "renderer_instance_flags_from_env", 2),
         ("literal", "WGPU_VALIDATION_INDIRECT_CALL", 1),

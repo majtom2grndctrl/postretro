@@ -70,6 +70,43 @@ water, neon water, sludge, lava and slime, each on a periodic domain and quantiz
 small palette so single-texel motion stays visible. Standard library only, fixed seeds.
 Run with `python3 tools/gen_fluid_textures.py --out content/dev/textures/fluids`.
 
+### `gen_cyberpunk_textures.py`
+
+Generates the dev mod's cyberpunk level surfaces (`content/dev/textures/cyberpunk/`): pixel art on a shared
+palette, for a night rooftop and the way up to it. Each is a full material. All have `_n` (from the drawn height,
+not from colour), `_s`, `_p` and `_t`, which is above 0 on bare metal, glass and water alone; relief pieces have
+`_h`; the lit pieces have `_e`, with strength set in the dev mod's `materials.toml`. Level surfaces only: no sky
+image, no order map, and no building facade with lit or unlit windows.
+
+| Texture | Size | Repeats |
+| --- | --- | --- |
+| `concrete_parapet` | 128×64 | both ways |
+| `concrete_coping` | 64×16 | along U |
+| `concrete_brick_city` | 64×64 | both ways |
+| `concrete_stairwell_wall` | 64×128 | along U |
+| `concrete_tile_glazed` (reflects) | 128×64 | both ways |
+| `concrete_ceiling_services` | 128×64 | both ways |
+| `concrete_roof_membrane`, `concrete_roof_membrane_wet` (reflects) | 128×128 | both ways; the two share a layout |
+| `concrete_floor_corridor` (reflects) | 128×128 | both ways |
+| `grate_walkway` | 64×64 | both ways |
+| `metal_cladding_dark`, `metal_duct_lagged` | 128×64 | both ways |
+| `metal_hvac_corrugated`, `metal_vent_louver` | 64×64 | both ways |
+| `metal_pipe_wall` | 128×64 | both ways |
+| `metal_cable_tray` | 128×32 | along U |
+| `metal_neon_strip` | 64×16 | along U |
+| `metal_fan_grille`, `metal_junction_panel`, `metal_meter_bank` | 64×64 | single face |
+| `metal_door_bulkhead` | 64×128 | single face |
+| `glass_sign_marks` (reflects) | 128×64 | single face |
+| `metal_status_panel`, `metal_lamp_caged` | 32×32 | single face |
+
+Every face wearing a surface marked "reflects" takes a reflection probe, so use those where the reflection will be
+seen; the generator holds every other `_p` below the threshold. `stuff.py` gives each drawn material its `_s`, `_p`
+and `_t`, and dirt and rain move them.
+The drawing lives in the `cyberpunk_textures/` package beside it, which has no entry point of its own. Standard
+library only; it writes its own PNG compression, so the bytes match on every machine. Run with `python3
+tools/gen_cyberpunk_textures.py`; its tests run with
+`python3 -m unittest discover -s tools/tests -p test_gen_cyberpunk_textures.py`.
+
 ### `metal_register_screen/`
 
 Reads the VGPR and SGPR counts AMD's Metal compiler gives each mover beauty
@@ -114,12 +151,26 @@ Its test checks every texel. Run with `python3 tools/gen_see_through_fixtures.py
 
 ### `gen_see_through_maps.py`
 
-Generates the `see-through-playtest` dev map, `see-through-floors` with the same features one to a floor, the
-`see-through-perf` and `see-through-units` measurement maps with an opaque-textured twin of each, and the capture
-scenes of those four in `content/dev/maps/test-fixtures/`. Standard library
-only, no randomness. Its test reads the maps back and checks that opaque brushes seal them, nothing overlaps and the walk
-is walkable. Run with `python3 tools/gen_see_through_maps.py`; its tests run with
-`python3 -m unittest discover -s tools/tests -p test_gen_see_through_maps.py`.
+Generates the `see-through-playtest` and `see-through-movers` dev maps, `see-through-floors` with the features of both
+one to a floor, the `see-through-perf`, `see-through-units` and `see-through-movers-perf` measurement maps with an
+opaque-textured twin of each, and the capture scenes of those six in `content/dev/maps/test-fixtures/`. Standard library
+only, no randomness. Its test reads the maps back and checks that opaque brushes seal them, nothing overlaps, the walks
+are walkable and no floor's lift shaft sees into a room. Run with `python3 tools/gen_see_through_maps.py`; its tests run
+with `python3 -m unittest discover -s tools/tests -p test_gen_see_through_maps.py`. The brush and entity helpers are in
+`see_through_brushes.py`. Each map to walk has its own module: `see_through_playtest.py`, `see_through_floors.py` and
+`see_through_movers.py`.
+
+### `gen_sky_perf_maps.py`
+
+Writes `sky-perf` and `sky-perf-brick`, a room whose view is one face wearing the example sky and its twin wearing a
+lit brick, and `sky-water`, that sky over still water, with their capture scenes and both textures. Run with `python3 tools/gen_sky_perf_maps.py`; its tests run
+with `python3 -m unittest discover -s tools/tests -p test_gen_sky_perf_maps.py`.
+
+### `measure_sky.py`
+
+Times the sky's pass against that brick's on an idle machine: `--build` first, `--stills` for pictures.
+`content/dev/maps/sky-perf.README.md` says how to read the figures. Its tests run with
+`python3 -m unittest discover -s tools/tests -p test_measure_sky.py`.
 
 ### `measure_see_through.py`
 

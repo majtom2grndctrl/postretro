@@ -13,6 +13,7 @@ use super::hit::{SceneTracer, SurfacePoint};
 use super::lightmap_sample::LightmapSampler;
 use super::sdf_lights::SdfLights;
 use super::sh_sample::{ShVolumeSampler, SlotRead};
+use crate::sh_bake::SKY_COLOR;
 use crate::surface_materials::SurfaceMaterials;
 
 /// The renderer's production SH indirect weight, shared with the renderer
@@ -144,8 +145,8 @@ pub(crate) struct ShadeScratch {
     /// The animated terms of the last [`CaptureScene::shade`] call.
     pub animated: AnimatedTerms,
     /// The face the last [`CaptureScene::radiance_of`] call shaded: the hit's,
-    /// the leak guard's, or a fill's lit face; `None` on a miss. Its probe's
-    /// hit-face summary collects it.
+    /// the leak guard's, or a fill's lit face; `None` when it hit nothing. Its
+    /// probe's hit-face summary collects it.
     pub shaded_face: Option<u32>,
     slots: Vec<SlotRead>,
     slot_deltas: Vec<(u32, Vec3)>,
@@ -184,7 +185,8 @@ impl CaptureScene<'_> {
 
     /// [`Self::radiance`] for a ray whose `outcome` is known, traced or
     /// rebuilt from its record: every capture path shades through here, so a
-    /// re-shade cannot drift from a cold capture.
+    /// re-shade cannot drift from a cold capture. A surface that shows a sky
+    /// reads as a miss, but names its face: the probe's key must see its sky go.
     pub(crate) fn radiance_of(
         &self,
         outcome: &RayOutcome,
@@ -196,9 +198,13 @@ impl CaptureScene<'_> {
         let Some((surface, distance)) = self.surface_of(outcome, origin, direction) else {
             scratch.animated.clear();
             scratch.shaded_face = None;
-            return Ok((Vec3::ZERO, None));
+            return Ok((Vec3::from(SKY_COLOR), None));
         };
         scratch.shaded_face = Some(surface.face);
+        if self.tracer.geometry().shows_sky(surface.face as usize) {
+            scratch.animated.clear();
+            return Ok((Vec3::from(SKY_COLOR), None));
+        }
         let radiance = self.shade(&surface, distance, sample_angle, scratch)?;
         Ok((radiance, Some(distance)))
     }

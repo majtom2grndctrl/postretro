@@ -86,6 +86,7 @@ fn read_level(path: &Path) -> Result<CompiledLevel, String> {
             face_index_ranges,
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         },
         texture_keys,
         surface_classes,

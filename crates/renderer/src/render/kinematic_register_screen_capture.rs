@@ -100,11 +100,12 @@ fn assert_captured(written: &[String], expected: &[&str], what: &str) {
     }
 }
 
-/// Builds `KinematicBrushPass::new` on a Metal device and writes the MSL
-/// wgpu-hal logs for each entry point, every beauty fragment entry included
-/// (one per specular style, with and without the highlight-free colour), to
+/// Builds `KinematicBrushPass::new` and the see-through movers' pipelines on a
+/// Metal device and writes the MSL wgpu-hal logs for each entry point, every
+/// beauty fragment entry included (one per specular style, with and without the
+/// highlight-free colour) and the cutout and glass copies' own, to
 /// `$POSTRETRO_REGISTER_SCREEN_OUT/<entry>.metal`, and each entry's colour
-/// attachments to `color_formats`. It drives the production constructor, so
+/// attachments to `color_formats`. It drives the production constructors, so
 /// the MSL is exactly what the engine hands the Metal compiler. A
 /// measurement, not a check: run it through
 /// `tools/metal_register_screen/screen_mover.sh`.
@@ -165,7 +166,29 @@ fn kinematic_pipeline_msl_capture_for_the_register_screen() {
         ));
     }
     let capture = match main {
-        None => capture.expect("started before the pass"),
+        None => {
+            pass.see_through_pipelines().prepare_all(device);
+            for style in SpecularStyle::ALL {
+                for (outputs, formats) in [
+                    (ColourOutputs::Colour, vec![colour]),
+                    (ColourOutputs::HighlightFree, vec![colour, highlight_free]),
+                ] {
+                    forms.push((
+                        super::kinematic_brush::cutout_fragment_entry(style, outputs),
+                        formats,
+                        style,
+                        outputs,
+                    ));
+                }
+                forms.push((
+                    super::kinematic_brush::glass_fragment_entry(style),
+                    vec![colour],
+                    style,
+                    ColourOutputs::Colour,
+                ));
+            }
+            capture.expect("started before the pass")
+        }
         Some(main) => {
             // The older source's forms it declares, over today's layout.
             let source = pass.composed_with_main(&main);

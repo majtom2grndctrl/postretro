@@ -1050,6 +1050,7 @@ fn the_channel_table_is_ledgered_while_installed_and_gone_after_unload() {
                 cells: &[],
                 texture_materials: &[],
                 texture_surfaces: &[],
+                sky: None,
             },
             Default::default(),
         )

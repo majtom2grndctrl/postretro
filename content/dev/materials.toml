@@ -11,6 +11,21 @@ emissive = 4.0
 ["neon/dim_panel"]
 emissive = 4.0
 
+# The rooftop's glowing pieces (tools/gen_cyberpunk_textures.py). The strip and
+# lamp are light sources and bloom; the sign and status lamps sit lower so their
+# colours stay readable.
+["cyberpunk/metal_neon_strip"]
+emissive = 4.0
+
+["cyberpunk/metal_lamp_caged"]
+emissive = 3.5
+
+["cyberpunk/glass_sign_marks"]
+emissive = 2.5
+
+["cyberpunk/metal_status_panel"]
+emissive = 2.0
+
 # see-through-cutouts' tank, and the glass of the see-through-playtest, -perf and
 # -units maps. Its diffuse is one tint under half alpha, which would read as a hole
 # without the key; so would the three below.
@@ -28,3 +43,7 @@ surface = "translucent"
 ["test/glass_shots_pass"]
 surface = "translucent"
 shots = "pass"
+
+# The rooftop's sky (skies.ts). Its own image shows only in an editor.
+["sky/rooftop"]
+sky = "rooftop"

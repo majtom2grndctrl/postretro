@@ -53,6 +53,7 @@ fn cube_geometry() -> GeometryResult {
         }],
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -67,6 +68,7 @@ fn empty_geometry() -> GeometryResult {
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -329,6 +331,7 @@ fn occluded_floor_geometry() -> GeometryResult {
             .collect(),
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 

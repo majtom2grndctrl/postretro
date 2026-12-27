@@ -5,7 +5,7 @@ Brief · resumable · reads: `context/lib/rendering_pipeline.md` §7.4, §7.8 (P
 **Sequence:** independent of `ready/E16--particle-effects`, which reads the same pixel size; whichever builds first adds the setting. `research.md` holds derivation, rivals and the flame's formulas; `ip-check.md` holds the patent rules; `voxel-fire-v2.jsx` is the owner's prototype.
 
 ## Problem
-Requested capability (owner, 2026-12-26): game worlds that look pixelated like the 90s, with pixels that come to life in ways they couldn't then. Small objects traditionally drawn as sprites have no depth: a flipbook torch turns to face the player from every angle, and a health kit is a flat card. A glTF can show depth, but its clips move joints. Making blocks appear, vanish and change colour in place would take a joint per frame, and draw every frame's blocks at once. When this is done, a modder names a voxel model wherever a model path goes today. Its voxels stay in their grid, and its clips are whole frames of voxels. A wall torch burns with the right perspective from above and below, and an ammo box is pixel art with sides. A modder makes one from a MagicaVoxel file, from PNGs, or from a function that fills a grid cell by cell over time. One colour, defined once, can dress every model, light and particle in the mod.
+Requested capability (owner, 2026-12-26): game worlds that look pixelated like the 90s, with pixels that come to life in ways they couldn't then. Small objects traditionally drawn as sprites have no depth: a flipbook torch turns to face the player from every angle, and a health kit is a flat card. A glTF can show depth, but its clips move joints. Making blocks appear, vanish and change colour in place would take a joint per frame, and draw every frame's blocks at once. When this is done, a modder names a voxel model wherever a model path goes today. Its voxels stay in their grid, and its clips are whole frames of voxels. A wall torch burns with the right perspective from above and below, and an ammo box is pixel art with sides. A modder makes one from a MagicaVoxel file, from PNGs, or from a function that fills a grid, or reworks drawn art, cell by cell over time. One colour, defined once, can dress every model, light and particle in the mod.
 
 ## Decisions
 Placement: the grid, drawing, lighting, limiter and compiler are engine mechanism. Every shape, colour and clip is mod content, a flame included. Whatever can be computed offline is.
@@ -31,7 +31,7 @@ Placement: the grid, drawing, lighting, limiter and compiler are engine mechanis
 - **Voxels fill their cells** (owner). The prototype's thin dark seams would keep every hidden face in view (`research.md` §2).
 - **A voxel is lit or unlit.** A lit one takes the scene's light through the model material's closed vocabulary: colour, glow and an optional highlight. Highlights keep the model rule, so only promoted static lights draw them. An unlit one draws its own colour times its glow strength and skips lighting.
 - **Unlit voxels cast no shadow.** A torch's light sits inside its flame, which would otherwise shadow it.
-- **An unlit voxel may name an `edge` colour** (owner). It shows its own colour in the middle of its part, as the viewer sees it, and turns toward `edge` at the sides. The change is smooth from every angle, straight above included. This keeps the prototype's hot core, which no compiled frame can hold. The part's centre line is taken as vertical, so its top and bottom get no edge of their own.
+- **An unlit voxel may name an `edge` colour** (owner). It shows its own colour where the surface around it faces the viewer, and turns toward `edge` where that surface turns away. The compiler reads the surface from the filled cells of the frame, so any shape gets a rim with nothing to set up. This also keeps the prototype's hot core, which no compiled frame can hold.
 - **Every glowing clip goes through the flash limiter**, as `E23--accessibility` I2 asks. The compiler records how much, and in what colour, each frame glows, `edge` included. The model-glow limiter judges that times the instance's `glow`, its red rule included.
 - **Two gaps in the limiter are accepted** (owner), and `drafts/E23--photosensitivity-source-floor` holds both: glow that moves within the grid while the frame's total holds, and lit voxels that swap light and dark colours.
 
@@ -40,13 +40,15 @@ Placement: the grid, drawing, lighting, limiter and compiler are engine mechanis
 - **A material is a plain value, and a model maps painted colours to materials.** Art keeps its own colours as keys, so one map can dress every model, and changing one constant changes them all. A material that gives a `color` repaints; one that does not keeps the painted colour.
 - **A model is named by its `const`**, as a sky is, and compiles to `voxels/<name>.voxel` under the mod root. A script passes the model itself; a map prop, which has no script, writes that path. The compiled file is a build product, ignored by git, as a `.prl` is.
 - **The engine draws only the compiled file.** A missing one draws nothing and warns, naming the command that makes it and the module that must list it. A re-bake shows at the next level load.
-- **`postretro bake-voxels` compiles the mod's models; `run` and `dist` compile what is stale first**, and so do `xtask run` and `xtask observe` in a checkout (owner). An edit that changes no value and no art, such as a comment, rewrites nothing, and a mod unedited since a clean bake evaluates nothing. Art gives the same bytes on every OS. A function's own maths may differ in the last digit between them, which costs nothing, since each machine compiles its own.
-- **A compiled file whose model is no longer listed is deleted** by the bake, which says so. Left behind, it would draw on one machine and be missing on the next.
+- **`postretro bake-voxels` compiles the mod's models; `run` and `dist` compile what is stale first**, and so do `xtask run` and `xtask observe` in a checkout (owner). An edit that changes no value and no art, such as a comment, rewrites nothing, and a mod unedited since a clean bake evaluates nothing. An edit to art recompiles only the models that name it. Art gives the same bytes on every OS. A function's own maths may differ in the last digit between them, which costs nothing, since each machine compiles its own.
+- **Models compile in parallel, and `bake-voxels <name>` compiles one** (owner), since a script edit can touch every model. Each model compiles as if it were alone, so neither changes a byte.
+- **A compiled file whose model is no longer listed is deleted** by the next bake that is not of one model, which says so. Left behind, it would draw on one machine and be missing on the next.
 - **The bake reports what an author without eyes needs:** each model's size, clips, faces, any painted colour its map does not name, and how far each clip's last frame is from its first.
 - **Source art lives under `voxels/`**, and `dist` leaves the art there out. Luau modules still ship, since a payload reads them.
 - **A clip is built from parts laid in one grid**, later parts covering earlier ones: a still bracket and a moving flame are one model.
-- **A part is plain data**, so `postretro/voxel` has one function, `defineVoxelModel` (owner). A part names a `.vox` file, a PNG to extrude, a PNG of slices, or a function. MagicaVoxel is the format artists already have. PNGs are what an agent without an editor can write.
-- **A `cell` function says what fills each cell at each moment** (owner). The compiler calls it, and the game never does. It covers flames, pulses and spins, and the engine knows none of them. Its author makes it loop.
+- **A part is plain data**, so `postretro/voxel` has one function, `defineVoxelModel` (owner). A part names art (a `.vox` file, a PNG to extrude or a PNG of slices), a function, or both. MagicaVoxel is the format artists already have. PNGs are what an agent without an editor can write.
+- **A `cell` function says what fills each cell at each moment** (owner). The compiler calls it, and the game never does. Its author makes it loop.
+- **A `cell` function can read the part's drawn art** (owner), so a drawn health kit can glitch, dissolve or light its cross without a frame painted by hand. The engine knows no effect by name, a flame included.
 - **The prototype's flame ships as content** (owner): in the dev mod, with a copy in `docs/`, since the SDK ships no game content.
 - **`extrude` gives a sprite the thickness its author states.**
 - **One bad model costs one model.** It keeps its last compiled file, the message names the model and the field, and the rest compile. A `cell` that throws counts as one bad model. Any other script error stops the bake and leaves every compiled file as it was.
@@ -113,9 +115,25 @@ import { defineVoxelModel } from "postretro/voxel";
 import { colors } from "../scripts/colors";
 import { painted } from "../scripts/voxel-materials";
 
+const kit = { extrude: "medkit.png", depth: 5 };
+
 export const medkit = defineVoxelModel({
   materials: painted,
-  clips: { idle: { parts: [{ extrude: "medkit.png", depth: 5 }] } },
+  defaultClip: "idle",
+  clips: {
+    idle: { parts: [kit] },
+    glitch: {
+      parts: [{
+        ...kit,
+        seconds: 1,
+        cell: ({ x, y, z, t, art }) => {         // art: what the PNG holds at a cell
+          if ((y + Math.floor(t * 3)) % 3 === 0) return null;              // rows drop out, rolling down
+          const here = art(x, y, z);
+          return here?.painted === "#38ff8a" ? { ...here, emissive: 5 } : here;    // the cross burns brighter
+        },
+      }],
+    },
+  },
 });
 export const coin = defineVoxelModel({
   materials: painted,
@@ -200,9 +218,10 @@ local medkit = Voxel.defineVoxelModel("medkit", {
 })
 ```
 - Places are in cells: right, up, toward the front. A whole number is a cell's centre, and a place outside the art is allowed. A part's cell 0 is the left, bottom, back corner of its art, empty border included.
-- A part holds exactly one of `vox`, `extrude`, `slices` and `cell`. Each takes `at`, in whole cells, default `[0, 0, 0]`.
+- A part holds one of `vox`, `extrude` and `slices`, or `cell`, or one of the three with `cell`. Each takes `at`, in whole cells, default `[0, 0, 0]`.
 - Art paths start at `voxels/`, whichever module names them. `extrude` and `slices` take one PNG, or a folder whose numbered PNGs are the part's frames, and need `depth`, in cells. A slices image lays that many layers side by side, front first. A pixel under half alpha is empty.
-- `cell` needs `size`, in cells. It runs once for each cell and frame, in no promised order, with `t` counted from 0. It returns a material with a `color`, or nothing.
+- `cell` runs once for each cell of `size` and each frame, in no promised order, with `t` counted from 0. It returns a material with a `color`, or nothing. `size`, in cells, defaults to the art's and is required without art. `seconds` defaults to the art's length, or one still frame.
+- `art(x, y, z)` gives the material the model would show there at that moment, plus `painted`, the art's own colour as a materials key. It gives nothing for an empty cell, a cell outside the art, or a part with no art. `cell` may return that value as it is, or a changed copy.
 - `origin` is `"base"` (bottom centre, the default) or `"center"`, both of the box that holds every clip, or a place. Places count from where a part with no `at` puts its cell 0, so growing the box moves none. `points` maps names to places. `fps` defaults to 12. A clip is as long as its longest part, and shorter parts repeat.
 - A material takes `color`, `emissive`, `specular`, `smoothness`, `unlit` and, with `unlit`, `edge`. `emissive` defaults to 1 with `unlit` and 0 without. `specular` defaults to 0. An absent `smoothness` is that of a model material with no smoothness map.
 - `materials` may be absent. Glow set in a `.vox` file stays unless the map names its colour.
@@ -222,15 +241,18 @@ Scripts and compile
 - [ ] A `.vox` with animated, moved, rotated and layered parts, and one with a single model, compile to the frames expected cell by cell, facing the engine's model front. A glass voxel compiles solid, and the bake warns, naming the model and the colour.
 - [ ] A PNG extruded, a slices sheet, and a numbered folder of either give the expected cells, front and up included. A sheet whose width does not divide by `depth` is refused.
 - [ ] A `cell` part fills the cells its function returns, at the times its frames show. No level script or running game calls it.
+- [ ] A `cell` on drawn art that returns `art(x, y, z)` unchanged gives the same model as the art alone, for a `.vox`, an extruded PNG, a slices sheet and a numbered folder. `art` follows the art's own frames, repeating a shorter one, and gives nothing outside it. `painted` matches the key a materials map would use, for a colour the map names and one it does not. A `size` larger than the art gives the function room around it.
 - [ ] Later parts cover earlier ones. A part placed at negative cells extends the grid instead of being cut, and moves no point or placed origin. A shorter part repeats, and one that does not end with the clip warns.
 - [ ] `voxelsPerMeter` sets the drawn size and bounds in metres, an omitted one takes `render.pixelsPerMeter`, or the engine's default with none set. Changing that setting leaves a running level as it is, even through a hot reload (V2). The next level load resizes every such model with no compile, one kept from the last level included (V3). Drawing, bounds and points always agree on one size. Each form of `origin` puts that point on the entity.
 - [ ] A material gives its painted colour the new colour, glow, highlight and unlit state wherever it appears, over what a `.vox` file says. Without a `color` the painted one stays. An unlit material with no `emissive` shows its colour. Colours the map does not name keep the file's look.
-- [ ] Each malformed model names itself and its field, leaves its previous compiled file unchanged and lets the others compile: an unknown field, a missing source, a source outside `voxels/`, no clips, a rate, length, depth or size of zero or less, a frame range that is reversed or runs past the file, a part with two sources or none, an `edge` without `unlit`, a `cell` that throws or returns a bad material (named with its cell and time), a clip with no voxels in any frame, a grid or file past its limit. A module that throws changes no file.
+- [ ] Each malformed model names itself and its field, leaves its previous compiled file unchanged and lets the others compile: an unknown field, a missing source, a source outside `voxels/`, no clips, a rate, length, depth or size of zero or less, a frame range that is reversed or runs past the file, a part with two art sources, or with neither art nor `cell`, a `cell` with no `size` and no art, an `edge` without `unlit`, a `cell` that throws or returns a bad material (named with its cell and time), a clip with no voxels in any frame, a grid or file past its limit. A module that throws changes no file.
 - [ ] With one bad model, `bake-voxels` compiles the rest and exits with an error, `run` names the model and still launches, and `dist` stops and leaves the last payload whole. A second run with nothing edited does the same (V5), and so does a module that throws, except that nothing compiles.
 - [ ] Renaming or unlisting a model deletes its old compiled file and reports it, and removing the mod's model list deletes them all. A rename that changes only letter case keeps the new file, on Windows and macOS too (V6). A module that throws deletes none, and the bake deletes nothing it did not write.
 - [ ] Every example model compiles twice to identical bytes. One with a `.vox` and a PNG also matches one checked-in digest on Windows, macOS and Linux. The compiler's own maths is under the lint that `development_guide.md` §3.7 names, since no CI job runs all three.
+- [ ] `bake-voxels medkit` compiles that model, leaves every other compiled file as it was and deletes none. An edit that touched other models, or dropped one from the list, still takes effect at the next `run` or `dist` (V7). A name the mod does not list is refused, with the names it does list.
+- [ ] A model compiles to the same bytes alone, beside others, and on one core or many, even when its `cell` changes a variable that another model's reads. The report lists models in one order every time.
 - [ ] An interrupted compile leaves the old file or the new one, never part of one.
-- [ ] In both languages, `run` and `dist` recompile after an edit to a shared constant or to any art a model names, after a PNG is added to or removed from a folder it names, and when a compiled file is missing, damaged or from another version of the compiler (V4). A comment-only edit rewrites no file. With nothing edited since a clean bake, `run` calls no `cell`. In a fresh checkout, `xtask run` and `xtask observe` draw the dev mod's voxels.
+- [ ] In both languages, `run` and `dist` recompile after an edit to a shared constant or to any art a model names, after a PNG is added to or removed from a folder it names, and when a compiled file is missing, damaged or from another version of the compiler (V4). A comment-only edit rewrites no file. With nothing edited since a clean bake, `run` calls no `cell`. After an edit to one model's art, it calls no other model's. In a fresh checkout, `xtask run` and `xtask observe` draw the dev mod's voxels.
 - [ ] A `dist` payload holds each compiled file and none of the art behind it. A Luau mod's payload still loads an entity whose script passes a voxel model. The payload draws its voxel models with the project folder gone.
 - [ ] A map with a voxel prop bakes with no warning about the model.
 
@@ -254,7 +276,7 @@ Drawing
 
 Clips from functions
 - [ ] A clip that ends between frames is moved to the nearest whole frame, never to fewer than one, and the compile says so.
-- [ ] A voxel with an `edge` colour is nearest to it at the sides of its part, and nearest to its `color` facing the eye. It changes smoothly as the eye circles its part and passes overhead, with no jump at the pole. A voxel on the part's centre line keeps its `color`. All of this holds on a turned model, and for a part away from the model's centre. Without `edge`, an unlit voxel looks the same from every side.
+- [ ] On an orb, a flame and a key with a hole, a voxel with an `edge` colour is nearest to its `color` where the surface faces the eye, and nearest to `edge` where it turns away. It changes smoothly as the eye circles and passes overhead. A voxel open alike on opposite sides, as in a sheet one cell thick, keeps its `color`. All of this holds on a turned model, in every frame of a clip, and wherever the part sits in the grid. Without `edge`, an unlit voxel looks the same from every side.
 - [ ] The dev mod's flame fills the cells the prototype's formulas fill, with both run on the same repeating noise. Its step from the last frame to the first changes no more cells than its largest step within the loop. The copy in `docs/` compiles to the same model.
 
 Flash limiter
@@ -263,11 +285,11 @@ Flash limiter
 
 ### Manual
 - [ ] Owner look, at the first slice: the dev mod's flame with solid cubes and with the prototype's seams, side by side in the engine. Solid ships unless the owner picks seams.
-- [ ] Owner look: the surface example's wall torch, placed in a dev map, from below, eye level and above, in motion and beside the prototype. A health kit and an ammo box in a dark and a bright room.
+- [ ] Owner look: the surface example's wall torch, placed in a dev map, from below, eye level and above, in motion and beside the prototype. The orb's rim from the same angles. A health kit, still and glitching, and an ammo box, in a dark and a bright room.
 - [ ] Owner look: a distant torch does not sparkle or crawl enough to distract, at each render resolution.
 - [ ] A torch and a pickup exported from MagicaVoxel itself, animation and glow included, compile and look as they do in the editor.
 - [ ] Measure and report, on both owner machines: a stress level with hundreds of animated torches and lit pickups in one view. Report frame time with and without them, draw calls, GPU memory, and load and compile time. Name the fixture, build and settings.
-- [ ] A build agent with no editor authors two animated pickups from `docs/` alone, one from PNGs and one from a `cell` function, and puts both on the mod's shared colours.
+- [ ] A build agent with no editor authors two animated pickups from `docs/` alone, one from PNGs and one from a `cell` function over a PNG, and puts both on the mod's shared colours.
 
 ## Path
 - **Seam.** `parse_sweep_model`, `ModelSources`, `model_content_key`, `prep_model` and `ModelMissFallback` assume glTF. Clip names and durations already pass through `ModelClipEntry`, so states and phases can follow unchanged. `resolve_sample` is where an entity with no animations rests.
@@ -279,9 +301,9 @@ Flash limiter
 - **First slice.** The prototype's flame, as a `cell` function, compiled, loaded and drawn in the main view beside the prototype: it tests vertex-built faces and the look together. The seams are a throwaway compiler switch for that comparison: shrunken cubes with all their faces. Then shadows, then lit voxels.
 - `dot_vox` (MIT) reads `.vox` frames and materials; it does not flatten transforms.
 - `gltf_loader.rs` is long; voxel loading belongs in its own module or crate.
-- **Script side.** Skies are the template: `scripts-build --sky-document` (`script-compiler` `sky_document.rs`), `level-compiler` `mod_skies`, and `crates/sky`, which holds descriptors and validation and runs no script. As there, `defineVoxelModel` never throws: a bad model is reported by the validator, or it would cost every script that imports it. A second document kind is the moment to share the evaluator. `binding_name_sugar.rs` must key `defineVoxelModel` on argument count, since its argument may be a call. `run` lists only the engine as a helper (`RUN_HELPERS`); it needs `scripts-build` when the mod has voxel models. `cell` runs inside the evaluator, so what crosses out of it is filled cells, not a JSON list of parts alone.
-- **Cost of `cell`.** A flame is slow enough in QuickJS to make the skip worth having (`research.md` §3). The key that skips it needs every script the module reads, since Luau has no bundle, and the list of files in each folder a model names. It cannot live in the compiled files, since a comment edit rewrites none, and it is stored only after a clean bake. Check limits before the first call.
-- **Edge.** The shader needs the part's centre line and radius beside the two colours. `research.md` §3 has a candidate formula.
+- **Script side.** Skies are the template: `scripts-build --sky-document` (`script-compiler` `sky_document.rs`), `level-compiler` `mod_skies`, and `crates/sky`, which holds descriptors and validation and runs no script. As there, `defineVoxelModel` never throws: a bad model is reported by the validator, or it would cost every script that imports it. A second document kind is the moment to share the evaluator. `binding_name_sugar.rs` must key `defineVoxelModel` on argument count, since its argument may be a call. `run` lists only the engine as a helper (`RUN_HELPERS`); it needs `scripts-build` when the mod has voxel models. `cell` runs inside the evaluator, so what crosses out of it is filled cells, not a JSON list of parts alone. `art` needs decoded art inside the evaluator: list the models first, decode what they name, then call `cell`.
+- **Cost of `cell`.** A flame is slow enough in QuickJS to make the skip worth having (`research.md` §3). The key that skips it needs every script the module reads, since Luau has no bundle, and the list of files in each folder a model names. It cannot live in the compiled files, since a comment edit rewrites none. Kept per model (every script, and that model's art) and stored only when that model compiles, one rule covers a failure, a single-model bake and an art-only edit. The list of models needs a key of its own, so that a dropped one is noticed. Check limits before the first call. Each model needs its own evaluation of the module, or one `cell` could see what another left behind.
+- **Edge.** The surface direction is a bake-time gradient of the filled cells around a voxel, kept in the face record, so the shader needs no neighbour and no part data. `research.md` §3 has a candidate formula.
 - **Shared colours.** `emitter()` takes a mutable `color` type today, which refuses `as const` values. `ready/E16--particle-effects` replaces it; if voxels build first, make it readonly.
 - **Modders' `.gitignore`.** The one `docs/external-projects.md` suggests needs a line for compiled models.
 - **Points.** `SocketBinding::RigidRest` already carries a static point to attachments (`mesh_bindings`).
@@ -300,7 +322,7 @@ Flash limiter
 | Point | socket name, rigid binding | UTF-8, case-sensitive | key of `points`; `attachments` names it | n/a |
 | Pixel size | render profile | n/a | `render.pixelsPerMeter`, shared with `ready/E16--particle-effects` | n/a |
 | Clip name | clip name | UTF-8, case-sensitive | key of `clips`; `animations.<state>.clip` | n/a |
-| Command | subcommand | `bake-voxels` | n/a | n/a |
+| Command | subcommand | `bake-voxels`, or `bake-voxels <name>` | n/a | n/a |
 
 ## Wire format
 `.voxel` follows the `.prm` sidecar's conventions: 4-byte magic, little-endian, unsigned integers, exact version match, checked lengths, atomic replace.
@@ -308,11 +330,11 @@ Flash limiter
 | Order | Block | Contents |
 |---|---|---|
 | 1 | Header | magic, `u32` version, digest of the bytes that follow the header, `u32` grid size per axis, `f32` voxels per metre (0 means `render.pixelsPerMeter`), `f32` origin in cells, `u32` counts of materials, points, clips, frames and faces |
-| 2 | Materials | colour, edge colour, glow strength, specular, smoothness, `f32` centre line and radius of the part in cells (read only with an edge), flags (unlit, edge) |
+| 2 | Materials | colour, edge colour, glow strength, specular, smoothness, flags (unlit, edge) |
 | 3 | Points | `u16`-prefixed UTF-8 name, `f32` place in cells |
 | 4 | Clips | `u16`-prefixed UTF-8 name, `f32` frames per second, first frame, frame count; the default clip is first |
 | 5 | Frames | first face, lit face count, unlit face count, `f32` glow total, `f32` mean glow colour (linear RGB) |
-| 6 | Faces | fixed-size packed records: cell, direction, `u16` material |
+| 6 | Faces | fixed-size packed records: cell, direction, `u16` material, surface direction and its strength (zero without an edge) |
 
 Only points may be empty, and then writes a zero count. A frame may hold no faces, and its glow colour is then zero. Every index is checked against its block before use.
 
@@ -321,6 +343,6 @@ Only points may be empty, and then writes a zero count. A frame may hold no face
 - How MagicaVoxel's glow settings map to `emissive` — **delegated**: matched by eye against the manual export row.
 - One light value per voxel face, or per pixel as models do — **delegated**: build per pixel, and try per face if the stress run is bound by lit pickups; a visible change goes to the owner.
 - The dev flame's colours and glow — **delegated**: the prototype's numbers are the start, tuned in the engine beside it, then shown in the owner's look read.
-- How the change toward `edge` falls off — **delegated**: the prototype's formula from the side, tuned by eye from above.
+- How the change toward `edge` falls off, and how many cells around a voxel decide its surface — **delegated**: `research.md` §3 is the start, tuned by eye on the orb and the flame.
 - More distinct materials in one model than a face record can name — **delegated**: merge the closest and say so in the report.
 - The engine's default pixels per metre — **delegated**: tuned beside the dev level's textures by whichever brief adds the setting.

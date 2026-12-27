@@ -46,7 +46,7 @@ The flame's 8 MB as ordinary meshes is small against the 2 GiB budget. The ratio
 
 Each combination of model and frame on screen is one draw per view; shadow maps draw each caster. Sixteen shared start points cap a looping clip near sixteen. States entered at arbitrary moments can reach the clip's frame count.
 
-## 3. The flame, as content
+## 3. Functions, and the flame as content
 
 The owner's prototype (`voxel-fire-v2.jsx`, beside this file) evaluates this per cell per rendered frame. `x`, `z` are cells from the centre, `y` cells from the base, `h = y / (height − 1)`, `d = length(x, z)`, `t` seconds. The dev mod's `voxels/flame.ts` carries it as a `cell` function, and the compiler calls that at the clip's frame times.
 
@@ -86,15 +86,25 @@ return (h & 0x7fffffff) / 0x7fffffff;
 
 In TypeScript the prototype's own hash runs unchanged, so a port matches it cell for cell once both use the repeating noise below. A Luau port needs its own hash.
 
-**Ramp as two colours.** The prototype moves a voxel along the ramp by at most `viewShift`. Its `color` is the ramp at `h + 0.25 × q × viewShift`, and its `edge` the ramp 0.75 × `viewShift` further on. Between them the engine blends in a straight line, where the prototype follows the ramp's bends: a small difference, judged by eye. Brightness goes into `emissive`, since it passes 1.
+**Ramp as two colours.** The prototype moves a voxel along the ramp by at most `viewShift`. Its `color` is the ramp at `h + 0.25 × q × viewShift`, and its `edge` the ramp 0.75 × `viewShift` further on. Between them the engine blends in a straight line, by the surface rule below, where the prototype follows the ramp's bends and measures from the flame's axis: small differences, judged by eye. Brightness goes into `emissive`, since it passes 1.
 
 **Time.** All 240 frames take about 0.6 s in a release QuickJS, on a cloud machine: 30,230 filled cells of 164,640 asked, in about 3,400 shades at 8 bits a channel.
-
-**From overhead.** The prototype's `v` vanishes straight above. Candidate: with `H` the horizontal length of the full eye direction, use `H² × |r · v̂| + (1 − H²) × (1 − q)` in place of `|r · v|`. It equals the prototype at eye level, has no jump at the pole, and shows a hot centre from above. The engine knows no taper, so its `q` is the distance from the centre line over the part's radius.
 
 **Closing the loop.** 20 s holds 14 billows and 3 lean turns, so both close. The noise does not: `rise` and `flicker` move through an endless field. Making the lattice repeat along the direction of travel, with the distance covered in one loop a whole number of repeats at every octave, closes it without changing its character. The function's author does this, and the bake's report shows whether it worked.
 
 **Flashing.** Seen from the front, the flame's brightness swings by more than 10% about 1.35 times a second, some 0.7 flashes a second against a limit of three. Each frame's total, measured roughly, makes at most two transitions in any one second against the six allowed. The acceptance row runs the real limiter. The limiter's rate cap still eases some steps: none at 30 Hz, 0.5% of display frames at 60 and 4.5% at 240, each caught up within about 25 ms.
+
+**The `edge` rule.** For each voxel, add the offsets to the empty cells within about two cells. The sum's direction `n` is the surface direction, and its length over that of a flat face, at most 1, is the strength `s`. With `v` the direction from the voxel to the eye, the share of `edge` is `s × (1 − max(n · v, 0))`. A sheet one cell thick sums to nothing and keeps its `color`.
+
+| Rule | An orb | The flame | A key |
+|---|---|---|---|
+| **Which way the surface faces** | A round rim | Close to the prototype | A rim along its outline |
+| The prototype's: distance from a vertical centre line | A bright vertical stripe | The prototype | Shaded by distance from the middle of the model |
+| Distance from the part's centre | A faint rim | Close to the prototype | Shaded by distance from the middle of the model |
+
+Compared in mock-ups, not in the engine. A record holds a cell in 24 bits, a face direction in 3 and a material in 16. That leaves 21 of 64 for the surface: 16 for its direction and 5 for its strength.
+
+**Cost of `cell` past the flame.** A glitch over drawn art takes 0.9 s in a release QuickJS for 32³ cells and 24 frames, and 2.4 s for 48³, on a cloud machine. Thirty of the first kind take near half a minute one after another, which is why models compile in parallel and one can be baked alone.
 
 ## 4. Surface rivals
 
@@ -122,6 +132,7 @@ Smaller choices inside A:
 | Key colour | `"#rrggbb"`, read straight from an image editor | A palette index: PNG has none that survives every editor |
 | Value colour | Linear RGB, as every other script colour | Hex: a second convention for one token file |
 | Where the compiled file lives | `voxels/<name>.voxel`, a path a map can write | Under `baked/`, addressed by content: a map prop could not name it |
+| An effect on drawn art | `cell` beside the art, reading it through `art` | A list of named effects, `glitch` or `dissolve`: each is one look the engine owns. Painting each frame: works today, by hand |
 | A part | Plain data: `{ vox: "a.vox" }` | Builder functions, `vox("a.vox")`: each name becomes a global in every TypeScript mod script, so a model named `flame` stops its script loading |
 | A flame | A `cell` function in the mod | An engine part with some fifteen options: one effect, tuned by the engine's names. A mod wanting a pulse or a hologram waits for the engine |
 | What a script passes | The model | The path: a typo surfaces at level load |
@@ -157,3 +168,4 @@ A dense 256-cell cube shows 393,216 faces, 3 MB at 8 bytes.
 | V4 | The SDK's compiler changes; the mod's script and art do not | Stale check, then load | The file is rebuilt before the engine or a payload reads it |
 | V5 | A model or the module fails, then `bake-voxels`, `run` or `dist` runs again with nothing edited | The failed bake, then the stale check | The failure is reported again. `bake-voxels` exits with an error, `run` launches and `dist` stops, as the first time |
 | V6 | A rename that changes only letter case, on a disk that ignores case | One bake writes the new file and deletes the old name | The new file stays |
+| V7 | A shared constant changes, one model is baked by name, then `run` or `dist` | The single bake, then the stale check | Every other model the edit reaches is recompiled, and a model it dropped loses its file |

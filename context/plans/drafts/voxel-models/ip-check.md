@@ -13,8 +13,8 @@
 Every building agent gets these in full.
 
 1. **Store and draw only a frame's exposed faces**, by exact range. Never fold, collapse or zero the vertices of a missing voxel or an unused face, and never pad a draw to a maximum.
-2. **Store packed face records**: cell, direction and material. Never build or store a buffer of face vertex positions.
-3. **A face's colour comes straight from its own record.** No shifted or distorted lookup that corrects for removed voxels.
+2. **Store packed face records**: cell, face direction, material and, for `edge`, a surface direction with its strength. Never build or store a buffer of face vertex positions.
+3. **A face's colour comes straight from its own record.** No shifted or distorted lookup that corrects for removed voxels. The surface direction only sets the mix of its own voxel's two colours: it moves no vertex, looks up nothing and is never interpolated between voxels.
 4. **One uniform grid.** No octree, and no second resolution of the same frame.
 5. **Choose frames, copies and any face directions by CPU draw range.** Do not split the vertex shader into a cull part and a shading part.
 6. **`extrude` uses the authored depth.** No depth from colour in this brief. A later brightness-to-depth option is open, if it has no colour segmentation with gradient removal by flood fill.
@@ -28,8 +28,9 @@ Rule 1 is stricter than the claims need. It rules out one rival, a glTF joint pe
 1. An offline compiler that writes each frame's exposed faces as packed records.
 2. A vertex shader that builds each face's corners from its record.
 3. Instanced copies grouped by model and frame, with shared loop start points.
-4. A script function, run offline, that fills cells over time. The shipped flame is one, grown from noise. An unlit voxel's colour depends on viewing angle.
+4. A script function, run offline, that fills cells over time. It may read the part's drawn art. The shipped flame is one, grown from noise.
 5. Solid shapes from `.vox`, extruded PNGs and PNG slices.
+6. A surface direction per voxel, found offline from the empty cells around it. The shader compares it with the eye direction to mix an unlit voxel's `color` and `edge`.
 
 ## Closest filings
 
@@ -48,6 +49,8 @@ Independent claims read on Google Patents except where *Reading* says otherwise.
 | [US11132829B2](https://patents.google.com/patent/US11132829B2/en) | EPFL | 2017-07-31 | Active | Voxels drawn as points, then per-pixel candidates from neighbouring pixels | Appears absent (rule 8) |
 | [US9842425B2](https://patents.google.com/patent/US9842425B2/en) | Euclideon | 2012-09-21 | Active to 2033 | Orthographic drawing of parts whose box shows under a pixel of perspective | Appears absent (rule 8) |
 | [US8810590B2](https://patents.google.com/patent/US8810590B2/en) | AMD | 2008-07-11 | Active to 2032 | GPU spatial binning of item identifiers | Appears absent |
+| [US12254556B2](https://patents.google.com/patent/US12254556B2/en) | NVIDIA | 2021-09-02 | Active | Trace rays; compute normals of several adjacent voxels where a ray hits; interpolate them; shade | Appears absent: no ray and no interpolation (rules 3, 8). Claims read in part |
+| [US9082218B2](https://patents.google.com/patent/US9082218B2/en) | Roblox | 2012-03-23 | Active | Move each vertex of a voxel by the ratio of filled to empty cells around it. From a summary; the claim text would not load | Appears absent: cells stay cubes and no vertex moves (rule 3). **Read the claims before the build** |
 | [US12079922B2](https://patents.google.com/patent/US12079922B2/en) | Not confirmed | 2020-12-30 | Active | Terrain voxels from map tiles and contour lines | Appears absent |
 | [US12141921B2](https://patents.google.com/patent/US12141921B2/en), [US12437479B2](https://patents.google.com/patent/US12437479B2/en) | Roblox | 2022-06-02 | Active | Meshes that approximate smooth surfaces, by root finding or volume error | Appears absent |
 
@@ -64,13 +67,15 @@ Not in force: US9934602B2 (voxel modelling in a browser, common faces removed), 
 | Merging coplanar faces | 2012 | Lysenko, "Meshing in a Minecraft Game" |
 | Instanced copies at their own animation offset | filed 2008, published 2010-04-15 | US20100091018A1 |
 | A whole mesh per animation frame | 1996 | Quake `.mdl` |
+| A voxel's surface direction taken from its neighbours | filed 1986 | US4835712A (expired), claim 1; Levoy, "Display of Surfaces from Volume Data", 1988 |
+| Rim light from the angle between surface and eye | 2007 | Mitchell et al., on *Team Fortress 2* |
 | Appearance that depends on viewing angle | 1983 | US4727365A (expired) |
 
-The Rákos, Lysenko and Quake entries come from general knowledge and search results; their texts were not re-read for this check.
+The Rákos, Lysenko, Quake and Mitchell entries come from general knowledge and search results; their texts were not re-read for this check.
 
 ## Limits
 - Keyword searches only. No classification-code or assignee sweep, and no register check.
-- No filing was found for per-frame ranges of packed voxel faces, or for flame colours driven by height and viewing angle. The change toward `edge`, and cells filled by a script function, were not searched for on their own.
+- No filing was found for per-frame ranges of packed voxel faces, or for flame colours driven by height and viewing angle. None was found for a rim colour on a voxel by its surface direction, in a few searches on 2026-12-27. Cells filled by a script function were not searched for on their own.
 - Some later dependent claims were not read.
 
 ## For counsel, before a commercial release

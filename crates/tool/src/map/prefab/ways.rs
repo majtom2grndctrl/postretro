@@ -288,7 +288,7 @@ impl InstanceLink {
             .filter(|copy| stands_square(view, copy.group))
             .collect();
         let refused = saved.iter().find_map(|copy| {
-            let refused = refused_in(&here.index, here.file, copy.group);
+            let refused = refused_in(here.index, here.file, copy.group);
             (!refused.is_empty()).then_some(refused)
         });
         if let Some(refused) = refused {

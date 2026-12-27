@@ -29,6 +29,7 @@ mod scene;
 mod see_through_frame_tests;
 mod setup;
 mod sh;
+mod sky;
 #[cfg(test)]
 mod specular_frame_tests;
 mod view;

@@ -18,6 +18,29 @@ pub const MAX_EMISSIVE_VOLUMES: usize = 256;
 /// pyramid sum stays under `Rgba16Float`'s 65504.
 pub const EMISSIVE_VALUE_CEILING: f32 = 64.0;
 
+/// A glow multiplier a mod wrote, as every surface that glows reads one:
+/// negative reads 0 and past the ceiling the ceiling. With it, for a warning,
+/// what is wrong and what is read instead; `shown` is the number as the author
+/// wrote it. `number` must not be NaN, whose reading is each surface's default.
+pub fn clamp_authored(
+    number: f64,
+    shown: &dyn std::fmt::Display,
+) -> (f32, Option<(String, String)>) {
+    if number < 0.0 {
+        return (
+            0.0,
+            Some((format!("{shown} is negative"), "reading 0".into())),
+        );
+    }
+    if number > f64::from(EMISSIVE_VALUE_CEILING) {
+        let problem = format!("{shown} is above the ceiling {EMISSIVE_VALUE_CEILING}");
+        let read = format!("reading {EMISSIVE_VALUE_CEILING}");
+        return (EMISSIVE_VALUE_CEILING, Some((problem, read)));
+    }
+    // `-0` is not negative; adding 0 stores it as 0.
+    (number as f32 + 0.0, None)
+}
+
 /// One texture's baked glow, index-aligned with TextureNames.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EmissiveTexture {

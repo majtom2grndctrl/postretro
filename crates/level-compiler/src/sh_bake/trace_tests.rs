@@ -10,8 +10,11 @@ use super::*;
 use crate::bvh_build::{build_bvh, build_bvh_exact, collect_primitives};
 use crate::geometry::GeometryResult;
 use crate::ray_traversal::{
-    TraceRay, segment_clear_brute_force as lightmap_brute_force, without_far_scale,
+    AtSky, TraceRay, segment_clear_brute_force as lightmap_brute_force, without_far_scale,
 };
+
+/// These scenes have no sky.
+const WALL: AtSky = AtSky::Blocked;
 
 #[test]
 fn sphere_directions_are_unit_and_stable() {
@@ -189,10 +192,14 @@ fn bounded_segment_clear_matches_brute_force_at_segment_end() {
         ] {
             let to = Vec3::new(x, end_y, 0.3);
             let full = segment_clear_brute_force(&ctx, from, to);
-            assert_eq!(segment_clear(&ctx, from, to), full, "sh: {from} -> {to}");
             assert_eq!(
-                crate::ray_traversal::segment_clear(&bvh, &prims, &geo, from, to),
-                lightmap_brute_force(&geo, from, to),
+                segment_clear(&ctx, from, to, WALL),
+                full,
+                "sh: {from} -> {to}"
+            );
+            assert_eq!(
+                crate::ray_traversal::segment_clear(&bvh, &prims, &geo, from, to, WALL),
+                lightmap_brute_force(&geo, from, to, WALL),
                 "lightmap: {from} -> {to}"
             );
             if full {
@@ -269,7 +276,7 @@ fn bounded_traversal_matches_brute_force_on_face_plane_rays() {
                         assert_eq!(origin[axis], face);
                         assert_eq!(dir[axis], 0.0);
                         let to = origin + dir * 40.0;
-                        let bounded_segment = segment_clear(&ctx, origin, to);
+                        let bounded_segment = segment_clear(&ctx, origin, to, WALL);
                         assert_eq!(
                             bounded_segment,
                             segment_clear_brute_force(&ctx, origin, to),
@@ -426,10 +433,10 @@ fn flat_box_rounding_witness_blocks_with_an_empty_cache() {
     let (bvh, prims, _) = build_bvh(&geo).unwrap();
     let (exact_bvh, exact_prims, _) = build_bvh_exact(&geo).unwrap();
     let clear = |bvh: &Bvh<f32, 3>, prims: &[crate::bvh_build::BvhPrimitive]| {
-        crate::ray_traversal::segment_clear(bvh, prims, &geo, from, to)
+        crate::ray_traversal::segment_clear(bvh, prims, &geo, from, to, WALL)
     };
     assert!(
-        !crate::ray_traversal::with_tolerance(0.0, || lightmap_brute_force(&geo, from, to)),
+        !crate::ray_traversal::with_tolerance(0.0, || lightmap_brute_force(&geo, from, to, WALL)),
         "the hit test crosses the edge"
     );
     assert!(!clear(&bvh, &prims), "padded tree, conservative test");
@@ -601,13 +608,13 @@ fn bounded_queries_match_brute_force_on_random_rounding_stress() {
             let to = origin + dir * end;
             let full_clear = segment_clear_brute_force(&ctx, origin, to);
             assert_eq!(
-                segment_clear(&ctx, origin, to),
+                segment_clear(&ctx, origin, to, WALL),
                 full_clear,
                 "sh, ray {i}: {origin} -> {to}"
             );
-            let lightmap_full = lightmap_brute_force(&geo, origin, to);
+            let lightmap_full = lightmap_brute_force(&geo, origin, to, WALL);
             assert_eq!(
-                crate::ray_traversal::segment_clear(&bvh, &prims, &geo, origin, to),
+                crate::ray_traversal::segment_clear(&bvh, &prims, &geo, origin, to, WALL),
                 lightmap_full,
                 "lightmap, ray {i}: {origin} -> {to}"
             );
@@ -621,6 +628,7 @@ fn bounded_queries_match_brute_force_on_random_rounding_stress() {
                     &geo,
                     origin,
                     to,
+                    WALL,
                     &last_occluder,
                 ),
                 lightmap_full,

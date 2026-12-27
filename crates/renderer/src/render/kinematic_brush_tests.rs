@@ -2,8 +2,12 @@
 // group-2 layout and params row, material ranges and the mirror cull.
 // See: context/lib/rendering_pipeline.md §7.3 · context/lib/testing_guide.md
 
+use super::level_state::{MaterialRange, material_index, pack_vertex, triangle_positions};
+use super::surface_runs::ClassedFaces;
 use super::*;
-use postretro_level_format::geometry::{FaceMeta, Vertex};
+use postretro_level_format::geometry::Vertex;
+use postretro_level_format::kinematic_geometry::KinematicFaceMeta;
+use postretro_level_format::surface_class::SurfaceClass;
 
 // `abs` replaced `fwidth` here: the seam width now comes from the
 // pre-march ddx/ddy the caller already passes, because under Surface Depth
@@ -462,16 +466,19 @@ fn forward_and_mover_share_the_specular_texel_functions() {
 fn material_ranges_preserve_face_texture_order_and_index_spans() {
     let indices = [0, 1, 2, 0, 2, 3, 4, 5, 6];
     let face_meta = [
-        FaceMeta {
+        KinematicFaceMeta {
             leaf_index: 0,
             texture_index: 2,
+            source_brush: 0,
         },
-        FaceMeta {
+        KinematicFaceMeta {
             leaf_index: 0,
             texture_index: 1,
+            source_brush: 0,
         },
     ];
-    let ranges = derive_material_ranges(&indices, &face_meta, 4);
+    let ranges =
+        ClassedFaces::new(&indices, &face_meta, &[], 4, 0).material_ranges(SurfaceClass::Opaque);
     assert_eq!(
         ranges,
         vec![
@@ -493,17 +500,19 @@ fn material_ranges_preserve_face_texture_order_and_index_spans() {
 fn material_ranges_merge_adjacent_faces_with_same_material() {
     let indices = [0, 1, 2, 3, 4, 5];
     let face_meta = [
-        FaceMeta {
+        KinematicFaceMeta {
             leaf_index: 0,
             texture_index: 1,
+            source_brush: 0,
         },
-        FaceMeta {
+        KinematicFaceMeta {
             leaf_index: 0,
             texture_index: 1,
+            source_brush: 0,
         },
     ];
     assert_eq!(
-        derive_material_ranges(&indices, &face_meta, 2),
+        ClassedFaces::new(&indices, &face_meta, &[], 2, 0).material_ranges(SurfaceClass::Opaque),
         vec![MaterialRange {
             material_index: 1,
             index_start: 0,

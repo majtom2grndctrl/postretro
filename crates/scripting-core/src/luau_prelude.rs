@@ -221,6 +221,10 @@ const UI_THEME_LUAU_SRC: &str = include_str!("../../../sdk/lib/ui/theme.luau");
 /// `require("postretro")`.
 const AUDIO_LUAU_SRC: &str = include_str!("../../../sdk/lib/audio.luau");
 
+/// SDK library prelude — `sky.luau` returns the sky declarations for the
+/// `postretro/sky` virtual module only.
+const SKY_LUAU_SRC: &str = include_str!("../../../sdk/lib/sky.luau");
+
 /// SDK library prelude — `combat.luau` returns the allegiance builders, verbs
 /// and built-in faction names for the `postretro/combat` virtual module only:
 /// never bare globals, never on `require("postretro")`.
@@ -408,6 +412,19 @@ const AUDIO_FIELDS: &[&str] = &["setGhostAudio"];
 
 /// Authoritative runtime export names for `require("postretro/audio")`.
 pub const POSTRETRO_AUDIO_MODULE_EXPORTS: &[&str] = &["setGhostAudio"];
+
+/// Authoritative runtime export names for `require("postretro/sky")`: the
+/// whole of `sky.luau`'s table.
+pub const POSTRETRO_SKY_MODULE_EXPORTS: &[&str] = &[
+    "defineSky",
+    "defineSkyLayer",
+    "defineSkyControl",
+    "overheadLayer",
+    "horizonLayer",
+    "drivenBy",
+    "streak",
+    "blink",
+];
 
 /// Authoritative runtime export names for `require("postretro/combat")`: the
 /// whole of `combat.luau`'s table.
@@ -857,8 +874,10 @@ pub fn evaluate_prelude(
             source_name: "sdk/lib/ui/state.luau".to_string(),
         })?;
 
-    // Evaluate `audio.luau` and `combat.luau` for their virtual modules only.
+    // Evaluate `audio.luau`, `sky.luau` and `combat.luau` for their virtual
+    // modules only.
     let audio_sdk = eval_sdk_table(lua, AUDIO_LUAU_SRC, "audio.luau")?;
+    let sky_sdk = eval_sdk_table(lua, SKY_LUAU_SRC, "sky.luau")?;
     let combat_sdk = eval_sdk_table(lua, COMBAT_LUAU_SRC, "combat.luau")?;
 
     // Step 7: evaluate `runtime.luau` and promote its table to global `runtime`.
@@ -927,6 +946,7 @@ pub fn evaluate_prelude(
                 ui_theme_sdk,
                 audio_sdk,
                 combat_sdk,
+                sky_sdk,
             },
         )?;
     }
@@ -954,6 +974,7 @@ struct LuauSdkExportInventory {
     ui_theme_sdk: Table,
     audio_sdk: Table,
     combat_sdk: Table,
+    sky_sdk: Table,
 }
 
 fn populate_virtual_modules(
@@ -1047,6 +1068,19 @@ fn populate_virtual_modules(
         "combat.luau",
     )?;
     virtual_modules.register_from_table(lua, "postretro/combat", combat_module)?;
+
+    let sky_module = lua
+        .create_table()
+        .map_err(|e| ScriptError::InvalidArgument {
+            reason: format!("failed to allocate `postretro/sky` virtual module inventory: {e}"),
+        })?;
+    copy_fields_to_table(
+        &sky_module,
+        &inventory.sky_sdk,
+        POSTRETRO_SKY_MODULE_EXPORTS,
+        "sky.luau",
+    )?;
+    virtual_modules.register_from_table(lua, "postretro/sky", sky_module)?;
 
     let root_module = lua
         .create_table()

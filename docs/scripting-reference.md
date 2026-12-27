@@ -53,10 +53,10 @@ the manifest lacks any required field.
 
 **Imports and `require`.**
 
-- TypeScript: standard ES module `import` of relative paths. The script compiler bundles all relative imports into `start-script.js` at build time. Bare-specifier imports of `"postretro"`, `"postretro/ui"`, `"postretro/audio"` and `"postretro/combat"` symbols are stripped (the symbols arrive as runtime globals).
-- Luau: `require("./path")` resolves relative to the mod root. `require("./actors/player")` reads `content/<mod>/actors/player.luau` (the `.luau` extension is appended automatically). `require("postretro")`, `require("postretro/ui")`, `require("postretro/audio")` and `require("postretro/combat")` return engine-owned SDK module tables before file lookup. `..` traversal and absolute paths are rejected. Module caching, init-file conventions, and upward search are not implemented.
+- TypeScript: standard ES module `import` of relative paths. The script compiler bundles all relative imports into `start-script.js` at build time. Bare-specifier imports of `"postretro"`, `"postretro/ui"`, `"postretro/audio"`, `"postretro/combat"` and `"postretro/sky"` symbols are stripped (the symbols arrive as runtime globals).
+- Luau: `require("./path")` resolves relative to the mod root. `require("./actors/player")` reads `content/<mod>/actors/player.luau` (the `.luau` extension is appended automatically). `require("postretro")`, `require("postretro/ui")`, `require("postretro/audio")`, `require("postretro/combat")` and `require("postretro/sky")` return engine-owned SDK module tables before file lookup. `..` traversal and absolute paths are rejected. Module caching, init-file conventions, and upward search are not implemented.
 
-**Names from `const` bindings.** In TypeScript, `defineStore`, `definePresentationTemplate`, `defineImpactEvent`, `defineDamageType`, `defineDefenseLayer`, `defineAttackToken`, `defineAttack`, `defineAttackMode`, `defineStance` and `defineStatus` take their name from the binding they initialize: `export const progression = defineStore({ ... })` names the store `progression`. Prefer this form, so the name a map or another script uses is the identifier you import. It needs the call to be the whole initializer of a top-level `const`, `let` or `var`, exported or not. For `defineDamageType`, `defineAttack`, `defineAttackMode`, `defineStance` and `defineStatus` the first argument must also be an object literal (exactly one object-literal argument; `const held = { ... }; export const wet = defineStatus(held)` stays unnamed and throws); `defineDefenseLayer` and `defineAttackToken` take the binding when called with no arguments or with an object literal, so a variable passed as the options takes no name from the binding. `defineStore`, `definePresentationTemplate` and `defineImpactEvent` need only the call shape. Otherwise pass the name as the first argument. Inside an array, a function, a destructuring pattern or a re-export, pass the name as the first argument. Luau always passes it.
+**Names from `const` bindings.** In TypeScript, `defineStore`, `definePresentationTemplate`, `defineImpactEvent`, `defineDamageType`, `defineDefenseLayer`, `defineAttackToken`, `defineAttack`, `defineAttackMode`, `defineStance`, `defineStatus`, `defineSky`, `defineSkyControl` and `defineSkyLayer` take their name from the binding they initialize: `export const progression = defineStore({ ... })` names the store `progression`. Prefer this form, so the name a map or another script uses is the identifier you import. It needs the call to be the whole initializer of a top-level `const`, `let` or `var`, exported or not. For `defineDamageType`, `defineAttack`, `defineAttackMode`, `defineStance` and `defineStatus` the first argument must also be an object literal (exactly one object-literal argument; `const held = { ... }; export const wet = defineStatus(held)` stays unnamed and throws); `defineDefenseLayer`, `defineAttackToken`, `defineSky` and `defineSkyControl` take the binding when called with no arguments or with an object literal, `defineSkyLayer` when called with its function alone, so a variable passed as the options takes no name from the binding. `defineStore`, `definePresentationTemplate` and `defineImpactEvent` need only the call shape. Otherwise pass the name as the first argument. Inside an array, a function, a destructuring pattern or a re-export, pass the name as the first argument. Luau always passes it.
 
 **Lifecycle.** Entity types returned from `ModManifest.entities` survive level
 loads — they live in the engine-global type registry. Reactions are not
@@ -2662,8 +2662,9 @@ weapon: {
 ### Projectile splash damage
 
 `splash` is a peer of `projectile`, not projectile travel tuning. The current
-engine applies it only when a projectile contacts world geometry (level
-geometry that stops shots, or a mover such as a door where it stands) or a damageable entity. A hitscan descriptor containing `splash` is rejected at
+engine applies it only when a projectile contacts world geometry (a surface that
+stops shots, in the level or on a mover such as a door where it stands) or a
+damageable entity. A hitscan descriptor containing `splash` is rejected at
 load; omit the block to keep ordinary no-splash hitscan behavior.
 
 The projectile contact point is the blast center. Every live damageable volume
@@ -2671,10 +2672,11 @@ intersecting `radius` is considered once. Damage uses the weapon's effective
 `damage` at the center and falls off linearly to
 `damage * minFraction` at the radius edge, measured to the nearest point on each
 target's damageable volume. World geometry blocks the blast, movers included
-where they stand; other entities do not. A rocket a door closes on detonates
-at once, and its blast reaches only the side it came from. A projectile and its
-blast pass a fence and stop at glass, unless the texture's `shots` rule says
-otherwise (see [Fences, Grates and Glass](level_design.md#fences-grates-and-glass)).
+where they stand; other entities do not. A rocket an opaque or glass door closes
+on detonates at once, and its blast reaches only the side it came from. A
+projectile and its blast pass a fence and stop at glass, in the level and on a
+mover alike, unless the texture's `shots` rule says otherwise (see
+[Fences, Grates and Glass](level_design.md#fences-grates-and-glass)).
 
 | Splash field | Type | Default | Validation and behavior |
 |--------------|------|---------|-------------------------|
@@ -4087,7 +4089,7 @@ exception is `brain.targetDistance`, which keeps its `1e9` sentinel.
 | `brain` property | `read` name | Type | Meaning |
 |------------------|-------------|------|---------|
 | `brain.hasTarget` | `@brain.hasTarget` | `boolean` | Whether the enemy has a selected target this tick. |
-| `brain.targetVisible` | `@brain.targetVisible` | `boolean` | Engine's shared, debounced line-of-sight verdict for the selected target. Movers block it where they stand, so a closed door hides the target. Level geometry blocks it unless its texture passes sight, as [fences and glass](level_design.md#fences-grates-and-glass) do by default. `false` with no target; independent of range, cooldown, and facing. It is the eye's verdict, which perception and the engine fire gate share; the fire gate also tests the gun's near path and whether the sightline passes shots, so it can read `true` through glass while every attack is held (see `attacksHeldInActivity`). |
+| `brain.targetVisible` | `@brain.targetVisible` | `boolean` | Engine's shared, debounced line-of-sight verdict for the selected target. Level geometry blocks it, and so does a mover where it stands, unless the texture there passes sight, as [fences and glass](level_design.md#fences-grates-and-glass) do by default. So a closed opaque door hides the target, and a shut gate or glass door does not. `false` with no target; independent of range, cooldown, and facing. It is the eye's verdict, which perception and the engine fire gate share; the fire gate also tests the gun's near path and whether the sightline passes shots, so it can read `true` through glass while every attack is held (see `attacksHeldInActivity`). |
 | `brain.targetDistance` | `@brain.targetDistance` | `number` | Distance to the selected target in metres — or the `1e9` no-target sentinel. **Read the trap below before using it.** |
 | `brain.timeInActivityMs` | `@brain.timeInActivityMs` | `number` | Milliseconds since the activity whose transition rows are being evaluated was entered. Scope-relative in nested graphs; resets on entry. A stance's pose counts as one activity, so it keeps running from rest to hold and back. |
 | `brain.attackCooldownMs` | `@brain.attackCooldownMs` | `number` | Milliseconds left on the active named attack cooldown; `0` when no action is active or the entry has elapsed. |
@@ -8052,6 +8054,303 @@ producer supplies it. They are readonly from scripts and are published locally
 on every role rather than replicated from the host. `player.weapon.mode`,
 `player.weapon.modeIndex` and `player.weapon.modeLabel` describe the attack
 mode of the weapon in hand the same way (see [Reading the mode](#reading-the-mode)).
+
+## Skies: `postretro/sky`
+
+A sky module declares a mod's skies, and level scripts move the controls they
+use. Start with [Skies](skies.md), which builds one from nothing.
+
+**The sky module.** `skies.ts` or `skies.luau` at the mod root gives a list of
+skies: TypeScript `export default [rooftop]`, Luau `return { rooftop }`. With
+both files, the build warns and reads neither. A texture shows a sky when
+`materials.toml` names it:
+
+```toml
+["sky/rooftop"]
+sky = "rooftop"
+```
+
+The module is data. Split it as you like: colour tokens, controls and layer
+functions are ordinary values in ordinary files. The build reads it, and so
+does the SDK engine when you save it (see
+[Edit the sky while the game runs](skies.md#edit-the-sky-while-the-game-runs)).
+
+### Functions
+
+| Function | Returns |
+|---|---|
+| `defineSkyControl(options?)` | A control: a number from 0 to 1. `options.start` is its value when a level loads, default `1`. |
+| `defineSky(sky)` | A sky. `materials.toml` names it. |
+| `defineSkyLayer(build)` | A function that takes `build`'s props and gives the layers `build` returns. |
+| `overheadLayer(layer)` | A flat sheet of an image overhead. |
+| `horizonLayer(layer)` | An image standing round the horizon. |
+| `drivenBy(control, { from, to })` | A number that is `from` with the control at 0 and `to` at 1. For `speed` and `cityGlow.strength`. |
+| `drivenBy(control, options?)` | A helper on `glow` or `visible`: texels switch as the control falls. |
+| `streak(control, options)` | A helper on `glow`: only the texels the control is passing are lit. |
+| `blink(options)` | A helper on `glow` or `visible`: texels switch on a loop of their own. |
+
+**Names.** A control's and a sky's name is up to 64 bytes of
+`[A-Za-z0-9_.:-]`. In TypeScript, `defineSky`, `defineSkyControl` and
+`defineSkyLayer` take their name from a top-level `const`
+(see "Names from `const` bindings" under [Mod entry point](#mod-entry-point)),
+or take it as the first argument. Luau always passes it:
+`defineSkyControl("dust", { start = 0 })`, `defineSky("rooftop", { ... })`.
+`defineSkyLayer` works without a name, and its warnings say so.
+
+### A sky
+
+Every field is required. Colours are linear RGB, each channel 0 or more.
+
+| Field | Meaning |
+|---|---|
+| `zenith` | The colour straight up. |
+| `horizon` | The colour at the horizon. |
+| `wind` | Degrees the wind blows toward. |
+| `moon` | `{ angles, color }`. `angles` are `"pitch yaw roll"` as three numbers, those a `light_sun` shining from the moon would have: a pitch of `-40` puts it 40° up, and it stands opposite the yaw. |
+| `cityGlow` | `{ color, strength }`: the glow of the city on the horizon and on the layers. `strength` is 0 or more, or `drivenBy`. |
+| `layers` | The layers, farthest first. Lists nest at any depth. |
+
+Every bearing (`wind`, `facing`) is a TrenchBroom `angle`: degrees counter
+clockwise seen from above, 0 along the map's +X.
+
+### Layers
+
+Both kinds take:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `image` | required | An image under `textures/`, named with no extension. `name_n.png` beside it holds its normals, which the moon and city glow light it by. `name_e.png` holds its glow. Both are the image's size. |
+| `dither` | none | A small grayscale tile, named like an image. It stays still in the sky while the image drifts beneath, and frays its soft edges: where paint is partly clear, black cells go first and white ones last. Clear paint stays clear, and solid paint stays solid but at the ends of a drifting horizon layer. |
+| `speed` | `0` | Metres a second along the sky's `wind`, or `drivenBy(control, { from, to })`. |
+| `emissive` | `1` | Scales the `_e` image, from 0 to 64. With no `_e` image it is ignored, with a warning. |
+| `glow` | none | A helper, or a list: which texels glow. |
+| `visible` | none | A helper, or a list: which texels show. A `streak` goes on `glow` alone. |
+
+An **overhead layer** is a flat sheet that repeats its image:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `height` | required | Metres above the sky's centre. |
+| `texel` | required | Metres one texel covers. |
+| `tilt` | `0` | Degrees the sheet leans, 0 to 80. |
+| `facing` | `0` | The bearing a leaning sheet comes down toward. With no `tilt` it changes nothing. |
+
+A **horizon layer** stands its image round the player, all the way round unless
+`arc` narrows it. Its bottom edge lies on the horizon or, with a `distance`,
+level with the sky's centre. Below that edge its bottom row goes on down, and
+above its top there is nothing.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `distance` | none | Metres away, for parallax. With none, the layer never shifts. |
+| `arc` | `360` | Degrees the image spans, above 0 to 360. Texels are square, so a wider image for its height stands lower. |
+| `facing` | `0` | The bearing of the image's centre. |
+
+A horizon layer drifts by the part of the wind that crosses its centre. One
+with an `arc` over 180 cannot drift: it stands still, and the build warns if it
+has a `speed` across the wind. One that drifts thins out over the last tenth of
+its width at each end, since its image slides past ends that stay put. Its
+`dither` frays the paint there, solid paint too. A layer whose `speed` a control
+can move is thinned even while it stands still; one that never drifts is drawn
+to its ends. Give a drifting image 64 texels of width or more: a narrower one
+has too few columns to thin out in.
+
+**Where a sky is measured from.** Distances, heights and overhead order maps
+are measured from the centre of the bounds of the faces that wear the sky.
+Parallax stops half a horizon layer's `distance` from there, and an overhead
+sheet comes no nearer than half its distance, which is half its `height` when
+level. So nobody walks through a skyline. The build warns when a sky's faces
+reach past that.
+
+### What the helpers do
+
+An **order map** is a grayscale PNG with alpha, named like an image. Black
+texels come first as a control falls and white ones last; on the way back up
+they return in reverse. A transparent texel is outside the effect.
+
+| Call | Options |
+|---|---|
+| `drivenBy(control, { order?, transition? })` | A texel is on while the control has not fallen past its place in `order`. With no `order`, every texel switches together. `transition` is `"cut"` (default, switch once), `"stutter"` (relight twice on the way) or `"fade"` (ease). |
+| `streak(control, { order, width, color? })` | Only texels the control is passing are lit, in `color`, default white. `width` is the share of the control's travel lit at once, above 0 to 1. `order` is one map or a list: a `play` uses one of them, and a `set` always uses the first. |
+| `blink({ seconds, share?, order? })` | A loop of `seconds`, each texel on for `share` of it (default `0.8`, above 0 and below 1), starting at its place in `order`. A loop under 0.5 s runs at 0.5 s, and the build warns. |
+
+A list of helpers is on where all of them are.
+
+On a horizon layer an order map lies on the image. On an overhead layer it
+covers `span` metres of sky centred straight overhead, turned so its top points
+toward `facing`; texels outside go last. With no `span` it covers the whole
+layer.
+
+On an overhead layer a streak also lights the clouds round it, by their `_n`
+normals, as one light of the streak's colour placed where its map is painted
+darkest. On a horizon layer a streak only glows.
+
+### Layer functions
+
+`defineSkyLayer` wraps a function that returns one layer or a list, so one
+function makes several. An error inside it costs that layer alone: the sky
+builds without it.
+
+```typescript
+// skies/layers.ts
+import { defineSkyLayer, drivenBy, overheadLayer, type SkyControl } from "postretro/sky";
+
+type CloudDeckProps = { clear: SkyControl; height?: number; speed?: number };
+
+export const cloudDeck = defineSkyLayer(({ clear, height = 300, speed = 8 }: CloudDeckProps) =>
+  overheadLayer({
+    image: "skies/clouds",
+    height,
+    texel: 4.5,
+    speed,
+    visible: drivenBy(clear, { order: "skies/opening", span: 4000 }),
+  }));
+```
+
+In Luau, give the props a type, so the checker knows what a caller passes:
+
+```lua
+-- skies/layers.luau
+local Sky = require("postretro/sky")
+
+local cloudDeck = Sky.defineSkyLayer("cloudDeck", function(props: {
+  clear: SkyControl,
+  height: number?,
+  speed: number?,
+})
+  return Sky.overheadLayer({
+    image = "skies/clouds",
+    height = props.height or 300,
+    texel = 4.5,
+    speed = props.speed or 8,
+    visible = Sky.drivenBy(props.clear, { order = "skies/opening", span = 4000 }),
+  })
+end)
+
+return { cloudDeck = cloudDeck }
+```
+
+Luau's checker catches neither an unknown field on a layer nor a `streak` on
+`visible`. The build warns of both.
+
+### Moving a control
+
+A control has two verbs. Each returns steps, so a reaction body holds them
+beside `wait`, sounds and screen shakes. In Luau they are called with `.`.
+
+| Verb | Meaning |
+|---|---|
+| `control.set(value, { periodMs? })` | Ramp from where it stands to `value` (0 to 1) over `periodMs`. With no `periodMs`, at once. |
+| `control.play({ periodMs })` | Run from 0 to 1 over `periodMs`, once, and rest at 0. A `periodMs` of 0 draws no streak. |
+
+A step with a `value` outside 0 to 1, or a `periodMs` below 0, warns and is
+dropped.
+
+```typescript
+// scripts/storm.ts
+import { defineReaction, wait } from "postretro";
+import { screenShake } from "postretro/ui";
+import { storm, strike, tower } from "../skies/controls";
+
+export function setupLevel(_ctx: unknown) {
+  return {
+    reactions: [
+      defineReaction("lightning", strike.play({ periodMs: 400 })),
+      defineReaction("towerFalls", { sequence: [
+        tower.set(0, { periodMs: 4000 }),
+        screenShake(8, 1500),
+        wait(900),
+        storm.set(1, { periodMs: 8000 }),
+      ] }),
+    ],
+  };
+}
+```
+
+```lua
+-- scripts/storm.luau
+local Postretro = require("postretro")
+local Ui = require("postretro/ui")
+local controls = require("skies/controls")
+
+function setupLevel(_ctx)
+  return {
+    reactions = {
+      Postretro.defineReaction("lightning", controls.strike.play({ periodMs = 400 })),
+      Postretro.defineReaction("towerFalls", { sequence = {
+        controls.tower.set(0, { periodMs = 4000 }),
+        Ui.screenShake(8, 1500),
+        Postretro.wait(900),
+        controls.storm.set(1, { periodMs = 8000 }),
+      } }),
+    },
+  }
+end
+```
+
+How controls behave:
+
+- A level holds the controls its skies use. Moving any other does nothing.
+- A level load restores start values. A `set` with no `periodMs` from
+  `levelLoad` lands before the host's first frame, so a level can open dark.
+- One control used by two skies moves both. One name with two `start` values
+  warns, and the first stands.
+- Calls in one tick build on each other: each starts from where the last left
+  the control, so snapping to 1 and then fading works.
+- In co-op the host owns a control's value and every player sees it. Someone
+  who joins later sees the value as it stands. Drift and blinks run on each
+  player's own clock and may differ.
+- Every player in the level sees a whole play. One who joins after it started,
+  or is still loading when `levelLoad` starts it, sees none of it. A streak
+  shows one of its maps for each play.
+
+**Seams.** A `seamless` [seam](level-seams.md) crosses behind a loading screen
+for now, so the next level starts its controls fresh. Roof a `seamless` seam
+with something solid anyway: a sky seen through one jumps at the crossing. A
+script step still waiting when the level changes never runs.
+
+### The flash limiter
+
+With the flash limiter on, no control crosses its range in under 250 ms, no
+texel a control drives flashes more than three times a second, and at most
+three streaks start in one. A stutter's two relightings count toward the three.
+Fewer may show than you asked for: strikes that follow each other closely lose
+their light on the clouds, a layer whose blink is quick cuts instead of
+stuttering, and a control that drives a streak and the same layer's texels
+shows fewer streaks. A slow blink is not counted: beside a control that never
+rests it can add a fourth flash, so let a control settle between changes. The
+limiter changes only what a player sees, never what a script set.
+
+A blink under 500 ms runs at 500 ms, always.
+
+### Limits and bad values
+
+A bad value warns, names the sky, the layer and the field, and costs what this
+table says. A number that is not finite is out of range everywhere.
+
+| Value | Accepted | Otherwise |
+|---|---|---|
+| `height`, `texel`, `span`, `distance` | above 0 | layer dropped |
+| `arc` | above 0, to 360 | layer dropped |
+| `tilt` | 0 to 80 | layer dropped |
+| `emissive` | 0 to 64 | clamped; not finite reads 1 |
+| streak `width` | above 0, to 1 | layer dropped |
+| streak `order` | at least one map | layer dropped |
+| streak `color` | 0 or more | layer dropped |
+| blink `share` | above 0, below 1 | layer dropped |
+| blink `seconds` | 0 or more | layer dropped; under 0.5 raised to 0.5 |
+| helpers on one property | up to 4 | layer dropped |
+| layers in a sky | up to 16 | the nearest extras dropped |
+| an image's side | up to 8192 texels | layer dropped |
+| the sky's colours and `cityGlow.strength` | 0 or more | sky dropped |
+| control `start` | 0 to 1 | clamped |
+| `set` value | 0 to 1 | step dropped |
+| `periodMs` | 0 or more | step dropped |
+| controls in a level | up to 16 | the sky that passes it is dropped |
+| a level's sky images, decoded | up to 32 MiB | the sky that passes it is dropped |
+
+A missing image drops its layer. A missing or dropped sky leaves its texture
+drawing its own PNG as a wall that blocks the sun.
 
 ## Fluids and swimming
 

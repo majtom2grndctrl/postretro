@@ -3,10 +3,10 @@
 
 use glam::Vec3;
 
-use super::{RAY_EPSILON, RaytracingCtx};
+use super::{RAY_EPSILON, RaytracingCtx, SKY_COLOR};
 use crate::bake_math;
 use crate::bvh_build::BvhPrimitive;
-use crate::ray_traversal::{TraceRay, TriangleHit, primitive_triangles, triangle_points};
+use crate::ray_traversal::{AtSky, TraceRay, TriangleHit, primitive_triangles, triangle_points};
 
 /// Fibonacci-sphere directions: evenly-spaced, no RNG, identical input → identical output.
 pub(super) fn sphere_directions(count: u32, seed: u64) -> Vec<Vec3> {
@@ -207,10 +207,19 @@ pub(super) fn closest_hit(
     best.filter(|h| h.distance < max_distance)
 }
 
+/// What a ray that ends on `hit` brings when that face shows a sky:
+/// [`SKY_COLOR`], as past every surface. Nothing lights the face, whose PNG
+/// only marks it. `None` for a surface that reflects.
+pub(super) fn sky_radiance(ctx: &RaytracingCtx<'_>, hit: &Hit) -> Option<Vec3> {
+    let geometry = ctx.geometry;
+    (!geometry.sky.is_empty() && geometry.shows_sky(geometry.face_of_triangle(hit.triangle)))
+        .then_some(Vec3::from_array(SKY_COLOR))
+}
+
 /// Whether nothing blocks `from → to`: the lightmap tracer's segment test
 /// over the SH context's tree.
-pub(crate) fn segment_clear(ctx: &RaytracingCtx<'_>, from: Vec3, to: Vec3) -> bool {
-    crate::ray_traversal::segment_clear(ctx.bvh, ctx.primitives, ctx.geometry, from, to)
+pub(crate) fn segment_clear(ctx: &RaytracingCtx<'_>, from: Vec3, to: Vec3, at_sky: AtSky) -> bool {
+    crate::ray_traversal::segment_clear(ctx.bvh, ctx.primitives, ctx.geometry, from, to, at_sky)
 }
 
 /// The brute-force reference: [`closest_hit`]'s answer with every triangle
@@ -235,5 +244,5 @@ pub(super) fn closest_hit_brute_force(
 /// The brute-force reference for [`segment_clear`].
 #[cfg(test)]
 pub(super) fn segment_clear_brute_force(ctx: &RaytracingCtx<'_>, from: Vec3, to: Vec3) -> bool {
-    crate::ray_traversal::segment_clear_brute_force(ctx.geometry, from, to)
+    crate::ray_traversal::segment_clear_brute_force(ctx.geometry, from, to, AtSky::Blocked)
 }

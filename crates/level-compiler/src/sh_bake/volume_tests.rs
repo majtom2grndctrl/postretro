@@ -26,6 +26,7 @@ fn empty_geometry_returns_empty_section() {
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     };
     let tree = tree_all_empty();
     let bvh = bvh::bvh::Bvh { nodes: Vec::new() };
@@ -70,6 +71,7 @@ fn empty_geometry_emits_sized_slot_table_when_lights_present() {
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     };
     let tree = tree_all_empty();
     let bvh = bvh::bvh::Bvh { nodes: Vec::new() };

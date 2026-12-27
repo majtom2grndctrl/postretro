@@ -9,6 +9,7 @@ use glam::{DVec3, Vec3};
 use super::posed_solid::PosedSolid;
 use crate::area_light::{AreaSampler, area_lattice_point};
 use crate::bake_math;
+use crate::geometry::GeometryResult;
 use crate::lightmap_bake::{
     RAY_EPSILON, SOFT_PROBE_SAMPLES, SoftProbes, area_sample_target, emitter_radius,
     hard_ray_target,
@@ -17,6 +18,7 @@ use crate::lightmap_layer::EMITTER_SLACK;
 use crate::map_data::{LightType, MapLight};
 use crate::mover_light_gate::{BOX_SLACK_M, Pose};
 use crate::partition::Aabb;
+use crate::ray_traversal::AtSky;
 use crate::texel_footprint::ProbeEarlyOut;
 
 /// Angular slack on the sun cone test, far above the `f32` rounding of a
@@ -127,8 +129,14 @@ impl PosedOccluder {
     /// Whether the sample segment `from → to` meets the pose: as the static
     /// tracer meets the same brushes placed statically
     /// ([`PosedSolid::segment_blocked`]).
-    pub(crate) fn blocks(&self, from: Vec3, to: Vec3) -> bool {
-        self.solid.segment_blocked(from, to)
+    pub(crate) fn blocks(
+        &self,
+        world: &GeometryResult,
+        from: Vec3,
+        to: Vec3,
+        at_sky: AtSky,
+    ) -> bool {
+        self.solid.segment_blocked(world, from, to, at_sky)
     }
 }
 

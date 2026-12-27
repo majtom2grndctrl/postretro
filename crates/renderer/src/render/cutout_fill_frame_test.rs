@@ -26,7 +26,7 @@ fn on_bar(x: u32, y: u32) -> bool {
 
 /// Bars and holes in one grey, so only relief and light tell filled pixels
 /// apart, under a slot no reflection opts in.
-const FAR: RoomMaterial = RoomMaterial {
+pub(super) const FAR: RoomMaterial = RoomMaterial {
     size: 160,
     albedo: |x, y| [180, 180, 180, if on_bar(x, y) { 255 } else { 0 }],
     slot: |x, y| [0, if on_bar(x, y) { 84 } else { 255 }, 0, 255],
@@ -70,11 +70,11 @@ fn unproven_height(x: u32, y: u32) -> u8 {
 const EYE_METERS: f32 = 6.0;
 const CENTRE: Vec3 = Vec3::new(0.0, 0.0, 4.0);
 
-const BLUE: Worn = plain(|_, _| [30, 40, 200, 255]);
+pub(super) const BLUE: Worn = plain(|_, _| [30, 40, 200, 255]);
 
 /// An upright grate `side` metres wide about [`CENTRE`], a blue wall behind it,
 /// and the eye `degrees` off square to it.
-fn wall_grate(side: f32, degrees: f32) -> Scene {
+pub(super) fn wall_grate(side: f32, degrees: f32) -> Scene {
     let half = [-side / 2.0, side / 2.0];
     let (sin, cos) = degrees.to_radians().sin_cos();
     Scene {
@@ -95,10 +95,10 @@ fn floor_grate(side: f32, degrees: f32) -> Scene {
     }
 }
 
-struct Scene {
-    grate: FixtureFace,
-    behind: FixtureFace,
-    view: View,
+pub(super) struct Scene {
+    pub grate: FixtureFace,
+    pub behind: FixtureFace,
+    pub view: View,
 }
 
 /// Which of a scene's surfaces reflect, so which passes draw its grate.

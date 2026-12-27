@@ -17,6 +17,8 @@ pub(in crate::render) struct FullRenderer {
     /// What a cutout with relief draws through after the pre-pass, shared with
     /// every level build, which adds what its level needs.
     pub(in crate::render) cutout_fill: std::sync::Arc<cutout_fill::CutoutFillPipelines>,
+    /// Sky faces' sweep, built by the first level with a sky.
+    pub(in crate::render) sky: std::sync::Arc<sky::SkyPipelines>,
     /// What the sorted stage draws a level's panes through.
     pub(in crate::render) glass_pipeline: wgpu::RenderPipeline,
     /// `Some` when `POSTRETRO_GPU_TIMING=1` AND the adapter supports both base
@@ -131,8 +133,10 @@ pub(in crate::render) struct FullRenderer {
     pub(in crate::render) kinematic_mover_shadow_draws:
         Vec<kinematic_brush::KinematicMoverInstance>,
     /// Conservative world AABBs for every present mover, keyed by authored
-    /// mover id. Static-light promotion and rigid shadow occluder recording
-    /// read this renderer-owned state.
+    /// mover id: static-light promotion asks which of them a light reaches.
+    pub(in crate::render) mover_receiver_aabbs: Vec<rigid_occluder_depth::MoverOccluderAabb>,
+    /// Those of `mover_receiver_aabbs` that cast a dynamic shadow: all that
+    /// rigid shadow occluder recording reads.
     pub(in crate::render) mover_occluder_aabbs: Vec<rigid_occluder_depth::MoverOccluderAabb>,
     /// The latest frame's mover travel states, one per present mover of the
     /// active level; empty with no level and at every level boundary.

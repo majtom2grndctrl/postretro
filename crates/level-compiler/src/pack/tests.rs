@@ -54,6 +54,7 @@ fn sample_geo_result() -> GeometryResult {
         }],
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -68,6 +69,7 @@ fn empty_geo_result() -> GeometryResult {
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -175,7 +177,9 @@ fn sample_cell_draw_index_section() -> CellDrawIndexSection {
 }
 
 fn minimal_kinematic_geometry_section() -> KinematicGeometrySection {
-    use postretro_level_format::kinematic_geometry::{KinematicMoverRecord, KinematicPathNode};
+    use postretro_level_format::kinematic_geometry::{
+        KinematicFaceMeta, KinematicMoverRecord, KinematicPathNode,
+    };
 
     let geometry = sample_geo_result().geometry;
     KinematicGeometrySection {
@@ -200,7 +204,15 @@ fn minimal_kinematic_geometry_section() -> KinematicGeometrySection {
             start_on_spawn: true,
             vertices: geometry.vertices,
             indices: geometry.indices,
-            face_meta: geometry.faces,
+            face_meta: geometry
+                .faces
+                .iter()
+                .map(|face| KinematicFaceMeta {
+                    leaf_index: face.leaf_index,
+                    texture_index: face.texture_index,
+                    source_brush: 0,
+                })
+                .collect(),
             spin_axis: [0.0; 3],
             spin_speed_deg_s: 0.0,
             spin_accel_deg_s2: 0.0,
@@ -1857,6 +1869,7 @@ fn closet_reveal_compiler_loader_portal_ids_block_and_restore_interior() {
     let mut geo_result = crate::geometry::extract_geometry(&result.faces, cell_tree, exterior);
     let kinematic_geometry = crate::kinematic_geometry::encode_kinematic_geometry_section(
         &map_data.kinematic_movers,
+        &Default::default(),
         &[],
         generated_portals,
         &mut geo_result.texture_names,

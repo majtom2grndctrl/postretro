@@ -9,7 +9,7 @@ Brief · resumable · reads: `context/lib/rendering_pipeline.md` §7.2, §7.3, �
 - **The carry** needs checkpoint 4, the swap. E25's builder plans it with the sky on `main` and closes its rows. If checkpoint 4 lands first, the sky's builder does.
 - **Memory.** Sky textures hold claims on the memory ledger, which E25's fit guard reads. The whole-load bytes checkpoint 2 prices also count a level's sky images, as allocated on the GPU; whichever of the two lands second adds that term.
 
-**Before the second stride starts:** screen the reflection read by direction (`ip-check.md`, For counsel), and the owner decides whether a screen-space reflection that hits a sky face shows the baked reflection instead.
+**Before the second stride reads a reflection by direction:** screen that read (`ip-check.md`, For counsel). The rest of the stride does not wait for it.
 
 ## Problem
 Owner-raised capability. A level has no sky. A mapper who wants an open rooftop must seal it with a painted ceiling, which reads as a ceiling and blocks the sun. The owner wants a sky that looks pixelated like a 90s game, with pixels that act in ways a 90s game's could not.
@@ -38,6 +38,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - **An ordered list of layers, farthest first** (owner). Each layer covers what comes before it by its alpha. The layer is the unit later work adds to: kinds live in the engine, with no modder shaders and no placeholders.
 - **A closed set of kinds.** Overhead: a flat sheet at a height, for cloud decks and stars. Horizon: an image wrapped round the horizon, for skylines, signs and cloud banks. A horizon layer's bottom row fills everything below it.
 - **Images are authored** (`resource_management.md` §9). Beside `name.png`, `name_n.png` holds normals and `name_e.png` glow, as for world textures. No noise, blur or image is generated at runtime.
+- **`emissive` sets how bright a layer's glow image is, as it does for a world texture** (owner, 2026-12-25, after the reviews). Same name, same rules: a number that scales `_e`, 1 when absent, 0 with no `_e`. `glow` decides which texels are lit; `emissive` how brightly. A streak's brightness is its `color`'s.
 - **A property says what changes; a helper on it says what decides it** (owner): `glow: drivenBy(power)`. A control can drive a layer's glow, whether each texel is **visible** at all, its speed, and the strength of the sky's lights. A new property or helper adds one word.
 - **The order map is what makes the pixels act.** It is a grayscale image that stores when each texel goes: black first, white last. Each use names its own, always as `order`, so one skyline can lose power in one order and fall in another. With no map, every texel goes together.
 - **Transparent in an order map means outside the effect** (owner). `drivenBy` and `blink` leave the texel on; `streak` never lights it. An artist paints the tower that falls, and the rest of the city stays.
@@ -52,14 +53,17 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - **One lit result per texel** (owner), in stepped tones. Every pixel in a cloud texel shares it, as `rendering_pipeline.md` §7.3's texel highlight does.
 - **Fixed grid** (owner). An overhead layer's cells stay still in space and the pattern slides beneath, so cloud edges form and dissolve cell by cell, as the water shimmer does.
 - **Neither has a setting yet** (owner). Highlights offer `render.specular.style`, `pixel` or `smooth`; a sky is pixel only, because its texel rules are what it is for. A smooth style can be added later without changing a sky's script.
+- **`dither` frays soft edges** (owner, 2026-12-26, after the brief's reviews). A small painted tile on either kind of layer, still on the grid: where paint is partly clear, black cells go first and white last. It gives the mockup's ragged edges. Grain painted into the cloud image drifts with it, and the edges pulse.
 - **One wind** (owner). The sky holds the direction; a layer sets only a speed. A drifting horizon layer must cover 180° or less, and the build takes its scroll from the wind across its centre; a wider one stands still and warns (owner). A full ring would run against the wind behind the player.
 - **Layers near the horizon fade** before their texels shrink below a pixel.
+- **An overhead sheet can lean** (owner, 2026-12-25, after the brief's reviews). `tilt` lowers it toward the layer's `facing`, so a storm front can come down to one side of the horizon. The sheet stays flat and pivots on the point `height` above the sky's centre. Its texels, drift, order maps and streak light lie on the sheet; the wind blows along it. On the low side it runs down to the horizon and is cut there; on the high side the sky below it is clear. Fading goes by how edge-on the sheet is seen.
 - **Parallax is authored.** A horizon layer with a `distance` shifts as the camera moves; one without never does. Overhead layers always do, by height.
+- **A sky is placed from its own faces.** Distances, heights and overhead order maps are measured from the centre of the bounds of the faces that wear it. Parallax stops at half a layer's `distance` from there, and an overhead sheet comes no nearer than half its distance from there, which is half its `height` when level. So nobody walks through a skyline. The build warns when a sky's faces reach past that.
 - **A streak lights the clouds round it** (owner). On an overhead layer it is also one light, of the streak's colour, placed where its map is painted darkest: the point the bolt starts from. It lights its own layer only, by the cloud normals and in the stepped tones, and fades with distance. It is gone when the control is at 0 or 1. On a horizon layer a streak only glows.
 
 **Draw**
 - **Sky faces are their own sweep, with their own shader and bindings.** The forward fragment stage has no texture slot to spare. Cost is paid only where a sky face is visible, and a wall in front hides it like any other face. The face writes its own depth, so fog and every depth reader treat it as the wall it is.
-- **Screen-space reflections show the sky as if painted on that wall** (owner, first stride): a few degrees off, worst under a low sky, and sliding as the player walks.
+- **Screen-space reflections show the live sky, as if painted on that wall** (owner, both strides): a few degrees off, worst under a low sky, and sliding as the player walks. Where one finds no sky on screen, the baked reflection shows the sky as the level opened.
 - **The bake maps where each layer's own image is empty and where it is solid** (owner), and drawing skips what cannot show. Empty: neither paint nor glow can show. Solid: nothing on the image can thin it, by soft alpha or by a horizon layer's `visible`. Anything fixed in the sky or set by the view is tested when drawn: a streak or `visible` on an overhead layer, and the horizon fade.
 - **Skipping never changes a pixel**, and only a test can turn it off, as with the lightmap's exact skips (`build_pipeline.md`). Every bake writes the map; there is no production-only bake.
 - **It draws for whichever camera asks.** The planar water mirror draws the sky from the mirror's eye, so its picture is exact.
@@ -90,12 +94,16 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 |---|---|---|
 | `height`, `texel`, `span`, `distance` | above 0 | layer dropped |
 | `arc` | above 0, to 360 | layer dropped |
+| `tilt` | 0 to 80 | layer dropped |
+| `emissive` | 0 to 64 | clamped; not finite reads 1, as in `materials.toml` |
+| `emissive` with no `_e` image | — | ignored, with a warning |
 | `streak` `width` | above 0, to 1 | layer dropped |
 | `streak` `order` | at least one map | layer dropped |
 | `blink` `share` | above 0, below 1 | layer dropped |
 | `blink` `seconds` | 0 or more; Control raises a short one | layer dropped |
 | helpers on a property | up to 4 | layer dropped |
 | layers in a sky | up to 16 | nearest extras dropped |
+| an image's side | up to 8192 texels | layer dropped |
 | `streak` `color` | 0 or more | layer dropped |
 | the sky's own colours and light `strength` | 0 or more | sky dropped |
 | control `start` | 0 to 1 | clamped |
@@ -104,7 +112,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 
 **Shipping**
 - **Strides merge separately** (owner). The first is every Decision not marked second stride, less what waits for the seam (Built beside `E25--seamless-seam`).
-- **One rooftop sky ships as dev content** (owner): the Scripting surface's `rooftop`, with three layers from the mockup added. A far cloud bank (5 m/s) goes between the skylines; signs and then a near bank (3 m/s) go in front of the near skyline, behind the dust. Each bank spans 180°. The blackout order runs out from the power plant.
+- **One rooftop sky ships as dev content** (owner): the Scripting surface's `rooftop`, with three layers from the mockup added. A far cloud bank (5 m/s) goes between the skylines; signs and then a near bank (3 m/s) go in front of the near skyline, behind the dust. Each bank is two layers of 180° facing opposite ways, so the whole horizon has cloud (owner). The blackout order runs out from the power plant.
 - **`ip-check.md`'s design rules bind the build.**
 - `docs/level_design.md`, `docs/map-agent-guide.md`, `docs/scripting-reference.md` and SDK doc comments change with the stride that makes them false. The Build Summary lists each sky: layers, dropped layers, controls, image bytes decoded and stored, share of tiles empty and solid, face count.
 
@@ -118,6 +126,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - Clouds that shadow the ground, or a sun that brightens as they clear: sunlight is baked.
 - Reading a control from script: the script that sets it can keep its own store slot.
 - A quality option: decided from the measured cost, not before it.
+- Shadows that characters cast in sunlight: no directional light casts them today. The docs say so.
 
 ### Scripting surface
 **Settled by the owner.** `research.md` §7 lists the rivals. `defineReaction`, `wait`, `playSound` and `screenShake` already exist.
@@ -150,7 +159,7 @@ export const cloudDeck = defineSkyLayer(({ clear, height = 300, texel = 4.5, spe
     texel,                                        // metres
     speed,                                        // metres a second
     glow,
-    visible: drivenBy(clear, { order: "skies/opening", span: 4000, facing: 17 }),
+    visible: drivenBy(clear, { order: "skies/opening", span: 4000, facing: 343 }),
   }));
 
 export const downtown = defineSkyLayer(({ power, tower }: { power: SkyControl; tower: SkyControl }) => [
@@ -158,6 +167,7 @@ export const downtown = defineSkyLayer(({ power, tower }: { power: SkyControl; t
   horizonLayer({
     image: "skies/near_city",                     // near_city.png, near_city_e.png
     distance: 240,                                // metres; absent: no parallax
+    emissive: 2.4,                                // scales near_city_e.png, as in materials.toml
     glow: [
       drivenBy(power, { order: "skies/near_power", transition: "stutter" }),
       blink({ order: "skies/near_life", seconds: 280 }),
@@ -179,7 +189,7 @@ import { night } from "./tokens";
 export const rooftop = defineSky({
   zenith: night.zenith,
   horizon: night.haze,
-  wind: 0,                                        // degrees, as TrenchBroom's angle
+  wind: 90,                                       // degrees, as TrenchBroom's angle
   moon: { angles: [-40, 200, 0], color: night.moon },
   cityGlow: { color: night.sodium, strength: drivenBy(power, { from: 0.14, to: 1 }) },
   layers: [
@@ -191,7 +201,7 @@ export const rooftop = defineSky({
       glow: streak(strike, { order: ["skies/bolt_a", "skies/bolt_b"], width: 0.1, color: night.bolt }),
     }),
     downtown({ power, tower }),
-    horizonLayer({ image: "skies/dust", distance: 200, arc: 90, facing: 17, visible: drivenBy(dust, { order: "skies/dust_rise" }) }),
+    horizonLayer({ image: "skies/dust", distance: 200, arc: 90, facing: 343, visible: drivenBy(dust, { order: "skies/dust_rise" }) }),
   ],
 });
 
@@ -245,7 +255,7 @@ local cloudDeck = Sky.defineSkyLayer("cloudDeck", function(props)
     texel = props.texel or 4.5,
     speed = props.speed or 8,
     glow = props.glow,
-    visible = Sky.drivenBy(props.clear, { order = "skies/opening", span = 4000, facing = 17 }),
+    visible = Sky.drivenBy(props.clear, { order = "skies/opening", span = 4000, facing = 343 }),
   })
 end)
 ```
@@ -255,12 +265,15 @@ end)
 - A name comes from a direct top-level `const`; TypeScript may pass it first. `defineSkyLayer` without one still works, and its warnings say so. `defineSky` and `defineSkyControl` refuse, as the other named definitions do.
 - An image or order map is named by its path under the mod's `textures/`, with no extension, as `materials.toml` names a texture.
 - On a horizon layer, `arc` is the degrees its image spans, default 360, and `facing` is the bearing of its centre, default 0. Every bearing reads as `wind` does.
+- On an overhead layer, `tilt` is the degrees the sheet leans, default 0, and `facing` is the bearing it comes down toward, default 0. With no `tilt`, `facing` changes nothing. An order map's own `facing` is separate.
+- `dither` names an image on either kind of layer; absent, edges stay smooth. A missing or damaged one drops the layer, as an order map does.
+- `emissive` is a number on either kind of layer, default 1. It scales the layer's `_e` image, helpers included.
 - An order map is a grayscale PNG with alpha. A transparent texel is outside the effect.
 - `drivenBy(control, { order?, transition? })`, on `glow` and `visible`: a texel is on while the control has not fallen past its place in the order. `transition` is how it switches: `"stutter"` relights it twice on the way, `"fade"` eases it, `"cut"` switches it once; default `"cut"`.
 - `drivenBy(control, { from, to })`, on `speed` and light `strength`: a number, `from` at 0 and `to` at 1. Each form on the other's property is a type error; untyped, its layer is dropped with a warning.
 - `streak(control, { order, width, color? })`, on `glow`: only texels the control is passing are lit, in `color`, default white. A list of maps gives one per play; a `set` always uses the first.
 - `blink({ order, seconds, share? })`, on `glow` and `visible`: a texel is on for `share` of each loop, default 0.8, starting at its painted place in it.
-- On an overhead layer, an order map covers `span` metres of sky, centred in the direction `facing`; outside it, texels go last. Default: the whole layer, overhead.
+- On an overhead layer, an order map covers `span` metres of sky, centred straight overhead; `facing` turns it, so its top points that way. Outside it, texels go last. Default: the whole layer.
 - An array of helpers is on where all of them are.
 - A control's and a sky's name is up to 64 bytes of `[A-Za-z0-9_.:-]`, as an attack mode's is.
 - `control.set(value, { periodMs? })` ramps from the current value; absent `periodMs` lands at once. `control.play({ periodMs })` runs from 0 to 1 and rests at 0. Each returns steps, as a member's verbs do.
@@ -314,6 +327,7 @@ end)
 - [ ] A transparent texel stays on under `drivenBy` and `blink` at every value, and never lights under `streak`. With the example's tower at 0, every other building stands.
 - [ ] A texel that is not visible shows the layer behind it, and its glow is gone with it.
 - [ ] Two helpers on one glow light a texel only where both do.
+- [ ] `emissive` scales a layer's glow and nothing else: 1 draws as absent does, 0 leaves the layer's colour alone, and a streak keeps its own brightness.
 - [ ] An overhead layer's order map stays put while its clouds drift; a horizon layer's moves with its image.
 - [ ] A streak across cloud lights cloud texels beside its path in its own colour, less with distance; it lights no other layer, and nothing at 0 or 1. With no `color` it is white.
 - [ ] A speed that follows a control changes pace without the pattern jumping.
@@ -322,12 +336,17 @@ end)
 - [ ] All pixels of one cloud texel get one light value.
 - [ ] A blink texel is on for its share of each loop, 0.8 when none is given, starting at its painted place in the loop.
 - [ ] A light whose strength follows a control is at `from` with the control at 0 and at `to` with it at 1.
-- [ ] Outside an order map's span, cloud texels go last. The map is centred toward `facing`.
+- [ ] Outside an order map's span, cloud texels go last. The map is centred overhead, and `facing` turns it without moving it.
 - [ ] As a control on `visible` falls, a thin cloud texel fades out before a thick one with the same painted order.
 - [ ] As the camera moves, a horizon layer with a `distance` shifts by what that distance gives, and one without never shifts. Below the image, every pixel takes its column's bottom texel.
+- [ ] Moving a whole level away from the map's origin changes no pixel of its sky. Past half a layer's `distance` from the anchor its shift stops, and an overhead sheet, level or tilted, comes no nearer than half its distance from the anchor. A sky whose faces reach past either warns at the build.
 - [ ] A dynamic light and a static light beside a sky face leave its pixels unchanged. Fog in front of the face covers it as it covers a wall there.
-- [ ] After drift by half a cell, cell edges have not moved.
+- [ ] After drift by half a cell, cell edges have not moved. Over any small part of a cell's drift, no cell changes by more than that part of the way to its next colour: the layer never hops as one.
+- [ ] A `dither` thins its first cells of partly clear paint most, leaves clear and solid paint alone, and stays put while the image drifts.
+- [ ] A `tilt` of 0 draws the same frame as none, whatever its `facing`. A tilted sheet meets the horizon on the side it faces, for facings all round the compass, and leaves the sky clear below its angle on the other. Its cells, its order maps and its streak's light stay on the sheet, and no pixel below the horizon shows it.
+- [ ] A tilted layer passes the skipping row and the fixed-grid row above, and shows in the water mirror where the screen shows it.
 - [ ] A drifting horizon layer scrolls with the wind at its centre for facings all round the compass, and stands still where the wind blows straight along its facing. One over 180° warns and stands still.
+- [ ] A drifting horizon layer thins to nothing at both ends, and the thinning stays put while its image drifts. One that never drifts is drawn to its ends.
 
 **Control**
 - [ ] The Scripting surface example builds and runs, in TypeScript and in Luau. A misspelled control, a string for a control, an unknown prop and a missing prop each fail the type tests.
@@ -379,7 +398,7 @@ end)
 
 ## Path
 - **First slice:** one sky face, one hard-coded overhead layer and one ordered horizon layer, drawn in the forward pass and timed on the Mac. It tests the riskiest assumption: that several layers, each reading the texels round a pixel, are affordable over a full screen.
-- **If the first slice is too slow:** light each sky texel once into a cache and let its pixels share the result.
+- **Too slow is over 3 times a lit brick wall filling the same view** (owner). Then work pauses to look for savings. One is to light each sky texel once into a cache and let its pixels share the result.
 - **Image codec:** `coded_plane.rs`: `store_plane`, `max_decoded_len` before allocating, `decode_plane`. `--section-codec raw` should cover the section, and its memo key folds `CodecIdentity`, as id 22's does.
 - **Skip map:** a pixel blends the texels round it, so test every tile they touch. Look an overhead layer up in its drifting pattern. An overhead layer with a streak skips empty tiles only while the streak rests, and one with a `visible` control hides what is behind it only where that control removes nothing. A horizon layer's fill below its bottom row takes that row's class.
 - **Drawing order for skipping:** find the nearest solid layer first, then draw from there forward.
@@ -404,7 +423,7 @@ end)
 
 ## Open questions
 - The skip map's tile size — **delegated**; 8 texels is assumed in Wire format, and the on/off measurement settles it.
-- Whether sky faces drop their lightmap chart in the first stride — **delegated**.
+- Whether sky faces drop their lightmap chart in the first stride — **settled**: they keep it, since a dropped sky falls back to a lit wall.
 - The horizon fade's start and width, and how far a streak's light reaches — **delegated**, tuned against the manual rows.
 
 ## Boundary inventory
@@ -430,11 +449,11 @@ end)
 **Sky, id 65.** Absent when no drawn face is sky. Mirrors the Emissive section's shape: a versioned header, then per-texture records in TextureNames order.
 - Little-endian; unsigned unless named; `f32` finite. `u16` version, an exact-match epoch.
 - `u8` control count, then each control's name (`u8` byte length, ASCII) and `f32` start value.
-- `u16` sky count, at least 1. Then per sky: name, encoded the same way, backdrop, wind, moon and city glow; `u8` layer count and layers in draw order; an empty list is a zero count.
+- `u16` sky count, at least 1. Then per sky: name, encoded the same way, its anchor as three `f32` in engine metres, backdrop, wind, moon and city glow; `u8` layer count and layers in draw order; an empty list is a zero count.
 - A driven number is a `u8` index into the level's controls, 255 for none, then `f32` at 0 and `f32` at 1; with no control the two are equal.
-- Per layer: `u8` kind, the kind's numbers, speed as a driven number, then two helper lists, glow and visible, each a `u8` count. A helper is `u8` type, `u8` control index with 255 for none, `u8` transition, its numbers, and a `u8` count of image indices. A streak's numbers are its width, its colour, and for each map the `f32` pair where its light sits, in the map's texels. A horizon layer's scroll is stored signed, as the build resolved it. An absent `distance` stores 0.
+- Per layer: `u8` kind, the kind's numbers (an overhead layer's: height, texel, tilt, facing), speed as a driven number, `f32` `emissive` (0 with no glow image), image indices for colour, normals, glow and dither (65535 absent), then two helper lists, glow and visible, each a `u8` count. A helper is `u8` type, `u8` control index with 255 for none, `u8` transition (2, `cut`, on a streak or a blink), its span (0 for absent) and facing, its numbers, and a `u8` count of image indices. A streak's numbers are its width, its colour, and for each map the `f32` pair where its light sits, in the map's texels. A horizon layer's scroll is stored signed, as the build resolved it. An absent `distance` stores 0.
 - Then one image table for the level: `u16` count, then per image `u8` format, `u16` width, `u16` height, `u32` codec (0 raw, 1 zstd), `u32` stored length, then the stored bytes. Raw length follows from format and size. Texels are tightly packed, no mips. Colour and glow are RGBA8 sRGB, normals RG8, order maps R8, where 255 is transparent and painted white is stored as 254. Helpers and layers name images by `u16` index, with 65535 for absent; colour may not be absent.
-- Each layer ends with its skip map, sized by its colour image: one `u8` per tile of 8 by 8 texels, rounded up at the edges, row-major from the image's top left. 0 is mixed, 1 empty, 2 solid. The loader refuses another value.
+- Each layer ends with its skip map, sized by its colour image: a `u32` tile count, then one `u8` per tile of 8 by 8 texels, rounded up at the edges, row-major from the image's top left. 0 is mixed, 1 empty, 2 solid. The loader refuses another value.
 - `u32` texture map count, equal to the number of class 3 textures: `u32` texture index, `u16` sky index, ascending.
 - The loader refuses a level whose class 3 textures and this map disagree.
 

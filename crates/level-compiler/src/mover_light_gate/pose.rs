@@ -170,7 +170,8 @@ pub(crate) struct NotAnalysedMover {
     pub(crate) reason: &'static str,
     /// What the side count reads: the bounds its brushes sweep over every
     /// waypoint at any rotation about the spin pivot; invalid for a mover
-    /// with no brush, which gets no side count ([`MoverPoses::swept`]).
+    /// with no brush that blocks light, which gets no side count
+    /// ([`MoverPoses::swept`]).
     pub(crate) swept: Aabb,
 }
 
@@ -187,15 +188,36 @@ pub(crate) const ONE_WAYPOINT_REASON: &str =
     "path holds one waypoint, so it has no second terminus";
 pub(crate) const NO_BOUNDS_REASON: &str =
     "no brush has bounds, so it blocks no light at either terminus";
+pub(crate) const SEE_THROUGH_REASON: &str =
+    "every brush with bounds is see-through, so it blocks no light at either terminus";
 
 impl MoverPoses {
-    /// Pose each mover at its path's first and last waypoint: its authored
-    /// brushes, which sit at the first waypoint, translated by
+    /// [`Self::resolve_blocking`] for movers whose every brush blocks light.
+    #[cfg(test)]
+    pub(crate) fn resolve(movers: &[MapKinematicMover]) -> Self {
+        Self::resolve_blocking(movers, movers)
+    }
+
+    /// Pose each mover at its path's first and last waypoint: its brushes that
+    /// block light, which sit at the first waypoint, translated by
     /// (waypoint k − waypoint 0). A mover the gate cannot pose still keeps
     /// its swept bounds, so a spinner gets a side count.
-    pub(crate) fn resolve(movers: &[MapKinematicMover]) -> Self {
+    ///
+    /// `blocking` is `authored` less its see-through brushes, mover for mover
+    /// ([`SurfaceClasses::light_blocking_movers`]). Everything about a mover
+    /// but its label comes from `blocking`, so a label is the same whatever
+    /// class the mover's textures take.
+    ///
+    /// [`SurfaceClasses::light_blocking_movers`]:
+    ///     crate::surface_classes::SurfaceClasses::light_blocking_movers
+    pub(crate) fn resolve_blocking(
+        authored: &[MapKinematicMover],
+        blocking: &[MapKinematicMover],
+    ) -> Self {
+        debug_assert_eq!(authored.len(), blocking.len());
         let mut poses = Self::default();
-        for (mover, label) in movers.iter().zip(mover_labels(movers)) {
+        for ((authored, mover), label) in authored.iter().zip(blocking).zip(mover_labels(authored))
+        {
             // A spin axis admits scripted spin even at zero authored speed.
             let spins = mover.spin_axis != [0.0; 3];
             let path = mover.nodes.as_slice();
@@ -203,16 +225,20 @@ impl MoverPoses {
             // A mover with no bounded brush poses empty: it gates nothing,
             // and analysing it would only cost the probe channel two posed
             // bakes.
-            let bounded = mover
-                .brush_volumes
-                .iter()
-                .any(|brush| brush.aabb.is_valid());
+            let bounded = |mover: &MapKinematicMover| {
+                mover
+                    .brush_volumes
+                    .iter()
+                    .any(|brush| brush.aabb.is_valid())
+            };
             let reason = if spins {
                 Some(SPIN_REASON)
             } else if path.len() < 2 {
                 Some(ONE_WAYPOINT_REASON)
-            } else if !bounded {
+            } else if !bounded(authored) {
                 Some(NO_BOUNDS_REASON)
+            } else if !bounded(mover) {
+                Some(SEE_THROUGH_REASON)
             } else {
                 None
             };

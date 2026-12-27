@@ -21,7 +21,7 @@ use crate::texel_footprint::{
 };
 
 use super::{Chart, CompositedAtlas, light_texel_contribution, scatter_chart_into_atlas};
-use crate::ray_traversal::{Occluder, segment_clear_remembering};
+use crate::ray_traversal::{AtSky, Occluder, segment_clear_remembering};
 
 /// Bake the full static-light atlas and dilate — the monolithic side of the
 /// byte-identity comparison seam.
@@ -221,6 +221,7 @@ pub(super) fn bake_face_chart(
                             geometry,
                             from,
                             to,
+                            AtSky::for_light(light),
                             last_occluder,
                         )
                     },
@@ -231,6 +232,7 @@ pub(super) fn bake_face_chart(
                             geometry,
                             from,
                             to,
+                            AtSky::Blocked,
                             clip_occluder,
                         )
                     },

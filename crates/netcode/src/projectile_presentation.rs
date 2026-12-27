@@ -66,6 +66,8 @@ enum PresentationFlight {
         /// the contact is noted so the arrival lands on the tick its impact
         /// cue names; 0 arrives on the next advance.
         contact_ticks_left: u32,
+        /// `contact_point` is on a sky face, so the flight ends unflashed.
+        contact_on_sky: bool,
         endpoint: Option<EndpointPublication>,
         impact_light: Option<ProjectileImpactLight>,
         /// A client splash shot's flight follows its host march instead of
@@ -251,6 +253,7 @@ impl HostProjectilePresentations {
                 pose_dirty: true,
                 contact_point: None,
                 contact_ticks_left: 0,
+                contact_on_sky: false,
                 endpoint: None,
                 impact_light: launch.projectile.visual.impact_light.clone(),
                 marched: false,
@@ -479,6 +482,7 @@ impl HostProjectilePresentations {
                     pose_dirty,
                     contact_point,
                     contact_ticks_left,
+                    contact_on_sky,
                     endpoint,
                     impact_light,
                     marched,
@@ -503,7 +507,9 @@ impl HostProjectilePresentations {
                                 // flashes it once at the blast point and stops
                                 // drawing the flight there.
                                 if let Some(blast) = release.blast {
-                                    if let Some(config) = impact_light.clone() {
+                                    if !release.on_sky
+                                        && let Some(config) = impact_light.clone()
+                                    {
                                         host_flashes.push((blast, config));
                                     }
                                     let _ = registry.set_drawn(id, false);
@@ -517,7 +523,7 @@ impl HostProjectilePresentations {
                                 *endpoint = Some(begin_endpoint_publication(
                                     replication,
                                     network_id,
-                                    if end.at_blast {
+                                    if end.at_blast && !release.on_sky {
                                         PROJECTILE_CONTACT_DESPAWN_REASON
                                     } else {
                                         0
@@ -568,7 +574,7 @@ impl HostProjectilePresentations {
                             let changed = set_presentation_endpoint(registry, id, point);
                             *pose_dirty |= changed;
                             *path_finished = true;
-                            if let Some(config) = impact_light.clone() {
+                            if !*contact_on_sky && let Some(config) = impact_light.clone() {
                                 host_flashes.push((point, config));
                             }
                             // The body, trail and light stop drawing on the
@@ -579,7 +585,11 @@ impl HostProjectilePresentations {
                             *endpoint = Some(begin_endpoint_publication(
                                 replication,
                                 network_id,
-                                PROJECTILE_CONTACT_DESPAWN_REASON,
+                                if *contact_on_sky {
+                                    0
+                                } else {
+                                    PROJECTILE_CONTACT_DESPAWN_REASON
+                                },
                                 *pose_dirty,
                             ));
                         }
@@ -921,7 +931,7 @@ pub(super) fn attach_projectile_visual_components(
 }
 
 mod contact_arrival;
-pub use contact_arrival::ProjectileContactPresentation;
+pub use contact_arrival::{ProjectileContact, ProjectileContactPresentation};
 mod emergence;
 
 #[cfg(test)]

@@ -5,6 +5,7 @@
 use super::*;
 use crate::render::cpu_stages::RenderStage;
 use crate::render::glossy_floor::ColourOutputs;
+use crate::render::sky::{SkyEye, SkyTargets};
 
 fn color_attachment(
     view: &wgpu::TextureView,
@@ -219,6 +220,36 @@ fn record_cutout_depth(
     }
 }
 
+/// The mirror's sky faces, as [`Renderer::record_sky_sweep`] draws the main
+/// view's, seen from the mirror's own eye: over the vertex and index buffers
+/// the world's draws bound, and last, since it leaves other groups bound.
+/// Binds nothing with no sky face in view.
+fn record_sky(
+    forward: &mut wgpu::RenderPass<'_>,
+    full: &crate::render::renderer_types::FullRenderer,
+    level: &crate::render::LevelResourceSet,
+    pass: &PlanarReflectionPass,
+) {
+    let (Some(sky), Some(pipeline)) = (&level.sky, full.sky.for_targets(SkyTargets::One)) else {
+        return;
+    };
+    let mut bound_sky = None;
+    for draw in pass.draws.draws() {
+        let Some(worn) = sky.sky_of(draw.bucket) else {
+            continue;
+        };
+        if bound_sky.is_none() {
+            forward.set_pipeline(pipeline);
+            forward.set_bind_group(0, &pass.uniform_bind_group, &[]);
+        }
+        if bound_sky != Some(worn) {
+            forward.set_bind_group(1, sky.bind_group(worn, SkyEye::Mirror), &[]);
+            bound_sky = Some(worn);
+        }
+        forward.draw_indexed(draw.first_index..draw.end_index, 0, 0..1);
+    }
+}
+
 /// Record the mask, the mirror's world, movers, skinned meshes and
 /// billboards, and the resolve, all on `encoder`. False, recording nothing,
 /// without targets or a planar layer. Ghosts and the viewmodel never enter:
@@ -298,8 +329,12 @@ fn record_planar_passes(
             }
         }
         if movers {
-            full.kinematic_brush
-                .record_depth(&mut depth, &level.kinematic, mover_view);
+            full.kinematic_brush.record_depth(
+                &mut depth,
+                &level.kinematic,
+                &level.gpu_textures,
+                mover_view,
+            );
         }
     }
     {
@@ -350,6 +385,9 @@ fn record_planar_passes(
             let mut bound_pipeline = &full.pipeline;
             let mut bound_bucket = None;
             for draw in pass.draws.draws() {
+                if level.bucket_is_sky(draw.bucket) {
+                    continue;
+                }
                 if bound_bucket != Some(draw.bucket) {
                     let pipeline = filled
                         .filter(|_| level.bucket_is_carved_cutout(draw.bucket))
@@ -367,6 +405,7 @@ fn record_planar_passes(
                 }
                 forward.draw_indexed(draw.first_index..draw.end_index, 0, 0..1);
             }
+            record_sky(&mut forward, full, level, pass);
         }
     }
     if movers {

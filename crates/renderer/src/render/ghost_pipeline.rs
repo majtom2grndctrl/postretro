@@ -128,6 +128,22 @@ pub(super) fn ghost_depth_pipeline_state(
     }
 }
 
+/// [`ghost_depth_pipeline_state`] for a mover's cutout faces: the same draw,
+/// dropping the texture's holes. The colour draw's `Equal` then fails in a hole,
+/// unless the face lies in the plane of the scene behind it.
+pub(super) fn ghost_cutout_depth_pipeline_state(
+    mode: GhostTransparency,
+    depth_format: wgpu::TextureFormat,
+) -> GhostPipelineState {
+    GhostPipelineState {
+        fragment_entry: match mode {
+            GhostTransparency::Blend => "fs_blend_cutout_depth",
+            GhostTransparency::Dither => "fs_dither_cutout_depth",
+        },
+        ..ghost_depth_pipeline_state(mode, depth_format)
+    }
+}
+
 /// One ghost kind's colour and depth-only pipeline per transparency mode,
 /// built once; a frame draws every ghost through the mode the mod's render
 /// profile picks. Skinned and mover ghosts each hold one; each kind's module

@@ -35,6 +35,7 @@ const MAX_SHAKE_AMPLITUDE_PX: f32 = 1280.0;
 /// - Slot write: `setState`
 /// - Live allegiance writes: `setSentiment`, `adjustSentiment`, `setFriendlyFire`
 /// - Ghost bus override: `setGhostAudio`
+/// - Sky controls: `setSkyControl`, `playSkyControl`
 /// - Presentation-cell write: `cellWrite`
 /// - Text-edit: `appendText`, `backspaceText`, `clearText`
 pub fn register_system_reaction_primitives(registry: &mut SystemReactionRegistry) {
@@ -322,6 +323,8 @@ pub fn register_system_reaction_primitives(registry: &mut SystemReactionRegistry
         queue.push(SystemReactionCommand::SetGhostAudio(targets));
         Ok(())
     });
+    // Sky control verbs (from `postretro/sky`) drop only their own step.
+    crate::sky_control_command::register_sky_control_primitives(registry);
     // `cellWrite` writes a presentation cell at the game-logic stage.
     // It carries no `tag` (system-targeted); the drain routes it into the
     // app-side `PresentationCellStore`, NOT the slot table. Distinct from

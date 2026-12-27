@@ -78,6 +78,8 @@ use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 #[cfg(feature = "load-prl")]
 use postretro_level_format::shadowmask_atlas::{ShadowmaskBlockIndex, SpecOwnerVertex};
 #[cfg(feature = "load-prl")]
+use postretro_level_format::sky::SkySection;
+#[cfg(feature = "load-prl")]
 use postretro_level_format::surface_class::SurfaceClassSection;
 #[cfg(feature = "load-prl")]
 use postretro_level_format::teleporters::TeleportersSection;
@@ -549,7 +551,7 @@ pub struct LoadedKinematicMover {
     pub start_on_spawn: bool,
     pub vertices: Vec<PrlVertex>,
     pub indices: Vec<u32>,
-    pub face_meta: Vec<postretro_level_format::geometry::FaceMeta>,
+    pub face_meta: Vec<postretro_level_format::kinematic_geometry::KinematicFaceMeta>,
     pub spin_axis: Vec3,
     pub spin_speed_deg_s: f32,
     pub spin_accel_deg_s2: f32,
@@ -721,6 +723,11 @@ pub struct LevelWorld {
     /// pass by it. Required: loader rejects files where the section is absent.
     #[cfg(feature = "load-prl")]
     pub surface_classes: SurfaceClassSection,
+    /// The level's skies (PRL section 65), images still as stored; `None` for
+    /// a level with no sky face. [`crate::decode_skies`] reads the images, and
+    /// they are gone once uploaded ([`Self::drop_sky_images`]).
+    #[cfg(feature = "load-prl")]
+    pub sky: Option<SkySection>,
     /// Always present — loader rejects files without a BVH section.
     #[cfg(feature = "load-prl")]
     pub bvh: BvhTree,
@@ -1009,6 +1016,8 @@ impl LevelWorld {
             area_glow: AreaGlowSection::default(),
             #[cfg(feature = "load-prl")]
             surface_classes: SurfaceClassSection::default(),
+            #[cfg(feature = "load-prl")]
+            sky: None,
             #[cfg(feature = "load-prl")]
             bvh: BvhTree {
                 nodes: vec![],
@@ -2247,6 +2256,7 @@ mod tests {
             emissive: EmissiveSection::default(),
             area_glow: AreaGlowSection::default(),
             surface_classes: SurfaceClassSection::default(),
+            sky: None,
             bvh: empty_bvh(),
             lights: vec![],
             light_influences: vec![],
@@ -2371,6 +2381,7 @@ mod tests {
             emissive: EmissiveSection::default(),
             area_glow: AreaGlowSection::default(),
             surface_classes: SurfaceClassSection::default(),
+            sky: None,
             bvh: empty_bvh(),
             lights: vec![],
             light_influences: vec![],
@@ -2449,6 +2460,7 @@ mod tests {
             emissive: EmissiveSection::default(),
             area_glow: AreaGlowSection::default(),
             surface_classes: SurfaceClassSection::default(),
+            sky: None,
             bvh: empty_bvh(),
             lights: vec![],
             light_influences: vec![],
@@ -5426,7 +5438,7 @@ mod tests {
     #[test]
     fn load_prl_refuses_a_surface_class_table_that_does_not_fit_the_level() {
         let mut unknown_class = SurfaceClassSection::opaque(2).to_bytes();
-        unknown_class[6] = 3;
+        unknown_class[6] = 4;
         let mut opaque_with_rule = SurfaceClassSection::opaque(2).to_bytes();
         opaque_with_rule[9] = 1;
         let mut unused_rule_bit = SurfaceClassSection::opaque(2).to_bytes();
@@ -5439,8 +5451,12 @@ mod tests {
                 SurfaceClassSection::opaque(1).to_bytes(),
                 "1 texture records for 2 texture names",
             ),
-            ("class", unknown_class, "texture 0 class 3 is unknown"),
-            ("opaque rule", opaque_with_rule, "texture 1 is opaque"),
+            ("class", unknown_class, "texture 0 class 4 is unknown"),
+            (
+                "opaque rule",
+                opaque_with_rule,
+                "texture 1 class 0 stops everything but holds rule bits 0x01",
+            ),
             (
                 "unused rule bit",
                 unused_rule_bit,
@@ -5449,7 +5465,7 @@ mod tests {
             (
                 "version",
                 another_version,
-                "SurfaceClass version 2 is unknown",
+                "SurfaceClass version 3 is unknown",
             ),
         ] {
             let tmp = surface_class_level(table, "postretro_test_surface_class_refused.prl");
@@ -6640,9 +6656,8 @@ mod tests {
 
     fn sample_kinematic_section()
     -> postretro_level_format::kinematic_geometry::KinematicGeometrySection {
-        use postretro_level_format::geometry::FaceMeta as PrlFaceMeta;
         use postretro_level_format::kinematic_geometry::{
-            KinematicGeometrySection, KinematicMoverRecord, KinematicPathNode,
+            KinematicFaceMeta, KinematicGeometrySection, KinematicMoverRecord, KinematicPathNode,
         };
 
         KinematicGeometrySection {
@@ -6667,9 +6682,10 @@ mod tests {
                 start_on_spawn: true,
                 vertices: vec![sample_vertex(0.0), sample_vertex(1.0), sample_vertex(2.0)],
                 indices: vec![0, 1, 2],
-                face_meta: vec![PrlFaceMeta {
+                face_meta: vec![KinematicFaceMeta {
                     leaf_index: 0,
                     texture_index: 0,
+                    source_brush: 0,
                 }],
                 spin_axis: [0.0; 3],
                 spin_speed_deg_s: 0.0,
@@ -6809,6 +6825,43 @@ mod tests {
         assert_eq!(mover.vertices.len(), 3);
         assert_eq!(mover.indices, vec![0, 1, 2]);
         std::fs::remove_file(&tmp).ok();
+    }
+
+    #[test]
+    fn load_prl_refuses_an_older_kinematic_geometry_and_names_a_recompile() {
+        let mut blob = kinematic_section_blob(sample_kinematic_section());
+        blob.data[..2].copy_from_slice(&8u16.to_le_bytes());
+        let mut sections = minimal_sections_with_kinematic(None);
+        sections.push(blob);
+        let tmp = write_prl_fixture(sections, "postretro_test_kinematic_older.prl");
+        let err = load_prl(tmp.to_str().unwrap()).unwrap_err().to_string();
+        assert!(err.contains("KinematicGeometry"), "{err}");
+        assert!(err.contains("unsupported version 8"), "{err}");
+        assert!(err.contains("recompile"), "{err}");
+        std::fs::remove_file(&tmp).ok();
+    }
+
+    #[test]
+    fn load_prl_refuses_a_mover_whose_source_brushes_skip_one_and_names_a_recompile() {
+        let mut section = sample_kinematic_section();
+        let faces = &mut section.movers[0].face_meta;
+        let mut skipping = faces[0];
+        skipping.source_brush = 2;
+        faces.push(skipping);
+        let tmp = write_prl_fixture(
+            minimal_sections_with_kinematic(Some(section)),
+            "postretro_test_kinematic_brush_gap.prl",
+        );
+        let err = load_prl(tmp.to_str().unwrap()).unwrap_err().to_string();
+        std::fs::remove_file(&tmp).ok();
+        for part in [
+            "KinematicGeometry",
+            "mover 0",
+            "source_brush 2",
+            "recompile",
+        ] {
+            assert!(err.contains(part), "`{part}` is missing: {err}");
+        }
     }
 
     #[test]

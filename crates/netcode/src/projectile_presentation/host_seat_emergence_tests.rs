@@ -882,6 +882,7 @@ fn host_marched_flight_frozen_short_of_its_end_drops_its_offset() {
                 crate::splash_march::MarchRelease {
                     cursor: Vec3::ZERO,
                     blast: None,
+                    on_sky: false,
                 },
             );
         }),

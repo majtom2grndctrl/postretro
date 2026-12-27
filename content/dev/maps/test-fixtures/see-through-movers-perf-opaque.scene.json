@@ -1,0 +1,50 @@
+{
+  "map": "content/dev/maps/see-through-movers-perf-opaque.prl",
+  "camera": {
+    "position": [
+      -14.6304,
+      6.5024,
+      -1.2192
+    ],
+    "yaw_deg": 0.0,
+    "pitch_deg": 0.0,
+    "fov_deg": 100.0
+  },
+  "resolution": [
+    1920,
+    1080
+  ],
+  "reflection_quality": "high",
+  "output": "target/captures/see-through-movers-perf-opaque.png",
+  "measurement": {
+    "report": "target/captures/see-through-movers-perf-opaque.measure.json",
+    "warmup_frames": 120,
+    "sample_frames": 960
+  },
+  "force_movers": [
+    {
+      "name": "gate_1",
+      "t": 0.0
+    },
+    {
+      "name": "gate_2",
+      "t": 0.0
+    },
+    {
+      "name": "door_1",
+      "t": 0.0
+    },
+    {
+      "name": "gate_3",
+      "t": 0.0
+    },
+    {
+      "name": "gate_4",
+      "t": 0.0
+    },
+    {
+      "name": "door_2",
+      "t": 0.0
+    }
+  ]
+}

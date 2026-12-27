@@ -85,8 +85,10 @@ mod sh_residency;
 mod sh_sample_regions;
 mod sh_streaming;
 mod sh_volume;
+mod shader_edits;
 mod shadow_tier;
 mod shadowmask;
+mod sky;
 mod smoke;
 pub(crate) mod sorted_stage;
 mod splash_pass;
@@ -150,6 +152,8 @@ mod shadowmask_union_harness;
 mod shadowmask_union_test;
 #[cfg(test)]
 mod skinned_material_frame_test;
+#[cfg(test)]
+mod sky_frame_test_fixtures;
 #[cfg(test)]
 mod specular_slot_fixtures;
 #[cfg(test)]
@@ -271,6 +275,9 @@ mod renderer_probe_sums_frame;
 mod renderer_render_frame;
 mod renderer_resources;
 mod renderer_shadow_passes;
+mod renderer_sky_frame;
+#[cfg(any(test, feature = "dev-tools"))]
+mod renderer_sky_preview;
 mod renderer_splash;
 mod renderer_state;
 mod renderer_textures;
@@ -285,6 +292,14 @@ mod renderer_world_less_capture;
 mod see_through_frame_test;
 #[cfg(test)]
 mod see_through_frame_test_fixtures;
+#[cfg(test)]
+mod see_through_mover_frame_test;
+#[cfg(test)]
+mod see_through_mover_frame_test_fixtures;
+#[cfg(test)]
+mod see_through_mover_ghost_frame_test;
+#[cfg(test)]
+mod see_through_mover_order_frame_test;
 #[cfg(test)]
 mod see_through_order_frame_test;
 #[cfg(test)]

@@ -248,6 +248,9 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     app("ghost_links", None, World, |app, _| {
         app.install_level_ghost_links();
     }),
+    app("sky_controls", None, World, |app, _| {
+        app.install_level_sky_controls();
+    }),
     // The level's trees joined the tree set.
     app("accessibility_entry", None, World, |app, _| {
         app.level_session_mut().check_accessibility_entry();

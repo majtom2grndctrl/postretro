@@ -26,13 +26,15 @@ use super::tests::{FIRING_CLIENT, OBSERVING_CLIENT, descriptor};
 use crate::collision::CollisionWorld;
 use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
+use crate::collision::test_surfaces::{SurfacedLevel, TextureSurface};
 use crate::emission::{Emitter, ImpactContact, WeaponEmission};
 use crate::netcode::replication::produce_owned_snapshots;
 use crate::netcode::{ClientReplication, HostCommandQueues, MovementOwners};
 use crate::sim::RemoteProjectilePresentationLaunch;
 use crate::splash_march::Released;
 use crate::{
-    NetworkIdAllocator, OpenAuthorizedShots, PROJECTILE_CONTACT_DESPAWN_REASON, ReplicableSet,
+    NetworkIdAllocator, OpenAuthorizedShots, PROJECTILE_CONTACT_DESPAWN_REASON, ProjectileContact,
+    ReplicableSet,
 };
 
 #[path = "host_seat_emergence_tests.rs"]
@@ -1096,4 +1098,49 @@ fn observer_never_flashes_a_client_splash_at_an_end_pose_past_its_blast() {
         flashes.is_empty(),
         "no flash at the end pose without the cue: {flashes:?}"
     );
+}
+
+// A shot that ends on a sky face leaves no impact on any peer: its flight stops
+// there, not at its nominal end beyond, and no one flashes.
+#[test]
+fn a_flight_that_ends_on_sky_stops_there_unflashed_for_host_and_observer() {
+    let empty = CollisionWorld::new();
+    let nothing = CombinedCollisionWorld::static_only(&empty, MovingBody::Nobody);
+    let mut rig = HostSeatRig::straight();
+    let contact = Vec3::NEG_Z * (4.5 * STRAIGHT_STEP);
+    let on_sky = ProjectileContact {
+        point: contact,
+        on_sky: true,
+    };
+    rig.presentations
+        .note_contact(&rig.registry, rig.shot_id, on_sky, TICK_DT)
+        .expect("the HIT names the flight");
+    rig.open_shots.retire(rig.shot_id);
+    while rig.end_reason().is_none() {
+        rig.tick();
+        rig.observer_frame();
+        assert!(rig.position().z >= contact.z - EPSILON);
+    }
+    assert!(near(rig.position(), contact));
+    assert!(!rig.draws(), "it stops drawing at the sky");
+    rig.run_to_retirement(&nothing);
+    assert_eq!(rig.tombstone, Some(0), "no contact reason to flash from");
+    assert!(rig.host_flashes().is_empty());
+    assert!(rig.observer.flashes.is_empty());
+
+    let sky = SurfacedLevel::default()
+        .with_pane(Vec3::X, 8.0, 0.1, TextureSurface::Sky)
+        .build();
+    let world = CombinedCollisionWorld::static_only(&sky, MovingBody::Nobody);
+    let mut rig = HostSeatRig::marched(30.0);
+    rig.declare(vec![world_point(8.0)]);
+    while rig.march_tick(&world).is_empty() {
+        rig.observer_frame();
+    }
+    assert!(near(rig.position(), Vec3::X * 8.0));
+    assert!(!rig.draws());
+    rig.run_to_retirement(&world);
+    assert_eq!(rig.tombstone, Some(0));
+    assert!(rig.host_flashes().is_empty());
+    assert!(rig.observer.flashes.is_empty());
 }

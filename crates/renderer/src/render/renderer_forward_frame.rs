@@ -17,7 +17,8 @@ impl Renderer {
     /// also writes the colour with its highlight left out, a third output
     /// cleared to `clear_color` like the colour, so pixels no draw covers
     /// match the scene colour there. A cutout with relief draws after the rest,
-    /// through its own copy of the same forms.
+    /// through its own copy of the same forms. Sky faces follow in a sweep of
+    /// their own ([`Self::record_sky_sweep`]).
     pub(super) fn record_world_forward_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -119,6 +120,8 @@ impl Renderer {
                 let level = self.level();
                 // A pane has no depth to match: the sorted stage draws it.
                 let translucent = |bucket: u32| level.bucket_is_translucent(bucket);
+                // Sky faces draw in the sweep after this pass.
+                let sky = |bucket: u32| level.bucket_is_sky(bucket);
                 let bind_material = |pass: &mut wgpu::RenderPass<'_>, bucket: u32| {
                     pass.set_bind_group(1, level.material_bind_group(bucket), &[]);
                 };
@@ -138,6 +141,7 @@ impl Renderer {
                     let carved_masked = |bucket: u32| {
                         filled_masked.is_some()
                             && !glossy(bucket)
+                            && !sky(bucket)
                             && level.bucket_is_carved_cutout(bucket)
                     };
                     let carved_written = |bucket: u32| {
@@ -147,7 +151,10 @@ impl Renderer {
                     };
                     render_pass.set_pipeline(&forms.masked);
                     cull.draw_indirect_subset(&mut render_pass, Some(&bind_material), &|bucket| {
-                        !glossy(bucket) && !translucent(bucket) && !carved_masked(bucket)
+                        !glossy(bucket)
+                            && !translucent(bucket)
+                            && !sky(bucket)
+                            && !carved_masked(bucket)
                     });
                     render_pass.set_pipeline(&forms.written);
                     cull.draw_indirect_subset(&mut render_pass, Some(&bind_material), &|bucket| {
@@ -175,11 +182,14 @@ impl Renderer {
                     }
                 } else {
                     let filled = cutout_fill.one_output();
-                    let carved =
-                        |bucket: u32| filled.is_some() && level.bucket_is_carved_cutout(bucket);
-                    let apart = |bucket: u32| translucent(bucket) || carved(bucket);
+                    let carved = |bucket: u32| {
+                        filled.is_some() && level.bucket_is_carved_cutout(bucket) && !sky(bucket)
+                    };
+                    let apart = |bucket: u32| translucent(bucket) || carved(bucket) || sky(bucket);
                     render_pass.set_pipeline(&self.full().pipeline);
-                    if (level.has_translucent_texture || level.has_cutout_texture)
+                    if (level.has_translucent_texture
+                        || level.has_cutout_texture
+                        || level.sky.is_some())
                         && cull.draws_bucket(apart)
                     {
                         cull.draw_indirect_subset(
@@ -198,6 +208,15 @@ impl Renderer {
                     }
                 }
             }
+            drop(render_pass);
+            self.record_sky_sweep(
+                encoder,
+                super::renderer_sky_frame::ForwardTargets {
+                    scene_colour: scene_color,
+                    static_diffuse,
+                    highlight_free,
+                },
+            );
         }
     }
 

@@ -218,6 +218,14 @@ impl LevelWorld {
         std::mem::take(&mut self.gpu_lighting_payloads)
     }
 
+    /// Lets go of the sky images' stored bytes, once they are uploaded. The
+    /// level keeps its skies' records and controls.
+    pub fn drop_sky_images(&mut self) {
+        if let Some(sky) = &mut self.sky {
+            sky.images = Vec::new();
+        }
+    }
+
     pub fn cluster_directory(&self) -> Option<&ClusterDirectorySection> {
         self.cluster_directory.as_ref()
     }

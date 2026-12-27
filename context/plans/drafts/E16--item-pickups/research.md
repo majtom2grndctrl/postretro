@@ -83,7 +83,6 @@ Least new vocabulary. The engine cannot tell whether a reaction would help, so t
 - **The ceiling.** Every reading crosses as `f32`, which counts whole numbers exactly to 16,777,216. Past it, adding 1 changes nothing. Today's reserve is a `u32` and saturates near four billion.
 - **Naming.** "Resource" today means the block that says what a weapon spends, heat included. With cells folded in, the block splits into `ammo` and `heat` and the word is free. The per-shot multiplier `resourceCost` keeps its name: it scales the ammo cost or the heat of a shot, and in-progress melee strikes author it.
 - **`refill: { perSecond, delayMs }`** or the layer's `rechargeRate` and `rechargeDelayMs`. A layer waits on the last hit taken, a resource on the last spend. Different words mark different clocks.
-- **Purchases, rivals.** `takeResource` then `grantResource` sells to a player with nothing, because a take stops at zero and the next step still runs. A condition on a reaction step does not exist: `when` belongs to impact effects and map triggers have none, and a check apart from the take can be true for two presses on one tick. A purchase that asks and takes in one step has neither hole.
 - **What sharing gives up.** Two copies of one gun with separate charge, and one gun with a bigger battery. By default a player cannot hold two of one gun. A later augment can scale `magazine` or shot cost.
 - **What whole counts give up.** A cell held fractions, and a scaled cost was fractional. An ammo cost rounds up. An author who wants finer steps picks a larger `max`.
 - **`weaponFeed`, rival: keep `"ammo"` and `"heat"`.** A HUD must then tell a magazine from a bar by a missing value.
@@ -161,20 +160,34 @@ Work per tick is items × players sphere tests. A thousand items and four player
 |---|---|---|
 | `price` on the `item_spawn` (chosen) | The prompt can show price and refusal; one gun is free here and sold there; a dropped gun is free | A plain number, no discounts |
 | `price` on the descriptor | One place to tune it, and it could be an expression | A bought gun, dropped, would charge its owner to pick it up; a second descriptor for each place that gives it free |
-| A use trigger with `spendResource` only | Already in the brief, takes any steps | The engine cannot see a price inside a reaction, so the prompt cannot say "can't afford" |
+| A use trigger that runs a transaction | One definition, takes any cost | The prompt cannot see through a trigger to its price |
 
 The trigger form stays for vending machines and doors that cost money. Its HUD can compare `cash.current` with the price the author wrote.
+
+## Transactions
+| Shape | For | Against |
+|---|---|---|
+| `defineTransaction`, data only (chosen) | One definition for a button, a machine and a door. The engine can judge it before anyone pays | A closed list of goods; an effect such as an airstrike needs a slot to sell |
+| `spendResource(resource, amount, steps, refused?)` | Takes any steps | The steps are opaque: raising a stat at its ceiling charges for nothing, and both players on a paid door's plate pay. One resource only. Each place repeats the price |
+| A request whose body is that spend | One declaration per button | The same faults, and a trigger cannot share it, because its token is `on.activators` |
+| A transaction with a `then` list | An effect sits beside its price | Opaque again, `then` is a Luau keyword, and a mod-wide body cannot reach map members |
+
+`takeResource` followed by `grantResource` is no purchase: a take stops at zero and the grant still runs.
+
+**When to refuse.** Refusing unless every part helps would cover a tally in `gives`, and would keep a player at full health from the armor in a bundle. Items already sell on any part. One rule for both, with tallies in `transacted`, is less to learn and leaves the choice to the player.
+
+**Limited stock** is a cost in a shared slot. **A one-time unlock** is a give in a slot of range `[0, 1]`. Neither needs a field of its own. Slots outlive a level, so a door that shuts on load resets its slot in `levelLoad`.
 
 ## Asking from a menu
 A press dispatches as `MachineSource::OwnState`: each machine runs the reaction for its own player, with no subject. A client then drops every step that changes the game. `companion-ai.md` §3.4 already recommends, for keys, that "a press is a player event on the host with `on.player`"; a request is that event without the key.
 
 | Shape | For | Against |
 |---|---|---|
-| Declared request, player event (chosen) | One name joins the button and the rule. One path for the host and guests. Keys, a death screen and a vote reuse it | A declaration per choice |
+| A declared handle: a transaction, or a request with its player event (chosen) | One path for the host and guests. Keys, a death screen and a vote reuse it | A declaration per choice; two kinds of handle |
 | `onPress` runs a reaction with `on.player`, sent to the host by name | Nothing new to declare | The button still names the action. One body would run half on the presser's machine and half on the host, and any reaction in the mod could be fired by a client |
 | Client buys, then tells the host | No wait | Two answers to "can they afford it"; every other take is the host's |
 
-With a request, a client can name only what the author declared, and `when` says when the answer may be yes.
+A client can name only what the author put on a button, and `when` says when the answer may be yes. `definePlayerRequest` and not `definePlayerCommand`: `CommandId` and `configureCommand` already mean input with a key.
 
 A menu that opens for a guest is the other half. An author could also count players in and out of a shop's trigger with a per-player slot, but a use trigger enters on every press and exits once, and a level change fires no exit. `occupancy` already knows who is inside, so `inside` reads it.
 
@@ -213,9 +226,10 @@ Today `assist` is a `hold` beside `use`'s `press` on E, so `use` waits for key-u
 | P12 | A teammate is downed, revived or walked away from while E is held | The choice is made at key-down | The press keeps what it chose until release |
 | P13 | Two players press for one priced item on one tick | Only a player who could have it contests; the contest settles before anyone pays | The winner pays; the other's count is unchanged |
 | P14 | Take cash and a key from kept points, quit to the menu, Continue | All of a take is saved, or none of it | No item is both gone and undone, or both kept and there again |
-| P15 | Two requests from one player reach one tick | Handled in order; the second sees the first's payment | 60 cash buys one 50-cash item |
-| P16 | A request is sent as its player leaves the shop, or as the level changes | The host reads `when` as it handles the request; one from an earlier level is dropped on arrival | Nothing is sold |
+| P15 | Two asks from one player reach one tick | Handled in order; the second sees the first's payment | 60 cash buys one 50-cash item |
+| P16 | An ask is sent as its player leaves the shop, or as the level changes | The host reads `when` as it handles the ask; one from an earlier level is dropped on arrival | Nothing is sold |
 | P17 | A maximum rises past what it was at level start, and the player heals past the old one | The reading's range is set at install, the maximum moves later | Health reads true on the host and that client, with no clamp and no refused state |
 | P18 | A guest presses twice at the counter within one round trip | Both presses reach the host before the first menu opens | One menu; closing it once clears the screen |
 | P19 | The level changes with a menu open on a guest's screen, or on its way there | Open then change, or change then arrive | The guest enters the next level with no menu open |
 | P20 | Two subscriptions to one request have opposite conditions, and the first changes what both read | Every condition is read before any reaction runs | Exactly one runs |
+| P21 | Two players are on a paid door's plate on one tick, each able to pay | The first fire settles whole before the second is judged | One pays; the second changes nothing |

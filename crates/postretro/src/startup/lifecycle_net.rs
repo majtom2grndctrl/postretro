@@ -160,7 +160,7 @@ impl App {
         self.active_slot_resync.reset();
         self.observer_weapon_cues.clear();
         self.client_reload_edges = Default::default();
-        self.client_overheat_edge = Default::default();
+        self.client_overheat_edges = Default::default();
     }
 
     /// Unload the active level without dropping renderer/window ownership.

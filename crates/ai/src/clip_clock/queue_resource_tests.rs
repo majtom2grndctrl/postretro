@@ -39,6 +39,7 @@ fn wield(enemy: EntityId, weapon: &str) -> NpcEquipmentRequest {
 
 fn command() -> SimCommand {
     SimCommand {
+        quick_button: Default::default(),
         input_tick: 0,
         assist_held: false,
         attack_mode_selector: Default::default(),

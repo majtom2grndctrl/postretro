@@ -1,5 +1,5 @@
 // The `strikes` section of a headless run's dump: the timing of every weapon
-// strike the run's own mod declares.
+// strike the run's own mod declares, and of the engine's fists.
 // See: context/lib/entity_model.md §Components (Weapon activations) · docs/agent-runs.md
 
 use std::path::Path;
@@ -153,6 +153,17 @@ fn a_headless_dump_lists_every_strike_with_its_timing_unless_told_not_to() {
                 "thrust",
                 140,
                 [80, 140],
+                json!(null)
+            ),
+            // The engine's own, in every mod.
+            row(
+                "fists",
+                &none,
+                "primary",
+                0,
+                "punch",
+                350,
+                [80, 160],
                 json!(null)
             ),
         ])

@@ -34,6 +34,7 @@ use crate::primitives_registry::ScriptPrimitive;
 use crate::quickjs::{QuickJsSubsystem, run_script};
 use crate::store_bridge::{drain_store_declarations_js, drain_store_declarations_lua};
 
+use super::engine_weapons::register_engine_weapons;
 use super::entity_checks::check_entity_defense_references;
 use super::types::{ModManifestResult, validate_mod_manifest_id, validate_mod_manifest_version};
 
@@ -276,7 +277,7 @@ pub(super) fn run_mod_init_quickjs(
         // Optional `entities` array. Missing key → empty Vec. Present-but-not-
         // array → InvalidArgument. Each element parses via the shared
         // descriptor reader (`entity_descriptor_from_js`).
-        let (entities, entity_faction_names): (Vec<EntityTypeDescriptor>, Vec<Option<String>>) =
+        let (mut entities, mut entity_faction_names): (Vec<EntityTypeDescriptor>, Vec<Option<String>>) =
             match obj.contains_key("entities") {
             Ok(false) => (Vec::new(), Vec::new()),
             Ok(true) => match obj.get::<_, JsArray>("entities") {
@@ -356,7 +357,9 @@ pub(super) fn run_mod_init_quickjs(
                 return;
             }
         };
-        if let Err(error) = check_entity_defense_references(&entities, &defense, &attack_budgets) {
+        if let Err(error) = register_engine_weapons(&mut entities, &mut entity_faction_names)
+            .and_then(|()| check_entity_defense_references(&entities, &defense, &attack_budgets))
+        {
             out = Err(ScriptError::InvalidArgument {
                 reason: format!("mod-init: `{source_path}` default mod manifest export invalid: {error}"),
             });
@@ -818,7 +821,7 @@ pub(super) fn run_mod_init_luau(
     // Optional `entities` array. Missing key → empty Vec. Present-but-not-table
     // → InvalidArgument. Each element parses via the shared descriptor reader
     // (`entity_descriptor_from_lua`).
-    let (entities, entity_faction_names): (Vec<EntityTypeDescriptor>, Vec<Option<String>>) =
+    let (mut entities, mut entity_faction_names): (Vec<EntityTypeDescriptor>, Vec<Option<String>>) =
         if table
             .contains_key("entities")
             .map_err(|e| ScriptError::InvalidArgument {
@@ -887,11 +890,11 @@ pub(super) fn run_mod_init_luau(
         } else {
             (Vec::new(), Vec::new())
         };
-    check_entity_defense_references(&entities, &defense, &attack_budgets).map_err(|error| {
-        ScriptError::InvalidArgument {
+    register_engine_weapons(&mut entities, &mut entity_faction_names)
+        .and_then(|()| check_entity_defense_references(&entities, &defense, &attack_budgets))
+        .map_err(|error| ScriptError::InvalidArgument {
             reason: format!("mod-init: `{source_path}` returned mod manifest invalid: {error}"),
-        }
-    })?;
+        })?;
 
     let (default_npc_life_states, corpse_budget, npc_events) =
         crate::data_descriptors::npc_manifest::drain_npc_mod_lua(&table).map_err(|error| {
@@ -1579,9 +1582,11 @@ mod tests {
             assert_eq!(manifest.sentiment[0].sentiment, -0.75);
             assert_eq!(manifest.sentiment[0].tolerance, Some(0.25));
             assert_eq!(manifest.factions.sentiment(2.0, 3.0), -0.75);
+            let named = |name: &str| Some(name.to_string());
             assert_eq!(
                 manifest.entity_faction_names,
-                vec![Some("cabal".to_string()), Some("resistance".to_string())],
+                [named("cabal"), named("resistance"), None],
+                "one row an entity, the engine's `fists` last"
             );
         }
 

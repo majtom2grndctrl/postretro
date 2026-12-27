@@ -29,12 +29,20 @@ impl ActivationCharge {
             .as_ref()
             .is_none_or(|interrupts| interrupts.vault)
     }
+
+    /// Whether a quick melee press cancels this charge and swings. Defaults to
+    /// true.
+    pub fn interrupted_by_quick_melee(&self) -> bool {
+        self.interrupted_by
+            .as_ref()
+            .is_none_or(|interrupts| interrupts.quick_melee)
+    }
 }
 
 /// Closed map from an interrupt source to whether it cancels a charge still
-/// charging. Every key is optional and defaults to `true`. Only `vault` exists
-/// today; further sources (taking damage, NPC interactions) join this map, so
-/// an unknown key rejects rather than being read as a source it is not.
+/// charging. Every key is optional and defaults to `true`. Further sources
+/// (taking damage, NPC interactions) join this map, so an unknown key rejects
+/// rather than being read as a source it is not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChargeInterrupts {
@@ -42,11 +50,17 @@ pub struct ChargeInterrupts {
     /// the climb; its release fires once the climb ends.
     #[serde(default = "interrupts_by_default")]
     pub vault: bool,
+    /// The wielder's quick melee. `false` keeps the charge and spends the press.
+    #[serde(default = "interrupts_by_default")]
+    pub quick_melee: bool,
 }
 
 impl Default for ChargeInterrupts {
     fn default() -> Self {
-        Self { vault: true }
+        Self {
+            vault: true,
+            quick_melee: true,
+        }
     }
 }
 
@@ -55,7 +69,7 @@ fn interrupts_by_default() -> bool {
 }
 
 /// Interrupt sources `ChargeInterrupts` accepts, in authored spelling.
-pub const CHARGE_INTERRUPT_SOURCES: [&str; 1] = ["vault"];
+pub const CHARGE_INTERRUPT_SOURCES: [&str; 2] = ["vault", "quickMelee"];
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

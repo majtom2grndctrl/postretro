@@ -11,6 +11,7 @@ mod combos;
 mod cues;
 mod cut_short;
 mod judged_tick;
+mod quick;
 mod refused_combo;
 mod shipped;
 mod speeds;

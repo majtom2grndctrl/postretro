@@ -19,6 +19,11 @@ pub(super) enum WieldableStateEvent {
     Cancel {
         feedback_tick: u64,
     },
+    /// The pawn's other weapon takes this one's work over: what a lower ends,
+    /// with the weapon left in hand.
+    Interrupt {
+        feedback_tick: u64,
+    },
     BeginLower {
         duration_ms: u32,
     },
@@ -58,7 +63,7 @@ pub(super) fn transition_wieldable_state(
         }
         (
             WieldableState::Charging(_) | WieldableState::Executing(_),
-            WieldableStateEvent::Cancel { .. },
+            WieldableStateEvent::Cancel { .. } | WieldableStateEvent::Interrupt { .. },
         ) => {
             component.cancel_activation();
             StateTransition::Noop
@@ -89,7 +94,7 @@ pub(super) fn transition_wieldable_state(
         }
         (
             WieldableState::Idle | WieldableState::Chained(_),
-            WieldableStateEvent::Expired { .. },
+            WieldableStateEvent::Expired { .. } | WieldableStateEvent::Interrupt { .. },
         )
         | (WieldableState::Idle, WieldableStateEvent::Cancel { .. }) => StateTransition::Noop,
         (
@@ -200,6 +205,16 @@ pub(super) fn transition_wieldable_state(
             StateTransition::ReloadCancelled { transferred }
         }
         (WieldableState::Reloading, WieldableStateEvent::Cancel { .. }) => StateTransition::Noop,
+        // The reload key is left consumed: held down, it resumes nothing.
+        (
+            WieldableState::Reloading | WieldableState::ShellLoading,
+            WieldableStateEvent::Interrupt { feedback_tick },
+        ) => {
+            let transferred = component.reload_credited;
+            transition_to_idle(component);
+            component.clear_cancelled_reload_feedback(feedback_tick);
+            StateTransition::ReloadCancelled { transferred }
+        }
         (WieldableState::Reloading, WieldableStateEvent::BeginLower { duration_ms }) => {
             begin_lowering(component, duration_ms);
             StateTransition::Noop
@@ -215,7 +230,10 @@ pub(super) fn transition_wieldable_state(
         // A remote pawn may hold here across many host ticks until its client-tick
         // repoint or another named ending explicitly finishes the lower.
         (WieldableState::Lowering, WieldableStateEvent::Expired { .. }) => StateTransition::Lowered,
-        (WieldableState::Lowering, WieldableStateEvent::Cancel { .. }) => StateTransition::Noop,
+        (
+            WieldableState::Lowering,
+            WieldableStateEvent::Cancel { .. } | WieldableStateEvent::Interrupt { .. },
+        ) => StateTransition::Noop,
         (WieldableState::Lowering, WieldableStateEvent::BeginLower { .. }) => {
             component.clear_equip_reload_feedback();
             StateTransition::Noop
@@ -225,7 +243,10 @@ pub(super) fn transition_wieldable_state(
             transition_to_idle(component);
             StateTransition::Noop
         }
-        (WieldableState::Raising, WieldableStateEvent::Cancel { .. }) => StateTransition::Noop,
+        (
+            WieldableState::Raising,
+            WieldableStateEvent::Cancel { .. } | WieldableStateEvent::Interrupt { .. },
+        ) => StateTransition::Noop,
         (WieldableState::Raising, WieldableStateEvent::BeginLower { duration_ms }) => {
             begin_lowering(component, duration_ms);
             StateTransition::Noop

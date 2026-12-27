@@ -473,17 +473,18 @@ impl WeaponActivationPrograms {
         mode: Option<u8>,
         lane: crate::ActivationLane,
     ) -> Option<&Arc<CompiledActivation>> {
+        let action = lane.action();
         let overridden = mode
             .and_then(|index| self.modes.get(usize::from(index)))
-            .and_then(|mode| match lane {
-                crate::ActivationLane::Primary => mode.primary.as_ref(),
-                crate::ActivationLane::Secondary => mode.secondary.as_ref(),
+            .and_then(|mode| match action {
+                crate::ActivationAction::Primary => mode.primary.as_ref(),
+                crate::ActivationAction::Secondary => mode.secondary.as_ref(),
             });
         match overridden {
             Some(program) => program.as_ref(),
-            None => match lane {
-                crate::ActivationLane::Primary => self.primary.as_ref(),
-                crate::ActivationLane::Secondary => self.secondary.as_ref(),
+            None => match action {
+                crate::ActivationAction::Primary => self.primary.as_ref(),
+                crate::ActivationAction::Secondary => self.secondary.as_ref(),
             },
         }
     }

@@ -10,7 +10,7 @@ use postretro_test_log_capture::LogCapture;
 use serde_json::{Value, json};
 
 use super::melee_load_tests::{
-    action, blade, every_entity_load, manifest, strike, weapon_entity, with,
+    action, blade, every_registration, manifest, strike, weapon_entity, with,
 };
 use super::mod_root_test_fixtures::{ModRoot, reload, runtime};
 
@@ -69,7 +69,7 @@ fn attack_of<'a>(
 }
 
 fn assert_refused(entities: &[Value], label: &str, parts: &[&str]) {
-    every_entity_load(entities, label, |context, outcome| {
+    every_registration(entities, label, |context, outcome| {
         let error = outcome.expect_err(context);
         for part in parts {
             assert!(error.contains(part), "{context}: lacks `{part}`: {error}");
@@ -96,7 +96,7 @@ fn an_attack_names_a_strike_and_builds_its_own_melee_weapon() {
             &[striking(json!({ "strike": slam(json!({ "reach": 1 })) }))],
         ),
     ];
-    every_entity_load(&entities, "strike attacks", |context, outcome| {
+    every_registration(&entities, "strike attacks", |context, outcome| {
         let entities = outcome.unwrap_or_else(|error| panic!("{context}: {error}"));
         let smash = attack_of(&entities, "brute", "smash");
         assert_eq!(smash.reach(), Some(4.5), "{context}: scaled reach");
@@ -123,7 +123,7 @@ fn one_strike_handle_serves_a_weapon_and_two_attacks() {
         weapon_entity("blade", sword),
         enemy("brute", &[named("smash"), named("sweep")]),
     ];
-    every_entity_load(&entities, "shared strike", |context, outcome| {
+    every_registration(&entities, "shared strike", |context, outcome| {
         let entities = outcome.unwrap_or_else(|error| panic!("{context}: {error}"));
         let smash = attack_of(&entities, "brute", "smash");
         let sweep = attack_of(&entities, "brute", "sweep");
@@ -268,7 +268,7 @@ fn two_attacks_of_one_name_must_swing_the_same_strike() {
         &["\"smash\" differently"],
     );
     let same = [striking(json!({})), striking(json!({}))];
-    every_entity_load(&[enemy("brute", &same)], "equal", |context, outcome| {
+    every_registration(&[enemy("brute", &same)], "equal", |context, outcome| {
         outcome.unwrap_or_else(|error| panic!("{context}: {error}"));
     });
 }
@@ -293,7 +293,7 @@ fn a_weapon_attack_queues_only_with_a_melee_weapon_and_from_its_reach() {
         let cut = json!({ "weapon": weapon, "queueRange": queue });
         enemy("guard", &[attack("cut", cut)])
     };
-    every_entity_load(
+    every_registration(
         &[sword(), swing(sword(), 2.5)],
         "melee",
         |context, outcome| {

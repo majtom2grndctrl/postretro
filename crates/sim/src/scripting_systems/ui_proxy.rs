@@ -2115,6 +2115,7 @@ mod tests {
         let result = crate::weapon::activation_prediction::advance_predicted_weapon_tick(
             &mut component,
             ActivationCommand {
+                quick: Default::default(),
                 tick,
                 pawn: 1,
                 real_command: true,

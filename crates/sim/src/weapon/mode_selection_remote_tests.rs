@@ -40,6 +40,7 @@ fn host_start(weapon: &mut WeaponComponent, client_tick: u32, host_tick: u32) ->
     advance_weapon_activation(
         weapon,
         ActivationCommand {
+            quick: Default::default(),
             tick: host_tick,
             pawn: 1,
             real_command: true,

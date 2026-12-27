@@ -175,6 +175,7 @@ export {
   defineStatus,
   defineAttackToken,
   defaultToken,
+  fists,
   defineAttack,
   defineStance,
   defineAttackMode,

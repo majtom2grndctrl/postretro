@@ -2418,6 +2418,7 @@ mod tests {
             &placement,
             &descriptors,
             &carried.wieldables,
+            None,
             Some(&carried),
             None,
         );
@@ -2471,6 +2472,7 @@ mod tests {
             &start,
             &descriptors,
             &slots,
+            None,
             None,
             None,
         );

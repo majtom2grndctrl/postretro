@@ -767,7 +767,7 @@ struct GamepadPollVotes {
     nav_seen: bool,
     /// `nav.menu` (gamepad Start) was pressed.
     menu_toggle: bool,
-    /// A pad disconnect or switch lifted Shoot or AltFire to neutral.
+    /// A pad disconnect or switch lifted a weapon button to neutral.
     weapon_lifted: bool,
 }
 
@@ -797,10 +797,12 @@ fn poll_gamepad(
     if !gp_nav.presses.is_empty() {
         session.device_family.note_pad(gp_nav.vendor_id);
     }
-    votes.weapon_lifted = gp_nav
-        .lifted_commands
-        .iter()
-        .any(|command| matches!(command, input::Action::Shoot | input::Action::AltFire));
+    votes.weapon_lifted = gp_nav.lifted_commands.iter().any(|command| {
+        matches!(
+            command,
+            input::Action::Shoot | input::Action::AltFire | input::Action::QuickMelee
+        )
+    });
     if capture_prompt {
         // The capture prompt takes the pad's presses; a captured press neither
         // navigates nor opens the menu.
@@ -1149,7 +1151,7 @@ pub(crate) struct App {
     /// Connected-client reload edges derived from replicated slots.
     client_reload_edges: sound_events::ClientReloadEdges,
     /// Connected-client overheat cue derived from the replicated latch.
-    client_overheat_edge: sound_events::ClientOverheatEdge,
+    client_overheat_edges: sound_events::ClientOverheatEdges,
 
     /// Boot state machine: drives the splash → first-level-frame transition.
     /// Subsumes the previous `level_load_fired` one-shot flag.
@@ -1503,6 +1505,10 @@ fn build_sim_command(
         secondary_button: postretro_sim::weapon::FireButtonState {
             pressed: snapshot.button(Action::AltFire) == ButtonState::Pressed,
             active: snapshot.button(Action::AltFire).is_active(),
+        },
+        quick_button: postretro_sim::weapon::FireButtonState {
+            pressed: snapshot.button(Action::QuickMelee) == ButtonState::Pressed,
+            active: snapshot.button(Action::QuickMelee).is_active(),
         },
         activation: postretro_foundation::ActivationInput::default(),
         movement: movement::MovementInput {
@@ -4548,6 +4554,11 @@ impl App {
                         Some(cooldown.slot),
                     );
                 }
+                client_weapon::ClientWeaponFrame::adopt_quick_recovery(
+                    &mut registry,
+                    &mut self.client_predicted_shots,
+                    state_slots.weapon_projection(),
+                );
                 if apply_outcome.materialized_remote_entity_presentation {
                     // `mesh_clip_tables` is a disjoint field of the same `session`
                     // bound for the `net_endpoint` match above.
@@ -4594,19 +4605,6 @@ impl App {
             sound_events::ReloadReading::Sample(sample) => Some(sample.weapon),
             _ => None,
         };
-        let overheat = sound_events::OverheatReading::from_projection(&projection, |slot| {
-            let (inventory, weapon, component) =
-                sound_events::local_weapon_in_slot(&registry, slot)?;
-            component.heat?;
-            Some(sound_events::ProjectedHeatWeapon {
-                weapon,
-                wielded: inventory.active_slot == slot,
-            })
-        });
-        let overheat_weapon = match overheat {
-            sound_events::OverheatReading::Sample(sample) => Some(sample.weapon),
-            _ => None,
-        };
         // Edges come only from a sample, which names its weapon.
         let mut cues = Vec::new();
         let reload_addresses = self.client_reload_edges.observe_reading(reading);
@@ -4617,11 +4615,8 @@ impl App {
                     .map(|address| (weapon, address)),
             );
         }
-        if self.client_overheat_edge.observe_reading(overheat)
-            && let Some(weapon) = overheat_weapon
-        {
-            cues.push((weapon, "overheat"));
-        }
+        let overheated = self.client_overheat_edges.observe(&projection, &registry);
+        cues.extend(overheated.map(|weapon| (weapon, "overheat")));
         if cues.is_empty() {
             return;
         }
@@ -5452,7 +5447,12 @@ impl App {
             || resolved.command.fire_button.active
             || resolved.command.secondary_button.pressed
             || resolved.command.secondary_button.active
-            || resolved.command.activation.initiation.is_some();
+            || resolved
+                .command
+                .activation
+                .for_weapon(postretro_foundation::ActivatedWeapon::InHand)
+                .initiation
+                .is_some();
         if weapon.is_none() && wants_fire && weaponless_fire_logged.insert(resolved.pawn) {
             log::warn!(
                 "[Net] pawn {} declared unowned firing slot {}; rejecting remote fire",
@@ -5485,6 +5485,7 @@ impl App {
             client_tick: resolved.client_tick,
             aim_pitch: resolved.aim_pitch,
             start_aim: None,
+            quick: None,
             command: resolved.command.clone(),
         }
     }
@@ -8362,6 +8363,7 @@ mod tests {
         let mut mover_states = kinematic_mover::MoverTickStateTable::default();
         let remote_inputs = Vec::new();
         let command = sim::SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,
@@ -9357,6 +9359,10 @@ mod tests {
         queues.ingest_for_test(
             client_id,
             &postretro_net::wire::InputCommand {
+                quick_button: postretro_net::wire::WireFireButtonState {
+                    pressed: false,
+                    active: false,
+                },
                 secondary_button: postretro_net::wire::WireFireButtonState {
                     pressed: false,
                     active: false,
@@ -9399,6 +9405,10 @@ mod tests {
         queues.ingest_for_test(
             7,
             &postretro_net::wire::InputCommand {
+                quick_button: postretro_net::wire::WireFireButtonState {
+                    pressed: false,
+                    active: false,
+                },
                 secondary_button: postretro_net::wire::WireFireButtonState {
                     pressed: false,
                     active: false,
@@ -9488,6 +9498,10 @@ mod tests {
         queues.ingest_for_test(
             7,
             &postretro_net::wire::InputCommand {
+                quick_button: postretro_net::wire::WireFireButtonState {
+                    pressed: false,
+                    active: false,
+                },
                 secondary_button: postretro_net::wire::WireFireButtonState {
                     pressed: false,
                     active: false,
@@ -9570,6 +9584,7 @@ mod tests {
         let mut mover_states = kinematic_mover::MoverTickStateTable::default();
         let remote_inputs = Vec::new();
         let command = sim::SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,
@@ -9797,6 +9812,7 @@ mod tests {
         assert_eq!(author.glyphs.xbox.as_deref(), Some("ui/glyphs/xbox"));
 
         let facts = crate::input::RelevanceFacts {
+            quick_melee: false,
             attack_modes: 0,
             dash: true,
             crouch: true,

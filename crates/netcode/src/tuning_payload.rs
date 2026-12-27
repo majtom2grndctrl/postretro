@@ -75,6 +75,7 @@ pub(crate) fn encode_tuning_payload(payload: &TuningPayload) -> Vec<u8> {
         payload.wieldables.clone(),
         payload.environment.clone(),
     )
+    .with_quick_melee(payload.quick_melee.clone())
     .with_spawn_active_slot(payload.spawn_active_slot)
     .with_weapon_switch_speed(payload.weapon_switch_speed)
     .with_weapon_attack_speed(payload.weapon_attack_speed);
@@ -108,7 +109,7 @@ pub(crate) fn decode_tuning_payload(data: &[u8]) -> Result<TuningPayload, Tuning
         descriptor.view_feel = None;
         descriptor.sounds = None;
     }
-    for weapon in payload.wieldables.iter_mut().flatten() {
+    for weapon in payload.weapons_mut() {
         weapon.strip_local_presentation();
         weapon
             .validate()
@@ -413,7 +414,10 @@ mod tests {
                 secondary.charge = Some(postretro_foundation::ActivationCharge {
                     min_ms: 100.0,
                     full_ms: 800.0,
-                    interrupted_by: Some(postretro_foundation::ChargeInterrupts { vault: false }),
+                    interrupted_by: Some(postretro_foundation::ChargeInterrupts {
+                        quick_melee: true,
+                        vault: false,
+                    }),
                 });
                 secondary
             }),
@@ -477,12 +481,28 @@ mod tests {
         }
     }
 
+    /// The engine's fists, as the row for a player whose mod names no other.
+    fn quick_melee_row() -> WieldableTuningPayload {
+        let mut row = weapon_slots()[2].clone().expect("the fixture fills slot 2");
+        let fists = postretro_foundation::fists_weapon();
+        row.canonical_name = "fists".to_string();
+        row.range = fists.range;
+        row.damage = fists.damage;
+        row.resolution = fists.resolution;
+        row.primary = fists.primary;
+        row.knockback = fists.knockback;
+        row.secondary = None;
+        row.pellet_count = fists.pellet_count;
+        row
+    }
+
     pub(super) fn full_payload() -> TuningPayload {
         TuningPayload::new(
             Some(movement_descriptor()),
             weapon_slots(),
             host_environment(),
         )
+        .with_quick_melee(Some(quick_melee_row()))
         .with_spawn_active_slot(2)
         .with_weapon_switch_speed(1.25)
         .with_weapon_attack_speed(1.5)

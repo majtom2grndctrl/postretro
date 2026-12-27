@@ -162,6 +162,7 @@ fn advance_trap_weapon(
     let executing = runtime.weapon.state.activation_cursor().is_some();
     let checkpoint = WeaponActivationCheckpoint::capture(&runtime.weapon);
     let command = ActivationCommand {
+        quick: Default::default(),
         tick: runtime.clock,
         pawn: trap.to_raw(),
         real_command: true,

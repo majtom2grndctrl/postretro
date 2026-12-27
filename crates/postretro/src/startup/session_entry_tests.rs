@@ -716,6 +716,15 @@ fn participating_client(dir: &std::path::Path, shells: u32) -> (Relay, ClientVie
     save_character_with_shells(&mut view, shells);
     assert!(view.app.join_from_frontend(relay.address()));
     let (id, _) = follow_into_level(&mut relay, &mut view);
+    // The host's pawn comes first; the client learns it takes part a message later.
+    exchange_until(&mut relay, &mut view, |_, view| {
+        let session = view.app.session.as_ref().unwrap();
+        session
+            .net_endpoint
+            .as_ref()
+            .and_then(crate::netcode::NetEndpoint::client_per_owner_save_context)
+            .is_some_and(|(_, participating, _)| participating)
+    });
     (relay, view, id)
 }
 

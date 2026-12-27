@@ -4,8 +4,8 @@
 
 use postretro_entities::{EntityTypeDescriptor, ScriptCtx};
 use postretro_foundation::{
-    ActivationStepDescriptor, AttackModeRoute, IrNode, IrValue, NumberOrIr, ResolutionMode,
-    StrikeDescriptor, StrikeSpanMs, WeaponActivationDescriptor, WeaponDescriptor,
+    ActivationStepDescriptor, AttackModeRoute, FISTS_NAME, IrNode, IrValue, NumberOrIr,
+    ResolutionMode, StrikeDescriptor, StrikeSpanMs, WeaponActivationDescriptor, WeaponDescriptor,
 };
 
 use super::mod_root_test_fixtures::{ModRoot, luau_table, player_movement, reload, runtime};
@@ -73,7 +73,7 @@ fn strikes(action: &WeaponActivationDescriptor) -> Vec<&StrikeDescriptor> {
 
 // The leap adds the `recover` a release that moves must have.
 const EXAMPLE_TS: &str = r#"
-import { attackMode, brain, defineAttack, defineAttackMode, defineEntity, defineMod, defineStance, defineStore, defineStrike, read } from "postretro";
+import { attackMode, brain, configureCommand, defineAttack, defineAttackMode, defineEntity, defineMod, defineStance, defineStore, defineStrike, fists, read } from "postretro";
 
 const slash = defineStrike({
   arc: 100, swingMs: 400,
@@ -119,6 +119,7 @@ export const player = defineEntity({
   canonicalName: "player",
   components: {
     movement: MOVEMENT,
+    inventory: { loadout: [blade], quickMelee: fists },
     weaponSpeed: { attack: read(skills.fury).plus(1) },
   },
 });
@@ -160,6 +161,16 @@ export const brute = defineEntity({
 
 export default defineMod({
   name: "Melee", id: "melee", version: "1", stores: [skills], entities: [blade, player, brute],
+  input: {
+    commands: [
+      configureCommand("quick_melee", {
+        label: "Melee", category: "COMBAT",
+        keyboardMouse: [{ input: "KeyV", activator: "press" }],
+        gamepad: [{ input: "right_shoulder", activator: "press" }],
+      }),
+      configureCommand("cycle_attack_mode_next", { gamepad: [] }),
+    ],
+  },
 });
 "#;
 
@@ -208,6 +219,7 @@ local player = defineEntity({
   canonicalName = "player",
   components = {
     movement = MOVEMENT,
+    inventory = { loadout = { blade }, quickMelee = fists },
     weaponSpeed = { attack = read(skills.fury):plus(1) },
   },
 })
@@ -249,6 +261,16 @@ local brute = defineEntity({
 
 return defineMod({
   name = "Melee", id = "melee", version = "1", stores = { skills }, entities = { blade, player, brute },
+  input = {
+    commands = {
+      configureCommand("quick_melee", {
+        label = "Melee", category = "COMBAT",
+        keyboardMouse = { { input = "KeyV", activator = "press" } },
+        gamepad = { { input = "right_shoulder", activator = "press" } },
+      }),
+      configureCommand("cycle_attack_mode_next", { gamepad = {} }),
+    },
+  },
 })
 "#;
 
@@ -294,6 +316,10 @@ fn the_melee_scripting_example_loads_to_the_same_descriptors_in_ts_and_luau() {
     assert_eq!(attacks["jabAttack"].queue_distance(), Some(2.0));
     assert_eq!(attacks["leap"].queue_distance(), Some(50.0));
 
+    let inventory = find(&entities, "player").inventory.as_ref().unwrap();
+    assert_eq!(inventory.loadout, ["blade"]);
+    assert_eq!(inventory.quick_melee.weapon(), Some(FISTS_NAME));
+
     let speed = find(&entities, "player").weapon_speed.as_ref().unwrap();
     assert_eq!(speed.switch, None);
     assert_eq!(speed.reload, None);
@@ -311,6 +337,26 @@ fn the_melee_scripting_example_loads_to_the_same_descriptors_in_ts_and_luau() {
     );
 }
 
+/// Both languages' `fists` state the weapon the engine registers.
+#[test]
+fn the_sdks_fists_is_the_weapon_every_mod_registers() {
+    let entities = load_both(
+        r#"
+import { defineEntity, defineMod, fists } from "postretro";
+const clone = defineEntity({ canonicalName: "clone", components: fists.components });
+export default defineMod({ name: "Melee", id: "melee", version: "1", entities: [clone] });
+"#,
+        r#"
+local clone = defineEntity({ canonicalName = "clone", components = fists.components })
+return defineMod({ name = "Melee", id = "melee", version = "1", entities = { clone } })
+"#,
+    );
+    let sdk = weapon(&entities, "clone");
+    assert_eq!(sdk, weapon(&entities, FISTS_NAME));
+    let punch = strikes(&sdk.primary)[0];
+    assert_eq!((sdk.damage, sdk.range, punch.arc), (15.0, 2.0, 90.0));
+}
+
 #[test]
 fn the_luau_type_test_loads_as_a_mod() {
     let path = concat!(
@@ -322,6 +368,16 @@ fn the_luau_type_test_loads_as_a_mod() {
         .unwrap_or_else(|error| panic!("{error}"));
     let combo = strikes(&weapon(&entities, "blade").primary);
     assert_eq!(combo[0], strikes(&weapon(&entities, "club").primary)[0]);
+    let quick = |name| {
+        find(&entities, name)
+            .inventory
+            .as_ref()
+            .unwrap()
+            .quick_melee
+            .weapon()
+    };
+    assert_eq!(quick("player"), Some("club"));
+    assert_eq!(quick("medic"), None);
 }
 
 /// A mod of one melee weapon per step list in `actions`, after `prelude`.

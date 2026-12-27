@@ -475,6 +475,7 @@ impl Rig {
             active: pressed,
         };
         let command = sim::SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,
@@ -511,6 +512,7 @@ impl Rig {
             command.fire_button = button(true);
             command.activation.initiation = Some(start);
             sim::RemotePawnCommand {
+                quick: None,
                 reload_press_tick: None,
                 equip: Default::default(),
                 real_command: true,

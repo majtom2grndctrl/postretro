@@ -11,7 +11,8 @@ use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::registry::EntityId;
 use postretro_entities::{
-    EntityTypeDescriptor, InventoryDescriptor, ScriptCtx, TouchMode, TouchableDescriptor, Transform,
+    EntityTypeDescriptor, InventoryDescriptor, QuickMeleeChoice, ScriptCtx, TouchMode,
+    TouchableDescriptor, Transform,
 };
 use postretro_foundation::{
     ActivationLane, ActivationRelease, ActivationToken, Seat, WeaponSpeedDescriptor,
@@ -31,6 +32,7 @@ mod charge;
 mod combo;
 mod cuts;
 mod early_press;
+mod quick;
 mod speed;
 mod values;
 
@@ -131,6 +133,8 @@ fn weapon_type(name: &str, weapon: Value) -> EntityTypeDescriptor {
 struct Hands {
     primary: bool,
     secondary: bool,
+    quick: bool,
+    reload: bool,
     next_mode: u8,
     select: Option<usize>,
     drop: bool,
@@ -139,6 +143,8 @@ struct Hands {
 const OPEN: Hands = Hands {
     primary: false,
     secondary: false,
+    quick: false,
+    reload: false,
     next_mode: 0,
     select: None,
     drop: false,
@@ -156,6 +162,10 @@ struct Host {
     ctx: ScriptCtx,
     pawn: EntityId,
     weapons: [EntityId; 2],
+    /// The quick-melee weapon, with the tick and strike of each of its starts.
+    quick: Option<EntityId>,
+    quick_starts: Vec<(u32, String)>,
+    block_during_reload: bool,
     touch: TouchSystem,
     /// Ticks run, which is also the next tick's client tick.
     tick: u32,
@@ -169,22 +179,38 @@ impl Host {
     }
 
     fn with_speed(blade: Value, weapon_speed: Option<WeaponSpeedDescriptor>) -> Self {
+        Self::armed(blade, None, weapon_speed)
+    }
+
+    /// `hand` in slot 0, and `knife`, if any, as the quick-melee weapon.
+    fn armed(
+        hand: Value,
+        knife: Option<Value>,
+        weapon_speed: Option<WeaponSpeedDescriptor>,
+    ) -> Self {
         let mut player = behavior_enemy_descriptor("player");
         player.mesh = None;
         player.behavior = None;
         player.movement = Some(trigger_movement_descriptor());
         player.weapon_speed = weapon_speed;
         player.inventory = Some(InventoryDescriptor {
+            quick_melee: knife.as_ref().map_or(QuickMeleeChoice::Off, |_| {
+                QuickMeleeChoice::Weapon("knife".to_string())
+            }),
             loadout: vec!["blade".to_string(), "gun".to_string()],
         });
         let ctx = ScriptCtx::new();
         {
             let mut data = ctx.data_registry.borrow_mut();
+            let knife = knife.map(|knife| weapon_type("knife", knife));
             for descriptor in [
                 player,
-                weapon_type("blade", blade),
+                weapon_type("blade", hand),
                 weapon_type("gun", gun()),
-            ] {
+            ]
+            .into_iter()
+            .chain(knife)
+            {
                 data.upsert_entity_type(descriptor);
             }
         }
@@ -198,23 +224,27 @@ impl Host {
             None,
         )
         .unwrap();
-        let weapons = {
+        let (weapons, quick) = {
             let mut registry = ctx.registry.borrow_mut();
             registry.bind_pawn_seat(pawn, Seat(0));
             registry.mark_local_player_pawn(pawn).unwrap();
             let mut transform = *registry.get_component::<Transform>(pawn).unwrap();
             transform.position = Vec3::Y * 1.2;
             registry.set_component(pawn, transform).unwrap();
-            let slots = registry
-                .get_component::<Inventory>(pawn)
-                .unwrap()
-                .wieldables;
-            [slots[BLADE].unwrap(), slots[GUN].unwrap()]
+            let inventory = registry.get_component::<Inventory>(pawn).unwrap();
+            let slots = inventory.wieldables;
+            (
+                [slots[BLADE].unwrap(), slots[GUN].unwrap()],
+                inventory.quick_melee,
+            )
         };
         Self {
             ctx,
             pawn,
             weapons,
+            quick,
+            quick_starts: Vec::new(),
+            block_during_reload: false,
             touch: TouchSystem::default(),
             tick: 0,
             held: OPEN,
@@ -241,7 +271,11 @@ impl Host {
         };
         command.fire_button = button(hands.primary, self.held.primary);
         command.secondary_button = button(hands.secondary, self.held.secondary);
-        let pressed = if command.secondary_button.pressed {
+        command.quick_button = button(hands.quick, self.held.quick);
+        command.reload = hands.reload;
+        let pressed = if command.quick_button.pressed {
+            Some(ActivationLane::Quick)
+        } else if command.secondary_button.pressed {
             Some(ActivationLane::Secondary)
         } else {
             command
@@ -262,6 +296,7 @@ impl Host {
             .filter(|token| match token.lane {
                 ActivationLane::Primary => self.held.primary && !hands.primary,
                 ActivationLane::Secondary => self.held.secondary && !hands.secondary,
+                ActivationLane::Quick => unreachable!("the blade never runs the quick lane"),
             })
             .map(|token| ActivationRelease {
                 token,
@@ -292,7 +327,7 @@ impl Host {
             &HitZoneStore::new(),
             None,
             EnvironmentView::level_only(0.0),
-            false,
+            self.block_during_reload,
             0.0,
             (0.0, 0.0),
             &mut ProgressTracker::new(),
@@ -333,8 +368,9 @@ impl Host {
         let weapon = self.weapon(BLADE);
         if let Some(cursor) = weapon.state.activation_cursor()
             && cursor.token.start_tick == self.tick
+            && let Some(strike) = cursor.strike
         {
-            let index = cursor.strike.expect("a melee start runs a strike").index;
+            let index = strike.index;
             let program = weapon
                 .activation_programs
                 .lane(cursor.mode, cursor.token.lane)
@@ -342,6 +378,7 @@ impl Host {
             let name = program.strikes[usize::from(index)].name.to_string();
             self.starts.push((self.tick, index, name));
         }
+        self.note_quick_start();
     }
 
     /// Run through tick `last`, the hands holding what `hands` says for each.

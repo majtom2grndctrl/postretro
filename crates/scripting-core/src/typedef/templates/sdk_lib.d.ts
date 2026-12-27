@@ -1088,6 +1088,8 @@
   export type AttackTokenRef = { readonly token: AttackToken } & AttackTokenFields;
   /** The SDK's attack token at the default budget: what an attack without `draws` draws. Every mod has it and never lists it in `attackTokens`; a profile may override it. */
   export const defaultToken: AttackToken;
+  /** The engine's own fists: 15 damage at 2 m, one short punch. Every mod has it and never lists it in `entities`. What `inventory.quickMelee` swings when omitted. */
+  export const fists: WeaponEntityDescriptor;
   /** Declare an attack token by its default budget. Omit `name` only in a TypeScript direct top-level binding declaration; scripts-build names it by its binding. Register it with `defineMod({ attackTokens: [token] })`, then draw it from attacks' `draws`. */
   export function defineAttackToken(budget?: AttackTokenBudget): AttackToken;
   export function defineAttackToken(name: string, budget?: AttackTokenBudget): AttackToken;

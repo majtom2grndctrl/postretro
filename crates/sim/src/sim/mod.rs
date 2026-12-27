@@ -189,6 +189,8 @@ pub struct SimCommand {
     pub fire_button: FireButtonState,
     pub reload: bool,
     pub secondary_button: FireButtonState,
+    /// `quick_melee`, which the pawn's quick-melee weapon answers.
+    pub quick_button: FireButtonState,
     /// Attack-mode selector commands pressed for this tick, resolved against
     /// the weapon this tick's fire input reaches.
     pub attack_mode_selector: crate::weapon::mode_selection::AttackModeSelectorInput,
@@ -359,6 +361,19 @@ pub struct RemotePawnCommand {
     /// captured at host intake. Only that shot's FIRE reconstruction reads it;
     /// movement and facing keep `command.movement`. `None` uses the delivering
     /// command's aim.
+    pub start_aim: Option<RemoteStartAim>,
+    /// The quick lane's part; `None` for a pawn with no quick-melee weapon.
+    pub quick: Option<RemoteQuickMelee>,
+}
+
+/// What the pawn's quick-melee weapon runs of a remote command, beside the
+/// weapon in hand. Its start leaves the hand's weapon, slot and equip alone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoteQuickMelee {
+    pub weapon: EntityId,
+    pub shot_id: Option<ShotId>,
+    pub activation: postretro_foundation::ActivationInput,
+    pub rejected_activation: Option<postretro_foundation::ActivationToken>,
     pub start_aim: Option<RemoteStartAim>,
 }
 
@@ -1164,6 +1179,7 @@ pub(crate) mod tests {
 
     pub(super) fn sim_command(fire: bool, reload: bool) -> SimCommand {
         SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,
@@ -1930,6 +1946,7 @@ pub(crate) mod tests {
         reload: bool,
     ) -> RemotePawnCommand {
         RemotePawnCommand {
+            quick: None,
             reload_press_tick: None,
             equip: RemoteEquipGate::default(),
             real_command: true,

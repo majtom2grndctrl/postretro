@@ -4,7 +4,8 @@
 use super::{EntityId, EntityRegistry, Inventory, RegistryError};
 
 impl EntityRegistry {
-    /// The live holder and slot of an inventory item, including holstered slots.
+    /// The live holder and firing slot of an inventory item, including holstered
+    /// slots and the quick-melee one.
     /// Full generation-bearing IDs prevent a recycled slot inheriting ownership.
     #[must_use]
     pub fn inventory_owner(&self, item: EntityId) -> Option<(EntityId, usize)> {
@@ -24,11 +25,12 @@ impl EntityRegistry {
         holder: EntityId,
         inventory: &Inventory,
     ) -> Result<(), RegistryError> {
-        for (slot, item) in inventory.wieldables.iter().enumerate() {
-            let Some(item) = item.filter(|item| self.exists(*item)) else {
+        for (slot, item) in inventory.carried() {
+            if !self.exists(item) {
                 continue;
-            };
-            if inventory.wieldables[..slot].contains(&Some(item)) {
+            }
+            let repeated = |(earlier, other)| earlier < slot && other == item;
+            if inventory.carried().any(repeated) {
                 return Err(RegistryError::InventoryOwnershipConflict { item, holder });
             }
             if let Some((owner, _)) = self.inventory_owner(item)
@@ -42,8 +44,8 @@ impl EntityRegistry {
         }
 
         self.clear_inventory_ownership(holder);
-        for (slot, item) in inventory.wieldables.iter().enumerate() {
-            if let Some(item) = item.filter(|item| self.exists(*item)) {
+        for (slot, item) in inventory.carried() {
+            if self.exists(item) {
                 self.inventory_owners.insert(item, (holder, slot));
             }
         }
@@ -51,11 +53,10 @@ impl EntityRegistry {
     }
 
     pub(super) fn clear_inventory_ownership(&mut self, holder: EntityId) {
-        let items = self
-            .get_component::<Inventory>(holder)
-            .map(|inventory| inventory.wieldables)
-            .unwrap_or_default();
-        for item in items.into_iter().flatten() {
+        let Ok(inventory) = self.get_component::<Inventory>(holder).cloned() else {
+            return;
+        };
+        for (_, item) in inventory.carried() {
             if self
                 .inventory_owners
                 .get(&item)
@@ -148,6 +149,29 @@ mod tests {
             Some(former)
         );
         registry.clear_for_level_unload();
+        assert!(registry.inventory_owners.is_empty());
+    }
+
+    #[test]
+    fn the_quick_weapon_is_owned_and_retired_with_its_holder() {
+        use crate::components::inventory::QUICK_MELEE_SLOT;
+        let mut registry = EntityRegistry::new();
+        let [holder, other, knife] = [0; 3].map(|_| registry.spawn(Transform::default()));
+        let quick = Inventory {
+            quick_melee: Some(knife),
+            ..Inventory::default()
+        };
+        registry.set_component(holder, quick.clone()).unwrap();
+        assert_eq!(
+            registry.inventory_owner(knife),
+            Some((holder, QUICK_MELEE_SLOT))
+        );
+        let mut twice = quick.clone();
+        twice.wieldables[0] = Some(knife);
+        assert!(registry.set_component(holder, twice).is_err());
+        assert!(registry.set_component(other, quick).is_err());
+        registry.despawn(holder).unwrap();
+        assert!(!registry.exists(knife));
         assert!(registry.inventory_owners.is_empty());
     }
 

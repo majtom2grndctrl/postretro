@@ -2,7 +2,8 @@
 // owner-private overheat latch. Presentation only; it lags the host by one round trip.
 // See: context/lib/audio.md §4 · context/lib/networking.md §Combat authority
 
-use postretro_entities::EntityId;
+use postretro_entities::components::inventory::QUICK_MELEE_SLOT;
+use postretro_entities::{EntityId, EntityRegistry};
 use postretro_sim::weapon::ReplicatedWeaponProjection;
 
 /// What this client holds in the host wieldable slot the replicated latch
@@ -35,6 +36,35 @@ pub(crate) struct OverheatSample {
 }
 
 impl OverheatReading {
+    /// The active wieldable's heat, against what this client holds in its slot.
+    fn in_hand(projection: &ReplicatedWeaponProjection, registry: &EntityRegistry) -> Self {
+        Self::from_projection(projection, |slot| {
+            let (inventory, weapon, component) = super::local_weapon_in_slot(registry, slot)?;
+            component.heat?;
+            Some(ProjectedHeatWeapon {
+                weapon,
+                wielded: inventory.active_slot == slot,
+            })
+        })
+    }
+
+    /// The quick-melee weapon's heat. No switch takes that weapon away, so it
+    /// is always the client's own to hear.
+    fn quick_melee(projection: &ReplicatedWeaponProjection, registry: &EntityRegistry) -> Self {
+        let held = super::local_weapon_in_slot(registry, QUICK_MELEE_SLOT)
+            .filter(|(_, _, component)| component.heat.is_some());
+        projection
+            .quick_melee
+            .zip(held)
+            .map_or(Self::Absent, |(quick, (_, weapon, _))| {
+                Self::Sample(OverheatSample {
+                    weapon,
+                    wielded: true,
+                    overheated: quick.overheated,
+                })
+            })
+    }
+
     /// Read the projection against the weapon its latch's host slot holds.
     /// The heat value, and the threshold once replicated, must describe that
     /// slot too.
@@ -104,6 +134,43 @@ impl ClientOverheatEdge {
             }
             OverheatReading::Mixed => false,
         }
+    }
+}
+
+/// The overheat cues of a client's own two weapons. A quick swing can overheat
+/// while the weapon in hand is locked out, so each keeps its own baseline.
+#[derive(Debug, Default)]
+pub(crate) struct ClientOverheatEdges {
+    in_hand: ClientOverheatEdge,
+    quick_melee: ClientOverheatEdge,
+}
+
+impl ClientOverheatEdges {
+    /// Observe this frame's projection and return the weapons that overheated.
+    pub(crate) fn observe(
+        &mut self,
+        projection: &ReplicatedWeaponProjection,
+        registry: &EntityRegistry,
+    ) -> impl Iterator<Item = EntityId> + use<> {
+        let rise = |edge: &mut ClientOverheatEdge, reading| {
+            let rose = edge.observe_reading(reading);
+            match reading {
+                OverheatReading::Sample(sample) if rose => Some(sample.weapon),
+                _ => None,
+            }
+        };
+        [
+            rise(
+                &mut self.in_hand,
+                OverheatReading::in_hand(projection, registry),
+            ),
+            rise(
+                &mut self.quick_melee,
+                OverheatReading::quick_melee(projection, registry),
+            ),
+        ]
+        .into_iter()
+        .flatten()
     }
 }
 
@@ -287,5 +354,57 @@ mod tests {
             OverheatReading::from_projection(&ReplicatedWeaponProjection::default(), held_in),
             OverheatReading::Absent
         );
+    }
+
+    #[test]
+    fn a_quick_melee_weapon_that_overheats_is_heard_beside_a_locked_out_hand() {
+        use postretro_entities::Transform;
+        use postretro_entities::components::inventory::Inventory;
+        use postretro_entities::components::weapon::WeaponComponent;
+        use postretro_foundation::{HeatResource, PlayerMovementComponent, WeaponResource};
+        use postretro_sim::weapon::QuickMeleeProjection;
+
+        let mut registry = EntityRegistry::new();
+        let [pawn, rifle, saw] = [(); 3].map(|()| registry.spawn(Transform::default()));
+        let mut hot = postretro_foundation::fists_weapon();
+        hot.resource = Some(WeaponResource::Heat(HeatResource {
+            heat_per_shot: 40.0,
+            overheat_at: 80.0,
+            cool_per_second: 10.0,
+            cool_delay_ms: 0.0,
+            overheat_behavior: Default::default(),
+        }));
+        for weapon in [rifle, saw] {
+            let component = WeaponComponent::from_descriptor(&hot);
+            registry.set_component(weapon, component).unwrap();
+        }
+        let mut inventory = Inventory {
+            quick_melee: Some(saw),
+            ..Inventory::default()
+        };
+        inventory.wieldables[0] = Some(rifle);
+        registry.set_component(pawn, inventory).unwrap();
+        let movement = crate::mod_digest::tests::movement_descriptor();
+        let movement = PlayerMovementComponent::from_descriptor(&movement);
+        registry.set_component(pawn, movement).unwrap();
+
+        let mut edges = ClientOverheatEdges::default();
+        let mut heard = |rifle_locked, saw_locked| {
+            let projection = ReplicatedWeaponProjection {
+                heat: slot_sample(0, Some(80.0)),
+                overheated: slot_sample(0, rifle_locked),
+                quick_melee: Some(QuickMeleeProjection {
+                    cooldown_ms: 0.0,
+                    overheated: saw_locked,
+                    cell: None,
+                }),
+                ..ReplicatedWeaponProjection::default()
+            };
+            edges.observe(&projection, &registry).collect::<Vec<_>>()
+        };
+        assert!(heard(false, false).is_empty());
+        assert_eq!(heard(true, false), [rifle]);
+        assert_eq!(heard(true, true), [saw], "the rifle is still locked out");
+        assert!(heard(true, true).is_empty(), "a held latch is one overheat");
     }
 }

@@ -2,6 +2,7 @@
 // See: context/lib/scripting.md
 
 mod attack_mode;
+mod fists;
 mod glow;
 mod health;
 mod melee_attack;
@@ -14,6 +15,7 @@ mod weapon_validation;
 pub use attack_mode::{
     AttackModeDescriptor, AttackModeRoute, MAX_ATTACK_MODES, MAX_MODE_SWITCH_MS,
 };
+pub use fists::{FISTS_NAME, fists_weapon};
 pub use health::{AuthoredHandle, DefenseLayerEntry, HealthDescriptor, HitboxDescriptor};
 pub use melee_attack::ResolvedMeleeMode;
 pub use projectile_attack::ResolvedProjectileMode;

@@ -14,8 +14,8 @@ use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::touchable::TouchableComponent;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
-use postretro_entities::provenance::DescriptorSpawnPath;
-use postretro_entities::registry::{EntityId, EntityRegistry};
+use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
+use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry, Transform};
 use postretro_scripting_core::data_descriptors::{EntityTypeDescriptor, WeaponResource};
 
 fn seed_weapon_reserve(
@@ -71,6 +71,10 @@ pub(super) fn compose_wieldable_inventory(
         .inventory
         .as_ref()
         .map(|inventory| &inventory.loadout);
+    let quick_melee = pawn_descriptor
+        .inventory
+        .as_ref()
+        .and_then(|inventory| inventory.quick_melee.weapon());
     if carried_loadout.is_none() && authored_loadout.is_none() {
         let inventory = Inventory::default();
         let _ = registry.set_component(pawn, inventory);
@@ -88,6 +92,7 @@ pub(super) fn compose_wieldable_inventory(
                 .iter()
                 .enumerate()
                 .map(|(slot, canonical_name)| (slot, canonical_name.as_deref())),
+            quick_melee,
             Some(carried_loadout),
             Some(carried_loadout.active_slot),
         )
@@ -103,6 +108,7 @@ pub(super) fn compose_wieldable_inventory(
                 .take(WIELDABLE_SLOT_CAPACITY)
                 .enumerate()
                 .map(|(slot, canonical_name)| (slot, Some(canonical_name.as_str()))),
+            quick_melee,
             None,
             None,
         )
@@ -119,12 +125,14 @@ pub(super) fn compose_wieldable_inventory(
 /// its owner from the first frame, and nothing would converge them. A requested
 /// slot naming no populated slot falls back to the first populated one; `None`
 /// uses the carried loadout's selection, if any.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn compose_wieldable_inventory_from_slots(
     registry: &mut EntityRegistry,
     pawn: EntityId,
     placement: &MapEntity,
     descriptors: &[EntityTypeDescriptor],
     slots: &[Option<String>; WIELDABLE_SLOT_CAPACITY],
+    quick_melee: Option<&str>,
     carried_loadout: Option<&CarriedState>,
     requested_active_slot: Option<usize>,
 ) -> Option<EntityId> {
@@ -137,73 +145,46 @@ pub(crate) fn compose_wieldable_inventory_from_slots(
             .iter()
             .enumerate()
             .map(|(slot, canonical_name)| (slot, canonical_name.as_deref())),
+        quick_melee,
         carried_loadout,
         requested_active_slot.or(carried_loadout.map(|loadout| loadout.active_slot)),
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compose_wieldable_inventory_slots<'a>(
     registry: &mut EntityRegistry,
     pawn: EntityId,
     placement: &MapEntity,
     descriptors: &[EntityTypeDescriptor],
     slots: impl IntoIterator<Item = (usize, Option<&'a str>)>,
+    quick_melee: Option<&str>,
     carried_loadout: Option<&CarriedState>,
     requested_active_slot: Option<usize>,
 ) -> Option<EntityId> {
     let mut inventory = Inventory::default();
     let mut seeded_ammo_types = HashSet::new();
     let mut reserve_descriptors = Vec::new();
-    let known_weapons = super::npc_equipment::resolved_weapon_names(descriptors);
+    inventory.quick_melee =
+        quick_melee.and_then(|name| spawn_quick_melee(registry, placement, descriptors, name));
 
     for (slot, canonical_name) in slots {
         let Some(canonical_name) = canonical_name else {
             continue;
         };
-        let Some(weapon_descriptor) = find_descriptor(descriptors, canonical_name) else {
-            log::warn!(
-                "[Loader] {}: inventory loadout `{canonical_name}` not registered; slot {slot} stays empty",
-                placement.diagnostic_origin(),
-            );
+        let slot_name = format!("inventory loadout slot {slot}");
+        let Some((weapon_id, weapon_descriptor)) =
+            spawn_owned_weapon(registry, placement, descriptors, canonical_name, &slot_name)
+        else {
             continue;
         };
-        let Some(weapon) = weapon_descriptor.weapon.as_ref() else {
-            log::warn!(
-                "[Loader] {}: inventory loadout `{canonical_name}` has no weapon component; slot {slot} stays empty",
-                placement.diagnostic_origin(),
-            );
-            continue;
-        };
-        let weapon_entity = MapEntity {
-            map_ordinal: None,
-            classname: canonical_name.to_string(),
-            origin: placement.origin,
-            angles: placement.angles,
-            key_values: Default::default(),
-            tags: vec![],
-        };
-        let Some(weapon_id) = spawn_descriptor_instance(
-            registry,
-            weapon_descriptor,
-            &weapon_entity,
-            true,
-            DescriptorSpawnPath::DefaultWeapon,
-            None,
-            &known_weapons,
-        ) else {
-            log::warn!(
-                "[Loader] {}: entity registry exhausted; dropping inventory loadout `{canonical_name}`",
-                placement.diagnostic_origin(),
-            );
-            continue;
-        };
-        let _ = registry.set_map_kvps(weapon_id, Default::default());
         inventory.wieldables[slot] = Some(weapon_id);
-        let _ = registry.remove_component::<MeshComponent>(weapon_id);
-        let _ = registry.remove_component::<TouchableComponent>(weapon_id);
 
         if carried_loadout.is_none()
-            && let Some(WeaponResource::Ammo(ammo)) = weapon.resource.as_ref()
+            && let Some(WeaponResource::Ammo(ammo)) = weapon_descriptor
+                .weapon
+                .as_ref()
+                .and_then(|weapon| weapon.resource.as_ref())
             && seeded_ammo_types.insert(ammo.ammo_type.clone())
         {
             reserve_descriptors.push(weapon_descriptor);
@@ -246,9 +227,9 @@ fn compose_wieldable_inventory_slots<'a>(
     }
 
     let active_weapon = inventory.active_wieldable();
-    let spawned = inventory.wieldables;
+    let spawned = inventory.clone();
     if registry.set_component(pawn, inventory).is_err() {
-        for item in spawned.into_iter().flatten() {
+        for (_, item) in spawned.carried() {
             let _ = registry.despawn(item);
         }
         return None;
@@ -263,6 +244,130 @@ fn compose_wieldable_inventory_slots<'a>(
         }
     }
     active_weapon
+}
+
+/// Spawn one weapon instance for an inventory to own: no model and no pickup of
+/// its own. `slot` names its place in a warning.
+fn spawn_owned_weapon<'d>(
+    registry: &mut EntityRegistry,
+    placement: &MapEntity,
+    descriptors: &'d [EntityTypeDescriptor],
+    canonical_name: &str,
+    slot: &str,
+) -> Option<(EntityId, &'d EntityTypeDescriptor)> {
+    let origin = placement.diagnostic_origin();
+    let Some(descriptor) = find_descriptor(descriptors, canonical_name) else {
+        log::warn!("[Loader] {origin}: `{canonical_name}` not registered; {slot} stays empty");
+        return None;
+    };
+    if descriptor.weapon.is_none() {
+        log::warn!(
+            "[Loader] {origin}: `{canonical_name}` has no weapon component; {slot} stays empty"
+        );
+        return None;
+    }
+    let entity = MapEntity {
+        map_ordinal: None,
+        classname: canonical_name.to_string(),
+        origin: placement.origin,
+        angles: placement.angles,
+        key_values: Default::default(),
+        tags: vec![],
+    };
+    let Some(weapon) = spawn_descriptor_instance(
+        registry,
+        descriptor,
+        &entity,
+        true,
+        DescriptorSpawnPath::DefaultWeapon,
+        None,
+        &super::npc_equipment::resolved_weapon_names(descriptors),
+    ) else {
+        log::warn!(
+            "[Loader] {origin}: entity registry exhausted; dropping `{canonical_name}` from {slot}"
+        );
+        return None;
+    };
+    let _ = registry.set_map_kvps(weapon, Default::default());
+    let _ = registry.remove_component::<MeshComponent>(weapon);
+    let _ = registry.remove_component::<TouchableComponent>(weapon);
+    Some((weapon, descriptor))
+}
+
+fn spawn_quick_melee(
+    registry: &mut EntityRegistry,
+    placement: &MapEntity,
+    descriptors: &[EntityTypeDescriptor],
+    canonical_name: &str,
+) -> Option<EntityId> {
+    spawn_owned_weapon(
+        registry,
+        placement,
+        descriptors,
+        canonical_name,
+        "inventory quickMelee",
+    )
+    .map(|(weapon, _)| weapon)
+}
+
+/// Make the weapon named `wanted` the pawn's quick-melee one, or leave it with
+/// none. An instance of that name stays, whatever it is in the middle of.
+/// Returns the pawn's quick weapon.
+pub(crate) fn set_quick_melee(
+    registry: &mut EntityRegistry,
+    pawn: EntityId,
+    descriptors: &[EntityTypeDescriptor],
+    wanted: Option<&str>,
+) -> Option<EntityId> {
+    let mut inventory = registry.get_component::<Inventory>(pawn).ok()?.clone();
+    let held = inventory
+        .quick_melee
+        .filter(|&weapon| registry.exists(weapon));
+    let held_name = held.and_then(|weapon| {
+        let provenance = registry
+            .get_component::<DescriptorProvenance>(weapon)
+            .ok()?;
+        Some(provenance.canonical_name.as_str())
+    });
+    if held.is_some() == wanted.is_some() && held_name == wanted {
+        return held;
+    }
+    let placement = MapEntity {
+        map_ordinal: None,
+        classname: wanted.unwrap_or_default().to_string(),
+        origin: registry
+            .get_component::<Transform>(pawn)
+            .map_or(glam::Vec3::ZERO, |transform| transform.position),
+        angles: glam::Vec3::ZERO,
+        key_values: Default::default(),
+        tags: vec![],
+    };
+    inventory.quick_melee =
+        wanted.and_then(|name| spawn_quick_melee(registry, &placement, descriptors, name));
+    let quick = inventory.quick_melee;
+    let _ = registry.set_component(pawn, inventory);
+    if let Some(replaced) = held {
+        let _ = registry.despawn(replaced);
+    }
+    quick
+}
+
+/// Give each player pawn the quick-melee weapon its descriptor names now, after
+/// a mod reload. The ten wieldables stay what the player carries; this slot is
+/// the descriptor's alone.
+pub fn refresh_quick_melee(registry: &mut EntityRegistry, descriptors: &[EntityTypeDescriptor]) {
+    let players: Vec<_> = registry
+        .iter_with_kind(ComponentKind::Inventory)
+        .filter_map(|(pawn, _)| {
+            let provenance = registry.get_component::<DescriptorProvenance>(pawn).ok()?;
+            let player = find_descriptor(descriptors, &provenance.canonical_name)?;
+            Some((pawn, player.inventory.as_ref()))
+        })
+        .collect();
+    for (pawn, inventory) in players {
+        let wanted = inventory.and_then(|inventory| inventory.quick_melee.weapon());
+        set_quick_melee(registry, pawn, descriptors, wanted);
+    }
 }
 
 /// Fill one named inventory slot with a live wieldable instance.
@@ -708,6 +813,7 @@ mod tests {
         registry.despawn(pawn).unwrap();
         let mut descriptor = pawn_descriptor();
         descriptor.inventory = Some(postretro_entities::InventoryDescriptor {
+            quick_melee: Default::default(),
             loadout: vec!["pistol".into(), "pistol".into()],
         });
         let weapons = [weapon_descriptor("pistol", "cells", 6, 20)];
@@ -1007,6 +1113,7 @@ mod tests {
     fn authored_loadout_strips_world_item_components_from_held_wieldable() {
         let mut pawn_descriptor = pawn_descriptor();
         pawn_descriptor.inventory = Some(postretro_entities::InventoryDescriptor {
+            quick_melee: Default::default(),
             loadout: vec![
                 "droppable_pistol".to_string(),
                 "droppable_pistol".to_string(),

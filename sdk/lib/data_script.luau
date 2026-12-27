@@ -714,11 +714,12 @@ local lowerWeaponSpeedReferences = dataScriptParts.entityReferences.lowerWeaponS
 
 
 --- Identity builder for an entity type. Validates each behavior `action.wield`
---- and leaves its handle for the engine to lower; lowers loadout weapons and
---- mount `item` weapons or gear to canonical names; lowers fluent refs in life
---- states, health and `weaponSpeed` to IR.
+--- and `inventory.quickMelee` and leaves the handle for the engine to lower;
+--- lowers loadout weapons and mount `item` weapons or gear to canonical names;
+--- lowers fluent refs in life states, health and `weaponSpeed` to IR.
 function DataScriptSdk.defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
   dataScriptParts.entityReferences.validateWieldReferences(descriptor)
+  dataScriptParts.entityReferences.validateQuickMeleeReference(descriptor)
   lowerLoadoutReferences(descriptor)
   lowerMountReferences(descriptor)
   lowerAssistableReferences(descriptor)
@@ -1077,6 +1078,7 @@ end
 for _, part in ipairs({
   dataScriptParts.impactEvents,
   dataScriptParts.attackBudget,
+  dataScriptParts.fists,
   dataScriptParts.attacks,
   dataScriptParts.equipment,
   dataScriptParts.playerEvents,

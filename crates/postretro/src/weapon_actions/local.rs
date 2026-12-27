@@ -28,8 +28,8 @@ pub(crate) struct TickOutcome<'a> {
     pub(crate) shot_weapon: Option<EntityId>,
     /// Shots a connected client predicts, which raises none of `weapon_events`.
     pub(crate) predicted_shots: usize,
-    /// Whether those shots end the shell the host may be loading.
-    pub(crate) ends_shell: bool,
+    /// Whether this client's press ends the reload the host may be running.
+    pub(crate) ends_reload: bool,
 }
 
 impl<'a> TickOutcome<'a> {
@@ -330,11 +330,11 @@ impl TickFacts<'_> {
     fn shots(&mut self) {
         for event in self.outcome.weapon_events {
             let ours = matches!(event.emitter, Emitter::Entity { id, .. } if id == self.pawn);
-            if ours && event.is_shot() {
+            if ours && event.is_shot_in_hand() {
                 self.push(ActionFact::Shot);
             }
         }
-        if self.outcome.ends_shell {
+        if self.outcome.ends_reload {
             self.push(ActionFact::End);
         }
         for _ in 0..self.outcome.predicted_shots {

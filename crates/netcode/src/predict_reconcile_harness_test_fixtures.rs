@@ -371,6 +371,7 @@ pub(crate) fn net_slot_provenance() -> DescriptorProvenance {
 /// stamps the wire `client_tick` from `ClientPrediction::next_client_tick`.
 pub(crate) fn forward_command(dash_pressed: bool) -> SimCommand {
     SimCommand {
+        quick_button: Default::default(),
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         assist_held: false,
@@ -405,6 +406,7 @@ pub(crate) fn forward_command(dash_pressed: bool) -> SimCommand {
 
 pub(crate) fn idle_command() -> SimCommand {
     SimCommand {
+        quick_button: Default::default(),
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         assist_held: false,
@@ -452,6 +454,10 @@ pub(crate) fn use_command() -> SimCommand {
 /// Input channel ([`LoopbackHarness::client_send_message`]).
 pub(crate) fn input_at(client_tick: u32, wish_forward: f32) -> InputCommand {
     InputCommand {
+        quick_button: postretro_net::wire::WireFireButtonState {
+            pressed: false,
+            active: false,
+        },
         teleport_yaw_stamp: 0.0,
         secondary_button: postretro_net::wire::WireFireButtonState {
             pressed: false,

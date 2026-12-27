@@ -88,7 +88,7 @@ fn same_repoint_tick_retarget_supersedes_before_one_repoint() {
     state.retain_switch(declaration(1, 6));
     state.retain_switch(declaration(2, 10));
     let mut events = Vec::new();
-    state.deliver_switches(None, Some(&mut apply(&mut events, 4)));
+    state.deliver_switches(None.into(), Some(&mut apply(&mut events, 4)));
     assert_eq!(events, [(1, false), (2, true)]);
     assert!(state.switches.timing.lower.is_none());
 }
@@ -117,10 +117,10 @@ fn silent_lower_survives_host_wait_bound_and_gates_its_repoint_tick() {
     };
     state.retain_switch(declaration(1, 6));
     let mut events = Vec::new();
-    state.deliver_switches(None, Some(&mut apply(&mut events, 4)));
+    state.deliver_switches(None.into(), Some(&mut apply(&mut events, 4)));
     for _ in 0..=switch_lane::SWITCH_WAIT_TICKS {
         state.host_tick += 1;
-        state.deliver_switches(None, Some(&mut apply(&mut events, 4)));
+        state.deliver_switches(None.into(), Some(&mut apply(&mut events, 4)));
     }
     assert!(events.is_empty());
     assert!(state.switch_gate().admits(9));
@@ -137,10 +137,10 @@ fn forced_later_declaration_settles_parked_predecessor_first() {
     };
     state.retain_switch(declaration(1, 6));
     let mut events = Vec::new();
-    state.deliver_switches(None, Some(&mut apply(&mut events, 4)));
+    state.deliver_switches(None.into(), Some(&mut apply(&mut events, 4)));
     state.retain_switch(declaration(2, 12));
     state.host_tick += switch_lane::SWITCH_WAIT_TICKS;
-    state.deliver_switches(None, Some(&mut apply(&mut events, 4)));
+    state.deliver_switches(None.into(), Some(&mut apply(&mut events, 4)));
     assert_eq!(events, [(1, true)]);
     assert_eq!(
         state
@@ -178,9 +178,9 @@ fn malformed_later_declaration_cannot_overtake_a_parked_reply() {
     };
     state.retain_switch(declaration(1, 6));
     let mut events = Vec::new();
-    state.deliver_switches(None, Some(&mut apply(&mut events, 4)));
+    state.deliver_switches(None.into(), Some(&mut apply(&mut events, 4)));
     state.retain_switch(declaration(2, 6 + switch_lane::SWITCH_LEAD_TICKS + 1));
-    state.deliver_switches(None, Some(&mut apply(&mut events, 4)));
+    state.deliver_switches(None.into(), Some(&mut apply(&mut events, 4)));
     assert_eq!(events, [(1, true), (2, false)]);
     assert!(state.switches.timing.lower.is_none());
 }
@@ -194,11 +194,11 @@ fn overflow_later_declaration_cannot_overtake_a_parked_reply() {
     };
     state.retain_switch(declaration(1, 6));
     let mut events = Vec::new();
-    state.deliver_switches(None, Some(&mut apply(&mut events, 4)));
+    state.deliver_switches(None.into(), Some(&mut apply(&mut events, 4)));
     for id in 2..=switch_lane::MAX_RETAINED_SWITCHES as u32 + 2 {
         state.retain_switch(declaration(id, 12 + id));
     }
-    state.deliver_switches(None, Some(&mut apply(&mut events, 4)));
+    state.deliver_switches(None.into(), Some(&mut apply(&mut events, 4)));
     assert_eq!(events, [(1, true)]);
     assert_eq!(
         state

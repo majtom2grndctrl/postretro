@@ -5,6 +5,7 @@ mod attack_availability;
 mod compile;
 mod core;
 mod data_script;
+mod engine_weapons;
 mod entity_checks;
 mod equipment_checks;
 mod input_block;
@@ -21,6 +22,7 @@ mod types;
 #[cfg(debug_assertions)]
 mod visual_deferral;
 
+pub(crate) use engine_weapons::register_engine_weapons;
 pub(crate) use entity_checks::check_entity_defense_references;
 pub use input_block::{ModInputBinding, ModInputBlock, ModInputCommand, ModInputGlyphs};
 pub use loading_screen::ModLoading;
@@ -48,6 +50,9 @@ mod melee_surface_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "mod_root_test_fixtures.rs"]
 mod mod_root_test_fixtures;
+#[cfg(all(test, debug_assertions))]
+#[path = "quick_melee_load_tests.rs"]
+mod quick_melee_load_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "strike_attack_load_tests.rs"]
 mod strike_attack_load_tests;

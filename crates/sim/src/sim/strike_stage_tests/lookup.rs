@@ -425,6 +425,7 @@ fn an_npcs_swing_finds_bodies_as_they_stand_after_the_ticks_changes() {
         let advance = advance_weapon_activation(
             &mut weapon,
             ActivationCommand {
+                quick: Default::default(),
                 tick: START,
                 pawn: npc.to_raw(),
                 real_command: true,

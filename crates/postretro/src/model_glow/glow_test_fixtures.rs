@@ -481,6 +481,7 @@ pub(super) fn charge_tick(weapon: &mut WeaponComponent, tick: u32, input: Activa
     advance_predicted_weapon_tick(
         weapon,
         ActivationCommand {
+            quick: Default::default(),
             tick,
             pawn: 1,
             real_command: true,

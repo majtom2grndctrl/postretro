@@ -101,6 +101,7 @@ impl Fixture {
             PredictedTick {
                 switch,
                 declaration,
+                quick_start: self.frame.quick_start,
                 pulls: &self.frame.due,
             },
         );

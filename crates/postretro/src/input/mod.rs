@@ -33,6 +33,9 @@ mod input_names;
 mod latch;
 mod look;
 mod player_rows;
+mod quick_melee;
+#[cfg(test)]
+mod quick_melee_tests;
 mod rebind;
 mod relevance;
 mod scroll;
@@ -68,6 +71,7 @@ pub use latch::GameplayInputLatch;
 pub use look::DEFAULT_GAMEPAD_LOOK_SENSITIVITY;
 pub use look::LookInputs;
 pub use player_rows::player_layer_from_rows;
+pub use quick_melee::warn_unbound_quick_melee;
 pub use rebind::{RebindProposal, check_player_layer, propose_rebind, reset_command};
 pub use relevance::Relevance;
 pub use relevance::RelevanceFacts;

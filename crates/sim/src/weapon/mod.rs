@@ -64,12 +64,15 @@ mod fluid_splash;
 mod fluid_splash_tests;
 mod impact;
 pub mod melee;
+pub mod quick_melee;
 pub mod spread;
 mod starts;
+pub use starts::{PRESS_ORDER, StartPermission};
 
 pub use client_pull::{
-    ClientPullEffects, ClientPullPresentation, ClientShotDeclaration, ReplicatedWeaponProjection,
-    SlotSample, client_pull_effects, client_pull_presentation, client_shot_presentation,
+    ClientPullEffects, ClientPullPresentation, ClientShotDeclaration, QuickMeleeProjection,
+    ReplicatedWeaponProjection, SlotSample, client_pull_effects, client_pull_presentation,
+    client_shot_presentation,
 };
 
 pub use damage::DamagePayload;
@@ -144,7 +147,7 @@ pub struct WeaponActivation {
     pub direction: Vec3,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct FireButtonState {
     pub pressed: bool,
     pub active: bool,

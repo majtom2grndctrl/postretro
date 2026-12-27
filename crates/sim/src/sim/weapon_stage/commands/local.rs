@@ -1,15 +1,14 @@
 // Weapon activation consumer and resolution seam.
 // See: context/lib/entity_model.md §4, §5 · context/lib/networking.md
+use super::quick::run_local_quick_melee;
+use super::shot::{ShotScene, ShotWeapon, resolve_weapon_tick};
 use super::*;
-use crate::body_line::BodyLine;
 use crate::collision::MovingBody;
-use crate::sim::strike_stage::{self, StrikeWielder, StrikeWorld};
-use crate::sim::weapon_stage::impact::land_weapon_impacts;
-use crate::weapon::melee::sweep::AimRay;
+use crate::weapon::quick_melee::{HandTick, QuickMeleeTick};
 use postretro_entities::components::weapon_speed::{
     NEUTRAL_WEAPON_SPEED, attack_speed, switch_speed,
 };
-use postretro_foundation::attack_speed_thousandths;
+use postretro_foundation::{ActivatedWeapon, attack_speed_thousandths};
 
 #[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::too_many_arguments)]
@@ -189,17 +188,58 @@ fn run_local_weapon_command_inner(
     let mut inventory = pawn.and_then(|pawn| {
         normalize_inventory_liveness(&mut registry, pawn).map(|(inventory, _)| inventory)
     });
-    let weapon_id = inventory.as_ref().and_then(Inventory::active_wieldable);
-    let Some(weapon_id) = weapon_id else {
-        return LocalWeaponCommandResult::default();
-    };
-    let Ok(mut weapon_component) = registry
-        .get_component::<WeaponComponent>(weapon_id)
-        .cloned()
-    else {
-        return LocalWeaponCommandResult::default();
-    };
     let pawn_alive = pawn.is_some_and(|pawn| weapon::pawn_gate::pawn_can_fire(&registry, pawn));
+    let mut result = LocalWeaponCommandResult::default();
+    let mut quick_tick = QuickMeleeTick {
+        alive: pawn_alive,
+        vaulting: fire_blocked,
+        aimed: command.can_fire,
+        block_during_reload: mod_block_during_reload,
+        hand_timer_ends: false,
+        hand_lowers: false,
+    };
+    if let Some(activation) = activation.as_mut()
+        && let Some(pawn) = pawn
+    {
+        activation.input.strike.speed_thousandths =
+            attack_speed_thousandths(attack_speed(&registry, pawn));
+    }
+    let quick_activation = activation.map(|command| command.for_weapon(ActivatedWeapon::Quick));
+    activation = activation.map(|command| command.for_weapon(ActivatedWeapon::InHand));
+    let mut checked_command = *command;
+    checked_command.can_fire &= pawn_alive && !fire_blocked;
+    let scene = ShotScene {
+        command: &checked_command,
+        collision_world,
+        environment,
+        hit_zone_store,
+        friendly_fire,
+        anim_time,
+    };
+    let active = inventory
+        .as_ref()
+        .and_then(Inventory::active_wieldable)
+        .and_then(|id| {
+            let component = registry.get_component::<WeaponComponent>(id).ok()?;
+            Some((id, component.clone()))
+        });
+    let Some((weapon_id, mut weapon_component)) = active else {
+        if let Some(command) = quick_activation
+            && let Some((_, Some(quick))) = run_local_quick_melee(
+                &mut registry,
+                pawn,
+                inventory.as_ref(),
+                None,
+                command,
+                quick_tick,
+                tick_dt,
+                scene,
+            )
+        {
+            quick.land(&mut registry, pawn, friendly_fire, on_impact, &mut result);
+        }
+        return result;
+    };
     // Death and a fire-blocking vault both stop an execution in progress and
     // refuse new starts; a vault holds a fresh press for its exit. A charge
     // whose action opts out of vault interruption keeps charging, its release
@@ -231,27 +271,14 @@ fn run_local_weapon_command_inner(
         },
     );
     if let Some(activation) = activation.as_mut() {
-        if let Some(pawn) = pawn {
-            activation.input.strike.speed_thousandths =
-                attack_speed_thousandths(attack_speed(&registry, pawn));
-        }
         weapon::pawn_gate::hold_presses_over_gate(
             &mut weapon_component,
             &mut activation.primary,
             &mut activation.secondary,
             fire_blocked,
         );
-        weapon::pawn_gate::hold_release_over_gate(
-            &mut weapon_component,
-            &mut activation.input,
-            activation.primary,
-            activation.secondary,
-            fire_blocked,
-            activation.tick,
-        );
+        weapon::pawn_gate::hold_release_over_gate(&mut weapon_component, activation, fire_blocked);
     }
-    let mut checked_command = *command;
-    checked_command.can_fire &= pawn_alive && !fire_blocked;
     let command = &checked_command;
     let active_slot = inventory
         .as_ref()
@@ -329,6 +356,26 @@ fn run_local_weapon_command_inner(
     // An atomic reload already due this tick resolves before the accepted switch
     // owns the state machine. This preserves its credit and terminal delivery;
     // non-expired reloads still take the normal preempt-to-lower path below.
+    quick_tick.hand_timer_ends =
+        crate::sim::reload::timer_expires_this_tick(&weapon_component, tick_dt);
+    quick_tick.hand_lowers = begin_lower;
+    // The quick weapon goes first: its start ends what the hand was doing, and
+    // its swing holds the hand's.
+    let quick = quick_activation.and_then(|command| {
+        run_local_quick_melee(
+            &mut registry,
+            pawn,
+            inventory.as_ref(),
+            Some(&mut weapon_component),
+            command,
+            quick_tick,
+            tick_dt,
+            scene,
+        )
+    });
+    let hand = quick
+        .as_ref()
+        .map_or(HandTick::default(), |(hand, _)| *hand);
     let complete_reload_before_lower =
         begin_lower && crate::sim::wieldable_reload_due(&weapon_component, tick_dt);
     if let Some(switch) = accepted_switch
@@ -355,7 +402,7 @@ fn run_local_weapon_command_inner(
             begin_lower,
             tick_dt,
             activation,
-            false,
+            hand,
         )
     } else {
         tick_weapon_machine(
@@ -369,13 +416,6 @@ fn run_local_weapon_command_inner(
             tick_dt,
         )
     };
-    // Credit belongs to the weapon that passed the firing state machine, even
-    // when this same tick completes a lower or an impact policy repoints the
-    // inventory before later pellets land.
-    let mut fire_snapshot = (
-        weapon_id,
-        weapon_component.effective().credit_source.to_string(),
-    );
     if let Some(switch) = accepted_switch
         && complete_reload_before_lower
     {
@@ -386,74 +426,19 @@ fn run_local_weapon_command_inner(
         // pass that would advance cooldown or fire input a second time.
         machine.lowered = lower_ms == 0;
     }
-    let mut events = if let Some(attempt) = machine.activation.shot.clone() {
-        let shot = weapon::freeze_weapon_shot(&weapon_component, attempt);
-        weapon::resolve_activation_shot(
-            &registry,
-            pawn,
-            &mut weapon_component,
-            pellet_salt_name.as_deref().unwrap_or("weapon.unknown"),
-            active_slot,
-            command,
-            &placement,
-            collision_world,
-            environment,
-            hit_zone_store,
-            friendly_fire,
-            anim_time,
-            shot,
-        )
-    } else {
-        weapon::tick_resolved_component(
-            &registry,
-            pawn,
-            &mut weapon_component,
-            pellet_salt_name.as_deref().unwrap_or("weapon.unknown"),
-            active_slot,
-            command,
-            &placement,
-            collision_world,
-            environment,
-            hit_zone_store,
-            friendly_fire,
-            anim_time,
-            machine.authorization,
-        )
-    };
-    events.overheat = machine.overheat;
-    if let Some(open) = machine.activation.open_strike.take()
-        && let Some(pawn) = pawn
-        && let Some(body) = BodyLine::of(&registry, pawn, 0.0)
-        && let Some(swept) = strike_stage::sweep_strike(
-            &registry,
-            StrikeWorld {
-                collision: collision_world,
-                hit_zones: hit_zone_store,
-                friendly_fire,
-                anim_time,
-            },
-            &StrikeWielder {
-                entity: pawn,
-                body,
-                yaw: postretro_foundation::yaw_facing(command.aim_direction),
-                aim: AimRay {
-                    origin: command.aim_origin,
-                    direction: command.aim_direction,
-                },
-            },
-            &mut weapon_component,
-            open,
-        )
-    {
-        // The strike began in its own mode, which a selection may have left.
-        fire_snapshot.1.clone_from(&swept.shot.credit_source);
-        events.impacts = swept.impacts;
-        events.resolved_shot = Some(swept.shot);
-    }
-    #[cfg(test)]
-    // Determinism tests compare the cast set, including pellets a policy makes
-    // inapplicable. Capture it before the first policy runs.
-    let weapon_impact_points = events.impacts.iter().map(|impact| impact.point).collect();
+    let shot = resolve_weapon_tick(
+        &registry,
+        pawn,
+        ShotWeapon {
+            entity: weapon_id,
+            slot: active_slot,
+            pellet_salt_name: pellet_salt_name.as_deref().unwrap_or("weapon.unknown"),
+            placement: &placement,
+        },
+        &mut weapon_component,
+        &mut machine.activation,
+        scene,
+    );
     let mut repointed_pawn = None;
     if machine.lowered {
         if let (Some(pawn), Some(inventory)) = (pawn, inventory.as_mut())
@@ -482,75 +467,24 @@ fn run_local_weapon_command_inner(
         let _ = registry.set_component(pawn, inventory);
     }
     let _ = registry.set_component(weapon_id, weapon_component);
-    // Fire, dry fire and spawn sound from the firing pawn (the weapon itself
-    // when no pawn holds it); impacts carry their contacts instead.
-    let shooter = entity_emitter(&registry, pawn.unwrap_or(weapon_id));
-    let weapon_name = descriptor_name(&registry, weapon_id);
     // The owner's selection cue, at the press, before this tick's fire.
-    let mut weapon_events: Vec<WeaponEmission> = selected_mode
-        .map(|_| weapon::mode_select_emission(&shooter, weapon_name.clone()))
-        .into_iter()
-        .collect();
-    let reload_emissions = machine
+    if selected_mode.is_some() {
+        let shooter = entity_emitter(&registry, pawn.unwrap_or(weapon_id));
+        let weapon_name = descriptor_name(&registry, weapon_id);
+        result
+            .weapon_events
+            .push(weapon::mode_select_emission(&shooter, weapon_name));
+    }
+    result.reload_emissions = machine
         .deliveries
         .iter()
         .map(|delivery| reload_emission(&registry, delivery))
         .collect();
-    let mut projectile_spawns = Vec::new();
-    if let Some(pawn) = pawn {
-        let mut activation = None;
-        for launch in std::mem::take(&mut events.projectile_launches) {
-            let source = ProjectileSource {
-                weapon: weapon_name.clone(),
-                activation,
-                attackerless: false,
-            };
-            if let Some(projectile_id) =
-                spawn_projectile(&mut registry, pawn, weapon_id, launch, None, source)
-            {
-                activation.get_or_insert(projectile_id);
-                events
-                    .spawned
-                    .push(weapon::ActivationOutcome::Spawned(projectile_id));
-                projectile_spawns.push(projectile_id);
-            }
-        }
+    result.reload_deliveries = machine.deliveries;
+    result.repointed_pawn = repointed_pawn;
+    result.accepted_switch = accepted_switch;
+    for shot in quick.and_then(|(_, quick)| quick).into_iter().chain([shot]) {
+        shot.land(&mut registry, pawn, friendly_fire, on_impact, &mut result);
     }
-    let shot_id = events
-        .resolved_shot
-        .as_ref()
-        .map(|shot| shot.activation.shot_id);
-    let mut shot_damaged_pawns = Vec::new();
-    land_weapon_impacts(
-        &mut registry,
-        friendly_fire,
-        fire_snapshot.0,
-        pawn,
-        &fire_snapshot.1,
-        &events.impacts,
-        on_impact,
-        |registry, target| {
-            if let Some(shot) = shot_id
-                && crate::sim::player_life::is_player_pawn(registry, target)
-            {
-                shot_damaged_pawns.push(crate::sim::ShotDamagedPawn { shot, pawn: target });
-            }
-        },
-    );
-    LocalWeaponCommandResult {
-        shot_weapon: events.activate.as_ref().map(|_| weapon_id),
-        reload_deliveries: machine.deliveries,
-        reload_emissions,
-        weapon_events: {
-            weapon_events.extend(events.emissions(&shooter, weapon_name));
-            weapon_events
-        },
-        fluid_splashes: events.fluid_splashes,
-        repointed_pawn,
-        accepted_switch,
-        projectile_spawns,
-        shot_damaged_pawns,
-        #[cfg(test)]
-        weapon_impact_points,
-    }
+    result
 }

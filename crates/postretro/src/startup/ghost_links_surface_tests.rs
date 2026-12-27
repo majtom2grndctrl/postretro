@@ -606,6 +606,7 @@ impl Level {
             use_edges.insert(PlayerId::Remote(PARTNER_CLIENT), true);
         }
         let command = SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,
@@ -643,6 +644,7 @@ impl Level {
             partner_command.use_pressed = partner_use;
             partner_command.movement.use_pressed = partner_use;
             vec![RemotePawnCommand {
+                quick: None,
                 reload_press_tick: None,
                 equip: Default::default(),
                 real_command: true,

@@ -3,12 +3,14 @@
 // See: context/lib/networking.md §Combat authority · context/lib/input.md
 mod equip;
 mod frame;
+mod quick_melee;
 mod reconcile;
 mod slot_resync;
 mod swings;
 mod switch_declaration;
 pub(crate) use equip::client_equip_tick;
-pub(crate) use frame::{ClientWeaponFrame, QueuedShot, TickAim};
+pub(crate) use frame::{ClientWeaponFrame, PredictedStep, QueuedShot, TickAim};
+pub(crate) use quick_melee::local_live_execution;
 pub(crate) use reconcile::ActivationRecords;
 #[cfg(test)]
 pub(crate) use slot_resync::ACTIVE_SLOT_RESYNC_WINDOW_SECS;
@@ -18,7 +20,6 @@ pub(crate) use switch_declaration::SwitchDeclaration;
 use crate::{App, PresentedAimPose, input, netcode, sim, weapon};
 use postretro_entities::EntityRegistry;
 use postretro_entities::components::inventory::Inventory;
-use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED;
 
 /// Settle the host's answer to this client's newest switch declaration on the
@@ -137,22 +138,20 @@ impl App {
             return;
         };
         let mut registry = session.scripting.script_ctx.registry.borrow_mut();
-        let Some((slot, id)) = crate::local_active_wieldable(&registry) else {
-            return;
-        };
-        let Some(terms) = session
-            .net_endpoint
-            .as_ref()
-            .and_then(|endpoint| match endpoint {
-                netcode::NetEndpoint::Client { tuning, .. } => tuning.as_deref(),
-                _ => None,
-            })
-            .and_then(|tuning| crate::client_fire_muzzle_terms(tuning, slot))
-        else {
-            return;
-        };
-        if let Ok(postretro_entities::ComponentValue::Weapon(component)) =
-            registry.get_component_value_mut(id, postretro_entities::ComponentKind::Weapon)
+        // An empty hand fires nothing, but quick melee needs none.
+        let hand = crate::local_active_wieldable(&registry).and_then(|(slot, id)| {
+            let Some(netcode::NetEndpoint::Client { tuning, .. }) = session.net_endpoint.as_ref()
+            else {
+                return None;
+            };
+            Some((
+                id,
+                crate::client_fire_muzzle_terms(tuning.as_deref()?, slot)?,
+            ))
+        });
+        if let Some((id, terms)) = &hand
+            && let Ok(postretro_entities::ComponentValue::Weapon(component)) =
+                registry.get_component_value_mut(*id, postretro_entities::ComponentKind::Weapon)
         {
             component.muzzle_offset = terms.muzzle_offset;
         }
@@ -174,12 +173,15 @@ impl App {
         self.client_weapon.predict_with_liveness(
             &mut registry,
             command,
-            tick,
-            network_pawn.0,
-            dt * 1000.0,
-            terms.placement,
+            PredictedStep {
+                tick,
+                pawn_network: network_pawn.0,
+                dt_ms: dt * 1000.0,
+                owner_alive,
+                block_during_reload: self.switching.block_during_reload,
+            },
+            hand.map(|(_, terms)| terms.placement),
             &projection,
-            owner_alive,
         );
         if let Some(press) = command.attack_mode_press
             && let Some(netcode::NetEndpoint::Client { time_sync, .. }) =
@@ -187,11 +189,7 @@ impl App {
         {
             time_sync.attack_mode_selections.record_press(press.tick);
         }
-        let active = registry
-            .get_component::<WeaponComponent>(id)
-            .ok()
-            .and_then(|component| component.state.activation_cursor())
-            .map(|cursor| cursor.token);
+        let active = local_live_execution(&registry).map(|(_, token)| token);
         session.gameplay_input_latch.activation.set_active(active);
     }
 

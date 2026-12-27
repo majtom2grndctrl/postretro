@@ -174,6 +174,7 @@ impl<'a> TickLoop<'a> {
                 pressed: false,
                 active: false,
             },
+            quick_button: Default::default(),
             activation: postretro_foundation::ActivationInput::default(),
             movement,
             fire_button,

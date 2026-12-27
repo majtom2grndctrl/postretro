@@ -91,6 +91,15 @@ impl WeaponEmission {
     pub fn is_shot(&self) -> bool {
         self.address == "activate"
     }
+
+    /// Whether this is a shot of the weapon in its pawn's hand, whose clips and
+    /// kick show it. A quick-melee swing leaves another weapon.
+    pub fn is_shot_in_hand(&self) -> bool {
+        self.is_shot()
+            && self.shot_id.is_none_or(|shot| {
+                shot.lane.weapon() == postretro_foundation::ActivatedWeapon::InHand
+            })
+    }
 }
 
 /// An enemy event on the enemy. `address` is absent for an entered activity

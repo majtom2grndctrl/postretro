@@ -19,6 +19,10 @@ use crate::reconcile::reconcile_local_pawn;
 
 pub(crate) fn command(tick: u32, yaw: f32, stamp: f32) -> InputCommand {
     InputCommand {
+        quick_button: postretro_net::wire::WireFireButtonState {
+            pressed: false,
+            active: false,
+        },
         client_tick: tick,
         teleport_yaw_stamp: stamp,
         movement: WireMovementInput {

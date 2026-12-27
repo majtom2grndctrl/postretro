@@ -353,7 +353,12 @@ declare module "postretro" {
   export type InventoryDescriptor = {
     /** Ordered references returned by `defineEntity` for descriptors declaring a weapon block. Omission is an empty loadout. */
     loadout?: ReadonlyArray<WeaponEntityDescriptor>;
+    /** The weapon the `quick_melee` command swings, whatever is in hand: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block. */
+    quickMelee?: QuickMeleeChoice;
   };
+
+  /** A melee weapon's `defineEntity` value, or `false` for no quick melee. */
+  export type QuickMeleeChoice = WeaponEntityDescriptor | false;
 
   /** Valid values: `press`, `hold`. */
   export type ActivationTrigger =
@@ -1038,10 +1043,12 @@ declare module "postretro" {
     interruptedBy?: ChargeInterrupts;
   };
 
-  /** What may cancel a charge that is still charging, keyed by interrupt source. Every key is optional and defaults to true; unknown keys reject content. Only `vault` exists today; more sources (taking damage, NPC interactions) will join this map. Once the charged shot fires, normal rules apply. */
+  /** What may cancel a charge that is still charging, keyed by interrupt source. Every key is optional and defaults to true; unknown keys reject content. More sources (taking damage, NPC interactions) will join this map. Once the charged shot fires, normal rules apply. */
   export type ChargeInterrupts = {
     /** Whether a climb with `movement.vault.allowFire` off cancels the charge. Defaults to true. False keeps it charging through the climb; a release made during the climb fires on the first tick after it, unless the trigger is pressed again first. Death, switching and dropping still cancel it. */
     vault?: boolean;
+    /** Whether the wielder's quick melee cancels the charge and swings. Defaults to true. False keeps the charge and spends the quick-melee press. */
+    quickMelee?: boolean;
   };
 
   /** Action-specific fire and impact sound keys, at most 256 UTF-8 bytes each. Each authored field overrides its weapon default; omission inherits that default. Uses the originating action for delayed impacts. */
@@ -1991,7 +1998,7 @@ declare module "postretro" {
     ghost?: AudioGhostProfile;
   };
 
-  /** Stable ID of an engine command that an `input` block can label, show or hide, and bind. The set is engine-closed. Valid values: `move_forward`, `move_back`, `move_left`, `move_right`, `move_up`, `move_down`, `look_x`, `look_y`, `sprint`, `jump`, `dash`, `crouch`, `use`, `assist`, `drop`, `shoot`, `alt_fire`, `reload`, `select_wieldable_1`, `select_wieldable_2`, `select_wieldable_3`, `select_wieldable_4`, `select_wieldable_5`, `select_wieldable_6`, `select_wieldable_7`, `select_wieldable_8`, `select_wieldable_9`, `select_wieldable_10`, `cycle_wieldable_next`, `cycle_wieldable_previous`, `toggle_last_wieldable`, `cycle_attack_mode_next`, `cycle_attack_mode_previous`, `select_attack_mode_1`, `select_attack_mode_2`, `select_attack_mode_3`, `select_attack_mode_4`, `select_attack_mode_5`, `select_attack_mode_6`, `select_attack_mode_7`, `select_attack_mode_8`, `select_attack_mode_9`, `select_attack_mode_10`, `nav_up`, `nav_down`, `nav_left`, `nav_right`, `nav_next`, `nav_prev`, `nav_tab_next`, `nav_tab_prev`, `nav_confirm`, `nav_cancel`, `nav_menu`, `nav_options`, `text_backspace`, `text_space`, `text_commit`. */
+  /** Stable ID of an engine command that an `input` block can label, show or hide, and bind. The set is engine-closed. Valid values: `move_forward`, `move_back`, `move_left`, `move_right`, `move_up`, `move_down`, `look_x`, `look_y`, `sprint`, `jump`, `dash`, `crouch`, `use`, `assist`, `drop`, `shoot`, `alt_fire`, `quick_melee`, `reload`, `select_wieldable_1`, `select_wieldable_2`, `select_wieldable_3`, `select_wieldable_4`, `select_wieldable_5`, `select_wieldable_6`, `select_wieldable_7`, `select_wieldable_8`, `select_wieldable_9`, `select_wieldable_10`, `cycle_wieldable_next`, `cycle_wieldable_previous`, `toggle_last_wieldable`, `cycle_attack_mode_next`, `cycle_attack_mode_previous`, `select_attack_mode_1`, `select_attack_mode_2`, `select_attack_mode_3`, `select_attack_mode_4`, `select_attack_mode_5`, `select_attack_mode_6`, `select_attack_mode_7`, `select_attack_mode_8`, `select_attack_mode_9`, `select_attack_mode_10`, `nav_up`, `nav_down`, `nav_left`, `nav_right`, `nav_next`, `nav_prev`, `nav_tab_next`, `nav_tab_prev`, `nav_confirm`, `nav_cancel`, `nav_menu`, `nav_options`, `text_backspace`, `text_space`, `text_commit`. */
   export type CommandId =
     /** Move forward. Digital; a half-axis stick input carries its magnitude. Accepts `press` or `hold`. */
     | "move_forward"
@@ -2027,6 +2034,8 @@ declare module "postretro" {
     | "shoot"
     /** Secondary fire. Accepts only `press`. Relevant only when a weapon declares a secondary activation or an alt-fire selection route that can change its mode. */
     | "alt_fire"
+    /** Swing the player's quick-melee weapon, whatever is in hand. Accepts only `press`. Relevant only when the player's `inventory.quickMelee` is not `false`; unbound by default. */
+    | "quick_melee"
     /** Reload. Relevant only when a weapon uses a magazine resource. */
     | "reload"
     /** Select wieldable slot 1. */
@@ -3728,6 +3737,8 @@ declare module "postretro" {
   export type AttackTokenRef = { readonly token: AttackToken } & AttackTokenFields;
   /** The SDK's attack token at the default budget: what an attack without `draws` draws. Every mod has it and never lists it in `attackTokens`; a profile may override it. */
   export const defaultToken: AttackToken;
+  /** The engine's own fists: 15 damage at 2 m, one short punch. Every mod has it and never lists it in `entities`. What `inventory.quickMelee` swings when omitted. */
+  export const fists: WeaponEntityDescriptor;
   /** Declare an attack token by its default budget. Omit `name` only in a TypeScript direct top-level binding declaration; scripts-build names it by its binding. Register it with `defineMod({ attackTokens: [token] })`, then draw it from attacks' `draws`. */
   export function defineAttackToken(budget?: AttackTokenBudget): AttackToken;
   export function defineAttackToken(name: string, budget?: AttackTokenBudget): AttackToken;

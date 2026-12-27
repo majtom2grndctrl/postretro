@@ -3,7 +3,7 @@
 // for the rest.
 // See: context/lib/networking.md §Combat authority
 
-use postretro_entities::components::inventory::Inventory;
+use postretro_entities::components::inventory::{Inventory, QUICK_MELEE_SLOT};
 use postretro_entities::{DataRegistry, EntityId, EntityRegistry};
 use postretro_foundation::{ActivationToken, ReloadStyle};
 
@@ -24,6 +24,8 @@ pub(crate) struct PredictedTick<'a> {
     pub(crate) declaration: Option<u32>,
     /// The pulls the tick queued.
     pub(crate) pulls: &'a [QueuedShot],
+    /// The weapon in hand as quick melee started this tick, and that start.
+    pub(crate) quick_start: Option<(EntityId, ActivationToken)>,
 }
 
 impl WeaponActions {
@@ -42,7 +44,9 @@ impl WeaponActions {
         let shots = predicted
             .pulls
             .iter()
-            .filter(|pull| pull.presentation == ClientPullPresentation::Fire);
+            .filter(|pull| pull.presentation == ClientPullPresentation::Fire)
+            // A quick swing is another weapon's, not the hand's.
+            .filter(|pull| pull.slot != QUICK_MELEE_SLOT);
         for shot in shots.clone() {
             let weapon = view_key(&mut self.links, registry, content, models, shot.weapon);
             self.peers.own_shots.extend(weapon);
@@ -56,7 +60,7 @@ impl WeaponActions {
                 accepted_switch: predicted.switch,
                 predicted_shots: shots.clone().count(),
                 shot_weapon: shots.clone().next().map(|shot| shot.weapon),
-                ends_shell: shots.clone().any(cancels_a_shell),
+                ends_reload: predicted.quick_start.is_some() || shots.clone().any(cancels_a_shell),
                 ..TickOutcome::default()
             },
             |weapon| view_key(links, registry, content, models, weapon),
@@ -81,6 +85,10 @@ impl WeaponActions {
                 lane: id.lane,
             };
             reload.cut_by_shot(shot.weapon, start, at);
+        }
+        // Quick melee ends whichever reload the host may be running, or is refused.
+        if let Some((weapon, start)) = predicted.quick_start {
+            reload.cut_by_shot(weapon, start, at);
         }
     }
 

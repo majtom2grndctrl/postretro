@@ -99,6 +99,7 @@ pub fn resolve_test_client_shot(
     let result = activation_prediction::advance_predicted_weapon_tick(
         weapon,
         execution::ActivationCommand {
+            quick: Default::default(),
             tick: client_tick,
             pawn: 0,
             real_command: true,

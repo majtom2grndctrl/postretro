@@ -4,6 +4,7 @@
 
 use postretro_combat_model::TuningPayload;
 use postretro_entities::EntityTypeDescriptor;
+use postretro_entities::data_descriptors::QuickMeleeChoice;
 use postretro_foundation::{PlayerMovementDescriptor, WeaponResource};
 
 use crate::input::{BindingSources, RelevanceFacts};
@@ -36,6 +37,10 @@ pub(crate) fn registry_facts(entities: &[EntityTypeDescriptor]) -> RelevanceFact
                     || weapon.alt_fire_route_can_act();
                 entity_facts.attack_modes = u8::try_from(weapon.modes.len()).unwrap_or(u8::MAX);
             }
+            entity_facts.quick_melee = entity
+                .inventory
+                .as_ref()
+                .is_some_and(|inventory| inventory.quick_melee.weapon().is_some());
             entity_facts.assistable = entity.life_states.as_ref().is_some_and(|states| {
                 states
                     .states
@@ -47,11 +52,12 @@ pub(crate) fn registry_facts(entities: &[EntityTypeDescriptor]) -> RelevanceFact
 }
 
 /// Relevance facts from installed host tuning: the pawn's movement, its
-/// life-state profiles and its carried wieldables. Tuning sites keep no local
-/// fallback, so a host value the local registry lacks must still bind its
-/// command.
+/// life-state profiles, its quick-melee weapon and its carried wieldables.
+/// Tuning sites keep no local fallback, so a host value the local registry
+/// lacks must still bind its command.
 pub(crate) fn tuning_facts(tuning: &TuningPayload) -> RelevanceFacts {
     let movement = RelevanceFacts {
+        quick_melee: tuning.quick_melee.is_some(),
         assistable: tuning
             .life_state_profiles
             .iter()
@@ -81,15 +87,38 @@ pub(crate) fn tuning_facts(tuning: &TuningPayload) -> RelevanceFacts {
         })
 }
 
+/// A joined client's facts: what its own content or the host's needs, except that
+/// the host equips this pawn, so its word alone says whether there is a quick
+/// weapon to swing.
+fn joined_facts(local: RelevanceFacts, host: RelevanceFacts) -> RelevanceFacts {
+    RelevanceFacts {
+        quick_melee: host.quick_melee,
+        ..local.union(host)
+    }
+}
+
+/// Whether the mod itself gave a player a quick-melee weapon, rather than
+/// leaving the engine's.
+fn authors_quick_melee(entities: &[EntityTypeDescriptor]) -> bool {
+    entities
+        .iter()
+        .filter_map(|entity| entity.inventory.as_ref())
+        .any(|inventory| matches!(inventory.quick_melee, QuickMeleeChoice::Weapon(_)))
+}
+
 impl App {
     /// Validate the mod's `input` block into the author layer. `None` (no
-    /// block) leaves the engine table in place.
+    /// block) leaves the engine table in place. Runs after the entity registry
+    /// commits: a quick-melee weapon a player cannot swing is worth a warning.
     pub(crate) fn load_author_bindings(
         &mut self,
         block: Option<&postretro_scripting_core::runtime::ModInputBlock>,
     ) {
         let layer = crate::input::author_layer_from_block(block);
         if let Some(session) = self.session.as_mut() {
+            if authors_quick_melee(&session.scripting.script_ctx.data_registry.borrow().entities) {
+                crate::input::warn_unbound_quick_melee(block);
+            }
             session.bindings.set_author_layer(layer);
         }
     }
@@ -141,7 +170,7 @@ impl App {
         }
         let local = registry_facts(&registry.entities);
         let facts = match tuning {
-            Some((tuning, _)) => local.union(tuning_facts(tuning)),
+            Some((tuning, _)) => joined_facts(local, tuning_facts(tuning)),
             None => local,
         };
         drop(registry);

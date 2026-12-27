@@ -268,6 +268,15 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .register_type("InventoryDescriptor")
         .doc("Ordered weapon descriptor references composed beside a player pawn at spawn. The SDK lowers them to canonical wieldable archetype names before the manifest crosses FFI. The ten-slot engine capacity truncates longer authored lists.")
         .field("loadout?", "Vec<WeaponEntityDescriptor>", "Ordered references returned by `defineEntity` for descriptors declaring a weapon block. Omission is an empty loadout.")
+        .field("quickMelee?", "QuickMeleeChoice", "The weapon the `quick_melee` command swings, whatever is in hand: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block.")
+        .finish();
+    registry
+        .register_type("QuickMeleeChoice")
+        .doc("A melee weapon's `defineEntity` value, or `false` for no quick melee.")
+        .alias(
+            "WeaponEntityDescriptor | false",
+            "WeaponEntityDescriptor | false",
+        )
         .finish();
     registry
         .register_enum("ActivationTrigger")
@@ -492,8 +501,9 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("ChargeInterrupts")
-        .doc("What may cancel a charge that is still charging, keyed by interrupt source. Every key is optional and defaults to true; unknown keys reject content. Only `vault` exists today; more sources (taking damage, NPC interactions) will join this map. Once the charged shot fires, normal rules apply.")
+        .doc("What may cancel a charge that is still charging, keyed by interrupt source. Every key is optional and defaults to true; unknown keys reject content. More sources (taking damage, NPC interactions) will join this map. Once the charged shot fires, normal rules apply.")
         .field("vault?", "bool", "Whether a climb with `movement.vault.allowFire` off cancels the charge. Defaults to true. False keeps it charging through the climb; a release made during the climb fires on the first tick after it, unless the trigger is pressed again first. Death, switching and dropping still cancel it.")
+        .field("quickMelee?", "bool", "Whether the wielder's quick melee cancels the charge and swings. Defaults to true. False keeps the charge and spends the quick-melee press.")
         .finish();
     registry
         .register_type("ActivationSounds")

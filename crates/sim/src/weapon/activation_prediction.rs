@@ -3,6 +3,7 @@
 use super::execution::{
     ActivationCommand, WeaponActivationAdvance, advance_weapon_activation_with_shell_preemption,
 };
+use super::starts::StartPermission;
 use postretro_combat_model::activation::{
     ActivationAdvance, ActivationTermination, advance_activation, start_activation,
 };
@@ -72,7 +73,7 @@ pub fn advance_predicted_weapon_tick(
         command,
         reload,
         dt_ms,
-        allow_start,
+        StartPermission::open_if(allow_start),
         true,
     )
 }
@@ -84,7 +85,7 @@ pub fn advance_predicted_weapon_tick_with_reload_gate(
     command: ActivationCommand,
     reload: bool,
     dt_ms: f32,
-    allow_start: bool,
+    permission: StartPermission,
     reload_allowed: bool,
 ) -> WeaponActivationAdvance {
     let fresh_reload = reload && !weapon.reload_press_consumed && reload_allowed;
@@ -95,7 +96,11 @@ pub fn advance_predicted_weapon_tick_with_reload_gate(
         command,
         dt_ms,
         true,
-        allow_start && !fresh_reload,
+        if fresh_reload {
+            StartPermission::Refused
+        } else {
+            permission
+        },
         true,
         true,
         |weapon| {

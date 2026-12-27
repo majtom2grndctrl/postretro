@@ -66,11 +66,10 @@ pub fn entity_descriptor_from_js<'js>(
                 let raw: JsValue = components_obj.get("inventory").map_err(js_err)?;
                 if !raw.is_null() && !raw.is_undefined() {
                     let json = conv::js_to_json(ctx, raw).map_err(js_err)?;
-                    inventory = Some(serde_json::from_value(json).map_err(|e| {
-                        DescriptorError::InvalidShape {
-                            reason: format!("`components.inventory` invalid: {e}"),
-                        }
-                    })?);
+                    inventory = Some(
+                        inventory_from_json(json)
+                            .map_err(|error| in_descriptor(canonical_name.as_deref(), error))?,
+                    );
                 }
             }
             if components_obj.contains_key("mesh").map_err(js_err)? {

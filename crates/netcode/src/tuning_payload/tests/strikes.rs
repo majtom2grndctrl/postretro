@@ -223,6 +223,51 @@ fn the_payload_carries_the_timing_the_weapon_runs_on_over_the_one_it_authors() {
     );
 }
 
+// Every wieldable slot stays as it is: the quick weapon has a row of its own.
+#[test]
+fn the_quick_melee_weapon_travels_in_its_own_row_with_the_timing_the_host_resolved() {
+    let mut host = Host::new();
+    let [owner, bare] = [(); 2].map(|()| host.player());
+    let before = host.payload(owner);
+    assert!(before.quick_melee.is_none(), "a pawn with no quick melee");
+    let weapon = host.spawn("blade");
+    let component = WeaponComponent::from_descriptor_with_canonical(&blade(), Some("blade"));
+    host.registry.set_component(weapon, component).unwrap();
+    let mut inventory = host
+        .registry
+        .get_component::<Inventory>(owner)
+        .unwrap()
+        .clone();
+    inventory.quick_melee = Some(weapon);
+    host.registry.set_component(owner, inventory).unwrap();
+
+    let encoded = encode_tuning_payload(&host.payload(owner));
+    let received = decode_tuning_payload(&encoded).unwrap();
+    let before = decode_tuning_payload(&encode_tuning_payload(&before)).unwrap();
+    assert_eq!(received.wieldables, before.wieldables);
+    let row = received
+        .quick_melee
+        .as_ref()
+        .expect("the quick weapon's row");
+    assert_eq!(row.canonical_name, "blade");
+    assert_eq!(row.instance, weapon.to_raw());
+    assert_eq!(
+        timed(&row.primary, row.secondary.as_ref(), &row.modes),
+        row_timing(&received),
+        "timed as the same weapon in a slot is"
+    );
+    let mut broken: serde_json::Value = serde_json::from_slice(&encoded).unwrap();
+    broken["quick_melee"]["range"] = serde_json::json!(-1.0);
+    let broken = decode_tuning_payload(&serde_json::to_vec(&broken).unwrap());
+    assert!(matches!(broken, Err(TuningPayloadError::InvalidWeapon(_))));
+    let json = String::from_utf8(encoded).unwrap();
+    assert!(!json.contains("clip") && !json.contains("hone"), "{json}");
+    assert!(
+        host.payload(bare).quick_melee.is_none(),
+        "the owner's alone"
+    );
+}
+
 #[test]
 fn each_players_payload_carries_the_attack_speed_of_that_player() {
     let mut host = Host::new();

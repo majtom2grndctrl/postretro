@@ -155,6 +155,7 @@ fn remote_command(
     let mut command = sim_command(false, false);
     command.attack_mode_press = press;
     RemotePawnCommand {
+        quick: None,
         reload_press_tick: None,
         equip: Default::default(),
         real_command: true,
@@ -253,6 +254,7 @@ fn start(weapon: &mut WeaponComponent, tick: u32) -> ActivationToken {
         lane: ActivationLane::Primary,
     };
     let command = ActivationCommand {
+        quick: Default::default(),
         tick,
         pawn: 1,
         real_command: true,
@@ -318,6 +320,7 @@ fn selection_belongs_to_the_instance() {
     weapon.cooldown_remaining_ms = 0.0;
     let token = start(&mut weapon, 40);
     let mut cancel = ActivationCommand {
+        quick: Default::default(),
         tick: 41,
         pawn: 1,
         real_command: true,

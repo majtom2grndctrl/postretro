@@ -597,6 +597,7 @@ mod tests {
     fn player_with_loadout(loadout: &[&str]) -> EntityTypeDescriptor {
         let mut descriptor = player_descriptor();
         descriptor.inventory = Some(postretro_entities::InventoryDescriptor {
+            quick_melee: Default::default(),
             loadout: loadout.iter().map(|weapon| (*weapon).to_string()).collect(),
         });
         descriptor

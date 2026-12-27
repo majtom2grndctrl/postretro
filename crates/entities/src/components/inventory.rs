@@ -7,6 +7,11 @@ use crate::registry::EntityId;
 
 /// Number of inventory positions addressable by the number-row bindings.
 pub const WIELDABLE_SLOT_CAPACITY: usize = 10;
+/// Firing slot of the quick-melee weapon, just past the ones a player can
+/// select. Nothing that walks `wieldables` ever meets it.
+pub const QUICK_MELEE_SLOT: usize = WIELDABLE_SLOT_CAPACITY;
+/// Firing slots a pawn's weapons fill: the wieldables and the quick-melee one.
+pub const FIRING_SLOT_CAPACITY: usize = QUICK_MELEE_SLOT + 1;
 
 /// Ordered pawn-owned wieldable instances.
 ///
@@ -16,6 +21,10 @@ pub const WIELDABLE_SLOT_CAPACITY: usize = 10;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Inventory {
     pub wieldables: [Option<EntityId>; WIELDABLE_SLOT_CAPACITY],
+    /// The weapon quick melee swings, whatever is in hand. No switch, pickup or
+    /// drop reaches it.
+    #[serde(default)]
+    pub quick_melee: Option<EntityId>,
     pub active_slot: usize,
     pub switch_target: Option<usize>,
     /// Slot active when the current local switch began. It lets a delayed host
@@ -39,6 +48,7 @@ impl Default for Inventory {
     fn default() -> Self {
         Self {
             wieldables: [None; WIELDABLE_SLOT_CAPACITY],
+            quick_melee: None,
             active_slot: 0,
             switch_target: None,
             switch_origin: None,
@@ -63,6 +73,36 @@ impl Inventory {
     pub fn end_switch(&mut self) -> Option<u32> {
         self.switch_target = None;
         self.switch_raise_ms.take()
+    }
+
+    /// Every weapon this pawn owns, with its firing slot: the wieldables in
+    /// order, then the quick-melee one.
+    pub fn carried(&self) -> impl Iterator<Item = (usize, EntityId)> + '_ {
+        self.wieldables
+            .iter()
+            .chain(std::iter::once(&self.quick_melee))
+            .enumerate()
+            .filter_map(|(slot, item)| item.map(|item| (slot, item)))
+    }
+
+    /// [`Self::carried`]'s slots themselves, the empty ones included.
+    pub fn carried_mut(&mut self) -> impl Iterator<Item = &mut Option<EntityId>> {
+        self.wieldables
+            .iter_mut()
+            .chain(std::iter::once(&mut self.quick_melee))
+    }
+
+    pub fn carries(&self, item: EntityId) -> bool {
+        self.carried().any(|(_, carried)| carried == item)
+    }
+
+    /// The weapon that fires from `firing_slot`.
+    pub fn weapon_at(&self, firing_slot: usize) -> Option<EntityId> {
+        if firing_slot == QUICK_MELEE_SLOT {
+            self.quick_melee
+        } else {
+            self.wieldables.get(firing_slot).copied().flatten()
+        }
     }
 
     pub const fn active_wieldable(&self) -> Option<EntityId> {
@@ -110,6 +150,28 @@ mod tests {
         assert_eq!(inventory.switch_raise_ms, None);
         assert_eq!(inventory.switch_origin, Some(2), "kept for a late refusal");
         assert_eq!(inventory.end_switch(), None);
+    }
+
+    #[test]
+    fn the_quick_weapon_is_carried_but_never_a_wieldable() {
+        let mut registry = crate::EntityRegistry::new();
+        let mut spawn = || registry.spawn(crate::Transform::default());
+        let (rifle, knife) = (spawn(), spawn());
+        let mut inventory = Inventory {
+            quick_melee: Some(knife),
+            ..Inventory::default()
+        };
+        inventory.wieldables[3] = Some(rifle);
+        assert_eq!(
+            inventory.carried().collect::<Vec<_>>(),
+            [(3, rifle), (QUICK_MELEE_SLOT, knife)]
+        );
+        assert!(inventory.carries(knife) && !inventory.wieldables.contains(&Some(knife)));
+        assert_eq!(inventory.weapon_at(QUICK_MELEE_SLOT), Some(knife));
+        assert_eq!(inventory.weapon_at(3), Some(rifle));
+        assert_eq!(inventory.weapon_at(FIRING_SLOT_CAPACITY), None);
+        inventory.active_slot = QUICK_MELEE_SLOT;
+        assert_eq!(inventory.active_wieldable(), None);
     }
 
     #[test]

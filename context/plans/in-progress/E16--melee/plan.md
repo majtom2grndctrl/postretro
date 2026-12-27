@@ -80,6 +80,11 @@ Scripting and input
 - `InventoryDescriptor` ignores unknown keys → `quickMelee` typos fail load, so the block refuses unknown keys.
 - No engine-provided entity exists. `defaultToken` is the precedent: an SDK value plus a reserved name in Rust → `fists` follows it, and enters the descriptor registry at first load and at every reload.
 - An unbound relevant command in the controls panel, "not verified" → it is listed and takes a rebind.
+- `script-compiler` keeps its own list of the SDK's Luau chunks → a new SDK module joins it, or every Luau level script fails to build.
+- Every mod now holds one more weapon entity, `fists`, so counts over registered entities and the `strikes` dump gain a row.
+
+Tests
+- `guest_leave_after_pickup_saves_the_weapon` failed now and then: its fixture returned once the host had the client's pawn, a message before the client learned it takes part. The fixture now waits for both.
 
 ## Delegated answers
 
@@ -98,8 +103,8 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 
 | AC | Proof | Task | Status |
 |---|---|---|---|
-| 1 | melee surface example, TS and Luau to equal descriptors, then driven on a host | 3, 6, 8 | weapons proven; attacks proven as descriptors, driven on a host in task 10 |
-| 2 | field-table accept/refuse cases in both parsers, first load and reload | 3, 6, 8 | weapons and attacks proven |
+| 1 | melee surface example, TS and Luau to equal descriptors, then driven on a host | 3, 6, 8 | proven, the attacks as descriptors; task 10 drives them on a host |
+| 2 | field-table accept/refuse cases in both parsers, first load and reload | 3, 6, 8 | proven |
 | 3 | string strike refused; shared handles and shared names load | 3, 6 | proven |
 | 4 | tombstone error per field; grep gate test over content, SDK, type tests, docs | 10 | achievable as stated |
 | 5 | unread-field warning, exactly once, and silent when a weapon lists the strike | 6 | proven |
@@ -118,7 +123,7 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 18 | P49 | 5 | proven |
 | 19 | P28 by a descriptor reload, P29 by unequal clips | 9 | restated with the owner's approval |
 | 20 | late span warnings and the press after each | 9 | achievable as stated |
-| 21 | shipped payload row, epoch, teammate's payload | 5, 9 | payload rows and speed proven |
+| 21 | shipped payload row, epoch, teammate's payload | 5, 9 | payload rows, the quick row and speed proven |
 | 22 | P6, P7 | 4 | proven |
 | 23 | P53 and a cross-action press, host and joined client | 4, 5 | proven |
 | 24 | `rangeScale` and `damageType` against inherited and authored strikes | 4 | proven |
@@ -142,17 +147,17 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 42 | impact on the contact tick before any verdict; health and push on the host's | 5 | proven |
 | 43 | P15, P16 | 5 | proven |
 | 44 | P9, P10, P45, P46 | 5 | proven |
-| 45 | quick and primary starts on one client tick | 8 | achievable as stated |
-| 46 | codec round trips and refusals; version assertions | 1, 5, 8, 9 | strike fields proven |
-| 47 | quick swing with rifle, blade, nothing; cycle, number row, drop | 8 | achievable as stated |
-| 48 | P17–P22, P52 | 8 | achievable as stated |
-| 49 | shells kept; holstered recovery frozen, in-hand recovery not | 8 | achievable as stated |
-| 50 | two quick presses one recovery apart, joined client | 8 | achievable as stated |
-| 51 | blocked life state and vault, host and client, armed and empty-handed | 8 | achievable as stated |
+| 45 | quick and primary starts on one client tick | 8 | proven: `conditioned_tests/melee/quick/`, both links; ledger test for the pair on one tick |
+| 46 | codec round trips and refusals; version assertions | 1, 5, 8, 9 | strike, quick button, lane and quick record proven |
+| 47 | quick swing with rifle, blade, nothing; cycle, number row, drop | 8 | proven: `melee_tests/quick/``slot.rs`, `conditioned_tests/melee/quick/``with_the_hand.rs` |
+| 48 | P17–P22, P52 | 8 | proven on a host and a joined client: `melee_tests/quick/`, `conditioned_tests/melee/quick/` |
+| 49 | shells kept; holstered recovery frozen, in-hand recovery not | 8 | proven on a host: `melee_tests/quick/``over_the_hand.rs` |
+| 50 | two quick presses one recovery apart, joined client | 8 | proven: `conditioned_tests/melee/quick/` |
+| 51 | blocked life state and vault, host and client, armed and empty-handed | 8 | proven: `melee_tests/quick/``gates.rs`, `conditioned_tests/melee/quick/``gates.rs` |
 | 52 | drawn viewmodel through a quick swing; kick with none | 9 | achievable as stated |
-| 53 | omitted and `false` in both languages | 8 | achievable as stated |
-| 54 | unbound listing, rebind, per-class warning, `hold` refused | 8 | achievable as stated |
-| 55 | engine defaults unchanged; dev mod bindings and conflict report | 8 | achievable as stated |
+| 53 | omitted and `false` in both languages | 8 | proven: scripting-core `quick_melee_load_tests.rs`, `input/quick_melee_tests.rs` |
+| 54 | unbound listing, rebind, per-class warning, `hold` refused | 8 | proven: `input/quick_melee_tests.rs`, `app/bindings_tests.rs`, `controls_panel_tests.rs` |
+| 55 | engine defaults unchanged; dev mod bindings and conflict report | 8 | proven: `input/quick_melee_tests.rs`, `app/bindings_tests.rs` |
 | 56 | direction frames; hitscan impulse bit-equal | 2 | proven |
 | 57 | P23, P24 | 6 | proven |
 | 58 | moment kinds, `release.at`, `at: false`; dev brute ticks against the recorded table | 6, 10 | proven for the converted chain; the recorded ticks wait in `brute_start_tick_tests` for task 10 |
@@ -195,8 +200,8 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 5 | Co-op complete: declared speed and index, every host check, verdict and record lifetime, payload rows, speed resend, cues, the shipped-`App` proof. Ends with a build ready for the row 81 playtest | integrating executor | 4 | done: `conditioned_tests/melee/{across_ticks,combos,cues,cut_short,shipped,speeds,teleported}.rs` on both links, netcode `melee_hit_tests.rs` and `tuning_payload/tests/strikes.rs`; tuning epoch 24; `dev_blade` in the dev loadout, timed in milliseconds until task 9, for the row 81 playtest |
 | 6 | NPC strikes: record the dev brute's contact start ticks first; then the `strike` form, built-in weapons, gates, height-aware queue, holds, swings beside bursts, warnings; and one brute chain (charge, cock, jab) beside the remaining contact attacks | worker, AI | 4 | done: `ai/src/strike_attack_{tests,height_tests,warning_tests}.rs`, `strike_beside_gun_tests.rs`, `clip_clock/strike_tick_tests.rs`, scripting-core `strike_attack_load_tests.rs`; the dev brute's charge and jab converted at their recorded start ticks |
 | 7 | The target kept through an attack, and the tests that pinned the old rule | worker, AI | 6 | |
-| 8 | Quick melee: slot, third lane, interrupts, `fists`, command, relevance, warnings, dev binding | integrating executor | 5 | |
-| 9 | Clips: `hit` spans resolved on the host, the strike in the action record, owner, observer and joiner views, mode poses, the quick viewmodel, NPC attack rate | worker, presentation | 5, 6, 8 | |
+| 8 | Quick melee: slot, third lane, interrupts, `fists`, command, relevance, warnings, dev binding | worker, sim | 5 | done: one rule set (`weapon/quick_melee.rs`) for the host and the client's prediction, `host_activations/start_guard.rs` as authority; snapshot 34 |
+| 9 | Clips, in two slices, timing then presentation: `hit` spans resolved on the host, the strike in the action record, owner, observer and joiner views, mode poses, the quick viewmodel, NPC attack rate | worker, presentation | 5, 6, 8 | |
 | 10 | Remaining conversions, removal of contact attacks, a dev blade with a swing clip, docs and changelog | worker, content and docs | 7, 9 | |
 | 11 | Measurements for row 80 | integrating executor | 10 | |
 

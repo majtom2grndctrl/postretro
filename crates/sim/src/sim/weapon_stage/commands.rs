@@ -1,6 +1,8 @@
 mod drop_selection;
 mod local;
+mod quick;
 mod remote;
+mod shot;
 pub(in crate::sim) use drop_selection::{
     apply_local_selection_before_drop, apply_remote_selection_before_drop,
 };
@@ -9,7 +11,7 @@ pub(in crate::sim) use local::run_local_weapon_command;
 pub(in crate::sim) use local::{run_client_weapon_equip, run_local_weapon_command_with_content};
 #[cfg(test)]
 pub(crate) use remote::SPLASH_ON_PATH_SLACK;
-pub(in crate::sim) use remote::run_remote_weapon_commands;
+pub(in crate::sim) use remote::{RemoteWeaponScene, run_remote_weapon_commands};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -296,13 +298,13 @@ pub(crate) fn normalize_inventory_liveness(
     let mut inventory = registry.get_component::<Inventory>(pawn).ok()?.clone();
     let original_active = inventory.active_wieldable();
     let mut changed = false;
-    for wieldable in &mut inventory.wieldables {
-        if wieldable.is_some_and(|id| {
+    for weapon in inventory.carried_mut() {
+        if weapon.is_some_and(|id| {
             !registry.exists(id)
                 || registry.has_component_kind(id, postretro_entities::ComponentKind::Weapon)
                     != Ok(true)
         }) {
-            *wieldable = None;
+            *weapon = None;
             changed = true;
         }
     }

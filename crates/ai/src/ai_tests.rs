@@ -2692,6 +2692,7 @@ fn peer_projectile_tick(factions: &FactionRegistry, peer_faction: f32) -> PeerPr
     let mut mover_states = MoverTickStateTable::default();
     let mut touch_system = TouchSystem::default();
     let command = SimCommand {
+        quick_button: Default::default(),
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         assist_held: false,
@@ -3030,6 +3031,7 @@ impl FactionSentimentHarness {
             &mut self.mover_states,
             &[],
             &SimCommand {
+                quick_button: Default::default(),
                 attack_mode_selector: Default::default(),
                 attack_mode_press: None,
                 assist_held: false,
@@ -3450,6 +3452,7 @@ fn lethal_ready_remote_hit_quiesces_brain_before_same_tick_ai_outcomes() {
         &mut mover_states,
         &[],
         &SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,

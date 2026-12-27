@@ -1,10 +1,11 @@
 // Client-domain recovery admission for remote activation starts.
 // See: context/lib/networking.md §Combat authority · §Host input command queue
 
+use crate::activation_ledger::WeaponTokens;
 use crate::prediction::client_tick_le;
 use postretro_entities::EntityId;
-use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
-use postretro_foundation::ActivationToken;
+use postretro_entities::components::inventory::{FIRING_SLOT_CAPACITY, QUICK_MELEE_SLOT};
+use postretro_foundation::{ActivatedWeapon, ActivationToken};
 
 /// 150 ms at 60 Hz: the charge rule's tolerance, applied to cadence.
 pub(crate) const CADENCE_TOLERANCE_TICKS: u32 =
@@ -78,6 +79,8 @@ struct Execution {
     charges: Option<bool>,
     /// Whether any shot's recovery began, so a charge's clock sits at its release.
     fired: bool,
+    /// Client tick of its last step, once it ran every one.
+    last_tick: Option<u32>,
 }
 
 impl Execution {
@@ -164,14 +167,31 @@ impl Recovery {
 #[derive(Debug, Default)]
 pub(crate) struct ActivationCadence {
     /// Latest recovery per firing slot, each naming the weapon that began it.
-    recoveries: [Option<Recovery>; WIELDABLE_SLOT_CAPACITY],
+    recoveries: [Option<Recovery>; FIRING_SLOT_CAPACITY],
     /// A record another weapon's recovery overwrote before `release_departed`
     /// saw its weapon leave the slot; reported there like any departure.
     displaced: Option<Recovery>,
-    execution: Option<Execution>,
+    /// The delivered start of each of the pawn's weapons.
+    executions: [Option<Execution>; ActivatedWeapon::COUNT],
 }
 
 impl ActivationCadence {
+    fn execution(&self, token: ActivationToken) -> Option<Execution> {
+        self.executions[token.lane.weapon().index()].filter(|execution| execution.token == token)
+    }
+
+    fn execution_mut(&mut self, token: ActivationToken) -> Option<&mut Execution> {
+        self.executions[token.lane.weapon().index()]
+            .as_mut()
+            .filter(|execution| execution.token == token)
+    }
+
+    /// Whether `token`'s execution is a charge that has fired nothing yet.
+    pub fn is_charging(&self, token: ActivationToken) -> bool {
+        self.execution(token)
+            .is_some_and(|execution| execution.charges == Some(true) && !execution.fired)
+    }
+
     fn recovery(&self, firing_slot: u8) -> Option<Recovery> {
         self.recoveries
             .get(usize::from(firing_slot))
@@ -226,7 +246,8 @@ impl ActivationCadence {
     /// A real command named `firing_slot` on `host_tick`. Every other slot's
     /// weapon is holstered for that tick, so a recovery it still owes freezes,
     /// as its own cooldown does. Without this, a switch back would find the
-    /// holstered time already counted and fire ahead of the host player.
+    /// holstered time already counted and fire ahead of the host player. The
+    /// quick-melee weapon is never put away, so its recovery always counts.
     ///
     /// `fired_before(slot)`: a start from that slot is retained and already
     /// due, so the client stamped it, wielding that weapon, before this
@@ -241,6 +262,7 @@ impl ActivationCadence {
     ) {
         for (slot, entry) in self.recoveries.iter_mut().enumerate() {
             if slot != usize::from(firing_slot)
+                && slot != QUICK_MELEE_SLOT
                 && !u8::try_from(slot).is_ok_and(&fired_before)
                 && let Some(recovery) = entry.as_mut()
                 && recovery.active_ticks(host_tick) < i64::from(recovery.recovery_ticks)
@@ -290,7 +312,7 @@ impl ActivationCadence {
         host_tick: u32,
         newest_client_tick: u32,
     ) {
-        self.execution = Some(Execution {
+        self.executions[token.lane.weapon().index()] = Some(Execution {
             token,
             firing_slot,
             client_tick: token.start_tick,
@@ -301,23 +323,40 @@ impl ActivationCadence {
             release: None,
             charges: None,
             fired: false,
+            last_tick: None,
         });
     }
 
     /// The host machine admitted `token`'s execution; `charges`: its shots wait
     /// for a release.
     pub fn admitted(&mut self, token: ActivationToken, charges: bool) {
-        if let Some(execution) = self
-            .execution
-            .as_mut()
-            .filter(|execution| execution.token == token)
-        {
+        if let Some(execution) = self.execution_mut(token) {
             execution.charges = Some(charges);
         }
     }
 
-    /// Client tick that the live execution (`live`, or a start delivered this
-    /// host tick) has reached. A reload, use, drop or cancel the client stamped
+    /// `token`'s execution ran every step it had, the last on `host_tick`.
+    pub fn ran_out(&mut self, token: ActivationToken, host_tick: u32) {
+        if let Some(execution) = self.execution_mut(token) {
+            execution.last_tick = Some(execution.clock(host_tick));
+        }
+    }
+
+    /// Whether `token` claims a tick on which the pawn's other weapon was still
+    /// running its execution out. No client starts one weapon over the other's
+    /// burst or swing; only its own cancel would have ended that early.
+    pub fn overlaps_other_weapon(&self, token: ActivationToken) -> bool {
+        let other = match token.lane.weapon() {
+            ActivatedWeapon::InHand => ActivatedWeapon::Quick,
+            ActivatedWeapon::Quick => ActivatedWeapon::InHand,
+        };
+        self.executions[other.index()]
+            .and_then(|execution| execution.last_tick)
+            .is_some_and(|last| client_tick_le(token.start_tick, last))
+    }
+
+    /// Client tick that `weapon`'s live execution (one of `live`, or a start
+    /// delivered this host tick) has reached. A reload, use, drop or cancel the client stamped
     /// after it waits, so every shot the client fired before that input is
     /// minted first. `pending_release(token)`: a release received for it and
     /// not yet delivered.
@@ -330,12 +369,13 @@ impl ActivationCadence {
     /// holds inputs stamped after it until the charged shot fires.
     pub fn order_horizon(
         &self,
-        live: Option<ActivationToken>,
+        weapon: ActivatedWeapon,
+        live: WeaponTokens,
         host_tick: u32,
         pending_release: impl FnOnce(ActivationToken) -> Option<u32>,
     ) -> Option<u32> {
-        let execution = self.execution.filter(|execution| {
-            live == Some(execution.token) || execution.delivered_tick == host_tick
+        let execution = self.executions[weapon.index()].filter(|execution| {
+            live.contains(execution.token) || execution.delivered_tick == host_tick
         })?;
         if execution.charges == Some(true) && !execution.fired {
             // A release delivered this host tick fires in this tick's
@@ -348,31 +388,30 @@ impl ActivationCadence {
         Some(execution.clock(host_tick))
     }
 
-    /// The execution whose release can no longer fire a shot: it does not
+    /// The executions whose release can no longer fire a shot: it does not
     /// charge or, defensively, its charge already fired (a charged execution
     /// fires only after its release is delivered, which already ends the
     /// release's wait). The machine reads a release only while charging, so a
-    /// cancel for it never waits behind its release. `None` while the machine
-    /// has not yet admitted the execution.
-    pub fn spent_release(&self) -> Option<ActivationToken> {
-        self.execution
+    /// cancel for it never waits behind its release. An execution the machine
+    /// has not yet admitted is not among them.
+    pub fn spent_releases(&self) -> WeaponTokens {
+        self.executions
+            .iter()
+            .flatten()
             .filter(|execution| {
                 execution
                     .charges
                     .is_some_and(|charges| !charges || execution.fired)
             })
             .map(|execution| execution.token)
+            .collect()
     }
 
     /// A release was delivered to `token`'s execution on `host_tick`. It moves
     /// the cadence clock only if that execution's shots began at it, which
     /// `recovery_began` learns from the host machine.
     pub fn release(&mut self, token: ActivationToken, release_tick: u32, host_tick: u32) {
-        if let Some(execution) = self
-            .execution
-            .as_mut()
-            .filter(|execution| execution.token == token)
-        {
+        if let Some(execution) = self.execution_mut(token) {
             execution.release.get_or_insert((release_tick, host_tick));
         }
     }
@@ -404,8 +443,7 @@ impl ActivationCadence {
         host_tick: u32,
         cool_ticks: u32,
     ) {
-        let Some(mut execution) = self.execution.filter(|execution| execution.token == token)
-        else {
+        let Some(mut execution) = self.execution(token) else {
             return;
         };
         let mut credit_tick = execution
@@ -422,7 +460,7 @@ impl ActivationCadence {
         execution.credit_tick = Some(credit_tick);
         execution.charges = Some(charged);
         execution.fired = true;
-        self.execution = Some(execution);
+        self.executions[token.lane.weapon().index()] = Some(execution);
         let Some(entry) = self.recoveries.get_mut(usize::from(execution.firing_slot)) else {
             return;
         };
@@ -473,7 +511,7 @@ impl ActivationCadence {
         held: impl Fn(usize) -> Option<EntityId>,
         host_tick: u32,
     ) -> impl Iterator<Item = (EntityId, u32)> {
-        let mut departed = [None; WIELDABLE_SLOT_CAPACITY];
+        let mut departed = [None; FIRING_SLOT_CAPACITY];
         for (slot, entry) in self.recoveries.iter_mut().enumerate() {
             if entry.is_some_and(|recovery| held(slot) != Some(recovery.weapon)) {
                 departed[slot] = entry.take();
@@ -610,17 +648,17 @@ mod tests {
     #[test]
     fn cadence_spent_release_names_only_an_admitted_execution_that_cannot_charge() {
         let mut cadence = ActivationCadence::default();
-        assert_eq!(cadence.spent_release(), None, "no execution");
+        assert_eq!(cadence.spent_releases(), None.into(), "no execution");
         cadence.begin(token(5), 0, 0, 5);
         assert_eq!(
-            cadence.spent_release(),
-            None,
+            cadence.spent_releases(),
+            None.into(),
             "the machine has not admitted it yet"
         );
         cadence.admitted(token(5), true);
         assert_eq!(
-            cadence.spent_release(),
-            None,
+            cadence.spent_releases(),
+            None.into(),
             "a charge that has not fired still reads its release"
         );
         // Defensive arm: a charge that fired has no release left to wait for.
@@ -633,14 +671,14 @@ mod tests {
             1,
             CATCH_UP_ALLOWANCE_TICKS,
         );
-        assert_eq!(cadence.spent_release(), Some(token(5)));
+        assert_eq!(cadence.spent_releases(), Some(token(5)).into());
 
         let mut cadence = ActivationCadence::default();
         cadence.begin(token(7), 0, 0, 7);
         cadence.admitted(token(7), false);
         assert_eq!(
-            cadence.spent_release(),
-            Some(token(7)),
+            cadence.spent_releases(),
+            Some(token(7)).into(),
             "an uncharged execution ignores a release"
         );
     }

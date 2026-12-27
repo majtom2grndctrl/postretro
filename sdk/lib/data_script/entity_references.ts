@@ -39,6 +39,17 @@ export function lowerLoadoutReferences(descriptor: import("postretro").EntityTyp
 }
 
 /**
+ * Validates `components.inventory.quickMelee`, a weapon `defineEntity` value or
+ * `false`. The handle stays for native lowering, so an inventory spread into
+ * another player's keeps it.
+ */
+export function validateQuickMeleeReference(descriptor: import("postretro").EntityTypeDescriptor): void {
+  const choice: unknown = descriptor.components?.inventory?.quickMelee;
+  if (choice === undefined || choice === null || choice === false) return;
+  weaponName(choice, "components.inventory.quickMelee");
+}
+
+/**
  * Lowers each `components.mesh.mounts` entry's `item` reference to its
  * canonical name, with the same by-value checks as the loadout. It lowers a
  * copy: the authored list, its entries, and a shared or spread `mesh` or

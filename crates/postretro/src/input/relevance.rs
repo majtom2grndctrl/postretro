@@ -16,6 +16,8 @@ pub struct RelevanceFacts {
     pub magazine: bool,
     /// Any weapon declares a secondary activation.
     pub secondary: bool,
+    /// The player has a quick-melee weapon.
+    pub quick_melee: bool,
     /// Any life-state profile declares `assistable`.
     pub assistable: bool,
     /// The most attack modes any weapon lists.
@@ -30,6 +32,7 @@ impl RelevanceFacts {
         crouch: true,
         magazine: true,
         secondary: true,
+        quick_melee: true,
         assistable: true,
         attack_modes: postretro_foundation::MAX_ATTACK_MODES as u8,
     };
@@ -42,6 +45,7 @@ impl RelevanceFacts {
             crouch: self.crouch || other.crouch,
             magazine: self.magazine || other.magazine,
             secondary: self.secondary || other.secondary,
+            quick_melee: self.quick_melee || other.quick_melee,
             assistable: self.assistable || other.assistable,
             attack_modes: self.attack_modes.max(other.attack_modes),
         }
@@ -68,6 +72,7 @@ pub const fn derived_relevance(command: Command, facts: RelevanceFacts) -> Relev
         Command::Crouch => facts.crouch,
         Command::Reload => facts.magazine,
         Command::AltFire => facts.secondary,
+        Command::QuickMelee => facts.quick_melee,
         Command::Assist => facts.assistable,
         Command::CycleAttackModeNext | Command::CycleAttackModePrevious => facts.attack_modes >= 2,
         Command::SelectAttackMode1 => facts.attack_modes >= 1,
@@ -165,6 +170,7 @@ mod tests {
             crouch: true,
             magazine: true,
             secondary: true,
+            quick_melee: true,
             assistable: true,
         };
         for command in [
@@ -172,6 +178,7 @@ mod tests {
             Command::Crouch,
             Command::Reload,
             Command::AltFire,
+            Command::QuickMelee,
             Command::Assist,
         ] {
             assert_eq!(derived_relevance(command, none), Relevance::Irrelevant);

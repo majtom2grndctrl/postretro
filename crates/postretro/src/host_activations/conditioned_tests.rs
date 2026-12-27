@@ -70,6 +70,7 @@ fn mandated_link() -> LinkConfig {
 
 fn neutral() -> sim::SimCommand {
     sim::SimCommand {
+        quick_button: Default::default(),
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         assist_held: false,
@@ -118,6 +119,7 @@ fn held(lane: ActivationLane, pressed: bool) -> sim::SimCommand {
     match lane {
         ActivationLane::Primary => command.fire_button = button,
         ActivationLane::Secondary => command.secondary_button = button,
+        ActivationLane::Quick => command.quick_button = button,
     }
     command
 }
@@ -565,6 +567,19 @@ impl Fixture {
 
     /// Give both peers' pawns a second weapon in slot 1. Returns the host instance.
     fn equip_second(&mut self, descriptor: &WeaponDescriptor) -> EntityId {
+        self.equip(descriptor, "conditioned-second", |inventory, weapon| {
+            inventory.wieldables[1] = Some(weapon);
+        })
+    }
+
+    /// Spawn a weapon on each peer and `place` it in that peer's inventory.
+    /// Returns the host instance.
+    fn equip(
+        &mut self,
+        descriptor: &WeaponDescriptor,
+        name: &str,
+        place: impl Fn(&mut Inventory, EntityId),
+    ) -> EntityId {
         let mut host_weapon = None;
         for (registry, pawn) in [
             (&self.host, self.host_actors.pawn),
@@ -575,28 +590,25 @@ impl Fixture {
             registry
                 .set_component(
                     weapon,
-                    WeaponComponent::from_descriptor_with_canonical(
-                        descriptor,
-                        Some("conditioned-second"),
-                    ),
+                    WeaponComponent::from_descriptor_with_canonical(descriptor, Some(name)),
                 )
-                .expect("second weapon component attaches");
+                .expect("weapon component attaches");
             registry
                 .set_component(
                     weapon,
                     DescriptorProvenance {
-                        canonical_name: "conditioned-second".into(),
+                        canonical_name: name.into(),
                         owned_components: BTreeSet::from([DescriptorComponentKind::Weapon]),
                         map_overrides: BTreeSet::new(),
                         spawn_path: DescriptorSpawnPath::DefaultWeapon,
                     },
                 )
-                .expect("second weapon provenance attaches");
+                .expect("weapon provenance attaches");
             let mut inventory = registry
                 .get_component::<Inventory>(pawn)
                 .expect("pawn holds an inventory")
                 .clone();
-            inventory.wieldables[1] = Some(weapon);
+            place(&mut inventory, weapon);
             registry
                 .set_component(pawn, inventory)
                 .expect("pawn inventory updates");
@@ -754,6 +766,10 @@ impl Fixture {
         // Fixed fixture data, not an alternative serializer or queue: actual
         // bitcode and the production incoming converter handle these messages.
         let input = wire::InputCommand {
+            quick_button: wire::WireFireButtonState {
+                pressed: command.quick_button.pressed,
+                active: command.quick_button.active,
+            },
             teleport_yaw_stamp: self.melee.teleport_yaw_stamp(tick),
             client_tick: tick,
             movement: wire::WireMovementInput {
@@ -3189,6 +3205,7 @@ fn host_player_shots(descriptor: &WeaponDescriptor, ticks: u32) -> usize {
             weapon::execution::advance_weapon_activation(
                 &mut component,
                 weapon::execution::ActivationCommand {
+                    quick: Default::default(),
                     tick,
                     pawn: 1,
                     real_command: true,
@@ -4094,7 +4111,10 @@ fn vault_charged(projectile: bool, vault: Option<bool>) -> WeaponDescriptor {
         .as_mut()
         .and_then(|secondary| secondary.charge.as_mut())
         .expect("the fixture's secondary charges");
-    charge.interrupted_by = vault.map(|vault| postretro_foundation::ChargeInterrupts { vault });
+    charge.interrupted_by = vault.map(|vault| postretro_foundation::ChargeInterrupts {
+        quick_melee: true,
+        vault,
+    });
     descriptor
 }
 

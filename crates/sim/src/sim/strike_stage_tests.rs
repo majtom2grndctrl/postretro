@@ -193,6 +193,7 @@ impl Arena {
             on_impact,
             Some(Default::default()),
             Some(ActivationCommand {
+                quick: Default::default(),
                 tick: self.tick,
                 pawn: self.pawn.to_raw(),
                 real_command: true,

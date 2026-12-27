@@ -136,6 +136,7 @@ pub(crate) fn player_descriptor(loadout: &[&str]) -> EntityTypeDescriptor {
     player.weapon = None;
     player.movement = Some(crate::tests::minimal_player_descriptor());
     player.inventory = Some(InventoryDescriptor {
+        quick_melee: Default::default(),
         loadout: loadout.iter().map(|&name| name.to_owned()).collect(),
     });
     let action_states = STATES.map(|(name, _)| (name.to_owned(), state(name, 0.0)));
@@ -469,6 +470,7 @@ impl MachineRig {
             release_tick: self.ticks,
         });
         let command = sim::SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,

@@ -1,11 +1,14 @@
 use postretro_combat_model::{EnvironmentTuning, TuningPayload, WieldableTuningPayload};
-use postretro_entities::EntityTypeDescriptor;
+use postretro_entities::data_descriptors::QuickMeleeChoice;
+use postretro_entities::{EntityTypeDescriptor, InventoryDescriptor};
 use postretro_foundation::{
     ActivationTrigger, BoolOrIr, CrouchParams, DashParams, NumberOrIr, PlayerMovementDescriptor,
     ResolutionMode, WeaponActivationDescriptor, WeaponDescriptor, WeaponResource,
 };
+use postretro_scripting_core::runtime::{ModInputBinding, ModInputBlock, ModInputCommand};
+use postretro_test_log_capture::LogCapture;
 
-use super::{registry_facts, tuning_facts};
+use super::{joined_facts, registry_facts, tuning_facts};
 use crate::input::{
     BindingSources, BindingState, Command, DeviceClass, InputSystem, default_bindings,
 };
@@ -429,4 +432,127 @@ fn mode_relevance_follows_host_tuning() {
         facts.secondary,
         "a cycle route over two or more modes binds alt-fire"
     );
+}
+
+// --- `quick_melee` relevance and the load warning ---
+
+fn player_with(quick_melee: QuickMeleeChoice) -> EntityTypeDescriptor {
+    let mut player = entity("player");
+    player.inventory = Some(InventoryDescriptor {
+        loadout: Vec::new(),
+        quick_melee,
+    });
+    player
+}
+
+fn knife() -> QuickMeleeChoice {
+    QuickMeleeChoice::Weapon("knife".to_string())
+}
+
+#[test]
+fn quick_melee_is_relevant_unless_the_player_turns_it_off_or_carries_no_inventory() {
+    for (player, relevant) in [
+        (player_with(QuickMeleeChoice::Omitted), true),
+        (player_with(knife()), true),
+        (player_with(QuickMeleeChoice::Off), false),
+        (entity("player"), false),
+    ] {
+        assert_eq!(registry_facts(&[player]).quick_melee, relevant);
+    }
+}
+
+#[test]
+fn a_joined_clients_quick_melee_is_relevant_by_the_hosts_tuning_alone() {
+    let row = WieldableTuningPayload {
+        canonical_name: "knife".to_string(),
+        ..rifle_row()
+    };
+    let named = tuning_facts(&tuning_with_dash().with_quick_melee(Some(row)));
+    let none = tuning_facts(&tuning_with_dash());
+    for own in [QuickMeleeChoice::Omitted, QuickMeleeChoice::Off] {
+        let local = registry_facts(&[player_with(own)]);
+        assert!(joined_facts(local, named).quick_melee);
+        assert!(!joined_facts(local, none).quick_melee);
+        assert!(joined_facts(local, none).dash, "the rest is the union");
+    }
+}
+
+/// `players` registered, `input` loaded as the mod's block, and the table built.
+fn loaded(players: Vec<EntityTypeDescriptor>, input: Option<&ModInputBlock>) -> crate::App {
+    let mut app = crate::app::controls_panel::tests::test_app();
+    let session = app.session.as_ref().unwrap();
+    let registry = &session.scripting.script_ctx.data_registry;
+    registry.borrow_mut().replace_entity_types(players);
+    app.load_author_bindings(input);
+    app.refresh_effective_bindings();
+    app
+}
+
+/// A block whose one entry binds quick melee on V and leaves the pad unsaid.
+fn melee_on_v() -> ModInputBlock {
+    ModInputBlock {
+        commands: vec![ModInputCommand {
+            id: Command::QuickMelee.id().to_string(),
+            position: 1,
+            keyboard_mouse: Some(vec![ModInputBinding {
+                input: "KeyV".to_string(),
+                activator: None,
+                threshold: None,
+            }]),
+            ..ModInputCommand::default()
+        }],
+        ..ModInputBlock::default()
+    }
+}
+
+#[test]
+fn only_a_mod_that_names_a_quick_melee_weapon_hears_that_a_class_has_no_input() {
+    let block = melee_on_v();
+    for (choice, input, warned) in [
+        (knife(), None, vec!["keyboardMouse", "gamepad"]),
+        (knife(), Some(&block), vec!["gamepad"]),
+        (QuickMeleeChoice::Omitted, None, vec![]),
+        (QuickMeleeChoice::Omitted, Some(&block), vec![]),
+        (QuickMeleeChoice::Off, None, vec![]),
+        (QuickMeleeChoice::Off, Some(&block), vec![]),
+    ] {
+        let capture = LogCapture::start();
+        loaded(vec![player_with(choice.clone())], input);
+        let records = capture.records();
+        let warnings: Vec<_> = records
+            .iter()
+            .filter(|record| record.level <= log::Level::Warn)
+            .map(|record| record.message.as_str())
+            .collect();
+        assert_eq!(warnings.len(), warned.len(), "{choice:?}: {warnings:?}");
+        for (warning, class) in warnings.iter().zip(warned) {
+            for part in [
+                "input block",
+                "`quick_melee`",
+                class,
+                "`inventory.quickMelee`",
+            ] {
+                assert!(warning.contains(part), "lacks {part}: {warning}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_player_with_quick_melee_off_has_it_neither_bound_nor_listed() {
+    let block = melee_on_v();
+    for (choice, relevant) in [
+        (QuickMeleeChoice::Omitted, true),
+        (QuickMeleeChoice::Off, false),
+    ] {
+        let app = loaded(vec![player_with(choice)], Some(&block));
+        let bindings = &app.session.as_ref().unwrap().bindings;
+        let bound = bindings
+            .table()
+            .inputs(Command::QuickMelee, DeviceClass::KeyboardMouse);
+        assert_eq!(!bound.is_empty(), relevant);
+        let rows = crate::app::controls_panel::controls_rows(bindings.table(), bindings.author());
+        let listed = rows.iter().any(|row| row.command == Command::QuickMelee);
+        assert_eq!(listed, relevant);
+    }
 }

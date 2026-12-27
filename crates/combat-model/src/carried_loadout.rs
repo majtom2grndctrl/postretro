@@ -430,6 +430,8 @@ pub struct TuningPayload {
     epoch: u32,
     pub movement: Option<PlayerMovementDescriptor>,
     pub wieldables: [Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY],
+    /// The weapon quick melee swings; `None` for a pawn with no quick melee.
+    pub quick_melee: Option<WieldableTuningPayload>,
     /// The wieldable slot the host composed this pawn's inventory active with
     /// (a carried selection after a level change or rejoin). Fixed at spawn and
     /// never tracking a later switch, so the host's whole-struct dedupe never
@@ -496,6 +498,7 @@ impl TuningPayload {
             epoch: TUNING_PAYLOAD_EPOCH,
             movement,
             wieldables,
+            quick_melee: None,
             spawn_active_slot: 0,
             weapon_switch_speed: NEUTRAL_WEAPON_SPEED,
             weapon_attack_speed: NEUTRAL_WEAPON_SPEED,
@@ -504,6 +507,30 @@ impl TuningPayload {
             life_state_table_revision: 0,
             environment,
         }
+    }
+
+    /// Name the pawn's quick-melee weapon. See [`Self::quick_melee`].
+    pub fn with_quick_melee(mut self, mut weapon: Option<WieldableTuningPayload>) -> Self {
+        if let Some(weapon) = weapon.as_mut() {
+            weapon.strip_local_presentation();
+        }
+        self.quick_melee = weapon;
+        self
+    }
+
+    /// Every weapon row, the quick-melee one last.
+    fn weapons(&self) -> impl Iterator<Item = &Option<WieldableTuningPayload>> {
+        self.wieldables
+            .iter()
+            .chain(std::iter::once(&self.quick_melee))
+    }
+
+    /// Every weapon the payload names, the quick-melee one last.
+    pub fn weapons_mut(&mut self) -> impl Iterator<Item = &mut WieldableTuningPayload> {
+        self.wieldables
+            .iter_mut()
+            .chain(std::iter::once(&mut self.quick_melee))
+            .flatten()
     }
 
     /// Name the slot the host composed this pawn active with. See
@@ -526,17 +553,16 @@ impl TuningPayload {
     }
 
     /// Whether `other` carries the same pawn-scoped tuning (movement,
-    /// wieldables and life-state names/profiles/revision), whatever its
-    /// environment, spawn slot or weapon speeds. A client keeps its live
-    /// descriptor-derived pawn state across an environment-only or speed-only
-    /// change, and across a resend that moves only a slot's host instance or
+    /// wieldables, quick melee and life-state names/profiles/revision),
+    /// whatever its environment, spawn slot or weapon speeds. A client keeps
+    /// its live descriptor-derived pawn state across an environment-only or
+    /// speed-only change, and across a resend that moves only a slot's host instance or
     /// applied mode ([`WieldableTuningPayload::same_tuning`]).
     pub fn same_pawn_tuning(&self, other: &Self) -> bool {
         self.movement == other.movement
             && self
-                .wieldables
-                .iter()
-                .zip(&other.wieldables)
+                .weapons()
+                .zip(other.weapons())
                 .all(|(row, other)| match (row, other) {
                     (None, None) => true,
                     (Some(row), Some(other)) => row.same_tuning(other),
@@ -560,6 +586,7 @@ impl TuningPayload {
             epoch: TUNING_PAYLOAD_EPOCH,
             movement,
             wieldables,
+            quick_melee: None,
             spawn_active_slot: 0,
             weapon_switch_speed: NEUTRAL_WEAPON_SPEED,
             weapon_attack_speed: NEUTRAL_WEAPON_SPEED,
@@ -578,8 +605,7 @@ impl TuningPayload {
     }
 
     pub fn placement_for_archetype(&self, archetype: &str) -> Option<&WeaponPlacementDescriptor> {
-        self.wieldables
-            .iter()
+        self.weapons()
             .flatten()
             .find(|wieldable| wieldable.canonical_name == archetype)
             .map(|wieldable| &wieldable.placement)

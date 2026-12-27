@@ -251,6 +251,8 @@ export type PostretroModule = {
   defineAttackToken: typeof(defineAttackToken),
   --- The SDK's attack token at the default budget; every mod has it.
   defaultToken: AttackToken,
+  --- The engine's own fists, which every mod has.
+  fists: WeaponEntityDescriptor,
   --- Declare an attack; its handle carries its declaration.
   defineAttack: typeof(defineAttack),
   --- Declare a stance an attack begins or ends in.

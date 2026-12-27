@@ -143,8 +143,9 @@ pub(crate) fn staged_mover_auto_close_ms(
 impl App {
     /// Recompose and validate installed-level reactions after a successful mod
     /// commit, before subscribers and trigger bindings copy validated bodies.
-    /// The spawn authority first refreshes its spawn cache and rebinds the
-    /// mounts of NPCs whose carried items the commit changed.
+    /// The spawn authority first refreshes its spawn cache, gives each player
+    /// the quick-melee weapon the commit names, and rebinds the mounts of NPCs
+    /// whose carried items the commit changed.
     pub(crate) fn rebuild_reactions_after_staged_commit(&mut self) {
         // A parked tail is a snapshot of a body the author may have just
         // edited away, so a hot reload drops every pending instance (O40) —
@@ -161,6 +162,10 @@ impl App {
                     .scripting
                     .spawn_context
                     .refresh_npc_descriptors(&data.entities);
+                postretro_sim::scripting::builtins::refresh_quick_melee(
+                    &mut session.scripting.script_ctx.registry.borrow_mut(),
+                    &data.entities,
+                );
                 // Reload exceptions change canonical carried items even in a
                 // frame with no fixed tick. Rebind their CPU mounts before
                 // presentation.

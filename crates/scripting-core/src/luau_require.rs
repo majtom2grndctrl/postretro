@@ -472,6 +472,7 @@ mod tests {
                 "defineStatus",
                 "defineAttackToken",
                 "defaultToken",
+                "fists",
                 "defineAttack",
                 "defineStance",
                 "defineAttackMode",

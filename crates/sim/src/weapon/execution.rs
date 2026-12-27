@@ -1,7 +1,7 @@
 // See: context/lib/entity_model.md §4, §5 · context/lib/networking.md
 //! Central activation transitions and per-shot resource authority.
 pub use super::checkpoint::WeaponActivationCheckpoint;
-use super::starts::{self, StartGate, StartedAction};
+use super::starts::{self, StartGate, StartPermission, StartedAction};
 use super::{FireButtonState, WeaponFireAuthorization};
 use postretro_combat_model::activation::{
     ActivationTermination, DueActivationShot, advance_activation, start_activation,
@@ -9,10 +9,10 @@ use postretro_combat_model::activation::{
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_foundation::{
-    ActivationCursor, ActivationInput, ActivationLane, ActivationPhase, ActivationRelease,
-    ActivationToken, CompiledActivation, CompiledStrike, DeclaredStrike, LiveStrike,
-    ProjectileBodyVisual, ScaledShotValues, ShotId, ShotResourceCost, ShotScaleInputs,
-    StrikeTiming, WeaponActivationDescriptor, composed_recovery_ms,
+    ActivatedWeapon, ActivationAction, ActivationCursor, ActivationInput, ActivationLane,
+    ActivationPhase, ActivationRelease, ActivationToken, CompiledActivation, CompiledStrike,
+    DeclaredStrike, LiveStrike, ProjectileBodyVisual, ScaledShotValues, ShotId, ShotResourceCost,
+    ShotScaleInputs, StrikeTiming, WeaponActivationDescriptor, composed_recovery_ms,
 };
 use std::sync::Arc;
 
@@ -26,6 +26,30 @@ pub struct ActivationCommand {
     pub controller_starts: bool,
     pub primary: FireButtonState,
     pub secondary: FireButtonState,
+    pub quick: FireButtonState,
+}
+
+impl ActivationCommand {
+    /// The part of a pawn's command that `weapon` runs on.
+    pub fn for_weapon(mut self, weapon: ActivatedWeapon) -> Self {
+        self.input = self.input.for_weapon(weapon);
+        match weapon {
+            ActivatedWeapon::InHand => self.quick = FireButtonState::default(),
+            ActivatedWeapon::Quick => {
+                self.primary = FireButtonState::default();
+                self.secondary = FireButtonState::default();
+            }
+        }
+        self
+    }
+
+    pub fn button(&self, lane: ActivationLane) -> FireButtonState {
+        match lane {
+            ActivationLane::Primary => self.primary,
+            ActivationLane::Secondary => self.secondary,
+            ActivationLane::Quick => self.quick,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -140,15 +164,16 @@ pub fn action_descriptor(
     mode: Option<u8>,
     lane: ActivationLane,
 ) -> Option<&Arc<WeaponActivationDescriptor>> {
+    let action = lane.action();
     // A mode's override, which for secondary may be no activation (a route).
-    let overridden = weapon.attack_mode(mode).and_then(|(_, mode)| match lane {
-        ActivationLane::Primary => mode.primary.as_ref().map(Some),
-        ActivationLane::Secondary => mode.overrides_secondary.then_some(mode.secondary.as_ref()),
+    let overridden = weapon.attack_mode(mode).and_then(|(_, mode)| match action {
+        ActivationAction::Primary => mode.primary.as_ref().map(Some),
+        ActivationAction::Secondary => mode.overrides_secondary.then_some(mode.secondary.as_ref()),
     });
     // stat-seam: the seam's own fallback to the weapon's lane.
-    overridden.unwrap_or(match lane {
-        ActivationLane::Primary => Some(&weapon.primary),
-        ActivationLane::Secondary => weapon.secondary.as_ref(),
+    overridden.unwrap_or(match action {
+        ActivationAction::Primary => Some(&weapon.primary),
+        ActivationAction::Secondary => weapon.secondary.as_ref(),
     })
 }
 
@@ -243,7 +268,7 @@ pub fn advance_weapon_activation(
         command,
         dt_ms,
         predicted,
-        allow_start,
+        StartPermission::open_if(allow_start),
         true,
         false,
         |_| {},
@@ -260,7 +285,7 @@ pub fn advance_npc_swing(
     allow_start: bool,
 ) -> WeaponActivationAdvance {
     let gate = StartGate {
-        starts: allow_start,
+        permission: StartPermission::open_if(allow_start),
         shell_preemption: false,
         timing,
     };
@@ -294,13 +319,13 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
     command: ActivationCommand,
     dt_ms: f32,
     predicted: bool,
-    allow_start: bool,
+    permission: StartPermission,
     allow_due_shot: bool,
     allow_shell_preemption: bool,
     preempt: impl FnMut(&mut WeaponComponent),
 ) -> WeaponActivationAdvance {
     let gate = StartGate {
-        starts: allow_start,
+        permission,
         shell_preemption: allow_shell_preemption,
         timing: None,
     };
@@ -338,7 +363,11 @@ fn advance(
         weapon,
         &command,
         StartGate {
-            starts: command.real_command && gate.starts,
+            permission: if command.real_command {
+                gate.permission
+            } else {
+                StartPermission::Refused
+            },
             ..gate
         },
     );

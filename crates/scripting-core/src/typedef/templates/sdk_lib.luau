@@ -1840,6 +1840,10 @@ export type AttackTokenRef = { token: AttackToken, cost: number?, limit: number?
 --- `draws` draws. Every mod has it and never lists it in `attackTokens`; a
 --- profile may override it.
 declare defaultToken: AttackToken
+--- The engine's own fists: 15 damage at 2 m, one short punch. Every mod has it
+--- and never lists it in `entities`. What `inventory.quickMelee` swings when
+--- omitted.
+declare fists: WeaponEntityDescriptor
 --- Declare an attack token by its default budget. Luau passes the name
 --- explicitly. Register it with `defineMod({ attackTokens = { token } })`.
 declare function defineAttackToken(name: string, budget: AttackTokenBudget?): AttackToken

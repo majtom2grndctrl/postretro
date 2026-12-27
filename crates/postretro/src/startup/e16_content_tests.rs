@@ -305,8 +305,12 @@ fn dev_weapons_name_their_damage_types() {
         let Some(weapon) = descriptor.weapon.as_ref() else {
             continue;
         };
-        weapons += 1;
         let name = descriptor.canonical_name.as_deref().unwrap_or("?");
+        // The engine's own weapon can name no type a mod declares.
+        if name == postretro_foundation::FISTS_NAME {
+            continue;
+        }
+        weapons += 1;
         let expected = match name {
             "reference_plasma_bolt" => "plasma",
             "reference_rocket" => "explosive",

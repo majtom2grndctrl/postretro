@@ -1482,12 +1482,12 @@ impl EntityRegistry {
     ) -> Result<(), RegistryError> {
         self.validate(id)?;
         if let Ok(inventory) = self.get_component::<Inventory>(id) {
-            for child in inventory.wieldables.iter().flatten() {
+            for (_, child) in inventory.carried() {
                 if self
-                    .inventory_owner(*child)
+                    .inventory_owner(child)
                     .is_some_and(|(holder, _)| holder == id)
                 {
-                    pending.push(*child);
+                    pending.push(child);
                 }
             }
         }

@@ -73,6 +73,7 @@ impl App {
                     .due
                     .get(pulls_before..)
                     .unwrap_or_default(),
+                quick_start: self.client_weapon.quick_start,
             },
         );
     }
@@ -206,7 +207,7 @@ pub(crate) fn hold_client_shots(
     events: &[WeaponEmission],
 ) {
     let tick = netcode::observer_cue_tick(in_tick_counter);
-    for event in events.iter().filter(|event| event.is_shot()) {
+    for event in events.iter().filter(|event| event.is_shot_in_hand()) {
         if let Emitter::Entity { id, .. } = event.emitter
             && owners.owner_of(id).is_some()
         {

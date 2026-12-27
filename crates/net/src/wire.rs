@@ -41,6 +41,7 @@ mod ghost;
 mod ghost_audio;
 mod input_playout;
 mod npc_equipment;
+mod quick_melee;
 pub use npc_equipment::WireNpcEquipment;
 mod spaced_body;
 pub use spaced_body::WireSpacedBody;
@@ -78,6 +79,7 @@ pub use ghost_audio::{
 pub use input_playout::{
     INPUT_PLAYOUT_TARGET_CEILING, INPUT_PLAYOUT_TARGET_FLOOR, InputPlayoutFault, WireInputPlayout,
 };
+pub use quick_melee::WireQuickMelee;
 pub use teleport::{
     NO_WIRE_TELEPORTER, WireTeleportState, WireTeleporterState, teleport_yaw_is_valid,
 };
@@ -329,7 +331,7 @@ impl WeaponCue {
 }
 
 fn valid_presentation_shot_id(id: WireShotId) -> bool {
-    id.lane <= 1 && id.ordinal < 16
+    id.lane <= MAX_ACTIVATION_LANE && id.ordinal < 16
 }
 
 /// Reliable cues are participation-framed independently of owner-private Input facts.
@@ -426,7 +428,8 @@ impl WeaponCuesMessage {
 /// Bumped to 32 for the space an entity takes up, on entity records.
 /// Bumped to 33 for the weapon action on entity records and the rate scale on
 /// the mesh-animation payload.
-pub const SNAPSHOT_VERSION: u16 = 33;
+/// Bumped to 34 for the envelope's per-recipient quick-melee record.
+pub const SNAPSHOT_VERSION: u16 = 34;
 
 /// The highest [`WirePresentationBinding::kind`] byte a binding may carry.
 pub const MAX_PRESENTATION_BINDING_KIND: u8 = 3;
@@ -576,6 +579,9 @@ pub struct RawSnapshotMessage {
     /// resolved yet); the client then holds its time scale at 1. Per
     /// recipient, so the host sets it after encoding each client's envelope.
     pub input_playout: Option<WireInputPlayout>,
+    /// The recipient's own quick-melee weapon; `None` when its pawn has none.
+    /// Per recipient, so the host sets it as it does [`Self::input_playout`].
+    pub quick_melee: Option<WireQuickMelee>,
     pub server_script_time: f64,
     /// The host scheduler's level tick when this snapshot was assembled: the
     /// fixed ticks it has evaluated since the current level's clock started
@@ -793,6 +799,8 @@ pub enum ValidationError {
     /// The per-recipient input-playout record named a target outside the
     /// host's floor and ceiling.
     InvalidInputPlayout(InputPlayoutFault),
+    /// A quick-melee record held a negative or non-finite amount.
+    InvalidQuickMelee,
     /// A record took up space without a `Transform`, or with a radius or half
     /// extent that is not finite and positive.
     InvalidSpacedBody,
@@ -876,6 +884,9 @@ impl std::fmt::Display for ValidationError {
                 f,
                 "has_last_processed_client_tick=false but last_processed_client_tick={last_processed_client_tick} is nonzero"
             ),
+            ValidationError::InvalidQuickMelee => {
+                write!(f, "quick-melee record with a negative or non-finite amount")
+            }
             ValidationError::MetadataOnDespawn => {
                 write!(f, "forbidden metadata on a despawn record")
             }
@@ -958,6 +969,9 @@ impl RawSnapshotMessage {
                 .validate()
                 .map_err(ValidationError::InvalidInputPlayout)?;
         }
+        if self.quick_melee.is_some_and(|record| !record.is_valid()) {
+            return Err(ValidationError::InvalidQuickMelee);
+        }
         let records = self
             .records
             .iter()
@@ -1035,7 +1049,13 @@ pub struct InputCommand {
     pub reload: bool,
     pub secondary_button: WireFireButtonState,
     pub activation: WireActivationInput,
+    /// The quick-melee button, answered by the pawn's quick weapon whatever is
+    /// in hand.
+    pub quick_button: WireFireButtonState,
 }
+
+/// Highest lane tag a token or shot id may carry: primary, secondary, quick.
+pub const MAX_ACTIVATION_LANE: u8 = 2;
 
 /// Explicit activation identity mirrors; unknown lane/ordinal tags reject at intake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Encode, Decode)]
@@ -1619,11 +1639,16 @@ mod tests {
             friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
+            quick_melee: None,
         }
     }
 
     fn sample_input() -> InputCommand {
         InputCommand {
+            quick_button: WireFireButtonState {
+                pressed: true,
+                active: false,
+            },
             teleport_yaw_stamp: 0.0,
             secondary_button: WireFireButtonState {
                 pressed: false,
@@ -1746,6 +1771,7 @@ mod tests {
             }),
             ghost_audio: None,
             input_playout: None,
+            quick_melee: None,
         };
         assert!(round_trips(&raw));
         // The state fields survive a decode and reach the typed apply model.
@@ -2326,6 +2352,7 @@ mod tests {
             friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
+            quick_melee: None,
         };
         let typed = raw.validate().expect("well-formed snapshot validates");
         assert_eq!(typed.sequence, 4);
@@ -2376,6 +2403,7 @@ mod tests {
             friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
+            quick_melee: None,
         };
         let typed = raw.validate().expect("well-formed delta validates");
         assert_eq!(
@@ -2415,6 +2443,7 @@ mod tests {
             friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
+            quick_melee: None,
         };
         let typed = raw.validate().expect("tombstone-only despawn validates");
         assert_eq!(
@@ -2474,6 +2503,7 @@ mod tests {
             friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
+            quick_melee: None,
         };
         let bytes = encode(&raw);
         let truncated = &bytes[..bytes.len() - 1];
@@ -2511,6 +2541,7 @@ mod tests {
             friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
+            quick_melee: None,
         };
         // Decodes cleanly into the raw envelope...
         let bytes = encode(&raw);
@@ -2557,6 +2588,7 @@ mod tests {
             friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
+            quick_melee: None,
         };
         let bytes = encode(&raw);
         let decoded: RawSnapshotMessage = decode(&bytes).expect("invalid kind still decodes");
@@ -2664,6 +2696,7 @@ mod tests {
             friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
+            quick_melee: None,
         };
         assert_eq!(
             raw.validate(),
@@ -2701,6 +2734,7 @@ mod tests {
             friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
+            quick_melee: None,
         };
         assert_eq!(raw.validate(), Err(ValidationError::UnknownRecordKind(77)));
     }
@@ -2911,6 +2945,7 @@ mod tests {
             friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
+            quick_melee: None,
         };
         let bytes = encode(&raw);
         let decoded: RawSnapshotMessage = decode(&bytes).expect("snapshot decodes");
@@ -3230,6 +3265,7 @@ mod tests {
             friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
+            quick_melee: None,
         };
         let bytes = encode(&raw);
         let decoded: RawSnapshotMessage = decode(&bytes).expect("snapshot decodes");
@@ -3937,7 +3973,7 @@ mod tests {
         }
         for id in [
             WireShotId {
-                lane: 2,
+                lane: MAX_ACTIVATION_LANE + 1,
                 ..projectile_facts().shot_id.unwrap()
             },
             WireShotId {
@@ -4016,7 +4052,10 @@ mod tests {
             cues: vec![weapon_cue()],
         });
         assert!(round_trips(&message));
-        for lane in [2, 255] {
+        let mut quick = weapon_cue();
+        quick.shot_id.lane = MAX_ACTIVATION_LANE;
+        assert!(quick.is_valid(), "quick melee's shots cue as any do");
+        for lane in [MAX_ACTIVATION_LANE + 1, 255] {
             let mut cue = weapon_cue();
             cue.shot_id.lane = lane;
             assert!(!cue.is_valid());
@@ -4791,7 +4830,7 @@ mod activation_tests {
     fn activation_wire_round_trips_full_identity_and_terminal_outcomes() {
         let token = WireActivationToken {
             start_tick: u32::MAX,
-            lane: 1,
+            lane: MAX_ACTIVATION_LANE,
         };
         let id = WireShotId {
             pawn: 41,

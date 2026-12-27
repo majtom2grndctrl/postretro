@@ -137,6 +137,7 @@ impl Receiver {
     ) -> RawSnapshotMessage {
         let schema = ReplicatedSlotSchema::build(&self.table, &ReplicatedSlotIdentity::default());
         RawSnapshotMessage {
+            quick_melee: None,
             version: wire::SNAPSHOT_VERSION,
             sequence,
             server_tick: tick,

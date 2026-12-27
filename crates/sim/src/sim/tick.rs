@@ -442,6 +442,7 @@ where
         controller_starts: true,
         primary: command.fire_button,
         secondary: command.secondary_button,
+        quick: command.quick_button,
     };
     let mut drop_tick_selection_cue = None;
     {
@@ -721,12 +722,15 @@ where
     let remote_weapon_result = weapon_stage::run_remote_weapon_commands(
         &registry,
         &remote_pawn_commands,
-        descriptors,
-        default_weapon_placement,
-        &shot_world,
-        hit_zone_store,
-        friendly_fire,
-        anim_time,
+        weapon_stage::RemoteWeaponScene {
+            descriptors,
+            default_weapon_placement,
+            collision_world: &shot_world,
+            hit_zone_store,
+            friendly_fire,
+            anim_time,
+            mod_block_during_reload,
+        },
         tick_dt,
     );
     let own_pawn = {

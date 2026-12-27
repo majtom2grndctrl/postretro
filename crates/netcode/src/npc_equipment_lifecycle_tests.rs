@@ -32,6 +32,7 @@ use std::{
 const DT: f32 = 1.0 / 60.0;
 fn command() -> SimCommand {
     SimCommand {
+        quick_button: Default::default(),
         input_tick: 0,
         assist_held: false,
         attack_mode_selector: Default::default(),

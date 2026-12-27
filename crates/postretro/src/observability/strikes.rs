@@ -2,7 +2,7 @@
 // table the host's weapons run on.
 // See: context/lib/entity_model.md §Components (Weapon activations)
 
-use postretro_foundation::{ActivationLane, StrikeTimingRow, StrikeTimings};
+use postretro_foundation::{ActivationAction, StrikeTimingRow, StrikeTimings};
 use serde::{Deserialize, Serialize};
 
 /// One strike of a weapon's action, in whole milliseconds at speed 1.
@@ -35,9 +35,9 @@ fn record(row: &StrikeTimingRow) -> StrikeRecord {
     StrikeRecord {
         owner: row.owner.to_string(),
         mode: row.mode.as_deref().map(str::to_string),
-        action: match row.lane {
-            ActivationLane::Primary => "primary",
-            ActivationLane::Secondary => "secondary",
+        action: match row.lane.action() {
+            ActivationAction::Primary => "primary",
+            ActivationAction::Secondary => "secondary",
         }
         .to_string(),
         step: row.step,

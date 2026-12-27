@@ -512,6 +512,7 @@ fn snapshot_with_state(
         friendly_fire_record: None,
         ghost_audio: None,
         input_playout: None,
+        quick_melee: None,
         server_script_time: 0.0,
         level_tick: 0,
     }

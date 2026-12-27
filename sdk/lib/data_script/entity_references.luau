@@ -48,6 +48,17 @@ local function lowerLoadoutReferences(descriptor: EntityTypeDescriptor)
   loweredLoadouts[loadout] = true
 end
 
+-- Validate `components.inventory.quickMelee`, a weapon `defineEntity` value or
+-- `false`. The handle stays for native lowering, as in the TS twin.
+local function validateQuickMeleeReference(descriptor: EntityTypeDescriptor)
+  local components = (descriptor :: any).components
+  local inventory = if type(components) == "table" then components.inventory else nil
+  local choice = if type(inventory) == "table" then inventory.quickMelee else nil
+  if choice ~= nil and choice ~= false then
+    equipment.weaponName(choice, "components.inventory.quickMelee")
+  end
+end
+
 -- Lower each `components.mesh.mounts` entry's `item` reference to its
 -- canonical name, with the same by-value checks as the loadout. It lowers a
 -- copy: the authored list, its entries, and a shared or spread `mesh` or
@@ -201,6 +212,7 @@ end
 return {
   builders = {},
   validateWieldReferences = validateWieldReferences,
+  validateQuickMeleeReference = validateQuickMeleeReference,
   lowerLoadoutReferences = lowerLoadoutReferences,
   lowerMountReferences = lowerMountReferences,
   lowerAssistableReferences = lowerAssistableReferences,

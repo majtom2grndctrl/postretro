@@ -109,6 +109,7 @@ mod tests {
             friendly_fire_record: None,
             ghost_audio: Some(wire),
             input_playout: None,
+            quick_melee: None,
             server_script_time: 13.0,
             level_tick: 0,
         };

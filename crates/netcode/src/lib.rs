@@ -128,6 +128,7 @@ mod prediction;
 mod presentation;
 pub mod presentation_commands;
 mod projectile_presentation;
+mod quick_melee_record;
 mod reconcile;
 mod remote_materialize;
 mod replication;
@@ -1037,20 +1038,30 @@ fn player_movement_is_finite(m: &WirePlayerMovementState) -> bool {
 /// (invalid kinds/version -> `Err`). The full record set — `FullBaseline`, `Delta`,
 /// and `Despawn` — is preserved for the client apply state machine; nothing is
 /// flattened or dropped here. Production decodes through
-/// [`decode_snapshot_with_playout`]; tests read the snapshot alone.
+/// [`decode_snapshot_for_recipient`]; tests read the snapshot alone.
 #[cfg(test)]
 pub(crate) fn decode_snapshot(bytes: &[u8]) -> Result<SnapshotMessage, SnapshotDecodeError> {
-    decode_snapshot_with_playout(bytes).map(|(snapshot, _)| snapshot)
+    decode_snapshot_for_recipient(bytes).map(|(snapshot, _)| snapshot)
 }
 
-/// The typed snapshot plus the input-playout record the host sent this
-/// client, which validation has already range-checked.
-pub(crate) fn decode_snapshot_with_playout(
+/// What a snapshot's envelope holds for this client alone, already validated.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RecipientRecords {
+    pub(crate) input_playout: Option<wire::WireInputPlayout>,
+    pub(crate) quick_melee: Option<wire::WireQuickMelee>,
+}
+
+/// The typed snapshot plus the records the host sent this client alone.
+pub(crate) fn decode_snapshot_for_recipient(
     bytes: &[u8],
-) -> Result<(SnapshotMessage, Option<wire::WireInputPlayout>), SnapshotDecodeError> {
+) -> Result<(SnapshotMessage, RecipientRecords), SnapshotDecodeError> {
     let raw: RawSnapshotMessage = wire::decode(bytes).map_err(SnapshotDecodeError::Decode)?;
     let snapshot = raw.validate().map_err(SnapshotDecodeError::Validate)?;
-    Ok((snapshot, raw.input_playout))
+    let recipient = RecipientRecords {
+        input_playout: raw.input_playout,
+        quick_melee: raw.quick_melee,
+    };
+    Ok((snapshot, recipient))
 }
 
 /// Drive the client's receive + apply + ack path for one frame (game-logic-owned).
@@ -1104,7 +1115,7 @@ pub fn client_receive_and_apply(
     client_clock::begin_client_receive(prediction, client.participation_epoch());
     prediction.advance_lead_clock(frame_dt);
     for bytes in client.drain_snapshots() {
-        let (snapshot, input_playout) = match decode_snapshot_with_playout(&bytes) {
+        let (snapshot, recipient) = match decode_snapshot_for_recipient(&bytes) {
             Ok(decoded) => decoded,
             Err(err) => {
                 log::warn!("[Net] dropping undecodable snapshot: {err}");
@@ -1141,7 +1152,8 @@ pub fn client_receive_and_apply(
         // Lead control reads only the newest snapshot's record; the controller
         // itself ignores any sequence it has already passed.
         if outcome.accepted_newest_snapshot {
-            prediction.on_input_playout(snapshot.sequence, input_playout);
+            prediction.on_input_playout(snapshot.sequence, recipient.input_playout);
+            state_slots.hold_quick_melee(recipient.quick_melee);
         }
         #[cfg(test)]
         frame_outcome
@@ -1156,7 +1168,7 @@ pub fn client_receive_and_apply(
                 mover_corrections: outcome.mover_corrections.clone(),
                 predicted_tick: Some(target_tick),
                 entry_set: rebase == client_clock::Rebase::EntrySet,
-                input_playout,
+                input_playout: recipient.input_playout,
             });
         for correction in &outcome.mover_corrections {
             if let Some(existing) = frame_outcome
@@ -2098,82 +2110,82 @@ pub fn tuning_payload_for_pawn(
         .iter()
         .find(|descriptor| descriptor.canonical_name.as_deref() == Some(class));
     let movement = descriptor.and_then(|descriptor| descriptor.movement.clone());
-    let wieldables: [Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY] = registry
-        .get_component::<Inventory>(pawn)
-        .ok()
-        .map(|inventory| {
-            std::array::from_fn(|slot| {
-                let weapon_id = inventory.wieldables[slot]?;
-                let canonical_name = registry
-                    .get_component::<DescriptorProvenance>(weapon_id)
-                    .ok()?
-                    .canonical_name
-                    .clone();
-                let weapon = registry.get_component::<WeaponComponent>(weapon_id).ok()?;
-                let authored = descriptors
-                    .iter()
-                    .find(|descriptor| {
-                        descriptor.canonical_name.as_deref() == Some(canonical_name.as_str())
-                    })
-                    .and_then(|descriptor| descriptor.weapon.as_ref());
-                let authored_placement = authored.and_then(|weapon| weapon.placement.as_ref());
-                let (modes, mode_numbers) = WieldableTuningPayload::modes_from_weapon(weapon);
-                let mut row = WieldableTuningPayload {
-                    canonical_name,
-                    placement: postretro_foundation::resolve_weapon_placement(
-                        default_weapon_placement,
-                        None,
-                        authored_placement,
-                        None,
-                    ),
-                    muzzle_offset: weapon.muzzle_offset.map(|offset| offset.to_array()),
-                    range: weapon.range,
-                    primary: (*weapon.primary).clone(),
-                    secondary: weapon.secondary.as_deref().cloned(),
-                    damage: weapon.damage,
-                    knockback: weapon.knockback,
-                    projectile: weapon.projectile.clone(),
-                    splash: weapon.splash.clone(),
-                    resource: WieldableTuningPayload::resource_from_weapon(weapon),
-                    pellet_count: weapon.pellet_count,
-                    spread_degrees: weapon.spread_degrees,
-                    bloom_per_shot_degrees: weapon.bloom_per_shot_degrees,
-                    bloom_max_degrees: weapon.bloom_max_degrees,
-                    bloom_decay_degrees_per_second: weapon.bloom_decay_degrees_per_second,
-                    bloom_decay_delay_ms: weapon.bloom_decay_delay_ms,
-                    movement_spread_degrees: weapon.movement_spread_degrees,
-                    spread_vertical_bias: weapon.spread_vertical_bias,
-                    resolution: weapon.resolution,
-                    lower_ms: weapon.lower_ms,
-                    raise_ms: weapon.raise_ms,
-                    block_during_reload: weapon.block_during_reload,
-                    secondary_route: weapon.secondary_route.clone(),
-                    modes,
-                    mode_numbers,
-                    // The authored default, while the instance still lists it.
-                    default_mode: authored
-                        .and_then(|authored| authored.default_mode.clone())
-                        .filter(|name| weapon.attack_modes.iter().any(|mode| &*mode.name == name)),
-                    mode_switch_ms: weapon.mode_switch_ms,
-                    instance: weapon_id.to_raw(),
-                    applied_mode:
-                        postretro_scripting_core::player_slots::applied_attack_mode_number(weapon),
-                };
-                weapon.activation_programs.write_timings(
-                    &mut row.primary,
-                    row.secondary.as_mut(),
-                    &mut row.modes,
-                );
-                Some(row)
+    let row_of = |weapon_id: EntityId| {
+        let canonical_name = registry
+            .get_component::<DescriptorProvenance>(weapon_id)
+            .ok()?
+            .canonical_name
+            .clone();
+        let weapon = registry.get_component::<WeaponComponent>(weapon_id).ok()?;
+        let authored = descriptors
+            .iter()
+            .find(|descriptor| {
+                descriptor.canonical_name.as_deref() == Some(canonical_name.as_str())
             })
-        })
-        .unwrap_or_else(|| std::array::from_fn(|_| None));
+            .and_then(|descriptor| descriptor.weapon.as_ref());
+        let authored_placement = authored.and_then(|weapon| weapon.placement.as_ref());
+        let (modes, mode_numbers) = WieldableTuningPayload::modes_from_weapon(weapon);
+        let mut row = WieldableTuningPayload {
+            canonical_name,
+            placement: postretro_foundation::resolve_weapon_placement(
+                default_weapon_placement,
+                None,
+                authored_placement,
+                None,
+            ),
+            muzzle_offset: weapon.muzzle_offset.map(|offset| offset.to_array()),
+            range: weapon.range,
+            primary: (*weapon.primary).clone(),
+            secondary: weapon.secondary.as_deref().cloned(),
+            damage: weapon.damage,
+            knockback: weapon.knockback,
+            projectile: weapon.projectile.clone(),
+            splash: weapon.splash.clone(),
+            resource: WieldableTuningPayload::resource_from_weapon(weapon),
+            pellet_count: weapon.pellet_count,
+            spread_degrees: weapon.spread_degrees,
+            bloom_per_shot_degrees: weapon.bloom_per_shot_degrees,
+            bloom_max_degrees: weapon.bloom_max_degrees,
+            bloom_decay_degrees_per_second: weapon.bloom_decay_degrees_per_second,
+            bloom_decay_delay_ms: weapon.bloom_decay_delay_ms,
+            movement_spread_degrees: weapon.movement_spread_degrees,
+            spread_vertical_bias: weapon.spread_vertical_bias,
+            resolution: weapon.resolution,
+            lower_ms: weapon.lower_ms,
+            raise_ms: weapon.raise_ms,
+            block_during_reload: weapon.block_during_reload,
+            secondary_route: weapon.secondary_route.clone(),
+            modes,
+            mode_numbers,
+            // The authored default, while the instance still lists it.
+            default_mode: authored
+                .and_then(|authored| authored.default_mode.clone())
+                .filter(|name| weapon.attack_modes.iter().any(|mode| &*mode.name == name)),
+            mode_switch_ms: weapon.mode_switch_ms,
+            instance: weapon_id.to_raw(),
+            applied_mode: postretro_scripting_core::player_slots::applied_attack_mode_number(
+                weapon,
+            ),
+        };
+        weapon.activation_programs.write_timings(
+            &mut row.primary,
+            row.secondary.as_mut(),
+            &mut row.modes,
+        );
+        Some(row)
+    };
+    let inventory = registry.get_component::<Inventory>(pawn).ok();
+    let wieldables = std::array::from_fn(|slot| row_of(inventory?.wieldables[slot]?));
+    let quick_melee = inventory
+        .and_then(|inventory| inventory.quick_melee)
+        .and_then(row_of);
     // The composition-time selection, not the live active slot: a switch must
     // never read as changed tuning under the whole-struct dedupe.
     let spawn_active_slot = registry
         .get_component::<Inventory>(pawn)
         .map_or(0, |inventory| inventory.spawn_active_slot);
     let mut payload = TuningPayload::new(movement, wieldables, environment.clone())
+        .with_quick_melee(quick_melee)
         .with_spawn_active_slot(spawn_active_slot)
         .with_weapon_switch_speed(postretro_entities::components::weapon_speed::switch_speed(
             registry, pawn,
@@ -3487,7 +3499,8 @@ mod tests {
 
         let mut changed_player = host_player_descriptor();
         changed_player.inventory = Some(
-            postretro_entities::data_descriptors::types::entity::InventoryDescriptor {
+            postretro_entities::data_descriptors::types::inventory::InventoryDescriptor {
+                quick_melee: Default::default(),
                 loadout: vec!["new_slot_a".to_string(), "new_slot_b".to_string()],
             },
         );
@@ -5857,6 +5870,10 @@ mod tests {
         let mut queues = HostCommandQueues::new();
         let token = fixture.shot_id.activation().token;
         let start = wire::InputCommand {
+            quick_button: postretro_net::wire::WireFireButtonState {
+                pressed: false,
+                active: false,
+            },
             teleport_yaw_stamp: 0.0,
             client_tick: token.start_tick,
             movement: wire::WireMovementInput {
@@ -5901,6 +5918,7 @@ mod tests {
         assert_eq!(resolved.source, ResolutionSource::Real);
         assert_eq!(resolved.command.activation.initiation, Some(token));
         let activation_command = |tick, input| ActivationCommand {
+            quick: Default::default(),
             tick,
             pawn: fixture.shot_id.pawn,
             real_command: true,
@@ -6096,6 +6114,10 @@ mod tests {
         let token = fixture.shot_id.activation().token;
         let command = |client_tick, initiation: Option<postretro_foundation::ActivationToken>| {
             wire::InputCommand {
+                quick_button: postretro_net::wire::WireFireButtonState {
+                    pressed: false,
+                    active: false,
+                },
                 teleport_yaw_stamp: 0.0,
                 client_tick,
                 movement: wire::WireMovementInput {
@@ -6245,6 +6267,7 @@ mod tests {
         .unwrap();
         let mut component = WeaponComponent::from_descriptor(&descriptor.validate().unwrap());
         let activation_command = |input| ActivationCommand {
+            quick: Default::default(),
             tick: 1099,
             pawn: fixture.shot_id.pawn,
             real_command: true,
@@ -6327,7 +6350,10 @@ mod tests {
             ordinal: 15,
         };
         for shot_id in [
-            wire::WireShotId { lane: 2, ..valid },
+            wire::WireShotId {
+                lane: wire::MAX_ACTIVATION_LANE + 1,
+                ..valid
+            },
             wire::WireShotId {
                 ordinal: 16,
                 ..valid

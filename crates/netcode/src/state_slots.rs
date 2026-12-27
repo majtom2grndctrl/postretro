@@ -521,7 +521,7 @@ use postretro_net::state_slots::{
 
 use super::client::baseline_is_newer;
 use crate::netcode::command_queue::{MovementOwners, WeaponOwners};
-use crate::weapon::{ReplicatedWeaponProjection, SlotSample};
+use crate::weapon::{QuickMeleeProjection, ReplicatedWeaponProjection, SlotSample};
 use postretro_entities::EntityId;
 #[cfg(test)]
 use postretro_entities::components::health::HealthComponent;
@@ -999,8 +999,18 @@ impl ClientStateApply {
 
     /// The owner-private weapon values as last committed, each with the host
     /// wieldable slot it describes.
-    pub(crate) fn weapon_projection(&self) -> &ReplicatedWeaponProjection {
+    pub fn weapon_projection(&self) -> &ReplicatedWeaponProjection {
         &self.weapon_projection
+    }
+
+    /// Hold the newest snapshot's quick-melee record. It rides every snapshot
+    /// whole, so an absent one says the pawn has no quick weapon.
+    pub(crate) fn hold_quick_melee(&mut self, record: Option<postretro_net::wire::WireQuickMelee>) {
+        self.weapon_projection.quick_melee = record.map(|record| QuickMeleeProjection {
+            cooldown_ms: record.cooldown_ms,
+            overheated: record.overheated,
+            cell: record.cell,
+        });
     }
 
     /// Hold `projection` as last committed, without a snapshot. For other

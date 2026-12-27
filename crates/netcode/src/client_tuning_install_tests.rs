@@ -87,6 +87,7 @@ fn player(loadout: &[&str]) -> EntityTypeDescriptor {
         tolerance: None,
         canonical_name: Some("player".to_string()),
         inventory: Some(postretro_entities::InventoryDescriptor {
+            quick_melee: Default::default(),
             loadout: loadout.iter().map(|name| (*name).to_string()).collect(),
         }),
         light: None,
@@ -798,4 +799,45 @@ fn life_state_o14_profile_only_payload_restamps_rebuild_before_or_after_snapshot
         assert!(merged.life_fire);
         assert!((merged.life_speed_scale - 0.6).abs() < f32::EPSILON);
     }
+}
+
+/// The quick-melee weapon's name on `pawn`, and the instance.
+fn quick_melee(registry: &EntityRegistry, pawn: EntityId) -> Option<(String, EntityId)> {
+    let weapon = inventory(registry, pawn)?.quick_melee?;
+    let provenance = registry.get_component::<DescriptorProvenance>(weapon);
+    Some((provenance.unwrap().canonical_name.clone(), weapon))
+}
+
+#[test]
+fn a_clients_quick_melee_is_the_weapon_the_host_names_and_never_its_own() {
+    let mut registry = EntityRegistry::new();
+    let mut endpoint = client_endpoint();
+    let pawn = arm(&mut endpoint, &mut registry);
+    // One row borrowed from a slot is as good as any for the client's half.
+    let naming = |name: Option<&str>, range| {
+        let row = name.map(|name| {
+            let donor = host_payload(&[(0, name)], 0, range);
+            donor.wieldables[0].clone().unwrap()
+        });
+        bytes(&host_payload(&HOST_SLOTS, 2, 96.0).with_quick_melee(row))
+    };
+
+    install(&mut endpoint, &mut registry, &naming(Some("rifle"), 3.0));
+    let (name, composed) = quick_melee(&registry, pawn).expect("the host names one");
+    assert_eq!(name, "rifle");
+    assert_eq!(layout(&registry, pawn), expected_layout(&HOST_SLOTS));
+
+    install(&mut endpoint, &mut registry, &naming(Some("rifle"), 4.0));
+    assert_eq!(
+        quick_melee(&registry, pawn),
+        Some((name, composed)),
+        "retuned in place"
+    );
+    let retuned = registry.get_component::<WeaponComponent>(composed).unwrap();
+    assert_eq!(retuned.range, 4.0);
+
+    install(&mut endpoint, &mut registry, &naming(None, 0.0));
+    assert_eq!(quick_melee(&registry, pawn), None, "the host names none");
+    assert!(!registry.exists(composed));
+    assert_eq!(layout(&registry, pawn), expected_layout(&HOST_SLOTS));
 }

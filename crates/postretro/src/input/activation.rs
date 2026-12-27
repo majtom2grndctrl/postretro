@@ -4,17 +4,22 @@ use postretro_foundation::{ActivationInput, ActivationLane, ActivationRelease, A
 
 #[derive(Debug, Default)]
 pub struct ActivationInputCapture {
-    pressed: [bool; 2],
-    released: [bool; 2],
+    pressed: [bool; ActivationLane::COUNT],
+    released: [bool; ActivationLane::COUNT],
     active: Option<ActivationToken>,
     pending_cancel: Option<ActivationToken>,
     local_tick: u32,
 }
 impl ActivationInputCapture {
     pub fn observe(&mut self, snapshot: &ActionSnapshot) {
-        for (index, action) in [Action::Shoot, Action::AltFire].into_iter().enumerate() {
-            self.pressed[index] |= snapshot.button(action) == ButtonState::Pressed;
-            self.released[index] |= snapshot.button(action) == ButtonState::Released;
+        for lane in ActivationLane::ALL {
+            let button = snapshot.button(match lane {
+                ActivationLane::Primary => Action::Shoot,
+                ActivationLane::Secondary => Action::AltFire,
+                ActivationLane::Quick => Action::QuickMelee,
+            });
+            self.pressed[lane.index()] |= button == ButtonState::Pressed;
+            self.released[lane.index()] |= button == ButtonState::Released;
         }
     }
     pub fn suspend(&mut self) {
@@ -23,14 +28,14 @@ impl ActivationInputCapture {
         {
             self.pending_cancel = Some(token);
         }
-        self.pressed = [false; 2];
-        self.released = [false; 2];
+        self.pressed = [false; ActivationLane::COUNT];
+        self.released = [false; ActivationLane::COUNT];
     }
     /// Predicted idle/recovery logic calls this for a held restart; no host path
     /// invents a restart from a synthetic held command.
     #[cfg(test)]
     pub fn request_restart(&mut self, lane: ActivationLane) {
-        self.pressed[lane as usize] = true;
+        self.pressed[lane.index()] = true;
     }
     pub fn set_active(&mut self, token: Option<ActivationToken>) {
         self.active = token.filter(|token| self.pending_cancel != Some(*token));
@@ -50,13 +55,9 @@ impl ActivationInputCapture {
             cancel: self.pending_cancel.take(),
             ..ActivationInput::default()
         };
-        let lane = if self.pressed[1] {
-            Some(ActivationLane::Secondary)
-        } else if self.pressed[0] {
-            Some(ActivationLane::Primary)
-        } else {
-            None
-        };
+        let lane = postretro_sim::weapon::PRESS_ORDER
+            .into_iter()
+            .find(|lane| self.pressed[lane.index()]);
         if let Some(lane) = lane {
             let token = ActivationToken {
                 start_tick: tick,
@@ -70,15 +71,15 @@ impl ActivationInputCapture {
         }
         if let Some(token) = self
             .active
-            .filter(|token| self.released[token.lane as usize])
+            .filter(|token| self.released[token.lane.index()])
         {
             input.release = Some(ActivationRelease {
                 token,
                 release_tick: tick,
             });
         }
-        self.pressed = [false; 2];
-        self.released = [false; 2];
+        self.pressed = [false; ActivationLane::COUNT];
+        self.released = [false; ActivationLane::COUNT];
         input
     }
 }

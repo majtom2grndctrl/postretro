@@ -40,6 +40,8 @@ pub(crate) mod kept_facings;
 mod playout_target;
 mod press_edges;
 #[cfg(test)]
+mod quick_lane_tests;
+#[cfg(test)]
 mod selection_press_tests;
 mod switch_lane;
 #[cfg(test)]
@@ -655,10 +657,7 @@ impl HostCommandQueues {
         client_id: u64,
         apply: Option<&mut crate::host_switch_timing::SwitchApply<'_>>,
     ) -> Option<ResolvedCommand> {
-        let live_activation = self
-            .activations
-            .live_binding(client_id)
-            .map(|(id, _)| id.token);
+        let live_activation = self.activations.live(client_id);
         let state = self.clients.get_mut(&client_id)?;
         state.host_tick = state.host_tick.wrapping_add(1);
         state.delivered_reload_tick = None;
@@ -1216,10 +1215,8 @@ fn neutral_sim_command(facing_yaw: f32) -> SimCommand {
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         input_tick: 0,
-        secondary_button: crate::weapon::FireButtonState {
-            pressed: false,
-            active: false,
-        },
+        secondary_button: FireButtonState::default(),
+        quick_button: FireButtonState::default(),
         activation: postretro_foundation::ActivationInput::default(),
         movement: MovementInput {
             wish_dir: Vec2::ZERO,
@@ -1263,6 +1260,7 @@ fn held_gap_sim_command(prev: &InputCommand) -> SimCommand {
         pressed: false,
         active: false,
     };
+    sim.quick_button = crate::weapon::FireButtonState::default();
     sim.movement.use_pressed = false;
     sim.use_pressed = false;
     sim.movement.drop_pressed = false;
@@ -1295,6 +1293,10 @@ mod tests {
     /// the intent so a held/neutral resolution is distinguishable from a real one.
     fn command(client_tick: u32, wish_forward: f32) -> InputCommand {
         InputCommand {
+            quick_button: postretro_net::wire::WireFireButtonState {
+                pressed: false,
+                active: false,
+            },
             teleport_yaw_stamp: 0.0,
             secondary_button: postretro_net::wire::WireFireButtonState {
                 pressed: false,
@@ -1541,11 +1543,13 @@ mod tests {
             pressed: true,
             active: true,
         };
+        cmd.quick_button = cmd.fire_button;
         assert!(queues.ingest(CLIENT, &cmd));
 
         let real = queues.resolve_tick(CLIENT).expect("real command resolves");
         assert_eq!(real.source, ResolutionSource::Real);
         assert!(real.command.fire_button.active);
+        assert!(real.command.quick_button.pressed);
 
         // Tick 3 is missing: a hold (no advance) carries movement but not FIRE.
         let held = queues.resolve_tick(CLIENT).expect("held command resolves");
@@ -1555,6 +1559,7 @@ mod tests {
             !held.command.fire_button.pressed && !held.command.fire_button.active,
             "gap-filled movement hold must not synthesize remote FIRE"
         );
+        assert_eq!(held.command.quick_button, Default::default());
     }
 
     #[test]

@@ -1455,6 +1455,7 @@ mod tests {
             tolerance: None,
             canonical_name: Some(name.to_string()),
             inventory: inventory_weapon.map(|name| InventoryDescriptor {
+                quick_melee: Default::default(),
                 loadout: vec![name.to_string()],
             }),
             light: None,

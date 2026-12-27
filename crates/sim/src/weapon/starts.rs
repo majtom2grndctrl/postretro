@@ -8,8 +8,8 @@ use std::sync::Arc;
 use postretro_entities::components::weapon::{KeptPress, WeaponComponent};
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_foundation::{
-    ACTIVATION_TICKS_PER_SECOND, ActivationLane, ActivationRelease, ActivationToken,
-    ActivationTrigger, CompiledActivation, LiveStrike, StrikeTiming,
+    ACTIVATION_TICKS_PER_SECOND, ActivationAction, ActivationLane, ActivationRelease,
+    ActivationToken, ActivationTrigger, CompiledActivation, LiveStrike, StrikeTiming,
 };
 
 use super::FireButtonState;
@@ -20,11 +20,27 @@ use super::melee::combo::{self, Start};
 const PRESS_BUFFER_MS: u32 = 150;
 const PRESS_BUFFER_TICKS: u32 = (PRESS_BUFFER_MS * ACTIVATION_TICKS_PER_SECOND + 500) / 1000;
 
+/// What everything outside a weapon says to a start on it this tick, from the
+/// strictest answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum StartPermission {
+    /// Not this tick, and the press is spent.
+    Refused,
+    /// Not this tick, but a press on a melee action may wait its turn.
+    Wait,
+    Open,
+}
+
+impl StartPermission {
+    pub(crate) fn open_if(open: bool) -> Self {
+        if open { Self::Open } else { Self::Refused }
+    }
+}
+
 /// What the caller lets start this tick.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct StartGate {
-    /// Nothing outside the weapon refuses a start.
-    pub starts: bool,
+    pub permission: StartPermission,
     /// A start may cut a per-shell reload.
     pub shell_preemption: bool,
     /// Times a started strike in place of its own.
@@ -56,26 +72,19 @@ pub(super) fn decide(
     let pressed = controller.then(|| melee_press(weapon, command)).flatten();
     let requested = command.input.initiation.or_else(|| {
         controller
-            .then(|| {
-                controller_activation_request(
-                    weapon,
-                    command.primary,
-                    command.secondary,
-                    command.tick,
-                )
-            })
+            .then(|| controller_activation_request(weapon, command))
             .flatten()
     });
     // A trigger merely held restarts only where no press waits its turn.
     let (asked, held) = if command.input.initiation.is_some()
-        || requested.is_some_and(|token| button(command, token.lane).pressed)
+        || requested.is_some_and(|token| command.button(token.lane).pressed)
     {
         (requested, None)
     } else {
         (None, requested)
     };
     consume_presses(weapon, command);
-    if !gate.starts {
+    if gate.permission == StartPermission::Refused {
         weapon.kept_press = None;
     }
 
@@ -127,7 +136,10 @@ fn open(
         || (weapon.state == WieldableState::ShellLoading && gate.shell_preemption);
     // The hold counts client ticks; a start carries its own, which locally is
     // this command's tick and on the host the owner's.
-    if !gate.starts || !state_allows || weapon.mode_switch_holds(token.start_tick) {
+    if gate.permission != StartPermission::Open
+        || !state_allows
+        || weapon.mode_switch_holds(token.start_tick)
+    {
         return None;
     }
     let mode = weapon.applied_mode;
@@ -166,7 +178,7 @@ fn open_kept(
         lane: kept.lane,
     };
     let mut start = open(weapon, command, gate, token)?;
-    if start.program.timing.charge.is_some() && !button(command, kept.lane).active {
+    if start.program.timing.charge.is_some() && !command.button(kept.lane).active {
         start.release = Some(ActivationRelease {
             token,
             release_tick: command.tick,
@@ -178,7 +190,7 @@ fn open_kept(
 /// Whether a refused press on `lane` waits for a swing, recovery, a raise or
 /// the hold after a mode change. A charge, a reload and a lower spend it.
 fn waits_its_turn(weapon: &WeaponComponent, gate: StartGate, lane: ActivationLane) -> bool {
-    gate.starts
+    gate.permission != StartPermission::Refused
         && match weapon.state {
             WieldableState::Idle
             | WieldableState::Chained(_)
@@ -195,54 +207,62 @@ fn waits_its_turn(weapon: &WeaponComponent, gate: StartGate, lane: ActivationLan
         }
 }
 
-/// The melee action freshly pressed this tick; alt-fire's before the main one.
+/// Which lane's press a tick takes, first to last: quick melee, then alt-fire.
+pub const PRESS_ORDER: [ActivationLane; ActivationLane::COUNT] = [
+    ActivationLane::Quick,
+    ActivationLane::Secondary,
+    ActivationLane::Primary,
+];
+
+/// Whether `lane`'s press was taken by an earlier tick. The quick weapon's only
+/// button starts its main action, so it shares that action's flag.
+fn press_consumed(weapon: &WeaponComponent, lane: ActivationLane) -> bool {
+    match lane.action() {
+        ActivationAction::Primary => weapon.shoot_press_consumed,
+        ActivationAction::Secondary => weapon.secondary_press_consumed,
+    }
+}
+
+/// The melee action freshly pressed this tick.
 fn melee_press(weapon: &WeaponComponent, command: &ActivationCommand) -> Option<ActivationLane> {
-    [ActivationLane::Secondary, ActivationLane::Primary]
-        .into_iter()
-        .find(|&lane| {
-            let consumed = match lane {
-                ActivationLane::Primary => weapon.shoot_press_consumed,
-                ActivationLane::Secondary => weapon.secondary_press_consumed,
-            };
-            let fresh = command
-                .input
-                .initiation
-                .map_or(!consumed, |token| token.lane == lane);
-            button(command, lane).pressed
-                && fresh
-                && action_program(weapon, weapon.applied_mode, lane)
-                    .is_some_and(|program| !program.strikes.is_empty())
-        })
+    PRESS_ORDER.into_iter().find(|&lane| {
+        let fresh = command
+            .input
+            .initiation
+            .map_or(!press_consumed(weapon, lane), |token| token.lane == lane);
+        command.button(lane).pressed
+            && fresh
+            && action_program(weapon, weapon.applied_mode, lane)
+                .is_some_and(|program| !program.strikes.is_empty())
+    })
 }
 
 /// Fresh presses are consumed whatever is decided about them.
 fn consume_presses(weapon: &mut WeaponComponent, command: &ActivationCommand) {
+    let main = FireButtonState {
+        pressed: command.primary.pressed || command.quick.pressed,
+        active: command.primary.active || command.quick.active,
+    };
     for (consumed, button) in [
-        (&mut weapon.shoot_press_consumed, command.primary),
+        (&mut weapon.shoot_press_consumed, main),
         (&mut weapon.secondary_press_consumed, command.secondary),
     ] {
         *consumed = button.pressed || (*consumed && button.active);
     }
 }
 
-fn button(command: &ActivationCommand, lane: ActivationLane) -> FireButtonState {
-    match lane {
-        ActivationLane::Primary => command.primary,
-        ActivationLane::Secondary => command.secondary,
-    }
-}
-
 /// The controller chooses a request; remote authority never manufactures held restarts.
 fn controller_activation_request(
     weapon: &WeaponComponent,
-    primary: FireButtonState,
-    secondary: FireButtonState,
-    tick: u32,
+    command: &ActivationCommand,
 ) -> Option<ActivationToken> {
-    let eligible = |lane, button: FireButtonState, consumed: bool| {
+    let tick = command.tick;
+    let eligible = |lane: &ActivationLane| {
+        let lane = *lane;
+        let button = command.button(lane);
         action_program(weapon, weapon.applied_mode, lane).is_some_and(|program| {
             match program.trigger {
-                ActivationTrigger::Press => button.pressed && !consumed,
+                ActivationTrigger::Press => button.pressed && !press_consumed(weapon, lane),
                 ActivationTrigger::Hold => {
                     button.active
                         && (weapon.state.allows_fire()
@@ -256,21 +276,7 @@ fn controller_activation_request(
             }
         })
     };
-    let lane = if eligible(
-        ActivationLane::Secondary,
-        secondary,
-        weapon.secondary_press_consumed,
-    ) {
-        ActivationLane::Secondary
-    } else if eligible(
-        ActivationLane::Primary,
-        primary,
-        weapon.shoot_press_consumed,
-    ) {
-        ActivationLane::Primary
-    } else {
-        return None;
-    };
+    let lane = PRESS_ORDER.into_iter().find(eligible)?;
     Some(ActivationToken {
         start_tick: tick,
         lane,

@@ -65,17 +65,32 @@ local club = Postretro.defineEntity({
     },
   },
 })
+local movement: PlayerMovementDescriptor = {
+  capsule = { radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 },
+  ground = { speed = { walk = 7, run = 11, crouch = 3 }, accel = 10, stepHeight = 0.3 },
+  air = { forwardSteer = 0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0 },
+  fall = { terminalVelocity = 40 },
+}
+-- Quick melee swings a weapon handle, the SDK's `fists` among them, or nothing.
+local clubs: InventoryDescriptor = { loadout = { blade }, quickMelee = club }
+local none: InventoryDescriptor = { loadout = { blade }, quickMelee = false }
+local punches: InventoryDescriptor = { loadout = { blade }, quickMelee = Postretro.fists }
 local player = Postretro.defineEntity({
   canonicalName = "player",
   components = {
-    movement = {
-      capsule = { radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 },
-      ground = { speed = { walk = 7, run = 11, crouch = 3 }, accel = 10, stepHeight = 0.3 },
-      air = { forwardSteer = 0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0 },
-      fall = { terminalVelocity = 40 },
-    },
+    movement = movement,
+    inventory = clubs,
     weaponSpeed = speed,
   },
+})
+-- Two more players differ only in what quick melee swings.
+local medic = Postretro.defineEntity({
+  canonicalName = "medic",
+  components = { movement = movement, inventory = none },
+})
+local boxer = Postretro.defineEntity({
+  canonicalName = "boxer",
+  components = { movement = movement, inventory = punches },
 })
 
 -- An enemy swings its own strike, or a melee weapon it carries.
@@ -102,5 +117,5 @@ return Postretro.defineMod({
   version = "1",
   damageTypes = { steel },
   stores = { skills },
-  entities = { blade, club, player, brute },
+  entities = { blade, club, player, medic, boxer, brute },
 })

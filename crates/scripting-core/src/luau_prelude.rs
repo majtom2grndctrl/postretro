@@ -123,6 +123,11 @@ const DATA_SCRIPT_PART_SOURCES: &[(&str, &str, &str)] = &[
         "data_script/attack_budget.luau",
     ),
     (
+        "fists",
+        include_str!("../../../sdk/lib/data_script/fists.luau"),
+        "data_script/fists.luau",
+    ),
+    (
         "attacks",
         include_str!("../../../sdk/lib/data_script/attacks.luau"),
         "data_script/attacks.luau",
@@ -280,6 +285,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defineStatus",
     "defineAttackToken",
     "defaultToken",
+    "fists",
     "defineAttack",
     "defineStance",
     "defineAttackMode",
@@ -536,6 +542,7 @@ pub const POSTRETRO_ROOT_MODULE_EXPORTS: &[&str] = &[
     "defineStatus",
     "defineAttackToken",
     "defaultToken",
+    "fists",
     "defineAttack",
     "defineStance",
     "defineAttackMode",

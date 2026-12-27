@@ -1,6 +1,6 @@
 // Binary orchestration exercised without a window or GPU.
 // See: context/lib/networking.md §Combat authority · context/lib/testing_guide.md
-use super::ClientWeaponFrame;
+use super::{ClientWeaponFrame, PredictedStep};
 #[path = "fire_kick_tests.rs"]
 mod fire_kick_tests;
 #[path = "life_state_tests.rs"]
@@ -1189,12 +1189,15 @@ fn client_weapon_owner_death_projection_clears_charge_hud_without_a_tick() {
     frame.predict_with_liveness(
         &mut ctx.registry.borrow_mut(),
         &mut next,
-        11,
-        77,
-        1000.0 / 60.0,
-        Default::default(),
+        PredictedStep {
+            tick: 11,
+            pawn_network: 77,
+            dt_ms: 1000.0 / 60.0,
+            owner_alive: false,
+            block_during_reload: false,
+        },
+        Some(Default::default()),
         &Default::default(),
-        false,
     );
     assert!(
         frame.due.is_empty(),

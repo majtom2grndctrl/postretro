@@ -748,6 +748,7 @@ mod tests {
             let attempt = weapon::activation_prediction::advance_predicted_weapon_tick(
                 &mut component,
                 weapon::execution::ActivationCommand {
+                    quick: Default::default(),
                     tick: 8,
                     pawn: 1,
                     real_command: true,

@@ -1,35 +1,18 @@
 //! Stable activation identities and input facts; no execution policy or VM types.
 mod compiled;
+mod lane;
 mod mode_numbers;
 mod modes;
 mod scaled;
 mod strike;
 mod strike_timings;
 pub use compiled::*;
+pub use lane::*;
 pub use mode_numbers::*;
 pub use modes::*;
 pub use scaled::*;
 pub use strike::*;
 pub use strike_timings::*;
-
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
-)]
-#[repr(u8)]
-pub enum ActivationLane {
-    #[default]
-    Primary = 0,
-    Secondary = 1,
-}
-impl ActivationLane {
-    pub fn from_tag(tag: u8) -> Option<Self> {
-        match tag {
-            0 => Some(Self::Primary),
-            1 => Some(Self::Secondary),
-            _ => None,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ActivationToken {

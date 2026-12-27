@@ -8,10 +8,13 @@ use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
 use postretro_foundation::{
-    ActivationId, ActivationToken, activation_duration_ticks, activation_ticks_ms,
+    ActivatedWeapon, ActivationId, ActivationToken, activation_duration_ticks, activation_ticks_ms,
 };
 use postretro_net::transport::NetServer;
 use postretro_net::wire;
+
+mod start_guard;
+pub(super) use start_guard::guard_initiation;
 
 #[cfg(test)]
 mod conditioned_tests;
@@ -52,7 +55,7 @@ fn binding_is_live(
     postretro_sim::weapon::pawn_gate::pawn_can_fire(registry, pawn)
         && registry
             .get_component::<Inventory>(pawn)
-            .is_ok_and(|inventory| inventory.wieldables.contains(&Some(weapon)))
+            .is_ok_and(|inventory| inventory.carries(weapon))
         && registry
             .get_component::<WeaponComponent>(weapon)
             .is_ok_and(|component| {
@@ -86,34 +89,40 @@ pub(super) fn observe_lifecycle(
     tick: u32,
 ) {
     let (client, pawn) = (resolved.client_id, resolved.pawn);
-    let gate_reached = fire_blocked && queues.close_start_fire_gate(client, resolved.client_tick);
-    let Some((id, weapon)) = queues.activations.live_binding(client) else {
-        return;
+    let gate_reached = if fire_blocked {
+        queues.close_start_fire_gate(client, resolved.client_tick)
+    } else {
+        Default::default()
     };
-    if !gate_reached && binding_is_live(registry, pawn, id, weapon) {
-        return;
+    for runs in [ActivatedWeapon::InHand, ActivatedWeapon::Quick] {
+        let Some((id, weapon)) = queues.activations.live_binding(client, runs) else {
+            continue;
+        };
+        if !gate_reached.contains(id.token) && binding_is_live(registry, pawn, id, weapon) {
+            continue;
+        }
+        let recovery_ticks = recovery_ticks(registry, weapon);
+        if let Ok(ComponentValue::Weapon(component)) =
+            registry.get_component_value_mut(weapon, ComponentKind::Weapon)
+            && component
+                .state
+                .activation_cursor()
+                .is_some_and(|cursor| cursor.token == id.token)
+        {
+            component.cancel_activation();
+        }
+        queues.activations.terminal(client, id, tick);
+        queues.activation_terminal(client, id.token);
+        netcode::send_activation_outcome(
+            server,
+            client,
+            wire::ActivationOutcome::Cancelled {
+                token: wire_token(id.token),
+                weapon: allocator.stamp(weapon),
+                recovery_ticks,
+            },
+        );
     }
-    let recovery_ticks = recovery_ticks(registry, weapon);
-    if let Ok(ComponentValue::Weapon(component)) =
-        registry.get_component_value_mut(weapon, ComponentKind::Weapon)
-        && component
-            .state
-            .activation_cursor()
-            .is_some_and(|cursor| cursor.token == id.token)
-    {
-        component.cancel_activation();
-    }
-    queues.activations.terminal(client, id, tick);
-    queues.activation_terminal(client, id.token);
-    netcode::send_activation_outcome(
-        server,
-        client,
-        wire::ActivationOutcome::Cancelled {
-            token: wire_token(id.token),
-            weapon: allocator.stamp(weapon),
-            recovery_ticks,
-        },
-    );
 }
 
 /// Record the shooter's fire gate as this resolved command's tick starts,
@@ -137,145 +146,6 @@ pub(super) fn stamp_start_fire_gate(
     )
 }
 
-/// Replay, concurrency, and cadence admission precede the authoritative resource
-/// debit. The ledger is populated only by an actual successful machine start.
-pub(super) fn guard_initiation(
-    registry: &mut EntityRegistry,
-    allocator: &mut netcode::NetworkIdAllocator,
-    queues: &mut netcode::HostCommandQueues,
-    server: &mut NetServer,
-    command: &mut sim::RemotePawnCommand,
-) {
-    if let Some((_, bound_weapon)) = queues.activations.live_binding(command.owner_client_id) {
-        command.weapon = Some(bound_weapon);
-    }
-    if let Some(weapon) = command.weapon {
-        command.equip = queues.remote_equip_gate(
-            command.owner_client_id,
-            weapon,
-            command.reload_press_tick.unwrap_or(command.client_tick),
-        );
-    }
-    // Only the retained press lane creates reload intent. A raw held level can
-    // reach another weapon after a trimmed switch; its untouched latch must not
-    // turn that same press into a new reload. Still feed the level to the machine
-    // so refusals consume the latch and a release clears it normally.
-    command.equip.reload_refused |= command.reload_press_tick.is_none();
-    let shot_id = command.shot_id;
-    let id_for = |token| {
-        shot_id.map(|shot| ActivationId {
-            pawn: shot.pawn,
-            token,
-        })
-    };
-    // The lane refused a retained start: it never binds this tick's weapon, so
-    // its refusal reports its own weapon's recovery.
-    if let Some(token) = command.rejected_activation.take() {
-        let weapon = refused_start_weapon(
-            registry,
-            queues,
-            command.owner_client_id,
-            command.pawn,
-            token,
-        );
-        let recovery = weapon.map_or(0, |weapon| recovery_ticks(registry, weapon));
-        if let Some(weapon) = weapon
-            && let Ok(ComponentValue::Weapon(component)) =
-                registry.get_component_value_mut(weapon, ComponentKind::Weapon)
-        {
-            component.end_refused_combo(token);
-        }
-        let id = id_for(token);
-        reject_initiation(
-            queues,
-            server,
-            command.owner_client_id,
-            id,
-            token,
-            command.fire_tick,
-            recovery,
-        );
-    }
-    let Some(token) = command.command.activation.initiation else {
-        return;
-    };
-    let id = id_for(token);
-    let weapon_available = command.weapon.is_some_and(|weapon| {
-        registry.exists(command.pawn) && registry.get_component::<WeaponComponent>(weapon).is_ok()
-    });
-    let ledger_allows = id.is_some_and(|id| {
-        queues
-            .activations
-            .can_accept(command.owner_client_id, id, command.fire_tick)
-    });
-    let cadence = match command.weapon {
-        Some(weapon) => queues.activation_cadence(
-            command.owner_client_id,
-            weapon,
-            command.command.firing_slot,
-            token.start_tick,
-            continues_chain(registry, weapon, token, command.command.attack_mode_press),
-        ),
-        None => netcode::CadenceVerdict::Unrecorded,
-    };
-    // A start is judged by the shooter's fire gate at its own tick. Every
-    // delivered start is stamped by `stamp_start_fire_gate`, which callers run
-    // after resolving and before this guard; the live, pre-movement pawn is
-    // only a release-build fallback should that order break.
-    let stamped = queues.start_fire_blocked(command.owner_client_id, token);
-    debug_assert!(
-        stamped.is_some(),
-        "stamp_start_fire_gate must stamp a delivered start before guard_initiation judges it"
-    );
-    let fire_blocked = stamped.unwrap_or_else(|| {
-        postretro_sim::weapon::pawn_gate::pawn_fire_blocked(registry, command.pawn)
-    });
-    if !command.real_command
-        || !weapon_available
-        || !ledger_allows
-        || cadence == netcode::CadenceVerdict::Refused
-        || fire_blocked
-        || command.weapon.is_some_and(|weapon| {
-            queues.switch_start_refused(command.owner_client_id, weapon, token.start_tick)
-        })
-    {
-        command.command.activation.initiation = None;
-        command.rejected_activation = Some(token);
-        // A missing machine cannot emit progress, so settle its denial here.
-        if !weapon_available || id.is_none() {
-            reject_initiation(
-                queues,
-                server,
-                command.owner_client_id,
-                id,
-                token,
-                command.fire_tick,
-                command
-                    .weapon
-                    .map_or(0, |weapon| recovery_ticks(registry, weapon)),
-            );
-            command.rejected_activation = None;
-        }
-    } else if cadence == netcode::CadenceVerdict::Eligible
-        && let Some(weapon) = command.weapon
-        && let Ok(ComponentValue::Weapon(component)) =
-            registry.get_component_value_mut(weapon, ComponentKind::Weapon)
-    {
-        // Client spacing already covers the recovery this weapon's own execution
-        // began, and the lane's host half held the start until host time, less
-        // the ticks the weapon spent holstered, did too. The host countdown
-        // started when the host fired, so it would refuse a start that playout
-        // delivered compressed.
-        component.cooldown_remaining_ms = 0.0;
-    }
-    command.start_aim = start_aim(registry, queues, command);
-    // Ensure private weapon instances have a stable owner-outcome identity
-    // before any shot is debited or presentation is sent.
-    if let Some(weapon) = command.weapon {
-        allocator.stamp(weapon);
-    }
-}
-
 /// After the simulation tick, a weapon that left its client's inventory loses
 /// that client's cadence record. Its own cooldown is raised to whatever recovery
 /// the record's credit still owes, never lowered, so no later holder, that
@@ -295,120 +165,6 @@ pub(super) fn release_departed_weapons(
                 .max(activation_ticks_ms(owed_ticks));
         }
     }
-}
-
-/// An uncharged start's shot fires along the aim its own command declared, not
-/// the aim of whichever later command delivered it. A charged action fires at
-/// its release, along the delivering command's aim. The lane holds a release
-/// the client held over a vault until its own tick resolves, so that command
-/// is the release's own and the aim is the client's.
-fn start_aim(
-    registry: &EntityRegistry,
-    queues: &netcode::HostCommandQueues,
-    command: &sim::RemotePawnCommand,
-) -> Option<sim::RemoteStartAim> {
-    let token = command.command.activation.initiation?;
-    let weapon = command.weapon?;
-    if action_charges(
-        registry,
-        weapon,
-        token.lane,
-        command.command.attack_mode_press,
-    ) {
-        return None;
-    }
-    queues.start_aim_in_registry(command.owner_client_id, token, command.pawn, registry)
-}
-
-/// The mode a start takes: the applied mode once any selection press its
-/// command delivers has applied, as the weapon stage applies it before the
-/// start decision (research O25).
-fn start_mode(
-    component: &WeaponComponent,
-    press: Option<postretro_sim::weapon::mode_selection::AttackModePress>,
-) -> Option<u8> {
-    press
-        .and_then(|press| {
-            postretro_sim::weapon::mode_selection::listed_attack_mode(component, press.mode)
-        })
-        .or(component.applied_mode)
-}
-
-/// Whether a start is the next strike of `weapon`'s open chain, which the
-/// recovery it interrupts never holds.
-fn continues_chain(
-    registry: &EntityRegistry,
-    weapon: EntityId,
-    token: ActivationToken,
-    press: Option<postretro_sim::weapon::mode_selection::AttackModePress>,
-) -> bool {
-    registry
-        .get_component::<WeaponComponent>(weapon)
-        .is_ok_and(|component| {
-            component
-                .continued_chain(token.lane, start_mode(component, press), token.start_tick)
-                .is_some()
-        })
-}
-
-/// Whether a start's action on `lane` of `weapon` charges: its shot fires at
-/// the release. Judged in the mode the start takes ([`start_mode`]).
-fn action_charges(
-    registry: &EntityRegistry,
-    weapon: EntityId,
-    lane: postretro_foundation::ActivationLane,
-    press: Option<postretro_sim::weapon::mode_selection::AttackModePress>,
-) -> bool {
-    registry
-        .get_component::<WeaponComponent>(weapon)
-        .is_ok_and(|component| {
-            let mode = start_mode(component, press);
-            postretro_sim::weapon::execution::action_descriptor(component, mode, lane)
-                .is_some_and(|action| action.charge.is_some())
-        })
-}
-
-/// The weapon in the firing slot a refused retained start named, if any. The
-/// delivering command may name another slot; the client applies a refusal's
-/// recovery to the start's own weapon.
-fn refused_start_weapon(
-    registry: &EntityRegistry,
-    queues: &netcode::HostCommandQueues,
-    client: u64,
-    pawn: EntityId,
-    token: ActivationToken,
-) -> Option<EntityId> {
-    let slot = queues.refused_start_slot(client, token)?;
-    registry
-        .get_component::<Inventory>(pawn)
-        .ok()?
-        .wieldables
-        .get(usize::from(slot))
-        .copied()
-        .flatten()
-}
-
-fn reject_initiation(
-    queues: &mut netcode::HostCommandQueues,
-    server: &mut NetServer,
-    client: u64,
-    id: Option<ActivationId>,
-    token: ActivationToken,
-    tick: u32,
-    recovery_ticks: u32,
-) {
-    if let Some(id) = id {
-        queues.activations.terminal(client, id, tick);
-    }
-    queues.activation_terminal(client, token);
-    netcode::send_activation_outcome(
-        server,
-        client,
-        wire::ActivationOutcome::InitiationRejected {
-            token: wire_token(token),
-            recovery_ticks,
-        },
-    );
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -488,9 +244,10 @@ fn record_activation_progress(
             .initiated
             .or_else(|| advance.attempted.map(|shot| shot.activation().token))
             .or_else(|| {
-                queues
-                    .activations
-                    .live_binding(client)
+                [ActivatedWeapon::InHand, ActivatedWeapon::Quick]
+                    .into_iter()
+                    .filter_map(|runs| queues.activations.live_binding(client, runs))
+                    .find(|(_, bound)| *bound == progress.weapon)
                     .map(|(id, _)| id.token)
             });
         if let Some(token) = token {
@@ -549,6 +306,7 @@ fn record_activation_progress(
         queues.activation_terminal(client, token);
         let outcome =
             if reason == postretro_combat_model::activation::ActivationTermination::Completed {
+                queues.activation_ran_out(client, token);
                 wire::ActivationOutcome::Completed {
                     token: wire_token(token),
                     weapon,
@@ -608,6 +366,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use super::start_guard::{Shooter, action_charges, refused_start_weapon, start_aim};
     use super::*;
     use crate::weapon::execution::{
         ActivationCommand, WeaponActivationAdvance, advance_weapon_activation,
@@ -757,6 +516,7 @@ mod tests {
             let advance = advance_weapon_activation(
                 &mut component,
                 ActivationCommand {
+                    quick: Default::default(),
                     tick,
                     pawn,
                     real_command: true,
@@ -835,7 +595,10 @@ mod tests {
             )]
         );
         assert_eq!(
-            fixture.queues.activations.live_binding(7),
+            fixture
+                .queues
+                .activations
+                .live_binding(7, ActivatedWeapon::InHand),
             Some((fixture.shot(0).activation(), fixture.weapon))
         );
         for tick in 101..130 {
@@ -875,7 +638,13 @@ mod tests {
             fixture.queues.activations.status(7, fixture.shot(0), 130),
             OrdinalStatus::Authorized
         );
-        assert!(fixture.queues.activations.live_binding(7).is_none());
+        assert!(
+            fixture
+                .queues
+                .activations
+                .live_binding(7, ActivatedWeapon::InHand)
+                .is_none()
+        );
         assert_eq!(
             fixture
                 .registry
@@ -913,7 +682,13 @@ mod tests {
                 fixture.attempts,
                 vec![fixture.shot(0), fixture.shot(1), fixture.shot(2)]
             );
-            assert!(fixture.queues.activations.live_binding(7).is_none());
+            assert!(
+                fixture
+                    .queues
+                    .activations
+                    .live_binding(7, ActivatedWeapon::InHand)
+                    .is_none()
+            );
             for ordinal in 0..3 {
                 let status = fixture
                     .queues
@@ -1024,7 +799,13 @@ mod tests {
             fixture.queues.activations.status(7, fixture.shot(0), 100),
             OrdinalStatus::Rejected
         );
-        assert!(fixture.queues.activations.live_binding(7).is_none());
+        assert!(
+            fixture
+                .queues
+                .activations
+                .live_binding(7, ActivatedWeapon::InHand)
+                .is_none()
+        );
         let component = fixture
             .registry
             .get_component::<WeaponComponent>(fixture.weapon)
@@ -1074,7 +855,13 @@ mod tests {
                 .is_none()
         );
         assert_eq!(fixture.attempts, vec![fixture.shot(0)]);
-        assert!(fixture.queues.activations.live_binding(7).is_none());
+        assert!(
+            fixture
+                .queues
+                .activations
+                .live_binding(7, ActivatedWeapon::InHand)
+                .is_none()
+        );
         assert_eq!(
             fixture
                 .registry
@@ -1180,6 +967,10 @@ mod tests {
         start: Option<ActivationToken>,
     ) -> wire::InputCommand {
         wire::InputCommand {
+            quick_button: postretro_net::wire::WireFireButtonState {
+                pressed: false,
+                active: false,
+            },
             teleport_yaw_stamp: 0.0,
             client_tick,
             movement: wire::WireMovementInput {
@@ -1339,6 +1130,7 @@ mod tests {
         );
         assert_eq!(resolved.command.activation.initiation, Some(start));
         let command = sim::RemotePawnCommand {
+            quick: None,
             reload_press_tick: None,
             equip: Default::default(),
             real_command: true,
@@ -1353,8 +1145,9 @@ mod tests {
             start_aim: None,
             command: resolved.command.clone(),
         };
-        let aim =
-            start_aim(&registry, &queues, &command).expect("an uncharged start keeps its aim");
+        let shooter = Shooter::of(&command);
+        let aim = start_aim(&registry, &queues, shooter, weapon, start, None)
+            .expect("an uncharged start keeps its aim");
         assert!((aim.pitch - 0.1).abs() < 1.0e-6 && (aim.yaw - 0.25).abs() < 1.0e-6);
         let mut charged = action(1);
         charged["charge"] = json!({ "minMs": 200, "fullMs": 1000 });
@@ -1371,7 +1164,10 @@ mod tests {
                 ),
             )
             .unwrap();
-        assert_eq!(start_aim(&registry, &queues, &command), None);
+        assert_eq!(
+            start_aim(&registry, &queues, shooter, weapon, start, None),
+            None
+        );
     }
 
     #[test]

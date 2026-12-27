@@ -531,6 +531,7 @@ fn activation_command(
     active: bool,
 ) -> ActivationCommand {
     ActivationCommand {
+        quick: Default::default(),
         tick,
         pawn: actor.to_raw(),
         real_command: true,

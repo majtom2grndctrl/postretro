@@ -4,6 +4,7 @@
 // only: every pull the fire gate passes is predicted and declared as a fire.
 // See: context/lib/networking.md §Combat authority: FIRE vs HIT
 
+use postretro_entities::components::inventory::QUICK_MELEE_SLOT;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_foundation::ReloadStyle;
 
@@ -44,9 +45,51 @@ pub struct ReplicatedWeaponProjection {
     pub cell: Option<SlotSample<Option<f32>>>,
     /// `player.cellCapacity`, with the same absence as [`Self::cell`].
     pub cell_capacity: Option<SlotSample<Option<f32>>>,
+    /// The pawn's quick-melee weapon, which every snapshot carries whole and
+    /// apart from the active slot's values; `None` for a pawn with none.
+    pub quick_melee: Option<QuickMeleeProjection>,
+}
+
+/// The host's copy of this client's own quick-melee weapon.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct QuickMeleeProjection {
+    pub cooldown_ms: f32,
+    pub overheated: bool,
+    pub cell: Option<f32>,
 }
 
 impl ReplicatedWeaponProjection {
+    /// The projection the quick weapon's own pulls read: its values, under its
+    /// firing slot.
+    pub fn of_quick_melee(&self) -> Self {
+        let Some(quick) = self.quick_melee else {
+            return Self::default();
+        };
+        let slot = QUICK_MELEE_SLOT;
+        Self {
+            cooldown: Some(SlotSample {
+                slot,
+                value: quick.cooldown_ms,
+            }),
+            overheated: Some(SlotSample {
+                slot,
+                value: quick.overheated,
+            }),
+            cell: Some(SlotSample {
+                slot,
+                value: quick.cell,
+            }),
+            ..Self::default()
+        }
+    }
+
+    /// Whether the host runs a reload of the weapon in `slot`, as far as this
+    /// client has heard. A flag held at full progress is a reload just done.
+    pub fn reloads(&self, slot: usize) -> bool {
+        sample_for_slot(self.reload_active, slot) == Some(true)
+            && sample_for_slot(self.reload_progress, slot).is_some_and(|progress| progress < 1.0)
+    }
+
     /// Take every value `fresh` carries and keep the rest. A fresh absence is
     /// carried: it replaces the held count.
     pub fn merge(&mut self, fresh: &Self) {
@@ -531,6 +574,7 @@ mod tests {
         crate::weapon::activation_prediction::advance_predicted_weapon_tick(
             weapon,
             crate::weapon::execution::ActivationCommand {
+                quick: Default::default(),
                 tick: 1,
                 pawn: 0,
                 real_command: true,

@@ -12,7 +12,7 @@ use super::allegiance::{AllegianceStamp, ShotAllegiance};
 use super::weapon_stage::land_weapon_impacts;
 use crate::body_line::BodyLine;
 use crate::collision::moving::CombinedCollisionWorld;
-use crate::emission::{Emitter, WeaponEmission, descriptor_name, entity_emitter};
+use crate::emission::{Emitter, WeaponEmission, entity_emitter};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::weapon::execution::ResolvedActivationShot;
 use crate::weapon::melee::push::push_direction;

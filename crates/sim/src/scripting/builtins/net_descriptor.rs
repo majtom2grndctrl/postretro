@@ -7,7 +7,7 @@ use super::data_archetype::{
     compose_wieldable_inventory_from_slots, descriptor_light_component, descriptor_mesh_component,
     find_descriptor, spawn_descriptor_instance,
 };
-use super::wieldable_inventory::{acquire_wieldable_at, release_wieldable};
+use super::wieldable_inventory::{acquire_wieldable_at, release_wieldable, set_quick_melee};
 use postretro_combat_model::{
     CarriedState, TuningPayload, WieldableTuningPayload, restore_carried_health,
 };
@@ -248,6 +248,10 @@ pub fn materialize_net_local_wieldable_inventory_from_tuning(
             &placement,
             descriptors,
             &slots,
+            tuning
+                .quick_melee
+                .as_ref()
+                .map(|weapon| weapon.canonical_name.as_str()),
             None,
             Some(tuning.spawn_active_slot),
         );
@@ -303,6 +307,14 @@ pub fn materialize_net_local_wieldable_inventory_from_tuning(
             }
             (None, None) => {}
         };
+    }
+    let quick = tuning.quick_melee.as_ref();
+    let wanted = quick.map(|weapon| weapon.canonical_name.as_str());
+    if let Some(weapon) = set_quick_melee(registry, id, descriptors, wanted)
+        && let Some(tuning) = quick
+        && apply_net_wieldable_tuning(descriptors, registry, weapon, tuning)
+    {
+        adopt_host_attack_mode(registry, weapon, tuning);
     }
 
     true
@@ -1610,6 +1622,7 @@ mod tests {
             tolerance: None,
             canonical_name: Some(classname.to_string()),
             inventory: Some(postretro_entities::InventoryDescriptor {
+                quick_melee: Default::default(),
                 loadout: vec![default_weapon.to_string()],
             }),
             light: None,
@@ -2147,6 +2160,7 @@ mod tests {
                 let advance = advance_weapon_activation(
                     &mut weapon,
                     ActivationCommand {
+                        quick: Default::default(),
                         tick,
                         pawn: 7,
                         real_command: true,
@@ -2251,6 +2265,7 @@ mod tests {
         let advance = advance_weapon_activation(
             &mut weapon,
             ActivationCommand {
+                quick: Default::default(),
                 tick: 10,
                 pawn: 7,
                 real_command: true,

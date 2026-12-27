@@ -2,7 +2,8 @@ use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::weapon_speed::{NEUTRAL_WEAPON_SPEED, reload_speed};
 use postretro_entities::{AmmoReserve, EntityId, EntityRegistry};
 
-use crate::weapon::{WeaponFireAuthorization, WeaponFireCommand};
+use crate::weapon::quick_melee::{HandCut, HandTick};
+use crate::weapon::{StartPermission, WeaponFireAuthorization, WeaponFireCommand};
 
 use super::super::composed_durations::composed_reload_ms;
 use super::super::{ReloadDelivery, ReloadOutcome};
@@ -21,6 +22,22 @@ pub(super) struct WeaponMachineTick {
     /// This tick's accepted shot latched the weapon overheated.
     pub(super) overheat: bool,
 }
+
+impl WeaponMachineTick {
+    /// The tick of a weapon with no reload and no switch: its activation alone.
+    pub(super) fn of_activation(activation: WeaponActivationAdvance) -> Self {
+        Self {
+            authorization: activation
+                .authorization
+                .unwrap_or(WeaponFireAuthorization::Rejected),
+            overheat: activation.overheat,
+            activation,
+            deliveries: Vec::new(),
+            lowered: false,
+        }
+    }
+}
+
 /// Run the one ordered weapon machine shared by local and host-simulated pawns.
 /// Reload entry must run before expiry and fire: a reload started this tick owns
 /// the fire gate even when a short duration completes before that gate runs.
@@ -42,10 +59,8 @@ pub(super) fn tick_weapon_machine(
         input: Default::default(),
         controller_starts: true,
         primary: command.button,
-        secondary: crate::weapon::FireButtonState {
-            pressed: false,
-            active: false,
-        },
+        secondary: Default::default(),
+        quick: Default::default(),
     };
     tick_weapon_machine_activation(
         registry,
@@ -57,7 +72,7 @@ pub(super) fn tick_weapon_machine(
         suppress_fire,
         tick_dt,
         activation,
-        false,
+        HandTick::default(),
     )
 }
 
@@ -72,7 +87,7 @@ pub(super) fn tick_weapon_machine_activation(
     suppress_fire: bool,
     tick_dt: f32,
     activation_command: ActivationCommand,
-    predicted: bool,
+    hand: HandTick,
 ) -> WeaponMachineTick {
     tick_weapon_machine_phases(
         registry,
@@ -83,8 +98,9 @@ pub(super) fn tick_weapon_machine_activation(
         command,
         suppress_fire,
         tick_dt,
-        Some((activation_command, predicted)),
+        Some(activation_command),
         false,
+        hand,
     )
 }
 
@@ -101,6 +117,7 @@ pub(super) fn tick_remote_weapon_machine(
     tick_dt: f32,
     activation_command: ActivationCommand,
     equip: super::super::RemoteEquipGate,
+    hand: HandTick,
 ) -> WeaponMachineTick {
     let machine = tick_weapon_machine_phases(
         registry,
@@ -111,8 +128,9 @@ pub(super) fn tick_remote_weapon_machine(
         command,
         equip.begin_lower_after_machine.is_some(),
         tick_dt,
-        Some((activation_command, false)),
+        Some(activation_command),
         equip.reload_refused || equip.begin_lower_after_machine.is_some(),
+        hand,
     );
     if let Some(lower_ms) = equip.begin_lower_after_machine {
         super::begin_wieldable_lower(component, lower_ms);
@@ -148,6 +166,7 @@ pub(super) fn tick_weapon_equip_only(
         tick_dt,
         None,
         false,
+        HandTick::default(),
     )
 }
 
@@ -161,8 +180,9 @@ fn tick_weapon_machine_phases(
     command: &WeaponFireCommand,
     suppress_fire: bool,
     tick_dt: f32,
-    activation_command: Option<(ActivationCommand, bool)>,
+    activation_command: Option<ActivationCommand>,
     reload_refused: bool,
+    hand: HandTick,
 ) -> WeaponMachineTick {
     let pawn = pawn.filter(|pawn| registry.exists(*pawn));
     let feedback_tick = component.begin_reload_feedback_tick();
@@ -170,6 +190,17 @@ fn tick_weapon_machine_phases(
     let mut reload_started_this_tick = false;
     let mut cancelled = None;
     let mut fresh_reload = false;
+    match hand.cut {
+        Some(HandCut::Charge(token)) => cancelled = Some(token),
+        Some(HandCut::Reload { transferred }) => {
+            deliveries.extend(pawn.map(|pawn| ReloadDelivery {
+                pawn,
+                weapon,
+                outcome: ReloadOutcome::Cancelled { transferred },
+            }))
+        }
+        None => {}
+    }
     // Reloads begin on the host. A connected client's equip pass only advances
     // one between host samples, and its registry evaluates no speed.
     let reload_speed = match pawn {
@@ -185,6 +216,7 @@ fn tick_weapon_machine_phases(
         let fresh_press = reload
             && !component.reload_press_consumed
             && !reload_refused
+            && !hand.held
             && crate::sim::player_life::permits(
                 registry,
                 pawn,
@@ -193,7 +225,7 @@ fn tick_weapon_machine_phases(
         fresh_reload = fresh_press;
         component.reload_press_consumed = reload;
         if fresh_press {
-            cancelled = component.cancel_activation();
+            cancelled = component.cancel_activation().or(cancelled);
         }
         if fresh_press
             && component.state.allows_reload()
@@ -263,13 +295,17 @@ fn tick_weapon_machine_phases(
     }
 
     let mut activation = activation_command
-        .map(|(activation_command, predicted)| {
+        .map(|activation_command| {
             advance_weapon_activation_with_shell_preemption(
                 component,
                 activation_command,
                 tick_dt.max(0.0) * 1000.0,
-                predicted,
-                command.can_fire && !suppress_fire && !fresh_reload,
+                false,
+                if command.can_fire && !suppress_fire && !fresh_reload {
+                    hand.permission()
+                } else {
+                    StartPermission::Refused
+                },
                 command.can_fire && !suppress_fire,
                 !reload_started_this_tick,
                 |component| {
@@ -299,16 +335,10 @@ fn tick_weapon_machine_phases(
             postretro_combat_model::activation::ActivationTermination::Cancelled,
         ));
     }
-    let authorization = activation
-        .authorization
-        .unwrap_or(WeaponFireAuthorization::Rejected);
-    let overheat = activation.overheat;
     WeaponMachineTick {
-        authorization,
-        activation,
         deliveries,
         lowered,
-        overheat,
+        ..WeaponMachineTick::of_activation(activation)
     }
 }
 

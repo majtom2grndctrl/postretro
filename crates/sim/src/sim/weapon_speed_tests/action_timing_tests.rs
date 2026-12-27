@@ -120,6 +120,7 @@ impl Host {
     ) -> Self {
         let mut owner = player(weapon_speed);
         owner.inventory = Some(InventoryDescriptor {
+            quick_melee: Default::default(),
             loadout: weapons
                 .iter()
                 .map(|weapon| weapon.canonical_name.clone().unwrap())
@@ -797,6 +798,7 @@ fn an_action_in_flight_across_a_hot_reload_keeps_its_end_tick() {
     let edit = |host: &Host| {
         let mut edited = player(speeds(Some(lit(4.0)), Some(lit(2.0))));
         edited.inventory = Some(InventoryDescriptor {
+            quick_melee: Default::default(),
             loadout: vec!["rifle".to_string(), "shotgun".to_string()],
         });
         hot_reload(&host.ctx, edited);

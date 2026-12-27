@@ -501,7 +501,7 @@ pub(crate) mod tests {
         mod_compatibility_digest_from_registry(&registry)
     }
 
-    fn entity_descriptor() -> EntityTypeDescriptor {
+    pub(crate) fn entity_descriptor() -> EntityTypeDescriptor {
         EntityTypeDescriptor {
             life_states: None,
             ghost: false,
@@ -608,7 +608,7 @@ pub(crate) mod tests {
 
     fn entity_descriptor_edits() -> Vec<(&'static str, EntityTypeDescriptor)> {
         use postretro_entities::data_descriptors::{
-            EquipmentEntryDescriptor, EquipmentSetDescriptor,
+            EquipmentEntryDescriptor, EquipmentSetDescriptor, QuickMeleeChoice,
         };
 
         let mut movement = entity_descriptor();
@@ -664,8 +664,12 @@ pub(crate) mod tests {
 
         let mut inventory = entity_descriptor();
         inventory.inventory = Some(postretro_entities::InventoryDescriptor {
+            quick_melee: Default::default(),
             loadout: vec!["fixture-weapon".to_string()],
         });
+
+        let mut quick_melee = inventory.clone();
+        quick_melee.inventory.as_mut().unwrap().quick_melee = QuickMeleeChoice::Off;
 
         let mut health = entity_descriptor();
         health.health = Some(HealthDescriptor {
@@ -712,6 +716,7 @@ pub(crate) mod tests {
             ("weapon", weapon),
             ("weapon_speed", weapon_speed),
             ("inventory", inventory),
+            ("quick_melee", quick_melee),
             ("health", health),
             ("behavior", behavior),
             ("equipment", equipment),

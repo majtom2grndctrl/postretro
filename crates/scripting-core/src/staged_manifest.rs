@@ -531,7 +531,7 @@ fn manifest_from_js_value<'js>(
                 ),
             },
         )?;
-    let (entities, entity_faction_names) = match obj.contains_key("entities") {
+    let (mut entities, mut entity_faction_names) = match obj.contains_key("entities") {
         Ok(false) => (Vec::new(), Vec::new()),
         Ok(true) => match obj.get::<_, JsArray>("entities") {
             Ok(arr) => {
@@ -811,13 +811,15 @@ fn manifest_from_js_value<'js>(
             "mod-init: `{source_path}` default mod manifest export friendly fire invalid: {error}"
         ),
     })?;
-    crate::runtime::check_entity_defense_references(&entities, &defense, &attack_budgets).map_err(
-        |error| ScriptError::InvalidArgument {
+    crate::runtime::register_engine_weapons(&mut entities, &mut entity_faction_names)
+        .and_then(|()| {
+            crate::runtime::check_entity_defense_references(&entities, &defense, &attack_budgets)
+        })
+        .map_err(|error| ScriptError::InvalidArgument {
             reason: format!(
                 "mod-init: `{source_path}` default mod manifest export invalid: {error}"
             ),
-        },
-    )?;
+        })?;
     crate::runtime::check_fluid_status_references(&fluids, &defense).map_err(|error| {
         ScriptError::InvalidArgument {
             reason: format!(
@@ -978,13 +980,13 @@ fn run_staged_mod_init_luau(
                 ),
             }
         })?;
-    let (entities, entity_faction_names) = if table.contains_key("entities").map_err(|e| {
-        ScriptError::InvalidArgument {
+    let (mut entities, mut entity_faction_names) = if table.contains_key("entities").map_err(
+        |e| ScriptError::InvalidArgument {
             reason: format!(
                 "mod-init: `{source_path}` returned mod manifest `entities` lookup failed: {e}"
             ),
-        }
-    })? {
+        },
+    )? {
         let raw: mlua::Value = table
             .get("entities")
             .map_err(|e| ScriptError::InvalidArgument {
@@ -1246,11 +1248,13 @@ fn run_staged_mod_init_luau(
                 "mod-init: `{source_path}` returned mod manifest friendly fire invalid: {error}"
             ),
         })?;
-    crate::runtime::check_entity_defense_references(&entities, &defense, &attack_budgets).map_err(
-        |error| ScriptError::InvalidArgument {
+    crate::runtime::register_engine_weapons(&mut entities, &mut entity_faction_names)
+        .and_then(|()| {
+            crate::runtime::check_entity_defense_references(&entities, &defense, &attack_budgets)
+        })
+        .map_err(|error| ScriptError::InvalidArgument {
             reason: format!("mod-init: `{source_path}` returned mod manifest invalid: {error}"),
-        },
-    )?;
+        })?;
     crate::runtime::check_fluid_status_references(&fluids, &defense).map_err(|error| {
         ScriptError::InvalidArgument {
             reason: format!("mod-init: `{source_path}` returned mod manifest invalid: {error}"),
@@ -1780,7 +1784,7 @@ mod tests {
         assert_eq!(manifest.name, "StagedMod");
         assert_eq!(manifest.id, "staged-mod");
         assert_eq!(manifest.version, "1");
-        assert_eq!(manifest.entities.len(), 1);
+        assert_eq!(manifest.entities.len(), 2, "its own, and `fists`");
         assert_eq!(manifest.maps.len(), 1);
         assert_eq!(manifest.maps[0].id, "e1m1");
         assert_eq!(manifest.maps[0].path, "maps/e1m1.prl");
@@ -1868,9 +1872,11 @@ mod tests {
             assert_eq!(manifest.factions.index_for_name("resistance"), Some(3.0));
             assert!(manifest.faction_sentiment_decay.abs() <= f32::EPSILON);
             assert!(manifest.factions.faction_sentiment_decay().abs() <= f32::EPSILON);
+            let named = |name: &str| Some(name.to_string());
             assert_eq!(
                 manifest.entity_faction_names,
-                vec![Some("cabal".to_string()), Some("resistance".to_string())],
+                [named("cabal"), named("resistance"), None],
+                "one row an entity, the engine's `fists` last"
             );
             assert!(
                 manifest
@@ -2210,7 +2216,7 @@ mod tests {
             panic!("expected worker built result, got {:?}", result.status);
         };
         assert_eq!(manifest.name, "WorkerBuilt");
-        assert_eq!(manifest.entities.len(), 1);
+        assert_eq!(manifest.entities.len(), 2, "its own, and `fists`");
         assert_eq!(
             manifest.entities[0].canonical_name.as_deref(),
             Some("worker_grunt")
@@ -2357,7 +2363,7 @@ mod tests {
         ];
         assert_eq!(manifest.name, "VirtualDeps");
         assert_eq!(manifest.factions.index_for_name("staged"), Some(2.0));
-        assert_eq!(manifest.entities.len(), 1);
+        assert_eq!(manifest.entities.len(), 2, "its own, and `fists`");
         assert_eq!(
             manifest.entities[0].canonical_name.as_deref(),
             Some("virtual_dep_entity")

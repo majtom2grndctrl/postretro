@@ -138,6 +138,11 @@ const DATA_SCRIPT_PART_LUAU: &[(&str, &str, &str)] = &[
         "sdk/lib/data_script/attack_budget.luau",
     ),
     (
+        "fists",
+        include_str!("../../../sdk/lib/data_script/fists.luau"),
+        "sdk/lib/data_script/fists.luau",
+    ),
+    (
         "attacks",
         include_str!("../../../sdk/lib/data_script/attacks.luau"),
         "sdk/lib/data_script/attacks.luau",
@@ -767,6 +772,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defineStatus",
     "defineAttackToken",
     "defaultToken",
+    "fists",
     "defineAttack",
     "defineStance",
     "defineAttackMode",

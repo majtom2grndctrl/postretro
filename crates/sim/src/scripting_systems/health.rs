@@ -222,11 +222,10 @@ pub(crate) fn sweep_deaths(registry: &mut EntityRegistry) -> DeathReport {
 }
 
 pub(crate) fn cancel_owned_weapon_activations(registry: &mut EntityRegistry, pawn: EntityId) {
-    let Ok(inventory) = registry.get_component::<Inventory>(pawn) else {
+    let Ok(inventory) = registry.get_component::<Inventory>(pawn).cloned() else {
         return;
     };
-    let wieldables = inventory.wieldables;
-    for weapon in wieldables.into_iter().flatten() {
+    for (_, weapon) in inventory.carried() {
         if let Ok(ComponentValue::Weapon(component)) =
             registry.get_component_value_mut(weapon, ComponentKind::Weapon)
         {

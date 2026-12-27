@@ -3,7 +3,7 @@
 //! See: context/lib/scripting.md §2 (Data context lifecycle) · context/lib/entity_model.md §Components
 
 use postretro_entities::{EntityTypeDescriptor, ScriptCtx};
-use postretro_foundation::{ActivationStepDescriptor, WeaponDescriptor};
+use postretro_foundation::{ActivationStepDescriptor, FISTS_NAME, WeaponDescriptor};
 use serde_json::{Value, json};
 
 use super::mod_root_test_fixtures::{ModRoot, reload, runtime};
@@ -59,8 +59,8 @@ pub(super) fn manifest(entities: Vec<Value>) -> Value {
     })
 }
 
-/// The entities `root` loads, or why it does not, at each gate on its own live
-/// state.
+/// The entities `root` registers, or why it does not, at each gate on its own
+/// live state.
 fn both_gates(root: &ModRoot) -> [(&'static str, Result<Vec<EntityTypeDescriptor>, String>); 2] {
     let ctx = ScriptCtx::new();
     let mut first = runtime(&ctx);
@@ -77,24 +77,27 @@ fn both_gates(root: &ModRoot) -> [(&'static str, Result<Vec<EntityTypeDescriptor
     [("first load", first), ("reload", reloaded)]
 }
 
-/// Load `entities` through both gates in both runtimes, handing each outcome
-/// to `judge`.
+/// Load `entities` through both gates in both runtimes, handing `judge` the
+/// mod's own weapons or why it was refused.
 pub(super) fn every_load(
     entities: &[Value],
     label: &str,
     judge: impl Fn(&str, Result<Vec<WeaponDescriptor>, String>),
 ) {
-    every_entity_load(entities, label, |context, outcome| {
-        let weapons = |entities: Vec<EntityTypeDescriptor>| {
-            let weapons = entities.into_iter().filter_map(|entity| entity.weapon);
-            weapons.collect()
-        };
+    let own = |entity: EntityTypeDescriptor| {
+        entity
+            .weapon
+            .filter(|_| entity.canonical_name.as_deref() != Some(FISTS_NAME))
+    };
+    every_registration(entities, label, |context, outcome| {
+        let weapons = |all: Vec<_>| all.into_iter().filter_map(own).collect();
         judge(context, outcome.map(weapons));
     });
 }
 
-/// [`every_load`] for whole entities.
-pub(super) fn every_entity_load(
+/// Load `entities` through both gates in both runtimes, handing `judge` all
+/// that is registered or why it was refused.
+pub(super) fn every_registration(
     entities: &[Value],
     label: &str,
     judge: impl Fn(&str, Result<Vec<EntityTypeDescriptor>, String>),
@@ -309,20 +312,4 @@ fn a_melee_weapon_refuses_what_only_a_shot_reads() {
             outcome.unwrap_or_else(|error| panic!("{context}: {error}"));
         },
     );
-}
-
-// Quick melee is a later part of melee: until the block reads it, a mod that
-// authors it must hear so.
-#[test]
-fn an_inventory_key_nothing_reads_is_refused() {
-    let player = json!({
-        "canonicalName": "player",
-        "components": { "inventory": { "quickMelee": "knife" } },
-    });
-    every_load(&[player], "quickMelee", |context, outcome| {
-        let error = outcome.expect_err(context);
-        for part in ["components.inventory", "quickMelee"] {
-            assert!(error.contains(part), "{context}: {error}");
-        }
-    });
 }

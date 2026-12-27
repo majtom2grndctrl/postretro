@@ -1,4 +1,4 @@
-import { activation, attackMode, defineAttack, defineAttackMode, defineDamageType, defineEntity, defineStore, defineStrike, read, type KnockbackDescriptor, type Strike, type WeaponActivationDescriptor, type WeaponSpeedDescriptor } from "postretro";
+import { activation, attackMode, defineAttack, defineAttackMode, defineDamageType, defineEntity, defineStore, defineStrike, fists, read, type InventoryDescriptor, type KnockbackDescriptor, type Strike, type WeaponActivationDescriptor, type WeaponSpeedDescriptor } from "postretro";
 
 const steel = defineDamageType({ health: 1 });
 
@@ -94,4 +94,19 @@ const noCooldown = defineAttack({ strike: claw });
 const strikeAndWeapon = defineAttack({ strike: claw, cooldownMs: 800, weapon: blade });
 
 void [jab, leap, cut, namedStrike, noCooldown, strikeAndWeapon];
-void [blade, club, noArc, pellets, openWindow, namedType, projectileScale, namedStep, mixed, push, backward, literalSpeed, furySpeed, namedSpeed];
+
+// Quick melee swings a weapon handle, the SDK's `fists` among them, or nothing.
+const punches: InventoryDescriptor = { loadout: [blade], quickMelee: fists };
+const clubs: InventoryDescriptor = { loadout: [blade], quickMelee: club };
+const none: InventoryDescriptor = { loadout: [blade], quickMelee: false };
+// @ts-expect-error a weapon is a handle, not its name
+const namedQuick: InventoryDescriptor = { loadout: [blade], quickMelee: "club" };
+// @ts-expect-error only `false` turns quick melee off
+const switchedOn: InventoryDescriptor = { loadout: [blade], quickMelee: true };
+// A charge may refuse to be cancelled by a quick swing.
+const stubborn: WeaponActivationDescriptor = {
+  trigger: "press", recoveryMs: 0, steps: [activation.shot()],
+  charge: { minMs: 0, fullMs: 500, interruptedBy: { quickMelee: false } },
+};
+
+void [punches, clubs, none, namedQuick, switchedOn, stubborn, blade, club, noArc, pellets, openWindow, namedType, projectileScale, namedStep, mixed, push, backward, literalSpeed, furySpeed, namedSpeed];

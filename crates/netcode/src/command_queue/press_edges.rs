@@ -15,9 +15,9 @@ use postretro_net::wire::InputCommand;
 
 use super::ClientCommandState;
 use crate::activation_edges::MAX_RETAINED_ACTIVATION_EDGES;
+use crate::activation_ledger::WeaponTokens;
 use crate::prediction::client_tick_le;
 use crate::sim::SimCommand;
-use postretro_foundation::ActivationToken;
 
 /// Per-lane bound, the same as the retained activation start and edge lanes.
 const MAX_RETAINED_PRESSES: usize = MAX_RETAINED_ACTIVATION_EDGES;
@@ -292,11 +292,7 @@ impl ClientCommandState {
     /// A non-advancing hold replays its held command's reload level. While the
     /// oldest due reload press is held back, by an older press, an older start,
     /// or the live execution, the replayed level must not deliver it early.
-    pub(super) fn hold_gated_reload(
-        &self,
-        live: Option<ActivationToken>,
-        command: &mut SimCommand,
-    ) {
+    pub(super) fn hold_gated_reload(&self, live: WeaponTokens, command: &mut SimCommand) {
         let Some(cursor) = self.resolved_cursor else {
             return;
         };

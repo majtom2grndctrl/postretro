@@ -15,8 +15,8 @@ use crate::input::{Action, ActionSnapshot, ButtonState};
 use crate::sim_intents::SimIntents;
 use crate::{
     App, apply_mover_yaw_carry, build_sim_command, camera, cpu_timing, followed_player_pawn,
-    has_player_pawn, local_active_wieldable, local_player_ground, local_wieldable_occupancy,
-    netcode, resolve_crouch_intent, resolve_sprint_intent, sim, trigger_system, view_feel,
+    has_player_pawn, local_player_ground, local_wieldable_occupancy, netcode,
+    resolve_crouch_intent, resolve_sprint_intent, sim, trigger_system, view_feel,
 };
 
 /// App-side residual and post-tick events accumulated across all ticks;
@@ -300,14 +300,7 @@ fn build_tick_command(
     );
     let active_token = {
         let registry = script_ctx.registry.borrow();
-        local_active_wieldable(&registry)
-            .and_then(|(_, id)| {
-                registry
-                    .get_component::<postretro_entities::components::weapon::WeaponComponent>(id)
-                    .ok()
-            })
-            .and_then(|component| component.state.activation_cursor())
-            .map(|cursor| cursor.token)
+        crate::client_weapon::local_live_execution(&registry).map(|(_, token)| token)
     };
     let capture = &mut app
         .session
@@ -324,6 +317,7 @@ fn build_tick_command(
     command.activation = capture.command(input_tick);
     if tick_index > 0 {
         command.secondary_button.pressed = false;
+        command.quick_button.pressed = false;
     }
 
     TickCommand {

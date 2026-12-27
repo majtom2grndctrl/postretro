@@ -85,7 +85,9 @@ pub const PROTOCOL_ID: u32 = 0x_5052_4C48; // "PRLH"
 /// The weapon action on entity records, the mesh-animation payload's rate scale,
 /// and the host tick on the activation and switch accepts advance it to 52
 /// (`SNAPSHOT_VERSION` 33). A start's declared strike and a hit declaration's
-/// client tick advance it to 53.
+/// client tick advance it to 53, and so does the quick-melee button on Input.
+/// The recipient's quick-melee record rides snapshots under
+/// `SNAPSHOT_VERSION` 34.
 pub const WIRE_VERSION: u32 = 53;
 
 #[must_use]
@@ -1875,6 +1877,6 @@ mod server_vocabulary_tests {
 
         assert_eq!(PROTOCOL_ID, 0x_5052_4C48, "PROTOCOL_ID is \"PRLH\"");
         assert_eq!(WIRE_VERSION, 53);
-        assert_eq!(crate::wire::SNAPSHOT_VERSION, 33);
+        assert_eq!(crate::wire::SNAPSHOT_VERSION, 34);
     }
 }

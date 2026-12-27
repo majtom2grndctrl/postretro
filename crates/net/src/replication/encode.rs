@@ -262,6 +262,7 @@ impl ServerReplication {
         }
 
         Some(RawSnapshotMessage {
+            quick_melee: None,
             server_script_time: 0.0,
             level_tick: 0,
             version: SNAPSHOT_VERSION,

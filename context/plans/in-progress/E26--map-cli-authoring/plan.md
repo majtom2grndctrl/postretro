@@ -1,16 +1,18 @@
 # E26--map-cli-authoring — plan of record
 
 mode: resumable
-status: approved
-read at: 539ef54d
+status: proposed
+read at: 539ef54d (phases 1 to 3); 3edcb0f4a (phase 4)
+
+`proposed` is phase 4's. Phases 1 to 3 were approved, built and merged.
 
 Baseline at 539ef54d: `cargo test -p postretro-cli --no-fail-fast`, 1,124 passed, 0 failed, 8 ignored, over 8 test binaries.
 
 ## Scope of this plan
 
-Phases 1, 2 and 3, whose Decisions and rows moved to `phases-1-to-3.md` on 2026-12-26. Phase 4 is not planned here: it waits for a fresh detail review. `done/E22--group-scoped-names` reached `main` on 2026-12-25, and the fresh agent's trial is in. A later plan section adds it.
+Phases 1, 2 and 3 are built; their Decisions and rows moved to `phases-1-to-3.md` on 2026-12-26. Phase 4, prefabs, is planned in §Phase 4 plan, its rows and its tasks below. Its detail review ended on 2026-12-27, with no Blocker in three rounds.
 
-**Landing.** Tasks run in phase order on one branch, a commit a task. `/preflight` and `/review-panel` run at the end of each phase, so phase 2 builds on reviewed code. One pull request lands phases 1 to 3 after phase 3. The brief then stays in `in-progress/` for phase 4.
+**Landing.** Tasks run in phase order on one branch, a commit a task. `/preflight` and `/review-panel` run at the end of each phase, so phase 2 builds on reviewed code. One pull request landed phases 1 to 3. A second lands phase 4, and the brief then moves to `done/`.
 
 **Planned stop.** Task 9 measures the chain's speed. If a recipe at stress size takes minutes, work stops there with the figure and the options, as the brief's Path asks. That is likely: one edit on the 69,066-brush fixture took about 7 s, so 200 lines stay under a minute only if the chain saves over 95% of that.
 
@@ -57,6 +59,38 @@ The brief's two open questions belong to phase 4. Settled here, each inside a De
 - **`@include` is not followed.** Its file is left out, and the warning says to list what it names under `definitions`.
 - **A project class on a light that names a target keeps its `angles` in a turn**, as TrenchBroom leaves them.
 - **A recipe's path** is read from the working directory, as the map's is.
+
+## Phase 4 plan
+
+What it adds: `extract`, `place`, `update-prefabs`, `protect` and `unprotect`; states in `ls` and `check`; and references judged by the compiler's lookup.
+
+**Planned stop.** Task 17 is the brief's first slice. If the tool cannot tell an instance TrenchBroom moved or turned from one an author edited, work stops there for the owner, before any prefab verb.
+
+**Reviews.** Two, since the phase is large: after task 19, before anything writes a prefab, and at the end.
+
+### Corrections
+
+No Decision premise was found false. What differs from the brief's Path, or adds to it:
+
+- The link proof as the current test → only its slack and `Motion` carry over. `match_instances` compares brushes in file order, by plane and texture name. It reads no projection, key or group, so the content comparison is new code.
+- "`rename-texture`'s batch save is the seam for `update-prefabs`" → true there. `extract` also needs a file that does not exist yet, which `Batch` cannot hold. `Batch` gains such an entry, written by `save::create`, so every save test still runs before the first write.
+- `check`'s `REFERENCES` as the list of references → it asks whether anything in the map has the name, not what a reference reaches, and it has no `checkpoint`. One table replaces it, with the classes each key reaches. `check` still reports no `checkpoint` that matches nothing: a script may name it.
+- `refs::losses` asks whether anything in the map still has a name or tag → it becomes a lookup of each reference before and after. The warnings about scripts stay by name.
+- Protected keys "as TrenchBroom does" → `linked_keys::protected_keys` splits at every `;` today and reads no escape. One reader and writer replaces it for every verb.
+
+Confirmed as the brief says: `GroupIds::link`, `renumber`, `save::create`, `ALONE`, `name_scope::authored_group_name`, and the private target and path rules. `scripts_for` and `script_matches` find group names as they are.
+
+### Delegated answers
+
+- **How textures are compared**: task 17 settles it.
+- **How a lost place is told from an edit**: task 18, from the brief's candidate, overlap of bounds.
+
+### Shared contracts
+
+- `map/references.rs`: every reference in a document and what it reaches. The guard, the reports, `check` and the rule on protected values all read it. Task 16.
+- `map/prefab/`: the name, content, digest, frame and state of an instance, and what makes a prefab unusable. It reads only. Tasks 17 and 18.
+- One function writes an instance from a prefab: faces, keys, groups inside with their ids, protected values. `place`, `extract` and `update-prefabs` all use it. Task 20.
+- `Blocked` gains each prefab reason, so the walk test does not compile until each has a fixture.
 
 ## Speed of a recipe
 
@@ -118,7 +152,7 @@ Known: `check` waits for the compiler's own leak run, which takes 5.5 minutes on
 
 ## AC-to-proof
 
-Rows number the bullets in order under each heading of `phases-1-to-3.md`; Surface and Manual rows are in `index.md`, but for Manual 2 and 4, which are done. Proof names are planned; a task row records any that lands under another name.
+Rows number the bullets in order under each heading of `phases-1-to-3.md`; Prefabs, Surface and Manual rows are in `index.md`, but for Manual 2 and 4, which are done. Proof names are planned; a task row records any that lands under another name.
 
 | AC | Proof | Status | Result |
 |---|---|---|---|
@@ -156,15 +190,49 @@ Rows number the bullets in order under each heading of `phases-1-to-3.md`; Surfa
 | Check 5 — exit statuses, folders | `check_exits_by_its_worst_finding`, `a_directory_names_the_map_of_each_finding_and_a_broken_map_ends_the_run` | achievable as stated | pass |
 | Check 6 — the compiler's findings | `tests/map_check.rs`, against a built `prl-build` | achievable as stated | pass |
 | Check 7 — guide and template name `check` | `the_guide_and_template_end_on_check` | achievable as stated | pass |
-| Prefabs, every row | — | phase 4, not planned here |  |
+| Prefabs 1 — references: a rename or removal in one of two plain copies | `a_rename_in_one_copy_refuses_over_that_copys_reference`, `with_refs_rewrites_only_what_reached_it` | achievable as stated; task 16 |  |
+| Prefabs 2 — references: loose waypoints with one name | `a_rename_refuses_only_over_a_reference_with_one_target` | achievable as stated; task 16 |  |
+| Prefabs 3 — references: scoped tags and landmarks | `a_scoped_switch_loses_its_door_and_refuses`, `removing_a_whole_copy_writes` | achievable as stated; task 16 |  |
+| Prefabs 4 — references: `clone` warns only where the build would | `clone_warns_where_a_reference_finds_two`; its `place` clause at task 20 | achievable as stated; tasks 16, 20 |  |
+| Prefabs 5 — references: `put`, `add`, `group`, `ungroup` report | `container_verbs_report_each_redirected_reference`; `tests/map_references.rs`, one table against `prl-build` | achievable as stated; task 16 |  |
+| Prefabs 6 — `extract` of linked copies | `extract_makes_every_copy_a_current_instance`, `extract_after_a_sloped_cut_updates_later` | achievable as stated; tasks 21, 22 |  |
+| Prefabs 7 — scripts that ask for a lost group name | `extract_warns_of_scripts_that_name_the_group`, `update_prefabs_warns_once_a_name` | achievable as stated; tasks 21, 22 |  |
+| Prefabs 8 — `extract`: names, folder, `--overwrite`, failed writes (MA-5) | `extract_refuses_a_taken_name`, `overwrite_saves_in_the_prefabs_frame`, `a_failed_map_write_says_where_the_edit_is` | achievable as stated; task 21 |  |
+| Prefabs 9 — what TrenchBroom saves reads as current (MA-7) | `instances_trenchbroom_saved_read_as_current`, over `trenchbroom-runs/C` and `F`; its `update-prefabs` clauses at task 22 | achievable as stated; tasks 17, 22 |  |
+| Prefabs 10 — facing keys a turn writes | `a_turn_that_adds_a_facing_key_is_no_edit`, `check_leaves_a_turns_angle_alone` | achievable as stated; task 18 |  |
+| Prefabs 11 — what reads as edited | `each_edit_reads_as_edited`, `no_motion_or_protected_value_does` | achievable as stated; task 18 |  |
+| Prefabs 12 — `update-prefabs` rebuilds in place | `update_rebuilds_every_outdated_instance_in_place`, `ids_hold_over_an_update` | achievable as stated; task 22 |  |
+| Prefabs 13 — keys newly protected, dropped or relabelled (MA-8) | `a_newly_protected_key_takes_the_prefabs_value`, `values_an_update_dropped_are_named` | achievable as stated; task 22 |  |
+| Prefabs 14 — a folder of mixed links | `a_folder_updates_what_it_can_and_reports_the_rest` | achievable as stated; task 22 |  |
+| Prefabs 15 — one edited copy holds its link (MA-6) | `one_edited_copy_holds_its_link` | achievable as stated; task 22 |  |
+| Prefabs 16 — locked regions (MA-3) | `one_locked_copy_holds_its_link`; its `extract` clauses at task 21, `place` at 20 | achievable as stated; tasks 20–22 |  |
+| Prefabs 17 — `rename-texture` (MA-9) | `a_rename_keeps_instances_in_step`, `an_edit_saves_after_a_rename` | achievable as stated; task 23 |  |
+| Prefabs 18 — scaled, lost and misnamed copies | `a_bad_copy_holds_its_link_and_names_its_way_out` | achievable as stated; task 22 |  |
+| Prefabs 19 — what `place` and `extract` refuse | `place_refuses_an_unusable_prefab`, `check_warns_of_what_place_refuses`, `a_group_inside_an_instance_reaches_a_prefab` | achievable as stated; tasks 18, 20, 21 |  |
+| Prefabs 20 — two groups of one name inside | `two_leaves_each_keep_their_own_parts`, against a built level | achievable as stated; task 20 |  |
+| Prefabs 21 — link ids and places of groups inside | `groups_inside_follow_only_their_counterparts`; its `extract` and Separate clauses at tasks 21 and 22 | achievable as stated; tasks 20–22 |  |
+| Prefabs 22 — regrouping and renaming inside (MA-4, MA-15) | `regrouping_reads_as_edited`, `a_name_typed_in_one_copy_needs_unlink` | achievable as stated; tasks 18, 21, 22 |  |
+| Prefabs 23 — `protect` writes TrenchBroom's form | `protect_writes_and_reads_escaped_keys` | achievable as stated; task 19 |  |
+| Prefabs 24 — `protect` and `unprotect` on linked copies | `protect_marks_one_copy`, `unprotect_takes_the_shared_value` | achievable as stated; task 19 |  |
+| Prefabs 25 — a protected facing key turns (MA-14) | `a_protected_mangle_turns_with_its_instance` | achievable as stated; tasks 20, 22 |  |
+| Prefabs 26 — `place` with values; `ls` of a prefab | `place_sets_only_protected_keys`, `ls_gives_what_place_takes` | achievable as stated; tasks 18, 20 |  |
+| Prefabs 27 — `place`: link, format, stacking, ids | `place_stands_alone_on_its_link`, `place_refuses_where_one_stands`, `link_ids_differ_across_branches` | achievable as stated; task 20 |  |
+| Prefabs 28 — a door prefab placed twice | `two_placed_doors_each_answer_their_own_switch`, against a built level | achievable as stated; task 20 |  |
+| Prefabs 29 — a protected value and each kind of reference | `a_protected_value_cuts_no_reference_inside`, one table over every kind | achievable as stated; tasks 19, 20 |  |
+| Prefabs 30 — a value that holds back a link | `a_cut_reference_holds_its_link_until_the_named_set` | achievable as stated; task 22 |  |
+| Prefabs 31 — an unlinked instance | `an_unlinked_instance_still_updates` | achievable as stated; task 22 |  |
+| Prefabs 32 — the steps an edit's warning gives | `the_warnings_steps_give_one_instance_its_own_value`; the warning itself at task 19 | achievable as stated; tasks 19, 22 |  |
+| Prefabs 33 — builds, `ls` and `check` with states | `tests/map_prefabs.rs`, against `prl-build`; `check_warns_once_a_link` | achievable as stated; task 18 |  |
+| Prefabs 34 — prefab verbs in a recipe (MA-12) | `a_recipe_places_and_protects_as_single_runs_do` | achievable as stated; tasks 19, 20 |  |
+| Prefabs 35 — lost-write records for a prefab file (MA-13) | `a_save_that_drops_a_prefab_write_is_told` | achievable as stated; task 21 |  |
 | Surface 1 — no compiler, level-format or engine file | `git diff --name-only` against the merge base, at each phase's gate | achievable as stated | pass at phases 1 to 3 |
 | Surface 2 — each refusal names a way past that works | `every_blocked_reason_names_a_way_past_that_works` | achievable as stated; phase 4 adds the prefab reasons | pass at phases 1 to 3 |
 | Surface 3 — the guide's examples run | `agent_guide_prints_doc_and_its_commands_exit_as_stated`, unmarked lines included | achievable as stated for phases 1–3; the prefab lines of the block at phase 4 | pass at phases 1 to 3 |
 | Manual 1 — `new`, container verbs, `clone --linked`, New Map | owner, TrenchBroom 2026.2 | manual; the placed instances at phase 4 |  |
 | Manual 2 — protected `light` across linked copies | owner, before phase 4 | settled otherwise | pass, 2026-12-26: TrenchBroom 2026.2's own map code, run headless, keeps each copy's value in both formats (`trenchbroom-runs/`). The owner took this as the check |
-| Manual 3 — prefab edited in TrenchBroom | — | phase 4 |  |
+| Manual 3 — prefab edited in TrenchBroom | owner, TrenchBroom 2026.2, after task 25 | manual |  |
 | Manual 4 — a fresh agent repeats the trial | fresh agent, after phase 3 | manual | pass: no hand-written map text, `check` clean, 7 writes against about 95 (`research.md` §Second trial). The owner reads what it shows about prefabs |
-| Manual 5 — a fresh agent makes prefabs | — | phase 4 |  |
+| Manual 5 — a fresh agent makes prefabs | fresh agent with the bundle, after task 25 | manual |  |
 
 ## Tasks
 
@@ -190,3 +258,14 @@ The integrating executor owns shared contracts, Cargo runs across tasks, commits
 | 13 | `check`: the tool's own rules, severities, folders, exit statuses, `--json`, linked groups in `ls`. Check 3, 5; the `check` clauses of Maps 6 and 13. | worker | 12 | done, in `verbs/check/`, a file a rule family; the rules are one list in `finding.rs`, so a rule with no fixture or no line in the help fails a test. A 69,066-brush map takes 1.9 s without the compiler. |
 | 14 | `check` and the compiler: refusal, leaks, warnings once each with a count, which to leave out, descriptors from its words; the dev map list, each entry confirmed. Check 4, 6. | worker | 13 | done, in `verbs/check/compiler.rs`, with the runner `leaks` and `check` share in `verbs/prl_build.rs`. On merge, a class no FGD declares in a turned linked copy stopped counting as a changed copy, in `check` and in the edit verbs' refusal. The 88 dev maps take 65 s. Package tests 1,334 passed. |
 | 15 | Phase 3 docs, the `AGENTS.md` template, preflight and the review loop, the full gate. Check 7; Surface 1–3. Then the bundle for the trial. | worker, then integrating executor | 14 | done (§Phase 3 review). The whole-workspace gate passes at `8735dc5e9`: 143 test binaries, 22,508 passed, 0 failed, 196 ignored; format, clippy, release checks, crate graph and reducers clean. The last six nits, fixed after it, touch only `crates/tool` and the guide: `postretro-cli` passes 1,343 tests, clippy clean. `sdk-check` passes at `19cc0099f` and leaves the bundle in `dist/postretro-sdk`. Landing gate, on the merge with `main` at `3277ac689` (`5a62525da`): 151 test binaries, 23,795 passed, 0 failed, 213 ignored; the dev-map check, `sdk-check` and every other preflight check pass. The FGD now declares `_tags` on `billboard_emitter` and `prop_mesh`, which the engine already reads there. |
+| | **Phase 4** | | | |
+| 16 | References by the compiler's lookup, before and after every edit: the guard, `--with-refs`, `clone`'s warnings, the reports of `put`, `add`, `group` and `ungroup`, and the parity table. Then the 200-line recipe is timed again, since each edit now looks every reference up. Prefabs 1–5. | worker | 15 | |
+| 17 | The brief's first slice: the digest, over instances TrenchBroom itself moved, turned to 45° and saved, in both formats. Stop for the owner if it cannot tell them from edited ones. Prefabs 9. | integrating executor | 15 (alongside 16) | |
+| 18 | What an instance is: names, frame, states, a lost place, what makes a prefab unusable; `ls`, `check` and its facing-key fix. Reads only. Prefabs 10, 11, 33; 19, 22 and 26 in part. | integrating executor | 17 | |
+| 19 | `protect`, `unprotect`, one reader for protected keys, the rule on protected values, and the warning on an edit inside an instance. Then the first review. Prefabs 23, 24; 29, 32 and 34 in part. | worker, then integrating executor | 16, 18 | |
+| 20 | The one function that writes an instance, link ids seeded by what the run writes, and `place`, alone and in a recipe. Prefabs 20, 27, 28, 29, 34; 4, 16, 19, 21, 25 and 26 in part. | integrating executor | 19 | |
+| 21 | `extract`, both forms; the prefab and the map saved as one run; the script warning; lost-write records. Prefabs 8, 35; 6, 7, 16, 19, 21 and 22 in part. | integrating executor | 20 | |
+| 22 | `update-prefabs`: the rebuild over many maps, what holds a link back, every way out. Closes the rows above. Prefabs 12–15, 18, 30, 31. | integrating executor | 21 | |
+| 23 | `rename-texture` keeps instances in step. Prefabs 17. | worker | 22 | |
+| 24 | The walk test over every prefab reason, each way out run in order. Surface 2. | worker | 23 | |
+| 25 | Docs, the `AGENTS.md` template, `build_pipeline.md`, the guide's prefab examples; preflight, the second review, the full gate. Then the bundle for Manual 5. Surface 1, 3. | worker, then integrating executor | 24 | |

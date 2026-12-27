@@ -2,17 +2,23 @@
 // looks move on by the frame's time, and what the renderer keeps uploads.
 // See: context/lib/rendering_pipeline.md §1 · context/lib/entity_model.md
 
+use glam::Vec3;
 use postretro_ai::AiRuntime;
+use postretro_collision::EnvironmentView;
 use postretro_entities::EntityId;
 use postretro_foundation::ActivationToken;
 use postretro_render_cpu::flash_limiter::LimiterFrameUniform;
+use postretro_sim::particle_pool::ParticleWorld;
 
 use super::judge_ghosts::{self, GhostJudging};
 use super::{PresentationCpu, PresentationState, PresentationWorld};
+use crate::collision::CollisionWorld;
+use crate::collision::particle_queries::{ParticleHit, cast_particle};
 use crate::cpu_timing::{EmissiveStage, ParticleStage};
 use crate::model_glow::{FrameShots, GlowStage};
 use crate::render::Renderer;
 use crate::scripting_systems;
+use crate::weapon::ImpactEffects;
 
 /// The time one presented frame or tick moves presentation on by.
 #[derive(Clone, Copy)]
@@ -91,10 +97,18 @@ fn emit_particles(
     state
         .particle_pool
         .configure_impact_collection(impact_collection);
-    crate::weapon::drain_impact_particle_requests(
+    let data = world.script_ctx.data_registry.borrow();
+    let collector = &mut state.particle_render;
+    crate::weapon::drain_impact_effects(
         &mut registry,
         &mut state.particle_pool,
         &mut state.impact_particle_requests,
+        ImpactEffects {
+            surfaces: &data.surfaces,
+            particles: &data.particles,
+            world: world.collision,
+        },
+        |sprite| collector.resolve_collection(sprite),
     );
     state.emitter_bridge.update(
         &mut registry,
@@ -114,6 +128,27 @@ fn emit_particles(
     );
 }
 
+/// The world as particles meet it: its fields, and the walls that stop those
+/// that collide.
+struct DebrisWorld<'a> {
+    environment: EnvironmentView<'a>,
+    collision: &'a CollisionWorld,
+}
+
+impl ParticleWorld for DebrisWorld<'_> {
+    fn accelerations(&mut self, positions: &[Vec3], accelerations: &mut [(f32, Vec3)]) {
+        postretro_collision::resolve_particle_accelerations(
+            self.environment,
+            positions,
+            accelerations,
+        );
+    }
+
+    fn cast(&mut self, from: Vec3, to: Vec3) -> Option<ParticleHit> {
+        cast_particle(self.collision, from, to)
+    }
+}
+
 /// Anonymous presentation steps once on frame time after all producers.
 fn step_particles(
     state: &mut PresentationState,
@@ -124,7 +159,7 @@ fn step_particles(
     let _scope = cpu.particle.scope(ParticleStage::Sim);
     let registry = world.script_ctx.registry.borrow();
     let environment_timer = postretro_collision::EnvironmentQueryTimer::new();
-    let mut environment = postretro_collision::EnvironmentView::new(
+    let mut environment = EnvironmentView::new(
         world.script_ctx.gravity.get(),
         world.environment_volumes,
         &[],
@@ -132,16 +167,13 @@ fn step_particles(
     if cpu.particle.gate().is_enabled() {
         environment = environment.timed(&environment_timer);
     }
-    scripting_systems::particle_sim::tick_batched(
+    scripting_systems::particle_sim::tick_in(
         &mut state.particle_pool,
         &registry,
         frame_dt,
-        |positions, accelerations| {
-            postretro_collision::resolve_particle_accelerations(
-                environment,
-                positions,
-                accelerations,
-            )
+        &mut DebrisWorld {
+            environment,
+            collision: world.collision,
         },
     );
     if let Some(nanos) = environment_timer.body_resolve_nanos() {
@@ -319,3 +351,7 @@ fn update_sky(
         renderer.draw_sky_controls(drawn);
     }
 }
+
+#[cfg(test)]
+#[path = "hit_effect_tests.rs"]
+mod hit_effect_tests;

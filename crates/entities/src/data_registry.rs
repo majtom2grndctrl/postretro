@@ -15,8 +15,8 @@ use super::data_descriptors::{
     TriggerEventDescriptor, TriggerPoolDescriptor, VolumeTriggerEventDescriptor,
 };
 use postretro_foundation::{
-    FluidRegistry, GhostStyleRegistry, ModMapEntry, ViewmodelMotionDescriptor,
-    WeaponPlacementDescriptor,
+    FluidRegistry, GhostStyleRegistry, ModMapEntry, ParticleEffectRegistry, SurfaceRegistry,
+    ViewmodelMotionDescriptor, WeaponPlacementDescriptor,
 };
 
 mod friendly_fire;
@@ -844,6 +844,12 @@ pub struct DataRegistry {
     /// committed manifest reload. Local presentation: never on the wire, in
     /// no digest.
     pub ghost_styles: GhostStyleRegistry,
+    /// Manifest-declared particle effects. Engine-global like ghost styles.
+    /// Local presentation: never on the wire, in no digest.
+    pub particles: ParticleEffectRegistry,
+    /// Manifest-declared surfaces, which claim textures by name. Local
+    /// presentation like the effects they name.
+    pub surfaces: SurfaceRegistry,
     /// Mod map catalog entries. Engine-global — survive level unload.
     /// Populated by the boot caller from `ModManifest.maps` so the
     /// frontend and catalog-id load path can discover maps before a level is
@@ -1160,6 +1166,16 @@ impl DataRegistry {
         self.ghost_styles = ghost_styles;
     }
 
+    /// Replace the committed particle effects as one snapshot.
+    pub fn replace_particles(&mut self, particles: ParticleEffectRegistry) {
+        self.particles = particles;
+    }
+
+    /// Replace the committed surfaces as one snapshot.
+    pub fn replace_surfaces(&mut self, surfaces: SurfaceRegistry) {
+        self.surfaces = surfaces;
+    }
+
     /// Identity of the current complete entity-descriptor snapshot.
     pub fn entity_types_generation(&self) -> u64 {
         self.entity_types_generation
@@ -1286,6 +1302,8 @@ impl DataRegistry {
             && self.factions.descriptors().is_empty()
             && self.fluids.is_empty()
             && self.ghost_styles.is_empty()
+            && self.particles.is_empty()
+            && self.surfaces.is_empty()
             && self.maps.is_empty()
             && self.default_weapon_placement.is_none()
             && self.default_viewmodel_motion.is_none()

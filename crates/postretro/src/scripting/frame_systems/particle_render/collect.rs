@@ -5,6 +5,7 @@
 use postretro_entities::components::sprite_visual::SpriteVisual;
 use postretro_entities::provenance::DescriptorSpawnPath;
 use postretro_entities::registry::{ComponentKind, ComponentValue, EntityRegistry, Transform};
+use postretro_foundation::ParticleBlend;
 use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::planar_reflection::MirrorCamera;
 use postretro_sim::particle_pool::ParticlePool;
@@ -75,8 +76,7 @@ impl ParticleRenderCollector {
         mirror: Option<(&VisibleCells, &MirrorCamera)>,
     ) {
         for buffer in &mut self.buffers {
-            buffer.bytes.clear();
-            buffer.mirror_bytes.clear();
+            buffer.clear();
         }
         self.cells.main.fill(visible, world);
         let mirror_cull = mirror.map(|(mirror_visible, camera)| {
@@ -102,12 +102,14 @@ impl ParticleRenderCollector {
                 continue;
             };
             let (main, reflected) = self.cells.hold(world, position, main, reflected);
-            for bytes in [
-                (main, &mut buffer.bytes),
-                (reflected, &mut buffer.mirror_bytes),
-            ]
-            .into_iter()
-            .filter_map(|(keep, bytes)| keep.then_some(bytes))
+            let (own, mirrored) = match particle.blend {
+                ParticleBlend::Additive => (&mut buffer.bytes, Some(&mut buffer.mirror_bytes)),
+                // The mirror draws no cutout sprite yet.
+                ParticleBlend::Cutout => (&mut buffer.cutout_bytes, None),
+            };
+            for bytes in [(main, Some(own)), (reflected, mirrored)]
+                .into_iter()
+                .filter_map(|(keep, bytes)| bytes.filter(|_| keep))
             {
                 pack_sprite_instance(
                     position,

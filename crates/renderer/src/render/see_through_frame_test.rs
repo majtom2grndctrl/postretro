@@ -3,6 +3,7 @@
 // See: context/lib/testing_guide.md · context/lib/rendering_pipeline.md §7.3a
 
 use glam::{Vec2, Vec3, Vec4};
+use postretro_foundation::ParticleBlend;
 use postretro_level_format::surface_class::{SeeThroughRules, TextureSurface};
 use postretro_level_loader::{FalloffModel, LightType, MapLight, ShadowType};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
@@ -24,7 +25,7 @@ use super::see_through_frame_test_fixtures::{
     GREEN, RED, Unit, dump, glass, install_scene, room, show, units,
 };
 use super::{
-    ClearColor, FirstPersonPass, FrameScene, Renderer, ShSampleRegionSets,
+    ClearColor, FirstPersonPass, FrameScene, Renderer, ShSampleRegionSets, SpriteCollectionDraw,
     SpriteCollectionRegistration,
 };
 
@@ -444,7 +445,11 @@ fn register_puffs(renderer: &mut Renderer, view: View) {
 /// A frame through `view` with `puffs` in it.
 fn frame_with_puffs(renderer: &mut Renderer, view: View, puffs: &[u8]) -> SceneTexels {
     let all = VisibleCells::DrawAll;
-    let collections = [(PUFF, puffs)];
+    let collections = [SpriteCollectionDraw {
+        collection: PUFF,
+        blend: ParticleBlend::Additive,
+        instances: puffs,
+    }];
     let live = usize::from(!puffs.is_empty());
     renderer
         .capture_frame_indirect(

@@ -50,6 +50,10 @@ pub(crate) fn mod_compatibility_digest(
 /// locally by name and styles never ride the wire, so peers whose styles
 /// differ each present their own and stay admitted.
 ///
+/// Named skip: `registry.particles` and `registry.surfaces`. Each peer throws
+/// a hit's particles from its own declarations, so peers whose effects or
+/// surfaces differ see different debris and stay admitted.
+///
 /// Named skip: descriptor `ghost` and weapon `projectile.ghost`. Entity
 /// descriptors are outside this recipe altogether, and these two opt-ins are
 /// also stripped from the tuning payload: each peer resolves them from its own

@@ -2,8 +2,9 @@
 // lit by the full lighting stack (ambient floor, SH ambient, normal-free baked
 // direct scatter, static specular via the chunk light list, and dynamic direct
 // diffuse). Isotropic collections keep static specular per vertex; NORMAL-slot
-// shimmer collections reconstruct it per fragment. Alpha-additive, depth test
-// enabled, depth write disabled.
+// shimmer collections reconstruct it per fragment. Additive sprites (`fs_main`)
+// test depth and write none; cutout ones (`fs_cutout`) cut at half alpha and
+// write it.
 //
 // See: context/lib/rendering_pipeline.md §7.4
 
@@ -178,11 +179,11 @@ struct VertexOutput {
     @location(2) opacity: f32,
     // Per-vertex lighting: ambient floor + SH indirect + baked direct scatter +
     // isotropic SDF static specular + dynamic-direct diffuse. Shimmer
-    // adds its normal-mapped static-specular lobe in `fs_main` instead.
+    // adds its normal-mapped static-specular lobe in `sprite_surface` instead.
     // Every lighting input derives from the sprite center
     // (`world_position`, identical at all four quad corners) and the
     // camera-facing `N = V`, so this term is constant across the quad —
-    // interpolation reproduces the corner value exactly. `fs_main` samples the
+    // interpolation reproduces the corner value exactly. `sprite_surface` samples the
     // sprite material and adds the shimmer-only static-specular lobe.
     @location(3) lighting: vec3<f32>,
     // Integer texture-array layer; flat interpolation keeps all fragments of a
@@ -585,8 +586,68 @@ fn sample_billboard_direct_scatter(world_pos: vec3<f32>) -> vec3<f32> {
     return sum / weight_sum;
 }
 
+// Additive sprites.
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    let surface = sprite_surface(in);
+    let sprite_sample = surface.texel;
+    let lighting = in.lighting + surface.highlight;
+    let lit_rgb = sprite_sample.rgb * lighting * in.opacity;
+    // Emissive is self-only: it intentionally does not use LightTermMask.
+    let emissive_rgb = sprite_sample.rgb * draw_params.params.w * in.opacity;
+    // Alpha channel is used as the additive blend factor; driver expects
+    // straight color. The pipeline's blend state is set to additive
+    // (src=ONE, dst=ONE) so the alpha here is not consumed for blending.
+    return vec4<f32>((lit_rgb + emissive_rgb) * sprite_sample.a, sprite_sample.a * in.opacity);
+}
+
+// Cutout sprites: the art's covering half, opaque.
+const SPRITE_CUT_ALPHA: f32 = 0.5;
+
+struct CutoutColour {
+    // The sprite with its highlight left out.
+    base: vec3<f32>,
+    highlight: vec3<f32>,
+};
+
+fn cutout_colour(in: VertexOutput) -> CutoutColour {
+    let surface = sprite_surface(in);
+    if surface.texel.a < SPRITE_CUT_ALPHA {
+        discard;
+    }
+    let base = surface.texel.rgb * (in.lighting + vec3<f32>(draw_params.params.w));
+    return CutoutColour(base, surface.texel.rgb * surface.highlight);
+}
+
+@fragment
+fn fs_cutout(in: VertexOutput) -> @location(0) vec4<f32> {
+    let colour = cutout_colour(in);
+    return vec4<f32>(colour.base + colour.highlight, 1.0);
+}
+
+struct CutoutOutputs {
+    @location(0) colour: vec4<f32>,
+    @location(1) highlight_free: vec4<f32>,
+};
+
+// On a frame that runs the glossy floor layer, which reflects the
+// highlight-free colour.
+@fragment
+fn fs_cutout_highlight_free(in: VertexOutput) -> CutoutOutputs {
+    let colour = cutout_colour(in);
+    return CutoutOutputs(
+        vec4<f32>(colour.base + colour.highlight, 1.0),
+        vec4<f32>(colour.base, 1.0),
+    );
+}
+
+struct SpriteSurface {
+    texel: vec4<f32>,
+    // A shimmer collection's static-specular light; zero for the others.
+    highlight: vec3<f32>,
+};
+
+fn sprite_surface(in: VertexOutput) -> SpriteSurface {
     // Derivatives of the unwarped UV, computed in uniform control flow (WGSL
     // requirement) so they can feed `textureSampleGrad` inside `sample_post_retro`.
     let ddx = dpdx(in.uv);
@@ -696,12 +757,5 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
-    let lighting = in.lighting + shimmer_specular;
-    let lit_rgb = sprite_sample.rgb * lighting * in.opacity;
-    // Emissive is self-only: it intentionally does not use LightTermMask.
-    let emissive_rgb = sprite_sample.rgb * draw_params.params.w * in.opacity;
-    // Alpha channel is used as the additive blend factor; driver expects
-    // straight color. The pipeline's blend state is set to additive
-    // (src=ONE, dst=ONE) so the alpha here is not consumed for blending.
-    return vec4<f32>((lit_rgb + emissive_rgb) * sprite_sample.a, sprite_sample.a * in.opacity);
+    return SpriteSurface(sprite_sample, shimmer_specular);
 }

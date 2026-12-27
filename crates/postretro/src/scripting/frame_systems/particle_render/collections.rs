@@ -2,15 +2,30 @@
 // unregistered-id warning.
 // See: context/lib/rendering_pipeline.md §7.4
 
+use postretro_foundation::ParticleBlend;
+
 use super::ParticleRenderCollector;
+use crate::render::SpriteCollectionDraw;
 
 pub(super) struct CollectionBuffer {
     pub(super) name: String,
+    /// The main view's additive sprites this frame, projectile bodies among them.
     pub(super) bytes: Vec<u8>,
+    /// The main view's cutout sprites this frame.
+    pub(super) cutout_bytes: Vec<u8>,
     /// The planar mirror's sprites this frame, collected over the mirror's
     /// cells and cull frustum (`rendering_pipeline.md` §7.3a).
     pub(super) mirror_bytes: Vec<u8>,
     pub(super) registered: bool,
+}
+
+impl CollectionBuffer {
+    /// Empty the frame's sprites, keeping their storage.
+    pub(super) fn clear(&mut self) {
+        self.bytes.clear();
+        self.cutout_bytes.clear();
+        self.mirror_bytes.clear();
+    }
 }
 
 impl ParticleRenderCollector {
@@ -29,6 +44,7 @@ impl ParticleRenderCollector {
                 self.buffers.push(CollectionBuffer {
                     name: collection.to_owned(),
                     bytes: Vec::new(),
+                    cutout_bytes: Vec::new(),
                     mirror_bytes: Vec::new(),
                     registered: false,
                 });
@@ -81,8 +97,7 @@ impl ParticleRenderCollector {
         self.cells.main.clear();
         self.cells.mirror.clear();
         for buffer in &mut self.buffers {
-            buffer.bytes.clear();
-            buffer.mirror_bytes.clear();
+            buffer.clear();
             buffer.registered = false;
         }
     }
@@ -96,6 +111,27 @@ impl ParticleRenderCollector {
             .map(|buffer| buffer.name.as_str())
     }
 
+    /// The main view's sprites, as the renderer takes them.
+    pub(crate) fn sprite_draws(&self) -> impl Iterator<Item = SpriteCollectionDraw<'_>> + '_ {
+        self.buffers
+            .iter()
+            .filter(|buffer| buffer.registered)
+            .flat_map(|buffer| {
+                [
+                    (ParticleBlend::Cutout, buffer.cutout_bytes.as_slice()),
+                    (ParticleBlend::Additive, buffer.bytes.as_slice()),
+                ]
+                .map(|(blend, instances)| SpriteCollectionDraw {
+                    collection: &buffer.name,
+                    blend,
+                    instances,
+                })
+            })
+            .filter(|draw| !draw.instances.is_empty())
+    }
+
+    /// The main view's additive sprites per collection.
+    #[cfg(test)]
     pub(crate) fn iter_collections(&self) -> impl Iterator<Item = (&str, &[u8])> + '_ {
         self.buffers
             .iter()

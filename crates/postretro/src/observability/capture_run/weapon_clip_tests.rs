@@ -128,6 +128,7 @@ fn reloading_run(ticks: u32) -> (Models, Vec<Drawn>) {
                     world: PresentationWorld {
                         script_ctx: inputs.script_ctx,
                         level: Some(&level),
+                        collision: inputs.collision_world,
                         mesh_clip_tables: inputs.mesh_clip_tables,
                         hit_zone_store: inputs.hit_zone_store,
                         environment_volumes: &environment_volumes,

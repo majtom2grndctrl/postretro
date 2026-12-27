@@ -8,10 +8,17 @@ use postretro_entities::FalloffKind;
 use postretro_entities::components::light::{LightAnimation, LightComponent, LightKind};
 use postretro_entities::reactions::emitter::ImpactContact;
 use postretro_entities::registry::{EntityRegistry, Transform};
-use postretro_foundation::{ImpactParticleRequest, ProjectileImpactLight};
+use postretro_foundation::{
+    ImpactParticleRequest, ParticleEffect, ParticleEffectRegistry, ProjectileImpactLight,
+    SurfaceRegistry,
+};
+use postretro_physics::collision::CollisionWorld;
+use postretro_physics::collision::particle_queries::contact_texture;
 
 use crate::impact_effects;
+use crate::particle_pool::{LayerThrow, ParticlePool};
 use crate::sprite_collection::derive_collection_id;
+use crate::trigger_pools::SplitMix64;
 
 const IMPACT_SPRITE_COLLECTION: &str = "impact";
 
@@ -155,32 +162,110 @@ fn impact_frame(normal: Vec3) -> (Vec3, Vec3, Vec3) {
     (normal, tangent, bitangent)
 }
 
+/// What this peer's own world says a hit throws: the declared surfaces, their
+/// effects, and the geometry a contact is looked up in.
+#[derive(Clone, Copy)]
+pub struct ImpactEffects<'a> {
+    pub surfaces: &'a SurfaceRegistry,
+    pub particles: &'a ParticleEffectRegistry,
+    pub world: &'a CollisionWorld,
+}
+
+impl<'a> ImpactEffects<'a> {
+    /// The effect of the surface a contact struck. `None` where it struck no
+    /// declared one, or one that names no effect this peer knows.
+    fn at(&self, contact: &ImpactParticleRequest) -> Option<&'a ParticleEffect> {
+        let texture = contact_texture(self.world, contact.point, 0.0, contact.normal)?;
+        let surface = self.surfaces.claiming(self.world.texture_name(texture)?)?;
+        self.particles.get(surface.particles.as_deref()?)
+    }
+}
+
 /// Drain local burst intake in raise order before frame-time emitter spawning.
 /// The caller retains `requests` so warmed frames allocate no request storage.
+/// Every hit throws the engine's own burst.
 pub fn drain_impact_particle_requests(
     registry: &mut EntityRegistry,
-    pool: &mut crate::particle_pool::ParticlePool,
+    pool: &mut ParticlePool,
     requests: &mut Vec<ImpactParticleRequest>,
 ) {
     registry.drain_impact_particle_requests_into(requests);
-    for request in requests.iter() {
-        let (normal, tangent, bitangent) = impact_frame(request.normal);
-        let origin = request.point + normal * SURFACE_OFFSET;
-        for index in 0..IMPACT_PARTICLE_COUNT {
-            let angle = std::f32::consts::TAU * index as f32 / IMPACT_PARTICLE_COUNT as f32;
-            let ring = tangent * angle.cos() + bitangent * angle.sin();
-            let fan = if index == 0 {
-                normal
-            } else {
-                (normal * 0.82 + ring * 0.58).normalize_or_zero()
-            };
-            let speed = 4.5 + (index % 3) as f32 * 1.35;
-            if !pool.spawn_impact(origin, fan * speed, index) {
-                break;
+    for request in requests.drain(..) {
+        throw_default_burst(pool, &request);
+    }
+}
+
+/// [`drain_impact_particle_requests`], where a hit on a declared surface throws
+/// that surface's effect instead. `collection_of` numbers a sprite's collection
+/// as the collector does; a layer whose sprite has none throws nothing.
+pub fn drain_impact_effects(
+    registry: &mut EntityRegistry,
+    pool: &mut ParticlePool,
+    requests: &mut Vec<ImpactParticleRequest>,
+    effects: ImpactEffects<'_>,
+    mut collection_of: impl FnMut(&str) -> Option<usize>,
+) {
+    registry.drain_impact_particle_requests_into(requests);
+    for (order, request) in requests.drain(..).enumerate() {
+        match effects.at(&request) {
+            Some(effect) => {
+                throw_effect(pool, effect, &request, order as u64, &mut collection_of);
             }
+            None => throw_default_burst(pool, &request),
         }
     }
-    requests.clear();
+}
+
+/// Throw each of `effect`'s layers off the contact. `order` is the contact's
+/// place among its frame's, so two at one point throw apart.
+fn throw_effect(
+    pool: &mut ParticlePool,
+    effect: &ParticleEffect,
+    contact: &ImpactParticleRequest,
+    order: u64,
+    collection_of: &mut impl FnMut(&str) -> Option<usize>,
+) {
+    let (normal, _, _) = impact_frame(contact.normal);
+    let origin = contact.point + normal * SURFACE_OFFSET;
+    let mut seeds = contact
+        .point
+        .to_array()
+        .into_iter()
+        .fold(SplitMix64::new(order), |mut seeds, axis| {
+            SplitMix64::new(seeds.next_u64() ^ u64::from(axis.to_bits()))
+        });
+    for layer in effect.layers.iter() {
+        // Drawn for every layer, so one with no sprite here shifts no other's.
+        let seed = seeds.next_u64();
+        let Some(collection) = collection_of(&layer.sprite) else {
+            continue;
+        };
+        pool.throw_layer(&LayerThrow {
+            layer,
+            collection,
+            origin,
+            normal,
+            seed,
+        });
+    }
+}
+
+fn throw_default_burst(pool: &mut ParticlePool, request: &ImpactParticleRequest) {
+    let (normal, tangent, bitangent) = impact_frame(request.normal);
+    let origin = request.point + normal * SURFACE_OFFSET;
+    for index in 0..IMPACT_PARTICLE_COUNT {
+        let angle = std::f32::consts::TAU * index as f32 / IMPACT_PARTICLE_COUNT as f32;
+        let ring = tangent * angle.cos() + bitangent * angle.sin();
+        let fan = if index == 0 {
+            normal
+        } else {
+            (normal * 0.82 + ring * 0.58).normalize_or_zero()
+        };
+        let speed = 4.5 + (index % 3) as f32 * 1.35;
+        if !pool.spawn_impact(origin, fan * speed, index) {
+            break;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -193,8 +278,8 @@ mod tests {
 
     const EPSILON: f32 = 1.0e-5;
 
-    fn drain(registry: &mut EntityRegistry) -> crate::particle_pool::ParticlePool {
-        let mut pool = crate::particle_pool::ParticlePool::new();
+    fn drain(registry: &mut EntityRegistry) -> ParticlePool {
+        let mut pool = ParticlePool::new();
         pool.configure_impact_collection(7);
         drain_impact_particle_requests(registry, &mut pool, &mut Vec::new());
         pool

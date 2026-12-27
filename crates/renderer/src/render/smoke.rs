@@ -2,8 +2,8 @@
 // `BillboardEmitterComponent` particles, expanded in the vertex shader from
 // a storage buffer of per-sprite instance data. Lit by the full lighting
 // stack (SH ambient + static multi-source specular via the chunk list +
-// dynamic diffuse). Alpha-additive blend, depth test enabled, depth write
-// disabled.
+// dynamic diffuse). Additive sprites test depth and write none; cutout ones
+// cut at half alpha and write it.
 //
 // See: context/lib/rendering_pipeline.md §7.4
 
@@ -35,6 +35,8 @@ pub use pass::SmokePass;
 pub(crate) use registration::SmokeRegistrar;
 pub(super) use registration::SpriteCollectionAssetSource;
 pub use registration::{SpriteCollectionRegistration, sprite_specular_exponent_is_valid};
+pub(super) use upload::CollectionPlacement;
+pub use upload::SpriteCollectionDraw;
 
 /// Byte size of `SpriteDrawParams` (two `vec4<f32>` values = 32 B).
 ///

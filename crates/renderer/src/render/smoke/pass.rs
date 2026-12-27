@@ -8,6 +8,7 @@ use super::bindings::{
     STORAGE_DYNAMIC_OFFSET_ALIGNMENT, align_up_to_dynamic_offset, build_instance_bind_group,
     sprite_instance_bind_group_layout_entries, sprite_sheet_bind_group_layout_entries,
 };
+use crate::render::glossy_floor::{ColourOutputs, highlight_free_format};
 use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 
@@ -90,9 +91,72 @@ fn create_sprite_placeholder_array(
     (texture, view)
 }
 
+const ADDITIVE_BLEND: wgpu::BlendState = {
+    let add = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color: add,
+        alpha: add,
+    }
+};
+
+/// What tells one sprite pipeline from another.
+struct SpritePipeline<'a> {
+    label: &'a str,
+    entry: &'a str,
+    targets: &'a [Option<wgpu::ColorTargetState>],
+    depth_format: wgpu::TextureFormat,
+    writes_depth: bool,
+}
+
+fn sprite_pipeline(
+    device: &GpuDevice,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    form: SpritePipeline<'_>,
+) -> wgpu::RenderPipeline {
+    device.new_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(form.label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            buffers: &[],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: form.depth_format,
+            depth_write_enabled: Some(form.writes_depth),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(form.entry),
+            targets: form.targets,
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 /// GPU resources for the billboard sprite pass.
 pub struct SmokePass {
     pub(super) pipeline: wgpu::RenderPipeline,
+    /// The cutout sprites' pipelines, by [`ColourOutputs`].
+    pub(super) cutout_pipelines: [wgpu::RenderPipeline; 2],
 
     /// Group 1 layout: sprite-frame array + sampler + draw-params uniform.
     /// Retained so per-collection bind groups can be built post-init as
@@ -191,7 +255,7 @@ impl SmokePass {
         // window: `maximum_dynamic_offset = buffer.size - bound_size`
         // (`min_binding_size` is validated separately and does not feed it). So
         // the real dynamic-offset gate is the explicit window passed in
-        // `build_instance_bind_group`, sized and reserved by `record_draws` — NOT
+        // `build_instance_bind_group`, sized and reserved by `upload_instances` — NOT
         // this field. Binding the whole buffer (`as_entire_binding`) would make
         // `bound_size == buffer.size`, forcing `maximum_dynamic_offset == 0` and
         // rejecting every collection past offset 0.
@@ -221,61 +285,60 @@ impl SmokePass {
             immediate_size: 0,
         });
 
-        let pipeline = device.new_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Billboard Pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth_format,
-                // Depth test enabled, write disabled: sprites occlude behind
-                // geometry but don't occlude each other or write into the
-                // depth buffer (additive blend of translucent smoke).
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
+        // Additive: sprites are occluded by geometry but not by each other, and
+        // accumulate without darkening the scene behind them.
+        let pipeline = sprite_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            SpritePipeline {
+                label: "Billboard Pipeline",
+                entry: "fs_main",
                 targets: &[Some(wgpu::ColorTargetState {
                     format: crate::render::SCENE_COLOR_FORMAT,
-                    // Additive alpha blend: smoke accumulates without
-                    // darkening the scene behind it.
-                    blend: Some(wgpu::BlendState {
-                        color: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::One,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                        alpha: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::One,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                    }),
+                    blend: Some(ADDITIVE_BLEND),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            multiview_mask: None,
-            cache: None,
+                depth_format,
+                writes_depth: false,
+            },
+        );
+        // Cutout: opaque where the art covers, so it writes what every opaque
+        // pass writes.
+        let cutout_targets = [
+            crate::render::SCENE_COLOR_FORMAT,
+            highlight_free_format(device.features()),
+        ]
+        .map(|format| Some(wgpu::ColorTargetState::from(format)));
+        let cutout_pipelines = [
+            (
+                ColourOutputs::Colour,
+                "Billboard Cutout Pipeline",
+                "fs_cutout",
+            ),
+            (
+                ColourOutputs::HighlightFree,
+                "Billboard Cutout Highlight-Free Pipeline",
+                "fs_cutout_highlight_free",
+            ),
+        ]
+        .map(|(outputs, label, entry)| {
+            sprite_pipeline(
+                device,
+                &pipeline_layout,
+                &shader,
+                SpritePipeline {
+                    label,
+                    entry,
+                    targets: &cutout_targets[..1 + outputs as usize],
+                    depth_format,
+                    writes_depth: true,
+                },
+            )
         });
 
         // Single shared instance storage buffer for all collections. Sized for
-        // a modest initial frame footprint and grown on demand by `record_draws`
+        // a modest initial frame footprint and grown on demand by `upload_instances`
         // when a frame's padded total exceeds it — no per-collection cap.
         let instance_buffer_capacity = align_up_to_dynamic_offset(1024 * SPRITE_INSTANCE_SIZE);
         let instance_buffer = device.new_buffer(&wgpu::BufferDescriptor {
@@ -287,9 +350,9 @@ impl SmokePass {
         // Seed the window at one storage-alignment unit (256 B): strictly less
         // than the initial capacity (32768 B), so `maximum_dynamic_offset =
         // capacity - window > 0` even before any growth, and a multiple of the
-        // 256-byte storage alignment (invariant 3). `record_draws` grows it
+        // 256-byte storage alignment (invariant 3). `upload_instances` grows it
         // monotonically to each frame's `frame_max_region` as needed; the first
-        // frame is valid because `record_draws` raises the window to at least
+        // frame is valid because `upload_instances` raises the window to at least
         // that frame's `frame_max_region` and grows capacity to keep
         // `capacity >= last_offset + window` before recording any draw.
         let instance_window = STORAGE_DYNAMIC_OFFSET_ALIGNMENT as u64;
@@ -328,6 +391,7 @@ impl SmokePass {
 
         Self {
             pipeline,
+            cutout_pipelines,
             sheet_bind_group_layout,
             instance_bind_group_layout,
             instance_buffer,

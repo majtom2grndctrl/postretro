@@ -8,7 +8,7 @@ use postretro_model::fade_store::FadePoseStore;
 
 use crate::render::{
     CaptureGpuTimingWindow, CapturePromotionPin, ClearColor, FirstPersonPass, FrameResult,
-    FrameScene, Renderer, ShSampleRegion,
+    FrameScene, Renderer, ShSampleRegion, SpriteCollectionDraw,
 };
 use crate::render_preparation::{PlanarRenderPreparation, VisibleRenderPreparation};
 use crate::session::sh_residency::ShStreamingSession;
@@ -35,7 +35,7 @@ pub(crate) struct CaptureView<'a> {
 /// What a world frame draws beside its view and the renderer's draw lists.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct CaptureFrameInputs<'a> {
-    pub(crate) particle_collections: &'a [(&'a str, &'a [u8])],
+    pub(crate) particle_collections: &'a [SpriteCollectionDraw<'a>],
     pub(crate) promotion_pins: &'a [CapturePromotionPin],
     pub(crate) time_seconds: f32,
 }

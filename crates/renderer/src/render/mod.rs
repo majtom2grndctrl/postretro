@@ -113,6 +113,8 @@ mod cutout_fill_frame_test;
 mod cutout_frame_test;
 #[cfg(test)]
 mod cutout_frame_test_fixtures;
+#[cfg(test)]
+mod cutout_sprite_frame_test;
 #[cfg(all(test, feature = "dev-tools"))]
 mod debug_ui_gpu_test;
 #[cfg(test)]
@@ -279,6 +281,7 @@ mod renderer_sky_frame;
 #[cfg(any(test, feature = "dev-tools"))]
 mod renderer_sky_preview;
 mod renderer_splash;
+mod renderer_sprite_frame;
 mod renderer_state;
 mod renderer_textures;
 #[cfg(any(test, feature = "test-seams"))]
@@ -446,7 +449,9 @@ pub use sh_streaming::{
 };
 use sh_volume::{ShVolumeResources, ShVolumeSections};
 use smoke::SmokePass;
-pub use smoke::{SpriteCollectionRegistration, sprite_specular_exponent_is_valid};
+pub use smoke::{
+    SpriteCollectionDraw, SpriteCollectionRegistration, sprite_specular_exponent_is_valid,
+};
 #[cfg(feature = "dev-tools")]
 pub use uploads::{PlaybackGpuSample, PlaybackGpuSpan};
 pub(crate) use uploads::{StagedUploads, StagingPool, UploadQueue};

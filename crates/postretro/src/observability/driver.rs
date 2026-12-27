@@ -362,6 +362,7 @@ fn run_headless_inner(
     let presentation_world = crate::scene_presentation::PresentationWorld {
         script_ctx: &script_ctx,
         level: Some(&world),
+        collision: &collision_world,
         mesh_clip_tables: &mesh_clip_tables,
         hit_zone_store: &hit_zone_store,
         environment_volumes: &environment_volumes,

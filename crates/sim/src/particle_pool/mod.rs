@@ -7,10 +7,17 @@ use std::sync::Arc;
 use glam::Vec3;
 use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
 use postretro_entities::{EntityId, EntityRegistry};
+use postretro_foundation::{ParticleBlend, ParticleCollide};
 
 use crate::scripting_systems::eval_curve;
 
+mod flight;
 mod step;
+mod throw;
+
+use flight::Flight;
+pub use flight::ParticleWorld;
+pub use throw::LayerThrow;
 
 pub const MAX_LIVE_PARTICLES: usize = 65_536;
 pub const IMPACT_PARTICLE_COUNT: usize = 9;
@@ -29,6 +36,30 @@ pub struct ParticleParameters {
     pub tint: [f32; 3],
 }
 
+/// One particle's own values, fixed at its spawn. An emitter's particles share
+/// theirs; a thrown layer draws them for each.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ParticleDraws {
+    lifetime: f32,
+    /// Multiplies the gravity where the particle is.
+    gravity_scale: f32,
+    drag: f32,
+    /// Metres across, which the size curve multiplies.
+    size: f32,
+}
+
+impl ParticleParameters {
+    fn draws(&self) -> ParticleDraws {
+        ParticleDraws {
+            lifetime: self.lifetime,
+            gravity_scale: -self.buoyancy,
+            drag: self.drag,
+            // The curve is the size itself.
+            size: 1.0,
+        }
+    }
+}
+
 /// Read-only rendering snapshot. Pool order is unspecified after expiry.
 #[derive(Clone, Copy, Debug)]
 pub struct ParticleView {
@@ -40,14 +71,49 @@ pub struct ParticleView {
     pub opacity: f32,
     pub rotation: f32,
     pub collection: usize,
+    pub blend: ParticleBlend,
     pub tint: [f32; 3],
     pub emitter: Option<EntityId>,
 }
 
+/// What every particle of a block shares.
 struct ParameterBlock {
-    parameters: ParticleParameters,
+    size_curve: Arc<[f32]>,
+    opacity_curve: Arc<[f32]>,
+    collection: usize,
+    tint: [f32; 3],
+    blend: ParticleBlend,
+    collide: Option<ParticleCollide>,
+    /// The values the whole block shares; `None` for a thrown layer, whose
+    /// particles each draw their own.
+    draws: Option<ParticleDraws>,
     live: usize,
     spin_slot: Option<usize>,
+}
+
+impl ParameterBlock {
+    fn shared(parameters: &ParticleParameters, spin_slot: Option<usize>) -> Self {
+        Self {
+            size_curve: Arc::clone(&parameters.size_curve),
+            opacity_curve: Arc::clone(&parameters.opacity_curve),
+            collection: parameters.collection,
+            tint: parameters.tint,
+            blend: ParticleBlend::Additive,
+            collide: None,
+            draws: Some(parameters.draws()),
+            live: 0,
+            spin_slot,
+        }
+    }
+
+    /// Whether this block already carries an emitter's `parameters`.
+    fn carries(&self, parameters: &ParticleParameters) -> bool {
+        self.draws == Some(parameters.draws())
+            && self.size_curve == parameters.size_curve
+            && self.opacity_curve == parameters.opacity_curve
+            && self.collection == parameters.collection
+            && self.tint == parameters.tint
+    }
 }
 
 struct SpinSlot {
@@ -68,9 +134,13 @@ pub struct ParticlePool {
     sizes: Vec<f32>,
     opacities: Vec<f32>,
     rotations: Vec<f32>,
+    draws: Vec<ParticleDraws>,
+    flights: Vec<Flight>,
     block_indices: Vec<u32>,
     blocks: Vec<Option<ParameterBlock>>,
     free_blocks: Vec<usize>,
+    /// A curve that changes nothing, shared by every thrown layer.
+    flat_curve: Arc<[f32]>,
     spins: Vec<Option<SpinSlot>>,
     free_spins: Vec<usize>,
     active_spins: Vec<usize>,
@@ -91,19 +161,16 @@ impl ParticlePool {
         let size_curve: Arc<[f32]> = Arc::from([0.18, 0.12, 0.0]);
         let opacity_curve: Arc<[f32]> = Arc::from([1.0, 0.7, 0.0]);
         for index in 0..IMPACT_PARTICLE_COUNT {
-            blocks.push(Some(ParameterBlock {
-                parameters: ParticleParameters {
-                    lifetime: 0.18 * (0.8 + index as f32 * 0.025),
-                    buoyancy: 0.0,
-                    drag: 4.0,
-                    size_curve: Arc::clone(&size_curve),
-                    opacity_curve: Arc::clone(&opacity_curve),
-                    collection: 0,
-                    tint: [1.0, 0.88, 0.45],
-                },
-                live: 0,
-                spin_slot: None,
-            }));
+            let parameters = ParticleParameters {
+                lifetime: 0.18 * (0.8 + index as f32 * 0.025),
+                buoyancy: 0.0,
+                drag: 4.0,
+                size_curve: Arc::clone(&size_curve),
+                opacity_curve: Arc::clone(&opacity_curve),
+                collection: 0,
+                tint: [1.0, 0.88, 0.45],
+            };
+            blocks.push(Some(ParameterBlock::shared(&parameters, None)));
         }
         Self {
             positions: Vec::with_capacity(MAX_LIVE_PARTICLES),
@@ -112,9 +179,12 @@ impl ParticlePool {
             sizes: Vec::with_capacity(MAX_LIVE_PARTICLES),
             opacities: Vec::with_capacity(MAX_LIVE_PARTICLES),
             rotations: Vec::with_capacity(MAX_LIVE_PARTICLES),
+            draws: Vec::with_capacity(MAX_LIVE_PARTICLES),
+            flights: Vec::with_capacity(MAX_LIVE_PARTICLES),
             block_indices: Vec::with_capacity(MAX_LIVE_PARTICLES),
             blocks,
             free_blocks: Vec::with_capacity(MAX_LIVE_PARTICLES),
+            flat_curve: Arc::from([1.0]),
             spins: Vec::with_capacity(MAX_LIVE_PARTICLES),
             free_spins: Vec::with_capacity(MAX_LIVE_PARTICLES),
             active_spins: Vec::with_capacity(MAX_LIVE_PARTICLES),
@@ -129,7 +199,6 @@ impl ParticlePool {
         if self.blocks[0]
             .as_ref()
             .expect("static impact block")
-            .parameters
             .collection
             == collection
         {
@@ -140,11 +209,7 @@ impl ParticlePool {
             "impact collection changes require an empty pool"
         );
         for block in &mut self.blocks[..IMPACT_PARTICLE_COUNT] {
-            block
-                .as_mut()
-                .expect("static impact block")
-                .parameters
-                .collection = collection;
+            block.as_mut().expect("static impact block").collection = collection;
         }
     }
 
@@ -181,17 +246,17 @@ impl ParticlePool {
             let block = self.blocks[self.block_indices[index] as usize]
                 .as_ref()
                 .expect("live block");
-            let parameters = &block.parameters;
             ParticleView {
                 position: self.positions[index],
                 velocity: self.velocities[index],
                 age: self.ages[index],
-                lifetime: parameters.lifetime,
+                lifetime: self.draws[index].lifetime,
                 size: self.sizes[index],
                 opacity: self.opacities[index],
                 rotation: self.rotations[index],
-                collection: parameters.collection,
-                tint: parameters.tint,
+                collection: block.collection,
+                blend: block.blend,
+                tint: block.tint,
                 emitter: block
                     .spin_slot
                     .map(|slot| self.spins[slot].as_ref().expect("live spin slot").emitter),
@@ -222,14 +287,13 @@ impl ParticlePool {
                 if self.blocks[index]
                     .as_ref()
                     .expect("current block")
-                    .parameters
-                    == *parameters =>
+                    .carries(parameters) =>
             {
                 index
             }
-            _ => self.mint_block(slot, parameters),
+            _ => self.mint_emitter_block(slot, parameters),
         };
-        self.push(block, position, velocity, 0.0);
+        self.push(block, parameters.draws(), position, velocity, 0.0);
         true
     }
 
@@ -242,7 +306,11 @@ impl ParticlePool {
         if !self.admit() {
             return false;
         }
-        self.push(index, position, velocity, index as f32 * 0.73);
+        let draws = self.blocks[index]
+            .as_ref()
+            .and_then(|block| block.draws)
+            .expect("static impact block");
+        self.push(index, draws, position, velocity, index as f32 * 0.73);
         true
     }
 
@@ -286,19 +354,18 @@ impl ParticlePool {
         index
     }
 
-    fn mint_block(&mut self, slot: usize, parameters: &ParticleParameters) -> usize {
-        let block = ParameterBlock {
-            parameters: parameters.clone(),
-            live: 0,
-            spin_slot: Some(slot),
-        };
-        let index = if let Some(index) = self.free_blocks.pop() {
+    fn mint_block(&mut self, block: ParameterBlock) -> usize {
+        if let Some(index) = self.free_blocks.pop() {
             self.blocks[index] = Some(block);
             index
         } else {
             self.blocks.push(Some(block));
             self.blocks.len() - 1
-        };
+        }
+    }
+
+    fn mint_emitter_block(&mut self, slot: usize, parameters: &ParticleParameters) -> usize {
+        let index = self.mint_block(ParameterBlock::shared(parameters, Some(slot)));
         self.spins[slot]
             .as_mut()
             .expect("live spin slot")
@@ -306,7 +373,14 @@ impl ParticlePool {
         index
     }
 
-    fn push(&mut self, block: usize, position: Vec3, velocity: Vec3, rotation: f32) {
+    fn push(
+        &mut self,
+        block: usize,
+        draws: ParticleDraws,
+        position: Vec3,
+        velocity: Vec3,
+        rotation: f32,
+    ) {
         let block_data = self.blocks[block].as_mut().expect("spawn block");
         block_data.live += 1;
         if let Some(slot) = block_data.spin_slot {
@@ -316,10 +390,15 @@ impl ParticlePool {
         self.velocities.push(velocity);
         self.ages.push(0.0);
         self.sizes
-            .push(eval_curve(&block_data.parameters.size_curve, 0.0));
+            .push(draws.size * eval_curve(&block_data.size_curve, 0.0));
         self.opacities
-            .push(eval_curve(&block_data.parameters.opacity_curve, 0.0));
+            .push(eval_curve(&block_data.opacity_curve, 0.0));
         self.rotations.push(rotation);
+        self.draws.push(draws);
+        self.flights.push(match block_data.collide {
+            Some(collide) => Flight::thrown(position, velocity, collide),
+            None => Flight::Free,
+        });
         self.block_indices.push(block as u32);
     }
 
@@ -331,6 +410,8 @@ impl ParticlePool {
         self.sizes.swap_remove(index);
         self.opacities.swap_remove(index);
         self.rotations.swap_remove(index);
+        self.draws.swap_remove(index);
+        self.flights.swap_remove(index);
         let block = self.blocks[block_index]
             .as_mut()
             .expect("removed particle block");
@@ -374,6 +455,8 @@ impl ParticlePool {
         self.sizes.clear();
         self.opacities.clear();
         self.rotations.clear();
+        self.draws.clear();
+        self.flights.clear();
         self.block_indices.clear();
         self.blocks.truncate(IMPACT_PARTICLE_COUNT);
         for block in &mut self.blocks {
@@ -391,5 +474,7 @@ impl ParticlePool {
 
 #[cfg(test)]
 mod environment_tests;
+#[cfg(test)]
+mod flight_tests;
 #[cfg(test)]
 mod tests;

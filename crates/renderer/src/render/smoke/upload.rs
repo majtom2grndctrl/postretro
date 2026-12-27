@@ -2,6 +2,7 @@
 // and writes of the shared instance buffer.
 // See: context/lib/rendering_pipeline.md §7.4
 
+use postretro_foundation::ParticleBlend;
 use postretro_render_cpu::smoke::SPRITE_INSTANCE_SIZE;
 
 use super::SmokePass;
@@ -9,12 +10,22 @@ use super::bindings::{align_up_to_dynamic_offset, build_instance_bind_group};
 use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 
-/// Per-frame layout for the shared instance buffer: each collection's
+/// One collection's sprites of one blend this frame, as packed
+/// `SpriteInstance` bytes.
+#[derive(Clone, Copy, Debug)]
+pub struct SpriteCollectionDraw<'a> {
+    pub collection: &'a str,
+    pub blend: ParticleBlend,
+    pub instances: &'a [u8],
+}
+
+/// Per-frame layout for the shared instance buffer: each draw's
 /// 256-byte-aligned start offset (the dynamic offset passed at draw time) and
 /// its live-sprite count (drives the `count * 6` vertex range). Computed in
-/// `iter_collections` order; offsets accumulate by each region's *padded* size.
-pub(super) struct CollectionPlacement<'a> {
+/// the draws' order; offsets accumulate by each region's *padded* size.
+pub(in crate::render) struct CollectionPlacement<'a> {
     pub(super) collection: &'a str,
+    pub(in crate::render) blend: ParticleBlend,
     pub(super) packed_bytes: &'a [u8],
     pub(super) offset: u32,
     pub(super) live_count: u32,
@@ -22,7 +33,7 @@ pub(super) struct CollectionPlacement<'a> {
 
 /// The byte layout of one frame's collections in the shared instance buffer.
 pub(super) struct FrameLayout<'a> {
-    /// Per-collection 256-byte-aligned placements, in `iter_collections` order.
+    /// Per-draw 256-byte-aligned placements, in the draws' order.
     pub(super) placements: Vec<CollectionPlacement<'a>>,
     /// The largest single collection's *padded* region this frame. The group-6
     /// bind-group window must be at least this so every collection's draw stays
@@ -31,37 +42,36 @@ pub(super) struct FrameLayout<'a> {
     /// values, which are 256-multiples).
     pub(super) frame_max_region: usize,
     /// Start offset of the last collection — the largest dynamic offset
-    /// `record_draws` will pass to `set_bind_group`. wgpu requires every dynamic
+    /// `upload_instances` will pass to `set_bind_group`. wgpu requires every dynamic
     /// offset `<= maximum_dynamic_offset = capacity - window`, so this is the
     /// binding constraint that sizes the buffer (invariant 2).
     pub(super) last_offset: usize,
 }
 
 /// Plan the frame's buffer layout. Returns the per-collection placements plus
-/// the two values `record_draws` needs to size the buffer and the dynamic-offset
+/// the two values `upload_instances` needs to size the buffer and the dynamic-offset
 /// window: `frame_max_region` (the largest padded region) and `last_offset` (the
 /// largest dynamic offset). Collections with zero live sprites are skipped.
 /// Returns `None` when nothing is drawable this frame.
 ///
-/// Capacity is no longer folded in here: the buffer is sized in `record_draws`
+/// Capacity is no longer folded in here: the buffer is sized in `upload_instances`
 /// from a *monotonic* window, so the capacity formula lives next to the growth
 /// logic that owns the window.
-pub(super) fn plan_frame_layout<'a>(
-    collections: &[(&'a str, &'a [u8])],
-) -> Option<FrameLayout<'a>> {
+pub(super) fn plan_frame_layout<'a>(draws: &[SpriteCollectionDraw<'a>]) -> Option<FrameLayout<'a>> {
     let mut placements = Vec::new();
     let mut cursor = 0usize;
     let mut frame_max_region = 0usize;
-    for &(collection, packed_bytes) in collections {
-        let live_count = packed_bytes.len() / SPRITE_INSTANCE_SIZE;
+    for draw in draws {
+        let live_count = draw.instances.len() / SPRITE_INSTANCE_SIZE;
         if live_count == 0 {
             continue;
         }
         let region = align_up_to_dynamic_offset(live_count * SPRITE_INSTANCE_SIZE);
         frame_max_region = frame_max_region.max(region);
         placements.push(CollectionPlacement {
-            collection,
-            packed_bytes,
+            collection: draw.collection,
+            blend: draw.blend,
+            packed_bytes: draw.instances,
             offset: cursor as u32,
             live_count: live_count as u32,
         });
@@ -79,20 +89,34 @@ pub(super) fn plan_frame_layout<'a>(
 }
 
 impl SmokePass {
-    /// The upload half of [`Self::record_draws`]: size the window and buffer,
-    /// then write each collection at its placement. `None` when nothing is
-    /// drawable this frame.
-    pub(super) fn upload_instances<'c>(
+    /// Upload every draw's packed sprite instances into the single shared
+    /// buffer, once a frame and before the first pass that draws any: a second
+    /// upload would overwrite the first. Empty when nothing is drawable.
+    ///
+    /// **Buffer sizing / growth.** The frame's regions are laid out back-to-back,
+    /// each padded up to the 256-byte storage dynamic-offset alignment so its
+    /// start offset is a legal dynamic offset (the 32-byte per-instance stride is
+    /// unchanged *within* a region). The group-6 bind group binds an explicit
+    /// `window` (a monotonic high-water mark of the largest single draw's
+    /// padded region), so wgpu's `maximum_dynamic_offset = capacity - window`
+    /// stays `>= last_offset`. The buffer is recreated larger when
+    /// `last_offset + window` exceeds capacity, and the bind group is rebuilt
+    /// when the buffer object or the window changes. There is **no
+    /// per-collection cap**.
+    pub(in crate::render) fn upload_instances<'c>(
         &mut self,
         device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
-        collections: &[(&'c str, &'c [u8])],
-    ) -> Option<Vec<CollectionPlacement<'c>>> {
-        let FrameLayout {
+        draws: &[SpriteCollectionDraw<'c>],
+    ) -> Vec<CollectionPlacement<'c>> {
+        let Some(FrameLayout {
             placements,
             frame_max_region,
             last_offset,
-        } = plan_frame_layout(collections)?;
+        }) = plan_frame_layout(draws)
+        else {
+            return Vec::new();
+        };
 
         // Size the dynamic-offset window and the buffer so wgpu's per-draw
         // `offset <= maximum_dynamic_offset = capacity - window` holds for every
@@ -142,6 +166,6 @@ impl SmokePass {
             );
         }
 
-        Some(placements)
+        placements
     }
 }

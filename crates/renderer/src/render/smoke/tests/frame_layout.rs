@@ -1,14 +1,23 @@
 // Instance buffer layout and dynamic-offset window tests.
 
+use postretro_foundation::ParticleBlend;
 use postretro_render_cpu::smoke::SPRITE_INSTANCE_SIZE;
 
 use super::super::bindings::{STORAGE_DYNAMIC_OFFSET_ALIGNMENT, align_up_to_dynamic_offset};
-use super::super::upload::{FrameLayout, plan_frame_layout};
+use super::super::upload::{FrameLayout, SpriteCollectionDraw, plan_frame_layout};
 
 /// A dummy packed slice of `n` sprite instances (contents irrelevant to the
 /// layout planner — only the byte length matters).
 fn packed(n: usize) -> Vec<u8> {
     vec![0u8; n * SPRITE_INSTANCE_SIZE]
+}
+
+fn additive<'a>(collection: &'a str, instances: &'a [u8]) -> SpriteCollectionDraw<'a> {
+    SpriteCollectionDraw {
+        collection,
+        blend: ParticleBlend::Additive,
+        instances,
+    }
 }
 
 #[test]
@@ -25,11 +34,11 @@ fn align_up_rounds_to_256_byte_boundary() {
 fn plan_layout_empty_or_all_zero_returns_none() {
     assert!(plan_frame_layout(&[]).is_none());
     let empty: Vec<u8> = Vec::new();
-    assert!(plan_frame_layout(&[("smoke", &empty)]).is_none());
+    assert!(plan_frame_layout(&[additive("smoke", &empty)]).is_none());
 }
 
 /// The capacity the buffer must reach for a given frame layout, computed the
-/// same way `record_draws` does from a monotonic window. Mirrors the growth
+/// same way `upload_instances` does from a monotonic window. Mirrors the growth
 /// math so the layout tests can assert the binding contract without a GPU.
 fn required_capacity(layout: &FrameLayout, prior_window: u64) -> (u64, usize) {
     let window = prior_window.max(layout.frame_max_region as u64);
@@ -39,7 +48,7 @@ fn required_capacity(layout: &FrameLayout, prior_window: u64) -> (u64, usize) {
 #[test]
 fn plan_layout_single_collection_starts_at_zero_with_full_count() {
     let bytes = packed(10);
-    let layout = plan_frame_layout(&[("smoke", &bytes)]).unwrap();
+    let layout = plan_frame_layout(&[additive("smoke", &bytes)]).unwrap();
     assert_eq!(layout.placements.len(), 1);
     assert_eq!(layout.placements[0].offset, 0);
     assert_eq!(layout.placements[0].live_count, 10);
@@ -50,7 +59,7 @@ fn plan_layout_offsets_are_256_aligned_and_non_overlapping() {
     // 10 instances = 320 bytes → padded to 512; next region starts at 512.
     let a = packed(10);
     let b = packed(3);
-    let layout = plan_frame_layout(&[("smoke", &a), ("spark", &b)]).unwrap();
+    let layout = plan_frame_layout(&[additive("smoke", &a), additive("spark", &b)]).unwrap();
     let placements = &layout.placements;
     assert_eq!(placements.len(), 2);
     assert_eq!(placements[0].offset, 0);
@@ -74,10 +83,10 @@ fn plan_layout_single_collection_exceeds_old_4096_cap_without_truncation() {
     // hold all of them.
     let count = 9000;
     let bytes = packed(count);
-    let layout = plan_frame_layout(&[("smoke", &bytes)]).unwrap();
+    let layout = plan_frame_layout(&[additive("smoke", &bytes)]).unwrap();
     assert_eq!(layout.placements[0].live_count, count as u32);
     // A fresh pass would seed its window at the 256-byte alignment unit;
-    // `record_draws` raises it to this frame's `frame_max_region`.
+    // `upload_instances` raises it to this frame's `frame_max_region`.
     let (_window, capacity) = required_capacity(&layout, STORAGE_DYNAMIC_OFFSET_ALIGNMENT as u64);
     assert!(
         capacity >= count * SPRITE_INSTANCE_SIZE,
@@ -98,7 +107,12 @@ fn plan_layout_capacity_covers_min_binding_size_window_at_every_offset() {
     let a = packed(10);
     let b = packed(3);
     let c = packed(50);
-    let layout = plan_frame_layout(&[("smoke", &a), ("spark", &b), ("dust", &c)]).unwrap();
+    let layout = plan_frame_layout(&[
+        additive("smoke", &a),
+        additive("spark", &b),
+        additive("dust", &c),
+    ])
+    .unwrap();
     let (_window, capacity) = required_capacity(&layout, STORAGE_DYNAMIC_OFFSET_ALIGNMENT as u64);
     for p in &layout.placements {
         assert!(
@@ -118,7 +132,7 @@ fn plan_layout_capacity_covers_the_largest_collection_window() {
     // even when the largest collection is not last.
     let big = packed(100); // 3200 B → padded 3328 (13 × 256)
     let small = packed(2); // 64 B → padded 256
-    let layout = plan_frame_layout(&[("big", &big), ("small", &small)]).unwrap();
+    let layout = plan_frame_layout(&[additive("big", &big), additive("small", &small)]).unwrap();
     let last = layout.placements.last().unwrap();
     let largest_window = align_up_to_dynamic_offset(100 * SPRITE_INSTANCE_SIZE);
     // The window is the largest region even when it is not the last
@@ -132,9 +146,9 @@ fn plan_layout_capacity_covers_the_largest_collection_window() {
 /// `as_entire_binding()` the bound window equals the whole buffer, so
 /// wgpu derives `maximum_dynamic_offset = buffer.size - window = 0` and
 /// rejects every collection past offset 0. The fix binds an explicit window
-/// (`record_draws`'s monotonic high-water mark) so capacity is sized to
+/// (`upload_instances`'s monotonic high-water mark) so capacity is sized to
 /// `last_offset + window`. This test pins, for a multi-collection frame,
-/// that the window/capacity math `record_draws` uses keeps every dynamic
+/// that the window/capacity math `upload_instances` uses keeps every dynamic
 /// offset legal:
 ///   - `last_offset + window <= capacity` (window fits, invariant 2), and
 ///   - `maximum_dynamic_offset = capacity - window >= every placement.offset`
@@ -150,10 +164,16 @@ fn dynamic_offset_never_exceeds_maximum_for_every_collection() {
     let big = packed(300); // 9600 B → padded 9728 (38 × 256)
     let c = packed(40); // 1280 B → padded 1280 (5 × 256)
     let d = packed(1); // 32 B → padded 256
-    let layout = plan_frame_layout(&[("a", &a), ("big", &big), ("c", &c), ("d", &d)]).unwrap();
+    let layout = plan_frame_layout(&[
+        additive("a", &a),
+        additive("big", &big),
+        additive("c", &c),
+        additive("d", &d),
+    ])
+    .unwrap();
 
     // Seed the prior window the way a fresh `SmokePass` does: one alignment
-    // unit. `record_draws` raises it to this frame's `frame_max_region`.
+    // unit. `upload_instances` raises it to this frame's `frame_max_region`.
     let (window, capacity) = required_capacity(&layout, STORAGE_DYNAMIC_OFFSET_ALIGNMENT as u64);
 
     // Window is a legal storage binding size (multiple of 256) and fits.

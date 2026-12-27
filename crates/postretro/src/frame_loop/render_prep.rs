@@ -35,6 +35,7 @@ pub(super) fn run<'stages>(
     let world = PresentationWorld {
         script_ctx,
         level: app.level.as_ref(),
+        collision: &app.collision_world,
         mesh_clip_tables: &session.mesh_clip_tables,
         hit_zone_store: &session.hit_zone_store,
         environment_volumes: &app.environment_volumes,

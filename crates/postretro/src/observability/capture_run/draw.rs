@@ -17,7 +17,7 @@ use crate::capture::{
 };
 use crate::fluid_presentation::{FluidEye, advance_fluid_eye};
 use crate::frame_eye::FrameEye;
-use crate::render::{FirstPersonPass, FrameScene};
+use crate::render::{FirstPersonPass, FrameScene, SpriteCollectionDraw};
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::scene_presentation::{
     CollectInputs, FrameView, PresentationState, PresentationWorld, collect, prepare_view,
@@ -172,8 +172,8 @@ impl CaptureRun {
             &self.cpu,
             |renderer, scene| self.residency.before_draws(level, renderer, scene),
         )?;
-        let particle_collections: Vec<(&str, &[u8])> =
-            presentation.particle_render.iter_collections().collect();
+        let particle_collections: Vec<SpriteCollectionDraw<'_>> =
+            presentation.particle_render.sprite_draws().collect();
         let view = capture_view(camera, &visible, presentation);
         let inputs = CaptureFrameInputs {
             particle_collections: &particle_collections,

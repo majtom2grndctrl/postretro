@@ -46,6 +46,7 @@ mod carry;
 mod carry_tests;
 pub mod moving;
 mod overlap;
+pub mod particle_queries;
 pub mod shot_queries;
 mod surfaces;
 #[cfg(any(test, feature = "test-support"))]

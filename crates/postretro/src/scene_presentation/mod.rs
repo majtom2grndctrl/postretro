@@ -32,6 +32,7 @@ pub(crate) use view::{prepare_mirror, prepare_view, seal_blocked_portals};
 #[cfg(test)]
 pub(crate) use view::{prepare_planar_mirror, rebuild_blocked_portals};
 
+use crate::collision::CollisionWorld;
 use crate::cpu_timing::{EmissiveStage, ParticleStage};
 use crate::frame_eye::FrameEye;
 use crate::netcode::NetEndpoint;
@@ -44,6 +45,8 @@ use crate::scripting_systems::mesh_anim::MeshClipTables;
 pub(crate) struct PresentationWorld<'a> {
     pub(crate) script_ctx: &'a ScriptCtx,
     pub(crate) level: Option<&'a LevelWorld>,
+    /// The level's static geometry, which debris lands on.
+    pub(crate) collision: &'a CollisionWorld,
     pub(crate) mesh_clip_tables: &'a MeshClipTables,
     pub(crate) hit_zone_store: &'a HitZoneStore,
     pub(crate) environment_volumes: &'a EnvironmentVolumes,

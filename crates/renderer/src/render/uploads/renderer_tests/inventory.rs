@@ -402,7 +402,11 @@ fn real_map_steady_state_stages_binary_prewrites_and_window_only_writers() {
                 regions(),
                 None,
                 vp,
-                &[("upload-inventory", bytemuck::cast_slice(&particles))],
+                &[crate::render::SpriteCollectionDraw {
+                    collection: "upload-inventory",
+                    blend: postretro_foundation::ParticleBlend::Additive,
+                    instances: bytemuck::cast_slice(&particles),
+                }],
                 &[],
                 frame as f64 + 1.0,
                 CLEAR,

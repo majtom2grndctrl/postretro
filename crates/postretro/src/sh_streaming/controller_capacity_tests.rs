@@ -598,3 +598,51 @@ fn the_whole_map_fact_is_read_from_each_outcome() {
     assert_eq!(batch.evictions, [5]);
     assert_eq!(batch.victims, [3, 2]);
 }
+
+// A shrink short of room asks for victims with no mandatory work ready: the
+// next hand-off alone names them.
+#[test]
+fn a_shrink_that_wants_victims_is_named_them_with_nothing_ready() {
+    let mut c = level();
+    let set = corridor();
+    frame(&mut c, &set, 0, PORTAL, &[0], 0.0);
+    for id in 0..4 {
+        mark_sampleable(&mut c, id);
+    }
+    let idle = |c: &mut ShResidencyController, victims_wanted| {
+        let batch = c.take_async_drain_batch().unwrap();
+        assert!(batch.ready.is_empty());
+        c.apply_drain_outcome(ShDrainOutcome {
+            victims_wanted,
+            ..ShDrainOutcome::default()
+        })
+        .unwrap();
+        (batch.mandatory, batch.victims)
+    };
+    let none = (Vec::new(), Vec::new());
+    assert_eq!(idle(&mut c, true), none);
+    assert_eq!(idle(&mut c, false), (vec![0, 1], vec![3, 2]));
+    assert_eq!(idle(&mut c, false), none);
+}
+
+// Victims are named against a mandatory set, never without one.
+#[test]
+fn a_shrink_that_wants_victims_is_named_none_while_nothing_is_mandatory() {
+    let mut c = level();
+    let set = corridor();
+    frame(&mut c, &set, 0, PORTAL, &[0], 0.0);
+    for id in 0..4 {
+        mark_sampleable(&mut c, id);
+    }
+    // Every resident lingers past a view that wants none of them.
+    frame(&mut c, &set, 5, PORTAL, &[], 0.1);
+    assert!(!c.capacity_victims().is_empty());
+    c.take_async_drain_batch().unwrap();
+    c.apply_drain_outcome(ShDrainOutcome {
+        victims_wanted: true,
+        ..ShDrainOutcome::default()
+    })
+    .unwrap();
+    let batch = c.take_async_drain_batch().unwrap();
+    assert!(batch.mandatory.is_empty() && batch.victims.is_empty());
+}

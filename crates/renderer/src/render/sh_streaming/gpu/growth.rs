@@ -3,18 +3,26 @@
 //! Dense id-34/id-35 atlases and each sparse CSR family own independent
 //! active-plus-one-retiring lifetimes. A growth either runs whole in one
 //! drain (capture's synchronous path, `whole.rs`), or lands in slices
-//! across drains on the stream thread and the upload thread.
+//! across drains on the stream thread and the upload thread. A shrink first
+//! moves live records below its new size inside the live generation
+//! (`move_job.rs`), then lands as a growth does.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
 mod capacity_bytes;
 mod first_generation;
 mod generation;
+mod move_job;
 mod retirement;
 mod slice_job;
 mod spread;
+mod step_bytes;
 mod swap;
 mod whole;
 
+pub(in crate::render::sh_streaming::gpu) use move_job::write_moves;
+pub(in crate::render::sh_streaming) use move_job::{
+    MoveRequest, MoveScratch, MoveTargets, move_copies, row_move_copies,
+};
 pub(in crate::render::sh_streaming) use slice_job::{
     GrowthSliceRequest, GrowthSliceTargets, SliceRow, row_copies, slot_region_count,
     write_growth_slice,

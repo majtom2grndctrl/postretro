@@ -133,6 +133,13 @@ impl ResetState {
             swaps: 0,
         }
     }
+
+    /// Exchange the live table's mirror with `other`: a shrink's swap, or its
+    /// undo.
+    pub(super) fn swap_mirror(&mut self, other: &mut TableMirror) {
+        let live = self.mirror.as_mut();
+        std::mem::swap(live.expect("a level that resizes mirrors its table"), other);
+    }
 }
 
 impl LightmapPoolModel {
@@ -214,12 +221,25 @@ impl LightmapPoolModel {
     /// on the GPU, and what its reset kept for an undo goes.
     pub(super) fn settle_reset(&mut self) {
         let epoch = self.reset.epoch;
+        // While a pool shrinks the drain's writes are to the second table: live
+        // by now, if its swap landed since.
+        let shrunk = std::mem::take(&mut self.resize.next_table_live);
+        let plan = &self.plan;
         if let Some(mirror) = &mut self.reset.mirror {
-            for write in &self.plan.table_writes {
+            let apply = |write: &TableWrite| {
                 #[cfg_attr(not(test), allow(unused_variables))]
                 let work = mirror.apply(write, epoch, &self.pools);
                 #[cfg(test)]
                 count(|w| w.mirrored += work as u64);
+            };
+            match shrunk {
+                true => plan.next_writes().for_each(apply),
+                false => plan.table_writes.iter().for_each(apply),
+            }
+        }
+        if let Some(open) = &mut self.resize.shrink {
+            for write in plan.next_writes() {
+                open.next.table.apply(write, epoch, &self.pools);
             }
         }
         self.reset.forced.clear();
@@ -461,11 +481,7 @@ impl LightmapPoolModel {
     /// the drain's write, or the mirror's entry, which for an entry a reset
     /// has yet to clear is the old generation's.
     pub fn table_entry(&self, block: u32) -> BlockTableEntry {
-        let written = self
-            .plan
-            .table_writes
-            .binary_search_by_key(&(block + 1), |write| write.index)
-            .is_ok();
+        let written = self.wrote_entry(block);
         match &self.reset.mirror {
             Some(mirror) if !written => self.entry_of(block, mirror.addresses(block)),
             _ => self.live_entry(block),
@@ -476,12 +492,7 @@ impl LightmapPoolModel {
     /// reset has yet to clear.
     #[cfg(test)]
     pub(super) fn entry_is_old(&self, block: u32) -> bool {
-        let written = self
-            .plan
-            .table_writes
-            .binary_search_by_key(&(block + 1), |write| write.index)
-            .is_ok();
-        !written
+        !self.wrote_entry(block)
             && self
                 .reset
                 .mirror

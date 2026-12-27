@@ -1,6 +1,8 @@
 // GPU proofs for deferred upload order, submit lifetime, and pool bounds.
 // See: context/plans/done/per-frame-upload-batching/index.md
 
+use postretro_level_format::memory_target::SHARED_FRAME_STAGING_BYTES;
+
 use super::*;
 use crate::render::gpu_test_harness::{GpuCtx, try_init_gpu};
 
@@ -285,6 +287,11 @@ fn two_frames_in_flight_reach_a_bounded_staging_steady_state() {
         queue.pool_counts().2,
         bytes.len()
     );
+}
+
+#[test]
+fn the_shared_cost_counts_all_the_staging_a_frame_queue_keeps() {
+    assert_eq!(FRAME_STAGING_MAX_BYTES, SHARED_FRAME_STAGING_BYTES);
 }
 
 // Regression: four small free buffers forced every larger frame to allocate fresh staging.

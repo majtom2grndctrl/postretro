@@ -15,11 +15,20 @@ use postretro_level_format::animated_light_chunks::{
 use postretro_level_format::animated_light_weight_maps::{
     AnimatedBlock, AnimatedLightWeightMapsSection, ChunkAtlasRect, TexelLight, TexelLightEntry,
 };
+use postretro_level_format::animated_lightmap_atlas::ANIMATED_BLOCK_TABLE_UNIFORM_BYTES;
+use postretro_level_format::level_load_cost::{
+    LevelLoad, LightmapLoad, LoadTerm, price_level_load,
+};
+use postretro_level_format::lightmap::{
+    IRRADIANCE_FORMAT_BC6H, LightmapBlock, LightmapBlockIndex, LightmapSection,
+};
 use postretro_render_cpu::sh_volume::ANIMATION_DESCRIPTOR_SIZE;
 
 use super::animated_lightmap::{
     AnimatedLightmapResources, AnimatedLmDebugConfig, with_dummy_fallback,
 };
+use super::gpu_test_harness::live_label_bytes;
+use super::level_load_price_tests::no_assets;
 use super::pipeline_layout::uniform_bind_group_layout_entries;
 use super::residency::ResidencyAllocationState;
 use super::sh_volume::AnimatedLightBuffers;
@@ -168,6 +177,66 @@ fn a_real_compact_atlas_meters_page_count_times_page_bytes() {
     assert_eq!(irradiance.bytes, 3 * 64 * 64 * 8, "Rgba16Float pages");
     assert_eq!(direction.bytes, 3 * 64 * 64 * 4, "Rgba8Unorm pages");
     assert_eq!(irradiance.state, ResidencyAllocationState::Data);
+}
+
+// Eight-texel blocks of one-texel chunks, so each chunk is one workgroup.
+#[test]
+fn an_animated_lightmap_allocates_what_its_load_is_priced_at() {
+    let Some(device) = device_or_skip("an_animated_lightmap_allocates_what_its_load_is_priced_at")
+    else {
+        return;
+    };
+    let (section, chunks) = one_block_per_page(3);
+    let (outcome, resources) = install_animated(&device, &section, &chunks, &[(64, 64)]);
+    assert_eq!(outcome, Ok(()));
+    let lightmap = static_block(64);
+    let price = price_level_load(
+        &LevelLoad {
+            lightmap: Some(LightmapLoad {
+                lightmap: &lightmap,
+                shadowmask: None,
+                streamed: true,
+            }),
+            animated_lightmap: Some(&section),
+            ..LevelLoad::default()
+        },
+        &mut no_assets(),
+    );
+    assert_eq!(
+        live_label_bytes(
+            &device,
+            None,
+            &[
+                "Animated LM Atlas",
+                "Animated LM Direction Atlas",
+                "Animated LM Chunk Rects",
+                "Animated LM Offset Counts",
+                "Animated LM Texel Lights",
+                "Animated LM Dispatch Tiles",
+            ]
+        ),
+        price.bytes(LoadTerm::AnimatedLightmap) - u64::from(ANIMATED_BLOCK_TABLE_UNIFORM_BYTES),
+        "all but the block table, which the static lightmap's resources hold"
+    );
+    drop(resources);
+}
+
+/// Id 22's index of one square block.
+fn static_block(edge: u16) -> LightmapBlockIndex {
+    LightmapSection {
+        direction_texel_scale: 2,
+        irradiance_format: IRRADIANCE_FORMAT_BC6H,
+        mode: Default::default(),
+        blocks: vec![LightmapBlock {
+            cell_id: 0,
+            width: edge,
+            height: edge,
+            codec: Default::default(),
+            irradiance: Vec::new(),
+            direction: Vec::new(),
+        }],
+    }
+    .index()
 }
 
 /// Pin P7: an atlas rejected after its size is known (here, more pages than

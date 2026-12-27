@@ -3,6 +3,8 @@
 //! These pure helpers reject unsupported backing before renderer-owned wgpu
 //! allocation begins, and clamp growth to the device and the whole map.
 
+use postretro_level_format::sh_pool_size::sparse_device_limits;
+
 use super::*;
 
 /// One sparse family's growth: the `(entries, tiles)` an install cannot go
@@ -128,26 +130,6 @@ impl StreamingGpuPools {
     }
 }
 
-/// The most `(entries, tile_f16)` a family of `rows` affinity rows can hold.
-/// The compaction table includes three immutable words per affinity row plus
-/// one word per entry. It therefore bounds entries before the entry buffer;
-/// tile backing is packed into whole u32 words. Both obey buffer and binding
-/// limits, including a lowered test grant.
-pub(in crate::render::sh_streaming) fn sparse_device_limits(
-    rows: u32,
-    limits: &wgpu::Limits,
-) -> (u32, u32) {
-    let words = limits
-        .max_buffer_size
-        .min(limits.max_storage_buffer_binding_size)
-        / 4;
-    let prefix = u64::from(rows) * 3;
-    (
-        words.saturating_sub(prefix).min(u64::from(u32::MAX)) as u32,
-        words.saturating_mul(2).min(u64::from(u32::MAX - 1)) as u32,
-    )
-}
-
 /// `current` raised to `growth`, within the device. `whole` caps it as the
 /// dense layers are capped.
 fn clamped_sparse_capacity(
@@ -157,7 +139,7 @@ fn clamped_sparse_capacity(
     whole: (u32, u32),
     limits: &wgpu::Limits,
 ) -> Result<(u32, u32), ShResidencyDrainError> {
-    let (entry_limit, tile_limit) = sparse_device_limits(rows, limits);
+    let (entry_limit, tile_limit) = sparse_device_limits(rows, &sh_pool_limits(limits));
     let SparseGrowth { needed, wanted } = growth;
     if needed.0 > entry_limit || needed.1 > tile_limit {
         return Err(ShResidencyDrainError::GpuDeviceLimit {

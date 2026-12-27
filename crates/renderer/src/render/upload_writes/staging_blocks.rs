@@ -11,7 +11,7 @@ use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
 
 /// One block's bytes: the most one staged copy carries.
-pub(super) const STAGING_BLOCK_BYTES: u64 = 4 * 1024 * 1024;
+pub(crate) const STAGING_BLOCK_BYTES: u64 = 4 * 1024 * 1024;
 /// Blocks in the set: the whole of it is 32 MiB, never more.
 pub(super) const STAGING_BLOCKS: usize = 8;
 
@@ -300,7 +300,17 @@ impl StagingBlocks {
 
 #[cfg(test)]
 mod tests {
+    use postretro_level_format::memory_target::SHARED_UPLOAD_BLOCK_BYTES;
+
     use super::*;
+
+    #[test]
+    fn the_shared_cost_counts_every_block_the_thread_may_hold() {
+        assert_eq!(
+            STAGING_BLOCKS as u64 * STAGING_BLOCK_BYTES,
+            SHARED_UPLOAD_BLOCK_BYTES
+        );
+    }
 
     // Regression: a machine asleep mid-wait failed a healthy load on waking.
     #[test]

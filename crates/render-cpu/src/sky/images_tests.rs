@@ -70,7 +70,7 @@ fn images_at_the_side_limit_fit_the_guaranteed_texture_size_without_waste() {
     let atlas = packed.layout.atlas(SkyImageFormat::Colour);
     assert!(atlas.width <= 8192 && atlas.height <= 8192 && atlas.pages <= 256);
     assert_eq!(
-        atlas.texels() as u64 * 4,
+        atlas.texels() * 4,
         MAX_SKY_IMAGE_BYTES,
         "whole blocks leave no waste at the level's bound"
     );

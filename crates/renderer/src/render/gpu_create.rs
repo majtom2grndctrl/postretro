@@ -4,10 +4,13 @@
 // See: context/plans/done/level-load-pipeline/index.md (Acceptance, Off the main thread)
 //      context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use wgpu::util::DeviceExt;
 
-use postretro_memory::{Allocation, Claim, Family, Lifetime, ResourceKind};
+use postretro_memory::{Allocation, Claim, Family, Lifetime, ResourceKind, current_claim};
 
 use super::gpu_device::GpuDevice;
 use super::gpu_tracked::{GpuBuffer, GpuQuerySet, GpuTexture, Tracked};
@@ -57,6 +60,24 @@ thread_local! {
             pipelines: 0,
         })
     };
+    static METER: RefCell<Option<Arc<AtomicU64>>> = const { RefCell::new(None) };
+}
+
+/// Run `build`, adding to `meter` the bytes of each buffer and texture it makes
+/// on this thread, as soon as the ledger holds it: another thread that reads
+/// `meter` and then the ledger finds nothing metered that is not held. Staging
+/// is left out: an upload that finds no block free makes one, which is not its
+/// content's.
+pub(crate) fn metered<T>(meter: &Arc<AtomicU64>, build: impl FnOnce() -> T) -> T {
+    /// Puts the outer meter back, should `build` panic too.
+    struct Outer(Option<Arc<AtomicU64>>);
+    impl Drop for Outer {
+        fn drop(&mut self) {
+            METER.set(self.0.take());
+        }
+    }
+    let _outer = Outer(METER.replace(Some(Arc::clone(meter))));
+    build()
 }
 
 /// The calling thread's running totals. Counts only creations routed through
@@ -64,6 +85,17 @@ thread_local! {
 /// creation of these kinds is.
 pub fn gpu_creation_counts() -> GpuCreationCounts {
     COUNTS.with(Cell::get)
+}
+
+fn meter_bytes(bytes: u64) {
+    if current_claim().is_some_and(|claim| claim.family == Family::Staging) {
+        return;
+    }
+    METER.with_borrow(|meter| {
+        if let Some(meter) = meter {
+            meter.fetch_add(bytes, Ordering::Release);
+        }
+    });
 }
 
 fn count(bump: impl FnOnce(&mut GpuCreationCounts)) {
@@ -129,6 +161,7 @@ fn track_buffer(device: &GpuDevice, buffer: wgpu::Buffer, label: Option<&str>) -
         bytes_assumed: false,
         label,
     });
+    meter_bytes(buffer.size());
     Tracked::new(buffer, entry)
 }
 
@@ -144,6 +177,7 @@ fn track_texture(
         bytes_assumed: bytes.assumed,
         label: desc.label,
     });
+    meter_bytes(bytes.bytes);
     Tracked::new(texture, entry)
 }
 

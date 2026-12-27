@@ -1,13 +1,13 @@
-//! Growth undone: each family growth took past the size it was created at
-//! goes back to that size, empty, and nothing is left retiring.
+//! Changes of size undone: each family that left the size it was created at
+//! goes back to it, empty, and nothing is left retiring.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool), §7.8
 
 use super::super::*;
 use crate::render::GpuDevice;
 
 impl StreamingGpuPools {
-    /// The families growth took past their first generation, at their sizes
-    /// in it.
+    /// The families whose size is not their first generation's, larger or
+    /// smaller, at their sizes in it.
     pub(in crate::render::sh_streaming) fn past_first_generation(&self) -> GrowthPlan {
         GrowthPlan {
             dense: (self.shape != self.first_shape).then_some(self.first_shape),
@@ -24,7 +24,7 @@ impl StreamingGpuPools {
 
     /// Every sparse family's capacity as its buffers hold it: a layout can
     /// raise what the pool was sized to.
-    pub(in crate::render::sh_streaming::gpu) fn sparse_capacities_held(&self) -> SparseCapacities {
+    pub(in crate::render::sh_streaming) fn sparse_capacities_held(&self) -> SparseCapacities {
         [27, DIRECT_DELTA_SECTION, ANIMATED_DIRECT_DELTA_SECTION]
             .into_iter()
             .filter(|&section_id| self.sparse_entry_capacity(section_id) > 0)

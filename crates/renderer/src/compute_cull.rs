@@ -35,7 +35,7 @@ pub(crate) const DRAW_INDIRECT_SIZE: u64 = 20;
 /// Fixed 4096-word (16 KiB) bitmask covering up to 131072 cell IDs. Fixed
 /// size removes any resize path from the hot frame loop.
 pub(crate) const VISIBLE_CELLS_WORDS: usize = 4096;
-const VISIBLE_CELLS_BYTES: u64 = (VISIBLE_CELLS_WORDS * 4) as u64;
+pub(crate) const VISIBLE_CELLS_BYTES: u64 = (VISIBLE_CELLS_WORDS * 4) as u64;
 pub(crate) const MAX_VISIBLE_CELLS: u32 = (VISIBLE_CELLS_WORDS as u32) * 32;
 
 // Rust serializers write matching strides: 40 bytes for `BvhNode`, 48 for

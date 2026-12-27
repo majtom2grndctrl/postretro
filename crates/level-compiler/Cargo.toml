@@ -43,6 +43,9 @@ fs4.workspace = true
 # walk over the world the runtime loader builds, so the baked set is what the
 # runtime sees.
 postretro-level-loader.workspace = true
+# A placed model's mesh, parsed as the runtime uploads it, for a seam's memory
+# share.
+postretro-model.workspace = true
 # A mod's skies: the validator, and the bake of a level's Sky section.
 postretro-sky = { workspace = true, features = ["png"] }
 postretro-visibility.workspace = true

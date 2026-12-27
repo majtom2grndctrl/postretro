@@ -151,11 +151,34 @@ fn the_running_levels_gpu_work_comes_out_of_the_frames_one_set_of_counts() {
     assert!(!probes.lands);
     assert_eq!(probes.installs, limits.probe_installs_per_drain - 3);
 
-    ledger.record_sh_gpu(10, 2);
-    ledger.record_sh_gpu(5, 1);
+    ledger.record_sh_gpu(10, 2, false);
+    ledger.record_sh_gpu(5, 1, false);
     let sh = ledger.sh_left(B).unwrap();
     assert_eq!((sh.landed_bytes, sh.landed_copies), (15, 3));
-    assert!(idle(ledger).probes_left(B).unwrap().lands, "a new frame");
+    assert!(sh.zeroes, "neither asked for a job");
+    ledger.record_sh_gpu(0, 0, true);
+    ledger.record_sh_gpu(0, 0, false);
+    assert!(!ledger.sh_left(B).unwrap().zeroes, "one job a frame");
+    let ledger = idle(ledger);
+    assert!(ledger.probes_left(B).unwrap().lands, "a new frame");
+    assert!(ledger.sh_left(B).unwrap().zeroes);
+}
+
+// A resize step taken outside a drain costs the frame its time and teaches
+// nothing of the drain: neither that it ran nor what its fixed work is.
+#[test]
+fn an_awaited_step_costs_the_frame_and_is_no_drain_of_the_loads() {
+    let mut ledger = frame(&[]);
+    ledger.record_beside(B, Lightmap, spend(100, 0));
+    assert!(ledger.ran_beside(Lightmap) && !ledger.ran_beside(Sh));
+    let mut ledger = idle(ledger);
+    assert!(!ledger.ran_beside(Lightmap), "a new frame");
+    ledger.record_awaited_step(Lightmap, us(1_000));
+    assert!(!ledger.ran_beside(Lightmap));
+    ledger.record_running(Lightmap, spend(1_500, 0));
+    assert_eq!(ledger.time_left(B, Lightmap), Some(us(100)));
+    ledger.record_running(Probes, spend(1_400, 0));
+    assert_eq!(ledger.time_left(B, Lightmap), Some(Duration::ZERO));
 }
 
 #[test]

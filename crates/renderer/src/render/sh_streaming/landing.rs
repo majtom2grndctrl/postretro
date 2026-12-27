@@ -55,6 +55,10 @@ pub(super) enum LandingNote {
     /// and sparse rows it copies, counted where it lands. The last makes the
     /// growth's swap due in the drain it lands.
     GrowthSlice { last: bool, slots: u64, rows: u64 },
+    /// One drain's moves of a shrink (`growth/clearing.rs`): its texels are
+    /// [`OutTexels`]' under `serial`, and the affinity rows of the nodes it
+    /// moved compose again from here.
+    Move { serial: u64, rows: Vec<u32> },
     /// A batch a test packed by hand.
     #[cfg(test)]
     Packed,
@@ -135,9 +139,26 @@ impl ShStream {
         self.landing.run_ahead(work).map_err(stream_failed)
     }
 
+    /// While `awaited`, the open size change's requests are built before any
+    /// other load's, and those up to the one numbered `waits_on` with them.
+    pub(super) fn raise_step(&self, awaited: bool, waits_on: u64) {
+        self.landing.raise_through(|number, note| {
+            let copies = matches!(
+                note,
+                LandingNote::GrowthSlice { .. } | LandingNote::Move { .. }
+            );
+            awaited && (copies || number <= waits_on)
+        });
+    }
+
     /// Requests sent so far: the number the latest carries.
     pub(super) fn requested(&self) -> u64 {
         self.landing.requested()
+    }
+
+    /// A cluster turned sampleable since the drain's outcome last said so.
+    pub(super) fn promotion_landed(&self) -> bool {
+        !self.landed_promotions.is_empty()
     }
 
     /// Every request up to the one numbered `request` has landed, or a
@@ -518,6 +539,12 @@ impl ShResidencyState {
                 LandingNote::GrowthSlice { last, slots, rows } => {
                     self.meter.count_growth_copies(slots, rows);
                     self.growth.slice_landed(last);
+                }
+                LandingNote::Move { serial, rows } => {
+                    self.stream
+                        .out_texels
+                        .landed(serial, &mut self.pending_depth_tile_texels);
+                    self.land_move(rows);
                 }
                 #[cfg(test)]
                 LandingNote::Packed => {}

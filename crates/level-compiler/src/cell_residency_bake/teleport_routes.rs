@@ -1,12 +1,11 @@
 //! Offline teleporter source/image cell couplings for id51.
-//! Convex SAT preserves closed contacts; AABBs only reject candidates.
 //! See: context/lib/build_pipeline.md §PRL section IDs (CellResidencySet, Teleporters)
 use super::portal_distance::Neighbors;
 use crate::bake_math;
-use crate::partition::{Aabb, CellHull, region_polytope::RegionPolytope};
-use glam::{DQuat, DVec3, Vec3};
+use crate::brush_cells::{Hull, brush_hulls, may_touch, playable_cell_hulls, touched_cells};
+use crate::partition::{Aabb, CellHull};
+use glam::{DVec3, Vec3};
 use postretro_level_format::cells::CellsSection;
-use postretro_level_format::environment_volumes::EnvironmentBrush;
 use postretro_level_format::teleporters::{TeleportMode, TeleportersSection};
 use postretro_level_loader::LevelWorld;
 
@@ -62,17 +61,13 @@ fn build_routes_with(
     if input.section.teleporters.is_empty() {
         return Ok(Vec::new());
     }
-    anyhow::ensure!(
-        input.hulls.len() == cells.cells.len(),
-        "teleporter residency: cell hull count differs from runtime cells"
-    );
     // Regions first: they need no cell geometry.
     let regions: Vec<(Vec<Hull>, Arrival)> = input
         .section
         .teleporters
         .iter()
         .map(|teleporter| {
-            let source: Vec<Hull> = teleporter.brushes.iter().filter_map(brush_hull).collect();
+            let source = brush_hulls(&teleporter.brushes);
             let arrival = match teleporter.mode {
                 TeleportMode::Classic => {
                     Arrival::Cell(world.locate_cell(Vec3::from(teleporter.destination_origin)))
@@ -115,32 +110,11 @@ fn build_routes_with(
             *slot = true;
         }
     }
-    let hulls: Vec<Vec<Hull>> = cells
-        .cells
-        .iter()
-        .zip(input.hulls)
-        .zip(&arrival_cells)
-        .map(|((cell, hull), &arrival)| {
-            if cell.is_solid() || cell.is_exterior() {
-                return Vec::new();
-            }
-            hull.pieces
-                .iter()
-                .filter(|piece| {
-                    prefilter != LeafPrefilter::On
-                        || arrival
-                        || reach.iter().any(|region| may_touch(&piece.bounds, region))
-                })
-                .filter_map(|piece| {
-                    let mut polytope = RegionPolytope::from_aabb(&piece.bounds);
-                    for &(normal, distance) in &piece.defining_planes {
-                        polytope = polytope.clip(normal, distance).0;
-                    }
-                    Hull::from_polytope(&polytope, piece.defining_planes.iter().map(|&(n, _)| n))
-                })
-                .collect()
-        })
-        .collect();
+    let hulls = playable_cell_hulls(cells, input.hulls, |cell, piece| {
+        prefilter != LeafPrefilter::On
+            || arrival_cells[cell]
+            || reach.iter().any(|region| may_touch(piece, region))
+    })?;
     Ok(regions
         .iter()
         .map(|(source, arrival)| TeleportResidencyRoute {
@@ -157,13 +131,6 @@ fn build_routes_with(
             },
         })
         .collect())
-}
-
-/// Conservative AABB overlap: twice the SAT contact epsilon, so a clipped
-/// hull's rounding past its piece bounds can never be culled here.
-fn may_touch(piece: &Aabb, region: &Aabb) -> bool {
-    let margin = DVec3::splat(2.0 * CONTACT_EPSILON);
-    !((piece.max + margin).cmplt(region.min).any() || (region.max + margin).cmplt(piece.min).any())
 }
 
 /// Extra origins per camera cell. One source→arrival edge only: arriving at
@@ -220,134 +187,6 @@ pub(crate) fn arrival_origins(
         cells.dedup();
     }
     origins
-}
-
-/// Use the compiler clipper to construct full-dimensional hulls, then SAT for
-/// intersection. Clipping alone discards boundary-only regions, which would
-/// miss a source brush touching a cell face, edge or vertex.
-struct Hull {
-    bounds: Aabb,
-    vertices: Vec<DVec3>,
-    normals: Vec<DVec3>,
-    edges: Vec<DVec3>,
-}
-const CONTACT_EPSILON: f64 = 1.0e-6; // Same metre tolerance as RegionPolytope.
-impl Hull {
-    fn from_polytope(
-        polytope: &RegionPolytope,
-        normals: impl Iterator<Item = DVec3>,
-    ) -> Option<Self> {
-        let vertices: Vec<_> = polytope.vertices().collect();
-        if vertices.is_empty() {
-            return None;
-        }
-        let normals = normals.chain([DVec3::X, DVec3::Y, DVec3::Z]).collect();
-        let edges = polytope
-            .facets()
-            .flat_map(|(_, _, winding)| {
-                let count = winding.len();
-                (0..count).map(move |i| winding[(i + 1) % count] - winding[i])
-            })
-            .filter(|edge| edge.length_squared() > 0.0)
-            .collect();
-        Some(Self {
-            bounds: polytope.vertex_aabb(),
-            vertices,
-            normals,
-            edges,
-        })
-    }
-    fn transformed(&self, rotation: DQuat, translation: DVec3) -> Self {
-        let vertices: Vec<_> = self
-            .vertices
-            .iter()
-            .map(|&v| rotation * v + translation)
-            .collect();
-        let mut bounds = Aabb::empty();
-        for &vertex in &vertices {
-            bounds.expand_point(vertex);
-        }
-        Self {
-            bounds,
-            vertices,
-            normals: self.normals.iter().map(|&n| rotation * n).collect(),
-            edges: self.edges.iter().map(|&e| rotation * e).collect(),
-        }
-    }
-    fn intersects(&self, other: &Self) -> bool {
-        if (self.bounds.max + DVec3::splat(CONTACT_EPSILON))
-            .cmplt(other.bounds.min)
-            .any()
-            || (other.bounds.max + DVec3::splat(CONTACT_EPSILON))
-                .cmplt(self.bounds.min)
-                .any()
-        {
-            return false;
-        }
-        let separated = |axis: DVec3| {
-            let length = axis.length();
-            if length <= f64::EPSILON {
-                return false;
-            }
-            let axis = axis / length;
-            let span = |vertices: &[DVec3]| {
-                vertices
-                    .iter()
-                    .map(|v| v.dot(axis))
-                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), v| {
-                        (min.min(v), max.max(v))
-                    })
-            };
-            let (a0, a1) = span(&self.vertices);
-            let (b0, b1) = span(&other.vertices);
-            a1 < b0 - CONTACT_EPSILON || b1 < a0 - CONTACT_EPSILON
-        };
-        !self
-            .normals
-            .iter()
-            .chain(&other.normals)
-            .copied()
-            .any(separated)
-            && !self
-                .edges
-                .iter()
-                .any(|a| other.edges.iter().any(|b| separated(a.cross(*b))))
-    }
-}
-fn brush_hull(brush: &EnvironmentBrush) -> Option<Hull> {
-    let bounds = Aabb {
-        min: DVec3::from(brush.aabb_min.map(f64::from)),
-        max: DVec3::from(brush.aabb_max.map(f64::from)),
-    };
-    let mut polytope = RegionPolytope::from_aabb(&bounds);
-    for plane in &brush.planes {
-        polytope = polytope
-            .clip(
-                DVec3::from(plane.normal.map(f64::from)),
-                f64::from(plane.distance),
-            )
-            .1;
-    }
-    Hull::from_polytope(
-        &polytope,
-        brush
-            .planes
-            .iter()
-            .map(|p| DVec3::from(p.normal.map(f64::from))),
-    )
-}
-/// Cells any of whose pieces a region touches, ascending.
-fn touched_cells(regions: &[Hull], cells: &[Vec<Hull>]) -> Vec<u32> {
-    cells
-        .iter()
-        .enumerate()
-        .filter(|(_, pieces)| {
-            pieces
-                .iter()
-                .any(|piece| regions.iter().any(|region| region.intersects(piece)))
-        })
-        .map(|(id, _)| id as u32)
-        .collect()
 }
 
 #[cfg(test)]

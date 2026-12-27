@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
+use postretro_level_format::lightmap_pool::PerPool;
 use postretro_level_loader::{
     DrainBounds, LevelWorld, LightmapDrainBatch, LightmapDrainOutcome, LightmapLeft,
     LightmapStreamManifest, PrlReadCounters,
@@ -467,6 +468,11 @@ impl LightmapStreamingSession {
         }
         batch.bounds = DrainBounds::Left(left);
         true
+    }
+
+    /// The layers each pool's growths reach with no warning.
+    pub(crate) fn expect_growth_within(&mut self, layers: PerPool<u32>) {
+        self.controller.expect_growth_within(layers);
     }
 
     pub(crate) fn apply_outcome(&mut self, outcome: LightmapDrainOutcome) -> Result<()> {

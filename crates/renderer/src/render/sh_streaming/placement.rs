@@ -438,7 +438,7 @@ impl ShResidencyState {
         // Every range was checked against the larger of the pool and its
         // high-water above; with room confirmed here, each lies inside the
         // pool too.
-        self.check_pool_room()?;
+        self.check_pool_room(&open.journal)?;
         Ok(StagedInstall {
             local_slots: std::mem::take(&mut open.local_slots),
             patches: std::mem::take(&mut open.patches),

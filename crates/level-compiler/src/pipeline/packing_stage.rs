@@ -114,6 +114,7 @@ pub(super) fn pack_and_summarize(inputs: PackingInputs<'_>) -> anyhow::Result<()
     details.extend(mover_bounce_summary);
     details.extend(mover_placement_summary);
     details.extend(footprint.lightmap_pool.lines());
+    details.extend(footprint.seam_share.lines());
     details.extend(probe_pools.lines());
     details.extend(cache_lines);
     // One instant ends the last row and Total, so nothing after it is

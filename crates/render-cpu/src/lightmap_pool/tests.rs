@@ -300,12 +300,12 @@ fn mask_index(blocks: usize, both: usize) -> ShadowmaskBlockIndex {
     }
 }
 
-fn first_generation(
+fn streaming_plan(
     index: &LightmapBlockIndex,
     masks: Option<&ShadowmaskBlockIndex>,
     sizing: StreamedPoolSizing,
     device_layers: u32,
-) -> PerPool<u32> {
+) -> StreamingPoolPlan {
     let plan = plan_streaming_pool(
         Some(index),
         masks,
@@ -317,7 +317,16 @@ fn first_generation(
     let StaticPool::Streaming(plan) = plan else {
         panic!("expected a streamed pool, got {plan:?}");
     };
-    plan.first_generation_layers
+    plan
+}
+
+fn first_generation(
+    index: &LightmapBlockIndex,
+    masks: Option<&ShadowmaskBlockIndex>,
+    sizing: StreamedPoolSizing,
+    device_layers: u32,
+) -> PerPool<u32> {
+    streaming_plan(index, masks, sizing, device_layers).first_generation_layers
 }
 
 // A 2048² layer holds one of these and nothing beside it.
@@ -441,6 +450,7 @@ fn a_harness_figure_sets_one_pools_first_generation() {
             lightmap: 16,
             mask: 16,
         },
+        first_bound: None,
         first_generation_override: PerPool { lightmap, mask },
     };
     let sized = |lightmap, mask, device| {
@@ -465,6 +475,48 @@ fn a_harness_figure_sets_one_pools_first_generation() {
         layers(23, 23),
         "the spare fits the device"
     );
+}
+
+// A pool that began at another size still knows the whole map's, and what sizes
+// a resize to it is what would have sized its first generation.
+#[test]
+fn a_level_keeps_its_whole_map_bound_whatever_its_pools_began_at() {
+    let index = block_index(&[FULL_LAYER; 30]);
+    let masks = mask_index(30, 2);
+    let bound = PerPool {
+        lightmap: 16,
+        mask: 24,
+    };
+    let whole = StreamedPoolSizing::from_bound(bound);
+    let window = PerPool::both(17);
+    for (sizing, began_at) in [
+        (
+            StreamedPoolSizing {
+                first_generation_override: PerPool::both(Some(3)),
+                ..whole
+            },
+            PerPool::both(3),
+        ),
+        (
+            StreamedPoolSizing {
+                first_bound: Some(window),
+                ..whole
+            },
+            first_generation(
+                &index,
+                Some(&masks),
+                StreamedPoolSizing::from_bound(window),
+                2048,
+            ),
+        ),
+    ] {
+        let plan = streaming_plan(&index, Some(&masks), sizing, 2048);
+        assert_eq!(plan.first_generation_layers, began_at);
+        assert_eq!(plan.whole_map_bound, bound);
+        let whole = first_generation(&index, Some(&masks), whole, 2048);
+        assert_ne!(began_at, whole);
+        assert_eq!(plan.sizing.layers_at(plan.whole_map_bound), whole);
+    }
 }
 
 // The identity recorded beside measurements must change with the sizing policy,

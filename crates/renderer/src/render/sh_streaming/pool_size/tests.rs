@@ -1,6 +1,10 @@
+use std::collections::BTreeMap;
+
 use super::*;
 
 use postretro_level_format::lightmap::{IRRADIANCE_FORMAT_BC6H, IRRADIANCE_FORMAT_RGBA16F};
+use postretro_level_format::sh_pool_cost::sh_sparse_capacity_bytes;
+use postretro_level_format::sh_pool_size::{AtlasShape, with_sentinel};
 use postretro_level_loader::ShStreamDirectMetadata;
 
 fn base(format: u32) -> ShStreamBaseMetadata {
@@ -35,6 +39,11 @@ fn sparse_source(section_id: u32, entries: u32) -> ShStreamSparseMetadata {
         affinity_lights: vec![0; entries as usize],
         animation_descriptor_indices: Vec::new(),
     }
+}
+
+/// The family's whole union, without its sentinel.
+fn whole_sparse_payload(source: &ShStreamSparseMetadata) -> (u32, u32) {
+    sparse_rows(source, true).family().unwrap().whole
 }
 
 fn direct(format: u32) -> ShStreamDirectMetadata {
@@ -130,7 +139,7 @@ fn a_dense_pool_holding_the_map_starts_every_family_whole() {
     )
     .unwrap();
     assert_eq!(plan.dense_slots, 100);
-    let whole = with_sentinel(whole_sparse_payload(&source).unwrap()).unwrap();
+    let whole = with_sentinel(whole_sparse_payload(&source)).unwrap();
     assert_eq!(plan.sparse_capacities[&27], whole);
 }
 
@@ -167,8 +176,7 @@ fn sparse_is_word_aligned_and_capped_at_its_whole_source() {
         indirect_delta: Some(source.clone()),
         ..Default::default()
     };
-    let (whole_entries, whole_tiles) = whole_sparse_payload(&source).unwrap();
-    let whole = with_sentinel((whole_entries, whole_tiles)).unwrap();
+    let whole = with_sentinel(whole_sparse_payload(&source)).unwrap();
     let plan = |worst| {
         plan_initial_pool(
             &base(IRRADIANCE_FORMAT_RGBA16F),
@@ -184,25 +192,6 @@ fn sparse_is_word_aligned_and_capped_at_its_whole_source() {
     assert_eq!(plan((2, 3)).sparse_capacities[&27].1 % 2, 0);
     assert_eq!(plan((u32::MAX, u32::MAX)).sparse_capacities[&27], whole);
     assert_eq!(plan((2, 3)).whole_map.sparse[&27], whole);
-}
-
-// An odd stride makes a row's reservation exceed its payload. A cap of the
-// plain sum would refuse the last rows of a wholly mandatory map.
-#[test]
-fn whole_sparse_cap_counts_each_rows_word_reservation() {
-    let source = ShStreamSparseMetadata {
-        affinity_dims: [2, 1, 1],
-        tile_dimension: 5,
-        valid_probe_masks: vec![1, 1],
-        cell_levels: vec![0, 0],
-        affinity_offsets: vec![0, 1, 2],
-        affinity_lights: vec![0, 0],
-        ..sparse_source(27, 0)
-    };
-    assert_eq!(delta_probe_f16_stride(5) % 2, 1);
-    let (entries, tiles) = whole_sparse_payload(&source).unwrap();
-    assert_eq!(entries, 2);
-    assert_eq!(tiles, 2 * (delta_probe_f16_stride(5) as u32 + 1));
 }
 
 #[test]
@@ -539,7 +528,7 @@ fn impossible_streamed_pool_growth_is_a_named_gpu_capacity_error() {
         ..wgpu::Limits::default()
     };
     assert_eq!(
-        AtlasShape::for_slots(1, 1, &limits),
+        AtlasShape::for_slots(1, 1, &sh_pool_limits(&limits)).map_err(ShResidencyDrainError::from),
         Err(ShResidencyDrainError::GpuCapacity {
             reason: "adapter cannot allocate an 8x8 streamed SH cell",
         })

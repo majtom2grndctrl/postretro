@@ -204,7 +204,7 @@ fn only_the_tool_and_the_walk_harness_call_the_route_generator() {
     // `walk_drain_cap_override_lives_only_in_the_test_walk_harness` holds
     // the harness module itself behind `#[cfg(test)]`.
     let harness = read(&engine.join("session/lightmap_residency/walk_measurement/mod.rs"));
-    for call in ["ExactRoute::of_walk(", "Walk::build("] {
+    for call in ["ExactRoute::of_walk(", "Walk::build_at_speed("] {
         assert!(harness.contains(call), "the walk harness calls {call}");
     }
 }

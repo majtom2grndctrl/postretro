@@ -52,29 +52,48 @@ impl ShResidencyController {
     /// frame of the episode waits on the stream or the renderer's limits,
     /// which moves the episode into the wait's bucket for good (`open_misses`
     /// keeps where each open episode is filed). Test builds also classify
-    /// every missing drawn cluster at this same point, episode or not.
+    /// every missing drawn cluster at this same point, episode or not. A
+    /// cluster an optional mirror draws counts in `mirror_misses` alone.
     pub(super) fn record_visible_misses(
         &mut self,
         drawn: &BTreeSet<u32>,
     ) -> Result<(), ShResidencyControllerError> {
         self.sampleable_this_frame.clear();
-        self.open_misses.retain(|id, _| drawn.contains(id));
-        let mut not_sampleable = 0u32;
+        let mut open = std::mem::take(&mut self.open_misses);
+        open.retain(|id, _| drawn.contains(id) && !self.is_optional_mirror(*id));
+        self.open_misses = open;
+        let mut open = std::mem::take(&mut self.open_mirror_misses);
+        open.retain(|id| drawn.contains(id) && self.is_optional_mirror(*id));
+        self.open_mirror_misses = open;
+        self.counters.last_frame_drawn_not_resident = 0;
         for &cluster_id in drawn {
             let state = &self.states[cluster_id as usize];
-            let missing = state.state != ClusterResidencyState::Sampleable || state.evicting;
-            if !missing {
-                continue;
+            if state.state != ClusterResidencyState::Sampleable || state.evicting {
+                self.record_miss(cluster_id)?;
             }
-            not_sampleable += 1;
-            self.record_miss(cluster_id)?;
         }
-        self.counters.last_frame_drawn_not_resident = not_sampleable;
         Ok(())
+    }
+
+    /// Whether only the mirror draws the cluster, as an optional demand that
+    /// no pin and no reach within lead L outranks.
+    fn is_optional_mirror(&self, cluster_id: u32) -> bool {
+        self.mirror_only.contains(&cluster_id)
+            && !matches!(
+                self.states[cluster_id as usize].class,
+                Some(TargetClass::Pinned | TargetClass::Lead)
+            )
     }
 
     /// One drawn, not-sampleable cluster of this frame.
     fn record_miss(&mut self, cluster_id: u32) -> Result<(), ShResidencyControllerError> {
+        if self.is_optional_mirror(cluster_id) {
+            if self.open_mirror_misses.insert(cluster_id) {
+                Self::increment_counter(&mut self.counters.mirror_misses, "mirror misses")?;
+            }
+            return Ok(());
+        }
+        self.counters.last_frame_drawn_not_resident += 1;
         let cause = self.miss_cause(cluster_id);
         #[cfg(test)]
         {
@@ -126,10 +145,10 @@ impl ShResidencyController {
             }
             self.set_state(cluster_id, ClusterResidencyState::InstalledUncomposed);
             let drawn = self.index.prev_visible.contains(&cluster_id)
-                || self.drawn_outside_targets.contains(&cluster_id);
+                || self.drawn_outside_targets.contains(&cluster_id)
+                || self.mirror_only.contains(&cluster_id);
             let counted = self.sampleable_this_frame.contains(&cluster_id);
             if drawn && !counted && !self.full_demand && !self.beside {
-                self.counters.last_frame_drawn_not_resident += 1;
                 self.record_miss(cluster_id)?;
             }
         }

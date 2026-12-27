@@ -14,6 +14,7 @@ const PUBLISH: &str = "render/renderer_resources/publish.rs";
 const WORLD_GEOMETRY: &str = "render/renderer_resources/world_geometry.rs";
 const BOOT: &str = "render/renderer_full_init.rs";
 const LEVEL_BUILD: &str = "render/level_build.rs";
+const LEVEL_BUILD_GEOMETRY: &str = "render/level_build/geometry.rs";
 const INIT: &str = "render/renderer_init.rs";
 const PIPELINES: &str = "render/renderer_init_pipelines.rs";
 const WORLD_INDEX_UPLOAD: &str = "let index_buffer = device.new_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(\"World Index Buffer\"), contents: &index_data, usage: wgpu::BufferUsages::INDEX, });";
@@ -574,7 +575,7 @@ fn indirect_contract_install_recreates_culls_for_checked_full_index_array() {
     // receipt only file the set it returns as resident.
     let oracle_build = function(functions, INSTALL, "build_level_set_at");
     let install = function(functions, INSTALL, "build_level_set_core");
-    let off_main_build = function(functions, LEVEL_BUILD, "build_geometry_set");
+    let off_main_build = function(functions, LEVEL_BUILD_GEOMETRY, "build_geometry_set");
     let receipt = function(functions, LEVEL_BUILD, "receive_level_set");
     for caller in [oracle_build, off_main_build] {
         assert_eq!(caller.matches("build_level_set_core(").count(), 1);

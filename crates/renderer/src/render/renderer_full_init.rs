@@ -396,6 +396,7 @@ pub(crate) fn build_full_renderer(
         glossy_target_builds: 0,
         scene_targets_generation: 0,
         build_token: std::sync::Arc::new(()),
+        level_builds: Vec::new(),
         pending_textures: None,
         pending_models: Default::default(),
         model_cache: Default::default(),

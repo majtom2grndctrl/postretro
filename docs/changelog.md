@@ -223,6 +223,18 @@ someone holding the previous version's bundle takes.
   you can see straight through, the room behind it keeps drawing. The warning
   names the mover and says where each gap is. See "Cells and Portals" in
   `docs/level_design.md`.
+- The build works out what each seamless `level_seam` will cost. Crossing one
+  without a loading screen is not in the game yet, so nothing changes in play.
+  The Build Summary prints a line for each with its window and this map's share
+  of memory, reading "at least" when scripts may load more. It warns when a
+  share is over half of what two maps can have between them, and when a seam
+  has no window because none of its space can hold a player.
+- `level_seam_prefetch` will mark where the next map starts loading. Draw the
+  brush over the space a player crosses on the way to a seamless seam, and set
+  its `seam` key to the seam's `name`. Run `bin/postretro trenchbroom install`
+  again to get it. The build fails when `seam` names no seam in the map, or when
+  two brushes name the same seam. It ignores the brush, with a warning, when the
+  seam is classic. See "Seamless seams" in `docs/level-seams.md`.
 
 ### Changed
 

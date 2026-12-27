@@ -584,9 +584,11 @@ fn dev_mod_declares_per_map_screenshot_trees_plain_pool_and_images() {
     assert_eq!(plain.background, None, "the plain tree draws no imagery");
 
     // Maps without captured screenshots use the shared plain loading tree.
-    const NO_SCREENSHOT_YET: [&str; 4] = [
+    const NO_SCREENSHOT_YET: [&str; 6] = [
         "seam-pair-a",
         "seam-pair-b",
+        "stress-seam-a",
+        "stress-seam-b",
         "e10-enemy-death-horde",
         "slope-course",
     ];

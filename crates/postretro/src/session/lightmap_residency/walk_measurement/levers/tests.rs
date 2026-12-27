@@ -37,6 +37,15 @@ fn pool_layers_list_refuses_a_zero_or_unreadable_figure_by_name() {
 }
 
 #[test]
+fn leads_list_takes_metres_and_refuses_the_rest_by_name() {
+    assert_eq!(parse_leads("0, 16,32.5"), Ok(vec![0.0, 16.0, 32.5]));
+    for list in ["", "-1", "16,nan", "far"] {
+        let why = parse_leads(list).unwrap_err();
+        assert!(why.contains(LEADS_ENV), "{why}");
+    }
+}
+
+#[test]
 fn run_label_names_what_each_pool_asked_for() {
     assert_eq!(DEFAULT_LEVERS.pools_label(), "pools id58/id58");
     let levers = Levers {

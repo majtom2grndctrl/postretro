@@ -76,8 +76,8 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
         ("render/sh_atlas.rs", "", "upload_depth_moment_texture") => Some("load"),
         ("render/sh_depth_tiles.rs", "ShDepthTiles", "new") => Some("load"),
         ("render/sdf_atlas.rs", "SdfAtlasResources", "new") => Some("load"),
-        ("render/smoke.rs", "", "create_sprite_placeholder_array") => Some("load"),
-        ("render/smoke.rs", "SmokePass", "upload_sprite_asset") => Some("install"),
+        ("render/smoke/pass.rs", "", "create_sprite_placeholder_array") => Some("load"),
+        ("render/smoke/asset.rs", "SmokePass", "upload_sprite_asset") => Some("install"),
         ("render/ui/mod.rs", "", "upload_ui_texture") => Some("load"),
         ("render/mesh_pass/frame_upload.rs", "MeshPass", "upload_identity_palette") => {
             Some("install")

@@ -512,7 +512,7 @@ fn billboard_cone_aim(sl: SpecLight) -> vec3<f32> {
 }
 
 // The depth-aware octahedral irradiance sampler lives in `sh_sample.wgsl`,
-// concatenated after this source at pipeline-build time (render/smoke.rs
+// concatenated after this source at pipeline-build time (render/smoke/pass.rs
 // `BILLBOARD_SHADER_SOURCE`). Billboard passes `SH_BACKFACE_NONE`: a
 // camera-facing sprite has no real surface normal, so validity excludes invalid
 // probes and depth visibility attenuates occluded probes; backface rejection

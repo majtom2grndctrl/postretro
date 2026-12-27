@@ -61,7 +61,7 @@ Starting values. Task 16 tunes them, and the report gives the final ones.
 - Pixels per metre — **32**, as in the brief's example. Rotation in **16 steps**. Scatter bias **60**.
 - Budget split of 65,536 — **16,384 cutout, 49,152 additive**.
 - Thrown layers waiting or running — **1,024**.
-- Casts for one colliding particle — **4**, as the spike timed. Each stage traces up to **a quarter of the life**, and always past the next frame.
+- Casts for one colliding particle — **12**, where the spike timed 4. A traced stretch is one straight chord, and the particle is drawn on it, so its count follows from how far a chord may leave the true path: one sprite pixel. Each stage covers at most **a quarter of the life**, and the last covers the rest of it.
 - Cast limits a frame — **200, 400 and 750**.
 - Row 21's tolerance — the share of the quad covered, or light added, stays **within 10 percentage points** of the full-size art. The mip chain stops at 4 texels on the short side, since a 1-texel level can only be all or nothing.
 - Where engine sprites live — `core/textures/`, which every payload and bundle already ships.
@@ -70,7 +70,23 @@ Starting values. Task 16 tunes them, and the report gives the final ones.
 Clarifications, same meaning:
 - **Row 54, a client's hitscan at a body the host already removed.** The host refuses that record today and shows no burst. It throws as the projectile does, checked for range and line of sight as a wall contact is. Damage stays refused.
 - **Row 63, "once per peer".** The lane that carries presentation commands does not resend. A lost packet loses that throw on that peer, as it loses a screen shake. None ever repeats.
+- **Row 69, native resolution on the Mac.** The owner doubts that Mac can run it (2026-12-26), and the spike discarded both native runs there. Its GPU time is taken at half resolution (1280×720), before and after alike, and the report says so. Native is an extra, reported only from a run with a steady memory clock.
 - **Row 56, an audience on a shot's own event.** `playSound` skips a targeted audience there with a warning, since every machine runs the event. A throw does the same.
+
+## Baseline
+Row 69's "before", at `d011958ed`, release with `dev-tools`, no vsync, start pose `114.60,2.44,-138.99,45,0`, nothing colliding. Milliseconds a frame.
+
+| Machine, map | Live | emit | sim | of it, environment | collect | sprite pass, GPU | Frame |
+|---|---|---|---|---|---|---|---|
+| Mac, `stress-env-volumes` | 9,955 | 0.061 | 0.838 | 0.535 | 0.566 | 0.142 | 43.6 |
+| Mac, full budget | 64,616 | 0.113 | 4.932 | 3.072 | 3.265 | 0.266 | 43.7 |
+| GTX 1660 Super, `stress-env-volumes` | 9,950 | 0.058 | 0.68 | 0.445 | 0.50 | 0.09 | 46–48 |
+| GTX 1660 Super, full budget | to measure | | | | | | |
+
+- **Mac:** 2560×1440 window, scene at half resolution (1280×720). CPU figures are medians of 7 steady windows; GPU ones of about 200 passes in a Metal System Trace. The frame waits on the GPU, so particle CPU cost does not show in frame time. The memory clock swung between 442 and 1462 MHz, median about 960, without staying low.
+- **How many particles this pose has on screen is unknown**, so its sprite-pass time says little. Close to an emitter, the GTX 1660 Super's pass took 6.7–7.6 ms with highlights and 2.8–2.95 ms without. The "after" run takes the close pose on both machines.
+- **Full-budget map:** `python tools/gen_stress_map.py --preset env-volumes --emitter-rate 330 --emitter-lifetime 5 -o content/dev/maps/spike-env-full.map`, baked with `--sh-probe-spacing 10.0 --lightmap-density 0.25`.
+- The Mac keeps its worktree and both maps at `d011958ed` for the "after" run.
 
 ## AC-to-proof
 Rows are numbered in the brief's order. Kinds:
@@ -153,14 +169,14 @@ Every row not marked otherwise is achievable as stated.
 | 66 | owner, in-engine | 14 | manual |
 | 67 | owner, two machines | 12, 15 | manual |
 | 68 | owner, in-engine | 14 | manual |
-| 69 | measured on both machines, beside the baseline | 0, 16 | manual, measure and report |
+| 69 | measured on both machines, beside the baseline; the Mac's GPU time at half resolution, not native | 0, 16 | manual, measure and report; clarified above |
 
 ## Tasks
 The integrating executor (**I**) owns shared contracts, Cargo, commits and this file. A worker (**W**) gets the whole brief, edits its own files, reviews its own diff once, and runs no Cargo.
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 0 | **Before any change.** Baseline on the stress map at 10,000 and full budget, nothing colliding: GTX 1660 Super here, the Intel Mac through its own session. Then the splits the Path orders first, behaviour-preserving, one commit: `render/smoke.rs`, `particle_render.rs`, `emitter_bridge.rs` | I | — | |
+| 0 | **Before any change.** Baseline on the stress map at 10,000 and full budget, nothing colliding: GTX 1660 Super here, the Intel Mac through its own session. Then the splits the Path orders first, behaviour-preserving, one commit: `render/smoke.rs`, `particle_render.rs`, `emitter_bridge.rs` | I | — | splits done, tested alone; baseline taken but for the GTX 1660 Super's full budget |
 | 1 | **First slice, as the Path words it:** one cutout layer thrown by one hitscan at a concrete wall, chosen by a declared surface and landing with `stick`. Tests draw order against water and fog, and a staged trace that agrees with frame-stepped motion through drag and gravity volumes | I | 0 | |
 | 2 | **Declarations.** Effects, surfaces, impact blocks and `render.particles` in both VMs, on first load and on reload. Registry, engine defaults, reserved prefix, SDK builders, generated types, Luau mirror | W | 1 | |
 | 3 | **Sprite assets.** One case-blind nested lookup, engine texture root in the build and its launchers, every collection baked and loaded, mod replaces engine, name checks, no borrowed sprite, placeholder art and its generator | W | 2 | |

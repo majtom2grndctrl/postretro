@@ -1,0 +1,362 @@
+// Billboard pass state: shader source, pipeline, layouts, shared sampler and
+// optional-slot placeholders.
+// See: context/lib/rendering_pipeline.md §7.4
+
+use postretro_render_cpu::smoke::SPRITE_INSTANCE_SIZE;
+
+use super::bindings::{
+    STORAGE_DYNAMIC_OFFSET_ALIGNMENT, align_up_to_dynamic_offset, build_instance_bind_group,
+    sprite_instance_bind_group_layout_entries, sprite_sheet_bind_group_layout_entries,
+};
+use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
+
+// `sh_sample.wgsl` reads `sh_total_atlas`, `sh_depth_moments`, and `sh_grid`,
+// declared in `billboard.wgsl`; WGSL resolves module-scope names regardless of
+// textual order, so appending after is safe. The helper owns the SH
+// reconstruction + 8-corner blend symbols (`sh_irradiance`,
+// `sample_sh_indirect_corners_depth_aware`, `sample_sh_indirect_corners_without_depth`)
+// — billboard must not redeclare them. See rendering_pipeline.md §8.
+pub(super) const BILLBOARD_SHADER_SOURCE: &str = concat!(
+    include_str!("../../shaders/billboard.wgsl"),
+    "\n",
+    include_str!("../../shaders/sh_indirection.wgsl"),
+    "\n",
+    include_str!("../../shaders/sh_sample.wgsl"),
+);
+
+/// Neutral optional-slot texels for the shared sprite D2-array placeholders.
+/// The specular mask is fully enabled (R = 1.0); the normal is a flat RG
+/// encoding with an opaque alpha channel.
+pub(super) const SPRITE_SPECULAR_PLACEHOLDER_PIXEL: [u8; 1] = [255];
+pub(super) const SPRITE_NORMAL_PLACEHOLDER_PIXEL: [u8; 4] = [128, 128, 255, 255];
+
+/// Create one renderer-owned D2-array fallback layer for an optional shimmer
+/// input. Every sprite bind group always supplies bindings 3 and 4; collections
+/// without a `NORMAL` slot select these neutral views instead of failing load.
+fn create_sprite_placeholder_array(
+    device: &GpuDevice,
+    queue: &dyn crate::render::queue_writes::QueueWrites,
+    label: &str,
+    format: wgpu::TextureFormat,
+    pixel: &[u8],
+) -> (GpuTexture, wgpu::TextureView) {
+    let bytes_per_texel = match format {
+        wgpu::TextureFormat::R8Unorm => 1,
+        wgpu::TextureFormat::Rgba8Unorm => 4,
+        _ => unreachable!("sprite shimmer placeholders use uncompressed unorm formats"),
+    };
+    assert_eq!(pixel.len(), bytes_per_texel);
+    let texture = device.new_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        pixel,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(bytes_per_texel as u32),
+            rows_per_image: Some(1),
+        },
+        wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+    );
+    let view = texture.create_view(&wgpu::TextureViewDescriptor {
+        label: Some(label),
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        mip_level_count: Some(1),
+        array_layer_count: Some(1),
+        ..Default::default()
+    });
+    (texture, view)
+}
+
+/// GPU resources for the billboard sprite pass.
+pub struct SmokePass {
+    pub(super) pipeline: wgpu::RenderPipeline,
+
+    /// Group 1 layout: sprite-frame array + sampler + draw-params uniform.
+    /// Retained so per-collection bind groups can be built post-init as
+    /// `register_collection` is called.
+    pub(super) sheet_bind_group_layout: wgpu::BindGroupLayout,
+
+    /// Group 6 layout: the sprite instance storage buffer, declared with
+    /// `has_dynamic_offset: true` so each collection draws from its own
+    /// 256-byte-aligned region of the single shared buffer. Retained so the
+    /// per-frame bind group can be rebuilt when the buffer grows.
+    pub(super) instance_bind_group_layout: wgpu::BindGroupLayout,
+    /// Single shared upload target for *all* collections' packed sprite
+    /// instances this frame. Grown on demand when a frame's total live-sprite
+    /// footprint (padded per collection for dynamic-offset alignment) exceeds
+    /// the current capacity. Replaces the old fixed 4096-sprite-per-collection
+    /// buffer that silently truncated overflow.
+    pub(super) instance_buffer: GpuBuffer,
+    /// Current byte capacity of `instance_buffer`.
+    pub(super) instance_buffer_capacity: usize,
+    /// Byte size of the window the current group-6 bind group binds (its
+    /// explicit `size`). Monotonically non-decreasing — it only ever grows to
+    /// the largest single-collection region seen so far, so the bind group is
+    /// rebuilt rarely. wgpu derives `maximum_dynamic_offset = capacity - window`
+    /// from this, so `capacity` must stay `>= last_offset + window` every frame.
+    pub(super) instance_window: u64,
+    /// Group-6 bind group over a `instance_window`-sized window of
+    /// `instance_buffer`, bound with a per-collection dynamic offset at draw
+    /// time. Rebuilt only when the buffer grows or the window grows (the dynamic
+    /// offset, not a new bind group, selects each collection's region within a
+    /// frame).
+    pub(super) instance_bind_group: wgpu::BindGroup,
+
+    // The registered collections (sprite sheets and their uploaded asset
+    // arrays) are level resources: each level set holds its own
+    // [`SmokeLevelCollections`].
+    /// Shared linear sampler for sprite-frame arrays.
+    pub(super) sampler: wgpu::Sampler,
+    /// Shared 1×1/one-layer `R8Unorm` fallback with R = 1.0 for missing
+    /// specular masks. Kept alive alongside its view for all collection bind
+    /// groups that need the optional-slot degradation path.
+    #[allow(dead_code)]
+    specular_placeholder_texture: GpuTexture,
+    pub(super) specular_placeholder_view: wgpu::TextureView,
+    /// Shared 1×1/one-layer flat normal fallback with RG = 0.5. This is only
+    /// selected when a collection is not shimmer, so it cannot accidentally
+    /// enable a normal-mapped static-specular path.
+    #[allow(dead_code)]
+    normal_placeholder_texture: GpuTexture,
+    pub(super) normal_placeholder_view: wgpu::TextureView,
+}
+
+impl SmokePass {
+    /// Build the billboard pipeline. `bgls` carries the renderer-owned bind
+    /// group layouts shared with the forward pass (camera, lighting, SH volume).
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        device: &GpuDevice,
+        queue: &wgpu::Queue,
+        depth_format: wgpu::TextureFormat,
+        camera_bgl: &wgpu::BindGroupLayout,
+        lighting_bgl: &wgpu::BindGroupLayout,
+        sh_bgl: &wgpu::BindGroupLayout,
+    ) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Billboard Shader"),
+            source: wgpu::ShaderSource::Wgsl(BILLBOARD_SHADER_SOURCE.into()),
+        });
+
+        // Group 1: sprite-frame array (binding 0) + sampler (binding 1)
+        // + draw-params uniform (binding 2) + optional specular/normal arrays
+        // (bindings 3/4). Entries built from the GPU-free
+        // `sprite_sheet_bind_group_layout_entries` so the billboard vertex
+        // storage-buffer budget (`billboard_pipeline_vertex_storage_buffer_count`)
+        // reads from the same source of truth this layout is created from.
+        let sheet_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("Sprite Sheet BGL"),
+                entries: &sprite_sheet_bind_group_layout_entries(),
+            });
+
+        // Group 6: sprite instance storage buffer. `has_dynamic_offset: true`
+        // lets each collection draw from its own 256-byte-aligned region of the
+        // single shared buffer — the dynamic offset rebases `sprites[0]` in the
+        // shader to that collection's first instance.
+        //
+        // `min_binding_size` is the per-instance stride (shader-side floor): with
+        // a dynamic offset and `array<SpriteInstance>` (runtime-sized), it tells
+        // wgpu the bound window must cover at least one instance. The bound
+        // window we actually pass (`build_instance_bind_group`'s explicit `size`)
+        // is `frame_max_region` ≥ 256 B ≥ this 32-byte floor, so it is always
+        // satisfied.
+        //
+        // NOTE: `min_binding_size` does NOT gate the dynamic offset in wgpu
+        // (verified through wgpu-core 30).
+        // The maximum legal dynamic offset is derived solely from the bound
+        // window: `maximum_dynamic_offset = buffer.size - bound_size`
+        // (`min_binding_size` is validated separately and does not feed it). So
+        // the real dynamic-offset gate is the explicit window passed in
+        // `build_instance_bind_group`, sized and reserved by `record_draws` — NOT
+        // this field. Binding the whole buffer (`as_entire_binding`) would make
+        // `bound_size == buffer.size`, forcing `maximum_dynamic_offset == 0` and
+        // rejecting every collection past offset 0.
+        let instance_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("Sprite Instance BGL"),
+                entries: &sprite_instance_bind_group_layout_entries(),
+            });
+
+        // Pipeline layout: group 0 (camera), 1 (sheet), 2 (lighting),
+        // 3 (SH volume), then groups 4 and 5 are unused by this pipeline
+        // (group 6 sits after). wgpu allows a sparse layout — we simply
+        // pass placeholder slots as `None` for the unused groups.
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Billboard Pipeline Layout"),
+            bind_group_layouts: &[
+                Some(camera_bgl),
+                Some(&sheet_bind_group_layout),
+                Some(lighting_bgl),
+                Some(sh_bgl),
+                // Groups 4 and 5 are declared as None so the pipeline layout
+                // only references the groups the shader actually binds.
+                None,
+                None,
+                Some(&instance_bind_group_layout),
+            ],
+            immediate_size: 0,
+        });
+
+        let pipeline = device.new_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Billboard Pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                // Depth test enabled, write disabled: sprites occlude behind
+                // geometry but don't occlude each other or write into the
+                // depth buffer (additive blend of translucent smoke).
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: crate::render::SCENE_COLOR_FORMAT,
+                    // Additive alpha blend: smoke accumulates without
+                    // darkening the scene behind it.
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        // Single shared instance storage buffer for all collections. Sized for
+        // a modest initial frame footprint and grown on demand by `record_draws`
+        // when a frame's padded total exceeds it — no per-collection cap.
+        let instance_buffer_capacity = align_up_to_dynamic_offset(1024 * SPRITE_INSTANCE_SIZE);
+        let instance_buffer = device.new_buffer(&wgpu::BufferDescriptor {
+            label: Some("Sprite Instance Buffer"),
+            size: instance_buffer_capacity as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        // Seed the window at one storage-alignment unit (256 B): strictly less
+        // than the initial capacity (32768 B), so `maximum_dynamic_offset =
+        // capacity - window > 0` even before any growth, and a multiple of the
+        // 256-byte storage alignment (invariant 3). `record_draws` grows it
+        // monotonically to each frame's `frame_max_region` as needed; the first
+        // frame is valid because `record_draws` raises the window to at least
+        // that frame's `frame_max_region` and grows capacity to keep
+        // `capacity >= last_offset + window` before recording any draw.
+        let instance_window = STORAGE_DYNAMIC_OFFSET_ALIGNMENT as u64;
+        let instance_bind_group = build_instance_bind_group(
+            device,
+            &instance_bind_group_layout,
+            &instance_buffer,
+            instance_window,
+        );
+
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("Sprite Sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+        let (specular_placeholder_texture, specular_placeholder_view) =
+            create_sprite_placeholder_array(
+                device,
+                queue,
+                "Sprite Specular Placeholder Array",
+                wgpu::TextureFormat::R8Unorm,
+                &SPRITE_SPECULAR_PLACEHOLDER_PIXEL,
+            );
+        let (normal_placeholder_texture, normal_placeholder_view) = create_sprite_placeholder_array(
+            device,
+            queue,
+            "Sprite Normal Placeholder Array",
+            wgpu::TextureFormat::Rgba8Unorm,
+            &SPRITE_NORMAL_PLACEHOLDER_PIXEL,
+        );
+
+        Self {
+            pipeline,
+            sheet_bind_group_layout,
+            instance_bind_group_layout,
+            instance_buffer,
+            instance_buffer_capacity,
+            instance_window,
+            instance_bind_group,
+            sampler,
+            specular_placeholder_texture,
+            specular_placeholder_view,
+            normal_placeholder_texture,
+            normal_placeholder_view,
+        }
+    }
+
+    /// The group-1 sprite-sheet layout, shared by the billboard ghost pipeline
+    /// so a collection's one bind group serves both passes.
+    pub(in crate::render) fn sheet_bind_group_layout(&self) -> &wgpu::BindGroupLayout {
+        &self.sheet_bind_group_layout
+    }
+
+    /// The billboard pipeline, which the planar mirror also draws its sprites
+    /// through (`rendering_pipeline.md` §7.3a).
+    pub(in crate::render) fn pipeline(&self) -> &wgpu::RenderPipeline {
+        &self.pipeline
+    }
+
+    /// The group-6 sprite-instance layout, so another instance store (the
+    /// planar mirror's) binds into this pipeline.
+    pub(in crate::render) fn instance_bind_group_layout(&self) -> &wgpu::BindGroupLayout {
+        &self.instance_bind_group_layout
+    }
+}

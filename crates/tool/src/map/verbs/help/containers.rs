@@ -100,7 +100,7 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              \x20            where the objects go",
         ),
         "place" => (
-            "postretro map place <map> <prefab> --at <x,y,z> [--rotate 90|180|270]\n      \
+            "postretro map place <map> <prefab> --at <x,y,z> [--rotate 0|90|180|270]\n      \
              [<label>.<key>=<value>]… [--grid <n>|none] [--dry-run]\n      \
              [--resolve <note>] [--force-lock] [--json]",
             "Write an instance of a prefab of the mod: a group that holds all the prefab\n\
@@ -125,8 +125,9 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              only the second way is open.",
             "\x20 --at <x,y,z>\n\
              \x20            where the prefab's pivot goes\n\
-             \x20 --rotate 90|180|270\n\
-             \x20            turn it about the pivot, counterclockwise from above\n\
+             \x20 --rotate 0|90|180|270\n\
+             \x20            turn it about the pivot, counterclockwise from above; 0, no\n\
+             \x20            turn, without it\n\
              \x20 --grid <n>|none\n\
              \x20            refuse a corner this takes off the grid; 1 without it",
         ),
@@ -149,12 +150,15 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              that link is cut, and the report says so. The report also names each script\n\
              line that looks the group up by the name it loses.\n\
              \n\
-             Refused: a name a prefab file has, or that instances in a map of the mod\n\
-             carry; a group in an instance; one turned off the quarter turns; copies\n\
-             that name a group inside differently; a group with an inner link that\n\
-             leads outside it; a protected key on an entity with no label of its own;\n\
-             a locked region, without --force-lock. With --overwrite: a group that is\n\
-             no instance; an outdated one, or one whose prefab changed since.",
+             Refused: a map that is itself a prefab's file; a name a prefab file has,\n\
+             or that instances in a map of the mod carry; any name, while a map of the\n\
+             mod cannot be read; a group in an instance; one turned off the quarter\n\
+             turns; one on a link with a scaled or sheared copy; copies that name a\n\
+             group inside differently; a group with an inner link that leads outside\n\
+             it; a protected key on an entity with no label of its own; a locked\n\
+             region, without --force-lock. With --overwrite: a group that is no\n\
+             instance; an outdated one, or one whose prefab changed since; a protected\n\
+             value that changes what a reference inside an instance reaches.",
             "\x20 --name <name>\n\
              \x20            what the prefab is called: ASCII letters, digits, _ and -\n\
              \x20 --pivot <x,y,z>\n\

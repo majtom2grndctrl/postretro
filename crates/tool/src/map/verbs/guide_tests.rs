@@ -707,7 +707,7 @@ fn agent_guide_states_required_facts() {
         "`update-prefabs` exits 0 even when it leaves an instance alone.",
         "An edit you did not make may be their work.",
         "The tool writes that name: do not change it.",
-        "run `update-prefabs` over `maps/` before `check`, and check `prefabs/` too",
+        "run `update-prefabs <name> maps/` before `check`, and check `prefabs/` too",
     ] {
         assert!(guide.contains(phrase), "the guide states: {phrase}");
     }

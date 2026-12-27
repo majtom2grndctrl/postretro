@@ -1,5 +1,7 @@
 //! A mod's prefab files, found from a map of the mod, and what makes one
 //! unusable.
+//!
+//! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use std::path::{Path, PathBuf};
 

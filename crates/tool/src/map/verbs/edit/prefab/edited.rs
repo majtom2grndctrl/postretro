@@ -3,13 +3,14 @@
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use super::super::Opening;
 use super::super::chain::Lineage;
 use super::placed::Placed;
 use super::steps::{Steps, address};
+use super::worked::{Of, Worked};
 use crate::map::document::{Entity, NodeId};
 use crate::map::edit::facing::is_facing_key;
 use crate::map::edit::ops::TRANSFORMATION_KEY;
@@ -31,8 +32,7 @@ pub(in crate::map::verbs::edit) struct Run<'r> {
     pub(in crate::map::verbs::edit) after: &'r Index<'r>,
     pub(in crate::map::verbs::edit) copied: &'r Lineage,
     pub(in crate::map::verbs::edit) placed: &'r Placed,
-    /// The entities and groups the run's own words named.
-    pub(in crate::map::verbs::edit) chosen: &'r HashSet<NodeId>,
+    pub(in crate::map::verbs::edit) worked: &'r Worked,
 }
 
 /// The maps the run found its instances in: the one it read, and for each
@@ -161,7 +161,9 @@ impl<'r> Then<'r> {
         let keys = self.key_edits(copies);
         // The instance the author works in: what a step works on is there.
         let own = keys.iter().filter_map(|edit| edit.owners.first()).min();
-        let own = own.copied().or_else(|| self.chosen_in(copies).next());
+        let own = own
+            .copied()
+            .or_else(|| self.last_in(copies).first().copied());
         let own = own.unwrap_or(0);
         let Touched { group, earlier, .. } = copies[own];
         let named = self.named(group);
@@ -225,23 +227,11 @@ impl<'r> Then<'r> {
         links.first().map(|link| link.state)
     }
 
-    /// The copies the run's words named something of.
-    fn chosen_in(&self, copies: &[Touched]) -> impl Iterator<Item = usize> {
+    /// The copies the last edit inside one of them named.
+    fn last_in(&self, copies: &[Touched]) -> Vec<usize> {
         let view = &self.run.after.view;
-        let chosen = |object| {
-            let node = view.node_of(object);
-            node.is_some_and(|node| self.run.chosen.contains(&node))
-        };
-        let named = |copy: &Touched| {
-            let groups = (0..view.groups.len()).filter(|&group| {
-                let inside = self.run.after.contains(copy.group, ObjectId::Group(group));
-                group == copy.group || inside
-            });
-            let entities = copy.entities.iter().map(|&at| ObjectId::Entity(at));
-            groups.map(ObjectId::Group).chain(entities).any(chosen)
-        };
-        let named: Vec<usize> = (0..copies.len()).filter(|&at| named(&copies[at])).collect();
-        named.into_iter()
+        let groups: Vec<NodeId> = copies.iter().map(|copy| marker(view, copy.group)).collect();
+        self.run.worked.last_within(&groups)
     }
 
     /// The steps that make each of `keys` the own of the copies that own it,
@@ -369,19 +359,24 @@ impl<'r> Then<'r> {
                 }
             }
         }
-        let anywhere: Vec<usize> = self.chosen_in(copies).collect();
+        let last = self.last_in(copies);
         let edits = changed.into_iter().map(|((place, key), was)| {
-            let changed = |copy: &usize| was.contains_key(copy);
-            let chosen = |copy: &usize| {
-                let entity = now.entity(copies[*copy].entities[place]);
-                self.run.chosen.contains(&entity.id)
-            };
-            let mut owners: Vec<usize> = was.keys().copied().filter(chosen).collect();
+            let held: Vec<usize> = was.keys().copied().collect();
+            let of = held.iter().map(|&copy| Of {
+                group: marker(now, copies[copy].group),
+                entity: now.entity(copies[copy].entities[place]).id,
+            });
+            let owners = self.run.worked.owners(&of.collect::<Vec<_>>(), key);
+            let mut owners: Vec<usize> = owners.into_iter().map(|at| held[at]).collect();
             if owners.is_empty() {
-                owners = anywhere.iter().copied().filter(changed).collect();
+                owners = last
+                    .iter()
+                    .copied()
+                    .filter(|at| held.contains(at))
+                    .collect();
             }
             if owners.is_empty() {
-                owners.extend(was.keys().next());
+                owners.extend(held.first());
             }
             KeyEdit {
                 place,

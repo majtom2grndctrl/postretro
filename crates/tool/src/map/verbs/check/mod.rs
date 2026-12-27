@@ -41,7 +41,7 @@ use crate::map::view::View;
 use crate::project::Project;
 use finding::{Finding, Findings, Rule, Severity};
 
-/// What no part of `check` tests.
+/// What no run of `check` tests.
 const NOT_TESTED: &str = "lighting, texture bake and script errors";
 
 /// Objects a finding names in text; `--json` names them all.
@@ -207,7 +207,7 @@ impl Checked {
         let mut out = Fields::new()
             .with("findings", Json::Array(findings.collect()))
             .with("maps", Json::Array(maps.collect()))
-            .with("not_tested", NOT_TESTED);
+            .with("not_tested", self.not_tested());
         if let Some((file, message)) = &self.unasked {
             out.push("file", file.clone());
             let error = Fields::new().with("kind", "input");
@@ -267,6 +267,15 @@ impl Checked {
             }
             out.push('\n');
         }
+        let not_tested = self.not_tested();
+        let _ = writeln!(
+            out,
+            "Not tested: {not_tested}, which only a full build finds."
+        );
+        out
+    }
+
+    fn not_tested(&self) -> String {
         let compiler = if self.unasked.is_some() {
             "what the compiler finds, leaks among it; and "
         } else if self.summaries.iter().any(|map| map.prefab) {
@@ -274,11 +283,7 @@ impl Checked {
         } else {
             ""
         };
-        let _ = writeln!(
-            out,
-            "Not tested: {compiler}{NOT_TESTED}, which only a full build finds."
-        );
-        out
+        format!("{compiler}{NOT_TESTED}")
     }
 }
 

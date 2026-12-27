@@ -7,10 +7,11 @@
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::face::FaceReport;
 use super::linked::Links;
+use super::prefab::worked;
 use super::refs::{self, Lost};
 use super::refused;
 use super::session::{Notes, Session};
@@ -42,8 +43,8 @@ pub(super) struct Step {
     pub(super) lost: Lost,
     pub(super) pieces: Vec<(NodeId, NodeId)>,
     pub(super) copied: HashMap<NodeId, NodeId>,
-    /// [`Session::chosen`].
-    pub(super) chosen: HashSet<NodeId>,
+    /// What it did in the map's groups, by its own words.
+    pub(super) worked: worked::Edit,
     /// The prefab instance it placed.
     pub(super) placed: Option<NodeId>,
     pub(super) face_report: Option<FaceReport>,
@@ -84,7 +85,7 @@ impl<'a> Session<'a> {
         if !self.problems.is_empty() {
             return Err(self.problems);
         }
-        let chosen = self.chosen();
+        let worked = worked::Edit::of(&self);
         let doc = self.run.settle().map_err(|message| vec![message])?;
         let used = self.opening.new_faces.used();
         let step = Step {
@@ -93,7 +94,7 @@ impl<'a> Session<'a> {
             lost,
             pieces: self.pieces,
             copied: self.copied,
-            chosen,
+            worked,
             placed: self.placed,
             face_report: self.face_report,
             new_faces: used

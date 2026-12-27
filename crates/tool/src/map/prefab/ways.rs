@@ -1,5 +1,7 @@
 //! What a caller is told of an instance that is not current: its state, and
 //! the command that mends it, the one that keeps an edit first.
+//!
+//! See: context/lib/build_pipeline.md §Checks and prefabs
 
 mod across;
 mod stood;

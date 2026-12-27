@@ -58,6 +58,11 @@ reasons! {
         "{maps} holds instances of `{prefab}`, whose file {path} is gone, and their next update \
          would shift them all to a new prefab's pivot. Get that file back from git, or give \
          another `--name`",
+    /// `extract` to a name that a map which does not read may hold.
+    UnreadMap { prefab, map, why } =>
+        "{map} cannot be read: {why}. It may hold instances of `{prefab}`, which a new prefab's \
+         pivot would shift at their next update. Run this again once that map reads, or is out \
+         of the mod",
     /// `extract` of a group whose corners would leave the grid.
     OffAxes { group, way } =>
         "{group} is turned off the quarter turns, so a prefab's corners would land off the grid: \

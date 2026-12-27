@@ -134,7 +134,7 @@ impl Stood {
 }
 
 /// The entities of the instance `group` that protect a key.
-pub(super) fn holders(view: &View<'_>, group: usize) -> Vec<Entity> {
-    let holders = protecting(view).remove(&group).unwrap_or_default();
-    holders.into_iter().cloned().collect()
+pub(super) fn protectors(view: &View<'_>, group: usize) -> Vec<Entity> {
+    let protectors = protecting(view).remove(&group).unwrap_or_default();
+    protectors.into_iter().cloned().collect()
 }

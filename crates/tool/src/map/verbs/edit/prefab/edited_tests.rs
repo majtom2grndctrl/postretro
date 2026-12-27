@@ -351,6 +351,61 @@ fn a_recipe_tells_whose_each_value_is() {
     );
 }
 
+/// A line that moves the first copy, sets another key in it or groups it
+/// says nothing of the value the second got.
+#[test]
+fn a_line_on_another_copy_owns_nothing_of_the_value() {
+    let bright = |copy: &str| format!("set {copy}/label:bulb light=450");
+    let clone = "a = clone group#3 --linked --by 0,512,0".to_string();
+    for (other, range) in [
+        ("move group#3 0,0,8", ["256"; 2]),
+        ("rotate group#3 90", ["256"; 2]),
+        ("group group#3 --name room", ["256"; 2]),
+        ("set group#3/label:bulb _falloff_range=128", ["128", "256"]),
+    ] {
+        for before in [false, true] {
+            let hall = hall(&[LABEL]);
+            let (first, last) = match before {
+                true => (other.to_string(), bright("@a")),
+                false => (bright("@a"), other.to_string()),
+            };
+            let told = applied(&hall, &[&clone, &first, &last]);
+            let kept = format!("{other} before: {before}: {told}");
+            take_steps(&hall, &told);
+            // By group, since one put in a room goes to the end of the file.
+            let held = |key: &str| {
+                ["group#3", "group#4"].map(|copy| {
+                    let bulb = format!("{copy}/label:bulb");
+                    let told = hall.run("get", &[MAP, &bulb, key]).stdout;
+                    told.trim().to_string()
+                })
+            };
+            assert_eq!(held("light"), ["300", "450"], "{kept}");
+            assert_eq!(held("_falloff_range"), range, "{kept}");
+        }
+    }
+
+    // Nor for a brush, where no key says whose it is.
+    let hall = self::hall(&[LABEL]);
+    let lines = [
+        &clone,
+        "push brush[0,768,0..64,832,8]:+z 8",
+        "move group#3 0,0,8",
+    ];
+    let told = applied(&hall, &lines);
+    let second = instances(&hall)[1].clone();
+    assert!(
+        told.contains(&format!("warning: {second} is an instance")),
+        "{told}"
+    );
+
+    // Each copy given the value by a line of its own keeps it.
+    let hall = self::hall(&[LABEL]);
+    let told = applied(&hall, &[&clone, &bright("group#3"), &bright("@a")]);
+    take_steps(&hall, &told);
+    assert_eq!(value(&hall, MAP, "light", "light"), ["450"; 2], "{told}");
+}
+
 #[test]
 fn a_label_is_wanted_within_the_instance_alone() {
     let hall = hall(&[LABEL]);

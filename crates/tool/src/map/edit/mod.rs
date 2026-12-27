@@ -60,6 +60,11 @@ impl<'a> Transaction<'a> {
         self.posts.require(post);
     }
 
+    /// What the operations so far require, in the order made.
+    pub(crate) fn posts(&self) -> impl Iterator<Item = &Post> {
+        self.posts.iter()
+    }
+
     /// The working entity `id`, if the run has not removed it.
     pub(crate) fn entity_mut(&mut self, id: NodeId) -> Option<&mut Entity> {
         let position = self.entity_position(id)?;

@@ -2,6 +2,8 @@
 //! rounds every facing to whole degrees, spells it its own way and gives an
 //! entity with no facing key one, so two are held against each other as
 //! orientations, by what turns would have written.
+//!
+//! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use glam::DMat3;
 

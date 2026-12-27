@@ -365,6 +365,11 @@ fn groups_inside_follow_only_their_counterparts() {
             && entity.property("_tb_transformation").is_some()
     });
     assert_eq!(placed.count(), 6);
+    // An edit in one leaf stays there.
+    let leaf = "light@32,1040,80";
+    done(&hall, "set", &[MAP, leaf, "_falloff_range=99"]);
+    assert_eq!(value(&hall, MAP, "light", "_falloff_range"), ["99", "512"]);
+    assert_eq!(hall.alike(MAP), ["edited", "current"]);
 }
 
 #[test]

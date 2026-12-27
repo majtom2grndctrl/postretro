@@ -1,5 +1,7 @@
 //! How a face draws its texture, in a prefab's frame, whichever format
 //! states it and wherever the instance stands.
+//!
+//! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use glam::{DVec2, DVec3};
 

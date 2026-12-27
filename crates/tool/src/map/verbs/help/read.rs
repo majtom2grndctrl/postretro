@@ -100,7 +100,8 @@ WARNINGS (probably a mistake):
   scaled-copy         a linked copy is scaled or sheared
   instance            a prefab instance is outdated or edited, or its prefab
                       cannot be used
-  unusable-prefab     a prefab file holds what place refuses
+  unusable-prefab     a prefab file holds what place refuses, or has a name
+                      no prefab may
   dropped-key         TrenchBroom drops a key from a group or layer
   dropped-container   TrenchBroom drops a group or layer
   leaks-untested      nothing in the map could be tested for leaks
@@ -121,8 +122,8 @@ OPTIONS:
              the compiler to run (default: prl-build beside this tool)
   --json     print one JSON object on stdout: findings (file, rule, severity,
              objects, count, message), maps (each with its counts and
-             leaks_tested, and prefab: true for a prefab file), and error
-             when the compiler could not be asked
+             leaks_tested, and prefab: true for a prefab file), not_tested,
+             and error when the compiler could not be asked
   -h, --help print this help
 
 Writes nothing. A directory runs the compiler on one map at a time.

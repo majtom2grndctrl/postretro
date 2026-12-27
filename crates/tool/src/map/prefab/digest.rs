@@ -7,6 +7,8 @@
 //! ways. Other content matches by chance at most about once in 280,000
 //! instances: 32 bits against [`MOST_FORMS`] tries for each of [`DOUBTS`] and
 //! of [`Halves`].
+//!
+//! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use glam::DVec3;
 

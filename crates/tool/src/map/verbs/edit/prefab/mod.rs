@@ -11,7 +11,6 @@ mod edited_tests;
 pub(super) mod extract;
 #[cfg(test)]
 mod extract_tests;
-mod holders;
 mod instance;
 mod pairs;
 pub(super) mod place;
@@ -40,3 +39,4 @@ pub(super) mod values;
 pub(super) mod values_tests;
 #[cfg(test)]
 mod walk_tests;
+pub(super) mod worked;

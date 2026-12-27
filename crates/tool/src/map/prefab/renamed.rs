@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use super::content::{Content, Reads};
 use super::digest::{Version, carried, matches_version, version};
-use super::library::Library;
+use super::library::{Library, Unusable};
 use super::name::InstanceName;
 use super::same::same;
 use super::state::found;
@@ -33,6 +33,7 @@ pub(crate) struct Followed {
     /// Each group whose name takes another version, and that name.
     pub(crate) names: Vec<(usize, String)>,
     pub(crate) behind: Vec<Behind>,
+    pub(crate) unread: Vec<Unread>,
     /// The files of the prefabs the map holds instances of, where they read.
     pub(crate) prefabs: Vec<PathBuf>,
     /// Whether the new texture has no file here, so that the versions count
@@ -45,6 +46,14 @@ pub(crate) struct Behind {
     pub(crate) prefab: String,
     pub(crate) path: PathBuf,
     pub(crate) groups: Vec<usize>,
+}
+
+/// A prefab whose file is there and does not read, with instances the rename
+/// writes in: once mended it may hold the old name, and the next update would
+/// undo the rename.
+pub(crate) struct Unread {
+    pub(crate) path: PathBuf,
+    pub(crate) why: String,
 }
 
 /// The map a rename runs in, as read and with its faces renamed.
@@ -124,19 +133,26 @@ impl Rename<'_> {
 
         for (prefab, copies) in held {
             let path = map.library.path(&prefab);
-            let saved = map.library.read(&prefab, view.document.newline).ok();
+            let saved = map.library.read(&prefab, view.document.newline);
+            let groups = copies.iter().map(|&(_, group)| group);
+            let written: Vec<usize> = groups.filter(|group| reached.contains(group)).collect();
+            let saved = match saved {
+                Ok(saved) => Some(saved),
+                Err(Unusable::Unread(why)) if !written.is_empty() => {
+                    out.unread.push(Unread { path, why });
+                    continue;
+                }
+                Err(_) => None,
+            };
             let mut after = None;
             if let Some(saved) = &saved {
                 if textures(saved).any(|(_, texture)| self.takes(texture)) {
                     if !in_run(&path) {
-                        let groups = copies.iter().map(|&(_, group)| group);
-                        let groups: Vec<usize> =
-                            groups.filter(|group| reached.contains(group)).collect();
-                        if !groups.is_empty() {
+                        if !written.is_empty() {
                             out.behind.push(Behind {
                                 prefab,
                                 path,
-                                groups,
+                                groups: written,
                             });
                         }
                         continue;

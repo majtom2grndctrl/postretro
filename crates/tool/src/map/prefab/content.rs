@@ -1,6 +1,8 @@
 //! What a prefab or an instance holds: what is drawn and played, and the
 //! groups inside. Order, layers, `_tb_*` keys and a prefab's worldspawn keys
 //! are no part of it.
+//!
+//! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use glam::{DMat3, DMat4, DVec3};
 

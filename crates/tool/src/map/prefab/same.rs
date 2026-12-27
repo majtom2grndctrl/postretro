@@ -5,6 +5,8 @@
 //! The slack is what TrenchBroom's own rounding loses when it moves, turns,
 //! mirrors and saves an instance; its finest grid step, 0.125, is far past
 //! it.
+//!
+//! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use std::borrow::Borrow;
 

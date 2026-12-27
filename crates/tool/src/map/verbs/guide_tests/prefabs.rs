@@ -8,6 +8,7 @@ use serde_json::Value;
 use super::{Project, guide_commands, guide_path, resolved, run, words, write_png};
 
 const MAP: &str = "maps/foundry.map";
+const GATE: &str = "maps/gate.map";
 
 /// Run one command of the project and require its exit status.
 #[track_caller]
@@ -113,6 +114,32 @@ fn the_guides_prefab_commands_do_what_it_says() {
             ("group#4", "200"),
         ])
     );
+}
+
+#[test]
+fn the_guides_gate_keeps_its_switch_beside_a_tag_of_its_own() {
+    let guide = std::fs::read_to_string(guide_path()).expect("the guide");
+    let project = Project::new();
+    let commands = guide_commands(&guide).into_iter();
+    let of_gate = commands.filter(|(_, words, _)| words.iter().any(|word| word == GATE));
+    let mut refusals = String::new();
+    for (line, words, status) in of_gate {
+        let output = run(&resolved(&words, &project, project.root.path()));
+        assert_eq!(output.code, status, "{line}: {output:?}");
+        if status == 1 {
+            refusals += &output.stderr;
+        }
+    }
+    // The refused `place` names the word the next one gives.
+    assert!(refusals.contains("no longer reach"), "{refusals}");
+    let named = "`'door._tags=door door_east'`";
+    assert!(refusals.contains(named), "{refusals}");
+    let told = |line: &str| told(&project, &words(line), 0);
+    let tags = told(&format!("get {GATE} 'group#2/label:door' _tags"));
+    assert_eq!(tags.trim(), "door door_east");
+    let listed = told(&format!("ls {GATE} --json"));
+    let current = "\"state\":\"current\",\"link_state\":\"current\"";
+    assert_eq!(listed.matches(current).count(), 2, "{listed}");
 }
 
 /// A lamp from an empty map to four current instances, by way of layers,

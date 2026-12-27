@@ -1,5 +1,7 @@
 //! The names that outlive a run: a prefab's file, and the group name that
 //! makes a group its instance.
+//!
+//! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use std::path::Path;
 
@@ -52,6 +54,13 @@ pub(crate) fn named_in(text: &str) -> Vec<String> {
 pub(crate) fn is_allowed(name: &str) -> bool {
     let plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
     !name.is_empty() && name.bytes().all(plain) && name != "Unnamed"
+}
+
+/// `name` with `_` for each character a prefab's name does not take.
+pub(crate) fn plain(name: &str) -> String {
+    let taken = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
+    let taken = |c: char| if taken(c) { c } else { '_' };
+    name.chars().map(taken).collect()
 }
 
 /// The prefab the map at `path` is the file of; `None` for any other map.

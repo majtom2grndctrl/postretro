@@ -8,6 +8,7 @@ mod digest;
 mod facing;
 #[cfg(test)]
 mod facing_tests;
+mod holders;
 mod library;
 mod name;
 mod parameters;
@@ -32,8 +33,9 @@ mod ways_tests;
 use crate::map::view::{Bounds, View};
 
 pub(crate) use content::{Reads, protected_keys, stands_square};
+pub(crate) use holders::Holders;
 pub(crate) use library::{Library, Unusable, prefab_of_file, shown};
-pub(crate) use name::{InstanceName, is_allowed, named_in};
+pub(crate) use name::{InstanceName, is_allowed, named_in, plain};
 pub(crate) use parameters::{Parameter, listed, parameters};
 pub(crate) use reasons::Reason;
 #[cfg(test)]

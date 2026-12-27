@@ -1,5 +1,7 @@
 //! A prefab's parameters: the keys it protects, each with the prefab's own
 //! value, in the form `place` takes them.
+//!
+//! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use super::content::protected_keys;
 use super::refused::LABEL;

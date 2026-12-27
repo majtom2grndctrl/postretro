@@ -28,6 +28,8 @@ pub(super) struct InStep<'r> {
     /// By file, each prefab that keeps the old name, under the first map
     /// with an instance the run would rename in, by position.
     behind: BTreeMap<PathBuf, (usize, String)>,
+    /// By file, why each such prefab does not read, under the same map.
+    unread: BTreeMap<PathBuf, (usize, String)>,
     /// Whether a name took a version made by the old texture's size, for want
     /// of the new one's file.
     lent_size: bool,
@@ -41,6 +43,7 @@ impl<'r> InStep<'r> {
             run: run.collect(),
             prefabs: HashSet::new(),
             behind: BTreeMap::new(),
+            unread: BTreeMap::new(),
             lent_size: false,
         }
     }
@@ -71,6 +74,9 @@ impl<'r> InStep<'r> {
             let instances = instances(session, &behind);
             let first = || (at, instances);
             self.behind.entry(behind.path).or_insert_with(first);
+        }
+        for unread in followed.unread {
+            self.unread.entry(unread.path).or_insert((at, unread.why));
         }
         let count = followed.names.len();
         self.lent_size |= count > 0 && followed.lends_size;
@@ -127,7 +133,12 @@ impl<'r> InStep<'r> {
             };
             (*at, reason.to_string())
         });
-        behind.collect()
+        let unread = self.unread.iter().map(|(path, (at, why))| {
+            let path = shell_word(&shown(path)).into_owned();
+            let why = why.clone();
+            (*at, Reason::UnreadPrefab { path, why }.to_string())
+        });
+        behind.chain(unread).collect()
     }
 
     /// What the versions count on, where the new texture has no file yet.

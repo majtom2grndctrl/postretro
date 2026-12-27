@@ -167,15 +167,16 @@ skipping TrenchBroom's autosave/ folders):
   Every object prints a descriptor that selects it again. Run
   `postretro map <command> --help` for a command's selection terms.
 
-EDIT COMMANDS (one map each but rename-texture and update-prefabs; a selection
+EDIT COMMANDS (each writes one map, but rename-texture and update-prefabs,
+which take many, and extract, which writes its prefab's file too; a selection
 names one object, or any number with --all or by one descriptor each;
 --dry-run prints the report and writes nothing):
   new       write an empty map, Valve 220 or Standard, for the project's
             TrenchBroom game; a path that exists refuses
   apply     run a recipe, a text file of the edits below without the map, one
             a line, as one write; new, rename-texture, merge-brushes, extract
-            and update-prefabs run alone. A refusal on any line writes nothing, and `<name> = <verb> …`
-            names what a line adds for later lines
+            and update-prefabs run alone. A refusal on any line writes nothing,
+            and `<name> = <verb> …` names what a line adds for later lines
   set       set keys: key=value, key*=n, key+=n
   unset     remove one key
   add       add a point entity at an origin, or a brush entity around brushes

@@ -95,8 +95,23 @@ fn a_map_write_that_fails_goes_by_the_map_on_disk() {
     assert_eq!((notes(&hall, MAP), notes(&hall, LAMP)), (1, 0));
     assert_eq!(hall.alike(MAP), ["outdated"]);
     let told = &output.stderr;
-    assert!(told.contains("`update-prefabs lamp "), "{told}");
     assert!(!told.contains("--overwrite`"), "{told}");
+    // The run it names finishes the map, the note gone with the rest.
+    run_the_update(&hall, told);
+    assert_eq!((notes(&hall, MAP), notes(&hall, LAMP)), (0, 0));
+    assert_eq!(hall.alike(MAP), ["current"]);
+}
+
+/// Run the one `update-prefabs` that `told` names.
+#[track_caller]
+pub(super) fn run_the_update(hall: &Mod, told: &str) {
+    let commands = commands(told).into_iter();
+    let mut updates = commands.filter(|words| words[0] == "update-prefabs");
+    let update = updates
+        .next()
+        .unwrap_or_else(|| panic!("no update: {told}"));
+    let words: Vec<&str> = update[1..].iter().map(String::as_str).collect();
+    done(hall, "update-prefabs", &words);
 }
 
 #[test]

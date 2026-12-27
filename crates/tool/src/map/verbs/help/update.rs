@@ -1,4 +1,6 @@
 //! `--help` for `update-prefabs`.
+//!
+//! See: context/lib/build_pipeline.md §Checks and prefabs
 
 pub(super) const UPDATE_PREFABS: &str = "\
 Bring every instance of a prefab to what the prefab holds now, in every map
@@ -17,6 +19,7 @@ alone, and the report gives the reason and the way out. It leaves alone:
   one with no usable prefab: no file, one `place` refuses, or one in the
   other map format
   one scaled or sheared, or whose place is lost
+  one on a link with a copy named for another prefab
   one in a locked region, without --force-lock
   one on a link that nests in another
   one whose rebuild another edit verb would refuse, such as one that takes a

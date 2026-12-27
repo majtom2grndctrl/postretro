@@ -422,11 +422,15 @@ postretro map update-prefabs wall_lamp maps/                                    
   parameters: bulb.light=300
 ```
 
-This lamp reaches 24 units along +x, so `--rotate 180` hangs it on a wall that faces -x. `place` reports the group it added, here `group#2`. To change a parameter later, `set` it there. A key that is no parameter refuses in `place`, and the message names the `protect` that makes it one. So does a second instance at the same pivot and turn. [References](#editing) covers a tag or name as a parameter.
+This lamp reaches 24 units along +x, so `--rotate 180` hangs it on a wall that faces -x. `place` reports the group it added, here `group#2`. To change a parameter later, `set` it there. A key that is no parameter refuses in `place`, and the message names the `protect` that makes it one. So does a second instance at the same pivot and turn. A tag or a name as a parameter needs care, as the door below shows.
+
+**Put textures in place first.** Add each texture's file, at its final size, before you place prefabs. Versions count on the sizes, so a file added or resized later makes instances read as `edited` at the prefab's next change.
 
 **Change it.** Edit the prefab's file, or edit one instance and save it back with `extract --overwrite`. Then run `update-prefabs` over every map: it rebuilds the other instances where they stand, and each keeps its own values. An edit inside an instance is in no prefab until you save it, and a warning says so. Moving, turning, mirroring or cloning a whole instance is no such edit, and neither is a new value for a parameter.
 
 `update-prefabs` exits 0 even when it leaves an instance alone. Read its report: it lists every instance with its state and, for each left alone, the reason and the command that gets past it.
+
+**Under `--json`.** Each entry of `files` in the report of `update-prefabs` holds `instances`, one for each instance or linked set of them: `copies`, their descriptors; `prefab`; `state`, as it was before the run; `done`, one of `none`, `renamed`, `rebuilt`, `gone` (what holds it was rebuilt without it) and `left`; `reasons` and `notes`. `done: "left"` marks one it left alone, and `reasons` says why. In `ls`, a group that is an instance holds `instance`, with its `prefab`, its `state` and its link's `link_state`; a prefab file holds `prefab`, with `name`, `bounds` and `parameters`. `extract` adds `prefab`, with the `file`, `version` and `written` of the prefab.
 
 **States.** `ls` gives the state of each instance, and `check` warns of each that is not current.
 
@@ -434,7 +438,7 @@ This lamp reaches 24 units along +x, so `--rotate 180` hangs it on a wall that f
 |---|---|---|
 | `current` | It holds what the prefab holds. | Nothing. |
 | `outdated` | The prefab changed after the instance was made. | `update-prefabs <name> <maps>`. |
-| `edited` | Something inside the instance changed, or its name, scale or place did. | If the edit is yours, the message names the command that saves it, and the one that drops it. If not, ask the author which they want. |
+| `edited` | Something inside the instance changed, or it was renamed, scaled or sheared, or its place is lost: its `_tb_transformation` is gone or no longer true. | If the edit is yours, the message names the command that saves it, and the one that drops it. If not, ask the author which they want. |
 | `no usable prefab` | The file is missing, does not read, holds what no prefab may, or is in the other map format. The map still builds. | Get a missing file back from git. For the rest, the message says what is wrong and who can mend it. |
 
 **When to ask the author.** An edit you did not make may be their work. Ask before you run either of these on it: `extract --overwrite`, which gives the edit to every instance in every map at its next update, or `update-prefabs --overwrite`, which drops every edit to that prefab's instances in the maps you name. To keep an edit for one instance alone, `extract` it with a new `--name`. Where a message says that only the author can do something, stop there and tell them.
@@ -444,6 +448,30 @@ This lamp reaches 24 units along +x, so `--rotate 180` hangs it on a wall that f
 **In a linked room.** Place an instance first, `put` it in the room's group, then `clone --linked` the room; `put` moves nothing into a room that already has linked copies. An edit or an update inside then lands in every room alike, except that a parameter changes only in the copy you select. An instance in a linked room prints as `group[…]`. `find maps/ 'group:prefab:wall_lamp@*'` lists every instance of the lamp.
 
 **What a prefab cannot hold.** An instance of another prefab, a locked region, or a parameter on an entity with no `label` of its own in the prefab. It brings no script: each level's own script does its work. A prefab and its map are in one format, Valve or Standard. Make a name that a map must hold once a parameter, such as a `level_seam`'s `name` or an `ai_attack_pool`'s `_tags`, and give each instance its own.
+
+**A door and its switch.** This recipe makes a sliding door, its two waypoints and a switch that opens it. The door's `_tags` is protected, so each gate can carry a tag for a script to find:
+
+```text
+# scratch/gate.recipe
+group --name gate
+leaf = brush box 0,0,0..64,16,96 --texture trim/cap
+add kinematic_mover @leaf label=door _tags=door path=shut --into group:gate
+add kinematic_waypoint --origin 32,8,48 name=shut next=open --into group:gate
+add kinematic_waypoint --origin 32,8,144 name=open --into group:gate
+button = brush box 80,0,32..96,16,64 --texture trim/cap
+add switch @button target_tag=door target_scope=group --into group:gate
+protect label:door _tags
+```
+
+```sh
+postretro map new maps/gate.map                                                                  # exit 0
+postretro map apply maps/gate.map scratch/gate.recipe                                            # exit 0
+postretro map extract maps/gate.map group:gate --name gate --pivot 32,8,0                        # exit 0
+postretro map place maps/gate.map gate --at 512,8,0 door._tags=door_east                         # exit 1
+postretro map place maps/gate.map gate --at 512,8,0 'door._tags=door door_east'                  # exit 0
+```
+
+The first `place` refuses: the switch says `door`, and nothing in the new gate would answer. The second keeps the old tag beside the new one, so the switch still opens its own door and a script finds `door_east`. [References](#editing) gives the other way out.
 
 **In TrenchBroom.** The author opens `prefabs/wall_lamp.prefab.map` as any map, changes it round its origin and saves it. Then you run `update-prefabs`, with the maps closed there, and the author reopens them. They may move an instance or turn it to any angle, and it still updates, though in a Standard map one off the quarter turns can read as `edited`. `extract` takes only an instance on a quarter turn.
 
@@ -625,7 +653,7 @@ postretro map rename-texture <old> <new> maps/ prefabs/
 | Edited | Stays edited. `extract --overwrite` still saves it if it did before. |
 | Moved or turned, where `<new>` is of another size | May read as outdated, if its offsets had wrapped by the old size. `update-prefabs` rebuilds it. |
 
-A run that would rename inside an instance while the prefab's file keeps `<old>` refuses and prints the run with that file added: the next `update-prefabs` would undo the rename. To change the texture of one instance alone, use `retexture`. You can also rename the prefabs in one run and the maps in the next. Then one thing is lost: if the prefab held `<new>` already, an edited instance can no longer be saved over it. Put the new texture's file in place before the rename, since versions count on its size. A run that finds none takes the old texture's size and warns: until a file of that size is there, an outdated instance may read as edited, so run `update-prefabs` only then.
+A run that would rename inside an instance while the prefab's file keeps `<old>` refuses and prints the run with that file added: the next `update-prefabs` would undo the rename. To change the texture of one instance alone, use `retexture`. You can also rename the prefabs in one run and the maps in the next. Then one thing is lost: if the prefab held `<new>` already, an edited instance can no longer be saved over it. The same holds where two different renames ran over the prefabs before either ran over the maps, since only one is undone at a time. One run over both folders for each rename avoids both. Put the new texture's file in place before the rename, since versions count on its size. A run that finds none takes the old texture's size and warns: until a file of that size is there, an outdated instance may read as edited, so run `update-prefabs` only then.
 
 Every map is planned before any is written, and a refusal in any map writes nothing in any: a renamed face in a locked region, a map the run changes that is read-only or changed on disk, or a `postretro.toml` above a map that does not read. A map with no face to rename and no instance's name to change is never written. Then each changed map is replaced on its own, prefab files first. A write that fails partway stops the run, exit 1, and the report names the maps written. The same run again finishes it; `update-prefabs` does so for the instances. A run in which no face holds `<old>` refuses, with close matches. It takes `--dry-run`, `--force-lock` and `--json`; `<old>` equal to `<new>`, `--resolve`, or a `<new>` a face line cannot hold (see Retexturing), is a bad argument. A `<new>` not under a map's textures folder warns once per textures folder, with close matches, and is written as typed.
 
@@ -734,7 +762,7 @@ postretro map check <map or dir> [--prl-build <path>]
 
 Run `check` last, on every map you changed. An edit tests only what it touches, so it does not say that a spawner has no `archetype`, that a trigger names nothing, or that the void reaches a light. `check` reads the whole map, asks the compiler for its own refusal, leaks and warnings, and names each fault with the objects it holds for and what mends it.
 
-If you changed a prefab, run `update-prefabs` over `maps/` before `check`, and check `prefabs/` too. The compiler does not read a prefab file, so also check a map that holds an instance.
+If you changed a prefab, run `update-prefabs <name> maps/` before `check`, and check `prefabs/` too. The compiler does not read a prefab file, so also check a map that holds an instance.
 
 Mend each error. Weigh each warning against the task: a warning can be meant, and one you leave belongs in your hand-off. Then run `check` again.
 
@@ -755,7 +783,7 @@ Mend each error. Weigh each warning against the task: a warning can be meant, an
 | `changed-copy` | warning | A copy in a linked group no longer matches the others. |
 | `scaled-copy` | warning | A copy in a linked group is scaled or sheared. |
 | `instance` | warning | A prefab instance is outdated or edited, or its prefab cannot be used. The message names the command that mends it. |
-| `unusable-prefab` | warning | A prefab file holds what `place` refuses. |
+| `unusable-prefab` | warning | A prefab file holds what `place` refuses, or has a name no prefab may. |
 | `dropped-key` | warning | TrenchBroom drops a key from a group or layer. |
 | `dropped-container` | warning | TrenchBroom drops a group or layer. |
 | `leaks-untested` | warning | Nothing in the map could be tested for leaks. |
@@ -764,7 +792,7 @@ Mend each error. Weigh each warning against the task: a warning can be meant, an
 
 **What it does not test.** Errors in lighting, the texture bake and scripts show only in a full `prl-build`. `check` does not look up an archetype, weapon or model a script or catalog defines. It tests for leaks from the entities the map holds, so test a room with no entity in it with `leaks --from`. A `light_sun`, an `ai_attack_pool` or a `kinematic_waypoint` past the walls is no error here: the first two work from anywhere, and a door may slide out of sight. `leaks` still lists them.
 
-**The report.** Text prints a line for each finding, with up to four descriptors, then a line for each map with its counts. `--json` names every object: `findings` holds each finding's `file`, `rule`, `severity`, `objects`, `count` and `message`; `maps` holds each map's `file`, `errors`, `warnings`, `linked_groups`, `links`, `leaks_tested` and `prefab`, true for a prefab file, which the compiler does not read. Match on `rule`, not on the message.
+**The report.** Text prints a line for each finding, with up to four descriptors, then a line for each map with its counts. `--json` names every object: `findings` holds each finding's `file`, `rule`, `severity`, `objects`, `count` and `message`; `maps` holds each map's `file`, `errors`, `warnings`, `linked_groups`, `links`, `leaks_tested` and `prefab`, true for a prefab file, which the compiler does not read. `not_tested` lists what the run did not test, as the text's last lines do. Match on `rule`, not on the message.
 
 | Exit status | Meaning |
 |---|---|

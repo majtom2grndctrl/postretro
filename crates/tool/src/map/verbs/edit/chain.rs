@@ -14,6 +14,7 @@ use super::ending::{Read, Step};
 use super::face::FaceReport;
 use super::linked::Links;
 use super::prefab::placed::Placed;
+use super::prefab::worked::Worked;
 use super::prefab::{edited, values};
 use super::print::{Prefab, Report};
 use super::redirects;
@@ -129,8 +130,7 @@ pub(super) struct Chain<'a> {
     broken_lights: light::Broken,
     pieces: Lineage,
     copied: Lineage,
-    /// What the edits' own words named, over every step.
-    chosen: HashSet<NodeId>,
+    worked: Worked,
     placed: Placed,
     face_reports: Vec<(Option<usize>, FaceReport)>,
     new_faces: Vec<(String, Resolved)>,
@@ -152,7 +152,7 @@ impl<'a> Chain<'a> {
             broken_lights: light::Broken::default(),
             pieces: Lineage::default(),
             copied: Lineage::default(),
-            chosen: HashSet::new(),
+            worked: Worked::default(),
             placed: Placed::default(),
             face_reports: Vec::new(),
             new_faces: Vec::new(),
@@ -229,7 +229,7 @@ impl<'a> Chain<'a> {
             }));
         self.pieces.extend(step.pieces);
         self.copied.extend(step.copied);
-        self.chosen.extend(step.chosen);
+        self.worked.take(step.worked);
         self.face_reports
             .extend(step.face_report.map(|report| (number, report)));
         for (texture, resolved) in step.new_faces {
@@ -358,7 +358,7 @@ impl<'a> Chain<'a> {
                 after: &after,
                 copied: &self.copied,
                 placed: &self.placed,
-                chosen: &self.chosen,
+                worked: &self.worked,
             });
             notes.warnings.extend(warnings);
         }

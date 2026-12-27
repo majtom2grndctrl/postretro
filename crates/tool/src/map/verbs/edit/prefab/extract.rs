@@ -16,7 +16,6 @@ use super::super::exact_args;
 use super::super::group_ids::GroupIds;
 use super::super::{Map, Seams, Session};
 use super::contents::Ids;
-use super::holders::holders;
 use super::instance::{Keeps, fresh};
 use super::rebuild::{Rebuild, rebuild};
 use super::saved::{Made, Saved};
@@ -28,8 +27,8 @@ use crate::map::index::descriptor::shell_word;
 use crate::map::merge::linked::Motion;
 use crate::map::output::Output;
 use crate::map::prefab::{
-    Here, InstanceLink, Library, Reason, Source, State, instance_links_with, instances, is_allowed,
-    prefab_of_file, protected_keys, refused_in, stands_square,
+    Here, Holders, InstanceLink, Library, Reason, Source, State, instance_links_with, instances,
+    is_allowed, prefab_of_file, protected_keys, refused_in, stands_square,
 };
 use crate::map::protected;
 use crate::map::save;
@@ -291,16 +290,18 @@ fn refuse_name(library: &Library, name: &str) -> Result<(), String> {
         let prefab = name.to_string();
         return Err(Reason::NameTaken { prefab, path: file }.to_string());
     }
-    let held = holders(library, name)?;
-    if held.is_empty() {
-        return Ok(());
+    let holders = Holders::of(library)?;
+    let held = holders.of_prefab(name);
+    let prefab = name.to_string();
+    if !held.is_empty() {
+        let maps = held.join(" and ");
+        let path = file;
+        return Err(Reason::NameHeld { prefab, path, maps }.to_string());
     }
-    Err(Reason::NameHeld {
-        prefab: name.to_string(),
-        path: file,
-        maps: held.join(" and "),
+    match holders.unread.into_iter().next() {
+        Some((map, why)) => Err(Reason::UnreadMap { prefab, map, why }.to_string()),
+        None => Ok(()),
     }
-    .to_string())
 }
 
 /// The link `--overwrite` saves; `None`, said so, where there is nothing to

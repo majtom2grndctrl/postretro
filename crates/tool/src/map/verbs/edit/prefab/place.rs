@@ -14,7 +14,6 @@ use super::super::group_ids::GroupIds;
 use super::super::set::{suggest, unwritable};
 use super::super::{Map, Opening, Session};
 use super::contents::Kept;
-use super::holders::holders;
 use super::instance::{self, Keeps, Stand};
 use super::protect::{undeclared, unprotectable};
 use super::steps::Steps;
@@ -25,7 +24,7 @@ use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::merge::linked::{Motion, parse_placement};
 use crate::map::prefab::{
-    Edit, InstanceLink, InstanceName, Library, Parameter, Reason, Source, State, Unusable,
+    Edit, Holders, InstanceLink, InstanceName, Library, Parameter, Reason, Source, State, Unusable,
     instance_links_with, is_allowed, listed, parameters, prefab_of_file,
 };
 use crate::map::select::suggest::close_matches;
@@ -79,7 +78,7 @@ pub(in crate::map::verbs::edit) fn place<'a>(
         Some("270") => DMat3::from_cols(DVec3::NEG_Y, DVec3::X, DVec3::Z),
         Some(typed) => {
             return Err(usage(format!(
-                "place: --rotate takes 90, 180 or 270, not `{typed}`"
+                "place: --rotate takes 0, 90, 180 or 270, not `{typed}`"
             )));
         }
     };
@@ -207,7 +206,8 @@ fn unused(library: &Library, prefab: &str, map: &str, unusable: Unusable) -> Rea
 /// How there comes to be a prefab `prefab`, which has no file.
 fn way_to_one(library: &Library, prefab: &str) -> String {
     // What keeps the mod's maps from being read is `extract`'s to refuse.
-    let maps = holders(library, prefab).unwrap_or_default();
+    let holders = Holders::of(library);
+    let maps = holders.map_or_else(|_| Vec::new(), |holders| holders.of_prefab(prefab));
     match maps.first() {
         None => format!(
             "`extract <map> <group> --name {prefab} --pivot <x,y,z>` makes one from a group"

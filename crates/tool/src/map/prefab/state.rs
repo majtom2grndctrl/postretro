@@ -1,5 +1,7 @@
 //! The state of each instance of a map: what it holds beside what its prefab
 //! holds now, and beside the version its name gives.
+//!
+//! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};

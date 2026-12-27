@@ -8,7 +8,7 @@ use std::path::Path;
 use super::finding::{Findings, Rule};
 use crate::map::fgd::Definitions;
 use crate::map::index::Index;
-use crate::map::prefab::{self, Library};
+use crate::map::prefab::{self, Library, Reason};
 use crate::map::view::ObjectId;
 
 /// Each link of instances that is not current, once. One in a prefab's file is
@@ -40,6 +40,18 @@ pub(super) fn instances(
 
 /// All that `place` refuses in the prefab file `file`.
 pub(super) fn unusable(index: &Index<'_>, file: &str, findings: &mut Findings) {
+    // Every verb looks for a prefab by its file's name.
+    let name = prefab::prefab_of_file(Path::new(file)).filter(|name| !prefab::is_allowed(name));
+    if let Some(name) = name {
+        let near = Some(prefab::plain(&name)).filter(|near| prefab::is_allowed(near));
+        let near = near.map(|near| format!(", such as `{near}.prefab.map`"));
+        let message = format!(
+            "no map can hold an instance of this prefab: {}. Rename the file to one{}",
+            Reason::BadName { name },
+            near.unwrap_or_default()
+        );
+        findings.push(Rule::UnusablePrefab, Vec::new(), 1, message, None);
+    }
     for refused in prefab::refused(index, file) {
         let message = format!(
             "no map can hold an instance of this prefab: {}",

@@ -8,15 +8,15 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use super::Here;
-use super::stood::{Stood, holders};
+use super::stood::{Stood, protectors};
 use crate::map::document::Entity;
 use crate::map::index::descriptor::shell_word;
 use crate::map::prefab::content::{Content, stands_square};
-use crate::map::prefab::name::named_in;
+use crate::map::prefab::holders::Holders;
+use crate::map::prefab::name::plain;
 use crate::map::prefab::state::{InstanceLink, State};
 use crate::map::prefab::values::Labelled;
 use crate::map::prefab::{Library, Unusable};
-use crate::map::verbs::walk::maps_under;
 
 /// A prefab by its mod's root and its name.
 type Of = (PathBuf, String);
@@ -144,33 +144,30 @@ impl Anew {
         let first = copies.find(|&group| stands_square(view, group))?;
         let stood = Stood::of(view, first)?;
         Some(Self {
-            name: free(&link.prefab, here.library, given),
+            name: free(&link.prefab, here.library, given)?,
             file: here.file.to_string(),
             descriptor: here.named(first),
             stood,
-            holders: holders(view, first),
+            holders: protectors(view, first),
         })
     }
 }
 
 /// `prefab_2`, or the next number that neither a prefab file of the mod nor
-/// an instance in one of its maps has, and is not among `given`.
-fn free(prefab: &str, library: &Library, given: &[String]) -> String {
-    let maps = maps_under(library.mod_root()).unwrap_or_default();
-    let read = |map: &PathBuf| std::fs::read(map).unwrap_or_default();
-    let held = maps.iter().flat_map(|map| {
-        let text = read(map);
-        named_in(&String::from_utf8_lossy(&text))
-    });
-    let held: Vec<String> = held.chain(library.names()).chain(given.to_vec()).collect();
-    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
-    let stem: String = prefab
-        .chars()
-        .map(|c| if plain(c) { c } else { '_' })
-        .collect();
+/// an instance in one of its maps has, and is not among `given`; `None` where
+/// a map does not read, which may hold any.
+fn free(prefab: &str, library: &Library, given: &[String]) -> Option<String> {
+    let holders = Holders::of(library).ok()?;
+    if !holders.unread.is_empty() {
+        return None;
+    }
+    let (held, files) = (holders.names(), library.names());
+    let stem = plain(prefab);
     let mut names = (2..).map(|number| format!("{stem}_{number}"));
-    let taken = |name: &String| held.contains(name) || is_file(&library.path(name));
-    names.find(|name| !taken(name)).expect("numbers go on")
+    names.find(|name| {
+        let taken = held.contains(name.as_str()) || files.contains(name) || given.contains(name);
+        !taken && !is_file(&library.path(name))
+    })
 }
 
 fn is_file(path: &Path) -> bool {

@@ -40,6 +40,6 @@ postretro dist                                   # bake every catalogued level a
 
 `postretro --help`, `postretro map --help` and `postretro-engine --help` list everything else. Pass `--baked-root baked` to every `prl-build`: a wrong value reports no error, and every world texture renders as a placeholder. Scripts need no build step; the authoring engine compiles `.ts` on launch and hot-reloads edits.
 
-To put a prefab in a map, use `postretro map place`; never rename the group it makes. After a prefab changes, run `postretro map update-prefabs` over `maps/`, then `check` ("Prefabs" in `map-agent-guide.md`).
+To put a prefab in a map, use `postretro map place`; never rename the group it makes. After a prefab changes, run `postretro map update-prefabs <name> maps/`, then `check` ("Prefabs" in `map-agent-guide.md`).
 
 Before you hand a map back, run `postretro map check` on it: mend each error, and say which warnings you left and why.

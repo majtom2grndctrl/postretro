@@ -1,5 +1,7 @@
 //! What `place` refuses in a prefab: contents whose instances no verb could
 //! keep in step.
+//!
+//! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use std::collections::{BTreeMap, BTreeSet};
 

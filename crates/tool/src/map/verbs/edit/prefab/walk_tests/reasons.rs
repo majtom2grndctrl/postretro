@@ -21,7 +21,7 @@ fn walks(reason: &Reason) -> Vec<Walk> {
     match reason {
         Reason::InPrefabFile { .. } => vec![in_prefab_file()],
         Reason::NoPrefab { .. } => no_prefab(),
-        Reason::UnreadPrefab { .. } => vec![unread_prefab()],
+        Reason::UnreadPrefab { .. } => unread_prefab(),
         Reason::OtherFormat { .. } => {
             let other = || {
                 let hall = hall("valve");
@@ -37,6 +37,7 @@ fn walks(reason: &Reason) -> Vec<Walk> {
         Reason::BadName { .. } => bad_name(),
         Reason::NameTaken { .. } => vec![name_taken()],
         Reason::NameHeld { .. } => name_held(),
+        Reason::UnreadMap { .. } => unread_map(),
         Reason::OffAxes { .. } => off_axes(),
         Reason::NamesDiffer { .. } => names_differ(),
         Reason::ReachesOut { .. } => vec![reaches_out()],
@@ -139,7 +140,7 @@ fn no_prefab() -> Vec<Walk> {
     ]
 }
 
-fn unread_prefab() -> Walk {
+fn unread_prefab() -> Vec<Walk> {
     let broken = || {
         let hall = hall("valve");
         hall.write(LAMP, "<<<<<<< ours\n");
@@ -147,7 +148,42 @@ fn unread_prefab() -> Walk {
     };
     let placed = |hall: &Mod| assert_eq!(hall.alike(MAP), ["current"]);
     let git = from_git(LAMP, lamp()).asked(placed);
-    walk("a broken file", broken, refuses(&PLACE), vec![git]).says("only the author can")
+    let place = walk("a broken file", broken, refuses(&PLACE), vec![git]);
+
+    // Over an instance, a rename would be undone once the file is back.
+    let conflict = || {
+        let hall = placed_door();
+        hall.write(DOOR, &format!("<<<<<<< ours\n{}", hall.read(DOOR)));
+        hall
+    };
+    let whole = placed_door().read(DOOR);
+    let renamed = from_git(DOOR, whole)
+        .instead(&["rename-texture", "test/grid64", "test/stone", MAP, DOOR])
+        .asked(in_step);
+    let first = refuses(&["rename-texture", "test/grid64", "test/stone", MAP]);
+    let rename = walk(
+        "a broken file of an instance",
+        conflict,
+        first,
+        vec![renamed],
+    );
+    let walks = [place, rename].into_iter();
+    walks.map(|walk| walk.says("only the author can")).collect()
+}
+
+/// A map with an instance of the door.
+fn placed_door() -> Mod {
+    let hall = hall("valve");
+    done(&hall, "place", &[MAP, "door", "--at", "0,0,0"]);
+    hall
+}
+
+/// Both files took the texture's new name, and the instance follows.
+fn in_step(hall: &Mod) {
+    assert_eq!(hall.alike(MAP), ["current"]);
+    for file in [MAP, DOOR] {
+        assert!(!hall.read(file).contains("test/grid64"), "{file}");
+    }
 }
 
 fn bad_name() -> Vec<Walk> {
@@ -230,6 +266,36 @@ fn name_held() -> Vec<Walk> {
     ]
 }
 
+/// A map of the mod that leads nowhere, as a link does once its target went.
+#[cfg(unix)]
+fn unread_map() -> Vec<Walk> {
+    const ATTIC: &str = "old/attic.map";
+    let hall = || {
+        let hall = pillar("valve");
+        std::fs::create_dir(hall.path("old")).expect("a folder");
+        std::os::unix::fs::symlink(hall.path("gone.map"), hall.path(ATTIC)).expect("links");
+        hall
+    };
+    let by_hand = |says, hand: Hand| Way {
+        by_hand: Some((says, hand)),
+        ..way(&[])
+    };
+    let current = |hall: &Mod| assert_eq!(hall.alike(MAP), ["current"]);
+    let reads = Box::new(|hall: &Mod| hall.write("gone.map", &hall.read(MAP)));
+    let out = Box::new(|hall: &Mod| std::fs::remove_file(hall.path(ATTIC)).expect("removes"));
+    let ways = vec![
+        by_hand("once that map reads", reads).asked(current),
+        by_hand("out of the mod", out).asked(current),
+    ];
+    let first = anew("group#1", "new", "32,32,0");
+    vec![walk("a map that does not read", hall, first, ways).says(ATTIC)]
+}
+
+#[cfg(not(unix))]
+fn unread_map() -> Vec<Walk> {
+    Vec::new()
+}
+
 /// A map TrenchBroom saved over the door prefab.
 fn door(fixture: &str) -> Mod {
     let hall = Mod::new();
@@ -275,7 +341,60 @@ fn names_differ() -> Vec<Walk> {
     ["standard", "valve"]
         .into_iter()
         .flat_map(kept_apart)
+        .chain([1, 2].map(kept_apart_in_rooms))
         .collect()
+}
+
+/// Two linked rooms with `each` doors on one link in each, the leaf of the
+/// last renamed as TrenchBroom does, in that copy alone.
+fn door_rooms(each: usize) -> Mod {
+    let hall = hall("valve");
+    place(&hall, &["door", "--at", "0,0,0"]);
+    done(&hall, "group", &[MAP, "group#1", "--name", "room"]);
+    let clone = [MAP, "group:room", "--by", "2048,0,0", "--linked"];
+    done(&hall, "clone", &clone);
+    let mut text = hall.read(MAP);
+    if each == 2 {
+        // On the link of the first, as TrenchBroom's linked duplicate is.
+        let first = named(&hall, MAP, "prefab:door").remove(0);
+        done(&hall, "clone", &[MAP, &first, "--by", "0,512,0"]);
+        text = hall.read(MAP);
+        let document = Document::parse(text.clone()).expect("a map");
+        for inner in ["prefab:door", "leaf", "knob"] {
+            let groups = View::of(&document).groups.into_iter();
+            let named = groups.filter(|group| group.name.split('@').next() == Some(inner));
+            let mut links = named.map(|group| group.link_id.expect("a link id"));
+            let kept = links.next().expect("a group");
+            for link in links {
+                text = text.replace(&link, &kept);
+            }
+        }
+    }
+    let leaf = "\"_tb_name\" \"leaf\"";
+    let last = text.rfind(leaf).expect("a leaf");
+    text.replace_range(last..last + leaf.len(), "\"_tb_name\" \"left_leaf\"");
+    hall.write(MAP, &text);
+    hall
+}
+
+fn kept_apart_in_rooms(each: usize) -> Walk {
+    let hall = door_rooms(each);
+    let copy = named(&hall, MAP, "prefab:door").pop().expect("a door");
+    let room = named(&hall, MAP, "room").pop().expect("a room");
+    // One run parts the room, and the copy from the other in it.
+    let parted = match each {
+        1 => format!(".map '{room}'` first"),
+        _ => format!(".map '{copy}' '{room}'` first"),
+    };
+    let saved = way(&["unlink", "extract"]).done().asked(move |hall| {
+        assert_eq!(named(hall, DOOR, "left_leaf").len(), 1);
+        done(hall, "update-prefabs", &["door", "maps/"]);
+        assert_eq!(hall.alike(MAP), vec!["current"; 2 * each]);
+        assert_eq!(named(hall, MAP, "left_leaf").len(), 2 * each);
+    });
+    let first = refuses(&["extract", MAP, &copy, "--overwrite"]);
+    let name = format!("{each} in each of two linked rooms");
+    walk(name, move || door_rooms(each), first, vec![saved]).says(parted)
 }
 
 fn kept_apart(format: &'static str) -> Vec<Walk> {
@@ -384,19 +503,9 @@ fn changed_since() -> Vec<Walk> {
 }
 
 fn keeps_old_name() -> Walk {
-    let placed = || {
-        let hall = hall("valve");
-        done(&hall, "place", &[MAP, "door", "--at", "0,0,0"]);
-        hall
-    };
-    let renamed = way(&["rename-texture"]).done().asked(|hall| {
-        assert_eq!(hall.alike(MAP), ["current"]);
-        for file in [MAP, DOOR] {
-            assert!(!hall.read(file).contains("test/grid64"), "{file}");
-        }
-    });
+    let renamed = way(&["rename-texture"]).done().asked(in_step);
     let first = refuses(&["rename-texture", "test/grid64", "test/stone", MAP]);
-    walk("a prefab left behind", placed, first, vec![renamed])
+    walk("a prefab left behind", placed_door, first, vec![renamed])
 }
 
 fn stands() -> Walk {

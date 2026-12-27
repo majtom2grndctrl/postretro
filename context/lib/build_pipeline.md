@@ -194,7 +194,7 @@ A prefab carries a fixture between maps. All of it is TrenchBroom vocabulary, so
 - **Protected keys are a prefab's parameters.** Each instance keeps its own value for them through every update. The entity is found by its `label`, so it needs one of its own in the prefab. A value that would change what a reference inside the instance reaches is refused.
 - **Groups inside a prefab stay,** names and members counted as its content, since scripts and the compiler read them (§Map groups). Inside an instance such a group follows only its counterpart in the instance's linked copies; any other link it held is cut.
 - **The tool renames nothing inside an instance.** Each copy finds its own parts because a name is looked up in its own group first.
-- **`rename-texture` keeps instances in step.** An instance that matched its version takes the version of its renamed content, so a rename turns none into an edit. It refuses to rename in an instance whose prefab keeps the old name, since the next update would undo it.
+- **`rename-texture` keeps instances in step.** An instance that matched its version takes the version of its renamed content, so a rename turns none into an edit. It refuses to rename in an instance whose prefab keeps the old name, or has a file that does not read, since the next update would undo it.
 - **A skip or refusal over a prefab names the way out too,** as one over a link does (§Edit verbs). Where that command drops an author's edit, the message first names the one that keeps it.
 
 ---

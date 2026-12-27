@@ -93,6 +93,39 @@ fn check_warns_of_what_place_refuses() {
     }
 }
 
+#[test]
+fn check_warns_of_a_prefab_no_verb_can_name() {
+    let hall = Mod::new();
+    hall.write("maps/hall.map", &textured(&on_floor(&[])));
+    for (name, near) in [
+        ("hall lamp", Some("hall_lamp")),
+        ("lamp.v2", Some("lamp_v2")),
+        ("lämp", Some("l_mp")),
+        ("Unnamed", None),
+        ("hall_lamp-2", None),
+    ] {
+        let file = format!("prefabs/{name}.prefab.map");
+        hall.write(&file, &textured(&lamp(&[])));
+        let place = ["maps/hall.map", name, "--at", "0,0,0", "--dry-run"];
+        let named = hall.run("place", &place).code == 0;
+        let (code, report) = hall.json("check", &[&file]);
+        assert_eq!(code, 0, "{name}: {report}");
+        let findings = report["findings"].as_array().expect("findings").iter();
+        let found: Vec<&str> = findings
+            .filter(|finding| finding["rule"] == "unusable-prefab")
+            .map(|finding| finding["message"].as_str().expect("a message"))
+            .collect();
+        assert_eq!(found.len(), usize::from(!named), "{name}: {found:?}");
+        for message in found {
+            assert!(message.contains("Rename the file to one"), "{message}");
+            assert!(message.contains("ASCII letters, digits"), "{message}");
+            let such = near.map(|near| format!("such as `{near}.prefab.map`"));
+            assert_eq!(message.contains("such as"), such.is_some(), "{message}");
+            assert!(such.is_none_or(|such| message.contains(&such)), "{message}");
+        }
+    }
+}
+
 /// `text` in the texture [`Mod`] has.
 fn textured(text: &str) -> String {
     text.replace(") wall ", ") test/grid64 ")
@@ -115,6 +148,12 @@ fn check_asks_the_compiler_of_no_prefab() {
         "{}",
         output.stdout
     );
+
+    // `--json` says what was not tested too.
+    let (_, report) = hall.json("check", &["prefabs/"]);
+    let not_tested = report["not_tested"].as_str().expect("words");
+    assert!(not_tested.starts_with("what the compiler would find in a prefab"));
+    assert!(output.stdout.contains(not_tested), "{}", output.stdout);
 
     hall.write(
         "prefabs/lamp.prefab.map",

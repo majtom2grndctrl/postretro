@@ -1,12 +1,8 @@
-//! `rename-texture <old> <new> <path>…`: the one edit over many maps. Every
-//! face named `<old>`, case aside as TrenchBroom and the compiler read
-//! names, takes `<new>` as typed, in every map the paths reach. Only the
-//! name changes; each face line keeps its other bytes. A face in a linked
+//! `rename-texture <old> <new> <path>…`: every face named `<old>`, case aside,
+//! takes `<new>` as typed, in every map the paths reach. A face in a linked
 //! instance renames in place, in every instance, with no proof: nothing is
-//! carried. A prefab's instances take the version their contents or their
-//! prefab have then in their names (`in_step`). Every map is planned first, a
-//! refusal in any writes nothing anywhere, then each map saves on its own,
-//! prefab files before the rest (`save::batch`).
+//! carried. Every map is planned before any is written (`save::batch`), and
+//! `in_step` keeps prefab instances on their versions.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs, §Checks and prefabs
 

@@ -4,6 +4,8 @@
 //! See: context/lib/testing_guide.md
 
 use super::place_tests::{DOOR, LAMP, MAP, done, hall, lamp, links, refused, value};
+use super::saved_tests::run_the_update;
+use super::update_tests::vault;
 use crate::map::document::Document;
 use crate::map::prefab::test_mod::{Mod, saved_at};
 use crate::map::prefab::tests::saved;
@@ -200,6 +202,13 @@ fn overwrite_saves_in_the_prefabs_frame() {
         // The other stands on a link of its own.
         assert_eq!(hall.alike(MAP), ["current", "outdated"], "{format}: {told}");
         assert_eq!(hall.alike(YARD), ["outdated"; 2]);
+        // They update in place, each turned as it stands.
+        done(&hall, "update-prefabs", &["lamp", "maps/"]);
+        assert_eq!(hall.alike(MAP), ["current"; 2]);
+        assert_eq!(hall.alike(YARD), ["current"; 2]);
+        let moved = ["32 0 16", "0 992 16"];
+        assert_eq!(value(&hall, YARD, "light", "origin"), moved);
+        assert_eq!(value(&hall, YARD, "light", "light"), ["300"; 2]);
     }
 }
 
@@ -319,6 +328,29 @@ fn extract_warns_of_scripts_that_name_the_group() {
         "extract",
         &[MAP, "group#1", "--name", "pillar", "--pivot", "0,0,0"],
     );
+    assert!(!told.contains("hall.luau"), "{told}");
+    // Another copy the author renamed, and a group no one named.
+    let scripted = |hall: &Mod, name: &str| {
+        hall.write("maps/hall.luau", &format!("getMapGroups(\"{name}\")\n"));
+        let set = [MAP, "worldspawn", "data_script=hall.luau", "--undeclared"];
+        done(hall, "set", &set);
+    };
+    let hall = hall_with_lamp();
+    scripted(&hall, "hall lamp");
+    let clone = [MAP, "group#1", "--by", "512,0,0", "--linked"];
+    done(&hall, "clone", &clone);
+    done(&hall, "set", &[MAP, "light@0,0,16", "_falloff_range=99"]);
+    let mut text = hall.read(MAP);
+    let copy = text.rfind("prefab:lamp@").expect("a copy");
+    text.replace_range(copy..copy + "prefab:lamp@".len() + 9, "hall lamp");
+    hall.write(MAP, &text);
+    let told = done(&hall, "extract", &[MAP, "group#1", "--overwrite"]);
+    assert!(told.contains("names `hall lamp`"), "{told}");
+    assert_eq!(hall.alike(MAP), ["current"; 2]);
+    let hall = pillar("valve");
+    hall.write(MAP, &hall.read(MAP).replace("\"pillar\"", "\"Unnamed\""));
+    scripted(&hall, "Unnamed");
+    let told = done(&hall, "extract", &PLAIN);
     assert!(!told.contains("hall.luau"), "{told}");
 }
 
@@ -450,6 +482,25 @@ fn a_failed_map_write_says_where_the_edit_is() {
         &["read-only", "lamp.prefab.map"],
     );
     assert_eq!(hall.read(LAMP), lamp());
+
+    // A dry run writes neither, and a prefab changed since it was read stays
+    // as the other hand left it.
+    let hall = hall_with_lamp();
+    let save = [MAP, "group#1", "--overwrite"];
+    done(&hall, "set", &[MAP, "label:bulb", "_falloff_range=99"]);
+    let before = hall.read(MAP);
+    let told = done(&hall, "extract", &[&save[..], &["--dry-run"]].concat());
+    assert!(told.contains("lamp.prefab.map was not written"), "{told}");
+    assert_eq!((hall.read(LAMP), hall.read(MAP)), (lamp(), before));
+    let path = hall.path(LAMP);
+    AFTER_PLAN.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            std::fs::write(&path, lamp() + "// more\n").expect("writes");
+        }));
+    });
+    let says = ["lamp.prefab.map", "changed on disk"];
+    refused(&hall, "extract", &save, 1, &says);
+    assert_eq!(hall.read(LAMP), lamp() + "// more\n");
 }
 
 #[test]
@@ -475,6 +526,21 @@ fn extract_takes_no_odd_words_and_no_group_in_a_locked_region() {
     assert!(!hall.path(NEW).exists());
     let told = done(&hall, "extract", &[&PLAIN[..], &["--force-lock"]].concat());
     assert!(told.contains("(--force-lock)"), "{told}");
+
+    // A link with one of its two copies in the region.
+    let hall = hall_with_lamp();
+    let clone = [MAP, "group#1", "--by", "1024,0,0", "--linked"];
+    done(&hall, "clone", &clone);
+    done(&hall, "set", &[MAP, "light@0,0,16", "_falloff_range=99"]);
+    let region = vault([960.0, -64.0, -64.0], [1088.0, 64.0, 64.0]);
+    hall.write(MAP, &(hall.read(MAP) + &region));
+    let save = [MAP, "group#1", "--overwrite"];
+    refused(&hall, "extract", &save, 1, &["vault"]);
+    assert_eq!(hall.read(LAMP), lamp());
+    let told = done(&hall, "extract", &[&save[..], &["--force-lock"]].concat());
+    assert_eq!(told.matches("(--force-lock)").count(), 1, "{told}");
+    assert_eq!(value(&hall, LAMP, "light", "_falloff_range"), ["99"]);
+    assert_eq!(hall.alike(MAP), ["current"; 2]);
 }
 
 /// Make the write after the first fail: the map changes on disk between.
@@ -517,6 +583,9 @@ fn a_map_write_that_fails_after_the_prefabs_names_what_was_written() {
         "{output:?}"
     );
     assert_eq!(value(&hall, LAMP, "light", "_falloff_range"), ["99"]);
+    run_the_update(&hall, &output.stderr);
+    assert_eq!(hall.alike(MAP), ["current"]);
+    assert_eq!(value(&hall, MAP, "light", "_falloff_range"), ["99"]);
 }
 
 /// A lamp placed in the hall, as `group#1`.

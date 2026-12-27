@@ -81,6 +81,7 @@ pub(super) fn transition_wieldable_state(
                 ReloadStyle::Magazine => WieldableState::Reloading,
                 ReloadStyle::PerShell => WieldableState::ShellLoading,
             };
+            component.swing = None;
             component.state_total_ms = duration_ms;
             component.state_remaining_ms = duration_ms;
             component.state_elapsed_sub_ms = 0.0;
@@ -382,6 +383,7 @@ pub(crate) fn transition_to_idle(component: &mut WeaponComponent) {
 fn begin_lowering(component: &mut WeaponComponent, duration_ms: u32) {
     component.clear_equip_reload_feedback();
     component.kept_press = None;
+    component.swing = None;
     component.state = WieldableState::Lowering;
     component.state_remaining_ms = duration_ms;
     component.state_total_ms = duration_ms;

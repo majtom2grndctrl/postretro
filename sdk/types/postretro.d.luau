@@ -794,7 +794,7 @@ export type BodyClipEntry = {
 export type WeaponViewClips = {
   --- Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry.
   idle: ViewClipEntry?,
-  --- Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it.
+  --- Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. A strike never plays it: a strike shows its own `view` and `body`.
   fire: ViewClipEntry?,
   --- Stretches to the reload's length, so the reload ends the clip. A per-shell reload plays it once per shell.
   reload: ViewClipEntry?,
@@ -808,7 +808,7 @@ export type WeaponViewClips = {
 export type WeaponBodyClips = {
   --- Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry.
   idle: BodyClipEntry?,
-  --- Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it.
+  --- Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. A strike never plays it: a strike shows its own `view` and `body`.
   fire: BodyClipEntry?,
   --- Stretches to the reload's length, so the reload ends the clip. A per-shell reload plays it once per shell.
   reload: BodyClipEntry?,
@@ -4359,7 +4359,9 @@ declare function defineStance(name: string, options: StanceOptions): Stance
 --- `rangeScale` (finite, > 0) multiplies the weapon's `range` beneath every
 --- step's range scale; `damageType` is a handle
 --- `defineMod({ damageTypes })` registers; `projectile` makes every shot a
---- projectile on a one-pellet weapon; `splash` needs projectile shots.
+--- projectile on a one-pellet weapon; `splash` needs projectile shots;
+--- `clips` is the pose the weapon rests in while the mode is applied, its own
+--- idle when omitted.
 export type AttackModeDeclaration = {
   label: string?,
   primary: WeaponActivationDescriptor?,
@@ -4368,6 +4370,15 @@ export type AttackModeDeclaration = {
   damageType: DamageType?,
   projectile: ProjectileDescriptor?,
   splash: SplashDescriptor?,
+  clips: AttackModeClips?,
+}
+--- An attack mode's own idle pose, in the shapes a weapon's `clips` takes:
+--- `view` is a clip of the weapon's own `viewmodel` and does nothing without
+--- one; `body` is a state of the wielder's `mesh.animations`. Any other
+--- action rejects load.
+export type AttackModeClips = {
+  view: { idle: ViewClipEntry? }?,
+  body: { idle: BodyClipEntry? }?,
 }
 --- An attack-mode handle from `defineAttackMode`. Its name is its identity
 --- game-wide: two declarations of one name are one mode when equal and fail

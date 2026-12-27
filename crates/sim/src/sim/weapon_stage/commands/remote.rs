@@ -107,6 +107,12 @@ pub(in crate::sim) fn run_remote_weapon_commands(
         });
         let part = WeaponPart::in_hand(remote);
         run_weapon_part(&mut registry, &part, hand, scene, tick_dt, &mut result);
+        let hand_started = result.activation_progress.last().is_some_and(|progress| {
+            progress.pawn == remote.pawn
+                && Some(progress.weapon) == remote.weapon
+                && progress.advance.initiated.is_some()
+        });
+        weapon::shown_swing::settle_shown_swings(&mut registry, remote.pawn, hand_started);
     }
     result
 }

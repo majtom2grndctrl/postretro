@@ -56,13 +56,17 @@ mod late_join_tests;
 mod late_news_tests;
 mod lifecycle_tests;
 mod lost_news_tests;
+mod melee_cast;
 mod observer_tests;
 mod owner_body_tests;
 mod owner_clock_tests;
 mod owner_cut_tests;
 mod owner_lifecycle_tests;
 mod owner_tests;
+mod quick_strike_tests;
 mod shot_tests;
+mod stance_tests;
+mod strike_tests;
 mod switch_tests;
 
 /// Ticks a watcher draws behind the host unless its test says otherwise.

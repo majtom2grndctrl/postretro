@@ -22,6 +22,8 @@ pub(crate) struct GlowStage<'a> {
     pub(crate) npc_weapons: &'a AiWeaponControllers,
     /// The local activation whose charge the HUD has already cleared.
     pub(crate) suppressed: Option<(EntityId, ActivationToken)>,
+    /// The quick-melee weapon while the view draws it (`WeaponActions::swing_in_view`).
+    pub(crate) quick: Option<EntityId>,
     /// The shots this frame sounds.
     pub(crate) shots: FrameShots<'a>,
     pub(crate) anim_time: f64,
@@ -44,7 +46,7 @@ impl GlowStage<'_> {
         resolve_pending_animation_stamps(registry, self.anim_time);
         let registry = &*registry;
         let first_person = crate::followed_player_pawn(registry).and_then(|pawn| {
-            let drawn = drawn_viewmodel(registry, pawn, content, self.endpoint)?;
+            let drawn = drawn_viewmodel(registry, pawn, content, self.endpoint, self.quick)?;
             Some(FirstPersonWeapon {
                 pawn,
                 seed: drawn.seed,

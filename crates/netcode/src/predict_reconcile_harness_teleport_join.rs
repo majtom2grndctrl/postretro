@@ -174,6 +174,7 @@ fn teleport_join_unmerged_refresh_paces_failing_merges_at_the_resend_cadence() {
                     rays_pass: false,
                     takes_up_space: None,
                     weapon_action: None,
+                    weapon_mode: 0,
                     components: vec![
                         ComponentPayload::Transform(WireTransform {
                             position: [0.0; 3],

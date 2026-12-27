@@ -1,18 +1,19 @@
-// What a weapon's `clips` resolve to on this machine: a clip, a fade and event
-// sounds for each action, and the one warning each authoring error gets.
+// What a weapon's `clips`, its strikes and its modes' poses resolve to on this machine:
+// a clip, a fade and event sounds for each, and the one warning each authoring error gets.
 // See: context/lib/entity_model.md §Components (Weapon clips)
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::convert::Infallible;
 
 use postretro_entities::DataRegistry;
-use postretro_foundation::{BodyClipEntry, WeaponClipAction, WeaponClipSet};
+use postretro_foundation::{BodyClipEntry, ResolutionMode};
 use postretro_model::clip_events::ClipEvent;
 
 use super::arms::check_arms;
+use super::plays::Plays;
 use super::track::{ActionEntry, WeaponKey};
 use super::view_links::ViewLinks;
+use super::weapon_links::{Entries, WeaponLinks};
 use crate::scripting::builtins::data_archetype::find_descriptor;
 use crate::scripting_systems::hit_zones::{HitZoneStore, ModelHitZones};
 
@@ -57,7 +58,27 @@ impl LinkedClip {
 struct BodyLink {
     wielder: String,
     weapon: String,
-    clips: WeaponClipSet<LinkedClip>,
+    clips: WeaponLinks<LinkedClip>,
+    melee: bool,
+}
+
+impl BodyLink {
+    fn resolve(
+        content: &DataRegistry,
+        models: &HitZoneStore,
+        wielder: String,
+        weapon: String,
+        warned: &mut HashSet<String>,
+    ) -> Self {
+        let descriptor = find_descriptor(&content.entities, &weapon);
+        let resolution = descriptor.and_then(|it| Some(it.weapon.as_ref()?.resolution));
+        Self {
+            clips: link_body(content, models, &wielder, &weapon, warned),
+            melee: resolution == Some(ResolutionMode::Melee),
+            wielder,
+            weapon,
+        }
+    }
 }
 
 /// Weapon clips by archetype, from this machine's own content. Never read off a
@@ -87,13 +108,8 @@ impl ClipLinks {
         }
         self.generation = Some(generation);
         for link in self.bodies.values_mut() {
-            link.clips = link_body(
-                content,
-                models,
-                &link.wielder,
-                &link.weapon,
-                &mut self.warned,
-            );
+            let (wielder, weapon) = (link.wielder.clone(), link.weapon.clone());
+            *link = BodyLink::resolve(content, models, wielder, weapon, &mut self.warned);
         }
         self.views.relink(content, models, &mut self.warned);
     }
@@ -116,7 +132,8 @@ impl ClipLinks {
             let (Some(name), Some(inventory)) = (&player.canonical_name, &player.inventory) else {
                 continue;
             };
-            for weapon in &inventory.loadout {
+            let loadout = inventory.loadout.iter().map(String::as_str);
+            for weapon in loadout.chain(inventory.quick_melee.weapon()) {
                 self.body(content, models, name, weapon);
             }
         }
@@ -134,11 +151,9 @@ impl ClipLinks {
         let wielder_key = WielderKey(self.name(wielder));
         let weapon_key = self.name(weapon);
         if let Entry::Vacant(entry) = self.bodies.entry((wielder_key, weapon_key)) {
-            entry.insert(BodyLink {
-                wielder: wielder.to_owned(),
-                weapon: weapon.to_owned(),
-                clips: link_body(content, models, wielder, weapon, &mut self.warned),
-            });
+            let (wielder, weapon) = (wielder.to_owned(), weapon.to_owned());
+            let warned = &mut self.warned;
+            entry.insert(BodyLink::resolve(content, models, wielder, weapon, warned));
         }
         (wielder_key, WeaponKey(weapon_key))
     }
@@ -157,28 +172,34 @@ impl ClipLinks {
         key
     }
 
-    /// What the track shows of `action` on `wielder`'s body, if the pair resolved
+    /// What the track shows of `plays` on `wielder`'s body, if the pair resolved
     /// and has an entry for it.
     pub(crate) fn body_entry(
         &self,
         wielder: WielderKey,
         weapon: WeaponKey,
-        action: WeaponClipAction,
+        plays: Plays,
     ) -> Option<ActionEntry<'_>> {
-        let clip = self.body_clip(wielder, weapon, action)?;
+        let clip = self.body_clip(wielder, weapon, plays)?;
         Some(clip.entry())
     }
 
-    /// The sound key a body event of `action` plays. The local body is silent to its
+    /// Whether what leaves `weapon` is strikes, as this machine's content has it.
+    pub(super) fn strikes(&self, wielder: WielderKey, weapon: WeaponKey) -> bool {
+        let link = self.bodies.get(&(wielder, weapon.0));
+        link.is_some_and(|link| link.melee)
+    }
+
+    /// The sound key a body event of `plays` plays. The local body is silent to its
     /// own player, so only another pawn's asks.
     pub(crate) fn body_sound(
         &self,
         wielder: WielderKey,
         weapon: WeaponKey,
-        action: WeaponClipAction,
+        plays: Plays,
         event: &str,
     ) -> Option<&str> {
-        let clip = self.body_clip(wielder, weapon, action)?;
+        let clip = self.body_clip(wielder, weapon, plays)?;
         clip.sounds.get(event).map(String::as_str)
     }
 
@@ -191,7 +212,7 @@ impl ClipLinks {
         weapon: WeaponKey,
         is_loaded: impl Fn(&str) -> bool,
     ) -> bool {
-        self.body_clip(wielder, weapon, WeaponClipAction::Reload)
+        self.body_clip(wielder, weapon, Plays::Reload)
             .is_some_and(|clip| clip.sounds_with(is_loaded))
     }
 
@@ -213,9 +234,9 @@ impl ClipLinks {
         &self,
         wielder: WielderKey,
         weapon: WeaponKey,
-        action: WeaponClipAction,
+        plays: Plays,
     ) -> Option<&LinkedClip> {
-        self.bodies.get(&(wielder, weapon.0))?.clips.get(action)
+        self.bodies.get(&(wielder, weapon.0))?.clips.get(plays)
     }
 
     fn name(&mut self, name: &str) -> u32 {
@@ -236,31 +257,31 @@ fn link_body(
     wielder: &str,
     weapon: &str,
     warned: &mut HashSet<String>,
-) -> WeaponClipSet<LinkedClip> {
-    let clips = find_descriptor(&content.entities, weapon)
-        .and_then(|entity| entity.weapon.as_ref())
-        .and_then(|weapon| weapon.clips.as_ref());
+) -> WeaponLinks<LinkedClip> {
+    let weapon_of = find_descriptor(&content.entities, weapon).and_then(|it| it.weapon.as_ref());
     let mesh = find_descriptor(&content.entities, wielder).and_then(|entity| entity.mesh.as_ref());
-    let (Some(clips), Some(mesh)) = (clips, mesh) else {
-        return WeaponClipSet::default();
+    let (Some(descriptor), Some(mesh)) = (weapon_of, mesh) else {
+        return WeaponLinks::default();
     };
     let model = models.get_by_name(&mesh.model);
-    let linked = WeaponClipSet::try_from_entries(|action| {
-        let Some(BodyClipEntry { state, events }) = clips.body.get(action) else {
-            return Ok::<_, Infallible>(None);
-        };
-        let path = format!("clips.body.{}", action.key());
+    let entries = Entries {
+        clips: descriptor.clips.as_ref().map(|clips| &clips.body),
+        of_strike: |strike| strike.body.as_ref(),
+        of_mode: |mode| mode.body.as_ref()?.idle.as_ref(),
+    };
+    WeaponLinks::of(descriptor, &entries, "body", |entry, what| {
+        let BodyClipEntry { state, events } = entry;
         let mut warn = |problem: String| {
             warn_once(
                 warned,
-                format!("`{weapon}` {path} on entity `{wielder}`: {problem}"),
+                format!("`{weapon}` {what} on entity `{wielder}`: {problem}"),
             );
         };
         let Some(declared) = mesh.animations.get(state) else {
             warn(format!(
                 "it declares no animation state `{state}`; the entry plays nothing"
             ));
-            return Ok(None);
+            return None;
         };
         let mut clip = link_clip(
             model,
@@ -268,19 +289,13 @@ fn link_body(
             declared.crossfade_ms,
             events.keys().map(String::as_str),
             |problem| warn(format!("state `{state}`: {problem}")),
-        );
-        if let Some(clip) = &mut clip {
-            clip.sounds = events
-                .iter()
-                .map(|(name, event)| (name.clone(), event.sound.clone()))
-                .collect();
-        }
-        Ok(clip)
-    });
-    match linked {
-        Ok(linked) => linked,
-        Err(never) => match never {},
-    }
+        )?;
+        clip.sounds = events
+            .iter()
+            .map(|(name, event)| (name.clone(), event.sound.clone()))
+            .collect();
+        Some(clip)
+    })
 }
 
 /// Find clip `name` and those of its events that `events` names, passing `warn`
@@ -328,6 +343,8 @@ pub(super) fn warn_once(warned: &mut HashSet<String>, message: String) {
     }
 }
 
+#[cfg(test)]
+mod melee_tests;
 #[cfg(test)]
 #[path = "clip_links_tests.rs"]
 mod tests;

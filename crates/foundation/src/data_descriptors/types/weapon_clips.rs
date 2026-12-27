@@ -54,6 +54,25 @@ pub struct WeaponClips {
     pub body: WeaponClipSet<BodyClipEntry>,
 }
 
+/// The pose a weapon rests in while an attack mode is applied, in place of its own
+/// `clips` idle. Presentation only, like [`WeaponClips`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AttackModeClips {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<ModePose<ViewClipEntry>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<ModePose<BodyClipEntry>>,
+}
+
+/// One view's pose of a mode.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModePose<T> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle: Option<T>,
+}
+
 /// At most one entry per action. An absent one has no clip for that action.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

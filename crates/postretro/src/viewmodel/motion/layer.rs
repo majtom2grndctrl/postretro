@@ -74,6 +74,7 @@ impl ViewmodelMotion {
             weapon_events,
             movement_events,
             resolved_clips,
+            swing,
             view_feel_scale,
             clock,
         } = inputs;
@@ -88,8 +89,9 @@ impl ViewmodelMotion {
         };
 
         let hand = weapon_in_hand(registry, pawn);
-        let profile = hand.map_or(EMPTY_HAND, |hand| {
-            weapon_profile(registry, content, hand.weapon)
+        let drawn = swing.quick.or(hand.map(|hand| hand.weapon));
+        let profile = drawn.map_or(EMPTY_HAND, |weapon| {
+            weapon_profile(registry, content, weapon)
         });
 
         let stand_in = hand.map(|hand| equip_to_stand_in_for(hand, resolved_clips));
@@ -117,10 +119,10 @@ impl ViewmodelMotion {
             frame_dt,
         );
 
-        let shots = shots_by(pawn, weapon_events);
+        let kicks = shots_by(pawn, weapon_events) + swing.bare_strikes;
         let landings = landings_of(pawn, movement_events);
         let idle = !resolved_clips.idle && reload.is_none() && hand.is_some_and(|hand| hand.idle);
-        let feel = self.fire_kick.advance(shots, profile.fire_kick, frame_dt)
+        let feel = self.fire_kick.advance(kicks, profile.fire_kick, frame_dt)
             + self
                 .landing_kick
                 .advance(landings, profile.landing_kick, frame_dt)
@@ -155,7 +157,7 @@ fn equip_to_stand_in_for(hand: WeaponInHand, clips: ResolvedClips) -> WeaponInHa
     }
 }
 
-/// The weapon's motion profile, from this peer's own content by archetype. The
+/// `weapon`'s motion profile, from this peer's own content by archetype. The
 /// weapon entity never supplies it: on a connected client that entity is built
 /// from host tuning, which carries no profile.
 fn weapon_profile(

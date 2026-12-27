@@ -1490,6 +1490,7 @@ fn remote_enemy_spawn_baseline_applies_initial_mesh_animation_state() {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components: vec![
                 ComponentPayload::Transform(WireTransform {
                     position: [0.0, 0.0, 0.0],
@@ -2066,6 +2067,7 @@ fn remote_enemy_rebaseline_does_not_resurface_materialize_or_reset_animation() {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components: vec![ComponentPayload::Transform(WireTransform {
                 position: [5.0, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],

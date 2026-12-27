@@ -4,7 +4,7 @@ use super::*;
 use crate::sim::defense_parameter_tests::{expr, input, lit, set_global, slot};
 use postretro_foundation::NumberOrIr;
 
-fn attack(speed: NumberOrIr) -> Option<WeaponSpeedDescriptor> {
+pub(super) fn attack(speed: NumberOrIr) -> Option<WeaponSpeedDescriptor> {
     Some(WeaponSpeedDescriptor {
         attack: Some(speed),
         ..Default::default()

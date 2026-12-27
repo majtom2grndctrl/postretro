@@ -6,7 +6,7 @@ use super::{FireButtonState, WeaponFireAuthorization};
 use postretro_combat_model::activation::{
     ActivationTermination, DueActivationShot, advance_activation, start_activation,
 };
-use postretro_entities::components::weapon::WeaponComponent;
+use postretro_entities::components::weapon::{ShownSwing, WeaponComponent};
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_foundation::{
     ActivatedWeapon, ActivationAction, ActivationCursor, ActivationInput, ActivationLane,
@@ -492,6 +492,18 @@ fn advance(
                         weapon.apply_bloom_shot();
                     }
                     result.overheat = !predicted && debit(weapon, values.resource_cost);
+                    if let Some(live) = cursor.strike
+                        && let Some(strike) = program.strikes.get(usize::from(live.index))
+                    {
+                        weapon.swing = Some(ShownSwing::new(
+                            cursor.token,
+                            cursor.mode,
+                            strike,
+                            live.index,
+                            live.speed_thousandths,
+                            weapon.activation_clock,
+                        ));
+                    }
                     result.shot = Some(ResolvedActivationShot {
                         shot_id: due.shot_id,
                         charge: due.charge,
@@ -541,6 +553,7 @@ fn advance(
     );
     if matches!(result.terminal, Some((_, ActivationTermination::Cancelled))) {
         weapon.kept_press = None;
+        weapon.swing.take_if(|swing| swing.token == cursor.token);
     }
     result
 }

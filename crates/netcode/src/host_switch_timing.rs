@@ -382,6 +382,7 @@ fn apply(
         reply(server, client, declaration, Some(stamp));
         return;
     }
+    crate::weapon::shown_swing::drop_quick_swing(registry, pawn);
     if declaration.kind == SwitchDeclarationKind::Resync {
         if let Some(parked) = original_repoint {
             abandon(registry, pawn, parked);

@@ -229,6 +229,27 @@ fn a_glow_that_follows_a_resource_its_weapon_lacks_shows_rest() {
     assert_eq!(shown(&mut stage, 1), 1.0, "full");
 }
 
+#[test]
+fn a_quick_weapon_glows_by_its_own_state_while_the_view_draws_it() {
+    let mut stage = Stage::unlimited(vec![
+        heat_weapon("blaster", None),
+        heat_weapon("torch", None),
+    ]);
+    let pawn = stage.spawn_pawn();
+    let blaster = stage.give(pawn, 0, "blaster");
+    let torch = stage.give(pawn, 1, "torch");
+    stage.edit::<Inventory>(pawn, |inventory| {
+        inventory.quick_melee = inventory.wieldables[1].take();
+    });
+    stage.set_heat(blaster, 25.0, false);
+    stage.set_heat(torch, 75.0, false);
+    for (quick, strength) in [(None, 0.25), (Some(torch), 0.75), (None, 0.25)] {
+        stage.quick = quick;
+        stage.frame();
+        assert_eq!(stage.glow.first_person().unwrap().strength(), strength);
+    }
+}
+
 // Regression risk: two readers of one held charge. Every way the HUD's clears,
 // the glow's clears with it.
 #[test]

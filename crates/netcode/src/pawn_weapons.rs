@@ -48,6 +48,10 @@ pub struct PawnWeaponState {
     pub stamp: u32,
     /// The weapon's archetype, `None` for an empty hand.
     pub weapon: Option<Arc<str>>,
+    /// The mode that weapon applies, by its position from 1 in the weapon's own list;
+    /// 0 for none.
+    pub mode: u8,
+    /// What the pawn does with that weapon, or a strike of its quick-melee weapon.
     pub action: Option<WireWeaponAction>,
     /// The first this peer heard of the pawn. It shows at once, whatever the tick.
     pub first_sight: bool,
@@ -101,6 +105,7 @@ impl PawnWeaponTimeline {
         stamp: u32,
         changed_after: u32,
         weapon: Option<&str>,
+        mode: u8,
         action: Option<WireWeaponAction>,
     ) {
         if self.heard > stamp {
@@ -109,7 +114,7 @@ impl PawnWeaponTimeline {
         self.heard = stamp;
         let last = self.states.back();
         let same_weapon = last.filter(|last| last.weapon.as_deref() == weapon);
-        if same_weapon.is_some_and(|last| last.action == action) {
+        if same_weapon.is_some_and(|last| last.mode == mode && last.action == action) {
             return;
         }
         let weapon = match same_weapon {
@@ -126,6 +131,7 @@ impl PawnWeaponTimeline {
             changed_after,
             stamp,
             weapon,
+            mode,
             action,
             first_sight: last.is_none(),
         };

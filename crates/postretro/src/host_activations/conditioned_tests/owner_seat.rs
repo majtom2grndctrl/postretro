@@ -115,7 +115,9 @@ impl Fixture {
         let owner = &*owner;
         let registry = self.local.borrow();
         let pawn = registry.local_player_movement_pawn();
+        // The one the view draws.
         let weapon = crate::local_active_wieldable(&registry).map(|(_, weapon)| weapon);
+        let weapon = owner.actions.swing_in_view().quick.or(weapon);
         let strings = |marks: Vec<(EntityId, &str)>| -> Vec<String> {
             let marks = marks.into_iter();
             marks
@@ -252,6 +254,7 @@ impl Fixture {
             FrameInputs {
                 host_reload: owner.actions.host_reload(),
                 resolved_clips: owner.actions.view_clips(),
+                swing: owner.actions.swing_in_view(),
                 ..FrameInputs::quiet(pawn, clock)
             },
         );

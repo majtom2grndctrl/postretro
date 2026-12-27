@@ -104,6 +104,7 @@ fn baseline(components: Vec<ComponentPayload>) -> EntityRecord {
         rays_pass: false,
         takes_up_space: None,
         weapon_action: None,
+        weapon_mode: 0,
         components,
     }
 }
@@ -124,6 +125,7 @@ fn delta(baseline_ref: u32, components: Vec<ComponentPayload>) -> EntityRecord {
         rays_pass: false,
         takes_up_space: None,
         weapon_action: None,
+        weapon_mode: 0,
         components,
     }
 }

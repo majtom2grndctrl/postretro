@@ -165,7 +165,13 @@ fn a_weapon_gone_mid_action_leaves_no_pose_and_no_arms() {
                 // The arms draw with the weapon, or not at all.
                 let registry = rig.ctx.registry.borrow();
                 let content = rig.ctx.data_registry.borrow();
-                let drawn = drawn_viewmodel(&registry, rig.pawn, &content, None);
+                let drawn = drawn_viewmodel(
+                    &registry,
+                    rig.pawn,
+                    &content,
+                    None,
+                    rig.actions.swing_in_view().quick,
+                );
                 assert_eq!(drawn, None, "{label}");
             }
             if ticks == 0 {

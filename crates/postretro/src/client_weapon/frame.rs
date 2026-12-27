@@ -208,8 +208,9 @@ impl ClientWeaponFrame {
             fire_blocked,
             projection,
         );
+        let mut hand_started = false;
         if let Some(((slot, weapon), placement)) = predicted_hand {
-            self.predict_hand(
+            hand_started = self.predict_hand(
                 registry,
                 PredictedWeapon {
                     pawn,
@@ -225,6 +226,7 @@ impl ClientWeaponFrame {
                 projection,
             );
         }
+        weapon::shown_swing::settle_shown_swings(registry, pawn, hand_started);
         command.fire_button = hand.primary;
         command.secondary_button = hand.secondary;
         command.activation = quick.merged_with(hand.input);
@@ -298,6 +300,7 @@ impl ClientWeaponFrame {
         // the host-remote lane sees it stamped on the first open tick.
         postretro_sim::weapon::pawn_gate::hold_release_over_gate(component, hand, fire_blocked);
     }
+    /// Whether the weapon in hand began an activation.
     #[allow(clippy::too_many_arguments)]
     fn predict_hand(
         &mut self,
@@ -308,7 +311,7 @@ impl ClientWeaponFrame {
         step: PredictedStep,
         may_fire: bool,
         projection: &weapon::ReplicatedWeaponProjection,
-    ) {
+    ) -> bool {
         let reload_allowed = postretro_sim::sim::player_life::permits(
             registry,
             part.pawn,
@@ -317,7 +320,7 @@ impl ClientWeaponFrame {
         let Ok(ComponentValue::Weapon(component)) =
             registry.get_component_value_mut(part.weapon, ComponentKind::Weapon)
         else {
-            return;
+            return false;
         };
         if let Some(token) = command.input.initiation {
             self.records.request(token, part.weapon);
@@ -340,6 +343,7 @@ impl ClientWeaponFrame {
                 },
                 reload_allowed && !part.held,
             );
+        let started = advanced.initiated.is_some();
         self.settle_advance(
             component,
             part,
@@ -348,6 +352,7 @@ impl ClientWeaponFrame {
             cooldown_before,
             projection,
         );
+        started
     }
     /// Take one weapon's advance: what it began, ended and fired, and what
     /// `command` must tell the host of it.
@@ -393,6 +398,10 @@ impl ClientWeaponFrame {
             }
             let presentation =
                 weapon::client_shot_presentation(component, part.slot, projection, &shot);
+            // The host will refuse it, so it shows no swing either.
+            if presentation != weapon::ClientPullPresentation::Fire {
+                component.swing = None;
+            }
             self.records.retain_shot(id, &shot, presentation);
             self.due.push(QueuedShot {
                 component: component.clone(),

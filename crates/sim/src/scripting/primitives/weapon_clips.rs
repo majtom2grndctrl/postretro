@@ -12,7 +12,7 @@ const ACTIONS: [(&str, &str); 5] = [
     ),
     (
         "fire?",
-        "Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it.",
+        "Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. A strike never plays it: a strike shows its own `view` and `body`.",
     ),
     (
         "reload?",

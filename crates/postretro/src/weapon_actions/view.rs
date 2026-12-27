@@ -4,17 +4,17 @@
 use postretro_entities::components::mesh::ActionLayer;
 use postretro_entities::{DataRegistry, Emitter, EntityId, EntityRegistry, WeaponEmission};
 
-use super::client::{PredictedTick, view_key};
+use super::client::{PredictedTick, view_weapon};
 use super::clip_links::ClipLinks;
 use super::host_reload::{HostReload, HostView, ViewChanges};
 use super::local::{LocalTracks, LocalWeapon};
-use super::track::{ActionTrack, FadePolicy, WeaponKey};
+use super::track::{ActionTrack, FadePolicy};
 use super::view_links::ViewMark;
 use super::{TickOutcome, WeaponActions};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::sound_events::is_reload_cue;
 use crate::viewmodel::motion::signals::ReloadCycle;
-use crate::viewmodel::motion::{FrameClock, ResolvedClips};
+use crate::viewmodel::motion::{FrameClock, ResolvedClips, SwingInView};
 
 /// What the local pawn sees of its own weapon. Everything from `pawn` on is for one
 /// frame.
@@ -26,7 +26,9 @@ pub(super) struct WeaponView {
     /// On a connected client, the reload its host runs.
     pub(super) host_reload: HostReload,
     pawn: Option<EntityId>,
-    held: Option<(EntityId, WeaponKey)>,
+    /// The weapon it draws: the one in hand, or the quick-melee weapon as that swings.
+    drawn: Option<EntityId>,
+    swing: SwingInView,
     layer: ActionLayer,
     resolved: ResolvedClips,
     /// The clip events passed, in order.
@@ -41,7 +43,8 @@ impl Default for WeaponView {
             changes: ViewChanges::default(),
             host_reload: HostReload::default(),
             pawn: None,
-            held: None,
+            drawn: None,
+            swing: SwingInView::default(),
             layer: ActionLayer::default(),
             resolved: ResolvedClips::default(),
             passed: Vec::new(),
@@ -56,7 +59,8 @@ impl WeaponView {
         self.changes = ViewChanges::default();
         self.host_reload = HostReload::default();
         self.pawn = None;
-        self.held = None;
+        self.drawn = None;
+        self.swing = SwingInView::default();
         self.layer = ActionLayer::default();
         self.resolved = ResolvedClips::default();
         self.passed.clear();
@@ -78,11 +82,6 @@ impl WeaponView {
     fn evaluate(&mut self, links: &ClipLinks, local: &LocalWeapon, clock: FrameClock) {
         let views = &links.views;
         self.pawn = local.pawn();
-        self.held = local.held();
-        self.resolved = match self.held {
-            Some((_, weapon)) => views.resolved(weapon),
-            None => ResolvedClips::default(),
-        };
         self.passed.clear();
         self.layer = self.track.evaluate(
             local.presented(clock),
@@ -90,6 +89,19 @@ impl WeaponView {
             |weapon, action| views.entry(weapon, action),
             |fired| self.passed.extend(views.mark(fired)),
         );
+        let quick = self.track.drawn_quick().zip(local.quick());
+        self.swing = SwingInView {
+            quick: quick.map(|(_, weapon)| weapon),
+            bare_strikes: self.track.bare_strikes(),
+        };
+        let (drawn, mode) = match quick {
+            Some(((key, mode), weapon)) => (Some((weapon, key)), mode),
+            None => (local.held(), local.mode()),
+        };
+        self.drawn = drawn.map(|(weapon, _)| weapon);
+        self.resolved =
+            drawn.map_or_else(ResolvedClips::default, |(_, key)| views.resolved(key, mode));
+        self.resolved.idle |= self.track.swings();
     }
 
     /// What `does` finds for each event passed, beside the pawn it passed for.
@@ -137,7 +149,7 @@ impl WeaponActions {
             self.local.observe_between_ticks(
                 registry,
                 clock,
-                |weapon| view_key(links, registry, content, models, weapon),
+                |weapon| view_weapon(links, registry, content, models, weapon),
                 self.view.local_tracks(None),
             );
             let changes = std::mem::take(&mut self.view.changes);
@@ -156,15 +168,20 @@ impl WeaponActions {
     }
 
     /// What `weapon`'s viewmodel draws over its rest pose this frame. Nothing for any
-    /// but the local pawn's weapon in hand.
+    /// but the weapon the local pawn's view draws.
     pub(crate) fn view_layer(&self, weapon: EntityId) -> ActionLayer {
-        match self.view.held {
-            Some((held, _)) if held == weapon => self.view.layer,
+        match self.view.drawn {
+            Some(drawn) if drawn == weapon => self.view.layer,
             _ => ActionLayer::default(),
         }
     }
 
-    /// Which actions of the weapon in hand its own clips show in the view.
+    /// What the local pawn's strikes ask of the view this frame beside their clips.
+    pub(crate) fn swing_in_view(&self) -> SwingInView {
+        self.view.swing
+    }
+
+    /// Which actions of the weapon the view draws its own clips show.
     pub(crate) fn view_clips(&self) -> ResolvedClips {
         self.view.resolved
     }

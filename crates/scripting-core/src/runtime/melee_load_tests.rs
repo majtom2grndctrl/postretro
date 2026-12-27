@@ -271,9 +271,11 @@ fn a_melee_weapon_refuses_what_only_a_shot_reads() {
             melee,
         ),
         (
-            blade(json!({ "modes": [mode(json!({ "clips": {} }))] })),
-            "components.weapon.modes[0]",
-            "clips",
+            blade(
+                json!({ "modes": [mode(json!({ "clips": { "view": { "fire": { "clip": "slash" } } } }))] }),
+            ),
+            "`components.weapon.modes[0].clips.view.fire`",
+            "not a clip of an attack mode",
         ),
         (
             with(blade(json!({})), json!({ "resolution": "hitscan" })),

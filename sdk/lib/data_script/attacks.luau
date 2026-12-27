@@ -59,11 +59,11 @@ function AttacksSdk.defineStance(...: any): Stance
 end
 
 --- Declare an attack mode: a configuration a weapon offers, overriding its
---- `primary`, `secondary`, reach (`rangeScale`), `damageType`, `projectile` or
---- `splash`. Luau passes the name explicitly: nonempty ASCII of at most 64
---- bytes in `[A-Za-z0-9_.:-]`. List the handle in a weapon's `modes`;
---- reference it as a weapon's `defaultMode`, in `attackMode.select(mode)` and
---- as an attack's `mode`.
+--- `primary`, `secondary`, reach (`rangeScale`), `damageType`, `projectile`,
+--- `splash` or idle pose (`clips`). Luau passes the name explicitly: nonempty
+--- ASCII of at most 64 bytes in `[A-Za-z0-9_.:-]`. List the handle in a
+--- weapon's `modes`; reference it as a weapon's `defaultMode`, in
+--- `attackMode.select(mode)` and as an attack's `mode`.
 function AttacksSdk.defineAttackMode(...: any): AttackMode
   local name, declaration = ...
   if type(name) ~= "string" then

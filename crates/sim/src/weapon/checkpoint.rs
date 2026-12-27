@@ -1,7 +1,7 @@
 // What one activation tick changes on a weapon, kept to undo it.
 // See: context/lib/entity_model.md §4
 
-use postretro_entities::components::weapon::WeaponComponent;
+use postretro_entities::components::weapon::{ShownSwing, WeaponComponent};
 use postretro_entities::components::wieldable_state::WieldableState;
 
 /// Mutable state checkpoint for an effect that can fail to materialize. Installed
@@ -9,6 +9,7 @@ use postretro_entities::components::wieldable_state::WieldableState;
 #[derive(Debug, Clone, Copy)]
 pub struct WeaponActivationCheckpoint {
     state: WieldableState,
+    swing: Option<ShownSwing>,
     activation_clock: u32,
     last_activation_tick: Option<u32>,
     shoot_press_consumed: bool,
@@ -26,6 +27,7 @@ impl WeaponActivationCheckpoint {
     pub fn capture(weapon: &WeaponComponent) -> Self {
         Self {
             state: weapon.state,
+            swing: weapon.swing,
             activation_clock: weapon.activation_clock,
             last_activation_tick: weapon.last_activation_tick,
             shoot_press_consumed: weapon.shoot_press_consumed,
@@ -42,6 +44,7 @@ impl WeaponActivationCheckpoint {
     }
     pub fn restore(self, weapon: &mut WeaponComponent) {
         weapon.state = self.state;
+        weapon.swing = self.swing;
         weapon.activation_clock = self.activation_clock;
         weapon.last_activation_tick = self.last_activation_tick;
         weapon.shoot_press_consumed = self.shoot_press_consumed;

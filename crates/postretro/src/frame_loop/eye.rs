@@ -126,6 +126,7 @@ pub(super) fn assemble(
                 weapon_events: &outcome.weapon_script_events,
                 movement_events: &outcome.movement_events,
                 resolved_clips: app.presentation.weapon_actions.view_clips(),
+                swing: app.presentation.weapon_actions.swing_in_view(),
                 // A camera route shows no view feel, the weapon's included, so
                 // every run of it draws the weapon alike.
                 view_feel_scale: match playing_route_hfov {

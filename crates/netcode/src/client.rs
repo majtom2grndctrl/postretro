@@ -1558,6 +1558,7 @@ impl ClientReplication {
                     rays_pass,
                     takes_up_space,
                     weapon_action: _,
+                    weapon_mode: _,
                 } => {
                     let nid = NetworkId(*network_id);
                     if self.bindings.is_presentation_rejected(nid) {
@@ -1677,6 +1678,7 @@ impl ClientReplication {
                     rays_pass,
                     takes_up_space,
                     weapon_action: _,
+                    weapon_mode: _,
                 } => {
                     let nid = NetworkId(*network_id);
                     if self.bindings.is_presentation_rejected(nid) {
@@ -3351,6 +3353,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components,
         }
     }
@@ -3378,6 +3381,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components,
         }
     }
@@ -4492,6 +4496,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components: vec![
                 transform_payload(x),
                 movement_payload_with_velocity_and_pitch([12.0, 0.0, 4.0], aim_pitch),
@@ -7340,6 +7345,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components,
         }
     }
@@ -7366,6 +7372,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components,
         }
     }
@@ -7600,6 +7607,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components,
         }
     }
@@ -7626,6 +7634,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components,
         }
     }

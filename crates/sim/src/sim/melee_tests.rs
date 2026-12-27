@@ -33,6 +33,7 @@ mod combo;
 mod cuts;
 mod early_press;
 mod quick;
+mod shown_swing;
 mod speed;
 mod values;
 

@@ -98,6 +98,8 @@ pub(crate) struct WeaponInHand {
     /// The reload this peer's own weapon machine runs, if any. A connected
     /// client's runs none; see [`reload_cycle`].
     pub(crate) reload: Option<StateTimer>,
+    /// The mode it applies, by its index.
+    pub(crate) mode: Option<u8>,
     /// The weapon the latest switch left, while that switch stands: a refusal
     /// or a drop clears it, a raise that finishes does not.
     pub(crate) switched_from: Option<EntityId>,
@@ -129,6 +131,7 @@ pub(crate) fn weapon_in_hand(registry: &EntityRegistry, pawn: EntityId) -> Optio
         idle: component.state.is_idle(),
         equip,
         reload,
+        mode: component.applied_mode,
         switched_from: inventory
             .switch_origin
             .and_then(|slot| inventory.wieldables.get(slot).copied().flatten()),

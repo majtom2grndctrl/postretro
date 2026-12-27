@@ -1,4 +1,5 @@
 // Weapon-only raw VM guards and descriptor lowering.
+use super::super::strict_block::inherited_key;
 use super::super::*;
 use super::entity::validate_optional_string_field_lua;
 use super::glow::weapon_glows_from_lua;
@@ -22,7 +23,7 @@ pub(super) fn weapon_descriptor_from_lua(
             check_knockback(knockback, "components.weapon.knockback")?;
         }
         validate_activation_shapes(weapon, "components.weapon")?;
-        validate_mode_activation_shapes(weapon)?;
+        validate_mode_shapes(weapon)?;
     }
     let mut json = conv::lua_to_json(raw).map_err(lua_err)?;
     // Already validated from the raw value; the bridge would have dropped or
@@ -174,15 +175,19 @@ fn optional_table_field_lua(
     }
 }
 
-/// Each listed mode handle's lanes get the weapon's raw-value checks; anything
-/// else in `modes` is left to lowering, which names it.
-fn validate_mode_activation_shapes(weapon: &Table) -> Result<(), DescriptorError> {
+/// Each listed mode handle's lanes and clips get the weapon's raw-value checks;
+/// anything else in `modes` is left to lowering, which names it.
+fn validate_mode_shapes(weapon: &Table) -> Result<(), DescriptorError> {
     let LuaValue::Table(modes) = weapon.get::<LuaValue>("modes").map_err(lua_err)? else {
         return Ok(());
     };
     for index in 1..=modes.raw_len() {
         if let LuaValue::Table(mode) = modes.get::<LuaValue>(index).map_err(lua_err)? {
-            validate_activation_shapes(&mode, &format!("components.weapon.modes[{}]", index - 1))?;
+            let path = format!("components.weapon.modes[{}]", index - 1);
+            validate_activation_shapes(&mode, &path)?;
+            let inherited = || inherited_key(&path, WEAPON_CLIPS_KEY);
+            let clips = own_field_from_lua(&mode, WEAPON_CLIPS_KEY, CLIPS_BLOCK_DEPTH, inherited)?;
+            check_mode_clips(clips, &path)?;
         }
     }
     Ok(())

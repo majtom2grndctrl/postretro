@@ -1,4 +1,5 @@
 // Weapon-only raw VM guards and descriptor lowering.
+use super::super::strict_block::inherited_key;
 use super::super::*;
 use super::glow::weapon_glows_from_js;
 use super::strict_block::{
@@ -23,7 +24,7 @@ pub(super) fn weapon_descriptor_from_js<'js>(
             check_knockback(knockback, "components.weapon.knockback")?;
         }
         validate_activation_shapes(weapon, "components.weapon")?;
-        validate_mode_activation_shapes(weapon)?;
+        validate_mode_shapes(weapon)?;
     }
     let mut json = conv::js_to_json(ctx, raw).map_err(js_err)?;
     // Already validated from the raw value; the bridge would have dropped or
@@ -171,9 +172,9 @@ fn optional_object_field_js<'js>(
     Ok(raw.as_object().cloned())
 }
 
-/// Each listed mode handle's lanes get the weapon's raw-value checks; anything
-/// else in `modes` is left to lowering, which names it.
-fn validate_mode_activation_shapes(weapon: &Object<'_>) -> Result<(), DescriptorError> {
+/// Each listed mode handle's lanes and clips get the weapon's raw-value checks;
+/// anything else in `modes` is left to lowering, which names it.
+fn validate_mode_shapes(weapon: &Object<'_>) -> Result<(), DescriptorError> {
     let raw: JsValue = weapon.get("modes").map_err(js_err)?;
     let Some(modes) = raw.as_array() else {
         return Ok(());
@@ -183,7 +184,11 @@ fn validate_mode_activation_shapes(weapon: &Object<'_>) -> Result<(), Descriptor
         if raw.type_of() == rquickjs::Type::Object
             && let Some(mode) = raw.as_object()
         {
-            validate_activation_shapes(mode, &format!("components.weapon.modes[{index}]"))?;
+            let path = format!("components.weapon.modes[{index}]");
+            validate_activation_shapes(mode, &path)?;
+            let inherited = || inherited_key(&path, WEAPON_CLIPS_KEY);
+            let clips = own_field_from_js(mode, WEAPON_CLIPS_KEY, CLIPS_BLOCK_DEPTH, inherited)?;
+            check_mode_clips(clips, &path)?;
         }
     }
     Ok(())

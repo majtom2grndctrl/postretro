@@ -39,6 +39,7 @@ use crate::sound_events::ReloadReading;
 use crate::viewmodel::motion::FrameClock;
 use crate::viewmodel::test_support::weapon_viewmodel_descriptor;
 use crate::weapon::FireButtonState;
+use crate::weapon::mode_selection::AttackModeSelectorInput;
 
 pub(super) const TICK: f32 = 1.0 / 60.0;
 pub(super) const TICK_MS: f32 = 1000.0 / 60.0;
@@ -240,7 +241,7 @@ pub(super) fn reloading(style: ReloadStyle, reload_ms: u32) -> Option<WeaponReso
 
 /// What the local player holds down or presses for one tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Press {
+pub(crate) enum Press {
     Nothing,
     Reload,
     Fire,
@@ -249,6 +250,9 @@ pub(super) enum Press {
     /// Let go of a charge.
     Release,
     Secondary,
+    Quick,
+    /// Go to the weapon's next attack mode.
+    NextMode,
     Select(usize),
 }
 
@@ -470,8 +474,11 @@ impl MachineRig {
             release_tick: self.ticks,
         });
         let command = sim::SimCommand {
-            quick_button: Default::default(),
-            attack_mode_selector: Default::default(),
+            quick_button: button(press == Press::Quick, press == Press::Quick),
+            attack_mode_selector: AttackModeSelectorInput {
+                next: u8::from(press == Press::NextMode),
+                ..Default::default()
+            },
             attack_mode_press: None,
             assist_held: false,
             input_tick: self.ticks,
@@ -586,7 +593,11 @@ impl MachineRig {
         self.actions.links.sync(&content, &self.store);
         drop(content);
         self.actions.evaluate_local_body(clock, |event| {
-            fired.push(format!("{}.{}", event.action.key(), event.event));
+            fired.push(format!(
+                "{}.{}",
+                event.action.weapon_clip().map_or("strike", |it| it.key()),
+                event.event
+            ));
         });
         self.present(clock, false);
         let shown = Shown {

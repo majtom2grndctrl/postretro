@@ -11,6 +11,7 @@ use crate::command_queue::{MovementOwners, active_wieldable_for_pawn};
 use crate::replication::ReplicableSet;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
+use crate::weapon_action_records::active_weapon_mode;
 use crate::weapon_mounts::{pawn_wielder_class, weapon_archetype};
 
 /// Every client's pawn on the host seat. The host's own pawn is drawn live and has
@@ -59,6 +60,7 @@ pub fn host_record_pawn_weapons(
             stamp,
             stamp.wrapping_sub(1),
             weapon_archetype(registry, active_wieldable_for_pawn(registry, pawn)),
+            active_weapon_mode(registry, pawn),
             replicable.weapon_action(pawn),
         );
     }

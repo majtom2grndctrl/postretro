@@ -88,7 +88,9 @@ pub use sky_controls::{
 pub use teleport::{
     NO_WIRE_TELEPORTER, WireTeleportState, WireTeleporterState, teleport_yaw_is_valid,
 };
-pub use weapon_action::{WireWeaponAction, WireWeaponActionKind};
+pub use weapon_action::{
+    WireStrike, WireWeaponAction, WireWeaponActionKind, weapon_mode_at, weapon_mode_position,
+};
 
 mod control;
 pub use control::{
@@ -540,11 +542,16 @@ pub struct RawEntityRecord {
     /// The space this entity takes up, `None` when it takes up none. Valid only
     /// beside a `Transform`. Always `None` on tombstones.
     pub takes_up_space: Option<WireSpacedBody>,
-    /// What the pawn is doing with its active weapon; `None` when no timed
-    /// action runs. Valid only beside an `active_weapon_archetype`. A record
-    /// without `PlayerMovementState` says nothing about the action, so its
-    /// `None` clears nothing. Always `None` on tombstones.
+    /// What the pawn is doing with a weapon; `None` when no timed action runs.
+    /// A quick strike needs no weapon in hand; any other action is valid only
+    /// beside an `active_weapon_archetype`. A record without
+    /// `PlayerMovementState` says nothing about the action, so its `None`
+    /// clears nothing. Always `None` on tombstones.
     pub weapon_action: Option<WireWeaponAction>,
+    /// The mode the active weapon applies, by its position from 1 in the
+    /// weapon's list; 0 for none. Valid only beside an
+    /// `active_weapon_archetype`. Always 0 on tombstones.
+    pub weapon_mode: u8,
 }
 
 /// Raw snapshot envelope as it crosses the wire. `version` is checked against
@@ -647,6 +654,8 @@ pub enum EntityRecord {
         takes_up_space: Option<WireSpacedBody>,
         /// See [`RawEntityRecord::weapon_action`].
         weapon_action: Option<WireWeaponAction>,
+        /// See [`RawEntityRecord::weapon_mode`].
+        weapon_mode: u8,
     },
     Delta {
         network_id: u32,
@@ -670,6 +679,8 @@ pub enum EntityRecord {
         takes_up_space: Option<WireSpacedBody>,
         /// See `FullBaseline::weapon_action`.
         weapon_action: Option<WireWeaponAction>,
+        /// See `FullBaseline::weapon_mode`.
+        weapon_mode: u8,
     },
     Despawn {
         network_id: u32,
@@ -776,6 +787,10 @@ pub enum ValidationError {
     WeaponActionWithoutActiveWeapon,
     /// A weapon action lasted zero milliseconds; the host records none instead.
     ZeroWeaponActionDuration,
+    /// A strike named a lane past the last one.
+    UnknownStrikeLane(u8),
+    /// An applied mode rode a record that names no active weapon.
+    WeaponModeWithoutActiveWeapon,
     /// A `PlayerMovementState` payload carried a non-finite float (NaN/inf) in one
     /// of its replicated fields (velocity, timers, active-state values, or capsule
     /// dimensions). Rejected before typed apply so no non-finite movement state
@@ -930,6 +945,12 @@ impl std::fmt::Display for ValidationError {
             }
             ValidationError::ZeroWeaponActionDuration => {
                 write!(f, "weapon action lasting zero milliseconds")
+            }
+            ValidationError::UnknownStrikeLane(lane) => {
+                write!(f, "strike on unknown activation lane {lane}")
+            }
+            ValidationError::WeaponModeWithoutActiveWeapon => {
+                write!(f, "weapon mode on a record without an active weapon")
             }
             ValidationError::ActiveWeaponMetadataWithoutMovement => write!(
                 f,
@@ -1637,6 +1658,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components,
         }
     }
@@ -2400,6 +2422,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -2451,6 +2474,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }]
         );
@@ -2843,6 +2867,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::KinematicMoverState(sample_mover_state()),
@@ -2863,6 +2888,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::KinematicMoverState(sample_mover_state()),
@@ -3001,6 +3027,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -3038,6 +3065,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![ComponentPayload::PlayerMovementState(sample_movement())],
             }
         );
@@ -3322,6 +3350,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -3355,6 +3384,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }
         );
@@ -3395,6 +3425,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }
         );

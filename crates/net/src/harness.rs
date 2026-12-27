@@ -709,6 +709,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![RawComponentPayload {
                     teleporter: None,
                     component_kind: COMPONENT_KIND_TRANSFORM,

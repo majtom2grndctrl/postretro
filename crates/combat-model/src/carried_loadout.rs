@@ -231,6 +231,7 @@ impl WieldableTuningPayload {
                         damage_type: None,
                         projectile: mode.projectile.clone(),
                         splash: mode.splash.clone(),
+                        clips: None,
                         number: mode.number,
                     },
                     mode.number,

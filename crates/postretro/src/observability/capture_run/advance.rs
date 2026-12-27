@@ -210,6 +210,7 @@ fn step_viewmodel_motion(
             weapon_events: step.weapon_events,
             movement_events: step.movement_events,
             resolved_clips: actions.view_clips(),
+            swing: actions.swing_in_view(),
             view_feel_scale: 0.0,
             clock: step.clock(),
         },

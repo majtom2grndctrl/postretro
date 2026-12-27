@@ -92,10 +92,12 @@ impl WeaponEmission {
         self.address == "activate"
     }
 
-    /// Whether this is a shot of the weapon in its pawn's hand, whose clips and
-    /// kick show it. A quick-melee swing leaves another weapon.
+    /// Whether this is a shot of the weapon in its pawn's hand, whose `fire` clip
+    /// and kick show it. A strike shows by a clip of its own, and a quick-melee
+    /// swing leaves another weapon.
     pub fn is_shot_in_hand(&self) -> bool {
         self.is_shot()
+            && !self.action.as_ref().is_some_and(|action| action.is_melee())
             && self.shot_id.is_none_or(|shot| {
                 shot.lane.weapon() == postretro_foundation::ActivatedWeapon::InHand
             })

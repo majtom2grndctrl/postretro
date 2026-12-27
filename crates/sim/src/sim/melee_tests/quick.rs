@@ -15,7 +15,7 @@ const LIVE: u32 = 12;
 const KNIFE_WINDOW: std::ops::RangeInclusive<u32> = 3..=6;
 const KNIFE_RECOVERY: u32 = 24;
 
-const QUICK: Hands = Hands {
+pub(super) const QUICK: Hands = Hands {
     quick: true,
     ..OPEN
 };
@@ -36,7 +36,7 @@ fn knife() -> Value {
 
 /// A gun that recovers 6 ticks after each shot and reloads in 30, from a
 /// magazine with room in it once it has fired.
-fn rifle() -> Value {
+pub(super) fn rifle() -> Value {
     json!({
         "damage": 5, "range": 20, "resolution": "hitscan",
         "primary": { "trigger": "press", "recoveryMs": 100, "steps": [{ "kind": "shot" }] },
@@ -120,7 +120,7 @@ impl Host {
     }
 
     /// The ticks of the quick starts so far.
-    fn quick_started(&self) -> Vec<u32> {
+    pub(super) fn quick_started(&self) -> Vec<u32> {
         self.quick_starts.iter().map(|(tick, _)| *tick).collect()
     }
 

@@ -30,9 +30,15 @@ local overhead: Strike = defineStrike("overhead", {
 -- One handle stands in many places: twice in a combo, and in two weapons.
 local combo: WeaponActivationDescriptor = { trigger = "press", recoveryMs = 700, steps = { slash, slash, overhead } }
 local highStance = Postretro.defineAttackMode("highStance", { label = "High", rangeScale = 1.2, damageType = steel })
+-- A mode may hold the weapon in a pose of its own, in the shapes `clips` takes.
+local lowPose: AttackModeClips = {
+  view = { idle = { clip = "low_idle", crossfadeMs = 120 } },
+  body = { idle = { state = "blade_low" } },
+}
 local lowStance = Postretro.defineAttackMode("lowStance", {
   label = "Low",
   primary = { trigger = "press", recoveryMs = 500, steps = { plain } },
+  clips = lowPose,
 })
 local blade = Postretro.defineEntity({
   canonicalName = "blade",

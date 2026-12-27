@@ -94,6 +94,7 @@ impl AppRig {
                         _ => &self.rig.weapon_events,
                     },
                     resolved_clips: presentation.weapon_actions.view_clips(),
+                    swing: presentation.weapon_actions.swing_in_view(),
                     view_feel_scale: settings.map_or(1.0, |it| it.presented_view_feel_scale()),
                     ..FrameInputs::quiet(crate::followed_player_pawn(&registry), clock)
                 },
@@ -119,7 +120,13 @@ impl AppRig {
         );
         let pawn = crate::followed_player_pawn(&registry).expect("a player");
         let endpoint = session.net_endpoint.as_ref();
-        if let Some(drawn) = drawn_viewmodel(&registry, pawn, &content, endpoint) {
+        if let Some(drawn) = drawn_viewmodel(
+            &registry,
+            pawn,
+            &content,
+            endpoint,
+            presentation.weapon_actions.swing_in_view().quick,
+        ) {
             let actions = &presentation.weapon_actions;
             presentation.mesh_render.collect_viewmodel(
                 ViewmodelDraw {
@@ -311,7 +318,7 @@ fn full() -> AppRig {
 
     let other = rig.rig.spawn_pawn();
     let mut timeline = PawnWeaponTimeline::default();
-    timeline.observe(100, 98, Some("rifle"), None);
+    timeline.observe(100, 98, Some("rifle"), 0, None);
     timeline.present(Some(100.0));
     let session = rig.app.session.as_ref().unwrap();
     let actions = &mut rig.app.presentation.weapon_actions;

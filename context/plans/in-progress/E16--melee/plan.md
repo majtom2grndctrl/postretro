@@ -120,7 +120,7 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 12 | 40 bodies, nearest 32 | 2 | proven |
 | 13 | head zone on the aim ray, unzoned off it | 2, 5 | proven, a client's declared hit included |
 | 14 | property test against a full walk; 500-body visit count; moved, spawned, displaced and dead bodies | 2, 6 | proven |
-| 15 | clip with span, without span, unresolved, no numbers; body clip's last frame | 9 | achievable as stated |
+| 15 | clip with span, without span, unresolved, no numbers; body clip's last frame | 9 | last frames proven; clip timing with 9a |
 | 16 | headless dump of the example, each `source`; span edit changes one row | 4, 9 | `ms` source proven |
 | 17 | speeds below and above 1 per baseline; P8 on host and joined client | 4, 5 | proven |
 | 18 | P49 | 5 | proven |
@@ -151,13 +151,13 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 43 | P15, P16 | 5 | proven |
 | 44 | P9, P10, P45, P46 | 5 | proven |
 | 45 | quick and primary starts on one client tick | 8 | proven: `conditioned_tests/melee/quick/`, both links; ledger test for the pair on one tick |
-| 46 | codec round trips and refusals; version assertions | 1, 5, 8, 9 | strike, quick button, lane and quick record proven |
+| 46 | codec round trips and refusals; version assertions | 1, 5, 8, 9 | proven |
 | 47 | quick swing with rifle, blade, nothing; cycle, number row, drop | 8 | proven: `melee_tests/quick/``slot.rs`, `conditioned_tests/melee/quick/``with_the_hand.rs` |
 | 48 | P17–P22, P52 | 8 | proven on a host and a joined client: `melee_tests/quick/`, `conditioned_tests/melee/quick/` |
 | 49 | shells kept; holstered recovery frozen, in-hand recovery not | 8 | proven on a host: `melee_tests/quick/``over_the_hand.rs` |
 | 50 | two quick presses one recovery apart, joined client | 8 | proven: `conditioned_tests/melee/quick/` |
 | 51 | blocked life state and vault, host and client, armed and empty-handed | 8 | proven: `melee_tests/quick/``gates.rs`, `conditioned_tests/melee/quick/``gates.rs` |
-| 52 | drawn viewmodel through a quick swing; kick with none | 9 | achievable as stated |
+| 52 | drawn viewmodel through a quick swing; kick with none | 9 | proven |
 | 53 | omitted and `false` in both languages | 8 | proven: scripting-core `quick_melee_load_tests.rs`, `input/quick_melee_tests.rs` |
 | 54 | unbound listing, rebind, per-class warning, `hold` refused | 8 | proven: `input/quick_melee_tests.rs`, `app/bindings_tests.rs`, `controls_panel_tests.rs` |
 | 55 | engine defaults unchanged; dev mod bindings and conflict report | 8 | proven: `input/quick_melee_tests.rs`, `app/bindings_tests.rs` |
@@ -180,11 +180,11 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 72 | kill credit, one attack sound per swing, two archetypes sharing a name | 6 | proven |
 | 73 | P27, host clock and client rate | 9 | achievable as stated |
 | 74 | cue counts per strike and per victim's tick, host and observer | 5 | proven |
-| 75 | observer and mid-swing joiner | 9 | achievable as stated |
-| 76 | P48 | 9 | achievable as stated |
-| 77 | P51 | 9 | achievable as stated |
-| 78 | mode `idle` per view, fallback, no viewmodel, no resend | 9 | achievable as stated |
-| 79 | one kick or none by view entry | 9 | achievable as stated |
+| 75 | observer and mid-swing joiner | 9 | proven |
+| 76 | P48 | 9 | proven |
+| 77 | P51 | 9 | proven |
+| 78 | mode `idle` per view, fallback, no viewmodel, no resend | 9 | proven |
+| 79 | one kick or none by view entry | 9 | proven |
 | 80 | payload and declaration bytes, lookup upkeep, tick time; run in this container, so absolute times are this machine's | 11 | measure and report |
 | 81–84 | owner, in-engine | — | manual |
 | 85 | owner, in-engine; needs a dev blade with a swing clip (task 10) | — | manual |

@@ -42,7 +42,17 @@ pub(crate) struct ResolvedClips {
     pub(crate) draw: bool,
     pub(crate) put_away: bool,
     pub(crate) reload: bool,
+    /// Its idle, or a strike's swing in place of it.
     pub(crate) idle: bool,
+}
+
+/// What the pawn's strikes ask of the view beside their clips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct SwingInView {
+    /// The quick-melee weapon, while its swing draws it in place of the one in hand.
+    pub(crate) quick: Option<EntityId>,
+    /// Strikes this frame began that no clip shows. The drawn weapon kicks for each.
+    pub(crate) bare_strikes: u32,
 }
 
 /// What one frame gives the layer beside the registry and the content.
@@ -60,6 +70,7 @@ pub(crate) struct FrameInputs<'a> {
     pub(crate) weapon_events: &'a [WeaponEmission],
     pub(crate) movement_events: &'a [MovementEmission],
     pub(crate) resolved_clips: ResolvedClips,
+    pub(crate) swing: SwingInView,
     /// The presented view-feel scale, 0 under reduced motion.
     pub(crate) view_feel_scale: f32,
     pub(crate) clock: FrameClock,
@@ -89,6 +100,7 @@ impl FrameInputs<'_> {
             weapon_events: &[],
             movement_events: &[],
             resolved_clips: ResolvedClips::default(),
+            swing: SwingInView::default(),
             view_feel_scale: 1.0,
             clock,
         }

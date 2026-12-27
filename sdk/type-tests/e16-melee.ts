@@ -1,4 +1,4 @@
-import { activation, attackMode, defineAttack, defineAttackMode, defineDamageType, defineEntity, defineStore, defineStrike, fists, read, type InventoryDescriptor, type KnockbackDescriptor, type Strike, type WeaponActivationDescriptor, type WeaponSpeedDescriptor } from "postretro";
+import { activation, attackMode, defineAttack, defineAttackMode, defineDamageType, defineEntity, defineStore, defineStrike, fists, read, type AttackModeClips, type InventoryDescriptor, type KnockbackDescriptor, type Strike, type WeaponActivationDescriptor, type WeaponSpeedDescriptor } from "postretro";
 
 const steel = defineDamageType({ health: 1 });
 
@@ -24,7 +24,9 @@ const rising = defineStrike("rising", { arc: 60 });
 
 // One handle stands in many places: twice in a combo, in a mode, in two weapons.
 const combo: WeaponActivationDescriptor = { trigger: "press", recoveryMs: 700, steps: [slash, slash, overhead] };
-const lowStance = defineAttackMode({ label: "Low", primary: { trigger: "press", recoveryMs: 500, steps: [rising] } });
+// A mode may hold the weapon in a pose of its own, in the shapes `clips` takes.
+const lowPose: AttackModeClips = { view: { idle: { clip: "low_idle", crossfadeMs: 120 } }, body: { idle: { state: "blade_low" } } };
+const lowStance = defineAttackMode({ label: "Low", primary: { trigger: "press", recoveryMs: 500, steps: [rising] }, clips: lowPose });
 const highStance = defineAttackMode({ label: "High", rangeScale: 1.2, damageType: steel });
 const blade = defineEntity({
   canonicalName: "blade",
@@ -53,6 +55,10 @@ const club = defineEntity({
   },
 });
 
+// @ts-expect-error a mode poses the weapon's idle alone
+const posedFire = defineAttackMode({ clips: { view: { fire: { clip: "slash" } } } });
+// @ts-expect-error a body entry names a state, not a clip
+const posedClip = defineAttackMode({ clips: { body: { idle: { clip: "low_idle" } } } });
 // @ts-expect-error a strike needs its arc
 const noArc = defineStrike({ reach: 2 });
 // @ts-expect-error a strike has no pellets
@@ -109,4 +115,4 @@ const stubborn: WeaponActivationDescriptor = {
   charge: { minMs: 0, fullMs: 500, interruptedBy: { quickMelee: false } },
 };
 
-void [punches, clubs, none, namedQuick, switchedOn, stubborn, blade, club, noArc, pellets, openWindow, namedType, projectileScale, namedStep, mixed, push, backward, literalSpeed, furySpeed, namedSpeed];
+void [posedFire, posedClip, punches, clubs, none, namedQuick, switchedOn, stubborn, blade, club, noArc, pellets, openWindow, namedType, projectileScale, namedStep, mixed, push, backward, literalSpeed, furySpeed, namedSpeed];

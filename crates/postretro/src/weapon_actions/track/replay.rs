@@ -3,10 +3,9 @@
 // See: context/lib/entity_model.md §Components (Weapon clips)
 
 use postretro_entities::components::mesh::ActionClip;
-use postretro_foundation::WeaponClipAction;
 use postretro_model::{ClipEventCursor, ClipTime, elapsed_over_ticks_ms, ran_out};
 
-use super::{ActionEntry, FiredEvent, WeaponKey};
+use super::{ActionEntry, FiredEvent, Plays, WeaponKey};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Pace {
@@ -19,7 +18,7 @@ pub(super) enum Pace {
 pub(super) struct Playback {
     pub(super) id: u64,
     pub(super) weapon: WeaponKey,
-    pub(super) action: WeaponClipAction,
+    pub(super) action: Plays,
     pub(super) start: f64,
     pub(super) pace: Pace,
     /// Events up to here have fired or never will; `None` owes them from the clip's
@@ -64,7 +63,7 @@ impl Playback {
 /// One evaluation's view of the weapon's entries, and where its events go.
 pub(super) struct Replay<'r, 'a> {
     pub(super) tick_dt: f32,
-    pub(super) entry: &'r dyn Fn(WeaponKey, WeaponClipAction) -> Option<ActionEntry<'a>>,
+    pub(super) entry: &'r dyn Fn(WeaponKey, Plays) -> Option<ActionEntry<'a>>,
     pub(super) fired: &'r mut dyn FnMut(FiredEvent<'a>),
 }
 

@@ -65,6 +65,7 @@ mod fluid_splash_tests;
 mod impact;
 pub mod melee;
 pub mod quick_melee;
+pub mod shown_swing;
 pub mod spread;
 mod starts;
 pub use starts::{PRESS_ORDER, StartPermission};

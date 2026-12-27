@@ -16,17 +16,21 @@ use std::sync::Arc;
 
 use postretro_entities::components::mesh::ActionLayer;
 use postretro_entities::{ComponentKind, ComponentValue, DataRegistry, EntityId, EntityRegistry};
+use postretro_foundation::{ActivatedWeapon, ActivationLane};
 use postretro_model::{elapsed_over_ticks_ms, ran_out};
-use postretro_net::wire::{WireWeaponAction, WireWeaponActionKind};
+use postretro_net::wire::{WireStrike, WireWeaponAction, WireWeaponActionKind, weapon_mode_at};
 
 use super::clip_links::{ClipLinks, WielderKey};
+use super::plays::StrikeRef;
 use super::track::{
-    ActionFact, ActionTrack, Arrival, FadePolicy, FittedAction, FittedBegin, WeaponKey,
+    ActionFact, ActionTrack, Arrival, FadePolicy, FittedAction, FittedBegin, KnownWeapon, Swing,
+    WeaponKey,
 };
 use super::{WeaponActions, archetype};
 use crate::netcode::{
     DEFAULT_WIELDER_CLASS, PawnWeaponState, PawnWeaponTimeline, PresentedPawnWeapon,
 };
+use crate::scripting::builtins::data_archetype::find_descriptor;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 
 /// A sound one of a pawn's body events plays, at the pawn.
@@ -62,7 +66,9 @@ struct PeerBody {
     /// The class the body's clips resolve for.
     wielder: Option<WielderKey>,
     weapon: Option<Arc<str>>,
-    weapon_key: Option<WeaponKey>,
+    /// The mode it applies, by its position in the records.
+    mode: u8,
+    in_hand: Option<BodyWeapon>,
     /// The fitted action pushed to the track and not ended since.
     running: Option<WireWeaponAction>,
     /// The latest shot of the weapon in hand. An action begun before it is over,
@@ -74,6 +80,23 @@ struct PeerBody {
     /// Whether this frame presented the pawn. One it did not is dropped once its layer
     /// is off the body.
     present: bool,
+}
+
+/// A weapon as one class's body plays it.
+#[derive(Debug, Clone, Copy)]
+struct BodyWeapon {
+    wielder: WielderKey,
+    key: WeaponKey,
+    /// Whether what leaves it is strikes. Those show by the records, not by shots.
+    strikes: bool,
+}
+
+/// Which of a pawn's weapons a record means.
+#[derive(Debug, Clone, Copy)]
+enum Wielded<'a> {
+    InHand(&'a str),
+    /// The one its class names. The records never name it.
+    Quick,
 }
 
 impl WeaponActions {
@@ -165,7 +188,20 @@ impl PeerBodies {
                 .filter(|shot| shot.pawn == pawn && !shot.waits_at(now))
                 .map(|shot| shot.tick);
             body.follow(presented.timeline, shots, tick_dt, |weapon| {
-                links.body(content, models, presented.class, weapon)
+                let class = presented.class;
+                let weapon = match weapon {
+                    Wielded::InHand(weapon) => weapon,
+                    Wielded::Quick => {
+                        let class = find_descriptor(&content.entities, class)?;
+                        class.inventory.as_ref()?.quick_melee.weapon()?
+                    }
+                };
+                let (wielder, key) = links.body(content, models, class, weapon);
+                Some(BodyWeapon {
+                    wielder,
+                    key,
+                    strikes: links.strikes(wielder, key),
+                })
             });
             if presented.own {
                 for &weapon in &self.own_shots {
@@ -228,7 +264,8 @@ impl PeerBody {
             track: ActionTrack::new(FadePolicy::EveryChange),
             wielder: None,
             weapon: None,
-            weapon_key: None,
+            mode: 0,
+            in_hand: None,
             running: None,
             last_shot: None,
             now: None,
@@ -238,13 +275,14 @@ impl PeerBody {
     }
 
     /// Tell the track what the pawn did since the last frame, in the order of the
-    /// host's ticks. `key_of` is asked once for each weapon taken in hand.
+    /// host's ticks. `find` is asked once for each weapon taken in hand and each quick
+    /// strike.
     fn follow(
         &mut self,
         timeline: &PawnWeaponTimeline,
         shots: impl Iterator<Item = u32>,
         tick_dt: f32,
-        mut key_of: impl FnMut(&str) -> (WielderKey, WeaponKey),
+        mut find: impl FnMut(Wielded<'_>) -> Option<BodyWeapon>,
     ) {
         let now = timeline.tick();
         let first_sight = timeline.reached().any(|state| state.first_sight);
@@ -261,7 +299,7 @@ impl PeerBody {
             while let Some(shot) = shots.next_if(|&shot| shot < state.tick) {
                 self.shoot(shot, timeline, &mut frame);
             }
-            self.enter(state, &mut frame, &mut key_of);
+            self.enter(state, &mut frame, &mut find);
         }
         for shot in shots {
             self.shoot(shot, timeline, &mut frame);
@@ -272,7 +310,7 @@ impl PeerBody {
         &mut self,
         state: &PawnWeaponState,
         frame: &mut Frame,
-        key_of: &mut impl FnMut(&str) -> (WielderKey, WeaponKey),
+        find: &mut impl FnMut(Wielded<'_>) -> Option<BodyWeapon>,
     ) {
         let at = frame.tell_at(match frame.before {
             Some(_) => f64::from(state.tick),
@@ -282,17 +320,21 @@ impl PeerBody {
             self.track.reset();
         }
         if state.first_sight || self.weapon != state.weapon {
-            let weapon = state.weapon.as_deref().map(|weapon| {
-                let (wielder, weapon) = key_of(weapon);
-                self.wielder = Some(wielder);
-                weapon
-            });
-            self.weapon_key = weapon;
-            self.track.push(at, ActionFact::Weapon(weapon));
+            let weapon = state.weapon.as_deref();
+            self.in_hand = weapon.and_then(|weapon| find(Wielded::InHand(weapon)));
+            self.wielder = self.in_hand.map(|weapon| weapon.wielder).or(self.wielder);
+            let key = self.in_hand.map(|weapon| weapon.key);
+            self.track
+                .push(at, ActionFact::Weapon(key, weapon_mode_at(state.mode)));
             self.weapon = state.weapon.clone();
-            self.running = None;
+            self.running =
+                (self.running).filter(|running| !state.first_sight && running.kind.is_quick());
             self.last_shot = None;
+        } else if self.mode != state.mode {
+            self.track
+                .push(at, ActionFact::Mode(weapon_mode_at(state.mode)));
         }
+        self.mode = state.mode;
         // The shot that ended it can present ahead of news that it began.
         let action = state
             .action
@@ -301,7 +343,8 @@ impl PeerBody {
             return;
         }
         let was = std::mem::replace(&mut self.running, action);
-        let Some(action) = action else {
+        let fitted = action.and_then(|action| Some((action, self.fitted(action.kind, find)?)));
+        let Some((action, fitted)) = fitted else {
             self.track.push(at, ActionFact::End);
             return;
         };
@@ -319,11 +362,7 @@ impl PeerBody {
         self.track.push(
             at,
             ActionFact::Begin(FittedBegin {
-                action: match action.kind {
-                    WireWeaponActionKind::PutAway => FittedAction::PutAway,
-                    WireWeaponActionKind::Draw => FittedAction::Draw,
-                    WireWeaponActionKind::Reload => FittedAction::Reload,
-                },
+                action: fitted,
                 start: f64::from(action.start_tick),
                 total_ms: action.duration_ms,
                 lead_ms: 0.0,
@@ -332,17 +371,54 @@ impl PeerBody {
         );
     }
 
+    /// What the body plays for `kind`; `None` for a strike this machine's content has no
+    /// weapon for.
+    fn fitted(
+        &mut self,
+        kind: WireWeaponActionKind,
+        find: &mut impl FnMut(Wielded<'_>) -> Option<BodyWeapon>,
+    ) -> Option<FittedAction> {
+        let WireStrike { lane, index, mode } = match kind {
+            WireWeaponActionKind::PutAway => return Some(FittedAction::PutAway),
+            WireWeaponActionKind::Draw => return Some(FittedAction::Draw),
+            WireWeaponActionKind::Reload => return Some(FittedAction::Reload),
+            WireWeaponActionKind::Strike(strike) => strike,
+        };
+        let lane = ActivationLane::from_tag(lane)?;
+        let quick = match lane.weapon() {
+            ActivatedWeapon::InHand => None,
+            ActivatedWeapon::Quick => {
+                let quick = find(Wielded::Quick)?;
+                self.wielder = Some(quick.wielder);
+                Some(KnownWeapon {
+                    key: quick.key,
+                    // A body draws none.
+                    has_viewmodel: false,
+                })
+            }
+        };
+        let strike = StrikeRef {
+            action: lane.action(),
+            mode: weapon_mode_at(mode),
+            index,
+        };
+        Some(FittedAction::Strike(Swing { strike, quick }))
+    }
+
     /// Show a shot this client predicted, now, where the drawn body holds its weapon.
     /// The host's records run behind it, so what one of them runs here goes on.
     fn predict_shot(&mut self, weapon: WeaponKey, now: f64) {
-        if self.weapon_key == Some(weapon) {
+        if self.in_hand.is_some_and(|in_hand| in_hand.key == weapon) {
             self.track.push(now, ActionFact::Shot);
         }
     }
 
     /// Show a shot fired on `tick`, unless another weapon than the one drawn fired
-    /// it, or no news says which did.
+    /// it, or no news says which did. The sound of a strike comes as a shot's does.
     fn shoot(&mut self, tick: u32, timeline: &PawnWeaponTimeline, frame: &mut Frame) {
+        if self.in_hand.is_some_and(|weapon| weapon.strikes) {
+            return;
+        }
         let fired = timeline.weapon_that_fired(tick);
         if fired.is_none() || fired != self.weapon.as_deref() {
             return;
@@ -383,7 +459,7 @@ impl Frame {
 
 /// How many ticks later all of `was` comes as `now`, if that is what `state` says: a
 /// timer that stood still is told of as one begun later. An action that begins where
-/// the last one ran out is another.
+/// the last one ran out is another, and so is every strike: nothing holds a swing.
 pub(super) fn stood_still(
     was: &WireWeaponAction,
     now: &WireWeaponAction,
@@ -394,6 +470,7 @@ pub(super) fn stood_still(
     let unheard = state.stamp.saturating_sub(state.changed_after);
     let elapsed_ms = elapsed_over_ticks_ms(f64::from(ticks), tick_dt);
     (was.kind == now.kind
+        && !matches!(now.kind, WireWeaponActionKind::Strike(_))
         && was.duration_ms == now.duration_ms
         && ticks <= unheard
         && !ran_out(was.duration_ms, elapsed_ms, tick_dt))

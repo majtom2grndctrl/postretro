@@ -2287,6 +2287,7 @@ fn stale_snapshot_for(h: &LoopbackHarness) -> postretro_net::wire::SnapshotMessa
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
         }],
         state_schema_fingerprint: [0u8; 32],
         state_records: Vec::new(),

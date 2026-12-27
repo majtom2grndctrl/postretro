@@ -7882,6 +7882,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components: vec![ComponentPayload::Transform(sample_wire_transform())],
         });
         let classless = snapshot_with_record(EntityRecord::FullBaseline {
@@ -7898,6 +7899,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components: vec![ComponentPayload::Transform(sample_wire_transform())],
         });
 
@@ -8098,6 +8100,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components: vec![ComponentPayload::Transform(WireTransform {
                 position: [x, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],
@@ -8193,6 +8196,7 @@ mod tests {
                     rays_pass: false,
                     takes_up_space: None,
                     weapon_action: None,
+                    weapon_mode: 0,
                     components: vec![ComponentPayload::Transform(WireTransform {
                         position: [4.0, 0.0, 0.0],
                         rotation: [0.0, 0.0, 0.0, 1.0],
@@ -8319,6 +8323,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components: vec![
                 ComponentPayload::Transform(WireTransform {
                     position: [transform_x, 0.0, 0.0],
@@ -8921,6 +8926,7 @@ mod tests {
                             rays_pass: false,
                             takes_up_space: None,
                             weapon_action: None,
+                            weapon_mode: 0,
                             components: vec![
                                 ComponentPayload::Transform(WireTransform {
                                     position: [3.0, 0.0, 0.0],
@@ -8966,6 +8972,7 @@ mod tests {
                             rays_pass: false,
                             takes_up_space: None,
                             weapon_action: None,
+                            weapon_mode: 0,
                             components: vec![ComponentPayload::Transform(WireTransform {
                                 position: [9.0, 0.0, 0.0],
                                 rotation: [0.0, 0.0, 0.0, 1.0],

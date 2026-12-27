@@ -17,6 +17,7 @@ fn shows(record: &wire::WireWeaponAction) -> Action {
         wire::WireWeaponActionKind::PutAway => Action::PutAway,
         wire::WireWeaponActionKind::Draw => Action::Draw,
         wire::WireWeaponActionKind::Reload => Action::Reload,
+        wire::WireWeaponActionKind::Strike(_) => panic!("no weapon here strikes"),
     }
 }
 

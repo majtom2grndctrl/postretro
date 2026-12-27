@@ -795,7 +795,7 @@ declare module "postretro" {
   export type WeaponViewClips = {
     /** Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry. */
     idle?: ViewClipEntry;
-    /** Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. */
+    /** Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. A strike never plays it: a strike shows its own `view` and `body`. */
     fire?: ViewClipEntry;
     /** Stretches to the reload's length, so the reload ends the clip. A per-shell reload plays it once per shell. */
     reload?: ViewClipEntry;
@@ -809,7 +809,7 @@ declare module "postretro" {
   export type WeaponBodyClips = {
     /** Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry. */
     idle?: BodyClipEntry;
-    /** Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. */
+    /** Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. A strike never plays it: a strike shows its own `view` and `body`. */
     fire?: BodyClipEntry;
     /** Stretches to the reload's length, so the reload ends the clip. A per-shell reload plays it once per shell. */
     reload?: BodyClipEntry;
@@ -3796,6 +3796,15 @@ declare module "postretro" {
     readonly projectile?: ProjectileDescriptor;
     /** Splash for the mode's projectile shots, a value shaped as a weapon's `splash`. Needs projectile shots: the mode's `projectile`, or a projectile weapon. */
     readonly splash?: SplashDescriptor;
+    /** The pose the weapon rests in while the mode is applied: `idle` alone, in the shapes a weapon's `clips` takes. An omitted one plays the weapon's own idle. On a weapon with no `viewmodel`, `view` does nothing. */
+    readonly clips?: AttackModeClips;
+  };
+  /** An attack mode's own idle pose, by view. Any other action rejects load. */
+  export type AttackModeClips = {
+    /** A clip of the weapon's own `viewmodel`, for the local first-person view. */
+    readonly view?: { readonly idle?: ViewClipEntry };
+    /** A state of the wielder's `mesh.animations`, for its third-person body. */
+    readonly body?: { readonly idle?: BodyClipEntry };
   };
   /** An attack-mode handle from `defineAttackMode`. Its name is its identity game-wide: two declarations of one name are one mode when equal and fail load when they differ. It crosses as `{ kind, name, ...declaration }`. Pass it in a weapon's `modes`, as its `defaultMode`, to `attackMode.select` and as an attack's `mode`. */
   export type AttackMode = { readonly kind: "attackMode"; readonly name: string } & AttackModeDeclaration;

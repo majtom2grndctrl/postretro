@@ -17,7 +17,8 @@ impl RawEntityRecord {
                 let assist_facts = self.validate_assist_facts()?;
                 let npc_equipment = self.validate_npc_equipment()?;
                 let takes_up_space = self.validate_spaced_body(&components)?;
-                let weapon_action = self.validate_weapon_action()?;
+                let weapon_action = self.validate_weapon_action(&components)?;
+                let weapon_mode = self.validate_weapon_mode()?;
                 self.validate_projectile_presentation(&components, entity_class.as_deref())?;
                 self.validate_presentation_binding(&components, entity_class.as_deref())?;
                 Ok(EntityRecord::FullBaseline {
@@ -35,6 +36,7 @@ impl RawEntityRecord {
                     rays_pass: self.rays_pass,
                     takes_up_space,
                     weapon_action,
+                    weapon_mode,
                 })
             }
             RECORD_KIND_DELTA => {
@@ -45,7 +47,8 @@ impl RawEntityRecord {
                 let assist_facts = self.validate_assist_facts()?;
                 let npc_equipment = self.validate_npc_equipment()?;
                 let takes_up_space = self.validate_spaced_body(&components)?;
-                let weapon_action = self.validate_weapon_action()?;
+                let weapon_action = self.validate_weapon_action(&components)?;
+                let weapon_mode = self.validate_weapon_mode()?;
                 self.validate_projectile_presentation(&components, entity_class.as_deref())?;
                 self.validate_presentation_binding(&components, entity_class.as_deref())?;
                 Ok(EntityRecord::Delta {
@@ -64,6 +67,7 @@ impl RawEntityRecord {
                     rays_pass: self.rays_pass,
                     takes_up_space,
                     weapon_action,
+                    weapon_mode,
                 })
             }
             // Despawn is tombstone-only. It carries no component state and no
@@ -83,6 +87,7 @@ impl RawEntityRecord {
                     || self.rays_pass
                     || self.takes_up_space.is_some()
                     || self.weapon_action.is_some()
+                    || self.weapon_mode != 0
                 {
                     return Err(ValidationError::MetadataOnDespawn);
                 }

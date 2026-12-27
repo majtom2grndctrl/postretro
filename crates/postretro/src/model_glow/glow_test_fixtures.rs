@@ -80,6 +80,8 @@ pub(super) struct Stage {
     pub(super) source: EmissiveFlashSource,
     /// This machine's network role; `None` plays alone.
     pub(super) endpoint: Option<NetEndpoint>,
+    /// The quick-melee weapon while the view draws it.
+    pub(super) quick: Option<EntityId>,
 }
 
 impl Stage {
@@ -97,6 +99,7 @@ impl Stage {
             enabled: true,
             source: EmissiveFlashSource::new(1.0, [1.0; 3]),
             endpoint: None,
+            quick: None,
         }
     }
 
@@ -153,6 +156,7 @@ impl Stage {
             false,
         );
         GlowStage {
+            quick: self.quick,
             endpoint: self.endpoint.as_ref(),
             npc_weapons: self.ai.weapons(),
             suppressed: None,

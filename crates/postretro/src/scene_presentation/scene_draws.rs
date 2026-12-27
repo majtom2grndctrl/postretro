@@ -105,6 +105,7 @@ pub(crate) fn collect_mesh_instances(state: &mut PresentationState, scene: Scene
             local_pawn,
             &descriptors,
             scene.world.net_endpoint,
+            state.weapon_actions.swing_in_view().quick,
         )
     {
         state.mesh_render.collect_viewmodel(

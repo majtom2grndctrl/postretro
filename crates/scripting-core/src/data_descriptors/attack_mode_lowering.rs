@@ -21,6 +21,7 @@ const DECLARATION_FIELDS: &[&str] = &[
     "damageType",
     "projectile",
     "splash",
+    "clips",
 ];
 
 const MODE_KIND: &str = "attackMode";

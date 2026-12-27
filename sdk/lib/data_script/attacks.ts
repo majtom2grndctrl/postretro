@@ -43,7 +43,7 @@ export function defineStance(
   return Object.freeze({ ...(options ?? {}), kind: "stance", name: nameOrOptions }) as unknown as Stance;
 }
 
-/** Declare an attack mode: a configuration a weapon offers, overriding its `primary`, `secondary`, reach (`rangeScale`), `damageType`, `projectile` or `splash`. Omit `name` only in a TypeScript direct top-level binding declaration compiled by scripts-build, which names it by its binding. List the handle in a weapon's `modes`; reference it as a weapon's `defaultMode`, in `attackMode.select(mode)` and as an attack's `mode`. */
+/** Declare an attack mode: a configuration a weapon offers, overriding its `primary`, `secondary`, reach (`rangeScale`), `damageType`, `projectile`, `splash` or idle pose (`clips`). Omit `name` only in a TypeScript direct top-level binding declaration compiled by scripts-build, which names it by its binding. List the handle in a weapon's `modes`; reference it as a weapon's `defaultMode`, in `attackMode.select(mode)` and as an attack's `mode`. */
 export function defineAttackMode(declaration: AttackModeDeclaration): AttackMode;
 export function defineAttackMode(name: string, declaration: AttackModeDeclaration): AttackMode;
 export function defineAttackMode(

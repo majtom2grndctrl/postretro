@@ -91,6 +91,7 @@ fn record(
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components,
         }
     } else {
@@ -109,6 +110,7 @@ fn record(
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components,
         }
     }

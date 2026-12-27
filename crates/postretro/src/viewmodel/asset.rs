@@ -22,12 +22,18 @@ pub(crate) struct DrawnViewmodel<'a> {
 
 /// What this session draws for `local_pawn` this frame: a connected client
 /// takes its placement from the host, everyone else from local content.
+/// `quick` is the quick-melee weapon while its swing is drawn in place of the
+/// weapon in hand (`WeaponActions::swing_in_view`).
 pub(crate) fn drawn_viewmodel<'a>(
     registry: &'a EntityRegistry,
     local_pawn: EntityId,
     content: &'a DataRegistry,
     endpoint: Option<&'a NetEndpoint>,
+    quick: Option<EntityId>,
 ) -> Option<DrawnViewmodel<'a>> {
+    if let Some(quick) = quick {
+        return quick_viewmodel(registry, quick, content, endpoint);
+    }
     match endpoint {
         Some(NetEndpoint::Client {
             replication,
@@ -42,6 +48,34 @@ pub(crate) fn drawn_viewmodel<'a>(
         ),
         _ => host_viewmodel(registry, local_pawn, content),
     }
+}
+
+/// The quick-melee weapon in its own placement, over the peer's own choice of model.
+fn quick_viewmodel<'a>(
+    registry: &'a EntityRegistry,
+    quick: EntityId,
+    content: &'a DataRegistry,
+    endpoint: Option<&NetEndpoint>,
+) -> Option<DrawnViewmodel<'a>> {
+    let weapon = weapon_archetype(registry, quick)?;
+    let (model, placement) = viewmodel_asset_for_archetype(weapon, &content.entities)?;
+    let placement = match endpoint {
+        Some(NetEndpoint::Client { tuning, .. }) => {
+            tuning.as_deref()?.placement_for_archetype(weapon)?.clone()
+        }
+        _ => resolve_weapon_placement(
+            content.default_weapon_placement.as_ref(),
+            None,
+            placement.as_ref(),
+            None,
+        ),
+    };
+    Some(DrawnViewmodel {
+        seed: quick,
+        weapon,
+        model,
+        placement,
+    })
 }
 
 /// What a host or single-player session draws: the active weapon, placed by

@@ -25,8 +25,10 @@ pub use reload_feedback::{
 mod attack_modes;
 mod kept_press;
 mod reload_feedback;
+mod shown_swing;
 mod struck;
 pub use kept_press::KeptPress;
+pub use shown_swing::ShownSwing;
 pub use struck::{MAX_STRIKE_VICTIMS, StruckBodies};
 
 pub const UNKNOWN_WEAPON_CREDIT_SOURCE: &str = "weapon.unknown";
@@ -200,6 +202,10 @@ pub struct WeaponComponent {
     /// it starts what its button runs by then; whatever cuts a swing drops it.
     #[serde(skip)]
     pub kept_press: Option<KeptPress>,
+    /// The latest swing, for what draws it. Read it through
+    /// [`Self::swing_shown`]; whatever cuts a swing clears it.
+    #[serde(skip)]
+    pub swing: Option<ShownSwing>,
     #[serde(default = "default_credit_source")]
     pub credit_source: String,
     /// The registered damage type this weapon's hits deal, by name. `None`
@@ -252,9 +258,10 @@ pub struct WeaponComponent {
 impl WeaponComponent {
     /// Cancel only future activation work, preserving resources and recovery. A
     /// combo ends with it, whether its strike is live or has finished, and so
-    /// does a press kept to start next.
+    /// do a press kept to start next and the swing still being shown.
     pub fn cancel_activation(&mut self) -> Option<postretro_foundation::ActivationToken> {
         self.kept_press = None;
+        self.swing = None;
         if let WieldableState::Chained(_) = self.state {
             self.state = WieldableState::Idle;
         }
@@ -278,8 +285,9 @@ impl WeaponComponent {
         .filter(|chain| chain.continues(lane, mode, start_tick))
     }
 
-    /// A start the host refused ends the combo it belonged to.
+    /// A start the host refused ends the combo it belonged to, and never swung.
     pub fn end_refused_combo(&mut self, refused: postretro_foundation::ActivationToken) {
+        self.swing.take_if(|swing| swing.token == refused);
         let combo_start = match self.state {
             WieldableState::Chained(chain) => Some(chain.combo_start),
             _ => self
@@ -398,6 +406,7 @@ impl WeaponComponent {
             secondary_press_held_over_gate: false,
             release_held_over_gate: None,
             kept_press: None,
+            swing: None,
             credit_source: resolve_credit_source(desc, canonical_name),
             damage_type: weapon_damage_type(desc),
             ammo,

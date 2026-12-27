@@ -4,6 +4,7 @@
 // context/lib/networking.md §Host-side remote-pawn presentation
 use postretro_audio::SoundRequest;
 use postretro_entities::{DataRegistry, Emitter, EntityId, EntityRegistry, WeaponEmission};
+use postretro_foundation::ActivatedWeapon;
 
 use crate::netcode::weapon_cues::{ObserverWeaponCueDelivery, WeaponCueKind};
 use crate::scripting_systems::hit_zones::HitZoneStore;
@@ -190,10 +191,12 @@ impl App {
     }
 }
 
-/// The pawn whose shot `cue` presents.
+/// The pawn whose shot `cue` presents, of the weapon in its hand. A quick-melee swing's
+/// cue is no shot of that weapon.
 pub(crate) fn observed_shooter(cue: &ObserverWeaponCueDelivery) -> Option<EntityId> {
+    let in_hand = cue.shot_id.lane.weapon() == ActivatedWeapon::InHand;
     match cue.emitter {
-        Emitter::Entity { id, .. } if cue.kind == WeaponCueKind::Activate => Some(id),
+        Emitter::Entity { id, .. } if in_hand && cue.kind == WeaponCueKind::Activate => Some(id),
         _ => None,
     }
 }

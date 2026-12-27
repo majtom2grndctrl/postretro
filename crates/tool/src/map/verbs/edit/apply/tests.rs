@@ -233,7 +233,7 @@ fn verbs_in(recipe: &str) -> Vec<String> {
 fn a_recipe_of_every_verb_writes_what_its_lines_write_run_singly() {
     let taken = super::super::EDIT_VERBS
         .iter()
-        .filter(|verb| !["new", "rename-texture", "apply"].contains(verb));
+        .filter(|verb| !["new", "rename-texture", "apply", "extract"].contains(verb));
     let covered = verbs_in(EVERY_VERB);
     for verb in taken {
         assert!(
@@ -901,7 +901,7 @@ fn a_map_changed_on_disk_during_the_run_is_not_written() {
         dry_run: false,
         json: false,
     };
-    let refusal = chain.finish(&opened, &how, &seams).err();
+    let refusal = chain.finish(&opened, &how, &seams, None).err();
     let output = refusal.expect("it refuses").output(false);
     assert_eq!(output.code, 1, "{output:?}");
     assert!(output.stderr.contains("changed on disk"), "{output:?}");

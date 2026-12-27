@@ -180,7 +180,19 @@ impl Transaction<'_> {
     /// Append a copy of `source` after entity `entity`'s last brush. Returns
     /// the copy's id.
     pub(crate) fn copy_brush(&mut self, entity: NodeId, source: &Brush) -> Result<NodeId, Refused> {
-        let copy = self.doc.copy_brush(source);
+        self.copy_brush_as(None, entity, source)
+    }
+
+    /// [`Transaction::copy_brush`], the copy taking the place of brush `kept`,
+    /// which the run removed.
+    pub(crate) fn copy_brush_as(
+        &mut self,
+        kept: Option<NodeId>,
+        entity: NodeId,
+        source: &Brush,
+    ) -> Result<NodeId, Refused> {
+        let mut copy = self.doc.copy_brush(source);
+        copy.id = kept.unwrap_or(copy.id);
         let id = copy.id;
         let position = self
             .entity_position(entity)
@@ -191,6 +203,51 @@ impl Transaction<'_> {
         holder.edit().push_brush(copy);
         self.require(Post::Present(id));
         Ok(id)
+    }
+
+    /// Print brush `id` as `kept` does where the two have the same faces, or
+    /// are `alike`, so that writing one again changes no byte of it.
+    pub(crate) fn keep_brush(
+        &mut self,
+        id: NodeId,
+        kept: &Brush,
+        alike: impl Fn(&Brush, &Brush) -> bool,
+    ) {
+        let Some((entity, held)) = self.brush_position(id) else {
+            return;
+        };
+        let brush = &self.doc.entities[entity].brushes[held];
+        if brush.same_faces(kept) || alike(brush, kept) {
+            self.doc.entities[entity].edit().brushes[held] = kept.clone();
+        }
+    }
+
+    /// Print entity `id` as `kept` does where the two hold the same keys, in
+    /// any order, and brushes with the same faces, or are `alike`.
+    pub(crate) fn keep_entity(
+        &mut self,
+        id: NodeId,
+        kept: &Entity,
+        alike: impl Fn(&Entity, &Entity) -> bool,
+    ) {
+        let sorted = |entity: &Entity| {
+            let mut keys = entity.properties.clone();
+            keys.sort_unstable();
+            keys
+        };
+        let Some(position) = self.entity_position(id) else {
+            return;
+        };
+        let held = &self.doc.entities[position];
+        let brushes = held.brushes.iter().zip(&kept.brushes);
+        let same = held.brushes.len() == kept.brushes.len()
+            && brushes
+                .into_iter()
+                .all(|(a, b)| a.id == b.id && a.same_faces(b))
+            && (sorted(held) == sorted(kept) || alike(held, kept));
+        if same {
+            self.doc.entities[position] = kept.clone();
+        }
     }
 
     /// Carry brush `id` by `motion` with texture lock; `size` gives each

@@ -2,7 +2,7 @@
 //! holds now, and beside the version its name gives.
 
 use std::cell::OnceCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::content::{Content, Misplaced, Reads};
@@ -86,6 +86,14 @@ pub(crate) struct InstanceLink {
 pub(crate) fn holds_instance(view: &View<'_>) -> bool {
     let mut groups = view.groups.iter();
     groups.any(|group| InstanceName::read(&group.name).is_some())
+}
+
+/// The groups of the map that are instances, or on a link with one.
+pub(crate) fn instances(view: &View<'_>) -> BTreeSet<usize> {
+    found(view)
+        .into_iter()
+        .flat_map(|link| link.groups)
+        .collect()
 }
 
 /// Every link of the map at `file` that holds an instance, in file order.
@@ -270,9 +278,60 @@ impl Source {
         definitions: &Definitions,
     ) -> Result<Self, Unusable> {
         let document = usable(library, prefab, map)?;
+        Ok(Self::of(document, file, definitions))
+    }
+
+    /// The prefab `document` holds, for the map at `file`.
+    pub(crate) fn of(document: Document, file: &Path, definitions: &Definitions) -> Self {
         let content = Content::of_prefab(&View::of(&document));
         let version = reading(file, definitions, |reads| version(&content, reads));
-        Ok(Self { document, version })
+        Self { document, version }
+    }
+
+    /// Whether each of `groups` of `view`, of the map at `file`, holds what
+    /// this does and matches its version too, as a rebuild leaves an
+    /// instance. One that only holds the same, its faces stated by other
+    /// corners, would read as edited once the prefab changes.
+    pub(crate) fn as_rebuilt(
+        &self,
+        view: &View<'_>,
+        groups: &[usize],
+        file: &Path,
+        definitions: &Definitions,
+    ) -> Vec<bool> {
+        let prefab = View::of(&self.document);
+        let content = Content::of_prefab(&prefab);
+        reading(file, definitions, |reads| {
+            let rebuilt = |&group: &usize| {
+                Content::of_instance(view, group).is_ok_and(|instance| {
+                    same(&content, &instance, reads)
+                        && matches_version(&instance, self.version, reads)
+                })
+            };
+            groups.iter().map(rebuilt).collect()
+        })
+    }
+}
+
+impl Source {
+    /// Whether any of `groups` of `view`, on a link of instances of `prefab`
+    /// in the map at `file`, would read as edited beside this.
+    pub(crate) fn edited(
+        &self,
+        view: &View<'_>,
+        groups: &[usize],
+        prefab: &str,
+        file: &Path,
+        definitions: &Definitions,
+    ) -> bool {
+        reading(file, definitions, |reads| {
+            let compared = Compared::of(&self.document, reads);
+            groups.iter().any(|&group| {
+                let name = InstanceName::read(&view.groups[group].name);
+                let (state, _) = compared.judge(view, group, name, prefab, reads);
+                state == State::Edited
+            })
+        })
     }
 }
 

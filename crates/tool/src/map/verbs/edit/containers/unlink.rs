@@ -95,11 +95,11 @@ fn targets(session: &Session<'_>, table: &Table, group: usize) -> Result<Vec<Vec
         .links
         .in_each_copy(view.document, around, &sources)?;
     let mut targets = vec![held];
-    for (copy, sources) in copies {
+    for copy in copies {
         // One the run parted already follows nothing here.
-        if copy != around && table.id(copy) == table.id(around) {
+        if copy.group != around && table.id(copy.group) == table.id(around) {
             targets.push(
-                sources
+                copy.members
                     .iter()
                     .map(|source| groups[source])
                     .collect::<Vec<usize>>(),

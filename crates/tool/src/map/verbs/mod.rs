@@ -30,13 +30,16 @@ mod render;
 mod tests;
 mod walk;
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use args::{Args, Spec};
 use refusal::Refusal;
 
+use crate::map::lost_write::lost_on_disk;
 use crate::map::output::{Failure, Output};
+use crate::map::prefab::{Library, named_in};
 
 /// Every read verb, for dispatch and help. Edit verbs are in
 /// [`edit::EDIT_VERBS`].
@@ -105,7 +108,8 @@ pub(crate) fn execute_with(verb: &str, args: Vec<OsString>, seams: &edit::Seams<
     output
 }
 
-/// The lost-write warning for each map the run names, as stderr lines.
+/// The lost-write warning for each map the run names, as stderr lines; for a
+/// verb that reads the prefabs of its instances, for each of those too.
 fn lost_writes(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
     let Some(root) = &seams.cache else {
         return String::new();
@@ -121,7 +125,19 @@ fn lost_writes(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
             &args.positionals[place..words.min(place + 1)]
         }
     };
+    let reads_prefabs = matches!(
+        verb,
+        "ls" | "check" | "place" | "extract" | "update-prefabs"
+    );
     let mut out = String::new();
+    let mut told = BTreeSet::new();
+    let mut tell = |path: &Path, shown: String| {
+        if told.insert(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()))
+            && let Some(loss) = lost_on_disk(root, path)
+        {
+            out.push_str(&loss.warning(&shown));
+        }
+    };
     for typed in paths {
         let path = Path::new(typed);
         let maps: Vec<PathBuf> = if path.is_dir() {
@@ -130,8 +146,18 @@ fn lost_writes(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
             vec![path.to_path_buf()]
         };
         for map in maps {
-            if let Some(loss) = crate::map::lost_write::lost_on_disk(root, &map) {
-                out.push_str(&loss.warning(&map.display().to_string()));
+            tell(&map, map.display().to_string());
+            if !reads_prefabs {
+                continue;
+            }
+            let text = std::fs::read(&map).unwrap_or_default();
+            let mut prefabs = named_in(&String::from_utf8_lossy(&text));
+            if verb == "place" {
+                prefabs.extend(args.positionals.get(1).cloned());
+            }
+            let library = Library::of_map(&map);
+            for prefab in prefabs {
+                tell(&library.path(&prefab), library.shown(&prefab));
             }
         }
     }

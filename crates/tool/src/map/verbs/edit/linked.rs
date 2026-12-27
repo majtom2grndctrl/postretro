@@ -77,6 +77,17 @@ pub(super) struct Counterpart {
     pub(super) motion: Motion,
 }
 
+/// The same members in one copy on a link.
+#[derive(Debug, Clone)]
+pub(super) struct InCopy {
+    /// The copy's group (view index).
+    pub(super) group: usize,
+    /// From the copy asked about onto this one.
+    pub(super) motion: Motion,
+    /// Document entities, in the order asked.
+    pub(super) members: Vec<usize>,
+}
+
 /// The same face in another instance: its brush's index in the copy
 /// entity and its line among that brush's face lines.
 #[derive(Debug, Clone, Copy)]
@@ -318,25 +329,27 @@ impl Links {
     }
 
     /// The same members in each copy on group `group`'s link, `group`'s own
-    /// among them: each copy's group (view index) and its entities that stand
-    /// where `sources` do. A link inside does not matter here. `Err` when the
-    /// copies do not prove.
+    /// among them: each copy with its entities that stand where `sources` do.
+    /// A link inside does not matter here. `Err` when the copies do not prove.
     pub(super) fn in_each_copy(
         &self,
         document: &Document,
         group: usize,
         sources: &[usize],
-    ) -> Result<Vec<(usize, Vec<usize>)>, String> {
-        let (link, instance) = self
+    ) -> Result<Vec<InCopy>, String> {
+        let (link, from) = self
             .links
             .iter()
             .enumerate()
             .find_map(|(link, held)| {
-                let instance = held.instances.iter().find(|held| held.group == group)?;
-                Some((link, instance))
+                let from = held.instances.iter().position(|held| held.group == group)?;
+                Some((link, from))
             })
             .expect("a copy on a link");
-        self.matched(document, link)?;
+        let motions = &self.matched(document, link)?.motions;
+        let instance = &self.links[link].instances[from];
+        let name = instance.name.clone();
+        self.touched.borrow_mut().insert(link, name);
         let positions: Vec<usize> = sources
             .iter()
             .map(|source| {
@@ -347,9 +360,11 @@ impl Links {
         Ok(self.links[link]
             .instances
             .iter()
-            .map(|copy| {
-                let members = positions.iter().map(|&position| copy.members[position]);
-                (copy.group, members.collect())
+            .zip(motions)
+            .map(|(copy, motion)| InCopy {
+                group: copy.group,
+                motion: motion.inverse().after(&motions[from]).tidy(),
+                members: positions.iter().map(|&at| copy.members[at]).collect(),
             })
             .collect())
     }
@@ -424,7 +439,8 @@ impl Links {
 
     /// Each link an operation reached that proved copies before, when the
     /// result no longer does: the run would part the link. A link the run
-    /// left with one instance or none links nothing, so parts nothing.
+    /// left with one instance or none links nothing, so parts nothing. One
+    /// that nests was judged as copies alone, and is again.
     pub(super) fn parted(&self, after: &Document) -> Vec<String> {
         let touched = self.touched.borrow();
         if touched.is_empty() {
@@ -436,11 +452,13 @@ impl Links {
             .iter()
             .filter_map(|(&link, copy)| {
                 let id = &self.links[link].id;
-                let proved = now
-                    .links
-                    .iter()
-                    .position(|held| &held.id == id)
-                    .is_none_or(|again| now.proof(after, again).is_ok());
+                let proved =
+                    now.links.iter().position(|held| &held.id == id).is_none_or(
+                        |again| match &self.links[link].nested {
+                            Some(_) => now.matched(after, again).is_ok(),
+                            None => now.proof(after, again).is_ok(),
+                        },
+                    );
                 let (link, copy) = (id.clone(), copy.clone());
                 (!proved).then(|| Blocked::PartsLink { link, copy }.to_string())
             })

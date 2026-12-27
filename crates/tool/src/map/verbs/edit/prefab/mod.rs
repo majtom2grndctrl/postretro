@@ -4,13 +4,22 @@
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
+mod contents;
 pub(super) mod edited;
 #[cfg(test)]
 mod edited_tests;
+pub(super) mod extract;
+#[cfg(test)]
+mod extract_tests;
 mod instance;
+mod pairs;
 pub(super) mod place;
 #[cfg(test)]
 mod place_tests;
 pub(super) mod protect;
 #[cfg(test)]
 mod protect_tests;
+mod rebuild;
+mod saved;
+mod taken;
+mod twins;

@@ -24,14 +24,16 @@ mod ways;
 
 use crate::map::view::{Bounds, View};
 
-pub(crate) use content::protected_keys;
-pub(crate) use library::{Library, Unusable, prefab_of_file};
-pub(crate) use name::{InstanceName, is_allowed};
+pub(crate) use content::{Reads, protected_keys};
+pub(crate) use library::{Library, Unusable, prefab_of_file, shown};
+pub(crate) use name::{InstanceName, is_allowed, named_in};
 pub(crate) use parameters::{Parameter, listed, parameters};
 pub(crate) use reasons::Reason;
-pub(crate) use refused::{LABEL, label_wanted, refused};
+pub(crate) use refused::{LABEL, label_wanted, refused, refused_in};
+pub(crate) use same::{same_brush, same_entity};
 pub(crate) use state::{
-    Changes, Edit, InstanceLink, Source, State, holds_instance, instance_links, instance_links_with,
+    Changes, Copy, Edit, InstanceLink, Source, State, holds_instance, instance_links,
+    instance_links_with, instances,
 };
 #[cfg(test)]
 pub(crate) use tests::version_of;

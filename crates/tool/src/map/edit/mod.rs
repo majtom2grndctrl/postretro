@@ -179,9 +179,10 @@ fn renumber(before: &Document, doc: &mut Document) {
             .enumerate()
             .all(|(index, brush)| brush.label.as_ref().is_some_and(|l| l.number == index))
     };
-    // A file whose every brush carries its number labels new brushes too.
-    let file_numbers_brushes =
-        before.brush_count() > 0 && before.entities.iter().all(brushes_numbered);
+    // A file whose every brush carries its number labels new brushes too, and
+    // so does one with no brush yet that numbers its entities.
+    let file_numbers_brushes = (before.brush_count() > 0 || entities_numbered)
+        && before.entities.iter().all(brushes_numbered);
     let before_by_id = before.entities_by_id();
     for (index, entity) in doc.entities.iter_mut().enumerate() {
         if entities_numbered {

@@ -103,6 +103,38 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              \x20 --grid <n>|none\n\
              \x20            refuse a corner this takes off the grid; 1 without it",
         ),
+        "extract" => (
+            "postretro map extract <map> <group> --name <name> --pivot <x,y,z> [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]\n  \
+             postretro map extract <map> <instance> --overwrite [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Make a prefab of a group. The run writes `prefabs/<name>.prefab.map` in the\n\
+             mod, with --pivot at its origin, and makes the group and every copy on its\n\
+             link an instance of it, where they stand. Both files are written, or\n\
+             neither. A key any copy protects becomes a parameter, and each copy keeps\n\
+             its own value; `protect` a key first to make it one.\n\
+             \n\
+             With --overwrite, save an edited instance over its own prefab, in that\n\
+             prefab's frame. The prefab keeps its own value for each parameter. Other\n\
+             links and maps then read as outdated.\n\
+             \n\
+             Groups linked to each other inside stay linked in a new prefab; in the map\n\
+             that link is cut, and the report says so. The report also names each script\n\
+             line that looks the group up by the name it loses.\n\
+             \n\
+             Refused: a name a prefab file has, or that instances in a map of the mod\n\
+             carry; a group in an instance; one turned off the quarter turns; copies\n\
+             that name a group inside differently; a group with an inner link that\n\
+             leads outside it; a protected key on an entity with no label of its own;\n\
+             a locked region, without --force-lock. With --overwrite: a group that is\n\
+             no instance; an outdated one, or one whose prefab changed since.",
+            "\x20 --name <name>\n\
+             \x20            what the prefab is called: ASCII letters, digits, _ and -\n\
+             \x20 --pivot <x,y,z>\n\
+             \x20            the point of the map that `place` puts at its --at\n\
+             \x20 --overwrite\n\
+             \x20            save an instance over its own prefab",
+        ),
         "ungroup" => (
             "postretro map ungroup <map> <term>… [--all] [--dry-run]\n      \
              [--resolve <note>] [--force-lock] [--json]",

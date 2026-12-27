@@ -13,12 +13,11 @@ use crate::map::document::{Document, Entity, NodeId};
 use crate::map::edit::report::objects;
 use crate::map::fgd::Definitions;
 use crate::map::index::Index;
-use crate::map::query::refs::{carries, holds_token, script_matches, scripts_for};
+use crate::map::query::refs::{carries, holds_token, script_line, script_matches, scripts_for};
 use crate::map::references::{Id, Reach, Reads, References, naming};
 use crate::map::verbs::edit::chain::Lineage;
 use crate::map::verbs::edit::redirects::listed;
 use crate::map::verbs::edit::session::Notes;
-use crate::map::verbs::json::Json;
 use crate::map::view::ObjectId;
 
 /// What [`judge`] reads.
@@ -428,23 +427,4 @@ fn once_each(nodes: &[NodeId]) -> Vec<NodeId> {
     let mut seen = HashSet::new();
     let nodes = nodes.iter().copied();
     nodes.filter(|&node| seen.insert(node)).collect()
-}
-
-/// `file:line: text` of a script match row.
-fn script_line(row: &Json) -> String {
-    let Json::Object(fields) = row else {
-        return String::new();
-    };
-    let field = |key: &str| {
-        fields
-            .iter()
-            .find(|(name, _)| name == key)
-            .map(|(_, value)| match value {
-                Json::Str(text) => text.clone(),
-                Json::Int(number) => number.to_string(),
-                _ => String::new(),
-            })
-            .unwrap_or_default()
-    };
-    format!("{}:{}: {}", field("file"), field("line"), field("text"))
 }

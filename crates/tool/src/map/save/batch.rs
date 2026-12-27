@@ -3,14 +3,15 @@
 //! run on every map the run changes before the first write, so a refusal
 //! anywhere writes nothing anywhere; then each changed map is replaced
 //! atomically on its own, in order. A write that fails partway stops the
-//! run, and the result says which maps were written. `rename-texture` saves
-//! through it.
+//! run, and the result says which maps were written. A run may make a map
+//! too. `rename-texture` and `extract` save through it.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs · context/research/map-editor-cli.md §6.4
 
 use std::path::{Path, PathBuf};
 
 use super::Opened;
+use super::create::{self, Uncreated};
 use crate::map::document::Document;
 use crate::map::edit::Finished;
 use crate::map::lost_write::{self, Loss};
@@ -28,7 +29,7 @@ pub(crate) struct BatchFile {
     /// The map as the run names it in messages: the path as typed, or as a
     /// directory walk reached it.
     pub(crate) name: String,
-    opened: Opened,
+    disk: Disk,
     /// The map as read, for the lost-write record of a write.
     read: Document,
     /// The text and tree the run writes; `None` when it changes nothing.
@@ -36,6 +37,49 @@ pub(crate) struct BatchFile {
     /// What a save since the last tool write to this map dropped, read when
     /// the map joined the batch, before any write.
     pub(crate) loss: Option<Loss>,
+}
+
+/// The file on disk that a save replaces, or makes.
+enum Disk {
+    Read(Opened),
+    /// None may stand here. Its folder is made when missing.
+    New(PathBuf),
+}
+
+impl Disk {
+    /// The save's own tests; reads only.
+    fn check(&self) -> Result<(), String> {
+        match self {
+            Self::Read(opened) => opened.check(),
+            Self::New(path) => match create::check(path) {
+                Ok(()) | Err(Uncreated::NoFolder(_)) => Ok(()),
+                Err(reason) => Err(uncreated(reason, "nothing written")),
+            },
+        }
+    }
+
+    fn write(&self, text: &str) -> Result<(), String> {
+        match self {
+            Self::Read(opened) => opened.replace_partway(text),
+            Self::New(path) => {
+                if let Some(folder) = path.parent() {
+                    std::fs::create_dir_all(folder)
+                        .map_err(|error| format!("{error}; it was not made"))?;
+                }
+                create::create(path, text).map_err(|reason| uncreated(reason, "it was not made"))
+            }
+        }
+    }
+}
+
+fn uncreated(reason: Uncreated, left: &str) -> String {
+    match reason {
+        Uncreated::Exists => format!("a file has that name already; {left}"),
+        Uncreated::NoFolder(folder) => {
+            format!("there is no folder `{}`; {left}", folder.display())
+        }
+        Uncreated::Failed(error) => format!("{error}; {left}"),
+    }
 }
 
 impl BatchFile {
@@ -70,6 +114,10 @@ thread_local! {
     /// test's way to change a map on disk after the run read it.
     pub(crate) static AFTER_PLAN: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
         std::cell::RefCell::new(None);
+    /// Runs once on this thread after the first file is written, to make the
+    /// next write fail.
+    pub(crate) static AFTER_WRITE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        std::cell::RefCell::new(None);
 }
 
 impl Batch {
@@ -98,10 +146,28 @@ impl Batch {
         let planned = planned.filter(|finished| finished.text != opened.text);
         self.files.push(BatchFile {
             name,
-            opened,
+            disk: Disk::Read(opened),
             read,
             planned,
             loss,
+        });
+    }
+
+    /// Add a map the run makes at `path`, as `planned` leaves the `blank` one
+    /// it started from.
+    pub(crate) fn add_new(
+        &mut self,
+        name: String,
+        path: PathBuf,
+        blank: Document,
+        planned: Finished,
+    ) {
+        self.files.push(BatchFile {
+            name,
+            disk: Disk::New(path),
+            read: blank,
+            planned: Some(planned),
+            loss: None,
         });
     }
 
@@ -123,7 +189,7 @@ impl Batch {
             .enumerate()
             .filter(|(_, file)| file.changes())
             .filter_map(|(at, file)| {
-                file.opened
+                file.disk
                     .check()
                     .err()
                     .map(|message| Unsaved { file: at, message })
@@ -146,7 +212,7 @@ impl Batch {
             let Some(planned) = &file.planned else {
                 continue;
             };
-            if let Err(message) = file.opened.replace_partway(&planned.text) {
+            if let Err(message) = file.disk.write(&planned.text) {
                 return Ok(Saved {
                     written,
                     failed: Some(Unsaved { file: at, message }),
@@ -156,6 +222,10 @@ impl Batch {
                 record_write(root, Path::new(&file.name), &file.read, &planned.doc);
             }
             written.push(at);
+            #[cfg(test)]
+            if let Some(hook) = AFTER_WRITE.with(|hook| hook.borrow_mut().take()) {
+                hook();
+            }
         }
         Ok(Saved {
             written,

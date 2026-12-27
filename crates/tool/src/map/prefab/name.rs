@@ -33,6 +33,20 @@ impl InstanceName {
     }
 }
 
+/// Every prefab the map `text` names an instance of, sorted, each once. It
+/// reads lines alone, for a run that asks a whole mod.
+pub(crate) fn named_in(text: &str) -> Vec<String> {
+    let value = |line: &str| {
+        let held = line.trim_start().strip_prefix("\"_tb_name\"")?;
+        let held = held.trim().strip_prefix('"')?.strip_suffix('"')?;
+        Some(InstanceName::read(held)?.prefab)
+    };
+    let mut names: Vec<String> = text.lines().filter_map(value).collect();
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
 /// Whether a prefab may be called `name`: what every file system, shell and
 /// recipe takes as it is, and not the name the compiler reads as none.
 pub(crate) fn is_allowed(name: &str) -> bool {
@@ -78,6 +92,14 @@ mod tests {
         assert!(version("prefab:lamp@a00f3e2d3").is_some());
         assert_eq!(version("prefab:lamp@b00f3e2d3"), None);
         assert_eq!(version("prefab:lamp"), None);
+    }
+
+    #[test]
+    fn a_maps_text_names_its_prefabs_once_each() {
+        let text = "{\n\"_tb_name\" \"prefab:lamp@a00f3e2d3\"\r\n\"_tb_name\" \"hall lamp\"\n\
+                    \"_tb_name\"  \"prefab:door\" \n\"_tb_name\" \"prefab:lamp@b1\"\n\
+                    \"note\" \"prefab:no@a00f3e2d3\"\n}";
+        assert_eq!(named_in(text), ["door", "lamp"]);
     }
 
     #[test]

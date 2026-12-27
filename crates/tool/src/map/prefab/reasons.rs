@@ -32,6 +32,52 @@ reasons! {
     HeldBack { path, why } =>
         "no map can hold an instance of {path}: {why}. `check {path}` lists all that keeps it \
          from use",
+    /// `extract` of a group in the file of a prefab.
+    FromPrefabFile { group, prefab, map } =>
+        "{map} is the file of prefab `{prefab}`, and no verb could save or place an instance in \
+         it. `place` `{prefab}` in a map, `ungroup` that instance, and `extract` the counterpart \
+         of {group} there",
+    /// `extract` of a group in an instance. `outer` is the outermost linked
+    /// group around it, or the instance.
+    InsideInstance { group, instance, map, outer } =>
+        "{group} is inside {instance}, a prefab instance, and no prefab's instance holds one of \
+         another. `clone {map} {outer} --by <x,y,z>`, `ungroup` that copy and each group in it \
+         around the counterpart of {group}, `extract` that one, and `remove` what is left of the \
+         copy",
+    /// `extract` to a name no file may have.
+    BadName { name } =>
+        "`{name}` names no prefab: a name takes ASCII letters, digits, `_` and `-`, and is not \
+         `Unnamed`",
+    /// `extract` to a prefab there is.
+    NameTaken { prefab, path } =>
+        "there is a prefab `{prefab}` already, in {path}. Give another `--name`; `extract <map> \
+         <group> --overwrite` saves an instance of `{prefab}` over it",
+    /// `extract` to a name instances carry whose file is gone.
+    NameHeld { prefab, path, maps } =>
+        "{maps} holds instances of `{prefab}`, whose file {path} is gone, and their next update \
+         would shift them all to a new prefab's pivot. Get that file back from git, or give \
+         another `--name`",
+    /// `extract` of a group whose corners would leave the grid.
+    OffAxes { group, way } =>
+        "{group} is turned off the quarter turns, so a prefab's corners would land off the grid: \
+         {way}",
+    /// Copies whose inner names were typed apart.
+    NamesDiffer { group, names, unlink, extract } =>
+        "{group} and its copies name a group inside differently, {names}, and a prefab takes one \
+         name. `{unlink}` first, to keep the names in {group}; then `{extract}`",
+    /// A group inside whose link leads out.
+    ReachesOut { group, link, inner, outside, map } =>
+        "{inner} inside {group} is on `link:{link}` with {outside}, outside it, which could not \
+         follow it once it is inside a prefab instance; `unlink {map} {inner}` first, which \
+         changes nothing it holds",
+    /// `extract --overwrite` of a plain group.
+    NoInstance { group, map } =>
+        "{group} is no prefab instance, so it has no prefab to save over; `extract {map} {group} \
+         --name <name> --pivot <x,y,z>` makes one of it",
+    /// `extract --overwrite` where a save would drop the prefab's change.
+    ChangedSince { group, prefab, way } =>
+        "the name of {group} does not give the version prefab `{prefab}` has now, so a save \
+         could drop a change made there since; {way}",
     /// An instance already where one would go. `holder` is the term for an
     /// entity in it by label.
     Stands { instance, prefab, map, holder } =>

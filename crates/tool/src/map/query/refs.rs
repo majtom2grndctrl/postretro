@@ -261,3 +261,22 @@ pub(crate) fn script_matches(scripts: &BTreeMap<PathBuf, PathBuf>, name: &str) -
     }
     rows
 }
+
+/// `file:line: text` of a [`script_matches`] row.
+pub(crate) fn script_line(row: &Json) -> String {
+    let Json::Object(fields) = row else {
+        return String::new();
+    };
+    let field = |key: &str| {
+        fields
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| match value {
+                Json::Str(text) => text.clone(),
+                Json::Int(number) => number.to_string(),
+                _ => String::new(),
+            })
+            .unwrap_or_default()
+    };
+    format!("{}:{}: {}", field("file"), field("line"), field("text"))
+}

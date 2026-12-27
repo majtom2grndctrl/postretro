@@ -15,6 +15,7 @@
 
 mod add;
 mod apply;
+mod beside;
 #[cfg(test)]
 mod blocked_tests;
 mod brush;
@@ -153,6 +154,7 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
     "ungroup",
     "unlink",
     "place",
+    "extract",
     "protect",
     "unprotect",
     "retexture",
@@ -194,6 +196,7 @@ pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
         "clone" => &["--dry-run", "--force-lock", "--linked"],
         "protect" => &["--dry-run", "--undeclared", "--force-lock"],
+        "extract" => &["--dry-run", "--force-lock", "--overwrite"],
         // Every other flag belongs to a line of the recipe.
         "apply" => &["--dry-run"],
         "rotate" | "mirror" | "retexture" | "rename-texture" | "face" | "brush" | "push"
@@ -222,6 +225,7 @@ pub(in crate::map::verbs) fn valued(verb: &str) -> &'static [&'static str] {
         "clone" => &["--resolve", "--by", "--count", "--grid"],
         "group" => &["--resolve", "--name", "--into"],
         "place" => &["--resolve", "--at", "--rotate", "--grid"],
+        "extract" => &["--resolve", "--name", "--pivot"],
         "layer" => &["--resolve", "--name"],
         "put" => &["--resolve", "--into"],
         "face" => &["--resolve", "--wrap"],
@@ -248,11 +252,14 @@ pub(in crate::map::verbs) fn execute(
         _ => {}
     }
     let map = Map::named(args.take_map(verb));
+    if verb == "extract" {
+        return prefab::extract::extract(&args, &map, seams);
+    }
     let (step, read) = plan(verb, &args, &map)?.close()?;
     let (opened, opening) = map.read().expect("the verb read the map");
     let mut chain = Chain::of_one(opening, read);
     chain.take(None, step);
-    chain.finish(opened, &How::of(&args), seams)
+    chain.finish(opened, &How::of(&args), seams, None)
 }
 
 /// Plan one edit verb's work on `map`. `args` holds the words without the map.

@@ -10,14 +10,15 @@ use std::borrow::Borrow;
 
 use glam::DVec3;
 
-use super::content::{Content, Held, Placed, Reads};
+use super::content::{Content, Held, Placed, Reads, protected_keys};
 use super::facing::{self, quarter};
 use super::projection::{Projection, trailing};
-use crate::map::document::{Brush, Face};
+use crate::map::document::{Brush, Entity, Face};
 use crate::map::edit::facing::carried_origin;
 use crate::map::edit::transform::centres;
 use crate::map::edit::uv;
 use crate::map::merge::linked::{BrushFaces, Motion};
+use crate::map::view::reading::parse_origin;
 
 /// On a point entity's `origin`, saved to six digits at every motion.
 const ORIGIN: f64 = 0.05;
@@ -33,12 +34,46 @@ pub(crate) fn same(prefab: &Content<'_>, instance: &Content<'_>, reads: &Reads<'
     same.held(&prefab.held, &instance.held)
 }
 
+/// Whether two brushes of one map hold the same, whatever corners state their
+/// faces.
+pub(crate) fn same_brush(a: &Brush, b: &Brush, reads: &Reads<'_>) -> bool {
+    Same::standing(reads).brushes(&[a], &[b])
+}
+
+/// Whether two entities of one map hold the same: in the same group or layer,
+/// with the same protected values too.
+pub(crate) fn same_entity(a: &Entity, b: &Entity, reads: &Reads<'_>) -> bool {
+    fn placed(entity: &Entity) -> Placed<'_> {
+        let point = entity.brushes.is_empty();
+        Placed {
+            entity,
+            origin: point.then(|| parse_origin(entity.property("origin"))),
+            protected: protected_keys(entity),
+        }
+    }
+    let (a, b) = (placed(a), placed(b));
+    let own = |held: &Placed<'_>| {
+        let keys = held.entity.properties.iter();
+        let keys = keys.filter(|(key, _)| key.starts_with("_tb_") || held.protects(key));
+        let mut own: Vec<_> = keys.cloned().collect();
+        own.sort_unstable();
+        own
+    };
+    own(&a) == own(&b) && Same::standing(reads).entity(&a, &b)
+}
+
 struct Same<'r> {
     frame: Motion,
     reads: &'r Reads<'r>,
 }
 
-impl Same<'_> {
+impl<'r> Same<'r> {
+    /// Of two things in one map.
+    fn standing(reads: &'r Reads<'r>) -> Self {
+        let frame = Motion::shift(DVec3::ZERO);
+        Self { frame, reads }
+    }
+
     fn held(&self, original: &Held<'_>, copy: &Held<'_>) -> bool {
         self.brushes(&original.brushes, &copy.brushes)
             && paired(&original.entities, &copy.entities, |a, b| self.entity(a, b))

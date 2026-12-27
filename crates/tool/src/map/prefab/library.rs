@@ -33,6 +33,13 @@ pub(crate) fn prefab_of_file(path: &Path) -> Option<String> {
     name::of_file(&absolute(path))
 }
 
+/// `path` as a caller in the working directory names it.
+pub(crate) fn shown(path: &Path) -> String {
+    let working = std::env::current_dir().unwrap_or_default();
+    let near = path.strip_prefix(working).unwrap_or(path);
+    near.display().to_string()
+}
+
 impl Library {
     /// The prefabs of the mod the map at `map` belongs to.
     pub(crate) fn of_map(map: &Path) -> Self {
@@ -41,16 +48,18 @@ impl Library {
         }
     }
 
+    /// The mod's root: the maps under it are those that read these prefabs.
+    pub(crate) fn mod_root(&self) -> &Path {
+        self.folder.parent().unwrap_or(&self.folder)
+    }
+
     pub(crate) fn path(&self, prefab: &str) -> PathBuf {
         self.folder.join(format!("{prefab}{EXTENSION}"))
     }
 
     /// The file of `prefab` as a caller in the working directory names it.
     pub(crate) fn shown(&self, prefab: &str) -> String {
-        let path = self.path(prefab);
-        let working = std::env::current_dir().unwrap_or_default();
-        let near = path.strip_prefix(working).unwrap_or(&path);
-        near.display().to_string()
+        shown(&self.path(prefab))
     }
 
     /// The names of the mod's prefabs, sorted.

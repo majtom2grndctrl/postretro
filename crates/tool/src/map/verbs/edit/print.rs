@@ -24,6 +24,8 @@ pub(super) struct Report<'r> {
     pub(super) file: &'r str,
     pub(super) how: &'r How,
     pub(super) written: bool,
+    /// The prefab the run writes beside the map.
+    pub(super) prefab: Option<&'r Prefab>,
     pub(super) before: &'r Index<'r>,
     pub(super) after: &'r Index<'r>,
     pub(super) entries: &'r [Entry],
@@ -35,6 +37,12 @@ pub(super) struct Report<'r> {
     pub(super) notes: &'r Notes,
     /// What the last write lost, as `--json` lists it.
     pub(super) lost: &'r [String],
+}
+
+/// A prefab file written, or to be, in one run with the map.
+pub(super) struct Prefab {
+    pub(super) file: String,
+    pub(super) json: Fields,
 }
 
 impl Report<'_> {
@@ -63,6 +71,9 @@ impl Report<'_> {
             .with("file", self.file)
             .with("written", self.written)
             .with("dry_run", self.how.dry_run);
+        if let Some(prefab) = self.prefab {
+            fields.push("prefab", prefab.json.clone());
+        }
         let changes = entries_json(self.before, self.after, self.entries).build();
         if let Json::Object(changes) = changes {
             for (key, value) in changes {
@@ -125,10 +136,17 @@ impl Report<'_> {
             let _ = writeln!(out, "note: {note}");
         }
         let file = self.file;
+        let prefab = self.prefab.map(|prefab| &prefab.file);
         let _ = if self.written {
+            let files = match prefab {
+                Some(prefab) => format!("{prefab} and {file}. Reopen them"),
+                None => format!("{file}. Reopen it"),
+            };
+            writeln!(out, "Wrote {files} in TrenchBroom before saving there.")
+        } else if let Some(prefab) = prefab {
             writeln!(
                 out,
-                "Wrote {file}. Reopen it in TrenchBroom before saving there."
+                "Dry run; {prefab} was not written, and {file} is unchanged."
             )
         } else if self.how.dry_run {
             writeln!(out, "Dry run; {file} is unchanged.")

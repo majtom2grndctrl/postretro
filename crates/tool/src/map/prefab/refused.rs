@@ -21,18 +21,33 @@ pub(crate) struct Refused {
 
 /// All that `place` refuses in the prefab file `file`.
 pub(crate) fn refused(index: &Index<'_>, file: &str) -> Vec<Refused> {
+    refused_within(index, file, &|_| true)
+}
+
+/// All that `place` would refuse in a prefab made of group `group` of the map
+/// `file`.
+pub(crate) fn refused_in(index: &Index<'_>, file: &str, group: usize) -> Vec<Refused> {
+    refused_within(index, file, &|object| index.contains(group, object))
+}
+
+fn refused_within(
+    index: &Index<'_>,
+    file: &str,
+    within: &dyn Fn(ObjectId) -> bool,
+) -> Vec<Refused> {
     let view = &index.view;
+    let entities = || (0..view.entities.len()).filter(|&at| within(ObjectId::Entity(at)));
     let file = shell_word(file);
     let named = |object| index.shell_descriptor(object).to_string();
     let mut refused = Vec::new();
     let mut labels: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    for at in 0..view.entities.len() {
+    for at in entities() {
         if let Some(label) = label(index, at) {
             labels.entry(label).or_default().push(at);
         }
     }
     let protects = |at: usize| !protected_keys(view.entity(at)).is_empty();
-    for at in (0..view.entities.len()).filter(|&at| protects(at)) {
+    for at in entities().filter(|&at| protects(at)) {
         let object = ObjectId::Entity(at);
         let descriptor = named(object);
         let keys = protected_keys(view.entity(at));
@@ -62,8 +77,8 @@ pub(crate) fn refused(index: &Index<'_>, file: &str) -> Vec<Refused> {
         }
     }
     for (at, group) in view.groups.iter().enumerate() {
-        if InstanceName::read(&group.name).is_some() {
-            let object = ObjectId::Group(at);
+        let object = ObjectId::Group(at);
+        if InstanceName::read(&group.name).is_some() && within(object) {
             let descriptor = named(object);
             refused.push(Refused {
                 objects: vec![object],
@@ -74,7 +89,9 @@ pub(crate) fn refused(index: &Index<'_>, file: &str) -> Vec<Refused> {
             });
         }
     }
-    for region in index.meta.regions.iter().filter(|region| region.locked) {
+    let holds = |entities: &[usize]| entities.iter().any(|&at| within(ObjectId::Entity(at)));
+    let regions = index.meta.regions.iter();
+    for region in regions.filter(|region| region.locked && holds(&region.entities)) {
         refused.push(Refused {
             objects: vec![region.object],
             message: format!(

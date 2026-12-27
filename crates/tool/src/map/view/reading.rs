@@ -94,7 +94,7 @@ impl EntityReading {
 }
 
 /// An `origin` value; a missing or unreadable component reads as 0.
-fn parse_origin(value: Option<&str>) -> DVec3 {
+pub(crate) fn parse_origin(value: Option<&str>) -> DVec3 {
     let mut components = value.unwrap_or_default().split_whitespace().map(|token| {
         token
             .parse::<f64>()

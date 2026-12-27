@@ -12,18 +12,18 @@ use crate::map::prefab::tests::saved;
 use crate::map::test_maps::{entity, map, plain, worldspawn};
 use crate::map::view::View;
 
-const DOOR: &str = "prefabs/door.prefab.map";
-const LAMP: &str = "prefabs/lamp.prefab.map";
-const MAP: &str = "maps/hall.map";
+pub(super) const DOOR: &str = "prefabs/door.prefab.map";
+pub(super) const LAMP: &str = "prefabs/lamp.prefab.map";
+pub(super) const MAP: &str = "maps/hall.map";
 
-fn done(hall: &Mod, verb: &str, words: &[&str]) -> String {
+pub(super) fn done(hall: &Mod, verb: &str, words: &[&str]) -> String {
     let output = hall.run(verb, words);
     assert_eq!(output.code, 0, "{verb} {words:?}: {}", output.stderr);
     output.stdout + &output.stderr
 }
 
 /// The run refuses with `code`, says each of `says` and writes nothing.
-fn refused(hall: &Mod, verb: &str, words: &[&str], code: i32, says: &[&str]) {
+pub(super) fn refused(hall: &Mod, verb: &str, words: &[&str], code: i32, says: &[&str]) {
     let before = hall.read(words[0]);
     let output = hall.run(verb, words);
     assert_eq!(output.code, code, "{verb} {words:?}: {output:?}");
@@ -34,7 +34,7 @@ fn refused(hall: &Mod, verb: &str, words: &[&str], code: i32, says: &[&str]) {
 }
 
 /// A light at the pivot, with its brightness a parameter.
-fn lamp() -> String {
+pub(super) fn lamp() -> String {
     map(&[
         worldspawn(&[]),
         entity(
@@ -53,7 +53,7 @@ fn lamp() -> String {
 }
 
 /// A mod with both prefabs and an empty map, in `format`.
-fn hall(format: &str) -> Mod {
+pub(super) fn hall(format: &str) -> Mod {
     let hall = Mod::new();
     hall.write(DOOR, &saved(&format!("F_door.prefab_{format}")));
     let named = |text: String| match format {
@@ -67,7 +67,7 @@ fn hall(format: &str) -> Mod {
 
 /// Every link id in the map, in file order, those of `prefab:` groups apart
 /// from the rest.
-fn links(hall: &Mod, file: &str) -> (Vec<String>, Vec<String>) {
+pub(super) fn links(hall: &Mod, file: &str) -> (Vec<String>, Vec<String>) {
     let document = Document::parse(hall.read(file)).expect("a map");
     let view = View::of(&document);
     let link = |group: &crate::map::view::Group| group.link_id.clone().expect("a link id");
@@ -85,7 +85,7 @@ fn different(ids: &[String]) -> bool {
     ids.iter().collect::<BTreeSet<_>>().len() == ids.len()
 }
 
-fn value(hall: &Mod, file: &str, classname: &str, key: &str) -> Vec<String> {
+pub(super) fn value(hall: &Mod, file: &str, classname: &str, key: &str) -> Vec<String> {
     let document = Document::parse(hall.read(file)).expect("a map");
     let entities = document.entities.iter();
     entities
@@ -430,6 +430,17 @@ fn place_refuses_an_unusable_prefab() {
                 done(&hall, "place", &place);
                 (vec![hall], &place)
             }
+            // `extract_tests` reaches these.
+            Reason::FromPrefabFile { .. }
+            | Reason::InsideInstance { .. }
+            | Reason::BadName { .. }
+            | Reason::NameTaken { .. }
+            | Reason::NameHeld { .. }
+            | Reason::OffAxes { .. }
+            | Reason::NamesDiffer { .. }
+            | Reason::ReachesOut { .. }
+            | Reason::NoInstance { .. }
+            | Reason::ChangedSince { .. } => continue,
         };
         for hall in hall {
             let message = reason.to_string();

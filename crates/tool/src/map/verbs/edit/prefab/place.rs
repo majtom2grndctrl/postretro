@@ -13,7 +13,8 @@ use super::super::grid_test::off_grid;
 use super::super::group_ids::GroupIds;
 use super::super::set::{suggest, unwritable};
 use super::super::{Map, Opening, Session};
-use super::instance::{self, Stand};
+use super::contents::Kept;
+use super::instance::{self, Keeps, Stand};
 use crate::map::document::{Document, NodeId};
 use crate::map::exact::ExactMotion;
 use crate::map::fgd::{ValueCheck, check_value};
@@ -346,8 +347,10 @@ fn write(
         id,
         frame: *frame,
         inner: &inner,
+        kept: &Kept::default(),
+        keeps: Keeps::Protected,
     };
     let named = format!("the new instance of `{called}`");
-    instance::fill(session, prefab, &stand, &named)?;
+    instance::fill(session, prefab, &stand, Some(&named))?;
     Ok(node)
 }

@@ -3,7 +3,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-mod carry;
+pub(super) mod carry;
 mod cut;
 pub(super) mod group;
 #[cfg(test)]

@@ -9,11 +9,12 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
+use super::beside::Beside;
 use super::ending::{Read, Step};
 use super::face::FaceReport;
 use super::linked::Links;
 use super::prefab::edited;
-use super::print::Report;
+use super::print::{Prefab, Report};
 use super::redirects::{self, Settled};
 use super::refs::{self, Judged};
 use super::session::Notes;
@@ -22,7 +23,7 @@ use super::{Opening, Seams, light, names, refused, rides};
 use crate::map::document::{Brush, Document, Entity, NodeId};
 use crate::map::edit::new_face::Resolved;
 use crate::map::edit::proved;
-use crate::map::edit::report;
+use crate::map::edit::{Finished, report};
 use crate::map::editor;
 use crate::map::index::Index;
 use crate::map::lost_write;
@@ -217,12 +218,14 @@ impl<'a> Chain<'a> {
     }
 
     /// Judge the last map, report how it differs from the first, and write
-    /// it unless `how` says not to.
+    /// it unless `how` says not to: together with the prefab `beside` it, for
+    /// a run that writes one.
     pub(super) fn finish(
         mut self,
         opened: &Opened,
         how: &How,
         seams: &Seams<'_>,
+        beside: Option<Beside>,
     ) -> Result<Output, Refusal> {
         let first = self.first;
         let input = &first.input;
@@ -273,8 +276,11 @@ impl<'a> Chain<'a> {
         notes
             .notes
             .extend(rides::changes(index, &after, &self.copied));
-        let warnings = edited::warnings(first, index, &after);
-        notes.warnings.extend(warnings);
+        // One beside a prefab the run writes holds what that will.
+        if beside.is_none() {
+            let warnings = edited::warnings(first, index, &after);
+            notes.warnings.extend(warnings);
+        }
         if let Some((settled, _, now)) = &references {
             redirects::report(&after, index, settled, now, &self.copied, &mut notes);
         }
@@ -297,9 +303,26 @@ impl<'a> Chain<'a> {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
-        let write = text != opened.text && !how.dry_run;
+        let write = (text != opened.text || beside.is_some()) && !how.dry_run;
+        let prefab = beside.as_ref().map(|beside| Prefab {
+            file: beside.file.clone(),
+            json: beside.json(write),
+        });
         if write {
-            opened.replace_with(&text).map_err(refuse)?;
+            match beside {
+                None => opened.replace_with(&text).map_err(refuse)?,
+                Some(beside) => {
+                    let (cache, read) = (seams.cache.clone(), first.document().clone());
+                    let finished = Finished {
+                        doc: doc.clone(),
+                        text,
+                    };
+                    let saved = beside.save(cache, file, opened.clone(), read, finished);
+                    saved.map_err(|failed| {
+                        Refusal::failure(Some(failed.file), Failure::Refused(failed.message))
+                    })?;
+                }
+            }
             if let Some(notice) = editor::write_notice(seams.detector.detect()) {
                 notes.warnings.push(notice);
             }
@@ -318,6 +341,7 @@ impl<'a> Chain<'a> {
             file,
             how,
             written: write,
+            prefab: prefab.as_ref(),
             before: index,
             after: &after,
             entries: &entries,

@@ -27,7 +27,7 @@ pub(super) struct Line {
 
 /// Edit verbs that make or span files, and `merge-brushes`: `apply` writes
 /// its one map alone.
-const ALONE: &[&str] = &["new", "rename-texture", "merge-brushes", "apply"];
+const ALONE: &[&str] = &["new", "rename-texture", "merge-brushes", "apply", "extract"];
 
 /// Read the recipe at `path` for `map`, as the caller typed it. A malformed
 /// line exits 2, and one that asks for what a recipe does not do exits 1.

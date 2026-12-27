@@ -151,7 +151,7 @@ COMMANDS:
                        reports a map's faults before it is handed back. Write an
                        empty map: new. Edit one map in place: set, unset,
                        add, remove, move, rotate, mirror, clone, group,
-                       layer, put, ungroup, unlink, place, protect,
+                       layer, put, ungroup, unlink, place, extract, protect,
                        unprotect, retexture, face set, face align, face
                        copy, brush, push, clip, carve, intersect,
                        merge-brushes. Run a file of these edits,

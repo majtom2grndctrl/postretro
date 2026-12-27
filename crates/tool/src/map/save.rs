@@ -15,6 +15,7 @@ use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 /// A map file as read, kept to prove nobody else wrote it before the save.
+#[derive(Clone)]
 pub(crate) struct Opened {
     /// The real file: a symlink is followed once, here, so the save replaces
     /// its target and leaves the link a link.

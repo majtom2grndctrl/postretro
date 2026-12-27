@@ -199,7 +199,7 @@ impl PrepState {
                 self.seam.note_fluid(fluid.is_some());
                 self.fluid = Some(fluid);
             }
-            Product::SeamLoad(load) => self.seam.set_load(SeamLoad::Windowed(*load)),
+            Product::SeamLoad(load) => self.seam.set_load(SeamLoad::Windowed(load)),
             Product::Sounds(sounds) => self.sounds = Some(Some(sounds)),
             Product::ModelsPredicted(handles) => {
                 self.models = handles.iter().map(|_| None).collect();

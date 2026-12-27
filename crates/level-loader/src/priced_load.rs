@@ -10,7 +10,8 @@ use crate::prl::LevelWorld;
 impl LevelWorld {
     /// What this level allocates outside its streamed pools follows from
     /// (`price_level_load`). Which families stream is what this load does, so
-    /// one that streams none here is priced whole.
+    /// one that streams none here is priced whole. Read it before
+    /// [`Self::drop_sky_images`], which leaves no image to price.
     pub fn priced_load(&self) -> LevelLoad<'_> {
         LevelLoad {
             geometry: MeshLoad {
@@ -29,6 +30,7 @@ impl LevelWorld {
             })),
             world_textures: self.texture_names.len(),
             texture_keys: Some(&self.texture_cache_keys),
+            sky: self.sky.as_ref(),
             entities: &self.map_entities,
             sh: self.priced_sh(),
             probe_depth_tiles: self.probe_depth_tiles(),

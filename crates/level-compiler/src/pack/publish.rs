@@ -223,6 +223,7 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
                     movers: kinematic_geometry.map_or_else(MeshLoad::default, MeshLoad::from),
                     world_textures: geo_result.texture_names.names.len(),
                     texture_keys: Some(&texture_cache_keys_section),
+                    sky,
                     entities: map_entities.map_or(&[], |section| &section.entries),
                     sh: None,
                     probe_depth_tiles: Some(probe_depth_tiles),

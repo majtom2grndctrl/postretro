@@ -23,7 +23,7 @@ pub(crate) enum SeamLoad {
     /// The level has no window at the seam: nothing bounds the pools it would
     /// make beside the running level, so it makes none.
     NoWindow,
-    Windowed(WindowedLoad),
+    Windowed(Box<WindowedLoad>),
 }
 
 /// A level whose first pools take its window at the seam.

@@ -22,6 +22,7 @@ use crate::sdf_atlas::SdfAtlasSection;
 use crate::sh_body::read_sh_body_presence;
 use crate::sh_volume::OctahedralShVolumeSection;
 use crate::shadowmask_atlas::{ShadowmaskBlockIndex, ShadowmaskOwnerBounds};
+use crate::sky::SkySection;
 use crate::texture_cache_keys::TextureCacheKeysSection;
 use crate::texture_names::TextureNamesSection;
 use crate::{ContainerMeta, FormatError, SectionId, section_data_from_bytes};
@@ -38,6 +39,7 @@ pub struct LevelLoadSections {
     movers: MeshLoad,
     world_textures: usize,
     texture_keys: Option<TextureCacheKeysSection>,
+    sky: Option<SkySection>,
     entities: MapEntitySection,
     sh: Option<ShLoad>,
     probe_depth_tiles: Option<ProbeDepthTilesSection>,
@@ -114,6 +116,7 @@ impl LevelLoadSections {
                 SectionId::TextureCacheKeys,
                 TextureCacheKeysSection::from_bytes,
             )?,
+            sky: built.read(SectionId::Sky, |data| SkySection::from_bytes(data.to_vec()))?,
             entities: built
                 .read(SectionId::MapEntity, MapEntitySection::from_bytes)?
                 .unwrap_or_default(),
@@ -157,6 +160,7 @@ impl LevelLoadSections {
             movers: self.movers,
             world_textures: self.world_textures,
             texture_keys: self.texture_keys.as_ref(),
+            sky: self.sky.as_ref(),
             entities: &self.entities.entries,
             sh: self.sh,
             probe_depth_tiles: self.probe_depth_tiles.as_ref(),

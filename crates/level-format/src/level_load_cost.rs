@@ -5,8 +5,9 @@
 //! layer padding, vertex formats, and the stand-ins an absent part still binds.
 //! Left out, because no section here fixes them or because every level pays the
 //! same few bytes: frame uniforms and stand-ins, lights and their animation
-//! descriptors, the mover probe channel's tables and live tiles, fluid and
-//! glossy-surface streams, sprite sheets, and targets sized by the screen.
+//! descriptors, the mover probe channel's tables and live tiles, a sky's skip
+//! maps and records, fluid and glossy-surface streams, sprite sheets, and
+//! targets sized by the screen.
 //! See: context/lib/resource_management.md
 
 use crate::animated_billboard_direct_scatter_delta_volumes::AnimatedBillboardDirectScatterDeltaVolumesSection;
@@ -16,6 +17,7 @@ use crate::map_entity::MapEntityRecord;
 use crate::probe_depth_tiles::ProbeDepthTilesSection;
 use crate::reflection_probes::ReflectionProbesSection;
 use crate::sdf_atlas::SdfAtlasSection;
+use crate::sky::{SkyAtlases, SkySection};
 use crate::texture_cache_keys::TextureCacheKeysSection;
 
 mod lightmaps;
@@ -48,6 +50,8 @@ use materials::MaterialPrices;
 pub enum LoadTerm {
     WorldGeometry,
     WorldTextures,
+    /// Every image the level's skies draw from, in the blocks the GPU holds.
+    SkyImages,
     Models,
     ReflectionProbes,
     /// The volumes whole when the level does not stream them; either way the
@@ -63,9 +67,10 @@ pub enum LoadTerm {
 }
 
 impl LoadTerm {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::WorldGeometry,
         Self::WorldTextures,
+        Self::SkyImages,
         Self::Models,
         Self::ReflectionProbes,
         Self::ShVolumes,
@@ -79,6 +84,7 @@ impl LoadTerm {
         match self {
             Self::WorldGeometry => "world geometry",
             Self::WorldTextures => "world textures",
+            Self::SkyImages => "sky images",
             Self::Models => "models",
             Self::ReflectionProbes => "reflection probes",
             Self::ShVolumes => "SH volumes",
@@ -102,6 +108,8 @@ pub struct LevelLoad<'a> {
     /// Textures the world names, twice-named ones included.
     pub world_textures: usize,
     pub texture_keys: Option<&'a TextureCacheKeysSection>,
+    /// With its images: a loaded level lets go of them once they are uploaded.
+    pub sky: Option<&'a SkySection>,
     pub entities: &'a [MapEntityRecord],
     /// `None` on a level with no id 34.
     pub sh: Option<ShLoad>,
@@ -167,6 +175,7 @@ pub fn price_level_load(level: &LevelLoad<'_>, assets: &mut dyn LoadAssets) -> L
                 &mut materials,
                 assets,
             ),
+            LoadTerm::SkyImages => level.sky.map_or(0, |sky| SkyAtlases::of(sky).bytes()),
             LoadTerm::Models => {
                 let models = models::price(level.entities, &mut materials, assets);
                 cost.lower_bound |= models.lower_bound;

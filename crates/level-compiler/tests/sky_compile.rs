@@ -18,11 +18,14 @@ use coloured_bounce_support::fixtures::{
     Appearance, box_brush, box_brush_sides, mover_entity, room_map, without_fluid,
 };
 use coloured_bounce_support::{Bake, Fixture, Run, cache_tally, current_compiler, write_png};
-use postretro_level_format::SectionId;
 use postretro_level_format::cells::CellsSection;
+use postretro_level_format::level_load_cost::{LevelLoad, LevelLoadSections, LoadTerm};
 use postretro_level_format::portals::PortalsSection;
-use postretro_level_format::sky::{ORDER_OUTSIDE, SKIP_SOLID, SkyImage, SkyLayerKind, SkySection};
+use postretro_level_format::sky::{
+    ORDER_OUTSIDE, SKIP_SOLID, SkyAtlases, SkyImage, SkyLayerKind, SkySection,
+};
 use postretro_level_format::surface_class::{SurfaceClassSection, TextureSurface};
+use postretro_level_format::{SectionId, read_container};
 use postretro_level_loader::{decode_skies, load_prl};
 
 const BASELINE_ENV: &str = "POSTRETRO_SKY_BASELINE_PRL_BUILD";
@@ -345,6 +348,36 @@ fn a_room_under_a_sky_face_is_the_room_under_a_wall_that_reflects_nothing() {
     let opaque = sealed(&fixture, "opaque");
     assert_eq!(unlike(&without, &opaque), BTreeSet::new());
     assert!(without.sidecars == opaque.sidecars);
+}
+
+// The build's share, the built file and the loaded level each hand their price
+// the same sky, so no window or load beside another level leaves it out.
+#[test]
+fn a_seamless_seams_share_counts_the_levels_sky_images() {
+    let door = format!(
+        "{{\n\"classname\" \"level_seam\"\n\"name\" \"door\"\n\"target\" \"next\"\n\
+         \"mode\" \"seamless\"\n{}\n}}\n",
+        box_brush([-16, -16, 0], [16, 16, 64], WALL)
+    );
+    let fixture = fixture(&format!("{}{door}", room(&sky_ceiling())));
+    let flags = ["--jobs", "2", "--soft-shadow-samples", "4", "--no-cache"];
+    let bake = fixture.bake(&current_compiler(), "seam", "info,seam_share=debug", &flags);
+    let held = SkyAtlases::of(&sky(&bake).expect("the ceiling wears one")).bytes();
+    let label = LoadTerm::SkyImages.label();
+    let line = format!("Level load, {label}: {held} bytes");
+    assert!(
+        held > 0 && bake.log.contains(&line),
+        "`{line}` in\n{}",
+        bake.log
+    );
+
+    let priced = |load: LevelLoad<'_>| SkyAtlases::of(load.sky.expect("its sky")).bytes();
+    let file = std::fs::read(&bake.prl).unwrap();
+    let meta = read_container(&mut &file[..]).unwrap();
+    let sections = LevelLoadSections::from_prl(&file, &meta).unwrap();
+    assert_eq!(priced(sections.load()), held);
+    let world = load_prl(bake.prl.to_str().unwrap()).unwrap();
+    assert_eq!(priced(world.priced_load()), held);
 }
 
 #[test]

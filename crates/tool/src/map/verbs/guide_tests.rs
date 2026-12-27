@@ -1085,3 +1085,17 @@ fn read_verbs_change_no_file() {
         .collect();
     assert_eq!(written.len(), 1, "render wrote only its -o image");
 }
+
+/// `apply` judges references, protected values and lights on the last map.
+#[test]
+fn apply_counts_the_tests_that_wait_for_the_last_line() {
+    let guide = std::fs::read_to_string(guide_path()).expect("the guide");
+    let help = run(&["apply".to_string(), "--help".to_string()]).stdout;
+    for text in [guide, help] {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(text.contains("one of those three tests"), "{text}");
+        for other in ["last two tests", "two last tests", "two tests"] {
+            assert!(!text.contains(other), "{other}");
+        }
+    }
+}

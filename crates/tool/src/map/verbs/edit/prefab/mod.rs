@@ -11,6 +11,7 @@ mod edited_tests;
 pub(super) mod extract;
 #[cfg(test)]
 mod extract_tests;
+mod holders;
 mod instance;
 mod pairs;
 pub(super) mod place;
@@ -21,6 +22,9 @@ pub(super) mod protect;
 mod protect_tests;
 mod rebuild;
 mod saved;
+#[cfg(test)]
+mod saved_tests;
+mod steps;
 mod taken;
 mod twins;
 pub(super) mod update;

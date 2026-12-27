@@ -14,10 +14,14 @@ use super::super::group_ids::GroupIds;
 use super::super::set::{suggest, unwritable};
 use super::super::{Map, Opening, Session};
 use super::contents::Kept;
+use super::holders::holders;
 use super::instance::{self, Keeps, Stand};
+use super::protect::{undeclared, unprotectable};
+use super::steps::Steps;
 use crate::map::document::{Document, NodeId};
 use crate::map::exact::ExactMotion;
-use crate::map::fgd::{ValueCheck, check_value};
+use crate::map::fgd::{Definitions, ValueCheck, check_value};
+use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::merge::linked::{Motion, parse_placement};
 use crate::map::prefab::{
@@ -177,6 +181,7 @@ fn unused(library: &Library, prefab: &str, map: &str, unusable: Unusable) -> Rea
                 prefab: prefab.to_string(),
                 path,
                 close,
+                way: way_to_one(library, prefab),
             }
         }
         Unusable::BadName => Reason::BadName {
@@ -190,6 +195,23 @@ fn unused(library: &Library, prefab: &str, map: &str, unusable: Unusable) -> Rea
             ours: ours.header_name().to_string(),
         },
         Unusable::Refused(why) => Reason::HeldBack { path, why },
+    }
+}
+
+/// How there comes to be a prefab `prefab`, which has no file.
+fn way_to_one(library: &Library, prefab: &str) -> String {
+    // What keeps the mod's maps from being read is `extract`'s to refuse.
+    let maps = holders(library, prefab).unwrap_or_default();
+    match maps.first() {
+        None => format!(
+            "`extract <map> <group> --name {prefab} --pivot <x,y,z>` makes one from a group"
+        ),
+        Some(first) => format!(
+            "Instances of it stand in {}, so get that file back from git; where git has none, \
+             `check {}` names the `extract` that keeps what they hold",
+            maps.join(" and "),
+            shell_word(first)
+        ),
     }
 }
 
@@ -251,9 +273,13 @@ fn give(
     for &(name, value) in given {
         let Some(parameter) = held.iter().find(|parameter| parameter.name() == name) else {
             let path = library.shown(prefab);
-            session
-                .problems
-                .push(no_parameter(&view, &held, prefab, &path, name));
+            session.problems.push(no_parameter(
+                document,
+                &opening.definitions,
+                prefab,
+                &path,
+                name,
+            ));
             continue;
         };
         let entity = view.entity(parameter.entity);
@@ -277,31 +303,54 @@ fn give(
     }
 }
 
-/// Why `name` is no parameter of the prefab `view` holds, whose file is
-/// `path`.
+/// Why `name` is no parameter of the prefab in `document`, whose file is
+/// `path`, and what would make it one.
 fn no_parameter(
-    view: &View<'_>,
-    held: &[Parameter],
+    document: &Document,
+    definitions: &Definitions,
     prefab: &str,
     path: &str,
     name: &str,
 ) -> String {
-    let labels = (0..view.entities.len()).filter_map(|at| view.entity(at).property("label"));
+    let index = Index::build(document);
+    let view = &index.view;
+    let labels = (0..view.entities.len()).map(|at| (at, view.entity(at).property("label")));
     let own = labels
-        .filter_map(|label| Some((label, name.strip_prefix(label)?.strip_prefix('.')?)))
-        .max_by_key(|(label, _)| label.len());
-    let mut problem = match own {
-        Some((label, key)) => format!(
-            "prefab `{prefab}` does not protect `{key}` on `{label}`, so no instance keeps a value \
-             of its own; `protect {} {} {}` makes it a parameter",
-            shell_word(path),
-            shell_word(&format!("label:{label}")),
-            shell_word(key)
-        ),
-        None => format!("prefab `{prefab}` has no parameter `{name}`"),
-    };
+        .filter_map(|(at, label)| Some((at, label?, name.strip_prefix(label?)?.strip_prefix('.')?)))
+        .filter(|(_, _, key)| !key.is_empty())
+        .max_by_key(|(_, label, _)| label.len());
+    let held = parameters(view);
     let names: Vec<String> = held.iter().map(Parameter::name).collect();
-    let close = close_matches(name, names.iter().map(String::as_str));
+    let mut close = close_matches(name, names.iter().map(String::as_str));
+    let mut problem = match own {
+        None => format!("prefab `{prefab}` has no parameter `{name}`"),
+        Some((at, label, key)) => {
+            let entity = view.entity(at);
+            let class_use = definitions.of_entity(entity);
+            let unknown = undeclared(&class_use, entity, key);
+            let class = class_use.found.filter(|_| unknown);
+            let meant = class.map_or_else(Vec::new, |class| class.close_keys(key));
+            if let Some(reason) = unprotectable(key) {
+                close.clear();
+                format!("prefab `{prefab}` takes no value for `{key}` on `{label}`: {reason}")
+            } else if meant.is_empty() {
+                let mut steps = Steps::new(definitions);
+                steps.protect(&index, path, at, key);
+                format!(
+                    "prefab `{prefab}` does not protect `{key}` on `{label}`, so no instance keeps \
+                     a value of its own; {} makes it a parameter",
+                    steps.text()
+                )
+            } else {
+                close = meant.iter().map(|key| format!("{label}.{key}")).collect();
+                format!(
+                    "`{label}` in prefab `{prefab}` has no key `{key}`, and `{}` declares none{}",
+                    entity.classname(),
+                    class_use.unread()
+                )
+            }
+        }
+    };
     if !close.is_empty() {
         suggest(&mut problem, &close);
     } else if names.is_empty() {

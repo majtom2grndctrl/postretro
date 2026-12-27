@@ -16,10 +16,9 @@ reasons! {
          put one's contents in another, `place` both in a map, `ungroup` the first, `put` what it \
          held `--into` the second, and `extract --overwrite` that",
     /// No file for the prefab named. `close` names those like it, or is
-    /// blank.
-    NoPrefab { prefab, path, close } =>
-        "there is no prefab `{prefab}`: no file {path}{close}. `extract <map> <group> --name \
-         {prefab} --pivot <x,y,z>` makes one from a group",
+    /// blank; `way` is how there comes to be one.
+    NoPrefab { prefab, path, close, way } =>
+        "there is no prefab `{prefab}`: no file {path}{close}. {way}",
     /// A prefab file that does not read.
     UnreadPrefab { path, why } =>
         "{path} does not read as a map: {why}. Mend that file, or get it back from git",

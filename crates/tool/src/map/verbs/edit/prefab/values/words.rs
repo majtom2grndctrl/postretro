@@ -3,20 +3,20 @@
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use glam::DVec3;
 
 use super::super::super::redirects::listed;
-use super::super::protect::label_scope;
+use super::super::steps::{Steps, address};
 use super::{Given, Prefab, Run};
 use crate::map::document::NodeId;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::merge::linked::{Motion, parse_placement};
 use crate::map::prefab::{
-    Changed, Cut, LABEL, Library, Mend, Reason, State, Value, instance_links_with, label_wanted,
-    mends,
+    Changed, Cut, LABEL, Library, Mend, Reason, State, Value, instance_links_with, mends,
 };
 use crate::map::references::{Reach, Reads};
 use crate::map::style;
@@ -24,6 +24,9 @@ use crate::map::view::ObjectId;
 
 /// What stands for a name the run has not said.
 const A_TAG: &str = "<tag>";
+
+/// The label the steps before give an entity of the map.
+type Renamed = HashMap<NodeId, String>;
 
 pub(super) struct Words<'w> {
     run: &'w Run<'w>,
@@ -162,7 +165,8 @@ impl<'w> Words<'w> {
         let key = &value.key;
         match (&value.held, self.given.placed) {
             (Some(held), true) => {
-                let word = format!("{}={held}", self.parameter(value.entity, key));
+                let name = self.parameter(value.entity, key, &Renamed::new());
+                let word = format!("{name}={held}");
                 format!("`{}`", shell_word(&word))
             }
             (Some(held), false) => format!("{key} = {held} on {}", self.read(value.entity)),
@@ -217,7 +221,7 @@ impl<'w> Words<'w> {
                 prefab?.get(entity)?.property(&mend.key)
             };
             let given = mends.iter().map(|mend| {
-                let name = self.parameter(mend.entity, &mend.key);
+                let name = self.parameter(mend.entity, &mend.key, &Renamed::new());
                 match &mend.value {
                     Some(value) if own(mend) != Some(value) => {
                         format!("give `{}`", shell_word(&format!("{name}={value}")))
@@ -227,13 +231,18 @@ impl<'w> Words<'w> {
             });
             return given.collect::<Vec<_>>().join(" and ");
         }
-        let sets: Vec<String> = mends.iter().map(|mend| self.set(mend)).collect();
+        let sets = mends.iter().map(|mend| self.set(mend, &Renamed::new()));
+        let sets: Vec<String> = sets.collect();
         format!("{} keeps what it reaches", sets.join(" and "))
     }
 
     /// The `set` or `unset` that gives a key its value.
-    fn set(&self, Mend { entity, key, value }: &Mend) -> String {
-        let (map, named) = (self.map(), self.read(*entity));
+    fn set(&self, Mend { entity, key, value }: &Mend, renamed: &Renamed) -> String {
+        let named = match (self.site(*entity), renamed.get(entity)) {
+            ((index, Some(ObjectId::Entity(at))), Some(label)) => address(index, at, Some(label)),
+            _ => self.read(*entity),
+        };
+        let map = self.map();
         match value {
             Some(value) => format!(
                 "`set {map} {named} {}`",
@@ -254,7 +263,9 @@ impl<'w> Words<'w> {
                 value: Some(value.held.clone().unwrap_or_else(|| A_TAG.to_string())),
             })
             .collect();
-        let mut steps = Vec::new();
+        let mut steps = Steps::new(&self.run.first.definitions);
+        // An instance takes the label its prefab's entity is given.
+        let mut renamed = Renamed::new();
         let in_prefab = self.given.placed || self.state() != State::Edited;
         for changed in changed {
             let id = &changed.id;
@@ -268,21 +279,22 @@ impl<'w> Words<'w> {
             }
             let prefab = self.prefab.filter(|_| in_prefab);
             let counterpart = prefab.and_then(|prefab| Some((prefab, self.counterpart(id.from)?)));
-            match counterpart {
+            let label = match counterpart {
                 Some((prefab, at)) => {
                     let path = self.library().shown(&self.given.prefab);
-                    let every: Vec<usize> = (0..prefab.index.view.entities.len()).collect();
-                    steps.extend(protect(&prefab.index, &path, at, &id.key, &every));
+                    steps.protect(&prefab.index, &path, at, &id.key)
                 }
                 None => {
-                    let (index, object) = self.site(id.from);
-                    if let Some(ObjectId::Entity(at)) = object {
-                        let file = self.run.first.input.typed.as_str();
-                        let scope = label_scope(index, file, at);
-                        steps.extend(protect(index, file, at, &id.key, &scope));
+                    let file = self.run.first.input.typed.as_str();
+                    match self.site(id.from) {
+                        (index, Some(ObjectId::Entity(at))) => {
+                            steps.protect(index, file, at, &id.key)
+                        }
+                        _ => None,
                     }
                 }
-            }
+            };
+            renamed.extend(label.map(|label| (id.from, label)));
             given.push(Mend {
                 entity: id.from,
                 key: id.key.clone(),
@@ -291,14 +303,14 @@ impl<'w> Words<'w> {
         }
         if self.given.placed {
             let given = given.iter().map(|held| {
-                let name = self.parameter(held.entity, &held.key);
+                let name = self.parameter(held.entity, &held.key, &renamed);
                 let value = held.value.as_deref().unwrap_or_default();
                 format!("`{}`", shell_word(&format!("{name}={value}")))
             });
             let given: Vec<String> = given.collect();
             return format!(
                 "{}, then `place` it with {}",
-                steps.join(", "),
+                steps.text(),
                 given.join(" and ")
             );
         }
@@ -306,8 +318,8 @@ impl<'w> Words<'w> {
             let prefab = &self.given.prefab;
             steps.push(format!("`update-prefabs {prefab} {}`", self.map()));
         }
-        let sets: Vec<String> = given.iter().map(|held| self.set(held)).collect();
-        format!("{}, then {}", steps.join(", "), sets.join(" and "))
+        let sets: Vec<String> = given.iter().map(|held| self.set(held, &renamed)).collect();
+        format!("{}, then {}", steps.text(), sets.join(" and "))
     }
 
     /// The value of the key of `changed` that looks for `name` in place of
@@ -326,7 +338,10 @@ impl<'w> Words<'w> {
 
     /// How `place` takes `key` of `entity`: by its label, which the steps
     /// before give one with none.
-    fn parameter(&self, entity: NodeId, key: &str) -> String {
+    fn parameter(&self, entity: NodeId, key: &str, renamed: &Renamed) -> String {
+        if let Some(label) = renamed.get(&entity) {
+            return format!("{label}.{key}");
+        }
         let document = self.run.after.view.document;
         let at = document.entity_position(entity);
         let label = at.and_then(|at| document.entities[at].property(LABEL));
@@ -424,17 +439,4 @@ impl<'w> Words<'w> {
     fn library(&self) -> Library {
         Library::of_map(Path::new(self.run.first.input.typed.as_str()))
     }
-}
-
-/// The commands that protect `key` on entity `at` of `index`, the map
-/// `file`: first a label where it has none of its own among `scope`.
-fn protect(index: &Index<'_>, file: &str, at: usize, key: &str, scope: &[usize]) -> Vec<String> {
-    let named = index.shell_descriptor(ObjectId::Entity(at));
-    let mut steps = Vec::new();
-    if label_wanted(index, file, at, &[key], scope).is_some() {
-        steps.push(format!("`set {} {named} {LABEL}=<name>`", shell_word(file)));
-    }
-    let protect = format!("`protect {} {named} {}`", shell_word(file), shell_word(key));
-    steps.push(protect);
-    steps
 }

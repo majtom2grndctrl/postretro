@@ -199,9 +199,10 @@ fn spec(verb: &str) -> Spec {
             valued: new::VALUED,
             ..Spec::default()
         },
-        // Every face named the old name is renamed, a new layer is empty, and
-        // a recipe's lines select: no selection, no --all.
-        "rename-texture" | "layer" | "apply" => Spec {
+        // Every face named the old name is renamed, a new layer is empty,
+        // `place` names a prefab, and a recipe's lines select: no selection,
+        // no --all.
+        "rename-texture" | "layer" | "place" | "apply" => Spec {
             switches: edit::switches(verb),
             valued: edit::valued(verb),
             ..Spec::default()

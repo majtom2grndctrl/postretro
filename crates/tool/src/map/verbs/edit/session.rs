@@ -191,6 +191,45 @@ impl<'a> Session<'a> {
             .collect()
     }
 
+    /// The nodes of the entities and groups the run's words chose to change,
+    /// with what a container holds. A brush or a face counts for the entity
+    /// that owns it, or the group it lies in.
+    pub(super) fn chosen(&self) -> HashSet<NodeId> {
+        let view = &self.index.view;
+        let named = self.named.borrow();
+        let named = super::remove::without_regions(&self.index, &named);
+        if named.is_empty() {
+            return HashSet::new();
+        }
+        let around = |object| view.enclosing_groups(object).next().map(ObjectId::Group);
+        // `clone` leaves what it copies as it was, and adds to what holds it.
+        let sources: HashSet<NodeId> = self.copied.values().copied().collect();
+        let (copied, named): (Vec<ObjectId>, Vec<ObjectId>) = named
+            .into_iter()
+            .partition(|&object| view.node_of(object).is_some_and(|id| sources.contains(&id)));
+        let owners = named.iter().filter_map(|&object| {
+            let brush = match object {
+                ObjectId::Face(face) => ObjectId::Brush(view.faces[face].brush),
+                brush @ ObjectId::Brush(_) => brush,
+                _ => return None,
+            };
+            view.owner_of(brush).or_else(|| around(brush))
+        });
+        let holders = copied.iter().filter_map(|&object| around(object));
+        let owners: HashSet<ObjectId> = owners.chain(holders).collect();
+        let named: HashSet<ObjectId> = named.into_iter().collect();
+        let objects = view.whole_objects().filter(|object| {
+            let mut around = view.enclosing_groups(*object).map(ObjectId::Group);
+            let layer = || self.index.layer_of(*object).map(ObjectId::Layer);
+            matches!(object, ObjectId::Entity(_) | ObjectId::Group(_))
+                && (named.contains(object)
+                    || owners.contains(object)
+                    || around.any(|group| named.contains(&group))
+                    || layer().is_some_and(|layer| named.contains(&layer)))
+        });
+        objects.filter_map(|object| view.node_of(object)).collect()
+    }
+
     /// Whether `group` of the working tree is no linked instance as read, or
     /// one the run's words named: itself, what it holds, or what holds it.
     fn names_instance(&self, view: &View<'_>, group: ObjectId) -> bool {
@@ -213,6 +252,12 @@ impl<'a> Session<'a> {
                     _ => false,
                 }
         })
+    }
+
+    /// The session of a run whose step before removed `--resolve`'s note.
+    pub(super) fn resolved(mut self) -> Self {
+        self.resolve = None;
+        self
     }
 
     /// Remove `--resolve`'s note, once: [`Session::close`] does it for a

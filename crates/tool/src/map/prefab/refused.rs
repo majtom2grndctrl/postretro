@@ -1,7 +1,7 @@
 //! What `place` refuses in a prefab: contents whose instances no verb could
 //! keep in step.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::content::protected_keys;
 use super::name::InstanceName;
@@ -103,24 +103,39 @@ fn refused_within(
     refused
 }
 
+/// Why an entity can protect no key before it has a label of its own.
+pub(crate) struct LabelWanted {
+    /// The reason, with the commands that give it one.
+    pub(crate) message: String,
+    /// The groups to `unlink` before the `set`: linked to one that shares the
+    /// label, each would take the new one too.
+    pub(crate) unlink: Vec<usize>,
+}
+
 /// Why entity `at` of the map `file` cannot protect `keys` before it has a
-/// label of its own among the entities `scope`, and the `set` that gives it.
+/// label of its own among the entities `scope`.
 pub(crate) fn label_wanted(
     index: &Index<'_>,
     file: &str,
     at: usize,
     keys: &[&str],
     scope: &[usize],
-) -> Option<String> {
+) -> Option<LabelWanted> {
     let file = shell_word(file);
     let Some(own) = label(index, at) else {
         let descriptor = index.shell_descriptor(ObjectId::Entity(at));
         let wanted = no_label(&file, &descriptor, keys);
-        return Some(format!("{descriptor}: cannot protect {wanted}"));
+        return Some(LabelWanted {
+            message: format!("{descriptor}: cannot protect {wanted}"),
+            unlink: Vec::new(),
+        });
     };
     let mut held = scope.to_vec();
     held.retain(|&other| label(index, other) == Some(own));
-    (held.len() > 1).then(|| shared_label(index, &file, own, &held).message)
+    (held.len() > 1).then(|| LabelWanted {
+        message: shared_label(index, &file, own, &held).message,
+        unlink: apart(index, &held),
+    })
 }
 
 fn no_label(file: &str, descriptor: &str, keys: &[&str]) -> String {
@@ -141,22 +156,11 @@ fn shared_label(index: &Index<'_>, file: &str, label: &str, held: &[usize]) -> R
     let objects: Vec<_> = held.iter().map(|&at| ObjectId::Entity(at)).collect();
     let named = |object: &ObjectId| index.shell_descriptor(*object).to_string();
     let descriptors: Vec<_> = objects.iter().map(named).collect();
-    // A `set` in one linked group reaches the others.
-    let groups = objects
-        .iter()
-        .filter_map(|&object| {
-            let mut around = index.view.enclosing_groups(object);
-            around.find(|&group| index.view.groups[group].linked)
-        })
-        .collect::<std::collections::BTreeSet<_>>();
-    let first = if groups.len() > 1 {
-        let all_but_one = groups.iter().skip(1);
-        let groups: Vec<_> = all_but_one
-            .map(|&group| named(&ObjectId::Group(group)))
-            .collect();
-        format!("`unlink {file} {}` first, then ", groups.join(" "))
-    } else {
-        String::new()
+    let groups = apart(index, held).into_iter();
+    let groups: Vec<String> = groups.map(|group| named(&ObjectId::Group(group))).collect();
+    let first = match groups.is_empty() {
+        true => String::new(),
+        false => format!("`unlink {file} {}` first, then ", groups.join(" ")),
     };
     Refused {
         message: format!(
@@ -166,4 +170,18 @@ fn shared_label(index: &Index<'_>, file: &str, label: &str, held: &[usize]) -> R
         ),
         objects,
     }
+}
+
+/// The linked groups to part so that a `set` on one of the entities `held`
+/// leaves the others: of those on one link, all but the first.
+fn apart(index: &Index<'_>, held: &[usize]) -> Vec<usize> {
+    let groups = &index.view.groups;
+    let around = held.iter().filter_map(|&at| {
+        let mut around = index.view.enclosing_groups(ObjectId::Entity(at));
+        around.find(|&group| groups[group].linked)
+    });
+    let around: BTreeSet<usize> = around.collect();
+    let mut links = BTreeSet::new();
+    let again = |group: &usize| !links.insert(groups[*group].link_id.as_deref());
+    around.into_iter().filter(again).collect()
 }

@@ -4,7 +4,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glam::DVec3;
 
@@ -34,6 +34,9 @@ pub(super) struct Pairs {
     pub(super) groups: HashMap<usize, usize>,
     pub(super) entities: HashMap<usize, usize>,
     pub(super) brushes: HashMap<usize, usize>,
+    /// The entities of the first side paired though their labels differ and
+    /// neither place nor keys tell the two from others.
+    pub(super) unsure: HashSet<usize>,
 }
 
 impl<'d> Side<'_, 'd> {
@@ -54,6 +57,44 @@ impl<'d> Side<'_, 'd> {
         plain.sort_unstable();
         plain
     }
+
+    /// [`Side::plain`] without the label.
+    fn unlabelled(&self, at: usize) -> Vec<(&'d str, &'d str)> {
+        let mut plain = self.plain(at);
+        plain.retain(|&(key, _)| key != LABEL);
+        plain
+    }
+
+    /// Where an entity stands: its origin, or the middle of its brushes.
+    fn place(&self, at: usize) -> DVec3 {
+        let entity = &self.contents.view.entities[at];
+        let place = entity.origin.unwrap_or_else(|| entity.bounds.center());
+        self.back.point(place)
+    }
+}
+
+/// The pairs of `left` and `right` that `by` tells, each from every other, and
+/// that `other` does not give to another.
+fn told_apart(
+    left: &[usize],
+    right: &[usize],
+    by: &dyn Fn(usize, usize) -> bool,
+    other: &dyn Fn(usize, usize) -> bool,
+) -> Vec<(usize, usize)> {
+    let mut told = Vec::new();
+    for &a in left {
+        let mut alike = right.iter().copied().filter(|&b| by(a, b));
+        let (Some(b), None) = (alike.next(), alike.next()) else {
+            continue;
+        };
+        let alone = left.iter().filter(|&&a| by(a, b)).count() == 1;
+        let elsewhere = !other(a, b)
+            && (right.iter().any(|&b| other(a, b)) || left.iter().any(|&a| other(a, b)));
+        if alone && !elsewhere {
+            told.push((a, b));
+        }
+    }
+    told
 }
 
 /// Take from `left` and `right` each pair `alike`, the first of the right for
@@ -169,14 +210,7 @@ impl Pairs {
             let (a, b) = (prefab.contents.view.entity(a), held.contents.view.entity(b));
             a.classname() == b.classname() && a.brushes.is_empty() == b.brushes.is_empty()
         };
-        let place = |side: &Side<'_, '_>, at: usize| {
-            let origin = side.contents.view.entities[at].origin;
-            origin.map(|origin| side.back.point(origin))
-        };
-        let near = |a: usize, b: usize| match (place(prefab, a), place(held, b)) {
-            (Some(a), Some(b)) => a.abs_diff_eq(b, NEAR),
-            (a, b) => a.is_none() && b.is_none(),
-        };
+        let near = |a: usize, b: usize| prefab.place(a).abs_diff_eq(held.place(b), NEAR);
         let mut found = HashMap::new();
         let together = |a: usize, b: usize| {
             let (ours, theirs) = (
@@ -191,6 +225,19 @@ impl Pairs {
             let own = label(prefab, a);
             own.is_some() && own == label(held, b)
         });
+        // One given another label since is still told by where it stands, or
+        // by its other keys.
+        let stands = |a: usize, b: usize| together(a, b) && class(a, b) && near(a, b);
+        let holds = |a: usize, b: usize| {
+            together(a, b) && class(a, b) && prefab.unlabelled(a) == held.unlabelled(b)
+        };
+        let mut told = told_apart(&left, &right, &stands, &holds);
+        told.extend(told_apart(&left, &right, &holds, &stands));
+        let sure: HashMap<usize, usize> = told.into_iter().collect();
+        take(&mut left, &mut right, &mut found, |a, b| {
+            sure.get(&a) == Some(&b)
+        });
+        let unsure = left.clone();
         take(&mut left, &mut right, &mut found, |a, b| {
             together(a, b) && near(a, b) && same(a, b)
         });
@@ -202,6 +249,11 @@ impl Pairs {
             together(a, b) && class(a, b)
         });
         take(&mut left, &mut right, &mut found, class);
+        let unsure = unsure.into_iter().filter(|a| {
+            let paired = found.get(a);
+            paired.is_some_and(|&b| label(prefab, *a) != label(held, b))
+        });
+        self.unsure = unsure.collect();
         self.entities = found;
     }
 

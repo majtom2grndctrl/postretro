@@ -577,7 +577,7 @@ A name binds once. One bound to a line that adds nothing refuses, and so does on
 
 **Options.** `--dry-run` and `--json` go on `apply`; a line that carries either is malformed. Every other option belongs to its line, so `--force-lock` or `--with-refs` covers that line alone. `new`, `merge-brushes`, `rename-texture` and the read verbs refuse in a recipe: run them alone.
 
-**The report** compares the map before the first line with the map after the last, so an object one line adds and another removes is not in it. A line's own note, warning or face count starts with its number. Under `--json`, `names` gives the descriptors each name holds at the end, `face_edits` the face verbs' counts by `line`, and a failure's `error` the `line` it stopped on. A refusal names objects as the lines above it left them, though nothing was written. A refusal by one of the last two tests is about the whole recipe, so its `error` has no `line`: each problem starts with the line behind it, and names objects as the map on disk holds them.
+**The report** compares the map before the first line with the map after the last, so an object one line adds and another removes is not in it. A line's own note, warning or face count starts with its number. Under `--json`, `names` gives the descriptors each name holds at the end, `face_edits` the face verbs' counts by `line`, and a failure's `error` the `line` it stopped on. A refusal names objects as the lines above it left them, though nothing was written. A refusal by one of those three tests is about the whole recipe, so its `error` has no `line`: each problem starts with the line behind it, and names objects as the map on disk holds them.
 
 ## Skies
 

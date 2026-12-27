@@ -128,6 +128,8 @@ pub(super) struct Chain<'a> {
     broken_lights: light::Broken,
     pieces: Lineage,
     copied: Lineage,
+    /// What the edits' own words named, over every step.
+    chosen: HashSet<NodeId>,
     face_reports: Vec<(Option<usize>, FaceReport)>,
     new_faces: Vec<(String, Resolved)>,
     /// The instances an update left as their prefab has them, whose values
@@ -148,6 +150,7 @@ impl<'a> Chain<'a> {
             broken_lights: light::Broken::default(),
             pieces: Lineage::default(),
             copied: Lineage::default(),
+            chosen: HashSet::new(),
             face_reports: Vec::new(),
             new_faces: Vec::new(),
             updated: HashSet::new(),
@@ -220,6 +223,7 @@ impl<'a> Chain<'a> {
             }));
         self.pieces.extend(step.pieces);
         self.copied.extend(step.copied);
+        self.chosen.extend(step.chosen);
         self.face_reports
             .extend(step.face_report.map(|report| (number, report)));
         for (texture, resolved) in step.new_faces {
@@ -339,7 +343,13 @@ impl<'a> Chain<'a> {
         notes.warnings.splice(0..0, first.definitions.warnings());
         // One beside a prefab the run writes holds what that will.
         if beside.is_none() {
-            let warnings = edited::warnings(first, index, &after);
+            let warnings = edited::warnings(&edited::Run {
+                first,
+                before: index,
+                after: &after,
+                copied: &self.copied,
+                chosen: &self.chosen,
+            });
             notes.warnings.extend(warnings);
         }
         let sizes = first.sizes();

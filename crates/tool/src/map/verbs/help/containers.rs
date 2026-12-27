@@ -36,6 +36,17 @@ EXIT STATUS:
   2  bad arguments, a missing or blank name, a selection, or a map that
      cannot be read";
 
+/// `place`'s exit statuses: it takes no selection.
+pub(super) const PLACE_EXIT: &str = "\
+EXIT STATUS:
+  0  done
+  1  refused, and nothing written: no such prefab, or one the map cannot
+     hold; a word that names no parameter; a value the key or a reference
+     inside cannot take; an instance there already; a locked region; a light
+     the compiler would refuse; a corner off the grid; the file changed on
+     disk or is read-only; a postretro.toml above the map that does not read
+  2  bad arguments, a selection, or a map that cannot be read";
+
 pub(super) fn entry(name: &str) -> Option<Entry> {
     Some(match name {
         "group" => (
@@ -99,7 +110,8 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              reference inside the instance reaches, as a tag that takes a door from\n\
              the switch beside it. The message names the reference and the ways out:\n\
              keep the old tag beside the new one, or protect the other key too and\n\
-             give both.",
+             give both. An ai_attack_pool shares its tag with no other, so there\n\
+             only the second way is open.",
             "\x20 --at <x,y,z>\n\
              \x20            where the prefab's pivot goes\n\
              \x20 --rotate 90|180|270\n\

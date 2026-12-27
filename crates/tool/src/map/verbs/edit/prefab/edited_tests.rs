@@ -2,6 +2,9 @@
 //!
 //! See: context/lib/testing_guide.md
 
+use super::place_tests::value;
+use super::values_tests::commands;
+use crate::map::index::descriptor::shell_word;
 use crate::map::prefab::test_mod::Mod;
 use crate::map::test_maps::{entity, map, plain, worldspawn};
 
@@ -169,4 +172,205 @@ fn a_recipe_warns_once_of_an_instance() {
     hall.write("maps/hall.recipe", &lines);
     let told = warned(&hall, "apply", &[MAP, "maps/hall.recipe"]);
     assert_eq!(told.matches("instance of prefab").count(), 1, "{told}");
+}
+
+/// The instances of the map, by descriptor.
+fn instances(hall: &Mod) -> Vec<String> {
+    let (_, listed) = hall.json("ls", &[MAP]);
+    let groups = listed["files"][0]["groups"].as_array().expect("groups");
+    let instances = groups
+        .iter()
+        .filter(|group| group.get("instance").is_some());
+    let word = |group: &serde_json::Value| {
+        shell_word(group["descriptor"].as_str().expect("one")).into_owned()
+    };
+    instances.map(word).collect()
+}
+
+/// [`hall`] with a second copy on the instance's link, and both by name.
+fn linked(keys: &[(&str, &str)]) -> (Mod, String, String) {
+    let hall = hall(keys);
+    let copy = ["group#3", "--linked", "--by", "0,512,0"];
+    warned(&hall, "clone", &[&[MAP][..], &copy].concat());
+    let copies = instances(&hall);
+    (hall, copies[0].clone(), copies[1].clone())
+}
+
+/// Run each command the warning gives for a value of the instance's own, then
+/// the `extract` it names. Every instance of the map is then current.
+fn take_steps(hall: &Mod, told: &str) {
+    let line = told.lines().find(|line| line.contains(" own: "));
+    let line = line.unwrap_or_else(|| panic!("no steps: {told}"));
+    let (before, steps) = line.split_once(" own: ").expect("the steps");
+    let (steps, _) = steps.split_once(", then that `extract`").expect("an end");
+    let save = commands(before)
+        .into_iter()
+        .find(|words| words[0] == "extract");
+    for command in commands(steps).into_iter().chain(save) {
+        let words = command.iter().map(|word| {
+            let word = word.replace("<name>", "glow");
+            word.replace("<name2>", "sheen")
+        });
+        let words: Vec<String> = words.collect();
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        warned(hall, words[0], &words[1..]);
+    }
+    let current = vec!["current"; instances(hall).len()];
+    assert_eq!(hall.alike(MAP), current, "{told}");
+}
+
+#[test]
+fn the_copy_the_author_edited_keeps_the_value() {
+    for keys in [&[LABEL][..], &[]] {
+        for second in [false, true] {
+            let (hall, one, other) = linked(keys);
+            let (own, linked) = if second {
+                (&other, &one)
+            } else {
+                (&one, &other)
+            };
+            let y = if second { 768 } else { 256 };
+            let told = warned(
+                &hall,
+                "set",
+                &[MAP, &format!("light@0,{y},16"), "light=450"],
+            );
+            let says = format!("warning: {own} is an instance");
+            assert!(told.contains(&says), "{told}");
+            assert!(told.contains(&format!("took too ({linked})")), "{told}");
+            take_steps(&hall, &told);
+            let mut values = ["450", "300"];
+            if second {
+                values.reverse();
+            }
+            assert_eq!(value(&hall, MAP, "light", "light"), values, "{told}");
+            assert_eq!(value(&hall, PREFAB, "light", "light"), ["300"]);
+        }
+    }
+}
+
+#[test]
+fn every_copy_a_batch_names_keeps_the_value() {
+    let (hall, ..) = linked(&[LABEL]);
+    let told = warned(&hall, "set", &[MAP, "class:light", "light=450", "--all"]);
+    assert_eq!(told.matches("instance of prefab").count(), 1, "{told}");
+    assert!(!told.contains("light=300"), "{told}");
+    take_steps(&hall, &told);
+    assert_eq!(value(&hall, MAP, "light", "light"), ["450"; 2]);
+    // So does each that a term for what holds them all names.
+    let (hall, ..) = linked(&[LABEL]);
+    let told = warned(
+        &hall,
+        "set",
+        &[MAP, "members:prefab*", "class:light", "light=450", "--all"],
+    );
+    take_steps(&hall, &told);
+    assert_eq!(value(&hall, MAP, "light", "light"), ["450"; 2]);
+}
+
+#[test]
+fn a_recipe_tells_whose_each_value_is() {
+    // Each line edits another copy: the light is the second's.
+    let (hall, ..) = linked(&[LABEL]);
+    let lines = "push brush[0,256,0..64,320,8]:+z 8\nset light@0,768,16 light=450\n";
+    hall.write("maps/hall.recipe", lines);
+    let told = warned(&hall, "apply", &[MAP, "maps/hall.recipe"]);
+    take_steps(&hall, &told);
+    assert_eq!(value(&hall, MAP, "light", "light"), ["300", "450"]);
+
+    // The copy the recipe made is the author's own as well.
+    let hall = self::hall(&[LABEL]);
+    let lines = "row = clone group#3 --linked --by 0,512,0\nset @row/label:bulb light=450\n";
+    hall.write("maps/hall.recipe", lines);
+    let told = warned(&hall, "apply", &[MAP, "maps/hall.recipe"]);
+    take_steps(&hall, &told);
+    assert_eq!(
+        value(&hall, MAP, "light", "light"),
+        ["300", "450"],
+        "{told}"
+    );
+}
+
+#[test]
+fn a_label_is_wanted_within_the_instance_alone() {
+    let hall = hall(&[LABEL]);
+    let copy = ["group#3", "--by", "0,512,0"];
+    warned(&hall, "clone", &[&[MAP][..], &copy].concat());
+    let room = [MAP, "group:prefab*", "--all", "--name", "room"];
+    warned(&hall, "group", &room);
+    let told = warned(&hall, "set", &[MAP, LAMP, "light=450"]);
+    assert!(!told.contains("label=<name>"), "{told}");
+    take_steps_of_one(&hall, &told);
+    assert_eq!(value(&hall, MAP, "light", "light"), ["450", "300"]);
+}
+
+/// [`take_steps`], where another instance stands on a link of its own and
+/// only an update makes it current.
+fn take_steps_of_one(hall: &Mod, told: &str) {
+    let steps = commands(told);
+    let of = |verb: &str| steps.iter().find(|words| words[0] == verb).expect("a step");
+    for words in [of("protect"), of("extract")] {
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        warned(hall, words[0], &words[1..]);
+    }
+    assert_eq!(hall.alike(MAP), ["current", "outdated"]);
+}
+
+#[test]
+fn linked_groups_that_share_a_label_are_unlinked_first() {
+    let hall = hall(&[LABEL]);
+    warned(&hall, "group", &[MAP, LAMP, "--name", "arm"]);
+    warned(
+        &hall,
+        "clone",
+        &[MAP, "group:arm", "--linked", "--by", "0,0,32"],
+    );
+    let told = warned(&hall, "set", &[MAP, LAMP, "light=450"]);
+    assert!(told.contains("`unlink "), "{told}");
+    take_steps(&hall, &told);
+    let labels = value(&hall, PREFAB, "light", "label");
+    assert_eq!(labels.iter().filter(|label| *label == "glow").count(), 1);
+}
+
+#[test]
+fn an_undeclared_key_is_protected_with_the_flag_it_needs() {
+    let extra = ("hum", "7");
+    let hall = hall(&[LABEL, extra]);
+    let told = warned(&hall, "unset", &[MAP, LAMP, "hum"]);
+    assert!(told.contains(" hum --undeclared`"), "{told}");
+    take_steps(&hall, &told);
+    assert_eq!(value(&hall, MAP, "light", "hum"), ["absent"]);
+
+    // The copy that gets it back needs the flag too.
+    let (hall, ..) = linked(&[LABEL, extra]);
+    let told = warned(&hall, "unset", &[MAP, LAMP, "hum"]);
+    take_steps(&hall, &told);
+    assert_eq!(value(&hall, MAP, "light", "hum"), ["absent", "7"]);
+}
+
+#[test]
+fn a_mark_a_linked_copy_keeps_is_named() {
+    let (hall, one, other) = linked(&[LABEL, PROTECTS]);
+    let marked = |file: &str| value(&hall, file, "light", "_tb_protected_properties");
+    warned(&hall, "set", &[MAP, LAMP, "light=450"]);
+    let told = warned(&hall, "unprotect", &[MAP, LAMP, "light"]);
+    assert!(
+        told.contains(&format!("warning: {one} is an instance")),
+        "{told}"
+    );
+    let commands = commands(&told);
+    let step = commands.iter().find(|words| words[0] == "unprotect");
+    let step = step.unwrap_or_else(|| panic!("{told}"));
+    assert_eq!(step.len(), 4, "{told}");
+    assert!(step[2].starts_with(other.trim_matches('\'')), "{told}");
+    assert!(!told.contains(" own: "), "{told}");
+    let save = commands.iter().find(|words| words[0] == "extract");
+    for words in [step, save.expect("the save")] {
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        warned(&hall, words[0], &words[1..]);
+    }
+    assert_eq!(marked(PREFAB), ["absent"]);
+    assert_eq!(marked(MAP), ["absent"; 2]);
+    assert_eq!(hall.alike(MAP), ["current"; 2]);
+    assert_eq!(value(&hall, MAP, "light", "light"), ["450"; 2]);
 }

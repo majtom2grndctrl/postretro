@@ -7,7 +7,7 @@
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::face::FaceReport;
 use super::linked::Links;
@@ -42,6 +42,8 @@ pub(super) struct Step {
     pub(super) lost: Lost,
     pub(super) pieces: Vec<(NodeId, NodeId)>,
     pub(super) copied: HashMap<NodeId, NodeId>,
+    /// [`Session::chosen`].
+    pub(super) chosen: HashSet<NodeId>,
     pub(super) face_report: Option<FaceReport>,
     /// The alignment its new faces took, by texture.
     pub(super) new_faces: Vec<(String, Resolved)>,
@@ -80,6 +82,7 @@ impl<'a> Session<'a> {
         if !self.problems.is_empty() {
             return Err(self.problems);
         }
+        let chosen = self.chosen();
         let doc = self.run.settle().map_err(|message| vec![message])?;
         let used = self.opening.new_faces.used();
         let step = Step {
@@ -88,6 +91,7 @@ impl<'a> Session<'a> {
             lost,
             pieces: self.pieces,
             copied: self.copied,
+            chosen,
             face_report: self.face_report,
             new_faces: used
                 .iter()

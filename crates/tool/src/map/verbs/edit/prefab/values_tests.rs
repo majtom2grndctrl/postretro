@@ -174,6 +174,57 @@ pub(super) fn ways(refusal: &str) -> Vec<Vec<Vec<String>>> {
     ways.split("; or ").map(commands).collect()
 }
 
+/// `way` with each name it leaves to the caller given.
+fn chosen(way: &[Vec<String>]) -> Vec<Vec<String>> {
+    let word = |word: &String| word.replace("<name>", "bell").replace("<name2>", "horn");
+    let command = |words: &Vec<String>| words.iter().map(word).collect();
+    way.iter().map(command).collect()
+}
+
+#[test]
+fn the_way_that_gives_a_label_goes_on_with_it() {
+    // The lamp stands for any other entity that has the switch's label.
+    let mut shared = doors(&[protects("_tags")], &[]);
+    shared[3] = part(
+        "light_dynamic",
+        "button",
+        16.0,
+        &[("light", "200"), ("_falloff_range", "64")],
+    );
+    // Two switches in groups on one link, which a `set` reaches together.
+    let linked = |hall: &Mod| {
+        wrote(hall, "group", &[PREFAB, "class:switch", "--name", "post"]);
+        let clone = ["--linked", "--by", "0,128,0"];
+        wrote(
+            hall,
+            "clone",
+            &[&[PREFAB, "group:post"][..], &clone].concat(),
+        );
+    };
+    let plain = [
+        vec![door(&[("_tags", "door"), protects("_tags")]), switch(&[])],
+        path(&[]),
+    ];
+    for (parts, change) in [
+        (shared, None),
+        (plain.concat(), Some(&linked as &dyn Fn(&Mod))),
+    ] {
+        let hall = hall(&parts);
+        if let Some(change) = change {
+            change(&hall);
+        }
+        wrote(&hall, "place", &FIRST);
+        let bad = [&SECOND[..], &["leaf._tags=door_east"]].concat();
+        let told = refused(&hall, "place", &bad, &["cannot hold", "<name>.target_tag="]);
+        assert_eq!(told.contains("`unlink "), change.is_some(), "{told}");
+        // Of two that share it, one is left with the label.
+        let kept = told.contains("button.target_tag");
+        assert_eq!(kept, change.is_some(), "{told}");
+        run_all(&hall, &chosen(&ways(&told)[1]));
+        assert_eq!(hall.alike(MAP), ["outdated", "current"], "{told}");
+    }
+}
+
 /// The mod of the case `name`, and the words of a `place` it refuses.
 pub(super) fn unholdable(name: &str) -> (Mod, Vec<&'static str>) {
     let case = cases().into_iter().find(|case| case.name == name);

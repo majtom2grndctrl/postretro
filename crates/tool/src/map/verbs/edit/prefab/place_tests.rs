@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use super::values_tests::unholdable;
+use super::values_tests::{commands, unholdable};
 use crate::map::document::Document;
 use crate::map::prefab::Reason;
 use crate::map::prefab::test_mod::Mod;
@@ -210,6 +210,119 @@ fn place_sets_only_protected_keys() {
     assert_eq!(value(&hall, MAP, "light", "light"), ["450"]);
     assert_eq!(value(&hall, LAMP, "light", "light"), ["300"]);
     assert_eq!(hall.alike(MAP), ["current"]);
+}
+
+#[test]
+fn a_word_no_parameter_has_names_what_would_be_one() {
+    let hall = hall("valve");
+    done(&hall, "set", &[LAMP, "label:bulb", "hum=7", "--undeclared"]);
+    let told = |given: &str| {
+        let output = hall.run("place", &[MAP, "lamp", given, "--at", "0,0,0"]);
+        assert_eq!(output.code, 1, "{given}: {output:?}");
+        output.stderr
+    };
+    // `protect` refuses these.
+    for given in [
+        "bulb.origin=0 0 0",
+        "bulb.label=glow",
+        "bulb._tb_group=2",
+        "bulb.locked=1",
+    ] {
+        let told = told(given);
+        assert!(!told.contains("`protect "), "{given}: {told}");
+        assert!(told.contains("bulb.light=300"), "{given}: {told}");
+    }
+    for (given, close) in [
+        (
+            "bulb._falloff_rnge=64",
+            "did you mean `bulb._falloff_range`?",
+        ),
+        ("bulb.lihgt=64", "did you mean `bulb.light`"),
+    ] {
+        let told = told(given);
+        assert!(told.contains(close), "{given}: {told}");
+        assert!(!told.contains("`protect "), "{given}: {told}");
+    }
+    // Where a `protect` is named, it runs, and the word is then taken.
+    for given in ["bulb._falloff_range=64", "bulb.hum=8", "bulb.wattage=9"] {
+        let told = told(given);
+        let commands = commands(&told);
+        let protect = commands.iter().find(|words| words[0] == "protect");
+        let protect = protect.unwrap_or_else(|| panic!("{given}: {told}"));
+        let words: Vec<&str> = protect[1..].iter().map(String::as_str).collect();
+        done(&hall, "protect", &words);
+        done(&hall, "place", &[MAP, "lamp", given, "--at", "0,0,0"]);
+        done(&hall, "remove", &[MAP, "group:prefab*", "--all"]);
+    }
+}
+
+#[test]
+fn a_prefab_whose_file_is_gone_comes_back_from_git_first() {
+    let hall = hall("valve");
+    done(&hall, "place", &[MAP, "lamp", "--at", "0,0,0"]);
+    hall.write("maps/yard.map", &map(&[worldspawn(&[])]));
+    std::fs::remove_file(hall.path(LAMP)).expect("removes");
+    for file in [MAP, "maps/yard.map"] {
+        let place = [file, "lamp", "--at", "0,512,0"];
+        refused(
+            &hall,
+            "place",
+            &place,
+            1,
+            &["maps/hall.map", "back from git"],
+        );
+        let told = hall.run("place", &place).stderr;
+        assert!(!told.contains("--name lamp"), "{told}");
+        // The way it names failing that.
+        let commands = commands(&told);
+        let check = commands.iter().find(|words| words[0] == "check");
+        let check = check.unwrap_or_else(|| panic!("{told}"));
+        assert!(check[1].ends_with(MAP), "{told}");
+        let found = hall.run("check", &[&check[1]]);
+        assert!(found.stdout.contains("--name <new name>"), "{found:?}");
+    }
+}
+
+#[test]
+fn place_takes_no_selection() {
+    let hall = hall("valve");
+    let words = [MAP, "lamp", "--at", "0,0,0", "--all"];
+    refused(
+        &hall,
+        "place",
+        &words,
+        2,
+        &["unknown place option \"--all\""],
+    );
+    let help = hall.run("place", &["--help"]).stdout;
+    for left in ["SELECTION", "--all", "--with-refs"] {
+        assert!(!help.contains(left), "{left}: {help}");
+    }
+    let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(help.contains("ai_attack_pool"), "{help}");
+}
+
+#[test]
+fn protect_wants_a_label_of_its_own_in_the_instance() {
+    let hall = hall("valve");
+    for at in ["0,0,0", "0,512,0"] {
+        done(&hall, "place", &[MAP, "lamp", "--at", at]);
+    }
+    done(
+        &hall,
+        "group",
+        &[MAP, "group:prefab*", "--all", "--name", "room"],
+    );
+    done(&hall, "protect", &[MAP, "light@0,0,16", "_falloff_range"]);
+    // One loose in the room has none of theirs.
+    let light = ["label=bulb", "light=300", "_falloff_range=256"];
+    let add = [
+        &[MAP, "light", "--origin", "0,256,0", "--into", "group:room"][..],
+        &light,
+    ]
+    .concat();
+    done(&hall, "add", &add);
+    done(&hall, "protect", &[MAP, "light@0,256,0", "light"]);
 }
 
 #[test]

@@ -12,14 +12,14 @@ use crate::map::save::batch::{AFTER_PLAN, AFTER_WRITE};
 use crate::map::test_maps::{entity, plain, set_read_only};
 use crate::map::view::View;
 
-const NEW: &str = "prefabs/new.prefab.map";
+pub(super) const NEW: &str = "prefabs/new.prefab.map";
 /// The pillar's brush, where it is made.
-const PILLAR: &str = "brush[16,0,0..48,64,128]";
+pub(super) const PILLAR: &str = "brush[16,0,0..48,64,128]";
 const YARD: &str = "maps/yard.map";
 
 /// A mod with no prefab, and a map that holds one plain group: a pillar and a
 /// lamp, in `format`. The group is `group#1`.
-fn pillar(format: &str) -> Mod {
+pub(super) fn pillar(format: &str) -> Mod {
     let mod_ = Mod::new();
     let run = |verb: &str, words: &[&str]| done(&mod_, verb, words);
     run("new", &[MAP, "--format", format]);
@@ -47,7 +47,7 @@ fn groups(mod_: &Mod, file: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-fn named(mod_: &Mod, file: &str, name: &str) -> Vec<String> {
+pub(super) fn named(mod_: &Mod, file: &str, name: &str) -> Vec<String> {
     let groups = groups(mod_, file).into_iter();
     let named = groups.filter(|(held, _)| held == name || held.starts_with(&format!("{name}@")));
     named.map(|(_, descriptor)| descriptor).collect()
@@ -70,7 +70,7 @@ fn drawn(mod_: &Mod, file: &str) -> Vec<String> {
     drawn
 }
 
-const PLAIN: [&str; 6] = [MAP, "group#1", "--name", "new", "--pivot", "32,32,0"];
+pub(super) const PLAIN: [&str; 6] = [MAP, "group#1", "--name", "new", "--pivot", "32,32,0"];
 
 #[test]
 fn extract_makes_every_copy_a_current_instance() {
@@ -674,7 +674,7 @@ fn extract_refuses_what_no_prefab_may_hold() {
 }
 
 /// Make the write after the first fail: the map changes on disk between.
-fn then_change(hall: &Mod) {
+pub(super) fn then_change(hall: &Mod) {
     let path = hall.path(MAP);
     AFTER_WRITE.with(|hook| {
         *hook.borrow_mut() = Some(Box::new(move || {
@@ -716,7 +716,7 @@ fn a_map_write_that_fails_after_the_prefabs_names_what_was_written() {
 }
 
 /// A lamp placed in the hall, as `group#1`.
-fn hall_with_lamp() -> Mod {
+pub(super) fn hall_with_lamp() -> Mod {
     let hall = hall("valve");
     done(&hall, "place", &[MAP, "lamp", "--at", "0,0,0"]);
     hall

@@ -3,7 +3,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glam::DVec3;
 
@@ -17,7 +17,7 @@ use crate::map::prefab::LABEL;
 use crate::map::protected::{self, PROTECTED};
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::view::containers::{ID_KEY, LAYER_KEY, parse_id};
-use crate::map::view::{ObjectId, Owner, View};
+use crate::map::view::{Group, ObjectId, Owner, View};
 
 /// The group a prefab is made of.
 pub(super) struct Made<'m, 'd> {
@@ -38,6 +38,15 @@ pub(super) struct Saved {
     pub(super) finished: Finished,
     /// By the group's view index in the file.
     pub(super) groups: Vec<usize>,
+    /// The parameters the prefab has a value for no more.
+    pub(super) lost: Vec<Lost>,
+}
+
+/// A value of the prefab's own that no entity of the group surely is the one
+/// to keep.
+pub(super) struct Lost {
+    pub(super) label: String,
+    pub(super) key: String,
 }
 
 impl Made<'_, '_> {
@@ -74,12 +83,22 @@ impl Made<'_, '_> {
             .ok_or("the prefab has no worldspawn")?
             .id;
         let homes = homes(&kept, &old);
+        let lost = match new {
+            true => Vec::new(),
+            false => self.lost(&pairs, &old),
+        };
+        let unsure = |at: &usize| self.view.entities[*at].source;
+        let unsure: HashSet<usize> = pairs.unsure.iter().map(unsure).collect();
 
         let mut run = Transaction::new(read);
         empty(&mut run, theirs.contents.nodes())?;
-        let own =
+        let own_values =
             |run: &mut Transaction<'_>, id: NodeId, source: &Entity, kept: Option<&Entity>| {
-                self.own(run, id, source, kept, new)
+                let position = self.view.document.entity_position(source.id);
+                let keys = position.and_then(|position| self.protected.get(&position));
+                let keys = keys.map(Vec::as_slice).unwrap_or_default();
+                let sure = position.is_some_and(|position| !unsure.contains(&position));
+                own(run, id, source, keys, (!new).then(|| kept.filter(|_| sure)))
             };
         let goes = Goes {
             motion: self.frame.inverse(),
@@ -89,7 +108,7 @@ impl Made<'_, '_> {
             around: &|kept| Some((LAYER_KEY, parse_id(kept?.property(LAYER_KEY)?)?)),
             after: run.doc.entities.len() - 1,
             rank: &|source| read.entity_position(kept.entities.get(&source)?.id),
-            own: &own,
+            own: &own_values,
             alike: true,
         };
         contents::write(
@@ -103,12 +122,15 @@ impl Made<'_, '_> {
         let by_id: HashMap<u64, usize> = ids.iter().map(|(&group, ids)| (ids.0, group)).collect();
         let view = View::of(&finished.doc);
         let groups = view.groups.iter().map(|group| by_id[&group.id]).collect();
-        Ok(Saved { finished, groups })
+        Ok(Saved {
+            finished,
+            groups,
+            lost,
+        })
     }
 
     /// The ids of each group: those its counterpart in the prefab holds, else
-    /// the group's own, but for a `_tb_id` another holds in the file and for a
-    /// link id that would tie two of the instance's groups again.
+    /// the group's own, but for one another holds in the file.
     fn ids(
         &self,
         pairs: &Pairs,
@@ -119,10 +141,6 @@ impl Made<'_, '_> {
             view: self.view,
             group: Some(self.group),
         };
-        let link_of = |group: usize| {
-            let link = self.view.groups[group].link_id.clone();
-            link.filter(|link| !link.is_empty())
-        };
         let kept: HashMap<usize, usize> = pairs.groups.iter().map(|(&a, &b)| (b, a)).collect();
         let entities = &old.document.entities;
         let named = entities.iter().filter_map(|entity| entity.property(ID_KEY));
@@ -130,11 +148,11 @@ impl Made<'_, '_> {
         for gone in (0..old.groups.len()).filter(|group| !kept.contains_key(group)) {
             taken.retain(|&id| id != old.groups[gone].id);
         }
+        let mut links = self.links(pairs, old, link);
         let mut ids = HashMap::new();
         for group in contents.groups() {
-            let counterpart = pairs.groups.get(&group).map(|&held| &old.groups[held]);
-            let id = match counterpart {
-                Some(held) => held.id,
+            let id = match pairs.groups.get(&group) {
+                Some(&held) => old.groups[held].id,
                 None => {
                     let own = self.view.groups[group].id;
                     let id = if taken.contains(&own) {
@@ -148,56 +166,106 @@ impl Made<'_, '_> {
                     id
                 }
             };
-            let alone = counterpart
-                .and_then(|held| held.link_id.clone())
-                .filter(|link| {
-                    let holds =
-                        |held: &&crate::map::view::Group| held.link_id.as_ref() == Some(link);
-                    !link.is_empty() && old.groups.iter().filter(holds).count() == 1
-                });
-            let linked = link_of(group).filter(|link| {
-                let others = contents.groups().filter(|&other| other != group);
-                others
-                    .into_iter()
-                    .any(|other| link_of(other).as_ref() == Some(link))
-            });
-            let id_of_link = linked.or(alone).or_else(|| link_of(group));
-            ids.insert(group, (id, id_of_link.unwrap_or_else(&mut *link)));
+            let link = links.remove(&group).expect("each group has a link");
+            ids.insert(group, (id, link));
         }
         Ok(ids)
     }
 
-    /// The keys entity `id` protects, and the prefab's own value for each.
-    fn own(
+    /// The link id of each group. The file ties two only where the map does:
+    /// a group alone on its link keeps the one its counterpart is alone on,
+    /// and the others keep their own unless that one is given out by then.
+    fn links(
         &self,
-        run: &mut Transaction<'_>,
-        id: NodeId,
-        source: &Entity,
-        kept: Option<&Entity>,
-        new: bool,
-    ) -> Result<(), String> {
-        let position = self.view.document.entity_position(source.id);
-        let keys = position.and_then(|position| self.protected.get(&position));
-        let keys = keys.map(Vec::as_slice).unwrap_or_default();
-        if protected::keys(source) != keys {
-            let list = protected::written(keys);
-            give(run, id, PROTECTED, (!keys.is_empty()).then_some(&list))?;
+        pairs: &Pairs,
+        old: &View<'_>,
+        link: &mut dyn FnMut() -> String,
+    ) -> HashMap<usize, String> {
+        fn link_of(group: &Group) -> Option<&str> {
+            group.link_id.as_deref().filter(|link| !link.is_empty())
         }
-        if new {
-            return Ok(());
+        let contents = Contents {
+            view: self.view,
+            group: Some(self.group),
+        };
+        let own = |group: usize| link_of(&self.view.groups[group]);
+        let tied = |group: usize| {
+            let mut others = contents.groups().filter(|&other| other != group);
+            own(group).is_some() && others.any(|other| own(other) == own(group))
+        };
+        let mut links = HashMap::new();
+        for group in contents.groups().filter(|&group| !tied(group)) {
+            let held = pairs.groups.get(&group);
+            let held = held.and_then(|&held| link_of(&old.groups[held]));
+            let alone = held.filter(|&held| {
+                let on = |other: &&Group| link_of(other) == Some(held);
+                old.groups.iter().filter(on).count() == 1
+            });
+            links.extend(alone.map(|held| (group, held.to_string())));
         }
-        // One given its label since is the entity it was.
-        let held = kept.filter(|kept| {
-            let label = kept
-                .property(LABEL)
-                .filter(|label| !label.trim().is_empty());
-            label.is_none() || label == source.property(LABEL)
-        });
-        for key in keys {
-            give(run, id, key, held.and_then(|held| held.property(key)))?;
+        let mut given: HashSet<String> = links.values().cloned().collect();
+        // By the map's link, the file's.
+        let mut ties: HashMap<&str, String> = HashMap::new();
+        for group in contents.groups() {
+            if links.contains_key(&group) {
+                continue;
+            }
+            let own = own(group);
+            let tied = own.and_then(|own| ties.get(own).cloned());
+            let id = tied.unwrap_or_else(|| {
+                let free = own.filter(|&own| !given.contains(own));
+                free.map_or_else(&mut *link, str::to_string)
+            });
+            ties.extend(own.map(|own| (own, id.clone())));
+            given.insert(id.clone());
+            links.insert(group, id);
         }
-        Ok(())
+        links
     }
+
+    /// The values `old` gives a parameter whose entity only its class told.
+    fn lost(&self, pairs: &Pairs, old: &View<'_>) -> Vec<Lost> {
+        let mut unsure: Vec<usize> = pairs.unsure.iter().copied().collect();
+        unsure.sort_unstable();
+        let mut lost = Vec::new();
+        for at in unsure {
+            let held = old.entity(pairs.entities[&at]);
+            let keys = self.protected.get(&self.view.entities[at].source);
+            let label = self.view.entity(at).property(LABEL).unwrap_or_default();
+            let keys = keys.into_iter().flatten();
+            lost.extend(
+                keys.filter(|key| held.property(key).is_some())
+                    .map(|key| Lost {
+                        label: label.to_string(),
+                        key: key.clone(),
+                    }),
+            );
+        }
+        lost
+    }
+}
+
+/// Mark `keys` as those entity `id`, a copy of `source`, protects, and give
+/// each the value `held` has: the entity it was in the prefab, where that is
+/// told. A new prefab, with no `held`, takes the group's.
+fn own(
+    run: &mut Transaction<'_>,
+    id: NodeId,
+    source: &Entity,
+    keys: &[String],
+    held: Option<Option<&Entity>>,
+) -> Result<(), String> {
+    if protected::keys(source) != keys {
+        let list = protected::written(keys);
+        give(run, id, PROTECTED, (!keys.is_empty()).then_some(&list))?;
+    }
+    let Some(held) = held else {
+        return Ok(());
+    };
+    for key in keys {
+        give(run, id, key, held.and_then(|held| held.property(key)))?;
+    }
+    Ok(())
 }
 
 /// By the source's brush, the entity that held the one it takes the place of:

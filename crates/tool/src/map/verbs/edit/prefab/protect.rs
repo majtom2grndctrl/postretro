@@ -8,8 +8,9 @@ use super::super::set::{suggest, unwritable};
 use super::super::{Map, Session, entity_node};
 use crate::map::blocked::Blocked;
 use crate::map::document::{Entity, NodeId};
+use crate::map::fgd::{Class, ClassUse};
 use crate::map::index::Index;
-use crate::map::prefab::{LABEL, label_wanted, prefab_of_file};
+use crate::map::prefab::{LABEL, instances, label_wanted, prefab_of_file};
 use crate::map::protected::{self, PROTECTED};
 use crate::map::select::suggest::close_matches;
 use crate::map::verbs::args::Args;
@@ -26,7 +27,6 @@ pub(in crate::map::verbs::edit) fn protect<'a>(
         session.problems.push(problem);
         return Ok(session);
     }
-    let undeclared = args.switch("--undeclared");
     for (object, at) in entities {
         let named = session.describe(object);
         let document = &session.opening.input.maps[0].document;
@@ -34,14 +34,13 @@ pub(in crate::map::verbs::edit) fn protect<'a>(
         let file = session.opening.input.typed.as_str();
         let scope = label_scope(&session.index, file, at);
         if let Some(wanted) = label_wanted(&session.index, file, at, &[&key], &scope) {
-            session.problems.push(wanted);
+            session.problems.push(wanted.message);
             continue;
         }
         let class_use = session.opening.definitions.of_entity(entity);
         if let Some(class) = class_use.found
-            && class.key(&key).is_none()
-            && entity.property(&key).is_none()
-            && !undeclared
+            && undeclared(&class_use, entity, &key)
+            && !args.switch("--undeclared")
         {
             let mut problem = format!(
                 "{named} has no key `{key}`, and `{}` declares none{}",
@@ -136,8 +135,15 @@ fn selected<'a>(
     Ok((session, entities, key))
 }
 
+/// Whether `protect` takes `key` on `entity` only with `--undeclared`: its
+/// class declares no such key, and it holds none.
+pub(super) fn undeclared(class: &ClassUse<'_>, entity: &Entity, key: &str) -> bool {
+    let known = |class: &Class| class.key(key).is_some();
+    class.found.is_some_and(|class| !known(class)) && entity.property(key).is_none()
+}
+
 /// Why no copy may keep a value of its own for `key`.
-fn unprotectable(key: &str) -> Option<&'static str> {
+pub(super) fn unprotectable(key: &str) -> Option<&'static str> {
     match key {
         "classname" => Some("an entity's class is not a key"),
         "origin" => Some("where an entity stands follows its group"),
@@ -149,15 +155,23 @@ fn unprotectable(key: &str) -> Option<&'static str> {
 }
 
 /// The entities among which entity `at` of the map `file` needs a label of
-/// its own: those of the prefab file, or of the outermost group around it.
+/// its own: those of the prefab the file is, those of the prefab instance
+/// around it, or those of the outermost group, which `extract` may take.
 pub(super) fn label_scope(index: &Index<'_>, file: &str, at: usize) -> Vec<usize> {
     let every = 0..index.view.entities.len();
-    let is_prefab = prefab_of_file(file.as_ref()).is_some();
-    let outermost = |at: usize| index.view.enclosing_groups(ObjectId::Entity(at)).last();
-    match outermost(at) {
-        _ if is_prefab => every.collect(),
+    if prefab_of_file(file.as_ref()).is_some() {
+        return every.collect();
+    }
+    let instances = instances(&index.view);
+    let around = |at: usize| {
+        let groups = index.view.enclosing_groups(ObjectId::Entity(at));
+        let groups: Vec<usize> = groups.collect();
+        let instance = groups.iter().find(|group| instances.contains(group));
+        instance.or(groups.last()).copied()
+    };
+    match around(at) {
         None => vec![at],
-        around => every.filter(|&other| outermost(other) == around).collect(),
+        own => every.filter(|&other| around(other) == own).collect(),
     }
 }
 

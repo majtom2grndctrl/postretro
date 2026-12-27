@@ -82,7 +82,22 @@ pub(super) fn verb(name: &str) -> Option<String> {
         _ if name.starts_with("face ") => format!("{about}\n\n{}", texture::FACE_SELECTION),
         _ => about.to_string(),
     };
-    let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n{SELECTION}\n\n");
+    let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n");
+    // `place` names a prefab where the others select.
+    let selects = name != "place";
+    let options = if selects {
+        text.push_str(SELECTION);
+        text.push_str("\n\n");
+        EDIT_OPTIONS.to_string()
+    } else {
+        let (head, tail) = EDIT_OPTIONS
+            .split_once("  --all ")
+            .expect("EDIT_OPTIONS lists --all");
+        let (_, tail) = tail
+            .split_once("  --dry-run ")
+            .expect("EDIT_OPTIONS lists --dry-run after --all");
+        format!("{head}  --dry-run {tail}")
+    };
     if matches!(
         name,
         "rotate"
@@ -107,7 +122,7 @@ pub(super) fn verb(name: &str) -> Option<String> {
     ) {
         // These verbs take no --with-refs: they rename nothing, and what they
         // remove is brushes and groups, which no key references.
-        let (head, tail) = EDIT_OPTIONS
+        let (head, tail) = options
             .split_once("  --with-refs\n")
             .expect("EDIT_OPTIONS lists --with-refs");
         let (_, tail) = tail
@@ -117,13 +132,17 @@ pub(super) fn verb(name: &str) -> Option<String> {
         text.push_str("  --json ");
         text.push_str(tail);
     } else {
-        text.push_str(EDIT_OPTIONS);
+        text.push_str(&options);
     }
     if !extra.is_empty() {
         text.push('\n');
         text.push_str(extra);
     }
     text.push_str("\n\n");
-    text.push_str(EDIT_EXIT);
+    text.push_str(if selects {
+        EDIT_EXIT
+    } else {
+        containers::PLACE_EXIT
+    });
     Some(text)
 }

@@ -16,10 +16,10 @@ use super::super::exact_args;
 use super::super::group_ids::GroupIds;
 use super::super::{Map, Seams, Session};
 use super::contents::Ids;
-use super::instance::{Keeps, fresh, links_inside};
+use super::holders::holders;
+use super::instance::{Keeps, fresh};
 use super::rebuild::{Rebuild, rebuild};
 use super::saved::{Made, Saved};
-use super::taken;
 use super::twins::{Twin, cuts, standing, ties, twins};
 use crate::map::dialect::Dialect;
 use crate::map::document::{Document, NodeId};
@@ -29,17 +29,17 @@ use crate::map::merge::linked::Motion;
 use crate::map::output::Output;
 use crate::map::prefab::{
     Here, InstanceLink, Library, Reason, Source, State, instance_links_with, instances, is_allowed,
-    listed, named_in, prefab_of_file, protected_keys, refused_in, shown, stands_square,
+    prefab_of_file, protected_keys, refused_in, stands_square,
 };
 use crate::map::protected;
-use crate::map::query::diff::content::bounds_text;
 use crate::map::save;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::new::{empty_map, game_of};
 use crate::map::verbs::refusal::{Refusal, usage};
-use crate::map::verbs::walk::maps_under;
 use crate::map::view::containers::{LINK_KEY, TB_NAME_KEY};
 use crate::map::view::{ObjectId, View};
+
+mod says;
 
 /// Which prefab the run writes.
 enum Asked {
@@ -90,27 +90,57 @@ pub(in crate::map::verbs::edit) fn extract(
         return Err(usage("extract needs a group"));
     }
     let opening = map.open()?;
+    let first = opening.document();
     let mut session = Session::new(opening, args);
     let selected = session.select(&args.positionals, false)?;
-    let prefab = match selected[..] {
-        [ObjectId::Group(group)] => match plan(&mut session, group, &asked) {
-            Ok(prefab) => prefab,
-            Err(reasons) => {
-                session.problems.extend(reasons);
-                None
-            }
-        },
-        [object] => {
+    let [object] = selected[..] else {
+        return Err(usage("extract takes one group"));
+    };
+    let group = match object {
+        ObjectId::Group(group) => Some(group),
+        _ => {
             not_a_group(&mut session, "extract", object);
             None
         }
-        _ => return Err(usage("extract takes one group")),
     };
+    // A note resolved goes in a step before, so that neither the prefab nor
+    // any copy is made of a map that holds it. One that refuses is told with
+    // what speaks against the rest.
+    session.resolve()?;
+    let resolved = args.value("--resolve").is_some() && session.problems.is_empty();
+    let mut prefab = None;
+    if !resolved {
+        prefab = group.and_then(|group| planned(&mut session, group, &asked, first));
+    }
+    let node = session.index.view.node_of(object);
     let (step, read) = session.close()?;
     let (opened, opening) = map.read().expect("the verb read the map");
     let mut chain = Chain::of_one(opening, read);
     chain.take(None, step);
+    if resolved {
+        let mut session = Session::new(chain.standing(), args).resolved();
+        let group = node.and_then(|node| session.index.view.object_at(node));
+        let Some(ObjectId::Group(group)) = group else {
+            unreachable!("only the note went");
+        };
+        prefab = planned(&mut session, group, &asked, first);
+        let (step, _) = session.close()?;
+        chain.take(None, step);
+    }
     chain.finish(opened, &How::of(args), seams, prefab)
+}
+
+/// [`plan`], with what speaks against it among the session's problems.
+fn planned(
+    session: &mut Session<'_>,
+    group: usize,
+    asked: &Asked,
+    first: &Document,
+) -> Option<Beside> {
+    plan(session, group, asked, first).unwrap_or_else(|reasons| {
+        session.problems.extend(reasons);
+        None
+    })
 }
 
 /// What the run writes, once nothing speaks against it.
@@ -127,11 +157,12 @@ struct Plan {
 }
 
 /// Plan the prefab and rewrite each copy of `group` in the session; `None`
-/// where the prefab holds what the instance does.
+/// where the prefab holds what the instance does. `first` is the map on disk.
 fn plan(
     session: &mut Session<'_>,
     group: usize,
     asked: &Asked,
+    first: &Document,
 ) -> Result<Option<Beside>, Vec<String>> {
     let one = |reason: String| vec![reason];
     let opening = session.opening;
@@ -202,7 +233,9 @@ fn plan(
         twins,
         frames,
     };
-    plan.written(session, file, &library).map(Some).map_err(one)
+    plan.written(session, file, &library, first)
+        .map(Some)
+        .map_err(one)
 }
 
 /// Refuse a group whose instances no verb could save or place: one in a
@@ -248,14 +281,7 @@ fn refuse_name(library: &Library, name: &str) -> Result<(), String> {
         let prefab = name.to_string();
         return Err(Reason::NameTaken { prefab, path: file }.to_string());
     }
-    let maps = maps_under(library.mod_root())?;
-    let held = maps.iter().filter(|map| {
-        let bytes = std::fs::read(map).unwrap_or_default();
-        named_in(&String::from_utf8_lossy(&bytes))
-            .iter()
-            .any(|held| held == name)
-    });
-    let held: Vec<String> = held.map(|map| shown(map)).collect();
+    let held = holders(library, name)?;
     if held.is_empty() {
         return Ok(());
     }
@@ -477,6 +503,7 @@ impl Plan {
         session: &mut Session<'_>,
         file: &Path,
         library: &Library,
+        first: &Document,
     ) -> Result<Beside, String> {
         let opening = session.opening;
         let document = opening.document();
@@ -499,15 +526,24 @@ impl Plan {
         self.say_links(session, &View::of(&read), &source);
         self.say_scripts(session, file)?;
         self.say_copies(session, file, &source);
+        self.say_lost(session, &library.shown(&self.prefab), &saved.lost);
 
         let shown = library.shown(&self.prefab);
         let map = shell_word(&opening.input.typed).into_owned();
         let if_map_fails = match &self.over {
             None => format!("Prefab {shown} was written: delete it before you run this again."),
             Some(_) => {
-                let groups: Vec<usize> = self.twins.iter().map(|twin| twin.group).collect();
-                let view = &session.index.view;
-                let edited = source.edited(view, &groups, &self.prefab, file, &opening.definitions);
+                let view = View::of(first);
+                let on_disk = |twin: &Twin| {
+                    let node = session.index.view.node_of(ObjectId::Group(twin.group))?;
+                    match view.object_at(node)? {
+                        ObjectId::Group(group) => Some(group),
+                        _ => None,
+                    }
+                };
+                let groups: Vec<usize> = self.twins.iter().filter_map(on_disk).collect();
+                let definitions = &opening.definitions;
+                let edited = source.edited(&view, &groups, &self.prefab, file, definitions);
                 format!(
                     "The edit is safe in prefab {shown}, which was written; `update-prefabs {} \
                      {map}{}` finishes this map.",
@@ -632,110 +668,5 @@ impl Plan {
             rebuild(session, &prefab, how)?;
         }
         Ok(())
-    }
-
-    /// Say which links the run cut, in the map and in the prefab.
-    fn say_links(&self, session: &mut Session<'_>, read: &View<'_>, source: &Source) {
-        let view = &session.index.view;
-        let mut notes = Vec::new();
-        for cut in cuts(view, &self.twins) {
-            let names = cut.places.iter().map(|&place| {
-                let group = self.twins[0].groups[place];
-                session.describe(ObjectId::Group(group))
-            });
-            let names: Vec<String> = names.collect();
-            let link = &cut.link;
-            if cut.outside.is_empty() {
-                let kept = match self.over {
-                    None => "; the prefab keeps it",
-                    Some(_) => "",
-                };
-                notes.push(format!(
-                    "`link:{link}` was cut in the map: it ties {} to each other, and in an \
-                     instance each follows only its counterparts in the instance's own copies\
-                     {kept}",
-                    names.join(" and ")
-                ));
-            } else {
-                notes.push(format!(
-                    "`link:{link}` was cut at {}: {} inside it no longer follow{} the groups \
-                     outside",
-                    session.describe(ObjectId::Group(self.twins[0].group)),
-                    names.join(", "),
-                    if names.len() == 1 { "s" } else { "" }
-                ));
-            }
-        }
-        if self.over.is_some() {
-            let now = links_inside(&View::of(&source.document));
-            for (link, names) in links_inside(read) {
-                if !now.iter().any(|(held, _)| *held == link) {
-                    notes.push(format!(
-                        "`link:{link}` was cut in the prefab: it tied {} to each other, which no \
-                         instance keeps",
-                        names.join(" and ")
-                    ));
-                }
-            }
-        }
-        session.notes.notes.extend(notes);
-    }
-
-    fn say_scripts(&self, session: &mut Session<'_>, file: &Path) -> Result<(), String> {
-        let view = &session.index.view;
-        let was = self
-            .twins
-            .iter()
-            .map(|twin| view.groups[twin.group].name.as_str());
-        let was: Vec<&str> = was.collect();
-        let warnings = taken::warnings(&session.index, file, &was, &self.prefab)?;
-        session.notes.warnings.extend(warnings);
-        Ok(())
-    }
-
-    /// Say what `place` takes, and where each copy stood and stands.
-    fn say_copies(&self, session: &mut Session<'_>, file: &Path, source: &Source) {
-        let parameters = listed(&View::of(&source.document));
-        if !parameters.is_empty() {
-            let list = parameters.join(", ");
-            let note = format!("`place` takes {list}, each here with the prefab's value");
-            session.notes.notes.push(note);
-        }
-        let before = &session.index.view;
-        let after = View::of(&session.run.doc);
-        let node = |group: usize| before.document.entities[before.groups[group].source].id;
-        let now = self
-            .twins
-            .iter()
-            .filter_map(|twin| match after.object_at(node(twin.group)) {
-                Some(ObjectId::Group(now)) => Some((twin.group, now)),
-                _ => None,
-            });
-        let now: Vec<(usize, usize)> = now.collect();
-        let groups: Vec<usize> = now.iter().map(|&(_, now)| now).collect();
-        let definitions = &session.opening.definitions;
-        let sound = source.as_rebuilt(&after, &groups, file, definitions);
-        let mut notes = Vec::new();
-        for (&(was, now), sound) in now.iter().zip(sound) {
-            let named = session.describe(ObjectId::Group(was));
-            if self.over.is_some() {
-                let text = |view: &View<'_>, group: usize| {
-                    let bounds = view.groups[group].bounds.as_ref();
-                    bounds.map_or("nothing".to_string(), bounds_text)
-                };
-                let (was, now) = (text(before, was), text(&after, now));
-                notes.push(match was == now {
-                    true => format!("{named} spans {now}, as before"),
-                    false => format!("{named} spanned {was} and now spans {now}"),
-                });
-            }
-            if !sound {
-                notes.push(format!(
-                    "{named} loses a texture alignment that a Standard map cannot state off the \
-                     quarter turns, so it may read as edited once the prefab changes"
-                ));
-            }
-        }
-        session.notes.notes.extend(notes);
     }
 }

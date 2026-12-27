@@ -12,7 +12,7 @@ use super::allegiance::{AllegianceStamp, ShotAllegiance};
 use super::weapon_stage::land_weapon_impacts;
 use crate::body_line::BodyLine;
 use crate::collision::moving::CombinedCollisionWorld;
-use crate::emission::{WeaponEmission, descriptor_name, entity_emitter};
+use crate::emission::{Emitter, WeaponEmission, descriptor_name, entity_emitter};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::weapon::execution::ResolvedActivationShot;
 use crate::weapon::melee::push::push_direction;
@@ -45,6 +45,19 @@ pub struct StrikeWielder {
 pub struct SweptStrike {
     pub shot: ResolvedWeaponShot,
     pub impacts: Vec<WeaponImpact>,
+}
+
+impl SweptStrike {
+    /// The tick's one `impact`, however many bodies it touched. `weapon` is the
+    /// swung weapon's descriptor name.
+    pub fn impact(self, wielder: &Emitter, weapon: Option<String>) -> Option<WeaponEmission> {
+        let events = WeaponFireEvents {
+            impacts: self.impacts,
+            resolved_shot: Some(self.shot),
+            ..WeaponFireEvents::default()
+        };
+        events.emissions(wielder, weapon).pop()
+    }
 }
 
 /// Sweep `open`, the strike [`WeaponActivationAdvance::open_strike`] reports for
@@ -152,10 +165,5 @@ pub fn run_strike(
         on_impact,
         |_, _| {},
     );
-    let events = WeaponFireEvents {
-        impacts: swept.impacts,
-        resolved_shot: Some(swept.shot),
-        ..WeaponFireEvents::default()
-    };
-    events.emissions(&emitter, name).pop()
+    swept.impact(&emitter, name)
 }

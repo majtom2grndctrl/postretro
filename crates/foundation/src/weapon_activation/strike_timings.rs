@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use super::{ActivationLane, CompiledActivation, StrikeTiming, WeaponActivationPrograms};
 use crate::{
-    ActivationStepDescriptor, StrikeDescriptor, WeaponActivationDescriptor, WeaponDescriptor,
+    ActivationStepDescriptor, AttackModeDescriptor, StrikeDescriptor, StrikeSpanMs,
+    WeaponActivationDescriptor, WeaponDescriptor,
 };
 
 /// Where a strike's length and window came from.
@@ -182,6 +183,41 @@ impl WeaponActivationPrograms {
             }
         }
         changed
+    }
+
+    /// Write the numbers each strike runs on into the actions it compiled from,
+    /// so a peer that installs them needs no clip.
+    pub fn write_timings(
+        &self,
+        primary: &mut WeaponActivationDescriptor,
+        secondary: Option<&mut WeaponActivationDescriptor>,
+        modes: &mut [AttackModeDescriptor],
+    ) {
+        write_action(self.primary.as_deref(), Some(primary));
+        write_action(self.secondary.as_deref(), secondary);
+        for (own, mode) in self.modes.iter().zip(modes) {
+            let program = |lane: &Option<Option<Arc<CompiledActivation>>>| lane.clone().flatten();
+            write_action(program(&own.primary).as_deref(), mode.primary.as_mut());
+            write_action(program(&own.secondary).as_deref(), mode.secondary.as_mut());
+        }
+    }
+}
+
+fn write_action(
+    program: Option<&CompiledActivation>,
+    action: Option<&mut WeaponActivationDescriptor>,
+) {
+    let (Some(program), Some(action)) = (program, action) else {
+        return;
+    };
+    let steps = action.steps.iter_mut().filter_map(|step| match step {
+        ActivationStepDescriptor::Strike(strike) => Some(strike),
+        _ => None,
+    });
+    for (compiled, strike) in program.strikes.iter().zip(steps) {
+        let (start_ms, end_ms) = compiled.timing.window_ms;
+        strike.swing_ms = Some(compiled.timing.swing_ms);
+        strike.window = Some(StrikeSpanMs { start_ms, end_ms });
     }
 }
 

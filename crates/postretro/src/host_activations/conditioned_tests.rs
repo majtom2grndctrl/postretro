@@ -689,7 +689,11 @@ impl Fixture {
                                 );
                             }
                             if effect.rejected {
-                                self.melee.retract(effect.token);
+                                self.frame.swings.retract(
+                                    &mut self.predicted,
+                                    effect.token,
+                                    effect.weapon,
+                                );
                             }
                             if self.mirror_rejection_despawn && effect.rejected {
                                 self.frame.retract_rejected_activation(
@@ -750,7 +754,7 @@ impl Fixture {
         // Fixed fixture data, not an alternative serializer or queue: actual
         // bitcode and the production incoming converter handle these messages.
         let input = wire::InputCommand {
-            teleport_yaw_stamp: 0.0,
+            teleport_yaw_stamp: self.melee.teleport_yaw_stamp(tick),
             client_tick: tick,
             movement: wire::WireMovementInput {
                 assist_held: false,
@@ -784,9 +788,11 @@ impl Fixture {
                         release_tick: release.release_tick,
                     }),
                 cancel: command.activation.cancel.map(wire_token),
-                attack_mode_press: 0,
-                strike_speed: command.activation.strike.speed_thousandths,
-                strike_index: command.activation.strike.index,
+                attack_mode_press: command.attack_mode_press.map_or(0, |press| press.mode),
+                strike_speed: self
+                    .melee
+                    .sent_speed(command.activation.strike.speed_thousandths),
+                strike_index: self.melee.sent_index(command.activation.strike.index),
             },
         };
         if let Some(receive) = self.receive.as_mut().filter(|_| !self.weapon_only_input) {
@@ -905,6 +911,8 @@ impl Fixture {
         let declaration = accepted_switch
             .map(|switch| self.declare_switch(SwitchDeclaration::accepted(switch), tick));
         let pawn_network = self.pawn_network();
+        command.activation.strike.speed_thousandths =
+            postretro_foundation::attack_speed_thousandths(self.client_attack_speed());
         self.frame.predict(
             &mut self.local.borrow_mut(),
             command,
@@ -918,7 +926,7 @@ impl Fixture {
         for queued in std::mem::take(&mut self.frame.due) {
             let id = queued.shot.activation.shot_id;
             if queued.shot.resolution == postretro_foundation::ResolutionMode::Melee {
-                self.melee.begin(queued.pawn, &queued.shot);
+                self.frame.swings.begin(&mut self.predicted, queued);
                 continue;
             }
             let resolution = weapon::resolve_client_shot(
@@ -1319,7 +1327,7 @@ impl Fixture {
             self.tick,
             |_| {},
             |_, _, _| None,
-            |_| {},
+            |impact| self.melee.host_impacts.push((self.tick, impact)),
         );
         netcode::host_settle_switches(
             &mut self.host.borrow_mut(),

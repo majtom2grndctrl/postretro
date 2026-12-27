@@ -35,6 +35,7 @@ import {
   lava,
 } from "./scripts/status-hazards";
 import { elementalRifleEntity, overload, shieldedEnemyEntity } from "./scripts/damage-triangle";
+import { devBladeEntity } from "./scripts/dev-blade";
 import { selectorRifleEntity } from "./scripts/selector-rifle";
 import { playerEntity } from "./scripts/player";
 import { setupPlayerDeath } from "./scripts/player-death";
@@ -469,6 +470,8 @@ export default defineMod({
     incendiaryRifleEntity,
     // DEV FIXTURE: four attack modes cycled on alt-fire (scripts/selector-rifle.ts).
     selectorRifleEntity,
+    // DEV FIXTURE: a melee combo and two stances (scripts/dev-blade.ts).
+    devBladeEntity,
     // The traps' single shot, and the limitator's and rifle squads' modal rifle.
     enemyRifleEntity,
     squadRifleEntity,

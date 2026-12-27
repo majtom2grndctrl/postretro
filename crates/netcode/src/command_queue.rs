@@ -248,6 +248,9 @@ struct ClientCommandState {
     /// until the first command resolves. A later real command at or below this is
     /// stale and dropped at intake.
     resolved_cursor: Option<u32>,
+    /// The client tick the pawn last simulated: one past the cursor while a gap
+    /// freezes it.
+    simulated_tick: Option<u32>,
     /// The last command actually resolved (real or held). Held for up to
     /// [`INPUT_HOLD_TICKS`] consecutive missing ticks before neutral takes over.
     /// `None` before the first command and after a hold lapses to neutral.
@@ -636,6 +639,7 @@ impl HostCommandQueues {
         // Every path above has consumed (or held) by now, so `pending` is the
         // tick's after-consume depth.
         if let Some(state) = self.clients.get_mut(&client_id) {
+            state.simulated_tick = Some(resolved.client_tick);
             state.playout.end_tick(
                 state.pending.len(),
                 cursor_before,
@@ -1023,6 +1027,10 @@ impl HostCommandQueues {
     /// authority metadata. `None` until the first command resolves.
     pub(crate) fn resolved_cursor(&self, client_id: u64) -> Option<u32> {
         self.clients.get(&client_id).and_then(|s| s.resolved_cursor)
+    }
+
+    pub(crate) fn simulated_tick(&self, client_id: u64) -> Option<u32> {
+        self.clients.get(&client_id).and_then(|s| s.simulated_tick)
     }
 
     /// The input-playout record for the next snapshot to `client_id`: its mean

@@ -4,7 +4,7 @@
 use super::fixture::OBSERVER;
 use super::speed_fixture::{
     CLIENT_OWN_SPEED, DescriptorEdit, HANDS, LOADER, POINTS, SEAT, SpeedJoin, TEAMMATE, equip,
-    set_seat_skill,
+    set_seat_skill, skill,
 };
 use super::*;
 use postretro_entities::components::weapon_speed::WeaponSpeedComponent;
@@ -38,7 +38,7 @@ fn numbers(value: &Value, out: &mut Vec<f32>) {
 
 /// Every key a tuning payload has. One added for a speed's source, or for a
 /// reload speed, is a change to what a client learns.
-const TUNING_KEYS: [&str; 9] = [
+const TUNING_KEYS: [&str; 10] = [
     "environment",
     "epoch",
     "life_state_names",
@@ -46,6 +46,7 @@ const TUNING_KEYS: [&str; 9] = [
     "life_state_table_revision",
     "movement",
     "spawn_active_slot",
+    "weapon_attack_speed",
     "weapon_switch_speed",
     "wieldables",
 ];
@@ -154,7 +155,11 @@ fn host_local_slot_speed_reaches_only_its_owner() {
 
 #[test]
 fn speed_goes_to_its_owner_alone() {
-    let mut fixture = Fixture::with_switch_stat([equip(600, 200); 4], mandated_link());
+    let join = SpeedJoin {
+        attack: skill(HANDS),
+        ..Default::default()
+    };
+    let mut fixture = Fixture::with_switch_stat_join([equip(600, 200); 4], mandated_link(), join);
     fixture.seat_teammate();
     let next = deliver_distinct_stats(&mut fixture);
     let (owner, teammate) = (OWNER_HANDS + 1.0, TEAMMATE_HANDS + 1.0);
@@ -178,7 +183,9 @@ fn speed_goes_to_its_owner_alone() {
     ] {
         assert_tuning_names_no_source(tunings, &[&private[..], &[other]].concat());
         let last: Value = serde_json::from_slice(tunings.last().unwrap()).unwrap();
-        assert_eq!(last["weapon_switch_speed"].as_f64().unwrap() as f32, own);
+        for speed in ["weapon_switch_speed", "weapon_attack_speed"] {
+            assert_eq!(last[speed].as_f64().unwrap() as f32, own, "{speed}");
+        }
     }
     for (client, own, other) in [(CLIENT, owner, teammate), (OBSERVER, teammate, owner)] {
         let tap = Tap(fixture.downlink_tap.as_ref().unwrap(), client);
@@ -299,7 +306,7 @@ fn a_clients_own_authored_speed_never_times_its_switch() {
         Some(postretro_foundation::WeaponSpeedDescriptor {
             switch: Some(postretro_foundation::NumberOrIr::Literal(CLIENT_OWN_SPEED)),
             reload: Some(postretro_foundation::NumberOrIr::Literal(CLIENT_OWN_SPEED)),
-            attack: None,
+            attack: Some(postretro_foundation::NumberOrIr::Literal(CLIENT_OWN_SPEED)),
         })
     );
     assert_no_speed_component(&fixture.local.borrow());

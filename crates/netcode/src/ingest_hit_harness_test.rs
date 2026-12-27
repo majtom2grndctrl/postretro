@@ -843,7 +843,7 @@ fn connected_client_projectile_declares_later_and_host_applies_authorized_credit
     assert_eq!(credit.last_weapon, Some(weapon));
 }
 
-fn retaliation_graph() -> BehaviorGraphDescriptor {
+pub(crate) fn retaliation_graph() -> BehaviorGraphDescriptor {
     BehaviorGraphDescriptor {
         ai: Default::default(),
         envelope: BehaviorGraphEnvelope {
@@ -919,7 +919,7 @@ fn ai_enemy(registry: &mut EntityRegistry, position: Vec3) -> EntityId {
     id
 }
 
-fn corpse_shot_rule(shots_pass: bool) -> postretro_entities::LifeStatesDescriptor {
+pub(crate) fn corpse_shot_rule(shots_pass: bool) -> postretro_entities::LifeStatesDescriptor {
     use postretro_entities::{LifeStatesDescriptor, NpcBody, NpcLifeStateProfile};
 
     LifeStatesDescriptor {

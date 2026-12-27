@@ -48,6 +48,9 @@ Co-op
 - "A declaration for a strike's start tick is ingested one tick late" → a second drain after the tick already lands it on the same tick. The rule that a declaration waits for its tick is unchanged.
 - Only commands that carry a start keep their yaw at intake → every command's yaw is kept with its teleport stamp, bounded by the oldest open melee window.
 
+- A declared contact's zone was dropped by the host → a client's swing at a head zone did body damage. The host now takes the record's zone, as it does a gun's.
+- A cut swing leaves the host judging its later contacts → the host closes the window of any swing its weapon no longer runs, at the client tick its pawn simulated last, before it judges that tick's declarations.
+
 NPCs
 - `cancel_actor` cancels every weapon of an NPC, and one slot holds the active one → strikes run beside it with their own cancel, and `executing_attack` reports each.
 - A later `repeat` pass is gated by the weapon's own recovery today, which settles a "Not verified" item → a strike's pass closes the last window and skips that gate (P38).
@@ -61,6 +64,7 @@ Clips and presentation
 - P28 had the host reload an edited clip file mid-level → the engine reads models only at level install. **Owner ruling, 2026-12-26:** P28 now reloads a descriptor that points the strike at another clip of the loaded viewmodel, and the Lifecycle Decision says a clip file edit takes effect at the next level load.
 - "Whether a headless run preloads viewmodels" could change the plan → it does. The headless install loads every declared viewmodel's clips with no GPU, so the plan stands.
 - The boot pawn spawns before models load → strikes resolve once the models are bound, into one table that live and later weapons read.
+- `StrikeDescriptor::validate` refuses a chain that starts before its window ends, and it also runs on the tuning payload and in `CompiledStrike::compile` → a clip's span may legally end past the chain start, and the client would then refuse the whole payload. Task 9 limits that rule to authored numbers, and both peers keep the same ticks.
 - "The fire kick always plays" (`entity_model.md`, Weapon clips) → a strike whose view entry resolved is the exception row 79 asks for. Landing records it.
 - A weapon with no clip for a strike would still play its `fire` clip → a strike never drives `fire`, since an omitted entry means no clip.
 - "The pose fades in as any change of action does" → a changed `idle` continues with no fade today. A mode change becomes its own cue to start the new pose.
@@ -102,40 +106,40 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 10 | P1, P2 at 30, 60, 240 Hz | 2 | proven |
 | 11 | P3, P4, P5 | 2 | proven |
 | 12 | 40 bodies, nearest 32 | 2 | proven |
-| 13 | head zone on the aim ray, unzoned off it | 2 | proven |
+| 13 | head zone on the aim ray, unzoned off it | 2, 5 | proven, a client's declared hit included |
 | 14 | property test against a full walk; 500-body visit count; moved, spawned, displaced and dead bodies | 2, 6 | achievable as stated |
 | 15 | clip with span, without span, unresolved, no numbers; body clip's last frame | 9 | achievable as stated |
 | 16 | headless dump of the example, each `source`; span edit changes one row | 4, 9 | `ms` source proven |
-| 17 | speeds below and above 1 per baseline; P8 on host and joined client | 4, 5 | host proven |
-| 18 | P49 | 5 | achievable as stated |
+| 17 | speeds below and above 1 per baseline; P8 on host and joined client | 4, 5 | proven |
+| 18 | P49 | 5 | proven |
 | 19 | P28 by a descriptor reload, P29 by unequal clips | 9 | restated with the owner's approval |
 | 20 | late span warnings and the press after each | 9 | achievable as stated |
-| 21 | shipped payload row, epoch, teammate's payload | 5, 9 | achievable as stated |
+| 21 | shipped payload row, epoch, teammate's payload | 5, 9 | payload rows and speed proven |
 | 22 | P6, P7 | 4 | proven |
-| 23 | P53 and a cross-action press, host and joined client | 4, 5 | host proven |
+| 23 | P53 and a cross-action press, host and joined client | 4, 5 | proven |
 | 24 | `rangeScale` and `damageType` against inherited and authored strikes | 4 | proven |
 | 25 | hold trigger loops the combo after recovery | 4 | proven |
 | 26 | P39, both links | 1 | proven |
 | 27 | chain shorter than a tick at three rates | 4 | proven |
-| 28 | charged strike, host and joined client | 4, 5 | host proven |
-| 29 | kept press on three seats; hitscan consumes | 4, 5 | host proven |
-| 30 | kept press across `modeSwitchMs` and a stance change | 4, 5 | host proven |
+| 28 | charged strike, host and joined client | 4, 5 | proven |
+| 29 | kept press on three seats; hitscan consumes | 4, 5 | proven |
+| 30 | kept press across `modeSwitchMs` and a stance change | 4, 5 | proven |
 | 31 | P37 | 4 | proven |
-| 32 | combo at each opening tick, lossless link | 5 | achievable as stated |
-| 33 | one refused and one permitted record per host check | 5 | achievable as stated |
+| 32 | combo at each opening tick, lossless link | 5 | proven |
+| 33 | one refused and one permitted record per host check | 5 | proven |
 | 34 | P11, P12 | 1 | proven |
-| 35 | P13 | 5 | achievable as stated |
-| 36 | P14 | 5 | achievable as stated |
-| 37 | P36 | 5 | achievable as stated |
-| 38 | verdict count; client record store empty after each kind of swing | 5 | achievable as stated |
-| 39 | P44 | 5 | achievable as stated |
-| 40 | first-tick stamp on the last open tick; stamp with no command | 5 | achievable as stated |
-| 41 | real-`App` wrapper: declarations sent per tick | 5 | achievable as stated |
-| 42 | impact on the contact tick before any verdict; health and push on the host's | 5 | achievable as stated |
-| 43 | P15, P16 | 5 | achievable as stated |
-| 44 | P9, P10, P45, P46 | 5 | achievable as stated |
+| 35 | P13 | 5 | proven |
+| 36 | P14 | 5 | proven |
+| 37 | P36 | 5 | proven |
+| 38 | verdict count; client record store empty after each kind of swing | 5 | proven |
+| 39 | P44 | 5 | proven |
+| 40 | first-tick stamp on the last open tick; stamp with no command | 5 | proven |
+| 41 | real-`App` wrapper: declarations sent per tick | 5 | proven |
+| 42 | impact on the contact tick before any verdict; health and push on the host's | 5 | proven |
+| 43 | P15, P16 | 5 | proven |
+| 44 | P9, P10, P45, P46 | 5 | proven |
 | 45 | quick and primary starts on one client tick | 8 | achievable as stated |
-| 46 | codec round trips and refusals; version assertions | 1, 5, 8, 9 | achievable as stated |
+| 46 | codec round trips and refusals; version assertions | 1, 5, 8, 9 | strike fields proven |
 | 47 | quick swing with rifle, blade, nothing; cycle, number row, drop | 8 | achievable as stated |
 | 48 | P17–P22, P52 | 8 | achievable as stated |
 | 49 | shells kept; holstered recovery frozen, in-hand recovery not | 8 | achievable as stated |
@@ -163,7 +167,7 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 71 | strikes under equipment sets, mid-switch; melee `weapon` readiness | 6 | achievable as stated |
 | 72 | kill credit, one attack sound per swing, two archetypes sharing a name | 6 | achievable as stated |
 | 73 | P27, host clock and client rate | 9 | achievable as stated |
-| 74 | cue counts per strike and per victim's tick, host and observer | 5 | achievable as stated |
+| 74 | cue counts per strike and per victim's tick, host and observer | 5 | proven |
 | 75 | observer and mid-swing joiner | 9 | achievable as stated |
 | 76 | P48 | 9 | achievable as stated |
 | 77 | P51 | 9 | achievable as stated |
@@ -184,7 +188,7 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 2 | Sweep and lookup: one spatial lookup for the sweep and splash, occlusion, corpses, zones, the 32 bound, knockback direction, host and NPC sweep stages | worker, sim | 1 | done: `sim/strike_stage_tests/`, `registry/volume_index.rs` and `body_line.rs` unit tests, netcode `authored_push_tests.rs`; full suites of every changed crate |
 | 3 | `defineStrike` and melee weapons in both languages: parsers, field table, shape errors, `weaponSpeed.attack`, SDK types, type tests, parity test | worker, scripting | 1 | done for weapons: `runtime/{melee_surface,melee_load,strike_field_load}_tests.rs`, `sdk/type-tests/e16-melee.ts` and its Luau twin. `weaponSpeed.attack` loads and is applied by task 4 |
 | 4 | Host strikes complete: speed, charge, stances, buffer, chain edges, every cut, and the `strikes` dump timed in milliseconds | worker, sim | 2, 3 | done: `sim/melee_tests/{combo,early_press,speed,charge,cuts,values}.rs`, `weapon_speed_tests/attack_speed_tests.rs`, `client_weapon/melee_press_tests.rs`, `tests/headless_strikes.rs`; one resolved-timing table (`strike_timings.rs`) feeds the host's weapons and the dump |
-| 5 | Co-op complete: declared speed and index, every host check, verdict and record lifetime, payload rows, speed resend, cues, the shipped-`App` proof. Ends with a build ready for the row 81 playtest | integrating executor | 4 | |
+| 5 | Co-op complete: declared speed and index, every host check, verdict and record lifetime, payload rows, speed resend, cues, the shipped-`App` proof. Ends with a build ready for the row 81 playtest | integrating executor | 4 | done: `conditioned_tests/melee/{across_ticks,combos,cues,cut_short,shipped,speeds,teleported}.rs` on both links, netcode `melee_hit_tests.rs` and `tuning_payload/tests/strikes.rs`; tuning epoch 24; `dev_blade` in the dev loadout, timed in milliseconds until task 9, for the row 81 playtest |
 | 6 | NPC strikes: record the dev brute's contact start ticks first; then the `strike` form, built-in weapons, gates, height-aware queue, holds, swings beside bursts, warnings; and one brute chain (charge, cock, jab) beside the remaining contact attacks | worker, AI | 4 | |
 | 7 | The target kept through an attack, and the tests that pinned the old rule | worker, AI | 6 | |
 | 8 | Quick melee: slot, third lane, interrupts, `fists`, command, relevance, warnings, dev binding | integrating executor | 5 | |

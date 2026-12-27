@@ -402,6 +402,33 @@ mod activation_tests {
             ordinal: 16
         }));
     }
+
+    #[test]
+    fn a_strikes_start_reaches_the_host_with_the_speed_and_index_it_declared() {
+        use postretro_foundation::{ActivationLane, ActivationToken, DeclaredStrike};
+        use postretro_net::wire::{self, ClientMessage};
+
+        for lane in [ActivationLane::Primary, ActivationLane::Secondary] {
+            for (speed_thousandths, index) in [(1000, 0), (100, 2), (10_000, 15)] {
+                let mut sent = super::tests::sample_sim_command();
+                sent.activation.initiation = Some(ActivationToken {
+                    start_tick: 4,
+                    lane,
+                });
+                sent.activation.strike = DeclaredStrike {
+                    speed_thousandths,
+                    index,
+                };
+                let message = ClientMessage::Input(sim_command_to_input(&sent, 4));
+                let Ok(ClientMessage::Input(received)) = wire::decode(&wire::encode(&message))
+                else {
+                    panic!("a command crosses the codec");
+                };
+                let received = sanitize_input_command(&received).expect("a valid start");
+                assert_eq!(input_command_to_sim(&received).activation, sent.activation);
+            }
+        }
+    }
 }
 
 pub(crate) fn valid_activation_outcome(outcome: &postretro_net::wire::ActivationOutcome) -> bool {

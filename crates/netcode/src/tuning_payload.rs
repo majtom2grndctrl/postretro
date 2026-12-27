@@ -27,11 +27,11 @@ pub(crate) enum TuningPayloadError {
     #[error("tuning payload has invalid status names: {0}")]
     InvalidStatusNames(String),
     #[error(
-        "tuning payload has an invalid weapon switch speed: {0} must be finite and within [{min}, {max}]",
+        "tuning payload has an invalid `{name}`: {speed} must be finite and within [{min}, {max}]",
         min = WEAPON_SPEED_RANGE.0,
         max = WEAPON_SPEED_RANGE.1
     )]
-    InvalidWeaponSwitchSpeed(f32),
+    InvalidWeaponSpeed { name: &'static str, speed: f32 },
     #[error("tuning payload epoch mismatch: expected {expected}, received {received}")]
     EpochMismatch { expected: u32, received: u32 },
 }
@@ -76,7 +76,8 @@ pub(crate) fn encode_tuning_payload(payload: &TuningPayload) -> Vec<u8> {
         payload.environment.clone(),
     )
     .with_spawn_active_slot(payload.spawn_active_slot)
-    .with_weapon_switch_speed(payload.weapon_switch_speed);
+    .with_weapon_switch_speed(payload.weapon_switch_speed)
+    .with_weapon_attack_speed(payload.weapon_attack_speed);
     canonical.life_state_names = payload.life_state_names.clone();
     canonical.life_state_profiles = payload.life_state_profiles.clone();
     canonical.life_state_table_revision = payload.life_state_table_revision;
@@ -101,7 +102,8 @@ pub(crate) fn decode_tuning_payload(data: &[u8]) -> Result<TuningPayload, Tuning
     let mut payload: TuningPayload = serde_json::from_slice(data).map_err(payload_json_error)?;
     validate_life_states(&payload)?;
     validate_status_names(&payload)?;
-    validate_weapon_switch_speed(payload.weapon_switch_speed)?;
+    validate_weapon_speed("weapon_switch_speed", payload.weapon_switch_speed)?;
+    validate_weapon_speed("weapon_attack_speed", payload.weapon_attack_speed)?;
     if let Some(descriptor) = payload.movement.as_mut() {
         descriptor.view_feel = None;
         descriptor.sounds = None;
@@ -184,12 +186,12 @@ fn validate_status_names(payload: &TuningPayload) -> Result<(), TuningPayloadErr
 
 /// The host clamps every speed it evaluates, so one outside the range is a
 /// malformed payload, refused as a life state's `speedScale` is.
-fn validate_weapon_switch_speed(speed: f32) -> Result<(), TuningPayloadError> {
+fn validate_weapon_speed(name: &'static str, speed: f32) -> Result<(), TuningPayloadError> {
     let (min, max) = WEAPON_SPEED_RANGE;
     if speed.is_finite() && (min..=max).contains(&speed) {
         Ok(())
     } else {
-        Err(TuningPayloadError::InvalidWeaponSwitchSpeed(speed))
+        Err(TuningPayloadError::InvalidWeaponSpeed { name, speed })
     }
 }
 
@@ -201,6 +203,7 @@ mod assistable_tests;
 mod tests {
     mod clips;
     mod glow;
+    mod strikes;
 
     use std::fs;
     use std::path::PathBuf;
@@ -482,6 +485,7 @@ mod tests {
         )
         .with_spawn_active_slot(2)
         .with_weapon_switch_speed(1.25)
+        .with_weapon_attack_speed(1.5)
     }
 
     #[test]
@@ -594,53 +598,59 @@ mod tests {
         ));
     }
 
-    // The owning client divides by this at every press, so a missing or unusable
-    // speed is refused rather than read as some default the host never sent.
+    // The owning client divides by these at every press, so a missing or
+    // unusable speed is refused rather than read as some default the host never
+    // sent.
     #[test]
-    fn payload_round_trips_the_switch_speed_and_refuses_one_the_host_never_sends() {
+    fn payload_round_trips_the_weapon_speeds_and_refuses_one_the_host_never_sends() {
         let encoded = encode_tuning_payload(&full_payload());
-        let json: serde_json::Value = serde_json::from_slice(&encoded).unwrap();
-        assert_eq!(json["weapon_switch_speed"], 1.25);
-        assert_eq!(
-            decode_tuning_payload(&encoded).unwrap().weapon_switch_speed,
-            1.25
-        );
+        let decoded = decode_tuning_payload(&encoded).unwrap();
+        assert_eq!(decoded.weapon_switch_speed, 1.25);
+        assert_eq!(decoded.weapon_attack_speed, 1.5);
         for bound in [WEAPON_SPEED_RANGE.0, WEAPON_SPEED_RANGE.1] {
-            let payload = full_payload().with_weapon_switch_speed(bound);
-            assert_eq!(
-                decode_tuning_payload(&encode_tuning_payload(&payload)).unwrap(),
-                payload
-            );
+            for payload in [
+                full_payload().with_weapon_switch_speed(bound),
+                full_payload().with_weapon_attack_speed(bound),
+            ] {
+                assert_eq!(
+                    decode_tuning_payload(&encode_tuning_payload(&payload)).unwrap(),
+                    payload
+                );
+            }
         }
 
-        let with = |speed: serde_json::Value| {
-            let mut json = json.clone();
-            json["weapon_switch_speed"] = speed;
-            decode_tuning_payload(&serde_json::to_vec(&json).unwrap())
-        };
-        for outside in [0.0, 0.09, 10.5, -1.0, 1.0e300] {
-            assert!(
-                matches!(
-                    with(serde_json::json!(outside)),
-                    Err(TuningPayloadError::InvalidWeaponSwitchSpeed(_))
-                ),
-                "{outside}"
-            );
+        let json: serde_json::Value = serde_json::from_slice(&encoded).unwrap();
+        for (field, speed) in [("weapon_switch_speed", 1.25), ("weapon_attack_speed", 1.5)] {
+            assert_eq!(json[field], speed);
+            let with = |speed: serde_json::Value| {
+                let mut json = json.clone();
+                json[field] = speed;
+                decode_tuning_payload(&serde_json::to_vec(&json).unwrap())
+            };
+            // The last reads as an infinite `f32`.
+            for outside in [0.0, 0.09, 10.5, -1.0, 1.0e300] {
+                let error = with(serde_json::json!(outside)).unwrap_err();
+                assert!(
+                    matches!(
+                        error,
+                        TuningPayloadError::InvalidWeaponSpeed { name, .. } if name == field
+                    ),
+                    "{field} {outside}: {error}"
+                );
+                assert!(error.to_string().contains(field), "{error}");
+            }
+            // A NaN or infinity reaches JSON as null.
+            assert!(matches!(
+                with(serde_json::Value::Null),
+                Err(TuningPayloadError::Malformed { .. })
+            ));
+            let mut missing = json.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(matches!(
+                decode_tuning_payload(&serde_json::to_vec(&missing).unwrap()),
+                Err(TuningPayloadError::Malformed { .. })
+            ));
         }
-        // A NaN or infinity reaches JSON as null.
-        assert!(matches!(
-            with(serde_json::Value::Null),
-            Err(TuningPayloadError::Malformed { .. })
-        ));
-        let mut missing = json.clone();
-        missing
-            .as_object_mut()
-            .unwrap()
-            .remove("weapon_switch_speed");
-        assert!(matches!(
-            decode_tuning_payload(&serde_json::to_vec(&missing).unwrap()),
-            Err(TuningPayloadError::Malformed { .. })
-        ));
     }
 
     #[test]
@@ -1057,6 +1067,23 @@ mod tests {
             Err(TuningPayloadError::EpochMismatch {
                 expected: TUNING_PAYLOAD_EPOCH,
                 received: 21,
+            })
+        ));
+    }
+
+    // Epoch 23 predates strikes and `weapon_attack_speed`: the same report.
+    #[test]
+    fn payload_rejects_epoch_23_before_the_attack_speed() {
+        assert_eq!(TUNING_PAYLOAD_EPOCH, 24);
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&encode_tuning_payload(&full_payload())).unwrap();
+        json["epoch"] = serde_json::json!(23);
+        json.as_object_mut().unwrap().remove("weapon_attack_speed");
+        assert!(matches!(
+            decode_tuning_payload(&serde_json::to_vec(&json).unwrap()),
+            Err(TuningPayloadError::EpochMismatch {
+                expected: TUNING_PAYLOAD_EPOCH,
+                received: 23,
             })
         ));
     }

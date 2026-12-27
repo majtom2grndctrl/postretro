@@ -9,7 +9,7 @@ use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_entities::registry::{EntityRegistry, Transform};
 use postretro_foundation::{ArmsDescriptor, WeaponDescriptor};
 
-fn descriptor(name: &str) -> EntityTypeDescriptor {
+pub(super) fn descriptor(name: &str) -> EntityTypeDescriptor {
     EntityTypeDescriptor {
         life_states: None,
         ghost: false,

@@ -15,15 +15,6 @@ fn sweeping_blade() -> WeaponDescriptor {
     }))
 }
 
-/// The tick `client_tick` resolved on, once it has.
-fn resolved_on(fixture: &Fixture, client_tick: u32) -> Option<u32> {
-    fixture
-        .playout
-        .iter()
-        .find(|&&(_, tick, _)| tick == client_tick)
-        .map(|&(host_tick, _, _)| host_tick)
-}
-
 // Regression: P11. The turning client's leading edge meets the victim on one
 // tick; the declaration waits for the host to resolve that tick, and lands on
 // it, though the client has turned past the victim by then.

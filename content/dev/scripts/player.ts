@@ -6,6 +6,7 @@ import { referenceRifleEntity } from "./reference-rifle";
 import { referenceShotgunEntity } from "./reference-shotgun";
 import { positionalSoundMovementSounds } from "./positional-sound";
 import { incendiaryRifleEntity } from "./status-hazards";
+import { devBladeEntity } from "./dev-blade";
 import { selectorRifleEntity } from "./selector-rifle";
 import {
   referencePlasmaBoltEntity,
@@ -87,6 +88,8 @@ export const playerEntity = defineEntity({
         incendiaryRifleEntity,
         // Cycles four attack modes on alt-fire (scripts/selector-rifle.ts).
         selectorRifleEntity,
+        // Swings a three-strike combo, two stances on alt-fire (scripts/dev-blade.ts).
+        devBladeEntity,
       ],
     },
     // First-person arms, for every weapon with a grip to hold. Lowered so the
@@ -109,6 +112,7 @@ export const playerEntity = defineEntity({
         // These two spread the reference rifle, so they share the rifle's bake.
         { item: incendiaryRifleEntity, attachments: exoRedMount("rifle") },
         { item: selectorRifleEntity, attachments: exoRedMount("rifle") },
+        { item: devBladeEntity, attachments: { hand_r: "models/blade/exo_red.gltf" } },
         { item: wieldableFixtureAutoEntity, attachments: exoRedMount("smg") },
         { item: wieldableFixturePressEntity, attachments: exoRedMount("shotgun") },
         { item: coopHealthWeaponEntity, attachments: exoRedMount("smg") },

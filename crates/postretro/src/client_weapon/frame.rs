@@ -1,6 +1,7 @@
 // Each real command advances central state once and freezes every due shot.
 // See: context/lib/networking.md §Combat authority · context/lib/entity_model.md §5
 use super::reconcile::ActivationRecords;
+use super::swings::ClientSwings;
 use crate::{sim, weapon};
 use postretro_entities::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
 use postretro_foundation::{ActivationToken, ShotId, WeaponPlacementDescriptor};
@@ -39,6 +40,7 @@ pub(crate) struct ClientWeaponFrame {
     /// The owner's applied selections this frame, each `(pawn, weapon)`, for
     /// one positioned cue at the press.
     pub mode_selects: Vec<(EntityId, EntityId)>,
+    pub swings: ClientSwings,
 }
 impl ClientWeaponFrame {
     pub fn clear(&mut self) {
@@ -46,6 +48,7 @@ impl ClientWeaponFrame {
         self.records.clear();
         self.suppressed = None;
         self.mode_selects.clear();
+        self.swings.clear();
     }
     pub fn suspend(&mut self, registry: &EntityRegistry) {
         if let Some((_, id)) = crate::local_active_wieldable(registry)
@@ -241,6 +244,9 @@ impl ClientWeaponFrame {
             command.activation.strike = advanced.declared;
             command.activation.release = advanced.released.or(command.activation.release);
             self.records.request(token, id);
+        } else {
+            // Only a start declares a strike.
+            command.activation.strike = Default::default();
         }
         if let Some(token) = advanced.rejected {
             self.records.local_terminal(token);
@@ -280,6 +286,9 @@ impl ClientWeaponFrame {
                 tick_aim: None,
             });
         }
+        if let Some(open) = advanced.open_strike {
+            self.swings.open(pawn, tick, open);
+        }
         if self
             .suppressed
             .is_some_and(|(weapon, token)| weapon == id && command.activation.cancel == Some(token))
@@ -288,9 +297,10 @@ impl ClientWeaponFrame {
         }
         advanced.initiated.or(command.activation.initiation)
     }
-    /// Freeze the end-of-tick aim onto every shot this tick queued. Call once per
-    /// predicted tick, after the camera has followed the predicted pawn.
-    pub fn close_tick_aim(&mut self, aim: TickAim) {
+    /// Freeze the end-of-tick aim onto every shot and sweep this tick queued. Call
+    /// once per predicted tick, after the camera has followed the predicted pawn.
+    pub fn close_tick_aim(&mut self, registry: &EntityRegistry, aim: TickAim) {
+        self.swings.close_tick(registry, aim);
         for queued in self
             .due
             .iter_mut()
@@ -300,7 +310,8 @@ impl ClientWeaponFrame {
         }
     }
     /// Retract what a rejected activation predicted on `owner_weapon`: its shots
-    /// still due this frame, and every live predicted projectile of `token`.
+    /// still due this frame, its swing, and every live predicted projectile of
+    /// `token`.
     pub(crate) fn retract_rejected_activation(
         &mut self,
         registry: &mut EntityRegistry,
@@ -314,6 +325,7 @@ impl ClientWeaponFrame {
                 || id.start_tick != token.start_tick
                 || id.lane != token.lane
         });
+        self.swings.retract(predicted, token, owner_weapon);
         let shots: Vec<ShotId> = registry
             .iter_with_kind(ComponentKind::Projectile)
             .filter_map(|(_, value)| {

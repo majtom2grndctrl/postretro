@@ -13,7 +13,6 @@ use postretro_sim::weapon::melee::{
 };
 
 use crate::command_queue::kept_facings::KeptFacing;
-use crate::prediction::client_tick_le;
 use crate::{
     ActivationOutcome, HIT_RANGE_TOLERANCE, HitDeclarationResult, HostHitIngestContext, NetworkId,
     PendingHitDeclaration, WeaponImpact, declared_normal, emission, shot_verdict, verdict_lands,
@@ -77,8 +76,7 @@ fn swing_at(
     melee: &MeleeShot,
     pending: &PendingHitDeclaration,
 ) -> Option<StrikeShape> {
-    let tick = pending.declaration.client_tick;
-    if !client_tick_le(melee.window.0, tick) || !client_tick_le(tick, melee.window.1) {
+    if !melee.open_on(pending.declaration.client_tick) {
         return None;
     }
     let KeptFacing {
@@ -133,7 +131,7 @@ fn strike(
         point,
         normal,
         target: Some(target),
-        zone: None,
+        zone: record.zone.clone(),
         outcome: ActivationOutcome::Hit(weapon::DamagePayload {
             amount: shot.damage,
             // The declared point never steers the push.

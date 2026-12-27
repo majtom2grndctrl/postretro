@@ -1798,9 +1798,12 @@ pub fn shot_id(
     ShotId::from_parts(pawn.0, start_tick, lane, ordinal)
 }
 
+/// `client_tick` is the tick a strike touched these bodies on; a gun's shot
+/// sends 0, and its host reads none.
 pub fn client_send_hit_declaration(
     endpoint: Option<&mut NetEndpoint>,
     shot_id: postretro_foundation::ShotId,
+    client_tick: u32,
     hits: &[weapon::LocalHitRecord],
     world_contacts: &[weapon::WorldContact],
 ) -> Option<usize> {
@@ -1821,7 +1824,7 @@ pub fn client_send_hit_declaration(
         wire::HitDeclaration {
             shot_id: crate::wire_convert::shot_id_to_wire(shot_id),
             records,
-            client_tick: 0,
+            client_tick,
         },
     )));
     Some(record_count)
@@ -2074,8 +2077,8 @@ pub fn client_sample_interpolation_at(
 /// the next pawn install. `environment` is the host's current level state
 /// ([`host_environment_tuning`]), shared by every pawn's payload. The payload's
 /// `spawn_active_slot` is the inventory's composition-time selection, and its
-/// `weapon_switch_speed` the speed last evaluated for the pawn: never the reload
-/// speed, because a client predicts no reload. The net crate carries the
+/// weapon speeds the ones last evaluated for the pawn: never the reload speed,
+/// because a client predicts no reload. The net crate carries the
 /// resulting JSON bytes without learning this vocabulary.
 pub fn tuning_payload_for_pawn(
     registry: &EntityRegistry,
@@ -2115,7 +2118,7 @@ pub fn tuning_payload_for_pawn(
                     .and_then(|descriptor| descriptor.weapon.as_ref());
                 let authored_placement = authored.and_then(|weapon| weapon.placement.as_ref());
                 let (modes, mode_numbers) = WieldableTuningPayload::modes_from_weapon(weapon);
-                Some(WieldableTuningPayload {
+                let mut row = WieldableTuningPayload {
                     canonical_name,
                     placement: postretro_foundation::resolve_weapon_placement(
                         default_weapon_placement,
@@ -2155,7 +2158,13 @@ pub fn tuning_payload_for_pawn(
                     instance: weapon_id.to_raw(),
                     applied_mode:
                         postretro_scripting_core::player_slots::applied_attack_mode_number(weapon),
-                })
+                };
+                weapon.activation_programs.write_timings(
+                    &mut row.primary,
+                    row.secondary.as_mut(),
+                    &mut row.modes,
+                );
+                Some(row)
             })
         })
         .unwrap_or_else(|| std::array::from_fn(|_| None));
@@ -2167,6 +2176,9 @@ pub fn tuning_payload_for_pawn(
     let mut payload = TuningPayload::new(movement, wieldables, environment.clone())
         .with_spawn_active_slot(spawn_active_slot)
         .with_weapon_switch_speed(postretro_entities::components::weapon_speed::switch_speed(
+            registry, pawn,
+        ))
+        .with_weapon_attack_speed(postretro_entities::components::weapon_speed::attack_speed(
             registry, pawn,
         ));
     payload.life_state_names =
@@ -2371,6 +2383,7 @@ pub fn host_flush_pending_hit_declarations(
     ) -> Option<ProjectileContactPresentation>,
     mut on_remote_impact: impl FnMut(emission::WeaponEmission),
 ) -> bool {
+    host_close_cut_swings(registry, command_queues, open_shots);
     let ready = host_take_ready_hit_declarations(
         command_queues,
         open_shots,
@@ -2473,6 +2486,16 @@ fn finish_hit_declaration(
         });
     }
     hit_accepted
+}
+
+/// Close the window of every open swing its weapon no longer runs. Call after
+/// each tick has simulated and before its declarations are judged.
+pub fn host_close_cut_swings(
+    registry: &EntityRegistry,
+    command_queues: &HostCommandQueues,
+    open_shots: &mut OpenAuthorizedShots,
+) {
+    open_shots.close_cut_swings(registry, command_queues);
 }
 
 pub fn host_take_ready_hit_declarations(
@@ -3154,6 +3177,7 @@ mod tests {
     mod authored_push_tests;
     mod blocking_volume_tests;
     mod life_state_projectile_tests;
+    mod melee_hit_tests;
     mod mover_enclosure_march_tests;
     mod mover_shot_tests;
     mod see_through_shot_tests;

@@ -3,127 +3,140 @@
 // See: context/lib/networking.md §Combat authority: FIRE vs HIT
 
 use super::*;
-use postretro_foundation::LiveStrike;
-use postretro_sim::body_line::BodyLine;
-use postretro_sim::weapon::melee::{
-    shape::StrikeShape,
-    sweep::{AimRay, sweep},
-};
+use crate::client_weapon::TickAim;
+use postretro_sim::sim::strike_stage::StrikeWorld;
 
+mod across_ticks;
+mod combos;
+mod cues;
+mod cut_short;
 mod judged_tick;
 mod refused_combo;
-
-struct Swing {
-    shot: ShotId,
-    pawn: EntityId,
-    strike: LiveStrike,
-    arc_degrees: f32,
-    reach: f32,
-    struck: Vec<EntityId>,
-}
+mod shipped;
+mod speeds;
+mod teleported;
 
 #[derive(Default)]
 pub(super) struct ClientMelee {
-    swings: Vec<Swing>,
+    /// Bodies beside the fixture's own target, each `(client's, host's)`.
+    bodies: Vec<(EntityId, EntityId)>,
     /// Keep declarations back in `unsent` instead of sending them.
     hold: bool,
+    /// Rewrites a declaration as it is made.
+    forge: Option<fn(&mut wire::HitDeclaration)>,
+    /// The tick a teleport turned the client's pawn in place, and by how much.
+    teleport: Option<(u32, f32)>,
+    /// The client's own attack speed, in place of its tuning payload's.
+    speed: Option<f32>,
+    /// The thousandths each start claims on the wire, whatever the client swung at.
+    forged_speed: Option<u16>,
+    /// The strike index each start claims on the wire, whatever the client swung.
+    forged_index: Option<u8>,
+    /// The impacts the host presented for declared contacts, by its tick.
+    pub(super) host_impacts: Vec<(u32, postretro_entities::WeaponEmission)>,
     unsent: Vec<wire::HitDeclaration>,
     /// Every declaration made, in order.
     declared: Vec<wire::HitDeclaration>,
 }
 
 impl ClientMelee {
-    pub(super) fn begin(&mut self, pawn: EntityId, shot: &weapon::ResolvedWeaponShot) {
-        let activation = &shot.activation;
-        self.swings.push(Swing {
-            shot: activation.shot_id,
-            pawn,
-            strike: activation.strike.expect("a melee shot is a strike"),
-            arc_degrees: activation
-                .compiled_strike()
-                .expect("a melee shot names its strike")
-                .arc_degrees,
-            reach: activation.values.range,
-            struck: Vec::new(),
-        });
+    /// The turn the client's pawn had taken as it built `tick`'s command, which
+    /// a teleport on that tick comes after.
+    pub(super) fn teleport_yaw_stamp(&self, tick: u32) -> f32 {
+        match self.teleport {
+            Some((turned_on, yaw)) if tick > turned_on => yaw,
+            _ => 0.0,
+        }
     }
 
-    pub(super) fn retract(&mut self, token: ActivationToken) {
-        self.swings
-            .retain(|swing| swing.shot.activation().token != token);
+    pub(super) fn sent_speed(&self, declared: u16) -> u16 {
+        self.forged_speed
+            .filter(|_| declared != 0)
+            .unwrap_or(declared)
+    }
+
+    pub(super) fn sent_index(&self, declared: u8) -> u8 {
+        self.forged_index.unwrap_or(declared)
     }
 }
 
 impl Fixture {
+    /// The speed the client's next start declares.
+    pub(super) fn client_attack_speed(&self) -> f32 {
+        self.melee.speed.unwrap_or_else(|| {
+            self.receive
+                .as_ref()
+                .map_or(1.0, |receive| receive.endpoint.client_weapon_attack_speed())
+        })
+    }
+
+    /// Close `tick` as the frame loop does, then sweep it.
     pub(super) fn sweep_swings(&mut self, tick: u32, yaw: f32) {
-        let mut declared = Vec::new();
-        for swing in &mut self.melee.swings {
-            let (first, last) = swing.strike.window();
-            if tick.wrapping_sub(first) > last.wrapping_sub(first) {
-                continue;
-            }
-            let registry = self.local.borrow();
-            let body = BodyLine::of(&registry, swing.pawn, 0.0).expect("the pawn stands");
-            let contacts = sweep(
-                &registry,
-                &self.zones,
-                &crate::collision::moving::CombinedCollisionWorld::static_only(
+        let arrival = self.melee.teleport.filter(|&(on, _)| on == tick);
+        let yaw = yaw + arrival.map_or(0.0, |(_, turn)| turn);
+        let registry = self.local.borrow();
+        self.frame.close_tick_aim(
+            &registry,
+            TickAim {
+                pose: crate::PresentedAimPose {
+                    position: Vec3::ZERO,
+                    yaw,
+                    pitch: 0.0,
+                },
+                teleport: None,
+            },
+        );
+        let swung = self.frame.swings.sweep(
+            &registry,
+            StrikeWorld {
+                collision: &crate::collision::moving::CombinedCollisionWorld::static_only(
                     &self.world,
                     crate::collision::MovingBody::Nobody,
                 ),
-                sim::allegiance::ShotAllegiance::new(
-                    &registry,
-                    postretro_entities::LiveFriendlyFire::engine_defaults(),
-                    sim::allegiance::AllegianceStamp::current(&registry, swing.pawn),
-                    None,
-                ),
-                0.0,
-                swing.pawn,
-                StrikeShape {
-                    body,
-                    yaw,
-                    arc_degrees: swing.arc_degrees,
-                    reach: swing.reach,
-                },
-                AimRay {
-                    origin: body.eye,
-                    direction: Vec3::new(-yaw.sin(), 0.0, -yaw.cos()),
-                },
-                &swing.struck,
-            );
-            if contacts.is_empty() {
-                continue;
-            }
-            swing
-                .struck
-                .extend(contacts.iter().map(|contact| contact.target));
-            let target = self
-                .allocator
-                .network_id_for_entity(self.host_actors.target)
-                .expect("the target is networked")
-                .0;
-            declared.push(wire::HitDeclaration {
-                shot_id: netcode::wire_convert::shot_id_to_wire(swing.shot),
-                client_tick: tick,
-                records: contacts
-                    .iter()
-                    .map(|contact| {
-                        assert_eq!(contact.target, self.local_actors.target);
-                        wire::HitRecord {
-                            target,
-                            point: contact.point.to_array(),
-                            normal: contact.normal.to_array(),
-                            zone: contact.zone.clone(),
-                        }
+                hit_zones: &self.zones,
+                friendly_fire: postretro_entities::LiveFriendlyFire::engine_defaults(),
+                anim_time: 0.0,
+            },
+        );
+        self.frame.swings.settle(&registry, &mut self.predicted);
+        drop(registry);
+        for swung in swung {
+            let mut declaration = wire::HitDeclaration {
+                shot_id: netcode::wire_convert::shot_id_to_wire(swung.shot_id()),
+                client_tick: swung.tick,
+                records: swung
+                    .hits()
+                    .into_iter()
+                    .map(|hit| wire::HitRecord {
+                        target: self.host_network_id(hit.target),
+                        point: hit.point.to_array(),
+                        normal: hit.normal.to_array(),
+                        zone: hit.zone,
                     })
                     .collect(),
-            });
+            };
+            if let Some(forge) = self.melee.forge {
+                forge(&mut declaration);
+            }
+            self.melee.declared.push(declaration.clone());
+            self.melee.unsent.push(declaration);
         }
-        self.melee.declared.extend(declared.iter().cloned());
-        self.melee.unsent.append(&mut declared);
         if !self.melee.hold {
             self.send_swing_declarations();
         }
+    }
+
+    fn host_network_id(&self, local: EntityId) -> u32 {
+        let host = if local == self.local_actors.target {
+            self.host_actors.target
+        } else {
+            let of = |&&(client, _): &&(EntityId, EntityId)| client == local;
+            self.melee.bodies.iter().find(of).expect("a seeded body").1
+        };
+        self.allocator
+            .network_id_for_entity(host)
+            .expect("the body is networked")
+            .0
     }
 
     fn send_swing_declarations(&mut self) {
@@ -157,6 +170,86 @@ impl Fixture {
                 .set_component(target, health(Some(hitbox)))
                 .unwrap();
         }
+    }
+
+    /// Stand one more body on each peer. Returns the host's.
+    fn add_body(&mut self, client_at: Vec3, host_at: Vec3) -> EntityId {
+        let spawn = |registry: &RefCell<EntityRegistry>, position| {
+            let mut registry = registry.borrow_mut();
+            let body = registry.spawn(Transform {
+                position,
+                ..Default::default()
+            });
+            let hitbox = Hitbox {
+                half_extents: Vec3::splat(0.1),
+                offset: Vec3::ZERO,
+            };
+            registry.set_component(body, health(Some(hitbox))).unwrap();
+            body
+        };
+        let client = spawn(&self.local, client_at);
+        let host = spawn(&self.host, host_at);
+        self.allocator.stamp(host);
+        self.melee.bodies.push((client, host));
+        host
+    }
+
+    fn hurt(&self, host_body: EntityId) -> f32 {
+        TARGET_HP
+            - self
+                .host
+                .borrow()
+                .get_component::<HealthComponent>(host_body)
+                .unwrap()
+                .current
+    }
+
+    /// Declare the host's `body` struck at `point` on `tick` of `start`'s
+    /// swing, whatever the client swept.
+    fn declare_struck(&mut self, start: ActivationToken, tick: u32, body: EntityId, point: Vec3) {
+        let target = self.allocator.network_id_for_entity(body).unwrap().0;
+        self.client
+            .send_input(wire::encode(&wire::ClientMessage::HitDeclaration(
+                wire::HitDeclaration {
+                    shot_id: netcode::wire_convert::shot_id_to_wire(self.shot_id(start, 0)),
+                    client_tick: tick,
+                    records: vec![wire::HitRecord {
+                        target,
+                        point: point.to_array(),
+                        normal: [0.0, 0.0, 1.0],
+                        zone: None,
+                    }],
+                },
+            )));
+    }
+
+    /// Whether the host's next resolution is `client_tick`'s.
+    fn about_to_resolve(&self, client_tick: u32) -> bool {
+        self.queues.resolved_cursor_for_test(CLIENT) == Some(client_tick.wrapping_sub(1))
+    }
+
+    /// The window the host judges `start`'s swing by.
+    fn host_window(&self, start: ActivationToken) -> (u32, u32) {
+        self.authorized
+            .iter()
+            .find(|shot| shot.shot_id.activation().token == start)
+            .and_then(|shot| shot.melee.as_ref())
+            .expect("the host authorized the swing")
+            .window
+    }
+
+    /// The strike the client's weapon runs.
+    #[track_caller]
+    fn client_strike(&self) -> postretro_foundation::LiveStrike {
+        let registry = self.local.borrow();
+        let (_, weapon) = crate::local_active_wieldable(&registry).unwrap();
+        registry
+            .get_component::<WeaponComponent>(weapon)
+            .unwrap()
+            .state
+            .activation_cursor()
+            .and_then(|cursor| cursor.strike)
+            .expect("the client swings")
     }
 
     fn authorized_damages(&self) -> Vec<f32> {
@@ -196,6 +289,37 @@ fn blade(primary: serde_json::Value) -> WeaponDescriptor {
     .expect("blade parses")
     .validate()
     .expect("blade validates")
+}
+
+/// Put `weapon` in the slot named `slot` of a switch fixture's descriptors.
+fn arm(
+    descriptors: &mut [postretro_entities::EntityTypeDescriptor],
+    slot: &str,
+    weapon: WeaponDescriptor,
+) {
+    let held = descriptors
+        .iter_mut()
+        .find(|kind| kind.canonical_name.as_deref() == Some(slot));
+    held.expect("the fixture names the slot").weapon = Some(weapon);
+}
+
+/// A point at the pawn's height, `degrees` to its left.
+fn at(degrees: f32, distance: f32) -> Vec3 {
+    let bearing = degrees.to_radians();
+    Vec3::new(-bearing.sin() * distance, 0.0, -bearing.cos() * distance)
+}
+
+/// The host tick `client_tick` resolved on, once it has.
+fn resolved_on(fixture: &Fixture, client_tick: u32) -> Option<u32> {
+    fixture
+        .playout
+        .iter()
+        .find(|&&(_, tick, _)| tick == client_tick)
+        .map(|&(host_tick, _, _)| host_tick)
+}
+
+fn primary(tick: u32) -> ActivationToken {
+    token(tick, ActivationLane::Primary)
 }
 
 fn turned(mut command: sim::SimCommand, yaw_degrees: f32) -> sim::SimCommand {

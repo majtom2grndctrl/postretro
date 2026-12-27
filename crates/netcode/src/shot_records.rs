@@ -4,7 +4,8 @@ use crate::command_queue::kept_facings::KeptFacing;
 use crate::splash_march::SplashMarch;
 use crate::{HostCommandQueues, NetworkIdAllocator, activation_ledger, prediction};
 use postretro_combat_model::{AuthorizedShot, OpenAuthorizedShot, ShotId};
-use postretro_entities::EntityId;
+use postretro_entities::components::weapon::WeaponComponent;
+use postretro_entities::{EntityId, EntityRegistry};
 use postretro_net::wire;
 use std::collections::{HashMap, VecDeque};
 
@@ -112,6 +113,36 @@ impl OpenAuthorizedShots {
     /// [`Self::remove_client`] orphans.
     pub(crate) fn remove_pawn(&mut self, pawn: EntityId) {
         self.shots.retain(|_, shot| shot.shot.pawn != pawn);
+    }
+
+    /// Close the window of every swing its weapon no longer runs, at the client
+    /// tick its pawn simulated last. See [`crate::host_close_cut_swings`].
+    pub(crate) fn close_cut_swings(
+        &mut self,
+        registry: &EntityRegistry,
+        queues: &HostCommandQueues,
+    ) {
+        for open in self.shots.values_mut() {
+            let owner = open.owner_client_id;
+            let shot = open.shot.shot_id;
+            let Some(melee) = open.shot.melee.as_mut() else {
+                continue;
+            };
+            if melee.closed_tick.is_some() || queues.has_reached(owner, melee.window.1) {
+                // Its last tick may have completed the swing, so it stands.
+                continue;
+            }
+            let runs = registry
+                .get_component::<WeaponComponent>(open.shot.weapon)
+                .ok()
+                .and_then(|weapon| weapon.state.activation_cursor())
+                .is_some_and(|cursor| {
+                    cursor.token.start_tick == shot.start_tick && cursor.token.lane == shot.lane
+                });
+            if !runs && let Some(cut) = queues.simulated_tick(owner) {
+                melee.cut_at(cut);
+            }
+        }
     }
 
     /// A march outlives its open shot only while bound to a declaration, and

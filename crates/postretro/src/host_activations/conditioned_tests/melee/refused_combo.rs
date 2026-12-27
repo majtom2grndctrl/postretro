@@ -103,3 +103,20 @@ fn conditioned_melee_refused_start_with_none_in_flight_ends_the_combo_on_both() 
         near(fixture.damage(), 20.0);
     }
 }
+
+#[test]
+fn conditioned_melee_start_naming_a_strike_its_action_lacks_is_refused() {
+    for link in links() {
+        for index in [1, 3, u8::MAX] {
+            let mut fixture = Fixture::new(link, combo_blade());
+            fixture.stand_target(Vec3::new(0.0, 0.0, -1.5), Vec3::splat(0.3));
+            fixture.idle(START - 60, 60);
+            fixture.melee.forged_index = Some(index);
+            fixture.step(START, press());
+            fixture.idle(START + 1, 120);
+            assert!(rejected(&fixture, start(START)), "{index}");
+            assert!(fixture.authorized_damages().is_empty());
+            near(fixture.damage(), 0.0);
+        }
+    }
+}

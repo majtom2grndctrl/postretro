@@ -351,6 +351,12 @@ impl ClientPredictedShots {
         }
     }
 
+    /// Shots still waiting for a verdict or a refusal.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn kept_for_test(&self) -> usize {
+        self.shots.len()
+    }
+
     #[cfg(test)]
     fn get(&self, shot_id: postretro_foundation::ShotId) -> Option<&PredictedShotRecord> {
         self.shots.get(&shot_id)

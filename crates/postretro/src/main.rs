@@ -5654,6 +5654,7 @@ impl App {
         };
 
         let mut registry = script_ctx.registry.borrow_mut();
+        netcode::host_close_cut_swings(&registry, command_queues, open_shots);
         let ready = netcode::host_take_ready_hit_declarations(
             command_queues,
             open_shots,

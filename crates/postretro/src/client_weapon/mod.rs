@@ -5,6 +5,7 @@ mod equip;
 mod frame;
 mod reconcile;
 mod slot_resync;
+mod swings;
 mod switch_declaration;
 pub(crate) use equip::client_equip_tick;
 pub(crate) use frame::{ClientWeaponFrame, QueuedShot, TickAim};
@@ -18,6 +19,7 @@ use crate::{App, PresentedAimPose, input, netcode, sim, weapon};
 use postretro_entities::EntityRegistry;
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::weapon::WeaponComponent;
+use postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED;
 
 /// Settle the host's answer to this client's newest switch declaration on the
 /// local inventory and selection. A refusal rolls the inventory back and resets
@@ -154,6 +156,15 @@ impl App {
         {
             component.muzzle_offset = terms.muzzle_offset;
         }
+        command.activation.strike.speed_thousandths =
+            postretro_foundation::attack_speed_thousandths(
+                session
+                    .net_endpoint
+                    .as_ref()
+                    .map_or(NEUTRAL_WEAPON_SPEED, |endpoint| {
+                        endpoint.client_weapon_attack_speed()
+                    }),
+            );
         let projection = netcode::client_weapon_projection(session.net_endpoint.as_ref());
         let owner_alive = self.client_weapon.apply_owner_liveness(
             &mut registry,
@@ -235,6 +246,10 @@ impl App {
                 .records
                 .correct_new_shot(&mut queued.shot)
             {
+                continue;
+            }
+            if queued.shot.resolution == postretro_foundation::ResolutionMode::Melee {
+                self.begin_client_swing(&ctx.registry.borrow(), queued, pending);
                 continue;
             }
             let id = queued.shot.activation.shot_id;
@@ -366,12 +381,14 @@ impl App {
                 let _ = netcode::client_send_hit_declaration(
                     self.session.as_mut().and_then(|s| s.net_endpoint.as_mut()),
                     id,
+                    0,
                     hits,
                     world,
                 );
             }
             self.client_fire_resolutions.push(resolution);
         }
+        self.sweep_client_swings(anim_time, pending);
         self.advance_client_predicted_projectiles(frame_dt, anim_time, pending);
     }
 }

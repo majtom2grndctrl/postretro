@@ -134,8 +134,11 @@ pub fn restore_carried_layers(
 /// would predict its uphill jumps lower than the host launches them. In the same
 /// epoch the movement descriptor gains `slopes`, always resolved, in place of
 /// `ground.max_slope`, and `spacing_radius` moves out of `capsule` to sit beside
-/// it: an epoch-22 client would refuse the payload for its missing `max_slope`.
-pub const TUNING_PAYLOAD_EPOCH: u32 = 23;
+/// it: an epoch-22 client would refuse the payload for its missing `max_slope`. 24: an
+/// action's step may be a strike, carrying the length, window and chain the host
+/// resolved, and the payload gains `weapon_attack_speed`; an epoch-23 reader
+/// rejects the strike, and would swing at the authored timing whatever its stats.
+pub const TUNING_PAYLOAD_EPOCH: u32 = 24;
 
 /// Host-resolved values for one occupied wieldable slot.
 ///
@@ -441,6 +444,10 @@ pub struct TuningPayload {
     /// change rebuilds nothing and leaves a switch in flight alone. The host
     /// still resends it, a run of changes at most four times a second.
     pub weapon_switch_speed: f32,
+    /// The speed the host last evaluated for this pawn's strikes: the owning
+    /// client latches it at each start, which declares it. Treated as
+    /// [`Self::weapon_switch_speed`] is, and resent on the same clock.
+    pub weapon_attack_speed: f32,
     pub environment: EnvironmentTuning,
     /// Player-declared names keyed by their id in the host's shared life-state
     /// table. A gap is a host-only state.
@@ -490,6 +497,7 @@ impl TuningPayload {
             wieldables,
             spawn_active_slot: 0,
             weapon_switch_speed: NEUTRAL_WEAPON_SPEED,
+            weapon_attack_speed: NEUTRAL_WEAPON_SPEED,
             life_state_names: Vec::new(),
             life_state_profiles: Vec::new(),
             life_state_table_revision: 0,
@@ -510,9 +518,15 @@ impl TuningPayload {
         self
     }
 
+    /// Name the speed this pawn swings at. See [`Self::weapon_attack_speed`].
+    pub fn with_weapon_attack_speed(mut self, speed: f32) -> Self {
+        self.weapon_attack_speed = speed;
+        self
+    }
+
     /// Whether `other` carries the same pawn-scoped tuning (movement,
     /// wieldables and life-state names/profiles/revision), whatever its
-    /// environment, spawn slot or switch speed. A client keeps its live
+    /// environment, spawn slot or weapon speeds. A client keeps its live
     /// descriptor-derived pawn state across an environment-only or speed-only
     /// change, and across a resend that moves only a slot's host instance or
     /// applied mode ([`WieldableTuningPayload::same_tuning`]).
@@ -547,6 +561,7 @@ impl TuningPayload {
             wieldables,
             spawn_active_slot: 0,
             weapon_switch_speed: NEUTRAL_WEAPON_SPEED,
+            weapon_attack_speed: NEUTRAL_WEAPON_SPEED,
             life_state_names: Vec::new(),
             life_state_profiles: Vec::new(),
             life_state_table_revision: 0,
@@ -624,12 +639,17 @@ mod tests {
     // A speed-only change must reach the owner without costing it the switch,
     // charge or burst it is in the middle of.
     #[test]
-    fn switch_speed_change_is_a_new_payload_with_the_same_pawn_tuning() {
+    fn weapon_speed_change_is_a_new_payload_with_the_same_pawn_tuning() {
         let before = payload_with(-9.81, &[]);
         assert_eq!(before.weapon_switch_speed, 1.0);
-        let after = before.clone().with_weapon_switch_speed(1.25);
-        assert_ne!(before, after, "host dedupe must resend the change");
-        assert!(before.same_pawn_tuning(&after));
+        assert_eq!(before.weapon_attack_speed, 1.0);
+        for after in [
+            before.clone().with_weapon_switch_speed(1.25),
+            before.clone().with_weapon_attack_speed(1.25),
+        ] {
+            assert_ne!(before, after, "host dedupe must resend the change");
+            assert!(before.same_pawn_tuning(&after));
+        }
     }
 
     #[test]

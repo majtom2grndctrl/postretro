@@ -1,0 +1,248 @@
+// Tests: a melee weapon's row carries the strike timing the host resolved, and
+// each player's payload its own attack speed.
+// See: context/lib/entity_model.md §Components (Weapon activations)
+
+use super::clips::descriptor;
+use super::*;
+use postretro_entities::components::inventory::Inventory;
+use postretro_entities::components::weapon::WeaponComponent;
+use postretro_entities::components::weapon_speed::WeaponSpeedComponent;
+use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
+use postretro_entities::registry::{EntityId, EntityRegistry, Transform};
+use postretro_foundation::{
+    ActivationStepDescriptor, StrikeDescriptor, StrikeSpanMs, StrikeTimings,
+    WeaponActivationDescriptor, WeaponDescriptor,
+};
+
+fn strike(name: &str, timing: serde_json::Value) -> serde_json::Value {
+    let mut strike = serde_json::json!({ "kind": "strike", "name": name, "arc": 90.0 });
+    let timing = timing.as_object().unwrap().clone();
+    strike.as_object_mut().unwrap().extend(timing);
+    strike
+}
+
+/// A blade with a combo that authors its timing, a second action and a mode's
+/// action that author none.
+fn blade() -> WeaponDescriptor {
+    let action = |steps: Vec<serde_json::Value>| serde_json::json!({ "trigger": "press", "recoveryMs": 500, "steps": steps });
+    let mut blade: WeaponDescriptor = serde_json::from_value(serde_json::json!({
+        "damage": 10.0, "range": 2.0, "resolution": "melee",
+        "clips": {
+            "view": { "reload": { "clip": "blade_hone", "crossfadeMs": 40.0 } },
+            "body": { "reload": { "state": "body_hone" } },
+        },
+        "primary": action(vec![
+            strike("slash", serde_json::json!({
+                "swingMs": 400,
+                "window": { "startMs": 100, "endMs": 200 },
+                "chain": { "startMs": 260, "endMs": 650 },
+            })),
+            strike("backslash", serde_json::json!({
+                "window": { "startMs": 80, "endMs": 160 },
+            })),
+        ]),
+        "secondary": action(vec![strike("poke", serde_json::json!({}))]),
+        "modes": [{ "name": "wide", "primary": action(vec![strike("sweep", serde_json::json!({}))]) }],
+    }))
+    .unwrap();
+    // The host's interned number for the mode.
+    blade.modes[0].number = 3;
+    blade.validate().expect("the blade validates")
+}
+
+fn strikes(action: &WeaponActivationDescriptor) -> impl Iterator<Item = &StrikeDescriptor> {
+    action.steps.iter().map(|step| match step {
+        ActivationStepDescriptor::Strike(strike) => &**strike,
+        step => panic!("a blade only strikes: {step:?}"),
+    })
+}
+
+/// Each strike of the weapon's own actions, then of its modes', with the length
+/// and window it states.
+type Timed<'a> = Vec<(&'a str, Option<u32>, Option<(u32, u32)>)>;
+
+fn timed<'a>(
+    primary: &'a WeaponActivationDescriptor,
+    secondary: Option<&'a WeaponActivationDescriptor>,
+    modes: &'a [postretro_foundation::AttackModeDescriptor],
+) -> Timed<'a> {
+    let own = std::iter::once(primary).chain(secondary);
+    let modes = modes
+        .iter()
+        .flat_map(|mode| mode.primary.iter().chain(&mode.secondary));
+    own.chain(modes)
+        .flat_map(strikes)
+        .map(|strike| {
+            let window = strike.window.map(|span| (span.start_ms, span.end_ms));
+            (strike.name.as_str(), strike.swing_ms, window)
+        })
+        .collect()
+}
+
+fn row_timing(payload: &TuningPayload) -> Timed<'_> {
+    let row = payload.wieldables[0].as_ref().expect("the blade has a row");
+    timed(&row.primary, row.secondary.as_ref(), &row.modes)
+}
+
+struct Host {
+    registry: EntityRegistry,
+    descriptors: Vec<EntityTypeDescriptor>,
+}
+
+impl Host {
+    fn new() -> Self {
+        let mut player = descriptor("player");
+        player.movement = Some(movement_descriptor());
+        let mut held = descriptor("blade");
+        held.weapon = Some(blade());
+        Self {
+            registry: EntityRegistry::new(),
+            descriptors: vec![player, held],
+        }
+    }
+
+    fn spawn(&mut self, name: &str) -> EntityId {
+        let id = self.registry.spawn(Transform::default());
+        let provenance = DescriptorProvenance {
+            canonical_name: name.to_string(),
+            owned_components: Default::default(),
+            map_overrides: Default::default(),
+            spawn_path: DescriptorSpawnPath::DefaultWeapon,
+        };
+        self.registry.set_component(id, provenance).unwrap();
+        id
+    }
+
+    /// A player holding a blade.
+    fn player(&mut self) -> EntityId {
+        let (pawn, held) = (self.spawn("player"), self.spawn("blade"));
+        let weapon = WeaponComponent::from_descriptor_with_canonical(&blade(), Some("blade"));
+        self.registry.set_component(held, weapon).unwrap();
+        let mut inventory = Inventory::default();
+        inventory.wieldables[0] = Some(held);
+        self.registry.set_component(pawn, inventory).unwrap();
+        pawn
+    }
+
+    fn attack_speed(&mut self, pawn: EntityId, attack: f32) {
+        let speeds = WeaponSpeedComponent {
+            descriptor: None,
+            switch: 1.0,
+            reload: 1.0,
+            attack,
+        };
+        self.registry.set_component(pawn, speeds).unwrap();
+    }
+
+    fn payload(&self, pawn: EntityId) -> TuningPayload {
+        crate::tuning_payload_for_pawn(
+            &self.registry,
+            pawn,
+            &self.descriptors,
+            None,
+            &host_environment(),
+            &[],
+            0,
+        )
+    }
+}
+
+#[test]
+fn a_melee_row_states_every_strikes_timing_and_names_no_clip() {
+    let mut host = Host::new();
+    let pawn = host.player();
+    let encoded = encode_tuning_payload(&host.payload(pawn));
+    let received = decode_tuning_payload(&encoded).unwrap();
+    assert_eq!(encode_tuning_payload(&received), encoded, "a round trip");
+    assert_eq!(
+        row_timing(&received),
+        [
+            ("slash", Some(400), Some((100, 200))),
+            ("backslash", Some(160), Some((80, 160))),
+            ("poke", Some(0), Some((0, 0))),
+            ("sweep", Some(0), Some((0, 0))),
+        ]
+    );
+    let row = received.wieldables[0].as_ref().unwrap();
+    assert_eq!(row.resolution, ResolutionMode::Melee);
+    let chain = strikes(&row.primary).next().unwrap().chain.unwrap();
+    assert_eq!((chain.start_ms, chain.end_ms), (260, 650));
+    let json = String::from_utf8(encoded).unwrap();
+    assert!(!json.contains("clip") && !json.contains("hone"), "{json}");
+}
+
+// A clip or a later edit can time a strike apart from what its weapon authors.
+#[test]
+fn the_payload_carries_the_timing_the_weapon_runs_on_over_the_one_it_authors() {
+    let mut host = Host::new();
+    let pawn = host.player();
+    let mut resolved = blade();
+    let wide = resolved.modes[0].primary.as_mut().unwrap();
+    let actions = [
+        &mut resolved.primary,
+        resolved.secondary.as_mut().unwrap(),
+        wide,
+    ];
+    let mut swing_ms = 300;
+    for action in actions {
+        for step in &mut action.steps {
+            let ActivationStepDescriptor::Strike(strike) = step else {
+                panic!("a blade only strikes");
+            };
+            strike.swing_ms = Some(swing_ms);
+            strike.window = Some(StrikeSpanMs {
+                start_ms: swing_ms / 10,
+                end_ms: swing_ms / 5,
+            });
+            swing_ms += 100;
+        }
+    }
+    let mut table = StrikeTimings::default();
+    table.add_weapon("blade", &resolved);
+    let authoritative = std::rc::Rc::new(std::cell::Cell::new(true));
+    host.registry.set_strike_timings(table, authoritative);
+
+    let sent = host.payload(pawn);
+    let expected = [
+        ("slash", Some(300), Some((30, 60))),
+        ("backslash", Some(400), Some((40, 80))),
+        ("poke", Some(500), Some((50, 100))),
+        ("sweep", Some(600), Some((60, 120))),
+    ];
+    assert_eq!(row_timing(&sent), expected);
+    let received = decode_tuning_payload(&encode_tuning_payload(&sent)).unwrap();
+    // What the client installs, and compiles its programs from.
+    let installed = received.wieldables[0].as_ref().unwrap().weapon_descriptor();
+    assert_eq!(
+        timed(
+            &installed.primary,
+            installed.secondary.as_ref(),
+            &installed.modes
+        ),
+        expected
+    );
+}
+
+#[test]
+fn each_players_payload_carries_the_attack_speed_of_that_player() {
+    let mut host = Host::new();
+    let [owner, teammate, bare] = [(); 3].map(|()| host.player());
+    host.attack_speed(owner, 2.0);
+    host.attack_speed(teammate, 0.5);
+    let speed = |host: &Host, pawn| {
+        let received = decode_tuning_payload(&encode_tuning_payload(&host.payload(pawn)));
+        received.unwrap().weapon_attack_speed
+    };
+    assert_eq!(speed(&host, owner), 2.0);
+    assert_eq!(speed(&host, teammate), 0.5);
+    assert_eq!(speed(&host, bare), 1.0);
+
+    let before = host.payload(teammate);
+    host.attack_speed(owner, 3.0);
+    assert_eq!(speed(&host, owner), 3.0);
+    assert_eq!(
+        host.payload(teammate),
+        before,
+        "the owner's speed is its own"
+    );
+}

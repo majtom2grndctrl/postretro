@@ -222,7 +222,7 @@ fn same_slot_resync_preserves_active_charge_and_burst() {
 }
 
 /// A drop-capable weapon descriptor: touchable, so the touch stage can place it.
-fn touchable(canonical_name: &str) -> postretro_entities::EntityTypeDescriptor {
+pub(super) fn touchable(canonical_name: &str) -> postretro_entities::EntityTypeDescriptor {
     postretro_entities::EntityTypeDescriptor {
         life_states: None,
         ghost: false,
@@ -248,14 +248,12 @@ fn touchable(canonical_name: &str) -> postretro_entities::EntityTypeDescriptor {
     }
 }
 
-/// Slot 0 a hitscan rifle, slot 1 a second one the client holds; a floor under
-/// the pawn's capsule (centred on its origin) that the touch stage can drop onto.
-fn two_rifles_on_a_floor() -> (Fixture, EntityId) {
+/// A floor under the pawn's capsule (centred on its origin) that the touch stage
+/// can drop onto.
+pub(super) fn floor() -> crate::collision::CollisionWorld {
     // Just below the capsule: half height 0.8 plus radius 0.4.
     const FLOOR: f32 = -1.25;
-    let mut fixture = Fixture::new(LinkConfig::perfect(), hitscan_rifle("press", 130.0));
-    fixture.mirror_rejection_despawn = true;
-    fixture.world = crate::collision::CollisionWorld::from_triangles_for_test(
+    crate::collision::CollisionWorld::from_triangles_for_test(
         vec![
             Vec3::new(-100.0, FLOOR, -100.0),
             Vec3::new(100.0, FLOOR, -100.0),
@@ -263,7 +261,14 @@ fn two_rifles_on_a_floor() -> (Fixture, EntityId) {
             Vec3::new(-100.0, FLOOR, 100.0),
         ],
         vec![[0, 1, 2], [0, 2, 3]],
-    );
+    )
+}
+
+/// Slot 0 a hitscan rifle, slot 1 a second one the client holds.
+fn two_rifles_on_a_floor() -> (Fixture, EntityId) {
+    let mut fixture = Fixture::new(LinkConfig::perfect(), hitscan_rifle("press", 130.0));
+    fixture.mirror_rejection_despawn = true;
+    fixture.world = floor();
     fixture.descriptors = vec![touchable("conditioned-second")];
     let second = fixture.equip_second(&hitscan_rifle("press", 130.0));
     // Hold slot 1 on a clean link before the stall.

@@ -175,8 +175,14 @@ fn a_combo_is_one_to_sixteen_strikes_chained_to_the_next() {
     );
     let steps = "`components.weapon.primary.steps`";
     assert_refused(vec![
-        (combo(0), steps, "must contain 1–64 steps"),
-        (combo(17), steps, "at most 16 strikes"),
+        (combo(0), steps, "must contain 1–16 strikes"),
+        (combo(17), steps, "must contain 1–16 strikes"),
+        (combo(65), steps, "must contain 1–16 strikes"),
+        (
+            blade(json!({ "modes": [mode(json!({ "primary": action(vec![]) }))] })),
+            "`components.weapon.modes[0].primary.steps`",
+            "must contain 1–16 strikes",
+        ),
         (
             blade(json!({ "primary": action(vec![strike(json!({})), linked()]) })),
             "`components.weapon.primary.steps[0].chain`",

@@ -13,6 +13,7 @@ use postretro_foundation::{
 use postretro_net::transport::NetServer;
 use postretro_net::wire;
 
+mod finished_strikes;
 mod start_guard;
 pub(super) use start_guard::guard_initiation;
 
@@ -77,8 +78,10 @@ fn binding_is_live(
 /// fires at the release the client held past the vault. Each stopped
 /// execution stops where its own clock reaches the tick, not at the host's
 /// delivery of it (`HostCommandQueues::close_start_fire_gate`); one already
-/// there stops now. A declared pawn can keep firing at zero HP when its life
-/// state permits it; an undeclared pawn's zero HP makes it ineligible.
+/// there stops now. What a strike already finished still leaves, its open chain
+/// and the swing it shows, ends at the same tick. A declared pawn can keep
+/// firing at zero HP when its life state permits it; an undeclared pawn's zero
+/// HP makes it ineligible.
 pub(super) fn observe_lifecycle(
     registry: &mut EntityRegistry,
     allocator: &mut netcode::NetworkIdAllocator,
@@ -123,6 +126,7 @@ pub(super) fn observe_lifecycle(
             },
         );
     }
+    finished_strikes::end_finished_strikes_at_closed_gate(registry, queues, client, pawn);
 }
 
 /// Record the shooter's fire gate as this resolved command's tick starts,

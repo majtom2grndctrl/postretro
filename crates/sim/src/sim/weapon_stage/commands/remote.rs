@@ -531,7 +531,9 @@ fn run_weapon_part(
         let strike = shot.activation.strike?;
         Some(MeleeShot {
             arc_degrees: shot.activation.compiled_strike()?.arc_degrees,
+            base_tick: strike.base_tick,
             window: strike.window(),
+            judged: None,
             struck: Vec::new(),
             answered: false,
             closed_tick: None,

@@ -4,8 +4,10 @@
 // them, the quick weapon first and then the one in hand.
 // See: context/lib/entity_model.md §Components (Weapon activations)
 
+use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
+use postretro_entities::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
 use postretro_foundation::ActivationToken;
 
 use super::execution::{
@@ -29,7 +31,8 @@ pub struct QuickMeleeTick {
     /// Whether the timer the weapon in hand runs, a raise or a magazine reload,
     /// ends on this tick. A client has already advanced it, so passes `false`.
     pub hand_timer_ends: bool,
-    /// A switch begins to lower the weapon in hand on this tick.
+    /// The weapon in hand is put away on this tick: a switch is accepted, or its
+    /// lower ends. Ends a live quick swing and refuses a start.
     pub hand_lowers: bool,
 }
 
@@ -87,7 +90,7 @@ pub fn hand_permission(hand: Option<&WeaponComponent>, tick: QuickMeleeTick) -> 
         }
         WieldableState::Reloading | WieldableState::ShellLoading => {
             let blocks = hand.block_during_reload.unwrap_or(tick.block_during_reload);
-            StartPermission::open_if(!blocks || reload_completes(hand, tick))
+            StartPermission::open_if(!blocks || reload_completes(hand, tick.hand_timer_ends))
         }
         WieldableState::Raising if tick.hand_timer_ends => StartPermission::Open,
         WieldableState::Raising => StartPermission::Wait,
@@ -96,24 +99,25 @@ pub fn hand_permission(hand: Option<&WeaponComponent>, tick: QuickMeleeTick) -> 
 }
 
 /// A magazine reload due this tick completes, as it does under a switch.
-fn reload_completes(hand: &WeaponComponent, tick: QuickMeleeTick) -> bool {
-    hand.state == WieldableState::Reloading && tick.hand_timer_ends
+fn reload_completes(hand: &WeaponComponent, hand_timer_ends: bool) -> bool {
+    hand.state == WieldableState::Reloading && hand_timer_ends
 }
 
-/// Advance the quick weapon by the quick part of its pawn's command, and end
-/// what a start interrupts on the weapon in hand. Runs every tick: the quick
-/// weapon is never holstered, so its recovery always counts down. `command`
-/// keeps the release a vault held back or let go, which a client sends.
+/// Advance the quick weapon by the quick part of its pawn's command. Runs every
+/// tick: the quick weapon is never holstered, so its recovery always counts down.
+/// `command` keeps the release a vault held back or let go, which a client sends.
+///
+/// A start ends what the weapon in hand was doing: the caller asks [`cut_hand`] on
+/// that weapon and fills in [`HandTick::cut`].
 pub fn advance_quick_melee(
     quick: &mut WeaponComponent,
-    hand: Option<&mut WeaponComponent>,
     permission: StartPermission,
     command: &mut ActivationCommand,
     tick: QuickMeleeTick,
     dt_ms: f32,
     predicted: bool,
 ) -> QuickMeleeAdvance {
-    if !tick.alive || (tick.vaulting && !vault_spares_activation(quick)) {
+    if !tick.alive || tick.hand_lowers || (tick.vaulting && !vault_spares_activation(quick)) {
         quick.cancel_activation();
     }
     hold_release_over_gate(quick, command, tick.vaulting);
@@ -133,26 +137,36 @@ pub fn advance_quick_melee(
         false,
         |_| {},
     );
-    let started = activation.initiated.is_some();
-    let cut = hand
-        .filter(|_| started)
-        .and_then(|hand| cut_hand(hand, tick));
     QuickMeleeAdvance {
-        activation,
         hand: HandTick {
-            held: was_live || started,
-            cut,
+            held: was_live || activation.initiated.is_some(),
+            cut: None,
         },
+        activation,
     }
 }
 
-fn cut_hand(hand: &mut WeaponComponent, tick: QuickMeleeTick) -> Option<HandCut> {
+/// End what a quick start interrupts on `hand`, the weapon in hand.
+/// `hand_timer_ends`: [`QuickMeleeTick::hand_timer_ends`].
+pub fn cut_hand(hand: &mut WeaponComponent, hand_timer_ends: bool) -> Option<HandCut> {
     if let WieldableState::Charging(_) = hand.state {
         return hand.cancel_activation().map(HandCut::Charge);
     }
-    if reload_completes(hand, tick) {
+    if reload_completes(hand, hand_timer_ends) {
         return None;
     }
     crate::sim::weapon_stage::interrupt_reload(hand)
         .map(|transferred| HandCut::Reload { transferred })
+}
+
+/// Cut whatever `pawn`'s quick-melee weapon runs, as the weapon in its hand is put
+/// away or dropped outside a weapon tick.
+pub fn cut_quick_melee(registry: &mut EntityRegistry, pawn: EntityId) {
+    let inventory = registry.get_component::<Inventory>(pawn).ok();
+    if let Some(quick) = inventory.and_then(|inventory| inventory.quick_melee)
+        && let Ok(ComponentValue::Weapon(component)) =
+            registry.get_component_value_mut(quick, ComponentKind::Weapon)
+    {
+        component.cancel_activation();
+    }
 }

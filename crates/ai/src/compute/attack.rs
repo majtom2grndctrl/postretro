@@ -33,15 +33,15 @@ pub(super) struct Inputs<'a> {
 /// dwell tick. Its own cooldown must have elapsed, the SELECTED target must be
 /// inside its effective range, and it must still be alive. The LOS and facing
 /// gates read this tick's shared debounced perception and post-slew heading
-/// respectively.
+/// respectively. A swing at its clip moment is the exception: of these gates it
+/// waits on its cooldown alone ([`swing::propose`]).
 ///
-/// The range gate lets a graph declare the action without making it connect
-/// from across the room. An unresolved action name configures no range and no
-/// damage, so it never attacks.
+/// The range gate lets a graph declare the action without firing from across
+/// the room. An unresolved action name configures no range and no damage, so it
+/// never attacks.
 ///
 /// Gating on the selected target's damage eligibility stops attack/event
-/// spam against an already-dead or removal-committed pawn and prevents
-/// damaging a different co-op pawn than the one this enemy chose.
+/// spam against an already-dead or removal-committed pawn.
 pub(super) fn propose(
     registry: &EntityRegistry,
     brain: &BrainComponent,

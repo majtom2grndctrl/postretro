@@ -76,8 +76,12 @@ pub struct AuthorizedShot {
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeleeShot {
     pub arc_degrees: f32,
+    /// The client tick the strike began on.
+    pub base_tick: u32,
     /// First and last client tick the hit window is open on.
     pub window: (u32, u32),
+    /// The latest client tick whose contacts were judged. Each is judged once.
+    pub judged: Option<u32>,
     /// Bodies the strike already hit; it hits none twice.
     pub struck: Vec<EntityId>,
     /// The swing's one verdict went out with its first declaration.
@@ -156,7 +160,9 @@ mod tests {
     fn swing(first: u32, ticks: u32) -> MeleeShot {
         MeleeShot {
             arc_degrees: 90.0,
+            base_tick: first,
             window: (first, first.wrapping_add(ticks - 1)),
+            judged: None,
             struck: Vec::new(),
             answered: false,
             closed_tick: None,

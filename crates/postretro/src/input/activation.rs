@@ -7,6 +7,9 @@ pub struct ActivationInputCapture {
     pressed: [bool; ActivationLane::COUNT],
     released: [bool; ActivationLane::COUNT],
     active: Option<ActivationToken>,
+    /// A start whose trigger was up again before its own tick, while another
+    /// execution ran. If it took over from that one, its release goes next.
+    let_go: Option<ActivationToken>,
     pending_cancel: Option<ActivationToken>,
     local_tick: u32,
 }
@@ -28,6 +31,7 @@ impl ActivationInputCapture {
         {
             self.pending_cancel = Some(token);
         }
+        self.let_go = None;
         self.pressed = [false; ActivationLane::COUNT];
         self.released = [false; ActivationLane::COUNT];
     }
@@ -55,6 +59,7 @@ impl ActivationInputCapture {
             cancel: self.pending_cancel.take(),
             ..ActivationInput::default()
         };
+        let let_go = self.let_go.take();
         let lane = postretro_sim::weapon::PRESS_ORDER
             .into_iter()
             .find(|lane| self.pressed[lane.index()]);
@@ -67,11 +72,15 @@ impl ActivationInputCapture {
             // A blocked press is consumed by the executor, never held in this latch.
             if self.active.is_none() {
                 self.active = Some(token);
+            } else if self.released[lane.index()] {
+                // A command has one release, which the running execution may
+                // need: whether this start replaces it is not known yet.
+                self.let_go = Some(token);
             }
         }
         if let Some(token) = self
             .active
-            .filter(|token| self.released[token.lane.index()])
+            .filter(|token| self.released[token.lane.index()] || let_go == Some(*token))
         {
             input.release = Some(ActivationRelease {
                 token,
@@ -125,6 +134,49 @@ mod tests {
             "stale terminal cannot clear newer token"
         );
     }
+    fn tapped(action: Action) -> [ActionSnapshot; 2] {
+        [ButtonState::Pressed, ButtonState::Released]
+            .map(|state| ActionSnapshot::with_button_state(action, state))
+    }
+
+    // Regression: the release went nowhere, and the start charged on for good.
+    #[test]
+    fn activation_capture_a_tap_that_takes_over_is_let_go_of_on_the_next_tick() {
+        let hand = ActivationToken {
+            start_tick: 3,
+            lane: ActivationLane::Primary,
+        };
+        let releases = |capture: &mut ActivationInputCapture, tick, live| {
+            capture.set_active(live);
+            let release = capture.command(tick).release;
+            release.map(|release| (release.token, release.release_tick))
+        };
+        for taken_over in [true, false] {
+            let mut capture = ActivationInputCapture::default();
+            capture.set_active(Some(hand));
+            for edge in tapped(Action::QuickMelee) {
+                capture.observe(&edge);
+            }
+            let input = capture.command(9);
+            let tap = input.initiation.unwrap();
+            assert_eq!(tap.lane, ActivationLane::Quick);
+            assert_eq!(input.release, None, "the hand's trigger is still down");
+            let live = if taken_over { tap } else { hand };
+            let expected = taken_over.then_some((tap, 10));
+            assert_eq!(releases(&mut capture, 10, Some(live)), expected);
+            assert_eq!(releases(&mut capture, 11, Some(live)), None, "once");
+        }
+        // Both triggers come up together: the hand's own release goes first.
+        let mut capture = ActivationInputCapture::default();
+        capture.set_active(Some(hand));
+        for edge in tapped(Action::QuickMelee) {
+            capture.observe(&edge);
+        }
+        let [_, let_go] = tapped(Action::Shoot);
+        capture.observe(&let_go);
+        assert_eq!(releases(&mut capture, 9, Some(hand)), Some((hand, 9)));
+    }
+
     /// A suspension on a frame with no fixed tick latches its cancel for the
     /// next ticked command, once, however often UI capture repeats before it.
     #[test]

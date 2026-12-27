@@ -91,6 +91,13 @@ impl AiWeapon {
 
     /// Whether `request` would start on this weapon now.
     fn takes(&self, request: &SwingRequest) -> bool {
+        // A charge under way is this swing already: no request restarts it.
+        if self
+            .cursor()
+            .is_some_and(|cursor| cursor.phase == ActivationPhase::Charging)
+        {
+            return false;
+        }
         // The brain keeps each attack's own cooldown. A carried weapon recovers
         // on its own too, whichever attack swung it, and one attack's swing
         // never closes another's.

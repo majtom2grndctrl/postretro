@@ -2025,7 +2025,7 @@ fn driven_agent_mesh(current_state: &str) -> MeshComponent {
     )
 }
 
-/// A chasing enemy whose 2 m contact attack fires whenever it is in reach.
+/// A chasing enemy whose 2 m strike attack swings whenever it is in reach.
 pub(super) fn spawn_attacker_at_standoff(
     registry: &mut EntityRegistry,
     position: Vec3,

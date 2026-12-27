@@ -1,6 +1,7 @@
 // Weapon-only raw VM guards and descriptor lowering.
 use super::super::strict_block::inherited_key;
 use super::super::*;
+use super::behavior::reject_vm_values_lua;
 use super::entity::validate_optional_string_field_lua;
 use super::glow::weapon_glows_from_lua;
 use super::strict_block::{field_from_lua, own_field_from_lua, raw_value_from_lua};
@@ -22,8 +23,12 @@ pub(super) fn weapon_descriptor_from_lua(
         if let Some(knockback) = field_from_lua(weapon, "knockback", KNOCKBACK_BLOCK_DEPTH)? {
             check_knockback(knockback, "components.weapon.knockback")?;
         }
-        validate_activation_shapes(weapon, "components.weapon")?;
-        validate_mode_shapes(weapon)?;
+        let melee = matches!(
+            weapon.get::<LuaValue>("resolution").map_err(lua_err)?,
+            LuaValue::String(resolution) if resolution == "melee"
+        );
+        validate_activation_shapes(weapon, "components.weapon", melee)?;
+        validate_mode_shapes(weapon, melee)?;
     }
     let mut json = conv::lua_to_json(raw).map_err(lua_err)?;
     // Already validated from the raw value; the bridge would have dropped or
@@ -177,14 +182,15 @@ fn optional_table_field_lua(
 
 /// Each listed mode handle's lanes and clips get the weapon's raw-value checks;
 /// anything else in `modes` is left to lowering, which names it.
-fn validate_mode_shapes(weapon: &Table) -> Result<(), DescriptorError> {
+fn validate_mode_shapes(weapon: &Table, melee: bool) -> Result<(), DescriptorError> {
     let LuaValue::Table(modes) = weapon.get::<LuaValue>("modes").map_err(lua_err)? else {
         return Ok(());
     };
     for index in 1..=modes.raw_len() {
         if let LuaValue::Table(mode) = modes.get::<LuaValue>(index).map_err(lua_err)? {
             let path = format!("components.weapon.modes[{}]", index - 1);
-            validate_activation_shapes(&mode, &path)?;
+            reject_vm_values_lua(&mode, &path)?;
+            validate_activation_shapes(&mode, &path, melee)?;
             let inherited = || inherited_key(&path, WEAPON_CLIPS_KEY);
             let clips = own_field_from_lua(&mode, WEAPON_CLIPS_KEY, CLIPS_BLOCK_DEPTH, inherited)?;
             check_mode_clips(clips, &path)?;
@@ -193,8 +199,13 @@ fn validate_mode_shapes(weapon: &Table) -> Result<(), DescriptorError> {
     Ok(())
 }
 
-/// `parent` is a weapon or a mode handle; `prefix` names it.
-fn validate_activation_shapes(parent: &Table, prefix: &str) -> Result<(), DescriptorError> {
+/// `parent` is a weapon or a mode handle; `prefix` names it. `melee`: the
+/// weapon's resolution is.
+fn validate_activation_shapes(
+    parent: &Table,
+    prefix: &str,
+    melee: bool,
+) -> Result<(), DescriptorError> {
     for lane in ["primary", "secondary"] {
         let path = format!("{prefix}.{lane}");
         let Some(action) = optional_table_field_lua(parent, lane, &path, true)? else {
@@ -239,11 +250,7 @@ fn validate_activation_shapes(parent: &Table, prefix: &str) -> Result<(), Descri
             });
         };
         let length = steps.raw_len();
-        if !(1..=postretro_foundation::MAX_ACTIVATION_STEPS).contains(&length) {
-            return Err(DescriptorError::InvalidShape {
-                reason: format!("`{path}.steps` must contain 1–64 steps"),
-            });
-        }
+        check_step_count(&format!("{path}.steps"), length, melee)?;
         for entry in steps.clone().pairs::<LuaValue, LuaValue>() {
             let (key, _) = entry.map_err(lua_err)?;
             if !matches!(key, LuaValue::Integer(index) if index > 0 && index as usize <= length) {

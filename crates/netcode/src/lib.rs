@@ -2516,8 +2516,8 @@ fn finish_hit_declaration(
     hit_accepted
 }
 
-/// Close the window of every open swing its weapon no longer runs. Call after
-/// each tick has simulated and before its declarations are judged.
+/// Close the window of every open swing something cut. Call after each tick has
+/// simulated and before its declarations are judged.
 pub fn host_close_cut_swings(
     registry: &EntityRegistry,
     command_queues: &HostCommandQueues,

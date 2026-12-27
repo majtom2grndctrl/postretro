@@ -88,7 +88,8 @@ pub const PROTOCOL_ID: u32 = 0x_5052_4C48; // "PRLH"
 /// The snapshot envelope's sky-control record advances it to 53
 /// (`SNAPSHOT_VERSION` 34).
 /// A start's declared strike, a hit declaration's client tick, the quick-melee
-/// button on Input and the envelope's quick-melee record advance it to 54
+/// button on Input, the envelope's quick-melee record, and on entity records the
+/// applied weapon mode and the `Strike` weapon action advance it to 54
 /// (`SNAPSHOT_VERSION` 35).
 pub const WIRE_VERSION: u32 = 54;
 

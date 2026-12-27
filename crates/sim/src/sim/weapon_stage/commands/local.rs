@@ -353,9 +353,6 @@ fn run_local_weapon_command_inner(
             }
         });
     let begin_lower = accepted_switch.is_some();
-    if let Some(pawn) = pawn.filter(|_| begin_lower) {
-        weapon::shown_swing::drop_quick_swing(&mut registry, pawn);
-    }
     // An atomic reload already due this tick resolves before the accepted switch
     // owns the state machine. This preserves its credit and terminal delivery;
     // non-expired reloads still take the normal preempt-to-lower path below.
@@ -471,8 +468,7 @@ fn run_local_weapon_command_inner(
     }
     let _ = registry.set_component(weapon_id, weapon_component);
     if let Some(pawn) = pawn {
-        // A switch counts by itself: one of no length is over by now.
-        let hand_started = machine.activation.initiated.is_some() || begin_lower;
+        let hand_started = machine.activation.initiated.is_some();
         weapon::shown_swing::settle_shown_swings(&mut registry, pawn, hand_started);
     }
     // The owner's selection cue, at the press, before this tick's fire.

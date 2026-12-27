@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::StrikeDescriptor;
+use crate::weapon_activation::{CompiledActivation, check_duration};
 use crate::{DescriptorError, NumberOrIr, validate_sound_key};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,7 +191,8 @@ impl WeaponActivationDescriptor {
     }
 
     pub fn validate(&self, path: &str) -> Result<(), DescriptorError> {
-        crate::weapon_activation::CompiledActivation::compile(self, path)?;
+        check_duration(self.recovery_ms, true, &format!("{path}.recoveryMs"))?;
+        CompiledActivation::compile(self, path)?;
         if let Some(sounds) = &self.sounds {
             for (field, key) in [
                 ("fire", sounds.fire.as_deref()),

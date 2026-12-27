@@ -166,9 +166,6 @@ impl ActivationProgram {
         if shots > MAX_ACTIVATION_SHOTS || waits > MAX_ACTIVATION_WAIT_TICKS {
             return Err("activation exceeds its bounded duration or shot count");
         }
-        if recovery_ticks > MAX_ACTIVATION_WAIT_TICKS {
-            return Err("recovery exceeds its bounded duration");
-        }
         if charge.is_some_and(|c| {
             c.full_ticks == 0
                 || c.min_ticks > c.full_ticks

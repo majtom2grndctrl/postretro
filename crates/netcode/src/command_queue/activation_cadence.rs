@@ -342,6 +342,18 @@ impl ActivationCadence {
         }
     }
 
+    /// The client cut on its tick `tick` whatever it was running. The host may
+    /// have run an execution out already, past that tick, while commands stalled.
+    pub fn cut_before(&mut self, tick: u32) {
+        for execution in self.executions.iter_mut().flatten() {
+            if let Some(last) = execution.last_tick.as_mut()
+                && client_tick_le(tick, *last)
+            {
+                *last = tick.wrapping_sub(1);
+            }
+        }
+    }
+
     /// Whether `token` claims a tick on which the pawn's other weapon was still
     /// running its execution out. No client starts one weapon over the other's
     /// burst or swing; only its own cancel would have ended that early.

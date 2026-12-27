@@ -114,6 +114,17 @@ fn an_attack_names_a_strike_and_builds_its_own_melee_weapon() {
     });
 }
 
+// Regression: a cooldown past 60 s was refused.
+#[test]
+fn a_cooldown_past_a_minute_loads_whole() {
+    let slow = enemy("brute", &[striking(json!({ "cooldownMs": 90000 }))]);
+    every_registration(&[slow], "long cooldown", |context, outcome| {
+        let entities = outcome.unwrap_or_else(|error| panic!("{context}: {error}"));
+        let smash = attack_of(&entities, "brute", "smash");
+        assert_eq!(smash.cooldown_ms, Some(90000.0), "{context}");
+    });
+}
+
 #[test]
 fn one_strike_handle_serves_a_weapon_and_two_attacks() {
     let shared = slam(json!({ "chain": { "startMs": 0, "endMs": 100 } }));
@@ -161,7 +172,7 @@ fn a_strike_attack_refuses_what_its_form_does_not_take() {
         (
             striking(json!({ "cooldownMs": -1 })),
             at("cooldownMs"),
-            "from 0",
+            "0 or more",
         ),
         (
             striking(json!({ "queueRange": 2.9 })),

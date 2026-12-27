@@ -844,9 +844,9 @@ export type StrikeOptions = {
   damage: number?,
   --- Damage type of the swing, a handle `defineMod({ damageTypes })` registers. Defaults to the weapon's.
   damageType: DamageType?,
-  --- Length of the swing in milliseconds, 0 to 60000. Defaults to the end of `window`, or 0 without one.
+  --- Length of the swing in milliseconds, 0 to 60000. A `hit` span on the `view` clip sets it instead, to the length of the clip. Defaults to the end of `window`; with no `window`, to the length of the `view` clip, else 0.
   swingMs: number?,
-  --- When the swing hits. It hits each entity at most once, and must end within `swingMs`. Defaults to the moment the swing starts.
+  --- When the swing hits. It hits each entity at most once, and must end within `swingMs`. A `hit` span on the `view` clip sets it instead. Defaults to the moment the swing starts.
   window: StrikeSpan?,
   --- When another press starts the next strike of the action. It must not start before `window` ends. Required on every strike but the last; the last strike ignores it.
   chain: StrikeSpan?,
@@ -854,7 +854,7 @@ export type StrikeOptions = {
   knockback: KnockbackDescriptor?,
   --- Multipliers for this strike, each defaulting to 1.
   scale: StrikeScale?,
-  --- First-person clip of the swing.
+  --- First-person clip of the swing. An event named `hit` with an `end` on the clip sets `swingMs` and `window`. Without one those numbers time the swing, and with neither number it lasts its clip.
   view: ViewClipEntry?,
   --- Body state of the swing, on player pawns only.
   body: BodyClipEntry?,
@@ -4305,7 +4305,7 @@ export type StanceOptions = {
 --- A stance handle from `defineStance`. It crosses as `{ kind, name, ...options }`,
 --- nested in each attack that names it.
 export type Stance = { kind: "stance", name: string } & StanceOptions
---- An attack's strike: its own animation state, an optional `ms` that only
+--- An attack's release: its own animation state, an optional `ms` that only
 --- holds it longer, the clip event `at` it fires at, `hit` when omitted
 --- (`false` fires on entry; an event with an `end` is a melee swing's window),
 --- an optional `motion` and `speed` multiplier replacing the planted hold

@@ -3,6 +3,7 @@
 
 use postretro_entities::components::weapon::{ShownSwing, WeaponComponent};
 use postretro_entities::components::wieldable_state::WieldableState;
+use postretro_foundation::ActivationToken;
 
 /// Mutable state checkpoint for an effect that can fail to materialize. Installed
 /// tuning is shared and unchanged; passive updates precede this transaction.
@@ -10,6 +11,7 @@ use postretro_entities::components::wieldable_state::WieldableState;
 pub struct WeaponActivationCheckpoint {
     state: WieldableState,
     swing: Option<ShownSwing>,
+    finished_strike: Option<ActivationToken>,
     activation_clock: u32,
     last_activation_tick: Option<u32>,
     shoot_press_consumed: bool,
@@ -28,6 +30,7 @@ impl WeaponActivationCheckpoint {
         Self {
             state: weapon.state,
             swing: weapon.swing,
+            finished_strike: weapon.finished_strike,
             activation_clock: weapon.activation_clock,
             last_activation_tick: weapon.last_activation_tick,
             shoot_press_consumed: weapon.shoot_press_consumed,
@@ -45,6 +48,7 @@ impl WeaponActivationCheckpoint {
     pub fn restore(self, weapon: &mut WeaponComponent) {
         weapon.state = self.state;
         weapon.swing = self.swing;
+        weapon.finished_strike = self.finished_strike;
         weapon.activation_clock = self.activation_clock;
         weapon.last_activation_tick = self.last_activation_tick;
         weapon.shoot_press_consumed = self.shoot_press_consumed;

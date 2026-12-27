@@ -107,6 +107,7 @@ fn predict(
         1000.0 / 60.0,
         WeaponPlacementDescriptor::default(),
         &Default::default(),
+        false,
     );
 }
 
@@ -669,6 +670,7 @@ fn client_weapon_hidden_stale_resource_flights_still_contact_after_history_evict
                 1000.0 / 60.0,
                 WeaponPlacementDescriptor::default(),
                 &projection,
+                false,
             );
             let queued = frame.due.pop().unwrap();
             assert_eq!(queued.presentation, expected);
@@ -1195,6 +1197,7 @@ fn client_weapon_owner_death_projection_clears_charge_hud_without_a_tick() {
             dt_ms: 1000.0 / 60.0,
             owner_alive: false,
             block_during_reload: false,
+            hand_lowers: false,
         },
         Some(Default::default()),
         &Default::default(),

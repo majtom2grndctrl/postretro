@@ -349,6 +349,7 @@ impl HostCommandQueues {
         state
             .activation_edges
             .cancel_before(tick, live, state.host_tick);
+        state.cadence.cut_before(tick);
         // No horizon: nothing holds a cancel, as an unreleased charge holds
         // none. A charge released before `tick` holds it at its release tick,
         // so its shot fires before the cancel lands.
@@ -358,6 +359,15 @@ impl HostCommandQueues {
                 && horizons[token.lane.weapon().index()]
                     .is_none_or(|horizon| client_tick_le(tick, horizon))
         })
+    }
+
+    /// The first of `client_id`'s ticks after `tick` that began with its pawn's
+    /// fire gate closed, as far back as the gates are kept.
+    pub fn first_closed_gate_after(&self, client_id: u64, tick: u32) -> Option<u32> {
+        self.clients
+            .get(&client_id)?
+            .activation_edges
+            .first_closed_after(tick)
     }
 
     /// The fire gate stamped on `token`'s delivered start, if it was stamped.

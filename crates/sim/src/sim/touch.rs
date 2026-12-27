@@ -27,6 +27,7 @@ use crate::sim::weapon_stage::transition_to_idle;
 use crate::trigger_system::{
     AuthoritativePlayer, PlayerId, canonical_player_capsules, range_distance,
 };
+use crate::weapon::quick_melee::cut_quick_melee;
 
 /// Policy inputs computed for every overlapping player/item pair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -368,6 +369,7 @@ impl TouchSystem {
             if release_wieldable(registry, pawn, active_slot) != Some(item) {
                 continue;
             }
+            cut_quick_melee(registry, pawn);
 
             let mut item_transform = *registry
                 .get_component::<Transform>(item)

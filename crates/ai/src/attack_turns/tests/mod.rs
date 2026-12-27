@@ -136,6 +136,7 @@ fn steady_turn_pass_allocates_nothing(
         draws: kinds[slot % kinds.len()],
         until_cooldown: true,
         granted_tick: 0,
+        stood_down: false,
     };
     let before: Vec<AttackTurnState> = (0..enemies.len())
         .map(|slot| {

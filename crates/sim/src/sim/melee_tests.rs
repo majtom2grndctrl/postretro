@@ -289,16 +289,19 @@ impl Host {
             start_tick: self.tick,
             lane,
         });
-        let live = self
-            .weapon(BLADE)
-            .state
-            .activation_cursor()
-            .map(|cursor| cursor.token);
+        let live = {
+            let registry = self.ctx.registry.borrow();
+            let weapons = [Some(self.weapons[BLADE]), self.quick];
+            weapons.into_iter().flatten().find_map(|weapon| {
+                let weapon = registry.get_component::<WeaponComponent>(weapon).ok()?;
+                Some(weapon.state.activation_cursor()?.token)
+            })
+        };
         command.activation.release = live
             .filter(|token| match token.lane {
                 ActivationLane::Primary => self.held.primary && !hands.primary,
                 ActivationLane::Secondary => self.held.secondary && !hands.secondary,
-                ActivationLane::Quick => unreachable!("the blade never runs the quick lane"),
+                ActivationLane::Quick => self.held.quick && !hands.quick,
             })
             .map(|token| ActivationRelease {
                 token,

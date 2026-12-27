@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::data_descriptors::{DescriptorError, validate_ascii_identifier, validate_sound_key};
 use crate::weapon_activation::strike_scales;
 use crate::{
-    ActivationStepDescriptor, ActivationTrigger, MAX_STRIKE_MS, ResolutionMode, StrikeDescriptor,
+    ActivationStepDescriptor, ActivationTrigger, ResolutionMode, StrikeDescriptor,
     WeaponActivationDescriptor, WeaponDescriptor,
 };
 
@@ -150,7 +150,8 @@ impl AttackParams {
             positive(&format!("{path}.queueRange"), queue_range)?;
             if let Some(reach) = reach.filter(|reach| queue_range < *reach) {
                 return Err(invalid(format!(
-                    "`{path}.queueRange` must be a finite value >= `{path}.strike.reach` ({reach}), got {queue_range}; it is how far out the attack waits in line, and `strike.reach` how far it hits"
+                    "`{path}.queueRange` must be a finite value >= {}, got {queue_range}; it is how far out the attack waits in line, and the reach how far it hits",
+                    self.reach_label(path, reach)
                 )));
             }
         }
@@ -158,7 +159,8 @@ impl AttackParams {
             positive(&format!("{path}.engagementRadius"), radius)?;
             if let Some(reach) = reach.filter(|reach| radius > *reach) {
                 return Err(invalid(format!(
-                    "`{path}.engagementRadius` must be <= `{path}.strike.reach` ({reach}), got {radius}"
+                    "`{path}.engagementRadius` must be <= {}, got {radius}",
+                    self.reach_label(path, reach)
                 )));
             }
         }
@@ -173,6 +175,18 @@ impl AttackParams {
                 .map_err(invalid)?;
         }
         Ok(())
+    }
+
+    /// The strike's `reach` as an error names it: as authored, and as its scale
+    /// makes it land.
+    fn reach_label(&self, path: &str, scaled: f32) -> String {
+        let authored = self.strike.as_ref().and_then(|strike| strike.reach);
+        match authored.filter(|authored| *authored != scaled) {
+            Some(authored) => format!(
+                "`{path}.strike.reach` ({authored}) times its `scale.range`, which is {scaled}"
+            ),
+            None => format!("`{path}.strike.reach` ({scaled})"),
+        }
     }
 
     fn validate_strike(&self, path: &str) -> Result<(), DescriptorError> {
@@ -214,9 +228,9 @@ impl AttackParams {
                 "`{path}.cooldownMs` is required when `{path}.strike` is present"
             ))
         })?;
-        if !(0.0..=MAX_STRIKE_MS as f32).contains(&cooldown_ms) || cooldown_ms.fract() != 0.0 {
+        if !cooldown_ms.is_finite() || cooldown_ms < 0.0 || cooldown_ms.fract() != 0.0 {
             return Err(invalid(format!(
-                "`{path}.cooldownMs` must be whole milliseconds from 0 to {MAX_STRIKE_MS}, got {cooldown_ms}"
+                "`{path}.cooldownMs` must be whole milliseconds, 0 or more, got {cooldown_ms}"
             )));
         }
         Ok(())

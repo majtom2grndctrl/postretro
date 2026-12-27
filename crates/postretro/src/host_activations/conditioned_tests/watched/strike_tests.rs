@@ -123,6 +123,32 @@ fn a_switch_under_a_swing_ends_it_everywhere_as_the_next_weapon_comes_up() {
     }
 }
 
+// Regression: the slash is over for the weapon once its chain opens, and the host
+// ended nothing on a vault from there on, so every other screen swung to the end.
+#[test]
+fn a_vault_after_the_strike_is_over_ends_the_swing_on_every_other_peer() {
+    const INTO: u32 = moves::SLASH_CHAINS + 3;
+    for link in links() {
+        let mut watched = swordsman(Cast::melee(moves::blade(), moves::knife()), link);
+        watched.clear_logs();
+        let since = watched.now();
+        let vaults = watched.next + INTO;
+        watched.fixture.vault_ticks = Some(vaults..vaults + 30);
+        watched.press(swinging(), 160);
+        let strikes = watched.actions_since(since);
+        let [(slash, cut)] = strikes[..] else {
+            panic!("one strike: {strikes:?}")
+        };
+        assert_eq!(cut, watched.applied(vaults), "{link:?}");
+        assert!(cut < slash.start_tick + moves::SLASH, "fixture: cut short");
+        for (who, log) in watched.peers() {
+            assert_swings(&who, log, "slash", &slash, f64::from(cut));
+            let after = f64::from(cut + END_HEARD);
+            assert_eq!(clips_from(log, after), [Some("high")], "{who}: then rests");
+        }
+    }
+}
+
 /// The host cannot let the pawn attack on the press's tick, which its owner hears of
 /// with the swing under way.
 #[test]

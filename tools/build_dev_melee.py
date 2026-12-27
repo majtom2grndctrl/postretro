@@ -6,7 +6,7 @@ After changing textures, bake each view with the checkout CLI, for example
     cargo run -p postretro-cli -- bake-model-textures content/dev/models/blade/view.gltf
 
 Use models/<name>/view.gltf with default weapon placement. The blade follows
-context/plans/ready/E16--melee/index.md. Start slash and overhead in high_idle,
+context/lib/entity_model.md (Melee). Start slash and overhead in high_idle,
 and rising in low_idle. Both blade and hammer carry grip_r for the shared arms.
 The fists include their own sleeves and omit grip sockets. Use jab as a short
 quick melee and cross as a longer follow-up. Hammer slam drives the piston,

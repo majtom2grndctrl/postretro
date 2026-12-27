@@ -661,6 +661,7 @@ impl HostCommandQueues {
         let state = self.clients.get_mut(&client_id)?;
         state.host_tick = state.host_tick.wrapping_add(1);
         state.delivered_reload_tick = None;
+        state.press_edges.delivered_drop = None;
 
         // Diagnostics-only: whether this resolution performed a catch-up trim and how
         // many trimmed commands carried a pressed jump. Pure observability.
@@ -1030,6 +1031,12 @@ impl HostCommandQueues {
 
     pub(crate) fn simulated_tick(&self, client_id: u64) -> Option<u32> {
         self.clients.get(&client_id).and_then(|s| s.simulated_tick)
+    }
+
+    /// The client tick of the drop press the last resolution delivered. It may
+    /// have waited behind the cursor.
+    pub(crate) fn delivered_drop(&self, client_id: u64) -> Option<u32> {
+        self.clients.get(&client_id)?.press_edges.delivered_drop
     }
 
     /// The input-playout record for the next snapshot to `client_id`: its mean

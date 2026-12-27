@@ -326,7 +326,7 @@ someone holding the previous version's bundle takes.
   activity on a marker status instead. See "Flinches" in
   `docs/scripting-reference.md`.
 - An enemy whose own switch to an activity's animation failed holds its fire
-  until one succeeds, so one whose model did not load fires nothing. Its contact
+  until one succeeds, so one whose model did not load fires nothing. Its
   strikes still land.
 - Large UI text, 32 screen pixels high and up, puts its letters on whole pixels,
   so a screen of new text costs less to draw the first time. Text widths can

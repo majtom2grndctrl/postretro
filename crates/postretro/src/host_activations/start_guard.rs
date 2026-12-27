@@ -1,7 +1,7 @@
+// Admission of a remote pawn's starts, before the machine debits anything. A
+// command's quick-melee part is admitted for its own weapon, beside the part
+// the weapon in hand runs.
 // See: context/lib/entity_model.md §4, §5 · context/lib/networking.md
-//! Admission of a remote pawn's starts, before the machine debits anything. A
-//! command's quick-melee part is admitted for its own weapon, beside the part
-//! the weapon in hand runs.
 
 use super::{recovery_ticks, wire_token};
 use crate::{netcode, sim};

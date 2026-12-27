@@ -128,6 +128,7 @@ impl App {
         command: &mut sim::SimCommand,
         tick: u32,
         dt: f32,
+        hand_lowers: bool,
     ) {
         let Some(network_pawn) = netcode::client_local_pawn_network_id(
             self.session.as_ref().and_then(|s| s.net_endpoint.as_ref()),
@@ -179,6 +180,7 @@ impl App {
                 dt_ms: dt * 1000.0,
                 owner_alive,
                 block_during_reload: self.switching.block_during_reload,
+                hand_lowers,
             },
             hand.map(|(_, terms)| terms.placement),
             &projection,

@@ -86,7 +86,9 @@ fn declared_strike_push(knockback: KnockbackDescriptor, yaw: f32, point: Vec3) -
         shot.facing_yaw = 1.0;
         shot.melee = Some(MeleeShot {
             arc_degrees: 360.0,
+            base_tick: 0,
             window: (0, 4),
+            judged: None,
             struck: Vec::new(),
             answered: false,
             closed_tick: None,

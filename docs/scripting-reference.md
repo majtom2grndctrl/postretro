@@ -2307,12 +2307,14 @@ blade above, three quick presses slash, slash and bring the blade down.
 
 - Every strike but the last needs a `chain`. The last one's is never read, so a
   strike can end one combo and sit in the middle of another.
-- A swing cannot be cut short by another press. The next strike waits for the
+- Pressing attack again cannot cut a swing short. The next strike waits for the
   chain to open.
 - A press up to 150 ms early is kept, and starts on the first tick it can.
 - The other action, a mode change, a switch, a drop, a death and a hot reload
   that changes the strike all end the combo. The next press starts at the first
   strike.
+- Pressing reload cuts the swing and ends the combo, even on a weapon with
+  nothing to reload. Holding the button does it once.
 - With `trigger: "hold"`, holding the button runs the combo over and over, each
   round after its recovery.
 
@@ -4653,7 +4655,7 @@ overhead = {
 |--------|------|---------|---------|
 | `animation` | `string` | required | The state the pose holds. A non-looping windup cut with `--trim` holds its last frame. |
 | `sound` | `string` | none | Sound key played at the enemy each time it takes the pose. Moving between the rest and its holds plays nothing more. |
-| `holdMs` | `number` \| `[min, max]` | `[400, 1000]` | How long the pose holds before a strike releases, in milliseconds. Each strike draws its own time in the range. |
+| `holdMs` | `number` \| `[min, max]` | `[400, 1000]` | How long the pose holds before an attack releases, in milliseconds. Each attack draws its own time in the range. |
 | `breakOn` | `{ damage, to }` | none | Leaves the pose for the sibling activity `to` once `damage` points have landed in it. See [Breaking a pose](#breaking-a-pose). |
 
 #### Attack fields for a stance
@@ -4662,14 +4664,14 @@ An attack that begins in a stance adds these to its engine fields:
 
 | Field | Type | Default | Meaning |
 |-------|------|---------|---------|
-| `beginningStance` | `Stance` | none | The pose the strike starts from. Requires `release`. |
+| `beginningStance` | `Stance` | none | The pose the attack starts from. Requires `release`. |
 | `endingStance` | `Stance` | `beginningStance` | The pose it rests in once its recovery ends. A slam can land coiled, ready for a lunge. |
-| `release` | `{ animation, at?, ms?, motion?, speed?, repeat? }` | required with `beginningStance` | The strike. |
+| `release` | `{ animation, at?, ms?, motion?, speed?, repeat? }` | required with `beginningStance` | The part of the attack that swings or fires. |
 | `recover` | `{ animation, ms? }` | holds the release's state | The recovery after it. |
 
-- **`release.animation`** plays the strike's own state. It cannot be the
+- **`release.animation`** plays the attack's own state. It cannot be the
   beginning stance's state: that clip's time would include the wait in line,
-  so the strike would whiff whenever the wait ran long.
+  so the attack would whiff whenever the wait ran long.
 - **`release.at`** names the clip event the attack fires on. Omitted, it is
   `hit` when the clip carries one, so a strike lands with the fist unasked. A
   `hit` with an `end` is a span, and the strike hits through all of it.
@@ -4678,8 +4680,8 @@ An attack that begins in a stance adds these to its engine fields:
   charge does.
 - **A release lasts until its moment.** Its own rows wait until the moment
   has fired or whiffed. With no moment it lasts until its clip plays through
-  once, one pass of a loop. `release.ms` only holds it longer; no `ms` makes a
-  strike miss.
+  once, one pass of a loop. `release.ms` only holds it longer; no `ms` makes an
+  attack miss.
 - **`release.repeat`** plays the clip that many passes back to back, a whole
   number from 1 to 8 (default 1), and strikes once per pass at its moment.
   The release then lasts until its last pass has played, not just until its
@@ -4711,9 +4713,9 @@ An attack that begins in a stance adds these to its engine fields:
   state's `travelSpeed`. `release.at: false` with a fast `chaseTarget` makes a
   charge that hits as it arrives: the example's charge runs from up to 12 m
   away and strikes on the first tick its target is within 2.5 m.
-- **`queueRange`** lets a moving strike start farther out than it hits. A
+- **`queueRange`** lets a moving attack start farther out than it hits. A
   row to the attack waits in line while the target is within `queueRange`,
-  and the strike lands only within its own `reach`: a leap that has not closed
+  and its strike lands only within its own `reach`: a leap that has not closed
   the gap by its moment swings at the air. Its combat slot
   (`engagementRadius`, `standoffDistance`) still defaults from the reach, so a
   leaper settles at hitting distance.
@@ -4727,7 +4729,7 @@ its level's motion, except a release given a `motion`.
 
 #### Combos and leaps
 
-A combo holds one tell, then throws several quick strikes under one turn. Give
+A combo holds one tell, then throws several quick hits under one turn. Give
 the release a looping state at a fixed `playbackRate` and a `repeat`:
 
 ```typescript
@@ -4816,7 +4818,7 @@ Key the approach row by distance, so the leap is the long-range choice:
   somewhere else (a `"*"` row into the stance itself is skipped). Its
   `breakOn` row does not count, since an enemy nobody shoots would hold the
   pose forever.
-- **`{ to: slam }` strikes.** It is legal only in the rows of the rest of
+- **`{ to: slam }` attacks.** It is legal only in the rows of the rest of
   `slam`'s `beginningStance`.
 - **A row to an attack waits in line.** It passes once the attack's turn is
   held, the target is within the attack's `queueRange` (the strike's reach,
@@ -4835,38 +4837,38 @@ Key the approach row by distance, so the leap is the long-range choice:
 - **`when` is optional** on every row, not only these: omitted, the row is
   always enabled.
 - A level gains only the rests its rows and `initial` reach, directly or as an
-  attack's `endingStance`, and the strikes their rows reach. A level that
+  attack's `endingStance`, and the attacks their rows reach. A level that
   targets no stance gains nothing.
 
-#### What a strike does
+#### What an attack from a stance does
 
-Load expands each stance a level reaches, and each attack struck from it,
+Load expands each stance a level reaches, and each attack that starts from it,
 into activities named for traces and debugging:
 
 | Activity | Name | What it does |
 |----------|------|--------------|
 | Rest | `<stance>` (`overhead`) | Holds the pose. Holds no turn; the enemy waits in line here. |
-| Hold | `<attack>_<stance>` (`slam_overhead`) | Holds the same pose, holding the strike's turn. Releases once the pose has lasted the strike's hidden release time. |
-| Release | `<attack>_release` (`slam_release`) | Plays the strike and fires at its moment. Committed: it has no break row. |
+| Hold | `<attack>_<stance>` (`slam_overhead`) | Holds the same pose, holding the attack's turn. Releases once the pose has lasted the attack's hidden release time. |
+| Release | `<attack>_release` (`slam_release`) | Plays the attack and fires at its moment. Committed: it has no break row. |
 | Recover | `<attack>_recover` (`slam_recover`) | Recovers, then enters the `endingStance`'s rest, where the turn ends. |
 
 Never name these in a string: a string `to` or `initial` naming one, and an
 authored activity sharing a name with one, fail load. Every chain lands in a
-rest, so no turn is held across a chain or a re-strike.
+rest, so no turn is held across a chain or a repeated attack.
 
 - **The release time is hidden.** Each hold draws its time from `holdMs` on
   entry. The draw is separate from `brain.activityRoll`, and no guard reads it,
-  so branching on the roll in a rest never leaks which strike is coming, or
+  so branching on the roll in a rest never leaks which attack is coming, or
   when. Only the host draws it.
 - **The tell keeps its target.** From the hold to the end of the recovery, the
   enemy [switches to no other](#an-enemy-keeps-its-target-through-an-attack). A
   target that leaves the game sends a hold back to its rest.
 - **The release is committed.** Damage does not break it. The level's `"*"`
   rows and outer levels' rows still leave it, before its own rows, as they do
-  every activity: a `"*"` row to a stance abandons a strike in progress, and
+  every activity: a `"*"` row to a stance abandons an attack in progress, and
   one that passes on the moment's tick wins, so nothing fires.
 - **The enemy stays engaged** from the rest through the recovery, as it does
-  under an engaging activity: it keeps a target and faces it, so a strike
+  under an engaging activity: it keeps a target and faces it, so an attack
   outside an `engage` composite still lands.
 
 #### The pose

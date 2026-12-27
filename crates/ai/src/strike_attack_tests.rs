@@ -25,6 +25,12 @@ mod lifecycle;
 #[path = "strike_speed_tests.rs"]
 mod speed;
 
+#[path = "strike_turn_tests.rs"]
+mod turns;
+
+#[path = "charged_swing_tests.rs"]
+mod charged;
+
 const DAMAGE: f32 = 8.0;
 /// Past every test strike's reach, on the enemy's own bearing.
 const AWAY: Vec3 = Vec3::new(5.0, 0.0, 0.0);
@@ -399,7 +405,7 @@ fn three_passes(clip: ClipSpec, attack: AttackParams) -> (Scene, EntityId) {
 }
 
 // ---------------------------------------------------------------------------
-// Cooldowns and turns
+// Cooldowns
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -493,47 +499,6 @@ fn a_swings_window_and_cooldown_run_at_the_speed_it_started_with() {
     assert_eq!(open, vec![3, 4, 5, 6]);
 }
 
-#[test]
-fn a_swing_holds_its_turn_until_its_window_closes() {
-    let strike = claw(json!({ "window": { "startMs": 0, "endMs": 200 } }));
-    let mut release = act("attack_jab", Some(hit_jab()));
-    release.attack_turn = Some(JAB.to_string());
-    // Left on the tick after the blow.
-    let graph = clip_graph(
-        "jab",
-        vec![("jab", release), ("rest", act("idle", None))],
-        vec![("jab", vec![edge("rest", after_ms(510.0))])],
-        vec![(JAB, swinging(0.0, strike))],
-    );
-    let mut scene = Scene::new(vec![one_shot("attack_jab", 1.0, &[("hit", 0.5)])]);
-    let first = scene.spawn(0, &graph, "jab");
-    let second = scene.spawn(1, &graph, "jab");
-    let pawn = scene.pawn;
-    for body in [first, second, pawn] {
-        stand(&mut scene, body);
-    }
-    draw_token_zero(&mut scene, first, JAB);
-    draw_token_zero(&mut scene, second, JAB);
-    one_token(&mut scene, 1);
-    let mut held = Vec::new();
-    for tick in 0..60 {
-        // Its target leaves with the window open.
-        if tick == 34 {
-            place(&mut scene, pawn, AWAY);
-        }
-        scene.tick();
-        if holds_turn(&scene, first) {
-            held.push(tick);
-        }
-        assert!(
-            !(holds_turn(&scene, first) && holds_turn(&scene, second)),
-            "tick {tick}: one turn"
-        );
-    }
-    // The start on 30 opens a window whose last tick is 42.
-    assert_eq!(held.last(), Some(&42), "{held:?}");
-}
-
 // ---------------------------------------------------------------------------
 // Repeats, dormant runs and rebinds
 // ---------------------------------------------------------------------------
@@ -591,50 +556,6 @@ fn a_window_inside_a_dormant_run_resolves_once() {
         tick_as(&mut scene, AiRun::RunDormant { decide: false });
     }
     assert_eq!(health(&scene, pawn), 100.0 - DAMAGE, "and no other");
-}
-
-#[test]
-fn a_window_outlives_the_target_that_opened_it() {
-    #[derive(Debug, Clone, Copy, PartialEq)]
-    enum Fate {
-        Killed,
-        Disconnected,
-        Respawned,
-    }
-    for fate in [Fate::Killed, Fate::Disconnected, Fate::Respawned] {
-        // Five ticks, from the start on tick 30.
-        let strike = claw(json!({ "damage": 500, "window": { "startMs": 0, "endMs": 67 } }));
-        let (mut scene, enemy) = jab_at_half(swinging(1000.0, strike));
-        let pawn = scene.pawn;
-        let other = second_player(&mut scene, Vec3::new(9.0, 0.0, 0.0));
-        for tick in 0..40 {
-            match tick {
-                30 if fate == Fate::Disconnected => scene.reg.despawn(pawn).unwrap(),
-                31 if fate == Fate::Respawned => heal(&mut scene, pawn),
-                32 => {
-                    assert_eq!(health(&scene, other), 100.0, "{fate:?}");
-                    place(&mut scene, other, Vec3::new(1.4, 0.0, -0.9));
-                }
-                33 => {
-                    assert_eq!(health(&scene, other), 0.0, "{fate:?}: hit on its third");
-                    heal(&mut scene, other);
-                }
-                _ => {}
-            }
-            scene.tick();
-        }
-        assert_eq!(health(&scene, other), 100.0, "{fate:?}: and only once");
-        match fate {
-            Fate::Killed => assert_eq!(health(&scene, pawn), 0.0),
-            Fate::Respawned => assert_eq!(health(&scene, pawn), 100.0, "not struck again"),
-            Fate::Disconnected => {}
-        }
-        let left = cooldown(&scene, enemy, JAB);
-        assert!(
-            (left - 850.0).abs() < 20.0,
-            "{fate:?}: {left} ms from its start"
-        );
-    }
 }
 
 // ---------------------------------------------------------------------------

@@ -23,8 +23,13 @@ pub(super) fn weapon_descriptor_from_js<'js>(
         if let Some(knockback) = field_from_js(weapon, "knockback", KNOCKBACK_BLOCK_DEPTH)? {
             check_knockback(knockback, "components.weapon.knockback")?;
         }
-        validate_activation_shapes(weapon, "components.weapon")?;
-        validate_mode_shapes(weapon)?;
+        let resolution: JsValue = weapon.get("resolution").map_err(js_err)?;
+        let melee = match resolution.as_string() {
+            Some(text) => text.to_string().map_err(js_err)? == "melee",
+            None => false,
+        };
+        validate_activation_shapes(weapon, "components.weapon", melee)?;
+        validate_mode_shapes(weapon, melee)?;
     }
     let mut json = conv::js_to_json(ctx, raw).map_err(js_err)?;
     // Already validated from the raw value; the bridge would have dropped or
@@ -34,6 +39,7 @@ pub(super) fn weapon_descriptor_from_js<'js>(
         weapon.remove(WEAPON_CLIPS_KEY);
         weapon.remove(GLOW_KEY);
     }
+    drop_strike_nulls(&mut json);
     lower_weapon_attack_modes(&mut json)?;
     // A `null` opt-in reads as omitted, as Luau `nil` does; serde's default
     // covers only a missing key.
@@ -174,7 +180,7 @@ fn optional_object_field_js<'js>(
 
 /// Each listed mode handle's lanes and clips get the weapon's raw-value checks;
 /// anything else in `modes` is left to lowering, which names it.
-fn validate_mode_shapes(weapon: &Object<'_>) -> Result<(), DescriptorError> {
+fn validate_mode_shapes(weapon: &Object<'_>, melee: bool) -> Result<(), DescriptorError> {
     let raw: JsValue = weapon.get("modes").map_err(js_err)?;
     let Some(modes) = raw.as_array() else {
         return Ok(());
@@ -185,7 +191,7 @@ fn validate_mode_shapes(weapon: &Object<'_>) -> Result<(), DescriptorError> {
             && let Some(mode) = raw.as_object()
         {
             let path = format!("components.weapon.modes[{index}]");
-            validate_activation_shapes(mode, &path)?;
+            validate_activation_shapes(mode, &path, melee)?;
             let inherited = || inherited_key(&path, WEAPON_CLIPS_KEY);
             let clips = own_field_from_js(mode, WEAPON_CLIPS_KEY, CLIPS_BLOCK_DEPTH, inherited)?;
             check_mode_clips(clips, &path)?;
@@ -194,8 +200,13 @@ fn validate_mode_shapes(weapon: &Object<'_>) -> Result<(), DescriptorError> {
     Ok(())
 }
 
-/// `parent` is a weapon or a mode handle; `prefix` names it.
-fn validate_activation_shapes(parent: &Object<'_>, prefix: &str) -> Result<(), DescriptorError> {
+/// `parent` is a weapon or a mode handle; `prefix` names it. `melee`: the
+/// weapon's resolution is.
+fn validate_activation_shapes(
+    parent: &Object<'_>,
+    prefix: &str,
+    melee: bool,
+) -> Result<(), DescriptorError> {
     for lane in ["primary", "secondary"] {
         let path = format!("{prefix}.{lane}");
         let Some(action) = optional_object_field_js(parent, lane, &path, true)? else {
@@ -237,11 +248,7 @@ fn validate_activation_shapes(parent: &Object<'_>, prefix: &str) -> Result<(), D
                 reason: format!("`{path}.steps` must be an array"),
             });
         };
-        if !(1..=postretro_foundation::MAX_ACTIVATION_STEPS).contains(&steps.len()) {
-            return Err(DescriptorError::InvalidShape {
-                reason: format!("`{path}.steps` must contain 1–64 steps"),
-            });
-        }
+        check_step_count(&format!("{path}.steps"), steps.len(), melee)?;
         for index in 0..steps.len() {
             let raw: JsValue = steps.get(index).map_err(js_err)?;
             validate_step(raw, &format!("{path}.steps[{index}]"))?;

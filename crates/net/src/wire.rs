@@ -436,7 +436,8 @@ impl WeaponCuesMessage {
 /// Bumped to 33 for the weapon action on entity records and the rate scale on
 /// the mesh-animation payload.
 /// Bumped to 34 for the envelope's level-scoped sky-control record.
-/// Bumped to 35 for the envelope's per-recipient quick-melee record.
+/// Bumped to 35 for the envelope's per-recipient quick-melee record, and on entity
+/// records the applied `weapon_mode` and the weapon action's `Strike` kind.
 pub const SNAPSHOT_VERSION: u16 = 35;
 
 /// The highest [`WirePresentationBinding::kind`] byte a binding may carry.

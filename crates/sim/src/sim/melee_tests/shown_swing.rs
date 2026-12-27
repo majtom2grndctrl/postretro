@@ -99,7 +99,7 @@ fn whatever_cuts_a_swing_stops_showing_it_even_after_its_strike_is_over() {
 }
 
 /// The knife's stab, whose chain opens half way through its 12 ticks.
-fn chained_knife() -> Value {
+pub(super) fn chained_knife() -> Value {
     let stab = json!({
         "kind": "strike", "name": "stab", "arc": 100, "swingMs": 200,
         "window": { "startMs": 16, "endMs": 50 }, "chain": { "startMs": 100, "endMs": 400 },

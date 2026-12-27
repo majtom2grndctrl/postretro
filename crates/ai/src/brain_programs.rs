@@ -585,6 +585,7 @@ mod tests {
     use postretro_test_log_capture::LogCapture;
 
     use super::*;
+    use crate::weapon_attack;
 
     const FLOAT_EPSILON: f32 = 1e-6;
 
@@ -593,20 +594,6 @@ mod tests {
             (actual - expected).abs() <= FLOAT_EPSILON,
             "expected {expected}, got {actual}"
         );
-    }
-
-    fn weapon_attack(weapon: &str) -> AttackParams {
-        AttackParams {
-            strike: None,
-            sound: None,
-            weapon: Some(weapon.to_string()),
-            cooldown_ms: None,
-            engagement_radius: None,
-            standoff_distance: None,
-            queue_range: None,
-            draws: None,
-            mode: None,
-        }
     }
 
     fn graph_with_attacks(attacks: BTreeMap<String, AttackParams>) -> BehaviorGraphDescriptor {

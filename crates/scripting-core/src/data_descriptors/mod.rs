@@ -103,6 +103,7 @@ mod weapon_speed;
 mod js {
     mod arms;
     pub mod audio_profile;
+    mod behavior;
     pub mod entity;
     mod equipment;
     mod glow;
@@ -157,7 +158,9 @@ pub use allegiance::{
 pub(crate) use arms_block::*;
 pub use attack_budgets::{drain_attack_budgets_js, drain_attack_budgets_lua};
 pub(crate) use attack_mode_lowering::{lower_attack_weapon_and_mode, lower_weapon_attack_modes};
-pub(crate) use attack_strike_lowering::{lower_attack_strike, refuse_strike_fields};
+pub(crate) use attack_strike_lowering::{
+    check_attack_strike, lower_attack_strike, refuse_strike_fields,
+};
 pub(crate) use audio_profile::*;
 #[cfg(test)]
 pub(crate) use behavior_lowering::lowering_runs;

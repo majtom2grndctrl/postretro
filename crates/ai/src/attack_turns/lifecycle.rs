@@ -93,8 +93,9 @@ pub(crate) fn admit(turns: &mut AttackTurnState, tick: u64, present_last_tick: b
 /// normal refresh, recorded in the ledger.
 ///
 /// A swing keeps its turn until its window closes, whatever becomes of its
-/// target; only a flinch or a reseat ends one. A release that began with its
-/// turn keeps it the same way through its last clip moment.
+/// target and even once its enemy is stood down; only a flinch or a reseat ends
+/// one. A release that began with its turn keeps it the same way through its
+/// last clip moment.
 pub(crate) fn arbitrate_attack_turns(
     outcomes: &mut [EnemyOutcome],
     skipped: &[SkippedHolder],
@@ -118,9 +119,13 @@ pub(crate) fn arbitrate_attack_turns(
         let target = outcome.target.map(|target| target.entity);
         let target_life = outcome.target.map_or(0, |target| target.life);
         let pool = attack_pool_of(budgets, &outcome.brain);
-        // Closing aggro takes the enemy out of the AI set.
+        // Closing aggro takes the enemy out of the AI set. Its swing runs on, so
+        // that swing's turn counts until the window closes.
         if !outcome.brain.aggro_armed {
-            outcome.brain.attack_turns.clear();
+            let (id, graph) = (outcome.id, &outcome.brain.graph);
+            outcome.brain.attack_turns.stand_down(|attack| {
+                attack_name(graph, attack).is_some_and(|name| weapons.swing_open(id, name))
+            });
         }
         let switch_action = crate::npc_equipment::wield_action(&outcome.brain).is_some();
         let mark = path_mark(&outcome.brain);
@@ -168,6 +173,9 @@ pub(crate) fn arbitrate_attack_turns(
             {
                 turn.pool = pool;
                 return true;
+            }
+            if turn.stood_down {
+                return false;
             }
             // Switching to another target ends a turn; an enemy mid-attack
             // makes no switch (`kept_target`). No target this tick (it is
@@ -368,6 +376,7 @@ pub(crate) fn arbitrate_attack_turns(
             draws: request.draws,
             until_cooldown: !request.marked,
             granted_tick: *tick,
+            stood_down: false,
         });
         debug_assert!(held, "a request is made only with a free turn slot");
         turns.wait = None;
@@ -496,7 +505,7 @@ fn holds_turn_for(
 ) -> bool {
     let turns = &brain.attack_turns;
     attack_index(&brain.graph, &pending.attack_name).is_some_and(|attack| {
-        turns.held().any(|turn| {
+        turns.attackable().any(|turn| {
             turn.attack == attack
                 && target.map_or_else(
                     || {

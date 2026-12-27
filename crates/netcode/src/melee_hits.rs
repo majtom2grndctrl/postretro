@@ -13,6 +13,7 @@ use postretro_sim::weapon::melee::{
 };
 
 use crate::command_queue::kept_facings::KeptFacing;
+use crate::prediction::client_tick_le;
 use crate::{
     ActivationOutcome, HIT_RANGE_TOLERANCE, HitDeclarationResult, HostHitIngestContext, NetworkId,
     PendingHitDeclaration, WeaponImpact, declared_normal, emission, shot_verdict, verdict_lands,
@@ -52,7 +53,9 @@ pub(crate) fn ingest(
         ..Default::default()
     };
     if let Some(shape) = swing_at(context.registry, &open, &melee, pending) {
-        for record in &pending.declaration.records {
+        melee.judged = Some(pending.declaration.client_tick);
+        // An honest sweep names no more bodies than one strike may hit.
+        for record in pending.declaration.records.iter().take(MAX_STRIKE_VICTIMS) {
             let Some(target) = strike(context, &open.shot, &melee, shape, record, &mut result)
             else {
                 continue;
@@ -68,15 +71,22 @@ pub(crate) fn ingest(
 }
 
 /// The shape the strike swept on the declared tick: its own yaw, from the pawn
-/// as it stands now. `None` outside the window, or for a tick whose command
-/// never arrived.
+/// as it stands now. `None` outside the window, for a tick already judged, or for
+/// one whose command never arrived.
 fn swing_at(
     registry: &EntityRegistry,
     open: &OpenAuthorizedShot,
     melee: &MeleeShot,
     pending: &PendingHitDeclaration,
 ) -> Option<StrikeShape> {
-    if !melee.open_on(pending.declaration.client_tick) {
+    let tick = pending.declaration.client_tick;
+    // Declarations arrive in the order they were made, one for a tick. A repeat
+    // would buy its records' sight lines again.
+    if !melee.open_on(tick)
+        || melee
+            .judged
+            .is_some_and(|judged| client_tick_le(tick, judged))
+    {
         return None;
     }
     let KeptFacing {

@@ -38,6 +38,9 @@ pub(crate) struct HostSwitchTiming {
     pub lower: Option<PendingLower>,
     raise: Option<RaiseGate>,
     deferred_begin: Option<EntityId>,
+    /// The client tick of the first switch this resolution accepted, which cut
+    /// what its client was running. The switch lane takes it.
+    pub cut_tick: Option<u32>,
 }
 /// The independent lanes before starts and presses drain this resolution.
 #[derive(Debug, Clone, Copy)]
@@ -382,7 +385,6 @@ fn apply(
         reply(server, client, declaration, Some(stamp));
         return;
     }
-    crate::weapon::shown_swing::drop_quick_swing(registry, pawn);
     if declaration.kind == SwitchDeclarationKind::Resync {
         if let Some(parked) = original_repoint {
             abandon(registry, pawn, parked);
@@ -436,6 +438,10 @@ fn apply(
         ),
     };
     let _ = registry.set_component(pawn, inventory);
+    // A re-sync cuts nothing here: its client switched earlier, and may have
+    // swung since.
+    crate::weapon::quick_melee::cut_quick_melee(registry, pawn);
+    timing.cut_tick.get_or_insert(declaration.client_tick);
     timing.lower = Some(lower);
     timing.raise = None;
     timing.deferred_begin = defer.then_some(outgoing);

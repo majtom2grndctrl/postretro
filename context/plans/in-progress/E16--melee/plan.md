@@ -251,3 +251,16 @@ Inside a real tick the upkeep costs four to five times its isolated figure: 0.03
 - Options, none taken: share or limit the reachability searches; a spatial grid for separation; no model handle built per zoned body on upkeep; a compact encoding for the tuning payload.
 
 Commands, each `cargo test --release -p <crate> --lib <row> -- --ignored --nocapture --test-threads=1`: `postretro-net hit_declaration_bytes_row`, `postretro-netcode melee_payload_bytes_row`, `postretro-sim lookup_upkeep_row`, `postretro-ai melee_crowd_row`.
+
+## Review
+
+**Round 1** (12 reviewers): two must-fix findings, nine others and small cleanups, all fixed.
+
+- A swing the host finished during a client's input stall was taken for a cut, and honest hits were refused. A weapon now remembers its last strike that ran to its end, so only a real cut closes a window.
+- An NPC's charging melee weapon restarted its charge every tick.
+- A switch or drop cuts a live quick swing on every seat. The Lifecycle Decision names both.
+- A joined client's vault ends the chain and shown swing of a strike the host has already finished, at the client's tick.
+- An NPC swing keeps its turn until its window closes, through its target's respawn and a closed aggro gate. Ruled from the Decision on when an attack swings; the owner has been told, and may choose that standing an NPC down cuts its swing.
+- An attack's `cooldownMs` has no upper limit. A function in an attack's strike is refused in both languages.
+
+**Round 2** (4 reviewers, over round 1's fixes): no must-fix finding. Its fixes are in progress.

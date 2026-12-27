@@ -226,7 +226,7 @@ fn parse_stanced_attack(
         ] {
             if given {
                 return Err(shape(format!(
-                    "`{path}.{field}`: attack \"{name}\" has a `{field}` but no `beginningStance`; a strike begins in a stance"
+                    "`{path}.{field}`: attack \"{name}\" has a `{field}` but no `beginningStance`; an attack with one begins in a stance"
                 )));
             }
         }

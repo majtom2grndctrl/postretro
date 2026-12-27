@@ -47,6 +47,9 @@ pub(crate) struct PredictedStep {
     pub owner_alive: bool,
     /// The mod's `blockDuringReload`, for a weapon that authors none.
     pub block_during_reload: bool,
+    /// The equip pass before it put the weapon in hand away:
+    /// [`super::EquipTick::hand_lowers`].
+    pub hand_lowers: bool,
 }
 
 /// One of the local pawn's two weapons, as a tick predicts it.
@@ -135,6 +138,7 @@ impl ClientWeaponFrame {
         dt_ms: f32,
         placement: WeaponPlacementDescriptor,
         projection: &weapon::ReplicatedWeaponProjection,
+        hand_lowers: bool,
     ) -> Option<ActivationToken> {
         self.predict_with_liveness(
             registry,
@@ -145,6 +149,7 @@ impl ClientWeaponFrame {
                 dt_ms,
                 owner_alive: true,
                 block_during_reload: false,
+                hand_lowers,
             },
             Some(placement),
             projection,

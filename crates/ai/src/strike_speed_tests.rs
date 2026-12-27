@@ -269,6 +269,25 @@ fn a_release_that_whiffs_costs_the_cooldown_its_swing_would_have() {
     panic!("fixture: the release ends");
 }
 
+// Regression: a cooldown past 60 s left the built-in weapon with no program.
+#[test]
+fn a_cooldown_past_a_minute_is_kept_whole_and_paced() {
+    for (speed, expected) in [(1.0, 90_000.0), (2.0, 45_000.0), (0.5, 180_000.0)] {
+        let attack = swinging(90_000.0, claw(json!({})));
+        let (clips, graph) = strike_loop(attack);
+        graph.clone().validate().expect("the attack loads");
+        let mut run = Run::new(clips, &graph, "tell", speed);
+        let left = (0..200)
+            .find_map(|_| {
+                run.tick();
+                Some(cooldown(&run.scene, run.enemy, JAB)).filter(|left| *left > 0.0)
+            })
+            .unwrap_or_else(|| panic!("speed {speed}: it swings"));
+        assert!((left - expected).abs() < 20.0, "speed {speed}: {left} ms");
+        assert!(health(&run.scene, run.scene.pawn) < 100.0, "speed {speed}");
+    }
+}
+
 #[test]
 fn a_leap_that_strikes_arrives_by_its_moment_at_its_latched_speed() {
     let (clips, mut graph) = strike_loop(swinging(1000.0, claw(json!({}))));

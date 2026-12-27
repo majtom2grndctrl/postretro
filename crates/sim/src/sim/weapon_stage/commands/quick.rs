@@ -6,9 +6,10 @@ use super::shot::{ResolvedTick, ShotScene, ShotWeapon, resolve_weapon_tick};
 use super::*;
 use crate::weapon::execution::ActivationCommand;
 use crate::weapon::quick_melee::{
-    HandTick, QuickMeleeAdvance, QuickMeleeTick, advance_quick_melee, hand_permission,
+    HandTick, QuickMeleeAdvance, QuickMeleeTick, advance_quick_melee, cut_hand, hand_permission,
 };
 use postretro_entities::components::inventory::QUICK_MELEE_SLOT;
+use postretro_entities::{ComponentKind, ComponentValue};
 
 /// Run the quick weapon's part of `command`, writing it back to the registry.
 /// `None` when the pawn has no quick weapon; no resolved tick when it swung
@@ -32,13 +33,15 @@ pub(super) fn run_local_quick_melee(
     let permission = hand_permission(hand.as_deref(), tick);
     let mut advance = advance_quick_melee(
         &mut component,
-        hand,
         permission,
         &mut command,
         tick,
         tick_dt.max(0.0) * 1000.0,
         false,
     );
+    if advance.activation.initiated.is_some() {
+        advance.hand.cut = hand.and_then(|hand| cut_hand(hand, tick.hand_timer_ends));
+    }
     let swung =
         advance.activation.authorization.is_some() || advance.activation.open_strike.is_some();
     let resolved = swung.then(|| {
@@ -71,36 +74,36 @@ pub(super) fn advance_remote_quick_melee(
     tick: QuickMeleeTick,
     tick_dt: f32,
 ) -> QuickMeleeAdvance {
-    let tick_of = |weapon: &WeaponComponent| QuickMeleeTick {
-        hand_timer_ends: crate::sim::reload::timer_expires_this_tick(weapon, tick_dt),
-        ..tick
-    };
+    let timer_ends =
+        |weapon: &WeaponComponent| crate::sim::reload::timer_expires_this_tick(weapon, tick_dt);
     let permission = registry
         .get_component::<Inventory>(remote.pawn)
         .ok()
         .into_iter()
         .flat_map(|inventory| inventory.wieldables.iter().flatten())
         .filter_map(|&weapon| registry.get_component::<WeaponComponent>(weapon).ok())
-        .map(|weapon| hand_permission(Some(weapon), tick_of(weapon)))
+        .map(|weapon| {
+            let tick = QuickMeleeTick {
+                hand_timer_ends: timer_ends(weapon),
+                ..tick
+            };
+            hand_permission(Some(weapon), tick)
+        })
         .fold(hand_permission(None, tick), std::cmp::Ord::min);
-    let mut hand = remote
-        .weapon
-        .and_then(|weapon| registry.get_component::<WeaponComponent>(weapon).ok())
-        .cloned();
-    let tick = hand.as_ref().map_or(tick, tick_of);
-    let advance = advance_quick_melee(
+    let mut advance = advance_quick_melee(
         component,
-        hand.as_mut(),
         permission,
         &mut command,
         tick,
         tick_dt.max(0.0) * 1000.0,
         false,
     );
-    if advance.hand.cut.is_some()
-        && let (Some(weapon), Some(hand)) = (remote.weapon, hand)
+    if advance.activation.initiated.is_some()
+        && let Some(weapon) = remote.weapon
+        && let Ok(ComponentValue::Weapon(hand)) =
+            registry.get_component_value_mut(weapon, ComponentKind::Weapon)
     {
-        let _ = registry.set_component(weapon, hand);
+        advance.hand.cut = cut_hand(hand, timer_ends(hand));
     }
     advance
 }

@@ -552,10 +552,10 @@ fn attack_outside_its_rest(
 ) -> DescriptorError {
     match catalog.stanced_attacks.get(attack) {
         None => shape(format!(
-            "`{row_path}.to` strikes attack \"{attack}\", which names no `beginningStance`; a row strikes only an attack that begins in a stance"
+            "`{row_path}.to` names attack \"{attack}\", which has no `beginningStance`; a row leads only to an attack that begins in a stance"
         )),
         Some(stanced) => shape(format!(
-            "`{row_path}.to` strikes attack \"{attack}\" from `{source}`; a strike leaves only from its beginning stance \"{}\"'s rest, keyed `transitions.{}`",
+            "`{row_path}.to` starts attack \"{attack}\" from `{source}`; an attack starts only from its beginning stance \"{}\"'s rest, keyed `transitions.{}`",
             stanced.beginning, stanced.beginning
         )),
     }

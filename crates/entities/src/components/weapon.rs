@@ -23,6 +23,7 @@ pub use reload_feedback::{
 };
 
 mod attack_modes;
+mod early_end;
 mod kept_press;
 mod reload_feedback;
 mod shown_swing;
@@ -206,6 +207,10 @@ pub struct WeaponComponent {
     /// [`Self::swing_shown`]; whatever cuts a swing clears it.
     #[serde(skip)]
     pub swing: Option<ShownSwing>,
+    /// The last strike that ran to its end, until something cuts the weapon's
+    /// work. A strike neither live nor named here was cut.
+    #[serde(skip)]
+    pub finished_strike: Option<postretro_foundation::ActivationToken>,
     #[serde(default = "default_credit_source")]
     pub credit_source: String,
     /// The registered damage type this weapon's hits deal, by name. `None`
@@ -260,8 +265,7 @@ impl WeaponComponent {
     /// combo ends with it, whether its strike is live or has finished, and so
     /// do a press kept to start next and the swing still being shown.
     pub fn cancel_activation(&mut self) -> Option<postretro_foundation::ActivationToken> {
-        self.kept_press = None;
-        self.swing = None;
+        self.drop_strike_leftovers();
         if let WieldableState::Chained(_) = self.state {
             self.state = WieldableState::Idle;
         }
@@ -407,6 +411,7 @@ impl WeaponComponent {
             release_held_over_gate: None,
             kept_press: None,
             swing: None,
+            finished_strike: None,
             credit_source: resolve_credit_source(desc, canonical_name),
             damage_type: weapon_damage_type(desc),
             ammo,

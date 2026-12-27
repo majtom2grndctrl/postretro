@@ -178,7 +178,14 @@ impl CompiledActivation {
         if action.steps.is_empty() || action.steps.len() > MAX_ACTIVATION_STEPS {
             return Err(invalid(&format!("{path}.steps"), "must contain 1–64 steps"));
         }
-        duration(action.recovery_ms, true, &format!("{path}.recoveryMs"))?;
+        // What an author may set is `validate`'s to cap: the weapon behind an
+        // NPC's attack recovers for that attack's cooldown, however long.
+        if !action.recovery_ms.is_finite() || action.recovery_ms < 0.0 {
+            return Err(invalid(
+                &format!("{path}.recoveryMs"),
+                "must be finite and 0 or more",
+            ));
+        }
         let charge = action
             .charge
             .as_ref()
@@ -197,7 +204,7 @@ impl CompiledActivation {
                     )?);
                 }
                 ActivationStepDescriptor::Wait { duration_ms } => {
-                    duration(
+                    check_duration(
                         *duration_ms,
                         false,
                         &format!("{path}.steps[{index}].durationMs"),
@@ -220,7 +227,7 @@ impl CompiledActivation {
                 return Err(invalid(&path, "holds strikes or shots, not both"));
             }
             if strikes.len() > MAX_ACTION_STRIKES {
-                return Err(invalid(&path, "must list at most 16 strikes"));
+                return Err(invalid(&path, "must contain 1–16 strikes"));
             }
             steps.push(ActivationStep::Shot);
         }
@@ -270,8 +277,8 @@ fn compile_charge(
     if trigger != ActivationTrigger::Press {
         return Err(invalid(path, "charge requires trigger `press`"));
     }
-    duration(charge.min_ms, true, &format!("{path}.charge.minMs"))?;
-    duration(charge.full_ms, false, &format!("{path}.charge.fullMs"))?;
+    check_duration(charge.min_ms, true, &format!("{path}.charge.minMs"))?;
+    check_duration(charge.full_ms, false, &format!("{path}.charge.fullMs"))?;
     if charge.min_ms > charge.full_ms {
         return Err(invalid(
             path,
@@ -283,7 +290,12 @@ fn compile_charge(
         full_ticks: activation_duration_ticks(charge.full_ms),
     })
 }
-fn duration(value: f32, zero_allowed: bool, path: &str) -> Result<(), DescriptorError> {
+/// Refuse a duration an action may not author.
+pub(crate) fn check_duration(
+    value: f32,
+    zero_allowed: bool,
+    path: &str,
+) -> Result<(), DescriptorError> {
     if value.is_finite()
         && value <= 60000.0
         && if zero_allowed {

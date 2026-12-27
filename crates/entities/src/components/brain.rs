@@ -39,6 +39,7 @@ mod attack_turns;
 mod attack_underway;
 mod awareness;
 mod clip_clock;
+mod letting_go;
 pub use attack_pace::AttackPace;
 pub use attack_turns::{
     AttackPoolId, AttackTokenId, AttackTurnState, HeldTurn, MAX_ATTACK_DRAWS, MAX_HELD_TURNS,
@@ -844,72 +845,6 @@ impl BrainComponent {
         self.aggro_armed = armed;
     }
 
-    /// The closed gate's stand-down, for a run that finds the gate reopened
-    /// since a close it has not yet run under: the target, its retaliation
-    /// mark and combat slot drop, every turn, request and wait clock ends,
-    /// and the path reseats to `initial`. Returns whether the path moved.
-    pub fn stand_down_closed_gate(&mut self) -> bool {
-        self.acquired_target = None;
-        self.acquired_target_life = 0;
-        self.retaliation_acquired_target = None;
-        self.combat_slot = None;
-        self.combat_slot_hold_ticks = 0;
-        self.beyond_tactical_range = false;
-        self.attack_turns.clear();
-        !self.is_seated_at_initial() && self.reseat_to_initial()
-    }
-
-    /// The respawn drop: forget what this NPC keeps about every pawn that
-    /// respawned since it was stamped. `life_of` gives a pawn's life counter
-    /// now, `None` for an entity that is no pawn. A target lost this way
-    /// frees its combat slot and retaliation mark; turns on the pawn end but
-    /// for a begun release's, which waits for its moment (arbitration
-    /// records their refresh and stops a burst on them); the
-    /// wait clock and request on it clear; its ledger entry and meter go, so
-    /// it is noticed again through a fresh fill. Returns whether the target
-    /// dropped.
-    pub fn drop_respawned(&mut self, life_of: impl Fn(EntityId) -> Option<u32>) -> bool {
-        let stale = |pawn: EntityId, life: u32| life_of(pawn).is_some_and(|now| now != life);
-        let target_dropped = self
-            .acquired_target
-            .is_some_and(|target| stale(target, self.acquired_target_life));
-        if target_dropped {
-            self.acquired_target = None;
-            self.acquired_target_life = 0;
-            self.retaliation_acquired_target = None;
-            self.combat_slot = None;
-            self.combat_slot_hold_ticks = 0;
-            self.beyond_tactical_range = false;
-        }
-        let underway = self.attack_turns.underway;
-        self.attack_turns.retain_held(|turn| {
-            !stale(turn.target, turn.target_life)
-                || underway.is_some_and(|underway| underway.keeps_turn_of(turn.attack))
-        });
-        if self
-            .attack_turns
-            .wait
-            .is_some_and(|wait| stale(wait.target, wait.target_life))
-        {
-            self.attack_turns.wait = None;
-        }
-        if self
-            .attack_turns
-            .request
-            .is_some_and(|request| stale(request.target, request.target_life))
-        {
-            self.attack_turns.request = None;
-        }
-        for entry in self.recent_attackers.iter_mut() {
-            if entry.is_some_and(|entry| stale(entry.attacker, entry.life)) {
-                *entry = None;
-            }
-        }
-        self.awareness
-            .forget_where(|meter| stale(meter.candidate, meter.life));
-        target_dropped
-    }
-
     /// Lookup used by the allocation-free candidate refresh path.
     pub fn recent_attacker(&self, attacker: EntityId) -> Option<RecentAttacker> {
         self.recent_attackers
@@ -1610,105 +1545,6 @@ mod tests {
 
     // The walk-cycle rate scaling on host and client reads a state as the
     // locomotion clip's variant only by this naming rule.
-    // P47: the respawn drop forgets, for every pawn whose life moved on since
-    // it was stamped, the target with its slot and retaliation mark, turns,
-    // wait clock, request, ledger entry and meter; another pawn's stay.
-    #[test]
-    fn drop_respawned_forgets_only_what_was_kept_about_an_earlier_life() {
-        let respawned = EntityId::from_raw(7);
-        let other = EntityId::from_raw(8);
-        let mut brain = BrainComponent::from_graph(&authored_graph());
-        brain.acquired_target = Some(respawned);
-        brain.retaliation_acquired_target = Some(respawned);
-        brain.combat_slot = Some(Vec3::X);
-        brain.combat_slot_hold_ticks = 5;
-        for (target, attack) in [(respawned, 0), (other, 1)] {
-            assert!(brain.attack_turns.hold(HeldTurn {
-                attack,
-                target,
-                target_life: 0,
-                pool: AttackPoolId::Default,
-                draws: ResolvedDraws::NONE,
-                until_cooldown: true,
-                granted_tick: 1,
-            }));
-        }
-        brain.attack_turns.wait = Some(WaitClock {
-            since_tick: 3,
-            target: respawned,
-            target_life: 0,
-        });
-        brain.record_attacker_damage_in_life(respawned, 4.0, 0);
-        brain.record_attacker_damage_in_life(other, 2.0, 0);
-        brain.awareness.record_hit(respawned, 3.0, 0);
-        brain.awareness.record_hit(other, 3.0, 0);
-        let life_of = |pawn: EntityId| Some(u32::from(pawn == respawned));
-
-        assert!(brain.drop_respawned(life_of), "the target dropped");
-        assert_eq!(brain.acquired_target, None);
-        assert_eq!(brain.retaliation_acquired_target, None);
-        assert_eq!(brain.combat_slot, None);
-        assert_eq!(brain.combat_slot_hold_ticks, 0);
-        let held: Vec<_> = brain.attack_turns.held().map(|turn| turn.target).collect();
-        assert_eq!(held, vec![other]);
-        assert_eq!(brain.attack_turns.wait, None);
-        assert_eq!(brain.recent_attacker(respawned), None);
-        assert!(brain.recent_attacker(other).is_some());
-        assert!(brain.awareness.meter(respawned).is_none());
-        assert!(brain.awareness.meter(other).is_some());
-        assert!(
-            !brain.drop_respawned(life_of),
-            "nothing left to drop: a stored difference, applied once"
-        );
-        // A pawn that is no pawn of the pass drops nothing.
-        brain.record_attacker_damage_in_life(other, 1.0, 5);
-        brain.drop_respawned(|_| None);
-        assert!(brain.recent_attacker(other).is_some());
-    }
-
-    // P41: a close latches until the NPC's next run, whatever opens the gate
-    // again before it; the stand-down that run applies drops the target, its
-    // slot and turns, and leaves the meters the close emptied.
-    #[test]
-    fn closing_the_aggro_gate_latches_its_stand_down_until_the_next_run() {
-        let target = EntityId::from_raw(7);
-        let mut brain = BrainComponent::from_graph(&authored_graph());
-        brain.awareness.record_hit(target, 3.0, 0);
-        brain.acquired_target = Some(target);
-        brain.combat_slot = Some(Vec3::X);
-        brain.combat_slot_hold_ticks = 5;
-        brain.beyond_tactical_range = true;
-        assert!(brain.attack_turns.hold(HeldTurn {
-            attack: 0,
-            target,
-            target_life: 0,
-            pool: AttackPoolId::Default,
-            draws: ResolvedDraws::NONE,
-            until_cooldown: true,
-            granted_tick: 1,
-        }));
-        assert!(!brain.aggro_closed_since_run, "a fresh brain has no close");
-
-        brain.set_aggro_armed(false);
-        brain.set_aggro_armed(true);
-        assert!(brain.aggro_armed);
-        assert!(brain.aggro_closed_since_run, "the reopen keeps the latch");
-        assert!(brain.awareness.is_empty(), "the close emptied the meters");
-        assert_eq!(
-            brain.acquired_target,
-            Some(target),
-            "the target stands until the run"
-        );
-
-        brain.stand_down_closed_gate();
-        assert_eq!(brain.acquired_target, None);
-        assert_eq!(brain.combat_slot, None);
-        assert_eq!(brain.combat_slot_hold_ticks, 0);
-        assert!(!brain.beyond_tactical_range);
-        assert!(!brain.attack_turns.holds_any());
-        assert!(brain.is_seated_at_initial());
-    }
-
     #[test]
     fn travel_variant_of_state_names_only_the_base_and_its_three_suffixes() {
         assert_eq!(
@@ -1740,7 +1576,7 @@ mod tests {
         }
     }
 
-    fn authored_graph() -> BehaviorGraphDescriptor {
+    pub(super) fn authored_graph() -> BehaviorGraphDescriptor {
         use crate::data_descriptors::{
             BehaviorActivityDescriptor, BehaviorGraphEnvelope, GuardedRow, MotionVerb,
         };

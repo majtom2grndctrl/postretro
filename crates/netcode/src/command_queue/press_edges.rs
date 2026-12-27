@@ -102,6 +102,8 @@ fn serial_oldest(ticks: impl IntoIterator<Item = u32>) -> Option<u32> {
 pub(super) struct PressEdges {
     use_presses: VecDeque<Press>,
     drop_presses: VecDeque<Press>,
+    /// The client tick of the drop press the last resolution delivered.
+    pub(super) delivered_drop: Option<u32>,
     /// Bounded like the other lanes: a press past the bound is dropped, newest
     /// first, and the owner converges on the host's mode at the acknowledgement.
     selection_presses: VecDeque<SelectionPress>,
@@ -184,6 +186,7 @@ impl PressEdges {
         let dropped = take_at(&mut self.drop_presses, tick);
         command.use_pressed = use_pressed;
         command.movement.use_pressed = use_pressed;
+        self.delivered_drop = dropped.map(|press| press.tick);
         command.drop_pressed = dropped.is_some();
         command.movement.drop_pressed = dropped.is_some();
         dropped.map(|press| press.slot)

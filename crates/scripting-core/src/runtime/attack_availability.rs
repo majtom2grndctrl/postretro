@@ -521,7 +521,7 @@ mod tests {
         check(source).unwrap();
     }
     #[test]
-    fn npc_availability_load_keeps_contact_attacks_available_without_weapons() {
+    fn npc_availability_load_keeps_strike_attacks_available_without_weapons() {
         let mut source = graph();
         source["attacks"]["shot"] =
             json!({"strike": { "name": "strike", "arc": 90, "reach": 2, "damage": 5 }});

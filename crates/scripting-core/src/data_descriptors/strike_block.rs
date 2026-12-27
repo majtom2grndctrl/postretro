@@ -3,7 +3,9 @@
 // parsers, so both name the same key path for the same mistake.
 // See: context/lib/scripting.md §1 (parser twins) · context/lib/entity_model.md §Components
 
-use postretro_foundation::{MAX_ACTIVATION_IR_DEPTH, MAX_STRIKE_MS};
+use postretro_foundation::{
+    MAX_ACTION_STRIKES, MAX_ACTIVATION_IR_DEPTH, MAX_ACTIVATION_STEPS, MAX_STRIKE_MS,
+};
 use serde_json::Value;
 
 use super::strict_block::{Fields, Range, invalid, open_listed};
@@ -48,6 +50,23 @@ const SPREAD_FIELDS: [&str; 7] = [
     "movementSpreadDegrees",
     "spreadVerticalBias",
 ];
+
+/// How many steps an action of the weapon may list, `melee` or not.
+pub(crate) fn check_step_count(
+    path: &str,
+    count: usize,
+    melee: bool,
+) -> Result<(), DescriptorError> {
+    let (most, steps) = if melee {
+        (MAX_ACTION_STRIKES, "strikes")
+    } else {
+        (MAX_ACTIVATION_STEPS, "steps")
+    };
+    if (1..=most).contains(&count) {
+        return Ok(());
+    }
+    Err(invalid(format!("`{path}` must contain 1–{most} {steps}")))
+}
 
 /// A step that is text where a handle belongs.
 pub(crate) fn step_is_a_string(path: &str, text: &str) -> DescriptorError {
@@ -212,6 +231,39 @@ fn json(value: &RawValue) -> Option<Value> {
         ),
         RawValue::Other => return None,
     })
+}
+
+/// Drop the null fields of every strike a weapon or its modes list, and of its
+/// `knockback`: the checks here read one as omitted, and serde refuses it
+/// without a path. Only the JS bridge leaves any.
+pub(crate) fn drop_strike_nulls(weapon: &mut Value) {
+    fn of_actions(parent: &mut Value) {
+        for lane in ["primary", "secondary"] {
+            let steps = parent
+                .get_mut(lane)
+                .and_then(|action| action.get_mut("steps"))
+                .and_then(Value::as_array_mut);
+            steps
+                .into_iter()
+                .flatten()
+                .filter(|step| step.get("kind").and_then(Value::as_str) == Some("strike"))
+                .for_each(drop_nulls);
+        }
+    }
+    if let Some(knockback) = weapon.get_mut("knockback") {
+        drop_nulls(knockback);
+    }
+    of_actions(weapon);
+    let modes = weapon.get_mut("modes").and_then(Value::as_array_mut);
+    modes.into_iter().flatten().for_each(of_actions);
+}
+
+/// Drop every null field of `value`, at any depth.
+pub(crate) fn drop_nulls(value: &mut Value) {
+    if let Value::Object(fields) = value {
+        fields.retain(|_, value| !value.is_null());
+        fields.values_mut().for_each(drop_nulls);
+    }
 }
 
 /// Refuse a melee weapon that authors a spread or bloom field, whatever its

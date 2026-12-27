@@ -326,7 +326,7 @@ impl TurnGate<'_> {
     /// refresh, and waiters would starve.
     fn granted_last_tick(&self, attack: u16) -> bool {
         let turns = &self.brain.attack_turns;
-        turns.held().any(|turn| {
+        turns.attackable().any(|turn| {
             turn.attack == attack
                 && turn
                     .granted_tick
@@ -362,7 +362,7 @@ impl TurnGate<'_> {
         self.target.is_some_and(|target| {
             self.brain
                 .attack_turns
-                .held()
+                .attackable()
                 .any(|turn| turn.attack == index && turn.target == target)
         })
     }

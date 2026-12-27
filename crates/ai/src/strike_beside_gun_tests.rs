@@ -3,7 +3,7 @@
 // See: context/lib/entity_model.md §7c
 
 use super::*;
-use postretro_foundation::StrikeDescriptor;
+use postretro_foundation::{ActivationCharge, StrikeDescriptor};
 use serde_json::json;
 
 const BASH: &str = "bash";
@@ -154,6 +154,41 @@ fn a_pane_at_a_clip_moment_starts_no_swing_and_counts_a_hold_a_moment() {
     assert!(swung.iter().all(|&count| count == 0), "{swung:?}");
     assert_eq!(holds, moments, "one hold a moment, on its tick");
     assert_eq!(lost, [0.0; 2], "nobody is struck");
+}
+
+// A charge under way is a swing begun, so glass across its line is no hold.
+#[test]
+fn a_pane_raised_mid_charge_holds_nothing() {
+    const MAUL: &str = "enemy.maul";
+    let mut maul = projectile_weapon_descriptor(MAUL, 2.0, BASH_DAMAGE, 0.0);
+    let mut weapon = bash(0).built_in_weapon().unwrap();
+    weapon.primary.charge = Some(ActivationCharge {
+        min_ms: 0.0,
+        full_ms: 200.0,
+        interrupted_by: None,
+    });
+    maul.weapon = Some(weapon);
+    let graph = clip_graph(
+        "maul",
+        vec![("maul", act("aim", Some(untimed(BASH))))],
+        vec![],
+        vec![(BASH, crate::weapon_attack(MAUL))],
+    );
+    let (open, glazed) = (CollisionWorld::new(), pane(NEAR, glass()));
+    // Raised before the press, or behind it.
+    for (raised_on, swung, holds) in [(0, vec![], 1), (4, vec![12], 0)] {
+        let mut scene = scene_at(maul.clone(), IN_REACH);
+        let enemy = spawn_gunner(&mut scene, 0, &graph, "maul");
+        let started: Vec<usize> = (0..30)
+            .filter(|&tick| {
+                let world = if tick < raised_on { &open } else { &glazed };
+                strikes_in(&tick_in(&mut scene, world)) > 0
+            })
+            .collect();
+        assert_eq!(started, swung, "raised on {raised_on}");
+        assert_eq!(held(&scene, enemy, 0), holds, "raised on {raised_on}");
+        assert_eq!(player_hp(&scene.reg, scene.pawn), 100.0, "glass stops it");
+    }
 }
 
 #[test]

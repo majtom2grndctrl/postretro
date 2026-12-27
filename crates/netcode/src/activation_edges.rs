@@ -395,7 +395,7 @@ impl ActivationEdges {
             .and_then(|edge| edge.release_tick)
     }
     /// The first closed gate recorded after client tick `tick`.
-    fn first_closed_after(&self, tick: u32) -> Option<u32> {
+    pub fn first_closed_after(&self, tick: u32) -> Option<u32> {
         self.fire_gates
             .iter()
             .find(|&&(gate_tick, gate)| gate && !client_tick_le(gate_tick, tick))

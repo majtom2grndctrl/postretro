@@ -82,7 +82,7 @@ fn swing(shipped: &mut Shipped, ticks: u32, ticks_a_frame: u32) -> Vec<Frame> {
             let mut command = if offset == 0 { press() } else { neutral() };
             command.movement.facing_yaw = app.camera.yaw;
             app.run_client_predicted_tick(true, |app| {
-                app.predict_client_weapon_command(&mut command, START + offset, DT);
+                app.predict_client_weapon_command(&mut command, START + offset, DT, false);
                 None
             });
         }

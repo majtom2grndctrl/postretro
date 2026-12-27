@@ -4,13 +4,13 @@
 
 use postretro_entities::components::inventory::{Inventory, QUICK_MELEE_SLOT};
 use postretro_entities::components::weapon::WeaponComponent;
-use postretro_entities::{EntityId, EntityRegistry};
+use postretro_entities::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
 use postretro_foundation::{ActivationInput, ActivationToken, WeaponPlacementDescriptor};
 
 use super::frame::{ClientWeaponFrame, PredictedStep, PredictedWeapon};
 use crate::weapon::execution::ActivationCommand;
 use crate::weapon::quick_melee::{
-    HandCut, HandTick, QuickMeleeTick, advance_quick_melee, hand_permission,
+    HandCut, HandTick, QuickMeleeTick, advance_quick_melee, cut_hand, hand_permission,
 };
 use crate::weapon::{ReplicatedWeaponProjection, StartPermission};
 
@@ -82,35 +82,31 @@ impl ClientWeaponFrame {
         fire_blocked: bool,
         projection: &ReplicatedWeaponProjection,
     ) -> PredictedQuickMelee {
-        let read = |registry: &EntityRegistry, weapon| {
-            registry
-                .get_component::<WeaponComponent>(weapon)
-                .ok()
-                .cloned()
-        };
-        let Some((quick, mut component)) =
-            local_quick_weapon(registry).and_then(|quick| Some((quick, read(registry, quick)?)))
-        else {
+        let Some((quick, mut component)) = local_quick_weapon(registry).and_then(|quick| {
+            let component = registry.get_component::<WeaponComponent>(quick).ok()?;
+            Some((quick, component.clone()))
+        }) else {
             return PredictedQuickMelee::default();
         };
-        let mut hand = in_hand.and_then(|(_, weapon)| read(registry, weapon));
+        let hand =
+            in_hand.and_then(|(_, weapon)| registry.get_component::<WeaponComponent>(weapon).ok());
         let tick = QuickMeleeTick {
             alive,
             vaulting: fire_blocked,
             aimed: true,
             block_during_reload: step.block_during_reload,
-            // The equip tick has already run both timers and begun any lower.
+            // The equip tick has already run both timers.
             hand_timer_ends: false,
-            hand_lowers: false,
+            hand_lowers: step.hand_lowers,
         };
         // The host alone runs a reload, so its projection says whether one runs.
-        let reload_blocks = hand.as_ref().zip(in_hand).is_some_and(|(hand, (slot, _))| {
+        let reload_blocks = hand.zip(in_hand).is_some_and(|(hand, (slot, _))| {
             projection.reloads(slot) && hand.block_during_reload.unwrap_or(step.block_during_reload)
         });
         let permission = if reload_blocks {
             StartPermission::Refused
         } else {
-            hand_permission(hand.as_ref(), tick)
+            hand_permission(hand, tick)
         };
         if let Some(token) = command.input.initiation {
             self.records.request(token, quick);
@@ -120,16 +116,22 @@ impl ClientWeaponFrame {
             .activation_cursor()
             .map(|cursor| cursor.token);
         let cooldown_before = component.cooldown_remaining_ms;
-        let advance = advance_quick_melee(
+        let mut advance = advance_quick_melee(
             &mut component,
-            hand.as_mut(),
             permission,
             &mut command,
             tick,
             step.dt_ms,
             true,
         );
-        // A gate's cancel leaves no terminal in the advance.
+        if advance.activation.initiated.is_some()
+            && let Some((_, weapon)) = in_hand
+            && let Ok(ComponentValue::Weapon(hand)) =
+                registry.get_component_value_mut(weapon, ComponentKind::Weapon)
+        {
+            advance.hand.cut = cut_hand(hand, tick.hand_timer_ends);
+        }
+        // A cut by a gate or a switch leaves no terminal in the advance.
         if let Some(token) = was_live
             && component
                 .state
@@ -160,11 +162,6 @@ impl ClientWeaponFrame {
             &projection.of_quick_melee(),
         );
         let _ = registry.set_component(quick, component);
-        if advance.hand.cut.is_some()
-            && let (Some((_, weapon)), Some(hand)) = (in_hand, hand)
-        {
-            let _ = registry.set_component(weapon, hand);
-        }
         PredictedQuickMelee {
             hand: advance.hand,
             input: command.input,
@@ -181,8 +178,8 @@ impl ClientWeaponFrame {
         let Some((weapon, host)) = local_quick_weapon(registry).zip(projection.quick_melee) else {
             return;
         };
-        let Ok(postretro_entities::ComponentValue::Weapon(component)) =
-            registry.get_component_value_mut(weapon, postretro_entities::ComponentKind::Weapon)
+        let Ok(ComponentValue::Weapon(component)) =
+            registry.get_component_value_mut(weapon, ComponentKind::Weapon)
         else {
             return;
         };

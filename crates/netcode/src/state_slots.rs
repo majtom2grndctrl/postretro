@@ -2205,6 +2205,7 @@ mod tests {
                     secondary_press_held_over_gate: false,
                     release_held_over_gate: None,
                     kept_press: None,
+                    finished_strike: None,
                     credit_source: "weapon.test".to_string(),
                     ammo: None,
                     magazine: 0,
@@ -2302,6 +2303,7 @@ mod tests {
                     secondary_press_held_over_gate: false,
                     release_held_over_gate: None,
                     kept_press: None,
+                    finished_strike: None,
                     credit_source: "weapon.test.ammo".to_string(),
                     ammo: Some(WeaponAmmoTuning {
                         ammo_type: spec.ammo_type.to_string(),

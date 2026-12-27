@@ -12,10 +12,12 @@ mod combos;
 mod cues;
 mod cut_short;
 mod judged_tick;
+mod late_cancel;
 mod quick;
 mod refused_combo;
 mod shipped;
 mod speeds;
+mod stalled;
 mod teleported;
 
 #[derive(Default)]
@@ -36,6 +38,8 @@ pub(super) struct ClientMelee {
     forged_index: Option<u8>,
     /// The impacts the host presented for declared contacts, by its tick.
     pub(super) host_impacts: Vec<(u32, postretro_entities::WeaponEmission)>,
+    /// While the client's stream stalls, what it sent since.
+    pub(super) stalled: Option<Vec<Vec<u8>>>,
     unsent: Vec<wire::HitDeclaration>,
     /// Every declaration made, in order.
     declared: Vec<wire::HitDeclaration>,
@@ -139,6 +143,19 @@ impl Fixture {
             .network_id_for_entity(host)
             .expect("the body is networked")
             .0
+    }
+
+    /// Hold back whatever the client sends from here on, as a host hitch or a
+    /// congested link does. Nothing is lost.
+    fn stall_uplink(&mut self) {
+        self.melee.stalled.get_or_insert_default();
+    }
+
+    /// Let all of it go at once.
+    fn end_stall(&mut self) {
+        for packet in self.melee.stalled.take().into_iter().flatten() {
+            self.up.enqueue(packet);
+        }
     }
 
     fn send_swing_declarations(&mut self) {

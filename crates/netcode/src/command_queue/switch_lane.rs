@@ -15,7 +15,7 @@ use crate::activation_ledger::WeaponTokens;
 use postretro_net::wire::ClientSwitchDeclaration;
 
 use super::press_edges::PressGate;
-use super::{CLIENT_TICK_HALF_RANGE, ClientCommandState};
+use super::{CLIENT_TICK_HALF_RANGE, ClientCommandState, HostCommandQueues};
 use crate::activation_edges::{MAX_RETAINED_ACTIVATION_EDGES, RETENTION_TICKS};
 use crate::host_switch_timing::{HostSwitchTiming, SwitchAction, SwitchApply, SwitchFrontier};
 use crate::prediction::client_tick_le;
@@ -74,6 +74,9 @@ impl RetainedSwitch {
 #[derive(Debug, Default)]
 pub(super) struct SwitchLane {
     pub(super) timing: HostSwitchTiming,
+    /// The client tick of the last accepted switch, which cut whatever its
+    /// client began before it.
+    last_cut: Option<u32>,
     retained: VecDeque<RetainedSwitch>,
     released: Vec<SwitchDelivery>,
 }
@@ -151,6 +154,14 @@ impl ClientCommandState {
     }
 
     fn apply_timed_switches(&mut self, live: WeaponTokens, apply: &mut SwitchApply<'_>) {
+        self.run_timed_switches(live, apply);
+        if let Some(tick) = self.switches.timing.cut_tick.take() {
+            self.switches.last_cut = Some(tick);
+            self.cadence.cut_before(tick);
+        }
+    }
+
+    fn run_timed_switches(&mut self, live: WeaponTokens, apply: &mut SwitchApply<'_>) {
         let frontier = self.switch_frontier(live);
         // Overflow releases owe replies before anything still retained. The
         // callback settles a parked predecessor before a forced later delivery.
@@ -256,6 +267,15 @@ impl ClientCommandState {
                 }
             });
         PressGate::through(oldest.map(|tick| tick.wrapping_sub(1)))
+    }
+}
+
+impl HostCommandQueues {
+    /// The client tick of `client_id`'s last accepted switch, if it came after
+    /// client tick `tick`.
+    pub(crate) fn switched_after(&self, client_id: u64, tick: u32) -> Option<u32> {
+        let cut = self.clients.get(&client_id)?.switches.last_cut?;
+        (!client_tick_le(cut, tick)).then_some(cut)
     }
 }
 

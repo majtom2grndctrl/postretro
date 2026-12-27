@@ -39,7 +39,7 @@ pub(crate) fn begin_run(brain: &mut BrainComponent, live: bool) {
         .map(|underway| (underway.target, underway.target_life))
         .or_else(|| Some((brain.acquired_target?, brain.acquired_target_life)))
         .or_else(|| {
-            let turn = brain.attack_turns.held().next()?;
+            let turn = brain.attack_turns.attackable().next()?;
             Some((turn.target, turn.target_life))
         });
     // An attack begun on nobody may still take a target.
@@ -205,7 +205,7 @@ fn may_attack(brain: &BrainComponent) -> bool {
 fn holds_queued_grant(brain: &BrainComponent) -> bool {
     let mark = path_mark(brain);
     let turns = &brain.attack_turns;
-    turns.held().any(|turn| {
+    turns.attackable().any(|turn| {
         !turn.until_cooldown
             && mark != Some(turn.attack)
             && turn.granted_tick >= turns.last_decide_tick

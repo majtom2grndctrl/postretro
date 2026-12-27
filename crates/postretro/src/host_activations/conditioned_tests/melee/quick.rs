@@ -6,6 +6,10 @@ use postretro_entities::components::wieldable_state::WieldableState;
 
 mod gates;
 mod over_the_hand;
+mod put_away;
+mod stalled;
+mod tapped;
+mod vaulted;
 mod with_the_hand;
 
 const START: u32 = 1000;
@@ -117,12 +121,22 @@ impl Joined {
         hand: WeaponDescriptor,
         second: Option<WeaponDescriptor>,
     ) -> Self {
+        Self::armed(link, hand, second, knife_json())
+    }
+
+    /// [`Self::carrying`], with `knife` for quick melee.
+    fn armed(
+        link: LinkConfig,
+        hand: WeaponDescriptor,
+        second: Option<WeaponDescriptor>,
+        knife: Value,
+    ) -> Self {
         let mut fixture = Fixture::new(link, hand);
         fixture.mirror_rejection_despawn = true;
         if let Some(second) = second {
             fixture.equip_second(&second);
         }
-        let knife = fixture.equip(&weapon(knife_json()), "knife", |inventory, weapon| {
+        let knife = fixture.equip(&weapon(knife), "knife", |inventory, weapon| {
             inventory.quick_melee = Some(weapon);
         });
         let pawn = fixture.host_actors.pawn;

@@ -640,6 +640,8 @@ impl Fixture {
         for packet in self.client.packets_to_send() {
             if self.cut_up {
                 self.cut_up_packets += 1;
+            } else if let Some(stalled) = self.melee.stalled.as_mut() {
+                stalled.push(packet);
             } else {
                 self.up.enqueue(packet);
             }
@@ -911,7 +913,7 @@ impl Fixture {
         command.input_tick = tick;
         // Match the real main loop: equip/switch first, fixed activation second,
         // spatial resolution last. This catches accidental double advancement.
-        let (accepted_switch, _) = crate::client_weapon::client_equip_tick(
+        let equip = crate::client_weapon::client_equip_tick(
             &self.local,
             &self.world,
             &self.zones,
@@ -924,6 +926,7 @@ impl Fixture {
         );
         // Production declares an accepted switch on Input just before the
         // command it was made on, stamped with that command's tick.
+        let accepted_switch = equip.accepted_switch;
         let declaration = accepted_switch
             .map(|switch| self.declare_switch(SwitchDeclaration::accepted(switch), tick));
         let pawn_network = self.pawn_network();
@@ -937,6 +940,7 @@ impl Fixture {
             DT * 1000.0,
             WeaponPlacementDescriptor::default(),
             &self.projection,
+            equip.hand_lowers(),
         );
         self.observe_owner_tick(accepted_switch, declaration);
         for queued in std::mem::take(&mut self.frame.due) {

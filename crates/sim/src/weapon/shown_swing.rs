@@ -41,15 +41,6 @@ pub fn settle_shown_swings(registry: &mut EntityRegistry, pawn: EntityId, hand_s
     }
 }
 
-/// End the quick swing `pawn` shows, as it begins to change weapons. A switch that
-/// takes no time never shows as a state of the weapon it leaves.
-pub fn drop_quick_swing(registry: &mut EntityRegistry, pawn: EntityId) {
-    let inventory = registry.get_component::<Inventory>(pawn).ok();
-    if let Some(quick) = inventory.and_then(|inventory| inventory.quick_melee) {
-        drop_swing(registry, quick);
-    }
-}
-
 fn drop_swing(registry: &mut EntityRegistry, weapon: EntityId) {
     if let Ok(ComponentValue::Weapon(component)) =
         registry.get_component_value_mut(weapon, ComponentKind::Weapon)

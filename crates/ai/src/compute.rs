@@ -2,6 +2,8 @@
 // selection, guard facts, transitions, steering and the attack proposal.
 // See: context/lib/entity_model.md §7c · context/lib/scripting.md §11
 
+use std::sync::Arc;
+
 use super::brain_scope::SelectorChoices;
 use glam::Vec3;
 use postretro_entities::components::brain::SeatedPath;
@@ -98,6 +100,12 @@ pub(super) fn evaluate(
         if graph_reseated {
             brain.attack_turns.clear();
         }
+        // A swing in flight keeps its turn, whatever the brain lets go of below.
+        let graph = Arc::clone(&brain.graph);
+        let swing_open = |attack| {
+            attack_turns::attack_name(&graph, attack)
+                .is_some_and(|name| weapons.swing_open(snap.id, name))
+        };
         // An aggro gate closed since this brain last ran stands it down at
         // this run even if it has reopened since: the closed gate's drop of
         // target, slot and turns, and its reseat to `initial`. A run under a
@@ -105,7 +113,7 @@ pub(super) fn evaluate(
         // recorded before the close are stale, so its first armed run
         // decides afresh.
         if std::mem::take(&mut brain.aggro_closed_since_run) && brain.aggro_armed {
-            brain.stand_down_closed_gate();
+            brain.stand_down_closed_gate(swing_open);
             selector_memo.remove(&snap.id);
         }
         // A closed gate records no rows, and those from before the close go.
@@ -150,9 +158,10 @@ pub(super) fn evaluate(
         kept_target::begin_run(&mut brain, attack_live);
         // The respawn drop: whatever this NPC keeps about a pawn that
         // respawned since (its target and slot, turns, wait clock, ledger
-        // entry, meter) goes before anything reads it. A stored difference of
-        // life counters, so a skipped or dormant NPC cannot miss one.
-        brain.drop_respawned(|pawn| pawns.life_of(pawn));
+        // entry, meter) goes before anything reads it, but for the turn of a
+        // swing in flight. A stored difference of life counters, so a skipped
+        // or dormant NPC cannot miss one.
+        brain.drop_respawned(|pawn| pawns.life_of(pawn), swing_open);
         // Read the evaluating enemy's mutable faction once for the whole
         // compute pass. Candidate comparison consumes this scalar only on a
         // fresh scan; retained target lookup deliberately does not see it.

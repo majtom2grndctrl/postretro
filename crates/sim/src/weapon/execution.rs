@@ -499,8 +499,7 @@ fn advance(
                             cursor.token,
                             cursor.mode,
                             strike,
-                            live.index,
-                            live.speed_thousandths,
+                            live,
                             weapon.activation_clock,
                         ));
                     }
@@ -547,10 +546,11 @@ fn advance(
     ) {
         result.open_strike = open_strike(weapon, &program, &cursor, command.tick, &result.shot);
     }
-    weapon.state = WieldableState::after_advance(
-        cursor,
-        matches!(result.terminal, Some((_, ActivationTermination::Completed))),
-    );
+    let completed = matches!(result.terminal, Some((_, ActivationTermination::Completed)));
+    weapon.state = WieldableState::after_advance(cursor, completed);
+    if completed && cursor.strike.is_some() {
+        weapon.finished_strike = Some(cursor.token);
+    }
     if matches!(result.terminal, Some((_, ActivationTermination::Cancelled))) {
         weapon.kept_press = None;
         weapon.swing.take_if(|swing| swing.token == cursor.token);

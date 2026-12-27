@@ -5,7 +5,7 @@ use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::weapon::ShownSwing;
 use postretro_entities::registry::Transform;
 use postretro_foundation::{
-    ActivationLane, ActivationStepDescriptor, CompiledStrike, fists_weapon,
+    ActivationLane, ActivationStepDescriptor, CompiledStrike, LiveStrike, fists_weapon,
 };
 
 use super::*;
@@ -80,7 +80,14 @@ impl Host {
             self.edit(weapon, |weapon| {
                 let strike = strike(length_ms);
                 let clock = weapon.activation_clock;
-                let swing = ShownSwing::new(token, Some(1), &strike, index, 1000, clock);
+                let live = LiveStrike {
+                    index,
+                    speed_thousandths: 1000,
+                    ticks: strike.timing.ticks(1000, 60, false),
+                    base_tick: token.start_tick,
+                    combo_start: token.start_tick,
+                };
+                let swing = ShownSwing::new(token, Some(1), &strike, live, clock);
                 weapon.swing = Some(swing);
             });
         }

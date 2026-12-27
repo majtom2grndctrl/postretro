@@ -3,7 +3,7 @@
 // See: context/lib/entity_model.md §Components (Weapon activations)
 
 use postretro_foundation::{
-    ActivationToken, CompiledStrike, UNIT_SPEED_THOUSANDTHS, activation_duration_ticks,
+    ActivationToken, CompiledStrike, LiveStrike, UNIT_SPEED_THOUSANDTHS, activation_duration_ticks,
     composed_duration_ms,
 };
 
@@ -23,6 +23,8 @@ pub struct ShownSwing {
     pub index: u8,
     /// The swing's length at the speed the start latched. 0 shows nothing.
     pub length_ms: u32,
+    /// The client tick it began on. The host may run it later.
+    pub base_tick: u32,
     /// The weapon's own clock at the end of the swing's first tick.
     began: u32,
 }
@@ -32,16 +34,16 @@ impl ShownSwing {
         token: ActivationToken,
         mode: Option<u8>,
         strike: &CompiledStrike,
-        index: u8,
-        speed_thousandths: u16,
+        live: LiveStrike,
         clock: u32,
     ) -> Self {
-        let speed = f32::from(speed_thousandths) / f32::from(UNIT_SPEED_THOUSANDTHS);
+        let speed = f32::from(live.speed_thousandths) / f32::from(UNIT_SPEED_THOUSANDTHS);
         Self {
             token,
             mode,
-            index,
+            index: live.index,
             length_ms: composed_duration_ms(strike.timing.swing_ms, speed, u32::MAX),
+            base_tick: live.base_tick,
             began: clock,
         }
     }
@@ -90,6 +92,7 @@ mod tests {
             mode: None,
             index: 0,
             length_ms,
+            base_tick: 40,
             began: 41,
         });
         weapon

@@ -45,7 +45,7 @@ impl Shipped {
     /// The equip pass and declaration of one connected-client frame tick.
     fn tick(&mut self, tick: u32, select: Option<usize>) {
         let command = select.map_or_else(neutral, selecting);
-        let (accepted, _) = crate::client_weapon::client_equip_tick(
+        let equip = crate::client_weapon::client_equip_tick(
             &self.fixture.local,
             &self.fixture.world,
             &self.fixture.zones,
@@ -56,7 +56,7 @@ impl Shipped {
             0.0,
             DT,
         );
-        if let Some(switch) = accepted {
+        if let Some(switch) = equip.accepted_switch {
             self.app.client_declare_switch(switch, tick);
         }
     }

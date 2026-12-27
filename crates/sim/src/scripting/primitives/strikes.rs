@@ -11,12 +11,12 @@ pub(super) fn register_types(registry: &mut PrimitiveRegistry) {
         .field("reach?", "f32", "How far the swing hits, in metres from the wielder's body. Above 0. Defaults to the weapon's `range`.")
         .field("damage?", "f32", "Damage to each entity the swing hits. At least 0. Defaults to the weapon's `damage`.")
         .field("damageType?", "DamageType", "Damage type of the swing, a handle `defineMod({ damageTypes })` registers. Defaults to the weapon's.")
-        .field("swingMs?", "u32", "Length of the swing in milliseconds, 0 to 60000. Defaults to the end of `window`, or 0 without one.")
-        .field("window?", "StrikeSpan", "When the swing hits. It hits each entity at most once, and must end within `swingMs`. Defaults to the moment the swing starts.")
+        .field("swingMs?", "u32", "Length of the swing in milliseconds, 0 to 60000. A `hit` span on the `view` clip sets it instead, to the length of the clip. Defaults to the end of `window`; with no `window`, to the length of the `view` clip, else 0.")
+        .field("window?", "StrikeSpan", "When the swing hits. It hits each entity at most once, and must end within `swingMs`. A `hit` span on the `view` clip sets it instead. Defaults to the moment the swing starts.")
         .field("chain?", "StrikeSpan", "When another press starts the next strike of the action. It must not start before `window` ends. Required on every strike but the last; the last strike ignores it.")
         .field("knockback?", "KnockbackDescriptor", "Push on each entity hit, replacing the weapon's `knockback` whole. Defaults to the weapon's.")
         .field("scale?", "StrikeScale", "Multipliers for this strike, each defaulting to 1.")
-        .field("view?", "ViewClipEntry", "First-person clip of the swing.")
+        .field("view?", "ViewClipEntry", "First-person clip of the swing. An event named `hit` with an `end` on the clip sets `swingMs` and `window`. Without one those numbers time the swing, and with neither number it lasts its clip.")
         .field("body?", "BodyClipEntry", "Body state of the swing, on player pawns only.")
         .finish();
     registry

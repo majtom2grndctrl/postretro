@@ -40,6 +40,7 @@ fn a_strike_attack_takes_the_fields_of_its_form() {
     for extra in [
         json!({}),
         json!({ "cooldownMs": 0.0 }),
+        json!({ "cooldownMs": 90000.0 }),
         json!({ "queueRange": 3.0 }),
         json!({ "queueRange": 50.0, "standoffDistance": 1.5, "engagementRadius": 3.0 }),
         json!({ "sound": "brute_slam" }),
@@ -100,13 +101,19 @@ fn a_strike_attack_refuses_what_its_form_does_not_take() {
             json!({ "queueRange": 5.0 }),
             json!({ "scale": { "range": 2.0 } }),
             "queueRange",
-            "strike.reach` (6)",
+            "strike.reach` (3) times its `scale.range`, which is 6,",
         ),
         (
             json!({ "engagementRadius": 3.1 }),
             json!({}),
             "engagementRadius",
-            "must be <=",
+            "must be <= `components.behavior.attacks.slam.strike.reach` (3), got 3.1",
+        ),
+        (
+            json!({ "engagementRadius": 2.0 }),
+            json!({ "scale": { "range": 0.5 } }),
+            "engagementRadius",
+            "strike.reach` (3) times its `scale.range`, which is 1.5,",
         ),
         (
             json!({}),
@@ -215,4 +222,20 @@ fn the_built_in_weapon_swings_the_strike_and_no_clip_or_chain() {
 
     let carried = attack(json!({ "weapon": "blade" }));
     assert!(carried.built_in_weapon().is_none());
+}
+
+/// Longer than any action a weapon may author itself.
+#[test]
+fn the_built_in_weapon_recovers_for_a_cooldown_past_a_minute() {
+    let weapon = slam(json!({ "cooldownMs": 90000.0 }), json!({}))
+        .built_in_weapon()
+        .expect("a strike has a weapon");
+    let installed = crate::WeaponActivationPrograms::install(&weapon.primary, None);
+    let program = installed.primary.expect("its action compiles");
+    assert_eq!(program.recovery_ms, 90000.0);
+    assert_eq!(program.timing.recovery_ticks, 5400);
+
+    let error = weapon.primary.validate("components.weapon.primary");
+    let error = error.expect_err("an author's own weapon keeps its cap");
+    assert!(error.to_string().contains("recoveryMs"), "{error}");
 }

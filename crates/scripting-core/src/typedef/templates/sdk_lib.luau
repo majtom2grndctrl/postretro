@@ -1865,7 +1865,7 @@ export type StanceOptions = {
 --- A stance handle from `defineStance`. It crosses as `{ kind, name, ...options }`,
 --- nested in each attack that names it.
 export type Stance = { kind: "stance", name: string } & StanceOptions
---- An attack's strike: its own animation state, an optional `ms` that only
+--- An attack's release: its own animation state, an optional `ms` that only
 --- holds it longer, the clip event `at` it fires at, `hit` when omitted
 --- (`false` fires on entry; an event with an `end` is a melee swing's window),
 --- an optional `motion` and `speed` multiplier replacing the planted hold

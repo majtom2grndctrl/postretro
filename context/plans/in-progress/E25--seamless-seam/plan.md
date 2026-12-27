@@ -2,7 +2,7 @@
 
 mode: resumable
 status: approved
-read at: 1a7097f87; what `see-through-surfaces` changed re-read at 9382b5952
+read at: 1a7097f87; what `see-through-surfaces` changed re-read at 9382b5952; `main` merged up to c8bcf3137
 
 **Checkpoint 2 is the current work**, in one pull request into `main`. Branch `e25-seam-windows`. Checkpoint 1 landed in PR #784; its record is below, under *Checkpoint 1*. Checkpoints 3 and 4 extend this file later, each with its own approval and pull request.
 
@@ -133,6 +133,11 @@ In order on the feature branch, one commit or more each, this file updated in th
 - **The stress pair may not shrink.** Pool sizes already come from a level's single worst cell, so a window is smaller only when that cell is far from the seam. Each map needs its dense area well away from the door. Two full hallway-sized levels come to about 3,410 MiB, shadows counted once.
 - **Slot moves and compose.** A moved SH slot recomposes before it is sampled; P23 and the node-word test cover it.
 
+## For later checkpoints
+Task 18's review found these. No production path reaches them yet.
+- **Checkpoint 3.** The guard asks for a release once per dispatch of B. The rule that dispatches B again must keep P52's one release and one warning.
+- **Checkpoint 4.** A queued swap must end with the load it was queued for, and an open door wait must outlive a release of that load (P17, P57). Both live in `seam_pools`' `Crossing`.
+
 ## Overlap with open work
 Read on 2026-12-24; recheck before Tasks 2, 10 and 18, merging `origin/main` each time.
 
@@ -141,7 +146,7 @@ Read on 2026-12-24; recheck before Tasks 2, 10 and 18, merging `origin/main` eac
 | PR #783, scripted run capture | `session/level_streaming/`, `sh_streaming/drain.rs`, `frame_loop/mod.rs`. The biggest overlap |
 | PR #782, blocking volumes; PR #785, map groups | Section registry (ids 66, 67), `pack.rs`, `section_plan.rs`, the loader. #785 keeps seam names unique in the whole map, so `level_seam_prefetch`'s `seam` key looks map-wide |
 | PRs #781 and #786 | `postretro.fgd` |
-| `living-sky` | Built beside this work, on `see-through-surfaces` alone. Adds section 65 and a sky-image term to whole-load pricing (Task 8), and warns from the compiler's list of a seam's own cells (Task 10), not from id 63 |
+| `living-sky` | Landed on `main` first and merged here. Its section 65 and sky images are priced (*Working notes*). Its own warning for a sky face on a seam's cells reads from the compiler's list of a seam's own cells (Task 10), not from id 63 |
 | `portal-area-cut-retirement` | More portals, so distances, regions and windows can change: bake the stress pair after it lands |
 | `see-through-surfaces` (#792) | The foundation (Scope), merged here. It took section id 64 and left 63 reserved, and added id 64's row to `pack.rs`, `section_plan.rs` and the loader. No claim this plan rests on changed |
 
@@ -160,7 +165,7 @@ Task 17, 2026-12-26, on the Mac 5300M: this branch against `main` at a67e16b75, 
 | Classic play, windowed, `main` then branch | median frame 10.31 to 10.45 ms, 10.31 to 10.61 (campaign-test); 12.83 and 13.63, 12.87 and 13.39 (mini-glossy). First frame, settle and worst frame overlap too. No late block or cluster |
 | 99th-percentile frame, campaign-test | 22.2 to 22.8 ms on `main`, 21.7 to 25.8 here. Two of the branch's four flights are above all of `main`'s and one is below; CPU work in the slow frames is ordinary. Read as noise, though four flights cannot rule out a small cost |
 
-- **605 MiB leaves out models.** On a real window the device holds 604, 604 and 568 MiB without them. With the dev mod they add 195 to 238 on every map, the stress pair included, which places none. The guard counts them; the Build Summary's 721.5 MiB a side does not.
+- **605 MiB leaves out models.** On a real window the device holds 604, 604 and 568 MiB without them. With the dev mod they add 195 to 238 on every map, the stress pair included, which places none. The guard counts them, those only a script names too since Task 18's review; the Build Summary's 721.5 MiB a side does not.
 - **What that leaves the stress pair.** In the rig at 1920 × 1080 A's first shrink was projected at 1,984.2 and peaked at 1,976.7, and every change started. Computed, not run: a window with a 1080p scene comes to about 2,024, or 2,077 with shadows and staging full, past the 2,048 target. The guard would then hold A's shrink back, so B would get no pools.
 - **An eye that jumps from the seam to the hall copies SH twice:** a growth it needs, 1.2 s, then the regrow for the last 7%, 10.3 s of paced copying. On foot the regrow starts as the eye leaves the region, with little to copy. Nothing is held or late meanwhile. Left as is.
 - **Not measured:** a crossing in a window, P75 with an oversized cluster, and frame costs with vsync on.

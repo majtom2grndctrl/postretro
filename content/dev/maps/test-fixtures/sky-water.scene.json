@@ -1,0 +1,24 @@
+{
+  "map": "content/dev/maps/sky-water.prl",
+  "camera": {
+    "position": [
+      -32.512,
+      1.6256,
+      -1.6256
+    ],
+    "yaw_deg": 0.0,
+    "pitch_deg": 0.0,
+    "fov_deg": 100.0
+  },
+  "resolution": [
+    1920,
+    1080
+  ],
+  "reflection_quality": "very_high",
+  "output": "target/captures/sky-water.png",
+  "measurement": {
+    "report": "target/captures/sky-water.measure.json",
+    "warmup_frames": 120,
+    "sample_frames": 1200
+  }
+}

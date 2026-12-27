@@ -470,6 +470,7 @@ mod tests {
             face_index_ranges,
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         }
     }
 
@@ -640,6 +641,7 @@ mod tests {
             &geo,
             glam::Vec3::new(0.2, 0.2, -1.0),
             glam::Vec3::new(0.2, 0.2, 1.0),
+            crate::ray_traversal::AtSky::Blocked,
         ));
     }
 
@@ -701,6 +703,7 @@ mod tests {
             face_index_ranges: Vec::new(),
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         };
         let (_, prims, section) = build_bvh(&geo).unwrap();
         assert!(prims.is_empty());

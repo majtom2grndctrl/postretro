@@ -1,0 +1,26 @@
+[package]
+name = "postretro-sky"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Sky descriptors, their one validator, and what a level bakes from them"
+license.workspace = true
+
+[features]
+default = []
+# Reads authored PNGs and bakes them into a level's Sky section. The level
+# compiler asks for it; a release engine leaves it off and decodes no PNG for a
+# sky.
+png = ["dep:png"]
+
+[dependencies]
+postretro-level-format.workspace = true
+# Bearings go into baked bytes, so their sines are libm's on every OS.
+libm.workspace = true
+png = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+png.workspace = true
+postretro-level-format = { workspace = true, features = ["serde"] }

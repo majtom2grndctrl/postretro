@@ -5,7 +5,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use postretro_level_format::emissive::EMISSIVE_VALUE_CEILING;
+use postretro_level_format::emissive::clamp_authored;
+use postretro_level_format::sky::is_sky_name;
 use postretro_level_format::surface_class::SurfaceRule;
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
@@ -17,6 +18,8 @@ pub(crate) const MATERIALS_TOML: &str = "materials.toml";
 
 /// The `emissive` key: a texture's glow strength.
 const EMISSIVE_KEY: &str = "emissive";
+/// The `sky` key: the sky a texture's faces show.
+const SKY_KEY: &str = "sky";
 /// The `surface` key: the class an author sets over the diffuse's alpha.
 const SURFACE_KEY: &str = "surface";
 /// The `shots` and `sight` keys: a see-through texture's rules.
@@ -44,6 +47,13 @@ pub(crate) struct AuthoredRule {
     pub line: usize,
 }
 
+/// The sky a texture names, and the 1-based line that names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AuthoredSky {
+    pub name: String,
+    pub line: usize,
+}
+
 /// One texture table, keyed in [`MaterialsToml`] by its normalized name.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MaterialEntry {
@@ -54,6 +64,8 @@ pub(crate) struct MaterialEntry {
     /// The fixed `emissive` value; `None` when the table sets none or its
     /// value reads as the texture's default.
     pub emissive: Option<f32>,
+    /// The authored sky; it wins over the three keys below.
+    pub sky: Option<AuthoredSky>,
     /// The authored class; `None` leaves it to the diffuse's alpha.
     pub surface: Option<AuthoredSurface>,
     /// The authored rules; `None` takes the class's default.
@@ -63,8 +75,8 @@ pub(crate) struct MaterialEntry {
 
 /// What an unreadable file leaves every texture with, as its warning says.
 const EVERY_DEFAULT: &str = "every texture takes its default emissive strength, takes its class \
-                             from its alpha alone, so none is translucent, and takes its class's \
-                             shots and sight rules";
+                             from its alpha alone, so none is translucent or sky, and takes its \
+                             class's shots and sight rules";
 
 /// A parsed `materials.toml`. Absent or unreadable, it holds no entry and
 /// every texture takes its default.
@@ -184,6 +196,7 @@ impl MaterialsToml {
             key: texture.to_owned(),
             line: table_line,
             emissive: None,
+            sky: None,
             surface: None,
             shots: None,
             sight: None,
@@ -194,6 +207,7 @@ impl MaterialsToml {
             let value = value.get_ref();
             match field_name {
                 EMISSIVE_KEY => entry.emissive = self.read_emissive(line, texture, value),
+                SKY_KEY => entry.sky = self.read_sky(line, texture, value),
                 SURFACE_KEY => {
                     entry.surface =
                         self.read_choice(line, texture, SURFACE_KEY, SURFACE_VALUES, value);
@@ -207,6 +221,25 @@ impl MaterialsToml {
             }
         }
         entry
+    }
+
+    fn read_sky(&self, line: usize, texture: &str, value: &DeValue<'_>) -> Option<AuthoredSky> {
+        let found = match value {
+            DeValue::String(name) if is_sky_name(name) => {
+                return Some(AuthoredSky {
+                    name: name.to_string(),
+                    line,
+                });
+            }
+            DeValue::String(name) => format!("\"{}\"", name.escape_debug()),
+            other => value_kind(other).to_owned(),
+        };
+        log::warn!(
+            "[prl-build] {}:{line}: [\"{texture}\"] sky must be a sky's name, up to 64 letters, \
+             digits and _ . : -, found {found}; the key is ignored",
+            self.path.display()
+        );
+        None
     }
 
     fn read_rule(
@@ -303,23 +336,14 @@ impl MaterialsToml {
             );
             return None;
         }
-        if number < 0.0 {
+        let (strength, clamped) = clamp_authored(number, &shown);
+        if let Some((problem, read)) = clamped {
             log::warn!(
-                "[prl-build] {}: [\"{texture}\"] emissive {shown} is negative; reading 0",
+                "[prl-build] {}: [\"{texture}\"] emissive {problem}; {read}",
                 at()
             );
-            return Some(0.0);
         }
-        if number > f64::from(EMISSIVE_VALUE_CEILING) {
-            log::warn!(
-                "[prl-build] {}: [\"{texture}\"] emissive {shown} is above the ceiling \
-                 {EMISSIVE_VALUE_CEILING}; reading {EMISSIVE_VALUE_CEILING}",
-                at()
-            );
-            return Some(EMISSIVE_VALUE_CEILING);
-        }
-        // `-0` is not negative; adding 0 stores it as 0.
-        Some(number as f32 + 0.0)
+        Some(strength)
     }
 
     /// The entry for a texture whose name normalizes to `normalized`.

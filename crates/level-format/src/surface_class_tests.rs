@@ -12,6 +12,7 @@ fn section() -> SurfaceClassSection {
             TextureSurface::with_default_rules(SurfaceClass::Cutout),
             TextureSurface::with_default_rules(SurfaceClass::Translucent),
             TextureSurface::Cutout(PASS_STOP),
+            TextureSurface::Sky,
         ],
     }
 }
@@ -48,12 +49,13 @@ fn surface_class_section_lays_out_the_wire_format_little_endian() {
     assert_eq!(
         section().to_bytes(),
         [
-            1, 0, // version
-            4, 0, 0, 0, // texture count
+            2, 0, // version
+            5, 0, 0, 0, // texture count
             0, 0, // opaque
             1, 0b11, // cutout passes both
             2, 0b10, // translucent passes sight alone
             1, 0b01, // cutout, sight stopped
+            3, 0, // sky
         ]
     );
 }
@@ -69,11 +71,12 @@ fn default_rules_follow_the_class() {
     assert_eq!(rules(SurfaceClass::Opaque), (Stop, Stop, false));
     assert_eq!(rules(SurfaceClass::Cutout), (Pass, Pass, true));
     assert_eq!(rules(SurfaceClass::Translucent), (Stop, Pass, true));
+    assert_eq!(rules(SurfaceClass::Sky), (Stop, Stop, false), "a wall");
 }
 
 #[test]
 fn surface_class_section_refuses_another_version() {
-    for version in [0u16, 2, u16::MAX] {
+    for version in [0u16, 1, 3, u16::MAX] {
         let mut bytes = section().to_bytes();
         bytes[0..2].copy_from_slice(&version.to_le_bytes());
         let error = refusal(&bytes);
@@ -84,10 +87,11 @@ fn surface_class_section_refuses_another_version() {
 #[test]
 fn surface_class_section_refuses_malformed_entries_by_name() {
     for (class, rules, expected) in [
-        (3, 0, "class 3"),
+        (4, 0, "class 4"),
         (u8::MAX, 0b11, "class 255"),
-        (0, 0b01, "opaque but holds rule bits"),
-        (0, 0b10, "opaque but holds rule bits"),
+        (0, 0b01, "class 0 stops everything but holds rule bits"),
+        (0, 0b10, "class 0 stops everything but holds rule bits"),
+        (3, 0b10, "class 3 stops everything but holds rule bits"),
         (1, 0b100, "unused bit"),
         (2, 0b1000_0010, "unused bit"),
     ] {
@@ -119,8 +123,8 @@ fn surface_class_section_refuses_truncated_trailing_and_oversized_counts() {
 
 #[test]
 fn surface_class_section_must_match_the_level_texture_count() {
-    assert!(section().validate_against_level(4).is_ok());
-    for names in [3, 5] {
+    assert!(section().validate_against_level(5).is_ok());
+    for names in [4, 6] {
         let error = section()
             .validate_against_level(names)
             .unwrap_err()
@@ -133,4 +137,11 @@ fn surface_class_section_must_match_the_level_texture_count() {
 fn texture_reads_opaque_past_the_table() {
     assert_eq!(section().texture(1).class(), SurfaceClass::Cutout);
     assert_eq!(section().texture(99), TextureSurface::Opaque);
+}
+
+#[test]
+fn sky_textures_are_the_class_three_entries_in_order() {
+    let mut section = section();
+    section.textures.insert(1, TextureSurface::Sky);
+    assert!(section.sky_textures().eq([1, 5]));
 }

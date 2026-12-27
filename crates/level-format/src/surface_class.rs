@@ -1,11 +1,11 @@
-// SurfaceClass PRL section (ID 64): each texture's see-through class and its
-// shot and sight rules.
-// See: context/lib/build_pipeline.md §PRL section IDs · resource_management.md §4.8
+// SurfaceClass PRL section (ID 64): how each texture draws, and a see-through
+// one's shot and sight rules.
+// See: context/lib/build_pipeline.md §PRL section IDs · resource_management.md §4.8, §4.9
 
 use crate::lightmap::{eof, invalid};
 
 /// Section-internal format epoch; any other version is refused as stale.
-pub const SURFACE_CLASS_VERSION: u16 = 1;
+pub const SURFACE_CLASS_VERSION: u16 = 2;
 
 const SHOTS_PASS: u8 = 1 << 0;
 const SIGHT_PASS: u8 = 1 << 1;
@@ -22,6 +22,8 @@ pub enum SurfaceClass {
     Cutout,
     /// Blended by texel alpha.
     Translucent,
+    /// Shows the sky its texture names. A wall in every other way.
+    Sky,
 }
 
 /// What a surface does to a line that meets it.
@@ -52,13 +54,14 @@ impl SeeThroughRules {
 }
 
 /// One texture's class with its rules, index-aligned with TextureNames. An
-/// opaque texture stops everything, so it has no rule to hold.
+/// opaque texture or a sky stops everything, so it has no rule to hold.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum TextureSurface {
     #[default]
     Opaque,
     Cutout(SeeThroughRules),
     Translucent(SeeThroughRules),
+    Sky,
 }
 
 impl TextureSurface {
@@ -68,6 +71,7 @@ impl TextureSurface {
             SurfaceClass::Opaque => Self::Opaque,
             SurfaceClass::Cutout => Self::Cutout(SeeThroughRules::CUTOUT_DEFAULT),
             SurfaceClass::Translucent => Self::Translucent(SeeThroughRules::TRANSLUCENT_DEFAULT),
+            SurfaceClass::Sky => Self::Sky,
         }
     }
 
@@ -76,23 +80,29 @@ impl TextureSurface {
             Self::Opaque => SurfaceClass::Opaque,
             Self::Cutout(_) => SurfaceClass::Cutout,
             Self::Translucent(_) => SurfaceClass::Translucent,
+            Self::Sky => SurfaceClass::Sky,
         }
     }
 
+    /// Whether a brush wearing it leaves the solid world. A sky does not: its
+    /// brush still seals and buries.
     pub fn is_see_through(self) -> bool {
-        self != Self::Opaque
+        match self {
+            Self::Opaque | Self::Sky => false,
+            Self::Cutout(_) | Self::Translucent(_) => true,
+        }
     }
 
     pub fn shots(self) -> SurfaceRule {
         match self {
-            Self::Opaque => SurfaceRule::Stop,
+            Self::Opaque | Self::Sky => SurfaceRule::Stop,
             Self::Cutout(rules) | Self::Translucent(rules) => rules.shots,
         }
     }
 
     pub fn sight(self) -> SurfaceRule {
         match self {
-            Self::Opaque => SurfaceRule::Stop,
+            Self::Opaque | Self::Sky => SurfaceRule::Stop,
             Self::Cutout(rules) | Self::Translucent(rules) => rules.sight,
         }
     }
@@ -102,6 +112,7 @@ impl TextureSurface {
             SurfaceClass::Opaque => 0,
             SurfaceClass::Cutout => 1,
             SurfaceClass::Translucent => 2,
+            SurfaceClass::Sky => 3,
         };
         let bit = |rule, mask| if rule == SurfaceRule::Pass { mask } else { 0 };
         [
@@ -128,14 +139,16 @@ impl TextureSurface {
             sight: rule(SIGHT_PASS),
         };
         match class {
-            0 if rules != 0 => Err(invalid(format!(
-                "SurfaceClass texture {index} is opaque but holds rule bits {rules:#04x}"
+            0 | 3 if rules != 0 => Err(invalid(format!(
+                "SurfaceClass texture {index} class {class} stops everything but holds rule bits \
+                 {rules:#04x}"
             ))),
             0 => Ok(Self::Opaque),
             1 => Ok(Self::Cutout(see_through)),
             2 => Ok(Self::Translucent(see_through)),
+            3 => Ok(Self::Sky),
             _ => Err(invalid(format!(
-                "SurfaceClass texture {index} class {class} is unknown; the last class is 2"
+                "SurfaceClass texture {index} class {class} is unknown; the last class is 3"
             ))),
         }
     }
@@ -147,8 +160,8 @@ impl TextureSurface {
 ///   u16  version (SURFACE_CLASS_VERSION)
 ///   u32  texture_count (= TextureNames count)
 ///   repeat texture_count:
-///     u8   class: 0 opaque, 1 cutout, 2 translucent
-///     u8   rules: bit 0 shots pass, bit 1 sight passes; 0 when opaque
+///     u8   class: 0 opaque, 1 cutout, 2 translucent, 3 sky
+///     u8   rules: bit 0 shots pass, bit 1 sight passes; 0 when opaque or sky
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SurfaceClassSection {
     pub textures: Vec<TextureSurface>,
@@ -167,6 +180,14 @@ impl SurfaceClassSection {
     /// with no texture.
     pub fn texture(&self, index: usize) -> TextureSurface {
         self.textures.get(index).copied().unwrap_or_default()
+    }
+
+    /// The textures that wear a sky, ascending.
+    pub fn sky_textures(&self) -> impl Iterator<Item = u32> + Clone + '_ {
+        (0..)
+            .zip(&self.textures)
+            .filter(|(_, surface)| surface.class() == SurfaceClass::Sky)
+            .map(|(index, _)| index)
     }
 
     pub fn byte_len(&self) -> usize {

@@ -124,6 +124,7 @@ fn cube_geometry_with_extent(extent: f32) -> GeometryResult {
         }],
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 

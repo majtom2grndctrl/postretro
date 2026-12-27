@@ -1,5 +1,5 @@
-// What each collision triangle wears, static or on a mover: its texture, and
-// whether shots and sight pass it.
+// What each collision triangle wears, static or on a mover: its texture,
+// whether shots and sight pass it, and whether it is sky.
 // See: context/lib/entity_model.md §7, §7c · context/lib/networking.md §Combat authority
 
 use glam::Vec3;
@@ -34,6 +34,8 @@ const PASSES_SHOTS: u8 = 1 << 0;
 const PASSES_SIGHT: u8 = 1 << 1;
 /// A mover triangle's: some side of the brush it bounds passes shots.
 const BRUSH_PASSES_SHOTS: u8 = 1 << 2;
+/// Stops every query. A static triangle holding it takes no impact.
+const IS_SKY: u8 = 1 << 3;
 
 impl StopRule {
     /// The triangle bit this rule passes; no bit when it stops at everything.
@@ -46,9 +48,14 @@ impl StopRule {
     }
 }
 
-fn pass_bits(surface: TextureSurface) -> u8 {
+fn surface_bits(surface: TextureSurface) -> u8 {
     let bit = |rule, mask| if rule == SurfaceRule::Pass { mask } else { 0 };
-    bit(surface.shots(), PASSES_SHOTS) | bit(surface.sight(), PASSES_SIGHT)
+    let sky = if surface == TextureSurface::Sky {
+        IS_SKY
+    } else {
+        0
+    };
+    bit(surface.shots(), PASSES_SHOTS) | bit(surface.sight(), PASSES_SIGHT) | sky
 }
 
 /// Whether shots pass each static triangle, in triangle order, exactly as the
@@ -75,10 +82,10 @@ pub fn mover_shots_pass_by_triangle(
         .collect()
 }
 
-/// What passes each triangle of one collision mesh, in triangle order.
+/// The surface bits of each triangle of one collision mesh, in triangle order.
 #[derive(Debug, Default)]
 pub(super) struct TrianglePasses {
-    /// Pass bits per triangle; empty when nothing passes anything.
+    /// Surface bits per triangle; empty when no triangle holds any.
     by_triangle: Vec<u8>,
     /// Every bit some triangle holds.
     somewhere: u8,
@@ -116,7 +123,7 @@ impl TrianglePasses {
     ) -> Self {
         let mut bits: Vec<u8> = faces
             .iter()
-            .map(|face| pass_bits(surface_of(face)))
+            .map(|face| surface_bits(surface_of(face)))
             .collect();
         // A brush's faces are one run of its number.
         let mut start = 0;
@@ -167,17 +174,17 @@ impl TrianglePasses {
         self.mesh_less(mesh, BRUSH_PASSES_SHOTS)
     }
 
-    /// `mesh` less the triangles holding `passed_bit`, or `None` when none do.
-    fn mesh_less<'a>(&'a self, mesh: &'a TriMesh, passed_bit: u8) -> Option<StoppingMesh<'a>> {
-        (self.somewhere & passed_bit != 0).then_some(StoppingMesh {
+    /// `mesh` less the triangles holding any of `bits`, or `None` when none do.
+    fn mesh_less<'a>(&'a self, mesh: &'a TriMesh, bits: u8) -> Option<StoppingMesh<'a>> {
+        (self.somewhere & bits != 0).then_some(StoppingMesh {
             mesh,
             passes: self,
-            passed_bit,
+            passed_bits: bits,
         })
     }
 }
 
-/// Texture and pass bits per static triangle, from the level's BVH leaves
+/// Texture and surface bits per static triangle, from the level's BVH leaves
 /// (each face has one leaf with its index range, and its bucket id is the
 /// texture index) and its class table.
 #[derive(Debug, Default)]
@@ -236,20 +243,20 @@ impl SurfaceTable {
     /// Give each triangle its texture's rules. An untextured one stops
     /// everything.
     fn with_texture_surfaces(self, surface_of: impl Fn(u16) -> TextureSurface) -> Self {
-        let passes = self
+        let bits = self
             .triangle_textures
             .iter()
             .map(|&texture| match texture {
                 NO_TEXTURE => 0,
-                texture => pass_bits(surface_of(texture)),
+                texture => surface_bits(surface_of(texture)),
             })
             .collect();
-        self.with_passes(passes)
+        self.with_bits(bits)
     }
 
-    fn with_passes(self, triangle_passes: Vec<u8>) -> Self {
+    fn with_bits(self, triangle_bits: Vec<u8>) -> Self {
         Self {
-            passes: TrianglePasses::new(triangle_passes),
+            passes: TrianglePasses::new(triangle_bits),
             ..self
         }
     }
@@ -265,7 +272,13 @@ impl SurfaceTable {
 
     #[cfg(any(test, feature = "test-support"))]
     pub(super) fn from_surfaces_for_test(triangle_surfaces: &[TextureSurface]) -> Self {
-        Self::default().with_passes(triangle_surfaces.iter().copied().map(pass_bits).collect())
+        Self::default().with_bits(
+            triangle_surfaces
+                .iter()
+                .copied()
+                .map(surface_bits)
+                .collect(),
+        )
     }
 
     /// What `triangle` wears, as an overlap report names it.
@@ -292,10 +305,23 @@ impl SurfaceTable {
     ) -> Option<StoppingMesh<'a>> {
         self.passes.stopping_mesh(mesh, rule)
     }
+
+    /// What stops a shot in `mesh` other than its sky, or `None` when the level
+    /// has no sky.
+    pub(super) fn shot_mesh_without_sky<'a>(
+        &'a self,
+        mesh: &'a TriMesh,
+    ) -> Option<StoppingMesh<'a>> {
+        let without = self.passes.mesh_less(mesh, IS_SKY)?;
+        Some(StoppingMesh {
+            passed_bits: IS_SKY | PASSES_SHOTS,
+            ..without
+        })
+    }
 }
 
-/// A collision trimesh less the triangles holding one pass bit. They are
-/// rejected inside the traversal: casting again from past a passed face would
+/// A collision trimesh less the triangles holding any of some bits. They
+/// are rejected inside the traversal: casting again from past a passed face would
 /// stick on it at a radius, or skip a stopping face flush behind it.
 ///
 /// Every collision mesh is built without `FIX_INTERNAL_EDGES`, so its
@@ -303,12 +329,12 @@ impl SurfaceTable {
 pub(super) struct StoppingMesh<'a> {
     mesh: &'a TriMesh,
     passes: &'a TrianglePasses,
-    passed_bit: u8,
+    passed_bits: u8,
 }
 
 impl StoppingMesh<'_> {
     fn stops(&self, triangle: usize) -> bool {
-        self.passes.bits_of(triangle) & self.passed_bit == 0
+        self.passes.bits_of(triangle) & self.passed_bits == 0
     }
 
     fn stopping_triangle(&self, triangle: u32) -> Option<Triangle> {

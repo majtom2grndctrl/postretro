@@ -13,6 +13,23 @@ use crate::weapon;
 
 use super::{HostProjectilePresentations, PresentationFlight};
 
+/// Where a client's projectile ended, as the host settled it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ProjectileContact {
+    pub point: Vec3,
+    /// On a sky face: the flight ends there and nothing marks it.
+    pub on_sky: bool,
+}
+
+impl From<Vec3> for ProjectileContact {
+    fn from(point: Vec3) -> Self {
+        Self {
+            point,
+            on_sky: false,
+        }
+    }
+}
+
 /// The projectile presentation a HIT's contact names, and when its flight
 /// reaches that contact on the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,14 +120,16 @@ impl HostProjectilePresentations {
         &mut self,
         registry: &EntityRegistry,
         shot_id: ShotId,
-        point: Vec3,
+        contact: impl Into<ProjectileContact>,
         dt: f32,
     ) -> Option<ProjectileContactPresentation> {
+        let contact = contact.into();
         for (&id, flight) in &mut self.flights {
             if let PresentationFlight::StraightLine {
                 network_id,
                 shot_id: live,
                 contact_point,
+                contact_on_sky,
                 endpoint: None,
                 marched: false,
                 ..
@@ -118,7 +137,8 @@ impl HostProjectilePresentations {
                 && *live == shot_id
             {
                 let network_id = *network_id;
-                *contact_point = Some(point);
+                *contact_point = Some(contact.point);
+                *contact_on_sky = contact.on_sky;
                 let arrival_ticks = flight.ticks_to_contact(registry, id, dt).unwrap_or(0);
                 // `advance` counts this down rather than measuring again, so
                 // the arrival lands on the tick the cue names.

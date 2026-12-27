@@ -100,6 +100,7 @@ pub(crate) fn geometry_of(polygons: &[Vec<Vec3>]) -> GeometryResult {
         face_index_ranges: ranges,
         face_ids: ids,
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -458,6 +459,62 @@ fn a_brush_edit_in_one_lights_reach_rebakes_only_that_lights_direct_and_scatter_
             "{}: light A's entry re-bakes, light B's hits",
             STAGES[stage]
         );
+    }
+}
+
+/// Room A's floor under a ceiling 4 m up, and room B's open one. `sky`:
+/// whether the ceiling's texture shows a sky.
+fn under_a_ceiling(sky: bool) -> Scene {
+    let mut geometry = geometry_of(&[
+        floor(0.0, 0.0, 6.0, 6.0, 0.0),
+        floor(0.0, 0.0, 6.0, 6.0, 4.0),
+        floor(30.0, 0.0, 6.0, 6.0, 0.0),
+    ]);
+    geometry.texture_names.names = vec!["wall".to_owned(), "roof".to_owned()];
+    geometry.geometry.faces[1].texture_index = 1;
+    if sky {
+        crate::ray_traversal::flag_sky_faces(&mut geometry, |name| name == "roof");
+    }
+    Scene::of(geometry)
+}
+
+// A ceiling's texture gains a sky, or loses it, and no brush moves. Every
+// stage a sun's light reaches re-bakes and equals a cold build; id 41 holds
+// point lights alone, to which a sky face is a wall either way, and hits.
+#[test]
+fn a_ceiling_gaining_or_losing_its_sky_rebakes_every_entry_a_sun_reaches() {
+    let sun = |animated: bool| {
+        let mut light = point([0.0; 3]);
+        light.light_type = LightType::Directional;
+        light.cone_direction = Some([0.0, -1.0, 0.0]);
+        light.light_size = 0.0;
+        light.animation = animated.then(|| crate::map_data::animated_light_placeholder(true));
+        light
+    };
+    let mut lights = lights();
+    lights.extend([sun(false), sun(true)]);
+    for before in [false, true] {
+        let dir = tempfile::tempdir().expect("cache dir");
+        let cache = StageCache::new(dir.path()).expect("cache");
+        let baseline = bake(&under_a_ceiling(before), &lights, Some(&cache));
+        let edited = under_a_ceiling(!before);
+        let warm = bake(&edited, &lights, Some(&cache));
+        let cold = bake(&edited, &lights, None);
+        assert_warm_equals_cold(&warm, &cold);
+        for (stage, name) in STAGES.iter().enumerate() {
+            let suns = *name != DIRECT_SH_DELTA_STAGE.id;
+            assert_eq!(
+                cold.sections[stage] != baseline.sections[stage],
+                suns,
+                "{name}: the ceiling's sky, was {before}"
+            );
+            assert_eq!(
+                warm.tallies[stage].misses > 0,
+                suns,
+                "{name}: {:?}",
+                warm.tallies[stage]
+            );
+        }
     }
 }
 

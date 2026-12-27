@@ -8,7 +8,7 @@ use postretro_level_format::octahedral;
 use crate::bvh_build::BvhPrimitive;
 use crate::geometry::GeometryResult;
 use crate::ray_traversal::{
-    TraceRay, closest_point_on_triangle, primitive_triangles, triangle_points,
+    AtSky, TraceRay, closest_point_on_triangle, primitive_triangles, triangle_points,
 };
 
 /// Hits nearer than this are the ray's own origin surface: the tracer's
@@ -325,9 +325,17 @@ impl<'a> SceneTracer<'a> {
     }
 
     /// Whether nothing in the static world blocks the segment `from` → `to`,
-    /// either face of a triangle counting: the lightmap bake's visibility test.
+    /// either face of a triangle counting: the lightmap bake's visibility
+    /// test, toward a light whose shadows trace in play. Those hold a sky
+    /// face as a wall, so this does.
     pub(crate) fn segment_clear(&self, from: Vec3, to: Vec3) -> bool {
-        crate::ray_traversal::segment_clear(self.bvh, self.primitives, self.geometry, from, to)
+        let &Self {
+            bvh,
+            primitives,
+            geometry,
+            ..
+        } = self;
+        crate::ray_traversal::segment_clear(bvh, primitives, geometry, from, to, AtSky::Blocked)
     }
 
     /// The hit a trace from `origin` along unit `direction` reports when the

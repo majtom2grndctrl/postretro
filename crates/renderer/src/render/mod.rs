@@ -88,6 +88,7 @@ mod sh_volume;
 mod shader_edits;
 mod shadow_tier;
 mod shadowmask;
+mod sky;
 mod smoke;
 pub(crate) mod sorted_stage;
 mod splash_pass;
@@ -151,6 +152,8 @@ mod shadowmask_union_harness;
 mod shadowmask_union_test;
 #[cfg(test)]
 mod skinned_material_frame_test;
+#[cfg(test)]
+mod sky_frame_test_fixtures;
 #[cfg(test)]
 mod specular_slot_fixtures;
 #[cfg(test)]
@@ -272,6 +275,9 @@ mod renderer_probe_sums_frame;
 mod renderer_render_frame;
 mod renderer_resources;
 mod renderer_shadow_passes;
+mod renderer_sky_frame;
+#[cfg(any(test, feature = "dev-tools"))]
+mod renderer_sky_preview;
 mod renderer_splash;
 mod renderer_state;
 mod renderer_textures;

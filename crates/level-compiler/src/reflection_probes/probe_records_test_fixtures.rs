@@ -247,7 +247,7 @@ pub(super) fn segment_oracle(
                             {
                                 let crossed = std::cell::Cell::new(false);
                                 scene.sdf_direct(&surface, |from, to| {
-                                    if let Some(segment) = ShadowSegment::new(from, to) {
+                                    if let Some(segment) = ShadowSegment::whole(from, to) {
                                         let query = segment.ray().query(segment.max_distance());
                                         crossed.set(
                                             crossed.get()

@@ -56,6 +56,7 @@ fn floor_faces(polygons: &[&[[f32; 2]]]) -> GeometryResult {
         face_index_ranges,
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -234,6 +235,42 @@ fn sub_faces_of_a_see_through_face_are_all_see_through() {
     let (flagged, _, flags) = cut(Vec::new());
     assert!(flagged.is_empty());
     assert_eq!(flags, 0, "opaque geometry stays unflagged through a cut");
+}
+
+// A cut ceiling whose pieces lost their sky would go dark; one whose sky tree
+// kept the old triangles would light the wrong place. The pieces keep the
+// parent's id too, apart from their corners, so they still key as sky.
+#[test]
+fn sub_faces_of_a_sky_face_all_show_the_sky() {
+    let mut geometry = floor_faces(&[
+        &square(-5.0, -5.0, 1.0),
+        &square(0.0, 0.0, 9.0),
+        &square(20.0, 20.0, 1.0),
+    ]);
+    let mut wall = geometry.clone();
+    let shows = vec![false, true, false];
+    geometry.stamp_sky_ids(&shows);
+    set_sky_faces(&mut geometry, shows);
+    let cut = |geometry: &mut GeometryResult| {
+        let mut charts = plan_charts(geometry, 0.1, &[]).unwrap();
+        let cuts = plan_face_cuts(&charts, 64);
+        apply_face_cuts(geometry, &mut charts, &cuts).face_remap
+    };
+    let remap = cut(&mut geometry);
+    assert_eq!(cut(&mut wall), remap, "a sky moves no cut");
+    let pieces = remap[1].clone();
+    assert!(pieces.len() > 1, "the ceiling is cut");
+    for face in 0..geometry.face_index_ranges.len() {
+        let shown = pieces.contains(&face);
+        assert_eq!(geometry.shows_sky(face), shown, "face {face}");
+        let (id, was) = (geometry.face_id(face), wall.face_id(face));
+        assert_eq!(id != was, shown, "face {face}");
+    }
+    let triangles: u32 = pieces
+        .map(|face| geometry.face_index_ranges[face].index_count / 3)
+        .sum();
+    let tree = geometry.sky.tree().expect("a sky");
+    assert_eq!(tree.triangles.len() as u32, triangles);
 }
 
 // A non-rectangular face cut on both axes: a window its triangle misses

@@ -63,6 +63,7 @@ pub(super) fn one_triangle_geometry(positions: [[f32; 3]; 3]) -> GeometryResult 
         }],
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -101,6 +102,7 @@ pub(super) fn multi_triangle_geometry(triangles: &[[[f32; 3]; 3]]) -> GeometryRe
         face_index_ranges,
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 

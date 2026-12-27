@@ -12,6 +12,7 @@ use crate::lightmap_bake::{
     light_texel_reached,
 };
 use crate::map_data::{LightType, MapLight};
+use crate::ray_traversal::AtSky;
 use crate::reach_geometry::{ChangedShare, ChangedTriangles};
 use crate::texel_footprint::{SegmentKind, TexelFrame, TexelSampler, TexelSite};
 
@@ -189,13 +190,15 @@ pub(crate) fn texel_crosses(
     sampler: &TexelSampler,
     changed: &ChangedTriangles,
 ) -> bool {
+    let at_sky = AtSky::for_light(light);
     let mut crosses = false;
     sampler.for_each_segment(light, site, |kind, from, to| {
         if crosses {
             return;
         }
         crosses = match kind {
-            SegmentKind::Shadow | SegmentKind::Clip => changed.crosses_segment(from, to),
+            SegmentKind::Shadow => changed.crosses_segment(from, to, at_sky),
+            SegmentKind::Clip => changed.crosses_segment(from, to, AtSky::Blocked),
             SegmentKind::LeadIn => changed.crosses_front_segment(from, to),
         };
     });

@@ -147,7 +147,7 @@ fn srgb_colour_slot(
 ) -> anyhow::Result<PrmSlot> {
     let (rgba, w, h) = decode_png_rgba(png.bytes, png.path)?;
     let payload = match class {
-        SurfaceClass::Opaque => build_diffuse_chain(&rgba, w, h, lut),
+        SurfaceClass::Opaque | SurfaceClass::Sky => build_diffuse_chain(&rgba, w, h, lut),
         SurfaceClass::Cutout => see_through::build_cutout_chain(&rgba, w, h, lut),
         SurfaceClass::Translucent => see_through::build_translucent_chain(&rgba, w, h, lut),
     };

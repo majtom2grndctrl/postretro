@@ -106,6 +106,7 @@ mod presentation_tests;
 mod projectile_retirement;
 mod remote_presentation;
 mod replay_poses;
+mod sky_controls;
 pub(crate) use mover_history::MoverHistoryBuffer;
 #[cfg(test)]
 pub(crate) use mover_history::MoverHistorySample;
@@ -560,6 +561,8 @@ pub struct ClientReplication {
     /// takes it ([`Self::take_ghost_audio`]). Dropped with every other received
     /// state at unload and demotion.
     ghost_audio: Option<postretro_net::wire::WireGhostAudioState>,
+    /// Its sky-control record, held and dropped likewise.
+    sky_controls: Option<postretro_net::wire::WireSkyControls>,
     /// Per remote, the host tick whose state this frame's presented pose shows
     /// ([`Self::presented_state_tick`]). Rebuilt each sample pass.
     presented_state_ticks: HashMap<NetworkId, f64>,
@@ -887,6 +890,7 @@ impl ClientReplication {
         self.mover_history.clear();
         self.ghost_link_updates.clear();
         self.ghost_audio = None;
+        self.sky_controls = None;
         self.presented_state_ticks.clear();
         self.rebased_riders.clear();
         self.presented_eye_heights.clear();
@@ -954,6 +958,7 @@ impl ClientReplication {
         self.mover_history.clear();
         self.ghost_link_updates.clear();
         self.ghost_audio = None;
+        self.sky_controls = None;
         self.presented_state_ticks.clear();
         self.rebased_riders.clear();
         self.presented_eye_heights.clear();
@@ -1509,6 +1514,7 @@ impl ClientReplication {
             self.bindings
                 .accept_level_tick(snapshot.level_tick, local_script_time);
             self.receive_ghost_audio(snapshot.ghost_audio);
+            self.receive_sky_controls(snapshot.sky_controls.as_ref());
         }
 
         let mut outcome = ApplyOutcome {
@@ -3386,6 +3392,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             server_script_time: 0.0,
             level_tick: 0,
         }

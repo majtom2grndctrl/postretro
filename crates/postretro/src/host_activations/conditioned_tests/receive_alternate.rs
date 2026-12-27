@@ -592,6 +592,7 @@ impl Fixture {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &[],
             &Default::default(),
             &mut self.server,
             &mut self.allocator,

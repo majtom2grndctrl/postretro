@@ -25,7 +25,7 @@ use crate::lightmap_layer::{
     bake_light_layer_chart_without_clip_prepass,
 };
 use crate::map_data::{DEFAULT_LIGHT_SIZE, FalloffModel, LightType, MapLight, ShadowType};
-use crate::ray_traversal::{Occluder, segment_clear, segment_clear_remembering};
+use crate::ray_traversal::{AtSky, Occluder, segment_clear, segment_clear_remembering};
 use crate::texel_step_detector::VisibilityGrid;
 
 /// The default atlas density, so fixtures measure ramps at the pitch
@@ -137,6 +137,7 @@ impl SceneBuilder {
             face_index_ranges: self.ranges,
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         }
     }
 }
@@ -707,7 +708,15 @@ impl Fixture {
     }
 
     fn clear_remembering(&self, from: Vec3, to: Vec3, cache: &Cell<Option<Occluder>>) -> bool {
-        segment_clear_remembering(&self.bvh, &self.primitives, &self.geometry, from, to, cache)
+        segment_clear_remembering(
+            &self.bvh,
+            &self.primitives,
+            &self.geometry,
+            from,
+            to,
+            AtSky::Blocked,
+            cache,
+        )
     }
 
     /// Whether texel `(tx, ty)`'s single ray from its centre to `light`'s
@@ -722,6 +731,7 @@ impl Fixture {
             &self.geometry,
             world_p + chart.normal * crate::lightmap_bake::RAY_EPSILON,
             target,
+            AtSky::Blocked,
         )
     }
 }

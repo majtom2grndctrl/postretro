@@ -278,6 +278,9 @@ A single directional light that hits everything from the same angle, like sunlig
 
 All shared `light` keys (`light`, `_color`, `_falloff_range`, `delay`, `style`, `_phase`, `brightness_curve`, `color_curve`, `direction_curve`, `period_ms`, `_curve_phase`, `_start_inactive`, `_dynamic`, `_bake_only`, `_animated`) apply. (`_falloff_range` and `_light_size` aside, `light_sun` ignores distance falloff and emitter radius.)
 
+In a level with a sky, the sun comes in through the faces that wear it. See
+[Skies](#skies).
+
 ---
 
 ### `light_area` — Area Light
@@ -1268,6 +1271,60 @@ ignores both: the level looks and plays the same with or without them.
   menu while you build.
 - **`map_note`** (point) holds a note in its `text` key, for tools that read
   the map. Drop it where the change belongs: "widen this doorway".
+
+---
+
+## Skies
+
+A sky shows through faces that wear a sky texture. [Skies](skies.md) takes you
+from no sky to one that answers a switch; this section is the mapping side.
+
+**Put a sky on a brush.** Make a texture, such as `textures/sky/rooftop.png`,
+and give it a sky in `content/<mod>/materials.toml`:
+
+```toml
+["sky/rooftop"]
+sky = "rooftop"
+```
+
+The name is one your mod's `skies.ts` or `skies.luau` lists. Paint the texture
+on the faces that should show sky. Such a face is a wall: it stops movement,
+shots and sight, and it seals the level. In place of its texture it draws the
+sky as seen through it. Recompile after you change which faces wear it.
+
+- A sky texture is never see-through, whatever its alpha, and `sky` wins over
+  its other `materials.toml` keys, with a warning.
+- **Split a brush that wears both a sky and a fence or glass texture.** A
+  see-through texture makes the whole brush see-through, so it seals nothing
+  and no sunlight enters through its sky side. The build warns.
+- Movers never show a sky: they draw the texture's own PNG.
+- A sky the mod does not list, or one the build drops, draws the texture's own
+  PNG as a wall that blocks the sun.
+
+**The sun.** A `light_sun` shines in through sky faces: a ray that reaches one
+is lit, whatever stands beyond it. Every other light meets a wall there, and a
+sky face takes no light of its own. The sky lights nothing: baked bounce light
+and baked reflections see it as black.
+
+- A sun with `_shadow_type sdf` never comes in by a sky. The build warns.
+- A scripted sun changes baked light only in a level that shows a sky and has
+  some static light.
+- Characters cast no shadow in sunlight.
+- Sunlight is baked: clouds don't shade the ground, and a blackout doesn't
+  darken a room. Move an ordinary light in the same reaction.
+
+**Where you put it matters.** A sky is measured from the centre of the bounds
+of all the faces that wear it, so its parallax and its overhead order maps
+centre there. Keep one sky's faces around the space that sees them. The build
+warns when they reach past where a layer's parallax stops (see
+[Skies](scripting-reference.md#skies-postretrosky)).
+
+**Water and floors.** Mirroring water and on-screen reflections show the live
+sky, a few degrees off on a wet floor, most under a low sky.
+
+**Seams.** Roof a `seamless` seam with something solid. A sky seen through one
+jumps at the crossing, and a script step still waiting when the level changes
+never runs.
 
 ---
 

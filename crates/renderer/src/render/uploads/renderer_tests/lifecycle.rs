@@ -39,6 +39,7 @@ fn empty_geometry<'a>(
         cells: &[],
         texture_materials: &[],
         texture_surfaces: &[],
+        sky: None,
     }
 }
 

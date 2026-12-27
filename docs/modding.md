@@ -216,6 +216,8 @@ If you want to type-check your scripts, run `tsc --noEmit` yourself;
 - `docs/level_design.md` — TrenchBroom entities, lights, fog volumes, textures
   (including specular and Surface Depth height maps), map sealing.
 - `docs/scripting-reference.md` — the scripting API surface.
+- `docs/skies.md` — painting a sky, putting it in a level and changing it from
+  scripts.
 - `docs/teleporters.md` — classic and seamless teleporters: map keys, room
   copies, and turning them on and off from scripts.
 - `docs/level-seams.md` — level seams: joining two maps so players walk from

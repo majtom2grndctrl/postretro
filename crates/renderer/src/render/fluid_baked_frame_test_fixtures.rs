@@ -214,6 +214,7 @@ pub(super) fn install_level(
                 cells: &[],
                 texture_materials: &[],
                 texture_surfaces: &[],
+                sky: None,
             },
             Default::default(),
         )

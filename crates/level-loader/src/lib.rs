@@ -48,6 +48,8 @@ mod prl_seam_windows;
 #[cfg(feature = "load-prl")]
 mod prl_seams;
 #[cfg(feature = "load-prl")]
+mod prl_sky;
+#[cfg(feature = "load-prl")]
 mod prl_spec_owners;
 #[cfg(feature = "load-prl")]
 mod prl_streaming;
@@ -104,6 +106,8 @@ pub use prl_loader::{
     HandOutCollector, HandOutStage, LoadCancel, ShManifestHandOut, ShManifestMetadata,
     SpatialHandOut, StagedParseOutcome, assemble,
 };
+#[cfg(feature = "load-prl")]
+pub use prl_sky::{DecodedSkies, decode_skies};
 #[cfg(feature = "load-prl")]
 pub use prl_streaming::{
     StreamingModes, load_prl, load_prl_staged, load_prl_with_progress,

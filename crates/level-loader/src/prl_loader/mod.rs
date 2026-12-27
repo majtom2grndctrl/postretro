@@ -430,6 +430,7 @@ fn assemble_world(
         emissive,
         area_glow,
         surface_classes,
+        sky,
     } = geometry;
     let SpatialSections {
         bvh,
@@ -505,6 +506,7 @@ fn assemble_world(
         emissive,
         area_glow,
         surface_classes,
+        sky,
         bvh,
         lights,
         light_influences,

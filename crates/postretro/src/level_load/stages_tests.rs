@@ -266,6 +266,33 @@ fn staged_parse_overlaps_prep_and_upload() {
     retire(stages.cancel(Some(&mut renderer)));
 }
 
+// A level's sky images are for its upload alone: what stays is its skies'
+// records and the controls' names.
+#[test]
+fn a_resident_level_keeps_its_skies_and_none_of_their_images() {
+    let test = "a_resident_level_keeps_its_skies_and_none_of_their_images";
+    let Some(mut renderer) = offscreen_renderer_or_skip(test) else {
+        return;
+    };
+    let (level, prm_root) = write_textured_level();
+    let mut inputs = inputs_for(level.path(), prm_root.path());
+    inputs.hooks.edit_world = Some(|world| {
+        let mut sky = postretro_render_cpu::sky::test_fixtures::every_rule(0.0).level();
+        assert!(!sky.images.is_empty());
+        sky.textures = vec![postretro_level_format::sky::SkyTexture { texture: 0, sky: 0 }];
+        world.sky = Some(sky);
+    });
+    // Held to the end: a pool that is gone runs nothing.
+    let pool = test_pool();
+    let (mut stages, _progress) = start_with_renderer(&mut renderer, &pool, inputs);
+    let bundle = poll_outcome(&mut stages, Some(&mut renderer)).expect("the level loads");
+    assert!(renderer.resident_level_sets().contains(&resident(&bundle)));
+    let sky = bundle.world.sky.as_ref().expect("the level has a sky");
+    assert!(sky.images.is_empty());
+    assert_eq!((sky.skies.len(), sky.controls.is_empty()), (1, false));
+    retire(stages.cancel(Some(&mut renderer)));
+}
+
 // Equiv 2, first half: on the app's fixtures, the bundle's set, published,
 // has the oracle install's resource summary, and draws the same frame where
 // the fixture renders one: a textured level whose lightmap streams, a

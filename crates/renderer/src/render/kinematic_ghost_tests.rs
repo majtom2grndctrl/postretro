@@ -3,7 +3,7 @@
 // See: context/lib/rendering_pipeline.md §7.9, §8
 
 use super::*;
-use crate::render::ghost_pipeline::ghost_pipeline_state;
+use crate::render::ghost_pipeline::{ghost_depth_pipeline_state, ghost_pipeline_state};
 use postretro_render_cpu::ghost_instance::KINEMATIC_GHOST_INSTANCE_SIZE;
 
 /// `fn <name>` through its closing brace, by brace depth.
@@ -62,20 +62,43 @@ pub(crate) fn bound_groups(module: &naga::Module) -> std::collections::BTreeSet<
 fn kinematic_ghost_wgsl_validates_with_both_mode_entries_and_binds_no_lighting() {
     let module = validate(KINEMATIC_GHOST_SHADER_SOURCE);
     for mode in GhostTransparency::ALL {
-        let entry = ghost_pipeline_state(mode, wgpu::TextureFormat::Depth32Float).fragment_entry;
-        assert!(
-            module
-                .entry_points
-                .iter()
-                .any(|ep| ep.name == entry && ep.stage == naga::ShaderStage::Fragment),
-            "{mode:?} entry {entry}"
-        );
+        let depth = wgpu::TextureFormat::Depth32Float;
+        for state in [
+            ghost_pipeline_state(mode, depth),
+            ghost_depth_pipeline_state(mode, depth),
+            ghost_cutout_depth_pipeline_state(mode, depth),
+        ] {
+            let entry = state.fragment_entry;
+            assert!(
+                module
+                    .entry_points
+                    .iter()
+                    .any(|ep| ep.name == entry && ep.stage == naga::ShaderStage::Fragment),
+                "{mode:?} entry {entry}"
+            );
+        }
     }
     assert_eq!(
         bound_groups(&module),
         [0, 1, 2].into_iter().collect(),
         "camera, world material and ghost instances only"
     );
+}
+
+// A gate's ghost is cut where the gate's own depth is, at half alpha, and by one
+// test in both modes. The colour entries drop nothing for a hole: the depth
+// draw's missing depth does it.
+#[test]
+fn a_ghosts_two_cutout_depth_entries_share_the_movers_alpha_cut() {
+    let hole = wgsl_fn(KINEMATIC_GHOST_SHADER_SOURCE, "ghost_hole");
+    assert!(hole.contains("ghost_base(uv).a < 0.5"));
+    assert!(crate::render::cutout_depth::cutout_depth_shader_source().contains(".a < 0.5"));
+    for entry in ["fs_blend_cutout_depth", "fs_dither_cutout_depth"] {
+        assert!(wgsl_fn(KINEMATIC_GHOST_SHADER_SOURCE, entry).contains("ghost_hole(in.uv)"));
+    }
+    for entry in ["fs_blend", "fs_dither", "fs_blend_depth", "fs_dither_depth"] {
+        assert!(!wgsl_fn(KINEMATIC_GHOST_SHADER_SOURCE, entry).contains("ghost_hole"));
+    }
 }
 
 #[test]

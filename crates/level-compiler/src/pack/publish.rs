@@ -41,6 +41,8 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
     area_glow: Option<&postretro_level_format::area_glow::AreaGlowSection>,
     // SurfaceClass (id 64), written for every map.
     surface_classes: &SurfaceClassSection,
+    // Sky (id 65); written only when a drawn face shows one.
+    sky: Option<&postretro_level_format::sky::SkySection>,
     sdf_atlas: Option<&SdfAtlasSection>,
     navmesh: Option<&NavMeshSection>,
     kinematic_geometry: Option<&KinematicGeometrySection>,
@@ -282,6 +284,7 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         emissive,
         area_glow,
         surface_classes,
+        sky,
         sdf_atlas,
         navmesh,
         kinematic_geometry,

@@ -79,6 +79,8 @@ pub(super) struct FinalizedSectionPlanInputs<'a> {
     pub(super) area_glow: Option<&'a postretro_level_format::area_glow::AreaGlowSection>,
     /// Id 64, written for every map.
     pub(super) surface_classes: &'a SurfaceClassSection,
+    /// Sky (id 65), or `None` when no drawn face shows one.
+    pub(super) sky: Option<&'a postretro_level_format::sky::SkySection>,
     pub(super) sdf_atlas: Option<&'a SdfAtlasSection>,
     pub(super) navmesh: Option<&'a NavMeshSection>,
     pub(super) kinematic_geometry: Option<&'a KinematicGeometrySection>,
@@ -222,6 +224,7 @@ pub(super) fn build_finalized_section_plan<'a>(
         emissive,
         area_glow,
         surface_classes,
+        sky,
         sdf_atlas,
         navmesh,
         kinematic_geometry,
@@ -571,6 +574,19 @@ pub(super) fn build_finalized_section_plan<'a>(
         surface_classes.byte_len(),
         || Ok(surface_classes.to_bytes()),
     ));
+    if let Some(section) = sky {
+        // Refused here as the loader would refuse it.
+        section
+            .validate_against_level(surface_classes)
+            .map_err(|error| anyhow::anyhow!("Sky is invalid: {error}"))?;
+        // Streamed: its images are most of it, and a copy would hold them twice.
+        sections.push(PlannedSection::with_writer(
+            SectionId::Sky as u32,
+            postretro_level_format::sky::SKY_VERSION,
+            section.byte_len() as u64,
+            |writer| Ok(section.write_to(writer)?),
+        ));
+    }
     if let Some(section) = sdf_atlas {
         sections.push(PlannedSection::new(
             SectionId::SdfAtlas as u32,

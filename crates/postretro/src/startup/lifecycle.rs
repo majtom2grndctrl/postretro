@@ -434,6 +434,8 @@ fn failed_level_label(entry: &LevelLoadEntry) -> String {
 /// Fixture paths the crate's tests import as `lifecycle::tests::*`.
 #[cfg(test)]
 pub(crate) mod tests {
+    #[cfg(all(debug_assertions, feature = "dev-tools"))]
+    pub(crate) use super::lifecycle_commit_tests::{CommitCase, commit_case, frame_hash, gpu_app};
     #[cfg(feature = "dev-tools")]
     pub(crate) use super::lifecycle_test_fixtures::catalog_map;
     pub(super) use super::lifecycle_test_fixtures::descriptor;

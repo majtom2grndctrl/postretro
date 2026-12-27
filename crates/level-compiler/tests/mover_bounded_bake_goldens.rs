@@ -141,18 +141,28 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// per region) and the default `nav_max_slope` of 70: with id 36 alone
 /// rewritten as v3 with a maximum of 45, every row reproduced its previous
 /// digest, so no other byte moved.
+/// Recaptured for KinematicGeometry (id 43) v10, whose mover faces each name
+/// their source brush. Every fixture, cache and worker combination, the
+/// corrupt-high row included, reproduced the previous pins with id 43 written
+/// in v9's layout.
+/// Recaptured on `living-sky` (owner-approved) for SurfaceClass (id 64) v2,
+/// which adds the sky class. With its two version words, in the section and in
+/// the table entry, set back to 1 and `TRACER_EPOCH` back to 9, every row
+/// reproduced the previous pins, so no other byte moved. The epoch matters to
+/// the corrupt-high row alone: it changes the keys, which name another first
+/// `high` pose to serve from `low`.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "58a2d101adcb2aafec5eaed3ef5f6815f45a61a6eb851ef2641a12e43e815b5e",
-        ("closet", "high") => "4c1377573eebdc9d4bc4750c04770f5bc4f1c50478a1dd930ffe71979e4f0a39",
+        ("closet", "low") => "6b6f21d1332e840365417a23f97a4bb1d4b9921bcb37a346bb8a0f830c9fb616",
+        ("closet", "high") => "aee9edccd2f5ef0be455376807f918389a4316fe85ad0576ed27e756f9b844ae",
         ("closet-two-doors", "low") => {
-            "3dae47dc32e14a1055b484939a72c035eae36d4c0eacef2c981e4f8597b0122e"
+            "bdf1bf5aad8604e8e87942ba7c1efce9d3af023abca978f06030527bb349db70"
         }
         ("closet-two-doors", "high") => {
-            "356b24dae8c39838887314d83d8531352b940a39d0bc8fa98e10c1cf579c24a4"
+            "ba9598272adf7fb17d902c0ddb0c44b485bcb51266c8a87287c28e51f3f661e1"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "c96ad7d12bba6838b78f826d875d97bae2d1d3b84cac594223277ff6cb470438"
+            "ea1f4919e29542d7cfc85d91dcb7c29d62c31413abe8c3d79f6faae418647f23"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

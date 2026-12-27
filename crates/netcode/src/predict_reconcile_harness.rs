@@ -2293,6 +2293,7 @@ fn stale_snapshot_for(h: &LoopbackHarness) -> postretro_net::wire::SnapshotMessa
         faction_sentiment_record: None,
         friendly_fire_record: None,
         ghost_audio: None,
+        sky_controls: None,
         server_script_time: 0.0,
         level_tick: 0,
     }

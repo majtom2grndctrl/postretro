@@ -21,6 +21,7 @@ use postretro_foundation::data_descriptors::validate::consequential::{
 use postretro_foundation::owner_tokens::{
     by_player_owner_tokens_js_array, by_player_owner_tokens_luau_set,
 };
+use postretro_foundation::script_sandbox::{JS_DETERMINISM_PINS, LUAU_DETERMINISM_PINS};
 use postretro_level_format::environment_volumes::DEFAULT_WORLD_GRAVITY_MPS2;
 use postretro_level_format::light_membership::{
     LightMembershipManifest, LightMembershipRecord, LightTable, LightTableLight, MapMemberKind,
@@ -439,36 +440,13 @@ const STUBBED_PRIMITIVES: &[(&str, StubReturn)] = &[
     ("stopAttackPool", StubReturn::Null),
 ];
 
-fn install_js_determinism(ctx: &JsCtx<'_>) -> Result<()> {
-    ctx.eval::<(), _>(
-        r#"
-        (() => {
-          const NativeDate = Date;
-          function PinnedDate(...args) {
-            if (new.target) {
-              return Reflect.construct(NativeDate, args.length ? args : [0], new.target);
-            }
-            // Native Date is both callable and constructible. Its callable
-            // form ignores arguments and returns the current instant as text.
-            return new NativeDate(0).toString();
-          }
-          Object.setPrototypeOf(PinnedDate, NativeDate);
-          PinnedDate.prototype = NativeDate.prototype;
-          Object.defineProperty(PinnedDate, "now", { value: () => 0 });
-          globalThis.Date = PinnedDate;
-          let state = 0x6d2b79f5;
-          Math.random = () => {
-            state = (state * 1664525 + 1013904223) >>> 0;
-            return state / 4294967296;
-          };
-        })();
-        "#,
-    )
-    .context("failed to install deterministic QuickJS clock and RNG")?;
+pub(crate) fn install_js_determinism(ctx: &JsCtx<'_>) -> Result<()> {
+    ctx.eval::<(), _>(JS_DETERMINISM_PINS)
+        .context("failed to install deterministic QuickJS clock and RNG")?;
     Ok(())
 }
 
-fn install_js_game_state(ctx: &JsCtx<'_>) -> Result<()> {
+pub(crate) fn install_js_game_state(ctx: &JsCtx<'_>) -> Result<()> {
     let bridge = json_to_js(ctx, &game_state_refs_json())?;
     let install: JsFunction = ctx
         .eval(JS_INSTALL_BY_PLAYER.as_str())
@@ -581,7 +559,7 @@ fn install_js_primitives(
     Ok(())
 }
 
-fn install_lua_denylist(lua: &Lua) -> mlua::Result<()> {
+pub(crate) fn install_lua_denylist(lua: &Lua) -> mlua::Result<()> {
     let globals = lua.globals();
     for name in ["io", "package", "require", "dofile", "loadfile", "load"] {
         globals.set(name, LuaValue::Nil)?;
@@ -594,34 +572,8 @@ fn install_lua_denylist(lua: &Lua) -> mlua::Result<()> {
     Ok(())
 }
 
-fn install_lua_determinism(lua: &Lua) -> mlua::Result<()> {
-    lua.load(
-        r#"
-        local state = 0x6d2b79f5
-        local function nextRandom()
-          state = (state * 1664525 + 1013904223) % 4294967296
-          return state / 4294967296
-        end
-        math.random = function(lower, upper)
-          local sample = nextRandom()
-          if lower == nil then
-            return sample
-          end
-          if upper == nil then
-            upper = lower
-            lower = 1
-          end
-          if type(lower) ~= "number" or type(upper) ~= "number"
-              or lower % 1 ~= 0 or upper % 1 ~= 0 or lower > upper then
-            error("bad argument(s) to 'random' (interval is empty or bounds are not integers)")
-          end
-          return lower + math.floor(sample * (upper - lower + 1))
-        end
-        os.time = function(...) return 0 end
-        os.clock = function() return 0 end
-        "#,
-    )
-    .exec()?;
+pub(crate) fn install_lua_determinism(lua: &Lua) -> mlua::Result<()> {
+    lua.load(LUAU_DETERMINISM_PINS).exec()?;
     Ok(())
 }
 
@@ -638,7 +590,7 @@ const BRAIN_LUAU_FIELDS: &[&str] = &[
     "wields",
 ];
 
-fn install_lua_game_state(lua: &Lua) -> mlua::Result<()> {
+pub(crate) fn install_lua_game_state(lua: &Lua) -> mlua::Result<()> {
     let bridge = json_to_lua(lua, &game_state_refs_json())?;
     let install: LuaFunction = lua.load(LUAU_INSTALL_BY_PLAYER.as_str()).eval()?;
     if let LuaValue::Table(root) = &bridge {
@@ -788,7 +740,7 @@ const UI_WIDGETS_FIELDS: &[&str] = &[
 /// Ordered Luau SDK construction. The wrapper bridges are visible only long
 /// enough for `map_entities.luau` to capture them, exactly like the runtime
 /// prelude.
-fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
+pub(crate) fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
     let globals = lua.globals();
 
     let game_state = eval_lua_table(lua, GAME_STATE_LUAU, "sdk/lib/game_state.luau")?;
@@ -986,6 +938,7 @@ fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
         ],
     )?;
     let combat_module = copy_readonly_lua_table(lua, combat_module, 0)?;
+    let sky_module = copy_readonly_lua_table(lua, crate::sky_document::lua_module(lua)?, 0)?;
     // Match scripting-core's runtime resolver: relative paths are rooted at
     // the mod, checked lexically for traversal, and evaluated in this state.
     // The ordinary data-script runtime does not enable dependency tracking,
@@ -996,6 +949,7 @@ fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
         "postretro/ui" => Ok(LuaValue::Table(ui.clone())),
         "postretro/audio" => Ok(LuaValue::Table(audio_module.clone())),
         "postretro/combat" => Ok(LuaValue::Table(combat_module.clone())),
+        "postretro/sky" => Ok(LuaValue::Table(sky_module.clone())),
         _ => evaluate_luau_required_module(lua, &mod_root, &name),
     })?;
     globals.set("require", require)?;
@@ -3666,6 +3620,11 @@ mod tests {
             keys("postretro/combat"),
             runtime_prelude_list("POSTRETRO_COMBAT_MODULE_EXPORTS"),
             "build-side require(\"postretro/combat\") drifted from the runtime"
+        );
+        assert_eq!(
+            keys("postretro/sky"),
+            runtime_prelude_list("POSTRETRO_SKY_MODULE_EXPORTS"),
+            "build-side require(\"postretro/sky\") drifted from the runtime"
         );
     }
 

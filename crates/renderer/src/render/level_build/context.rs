@@ -13,6 +13,8 @@ use crate::render::fluid_surface::FluidLevelLayout;
 use crate::render::fog_pass::FogTargetLayout;
 use crate::render::glossy_overlay::GlossyLevelLayout;
 use crate::render::install_pipelines::InstallPipelinesSlot;
+use crate::render::kinematic_brush::SeeThroughMoverPipelines;
+use crate::render::kinematic_ghost::CutoutGhostPipelines;
 use crate::render::level_resource_set::{LevelSetId, SamplerMaps};
 use crate::render::mesh_pass::LightGroupLayout;
 use crate::render::model_cache::ModelCacheHandle;
@@ -109,6 +111,12 @@ pub(in crate::render) struct LevelBuildContext {
     pub(in crate::render) glossy: GlossyLevelLayout,
     /// The renderer's own: a build adds the pipelines its cutouts need.
     pub(in crate::render) cutout_fill: Arc<CutoutFillPipelines>,
+    pub(in crate::render) sky: Arc<crate::render::sky::SkyPipelines>,
+    /// The mover pass's own: a build adds the pipelines its see-through movers
+    /// need.
+    pub(in crate::render) see_through_movers: Arc<SeeThroughMoverPipelines>,
+    /// The mover ghost pass's own, for its cutout movers.
+    pub(in crate::render) cutout_ghosts: Arc<CutoutGhostPipelines>,
     pub(in crate::render) mirror: PlanarMirrorLayout,
     pub(in crate::render) scene: LevelBuildSceneTargets,
     /// The renderer's add-only sampler maps as they were: the build creates
@@ -193,6 +201,9 @@ impl Renderer {
             reflection_probes: full.reflection_probe_sums.level_layout(),
             glossy: full.glossy_overlay.level_layout(),
             cutout_fill: Arc::clone(&full.cutout_fill),
+            sky: Arc::clone(&full.sky),
+            see_through_movers: Arc::clone(full.kinematic_brush.see_through_pipelines()),
+            cutout_ghosts: Arc::clone(full.kinematic_ghost.cutout_pipelines()),
             mirror: full.planar_reflection.mirror_layout(),
             scene: LevelBuildSceneTargets {
                 extent: scene_extent,

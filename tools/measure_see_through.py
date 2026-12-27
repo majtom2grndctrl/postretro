@@ -4,8 +4,9 @@
 `perf` prints the GPU time of the depth pre-pass, forward and the sorted stage
 on the view through eight fence layers and a glass wall. `units` prints the
 renderer's CPU time to order two hundred units in view, and to record the pass
-that draws them. Each runs beside the same view with every fence and pane
-opaque.
+that draws them. `movers` prints the GPU time of the passes that draw movers and
+their shadows, and of the sorted stage, on the view of four gates and two glass
+doors. Each runs beside the same view with every fence and pane opaque.
 
 One run compiles both maps, captures each from its scene under
 `content/dev/maps/test-fixtures/`, then prints both columns. Reports stay in
@@ -14,6 +15,7 @@ idle machine, from any folder:
 
     python3 tools/measure_see_through.py perf
     python3 tools/measure_see_through.py units
+    python3 tools/measure_see_through.py movers
 
 GPU time needs an adapter with timestamp queries; without one the table says
 why it is missing. `gen_see_through_maps.py` writes the maps and the scenes.
@@ -36,6 +38,24 @@ TIMING_ENV = {
 }
 GPU_PASSES = ["depth_prepass", "forward", "fluid_surface"]
 CPU_STAGES = ["rec_see_through_sort", "rec_fluid_surface"]
+# `depth_prepass` holds the movers' depth beside the world's, `kinematic_brush`
+# is their colour, and the `_upper` spans are their shadows (upper bounds).
+MOVER_GPU_PASSES = [
+    "depth_prepass",
+    "forward",
+    "kinematic_brush",
+    "fluid_surface",
+    "promoted_depth_cache_upper",
+    "dynamic_spot_depth_upper",
+    "dynamic_cube_depth_upper",
+]
+MOVER_CPU_STAGES = ["rec_kinematic_brush"] + CPU_STAGES
+# View to its map, and the GPU passes and CPU stages it prints.
+VIEWS = {
+    "perf": ("see-through-perf", GPU_PASSES, CPU_STAGES),
+    "units": ("see-through-units", GPU_PASSES, CPU_STAGES),
+    "movers": ("see-through-movers-perf", MOVER_GPU_PASSES, MOVER_CPU_STAGES),
+}
 
 
 def commands(name):
@@ -79,18 +99,19 @@ def cpu_ms(report, label):
     return average(rows, "frames")
 
 
-def table(report, twin):
+def table(report, twin, gpu_passes=GPU_PASSES, cpu_stages=CPU_STAGES):
     """The printed lines: one row a figure, see-through then opaque."""
 
     def cell(value):
         return f"{value:12.4f}" if value is not None else f"{'not sampled':>12}"
 
     lines = [f"{report['adapter']['name']} ({report['adapter']['backend']})"]
-    lines += [f"{'ms, mean':24}{'see-through':>12}{'opaque':>12}"]
-    for label in GPU_PASSES:
-        lines += [f"{'gpu ' + label:24}{cell(gpu_ms(report, label))}{cell(gpu_ms(twin, label))}"]
-    for label in CPU_STAGES:
-        lines += [f"{'cpu ' + label:24}{cell(cpu_ms(report, label))}{cell(cpu_ms(twin, label))}"]
+    width = max(24, *(len(label) + 5 for label in gpu_passes + cpu_stages))
+    lines += [f"{'ms, mean':{width}}{'see-through':>12}{'opaque':>12}"]
+    for label in gpu_passes:
+        lines += [f"{'gpu ' + label:{width}}{cell(gpu_ms(report, label))}{cell(gpu_ms(twin, label))}"]
+    for label in cpu_stages:
+        lines += [f"{'cpu ' + label:{width}}{cell(cpu_ms(report, label))}{cell(cpu_ms(twin, label))}"]
     for side, data in (("see-through", report), ("opaque", twin)):
         for block in ("gpu_timing", "cpu_stages"):
             if data[block]["availability"] != "available":
@@ -101,10 +122,11 @@ def table(report, twin):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("view", choices=["perf", "units"])
+    parser.add_argument("view", choices=list(VIEWS))
     parser.add_argument("--report-only", action="store_true", help="print the last run's reports")
     args = parser.parse_args(argv)
-    names = [f"see-through-{args.view}", f"see-through-{args.view}-opaque"]
+    level, gpu_passes, cpu_stages = VIEWS[args.view]
+    names = [level, f"{level}-opaque"]
     reports = []
     for name in names:
         scene = json.loads((SCENES / f"{name}.scene.json").read_text(encoding="utf-8"))
@@ -114,7 +136,7 @@ def main(argv=None):
             for command in commands(name):
                 subprocess.run(command, cwd=ROOT, env={**os.environ, **TIMING_ENV}, check=True)
         reports.append(json.loads(report.read_text(encoding="utf-8")))
-    print("\n".join(table(*reports)))
+    print("\n".join(table(*reports, gpu_passes, cpu_stages)))
     return 0
 
 

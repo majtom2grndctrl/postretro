@@ -394,6 +394,7 @@ fn the_centre_probe_traces_a_polygon_sample_not_the_lights_origin() {
         &fixture.geometry,
         site.world_p + site.normal * RAY_EPSILON,
         light.origin.as_vec3(),
+        crate::ray_traversal::AtSky::Blocked,
     ));
 }
 

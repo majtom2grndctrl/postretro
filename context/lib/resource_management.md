@@ -392,7 +392,7 @@ slot rather than slots of their own.
 
 ### 4.8 See-Through Textures
 
-A texture's class decides whether the brush wearing it is see-through. A static brush with any see-through side is see-through as a whole. No entity class or editor flag says so: one fact for an author to get right.
+A texture's class decides whether the brush wearing it is see-through. A static or mover brush with any see-through side is see-through as a whole. No entity class or editor flag says so: one fact for an author to get right.
 
 | Class | Declared by | Shots | Sight |
 |---|---|---|---|
@@ -405,17 +405,24 @@ A texture's class decides whether the brush wearing it is see-through. A static 
 - **Structure.** A see-through brush leaves the BSP tree. It buries no face, seals no portal and holds back no leak, so opaque brushes must seal the space behind it. Its faces are still world faces: charted, lit and streamed.
 - **Light passes.** A see-through brush casts no shadow, baked or dynamic, its opaque-textured sides included, and appears in no baked reflection.
 - **Drawing.** Cutouts cut their holes in the depth pre-pass, so forward shades them under `Equal` and every depth reader sees them. A far cutout whose relief walls would hide what is behind its holes draws them filled with one shade, so it never shimmers. Translucent faces and fluid surfaces share one sorted pass, where the unit in front draws over. Glass takes no probe reflection. Translucent `glass` takes a shallow Surface Depth; opaque `glass` stays flat (§3).
-- **Movers.** Today a mover wearing one of these textures draws opaque, stops shots and sight, and the build warns. Decided, not yet built: movers take the same classes and the same whole-brush rule. A see-through mover brush seals no portal. A shot that starts inside a mover brush is struck there only when every side of that brush stops shots.
+- **Movers.** Movers take the same classes, rules and whole-brush rule, judged brush by brush: an opaque frame around a glass panel still seals, shades and stops shots by itself. A see-through mover brush seals no portal, cuts no cell, and drops out of the mover probe channel and shadow draws. It still collides, carries riders and gates navigation. A shot or blast that starts inside a mover brush is struck there only when every side of that brush stops shots. Mover brushes never bury each other's faces, so a pane built from two shows its joint.
 
 ### 4.9 Skies
 
-Decided, not yet built. A texture's `sky` key in `materials.toml` makes every static brush face wearing it a window onto a named sky. The rule is per face: a brush can wear sky on one side and brick on the rest. A mover wearing one draws the texture's own PNG and warns.
+Built, but for the second stride and the carry across a seam (`entity_model.md` §7e).
 
-- **Still a wall.** The brush stays in the tree and stops movement, shots and sight as opaque does. A shot that ends on it leaves no impact. `sky` wins over `surface`, `shots` and `sight` (§4.8), with a warning.
+A texture's `sky` key in `materials.toml` makes every static brush face wearing it a window onto a named sky. The rule is per face: a brush can wear sky on one side and brick on the rest. A mover wearing one draws the texture's own PNG and warns.
+
+- **Still a wall.** The brush stays in the tree and stops movement, shots and sight as opaque does. A shot that ends on it leaves no impact. Its face keeps a lightmap chart, so a sky that is dropped falls back to a lit wall. `sky` wins over `surface`, `shots` and `sight` (§4.8), with a warning.
 - **Unless the brush is see-through.** A brush that also wears a fence or glass texture follows §4.8: it seals nothing, and no sunlight enters through its sky side. That side still draws the sky and stops movement, shots and sight. The build warns.
 - **Content is script and PNGs.** A sky is an ordered list of layers, farthest first, defined in script (`scripting.md` §2) and baked into the level. A shipped game draws the baked sky only. Layer kinds are engine-owned and closed: overhead (a flat sheet at a height) and horizon (an image round the horizon).
-- **Failure never stops a build.** A missing or broken sky draws the texture's PNG as a wall. A bad layer is dropped alone. Both warn.
-- **Order maps.** A grayscale image holds when each texel switches, black first, white last, transparent never. On and off are decided per texel, then blended, so no filter invents a time nobody painted. Sky images therefore stay lossless and uncompressed on the GPU, outside `.prm`.
+- **Failure never stops a build.** A missing or broken sky draws the texture's PNG as a wall. A bad layer is dropped alone. Both warn. A shipped level follows the same rule: a damaged image costs its layers, not the level.
+- **One validator.** `crates/sky` holds the descriptors, their bounds, the skip map and section assembly, and runs no script. The compiler reads a mod's skies through it, and so must a development engine, or preview and bake would disagree. PNG decoding sits behind a feature a release engine leaves off.
+- **Live preview.** A development engine watches the sky module, its imports and its images, and swaps the running level's sky on a save, through the compiler's own check and assembly. Controls keep their values. A save that breaks or drops anything warns and changes nothing. It writes no `.prl`, touches no other peer, and is compiled out of a release engine. Which faces are sky, and baked light, still need a build.
+- **Glow** is a layer's `_e` image scaled by its `emissive`, under the rules of a world texture's strength (§4.5).
+- **Order maps.** A grayscale image holds when each texel switches, black first, white last, transparent never. On and off are decided per texel, then blended, so no filter invents a time nobody painted. Sky images therefore stay lossless and uncompressed on the GPU, outside `.prm`. A horizon order map of any size stretches over its image; bake and shader pick its texel by the same integer arithmetic, or the skip map would lie.
+- **`dither` frays soft edges.** A small painted tile, on either kind of layer, says which cells of partly clear paint go first. It stays on the layer's still cells, so grain belongs to the sky: painted into the cloud image, it would drift and pulse. How far it frays is the engine's fixed number. It leaves clear and solid cells alone, so the skip map ignores it.
+- **A drifting horizon layer thins toward its ends.** Its image slides through a window that stays put, so without this it ends in a hard upright edge. The thinning belongs to the window, is a fixed share of its width, and applies even while a control holds the speed at 0. It comes before the dither, so solid paint frays there. A tile the skip map calls solid therefore hides only in part near an end: never drop a layer for standing behind one.
 - **Patent-avoidance rules.** Clouds are flat sheets or images: no ray march, volume or runtime noise. Switch times come only from painted maps. No code finds or generates windows, floors or facades, and none switches texels at random. Order maps drive sky images only; using one on a level surface needs a new check.
 - **Sunlight enters through a sky face; every other light meets a wall** (`build_pipeline.md` §Ray traversal). A capture ray that meets one stores a miss, distance 0 (§5.2). A light probe stores the real distance, or light would leak into rooms beyond the sky.
 - **Second stride: the sky lights the level.** Baked once, with every control at its start value. No control changes it: baked bounce is never scaled by a live value.
@@ -643,6 +650,6 @@ Renderer uses handles to bind textures and buffers during draw calls. If a handl
 - **Import-time model normalization.** Models render at their authored glTF scale — no fit-to-size, unit conversion, or auto-rescale at load. Author geometry at final world size (§7).
 - **WAD file support.** All textures are PNGs. No Quake/Half-Life WAD import or export.
 - **Runtime texture generation.** No render-to-texture for portals, security cameras, or mirrors, with one exception: at reflection quality very high and ultra, one mirrored view per frame for the selected water plane. Reflection probes capture at compile time (§5). Fluid screen-space reflections march the frame already drawn and render no second view; the planar exception is `rendering_pipeline.md` §7.3a (Planar layer).
-- **GPU asset hot-reload.** Textures and models are loaded once per level. Descriptor tuning may refresh, but visual asset path changes wait for the next level install. One development-only exception, not built yet: a saved sky image updates the running sky (§4.9).
+- **GPU asset hot-reload.** Textures and models are loaded once per level. Descriptor tuning may refresh, but visual asset path changes wait for the next level install. One development-only exception: a saved sky image updates the running sky (§4.9).
 - **Procedural textures.** No noise-based or shader-generated textures. All surfaces use authored PNGs.
 - **Material texture streaming / virtual textures.** All material textures for a level load upfront, with no partial or on-demand loading. Baked lighting (SH clusters, lightmap and shadowmask cell blocks) does stream; see §8.2.

@@ -561,6 +561,7 @@ mod tests {
             emissive: Default::default(),
             area_glow: Default::default(),
             surface_classes: Default::default(),
+            sky: None,
             bvh: postretro_render_data::geometry::BvhTree {
                 nodes: vec![],
                 leaves: vec![],

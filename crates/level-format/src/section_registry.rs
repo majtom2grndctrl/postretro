@@ -293,9 +293,13 @@ pub enum SectionId {
     SeamWindows = 63,
     /// Required per-texture see-through class and its shot and sight rules,
     /// index-aligned with TextureNames. Every map emits it; a level without
-    /// it is stale. ID 65 stays reserved.
+    /// it is stale.
     /// See `surface_class::SurfaceClassSection`.
     SurfaceClass = 64,
+    /// Optional skies: controls, layers, images, skip maps, and which textures
+    /// wear which. Absent when no drawn face wears a sky.
+    /// See `sky::SkySection`.
+    Sky = 65,
     /// Optional invisible convex brushes that stop players, NPCs or both.
     /// Written only when the map has a `blocking_volume`; absent means none.
     /// See `blocking_volumes::BlockingVolumesSection`.
@@ -362,6 +366,7 @@ impl SectionId {
             62 => Some(Self::AreaGlow),
             63 => Some(Self::SeamWindows),
             64 => Some(Self::SurfaceClass),
+            65 => Some(Self::Sky),
             66 => Some(Self::BlockingVolumes),
             67 => Some(Self::Assemblies),
             _ => None,
@@ -428,6 +433,7 @@ mod tests {
             SectionId::AreaGlow,
             SectionId::SeamWindows,
             SectionId::SurfaceClass,
+            SectionId::Sky,
             SectionId::BlockingVolumes,
             SectionId::Assemblies,
         ];

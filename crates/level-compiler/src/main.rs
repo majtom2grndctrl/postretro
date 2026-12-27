@@ -75,6 +75,7 @@ pub mod map_data;
 pub mod map_format;
 pub(crate) mod materials_toml;
 pub(crate) mod member_groups;
+pub(crate) mod mod_skies;
 pub(crate) mod mover_light_gate;
 pub(crate) mod mover_pose;
 pub(crate) mod mover_probe_channel;
@@ -104,6 +105,7 @@ pub mod sh_hierarchy;
 pub mod sh_runtime_envelope;
 pub mod shadowmask_bake;
 pub mod size_options;
+pub(crate) mod sky_bake;
 pub mod streaming_hints;
 pub(crate) mod surface_classes;
 pub(crate) mod surface_materials;
@@ -149,6 +151,8 @@ mod live_bytes;
 mod probe_entry_locality_tests;
 #[cfg(test)]
 mod reflection_probe_cli_tests;
+#[cfg(test)]
+mod sky_sun_tests;
 
 use std::collections::HashSet;
 use std::fmt::Display;
@@ -896,6 +900,8 @@ fn compiler_freshness_roots(workspace_root: &Path) -> Vec<PathBuf> {
         // scripts-build links the shared consequential-step validator from
         // here; a rule change alters which steps reserve a light.
         workspace_root.join("crates/foundation/src"),
+        // scripts-build stamps the sky document with this crate's version.
+        workspace_root.join("crates/sky/src"),
     ]
 }
 
@@ -1387,6 +1393,10 @@ mod tests {
         assert!(
             roots.contains(&workspace.join("crates/foundation/src")),
             "the consequential-step validator scripts-build links must participate in production freshness"
+        );
+        assert!(
+            roots.contains(&workspace.join("crates/sky/src")),
+            "the sky document version scripts-build writes must participate in production freshness"
         );
     }
 

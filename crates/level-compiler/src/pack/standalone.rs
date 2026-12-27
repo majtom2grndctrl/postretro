@@ -177,6 +177,7 @@ pub fn pack_and_write_portals_with_billboard_scatter(
         &emissive,
         None,
         &surface_classes,
+        None,
         sdf_atlas,
         navmesh,
         kinematic_geometry,

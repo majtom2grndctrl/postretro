@@ -454,7 +454,7 @@ impl LevelLoadStages {
         } = prepared;
         // The geometry part dropped its share before the set arrived, and
         // every prep reader before its product was stored.
-        let world = match Arc::try_unwrap(world) {
+        let mut world = match Arc::try_unwrap(world) {
             Ok(world) => world,
             Err(_) => {
                 let failure = LevelLoadFailure::upload_message(
@@ -468,6 +468,7 @@ impl LevelLoadStages {
                 let Some(id) = upload.received.take() else {
                     unreachable!("try_take bundles only once the set arrived");
                 };
+                world.drop_sky_images();
                 BundleSet::Resident(id)
             }
             (None, Some(gpu)) => BundleSet::PrepOnly(Box::new(gpu)),

@@ -10,11 +10,14 @@ use parry3d::query::{Ray, RayCast, RayIntersection, ShapeCastHit, ShapeCastOptio
 use parry3d::shape::{Capsule as ParryCapsule, TriMesh};
 
 use super::skin_cast::cast_shapes_skin;
+use super::surfaces::TrianglePasses;
 use super::{
     BodyWalls, COS_WALKABLE, CollisionCapsule, CollisionMeshError, CollisionWorld, MovingBody,
     SKIN_DISTANCE, StopRule, cast_ray_parry, inclusive_query_limit, within_limit,
 };
 use postretro_entities::Transform;
+use postretro_level_format::kinematic_geometry::KinematicFaceMeta;
+use postretro_level_format::surface_class::TextureSurface;
 
 const HIT_TOI_TIE_EPSILON: f32 = 1.0e-5;
 const MAX_ROTATION_SWEEP_STEP_RAD: f32 = 5.0_f32.to_radians();
@@ -167,6 +170,19 @@ impl<'a> CombinedCollisionWorld<'a> {
     pub fn walls(&self) -> BodyWalls<'a> {
         self.static_world.walls(self.body)
     }
+
+    /// Whether some surface, static or on a mover, stops only one of shots and
+    /// sight. Where none does, a line's [`StopRule::Sight`] verdict is its
+    /// [`StopRule::Shots`] verdict too, and a caller holding one need not cast
+    /// for the other. Each collider settled its answer when it was built, so
+    /// this reads one flag a mover, wherever the mover stands.
+    pub fn shots_and_sight_differ(&self) -> bool {
+        self.static_world.shots_and_sight_differ()
+            || self
+                .movers
+                .iter()
+                .any(|mover| mover.passes.shots_and_sight_differ())
+    }
 }
 
 #[derive(Debug)]
@@ -179,6 +195,9 @@ pub struct MoverCollider {
     /// origin can sit far from the geometry, so `local_radius` is too loose here.
     bound_center: Vec3,
     bound_radius: f32,
+    /// What shots and sight pass. Movement reads none of it: every triangle
+    /// stops a body.
+    pub(super) passes: TrianglePasses,
 }
 
 impl MoverCollider {
@@ -214,7 +233,29 @@ impl MoverCollider {
             local_radius,
             bound_center,
             bound_radius,
+            passes: TrianglePasses::default(),
         })
+    }
+
+    /// Give each triangle the shot and sight rules of the texture its face
+    /// wears; `surface_of` looks one up by index. `faces` are the mover's, in
+    /// the order of its triangle fans. Without this every triangle stops every
+    /// query.
+    pub fn with_face_surfaces(
+        self,
+        faces: &[KinematicFaceMeta],
+        surface_of: impl Fn(u32) -> TextureSurface,
+    ) -> Self {
+        let indices = self.local_mesh.indices().as_flattened();
+        let passes =
+            TrianglePasses::of_mover(indices, faces, |face| surface_of(face.texture_index));
+        Self { passes, ..self }
+    }
+
+    /// Whether every side of the brush `triangle` bounds stops shots.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn brush_stops_shots(&self, triangle: u32) -> bool {
+        self.passes.brush_stops_shots(triangle)
     }
 
     /// Farthest collider point from the mover origin: no rotation about the
@@ -303,8 +344,7 @@ fn cast_capsule_movers_targeted<const BROAD_PHASE: bool>(
 }
 
 /// Cast a ray against static geometry and every mover at its pose; the nearest
-/// contact wins. `rule` names the static surfaces that stop it; a mover always
-/// does.
+/// contact wins. `rule` names the surfaces that stop it, on either.
 pub fn cast_ray_combined(
     static_world: &CollisionWorld,
     movers: &[MoverCollider],
@@ -330,12 +370,12 @@ fn cast_ray_combined_with<const BROAD_PHASE: bool>(
         .map(|hit| static_ray_hit(hit, CollisionSource::Static));
     choose_nearest(
         &mut nearest,
-        cast_ray_movers_with::<BROAD_PHASE>(movers, poses, origin, dir, max_toi),
+        cast_ray_movers_with::<BROAD_PHASE>(movers, poses, origin, dir, max_toi, rule),
     );
     nearest
 }
 
-/// [`cast_ray_combined`] against movers alone.
+/// A body's ray against movers alone: every face stops it, see-through or not.
 pub(super) fn cast_ray_against_movers(
     movers: &[MoverCollider],
     poses: &(impl MoverPoseSource + ?Sized),
@@ -343,7 +383,7 @@ pub(super) fn cast_ray_against_movers(
     dir: Vec3,
     max_toi: f32,
 ) -> Option<CombinedCastHit> {
-    cast_ray_movers_with::<true>(movers, poses, origin, dir, max_toi)
+    cast_ray_movers_with::<true>(movers, poses, origin, dir, max_toi, StopRule::EveryClass)
 }
 
 fn cast_ray_movers_with<const BROAD_PHASE: bool>(
@@ -352,6 +392,7 @@ fn cast_ray_movers_with<const BROAD_PHASE: bool>(
     origin: Vec3,
     dir: Vec3,
     max_toi: f32,
+    rule: StopRule,
 ) -> Option<CombinedCastHit> {
     let mut nearest = None;
     let ray = Ray::new(origin, dir);
@@ -367,9 +408,13 @@ fn cast_ray_movers_with<const BROAD_PHASE: bool>(
         {
             continue;
         }
-        let hit = mover
-            .local_mesh
-            .cast_ray_and_get_normal(&mover_pose, &ray, inclusive_query_limit(max_toi), true)
+        let mesh = &mover.local_mesh;
+        let limit = inclusive_query_limit(max_toi);
+        let hit = match mover.passes.stopping_mesh(mesh, rule) {
+            Some(stopping) => stopping.cast_ray(&mover_pose, &ray, limit),
+            None => mesh.cast_ray_and_get_normal(&mover_pose, &ray, limit, true),
+        };
+        let hit = hit
             .filter(|hit| within_limit(hit.time_of_impact, max_toi))
             .map(|hit| mover_ray_hit(hit, mover.mover_id, pose));
         choose_nearest(&mut nearest, hit);
@@ -452,12 +497,14 @@ pub fn capsule_overlaps_mover(
         || point_inside_mover(mover, poses, position)
 }
 
-/// Whether `point` lies inside any mover's closed hull at its current pose.
-/// Contact queries see only triangles, so a shape wholly inside a hull reports
-/// none. Uses the generalized winding number (summed signed solid angles,
-/// Van Oosterom–Strackee): about ±1 inside a closed mesh of either winding, 0
-/// outside, and free of the edge and vertex degeneracies of ray parity. A point
-/// on a surface is undefined, so callers ask only after contact came back clear.
+/// Whether `point` lies inside any mover's closed hull at its current pose,
+/// whatever the hull wears: a body is inside a gate that shots pass. Shots ask
+/// [`super::shot_queries::mover_enclosing_point`] instead. Contact queries see
+/// only triangles, so a shape wholly inside a hull reports none. Uses the
+/// generalized winding number (summed signed solid angles, Van Oosterom–Strackee):
+/// about ±1 inside a closed mesh of either winding, 0 outside, and free of the
+/// edge and vertex degeneracies of ray parity. A point on a surface is
+/// undefined, so callers ask only after contact came back clear.
 /// Movers whose bounding sphere cannot reach the point are skipped;
 /// allocation-free.
 pub(crate) fn point_inside_mover(
@@ -483,13 +530,24 @@ pub(super) fn point_inside_posed_mover(
     mover_pose: &Pose,
     point: Vec3,
 ) -> bool {
+    triangles_enclose_point(mover, mover_pose, mover.local_mesh.indices(), point)
+}
+
+/// Whether `triangles`, closed brushes of `mover`'s own mesh, enclose `point`,
+/// by the winding number [`point_inside_mover`] describes.
+pub(super) fn triangles_enclose_point<'a>(
+    mover: &MoverCollider,
+    mover_pose: &Pose,
+    triangles: impl IntoIterator<Item = &'a [u32; 3]>,
+    point: Vec3,
+) -> bool {
     if !mover_bound_may_reach_segment(mover, mover_pose, point, Vec3::ZERO, 0.0) {
         return false;
     }
     let local = mover_pose.inverse_transform_point(point).as_dvec3();
     let vertices = mover.local_mesh.vertices();
     let mut solid_angle = 0.0_f64;
-    for triangle in mover.local_mesh.indices() {
+    for triangle in triangles {
         let [a, b, c] = triangle.map(|index| vertices[index as usize].as_dvec3() - local);
         let (la, lb, lc) = (a.length(), b.length(), c.length());
         let numerator = a.dot(b.cross(c));
@@ -1000,6 +1058,10 @@ fn swept_push_normal(normal: Vec3, delta: Vec3) -> Vec3 {
 #[cfg(test)]
 #[path = "moving_broad_phase_tests.rs"]
 mod broad_phase_tests;
+
+#[cfg(test)]
+#[path = "mover_surface_tests.rs"]
+mod surface_tests;
 
 #[cfg(test)]
 mod tests {

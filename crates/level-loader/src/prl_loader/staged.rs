@@ -38,6 +38,7 @@ use postretro_level_format::seam_windows::SeamWindowsSection;
 use postretro_level_format::seams::SeamsSection;
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 use postretro_level_format::shadowmask_atlas::{ShadowmaskBlockIndex, SpecOwnerVertex};
+use postretro_level_format::sky::SkySection;
 use postretro_level_format::surface_class::SurfaceClassSection;
 use postretro_level_format::teleporters::TeleportersSection;
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
@@ -252,6 +253,8 @@ pub struct GeometryHandOut {
     /// Id 64: per-texture see-through class and rules, parallel to
     /// `texture_names`.
     pub surface_classes: SurfaceClassSection,
+    /// Id 65, its images as stored; `None` for a level with no sky.
+    pub sky: Option<SkySection>,
 }
 
 /// Hand-out 3: BVH, cells, visibility, residency set and locator. The portal
@@ -629,6 +632,7 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         emissive,
         area_glow,
         surface_classes,
+        sky,
     } = unshare(geometry);
     let SpatialHandOut {
         bvh,
@@ -725,6 +729,7 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         emissive,
         area_glow,
         surface_classes,
+        sky,
         bvh,
         lights,
         light_influences,

@@ -50,7 +50,7 @@ fn dev_prm_root() -> PathBuf {
 /// applies them) and the engine's built-in classname handlers, its content
 /// rooted at `content_root`; `None`, with a note, without an adapter (and a
 /// failure instead under `POSTRETRO_REQUIRE_GPU`).
-pub(super) fn gpu_app(test: &str, content_root: &Path) -> Option<App> {
+pub(crate) fn gpu_app(test: &str, content_root: &Path) -> Option<App> {
     let renderer = offscreen_renderer_or_skip(test)?;
     let mut app = test_app();
     app.renderer = Some(renderer);
@@ -69,14 +69,14 @@ pub(super) fn gpu_app(test: &str, content_root: &Path) -> Option<App> {
 
 /// One level, loadable by both paths: the file, its `.prm` root, the mod's
 /// content root, and edits that stand in for level data the file lacks.
-pub(super) struct CommitCase {
+pub(crate) struct CommitCase {
     pub(super) label: &'static str,
     pub(super) map: PathBuf,
     pub(super) prm_root: PathBuf,
-    pub(super) content_root: PathBuf,
+    pub(crate) content_root: PathBuf,
     /// Applied to the assembled level before prep's tasks read it, and to the
     /// oracle's parsed level: data both paths see.
-    pub(super) edit_world: Option<fn(&mut LevelWorld)>,
+    pub(crate) edit_world: Option<fn(&mut LevelWorld)>,
     /// Applied to prep's copy of each hand-out (so the model prediction sees
     /// it); `edit_world` must make the oracle's level match.
     pub(super) edit_hand_out: Option<fn(&mut HandOut)>,
@@ -90,7 +90,7 @@ pub(super) struct CommitCase {
 impl CommitCase {
     /// The textured level whose lightmap streams: a baked wall texture,
     /// UV normalize, a collision mesh.
-    pub(super) fn textured() -> Self {
+    pub(crate) fn textured() -> Self {
         let (level, prm_root) = write_textured_level();
         Self {
             label: "textured",
@@ -249,7 +249,7 @@ pub(super) fn load_case(
 }
 
 /// Load `case` and commit its bundle in `app`; the commit's report.
-pub(super) fn commit_case(app: &mut App, pool: &LoadPool, case: &CommitCase) -> LevelCommitReport {
+pub(crate) fn commit_case(app: &mut App, pool: &LoadPool, case: &CommitCase) -> LevelCommitReport {
     let (stages, bundle) = load_case(app, pool, case, |_| {});
     let report = app
         .check_and_commit_level_bundle(bundle)
@@ -403,7 +403,7 @@ fn assert_same_clip_tables(label: &str, committed: &App, oracle: &App, models: &
 }
 
 /// The fixture quad at clip-space depth 0.5, drawn through cell 0.
-fn frame_hash(app: &mut App) -> u64 {
+pub(crate) fn frame_hash(app: &mut App) -> u64 {
     let cells = VisibleCells::Culled(vec![0]);
     let pixels = app
         .renderer

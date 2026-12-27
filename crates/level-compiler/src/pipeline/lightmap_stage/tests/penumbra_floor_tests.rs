@@ -382,6 +382,7 @@ fn assert_layers_store_centre_point_visibility(cache: &StageCache, lights: &[Map
                                         &prepared.geometry,
                                         from,
                                         to,
+                                        crate::ray_traversal::AtSky::for_light(light),
                                         &last_occluder,
                                     )
                                 },

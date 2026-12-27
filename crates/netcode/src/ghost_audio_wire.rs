@@ -108,6 +108,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: Some(wire),
+            sky_controls: None,
             input_playout: None,
             server_script_time: 13.0,
             level_tick: 0,

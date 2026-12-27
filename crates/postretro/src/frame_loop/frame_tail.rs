@@ -29,6 +29,7 @@ pub(super) fn report(
         app.log_settle_summary();
     }
     app.poll_staged_manifest_results();
+    app.poll_sky_preview();
 
     if let VisibleCells::Culled(cells) = visible_cells {
         app.presentation.portal_walk_scratch.recycle_cells(cells);

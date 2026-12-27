@@ -120,6 +120,7 @@ pub(super) fn run_animated_light_stages(
             face_placements,
             &geo_result.face_index_ranges,
             final_lightmap_density,
+            !geo_result.sky.is_empty(),
         );
     stage_units::whole_stage(
         reporter.as_ref(),

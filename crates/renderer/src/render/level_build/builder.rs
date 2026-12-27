@@ -402,6 +402,11 @@ impl LevelSetBuilder {
                 return Ok(PartDone::Skipped);
             }
             shared.context.cutout_fill.prepare(&upload.device, &set);
+            shared
+                .context
+                .see_through_movers
+                .prepare(&upload.device, &set);
+            shared.context.cutout_ghosts.prepare(&upload.device, &set);
             let mut state = shared.state();
             if state.ended() {
                 // A cancel landed while the set was joined: it drops here.

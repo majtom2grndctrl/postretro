@@ -318,6 +318,8 @@ pub(crate) fn build_full_renderer(
         glossy_overlay.floor().march_layout().clone(),
         cube_array_supported,
     ));
+    // The layouts alone: a level with a sky adds the pipelines.
+    let sky = std::sync::Arc::new(sky::SkyPipelines::new(device, &uniform_bind_group_layout));
     let reflection_probe_sums = reflection_probe_sums::ReflectionProbeSumsPass::new(
         device,
         &uniform_bind_group_layout,
@@ -382,6 +384,7 @@ pub(crate) fn build_full_renderer(
         depth_prepass_pipeline,
         cutout_depth_pipeline,
         cutout_fill,
+        sky,
         glass_pipeline,
         frame_timing,
         level: None,
@@ -409,6 +412,7 @@ pub(crate) fn build_full_renderer(
         frame_specular_style: postretro_render_cpu::frame_uniforms::SpecularStyle::Pixel,
         kinematic_mover_draws: Vec::new(),
         kinematic_mover_shadow_draws: Vec::new(),
+        mover_receiver_aabbs: Vec::new(),
         mover_occluder_aabbs: Vec::new(),
         mover_travel: Default::default(),
         ambient_floor,

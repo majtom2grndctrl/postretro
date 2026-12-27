@@ -73,10 +73,11 @@ impl Patch {
 }
 
 /// The frame face `face`'s patches lie in. `None`, and so no patch, for a
-/// face with no area and for a see-through brush's: light passes it, so no
-/// gather ray can hit it to read one.
+/// face with no area; for a see-through brush's, since light passes it and no
+/// gather ray can hit it to read one; and for one that shows a sky, which
+/// reflects nothing.
 fn bounce_frame(geo: &GeometryResult, face: usize, triangles: &[[DVec3; 3]]) -> Option<FaceFrame> {
-    if geo.is_see_through(face) {
+    if geo.is_see_through(face) || geo.shows_sky(face) {
         return None;
     }
     face_normal(triangles).map(FaceFrame::new)

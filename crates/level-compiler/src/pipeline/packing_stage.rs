@@ -30,6 +30,8 @@ pub(super) struct PackingInputs<'a> {
     pub(super) stage_cache: &'a Option<cache::StageCache>,
     pub(super) brush_sources: &'a BrushSources,
     pub(super) surface_classes: &'a SurfaceClasses,
+    /// The skies' block; empty for a level with none.
+    pub(super) sky_lines: Vec<String>,
     pub(super) mover_light_summary: &'a MoverLightSummary,
     pub(super) probe_depth_tiles: &'a ProbeDepthTiles,
     pub(super) mover_depth_reservation: &'a DepthReservation,
@@ -49,6 +51,7 @@ pub(super) fn pack_and_summarize(inputs: PackingInputs<'_>) -> anyhow::Result<()
         stage_cache,
         brush_sources,
         surface_classes,
+        sky_lines,
         mover_light_summary,
         probe_depth_tiles,
         mover_depth_reservation,
@@ -101,6 +104,7 @@ pub(super) fn pack_and_summarize(inputs: PackingInputs<'_>) -> anyhow::Result<()
     let lightmap_family_bytes =
         footprint.payload_bytes_of(&crate::mover_light_gate::LIGHTMAP_FAMILY);
     let mut details = surface_classes.lines();
+    details.extend(sky_lines);
     details.extend(mover_light_summary.lines(lightmap_family_bytes));
     details.extend(footprint.sh_mandatory.lines());
     details.push(probe_depth_tiles.summary_line(

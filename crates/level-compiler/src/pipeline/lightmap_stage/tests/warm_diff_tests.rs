@@ -16,7 +16,7 @@ use crate::chart_raster::{chart_interior_dims, chart_texel_seed, chart_texel_wor
 use crate::geometry::StableFaceId;
 use crate::lightmap_bake::{Chart, light_texel_reached};
 use crate::lightmap_layer::{SHAFT_TILE_TEXELS, ShaftCull, ShaftScene, chart_frame_digest};
-use crate::ray_traversal::{ShadowSegment, TraceRay, box_pad, pad_box, triangle_points};
+use crate::ray_traversal::{AtSky, ShadowSegment, TraceRay, box_pad, pad_box, triangle_points};
 use crate::texel_footprint::{
     PENUMBRA_FLOOR_DEFAULT, SegmentKind, TexelFrame, TexelSampler, TexelSite,
 };
@@ -319,15 +319,24 @@ fn boxes_overlap(a: &([f32; 3], [f32; 3]), b: &bvh::aabb::Aabb<f32, 3>) -> bool 
     (0..3).all(|axis| a.0[axis] <= b.max[axis] && a.1[axis] >= b.min[axis])
 }
 
-/// The query a segment of `kind` runs, against one padded box.
-fn segment_meets(kind: SegmentKind, from: Vec3, to: Vec3, padded: &([f32; 3], [f32; 3])) -> bool {
+/// The query a segment of `kind` toward `light` runs, against one padded box.
+fn segment_meets(
+    light: &MapLight,
+    kind: SegmentKind,
+    (from, to): (Vec3, Vec3),
+    padded: &([f32; 3], [f32; 3]),
+) -> bool {
     let aabb = bvh::aabb::Aabb::with_bounds(
         Point3::new(padded.0[0], padded.0[1], padded.0[2]),
         Point3::new(padded.1[0], padded.1[1], padded.1[2]),
     );
+    let meets = |at_sky| {
+        ShadowSegment::whole(from, to)
+            .is_some_and(|s| s.any_query(at_sky, |query| query.intersects_aabb(&aabb)))
+    };
     match kind {
-        SegmentKind::Shadow | SegmentKind::Clip => ShadowSegment::new(from, to)
-            .is_some_and(|s| s.ray().query(s.max_distance()).intersects_aabb(&aabb)),
+        SegmentKind::Shadow => meets(AtSky::for_light(light)),
+        SegmentKind::Clip => meets(AtSky::Blocked),
         SegmentKind::LeadIn => {
             let delta = to - from;
             let length = delta.length();
@@ -432,7 +441,7 @@ fn oracle(before: &Scene, after: &Scene, light: &MapLight) -> Oracle {
                 let (mut shadow, mut other) = (false, false);
                 sampler.for_each_segment(light, &site, |kind, from, to| {
                     for padded in &changed {
-                        if segment_meets(kind, from, to, padded) {
+                        if segment_meets(light, kind, (from, to), padded) {
                             match kind {
                                 SegmentKind::Shadow => shadow = true,
                                 _ => other = true,

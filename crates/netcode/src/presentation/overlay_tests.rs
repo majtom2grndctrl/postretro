@@ -927,6 +927,7 @@ fn synchronized_time_highwater_prevents_stale_snapshot_or_repair_resurrection_af
         faction_sentiment_record: None,
         friendly_fire_record: None,
         ghost_audio: None,
+        sky_controls: None,
     };
     peer.apply_snapshot(&stale, 11.3);
     peer.state.receive(original);

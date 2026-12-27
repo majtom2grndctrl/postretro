@@ -6,6 +6,8 @@
 mod content;
 mod digest;
 mod facing;
+#[cfg(test)]
+mod facing_tests;
 mod library;
 mod name;
 mod parameters;
@@ -23,10 +25,12 @@ pub(crate) mod test_mod;
 pub(crate) mod tests;
 mod values;
 mod ways;
+#[cfg(test)]
+mod ways_tests;
 
 use crate::map::view::{Bounds, View};
 
-pub(crate) use content::{Reads, protected_keys};
+pub(crate) use content::{Reads, protected_keys, stands_square};
 pub(crate) use library::{Library, Unusable, prefab_of_file, shown};
 pub(crate) use name::{InstanceName, is_allowed, named_in};
 pub(crate) use parameters::{Parameter, listed, parameters};
@@ -43,6 +47,7 @@ pub(crate) use tests::version_of;
 pub(crate) use values::{
     Changed, Comparison, Cut, Held, Labelled, Mend, Value, differing, mends, protecting,
 };
+pub(crate) use ways::{Across, Here};
 
 /// The bounds of all `view` holds: a prefab's, measured from its pivot.
 pub(crate) fn bounds(view: &View<'_>) -> Option<Bounds> {

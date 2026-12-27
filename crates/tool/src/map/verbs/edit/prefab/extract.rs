@@ -25,11 +25,11 @@ use crate::map::dialect::Dialect;
 use crate::map::document::{Document, NodeId};
 use crate::map::exact::ExactMotion;
 use crate::map::index::descriptor::shell_word;
-use crate::map::merge::linked::{Motion, parse_placement};
+use crate::map::merge::linked::Motion;
 use crate::map::output::Output;
 use crate::map::prefab::{
-    Copy, Edit, InstanceLink, Library, Reason, Source, State, instance_links_with, instances,
-    is_allowed, listed, named_in, prefab_of_file, protected_keys, refused_in, shown,
+    Here, InstanceLink, Library, Reason, Source, State, instance_links_with, instances, is_allowed,
+    listed, named_in, prefab_of_file, protected_keys, refused_in, shown, stands_square,
 };
 use crate::map::protected;
 use crate::map::query::diff::content::bounds_text;
@@ -297,13 +297,15 @@ fn overwritten(
     if link.saves(group) {
         return Ok(Some(link));
     }
-    let held_back = |copy: &Copy| {
-        let edit = copy.edit.as_ref();
-        edit.is_some_and(Edit::holds_back)
-    };
-    if link.state != State::Edited || link.copies.iter().any(held_back) {
+    if link.state != State::Edited || !link.rebuilds() {
         let typed = session.opening.input.typed.as_str();
-        let says = link.says(&session.index, typed, library);
+        let here = Here {
+            index: &session.index,
+            file: typed,
+            library,
+            definitions,
+        };
+        let says = link.says(&here, None);
         return Err(says.unwrap_or_else(|| format!("{named} cannot be saved")));
     }
     // Its name gives another version than the prefab's.
@@ -328,21 +330,7 @@ fn overwritten(
 /// Refuse a group turned off the quarter turns, and name a copy that is not.
 fn refuse_turned(session: &Session<'_>, group: usize, map: &str) -> Result<(), Reason> {
     let view = &session.index.view;
-    let square = |group: usize| {
-        let entity = &view.document.entities[view.groups[group].source];
-        let placement = entity
-            .property("_tb_transformation")
-            .and_then(parse_placement);
-        placement.is_none_or(|placed| {
-            let axes = [placed.x_axis, placed.y_axis, placed.z_axis];
-            axes.iter().all(|axis| {
-                let axis = axis.truncate();
-                let longest = axis.abs().max_element();
-                (axis.length() - longest).abs() <= 1e-9 * longest.max(1.0)
-            })
-        })
-    };
-    if square(group) {
+    if stands_square(view, group) {
         return Ok(());
     }
     let named = |group| {
@@ -353,7 +341,7 @@ fn refuse_turned(session: &Session<'_>, group: usize, map: &str) -> Result<(), R
     let other = (0..view.groups.len()).find(|&other| {
         link.is_some_and(|link| !link.is_empty())
             && view.groups[other].link_id.as_ref() == link
-            && square(other)
+            && stands_square(view, other)
     });
     let way = match other {
         Some(other) => format!(

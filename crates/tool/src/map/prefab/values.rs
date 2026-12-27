@@ -78,12 +78,14 @@ pub(crate) struct Labelled<'d>(HashMap<&'d str, &'d Entity>);
 
 impl<'d> Labelled<'d> {
     pub(crate) fn of(prefab: &View<'d>) -> Self {
-        let entities = (0..prefab.entities.len()).map(|at| prefab.entity(at));
-        Self(
-            entities
-                .filter_map(|entity| Some((label(entity)?, entity)))
-                .collect(),
-        )
+        Self::among((0..prefab.entities.len()).map(|at| prefab.entity(at)))
+    }
+
+    /// Those of `entities`.
+    pub(crate) fn among(entities: impl IntoIterator<Item = &'d Entity>) -> Self {
+        let entities = entities.into_iter();
+        let labelled = entities.filter_map(|entity| Some((label(entity)?, entity)));
+        Self(labelled.collect())
     }
 
     /// The prefab's counterpart of `entity`.

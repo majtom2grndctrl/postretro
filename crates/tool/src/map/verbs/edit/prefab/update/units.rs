@@ -39,15 +39,11 @@ impl Unit {
     /// `None` for one to be left whatever the map holds, whose `says` tells
     /// why.
     pub(super) fn act(&self, overwrite: bool) -> Option<Act> {
-        let held_back = |copy: &Copy| copy.edit.as_ref().is_some_and(Edit::holds_back);
         match self.link.state {
             State::NoUsablePrefab => None,
             State::Current => Some(Act::Rename),
             State::Outdated => Some(Act::Rebuild),
-            State::Edited => {
-                let drops = overwrite && !self.link.copies.iter().any(held_back);
-                drops.then_some(Act::Rebuild)
-            }
+            State::Edited => (overwrite && self.link.rebuilds()).then_some(Act::Rebuild),
         }
     }
 }

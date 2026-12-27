@@ -7,8 +7,9 @@
 //! TrenchBroom looks a face's name up as `<content root>/textures/<name>.png`
 //! without regard to case and with no other alias, and never finds a name the
 //! game config excludes. The compiler's lookup differs (`textures/` strip, `\`
-//! reading, one folder deep, nothing excluded); `check` alone asks for it,
-//! through [`TextureSizes::built`].
+//! reading, one folder deep, nothing excluded); only `check` and the
+//! comparison of a prefab with its instances ask for it, through
+//! [`TextureSizes::built`] and [`TextureSizes::wraps`].
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
@@ -24,6 +25,16 @@ use crate::map::game_config::GameConfig;
 pub(crate) type Size = [u32; 2];
 
 pub(crate) const NOT_FOUND: Size = [1, 1];
+
+/// What the offsets of a face wrap by, by the texture it names. The two differ
+/// where the build finds a texture that TrenchBroom does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Wraps {
+    /// What TrenchBroom and the edit verbs wrap a moved face's by.
+    pub(crate) locked: Size,
+    /// What offsets apart draw the same in the level.
+    pub(crate) drawn: Size,
+}
 
 /// One content tree's textures, keyed by lowercased `<collection>/<name>`.
 pub(crate) struct TextureSizes {
@@ -166,6 +177,19 @@ impl TextureSizes {
         self.lookup(texture).wrap()
     }
 
+    /// What the offsets of a face named `texture` wrap by.
+    pub(crate) fn wraps(&self, texture: &str) -> Wraps {
+        let locked = self.lookup(texture);
+        let drawn = match locked {
+            Lookup::Found(size) => size,
+            Lookup::Missing | Lookup::Unreadable(_) => self.built(texture).wrap(),
+        };
+        Wraps {
+            locked: locked.wrap(),
+            drawn,
+        }
+    }
+
     /// What TrenchBroom finds for a face named `texture`. Each PNG is read
     /// once per run.
     pub(crate) fn lookup(&self, texture: &str) -> Lookup {
@@ -296,6 +320,18 @@ mod tests {
         assert_eq!(sizes.size("textures/metal/crate"), NOT_FOUND);
         assert_eq!(sizes.size("metal/crate_n"), NOT_FOUND);
         assert_eq!(sizes.size("metal/missing"), NOT_FOUND);
+        // The build finds the name with a prefix, a `\\` or a suffix.
+        for (texture, drawn) in [
+            ("metal/crate", [64, 32]),
+            ("textures/metal/crate", [64, 32]),
+            ("Metal\\Crate", [64, 32]),
+            ("metal/crate_n", [64, 32]),
+            ("crate", NOT_FOUND),
+            ("metal/missing", NOT_FOUND),
+        ] {
+            let locked = sizes.size(texture);
+            assert_eq!(sizes.wraps(texture), Wraps { locked, drawn }, "{texture}");
+        }
     }
 
     /// A PNG found whose size cannot be read wraps by one

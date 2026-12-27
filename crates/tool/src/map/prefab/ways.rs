@@ -1,11 +1,52 @@
 //! What a caller is told of an instance that is not current: its state, and
 //! the command that mends it, the one that keeps an edit first.
 
+mod across;
+mod stood;
+
+use super::content::stands_square;
 use super::library::{Library, Unusable};
+use super::name::InstanceName;
+use super::reasons::Reason;
+use super::refused::LABEL;
 use super::state::{Copy, Edit, InstanceLink, State};
+use super::values::Labelled;
+use crate::map::fgd::Definitions;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::view::ObjectId;
+use crate::map::index::number;
+use crate::map::view::{ObjectId, View};
+pub(crate) use across::Across;
+use stood::Stood;
+
+/// The map an instance is told of, as the message's reader finds it.
+pub(crate) struct Here<'h> {
+    pub(crate) index: &'h Index<'h>,
+    /// As a command names it.
+    pub(crate) file: &'h str,
+    pub(crate) library: &'h Library,
+    pub(crate) definitions: &'h Definitions,
+}
+
+impl Here<'_> {
+    fn named(&self, group: usize) -> String {
+        let named = self.index.shell_descriptor(ObjectId::Group(group));
+        named.into_owned()
+    }
+
+    /// Whether `group` stands in a group that has copies: what is done to it
+    /// is done in each, and nothing can be placed in all of them at once.
+    fn in_linked_room(&self, group: usize) -> bool {
+        let view = &self.index.view;
+        let mut around = view.enclosing_groups(ObjectId::Group(group));
+        around.any(|room| {
+            let link = view.groups[room].link_id.as_deref();
+            let link = link.filter(|link| !link.is_empty());
+            let on_it = |held: &&crate::map::view::Group| held.link_id.as_deref() == link;
+            link.is_some() && view.groups.iter().filter(on_it).count() > 1
+        })
+    }
+}
 
 impl InstanceLink {
     /// The copies that make the link what it is, by group.
@@ -14,30 +55,32 @@ impl InstanceLink {
         at_fault.map(|copy| copy.group).collect()
     }
 
-    /// What is wrong with the link, of the map at `file`, and what mends it;
-    /// `None` for a current one.
-    pub(crate) fn says(&self, index: &Index<'_>, file: &str, library: &Library) -> Option<String> {
+    /// Whether a rebuild may drop what the copies hold and leave each where
+    /// it stands.
+    pub(crate) fn rebuilds(&self) -> bool {
+        let held_back = |copy: &Copy| copy.edit.as_ref().is_some_and(Edit::holds_back);
+        !self.copies.iter().any(held_back)
+    }
+
+    /// What is wrong with the link and what mends it, for a run over many
+    /// maps where `across` is one; `None` for a current link.
+    pub(crate) fn says(&self, here: &Here<'_>, across: Option<&Across>) -> Option<String> {
         let prefab = &self.prefab;
-        let map = shell_word(file);
         match (&self.present, self.state) {
-            (Err(unusable), _) => {
-                let path = library.shown(prefab);
-                Some(self.without_prefab(index, &map, &path, unusable))
-            }
+            (Err(unusable), _) => Some(self.without_prefab(here, across, unusable)),
             (Ok(_), State::Outdated) => Some(format!(
                 "outdated: prefab `{prefab}` has changed since this instance was made; \
-                 `update-prefabs {prefab} {map}` rebuilds it in place and keeps its protected \
-                 values"
+                 `update-prefabs {prefab} {}` rebuilds it in place and keeps its protected values",
+                shell_word(here.file)
             )),
-            (Ok(_), State::Edited) => Some(self.edited(index, &map)),
+            (Ok(_), State::Edited) => Some(self.edited(here, across)),
             (Ok(_), State::NoUsablePrefab | State::Current) => None,
         }
     }
 
     /// Whether `extract --overwrite` of `group` would save the edits in it.
     pub(crate) fn saves(&self, group: usize) -> bool {
-        let sound = |copy: &Copy| !copy.edit.as_ref().is_some_and(Edit::holds_back);
-        self.copies.iter().all(sound)
+        self.rebuilds()
             && self
                 .copies
                 .iter()
@@ -50,22 +93,30 @@ impl InstanceLink {
 
     fn without_prefab(
         &self,
-        index: &Index<'_>,
-        map: &str,
-        path: &str,
+        here: &Here<'_>,
+        across: Option<&Across>,
         unusable: &Unusable,
     ) -> String {
         let prefab = &self.prefab;
-        let first = self.copies.first().map_or(0, |copy| copy.group);
-        let first = index.shell_descriptor(ObjectId::Group(first));
-        let path_word = shell_word(path);
+        let path = here.library.shown(prefab);
+        let path_word = shell_word(&path);
+        let anew = || {
+            let anew = across.and_then(|across| across.anew(self, here));
+            anew.unwrap_or_else(|| self.started_anew(here))
+        };
         let why = match unusable {
             Unusable::Missing => format!(
-                "there is no file {path}. Get it back from git; failing that, `extract {map} \
-                 {first} --name <new name> --pivot <x,y,z>` makes a prefab of this instance, \
-                 `place` puts that where each other one stands, with its values and turn, and \
-                 `remove` takes the old one away"
+                "there is no file {path}. Get it back from git; failing that, {}",
+                anew()
             ),
+            Unusable::BadName => {
+                let name = prefab.clone();
+                format!(
+                    "{}. No file of that name is read, so {}",
+                    Reason::BadName { name },
+                    anew()
+                )
+            }
             Unusable::Unread(why) => format!(
                 "{path} does not read as a map: {why}. Mend that file, or get it back from git"
             ),
@@ -85,28 +136,44 @@ impl InstanceLink {
         )
     }
 
-    fn edited(&self, index: &Index<'_>, map: &str) -> String {
+    /// The way to a prefab made of this instance, with the others after it.
+    fn started_anew(&self, here: &Here<'_>) -> String {
+        let mut copies = self.copies.iter();
+        match copies.find(|copy| stands_square(&here.index.view, copy.group)) {
+            Some(copy) => format!(
+                "`extract {} {} --name <new name> --pivot {}` makes a prefab of this instance, \
+                 `place` puts that where each other one stands on a quarter turn, with its values \
+                 and turn, and `remove` takes the old one away",
+                shell_word(here.file),
+                here.named(copy.group),
+                pivot(&here.index.view, copy.group)
+            ),
+            None => "only the author can make a prefab of this instance: `extract` takes none off \
+                     the quarter turns, so it has to be turned back first, in TrenchBroom"
+                .to_string(),
+        }
+    }
+
+    fn edited(&self, here: &Here<'_>, across: Option<&Across>) -> String {
         // The first that holds its link back, else the first.
         let edited = self.copies.iter().rev().filter(|copy| copy.edit.is_some());
         let Some(copy) = edited.max_by_key(|copy| copy.edit.as_ref().is_some_and(Edit::holds_back))
         else {
             return "edited".to_string();
         };
-        let named = index.shell_descriptor(ObjectId::Group(copy.group));
+        let map = shell_word(here.file);
+        let named = here.named(copy.group);
         let prefab = &self.prefab;
-        // Where another copy is sound, parting this one frees the rest.
-        let parted = if self.copies.len() > 1 {
-            format!("`unlink {map} {named}` parts it from the others on its link; then ")
-        } else {
-            String::new()
+        let dropping = || match across {
+            Some(across) => across.dropping(self, here.library),
+            None => format!(
+                "`update-prefabs {prefab} {map} --overwrite` drops the edit, and that of every \
+                 edited instance of `{prefab}` there"
+            ),
         };
-        let anew = format!(
-            "{parted}`extract {map} {named} --name <new name> --pivot <x,y,z>` keeps what it \
-             holds, or `place` a new instance with its values and `remove` this one"
-        );
         match &copy.edit {
             Some(Edit::Content { off_axes }) => {
-                let keep = self.keeping(copy, map, &named);
+                let keep = self.keeping(here, &named);
                 let doubt = if *off_axes {
                     " Off the quarter turns a Standard map does not keep every texture \
                      alignment, so this may be no edit at all."
@@ -115,39 +182,117 @@ impl InstanceLink {
                 };
                 format!(
                     "edited: {named} holds what neither prefab `{prefab}` nor the version in its \
-                     name does. {keep}; `update-prefabs {prefab} {map} --overwrite` drops the \
-                     edit, and that of every edited instance of `{prefab}` there.{doubt}"
+                     name does. {keep}; {}.{doubt}",
+                    dropping()
                 )
             }
             Some(Edit::Renamed(name)) => format!(
                 "edited: {named} is named \"{name}\", which names no prefab, and is on a link of \
                  instances of `{prefab}`. `unlink {map} {named}` leaves it a group of its own \
-                 under that name; `update-prefabs {prefab} {map} --overwrite` gives it back the \
-                 instance's name and content"
+                 under that name; {}, and gives it back the instance's name",
+                dropping()
             ),
             Some(Edit::OtherPrefab(other)) => format!(
                 "edited: {named} is named for prefab `{other}`, and the others on its link for \
                  `{prefab}`; `unlink {map} {named}` makes it an instance of `{other}` alone"
             ),
-            Some(Edit::Scaled) => {
-                format!("edited: {named} is scaled or sheared, and no rebuild keeps that; {anew}")
-            }
-            Some(Edit::PlaceLost) | None => format!(
-                "edited: the `_tb_transformation` of {named} no longer says where it stands, so \
-                 a rebuild would put it elsewhere, and its pivot and turn are not known; {anew}"
+            Some(Edit::Scaled) => format!(
+                "edited: {named} is scaled or sheared, and no rebuild keeps that; {}",
+                self.replaced(here, copy)
             ),
+            Some(Edit::PlaceLost) | None => {
+                let bounds = here.index.view.groups[copy.group].bounds;
+                let spans = bounds.map_or("holds nothing drawn".to_string(), |bounds| {
+                    format!("spans {}", number::bounds(&bounds))
+                });
+                format!(
+                    "edited: the `_tb_transformation` of {named} no longer says where it stands, \
+                     so a rebuild would put it elsewhere. It {spans}; its pivot and turn are not \
+                     known; {}",
+                    self.replaced(here, copy)
+                )
+            }
         }
     }
 
-    /// The command that saves the edit in `copy`: over its own prefab only
-    /// where that has not changed since, or the change would be lost.
-    fn keeping(&self, copy: &Copy, map: &str, named: &str) -> String {
-        if self.names_present(copy) {
-            format!("`extract {map} {named} --overwrite` saves the edit to the prefab")
-        } else {
+    /// How to keep what `copy` holds, or put a sound instance in its stead,
+    /// where nothing can rebuild it.
+    fn replaced(&self, here: &Here<'_>, copy: &Copy) -> String {
+        let map = shell_word(here.file);
+        let (view, named) = (&here.index.view, here.named(copy.group));
+        // Where another copy is sound, parting this one frees the rest.
+        let sound = |copy: &Copy| !copy.edit.as_ref().is_some_and(Edit::holds_back);
+        let parted = match self.copies.iter().any(sound) {
+            true => {
+                format!("`unlink {map} {named}` parts it from the others on its link; then ")
+            }
+            false => String::new(),
+        };
+        if !stands_square(view, copy.group) {
+            return format!(
+                "{parted}only the author can replace it, since `extract` and `place` take quarter \
+                 turns alone"
+            );
+        }
+        let kept = format!(
+            "{parted}`extract {map} {named} --name <new name> --pivot {}` keeps what it holds",
+            pivot(view, copy.group)
+        );
+        // `remove` in one of the rooms takes it from all, and `place` puts one
+        // in none.
+        if here.in_linked_room(copy.group) {
+            return format!("{kept} in every copy of the group around it");
+        }
+        let stood = Stood::of(view, copy.group);
+        let at = match &stood {
+            Some(stood) => stood.options(),
+            None => Some(" --at <x,y,z>".to_string()),
+        };
+        let Some(at) = at else {
+            return format!(
+                "{kept}; only the author can put a mirrored or sheared one in its stead"
+            );
+        };
+        let name = InstanceName::read(&view.groups[copy.group].name);
+        let prefab = name.map_or_else(|| self.prefab.clone(), |name| name.prefab);
+        let newline = view.document.newline;
+        let values = here.library.read(&prefab, newline).map(|document| {
+            let prefab = View::of(&document);
+            let prefab = Labelled::of(&prefab);
+            Stood::values(stood.as_ref(), view, copy.group, &prefab, here.definitions)
+        });
+        format!(
+            "{kept}, or `place {map} {prefab}{at}{}` puts a sound one there with its values and \
+             `remove {map} {named}` takes this one away",
+            values.unwrap_or_default()
+        )
+    }
+
+    /// The command that saves the edit, from an edited copy `extract` takes:
+    /// over its own prefab only where that has not changed since, or the
+    /// change would be lost. `named` is the copy the message is about.
+    fn keeping(&self, here: &Here<'_>, named: &str) -> String {
+        let map = shell_word(here.file);
+        let view = &here.index.view;
+        let copies = self.copies.iter();
+        let saved: Vec<&Copy> = copies
+            .filter(|copy| matches!(copy.edit, Some(Edit::Content { .. })))
+            .filter(|copy| stands_square(view, copy.group))
+            .collect();
+        if let Some(copy) = saved.iter().find(|copy| self.names_present(copy)) {
+            let copy = here.named(copy.group);
+            format!("`extract {map} {copy} --overwrite` saves the edit to the prefab")
+        } else if let Some(copy) = saved.first() {
             format!(
                 "The prefab has changed since, or the name gives no version, so `extract {map} \
-                 {named} --name <new name> --pivot <x,y,z>` keeps the edit as a prefab of its own"
+                 {} --name <new name> --pivot {}` keeps the edit as a prefab of its own",
+                here.named(copy.group),
+                pivot(view, copy.group)
+            )
+        } else {
+            format!(
+                "Only the author can save the edit: `extract` takes no copy off the quarter \
+                 turns, so {named} has to be turned back first, in TrenchBroom"
             )
         }
     }
@@ -161,4 +306,10 @@ impl Edit {
             Self::OtherPrefab(_) | Self::Scaled | Self::PlaceLost => true,
         }
     }
+}
+
+/// Where `group` has its pivot, for the reader to fill in where it is lost.
+fn pivot(view: &View<'_>, group: usize) -> String {
+    let stood = Stood::of(view, group);
+    stood.map_or("<x,y,z>".to_string(), |stood| stood.pivot_text())
 }

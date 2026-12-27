@@ -179,6 +179,9 @@ fn unused(library: &Library, prefab: &str, map: &str, unusable: Unusable) -> Rea
                 close,
             }
         }
+        Unusable::BadName => Reason::BadName {
+            name: prefab.to_string(),
+        },
         Unusable::Unread(why) => Reason::UnreadPrefab { path, why },
         Unusable::OtherFormat { prefab, map: ours } => Reason::OtherFormat {
             path,

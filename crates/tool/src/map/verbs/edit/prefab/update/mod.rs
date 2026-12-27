@@ -24,7 +24,7 @@ use crate::map::fgd::did_you_mean;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::output::Output;
-use crate::map::prefab::{InstanceName, Library, Source, prefab_of_file, refused};
+use crate::map::prefab::{Across, Here, InstanceName, Library, Source, prefab_of_file, refused};
 use crate::map::save::Opened;
 use crate::map::save::batch::Batch;
 use crate::map::select::suggest::close_matches;
@@ -90,9 +90,13 @@ pub(in crate::map::verbs::edit) fn update_prefabs(
     let mut scripts = BTreeSet::new();
     let mut batch = Batch::new(seams.cache.clone());
     let mut problems: Vec<(String, String)> = Vec::new();
+    let mut across = Across::new(paths);
+    for planned in &planned {
+        planned.join(&mut across);
+    }
     for planned in planned {
         let name = planned.first.input.typed.clone();
-        let mut report = planned.report(&run);
+        let mut report = planned.report(&run, &across);
         match planned.script_warnings() {
             // A script two maps read warns once.
             Ok(warnings) => report
@@ -264,15 +268,38 @@ fn plan(
 }
 
 impl Planned {
+    /// Tell `across` of the instances of the map, as read.
+    fn join(&self, across: &mut Across) {
+        let file = self.first.input.typed.as_str();
+        if prefab_of_file(Path::new(file)).is_some() {
+            return;
+        }
+        let here = Here {
+            index: &Index::build(self.first.document()),
+            file,
+            library: &Library::of_map(Path::new(file)),
+            definitions: &self.first.definitions,
+        };
+        for unit in &self.units {
+            across.add(&unit.link, &here);
+        }
+    }
+
     /// Every instance the run looked at. Its commands run on the map as the
     /// run leaves it: the one read, under `--dry-run`.
-    fn report(&self, run: &Run) -> FileReport {
+    fn report(&self, run: &Run, across: &Across) -> FileReport {
         let last = self.last.as_ref().filter(|_| !run.dry_run);
         let index = Index::build(last.unwrap_or(&self.first).document());
         let was = Index::build(self.first.document());
         let file = self.first.input.typed.as_str();
         let library = Library::of_map(Path::new(file));
         let in_prefab = prefab_of_file(Path::new(file)).map(|_| refused(&index, file));
+        let here = Here {
+            index: &index,
+            file,
+            library: &library,
+            definitions: &self.first.definitions,
+        };
         let units = self.units.iter().zip(&self.did);
         let instances = units.map(|(unit, did)| {
             let copies = unit.nodes.iter().zip(&unit.link.copies);
@@ -300,7 +327,7 @@ impl Planned {
                     let reasons = reasons.iter();
                     row.reasons = reasons.map(|reason| in_map(reason, file)).collect();
                 }
-                None => row.reasons = unit.left(&index, file, &library, in_prefab.as_deref()),
+                None => row.reasons = unit.left(&here, across, in_prefab.as_deref()),
             }
             row
         });
@@ -327,17 +354,16 @@ impl Planned {
 }
 
 impl Unit {
-    /// Why no write was tried on the unit. `index` reads the map as reported.
+    /// Why no write was tried on the unit. `here` is the map as reported.
     fn left(
         &self,
-        index: &Index<'_>,
-        file: &str,
-        library: &Library,
+        here: &Here<'_>,
+        across: &Across,
         in_prefab: Option<&[crate::map::prefab::Refused]>,
     ) -> Vec<String> {
         let mut link = self.link.clone();
         for (copy, &node) in link.copies.iter_mut().zip(&self.nodes) {
-            if let Some(ObjectId::Group(group)) = index.view.object_at(node) {
+            if let Some(ObjectId::Group(group)) = here.index.view.object_at(node) {
                 copy.group = group;
             }
         }
@@ -349,8 +375,8 @@ impl Unit {
             let held = held.filter(|held| held.objects.iter().any(|object| of.contains(object)));
             return held.map(|held| held.message.clone()).collect();
         }
-        let says = link.says(index, file, library);
-        let apart = self.apart.iter().map(|reason| in_map(reason, file));
+        let says = link.says(here, Some(across));
+        let apart = self.apart.iter().map(|reason| in_map(reason, here.file));
         says.into_iter().chain(apart).collect()
     }
 }

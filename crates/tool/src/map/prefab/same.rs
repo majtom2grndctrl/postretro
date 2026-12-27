@@ -11,13 +11,14 @@ use std::borrow::Borrow;
 use glam::DVec3;
 
 use super::content::{Content, Held, Placed, Reads, protected_keys};
-use super::facing::{self, quarter};
+use super::facing;
 use super::projection::{Projection, trailing};
-use crate::map::document::{Brush, Entity, Face};
+use crate::map::document::{Brush, Entity, Face, SurfaceField};
 use crate::map::edit::facing::carried_origin;
 use crate::map::edit::transform::centres;
 use crate::map::edit::uv;
-use crate::map::merge::linked::{BrushFaces, Motion};
+use crate::map::merge::linked::{BrushFaces, Motion, is_square};
+use crate::map::query::diff::textures::{Size, Wraps};
 use crate::map::view::reading::parse_origin;
 
 /// On a point entity's `origin`, saved to six digits at every motion.
@@ -124,7 +125,8 @@ impl<'r> Same<'r> {
         let face = &original.brush.faces[from];
         let still = Motion::shift(DVec3::ZERO);
         let normal = original.faces.planes[from].normal;
-        let size = (self.reads.size)(&face.surface.texture);
+        let wraps = (self.reads.wraps)(&face.surface.texture);
+        let size = wrapped(copy, wraps);
         let (stood, stands) = (
             Projection::of(face, &still),
             Projection::of(copy, &self.frame),
@@ -139,20 +141,38 @@ impl<'r> Same<'r> {
         }
         // A Standard line cannot hold every projection a turn asks for, so
         // it is held against the one TrenchBroom's own turn writes.
-        if face.surface.states_axes() || quarter(self.frame.rotation) {
+        if face.surface.states_axes() || is_square(&self.frame.rotation) {
             return false;
         }
         let centre = centres(&original.brush.faces)[from];
         let carried = Face {
             points: copy.points,
-            surface: uv::transform_onto(face, centre, &self.frame, &copy.points, size),
+            surface: uv::transform_onto(face, centre, &self.frame, &copy.points, wraps.locked),
             source: copy.source.clone(),
         };
         alike(Projection::of(&carried, &self.frame), stands)
     }
 }
 
-fn alike(a: &Projection, b: &Projection, normal: DVec3, at: DVec3, size: [u32; 2]) -> bool {
+/// What the offsets of `copy` may differ by and still be those a motion
+/// wrote: whole textures as the level draws them. Where the editor does not
+/// find the texture a motion wraps by one texel, which leaves an offset under
+/// one, and a whole texel in a larger one is an edit.
+fn wrapped(copy: &Face, wraps: Wraps) -> Size {
+    let offset = uv::offset_fields(&copy.surface).map(|at| match copy.surface.fields.get(at) {
+        Some(SurfaceField::Number(offset)) => offset.abs(),
+        _ => f64::INFINITY,
+    });
+    [0, 1].map(|axis| {
+        if wraps.locked[axis] == 1 && offset[axis] <= 1.0 {
+            1
+        } else {
+            wraps.drawn[axis]
+        }
+    })
+}
+
+fn alike(a: &Projection, b: &Projection, normal: DVec3, at: DVec3, size: Size) -> bool {
     let (along_a, along_b) = (a.drawn(normal), b.drawn(normal));
     let texels = a.at(at) - b.at(at);
     (0..2).all(|axis| {

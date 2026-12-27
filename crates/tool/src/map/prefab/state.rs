@@ -7,7 +7,6 @@ use std::path::Path;
 
 use super::content::{Content, Misplaced, Reads};
 use super::digest::{Version, matches_version, version};
-use super::facing::quarter;
 use super::library::{Library, Unusable};
 use super::name::InstanceName;
 use super::refused::refused;
@@ -16,6 +15,7 @@ use crate::map::dialect::Dialect;
 use crate::map::document::Document;
 use crate::map::fgd::Definitions;
 use crate::map::index::Index;
+use crate::map::merge::linked::is_square;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::view::{Bounds, View};
 
@@ -127,13 +127,13 @@ pub(crate) fn instance_links_with(
 /// first use.
 fn reading<T>(file: &Path, definitions: &Definitions, ask: impl FnOnce(&Reads<'_>) -> T) -> T {
     let sizes = OnceCell::new();
-    let size = |texture: &str| {
+    let wraps = |texture: &str| {
         let sizes = sizes.get_or_init(|| TextureSizes::for_map(file));
-        sizes.size(texture)
+        sizes.wraps(texture)
     };
     ask(&Reads {
         definitions,
-        size: &size,
+        wraps: &wraps,
     })
 }
 
@@ -426,7 +426,7 @@ impl<'d> Compared<'d> {
             Some(_) if known => (State::Outdated, None),
             Some(_) => edited(Edit::Content {
                 off_axes: self.dialect == Some(Dialect::Standard)
-                    && !quarter(instance.frame.rotation),
+                    && !is_square(&instance.frame.rotation),
             }),
         }
     }

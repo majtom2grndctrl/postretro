@@ -344,3 +344,55 @@ fn a_map_reads_its_prefabs_from_any_folder_it_is_named_from() {
     let groups = listed["files"][0]["groups"].as_array().expect("groups");
     assert_eq!(groups[0]["instance"]["state"], "current");
 }
+
+/// The editor finds no texture by some names the build does, and there a
+/// motion wraps an offset by one texel; a whole texel given by hand is an
+/// edit all the same.
+#[test]
+fn a_texel_shows_on_a_texture_only_the_build_finds() {
+    let size = ["test/grid64_e", "textures/test/grid64", "TEST\\grid64"];
+    for texture in size.into_iter().chain(["test/absent_e"]) {
+        let named = |text: &str| text.replace(" test/grid64 ", &format!(" {texture} "));
+        let prefab = named(&saved("F_door.prefab_valve"));
+        let hall = Mod::new();
+        let file = hall.path("textures/test/grid64");
+        std::fs::copy(
+            file.with_extension("png"),
+            hall.path("textures/test/grid64_e.png"),
+        )
+        .expect("copies");
+        hall.write(PREFAB, &prefab);
+        hall.write(MAP, EMPTY);
+        let placed = hall.run("place", &[MAP, "door", "--at", "5,3,2"]);
+        assert_eq!(placed.code, 0, "{}", placed.stderr);
+        assert_eq!(hall.alike(MAP), ["current"], "{texture}");
+
+        let map = hall.read(MAP);
+        let face = map
+            .lines()
+            .find(|line| line.contains(texture))
+            .expect("a face");
+        let (before, offset) = face.split_once(texture).expect("it names it");
+        let mut fields: Vec<&str> = offset.split(' ').collect();
+        let slid = (fields[5].parse::<f64>().expect("an offset") + 7.0).to_string();
+        fields[5] = &slid;
+        let slid = format!("{before}{texture}{}", fields.join(" "));
+        hall.write(MAP, &map.replacen(face, &slid, 1));
+        let expected = if texture == "test/absent_e" {
+            "current"
+        } else {
+            "edited"
+        };
+        assert_eq!(hall.alike(MAP), [expected], "{texture}: {face} {slid}");
+        // Its own version's content neither, or an update would drop it.
+        hall.write(PREFAB, &brighter(&prefab));
+        let expected = if texture == "test/absent_e" {
+            "outdated"
+        } else {
+            "edited"
+        };
+        assert_eq!(hall.alike(MAP), [expected], "{texture}, the prefab changed");
+    }
+}
+
+const EMPTY: &str = "{\n\"classname\" \"worldspawn\"\n\"mapversion\" \"220\"\n}\n";

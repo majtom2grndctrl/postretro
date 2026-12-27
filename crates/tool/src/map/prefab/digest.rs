@@ -4,13 +4,14 @@
 //! Every number is rounded to a step, so that TrenchBroom's own rounding does
 //! not show. A number that lies near the edge between two steps may have
 //! fallen from the other one in the prefab, so an instance is tried both
-//! ways. Other content matches by chance about once in a million instances: 32
-//! bits against [`MOST_FORMS`] tries for each of [`DOUBTS`].
+//! ways. Other content matches by chance at most about once in 280,000
+//! instances: 32 bits against [`MOST_FORMS`] tries for each of [`DOUBTS`] and
+//! of [`Halves`].
 
 use glam::DVec3;
 
 use super::content::{Content, Held, Placed, Reads};
-use super::facing;
+use super::facing::{self, Halves};
 use super::projection::{Projection, trailing};
 use crate::map::document::{Brush, Face, SurfaceField};
 use crate::map::edit::facing::carried_origin;
@@ -57,6 +58,7 @@ pub(crate) fn version(prefab: &Content<'_>, reads: &Reads<'_>) -> Version {
         frame: prefab.frame,
         reads: *reads,
         doubt: 0.0,
+        halves: Halves::None,
     };
     let only = forms.of(&prefab.held);
     told(
@@ -67,15 +69,30 @@ pub(crate) fn version(prefab: &Content<'_>, reads: &Reads<'_>) -> Version {
 
 /// Whether `instance` holds the content of the prefab version `version`.
 pub(crate) fn matches_version(instance: &Content<'_>, version: Version, reads: &Reads<'_>) -> bool {
-    DOUBTS.into_iter().any(|doubt| {
-        let forms = Forms {
-            frame: instance.frame,
-            reads: *reads,
-            doubt,
-        };
-        let tried = forms.of(&instance.held);
-        tried.is_some_and(|forms| forms.into_iter().any(|form| told(form) == version))
+    let halves: &[Halves] = if turns(&instance.held, reads) {
+        &[Halves::None, Halves::Sixteenths, Halves::Any]
+    } else {
+        &[Halves::None]
+    };
+    halves.iter().any(|&halves| {
+        DOUBTS.into_iter().any(|doubt| {
+            let forms = Forms {
+                frame: instance.frame,
+                reads: *reads,
+                doubt,
+                halves,
+            };
+            let tried = forms.of(&instance.held);
+            tried.is_some_and(|forms| forms.into_iter().any(|form| told(form) == version))
+        })
     })
+}
+
+/// Whether anything in `held` faces a way a turn writes.
+fn turns(held: &Held<'_>, reads: &Reads<'_>) -> bool {
+    let mut entities = held.entities.iter();
+    entities.any(|placed| facing::turning(placed, reads).is_some())
+        || held.groups.iter().any(|group| turns(group, reads))
 }
 
 fn told(form: u128) -> Version {
@@ -95,9 +112,9 @@ const STATED: Step = Step {
     slack: 0.003,
 };
 
-/// Texels a unit, along each axis.
+/// Texels a unit, along each axis. A scale of 4 made 4.01 is ten steps.
 const GRADIENT: Step = Step {
-    to_the_unit: 1024.0,
+    to_the_unit: 16384.0,
     slack: 2e-6,
 };
 
@@ -139,6 +156,7 @@ struct Forms<'r> {
     reads: Reads<'r>,
     /// How much of its slack a number may have strayed by; none in a prefab.
     doubt: f64,
+    halves: Halves,
 }
 
 /// `None` past [`MOST_FORMS`].
@@ -169,11 +187,11 @@ impl Forms<'_> {
             own = own.text(key).text(&value);
         }
         let mut owns = Vec::new();
-        for facing in facing::before(placed, &self.frame, &self.reads) {
+        for said in facing::before(placed, &self.frame, self.halves, &self.reads) {
             let mut own = own.clone();
-            if let Some(facing) = facing {
-                own = own.text(facing.key);
-                for entry in facing.rotation.to_cols_array() {
+            if let Some((key, rotation)) = said {
+                own = own.text(key);
+                for entry in rotation.to_cols_array() {
                     own = own.number(TURN.rounded(entry));
                 }
             }
@@ -215,7 +233,11 @@ impl Forms<'_> {
         }
         let stated: Vec<f64> = points.iter().flat_map(|point| point.to_array()).collect();
         let projection = Projection::of(face, &self.frame);
-        let size = (self.reads.size)(&face.surface.texture);
+        // By what the level draws alike: an instance whose offsets a motion
+        // wrapped by one texel, for want of the texture in the editor, reads
+        // as edited once its prefab changes. A size of one here would hide an
+        // edit by whole texels, and an update would drop it.
+        let size = (self.reads.wraps)(&face.surface.texture).drawn;
         let mut forms = Vec::new();
         for steps in self.rounded(&stated, STATED)? {
             let points = in_turn([0, 3, 6].map(|at| [steps[at], steps[at + 1], steps[at + 2]]));

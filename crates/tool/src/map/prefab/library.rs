@@ -20,6 +20,8 @@ pub(crate) struct Library {
 pub(crate) enum Unusable {
     /// No file: none was made, or it is gone.
     Missing,
+    /// No prefab may have the name, so no file is looked for.
+    BadName,
     /// The file cannot be read as a map, and why.
     Unread(String),
     /// The file states its faces in the format the map does not.
@@ -72,10 +74,13 @@ impl Library {
     }
 
     /// The prefab as saved, its lines ending in `newline`. An instance's name
-    /// may hold anything, so one no prefab may have is not looked for.
+    /// may hold anything, one no prefab may have too.
     pub(crate) fn read(&self, prefab: &str, newline: &str) -> Result<Document, Unusable> {
+        if !name::is_allowed(prefab) {
+            return Err(Unusable::BadName);
+        }
         let path = self.path(prefab);
-        if !name::is_allowed(prefab) || !path.is_file() {
+        if !path.is_file() {
             return Err(Unusable::Missing);
         }
         let bytes = std::fs::read(&path).map_err(|error| Unusable::Unread(error.to_string()))?;

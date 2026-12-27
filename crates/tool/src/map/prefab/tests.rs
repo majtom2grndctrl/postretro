@@ -16,7 +16,7 @@ use crate::map::document::{Document, Face, SurfaceField};
 use crate::map::edit::uv;
 use crate::map::fgd::Definitions;
 use crate::map::geometry::Plane;
-use crate::map::query::diff::textures::Size;
+use crate::map::query::diff::textures::Wraps;
 use crate::map::view::View;
 
 const FORMATS: [&str; 2] = ["standard", "valve"];
@@ -27,11 +27,15 @@ pub(crate) fn saved(name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-fn size(texture: &str) -> Size {
-    match texture {
+fn wraps(texture: &str) -> Wraps {
+    let size = match texture {
         "test/grid64" => [64, 64],
         "test/wide128x32" => [128, 32],
         _ => [1, 1],
+    };
+    Wraps {
+        locked: size,
+        drawn: size,
     }
 }
 
@@ -41,7 +45,7 @@ pub(super) fn reading<T>(ask: impl FnOnce(&Reads<'_>) -> T) -> T {
     let definitions = Definitions::of(None);
     ask(&Reads {
         definitions: &definitions,
-        size: &size,
+        wraps: &wraps,
     })
 }
 
@@ -233,8 +237,48 @@ fn an_edit_shows_in_an_instance_turned_by_45() {
                 };
                 *offset += 0.5;
             });
-            assert_eq!([pushed, slid], [[EDITED], [EDITED]], "{map} {format}");
+            // One turn explains the spot light's aim, so a degree more shows.
+            let text = saved(&format!("{map}_{format}"));
+            let aim = text.rfind("\"mangle\" \"").expect("a spot light") + 10;
+            let yaw: u32 = text[aim..]
+                .split(' ')
+                .next()
+                .unwrap_or_default()
+                .parse()
+                .expect("a yaw");
+            let aimed = format!(
+                "{}{}{}",
+                &text[..aim],
+                yaw + 1,
+                &text[aim + yaw.to_string().len()..]
+            );
+            let aimed = read(&prefab, &aimed);
+            assert_eq!(
+                [pushed, slid, aimed],
+                [[EDITED], [EDITED], [EDITED]],
+                "{map} {format}"
+            );
         }
+    }
+}
+
+// Regression: 4 and 4.01 fell on one step of the digest, so an update dropped
+// the edit from an outdated instance.
+#[test]
+fn a_small_change_of_a_scale_shows_in_the_version() {
+    let prefab = saved("F_door.prefab_valve");
+    let scaled = |scale: &str| {
+        let line = "] 0 1 1";
+        assert!(prefab.contains(line));
+        version_of(&prefab.replacen(line, &format!("] 0 {scale} 1"), 1))
+    };
+    for (scale, other) in [
+        ("1", "1.001"),
+        ("4", "4.01"),
+        ("8", "8.01"),
+        ("0.25", "0.251"),
+    ] {
+        assert_ne!(scaled(scale), scaled(other), "{scale} and {other}");
     }
 }
 
@@ -259,8 +303,8 @@ fn a_protected_value_is_no_content() {
 #[test]
 fn a_prefabs_version_does_not_change_under_the_same_method() {
     const PINNED: [[&str; 2]; 3] = [
-        ["a4f3e2d31", "aef7e12e8"],
-        ["a4f3e2d31", "aef7e12e8"],
+        ["a948f4634", "ac20bef02"],
+        ["a948f4634", "ac20bef02"],
         ["a44a0c96c", "a44a0c96c"],
     ];
     let versions = [DOOR, "F_door.prefab-layered_@", "F_bulb.prefab_@"]

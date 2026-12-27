@@ -266,6 +266,16 @@ pub(crate) fn parse_placement(text: &str) -> Option<DMat4> {
     Some(DMat4::from_cols_array(&rows).transpose())
 }
 
+/// Whether `linear` takes each axis onto an axis, at whatever scale: where it
+/// does not, corners on the grid land off it.
+pub(crate) fn is_square(linear: &DMat3) -> bool {
+    let axes = [linear.x_axis, linear.y_axis, linear.z_axis];
+    axes.iter().all(|axis| {
+        let longest = axis.abs().max_element();
+        (axis.length() - longest).abs() <= 1e-9 * longest.max(1.0)
+    })
+}
+
 /// `p → rotation * p + translation`, a rotation or mirror and a shift.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Motion {

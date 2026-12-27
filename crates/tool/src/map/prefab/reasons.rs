@@ -44,7 +44,7 @@ reasons! {
          another. `clone {map} {outer} --by <x,y,z>`, `ungroup` that copy and each group in it \
          around the counterpart of {group}, `extract` that one, and `remove` what is left of the \
          copy",
-    /// `extract` to a name no file may have.
+    /// A name no prefab's file may have, given to a verb or by an instance.
     BadName { name } =>
         "`{name}` names no prefab: a name takes ASCII letters, digits, `_` and `-`, and is not \
          `Unnamed`",

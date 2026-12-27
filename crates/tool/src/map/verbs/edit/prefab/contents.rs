@@ -208,9 +208,10 @@ pub(super) fn write(
         entities.extend(kept.map(|kept| (id, kept)));
     }
     let size = |texture: &str| sizes.size(texture);
+    let wraps = |texture: &str| sizes.wraps(texture);
     let reads = Reads {
         definitions,
-        size: &size,
+        wraps: &wraps,
     };
     for (id, kept) in brushes {
         run.transform_brush(id, &goes.motion, size)?;

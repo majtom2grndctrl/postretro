@@ -2,22 +2,22 @@
 //! groups inside. Order, layers, `_tb_*` keys and a prefab's worldspawn keys
 //! are no part of it.
 
-use glam::{DMat4, DVec3};
+use glam::{DMat3, DMat4, DVec3};
 
 use crate::map::document::{Brush, Entity};
 use crate::map::edit::facing;
 use crate::map::fgd::{ClassUse, Definitions};
-use crate::map::merge::linked::{Motion, parse_placement};
+use crate::map::merge::linked::{Motion, is_square, parse_placement};
 use crate::map::protected;
-use crate::map::query::diff::textures::Size;
+use crate::map::query::diff::textures::Wraps;
 use crate::map::view::{Container, Owner, View};
 
 /// What reading content needs beside the map: the class definitions, and
-/// each texture's size, which offsets wrap by.
+/// what the offsets of a face with each texture wrap by.
 #[derive(Clone, Copy)]
 pub(crate) struct Reads<'r> {
     pub(crate) definitions: &'r Definitions,
-    pub(crate) size: &'r dyn Fn(&str) -> Size,
+    pub(crate) wraps: &'r dyn Fn(&str) -> Wraps,
 }
 
 /// A prefab, or an instance with where it stands.
@@ -115,6 +115,16 @@ impl<'d> Content<'d> {
             frame: frame.tidy(),
         })
     }
+}
+
+/// Whether `group` stands on the quarter turns, scaled or not, as `extract`
+/// needs. One whose place does not read is taken to.
+pub(crate) fn stands_square(view: &View<'_>, group: usize) -> bool {
+    let entity = &view.document.entities[view.groups[group].source];
+    let placement = entity
+        .property("_tb_transformation")
+        .and_then(parse_placement);
+    placement.is_none_or(|placed| is_square(&DMat3::from_mat4(placed)))
 }
 
 /// The keys `entity` protects, sorted, each once.

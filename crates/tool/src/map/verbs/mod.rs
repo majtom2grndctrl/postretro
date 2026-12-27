@@ -28,7 +28,7 @@ mod refusal;
 mod render;
 #[cfg(test)]
 mod tests;
-mod walk;
+pub(crate) mod walk;
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;

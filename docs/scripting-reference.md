@@ -2310,9 +2310,9 @@ blade above, three quick presses slash, slash and bring the blade down.
 - Pressing attack again cannot cut a swing short. The next strike waits for the
   chain to open.
 - A press up to 150 ms early is kept, and starts on the first tick it can.
-- The other action, a mode change, a switch, a drop, a death and a hot reload
-  that changes the strike all end the combo. The next press starts at the first
-  strike.
+- The other action, a mode change, a switch, a drop, a death, a climb with
+  `movement.vault.allowFire` off and a hot reload that changes the strike all end
+  the combo. The next press starts at the first strike.
 - Pressing reload cuts the swing and ends the combo, even on a weapon with
   nothing to reload. Holding the button does it once.
 - With `trigger: "hold"`, holding the button runs the combo over and over, each
@@ -4151,7 +4151,8 @@ one with no `knockback` does not push.
   late. With a point or no event, the strike's own `window` counts from the
   tick the swing starts.
 - **`queueRange` is optional:** how far out the enemy lines up for its turn, at
-  least the strike's `reach`. Omitted, it is the reach. See
+  least the strike's `reach` times its `scale.range`. Omitted, it is that same
+  distance. See
   [Reach, `queueRange`, `standoffDistance` and `engagementRadius`](#reach-queuerange-standoffdistance-and-engagementradius).
 - **The kill feed and logs name it `<archetype>:<attack>`,** as `brute:slam`.
 
@@ -5711,9 +5712,10 @@ See [Movers](level_design.md#movers) for how doors and lifts affect enemies.
 Four separate knobs that are easy to conflate:
 
 - **A strike's `reach` is how far it hits,** from the enemy's body in every
-  direction, height included. A state may select an attack at any distance; the
-  reach is what stops a jab connecting from across the room. A weapon's reach is
-  its `range`.
+  direction, height included. A strike with a `scale.range` hits out to its `reach`
+  times that, and the knobs below read the product. A state may select an attack
+  at any distance; the reach is what stops a jab connecting from across the room.
+  A weapon's reach is its `range`.
 - **`queueRange` sets how far out a stance's tell waits in line** for a strike
   or a melee weapon. It is at least the reach, and measured the same way.
   Omitted, it is the reach. It moves no combat slot and lands no hit.

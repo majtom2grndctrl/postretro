@@ -29,8 +29,13 @@ impl ActionSnapshot {
 
     #[cfg(test)]
     pub(crate) fn with_button_state(action: Action, state: ButtonState) -> Self {
+        Self::with_button_states(&[(action, state)])
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_button_states(buttons: &[(Action, ButtonState)]) -> Self {
         let mut snapshot = Self::neutral();
-        snapshot.button_states.insert(action, state);
+        snapshot.button_states.extend(buttons.iter().copied());
         snapshot
     }
 

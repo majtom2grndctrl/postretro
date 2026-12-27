@@ -235,6 +235,10 @@ impl ActivationEdges {
                 && client_tick_le(start.token.start_tick, resolved_tick)
         })
     }
+    /// Whether `token`'s start is still retained.
+    pub fn retains_start(&self, token: ActivationToken) -> bool {
+        self.starts.iter().any(|start| start.token == token)
+    }
     /// Command tick of the oldest start still retained. Presses stamped after
     /// it wait, so none reaches the weapon ahead of that start.
     pub fn oldest_start_tick(&self) -> Option<u32> {

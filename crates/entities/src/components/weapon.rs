@@ -207,8 +207,9 @@ pub struct WeaponComponent {
     /// [`Self::swing_shown`]; whatever cuts a swing clears it.
     #[serde(skip)]
     pub swing: Option<ShownSwing>,
-    /// The last strike that ran to its end, until something cuts the weapon's
-    /// work. A strike neither live nor named here was cut.
+    /// The last strike that ran to its end or that its owner cancelled, until
+    /// something else cuts the weapon's work. A strike neither live nor named here
+    /// was cut.
     #[serde(skip)]
     pub finished_strike: Option<postretro_foundation::ActivationToken>,
     #[serde(default = "default_credit_source")]

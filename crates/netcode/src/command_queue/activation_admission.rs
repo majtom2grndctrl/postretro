@@ -19,6 +19,15 @@ impl ClientCommandState {
     /// start keeps the aim of the sanitized command that carried it.
     pub(super) fn observe_activation(&mut self, command: &InputCommand) {
         let input = crate::wire_convert::activation_input_from_wire(command.activation);
+        // Noted here, for the host may have run the execution out and settled it, which
+        // leaves no edge to deliver. A cancel of a start the host never had cut nothing,
+        // and one in a command older than the newest is no honest client's.
+        if let Some(token) = input.cancel
+            && self.newest_observed_tick() == Some(command.client_tick)
+            && (self.cadence.is_latest(token) || self.activation_edges.retains_start(token))
+        {
+            self.cuts.note(token.lane.weapon(), command.client_tick);
+        }
         self.activation_edges
             .observe(input, command.client_tick, self.host_tick);
         if let Some(token) = input.initiation {
@@ -184,8 +193,11 @@ impl ClientCommandState {
             start.firing_slot,
             start.token.start_tick,
             continues,
-        ) || self.cadence.overlaps_other_weapon(start.token)
-        {
+        ) || self
+            .cadence
+            .overlaps_other_weapon(start.token, |weapon, tick| {
+                self.first_cut_after(weapon, tick)
+            }) {
             Some(LaneRefusal::ClientHalf)
         } else if !held
             && self
@@ -349,7 +361,6 @@ impl HostCommandQueues {
         state
             .activation_edges
             .cancel_before(tick, live, state.host_tick);
-        state.cadence.cut_before(tick);
         // No horizon: nothing holds a cancel, as an unreleased charge holds
         // none. A charge released before `tick` holds it at its release tick,
         // so its shot fires before the cancel lands.
@@ -359,15 +370,6 @@ impl HostCommandQueues {
                 && horizons[token.lane.weapon().index()]
                     .is_none_or(|horizon| client_tick_le(tick, horizon))
         })
-    }
-
-    /// The first of `client_id`'s ticks after `tick` that began with its pawn's
-    /// fire gate closed, as far back as the gates are kept.
-    pub fn first_closed_gate_after(&self, client_id: u64, tick: u32) -> Option<u32> {
-        self.clients
-            .get(&client_id)?
-            .activation_edges
-            .first_closed_after(tick)
     }
 
     /// The fire gate stamped on `token`'s delivered start, if it was stamped.

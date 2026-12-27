@@ -396,8 +396,7 @@ fn client_weapon_zero_tick_suspend_refocus_then_fixed_cancel_produces_no_shot() 
         .activation_cursor()
         .as_ref()
         .unwrap();
-    frame.suspend(&registry);
-    capture.suspend();
+    frame.suspend(&registry, &mut capture);
     assert_eq!(
         *registry
             .get_component::<WeaponComponent>(id)

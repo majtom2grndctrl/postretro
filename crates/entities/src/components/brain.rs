@@ -327,9 +327,10 @@ pub struct BrainComponent {
     /// The aggro gate closed since this brain last ran. Set by
     /// [`Self::set_aggro_armed`]`(false)` and cleared by the AI at the brain's
     /// next run, which stands it down as a closed gate does (target, combat
-    /// slot and turns dropped, path reseated to `initial`) even when the gate
-    /// has reopened by then. Until that run a hit is still judged against the
-    /// target it holds. Old serialized brains carry no pending close.
+    /// slot and turns dropped, but for an open swing's turn, and the path reseated
+    /// to `initial`) even when the gate has reopened by then. Until that run a hit
+    /// is still judged against the target it holds. Old serialized brains carry no
+    /// pending close.
     #[serde(default)]
     pub aggro_closed_since_run: bool,
     /// Cached nav-path verdict for the selected target. It is recomputed on

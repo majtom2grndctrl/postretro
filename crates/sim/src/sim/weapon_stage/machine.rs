@@ -21,6 +21,8 @@ pub(super) struct WeaponMachineTick {
     pub(super) lowered: bool,
     /// This tick's accepted shot latched the weapon overheated.
     pub(super) overheat: bool,
+    /// A fresh reload press ended what the weapon was running.
+    pub(super) reload_press_cut: bool,
 }
 
 impl WeaponMachineTick {
@@ -34,6 +36,7 @@ impl WeaponMachineTick {
             activation,
             deliveries: Vec::new(),
             lowered: false,
+            reload_press_cut: false,
         }
     }
 }
@@ -338,6 +341,7 @@ fn tick_weapon_machine_phases(
     WeaponMachineTick {
         deliveries,
         lowered,
+        reload_press_cut: fresh_reload,
         ..WeaponMachineTick::of_activation(activation)
     }
 }

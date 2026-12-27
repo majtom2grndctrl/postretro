@@ -4,6 +4,7 @@
 use super::*;
 use postretro_entities::components::wieldable_state::WieldableState;
 
+mod client_cuts;
 mod gates;
 mod over_the_hand;
 mod put_away;
@@ -196,6 +197,20 @@ impl Joined {
     fn play(&mut self, end: u32, hands: impl Fn(u32) -> Hands) {
         while self.tick < end {
             self.step(hands(self.tick));
+        }
+    }
+
+    /// Leave the pawn without quick melee on both peers.
+    fn take_knife(&mut self) {
+        let fixture = &self.fixture;
+        for (registry, pawn) in [
+            (&fixture.host, fixture.host_actors.pawn),
+            (&fixture.local, fixture.local_actors.pawn),
+        ] {
+            let mut registry = registry.borrow_mut();
+            let mut inventory = registry.get_component::<Inventory>(pawn).unwrap().clone();
+            inventory.quick_melee = None;
+            registry.set_component(pawn, inventory).unwrap();
         }
     }
 

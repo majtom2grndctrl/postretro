@@ -4,6 +4,8 @@
 
 use super::shot::{ResolvedTick, ShotScene, ShotWeapon, resolve_weapon_tick};
 use super::*;
+use crate::sim::RemoteQuickMelee;
+use crate::weapon::StartPermission;
 use crate::weapon::execution::ActivationCommand;
 use crate::weapon::quick_melee::{
     HandTick, QuickMeleeAdvance, QuickMeleeTick, advance_quick_melee, cut_hand, hand_permission,
@@ -26,13 +28,15 @@ pub(super) fn run_local_quick_melee(
     scene: ShotScene<'_>,
 ) -> Option<(HandTick, Option<ResolvedTick>)> {
     let quick = inventory?.quick_melee?;
-    let mut component = registry
-        .get_component::<WeaponComponent>(quick)
-        .ok()?
-        .clone();
     let permission = hand_permission(hand.as_deref(), tick);
+    // In place: most ticks swing nothing, and a copy allocates.
+    let Ok(ComponentValue::Weapon(component)) =
+        registry.get_component_value_mut(quick, ComponentKind::Weapon)
+    else {
+        return None;
+    };
     let mut advance = advance_quick_melee(
-        &mut component,
+        component,
         permission,
         &mut command,
         tick,
@@ -44,8 +48,9 @@ pub(super) fn run_local_quick_melee(
     }
     let swung =
         advance.activation.authorization.is_some() || advance.activation.open_strike.is_some();
-    let resolved = swung.then(|| {
-        resolve_weapon_tick(
+    let swinging = swung.then(|| component.clone());
+    let resolved = swinging.map(|mut component| {
+        let resolved = resolve_weapon_tick(
             registry,
             pawn,
             // A strike leaves the body: no pellets to salt and no muzzle.
@@ -58,10 +63,59 @@ pub(super) fn run_local_quick_melee(
             &mut component,
             &mut advance.activation,
             scene,
-        )
+        );
+        let _ = registry.set_component(quick, component);
+        resolved
     });
-    let _ = registry.set_component(quick, component);
     Some((advance.hand, resolved))
+}
+
+/// Advance a remote pawn's quick weapon in place when it runs nothing and its
+/// command asks nothing of it, as on most ticks. `false`: it needs its whole part of
+/// the weapon stage.
+pub(super) fn rest_remote_quick_melee(
+    registry: &mut EntityRegistry,
+    remote: &RemotePawnCommand,
+    quick: &RemoteQuickMelee,
+    mut command: ActivationCommand,
+    tick_dt: f32,
+) -> bool {
+    let input = command.input;
+    if input.initiation.is_some()
+        || input.release.is_some()
+        || input.cancel.is_some()
+        || quick.rejected_activation.is_some()
+        || !registry
+            .get_component::<Inventory>(remote.pawn)
+            .is_ok_and(|inventory| inventory.quick_melee == Some(quick.weapon))
+    {
+        return false;
+    }
+    let tick = QuickMeleeTick {
+        alive: crate::weapon::pawn_gate::pawn_can_fire(registry, remote.pawn),
+        vaulting: false,
+        aimed: false,
+        block_during_reload: false,
+        hand_timer_ends: false,
+        hand_lowers: remote.equip.begin_lower_after_machine.is_some(),
+    };
+    let Ok(ComponentValue::Weapon(component)) =
+        registry.get_component_value_mut(quick.weapon, ComponentKind::Weapon)
+    else {
+        return false;
+    };
+    if component.state.activation_cursor().is_some() {
+        return false;
+    }
+    advance_quick_melee(
+        component,
+        StartPermission::Refused,
+        &mut command,
+        tick,
+        tick_dt.max(0.0) * 1000.0,
+        false,
+    );
+    true
 }
 
 /// Advance a remote pawn's quick weapon. Its host is the authority on what the

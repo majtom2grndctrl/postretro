@@ -498,7 +498,7 @@ fn a_tuning_rebuild_that_adds_a_shift_tap_keeps_a_held_sprint_and_fires_no_dash(
     assert_eq!(release.button(Action::Sprint), ButtonState::Released);
     assert_eq!(release.button(Action::Dash), ButtonState::Inactive);
     let tick = latch.snapshot_for_ticks(&release, 1).unwrap();
-    assert_eq!(tick.button(Action::Dash), ButtonState::Inactive);
+    assert_eq!(tick.for_tick(0).button(Action::Dash), ButtonState::Inactive);
 }
 
 #[test]

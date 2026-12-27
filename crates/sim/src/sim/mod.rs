@@ -392,6 +392,8 @@ pub struct RemoteActivationProgress {
     pub tick: u32,
     pub recovery_ms: f32,
     pub advance: crate::weapon::execution::WeaponActivationAdvance,
+    /// The command's reload press cut what the weapon was running, if anything.
+    pub reload_press_cut: bool,
 }
 
 /// A host-only presentation launch for an accepted connected-client projectile

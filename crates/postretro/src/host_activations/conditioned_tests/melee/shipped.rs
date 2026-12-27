@@ -24,12 +24,7 @@ fn sweeping() -> WeaponDescriptor {
 /// A connected `App` with the blade in hand and a body at each of `bearings`,
 /// degrees to its left. Returns the network ids it knows them by.
 fn armed(bearings: &[f32]) -> (Shipped, Vec<u32>) {
-    let join = SpeedJoin {
-        edit: Some(|kinds| arm(kinds, "switch-origin", sweeping())),
-        ..Default::default()
-    };
-    let fixture = Fixture::with_switch_stat_join([equip(0, 0); 4], LinkConfig::perfect(), join);
-    let mut shipped = Shipped::over(fixture);
+    let mut shipped = holding(|kinds| arm(kinds, "switch-origin", sweeping()));
     let stands = {
         let registry = shipped.fixture.local.borrow();
         let pawn = shipped.fixture.local_actors.pawn;
@@ -57,6 +52,16 @@ fn armed(bearings: &[f32]) -> (Shipped, Vec<u32>) {
         ids.push(network.0);
     }
     (shipped, ids)
+}
+
+/// A connected `App` whose weapons `edit` replaced.
+fn holding(edit: fn(&mut [postretro_entities::EntityTypeDescriptor])) -> Shipped {
+    let join = SpeedJoin {
+        edit: Some(edit),
+        ..Default::default()
+    };
+    let fixture = Fixture::with_switch_stat_join([equip(0, 0); 4], LinkConfig::perfect(), join);
+    Shipped::over(fixture)
 }
 
 /// What one frame of the app showed and sent.
@@ -175,4 +180,40 @@ fn shipped_melee_client_that_meets_nobody_declares_nothing() {
     assert_eq!(frames.iter().map(|frame| frame.impacts).sum::<usize>(), 0);
     assert_eq!(frames[0].activations, 1);
     assert_eq!(shipped.app.client_predicted_shots.kept_for_test(), 0);
+}
+
+// Regression: a charge kept to a frame's second tick read its trigger as down there,
+// though it was up, and held on with nothing to let go of it.
+#[test]
+fn shipped_client_lets_go_of_a_tapped_charge_kept_to_a_frames_second_tick() {
+    use crate::frame_loop::tapped_triggers_tests::{charged_blade, run_frame, tap};
+    use crate::input::Action;
+
+    for wait in 17..26 {
+        let mut shipped = holding(|kinds| {
+            let blade: WeaponDescriptor = serde_json::from_value(charged_blade()).unwrap();
+            arm(kinds, "switch-origin", blade.validate().unwrap());
+        });
+        let hand = |shipped: &Shipped| {
+            let registry = shipped.fixture.local.borrow();
+            let (_, weapon) = crate::local_active_wieldable(&registry).unwrap();
+            let weapon = registry.get_component::<WeaponComponent>(weapon).unwrap();
+            let live = weapon.state.activation_cursor().map(|cursor| cursor.token);
+            (live, weapon.finished_strike)
+        };
+        let app = &mut shipped.app;
+        tap(app, Action::Shoot, 1);
+        for _ in 1..wait {
+            run_frame(app, &[], 1);
+        }
+        let (_, first) = hand(&shipped);
+        assert!(first.is_some(), "fixture: the first tap swings");
+        tap(&mut shipped.app, Action::Shoot, 2);
+        for _ in 0..40 {
+            run_frame(&mut shipped.app, &[], 1);
+        }
+        let (live, second) = hand(&shipped);
+        assert_eq!(live, None, "after {wait}");
+        assert_ne!(second, first, "after {wait}");
+    }
 }

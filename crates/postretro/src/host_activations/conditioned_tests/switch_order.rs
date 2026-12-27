@@ -560,7 +560,7 @@ impl Fixture {
 
     /// Point the host pawn at `slot` without a switch: the divergence the
     /// re-sync exists to repair.
-    fn diverge_host_active_slot(&mut self, slot: usize) {
+    pub(super) fn diverge_host_active_slot(&mut self, slot: usize) {
         let mut host = self.host.borrow_mut();
         let mut inventory = host
             .get_component::<Inventory>(self.host_actors.pawn)

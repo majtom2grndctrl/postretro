@@ -266,4 +266,18 @@ Commands, each `cargo test --release -p <crate> --lib <row> -- --ignored --nocap
 - An NPC swing keeps its turn until its window closes, through its target's respawn and a closed aggro gate. The owner confirmed it: a swing is committed once it starts.
 - An attack's `cooldownMs` has no upper limit. A function in an attack's strike is refused in both languages.
 
-**Round 2** (4 reviewers, over round 1's fixes): no must-fix finding. Its fixes are in progress.
+**Round 2** (4 reviewers, over round 1's fixes): no must-fix finding, ten others, all fixed.
+
+- A client's own cuts (switch, cancel, reload press, closed fire gate) are one record by client tick. The hit window, cadence, combo and shown swing all end by it, wherever the host has got to.
+- A switch cuts what every weapon its pawn carries was running, whether the host accepts it, refuses it or already holds that slot. The client put its weapon down as it switched. A re-sync cuts nothing.
+- A tap latched over a frame that ran no tick is a press on the next frame's first tick only. A charge started that way is let go of.
+- Two triggers tapped in one command both get their release.
+- A melee press on the tick a hand is put away is spent, on both seats. A gun already up still fires on it.
+- `null` in a strike field no longer fails a weapon that names the mode twice.
+- An idle quick weapon advances in place, without a copy.
+
+**Round 3** (1 reviewer, over round 2's fixes): no must-fix finding.
+
+- A reload press the client spent under its own quick swing reloaded on a host that had already finished the swing, and ended the combo in hand. The host now spends it too.
+- A cancel in a command older than the newest is no longer taken for a cut.
+- Left as is: hold-to-crouch and hold-to-sprint read a finished tap as held for the whole frame it lands in, as before this brief. A forged flood of cancels can hold a window open about 20 ticks longer, and cheating is out of scope.

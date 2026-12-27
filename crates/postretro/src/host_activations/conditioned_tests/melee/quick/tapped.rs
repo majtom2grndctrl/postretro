@@ -69,6 +69,61 @@ fn conditioned_quick_tap_over_a_charge_lets_go_of_the_weapon_it_started() {
     }
 }
 
+// Regression: a command names one start, so the other trigger's release was lost with
+// it, and the charge that began in its place held on for good.
+#[test]
+fn conditioned_shoot_tapped_beside_a_refused_quick_tap_is_let_go_of() {
+    /// The stab is over, and the knife recovers for longer than a press is kept.
+    const BOTH: u32 = RECOVERY - BUFFER - 1;
+    for link in links() {
+        for (knife, starts) in [
+            (true, &[(0, QUICK), (BOTH, PRIMARY)][..]),
+            (false, &[(BOTH, PRIMARY)]),
+        ] {
+            let rifle = rifle_with(|rifle| {
+                rifle["primary"]["charge"] = json!({ "minMs": 0, "fullMs": 1000 });
+            });
+            let mut joined = Joined::armed(link, rifle, None, knife_json());
+            if !knife {
+                joined.take_knife();
+            }
+            let mut capture = ActivationInputCapture::default();
+            while joined.tick < 60 {
+                let tick = joined.tick;
+                let mut tapped = Vec::new();
+                if tick == 0 || tick == BOTH {
+                    tapped.push(Action::QuickMelee);
+                }
+                if tick == BOTH {
+                    tapped.push(Action::Shoot);
+                }
+                for state in [ButtonState::Pressed, ButtonState::Released] {
+                    for &action in &tapped {
+                        capture.observe(&ActionSnapshot::with_button_state(action, state));
+                    }
+                }
+                let mut command = joined.command(Hands {
+                    primary: tapped.contains(&Action::Shoot),
+                    quick: tapped.contains(&Action::QuickMelee),
+                    ..OPEN
+                });
+                let live =
+                    crate::client_weapon::local_live_execution(&joined.fixture.local.borrow());
+                capture.set_active(live.map(|(_, token)| token));
+                command.activation = capture.command(START + tick);
+                joined.fixture.step(START + tick, command);
+                joined.hear_of_reloads();
+                joined.tick += 1;
+            }
+            joined.settle();
+            assert_eq!(joined.admitted(), starts, "knife {knife}, {link:?}");
+            assert_eq!(joined.host_hand().magazine, 9, "knife {knife}, {link:?}");
+            let live = crate::client_weapon::local_live_execution(&joined.fixture.local.borrow());
+            assert_eq!(live, None, "knife {knife}, {link:?}");
+        }
+    }
+}
+
 #[test]
 fn conditioned_quick_tap_a_charge_refuses_leaves_the_charge_its_own_release() {
     for link in links() {

@@ -1,6 +1,6 @@
 // Weapon activation consumer and resolution seam.
 // See: context/lib/entity_model.md §4, §5 · context/lib/networking.md
-use super::quick::advance_remote_quick_melee;
+use super::quick::{advance_remote_quick_melee, rest_remote_quick_melee};
 use super::*;
 use crate::sim::weapon_stage::machine::WeaponMachineTick;
 use crate::sim::{RemoteQuickMelee, RemoteStartAim};
@@ -96,6 +96,9 @@ pub(in crate::sim) fn run_remote_weapon_commands(
     for remote in remote_pawn_commands {
         let hand = remote.quick.as_ref().map_or(HandTick::default(), |quick| {
             let part = WeaponPart::quick(remote, quick);
+            if rest_remote_quick_melee(&mut registry, remote, quick, part.activation, tick_dt) {
+                return HandTick::default();
+            }
             run_weapon_part(
                 &mut registry,
                 &part,
@@ -152,6 +155,7 @@ fn run_weapon_part(
                 rejected: Some(token),
                 ..Default::default()
             },
+            reload_press_cut: false,
         })
     };
     let mut swung = HandTick::default();
@@ -281,6 +285,7 @@ fn run_weapon_part(
             tick: remote.fire_tick,
             recovery_ms: weapon_component.cooldown_remaining_ms,
             advance: machine.activation.clone(),
+            reload_press_cut: machine.reload_press_cut,
         });
     result.reload_emissions.extend(
         machine

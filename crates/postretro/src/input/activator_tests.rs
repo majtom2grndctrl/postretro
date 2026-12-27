@@ -585,8 +585,8 @@ fn a_tap_on_a_zero_tick_frame_reaches_the_next_tick_as_a_press() {
     let tick = latch
         .snapshot_for_ticks(&frame, 1)
         .expect("one tick runs on this frame");
-    assert_eq!(tick.button(Action::Dash), ButtonState::Pressed);
-    assert!(!tick.button(Action::Sprint).is_active());
+    assert_eq!(tick.for_tick(0).button(Action::Dash), ButtonState::Pressed);
+    assert!(!tick.for_tick(0).button(Action::Sprint).is_active());
 }
 
 #[test]
@@ -605,6 +605,6 @@ fn a_hold_crossing_on_a_zero_tick_frame_reaches_the_next_tick_and_its_tap_never_
     let tick = latch
         .snapshot_for_ticks(&frame, 1)
         .expect("one tick runs on this frame");
-    assert!(tick.button(Action::Sprint).is_active());
-    assert_eq!(tick.button(Action::Dash), ButtonState::Inactive);
+    assert!(tick.for_tick(0).button(Action::Sprint).is_active());
+    assert_eq!(tick.for_tick(0).button(Action::Dash), ButtonState::Inactive);
 }

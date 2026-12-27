@@ -341,3 +341,27 @@ fn a_null_inside_a_strikes_block_reads_as_omitted() {
     let [without, _] = mode_pair(&lane(omitted), "");
     assert_eq!(with_nulls.unwrap(), without.unwrap());
 }
+
+// Regression: the null left one copy of the mode before the copies were compared, so
+// one handle named in two places failed load as two different modes.
+#[test]
+fn a_mode_named_twice_may_leave_a_strike_field_null() {
+    let blade = |strike: &str, names: &str| {
+        let source = format!(
+            "(() => {{ const low = {{ kind: 'attackMode', name: 'low', primary: {{ trigger: 'press', recoveryMs: 0, steps: [{{ kind: 'strike', name: 'low', arc: 90, {strike} }}] }} }}; \
+             return {{ canonicalName: 'blade', components: {{ weapon: {{ resolution: 'melee', damage: 30, range: 2.5, primary: {{ trigger: 'press', recoveryMs: 0, steps: [{{ kind: 'strike', name: 'slash', arc: 90 }}] }}, modes: [{{ kind: 'attackMode', name: 'high' }}, low], {names} }} }} }}; }})()"
+        );
+        eval_js(&source, entity_descriptor_from_js)
+    };
+    for names in [
+        "defaultMode: low",
+        "secondary: { kind: 'attackModeRoute', route: 'select', mode: low }",
+    ] {
+        let with_null = blade(
+            "damage: null, knockback: { speed: 4, direction: null }",
+            names,
+        );
+        let without = blade("knockback: { speed: 4 }", names);
+        assert_eq!(with_null.unwrap(), without.unwrap(), "{names}");
+    }
+}

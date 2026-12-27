@@ -79,7 +79,8 @@ fn binding_is_live(
 /// execution stops where its own clock reaches the tick, not at the host's
 /// delivery of it (`HostCommandQueues::close_start_fire_gate`); one already
 /// there stops now. What a strike already finished still leaves, its open chain
-/// and the swing it shows, ends at the same tick. A declared pawn can keep
+/// and the swing it shows, ends at the tick of any cut its client made, this one
+/// included. A declared pawn can keep
 /// firing at zero HP when its life state permits it; an undeclared pawn's zero
 /// HP makes it ineligible.
 pub(super) fn observe_lifecycle(
@@ -126,7 +127,7 @@ pub(super) fn observe_lifecycle(
             },
         );
     }
-    finished_strikes::end_finished_strikes_at_closed_gate(registry, queues, client, pawn);
+    finished_strikes::end_finished_strikes_at_client_cuts(registry, queues, client, pawn);
 }
 
 /// Record the shooter's fire gate as this resolved command's tick starts,
@@ -190,6 +191,9 @@ fn record_activation_progress(
     mut publish: impl FnMut(HostActivationFact),
 ) {
     let client = progress.owner_client_id;
+    if progress.reload_press_cut {
+        queues.reload_press_cut(client);
+    }
     let Some(pawn) = allocator
         .network_id_for_entity(progress.pawn)
         .map(|id| id.0)
@@ -548,6 +552,7 @@ mod tests {
                 tick,
                 recovery_ms,
                 advance,
+                reload_press_cut: false,
             }
         }
 

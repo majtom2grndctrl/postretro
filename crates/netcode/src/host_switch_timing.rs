@@ -38,7 +38,7 @@ pub(crate) struct HostSwitchTiming {
     pub lower: Option<PendingLower>,
     raise: Option<RaiseGate>,
     deferred_begin: Option<EntityId>,
-    /// The client tick of the first switch this resolution accepted, which cut
+    /// The client tick of the first switch this resolution answered, which cut
     /// what its client was running. The switch lane takes it.
     pub cut_tick: Option<u32>,
 }
@@ -345,6 +345,12 @@ fn apply(
         refuse(timing, registry, server, pawn, client, declaration);
         return;
     }
+    // The client put its weapon away as it made the switch, whatever the answer. A
+    // re-sync cuts nothing: its client switched earlier, and may have swung since.
+    if declaration.kind == SwitchDeclarationKind::Switch {
+        crate::weapon::quick_melee::cut_all_weapons(registry, pawn);
+        timing.cut_tick.get_or_insert(declaration.client_tick);
+    }
     let Some((mut inventory, active_changed)) =
         crate::sim::normalize_wieldable_inventory(registry, pawn)
     else {
@@ -381,7 +387,8 @@ fn apply(
             timing.deferred_begin = None;
         }
         // A lagged owner projection can resync an already-held active weapon.
-        // Accept without interrupting its charge, burst or remaining raise gate.
+        // Accept without interrupting its charge, burst or remaining raise gate:
+        // only a switch cut the first two, above.
         reply(server, client, declaration, Some(stamp));
         return;
     }
@@ -438,10 +445,6 @@ fn apply(
         ),
     };
     let _ = registry.set_component(pawn, inventory);
-    // A re-sync cuts nothing here: its client switched earlier, and may have
-    // swung since.
-    crate::weapon::quick_melee::cut_quick_melee(registry, pawn);
-    timing.cut_tick.get_or_insert(declaration.client_tick);
     timing.lower = Some(lower);
     timing.raise = None;
     timing.deferred_begin = defer.then_some(outgoing);

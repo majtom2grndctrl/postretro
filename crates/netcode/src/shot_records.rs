@@ -115,11 +115,11 @@ impl OpenAuthorizedShots {
         self.shots.retain(|_, shot| shot.shot.pawn != pawn);
     }
 
-    /// Close the window of every swing something cut: at the client tick it was
-    /// switched away, dropped or gated on, or, for a cut the host makes, at the one
-    /// its pawn simulated last. A swing that ran to its end keeps its window: the
-    /// host may finish it while its client's commands, which the window counts,
-    /// stall. See [`crate::host_close_cut_swings`].
+    /// Close the window of every swing something cut: at the tick its client cut it
+    /// on, or, for a cut the host makes, at the one its pawn dropped the weapon on or
+    /// simulated last. A swing that ran to its end keeps its window: the host may
+    /// finish it while its client's commands, which the window counts, stall. See
+    /// [`crate::host_close_cut_swings`].
     pub(crate) fn close_cut_swings(
         &mut self,
         registry: &EntityRegistry,
@@ -131,22 +131,24 @@ impl OpenAuthorizedShots {
             let Some(melee) = open.shot.melee.as_mut() else {
                 continue;
             };
-            let stands = registry
-                .get_component::<WeaponComponent>(open.shot.weapon)
-                .is_ok_and(|weapon| weapon.strike_stands(shot.activation().token));
-            // The client's own cuts carry its tick, which the stream may have
-            // jumped past since.
-            let by_client = [
-                queues.switched_after(owner, melee.base_tick),
-                queues.first_closed_gate_after(owner, melee.base_tick),
-                queues.delivered_drop(owner).filter(|_| !stands),
-            ];
-            for cut in by_client.into_iter().flatten() {
+            let token = shot.activation().token;
+            // The host may be behind the client's cut, or past it.
+            if let Some(cut) = queues.first_cut_after(owner, token.lane.weapon(), melee.base_tick) {
                 melee.cut_at(cut);
             }
-            // Once the window's last tick resolved, a cut the host makes comes after it.
-            if !stands
-                && !queues.has_reached(owner, melee.window.1)
+            let stands = registry
+                .get_component::<WeaponComponent>(open.shot.weapon)
+                .is_ok_and(|weapon| weapon.strike_stands(token));
+            if stands {
+                continue;
+            }
+            // A drop is the host's to apply, on the tick its press was made, which
+            // the stream may have jumped past since.
+            if let Some(cut) = queues.delivered_drop(owner) {
+                melee.cut_at(cut);
+            }
+            // Once the window's last tick resolved, any other cut comes after it.
+            if !queues.has_reached(owner, melee.window.1)
                 && let Some(cut) = queues.simulated_tick(owner)
             {
                 melee.cut_at(cut);

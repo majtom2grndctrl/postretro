@@ -4,27 +4,31 @@ use super::*;
 
 /// Far outside any swing.
 const AWAY: Vec3 = Vec3::new(0.0, 0.0, 50.0);
-const PUT_AWAY: u32 = 5;
+pub(super) const PUT_AWAY: u32 = 5;
 
 /// Neither gun takes any time to change.
-fn two_guns(link: LinkConfig, knife: Value) -> Joined {
+pub(super) fn two_guns(link: LinkConfig, knife: Value) -> Joined {
     Joined::armed(link, rifle(), Some(rifle()), knife)
 }
 
-fn select(slot: usize) -> Hands {
+pub(super) fn select(slot: usize) -> Hands {
     Hands {
         select: Some(slot),
         ..OPEN
     }
 }
 
-fn knife_state(joined: &Joined) -> WieldableState {
+pub(super) fn knife_state(joined: &Joined) -> WieldableState {
     joined.host_weapon(joined.knife).state
 }
 
 /// Declare a body struck on the last tick before the cut, and another on its own,
 /// each in reach of the stab begun on tick 0. Returns what each lost.
-fn declared_around(joined: &mut Joined, end: u32, hands: impl Fn(u32) -> Hands) -> [f32; 2] {
+pub(super) fn declared_around(
+    joined: &mut Joined,
+    end: u32,
+    hands: impl Fn(u32) -> Hands,
+) -> [f32; 2] {
     let before = joined.fixture.add_body(AWAY, at(30.0, 1.5));
     let after = joined.fixture.add_body(AWAY, at(-30.0, 1.5));
     joined.play(end, hands);
@@ -149,6 +153,39 @@ fn conditioned_switch_ends_a_quick_combo_and_a_kept_quick_press() {
             _ => OPEN,
         });
         joined.assert_both_ran(&[(0, QUICK)]);
+    }
+}
+
+// Regression: a melee press in the hand on the tick a lower ends. The next weapon is
+// up by then on the client, which kept the press for it or swung it.
+#[test]
+fn conditioned_hand_melee_press_on_the_tick_of_a_switch_or_the_last_of_a_lower_is_spent() {
+    let timed = |lower_ms: u32, raise_ms: u32| {
+        let mut blade = knife_json();
+        blade["lowerMs"] = json!(lower_ms);
+        blade["raiseMs"] = json!(raise_ms);
+        weapon(blade)
+    };
+    for link in links() {
+        for (lower_ms, lower_ticks) in [(0, 1), (300, 18)] {
+            for raise_ms in [0, 100] {
+                let next = Some(timed(0, raise_ms));
+                let hand = timed(lower_ms, 0);
+                for (press, swings) in [(lower_ticks - 1, false), (lower_ticks, true)] {
+                    let mut joined = Joined::carrying(link, hand.clone(), next.clone());
+                    joined.play(60, |tick| Hands {
+                        primary: tick == press,
+                        select: (tick == 0).then_some(1),
+                        ..OPEN
+                    });
+                    joined.settle();
+                    let label = format!("{press} of {lower_ms} ms down, {raise_ms} up, {link:?}");
+                    assert_eq!(joined.sent().len(), usize::from(swings), "{label}");
+                    assert_eq!(joined.admitted(), joined.sent(), "{label}");
+                    assert_eq!(joined.fixture.lane_refusals, [], "{label}");
+                }
+            }
+        }
     }
 }
 

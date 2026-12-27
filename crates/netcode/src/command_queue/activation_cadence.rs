@@ -342,29 +342,44 @@ impl ActivationCadence {
         }
     }
 
-    /// The client cut on its tick `tick` whatever it was running. The host may
-    /// have run an execution out already, past that tick, while commands stalled.
-    pub fn cut_before(&mut self, tick: u32) {
-        for execution in self.executions.iter_mut().flatten() {
-            if let Some(last) = execution.last_tick.as_mut()
-                && client_tick_le(tick, *last)
-            {
-                *last = tick.wrapping_sub(1);
-            }
-        }
+    /// Whether `token` is the latest execution of its weapon, over or not.
+    pub fn is_latest(&self, token: ActivationToken) -> bool {
+        self.execution(token).is_some()
     }
 
     /// Whether `token` claims a tick on which the pawn's other weapon was still
     /// running its execution out. No client starts one weapon over the other's
-    /// burst or swing; only its own cancel would have ended that early.
-    pub fn overlaps_other_weapon(&self, token: ActivationToken) -> bool {
+    /// burst or swing unless it cut that one itself.
+    pub fn overlaps_other_weapon(
+        &self,
+        token: ActivationToken,
+        first_cut_after: impl Fn(ActivatedWeapon, u32) -> Option<u32>,
+    ) -> bool {
         let other = match token.lane.weapon() {
             ActivatedWeapon::InHand => ActivatedWeapon::Quick,
             ActivatedWeapon::Quick => ActivatedWeapon::InHand,
         };
-        self.executions[other.index()]
-            .and_then(|execution| execution.last_tick)
-            .is_some_and(|last| client_tick_le(token.start_tick, last))
+        self.ran_out_over(other, token.start_tick, first_cut_after)
+    }
+
+    /// Whether `weapon`'s latest execution, which the host has run out, was still
+    /// live for its client on client tick `tick`. The client may have cut it, which
+    /// the host may only hear of after running it out. `first_cut_after(weapon,
+    /// tick)`: the client's first cut on `weapon` after `tick`.
+    pub fn ran_out_over(
+        &self,
+        weapon: ActivatedWeapon,
+        tick: u32,
+        first_cut_after: impl Fn(ActivatedWeapon, u32) -> Option<u32>,
+    ) -> bool {
+        let Some(execution) = self.executions[weapon.index()] else {
+            return false;
+        };
+        execution
+            .last_tick
+            .is_some_and(|last| client_tick_le(tick, last))
+            && first_cut_after(weapon, execution.client_tick)
+                .is_none_or(|cut| !client_tick_le(cut, tick))
     }
 
     /// Client tick that `weapon`'s live execution (one of `live`, or a start

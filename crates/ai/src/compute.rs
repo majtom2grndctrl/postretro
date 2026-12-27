@@ -108,10 +108,10 @@ pub(super) fn evaluate(
         };
         // An aggro gate closed since this brain last ran stands it down at
         // this run even if it has reopened since: the closed gate's drop of
-        // target, slot and turns, and its reseat to `initial`. A run under a
-        // closed gate does the same below. Either way the selector rows it
-        // recorded before the close are stale, so its first armed run
-        // decides afresh.
+        // target, slot and turns but an open swing's, and its reseat to
+        // `initial`. A run under a closed gate does the same below. Either way
+        // the selector rows it recorded before the close are stale, so its
+        // first armed run decides afresh.
         if std::mem::take(&mut brain.aggro_closed_since_run) && brain.aggro_armed {
             brain.stand_down_closed_gate(swing_open);
             selector_memo.remove(&snap.id);

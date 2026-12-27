@@ -11,6 +11,7 @@
 
 use std::collections::VecDeque;
 
+use postretro_foundation::ActivatedWeapon;
 use postretro_net::wire::InputCommand;
 
 use super::ClientCommandState;
@@ -88,7 +89,7 @@ impl PressGate {
 }
 
 /// Serially oldest of `ticks`, wrap-aware.
-fn serial_oldest(ticks: impl IntoIterator<Item = u32>) -> Option<u32> {
+pub(super) fn serial_oldest(ticks: impl IntoIterator<Item = u32>) -> Option<u32> {
     ticks.into_iter().reduce(|oldest, tick| {
         if client_tick_le(tick, oldest) {
             tick
@@ -266,6 +267,10 @@ impl ClientCommandState {
     /// that follows a high level the weapon already saw, emits a low tick and
     /// stays queued: the low tick clears `WeaponComponent::reload_press_consumed`,
     /// and a press held back must not be stood in for by the raw level.
+    ///
+    /// A press the client made under its own quick swing was spent there. The host
+    /// may have run that swing out already, so it emits the level, which spends the
+    /// weapon's latch, and names no press, which reloads nothing.
     fn deliver_reload_press(
         &mut self,
         resolved_tick: u32,
@@ -284,7 +289,12 @@ impl ClientCommandState {
             } else {
                 command.reload = true;
                 self.pending_reload_presses.pop_front();
-                self.delivered_reload_tick = Some(press.tick);
+                let spent = self.cadence.ran_out_over(
+                    ActivatedWeapon::Quick,
+                    press.tick,
+                    |weapon, tick| self.first_cut_after(weapon, tick),
+                );
+                self.delivered_reload_tick = (!spent).then_some(press.tick);
                 delivered = Some(press.slot);
             }
         }

@@ -67,7 +67,7 @@ pub use focus::InputFocus;
 pub use glyphs::{GlyphView, glyph_key, resolve_glyph};
 pub use input_names::DeviceClass;
 pub use input_names::{input_label, input_name};
-pub use latch::GameplayInputLatch;
+pub use latch::{GameplayInputLatch, TickSnapshots};
 pub use look::DEFAULT_GAMEPAD_LOOK_SENSITIVITY;
 pub use look::LookInputs;
 pub use player_rows::player_layer_from_rows;

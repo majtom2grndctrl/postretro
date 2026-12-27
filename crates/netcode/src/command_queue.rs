@@ -35,6 +35,7 @@ mod activation_admission;
 mod activation_cadence;
 #[cfg(test)]
 mod assist_level_tests;
+mod client_cuts;
 mod departed_weapons;
 pub(crate) mod kept_facings;
 mod playout_target;
@@ -225,6 +226,7 @@ pub struct CommandQueueTestState {
 struct ClientCommandState {
     activation_edges: crate::activation_edges::ActivationEdges,
     cadence: activation_cadence::ActivationCadence,
+    cuts: client_cuts::ClientCuts,
     kept_facings: kept_facings::KeptFacings,
     /// Use and drop rising edges, retained like reload presses.
     press_edges: press_edges::PressEdges,

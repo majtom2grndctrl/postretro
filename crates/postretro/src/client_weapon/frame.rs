@@ -84,10 +84,20 @@ impl ClientWeaponFrame {
         self.swings.clear();
         self.quick_start = None;
     }
-    pub fn suspend(&mut self, registry: &EntityRegistry) {
-        if let Some(live) = local_live_execution(registry) {
-            self.suppressed = Some(live);
+    /// Cancel what the local pawn runs, as whatever took its input away does.
+    /// `capture` last heard of an execution as a tick began; a start of that tick may
+    /// have taken over from it.
+    pub fn suspend(
+        &mut self,
+        registry: &EntityRegistry,
+        capture: &mut crate::input::ActivationInputCapture,
+    ) {
+        let live = local_live_execution(registry);
+        if live.is_some() {
+            self.suppressed = live;
         }
+        capture.set_active(live.map(|(_, token)| token));
+        capture.suspend();
     }
     /// Owner-private death is a lifecycle fact, independent of local health
     /// simulation. Already produced shots and flights retain their semantics.
@@ -335,13 +345,17 @@ impl ClientWeaponFrame {
             held: part.held,
             ..HandTick::default()
         };
+        // A press on the tick the hand is put away is spent on the weapon that left,
+        // never kept for the one now up. A gun already up fires on it.
+        let spent = step.hand_lowers
+            && component.effective().resolution == postretro_foundation::ResolutionMode::Melee;
         let advanced =
             weapon::activation_prediction::advance_predicted_weapon_tick_with_reload_gate(
                 component,
                 *command,
                 reload,
                 step.dt_ms,
-                if may_fire {
+                if may_fire && !spent {
                     hand.permission()
                 } else {
                     StartPermission::Refused

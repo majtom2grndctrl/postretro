@@ -22,6 +22,33 @@ pub struct GameplayInputLatch {
     attack_mode_selection: AttackModeSelection,
 }
 
+/// The buttons and axes one frame's fixed ticks run on. The first tick takes every
+/// press edge latched since the last one; the rest read the buttons as they are now,
+/// for a tap may be over by then.
+#[derive(Debug, Clone)]
+pub struct TickSnapshots {
+    first: ActionSnapshot,
+    /// `None` when they read as the first does.
+    later: Option<ActionSnapshot>,
+}
+
+impl TickSnapshots {
+    /// Every tick on neutral input.
+    pub fn neutral() -> Self {
+        Self {
+            first: ActionSnapshot::neutral(),
+            later: None,
+        }
+    }
+
+    pub fn for_tick(&self, tick_index: u32) -> &ActionSnapshot {
+        self.later
+            .as_ref()
+            .filter(|_| tick_index > 0)
+            .unwrap_or(&self.first)
+    }
+}
+
 impl GameplayInputLatch {
     pub fn new() -> Self {
         Self::default()
@@ -53,7 +80,7 @@ impl GameplayInputLatch {
         &mut self,
         frame_snapshot: &ActionSnapshot,
         ticks: u32,
-    ) -> Option<ActionSnapshot> {
+    ) -> Option<TickSnapshots> {
         self.activation.observe(frame_snapshot);
         self.attack_mode_selection.observe(frame_snapshot);
         for (&action, &state) in &frame_snapshot.button_states {
@@ -66,13 +93,47 @@ impl GameplayInputLatch {
             return None;
         }
 
-        let mut gameplay_snapshot = frame_snapshot.clone();
+        let mut first = frame_snapshot.clone();
+        let later = (ticks > 1 && !self.pressed_buttons.is_empty()).then(|| {
+            let mut later = frame_snapshot.clone();
+            for state in later.button_states.values_mut() {
+                if *state == ButtonState::Pressed {
+                    *state = ButtonState::Held;
+                }
+            }
+            later
+        });
         for action in self.pressed_buttons.drain() {
-            gameplay_snapshot
-                .button_states
-                .insert(action, ButtonState::Pressed);
+            first.button_states.insert(action, ButtonState::Pressed);
         }
+        Some(TickSnapshots { first, later })
+    }
+}
 
-        Some(gameplay_snapshot)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Regression: every tick of a frame read a latched press, so one whose button was
+    // already up read as held to the frame's end.
+    #[test]
+    fn gameplay_input_latch_later_ticks_read_the_buttons_as_they_are() {
+        let press = |state| ActionSnapshot::with_button_state(Action::Shoot, state);
+        for (now, later) in [
+            (ButtonState::Released, ButtonState::Released),
+            (ButtonState::Inactive, ButtonState::Inactive),
+            (ButtonState::Held, ButtonState::Held),
+            (ButtonState::Pressed, ButtonState::Held),
+        ] {
+            let mut latch = GameplayInputLatch::new();
+            assert!(
+                latch
+                    .snapshot_for_ticks(&press(ButtonState::Pressed), 0)
+                    .is_none()
+            );
+            let ticks = latch.snapshot_for_ticks(&press(now), 3).unwrap();
+            let read = [0, 1, 2].map(|tick| ticks.for_tick(tick).button(Action::Shoot));
+            assert_eq!(read, [ButtonState::Pressed, later, later], "{now:?}");
+        }
     }
 }

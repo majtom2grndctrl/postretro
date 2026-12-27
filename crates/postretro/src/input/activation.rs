@@ -7,9 +7,10 @@ pub struct ActivationInputCapture {
     pressed: [bool; ActivationLane::COUNT],
     released: [bool; ActivationLane::COUNT],
     active: Option<ActivationToken>,
-    /// A start whose trigger was up again before its own tick, while another
-    /// execution ran. If it took over from that one, its release goes next.
-    let_go: Option<ActivationToken>,
+    /// The starts whose trigger was up again before their own tick, and whose release
+    /// that tick's command did not carry. Whichever of them runs, its release goes
+    /// next.
+    let_go: [Option<ActivationToken>; ActivationLane::COUNT],
     pending_cancel: Option<ActivationToken>,
     local_tick: u32,
 }
@@ -31,7 +32,7 @@ impl ActivationInputCapture {
         {
             self.pending_cancel = Some(token);
         }
-        self.let_go = None;
+        self.let_go = [None; ActivationLane::COUNT];
         self.pressed = [false; ActivationLane::COUNT];
         self.released = [false; ActivationLane::COUNT];
     }
@@ -59,7 +60,7 @@ impl ActivationInputCapture {
             cancel: self.pending_cancel.take(),
             ..ActivationInput::default()
         };
-        let let_go = self.let_go.take();
+        let let_go = std::mem::take(&mut self.let_go);
         let lane = postretro_sim::weapon::PRESS_ORDER
             .into_iter()
             .find(|lane| self.pressed[lane.index()]);
@@ -72,20 +73,28 @@ impl ActivationInputCapture {
             // A blocked press is consumed by the executor, never held in this latch.
             if self.active.is_none() {
                 self.active = Some(token);
-            } else if self.released[lane.index()] {
-                // A command has one release, which the running execution may
-                // need: whether this start replaces it is not known yet.
-                self.let_go = Some(token);
             }
         }
         if let Some(token) = self
             .active
-            .filter(|token| self.released[token.lane.index()] || let_go == Some(*token))
+            .filter(|token| self.released[token.lane.index()] || let_go.contains(&Some(*token)))
         {
             input.release = Some(ActivationRelease {
                 token,
                 release_tick: tick,
             });
+        }
+        // A command has one release, and names one start. Which of the triggers tapped
+        // for it starts anything is not known yet: a refused start leaves the tick to
+        // the pawn's other weapon.
+        for lane in ActivationLane::ALL {
+            let token = ActivationToken {
+                start_tick: tick,
+                lane,
+            };
+            let tapped = self.pressed[lane.index()] && self.released[lane.index()];
+            let told = input.release.is_some_and(|release| release.token == token);
+            self.let_go[lane.index()] = (tapped && !told).then_some(token);
         }
         self.pressed = [false; ActivationLane::COUNT];
         self.released = [false; ActivationLane::COUNT];

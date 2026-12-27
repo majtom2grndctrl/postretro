@@ -4,7 +4,7 @@
 // them, the quick weapon first and then the one in hand.
 // See: context/lib/entity_model.md §Components (Weapon activations)
 
-use postretro_entities::components::inventory::Inventory;
+use postretro_entities::components::inventory::{FIRING_SLOT_CAPACITY, Inventory};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
@@ -159,13 +159,29 @@ pub fn cut_hand(hand: &mut WeaponComponent, hand_timer_ends: bool) -> Option<Han
         .map(|transferred| HandCut::Reload { transferred })
 }
 
-/// Cut whatever `pawn`'s quick-melee weapon runs, as the weapon in its hand is put
-/// away or dropped outside a weapon tick.
+/// Cut whatever `pawn`'s quick-melee weapon runs, as the weapon in its hand is
+/// dropped outside a weapon tick.
 pub fn cut_quick_melee(registry: &mut EntityRegistry, pawn: EntityId) {
     let inventory = registry.get_component::<Inventory>(pawn).ok();
-    if let Some(quick) = inventory.and_then(|inventory| inventory.quick_melee)
-        && let Ok(ComponentValue::Weapon(component)) =
-            registry.get_component_value_mut(quick, ComponentKind::Weapon)
+    if let Some(quick) = inventory.and_then(|inventory| inventory.quick_melee) {
+        cancel(registry, quick);
+    }
+}
+
+/// Cut whatever a remote `pawn` runs, as its client did by switching weapons. The
+/// weapon that client held may be in another slot than its host's hand.
+pub fn cut_all_weapons(registry: &mut EntityRegistry, pawn: EntityId) {
+    for slot in 0..FIRING_SLOT_CAPACITY {
+        let inventory = registry.get_component::<Inventory>(pawn).ok();
+        if let Some(weapon) = inventory.and_then(|inventory| inventory.weapon_at(slot)) {
+            cancel(registry, weapon);
+        }
+    }
+}
+
+fn cancel(registry: &mut EntityRegistry, weapon: EntityId) {
+    if let Ok(ComponentValue::Weapon(component)) =
+        registry.get_component_value_mut(weapon, ComponentKind::Weapon)
     {
         component.cancel_activation();
     }

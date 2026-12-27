@@ -39,6 +39,7 @@ use crate::weapon::tests::head_zone_store;
 use crate::weapon::{FireButtonState, WeaponFireCommand};
 
 mod lookup;
+mod movers;
 mod push;
 mod upkeep;
 mod window;

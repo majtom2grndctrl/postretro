@@ -548,7 +548,10 @@ fn advance(
     }
     let completed = matches!(result.terminal, Some((_, ActivationTermination::Completed)));
     weapon.state = WieldableState::after_advance(cursor, completed);
-    if completed && cursor.strike.is_some() {
+    // Its owner's cancel names the client tick that ends it, which the host may not
+    // have reached: the strike counts as over, not as cut here.
+    let owner_ended = completed || command.input.cancel == Some(cursor.token);
+    if owner_ended && cursor.strike.is_some() {
         weapon.finished_strike = Some(cursor.token);
     }
     if matches!(result.terminal, Some((_, ActivationTermination::Cancelled))) {

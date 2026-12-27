@@ -349,8 +349,10 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
                     endpoint.demote_client_state(&mut registry);
                     registry.clear_presentation_spawns();
                     drop(registry);
-                    app.client_weapon
-                        .suspend(&session.scripting.script_ctx.registry.borrow());
+                    app.client_weapon.suspend(
+                        &session.scripting.script_ctx.registry.borrow(),
+                        &mut session.gameplay_input_latch.activation,
+                    );
                     session.gameplay_input_latch.clear();
                     session.presentation_pool.clear_world_instances();
                     session.client_overlay_facts.clear();
@@ -1413,10 +1415,10 @@ fn gameplay_snapshot_for_capture_state(
     frame_snapshot: &input::ActionSnapshot,
     ticks: u32,
     ui_captures_gameplay: bool,
-) -> Option<input::ActionSnapshot> {
+) -> Option<input::TickSnapshots> {
     if ui_captures_gameplay {
         latch.clear();
-        return (ticks > 0).then(input::ActionSnapshot::neutral);
+        return (ticks > 0).then(input::TickSnapshots::neutral);
     }
 
     latch.snapshot_for_ticks(frame_snapshot, ticks)
@@ -2139,8 +2141,10 @@ impl ApplicationHandler for App {
                         // The release may go to another window.
                         session.ui_dispatch.cancel_pointer();
                         session.input_system.clear_all();
-                        self.client_weapon
-                            .suspend(&session.scripting.script_ctx.registry.borrow());
+                        self.client_weapon.suspend(
+                            &session.scripting.script_ctx.registry.borrow(),
+                            &mut session.gameplay_input_latch.activation,
+                        );
                         session.gameplay_input_latch.clear();
                     }
                     self.diagnostic_inputs.clear_modifiers();
@@ -6282,12 +6286,10 @@ impl App {
         // those modifiers. Accepted because the symmetric stale-state
         // protection is worth more than the one-keystroke regression.
         session.input_system.clear_all();
-        self.client_weapon
-            .suspend(&session.scripting.script_ctx.registry.borrow());
-        session
-            .gameplay_input_latch
-            .activation
-            .set_active(self.client_weapon.suppressed.map(|(_, token)| token));
+        self.client_weapon.suspend(
+            &session.scripting.script_ctx.registry.borrow(),
+            &mut session.gameplay_input_latch.activation,
+        );
         session.gameplay_input_latch.clear();
         self.diagnostic_inputs.clear_modifiers();
     }
@@ -8093,12 +8095,14 @@ mod tests {
             gameplay_snapshot_for_capture_state(&mut latch, &captured_raw_snapshot, 1, true)
                 .expect("simulation still ticks while UI captures");
         assert_eq!(
-            captured_snapshot.axis_value(Action::MoveForward),
+            captured_snapshot
+                .for_tick(0)
+                .axis_value(Action::MoveForward),
             0.0,
             "capturing UI gates gamepad movement from gameplay",
         );
         assert_eq!(
-            captured_snapshot.button(Action::Jump),
+            captured_snapshot.for_tick(0).button(Action::Jump),
             ButtonState::Inactive,
             "capturing UI gates gamepad confirm from gameplay jump",
         );
@@ -8111,7 +8115,7 @@ mod tests {
         )
         .expect("gameplay resumes with a tick");
         assert_eq!(
-            after_capture.button(Action::Jump),
+            after_capture.for_tick(0).button(Action::Jump),
             ButtonState::Inactive,
             "capture clears any previously latched button edge so it cannot replay after close",
         );
@@ -8201,13 +8205,18 @@ mod tests {
 
         // Regression: gamepad Resume/Cancel that closed a capturing pause menu
         // leaked through as Jump/Dash on the same gameplay frame.
-        assert_eq!(gameplay_snapshot.axis_value(Action::MoveForward), 0.0);
         assert_eq!(
-            gameplay_snapshot.button(Action::Jump),
+            gameplay_snapshot
+                .for_tick(0)
+                .axis_value(Action::MoveForward),
+            0.0
+        );
+        assert_eq!(
+            gameplay_snapshot.for_tick(0).button(Action::Jump),
             ButtonState::Inactive
         );
         assert_eq!(
-            gameplay_snapshot.button(Action::Dash),
+            gameplay_snapshot.for_tick(0).button(Action::Dash),
             ButtonState::Inactive
         );
     }

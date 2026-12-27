@@ -53,7 +53,7 @@ impl PosedViewmodel<'_> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Drawn {
     model: ModelHandle,
     transform: Mat4,
@@ -61,7 +61,7 @@ struct Drawn {
 }
 
 /// Resolves the first-person weapon to its draw input, one a frame at most.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct ViewmodelCollector {
     /// Each path's handle and number, kept so a steady frame allocates nothing.
     models: HashMap<String, (ModelHandle, u32)>,

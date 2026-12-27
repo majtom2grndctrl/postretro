@@ -14,6 +14,7 @@ use super::draws::{Draws, effect_seed, mix};
 use super::source::{EffectSource, SourceMotion};
 
 /// One layer as it runs.
+#[derive(Clone)]
 pub(super) struct LayerRun {
     clock: LayerClock,
     seed: u64,
@@ -125,6 +126,7 @@ impl LayerRun {
 /// An emitter's effect as it runs: each layer's own time, which moves only
 /// while the emitter is shown. Dropping it ends the emitter; its particles live
 /// on.
+#[derive(Clone)]
 pub struct EffectRun {
     seed: u64,
     layers: Arc<[ParticleLayer]>,

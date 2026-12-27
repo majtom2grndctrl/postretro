@@ -13,7 +13,7 @@ use postretro_entities::{DataRegistry, EntityTypeDescriptor};
 /// a committed reload that flips an opt-in re-resolves membership on the next
 /// frame, through the membership ramp. Lookups are then hash probes, allocation
 /// free.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct GhostOptIns {
     /// The descriptor generation these sets were derived from; `None` before
     /// the first refresh.

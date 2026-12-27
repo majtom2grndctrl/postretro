@@ -9,6 +9,8 @@
 //! them.
 
 mod advance;
+#[cfg(all(feature = "capture", feature = "observability"))]
+mod between_ticks;
 mod collect;
 mod judge_ghosts;
 mod scene_draws;
@@ -23,7 +25,9 @@ use postretro_entities::ScriptCtx;
 use postretro_level_loader::LevelWorld;
 use postretro_stage_timing::{StageFrame, TimingGate};
 
-pub(crate) use advance::{FrameStep, GlowInputs, advance};
+pub(crate) use advance::{FrameStep, GlowInputs, StepSpan, advance};
+#[cfg(all(feature = "capture", feature = "observability"))]
+pub(crate) use between_ticks::{KeptTick, NextTick};
 pub(crate) use collect::{BeforeDraws, CollectInputs, collect};
 #[cfg(all(test, feature = "capture", feature = "observability"))]
 pub(crate) use scene_draws::{SceneInputs, collect_mesh_instances};

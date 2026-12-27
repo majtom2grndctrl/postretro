@@ -19,8 +19,8 @@ use crate::frame_timing::{FrameRateMeter, FrameTiming, InterpolableState};
 use crate::input;
 use crate::startup::app_dirs::{APP_NAME_FLAG, AppDirs, validate_app_name};
 use crate::startup::cli_flags::{
-    BAKED_ROOT_FLAG, CAPTURE_FLAG, CONTENT_ROOT_FLAG, CORE_ROOT_FLAG, HEADLESS_FLAG, MOD_FLAG,
-    POOL_SEED_FLAG, WINDOWED_FLAG, equals_value,
+    BAKED_ROOT_FLAG, CAPTURE_FLAG, CONTENT_ROOT_FLAG, CORE_ROOT_FLAG, FFMPEG_FLAG, HEADLESS_FLAG,
+    MOD_FLAG, POOL_SEED_FLAG, WINDOWED_FLAG, equals_value,
 };
 use crate::startup::{LevelSource, StartupTimings};
 use crate::trigger_pools::{TriggerPoolSeedPolicy, entropy_seed};
@@ -249,6 +249,7 @@ pub(crate) fn build_session() -> Result<BootSession> {
             session_boot_config.headless_trigger_pool_policy(),
             &core_root,
             baked_root.as_deref(),
+            ffmpeg_arg(&args),
         );
         #[cfg(not(feature = "observability"))]
         {
@@ -420,6 +421,8 @@ pub(crate) fn build_session() -> Result<BootSession> {
         level_spawn_points: Vec::new(),
         spawn_poses: Default::default(),
         presentation: crate::scene_presentation::PresentationState::new(),
+        #[cfg(all(debug_assertions, feature = "dev-tools"))]
+        sky_preview: None,
         anim_time_scale: 1.0,
         boot_state: App::initial_boot_state(),
         splash_frame: 0,
@@ -472,12 +475,18 @@ pub(crate) fn build_session() -> Result<BootSession> {
     Ok(BootSession { event_loop, app })
 }
 
-/// Every flag naming a directory, in one list, read by the scanner that
-/// extracts a value and steps over another path flag's. `--mod` names a
-/// directory under `content/` and `--app-name` the per-user config and data
-/// directories, each by name. The positional-map scan steps over every
+/// Every flag naming a path, in one list, read by the scanner that extracts a
+/// value and steps over another path flag's. `--mod` names a directory under
+/// `content/` and `--app-name` the per-user config and data directories, each by
+/// name; `--ffmpeg` names a program. The positional-map scan steps over every
 /// registered flag's value instead (`cli_flags::FLAGS`).
-const PATH_FLAGS: [&str; 4] = [MOD_FLAG, BAKED_ROOT_FLAG, CORE_ROOT_FLAG, APP_NAME_FLAG];
+const PATH_FLAGS: [&str; 5] = [
+    MOD_FLAG,
+    BAKED_ROOT_FLAG,
+    CORE_ROOT_FLAG,
+    APP_NAME_FLAG,
+    FFMPEG_FLAG,
+];
 
 /// Recover the positional map-path argument (the raw-path dev bypass): the
 /// first token that is neither a flag nor a value some registered flag
@@ -509,8 +518,8 @@ pub(crate) fn resolve_map_path(args: &[String]) -> Option<String> {
 }
 
 /// Read the value of one [`PATH_FLAGS`] flag, in `--flag <value>` or
-/// `--flag=<value>` form. The value is a directory path, or a bare name for
-/// `--mod` and `--app-name`.
+/// `--flag=<value>` form. The value is a path, or a bare name for `--mod` and
+/// `--app-name`.
 ///
 /// Shared by every flag in [`PATH_FLAGS`] so they cannot drift apart. The first
 /// occurrence of the flag decides: absent, or present with no value — bare,
@@ -522,7 +531,7 @@ pub(crate) fn resolve_map_path(args: &[String]) -> Option<String> {
 fn path_flag_value(args: &[String], flag: &str) -> Option<PathBuf> {
     debug_assert!(
         PATH_FLAGS.contains(&flag),
-        "every directory-naming flag belongs in PATH_FLAGS",
+        "every path-naming flag belongs in PATH_FLAGS",
     );
     let equals_form = format!("{flag}=");
     let mut iter = args.iter().skip(1).peekable();
@@ -665,6 +674,24 @@ fn mod_arg(args: &[String]) -> Option<PathBuf> {
 /// treated as absent rather than as the current directory.
 fn baked_root_arg(args: &[String]) -> Option<PathBuf> {
     path_flag_value(args, BAKED_ROOT_FLAG)
+}
+
+/// Detect `--ffmpeg <path>` / `--ffmpeg=<path>`: the program a headless run
+/// encodes its video with. A flag and not a runspec key, so a shared runspec
+/// never chooses a program to run.
+///
+/// Refused with no value, as `--mod` is: a caller such as
+/// `postretro run --ffmpeg "$FFMPEG"` with `FFMPEG` unset would otherwise get
+/// the one on `PATH`.
+#[cfg(feature = "observability")]
+fn ffmpeg_arg(args: &[String]) -> Result<Option<PathBuf>> {
+    match path_flag_value(args, FFMPEG_FLAG) {
+        None if names_flag(args, FFMPEG_FLAG) => anyhow::bail!(
+            "`{FFMPEG_FLAG}` needs a path — the ffmpeg program that encodes the video; \
+             leave the flag out to use the `ffmpeg` on PATH"
+        ),
+        program => Ok(program),
+    }
 }
 
 /// Detect `--core-root <dir>` / `--core-root=<dir>`: the directory that *holds*
@@ -1191,11 +1218,11 @@ mod tests {
         );
     }
 
-    /// The structural half of invariant 11: every directory-naming flag is
+    /// The structural half of invariant 11: every path-naming flag is
     /// stepped over by the positional-map scan. Adding a flag to `PATH_FLAGS`
     /// enrolls it here, so the next one cannot be half-wired.
     #[test]
-    fn resolve_map_path_skips_every_directory_naming_flag() {
+    fn resolve_map_path_skips_every_path_naming_flag() {
         for flag in PATH_FLAGS {
             let split = vec![
                 "postretro".to_string(),
@@ -1443,6 +1470,39 @@ mod tests {
             assert!(
                 error.contains("--mod needs a mod name"),
                 "{args:?}: {error}"
+            );
+        }
+    }
+
+    #[cfg(feature = "observability")]
+    #[test]
+    fn an_ffmpeg_flag_without_a_path_is_refused() {
+        for args in [
+            &["--headless", "run.json", "--ffmpeg"][..],
+            &["--ffmpeg=", "--headless", "run.json"][..],
+            &["--ffmpeg", "--headless", "run.json"][..],
+            &["--ffmpeg", "", "--headless", "run.json"][..],
+            &["--ffmpeg=", "--ffmpeg", "ffmpeg"][..],
+        ] {
+            let error = ffmpeg_arg(&argv(args))
+                .expect_err("an --ffmpeg that names nothing is refused")
+                .to_string();
+            assert!(
+                error.contains("`--ffmpeg` needs a path"),
+                "{args:?}: {error}"
+            );
+        }
+        assert_eq!(
+            ffmpeg_arg(&argv(&["--headless", "run.json"])).unwrap(),
+            None
+        );
+        for args in [
+            &["--ffmpeg", "bin/ffmpeg"][..],
+            &["--ffmpeg=bin/ffmpeg"][..],
+        ] {
+            assert_eq!(
+                ffmpeg_arg(&argv(args)).unwrap(),
+                Some(PathBuf::from("bin/ffmpeg"))
             );
         }
     }
@@ -1966,7 +2026,7 @@ mod tests {
             let name = spec.name;
             let launch = |value: &str| argv(&[&format!("{name}={value}")]);
             let read = match name {
-                MOD_FLAG | BAKED_ROOT_FLAG | CORE_ROOT_FLAG | APP_NAME_FLAG => {
+                MOD_FLAG | BAKED_ROOT_FLAG | CORE_ROOT_FLAG | APP_NAME_FLAG | FFMPEG_FLAG => {
                     path_flag_value(&launch("x"), name) == Some(PathBuf::from("x"))
                 }
                 CONTENT_ROOT_FLAG => names_flag(&launch("x"), name),

@@ -34,6 +34,8 @@ pub(crate) mod mover_ghost_render;
 pub(crate) mod particle_render;
 #[path = "scripting/frame_systems/presentation_cells.rs"]
 pub(crate) mod presentation_cells;
+#[path = "scripting/frame_systems/resample.rs"]
+mod resample;
 
 #[path = "scripting/frame_systems/presentation_bindings.rs"]
 pub(crate) mod presentation_bindings;

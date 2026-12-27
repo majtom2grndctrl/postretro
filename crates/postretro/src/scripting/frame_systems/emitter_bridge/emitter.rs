@@ -7,6 +7,7 @@ use postretro_sim::particle_pool::{EffectRun, EffectSource, RunStep};
 use super::EmitterFrame;
 
 /// An emitter the bridge holds, shown or not.
+#[derive(Clone)]
 pub(super) struct Emitter {
     /// Tells its draws from another emitter's of the same effect.
     id: u64,

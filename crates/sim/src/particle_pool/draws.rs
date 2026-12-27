@@ -20,6 +20,7 @@ pub(super) fn effect_seed(name: &str, inputs: impl IntoIterator<Item = u64>) -> 
 
 /// One stream of draws. A reader takes every draw it may need, in a fixed
 /// order, so one field's edit leaves the others' values alone.
+#[derive(Clone)]
 pub(super) struct Draws(SplitMix64);
 
 impl Draws {

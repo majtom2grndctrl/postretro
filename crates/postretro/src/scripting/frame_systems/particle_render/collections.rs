@@ -9,6 +9,7 @@ use super::ParticleRenderCollector;
 use super::sheet::SpriteArt;
 use crate::render::SpriteCollectionDraw;
 
+#[derive(Clone)]
 pub(super) struct CollectionBuffer {
     pub(super) name: String,
     pub(super) art: SpriteArt,

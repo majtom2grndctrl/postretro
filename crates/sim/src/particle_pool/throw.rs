@@ -43,6 +43,7 @@ pub struct EffectThrow<'a> {
 
 /// A layer with a delay to wait out or a rate to run. It holds the layers it
 /// was thrown with, whatever becomes of its source or its effect.
+#[derive(Clone)]
 struct ThrownLayer {
     layers: Arc<[ParticleLayer]>,
     index: usize,
@@ -50,6 +51,7 @@ struct ThrownLayer {
     source: EffectSource,
 }
 
+#[derive(Clone)]
 pub(super) struct ThrownLayers {
     unfinished: Vec<ThrownLayer>,
     /// Effects already reported for a rate with no end.

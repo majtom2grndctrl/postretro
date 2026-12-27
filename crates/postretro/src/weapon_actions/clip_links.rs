@@ -53,7 +53,7 @@ impl LinkedClip {
 }
 
 /// What `weapon` plays on `wielder`'s body.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct BodyLink {
     wielder: String,
     weapon: String,
@@ -66,7 +66,7 @@ struct BodyLink {
 /// Each pair of wielder and weapon resolves once. A changed descriptor snapshot
 /// resolves them again in [`sync`](Self::sync), and [`clear_level`](Self::clear_level)
 /// forgets them with the models they index.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct ClipLinks {
     /// Entity names to their keys, which outlive a level.
     names: HashMap<String, u32>,

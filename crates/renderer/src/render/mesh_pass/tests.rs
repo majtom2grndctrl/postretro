@@ -1644,6 +1644,26 @@ fn palette_cache_evicts_entries_absent_from_the_frame() {
 }
 
 #[test]
+fn palette_cache_held_keeps_its_runs_through_other_frames() {
+    let mut cache = PaletteCache::default();
+    let [far, new] = [1, 2].map(MeshPaletteCacheKey::Entity);
+    cache.store(far, &palette_run(1.0, 2));
+    cache.end_frame();
+
+    cache.hold(true);
+    // One frame samples both, the next draws neither.
+    cache.store(far, &palette_run(9.0, 2));
+    cache.store(new, &palette_run(9.0, 2));
+    cache.end_frame();
+    cache.end_frame();
+    cache.hold(false);
+
+    let kept = cache.touch_cached(far).expect("no held frame evicts");
+    assert_eq!(kept[0].matrix[0][0], 1.0);
+    assert!(cache.must_sample(new, false), "no held frame stores");
+}
+
+#[test]
 fn palette_cache_empty_frame_evicts_all_entries() {
     // Regression: an empty mesh plan still ends the palette-cache frame, so
     // all previously cached culled-out poses are evicted before they re-enter.

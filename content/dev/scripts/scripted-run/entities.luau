@@ -43,6 +43,25 @@ local viewer = Postretro.defineEntity({
   },
 })
 
+local rocketeer = Postretro.defineEntity({
+  canonicalName = "rocketeer",
+  components = { movement = MOVEMENT, health = PLAYER_HEALTH, inventory = { loadout = { Weapons.launcher } } },
+})
+
+local croucher = Postretro.defineEntity({
+  canonicalName = "croucher",
+  components = {
+    movement = {
+      capsule = MOVEMENT.capsule,
+      ground = MOVEMENT.ground,
+      air = MOVEMENT.air,
+      fall = MOVEMENT.fall,
+      crouch = { halfHeight = 0.4, eyeHeight = 0.3, transitionRate = 8 },
+    },
+    health = PLAYER_HEALTH,
+  },
+})
+
 -- Crosses 32 m, the most a level streams ahead of a player, in under a second.
 local runner = Postretro.defineEntity({
   canonicalName = "runner",
@@ -117,6 +136,46 @@ local changer = actor("changer", false, { hold = HOLD, swing = SWING }, {
   transitions = { wait = { { to = "act", when = Postretro.brain.timeInActivityMs:ge(500) } } },
 })
 
+-- Walks to and fro across 5 m, its paddle held up, whether or not a player sees it.
+local walker = actor("walker", false, { hold = HOLD }, {
+  initial = "walk",
+  moveSpeed = 4,
+  alwaysActive = true,
+  activities = { walk = { animation = "hold", motion = "patrol" } },
+  transitions = {},
+  patrol = { points = { { 5, 0 }, { 0, 0 } }, mode = "pingPong" },
+})
+
+-- The next two swing the mast's great paddle, seen by a player or not.
+local pacer = actor("pacer", false, { hold = SWING }, {
+  initial = "walk",
+  moveSpeed = 4,
+  alwaysActive = true,
+  activities = { walk = { animation = "hold", motion = "patrol" } },
+  transitions = {},
+  patrol = { points = { { 5, 0 }, { 0, 0 } }, mode = "pingPong" },
+}, "mast.gltf")
+-- At rest for 0.3 s, then swinging, at first at once and 0.15 s later from the
+-- clip's start again. That second change fades, and ends between two ticks.
+local switcher = actor("switcher", false, {
+  hold = HOLD,
+  swing = SWING,
+  again = { clip = "swing", loop = true, crossfadeMs = 90 },
+}, {
+  initial = "wait",
+  moveSpeed = 1,
+  alwaysActive = true,
+  activities = {
+    wait = { animation = "hold", motion = "hold" },
+    act = { animation = "swing", motion = "hold" },
+    again = { animation = "again", motion = "hold" },
+  },
+  transitions = {
+    wait = { { to = "act", when = Postretro.brain.timeInActivityMs:ge(300) } },
+    act = { { to = "again", when = Postretro.brain.timeInActivityMs:ge(150) } },
+  },
+}, "mast.gltf")
+
 -- Only reactions turn its paddle, from state to state, each fade a second long.
 local function turned(clip)
   return { clip = clip, loop = true, crossfadeMs = 1000, interrupt = "smooth" }
@@ -165,11 +224,31 @@ local blue = Postretro.defineParticles("scripted_run_blue", { {
   spreadDegrees = 172, speed = 0.5,
   size = 0.3,
 } })
-M.particles = { green, blue }
+local rising = Postretro.defineParticles("scripted_run_rising", { {
+  blend = "additive", sprite = "scripted_run_blue", pixelLook = false,
+  burst = 1, lifetimeMs = 2000, speed = 3, size = 0.3,
+} })
+local parting = Postretro.defineParticles("scripted_run_parting", { {
+  blend = "additive", sprite = "scripted_run_blue", pixelLook = false,
+  burst = 12, lifetimeMs = 2000, spreadDegrees = 57, speed = 1.5, size = 0.15,
+} })
+M.particles = { green, blue, rising, parting }
 
 local burst = Postretro.defineEntity({
   canonicalName = "burst",
   components = { emitter = { particles = blue } },
+})
+
+-- One particle, rising evenly.
+local riser = Postretro.defineEntity({
+  canonicalName = "riser",
+  components = { emitter = { particles = rising } },
+})
+
+-- A few particles at once, rising and drawing apart.
+local sparks = Postretro.defineEntity({
+  canonicalName = "sparks",
+  components = { emitter = { particles = parting } },
 })
 
 -- A full ghost is opaque and shows its member's own colour at 0.8, under the
@@ -190,7 +269,9 @@ M.murk = Postretro.defineFluid({
 
 M.all = {
   Weapons.rifle, Weapons.slab, Weapons.redGun, Weapons.blueGun, Weapons.heldGun, Weapons.clipGun,
-  player, shadowPlayer, viewer, runner, fuse, lantern, statue, swinger, mast, changer, turner, guard, burst,
+  Weapons.launcher, Weapons.trapLauncher, Weapons.flareLauncher,
+  player, shadowPlayer, viewer, rocketeer, croucher, runner, fuse, lantern, statue, swinger, mast, changer, turner, walker,
+  guard, burst, riser, pacer, switcher, sparks,
 }
 
 return M

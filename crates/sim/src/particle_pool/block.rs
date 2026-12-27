@@ -45,6 +45,7 @@ impl Curve<[f32; 3]> {
 }
 
 /// What every particle of a block shares.
+#[derive(Clone)]
 pub(super) struct ParameterBlock {
     pub(super) size_curve: Curve<f32>,
     pub(super) opacity_curve: Curve<f32>,
@@ -88,12 +89,14 @@ pub struct BlockRef {
     id: u64,
 }
 
+#[derive(Clone)]
 struct Slot {
     id: u64,
     block: Option<ParameterBlock>,
 }
 
 /// Every block, in slots that are reused.
+#[derive(Clone)]
 pub(super) struct Blocks {
     slots: Vec<Slot>,
     free: Vec<usize>,

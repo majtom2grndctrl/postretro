@@ -183,6 +183,7 @@ fn thrown_at(ticks_per_frame: u32) -> Vec<[f32; 4]> {
             net_endpoint: None,
         };
         let step = FrameStep {
+            span: StepSpan::Whole,
             frame_dt,
             alpha: 1.0,
             presentation_tick: 0.0,

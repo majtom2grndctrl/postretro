@@ -31,8 +31,10 @@ use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 use postretro_scripting_core::state_crossings::CrossingDetector;
 
 #[cfg(feature = "capture")]
-use super::capture_run::{CaptureRun, RendererInstall, check_capture_outputs, load_capture_level};
-use super::commands::{camera_aim_at, warn_unreachable_commands};
+use super::capture_run::{
+    CaptureRun, RendererInstall, check_capture_encoder, check_capture_outputs, load_capture_level,
+};
+use super::commands::warn_unreachable_commands;
 use super::tick_loop::{TICK_DT, TickInputs, TickLoop, publish_player_slots};
 use super::{
     RunSpec, build_output_document, build_player_summary, parse_runspec, slot_dump,
@@ -44,15 +46,26 @@ use super::{
 /// never returns a `BootSession`, so `main` never drives a windowless event loop.
 /// Success prints the JSON document to stdout and exits 0; any failure prints a
 /// diagnostic to stderr and exits non-zero with no stdout output. `core_root`
-/// holds the engine's own art. `baked_root` is `--baked-root`'s directory, which
-/// only a capture run reads.
+/// holds the engine's own art. `baked_root` is `--baked-root`'s directory and
+/// `ffmpeg` is `--ffmpeg`'s program, which only a capture run reads, or why the
+/// flag was refused, which fails any run.
 pub(crate) fn run_headless(
     runspec_arg: Option<&str>,
     trigger_pool_policy: TriggerPoolSeedPolicy,
     core_root: &postretro_ui::CoreRoot,
     baked_root: Option<&Path>,
+    ffmpeg: Result<Option<PathBuf>>,
 ) -> ! {
-    match run_headless_inner(runspec_arg, trigger_pool_policy, core_root, baked_root) {
+    let run = ffmpeg.and_then(|ffmpeg| {
+        run_headless_inner(
+            runspec_arg,
+            trigger_pool_policy,
+            core_root,
+            baked_root,
+            ffmpeg.as_deref(),
+        )
+    });
+    match run {
         Ok(json) => {
             // stdout carries ONLY the document; a single write after the full
             // build guarantees no partial JSON on any earlier failure.
@@ -80,6 +93,11 @@ fn run_headless_inner(
         allow(unused_variables, reason = "a run without a renderer reads no bake")
     )]
     baked_root: Option<&Path>,
+    #[cfg_attr(
+        not(feature = "capture"),
+        allow(unused_variables, reason = "a run without a renderer records nothing")
+    )]
+    ffmpeg: Option<&Path>,
 ) -> Result<String> {
     let runspec_path =
         runspec_arg.ok_or_else(|| anyhow!("`--headless` requires a runspec JSON path argument"))?;
@@ -103,6 +121,7 @@ fn run_headless_inner(
     #[cfg(feature = "capture")]
     if let Some(capture) = &runspec.capture {
         check_capture_outputs(capture, &map_path, Path::new(runspec_path))?;
+        check_capture_encoder(capture, ffmpeg)?;
     }
 
     // 2. Load the PRL synchronously (no worker thread; headless has no event
@@ -226,6 +245,8 @@ fn run_headless_inner(
                 capture,
                 content_root: &content_root,
                 baked_root,
+                ffmpeg,
+                ticks: runspec.ticks,
                 render_profile: session
                     .scripting
                     .script_runtime
@@ -418,6 +439,7 @@ fn run_headless_inner(
         }
         presentation.anim_time += TICK_DT as f64;
     }
+    let (_, facing_yaw) = ticks.player_look().pitch_yaw();
     let events = ticks.into_events();
 
     // 7. Settle the `player.*` slots for the dump: past any reload endpoint still
@@ -429,8 +451,6 @@ fn run_headless_inner(
     //    the deterministic serializer so two identical runs are byte-identical.
     let player = {
         let registry_ref = registry.borrow();
-        // The last tick's heading; a `ticks: 0` run reports tick 0's.
-        let (_, facing_yaw) = camera_aim_at(&runspec.commands, runspec.ticks.saturating_sub(1));
         build_player_summary(&registry_ref, facing_yaw)
     };
     let mut doc = {
@@ -452,7 +472,13 @@ fn run_headless_inner(
     if runspec.capture.is_some() {
         doc.mark_capture_run();
     }
-    Ok(to_deterministic_json(&doc)?)
+    let json = to_deterministic_json(&doc)?;
+    // Last, so a run that fails leaves no video at its output.
+    #[cfg(feature = "capture")]
+    if let Some(run) = capture_run {
+        run.finish()?;
+    }
+    Ok(json)
 }
 
 fn active_level_tags_for_headless_install() -> Vec<String> {

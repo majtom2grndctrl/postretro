@@ -5,8 +5,6 @@
 use std::collections::HashMap;
 
 use glam::{Mat4, Quat, Vec3};
-use postretro_collision::EnvironmentVolumes;
-use postretro_combat_model::FluidMovementTable;
 use postretro_entities::components::health::HealthComponent;
 use postretro_entities::components::mesh::{
     AnimationState, BodyFrame, InterruptPolicy, MeshAnimation, MeshComponent,
@@ -23,7 +21,6 @@ use postretro_foundation::defense::DefenseVocabulary;
 use postretro_foundation::status::parse_statuses;
 use postretro_foundation::{
     ARM_GHOST_LINK, DescriptorError, GhostStyle, GhostStyleDescriptor, GhostStyleRegistry,
-    PlayerMovementComponent,
 };
 use postretro_level_format::ghost_links::GhostMembers;
 use postretro_level_loader::{CellData, CellLocatorChild, LevelWorld};
@@ -33,15 +30,14 @@ use postretro_visibility::VisibleCells;
 use serde_json::json;
 
 use super::advance::TICK_END;
-use super::settle::SimulatedTick;
 use crate::App;
-use crate::collision::CollisionWorld;
 use crate::ghost_links::app_test_fixtures::{LinkedApp, box_link};
-use crate::kinematic_mover::MoverTickStateTable;
-use crate::observability::commands::camera_aim_at;
+use crate::observability::CommandEntry;
 use crate::observability::npc_fixture::spawn_npc;
-use crate::observability::tick_loop::{TICK_DT, TickInputs, TickLoop};
-use crate::observability::{CommandEntry, parse_runspec};
+use crate::observability::player_test_fixtures::{
+    commands, player_facing, run_presented_ticks, script_ctx,
+};
+use crate::observability::tick_loop::{TICK_DT, TickInputs};
 use crate::scene_presentation::PresentationState;
 
 /// Runs `ticks` ticks of `app` as a capture run does, and hands `drawn` what a
@@ -52,48 +48,9 @@ fn run_ticks(
     ticks: u32,
     mut drawn: impl FnMut(u32, &mut PresentationState, TickInputs<'_>),
 ) {
-    run_simulated_ticks(app, commands, ticks, |simulated, presentation, inputs| {
+    run_presented_ticks(app, commands, ticks, |simulated, presentation, inputs| {
         drawn(simulated.tick + 1, presentation, inputs);
     });
-}
-
-/// [`run_ticks`], handing `ended` each tick as the run's own end of it takes it.
-pub(super) fn run_simulated_ticks(
-    app: &mut App,
-    commands: &[CommandEntry],
-    ticks: u32,
-    mut ended: impl FnMut(SimulatedTick<'_>, &mut PresentationState, TickInputs<'_>),
-) {
-    let session = app.session.as_mut().expect("the app has a session");
-    let script_ctx = session.scripting.script_ctx.clone();
-    let environment_volumes = EnvironmentVolumes::empty();
-    let environment_fluids = FluidMovementTable::default();
-    let inputs = TickInputs {
-        commands,
-        records_events: false,
-        presents: true,
-        script_ctx: &script_ctx,
-        collision_world: &app.collision_world,
-        hit_zone_store: &session.hit_zone_store,
-        mesh_clip_tables: &session.mesh_clip_tables,
-        nav_graph: None,
-        environment_volumes: &environment_volumes,
-        environment_fluids: &environment_fluids,
-        mover_colliders: &[],
-    };
-    let mut mover_tick_states = MoverTickStateTable::default();
-    let mut tick_loop = TickLoop::new(
-        inputs,
-        &mut session.scripting,
-        &mut session.progress_tracker,
-        &mut mover_tick_states,
-    );
-    for tick in 0..ticks {
-        let events = tick_loop.run_tick(tick, &mut app.presentation);
-        let simulated = tick_loop.simulated(tick, &events);
-        ended(simulated, &mut app.presentation, inputs);
-        app.presentation.anim_time += f64::from(TICK_DT);
-    }
 }
 
 pub(super) fn one_cell_world() -> LevelWorld {
@@ -367,34 +324,9 @@ fn a_frame_shows_the_statuses_left_before_its_removals() {
     assert_eq!(shown, [vec![removed], vec![]], "{doused:?} was doused");
 }
 
-/// A level load sets it; until one does it is NaN.
-pub(super) const GRAVITY: f32 = -15.24;
-
-pub(super) fn wide_floor() -> CollisionWorld {
-    CollisionWorld::from_triangles_for_test(
-        [(-90.0, -90.0), (90.0, -90.0), (90.0, 90.0), (-90.0, 90.0)]
-            .map(|(x, z)| Vec3::new(x, 0.0, z))
-            .to_vec(),
-        vec![[0, 2, 1], [0, 3, 2]],
-    )
-}
-
 /// The local player on a wide floor, with an animated body.
 fn player_app() -> (App, EntityId) {
-    let mut app = crate::startup::lifecycle::tests::test_app();
-    app.collision_world = wide_floor();
-    let scripting = &app.session.as_ref().expect("a session").scripting;
-    scripting.script_ctx.gravity.set(GRAVITY);
-    let mut registry = scripting.script_ctx.registry.borrow_mut();
-    let pawn = registry.spawn(Transform {
-        position: Vec3::new(0.0, 1.3, 0.0),
-        ..Transform::default()
-    });
-    let descriptor = crate::tests::minimal_player_descriptor();
-    registry
-        .set_component(pawn, PlayerMovementComponent::from_descriptor(&descriptor))
-        .unwrap();
-    registry.mark_local_player_pawn(pawn).unwrap();
+    let (app, pawn) = player_facing(0.0);
     let idle = AnimationState {
         clip: "idle".into(),
         looping: true,
@@ -409,16 +341,9 @@ fn player_app() -> (App, EntityId) {
     };
     let animation = MeshAnimation::new(HashMap::from([("idle".into(), idle)]), "idle".into());
     let body = MeshComponent::animated("body".into(), animation).with_body_frame(BodyFrame::View);
-    registry.set_component(pawn, body).unwrap();
-    drop(registry);
+    let ctx = script_ctx(&app);
+    ctx.registry.borrow_mut().set_component(pawn, body).unwrap();
     (app, pawn)
-}
-
-pub(super) fn commands(entries: serde_json::Value) -> Vec<CommandEntry> {
-    let runspec = json!({ "map": "unused.prl", "ticks": 60, "commands": entries });
-    parse_runspec(&runspec.to_string())
-        .expect("valid commands")
-        .commands
 }
 
 /// The player's body as the scene hands it to the renderer: where it draws and
@@ -463,11 +388,10 @@ fn player_body_instance_follows_the_applied_aim() {
     const AIMED_ON: u32 = 5;
     let (mut app, pawn) = player_app();
     let commands = commands(json!([
-        { "tick": 0, "aim": { "origin": [0, 1, 0], "direction": [0, 0, -1] } },
-        { "tick": AIMED_ON, "aim": { "origin": [0, 1, 0], "direction": [-3, -1, -4] } },
+        { "tick": 0, "aim": { "yaw_deg": 0, "pitch_deg": 0 } },
+        { "tick": AIMED_ON, "aim": { "yaw_deg": 37, "pitch_deg": -11 } },
     ]));
-    let (pitch, yaw) = camera_aim_at(&commands, AIMED_ON);
-    assert!(pitch < -0.1 && yaw > 0.1, "off both axes: {pitch}, {yaw}");
+    let (pitch, yaw) = ((-11.0_f32).to_radians(), 37.0_f32.to_radians());
     let mut bodies = vec![None];
     run_ticks(
         &mut app,
@@ -495,7 +419,7 @@ fn player_body_runs_forward_facing_where_it_aims() {
     let commands = commands(json!([{
         "tick": 0,
         "movement": { "wish_dir": [0, 1], "running": true },
-        "aim": { "origin": [0, 1, 0], "direction": [0, 0, 1] },
+        "aim": { "yaw_deg": 180, "pitch_deg": 0 },
     }]));
     let mut last = None;
     run_ticks(&mut app, &commands, 30, |_, presentation, inputs| {

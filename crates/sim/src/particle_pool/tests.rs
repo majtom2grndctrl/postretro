@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use super::*;
+use postretro_foundation::SurfaceId;
 use postretro_foundation::{DrawRange, ParticleEffect};
+use postretro_physics::collision::particle_queries::ParticleHit;
 use postretro_test_log_capture::LogCapture;
 
 pub(super) fn effect(name: &str, layers: Vec<ParticleLayer>) -> ParticleEffect {
@@ -363,4 +365,45 @@ fn clear_empties_the_pool_and_keeps_its_storage() {
     assert!(pool.is_empty());
     assert_eq!(pool.parameter_block_count(), 0);
     assert_eq!(capacities(&pool), reserved);
+}
+
+/// Pulls everything down and pushes it aside, and stops nothing.
+struct Falling;
+
+impl ParticleWorld for Falling {
+    fn accelerations(&mut self, _: &[Vec3], accelerations: &mut [(f32, Vec3)]) {
+        accelerations.fill((-9.8, Vec3::X));
+    }
+
+    fn cast(&mut self, _: Vec3, _: Vec3) -> Option<ParticleHit> {
+        None
+    }
+
+    fn surface_of(&self, _: u16) -> Option<SurfaceId> {
+        None
+    }
+}
+
+#[test]
+fn part_of_a_step_moves_particles_along_the_whole_steps_line_and_retires_none() {
+    let brief = ParticleLayer {
+        lifetime_ms: DrawRange::fixed(10.0),
+        ..smoke()
+    };
+    let mut pool = ParticlePool::new();
+    let velocity = Vec3::new(3.0, 6.0, -1.0);
+    launch(&mut pool, &brief, Vec3::ONE, velocity);
+    let step = 1.0 / 60.0;
+
+    for part in [0.25, 0.5, 0.75, 1.0] {
+        let mut copy = pool.clone();
+        copy.move_in(step * part, &CollisionBudget::UNLIMITED, &mut Falling);
+        assert_eq!(copy.len(), 1, "it dies with the step, not on the way");
+        close_vec(
+            copy.iter().next().unwrap().position,
+            Vec3::ONE + velocity * step * part,
+        );
+    }
+    pool.step_in(step, &CollisionBudget::UNLIMITED, &mut Falling);
+    assert_eq!(pool.len(), 0);
 }

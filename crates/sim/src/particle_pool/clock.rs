@@ -41,6 +41,7 @@ impl Batch {
 }
 
 /// One layer's time. Every moment is in seconds from the layer's beginning.
+#[derive(Clone)]
 pub(super) struct LayerClock {
     /// The start of the coming step. Negative where the beginning itself lies
     /// inside that step.
@@ -132,6 +133,7 @@ impl LayerClock {
 
 /// A rate's particles, counted from the last time the rate changed, so no
 /// rounding builds up from step to step.
+#[derive(Clone)]
 struct RateClock {
     per_second: f64,
     since: f64,

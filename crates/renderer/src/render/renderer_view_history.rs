@@ -32,6 +32,15 @@ impl Renderer {
             level.fog.clear_for_level_load();
         }
     }
+
+    /// While held, frames leave the last sampled pose of each skinned instance
+    /// as they found it. For a frame that stands apart from the run of frames a
+    /// distant instance's animation counts by.
+    pub fn hold_pose_history(&mut self, held: bool) {
+        if let Some(full) = self.full.as_mut() {
+            full.mesh_pass.hold_pose_history(held);
+        }
+    }
 }
 
 impl FullRenderer {

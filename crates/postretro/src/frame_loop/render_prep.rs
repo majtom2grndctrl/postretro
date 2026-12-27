@@ -14,6 +14,7 @@ use crate::cpu_timing::FrameStage;
 use crate::model_glow::FrameShots;
 use crate::scene_presentation::{
     self, CollectInputs, FrameStep, FrameView, GlowInputs, PresentationCpu, PresentationWorld,
+    StepSpan,
 };
 use crate::startup::render_profile::particle_collision_casts;
 
@@ -52,6 +53,7 @@ pub(super) fn run<'stages>(
         renderer,
         world,
         FrameStep {
+            span: StepSpan::Whole,
             frame_dt: times.frame_dt,
             alpha: times.alpha,
             presentation_tick,
@@ -65,7 +67,7 @@ pub(super) fn run<'stages>(
             },
         },
         GlowInputs {
-            ai: &app.ai_runtime,
+            npc_weapons: app.ai_runtime.weapons(),
             suppressed: app.client_weapon.suppressed,
             shots: FrameShots {
                 weapon: &outcome.weapon_script_events,

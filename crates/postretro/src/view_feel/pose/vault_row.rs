@@ -39,6 +39,7 @@ impl VaultViewInput {
     /// the way from the previous tick to that one, so the vault it shows is
     /// `(1 − alpha)` of a tick behind it. Progress is over the path's own
     /// length (`vault_path_ms`), so it reaches 1 as the pawn reaches the top.
+    /// An `alpha` past 1 runs the vault on toward the next tick.
     pub(crate) fn presented(
         elapsed_ms: f32,
         duration_ms: f32,
@@ -48,7 +49,7 @@ impl VaultViewInput {
     ) -> Self {
         let step_ms = tick_s * 1000.0;
         let path_ms = vault_path_ms(duration_ms, step_ms);
-        let presented_ms = elapsed_ms - (1.0 - alpha.clamp(0.0, 1.0)) * step_ms;
+        let presented_ms = elapsed_ms - (1.0 - alpha.clamp(0.0, 2.0)) * step_ms;
         let progress = if path_ms > 0.0 {
             (presented_ms / path_ms).clamp(0.0, 1.0)
         } else {

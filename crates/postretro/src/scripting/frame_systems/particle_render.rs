@@ -28,6 +28,7 @@ mod sheet;
 mod tests;
 
 /// The game layer owns collection bookkeeping; GPU resources remain in SmokePass.
+#[derive(Clone)]
 pub(crate) struct ParticleRenderCollector {
     buffers: Vec<CollectionBuffer>,
     sprite_to_collection: HashMap<String, usize>,

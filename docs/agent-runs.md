@@ -4,13 +4,13 @@ The SDK's authoring engine, `bin/postretro-engine`, has three modes built for sc
 
 | Mode | Flag | What it does |
 |---|---|---|
-| Headless run | `--headless <runspec.json>` | Loads a level with no window, plays a fixed number of game ticks with the input you script, prints the world's state as JSON, and exits. It needs no GPU, unless the runspec also asks for PNGs of the run; a [software driver](#machines-without-a-gpu) serves for those too. |
+| Headless run | `--headless <runspec.json>` | Loads a level with no window, plays a fixed number of game ticks with the input you script, prints the world's state as JSON, and exits. It needs no GPU, unless the runspec also asks for pictures or a video of the run; a [software driver](#machines-without-a-gpu) serves for those too. |
 | Frame capture | `--capture <scene.json>` | Renders one frame of a level as authored, offscreen from a camera you place, writes it to a PNG, and exits. It can also time repeated frames and write a measurement report. |
 | Live channel | `--observe-live <PORT>` | Opens a local TCP port on an ordinary windowed run, so a script can read the world's state and the engine's event stream while you play. |
 
 Use them to check your own maps: does the player spawn on the floor, does the enemy reach the player, does the new light reach the corridor, did the last rebuild change what the room looks like.
 
-To see a moment of play, such as an enemy mid-attack or a door half open, give a headless run a [`capture` section](#captures). To see the level itself, use frame capture.
+To see a moment of play, such as an enemy mid-attack or a door half open, give a headless run a [`capture` section](#captures). To see how it moves, have that section record a [video](#video) or a contact sheet of one. To see the level itself, use frame capture.
 
 Only the authoring engine has these modes. The release engine, `bin/postretro-engine-release`, which every player payload carries, has none of them.
 
@@ -30,7 +30,7 @@ bin/postretro run --observe-live 7777 content/base/maps/arena.prl
 
 Bake the level first. `bin/postretro dist` bakes every level your mod declares; for one level, run `bin/prl-build` as [docs/external-projects.md](external-projects.md) shows.
 
-A headless run's player is your mod's `player` entity, so the mod has to define one. With no `player` class the run still succeeds, but the document has no `player` and stderr warns `entity_class player not registered`; only a capture of the player's view, or a [`continuous`](#modes) capture run, whatever it captures, needs one.
+A headless run's player is your mod's `player` entity, so the mod has to define one. With no `player` class the run still succeeds, but the document has no `player` and stderr warns `entity_class player not registered`; only a capture or video of the player's view, or a [`continuous`](#modes) run of stills, whatever it captures, needs one.
 
 `run` prints its own launch line to stderr, so `bin/postretro run --headless spec.json > out.json` leaves `out.json` pure JSON.
 
@@ -48,7 +48,7 @@ Yaw 0 faces −z. Positive yaw turns toward −x. Positive pitch looks up.
 bin/postretro run --headless <runspec.json>
 ```
 
-A headless run opens no window. Without a `capture` section it needs no GPU either, so it runs on a build server or over SSH. It loads the level, runs your mod's start script, spawns the level's entities, then advances the game a fixed number of ticks at 60 ticks a second, feeding the player the movement, aim and fire input the runspec scripts. When the last tick ends it prints one JSON document to stdout and exits. With a `capture` section it also writes PNGs at the ticks you name: see [Captures](#captures).
+A headless run opens no window. Without a `capture` section it needs no GPU either, so it runs on a build server or over SSH. It loads the level, runs your mod's start script, spawns the level's entities, then advances the game a fixed number of ticks at 60 ticks a second, feeding the player the movement, aim, fire and weapon-slot input the runspec scripts. When the last tick ends it prints one JSON document to stdout and exits. With a `capture` section it also writes PNGs at the ticks you name, or a video: see [Captures](#captures) and [Video](#video).
 
 The same runspec on the same level and mod prints the same bytes every time. Every object's keys print in sorted order, so you can diff two runs as text.
 
@@ -65,6 +65,7 @@ What a headless run does not do:
 - A script cannot respawn a player, and cannot arm or disarm a teleporter. A teleporter still moves whoever walks into it, but its `on("teleport", …)` reactions never run.
 - Level seams do nothing: crossing one leads nowhere, and a script's commands to one have no effect.
 - A mover's `auto_close_ms` does nothing. A `once` mover stays open, and so does any mover a script sends to its open end with `goToPathNode`. A `ping_pong` mover running on its own turns back after its `wait_ms`, or at once if that is 0.
+- A rotating mover carries the player but does not turn them. In play it turns their view too.
 - It never slows down an NPC that is out of every player's sight. In play, such an NPC with no target thinks twice a second; here it thinks on every tick, so it can act at a slightly different time.
 - There is no HUD and no menu. To check a number the HUD shows, read it from `slots` (below).
 
@@ -99,19 +100,20 @@ The runspec is a JSON file. Unknown keys are an error, so a typo fails loudly in
 | `ticks` | integer | required | Game ticks to run, at 60 a second. At most 72000 (20 minutes). |
 | `commands` | list | `[]` | The input timeline, below. |
 | `dump` | object | all defaults | What the output document holds, below. |
-| `capture` | object | none | PNGs to write during the run. See [Captures](#captures). |
+| `capture` | object | none | PNGs to write during the run, or a video of it. See [Captures](#captures) and [Video](#video). |
 
 #### Commands
 
-Each entry takes effect on its `tick` (counted from 0) and holds until the next entry's tick. Ticks before the first entry get no input. List entries in strictly increasing `tick` order; a repeated or out-of-order tick is an error.
+Each entry takes effect on its `tick` (counted from 0) and holds until the next entry's tick, but for `aim` and `select_slot`, which act on that one tick. Ticks before the first entry get no input. List entries in strictly increasing `tick` order; a repeated or out-of-order tick is an error.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `tick` | integer | required | The tick this entry starts on. |
 | `movement` | object | no movement | Movement input, below. Any key left out is off. |
-| `aim` | object | the last entry's aim | Where the player looks and shoots from, below. Unlike the other keys, aim carries over: an entry without `aim` keeps the most recent one. |
+| `aim` | object | the way they face | Turns the player to look and shoot along a direction, below. An entry without `aim` leaves the player facing as they were. |
 | `fire` | bool | `false` | Fire held. Going from `false` to `true` is a trigger press. |
 | `reload` | bool | `false` | Reload requested on every tick of this entry. |
+| `select_slot` | integer | none | Switches to the weapon in this slot, 1–10, as its number key does (the 0 key is slot 10). Below. |
 
 `movement` keys:
 
@@ -127,10 +129,16 @@ Each entry takes effect on its `tick` (counted from 0) and holds until the next 
 
 | Key | Type | Meaning |
 |---|---|---|
-| `origin` | `[x, y, z]` | The world position shots start from. It is a fixed point, not an offset from the player: the engine does not move it as the player moves, so set it to the player's eye position yourself. |
-| `direction` | `[x, y, z]` | The look and shot direction; it need not be unit length. A swimmer who moves forward follows it up or down. The player turns to face its horizontal heading. Straight up or down has none, so the player keeps the heading they had, or yaw 0 if no earlier aim gave one. |
+| `yaw_deg` | number | Heading in degrees, any finite value: 0 faces −z, 90 faces −x. |
+| `pitch_deg` | number | Degrees above the horizon, −89 to 89. A swimmer who moves forward follows it up or down. |
 
-The player starts facing the way their spawn does, and the first tick turns them to the `aim` in force. Until an entry sets one, that is yaw 0, with shots from the world origin toward −z. To keep the spawn's facing, set `aim` along it on tick 0.
+Give both. They are the same angles a capture's [`camera`](#capture-scene) takes.
+
+The player starts facing the way their spawn does, looking level, and keeps that facing until an entry sets an `aim`. An aim is absolute, wherever the player faced before. A teleporter that turns the player turns them from the way they face, and they keep the turned facing until the next entry with an `aim`. As in play, a player whose life state sets `look: false` does not turn: an `aim` on such a tick is lost.
+
+Shots start where they do in play: from the player's eye on that tick, wherever the player has moved to, along the way they face. A projectile whose weapon has a `muzzleOffset` starts at the muzzle and meets the crosshair. To hit something, work out the angles from the player's eye to it.
+
+`select_slot` is a key press on the entry's own `tick`, however long the entry holds. The weapon is ready after the lower and raise times it takes in play. An empty slot, or the slot already in hand, changes nothing, and a pickup that fills the slot later is not switched to. In a mod whose number keys only move the selection (`commitOnDirectSelect: false`), it still switches. As in play, the press is lost when the player's life state forbids switching, or during a reload where the mod or the weapon sets `blockDuringReload`.
 
 A command whose `tick` is at or past `ticks` never runs. The engine logs a warning for it, which you see only with `RUST_LOG=warn`.
 
@@ -186,7 +194,7 @@ A successful run prints one JSON document to stdout and nothing else. An abridge
 | `entities` | One record per component, not per entity: with no `component` filter, an entity with five components gives five records. Records are grouped by component kind, in the order of the name list above, then by entity. Each has `entity` (the id), `tags`, and `component`, whose `kind` is the component name and whose other keys are that component's state. |
 | `truncated` | Records left out by `cap`. Check it: a non-zero value means the list is short. |
 | `events` | With `dump.events` on, one entry per tick, empty lists included: `tick`, then `movement`, `ai`, `weapon` and `death`, each a list of the event names that fired that tick. |
-| `player` | The local player at the end of the run: `entity`, `position`, `facing_yaw`, and `health` (`current`, `max`) when the player has health. `facing_yaw` is the heading of the last `aim` in radians, not always the way the player faces: a run of 0 ticks never turns them to it, and a teleport on the last tick turns them away from it. The `rotation` of the player's `transform` record holds the way they face. Absent when no player spawned. |
+| `player` | The local player at the end of the run: `entity`, `position`, `facing_yaw`, and `health` (`current`, `max`) when the player has health. `facing_yaw` is the way the player faces, in radians: the spawn's facing or the last `aim`, plus any teleporter's turn since, so it can pass a full turn. Absent when no player spawned. |
 | `cell_visibility` | With `dump.cell_visibility` on: `component_ids`, one reachability group per cell of the level (cells in different groups can never see each other), and `coupled_pairs`, the pairs of cells that can, each with `cell_a`, `cell_b`, `distance` and `aperture`. |
 | `slots` | With `dump.slots` on: every slot in your mod's stores, and every `player.*` slot, by its full name, as it stands after the last tick. `null` means the slot holds no value, such as `player.ammo` with a weapon that uses none, or `player.weaponCooldownMs`, which only a co-op guest has. A slot kept per player shows the local player's value. |
 | `capture` | `true` when the run had a `capture` section. Absent otherwise. |
@@ -204,7 +212,7 @@ A trigger pool picks some of its members each time a level loads. A headless run
 
 ### Captures
 
-A runspec with a `capture` section draws the run as it plays and writes a PNG at each tick you name. The simulation, the commands and the document work as in any headless run. It needs a GPU or a [software driver](#machines-without-a-gpu), and still opens no window.
+A runspec with a `capture` section draws the run as it plays and writes a PNG at each tick you name, or records it as a [video](#video). The simulation, the commands and the document work as in any headless run. It needs a GPU or a [software driver](#machines-without-a-gpu), and still opens no window.
 
 ```json
 {
@@ -212,7 +220,7 @@ A runspec with a `capture` section draws the run as it plays and writes a PNG at
   "ticks": 120,
   "commands": [
     { "tick": 0, "movement": { "wish_dir": [0.0, 1.0] } },
-    { "tick": 60, "aim": { "origin": [0.0, 1.6, -7.0], "direction": [-1.0, 0.0, -1.0] }, "fire": true }
+    { "tick": 60, "aim": { "yaw_deg": 45.0, "pitch_deg": 0.0 }, "fire": true }
   ],
   "dump": { "component": "health" },
   "capture": {
@@ -243,9 +251,10 @@ It writes three PNGs and the document: the player's view of the level as it star
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `frames` | list | required | The captures, below. At least one, in `tick` order. Several may share a tick. |
-| `mode` | string | `"isolated"` | `"isolated"` or `"continuous"`. See [Modes](#modes). |
-| `residency` | string | `"settled"` | `"settled"` or `"streamed"`. Only with `"mode": "continuous"`; naming it in an isolated run is an error. |
+| `frames` | list | required without `video` | The captures, below. At least one, in `tick` order. Several may share a tick. |
+| `video` | object | none | One video of the run, in place of `frames`; naming both is an error. See [Video](#video). |
+| `mode` | string | `"isolated"`; `"continuous"` with `video` | `"isolated"` or `"continuous"`. See [Modes](#modes). A video can't be isolated. |
+| `residency` | string | `"settled"` | `"settled"` or `"streamed"`. Only in a continuous run, which a video always is; naming it in an isolated run is an error. |
 | `reflection_quality` | string | `"high"` | Reflection tier for the whole run, as in a [capture scene](#capture-scene). Planar mirrors need `"very_high"` or `"ultra"`. |
 
 `frames` entries:
@@ -266,9 +275,9 @@ A capture at tick N shows the state after N ticks have run. Tick 0 is the level 
 
 #### Where a capture looks from
 
-Without `camera`, a capture looks from the player's eye, the way the player faces, pitched as the last `aim` set it (straight ahead before any), with the game's default field of view. It leaves out view bob, roll, sway and shake.
+Without `camera`, a capture looks from the player's eye, the way the player looks, with the game's default field of view. It leaves out view bob, roll, sway and shake.
 
-At tick 0 the player faces the way their spawn does. From tick 1 they face the last `aim`, or yaw 0 before any, so the view can turn between the two. To keep the spawn's view, set `aim` along it on tick 0. A teleporter that turns the player turns the view for the tick it happens on; the next tick faces the last `aim` again.
+The view faces the way the spawn does until an `aim` turns the player. A teleporter that turns them turns the view, which stays turned until the next `aim`.
 
 The player's view needs a player: with none, the run fails and tells you to give the capture a `camera`.
 
@@ -282,7 +291,7 @@ It uses your mod's `render` look and every player option at its default, whateve
 
 To draw play, the run also plays the three things listed above that a run without captures leaves still. Everything else on that list stays skipped: trigger volumes, a reaction's steps after a `wait`, state crossings, player events, level seams and the rest.
 
-Because lights, fog and emitters animate and settle, the held weapon hangs on the player's body, and characters' feet follow the movers they ride, a capture run's document can differ from the same runspec's document without `capture`. Compare capture runs with capture runs. Among those, the document never depends on the mode or on what, when and from where you capture.
+Because lights, fog and emitters animate and settle, the held weapon hangs on the player's body, and characters' feet follow the movers they ride, a capture run's document can differ from the same runspec's document without `capture`. Compare capture runs with capture runs. Among those, the document never depends on the mode, on what, when and from where you capture, or on how far a video slows the run.
 
 #### Modes
 
@@ -294,7 +303,7 @@ Because lights, fog and emitters animate and settle, the held weapon hangs on th
 
 **Isolated** draws nothing between captures. Each picture is the one a run with only that capture would give: lights that cast shadows show them in full, never part-faded, and all the streamed lighting and reflections the view needs are loaded first. Each capture picks its own `resolution`.
 
-**Continuous** draws every tick from the player's view, as play does, so what a picture shows depends on the ticks before it. Three rules follow:
+**Continuous** draws every tick from the player's view, as play does, so what a picture shows depends on the ticks before it. Three rules follow for `frames`; a [video](#video) has its own:
 
 - The run needs a player for its whole length. Without one it fails and names the mode.
 - Every capture has the same `resolution`, and captures of the player's view on one tick agree on `viewmodel`.
@@ -308,7 +317,7 @@ The runspec alone decides how the level streams. If `POSTRETRO_SH_STREAMING`, `P
 
 #### Where the PNGs go
 
-`output` is relative to the folder you run from, like `map`, never to the runspec: `runs/arena-shots.json` above writes to `captures/` in the project root. An existing file is replaced.
+`output` is relative to the folder you run from, like `map`, never to the runspec: `runs/arena-shots.json` above writes to `captures/` in the project root. An existing file is replaced. A video's `output` and `sheet` follow the same rules.
 
 The run checks every output before it loads the level, and refuses to start when:
 
@@ -317,20 +326,168 @@ The run checks every output before it loads the level, and refuses to start when
 - an output is the map or the runspec
 - two outputs are one file, however they are spelled; on macOS and Windows, names that differ only in case count as one file
 
+### Video
+
+A `capture` section with `video` in place of `frames` records a span of the run at 60 frames a second, one frame a tick: as an MP4 to watch, as a contact sheet, or as both. The contact sheet is one PNG of labelled stills from the video, for an agent or a report that can read a picture and not a film. One run records one video, without sound. It needs a GPU or a [software driver](#machines-without-a-gpu), like any capture.
+
+```json
+{
+  "map": "content/base/maps/arena.prl",
+  "ticks": 240,
+  "commands": [
+    { "tick": 0, "select_slot": 5, "aim": { "yaw_deg": 30.0, "pitch_deg": -5.0 } },
+    { "tick": 90, "fire": true },
+    { "tick": 96 }
+  ],
+  "capture": {
+    "video": {
+      "output": "captures/rocket.mp4",
+      "sheet": "captures/rocket.png",
+      "resolution": [1280, 720],
+      "from": 60,
+      "to": 200,
+      "slow": [{ "from": 88, "to": 120, "factor": 4 }],
+      "viewmodel": true
+    }
+  }
+}
+```
+
+Save it as `runs/rocket.json`, then run it from the project root, naming your ffmpeg:
+
+```bash
+mkdir captures
+bin/postretro run --headless runs/rocket.json --ffmpeg /opt/local/bin/ffmpeg > rocket.out.json
+```
+
+The player draws the weapon in slot 5, turns, and fires at tick 90. The video starts at tick 60 and slows to a quarter speed around the shot. Leave `--ffmpeg` out if `ffmpeg` is on your `PATH`, and leave `output` out of the runspec if you have [no ffmpeg](#installing-ffmpeg): the contact sheet doesn't use it.
+
+`video` keys:
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `output` | string | none | Where the MP4 goes. The name ends in `.mp4`. Needs [ffmpeg](#installing-ffmpeg). Give `output`, `sheet` or both. |
+| `sheet` | string | none | Where the [contact sheet](#the-contact-sheet) goes. The name ends in `.png`. |
+| `sheet_tiles` | integer | 24 | How many stills the sheet holds, 2–256. Naming it without `sheet` is an error. With all of them the sheet may have up to 200 million pixels, which only very tall, narrow frames exceed. |
+| `resolution` | `[width, height]` | required | Frame size in pixels. Each side 1–8192, and both even with `output`. |
+| `from` | integer | 0 | The first tick in the video. |
+| `to` | integer | `ticks` | The last tick in the video, after `from` and at most `ticks`. |
+| `slow` | list | none | Spans to show in [slow motion](#slow-motion). |
+| `camera` | object or list | the player's view | [A camera you place](#a-camera-of-its-own), still or flying. |
+| `viewmodel` | bool | `false` | Draw the first-person weapon. Only in the player's view: `true` beside `camera` is an error. |
+
+The other [`capture` keys](#captures), `residency` and `reflection_quality`, apply too. The player's view is [the one a capture has](#where-a-capture-looks-from), and the run needs a player for its whole length unless you give it a `camera`.
+
+Ticks count as they do for captures: [a command on tick 90 first shows on tick 91](#which-moment-a-capture-shows). The run draws every tick from the start, so that fades and shadows stand as they would in play, and records from `from`. A late `from` makes a shorter video, not a much shorter run.
+
+In `settled` residency the same runspec gives the same frames and the same sheet, byte for byte, on one machine. The MP4's bytes also depend on your version of ffmpeg, so compare sheets, not MP4s.
+
+#### Slow motion
+
+Each `slow` entry stretches one span of the video. All three keys are required:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `from`, `to` | integer | The span, in ticks, inside the video's own `from` and `to`. |
+| `factor` | integer | How many times slower, 2–60. Each tick after `from`, up to `to`, takes this many frames. |
+
+List spans in tick order. They may meet at a tick but not overlap. The example's 32 slowed ticks take 128 frames in place of 32, so its video has 237 frames, or about four seconds.
+
+The extra frames are drawn between ticks, not repeated: the player, characters, movers, projectiles, particles, lights and fog are each part of the way to where the next tick puts them. The game itself still runs at 60 ticks a second, so the document never changes with the `factor`. In `settled` residency the frame of a whole tick doesn't either, but for two things. A light, shadow or water effect caught part-way through a fade can be up to one tick's step off. And when more lights want shadows than can have them and the camera moves, a different light may cast its shadow for a while.
+
+Because the game only decides things on whole ticks, a frame between ticks shows them this way:
+
+- What a tick starts, spawns, removes or teleports changes on that tick's own frame, never before it. A shot fired on tick 90 appears whole on the frame of tick 91.
+- A projectile that hits flies on to the point it hit. A [ghost](ghost-links.md) of it that lingers then steps back, by less than a tick's flight, to where the tick before had it, which is where play leaves it.
+- A sprite projectile moves smoothly. Play on a display faster than 60 Hz moves it once a tick, so don't look for that step here.
+- A distant character whose animation updates less often keeps that slower animation.
+- Where two water levels compete for the one planar mirror, a frame between ticks favours the one the tick before showed.
+
+#### The contact sheet
+
+The sheet's tiles are spread evenly over the video's frames, the first and the last included, so a slowed span gets more of them. A video with fewer frames than `sheet_tiles` gets one tile a frame. Each tile is 320 pixels wide, whatever the `resolution`, and the grid is as near to square as the tiles allow: 24 widescreen tiles stand four across and six down.
+
+Read it left to right, then down. The label below each tile is its tick, counted as a capture's `tick` is. In slow motion, `88 1/4` is a quarter of the way from tick 88 to tick 89.
+
+To look closer at a moment you find, narrow `from` and `to` around it, or [capture](#captures) that tick at full size with `"mode": "continuous"`, which draws it as the video does.
+
+#### A camera of its own
+
+One pose, with the keys, units and limits of a capture scene's [`camera`](#capture-scene), is a camera that stands still. A list of poses, each with a `tick`, is one that flies:
+
+```json
+{
+  "map": "content/base/maps/arena.prl",
+  "ticks": 240,
+  "commands": [
+    { "tick": 0, "select_slot": 5, "aim": { "yaw_deg": 30.0, "pitch_deg": -5.0 } },
+    { "tick": 90, "fire": true },
+    { "tick": 96 }
+  ],
+  "capture": {
+    "video": {
+      "output": "captures/rocket-fly.mp4",
+      "sheet": "captures/rocket-fly.png",
+      "resolution": [1280, 720],
+      "from": 60,
+      "to": 200,
+      "slow": [{ "from": 88, "to": 120, "factor": 4 }],
+      "camera": [
+        { "tick": 60, "position": [4.0, 9.0, 2.0], "yaw_deg": 170.0, "pitch_deg": -35.0 },
+        { "tick": 140, "position": [-6.0, 3.0, -10.0], "yaw_deg": -160.0, "pitch_deg": -5.0 }
+      ]
+    }
+  }
+}
+```
+
+A list has at least two poses, in rising `tick` order, none past `ticks`. The camera moves between them in straight lines at a steady speed, turns the short way round, and stands still before the first and after the last. It moves on every frame of a slowed span too.
+
+Start the path inside a room if reflections matter. A camera above the level or in a wall keeps the reflection probes of the last room it stood in, and one that hasn't stood in any has none.
+
+#### Installing ffmpeg
+
+The engine hands its frames to [ffmpeg](https://ffmpeg.org), which writes the MP4. The SDK doesn't include it, and any build with the `libx264` encoder will do:
+
+| System | Command |
+|---|---|
+| macOS, with Homebrew | `brew install ffmpeg` |
+| macOS, with MacPorts | `sudo port install ffmpeg` |
+| Windows | `winget install --id Gyan.FFmpeg -e`, then open a new terminal |
+| Debian and Ubuntu | `sudo apt-get install -y ffmpeg` |
+
+Some Linux distributions leave `libx264` out of their own package, as Fedora does in `ffmpeg-free`; RPM Fusion's `ffmpeg` has it. To check a build, run `ffmpeg -hide_banner -encoders` and look for `libx264`.
+
+The engine runs the `ffmpeg` on your `PATH`. `--ffmpeg <path>` names another: a path, relative to the project root unless it is absolute, or a bare name to look up on your `PATH`. The program is a launch flag and never a runspec key, so a runspec someone sends you can't choose a program to run.
+
+#### When a video fails
+
+A video that breaks a rule above fails before any tick, and the message names the key. The run writes both files only once it has finished: if it fails at any point, a file already at `output` or `sheet` stays as it was. A run you interrupt can leave a `.postretro-capture-….tmp` file beside the output, which is safe to delete.
+
+| Message | What to do |
+|---|---|
+| ``capture.video.output needs ffmpeg, and `ffmpeg` did not start`` | [Install it](#installing-ffmpeg), or name it with `--ffmpeg`. For a sheet alone, leave `output` out. |
+| ``… has no H.264 encoder: it does not list `libx264` `` | This ffmpeg was built without it. Install one that has it. |
+| `… failed before it listed its encoders (exit status: 127): …` | This ffmpeg can't run on your machine. The message goes on with what it printed: a missing library, for one. Install it again, or name another with `--ffmpeg`. |
+| `… gave no list of its encoders within 30 s` | Check that `--ffmpeg` names ffmpeg, and that it runs by hand. |
+| ``capture.video.output … failed: … ended before the video was whole`` | ffmpeg stopped during the run. The message ends with what it printed: a full disk, for one. |
+| ``there is no local pawn at tick …; give the video a `camera` `` | The level has no player, or the player is gone by then. Place a [`camera`](#a-camera-of-its-own), or end the run sooner. |
+
 ### Exit status and errors
 
-- **0** — the run finished. stdout holds the document, and every PNG was written.
+- **0** — the run finished. stdout holds the document, and every PNG and video was written.
 - **1** — the run failed. stdout is empty, and stderr has one line starting `[Headless]` that names the problem.
 
-The run fails before any tick when the runspec can't be read or parsed (the message names the bad key, or the line and column), `ticks` is over 72000, a `wish_dir` part is outside −1 to 1, an `aim.origin` is not a finite number, the command ticks are out of order, `component` names no component kind, the map file doesn't exist or won't load, or the mod's start script is missing or fails.
+The run fails before any tick when the runspec can't be read or parsed (the message names the bad key, or the line and column), `ticks` is over 72000, a `wish_dir` part is outside −1 to 1, an `aim` angle or a `select_slot` is out of range, the command ticks are out of order, `component` names no component kind, the map file doesn't exist or won't load, or the mod's start script is missing or fails.
 
 With a `capture` section, the run also fails before any tick when:
 
 - a key in it is unknown, missing or out of range, or breaks a rule above; the message names it, as in ``capture.frames[1].viewmodel cannot be true beside `camera` ``
 - an output fails its check; the message names the entry and the path
+- a video names an `output` and its [ffmpeg](#installing-ffmpeg) can't be used; the message names the program it tried
 - the machine has no GPU and no [software driver](#machines-without-a-gpu); the message says `frame capture requires a GPU adapter`
 
-A capture that fails during the run ends it at that tick. The message names the entry, counted from 0, its tick and its output, stdout stays empty, and PNGs already written stay, so check the exit status before you trust a picture.
+A capture that fails during the run ends it at that tick. The message names the entry, counted from 0, its tick and its output, stdout stays empty, and PNGs already written stay, so check the exit status before you trust a picture. A [video](#when-a-video-fails) that fails leaves both of its files as they were.
 
 When the start script or `scripts-build` is missing, the message says where it belongs: the map must sit in a mod folder that has a start script, and `bin/scripts-build` must be beside the engine.
 
@@ -358,7 +515,7 @@ bin/postretro run --headless check-spawn.json > spawn.json
 
 ## Machines without a GPU
 
-Captures also draw on Mesa's software Vulkan driver, lavapipe, so a container, a build server or a cloud agent can take them. Install it from your Linux distribution; nothing else needs setting up:
+Captures and videos also draw on Mesa's software Vulkan driver, lavapipe, so a container, a build server or a cloud agent can take them. Install it from your Linux distribution; nothing else needs setting up:
 
 ```bash
 sudo apt-get install -y mesa-vulkan-drivers
@@ -367,18 +524,18 @@ sudo apt-get install -y mesa-vulkan-drivers
 That is the package on Debian and Ubuntu. The engine picks the driver by itself, only when the machine has no GPU, and one line on stderr says so. A GPU too small for the engine is an error, not a reason to draw in software; the message names the limit it falls short of.
 
 - **The picture is real.** It holds everything a GPU's would, and the same scene gives the same bytes each time. Colours round slightly differently, so don't compare its files with a GPU's.
-- **The times are not.** A frame takes many times longer than on a GPU. Don't judge performance from a software run.
+- **The times are not.** A frame takes many times longer than on a GPU, and a few seconds of video can take a minute or more. Don't judge performance from a software run.
 - **Leave Mesa's `LP_NATIVE_VECTOR_WIDTH` unset.** Changing it can crash the driver, and can leave a bad entry in Mesa's shader cache that spoils later pictures without an error. If you have changed it, unset it and delete `~/.cache/mesa_shader_cache`.
 
 Loading and drawing one picture costs far more than drawing another of the same level. To see several angles, ask one headless run for all of them: `"ticks": 0` draws the level as it starts, and any number of [`capture`](#captures) entries can share a tick, each with its own `camera`.
 
 ### Which adapter drew a picture
 
-Every capture PNG names what drew it, in four text entries: `postretro.adapter`, `postretro.backend`, `postretro.device_type` (`Cpu` for a software driver) and `postretro.driver`, which is empty where the platform doesn't say, as on macOS. Most image tools can show them; `identify -verbose` and `exiftool` do.
+Every capture PNG, a video's contact sheet included, names what drew it, in four text entries: `postretro.adapter`, `postretro.backend`, `postretro.device_type` (`Cpu` for a software driver) and `postretro.driver`, which is empty where the platform doesn't say, as on macOS. Most image tools can show them; `identify -verbose` and `exiftool` do.
 
 ### A level too big for the device
 
-In play, a level that asks for more than the graphics device can hold draws without the part that doesn't fit, and logs an error. A capture fails instead and names what the picture would lack, such as `animated lightmaps`. A software driver holds less than a GPU does, so a very large level can fail there and still capture on a GPU.
+In play, a level that asks for more than the graphics device can hold draws without the part that doesn't fit, and logs an error. A capture or a video fails instead and names what the picture would lack, such as `animated lightmaps`. A software driver holds less than a GPU does, so a very large level can fail there and still capture on a GPU.
 
 ---
 

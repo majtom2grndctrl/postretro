@@ -29,21 +29,22 @@ pub fn built_binary(bin: &'static str) -> PathBuf {
 /// `cargo test`, so it compiles about a hundred crates a second time. These
 /// arguments select the whole workspace in test mode, which enables the same
 /// features, then narrow to one small integration test of the package that owns
-/// `bin`: Cargo builds a package's binaries for its integration tests. The two
-/// builds share every artifact only while `[profile.dev.build-override]` sets
-/// `debug`.
+/// `bin`: Cargo builds a package's binaries for its integration tests. A program
+/// only tests run is an example, which they name itself. The two builds share
+/// every artifact only while `[profile.dev.build-override]` sets `debug`.
 pub fn cargo_args(bin: &str) -> [&'static str; 6] {
-    let integration_test = match bin {
-        "prl-build" => "reach_verify_env",
-        "scripts-build" => "dep_json_cli",
-        _ => panic!("no integration test is named for {bin}"),
+    let (kind, target) = match bin {
+        "prl-build" => ("--test", "reach_verify_env"),
+        "scripts-build" => ("--test", "dep_json_cli"),
+        "stand-in-encoder" => ("--example", "stand-in-encoder"),
+        _ => panic!("no target is named for {bin}"),
     };
     [
         "test",
         "--workspace",
         "--no-run",
-        "--test",
-        integration_test,
+        kind,
+        target,
         "--message-format=json-render-diagnostics",
     ]
 }

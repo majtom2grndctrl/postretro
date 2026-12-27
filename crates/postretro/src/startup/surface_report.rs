@@ -16,7 +16,7 @@ use crate::weapon::LevelSurfaces;
 
 /// The level's textures resolved to surfaces, with the content they were
 /// resolved from. Empty with no level.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct InstalledSurfaces {
     by_texture: LevelSurfaces,
     surfaces: SurfaceRegistry,

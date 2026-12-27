@@ -73,7 +73,7 @@ impl NpcCarriedEquipment {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct NpcEquipmentTable {
     entries: HashMap<EntityId, NpcCarriedEquipment>,
     warned_keys: HashSet<(EntityId, String, String, bool)>,

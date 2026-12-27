@@ -242,6 +242,7 @@ fn hash_push_forces(hasher: &mut blake3::Hasher, world: &LevelWorld) {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct KinematicMoverRenderCollector {
     /// Camera-PVS-visible instances for the beauty pass.
     instances: Vec<KinematicMoverInstance>,

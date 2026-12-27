@@ -71,6 +71,25 @@ impl ParticlePool {
         world: &mut impl ParticleWorld,
     ) {
         self.run_thrown(delta);
+        self.move_in(delta, budget, world);
+        // Defer compaction until every chunk has stepped. Removing backwards
+        // only moves an already-stepped survivor, never an unqueried particle.
+        for index in (0..self.len()).rev() {
+            if self.ages[index] >= self.motions[index].lifetime {
+                self.remove(index);
+            }
+        }
+    }
+
+    /// [`Self::step_in`] short of its throws and its removals: a particle past its
+    /// lifetime stays, at the end of its curves. For part of a step, whose births
+    /// and deaths belong to its end.
+    pub fn move_in(
+        &mut self,
+        delta: f32,
+        budget: &CollisionBudget,
+        world: &mut impl ParticleWorld,
+    ) {
         self.landings.clear();
         self.casts = 0;
         // Lent out while the particles in it are traced; its storage comes back.
@@ -112,13 +131,6 @@ impl ParticlePool {
         self.finish(&mut chunk, world);
         asking.clear();
         self.asking = asking;
-        // Defer compaction until every chunk has stepped. Removing backwards
-        // only moves an already-stepped survivor, never an unqueried particle.
-        for index in (0..self.len()).rev() {
-            if self.ages[index] >= self.motions[index].lifetime {
-                self.remove(index);
-            }
-        }
     }
 
     /// Move one free particle by `step` seconds, with the chunk it fills.

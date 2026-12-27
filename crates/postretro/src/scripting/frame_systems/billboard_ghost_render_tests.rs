@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 
 use glam::{Quat, Vec3};
+use postretro_entities::components::light::{FalloffKind, LightComponent, LightKind};
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::sprite_visual::SpriteVisual;
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
@@ -15,10 +16,12 @@ use postretro_level_loader::{CellData, CellLocatorChild, CellLocatorNodeData, Le
 use postretro_render_cpu::flash_clamp::INTENSITY_RATE_PER_SECOND;
 use postretro_render_cpu::flash_limiter::{LimiterFrameInput, pack_limiter_frame};
 use postretro_render_cpu::ghost_instance::{GHOST_SPRITE_INSTANCE_SIZE, GhostInstanceLook};
+use postretro_sim::particle_pool::ParticlePool;
 use postretro_visibility::VisibleCells;
 
 use super::*;
 use crate::ghost_links::{GhostCategory, GhostLook};
+use crate::scripting_systems::light_bridge::LightBridge;
 
 const REAL_CELL: u32 = 0;
 const MAPPED_CELL: u32 = 1;
@@ -406,6 +409,71 @@ fn a_billboard_body_presents_at_its_current_transform_and_other_members_interpol
         mesh.position
             .abs_diff_eq(previous.lerp(SOURCE, alpha), 1e-5)
     );
+}
+
+// Play above the tick rate draws frames between two ticks with no copy of the
+// world to move, and there a sprite projectile holds its tick pose as one.
+#[test]
+fn a_sprite_projectile_its_light_and_its_ghost_hold_the_tick_pose_at_any_alpha() {
+    let mut registry = EntityRegistry::new();
+    let shot = spawn_projectile_copy(&mut registry, Vec3::new(10.0, 1.0, 2.0));
+    registry
+        .set_component(
+            shot,
+            LightComponent {
+                origin: [0.0; 3],
+                light_type: LightKind::Point,
+                intensity: 1.0,
+                color: [1.0; 3],
+                falloff_model: FalloffKind::InverseSquared,
+                falloff_range: 4.0,
+                cone_angle_inner: None,
+                cone_angle_outer: None,
+                cone_direction: None,
+                is_dynamic: true,
+                animated_slot: None,
+                follow_transform: true,
+                carrier: None,
+                animation: None,
+                follow_glow: false,
+            },
+        )
+        .unwrap();
+    registry.snapshot_transforms();
+    let tick_pose = Transform {
+        position: SOURCE,
+        ..Default::default()
+    };
+    registry.set_component(shot, tick_pose).unwrap();
+
+    let packed_position = |bytes: &[u8]| {
+        Vec3::from_array(
+            [0, 4, 8].map(|at| f32::from_ne_bytes(bytes[at..at + 4].try_into().unwrap())),
+        )
+    };
+    for alpha in [0.25, 0.5, 0.75] {
+        let blended = registry.interpolated_transform(shot, alpha).unwrap();
+        assert_ne!(blended.position, SOURCE, "the alpha must matter");
+
+        let mut sprites = ParticleRenderCollector::new();
+        sprites.register_sprite(COLLECTION);
+        sprites.collect(
+            &registry,
+            &ParticlePool::new(),
+            None,
+            &VisibleCells::DrawAll,
+        );
+        let (_, body) = sprites.iter_collections().next().unwrap();
+        assert_eq!(packed_position(body), SOURCE);
+
+        let mut lights = LightBridge::new();
+        lights.populate_from_level(&[], &mut registry, 0);
+        let light = lights.update(&mut registry, 0.0, alpha).unwrap();
+        assert_eq!(packed_position(light.lights_bytes), SOURCE);
+
+        let ghosted = ghost_presented_transform(&registry, shot, alpha).unwrap();
+        assert_eq!(ghosted.position, SOURCE);
+    }
 }
 
 // AC 16 (coop--remote-presentation-timeline): an undrawn member has no

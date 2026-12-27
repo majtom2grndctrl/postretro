@@ -91,6 +91,7 @@ fn capture_outputs_are_checked_before_the_first_tick() {
             TriggerPoolSeedPolicy::ArmAll,
             &postretro_ui::CoreRoot::working_directory(),
             None,
+            None,
         )
         .expect_err("the run fails");
         format!("{error:#}")

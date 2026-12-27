@@ -101,6 +101,16 @@ pub struct ProjectileComponent {
     pub activation: Option<EntityId>,
 }
 
+impl ProjectileComponent {
+    /// How far `dt` seconds of flight carry it, over what is left of its range
+    /// and lifetime.
+    pub fn flight_length(&self, dt: f32) -> f32 {
+        (self.speed * dt)
+            .min(self.remaining_range.max(0.0))
+            .min(self.speed * self.remaining_lifetime.max(0.0))
+    }
+}
+
 fn default_predicted_visible() -> bool {
     true
 }

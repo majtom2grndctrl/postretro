@@ -146,6 +146,7 @@ fn after_a_shot_in(
     let cpu = PresentationCpu::new(TimingGate::OFF);
     for frame in 0..frames {
         let step = FrameStep {
+            span: StepSpan::Whole,
             frame_dt: 1.0 / 60.0,
             alpha: 1.0,
             presentation_tick: 0.0,

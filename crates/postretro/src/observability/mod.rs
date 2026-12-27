@@ -12,9 +12,15 @@ mod driver;
 mod live_memory;
 #[cfg(all(test, feature = "observability"))]
 mod npc_fixture;
+#[cfg(feature = "observability")]
+mod player_look;
+#[cfg(all(test, feature = "observability"))]
+mod player_test_fixtures;
 mod runspec;
 #[cfg(feature = "observability")]
 mod tick_loop;
+#[cfg(all(test, feature = "observability"))]
+mod weapon_command_tests;
 
 #[cfg(feature = "observability")]
 pub(crate) use driver::run_headless;

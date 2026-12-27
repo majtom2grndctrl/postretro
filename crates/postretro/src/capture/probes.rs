@@ -4,11 +4,10 @@
 use anyhow::{Context, Result};
 use postretro_level_loader::LevelWorld;
 
-use crate::probe_streaming::tables::PerClass;
 use crate::render::Renderer;
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::session::probe_residency::{
-    ProbeLevelData, ProbeLevelView, ProbePreloadSummary, preload_probes,
+    PreloadedProbes, ProbeLevelData, ProbeLevelView, ProbePreloadSummary, preload_probes,
 };
 use crate::streaming::cell_demand::CellDemand;
 use crate::streaming::cluster_hints::ClusterHints;
@@ -43,15 +42,15 @@ impl CaptureProbeResidency {
 /// so they draw at full weight from the first frame. A drawn probe past its
 /// pool takes the miss policy and the capture report counts it. The
 /// pools never change until another view preloads.
-/// `hints` is the level's id 49. `resident` names the probes an earlier view's
-/// preload left in the pools, and this view's on return; one both views want is
-/// not read again.
+/// `hints` is the level's id 49. `preloaded` is what earlier views' preloads
+/// left, and this one's on return: a probe both views want is not read again,
+/// and a view from a solid or exterior pose keeps the cell they held.
 pub(crate) fn preload_capture_probes(
     world: &LevelWorld,
     renderer: &mut Renderer,
     visible_render: &VisibleRenderPreparation,
     hints: Option<&ClusterHints>,
-    resident: &mut PerClass<Vec<u32>>,
+    preloaded: &mut PreloadedProbes,
 ) -> Result<CaptureProbeResidency> {
     let Some(view) = ProbeLevelView::of(world) else {
         return Ok(CaptureProbeResidency::default());
@@ -81,7 +80,7 @@ pub(crate) fn preload_capture_probes(
             cells,
             main_view_cells: &visible_render.visible_cells,
         },
-        resident,
+        preloaded,
         |batch| renderer.drain_reflection_probe_residency(batch),
     )
     .context("[Capture] reflection probe preload")?;

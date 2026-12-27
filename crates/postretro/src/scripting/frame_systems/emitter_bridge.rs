@@ -36,7 +36,7 @@ pub(crate) struct EmitterFrame<'a> {
 /// Runs every emitter's effect while the emitter is shown. A hidden one keeps
 /// its place in its effect. One that is gone throws nothing more, and what it
 /// threw lives on. Runs after the script tick and before the particle step.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct EmitterBridge {
     entities: HashMap<EntityId, Emitter>,
     /// By [`AttachedEmitter::track`](crate::status_presentation::AttachedEmitter::track),

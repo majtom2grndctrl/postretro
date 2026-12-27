@@ -20,10 +20,17 @@ WORLD_TEXTURES = {
     "glow_e": (255, 255, 255),
     "sheen": (60, 60, 60),
     "sheen_s": (255, 255, 255),
+    # A mirror for its room's reflection probe, which is all it shows.
+    "gloss": (0, 0, 0),
+    "gloss_s": (255, 255, 255),
+    "gloss_p": (255, 255, 255),
+    "gloss_t": (255, 255, 255),
     "red": (0, 0, 0),
     "red_e": (255, 0, 0),
     "blue": (0, 0, 0),
     "blue_e": (0, 0, 255),
+    "green": (0, 0, 0),
+    "green_e": (0, 255, 0),
 }
 MODEL_TEXTURES = {
     "body": (120, 120, 120),

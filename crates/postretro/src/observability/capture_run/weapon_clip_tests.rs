@@ -11,7 +11,10 @@ use serde_json::json;
 
 use super::advance::{TICK_END, WeaponStep, step_weapon};
 use super::eye::player_eye;
-use super::tick_order_tests::{GRAVITY, commands, one_cell_world, run_simulated_ticks, wide_floor};
+use super::tick_order_tests::one_cell_world;
+use crate::observability::player_test_fixtures::{
+    GRAVITY, commands, run_presented_ticks, wide_floor,
+};
 use crate::observability::tick_loop::TICK_DT;
 use crate::scene_presentation::{
     FrameView, PresentationWorld, SceneInputs, collect_mesh_instances, end_collection, prepare_view,
@@ -95,12 +98,12 @@ fn reloading_run(ticks: u32) -> (Models, Vec<Drawn>) {
         &session.hit_zone_store,
     );
     let entries = commands(json!([
-        { "tick": 0, "aim": { "origin": [0, 1, 0], "direction": [0, 0, -1] } },
+        { "tick": 0, "aim": { "yaw_deg": 0, "pitch_deg": 0 } },
         { "tick": RELOAD_ON, "reload": true },
         { "tick": RELOAD_ON + 1 },
     ]));
     let mut frames = Vec::new();
-    run_simulated_ticks(
+    run_presented_ticks(
         &mut app,
         &entries,
         ticks,
@@ -223,7 +226,12 @@ fn a_capture_runs_tick_moves_every_clip_ahead_of_what_draws_it() {
     );
     in_order(
         "fn end_tick(",
-        &["self.settle_tick(", "step_weapon(", "self.present("],
+        &[
+            "self.settle_tick(",
+            "self.draw_between_ticks(",
+            "step_weapon(",
+            "self.present(",
+        ],
     );
     in_order(
         "fn present(",

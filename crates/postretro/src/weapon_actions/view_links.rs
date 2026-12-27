@@ -31,14 +31,14 @@ pub(super) struct ViewMark {
     event: usize,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct ViewLink {
     weapon: String,
     clips: WeaponClipSet<ViewClip>,
 }
 
 /// View clips by weapon archetype. No wielder has a part in them.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct ViewLinks {
     /// By [`WeaponKey`], in the order the names were met.
     weapons: BTreeMap<u32, ViewLink>,

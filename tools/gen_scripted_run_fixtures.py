@@ -9,7 +9,8 @@ Writes `content/dev/maps/scripted-run-*.map`, the models in
 `content/dev/maps/scripted-run.README.md` says what the content is for.
 
 `scripted_run_assets.py` holds the models and textures, `scripted_run_maps.py`
-the maps, and `scripted_run_brushwork.py` what the maps are built of.
+and `scripted_run_slow_maps.py` the maps, and `scripted_run_brushwork.py` what
+the maps are built of.
 
 The output is committed; the tests load it and never run this script. Do not
 edit the output by hand.
@@ -30,6 +31,7 @@ from pathlib import Path
 
 from scripted_run_assets import MODELS, write_model, write_textures
 from scripted_run_maps import MAPS
+from scripted_run_slow_maps import MAPS as SLOW_MAPS
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -41,7 +43,7 @@ def main():
     write_textures(content)
     for name, model in MODELS.items():
         write_model(content, name, **model)
-    for build in MAPS:
+    for build in (*MAPS, *SLOW_MAPS):
         build().write(content)
 
 

@@ -9,7 +9,7 @@ use postretro_visibility::{Frustum, VisibleCells};
 
 /// One view's visible cells as a bit per cell, refilled each frame into
 /// retained words, so each billboard's membership test is constant-time.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct CellMask {
     pub(super) words: Vec<u64>,
     /// Whether the view culls by cell: it has a cell list and a world to
@@ -48,7 +48,7 @@ impl CellMask {
 }
 
 /// The main view's cells and, on a frame it draws, the planar mirror's.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct ViewCells {
     pub(super) main: CellMask,
     pub(super) mirror: CellMask,

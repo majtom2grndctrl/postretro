@@ -3,29 +3,48 @@
 // See: context/lib/rendering_pipeline.md §7.8
 
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use thiserror::Error;
 
-use crate::camera::{MAX_FOV_DEG, MIN_FOV_DEG};
+use crate::camera::{LookError, MAX_FOV_DEG, MIN_FOV_DEG, validate_look};
+use crate::json_key::named;
 
 /// Default horizontal field of view in degrees, matching `camera::HFOV`.
 pub(crate) const DEFAULT_FOV_DEG: f32 = 100.0;
-const MAX_ABS_PITCH_DEG: f32 = 89.0;
 const MAX_CAPTURE_DIMENSION: u32 = 8192;
 
 /// Static camera pose expressed in degrees for author-facing JSON.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) struct CameraPose {
+    #[serde(deserialize_with = "position")]
     pub(crate) position: [f32; 3],
+    #[serde(deserialize_with = "yaw_deg")]
     pub(crate) yaw_deg: f32,
+    #[serde(deserialize_with = "pitch_deg")]
     pub(crate) pitch_deg: f32,
-    #[serde(default = "default_fov_deg")]
+    #[serde(default = "default_fov_deg", deserialize_with = "fov_deg")]
     pub(crate) fov_deg: f32,
 }
 
-const fn default_fov_deg() -> f32 {
+pub(crate) const fn default_fov_deg() -> f32 {
     DEFAULT_FOV_DEG
+}
+
+pub(crate) fn position<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[f32; 3], D::Error> {
+    named("position", deserializer)
+}
+
+pub(crate) fn yaw_deg<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+    named("yaw_deg", deserializer)
+}
+
+pub(crate) fn pitch_deg<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+    named("pitch_deg", deserializer)
+}
+
+pub(crate) fn fov_deg<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+    named("fov_deg", deserializer)
 }
 
 /// A capture's reflection tier: the player option's vocabulary, mapped here to
@@ -62,10 +81,10 @@ pub(crate) enum ViewError {
     FovOutOfRange { value: f32 },
     #[error("resolution dimensions must be in 1..={MAX_CAPTURE_DIMENSION}, got {width}x{height}")]
     ResolutionOutOfRange { width: u32, height: u32 },
-    #[error("camera position, yaw_deg, and pitch_deg must be finite")]
-    NonFiniteCamera,
-    #[error("pitch_deg must be between -{MAX_ABS_PITCH_DEG} and {MAX_ABS_PITCH_DEG}, got {value}")]
-    PitchOutOfRange { value: f32 },
+    #[error("camera position must be finite")]
+    NonFinitePosition,
+    #[error(transparent)]
+    Look(#[from] LookError),
     #[error("camera position is too large to form a stable view matrix")]
     DegenerateCamera,
 }
@@ -84,17 +103,10 @@ pub(crate) fn validate_camera(camera: &CameraPose) -> Result<(), ViewError> {
             value: camera.fov_deg,
         });
     }
-    if !camera.position.into_iter().all(f32::is_finite)
-        || !camera.yaw_deg.is_finite()
-        || !camera.pitch_deg.is_finite()
-    {
-        return Err(ViewError::NonFiniteCamera);
+    if !camera.position.into_iter().all(f32::is_finite) {
+        return Err(ViewError::NonFinitePosition);
     }
-    if !(-MAX_ABS_PITCH_DEG..=MAX_ABS_PITCH_DEG).contains(&camera.pitch_deg) {
-        return Err(ViewError::PitchOutOfRange {
-            value: camera.pitch_deg,
-        });
-    }
+    validate_look(camera.yaw_deg, camera.pitch_deg)?;
 
     // `look_at_mat4` subtracts eye from center in f32. At very large finite
     // coordinates, adding a unit look vector can round back to the eye and

@@ -25,7 +25,7 @@ pub(super) enum Limit {
 }
 
 /// Live counts, and warnings held to one a second for each limit.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Budget {
     additive: usize,
     cutout: usize,
@@ -100,6 +100,7 @@ struct Link {
 /// Settled cutout particles from the one longest at rest to the newest: a list
 /// threaded through a column of the pool, so a settle, a removal and the
 /// oldest are each found at once.
+#[derive(Clone)]
 pub(super) struct SettledOrder {
     links: Vec<Link>,
     oldest: u32,

@@ -9,15 +9,17 @@ use postretro_ai::AiRuntime;
 use postretro_entities::ScriptCtx;
 
 use super::advance::{TICK_END, WeaponStep, glow_inputs, step_weapon};
+use super::between_ticks::SlowTick;
 use super::list::CaptureList;
 use super::residency::RunResidency;
 use super::section::CaptureMode;
 use super::settle::SimulatedTick;
+use super::video::VideoTake;
 use crate::kinematic_mover::MoverTickStateTable;
 use crate::model_glow::FrameShots;
 use crate::render::Renderer;
 use crate::scene_presentation::{
-    GlowInputs, PresentationCpu, PresentationState, PresentationWorld, end_collection,
+    GlowInputs, PresentationCpu, PresentationState, PresentationWorld, StepSpan, end_collection,
     finish_presentation,
 };
 use crate::sim::PresentedMoverPoses;
@@ -40,9 +42,13 @@ pub(crate) struct CaptureRun {
     pub(super) presented_mover_poses: PresentedMoverPoses,
     /// The pitch of the last aim a tick applied; 0 before any.
     pub(super) aim_pitch: f32,
+    /// Empty in a run that records a video.
     pub(super) captures: CaptureList,
-    /// The first capture's resolution, which a continuous run draws every tick
-    /// at. An isolated run draws each capture at its own.
+    pub(super) video: Option<VideoTake>,
+    /// The last tick, where the video slows the next.
+    pub(super) slow_tick: Option<SlowTick>,
+    /// The first capture's resolution or the video's, which a continuous run
+    /// draws every tick at. An isolated run draws each capture at its own.
     pub(super) resolution: [u32; 2],
 }
 
@@ -70,7 +76,7 @@ impl CaptureRun {
             world.script_ctx,
             world.hit_zone_store,
         );
-        let glow = glow_inputs(ai_runtime, FrameShots::default());
+        let glow = glow_inputs(ai_runtime.weapons(), FrameShots::default());
         self.present(0, 0.0, glow, presentation, world)
     }
 
@@ -89,7 +95,8 @@ impl CaptureRun {
     }
 
     /// Presents the state `simulated` ended in, once its removals have run,
-    /// and draws the captures that want it.
+    /// and draws the captures that want it. A video's frames between the last
+    /// tick and this one go first, so time on the renderer only runs forward.
     pub(crate) fn end_tick(
         &mut self,
         simulated: SimulatedTick<'_>,
@@ -98,6 +105,7 @@ impl CaptureRun {
     ) -> Result<()> {
         self.aim_pitch = simulated.aim_pitch;
         self.settle_tick(simulated, presentation, world);
+        self.draw_between_ticks(simulated, presentation, world)?;
         let step = WeaponStep::of(simulated);
         step_weapon(step, presentation, world.script_ctx, world.hit_zone_store);
         let shots = FrameShots {
@@ -105,8 +113,17 @@ impl CaptureRun {
             ai: simulated.ai_events,
             observed: &[],
         };
-        let glow = glow_inputs(simulated.ai_runtime, shots);
+        let glow = glow_inputs(simulated.ai_runtime.weapons(), shots);
         self.present(simulated.tick + 1, simulated.dt, glow, presentation, world)
+    }
+
+    /// Ends the run once nothing else can fail: a video and its contact sheet
+    /// take their names here.
+    pub(crate) fn finish(self) -> Result<()> {
+        match self.video {
+            Some(video) => video.finish(self.renderer.capture_adapter_identity()),
+            None => Ok(()),
+        }
     }
 
     fn present(
@@ -121,18 +138,26 @@ impl CaptureRun {
             // A pose that an earlier capture stored must not show.
             presentation.forget_fades();
         }
-        self.advance_presentation(elapsed, glow, presentation, world);
+        self.advance_presentation(StepSpan::Whole, elapsed, glow, presentation, world);
         self.residency.advance_clock(elapsed);
         self.or_raised(Ok(()))
             .with_context(|| format!("presenting the state at tick {completed_ticks} failed"))?;
         match self.mode {
             CaptureMode::Isolated => self.draw_isolated(completed_ticks, presentation, world)?,
-            CaptureMode::Continuous { .. } => {
-                self.draw_continuous(completed_ticks, elapsed, presentation, world)?;
-            }
+            CaptureMode::Continuous { .. } => match self.video.take() {
+                Some(mut video) => {
+                    self.record_tick(&mut video, completed_ticks, elapsed, presentation, world)
+                        .with_context(|| {
+                            format!("capture.video failed at tick {completed_ticks}")
+                        })?;
+                    self.video = Some(video);
+                }
+                None => self.draw_continuous(completed_ticks, elapsed, presentation, world)?,
+            },
         }
         end_collection(presentation);
         finish_presentation(presentation, true);
+        self.keep_for_slow_tick(completed_ticks, presentation, world, glow.npc_weapons);
         Ok(())
     }
 }

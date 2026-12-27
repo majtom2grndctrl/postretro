@@ -10,7 +10,7 @@ The docs are Markdown files in the SDK install's `docs/` folder, beside the `bin
 - `scripting-reference.md`: the TypeScript API in `start-script.ts` and `scripts/`.
 - `level_design.md`: `.map` authoring, entities, lights, compiler flags.
 - `map-agent-guide.md`: reading and editing a `.map` with `postretro map` (also printed by `postretro map --agent-guide`).
-- `agent-runs.md`: headless runs, frame capture and the live channel. Use these to check your work.
+- `agent-runs.md`: headless runs, their pictures, videos and contact sheets, frame capture and the live channel. Use these to check your work.
 - `external-projects.md`: project layout, the authoring loop, `--baked-root`.
 - `changelog.md`: what changed per SDK version, and upgrade steps.
 
@@ -28,7 +28,7 @@ Run every command from the project root (the folder holding `postretro.toml`). T
 ```bash
 postretro run                                    # boot the mod
 postretro run content/base/maps/arena.prl        # open one level
-postretro run --headless runs/spawn.json > out.json   # scripted run, JSON to stdout, optional PNGs (agent-runs.md)
+postretro run --headless runs/spawn.json > out.json   # scripted run, JSON to stdout, optional PNGs, video or contact sheet (agent-runs.md)
 postretro run --capture scenes/hall.json         # render the level as authored to a PNG (agent-runs.md)
 prl-build content/base/maps/arena.map --baked-root baked --core-root <SDK>/core \
   --cache-dir .build-caches/prl-cache -o content/base/maps/arena.prl   # compile one level

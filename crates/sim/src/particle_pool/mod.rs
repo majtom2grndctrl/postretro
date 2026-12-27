@@ -82,6 +82,7 @@ fn life_share(age: f32, lifetime: f32) -> f32 {
 /// Game-layer-owned SoA storage. Reserving the bound once keeps admission and
 /// swap-removal allocation-free, even at a new block high-water mark. Only a
 /// newly minted block clones curve handles; particles hold compact indices.
+#[derive(Clone)]
 pub struct ParticlePool {
     positions: Vec<Vec3>,
     velocities: Vec<Vec3>,

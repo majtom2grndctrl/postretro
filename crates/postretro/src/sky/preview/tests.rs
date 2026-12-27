@@ -399,8 +399,12 @@ fn a_save_reaches_the_frame_of_a_running_level() {
     );
 
     let held = Mod::new();
-    app.sky_preview = SkyPreview::start(held.root(), level, SystemTime::now());
-    held.write("skies.luau", &module("night", "{ city, deck }"));
+    let since = SystemTime::now();
+    app.sky_preview = SkyPreview::start(held.root(), level, since);
+    let saved = held.write("skies.luau", &module("night", "{ city, deck }"));
+    // A file's time can come from a coarser clock, which lags `since`.
+    let saved = fs::File::options().write(true).open(saved).unwrap();
+    saved.set_modified(since + Duration::from_secs(1)).unwrap();
     let log = LogCapture::start();
     let deadline = std::time::Instant::now() + Duration::from_secs(60);
     while frame_hash(&mut app) == running {

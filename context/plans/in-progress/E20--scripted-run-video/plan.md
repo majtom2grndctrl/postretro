@@ -30,6 +30,9 @@ Source re-read at eabf451a, 463 commits past the brief's read. No Decision premi
 - **More is overwritten than the research lists:** the upper-body action layer, pose inputs (aim, heading, feet), the crouch origin offset, and weapon mounts.
 - **A lingering ghost steps back.** Where a rocket ends, its ghost holds the pose of tick N−1, as in play. In a slow span the ghost has flown on by up to three quarters of a tick, so it jumps back on tick N's frame. Equal tick frames at every factor require it.
 - **The mirror choice belongs to the copy.** A frame between ticks chooses its own plane, with tick N−1's as the one to beat. The live choice never sees it.
+- **Main gained skies after the build** (`living-sky`, merged at `b97ab383`). The sky's controls joined the copied presentation state, so they copy, and the live preview's thread moved to the app. A capture run now installs the controls as play does, which puts its skies under the flash limiter. Clouds drift on the animation clock, so they slow with a span: `scripted_run_video_sky`. No script reaches a control in a headless run, which drains no script command.
+- **A rocket that ends on a sky face reports no contact.** In a slow span it flies its full last stretch, behind the face, which hides it.
+- **One of main's tests failed on Linux.** `a_save_reaches_the_frame_of_a_running_level` compared a file's time with a finer clock read just before. The test now stamps its save.
 
 ## Between ticks: a third candidate
 The prototype weighs the brief's two against one more, which is the expected winner:
@@ -155,4 +158,4 @@ Ten reviewers read the whole change, and one more read the fixes. None found a c
 - **Fixed in the outputs:** folder names ffmpeg misreads, a broken ffmpeg reported as one without H.264, a launcher that leaves its program running, a temporary name too long to create, a wrong type that named no key, a valueless `--ffmpeg`.
 - **New limit:** a contact sheet over 200 million pixels is refused at parse. Such a run used to abort for want of memory.
 - **Tests:** eight assert more than they did. The streamed one no longer compares pixels, which depend on when the disk answers.
-- **Left:** no test fails if a video run stops keeping its reflection probes across a frame between ticks, or if it stops sending the live lights and fog again after one. Both are covered in parts.
+- **Left:** no test fails if a video run stops keeping its reflection probes across a frame between ticks, or if it stops sending the live lights and fog again after one. Both are covered in parts. Nor does one fail if a capture run stops installing the sky's controls.

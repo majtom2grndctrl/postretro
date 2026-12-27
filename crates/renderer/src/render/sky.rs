@@ -207,3 +207,5 @@ impl SkyPipelines {
 
 #[cfg(test)]
 mod frame_tests;
+#[cfg(test)]
+mod wrap_tests;

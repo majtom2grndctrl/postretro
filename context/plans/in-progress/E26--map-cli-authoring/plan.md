@@ -1,10 +1,10 @@
 # E26--map-cli-authoring — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: 539ef54d (phases 1 to 3); 3edcb0f4a (phase 4)
 
-`proposed` is phase 4's. Phases 1 to 3 were approved, built and merged.
+The owner approved phase 4 on 2026-12-27. Phases 1 to 3 are built and merged.
 
 Baseline at 539ef54d: `cargo test -p postretro-cli --no-fail-fast`, 1,124 passed, 0 failed, 8 ignored, over 8 test binaries.
 

@@ -10,11 +10,15 @@
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 mod judged;
+mod rewrite;
+mod settled;
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 pub(super) use judged::{Judged, judge};
+pub(super) use rewrite::Rewrites;
+pub(super) use settled::Settled;
 
 use super::Session;
 use crate::map::document::{Document, Entity, NodeId};
@@ -136,12 +140,24 @@ struct Broken {
 }
 
 impl Loss {
-    /// Follow the next edit, which left `document` and made each of `copied`
-    /// a copy of another: a reference it rewrote or removed is no longer
-    /// broken, and a copy of a broken one is.
-    pub(super) fn follow(&mut self, document: &Document, copied: &HashMap<NodeId, NodeId>) {
+    /// Follow the next edit, which left `document`, rewrote `rewrites` and
+    /// made each of `copied` a copy of another. A reference whose key its
+    /// author changed or removed is no longer broken. One that `--with-refs`
+    /// rewrote names what it fell to, so it is as broken as before, and so is
+    /// a copy.
+    pub(super) fn follow(
+        &mut self,
+        document: &Document,
+        rewrites: &Rewrites,
+        copied: &HashMap<NodeId, NodeId>,
+    ) {
         if self.broken.is_empty() {
             return;
+        }
+        for held in &mut self.broken {
+            if let Some(new) = rewrites.of(&held.id) {
+                held.id.token.clone_from(new);
+            }
         }
         let copies: Vec<Broken> = copied
             .iter()
@@ -165,36 +181,6 @@ impl Loss {
     }
 }
 
-/// `value` with each token `old` replaced by `new`, its spacing kept.
-fn rewritten(value: &str, old: &str, new: &str) -> String {
-    if value.trim() == old {
-        return value.replacen(old, new, 1);
-    }
-    let words = value.split_inclusive(char::is_whitespace);
-    words
-        .map(|word| {
-            let token = word.trim_end();
-            if token == old {
-                format!("{new}{}", &word[token.len()..])
-            } else {
-                word.to_string()
-            }
-        })
-        .collect()
-}
-
-/// The names `--with-refs` rewrote, by the value that stated each: its `mover`
-/// is `None`, since a node named on several movers is one value.
-type Rewrites = HashMap<Id, String>;
-
-/// The value that states `id`.
-fn value(id: &Id) -> Id {
-    Id {
-        mover: None,
-        ..id.clone()
-    }
-}
-
 /// Each reference the edit left without what it reached, as `after` states
 /// it, by its change.
 fn breaks(
@@ -212,7 +198,7 @@ fn breaks(
         if was.is_empty() || read.id.token.is_empty() {
             continue;
         }
-        let new = rewrites.get(&value(&read.id));
+        let new = rewrites.of(&read.id);
         let token = new.unwrap_or(&read.id.token);
         let id = Id {
             token: token.clone(),
@@ -282,19 +268,27 @@ fn finds_any(reach: &Reach, is: impl Fn(NodeId) -> bool) -> bool {
     }
 }
 
+/// What one edit did to the references of its map.
+#[derive(Default)]
+pub(super) struct Lost {
+    pub(super) losses: Vec<Loss>,
+    pub(super) rewrites: Rewrites,
+    /// Every reference of the map it leaves, where it looked them up.
+    pub(super) references: Option<Rc<References>>,
+}
+
 /// What the edit took away, each token once, in the order the file lost it,
-/// with the references it broke; and every reference of the map it leaves,
-/// where it looked them up. `--with-refs` rewrites a rename's here.
-pub(super) fn losses(session: &mut Session<'_>) -> (Vec<Loss>, Option<Rc<References>>) {
+/// with the references it broke. `--with-refs` rewrites a rename's here.
+pub(super) fn losses(session: &mut Session<'_>) -> Lost {
     let changes = Changes::between(session.run.before, &session.run.doc);
     if changes.lost.is_empty() && changes.named.is_empty() {
-        return (Vec::new(), None);
+        return Lost::default();
     }
     let opening = session.opening;
     let definitions = &opening.definitions;
     let before = opening.references();
     let mut after = References::of(&session.run.doc, definitions);
-    let mut rewrites = Rewrites::new();
+    let mut rewrites = Rewrites::default();
     let mut broken = breaks(&before, &after, &session.run.doc, &changes, &rewrites);
     if session.common.with_refs {
         for (read, _, did) in &broken {
@@ -302,45 +296,19 @@ pub(super) fn losses(session: &mut Session<'_>) -> (Vec<Loss>, Option<Rc<Referen
                 renamed_to: Some(new),
             } = did
             {
-                rewrites.insert(value(read), new.clone());
+                rewrites.insert(read, new.clone());
             }
         }
         if !rewrites.is_empty() {
-            rewrite(session, broken.iter().map(|(read, ..)| read), &rewrites);
+            rewrite::rewrite(session, broken.iter().map(|(read, ..)| read), &rewrites);
             after = References::of(&session.run.doc, definitions);
             broken = breaks(&before, &after, &session.run.doc, &changes, &rewrites);
         }
     }
-    (record(session, changes, broken), Some(Rc::new(after)))
-}
-
-/// Give each reference of `order` that `rewrites` names its new name.
-fn rewrite<'r>(
-    session: &mut Session<'_>,
-    order: impl Iterator<Item = &'r Id>,
-    rewrites: &Rewrites,
-) {
-    let objects = objects(&session.index.view);
-    let mut done = HashSet::new();
-    for id in order {
-        let of = value(id);
-        let Some(new) = rewrites.get(&of).filter(|_| done.insert(of)) else {
-            continue;
-        };
-        // Each replacement builds on the value the earlier ones left, so a
-        // value holding two lost tokens ends with both replaced.
-        let held = session.run.entity(id.from);
-        let held = held.and_then(|held| held.property(&id.key));
-        let Some(value) = held.map(|held| rewritten(held, &id.token, new)) else {
-            continue;
-        };
-        // Rewritten references are edits like any other: the lock holds.
-        if let Some(&object) = objects.get(&id.from) {
-            session.lock(object);
-        }
-        if let Err(reason) = session.run.set_key(id.from, &id.key, &value) {
-            session.problems.push(reason);
-        }
+    Lost {
+        losses: record(session, changes, broken),
+        rewrites,
+        references: Some(Rc::new(after)),
     }
 }
 
@@ -409,18 +377,4 @@ fn record(session: &Session<'_>, changes: Changes, broken: Vec<(Id, Broken, Did)
         });
     }
     losses
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rewriting_replaces_whole_tokens_only() {
-        assert_eq!(rewritten("door", "door", "gate"), "gate");
-        assert_eq!(rewritten("door doorway", "door", "gate"), "gate doorway");
-        assert_eq!(rewritten("a door b", "door", "gate"), "a gate b");
-        assert_eq!(rewritten(" door\tb ", "door", "gate"), " gate\tb ");
-        assert_eq!(rewritten("front door", "front door", "gate"), "gate");
-    }
 }

@@ -4,6 +4,7 @@
 //! See: context/lib/testing_guide.md
 
 use super::clone_tests::ok;
+use super::refs_recipe_tests::{redirects, written};
 use super::refs_scope_tests::{bench, door, group, held};
 use super::tests::{Bench, json};
 
@@ -278,4 +279,171 @@ clone label:stop --by 0,64,0
     ok(&told);
     let warned = "label:slot: next = stop now finds 2 equally close";
     assert!(told.stderr.contains(warned), "{}", told.stderr);
+}
+
+const NEAR_MARK: &str =
+    "add teleport_destination --origin 740,128,82 name=mark label=mm --into group#3";
+
+// Regression: --with-refs on a later line dropped the note that an earlier
+// line had turned the reference it rewrote.
+#[test]
+fn a_reference_with_refs_rewrote_is_told_by_what_it_first_reached() {
+    let (bench, output) = written(&[NEAR_MARK, "set label:mm name=z --with-refs"]);
+    let notes = redirects(&output).into_iter().map(str::to_string);
+    let mark = "`set label:mark1 name=<another> --with-refs`";
+    let out = "`set label:out3 target=<another>`";
+    one(
+        &notes.collect::<Vec<_>>(),
+        &[
+            "label:out3: target = z, `mark` before --with-refs, now reaches label:mm",
+            "it reached label:mark1 before",
+            mark,
+            out,
+        ],
+    );
+    // The way out it names turns it back.
+    let run = [mark, out].map(|line| line.trim_matches('`').replace("<another>", "own"));
+    ok(&bench.apply(&run.join("\n"), &[]));
+    let removed = bench.run("remove", &["label:mark1"]);
+    let still = "label:out3: target = own";
+    assert!(removed.stderr.contains(still), "{removed:?}");
+
+    let (bench, output) = written(&[
+        "set label:m1 _tags=a",
+        "set label:trap3 _tags=b --with-refs",
+    ]);
+    let notes = redirects(&output).into_iter().map(str::to_string);
+    one(
+        &notes.collect::<Vec<_>>(),
+        &[
+            "label:scoped1: target_tag = b, `lift` before --with-refs, now reaches label:trap3",
+            "it reached label:m1, label:trap3 before",
+            "give label:m1, label:trap3 a tag of their own, and name it in `target_tag`",
+        ],
+    );
+    // Done as it says, the switch drives both again.
+    let back = "set label:m1 _tags=\"a own\"\nset label:trap3 _tags=\"b own\"\n\
+                set label:scoped1 target_tag=own";
+    let output = bench.apply(back, &[]);
+    ok(&output);
+    let gained = "label:scoped1: target_tag = own";
+    let output = bench.run("set", &["label:m1", "_tags=a"]);
+    ok(&output);
+    assert!(output.stdout.contains(gained), "{}", output.stdout);
+}
+
+// Regression: --with-refs onto a tag in use widened a reference unsaid.
+#[test]
+fn with_refs_onto_a_tag_in_use_tells_what_the_reference_gains() {
+    let tagged = "set label:m5 _tags=span";
+    let rename = ["label:m0", "_tags=lift span", "--with-refs"];
+    let (bench, _) = written(&[tagged]);
+    let (notes, warnings) = said(&bench, "set", &rename);
+    assert_eq!((notes.len(), warnings.len()), (2, 0), "{notes:?}");
+    for (note, ghost) in notes.iter().zip(["ghost1", "ghost2"]) {
+        let gains = format!(
+            "label:{ghost}: ghost_tags = span, `bridge` before --with-refs, now reaches \
+             label:m5 too, beside label:m0."
+        );
+        assert!(note.contains(&gains), "{note}");
+    }
+    let line = "set label:m0 _tags=\"lift span\" --with-refs";
+    let (_, output) = written(&[tagged, line]);
+    assert_eq!(redirects(&output).len(), 2, "{}", output.stdout);
+    // One that states both tags already gains nothing.
+    let both = "set label:ghost1 ghost_tags=\"span bridge\"";
+    let (bench, output) = written(&[tagged, both, line]);
+    assert!(bench.text().contains("\"ghost_tags\" \"span span\""));
+    let told = redirects(&output);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("label:ghost2"), "{told:?}");
+}
+
+// Regression: a note said a reference still reached what had lost its tag.
+#[test]
+fn a_gained_target_is_told_beside_those_still_reached() {
+    let (bench, output) = written(&[
+        "set label:m2 _tags=tmp",
+        "add projectile_trap --origin 820,128,100 _tags=lift label=t --into group#2",
+    ]);
+    let told = redirects(&output);
+    let of = |from: &str| *told.iter().find(|line| line.contains(from)).expect(from);
+    let scoped = of("label:scoped2:");
+    assert!(
+        scoped.contains("now reaches label:t; it reached label:m2 before"),
+        "{scoped}"
+    );
+    let loose = of("label:loose_all:");
+    assert!(loose.contains("now reaches label:t too, beside"), "{loose}");
+    assert!(!loose.contains("label:m2"), "{loose}");
+    // The way out it names.
+    ok(&bench.apply(
+        "set label:m2 _tags=\"tmp own\"\nset label:scoped2 target_tag=own",
+        &[],
+    ));
+    let removed = bench.run("remove", &["label:m2"]);
+    let still = "label:scoped2: target_tag = own";
+    assert!(removed.stderr.contains(still), "{removed:?}");
+}
+
+// Regression: a note named a `set` on an entity the run had removed.
+#[test]
+fn a_redirect_from_a_removed_target_names_no_command_on_it() {
+    let (_, output) = written(&[
+        "remove label:open1",
+        "add kinematic_waypoint --origin 100,128,64 name=open next=shut --into group#1",
+    ]);
+    let told = redirects(&output);
+    assert_eq!(told.len(), 3, "{told:?}");
+    for line in told {
+        assert!(line.contains("it reached label:open1 before"), "{line}");
+        assert!(line.contains("The run removed that one"), "{line}");
+        assert!(!line.contains("`set "), "{line}");
+    }
+    // So of a tag.
+    let (_, output) = written(&[
+        "remove label:m2",
+        "add projectile_trap --origin 820,128,100 _tags=lift label=t --into group#2",
+    ]);
+    let told = redirects(&output);
+    let scoped = told.iter().find(|line| line.contains("label:scoped2:"));
+    let scoped = scoped.expect("the switch");
+    assert!(
+        scoped.contains("The run removed what it reached"),
+        "{scoped}"
+    );
+}
+
+/// A scope hides a door in another group whatever its tag.
+#[test]
+fn a_scoped_switch_that_loses_one_of_two_doors_is_told_how_to_reach_it() {
+    let scoped = [("target_tag", "door"), ("target_scope", "group")];
+    let tagged = [("_tags", "door")];
+    let bench = bench(&[
+        group("1", "room"),
+        held("kinematic_mover", "near", "1", 0.0, true, &tagged),
+        held("kinematic_mover", "far", "1", 128.0, true, &tagged),
+        held("switch", "switch", "1", 64.0, true, &scoped),
+        group("2", "hall"),
+        held("kinematic_mover", "other", "2", 256.0, true, &[]),
+    ]);
+    let (notes, _) = said(&bench, "put", &["label:far", "--into", "group:hall"]);
+    one(
+        &notes,
+        &[
+            "label:switch: target_tag = door now reaches label:near; it reached label:near, \
+             label:far before",
+            "`put` them in one group again, or `unset label:switch target_scope` and give \
+             label:near, label:far a tag of their own, and name it in `target_tag`",
+        ],
+    );
+    ok(&bench.apply(
+        "unset label:switch target_scope\nset label:near label:far _tags=own\n\
+         set label:switch target_tag=own",
+        &[],
+    ));
+    let output = bench.run("set", &["label:far", "_tags=x"]);
+    ok(&output);
+    let both = "label:switch: target_tag = own: `own` is still carried by label:near";
+    assert!(output.stdout.contains(both), "{}", output.stdout);
 }

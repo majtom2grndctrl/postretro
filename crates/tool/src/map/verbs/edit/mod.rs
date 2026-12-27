@@ -81,6 +81,8 @@ mod redirects;
 mod redirects_tests;
 mod refs;
 #[cfg(test)]
+mod refs_recipe_tests;
+#[cfg(test)]
 mod refs_scope_tests;
 #[cfg(test)]
 mod refs_tests;

@@ -8,12 +8,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::{Broken, Did, Loss};
+use super::settled::is_nothing;
+use super::{Broken, Did, Loss, Settled, finds_any};
 use crate::map::document::{Document, Entity, NodeId};
 use crate::map::edit::report::objects;
 use crate::map::fgd::Definitions;
 use crate::map::index::Index;
-use crate::map::query::refs::{carries, holds_token, script_line, script_matches, scripts_for};
+use crate::map::query::refs::{
+    carries, holds_token, name, script_line, script_matches, scripts_for,
+};
 use crate::map::references::{Id, Reach, Reads, References, naming};
 use crate::map::verbs::edit::chain::Lineage;
 use crate::map::verbs::edit::redirects::listed;
@@ -29,6 +32,8 @@ pub(in crate::map::verbs::edit) struct Judged<'j> {
     /// Every reference of the first map, and of the last.
     pub(in crate::map::verbs::edit) read: &'j References,
     pub(in crate::map::verbs::edit) now: &'j References,
+    /// What each reference first reached.
+    pub(in crate::map::verbs::edit) settled: &'j Settled,
     pub(in crate::map::verbs::edit) losses: &'j [Loss],
     /// The references a prefab instance's protected values decide, which
     /// `prefab::values` judges.
@@ -54,22 +59,30 @@ pub(in crate::map::verbs::edit) fn judge(judged: &Judged<'_>, notes: &mut Notes)
         now: objects(&judged.after.view),
     };
     let mut left: Vec<Left> = losses.iter().map(|_| Left::default()).collect();
-    // The last edit to break a reference answers for it.
+    // The last edit to break a reference answers for it, one that took a name
+    // away before one that gave it.
     let mut told: HashSet<Id> = HashSet::new();
-    for (loss, left) in losses.iter().zip(&mut left).rev() {
+    let answering = || losses.iter().enumerate().rev();
+    let lost = answering().filter(|(_, loss)| loss.did != Did::Took);
+    let took = answering().filter(|(_, loss)| loss.did == Did::Took);
+    for (place, loss) in lost.chain(took) {
+        let left = &mut left[place];
         for held in &loss.broken {
             if judged.by_values.contains(&held.id) {
                 told.insert(held.id.clone());
                 continue;
             }
-            let Some(reach) = judged.still_broken(held) else {
+            let Some(reach) = judged.still_broken(loss, held, &names) else {
                 continue;
             };
             if judged.never_found(&held.id) || !told.insert(held.id.clone()) {
                 continue;
             }
             left.broken.push(names.reference(judged, &held.id, &reach));
-            left.reached.extend(&held.was);
+            match judged.first_target(held) {
+                Some(first) if loss.did == Did::Took => left.reached.push(first),
+                _ => left.reached.extend(&held.was),
+            }
         }
     }
     let mut scripts = BTreeMap::new();
@@ -115,52 +128,138 @@ pub(in crate::map::verbs::edit) fn judge(judged: &Judged<'_>, notes: &mut Notes)
 }
 
 impl Judged<'_> {
-    /// What a reference an edit broke comes to in the last map, where it is
-    /// still without a target of its own. One it reaches now that it did not
-    /// when it broke is a later line's gift, and mends it.
-    fn still_broken(&self, held: &Broken) -> Option<Reach> {
-        let reach = match held.reads {
-            Reads::Node => {
-                let mut nodes = self.now.iter().filter(|now| {
-                    let mover = |mover: NodeId| {
-                        now.id.mover == Some(mover)
-                            || now.id.mover.is_some_and(|now| {
-                                self.copied.sources(now).any(|source| source == mover)
-                            })
-                    };
-                    now.id.from == held.id.from
-                        && now.id.key == held.id.key
-                        && now.id.token == held.id.token
-                        && held.id.mover.is_some_and(mover)
-                });
-                nodes.next()?.reach.clone()
+    /// What a reference `loss` broke comes to in the last map, where it is
+    /// still broken. One the first map holds is judged by what it reached
+    /// there and what stands now, not by the lines between, which can come to
+    /// the same map in another order.
+    fn still_broken(&self, loss: &Loss, held: &Broken, names: &Names<'_>) -> Option<Reach> {
+        let reach = self.comes_to(held)?;
+        let targets = reach.targets();
+        let broken = if !held.reads.names_one() {
+            targets.is_empty()
+        } else if let Some(first) = self.first_target(held) {
+            match loss.did {
+                _ if targets.contains(&first) => false,
+                // While its target keeps the name, only another that took the
+                // name is the guard's to refuse.
+                Did::Took if self.names(first, |name| self.settled.said(&held.id, name)) => {
+                    finds_any(&reach, |found| self.took_name(found, held))
+                }
+                Did::Lost { .. } if self.names(first, |name| name == held.id.token) => false,
+                // Several of which none is what it fell back to are a later
+                // line's doing: `redirects` warns that the build refuses them.
+                _ => {
+                    let several = matches!(reach, Reach::Several(_));
+                    let fell_back = |found| self.fell_back(found, first, held, &reach, names);
+                    targets.is_empty() && !several || finds_any(&reach, fell_back)
+                }
             }
-            reads => match self.now.get(&held.id) {
-                Some(now) => now.reach.clone(),
-                None if reads.by_text() => Reach::Missing,
-                None => return None,
-            },
+        } else {
+            // One the run made, or a copy: what it reaches now and did not
+            // when it broke is a later line's gift.
+            let again = !self.is_copy(held) && self.settled.reach(&held.id) == Some(&reach);
+            targets.is_empty() || reach == held.left && !again
         };
-        let mended = !reach.targets().is_empty() && reach != held.left;
-        (!mended).then_some(reach)
+        broken.then_some(reach)
     }
 
-    /// Whether the first map holds the same reference and it found nothing
-    /// there.
-    fn never_found(&self, id: &Id) -> bool {
+    /// What `held` comes to in the last map.
+    fn comes_to(&self, held: &Broken) -> Option<Reach> {
+        if held.reads != Reads::Node {
+            return match self.now.get(&held.id) {
+                Some(now) => Some(now.reach.clone()),
+                None => held.reads.by_text().then_some(Reach::Missing),
+            };
+        }
+        let mover = |mover: NodeId| {
+            let mut sources = self.copied.sources(mover);
+            held.id.mover == Some(mover) || sources.any(|source| held.id.mover == Some(source))
+        };
+        let mut now = self.now.iter();
+        let now = now.find(|now| {
+            now.id.from == held.id.from
+                && now.id.key == held.id.key
+                && now.id.token == held.id.token
+                && now.id.mover.is_some_and(mover)
+        });
+        now.map(|now| now.reach.clone())
+    }
+
+    /// The one target `held` had in the first map, where that map holds it.
+    fn first_target(&self, held: &Broken) -> Option<NodeId> {
+        let origin = self.origin(held);
+        let read = self.read.get(origin).filter(|_| !self.is_copy(held))?;
+        match read.reach {
+            Reach::One(first) => Some(first),
+            _ => None,
+        }
+    }
+
+    /// What `held` was known by before the run rewrote it. One that names one
+    /// target states one name.
+    fn origin<'h>(&'h self, held: &'h Broken) -> &'h Id {
+        &self.settled.origins(&held.id)[0]
+    }
+
+    fn is_copy(&self, held: &Broken) -> bool {
+        self.origin(held).from != held.id.from
+    }
+
+    /// Whether `node` ends the run with a name that `is` holds for.
+    fn names(&self, node: NodeId, is: impl Fn(&str) -> bool) -> bool {
+        name_in(self.after.view.document, node).is_some_and(is)
+    }
+
+    /// Whether the first map holds `node` without the name `held` stated
+    /// there. One the run added is no rename.
+    fn took_name(&self, node: NodeId, held: &Broken) -> bool {
         let first = self.before.view.document;
-        let from = first
-            .entity_position(id.from)
-            .map(|at| &first.entities[at])
-            .and_then(|from| from.property(&id.key));
-        if !from.is_some_and(|value| holds_token(value, &id.token)) {
+        first.entity_position(node).is_some()
+            && name_in(first, node) != Some(self.origin(held).token.as_str())
+    }
+
+    /// Whether `held` came to `node` only for want of `first`, its own target:
+    /// `node` had the name all along, and the run neither brought the two
+    /// together nor took `held` away from `first`.
+    fn fell_back(
+        &self,
+        node: NodeId,
+        first: NodeId,
+        held: &Broken,
+        reach: &Reach,
+        names: &Names<'_>,
+    ) -> bool {
+        let name = name_in(self.before.view.document, node);
+        if !name.is_some_and(|name| self.settled.said(&held.id, name)) {
             return false;
         }
-        let read = self.read.get(id).map(|read| &read.reach);
-        read.is_none_or(|reach| match reach {
-            Reach::Missing => true,
-            Reach::All(found) => found.is_empty(),
-            Reach::One(_) | Reach::Several(_) | Reach::OtherCopy(_) => false,
+        // A node is found by its mover's path, not by where it stands.
+        if held.reads == Reads::Node {
+            return *reach == held.left;
+        }
+        let from = held.id.from;
+        let shared = |around: &dyn Fn(NodeId) -> Vec<NodeId>, node: NodeId| {
+            let (mut shared, other) = (around(from), around(node));
+            shared.retain(|group| other.contains(group));
+            shared
+        };
+        let was = |node: NodeId| names.around_before(node);
+        let now = |node: NodeId| names.around_after(node);
+        let still = now(from);
+        let own = shared(&was, first);
+        own.iter().all(|group| still.contains(group)) && shared(&was, node) == shared(&now, node)
+    }
+
+    /// Whether the first map holds the reference `id`, or what it is a copy
+    /// of, and it found nothing there.
+    fn never_found(&self, id: &Id) -> bool {
+        let first = self.before.view.document;
+        self.settled.origins(id).iter().all(|id| {
+            let from = first.entity_position(id.from);
+            let value = from.and_then(|at| first.entities[at].property(&id.key));
+            let read = || self.read.get(id).map(|read| &read.reach);
+            value.is_some_and(|value| holds_token(value, &id.token))
+                && read().is_none_or(is_nothing)
         })
     }
 
@@ -239,6 +338,10 @@ impl Judged<'_> {
                 token: token.to_string(),
                 mover: None,
             };
+            // `redirects` tells of one the run rewrote.
+            if self.settled.rewritten(&id).is_some() {
+                continue;
+            }
             let (Some(read), Some(now)) = (self.read.get(&id), self.now.get(&id)) else {
                 continue;
             };
@@ -258,6 +361,11 @@ impl Judged<'_> {
     }
 }
 
+fn name_in(document: &Document, node: NodeId) -> Option<&str> {
+    let at = document.entity_position(node)?;
+    name(&document.entities[at]).map(str::trim)
+}
+
 /// The entities of `document` that answer to `token`.
 fn carriers(document: &Document, token: &str) -> BTreeSet<NodeId> {
     let entities = document.entities.iter();
@@ -270,6 +378,15 @@ fn carriers(document: &Document, token: &str) -> BTreeSet<NodeId> {
 fn carrier<'d>(document: &'d Document, token: &str) -> Option<&'d Entity> {
     let mut entities = document.entities.iter();
     entities.find(|entity| carries(entity, token))
+}
+
+fn groups_around(index: &Index<'_>, object: Option<&ObjectId>) -> Vec<NodeId> {
+    let view = &index.view;
+    let groups = object.into_iter();
+    let groups = groups.flat_map(|&object| view.enclosing_groups(object));
+    groups
+        .filter_map(|group| view.node_of(ObjectId::Group(group)))
+        .collect()
 }
 
 /// Entities by the address the reader of a message finds them at: the first
@@ -294,6 +411,15 @@ impl Names<'_> {
 
     fn of(&self, id: NodeId) -> String {
         self.known(id).unwrap_or_else(|| "an entity".to_string())
+    }
+
+    /// The groups around `node` in the first map, the innermost first.
+    fn around_before(&self, node: NodeId) -> Vec<NodeId> {
+        groups_around(self.before, self.read.get(&node))
+    }
+
+    fn around_after(&self, node: NodeId) -> Vec<NodeId> {
+        groups_around(self.after, self.now.get(&node))
     }
 
     /// Each of `owners` once, one no map here holds as the edit read it.
@@ -334,7 +460,15 @@ impl Names<'_> {
         let mover = id.mover.map_or_else(String::new, |mover| {
             format!(", a node of {}", self.of(mover))
         });
-        format!("{}: {} = {value}{mover}{finds}", self.of(id.from), id.key)
+        let rewritten = judged
+            .settled
+            .rewritten(id)
+            .map_or_else(String::new, |was| format!(", `{was}` before --with-refs"));
+        format!(
+            "{}: {} = {value}{rewritten}{mover}{finds}",
+            self.of(id.from),
+            id.key
+        )
     }
 }
 

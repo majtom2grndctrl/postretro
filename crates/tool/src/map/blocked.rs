@@ -76,6 +76,12 @@ reasons! {
     PartsLink { link, copy } =>
         "the edit would leave the instances of `link:{link}` no longer copies of each other, and \
          TrenchBroom would unlink them; `unlink {copy}` first, and the edit lands there alone",
+    /// `--with-refs` in one copy, where the same reference in another reaches
+    /// something else.
+    RewritesOneCopy { object, key, link, copy } =>
+        "--with-refs would leave `{key}` of {object} unlike its copies on `link:{link}`, whose own \
+         references reach something else; `unlink {copy}` first, which then no longer follows the \
+         rest",
     /// Geometry in an instance no quarter turn or mirror reaches.
     OffAxes { link, turned } =>
         "`link:{link}` has instances turned against each other by no quarter turn or mirror along \

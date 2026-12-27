@@ -7,8 +7,10 @@
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 
 use super::chain::Lineage;
+use super::refs::Settled;
 use super::rides::linked_copy;
 use super::session::Notes;
 use crate::map::document::{Document, Entity, NodeId};
@@ -50,65 +52,6 @@ fn same_keys(old: &Entity, now: &Entity) -> bool {
         })
 }
 
-/// What each reference of a run's maps first reached: in the map as read, or
-/// once a line gave it a target.
-pub(super) struct Settled(HashMap<Id, Reach>);
-
-impl Settled {
-    pub(super) fn of(first: &References) -> Self {
-        let first = first.iter();
-        Self(
-            first
-                .map(|held| (held.id.clone(), held.reach.clone()))
-                .collect(),
-        )
-    }
-
-    /// Take the references of the map one more line left.
-    pub(super) fn take(&mut self, now: &References) {
-        for held in now.iter() {
-            let found = !held.reach.targets().is_empty();
-            match self.0.get_mut(&held.id) {
-                // What dangled and now finds something was given it.
-                Some(reach) if found && is_nothing(reach) => *reach = held.reach.clone(),
-                Some(_) => {}
-                None => {
-                    self.0.insert(held.id.clone(), held.reach.clone());
-                }
-            }
-        }
-    }
-
-    /// What `id` first reached, or for a copy what its source did.
-    fn first(&self, id: &Id, copied: &Lineage) -> Option<&Reach> {
-        let sources = copied.sources(id.from).filter_map(|from| {
-            let movers = id.mover.into_iter().flat_map(|mover| {
-                std::iter::once(mover)
-                    .chain(copied.sources(mover))
-                    .map(Some)
-            });
-            let movers = movers.chain(id.mover.is_none().then_some(None));
-            let mut held = movers.filter_map(|mover| {
-                self.0.get(&Id {
-                    from,
-                    mover,
-                    ..id.clone()
-                })
-            });
-            held.next()
-        });
-        sources.last().or_else(|| self.0.get(id))
-    }
-}
-
-fn is_nothing(reach: &Reach) -> bool {
-    match reach {
-        Reach::Missing => true,
-        Reach::All(targets) => targets.is_empty(),
-        Reach::One(_) | Reach::Several(_) | Reach::OtherCopy(_) => false,
-    }
-}
-
 /// Say of each reference of `now`, the last map's, that reaches another
 /// target than it first did what both are, and how to turn it back. A copy
 /// should reach the copy of what its source reached, or the same target.
@@ -131,7 +74,7 @@ pub(super) fn report(
         if held.reads == Reads::Mover || told.contains(&held.id) {
             continue;
         }
-        let Some(first) = settled.first(&held.id, copied) else {
+        let Some(first) = settled.reach(&held.id) else {
             continue;
         };
         if held.reach == *first {
@@ -146,6 +89,7 @@ pub(super) fn report(
         let words = words.get_or_insert_with(|| Told {
             before,
             after,
+            settled,
             copied,
             read: objects(&before.view),
             now: objects(&after.view),
@@ -165,6 +109,7 @@ pub(super) fn report(
 struct Told<'r> {
     before: &'r Index<'r>,
     after: &'r Index<'r>,
+    settled: &'r Settled,
     copied: &'r Lineage,
     read: HashMap<NodeId, ObjectId>,
     now: HashMap<NodeId, ObjectId>,
@@ -200,10 +145,17 @@ impl Told<'_> {
         Some(match &held.reach {
             Reach::One(now) if self.is_or_copies(*now, was) => return None,
             Reach::One(now) => {
+                let mend = if self.entity(was).is_some() {
+                    format!(
+                        "To turn it back, give that one a name of its own and name it here: `set \
+                         {before} name=<another> --with-refs`, then `set {from} {key}=<another>`"
+                    )
+                } else {
+                    format!("The run removed that one; to reach another, name it in `{key}`")
+                };
                 let said = format!(
                     "{reference} now reaches {}, the closest of that name; it reached {before} \
-                     before. To turn it back, give that one a name of its own and name it here: \
-                     `set {before} name=<another> --with-refs`, then `set {from} {key}=<another>`",
+                     before. {mend}",
                     self.named(*now)
                 );
                 (said, false)
@@ -240,29 +192,20 @@ impl Told<'_> {
 
     /// As [`Told::change`], for a key that reaches all that carry a tag.
     fn tagged(&self, held: &Reference, was: &[NodeId]) -> Option<(String, bool)> {
-        if was.is_empty() {
-            return None;
-        }
         let now = held.reach.targets();
-        let came: Vec<NodeId> = now
+        let as_was = |now: NodeId, was: NodeId| now == was || self.copies(held, now, was);
+        let (kept, came): (Vec<NodeId>, Vec<NodeId>) = now
             .iter()
-            .copied()
-            .filter(|&now| {
-                !was.iter()
-                    .any(|&was| now == was || self.copies(held, now, was))
-            })
-            .collect();
-        // One that lost its tag is `refs`' to tell.
-        let gone: Vec<NodeId> = was
-            .iter()
-            .copied()
-            .filter(|&was| self.still_carries(was, &held.id.token))
-            .filter(|&was| {
-                !now.iter()
-                    .any(|&now| now == was || self.copies(held, now, was))
-            })
-            .collect();
-        if came.is_empty() && gone.is_empty() {
+            .partition(|&&now| was.iter().any(|&was| as_was(now, was)));
+        let gone = was.iter().copied();
+        let gone = gone.filter(|&was| !now.iter().any(|&now| as_was(now, was)));
+        let (parted, dropped): (Vec<NodeId>, Vec<NodeId>) =
+            gone.partition(|&gone| self.still_carries(gone, &held.id.token));
+        // `refs` tells of one that lost its tag, but where the run rewrote the
+        // reference.
+        let rewritten = self.settled.rewritten(&held.id).is_some();
+        let untold = rewritten && !dropped.is_empty() && !now.is_empty();
+        if was.is_empty() || came.is_empty() && parted.is_empty() && !untold {
             return None;
         }
         let reference = self.reference(held);
@@ -275,38 +218,48 @@ impl Told<'_> {
                 if nodes.len() == 1 { "its" } else { "their" }
             )
         };
-        let grouped = held.reads == Reads::Driven && self.scoped(held.id.from);
-        Some(if now.is_empty() {
-            let gone = self.list(&gone);
+        if now.is_empty() {
+            let gone = self.list(&parted);
             let said = format!(
                 "{reference} now reaches nothing: its `target_scope` keeps it to its own group, \
                  and the build refuses that; it reached {gone} before. `put` them in one group \
                  again, or `unset {from} target_scope` and give {gone} a tag of its own, named in \
                  `{key}`"
             );
-            (said, true)
-        } else if gone.is_empty() {
+            return Some((said, true));
+        }
+        if parted.is_empty() && !untold && !kept.is_empty() {
             let said = format!(
                 "{reference} now reaches {} too, beside {}. To keep it from that, {}",
                 self.list(&came),
-                self.list(was),
-                own_tag(was)
+                self.list(&kept),
+                own_tag(&kept)
             );
-            (said, false)
+            return Some((said, false));
+        }
+        let stand: Vec<NodeId> = was
+            .iter()
+            .copied()
+            .filter(|&was| self.entity(was).is_some())
+            .collect();
+        let mend = if stand.is_empty() {
+            format!("The run removed what it reached; to reach another, name its tag in `{key}`")
+        } else if !parted.is_empty() && self.scoped(held.id.from) {
+            // A scope hides what is outside the group, whatever its tag.
+            format!(
+                "To turn it back, `put` them in one group again, or `unset {from} target_scope` \
+                 and {}",
+                own_tag(&stand)
+            )
         } else {
-            let mend = if grouped {
-                "`put` them in one group again, or ".to_string()
-            } else {
-                String::new()
-            };
-            let said = format!(
-                "{reference} now reaches {}; it reached {} before. To turn it back, {mend}{}",
-                self.list(now),
-                self.list(was),
-                own_tag(&gone)
-            );
-            (said, false)
-        })
+            format!("To turn it back, {}", own_tag(&stand))
+        };
+        let said = format!(
+            "{reference} now reaches {}; it reached {} before. {mend}",
+            self.list(now),
+            self.list(was),
+        );
+        Some((said, false))
     }
 
     /// Whether `held` is a copy, for which reaching `now`, a copy of `was`,
@@ -366,15 +319,23 @@ impl Told<'_> {
     }
 
     fn reference(&self, held: &Reference) -> String {
-        let node = held.id.mover.map_or_else(String::new, |mover| {
-            format!(", a node of {},", self.named(mover))
-        });
-        format!(
-            "{}: {} = {}{node}",
+        let rewritten = self.settled.rewritten(&held.id);
+        let rewritten = rewritten.map(|was| format!("`{was}` before --with-refs"));
+        let node = held.id.mover;
+        let node = node.map(|mover| format!("a node of {}", self.named(mover)));
+        let mut said = format!(
+            "{}: {} = {}",
             self.named(held.id.from),
             held.id.key,
             held.id.token
-        )
+        );
+        for more in rewritten.iter().chain(&node) {
+            let _ = write!(said, ", {more}");
+        }
+        if rewritten.is_some() || node.is_some() {
+            said.push(',');
+        }
+        said
     }
 
     /// `id` as it is addressed now, or as it was when it is gone.

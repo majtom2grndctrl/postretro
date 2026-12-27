@@ -115,10 +115,7 @@ fn engine_reads(entity: &Entity, key: &str) -> Option<Option<Reads>> {
 
 /// The names `value` states to a key that reads `reads`.
 pub(crate) fn tokens(value: &str, reads: Reads) -> Vec<&str> {
-    if reads == Reads::Ghosted {
-        return value.split_whitespace().collect();
-    }
-    if !reads.by_text() {
+    if !reads.by_text() && reads != Reads::Ghosted {
         let whole = value.trim();
         return if whole.is_empty() {
             Vec::new()
@@ -127,8 +124,9 @@ pub(crate) fn tokens(value: &str, reads: Reads) -> Vec<&str> {
         };
     }
     let mut tokens: Vec<&str> = Vec::new();
-    // A name can hold a space.
-    let whole = std::iter::once(value).filter(|value| value.contains(char::is_whitespace));
+    // A name can hold a space; `ghost_tags` lists tags alone.
+    let whole = std::iter::once(value)
+        .filter(|value| reads.by_text() && value.contains(char::is_whitespace));
     for token in value.split_whitespace().chain(whole) {
         if !tokens.contains(&token) {
             tokens.push(token);

@@ -15,8 +15,8 @@ use super::face::FaceReport;
 use super::linked::Links;
 use super::prefab::{edited, values};
 use super::print::{Prefab, Report};
-use super::redirects::{self, Settled};
-use super::refs::{self, Judged};
+use super::redirects;
+use super::refs::{self, Judged, Settled};
 use super::session::Notes;
 use super::written::written_objects;
 use super::{Opening, Seams, light, names, refused, rides};
@@ -193,12 +193,12 @@ impl<'a> Chain<'a> {
         let turned =
             !self.updated.is_empty() || redirects::relevant(standing.document(), &step.doc);
         let known = if turned {
-            step.references
+            step.lost.references
         } else {
             standing.known_references()
         };
         for loss in &mut self.losses {
-            loss.follow(&step.doc, &step.copied);
+            loss.follow(&step.doc, &step.lost.rewrites, &step.copied);
         }
         let last = self.standing().next(step.doc, names).knows(known);
         if turned {
@@ -206,15 +206,18 @@ impl<'a> Chain<'a> {
             let settled = self
                 .settled
                 .get_or_insert_with(|| Settled::of(&first.references()));
-            settled.take(&last.references());
+            let before = self.last.as_ref().unwrap_or(first).document();
+            let rewrites = &step.lost.rewrites;
+            settled.take(before, rewrites, &step.copied, &last.references());
         }
         self.last = Some(last);
         say(&mut self.notes, number, step.notes.notes);
         say(&mut self.warnings, number, step.notes.warnings);
-        self.losses.extend(step.losses.into_iter().map(|mut loss| {
-            loss.line = number;
-            loss
-        }));
+        self.losses
+            .extend(step.lost.losses.into_iter().map(|mut loss| {
+                loss.line = number;
+                loss
+            }));
         self.pieces.extend(step.pieces);
         self.copied.extend(step.copied);
         self.face_reports
@@ -261,20 +264,23 @@ impl<'a> Chain<'a> {
             })
         });
         let values = values.unwrap_or_default();
-        let broken = references.as_ref().map_or_else(Vec::new, |(_, read, now)| {
-            let judged = Judged {
-                map: Path::new(&first.input.typed),
-                before: index,
-                after,
-                definitions: &first.definitions,
-                read,
-                now,
-                losses: &self.losses,
-                by_values: &values.judged,
-                copied: &self.copied,
-            };
-            refs::judge(&judged, &mut notes)
-        });
+        let broken = references
+            .as_ref()
+            .map_or_else(Vec::new, |(settled, read, now)| {
+                let judged = Judged {
+                    map: Path::new(&first.input.typed),
+                    before: index,
+                    after,
+                    definitions: &first.definitions,
+                    read,
+                    now,
+                    settled,
+                    losses: &self.losses,
+                    by_values: &values.judged,
+                    copied: &self.copied,
+                };
+                refs::judge(&judged, &mut notes)
+            });
         let mut problems = values.problems;
         problems.extend(broken);
         if problems.is_empty() {

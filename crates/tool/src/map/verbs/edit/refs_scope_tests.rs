@@ -4,6 +4,7 @@
 //! See: context/lib/testing_guide.md
 
 use super::clone_tests::ok;
+use super::linked_inner_tests;
 use super::tests::{Bench, assert_refused_unchanged, changed_lines};
 use crate::map::output::Output;
 use crate::map::test_maps::{entity, map, plain, worldspawn};
@@ -453,4 +454,69 @@ fn a_reactions_name_is_no_reference() {
     assert!(bench.text().contains("\"on_fire\" \"door\""));
     let left = "left label:lever: on_fire = door (not a reference)";
     assert!(output.stdout.contains(left), "{}", output.stdout);
+}
+
+/// Two linked copies of a group that holds a waypoint whose `next` is `gate`,
+/// the first inside a yard of its own, with `more` keys on each waypoint and
+/// the gates `gates` says, each its label and group.
+pub(super) fn linked_stops(more: Keys<'_>, gates: &[(&str, &str)]) -> String {
+    let stop = |label: &str, id: &str, x: f64| {
+        let keys = [&[("name", label), ("next", "gate")], more].concat();
+        held("kinematic_waypoint", label, id, x, false, &keys)
+    };
+    let leaf = |id: &str, parent: Option<&str>, x: f64| {
+        linked_inner_tests::group(id, "leaf", "leaf", parent, x)
+    };
+    let mut all = vec![
+        worldspawn(&[]),
+        group("9", "yard"),
+        leaf("1", Some("9"), 0.0),
+        stop("stop", "1", 8.0),
+        leaf("2", None, 512.0),
+        stop("stop", "2", 520.0),
+    ];
+    for (at, (label, id)) in gates.iter().enumerate() {
+        let x = 1024.0 + 64.0 * at as f64;
+        let named = [("name", "gate")];
+        all.push(held("kinematic_waypoint", label, id, x, false, &named));
+    }
+    map(&all)
+}
+
+// Regression: --with-refs rewrote a key in one linked copy alone, and the
+// copies on one link held different values.
+#[test]
+fn with_refs_rewrites_every_linked_copy_alike_or_refuses() {
+    let rename = |label: &str| [format!("label:{label}"), "name=lock".to_string()];
+    let run = |bench: &Bench, label: &str| {
+        let [label, name] = rename(label);
+        bench.run("set", &[&label, &name, "--with-refs"])
+    };
+    let next = |bench: &Bench| {
+        let text = bench.text();
+        let lines = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("\"next\" "));
+        lines.map(str::to_string).collect::<Vec<_>>()
+    };
+
+    // One gate, which both copies reach.
+    let shared = Bench::new(&linked_stops(&[], &[("loose", "")]));
+    ok(&run(&shared, "loose"));
+    assert_eq!(next(&shared), ["\"lock\""; 2]);
+
+    let two = [("near", "9"), ("loose", "")];
+    let parted = Bench::new(&linked_stops(&[], &two));
+    let before = parted.text();
+    for label in ["near", "loose"] {
+        let output = run(&parted, label);
+        let says = ["`next` of", "`link:leaf`", "`unlink "];
+        assert_refused_unchanged(&parted, &before, &output, &says);
+    }
+
+    // A protected key is each copy's own.
+    let own = [("_tb_protected_properties", "next")];
+    let own = Bench::new(&linked_stops(&own, &two));
+    ok(&run(&own, "near"));
+    assert_eq!(next(&own), ["\"lock\"", "\"gate\""]);
 }

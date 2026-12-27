@@ -40,7 +40,7 @@ Placement: simulation, collision, lighting, the pixel look and budgets are engin
 - **Layer `emissive` and scripted throws ship outside the flash limiter** (owner). This is an exemption from `ready/E23--accessibility` I2, which counts any unclamped luminance source as a violation. `drafts/E23--photosensitivity-source-floor` takes both, and sprite animation, into the one budget it plans.
 
 **The pixel look** (owner: the default, with an opt-out per layer)
-- **Sprite pixels keep one world size.** A mod-wide pixels-per-metre sets it. A sprite larger or smaller than its art is redrawn on that grid, so a growing puff gains pixels and its pixels never grow.
+- **Sprite pixels keep one world size.** The mod-wide `render.pixelsPerMeter` sets it, and voxel models read it too (owner; `drafts/voxel-models`). Whichever builds first adds the setting. A sprite larger or smaller than its art is redrawn on that grid, so a growing puff gains pixels and its pixels never grow.
 - **Rotation, frames and growth step; position never does.** A particle leaves by losing whole pixels, not by fading: `opacityOverLifetime` is the share of the sprite's pixels drawn, each at full strength (owner). So a cutout layer at a low share draws dark, stippled smoke.
 - **`stretchMs` draws a particle as a streak**, that much of its travel long, on the same pixel grid and at stepped angles (owner). Faster particles draw longer. A streak's angle is its travel's, so `rotationDegrees` and spin do nothing to it.
 - **`pixelLook: false`** on a layer scales and turns it smoothly, and fades an additive one by brightness.
@@ -207,7 +207,7 @@ export default defineMod({
     surface: { particles: defaultParticles.dust }, // a texture no surface claims
     body: { particles: defaultParticles.blood }, // a body that names none
   },
-  render: { particles: { pixelsPerMeter: 32 } },
+  render: { pixelsPerMeter: 32 },
 });
 ```
 A layer needs `blend`, `sprite`, `lifetimeMs`, and `burst`, `rate` or both. Of the rest, an omitted number is 0, except `size`, which keeps the art's own, `durationMs`, which sets no end, and `scatterBias`, whose default is tuned. An omitted `color` is white, an omitted curve is flat, and `pixelLook` is on unless a layer sets it `false`.
@@ -334,7 +334,7 @@ Hits, on the host, on the firing client and on an observing client alike
 | Placement overrides | descriptor overrides | n/a | n/a | n/a | `initial_particles`, `initial_rate_scale` |
 | Character impact | health descriptor | camelCase | `health.impact`: `{ particles, byDamageType? }`, each effect a handle or `false` | same | n/a |
 | Weapon impact | weapon descriptor | camelCase | `weapon.impact.particles`: `{ add }` or `{ replace }` | same | n/a |
-| Pixel size | render profile | camelCase | `render.particles.pixelsPerMeter` | same | n/a |
+| Pixel size | render profile | camelCase | `render.pixelsPerMeter` | same | n/a |
 | Particle quality | `PlayerOptions` field | `particle_quality` in `settings.toml`: `low`, `medium`, `high` | `options.particleQuality` | same | n/a |
 | Effect and surface lists | manifest | camelCase | `defineMod({ particles, surfaces })` | same | n/a |
 | Impact defaults | manifest | camelCase | `defineMod({ impact: { surface, body } })`, each `{ particles, byDamageType? }` | same | n/a |

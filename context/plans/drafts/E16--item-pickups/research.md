@@ -173,7 +173,12 @@ Quitting to the menu, joining another game and a clean exit save the character a
 | Takes save with the run only | Kept cash can be taken again after each quit |
 | Every take saves at quit | A key's point stays empty while its "has key" slot rolls back; the level cannot be finished |
 | Takes with a give or weapon save at quit, others with the run | A keycard that also gives cash hits the second row; a priced key is paid for and lost; a skill point from a key repeats. The engine cannot see what a reaction writes, so no sorting rule is right |
-| The run's live progress saves at quit too (recommended) | Nothing above. Run state raised mid-level now survives a quit, as it already survives `restartLevel` |
+| The run saves at quit too (`"keep"`) | Nothing above. Run state raised mid-level survives a quit |
+| Neither saves at quit (`"revert"`) | Nothing above. The player loses what they did since the last save, which is the point |
+
+The last two are both sound and suit different games, so the author picks. A crash or a killed process always reverts, so a game that must not allow it calls `saveRun()` when something matters.
+
+In co-op the run is the host's. Under `"revert"` a guest's own character still saves on their machine, so a guest can keep what they took from a point that reverted for the host.
 
 ## Action key
 Today `assist` is a `hold` beside `use`'s `press` on E, so `use` waits for key-up even with no teammate near, and a one-second hold for trading cannot join them: a key carries one hold. Choosing at key-down from who is in reach frees the hold slot. Cost: a player standing on a downed teammate cannot loot until they step away. Reading the hold first (trade past one second, revive otherwise) would make every revive start on release.

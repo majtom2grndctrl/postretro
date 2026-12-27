@@ -156,7 +156,7 @@ impl<K> Default for PassedOver<K> {
 }
 
 impl<K: Copy + PartialEq> PassedOver<K> {
-    /// `key` had its turn.
+    /// `key` was let start and did not. Never one that ran to its end.
     pub fn note(&mut self, key: K) {
         self.0.retain(|passed| *passed != key);
         self.0.push(key);

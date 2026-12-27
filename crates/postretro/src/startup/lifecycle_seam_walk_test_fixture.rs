@@ -16,7 +16,6 @@ use postretro_level_loader::LevelWorld;
 use postretro_memory::Family;
 use postretro_render_cpu::seam_window::SeamWindow;
 use postretro_render_cpu::sh_residency::plan_sh_residency;
-use postretro_renderer::ShPoolStepStage;
 
 use super::super::super::parked::parked;
 use super::super::super::sh::sh_state;
@@ -24,6 +23,7 @@ use super::super::pair::LevelStaging;
 use super::level::{CELLS, PROBE_BOUND, SeamLevel, Weight, mandatory};
 use super::*;
 use crate::lightmap_streaming::controller::BlockPhase;
+use crate::render::{ShPoolStepKind, ShPoolStepStage};
 use crate::session::probe_residency::test_fixture::PROBES;
 use crate::sh_streaming::controller::{ClusterResidencyState, ShResidencyCounters};
 
@@ -49,6 +49,19 @@ pub(super) fn left_case() -> CommitCase {
         Weight::Lighter,
         &[(SEAM, REGION), (OTHER_SEAM, HOP_RING)],
     )
+}
+
+/// [`left_case`] with the other seam's SH bound cut to the first's, which
+/// leaves out the demand of the cell only its own window holds.
+pub(super) fn left_case_short_of_sh() -> CommitCase {
+    CommitCase {
+        edit_world: Some(|world| {
+            lit(world);
+            let windows = world.seam_windows.as_mut().expect("it has windows");
+            windows.records[1].sh_bound = windows.records[0].sh_bound.clone();
+        }),
+        ..left_case()
+    }
 }
 
 /// The lighter level with its one seam at `cell`.
@@ -294,14 +307,16 @@ impl Walk {
         self.sizes_of(self.pair.running())
     }
 
-    /// Changes of `set`'s pools begun and not over: a new generation is being
-    /// made, or the one it replaces has yet to leave the ledger.
     pub(super) fn changing(&self, set: LevelSetId) -> usize {
-        let renderer = self.pair.renderer();
-        let lightmap = renderer.lightmap_pools_change(set) == Ok(true);
-        let step = renderer.sh_pool_step(set).ok().flatten();
-        let sh = step.is_some_and(|step| step.stage != ShPoolStepStage::Waiting);
-        usize::from(lightmap) + usize::from(sh)
+        self.pair.changing(set)
+    }
+
+    /// Whether `set`'s SH pools are growing for what its demand needs.
+    pub(super) fn sh_grows_for_a_need(&self, set: LevelSetId) -> bool {
+        let step = self.pair.renderer().sh_pool_step(set).ok().flatten();
+        step.is_some_and(|step| {
+            step.kind == ShPoolStepKind::Need && step.stage != ShPoolStepStage::Waiting
+        })
     }
 
     fn cluster(&self, cluster: u32) -> Option<ClusterResidencyState> {
@@ -375,6 +390,11 @@ impl Walk {
         let changing = [Some(running), beside].into_iter().flatten();
         let changing: usize = changing.map(|set| self.changing(set)).sum();
         let changing = changing + usize::from(self.making.is_some());
+        // Alone, only planned changes take turns: what each family's demand
+        // needs starts at once, as in any level.
+        let alone = !self.pair.renderer().guards_residency();
+        let needed = usize::from(alone && self.sh_grows_for_a_need(running));
+        let changing = changing - needed;
         assert!(changing <= 1, "{changing} at once: {}", self.standing());
     }
 

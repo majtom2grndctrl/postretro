@@ -227,6 +227,38 @@ fn a_loads_pools_wait_until_the_load_it_replaces_has_left() {
     });
 }
 
+// The running level goes while a load beside it still waits for room. Nothing
+// is left to weigh its pools against, so it builds however little the target
+// leaves, once the level's bytes have left and not before.
+#[test]
+fn a_load_still_parked_builds_unweighed_once_the_running_level_has_left() {
+    let test = "a_load_still_parked_builds_unweighed_once_the_running_level_has_left";
+    let Some(mut play) = regrown_alone(test) else {
+        return;
+    };
+    let running = play.sets.published;
+    play.target(0);
+    let mut load = Load::begin(&mut play);
+    load.price(&mut play);
+    load.queue();
+    play_on(&mut play, 12);
+    load.run_queued(&play);
+    assert!(!load.received(&mut play), "it waits for room");
+
+    let hold = hold_bytes(&play, running.lifetime());
+    assert!(play.sets.renderer.release_level_set(running));
+    play_on(&mut play, 12);
+    load.run_queued(&play);
+    assert!(
+        !load.received(&mut play),
+        "the released level still holds bytes"
+    );
+    drop(hold);
+    play.until("the load builds", |play| load.received(play));
+    assert!(!play.sets.renderer.guards_residency());
+    assert!(play.ended.is_empty() && play.releases.is_empty());
+}
+
 // The level beside is let go of for a growth, and another load begins before
 // the growth could start: with no room beside that one either, it is named too.
 #[test]

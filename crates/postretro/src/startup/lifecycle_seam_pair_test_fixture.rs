@@ -11,7 +11,7 @@ use postretro_foundation::PlayerMovementComponent;
 use postretro_level_format::lightmap::{DIRECTION_TEXEL_BYTES, IRRADIANCE_TEXEL_BYTES};
 use postretro_memory::{Family, Lifetime};
 use postretro_render_cpu::fit_guard::ChangeCause;
-use postretro_renderer::WeighedChange;
+use postretro_renderer::{ShPoolStepStage, WeighedChange};
 
 use super::*;
 use crate::lightmap_streaming::controller::{BlockPhase, LightmapResidencyController};
@@ -36,7 +36,7 @@ pub(super) const CAPTURE_BYTES: u64 = 2 * 2 * (64 * 64 * 4);
 /// the highest target set, while any one change may have been under way.
 #[derive(Debug)]
 pub(super) struct LevelStaging {
-    bytes: BTreeMap<Lifetime, (u64, u64)>,
+    pub(super) bytes: BTreeMap<Lifetime, (u64, u64)>,
     target: u64,
 }
 
@@ -63,7 +63,7 @@ impl LevelStaging {
 
     /// What it may have grown by past `change`'s projection. A load's price has
     /// room for its own.
-    fn unpriced_growth(&self, change: &WeighedChange) -> u64 {
+    pub(super) fn unpriced_growth(&self, change: &WeighedChange) -> u64 {
         let priced = change.cause == ChangeCause::FirstAllocation;
         let priced = priced.then(|| change.change.set.lifetime());
         let levels = self.bytes.iter();
@@ -87,6 +87,8 @@ pub(super) struct Pair {
     /// Levels' own staging since the last change ended, for a test whose levels
     /// hold much of it: no projection counts what a running level's grows by.
     pub(super) staging: Option<LevelStaging>,
+    /// The staging seen during each of `ended`, in its order.
+    pub(super) staged: Vec<LevelStaging>,
     /// Every size the running level's pool stood at, repeats left out.
     pub(super) sizes: Vec<u32>,
 }
@@ -104,6 +106,7 @@ impl Pair {
             ended: Vec::new(),
             target: u64::MAX,
             staging: None,
+            staged: Vec::new(),
             sizes: Vec::new(),
         })
     }
@@ -129,6 +132,16 @@ impl Pair {
         let staging = families.iter().filter(|row| row.family == Family::Staging);
         let levels = staging.filter(|row| row.lifetime != Lifetime::Device);
         levels.map(|row| (row.lifetime, row.bytes())).collect()
+    }
+
+    /// Changes of `set`'s pools begun and not over: a new generation is being
+    /// made, or the one it replaces has yet to leave the ledger.
+    pub(super) fn changing(&self, set: LevelSetId) -> usize {
+        let renderer = self.renderer();
+        let lightmap = renderer.lightmap_pools_change(set) == Ok(true);
+        let step = renderer.sh_pool_step(set).ok().flatten();
+        let sh = step.is_some_and(|step| step.stage != ShPoolStepStage::Waiting);
+        usize::from(lightmap) + usize::from(sh)
     }
 
     pub(super) fn running(&self) -> LevelSetId {
@@ -222,8 +235,9 @@ impl Pair {
             self.ended.push(change);
             // The next may have begun in this very frame.
             if let Some(seen) = &mut self.staging {
-                *seen = LevelStaging::since(&before);
+                let during = std::mem::replace(seen, LevelStaging::since(&before));
                 seen.see(&staging, self.target);
+                self.staged.push(during);
             }
         }
         let layers = self.layers();
@@ -255,6 +269,7 @@ impl Pair {
     }
 
     pub(super) fn causes(&mut self) -> Vec<ChangeCause> {
+        self.staged.clear();
         let ended = std::mem::take(&mut self.ended);
         ended.into_iter().map(|change| change.cause).collect()
     }

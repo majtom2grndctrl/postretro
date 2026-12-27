@@ -85,9 +85,28 @@ Its cells need only 4 lightmap layers in either map, against 27 in A's hall and
 Every level shares another 605.0 MiB. Against the 2048 MiB target:
 
 - both whole: 2521.6, over by 473.6;
-- both at window size: 1442.7, 605.3 to spare;
-- the tightest resize, A whole with its lightmap and masks shrinking beside B's
-  loaded data: 1949.3, 98.7 to spare.
+- both at window size: 1442.7, 605.3 to spare.
 
 A whole beside B at window size comes to 1985.6, so it fits until A starts to
 shrink.
+
+### Measured
+
+Offscreen, on 2026-12-26, over three crossings from A alone to B alone. An
+offscreen frame makes only part of what levels share, so the second column
+counts all 605.0 MiB of it. Both count each level's own streaming staging, up
+to 110 MiB a level, which the table above leaves out.
+
+| | Offscreen | With all that levels share |
+|---|---|---|
+| Highest peak: A whole, its lightmap shrinking, B's pools not made yet | 1688.7 to 1700.7 | 1788.4 to 1800.4 |
+| Both at window size | 1469.2 to 1482.2 | 1568.9 to 1590.9 |
+
+A's lightmap, masks and SH shrink in that order, one at a time, and B makes its
+pools only after all three. The test that crosses the pair prints every step; it
+needs both `.prl` files above.
+
+```bash
+cargo test -p postretro-engine --bin postretro-engine -- --ignored --nocapture \
+  two_levels_too_big_to_hold_whole
+```

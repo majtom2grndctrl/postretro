@@ -414,7 +414,9 @@ impl Renderer {
 
     /// Where the change let start stands: over, begun, or let go of because it
     /// did not begin, was weighed at another size, or the running level's
-    /// needed growth came first.
+    /// needed growth came first. One let go of lets the others go first. One
+    /// that is over does not: its key may ask another change, a level's mask
+    /// pool after its lightmap's.
     fn follow_grant(&mut self, scope: &mut Scope, reading: &Reading) {
         let Some(granted) = scope.granted.as_mut() else {
             return;
@@ -434,22 +436,23 @@ impl Renderer {
             return;
         }
         // A clearing set aside is not over: it is weighed again.
-        let set_aside = self.still_asks(key);
-        scope.passed.note(key);
+        let over = granted.begun && !self.still_asks(key);
         let granted = scope.granted.take().expect("read above");
-        if granted.begun && !set_aside {
-            let peak_bytes = granted.peak.close();
-            log::debug!(
-                "[Renderer] Fit guard: {key:?} is over, {} bytes projected and {peak_bytes} held",
-                granted.projected_bytes,
-            );
-            self.fit_guard.ended = Some(WeighedChange {
-                change: key,
-                cause: granted.waited.cause,
-                projected_bytes: granted.projected_bytes,
-                peak_bytes,
-            });
+        if !over {
+            scope.passed.note(key);
+            return;
         }
+        let peak_bytes = granted.peak.close();
+        log::debug!(
+            "[Renderer] Fit guard: {key:?} is over, {} bytes projected and {peak_bytes} held",
+            granted.projected_bytes,
+        );
+        self.fit_guard.ended = Some(WeighedChange {
+            change: key,
+            cause: granted.waited.cause,
+            projected_bytes: granted.projected_bytes,
+            peak_bytes,
+        });
     }
 
     fn grant(

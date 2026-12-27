@@ -15,6 +15,10 @@ use crate::streaming::request::StreamResource;
 mod level;
 #[path = "lifecycle_seam_sh_tests.rs"]
 mod sh_pools;
+#[path = "lifecycle_seam_stress_pair_tests.rs"]
+mod stress_pair;
+#[path = "lifecycle_seam_turnaround_tests.rs"]
+mod turnaround;
 #[path = "lifecycle_seam_walk_test_fixture.rs"]
 mod walk;
 

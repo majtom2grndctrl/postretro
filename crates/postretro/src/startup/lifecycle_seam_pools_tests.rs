@@ -326,25 +326,31 @@ fn an_eye_gone_from_the_window_at_once_releases_the_held_level_and_warns_of_noth
 fn an_eye_clipped_into_a_wall_past_the_window_keeps_the_held_level() {
     const WALL: u32 = 3;
     let test = "an_eye_clipped_into_a_wall_past_the_window_keeps_the_held_level";
-    let left = case("left", |world| {
+    let solid = case("left, with a solid cell", |world| {
         add_window(world, 1);
         world.cells[WALL as usize].is_solid = true;
     });
+    let exterior = case("left, with an exterior cell", |world| {
+        add_window(world, 1);
+        world.cells[WALL as usize].is_exterior = true;
+    });
     let entered = entry_case();
-    let Some(mut pair) = Pair::start(test, &left) else {
-        return;
-    };
-    assert!(pair.begin(&entered));
-    pair.until("the held bundle", |pair| held(&pair.app));
-    pair.until("its window's size", |pair| pair.layers() == EXIT);
-    pair.sizes.clear();
-    pair.eye = WALL;
-    pair.frame();
-    assert!(held(&pair.app));
-    pair.eye = REGION;
-    pair.frames(5);
-    assert!(held(&pair.app));
-    assert_eq!(pair.sizes, [EXIT]);
+    for left in [&solid, &exterior] {
+        let Some(mut pair) = Pair::start(test, left) else {
+            return;
+        };
+        assert!(pair.begin(&entered));
+        pair.until("the held bundle", |pair| held(&pair.app));
+        pair.until("its window's size", |pair| pair.layers() == EXIT);
+        pair.sizes.clear();
+        pair.eye = WALL;
+        pair.frame();
+        assert!(held(&pair.app), "{}", left.label);
+        pair.eye = REGION;
+        pair.frames(5);
+        assert!(held(&pair.app), "{}", left.label);
+        assert_eq!(pair.sizes, [EXIT], "{}", left.label);
+    }
 }
 
 #[test]
@@ -424,8 +430,7 @@ fn a_need_in_the_window_releases_the_held_level_once_and_later_shrinks_keep_its_
         "{growth:?}"
     );
 
-    // Held again, the shrink stops where the need took it, and the same
-    // demand asks for nothing more.
+    // Held again, the shrink stops where the need took it.
     pair.until("its whole map's size", |pair| pair.layers() == WHOLE);
     pair.set_target(u64::MAX);
     pair.eye = REGION;
@@ -482,6 +487,56 @@ fn a_need_past_the_window_grows_beside_a_held_level_that_is_kept_without_a_warni
         [ChangeCause::RunningNeed, ChangeCause::Regrow]
     );
     assert_eq!(warnings(&capture), [""; 0]);
+}
+
+// The local eye is past the window, and a joined player still in it or a
+// crossing that waits keeps the level: neither outranks what the eye draws, and
+// the growth, expected there, warns of nothing once the level is gone.
+#[test]
+fn a_need_past_the_window_that_does_not_fit_releases_a_level_kept_for_another_reason() {
+    let test = "a_need_past_the_window_that_does_not_fit_releases_a_level_kept_for_another_reason";
+    let (left, entered) = (exit_case(), entry_case());
+    for wait_open in [false, true] {
+        let Some(mut pair) = Pair::start(test, &left) else {
+            return;
+        };
+        let target = tight(&pair);
+        pair.set_target(target);
+        assert!(pair.begin(&entered));
+        pair.until("the held bundle", |pair| held(&pair.app));
+        if wait_open {
+            pair.app.seam_pools.set_crossing(Crossing {
+                wait_open,
+                swap_queued: false,
+            });
+        } else {
+            joined_player_at(&mut pair.app, REGION as f32 + 0.5);
+        }
+        // Too little for any growth beside the held level.
+        let full = pair.held_bytes() + LAYER_BYTES;
+        pair.set_target(full);
+        pair.causes();
+        let capture = LogCapture::start();
+        pair.eye = OUTSIDE;
+        pair.frame();
+        assert!(held(&pair.app), "no eye's place lets it go");
+        pair.until("the held level released", |pair| !pair.loading());
+        let deadline = Instant::now() + PATIENCE;
+        while pair.layers() != WHOLE || !pair.resident() {
+            assert!(Instant::now() < deadline, "at {:?}", pair.sizes);
+            assert!(
+                pair.layers() == EXIT || !pair.renderer().guards_residency(),
+                "it grew beside a level still leaving"
+            );
+            pair.frame();
+        }
+        assert!(pair.causes().is_empty(), "nothing was let start beside it");
+        let (release, rest) = release_and_growth_warnings(&capture);
+        assert_eq!(release.len(), 1, "{release:?}");
+        let map = entered.map.display().to_string();
+        assert!(release[0].contains(&map), "{release:?}");
+        assert_eq!(rest, [""; 0]);
+    }
 }
 
 #[test]

@@ -218,11 +218,20 @@ impl Play {
     }
 
     fn ask_lightmap(&mut self, set: LevelSetId, resize: LightmapPoolResize) {
+        self.ask_pool(set, KIND, resize);
+    }
+
+    fn ask_pool(&mut self, set: LevelSetId, kind: PoolKind, resize: LightmapPoolResize) {
         let renderer = &mut self.sets.renderer;
         assert_eq!(
-            renderer.ask_lightmap_pool_resize(set, KIND, resize),
+            renderer.ask_lightmap_pool_resize(set, kind, resize),
             Ok(true)
         );
+    }
+
+    fn pool_layers(&self, set: LevelSetId) -> PerPool<u32> {
+        let counters = self.sets.renderer.lightmap_stream_counters(set);
+        counters.unwrap().pool_layers
     }
 
     fn whole_sh(&self, set: LevelSetId) -> ShPoolBound {
@@ -293,9 +302,21 @@ fn every_kind_of_change_waits_a_byte_short_and_peaks_within_its_projection() {
             false => ChangeCause::BesideNeed,
         };
         let (lightmap, sh) = (GuardedChange::lightmap(set), GuardedChange::sh(set));
+        // Neither pool has room for a second block: one change grows both.
+        let small = play.pool_layers(set);
         play.lightmap_wants.push((set, 1));
         peaks_within_projection(&mut play, lightmap, need);
         play.until("the block lands", |play| play.lightmap_wants.is_empty());
+        let grown = play.pool_layers(set);
+        for kind in PoolKind::ALL {
+            assert!(
+                grown[kind] > small[kind],
+                "{kind:?}: {small:?} to {grown:?}"
+            );
+        }
+        // No mask pool this small shrinks: it takes no less than its floor.
+        play.ask_pool(set, PoolKind::Mask, LightmapPoolResize::Regrow(8));
+        peaks_within_projection(&mut play, lightmap, ChangeCause::Regrow);
         play.ask_lightmap(set, LightmapPoolResize::Regrow(4));
         peaks_within_projection(&mut play, lightmap, ChangeCause::Regrow);
         play.ask_lightmap(set, LightmapPoolResize::Shrink(3));
@@ -511,6 +532,27 @@ fn a_needed_growth_waits_for_the_change_in_flight_and_goes_ahead_of_the_rest() {
     assert!(play.releases.is_empty());
 }
 
+// A level's lightmap and mask pools resize one after the other. That the first
+// is over gives the second no lower place than its own cost does.
+#[test]
+fn a_levels_second_pool_goes_ahead_of_a_costlier_regrow_once_its_first_is_over() {
+    let test = "a_levels_second_pool_goes_ahead_of_a_costlier_regrow_once_its_first_is_over";
+    let Some(mut play) = Play::guarded(test) else {
+        return;
+    };
+    let [running, beside] =
+        [play.sets.published, play.sets.unpublished].map(GuardedChange::lightmap);
+    for kind in PoolKind::ALL {
+        play.ask_pool(running.set, kind, LightmapPoolResize::Regrow(4));
+    }
+    play.ask_lightmap(beside.set, LightmapPoolResize::Regrow(8));
+    let cost = |play: &Play, change| play.waiting(change).unwrap().1;
+    assert!(cost(&play, running) < cost(&play, beside));
+    play.until("all three end", |play| play.ended.len() == 3);
+    let ended: Vec<_> = play.ended.iter().map(|over| over.change).collect();
+    assert_eq!(ended, [running, running, beside]);
+}
+
 // Beside's shrink has made nothing yet, and only a drain of that level's can
 // name the optional clusters that must leave first. It steps aside for the
 // running level's growth, then goes on.
@@ -535,10 +577,14 @@ fn a_shrink_that_waits_for_clusters_to_leave_steps_aside_for_a_needed_growth() {
     play_on(&mut play, 12);
     assert!(play.ended.is_empty() && play.wants_victims(beside));
 
+    let regrow = GuardedChange::lightmap(running);
+    play.ask_lightmap(running, LightmapPoolResize::Regrow(4));
     play.sh_wants.push((running, 1));
     let over = play.until_over(GuardedChange::sh(running));
     assert_eq!(over.cause, ChangeCause::RunningNeed);
     play.until("the cluster lands", |play| play.sh_wants.is_empty());
+    // Set aside, it had its turn: it holds back no other change either.
+    assert_eq!(play.until_over(regrow).cause, ChangeCause::Regrow);
     assert!(play.ended.is_empty(), "the shrink is not over");
     assert_eq!(play.sets.renderer.sh_pool_held(beside), Ok(grown));
     assert!(play.releases.is_empty());
@@ -664,15 +710,21 @@ fn a_replaced_ask_is_weighed_again_and_one_that_never_begins_lets_the_rest_go() 
     play_on(&mut play, 24);
     assert!(play.changing().is_empty(), "weighed at another size");
 
-    // Two blocks cannot share one layer: this shrink never begins.
+    // More blocks than one layer holds: laid out once, it does not fit, and
+    // from then on this shrink never begins.
     play.target(u64::MAX);
     play.until_over(change);
-    play.lightmap_wants.push((running, 1));
-    play.until("the block lands", |play| play.lightmap_wants.is_empty());
-    play.ask_lightmap(running, LightmapPoolResize::Shrink(1));
-    play.ended.clear();
+    play.lightmap_wants = (1..5).map(|block| (running, block)).collect();
+    play.until("the blocks land", |play| play.lightmap_wants.is_empty());
+    play.until("nothing changes", |play| play.changing().is_empty());
+    let layers = play.pool_layers(running);
+    let shrink = LightmapPoolResize::Shrink(1);
+    play.ask_lightmap(running, shrink);
     let whole = play.whole_sh(beside);
     let ask = ShPoolResize::Regrow(whole);
     play.sets.renderer.ask_sh_pool_resize(beside, ask).unwrap();
     play.until_over(GuardedChange::sh(beside));
+    assert_eq!(play.pool_layers(running), layers);
+    let asked = play.sets.renderer.asked_lightmap_pool_resize(running, KIND);
+    assert_eq!(asked, Ok(Some(shrink)), "it still waits");
 }

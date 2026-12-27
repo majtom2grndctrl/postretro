@@ -465,6 +465,42 @@ fn spots_past_the_pools_slots_go_unshadowed() {
     assert_eq!(seated, every_slot);
 }
 
+/// Slots are handed out by the pool in use, not by the default count: a tier
+/// with a smaller pool seats only as many lights as it has layers.
+#[test]
+fn a_smaller_pool_seats_only_its_own_slots() {
+    use super::shadow_tier::ShadowTier;
+    use crate::lighting::spot_shadow::NO_SHADOW_SLOT;
+    use std::sync::Arc;
+    const SLOTS: usize = 4;
+    let test = "a_smaller_pool_seats_only_its_own_slots";
+    let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
+        return;
+    };
+    let resolution = renderer.full().shadow_tier.resolution();
+    let small = Arc::new(ShadowTier::with_spot_slots(
+        &renderer.device,
+        resolution,
+        SLOTS,
+    ));
+    renderer
+        .full_mut()
+        .shadow_tiers
+        .register(resolution, &small);
+    let dir = tempfile::tempdir().unwrap();
+    let lights = vec![spot_light(); SLOTS + 2];
+    let level = build_fixture_with(&mut renderer, dir.path(), 0x5A, &lights);
+    publish(&mut renderer, level);
+    capture(&mut renderer, true);
+
+    let pool = &renderer.full().spot_shadow_pool;
+    assert!(Arc::ptr_eq(&pool.textures, &small.spot));
+    let mut seated = pool.slot_assignment.clone();
+    seated.retain(|&slot| slot != NO_SHADOW_SLOT);
+    seated.sort_unstable();
+    assert_eq!(seated, [0, 1, 2, 3]);
+}
+
 /// Building a second set beside the active one leaves the active draw
 /// pixel-identical and its depth caches warm. The fixture's dynamic spot is a
 /// dynamic world-depth cache source (no fixture here carries a promoted

@@ -257,8 +257,9 @@
 
 // Dynamic-tier lights. The primary lighting split is bake participation: these
 // lights bake into NOTHING (no lightmap, no SH) and are evaluated entirely at
-// runtime, rationed by the 48-slot shadow-map pool. Static baked lights can also
-// be compiler-selected for entity-shadow promotion when moving receivers enter
+// runtime, with shadow maps for at most 48 spots and 6 points at once. The rest
+// light without shadows, and such a spot shows no beam in fog. Static baked
+// lights can also be compiler-selected for entity-shadow promotion when moving receivers enter
 // their influence; dynamic lights remain the authored path for script-driven
 // (gameplay) intensity/color — a script curve can't be baked.
 //

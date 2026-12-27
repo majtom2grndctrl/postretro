@@ -87,8 +87,9 @@ Every level shares another 413.0 MiB. Against the 2048 MiB target:
 - both whole: 2329.6, over by 281.6;
 - both at window size: 1250.7, 797.3 to spare.
 
-A whole beside B at window size comes to 1793.6, so it fits until A starts to
-shrink.
+A whole beside B at window size comes to 1793.6. That fits even while A shrinks,
+when its old pools and the new ones are held together. Streaming staging comes
+on top.
 
 ### Measured
 
@@ -103,7 +104,7 @@ to 110 MiB a level, which the table above leaves out.
 | Both at window size | 1279.2 | 1410.9 |
 
 Five crossings on 2026-12-26, at 96 slots, peaked at 1688.7 to 1705.7
-offscreen. The 17 MiB between them is how far one crossing can stray.
+offscreen, 17 MiB apart.
 
 Neither column counts a mod's models, which the device keeps whatever the level.
 With the 194.8 MiB the dev mod loads, the highest peak offscreen at 96 slots was

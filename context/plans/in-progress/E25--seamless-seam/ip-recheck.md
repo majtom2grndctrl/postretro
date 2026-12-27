@@ -2,7 +2,7 @@
 
 > **Engineering due diligence, not legal advice.** Read at 1f9cf67, 2026-12-11. Scope: element S1 of `plans/done/reflection-probe-streaming/ip-check.md` (*the check*), as this brief's Decisions "Seam window" and "Fit guard" amend it. S2–S6, the carried fences and the other prior checks are not redone. "Appears absent" and "arguable" are engineering readings of claim text, as in the check; a negative means "not found", never "clear".
 
-**Sources.** Claim text is the check's unless marked *new*. *New* text comes from a keyword scan of the Google Patents pages for US11195250B2 and CN114549723B on 2026-12-11, read through a fetch summariser, so it is not a full claim read. No other patent was fetched, and no new search was run.
+**Sources.** Claim text is the check's unless marked *new*. *New* text comes from a keyword scan of the Google Patents pages for US11195250B2 and CN114549723B on 2026-12-11, read through a fetch summariser, so it is not a full claim read. No other patent was fetched, and no new search was run. *Second read, 2026-12-27*, below, adds full '250 claim text, a sibling patent, one more design element and new prior art.
 
 ## S1 as amended
 
@@ -51,12 +51,48 @@
 
 The check charts these pools only once, in its Unity '250 row ("the shared cell-demand stage SH and lightmap streaming already ship on, uncharted until now"). No IP check for SH or lightmap streaming exists under `context/plans/`. On '250 the reading above carries over unchanged, since no '250 claim recites capacity. Beyond '250 these pools are **not checked**, before or after this brief. That includes whether NVIDIA '927's per-point cache reads on lightmap texels; it expires about 2027-06-08.
 
+## Second read, 2026-12-27
+
+Scope: what checkpoint 2 built, above all the awaited step below. Same terms: engineering readings of claim text, "not found" never "clear".
+
+**Sources.** '250: all 20 claims and the description, from the scanned text of Google's PDF, so small character errors are possible. US11893656B2: the added step's words and the bibliographic data from its Google Patents page; the rest of its claims in paraphrase. Neither status was checked against the patent office.
+
+**The awaited step.** The running level's stream requests go before those of the level beside it, in a fixed order. One exception: while a growth A needs waits for a resize step of B's already under way, that step's own requests go before A's, with only the requests of their lane the step must follow. It ends with the wait (`rendering_pipeline.md` §4, *Shared frame*).
+
+| Source | Element | Reading | Confidence |
+|---|---|---|---|
+| Unity '250 cl. 19, 20 | Storage medium and method | Same operations as claim 1, so the same reading | High |
+| '250 cl. 9 | One predicted set comes from what lies "within a predetermined virtual distance from a position in the virtual world" | Arguable, as before. Depends on claim 1 | Low-medium |
+| '250 cl. 1, fixed A-before-B order | Priorities "based on an analysis of output from each predictor" | Appears absent: the order is fixed and reads no demand | Medium |
+| '250 cl. 16 | Changes one predictor's output by another's, then adjusts the combining or the priorities | The awaited step is arguable: A's need moves requests of B's. Against: it answers a dependency already blocking A, predicts nothing, and merges and ranks no demand | Low-medium |
+| **Unity US11893656B2** cl. 1, 16, 19 (*new*) | Claim 1's steps plus "modifying an output of one or more predictors using the output of at least one other predictor", then adjusting the combining or priorities | As claim 16, but here the step stands in every independent claim. Same family and 2014-11-03 priority; shown active to 2035-12-23 | Low-medium |
+
+What the '250 description adds:
+- **Precomputed lists count as predictors there.** It names looking up a precompiled list of tiles, or a structure generated in advance, as ways to predict. "We look it up" is therefore a weak distinction for the shared cell-demand stage.
+- **One predictor doing several jobs counts as several.** "We have one stage" is weak too.
+- **Its example of one predictor refining another** compares a wide and a narrow view of the same scene. The awaited step is far from that example; the claim words are broader than it.
+- **Processor and language do not matter.** Predictors may run on a CPU or a GPU, and no programming language is named.
+- **No claim recites cache capacity, resizing or a budget.** The keyword scan's finding holds on the full text.
+
+**Prior art added.**
+- **Prediction and streaming.** Funkhouser, GI '96, §4, read in the paper. A shortest-path search of the cell adjacency graph gives the cells a viewer can reach soonest; precomputed cell-to-object visibility gives the objects. They load in order of detail and of how soon they can be seen, under a byte limit a frame, into a bounded cache that frees before it loads. Nearest art found to the generated region and to the streaming order. It does not plainly describe several predictors compared with each other. Not seen among '250's listed references.
+- **Prioritised streaming.** van Waveren, "Software Virtual Textures", dated 2012-02-25: one feedback pass lists the pages needed, sorts them by priority and loads into a fixed physical texture. One source of demand, no prediction.
+- **The awaited step.** Sun US7478179B2 (filed 2006-05-12, priority 2005-11-04, published 2007-06-07): a storage request's dependency takes that request's priority. Sha, Rajkumar and Lehoczky, "Priority Inheritance Protocols", IEEE Transactions on Computers 39(9), 1990: the general idea; paper not read.
+- **UE4 capture array lead.** Epic's tracker and API pages, seen only in search summaries, say reallocation loses the old contents and captures again. Not a reallocate-and-copy source unless Epic's source shows otherwise.
+- **Still not found:** a dated source that shrinks one level's pool to admit a second level's.
+
+**Not checked.** '656's full claims and US10748241B2's; EP3216011B1's status; US7876329, a possible lead on ordering dependent texture reads; prosecution history.
+
+**Owner decision (2026-12-27).** The awaited step stays. It is accepted under R4 as the order a resize depends on, not a ranking of demand. The acceptance covers the step as described here. Moving up any other request of B's, or choosing what moves by either level's demand, needs the owner.
+
+Counsel question 5 widens to '656 and to one more point: whether a dependency's boost modifies one predictor's output by another's.
+
 ## Conclusion
 
-No charted or screened claim gains a missing element from runtime resizing, window-driven capacity or two levels' coexisting pools. Every verdict holds, conditional on R1–R4. WO 7 (with ¶0132) and Unity '250 stay the arguable rows. The keyword scan found no '250 claim that recites cache capacity.
+No charted or screened claim gains a missing element from runtime resizing, window-driven capacity or two levels' coexisting pools. Every verdict holds, conditional on R1–R4. WO 7 (with ¶0132) and Unity '250 stay the arguable rows. No '250 claim recites cache capacity. The second read adds the awaited step and US11893656B2 as arguable rows; the owner accepts the step.
 
 Owner decisions (2026-12-11):
 1. **Probe pools stay out of windows.** Each level holds both probe classes at the whole-map bound, which never changes. S1 is therefore not amended: the original check's S1 stands as checked, and the probe-specific readings above are moot. The Unity '250 rows and the NVIDIA '927 row carry over to the SH, lightmap and mask pools, which do resize.
 2. **R1–R4 adopted** for SH, lightmap and mask resizes (R3 as each level's own flat slot maps). The brief's IP Decision binds them; promotion lands them in `rendering_pipeline.md` §4, where those pools live.
-3. **Counsel question 5 widens** to cover the pose-seeded settle set, the region-triggered prefetch, claim 9's "predetermined virtual distance", and the one read issuer and drain rank shared across both loads, with the fixed order that runs the playing level's streaming before the loading level's (added 2026-12-22), which sits nearer '250 claim 1 than this check's rows state. Claims 9, 19 and 20 still need a verbatim read.
+3. **Counsel question 5 widens** to cover the pose-seeded settle set, the region-triggered prefetch, claim 9's "predetermined virtual distance", and the one read issuer and drain rank shared across both loads, with the fixed order that runs the playing level's streaming before the loading level's (added 2026-12-22), which sits nearer '250 claim 1 than this check's rows state. Claims 9, 19 and 20 were read on 2026-12-27 (*Second read*), and the question widens again there.
 4. **SH and lightmap streaming get their own IP check** as a roadmap item (Lighting and GI). It does not block this brief.

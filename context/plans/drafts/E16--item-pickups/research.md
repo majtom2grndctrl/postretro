@@ -1,6 +1,6 @@
 # Research — item pickups
 
-Derivation for `index.md`. Read at dad04ed3. Items marked † come from a research agent's report and were not re-read by the drafter.
+Derivation for `index.md`. Resource facts read at 1d4dc590, the rest at dad04ed3. The touch, grant, inventory, tuning and shot-gate files did not change between the two; the wire and snapshot versions did. Items marked † come from a research agent's report and were not re-read by the drafter.
 
 ## What exists
 
@@ -15,6 +15,12 @@ Derivation for `index.md`. Read at dad04ed3. Items marked † come from a resear
 | Every overlap table is a per-item map built each tick, empty or not. | `overlaps`, `occupants` |
 | Grants return `Applied` when nothing changed: full health, full layer, saturated ammo. | `GrantOutcome` (`entities/src/components/grant.rs`) |
 | Ammo has no cap. Pools are free-form strings. | `AmmoReserve`, `grant_ammo` |
+| A weapon's `resource` is a tagged union: `ammo` (magazine on the weapon, reserve on the pawn), `heat`, `cell` (both on the weapon). At most one. | `WeaponResource`, `WeaponCell`, `resource_kind` |
+| One executor gates and debits shots for players and enemies, from the weapon alone. | `shot_resource_verdict`, `debit` (`weapon/execution.rs`) † |
+| Heat and cell tick for every weapon in the registry, held or not. Enemy weapons sit outside it and tick with the AI. | `tick_weapon_resources`; `weapon_controller/lifecycle.rs` † |
+| Enemies have no reserve and never reload, so an emptied magazine stops them. | `dry_run_start` † |
+| Heat and cell are not saved or carried. A join drops reserves no weapon of the mod spends. | `CarriedState`, `loadout_wire.rs` |
+| Cell charge reaches only the weapon's holder. | `drafts/E21--observed-weapon-glow` |
 | Inventory is a fixed ten slots with no authored limit. Cycling reaches any slot; direct selection has ten commands. | `WIELDABLE_SLOT_CAPACITY`, `InventoryDescriptor`, `CycleWieldableNext`, `SelectWieldable10` |
 | Spawners refuse any archetype that is not an AI enemy. | `resolve_spawners_for_level` |
 | No other script verb spawns an entity, and nothing drops on death. † | |
@@ -33,7 +39,7 @@ Sources: Quake `items.qc`, Doom `p_inter.c`, Quake III `g_items.c` and `bg_misc.
 | Useless pickup | Refused and left, in all of them | Default |
 | Always-take | Doom bonuses; GZDoom `+AlwaysPickup` | `takeWhen` |
 | Partial use | Whole item consumed, value clamped | Same |
-| Ammo carry limit | Per ammo type; GZDoom adds a backpack maximum | `defineAmmoType({ max })`, always present, expression allowed |
+| Ammo carry limit | Per ammo type; GZDoom adds a backpack maximum | `defineResource({ max })`, always present, expression allowed |
 | Owned weapon | Ammo in Doom, Half-Life, Quake III | `ifOwned`, explicit |
 | Slots full | HL2's single-primary mode: Use drops and equips | `whenFull`, and `trade_wieldable` for a separate or held key |
 | Respawn | None in single player; per-item timers in deathmatch, overridden per entity by Quake III `wait` | `respawn_ms` on the point, absent by default |
@@ -64,9 +70,22 @@ Least new vocabulary. The engine cannot tell whether a reaction would help, so t
 
 **Rival C: widen `entity_spawner` instead of adding `item_spawn`.** One entity for both. It is stateless and creates `count` per fire, so repeated fires pile items up, and respawn needs something that remembers its item. Its keys (`equipment`, `keep_corpse`) mean nothing for items.
 
-**Ammo types as handles.** `defineAmmoType` and `ammoTypes` are new. The pattern is not: `defineDamageType`, `defineDefenseLayer`, `defineAttackToken` and `defineStatus` each return a handle named by its binding and registered in `defineMod`. Two earlier briefs left it out on purpose: `done/E16--ammo-resource` and `done/E16--resource-grant-chokepoint` keep free-form strings, and the second says a carry cap waits for a declared-ammo-type registry or another home.
+**One resource type, rivals.** All need a declared handle, as `defineDamageType` and `defineDefenseLayer` are: named by its binding, registered in `defineMod`. The two earlier ammo briefs left the registry out, and the grant brief said a limit waits for one.
 
-**Ammo carry limits, rival: a map on the player descriptor**, `ammo: { max: { "bullets.light": 200 } }`. No migration. The type name stays a string repeated across weapon, grant and limit, where a typo makes a silent second pool.
+| Rival | Why not |
+|---|---|
+| `defineAmmoType`, ammo only | Cash and scrap need a second mechanism, and a cell a third |
+| A per-owner store slot, items giving through `give.slot` | `range` is optional, so a slot can be unlimited. `set_per_seat_value` stores what it is given and each caller applies the range. They differ: `restored_value` lowers a save's excess, and the join seed discards it. |
+| A `"supply"` slot type in the store | The type forces a limit, but each new writer must still remember it |
+| `max` as a map on the player descriptor | The name stays a string repeated across weapon, grant and limit, where a typo makes a silent second pool |
+| Keep `cell` per weapon beside the shared type | Two ways to author a refilling charge, and plasma could not be picked up |
+
+- **The ceiling.** Every reading crosses as `f32`, which counts whole numbers exactly to 16,777,216. Past it, adding 1 changes nothing. Today's reserve is a `u32` and saturates near four billion.
+- **Naming.** "Resource" today means the block that says what a weapon spends, heat included. With cells folded in, the block splits into `ammo` and `heat` and the word is free. The per-shot multiplier `resourceCost` keeps its name: it scales the ammo cost or the heat of a shot, and in-progress melee strikes author it.
+- **`refill: { perSecond, delayMs }`** or the layer's `rechargeRate` and `rechargeDelayMs`. A layer waits on the last hit taken, a resource on the last spend. Different words mark different clocks.
+- **What sharing gives up.** Two copies of one gun with separate charge, and one gun with a bigger battery. The default pickup rule never lets a player hold two of one gun. A later augment can scale `magazine` or shot cost.
+- **What whole counts give up.** A cell held fractions, and a scaled cost was fractional. An ammo cost rounds up. An author who wants finer steps picks a larger `max`.
+- **`weaponFeed`, rival: keep `"ammo"` and `"heat"`.** A HUD must then tell a magazine from a bar by a missing value.
 
 **Respawn and once-per-player, rival: on the descriptor.** One place to look. A weapon's name is its identity: ownership (`owned_count`) and `mesh.mounts` key on it. A shotgun that returns in an arena and one that does not in a campaign would be two weapons, both carryable, each needing mounts, with `ifOwned` and `pickedUp(shotgun)` missing the twin. The point already owns the timer, and per-placement timing has precedent: `rearm_ms`, `interval_ms`, `auto_close_ms`.
 
@@ -81,9 +100,13 @@ Least new vocabulary. The engine cannot tell whether a reaction would help, so t
 | After N shots | `players().on(shotFired(weapon))`, counter, crossing, `fire` |
 | When a wave starts or a door opens | that reaction calls `fire` |
 | When another item is taken | `on("taken")` on that point calls `fire` |
+| When a player is out of shells | `players().on(becomes(read(shells.current).lt(1)))` calls `fire` |
 | When a player is low | `players().on(becomes(read(player.health).lt(20)))` calls `fire` |
 | Every level load | default |
 | Once per run | `keep_taken`, or `itemSpawns.keepTaken` |
+
+## Dropped weapons
+Take a returning weapon, drop it, wait, repeat: each round leaves one more weapon in the level. Nothing removes them today, and the only bound is the entity registry's 65,535. The rule that an owned weapon stays does not help, because the player has just dropped theirs. Rivals: a lifetime, which removes a weapon a player left on purpose even when the floor is nearly empty; refusing the drop, which breaks trading. Oldest first can still remove a weapon someone meant to return for, after 64 later drops.
 
 ## Slot ceiling
 What 32 and 64 cost, measured by a throwaway crate at serde 1.0.230 except where marked †.
@@ -101,7 +124,7 @@ What 32 and 64 cost, measured by a throwaway crate at serde 1.0.230 except where
 - `TuningPayload` holds the full tuning row per slot inline and moves by value, so at 64 its slot array should be heap-allocated.
 
 ## Tuning traffic
-The host sends each client its pawn's tuning as one JSON message holding a full row per carried weapon. `SentTuning` compares the whole struct, so any difference resends all of it. A row includes the weapon's host instance and applied mode, so a pickup, drop, trade or mode change is a difference. A changing switch speed resends at most four times a second. Ammo and health are not in it.
+The host sends each client its pawn's tuning as one JSON message holding a full row per carried weapon. `SentTuning` compares the whole struct, so any difference resends all of it. A row includes the weapon's host instance and applied mode, so a pickup, drop, trade or mode change is a difference. A changing switch speed resends at most four times a second. Counts and health are not in it.
 
 Measured from the real row type with synthetic weapons, without movement tuning: a plain hitscan weapon is 972 bytes and one with two modes 1,294. Projectile weapons and longer mode lists cost more.
 

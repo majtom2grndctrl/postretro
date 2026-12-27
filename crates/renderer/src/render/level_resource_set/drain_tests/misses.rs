@@ -19,8 +19,6 @@ fn resize_misses(renderer: &mut Renderer, set: LevelSetId) -> Vec<Option<LevelSe
         missed(renderer.expect_sh_pool_growth_within(set, Some(bound))),
         renderer.asked_sh_pool_resize(set).err(),
         renderer.withdraw_sh_pool_resize(set).err(),
-        renderer.permit_sh_pool_resize(set, true).err(),
-        renderer.permit_sh_pool_growth(set, true).err(),
         renderer.sh_pool_step(set).err(),
         renderer.sh_pool_held(set).err(),
         renderer.take_sh_pool_resize_end(set).err(),
@@ -63,10 +61,6 @@ fn misses(renderer: &mut Renderer, set: LevelSetId) -> Vec<Option<LevelSetMiss>>
         renderer.settle_lightmap_plan(set).err(),
         renderer.land_lightmap_synchronously(set).err(),
         renderer
-            .hold_lightmap_growth(set, GrowthHold::OnceBegun)
-            .err(),
-        renderer.permit_lightmap_growth(set, true).err(),
-        renderer
             .ask_lightmap_pool_resize(set, PoolKind::Lightmap, LightmapPoolResize::Shrink(1))
             .err(),
         renderer
@@ -75,7 +69,6 @@ fn misses(renderer: &mut Renderer, set: LevelSetId) -> Vec<Option<LevelSetMiss>>
         renderer
             .withdraw_lightmap_pool_resize(set, PoolKind::Lightmap)
             .err(),
-        renderer.permit_lightmap_pool_resize(set, true).err(),
         renderer.lightmap_pool_step(set, PoolKind::Lightmap).err(),
         renderer
             .take_lightmap_pool_resize_end(set, PoolKind::Lightmap)

@@ -32,6 +32,7 @@ impl Renderer {
 
     /// The resize asked of the pool and still open, begun or not. One that did
     /// not fit, or was abandoned, stays open.
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn asked_lightmap_pool_resize(
         &self,
         set: LevelSetId,
@@ -54,24 +55,6 @@ impl Renderer {
         let stream = lightmap.resizable_stream_mut();
         let stream = stream.ok_or(LevelSetMiss::NotStreaming(set))?;
         Ok(stream.withdraw_resize(kind))
-    }
-
-    /// Whether a planned resize of `set`'s lightmap pools may begin, from now
-    /// on until said otherwise: permitted by default, and apart from
-    /// [`permit_lightmap_growth`](Self::permit_lightmap_growth). A caller that
-    /// weighs each one refuses standing, asks, reads
-    /// [`lightmap_pool_step`](Self::lightmap_pool_step), then permits.
-    pub fn permit_lightmap_pool_resize(
-        &mut self,
-        set: LevelSetId,
-        permitted: bool,
-    ) -> Result<(), LevelSetMiss> {
-        let lightmap = &mut self.level_set_mut(set)?.lightmap_resources;
-        let stream = lightmap.resizable_stream_mut();
-        stream
-            .ok_or(LevelSetMiss::NotStreaming(set))?
-            .permit_resize(permitted);
-        Ok(())
     }
 
     /// What the pool's next change of size would allocate, before it creates

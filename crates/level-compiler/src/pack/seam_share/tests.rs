@@ -3,7 +3,9 @@
 use log::Level;
 use postretro_level_format::coded_plane::BlockCodec;
 use postretro_level_format::direct_sh_volume::DirectShVolumeSection;
-use postretro_level_format::level_load_cost::{LevelLoadCost, LoadTerm, ShAtlasLoad, ShDeltaLoad};
+use postretro_level_format::level_load_cost::{
+    LevelLoadCost, LevelModels, LoadTerm, ShAtlasLoad, ShDeltaLoad,
+};
 use postretro_level_format::lightmap::{
     IRRADIANCE_FORMAT_BC6H, IRRADIANCE_FORMAT_RGBA16F, LIGHTMAP_POOL_LAYER_EDGE, LightmapBlock,
     LightmapMode,
@@ -63,7 +65,7 @@ fn load(sh_layers: u32, classname: Option<&str>) -> LevelLoadCost {
     });
     price_level_load(
         &LevelLoad {
-            entities: &entities.entries,
+            models: LevelModels::Placed(&entities.entries),
             sh: (sh_layers > 0).then_some(volumes),
             ..LevelLoad::default()
         },

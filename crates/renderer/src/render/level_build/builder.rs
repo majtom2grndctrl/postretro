@@ -19,7 +19,7 @@ use super::{
     GeometryExtras, GeometryRest, GeometrySource, LevelBuildError, LevelBuildEvent, LevelBuildPart,
     LevelGeometryParts,
 };
-use crate::render::gpu_create::{gpu_creation_counts, in_family};
+use crate::render::gpu_create::{created_bytes_on_this_thread, gpu_creation_counts, in_family};
 use crate::render::level_resource_set::LevelResourceSet;
 use crate::render::level_world_to_geometry;
 use crate::render::loaded_texture::upload_prepared_textures;
@@ -70,11 +70,16 @@ impl LevelSetBuilderProbe {
         }
     }
 
-    /// [`LevelSetBuilder::release_geometry`], where the build still stands.
-    pub(in crate::render) fn release_geometry(&self) {
-        if let Some(shared) = self.shared.upgrade() {
-            LevelSetBuilder { shared }.release_geometry();
-        }
+    /// The build itself, where it still stands.
+    pub(in crate::render) fn builder(&self) -> Option<LevelSetBuilder> {
+        let shared = self.shared.upgrade()?;
+        Some(LevelSetBuilder { shared })
+    }
+
+    /// Bytes the build's models hold as the device's, not as its set's: those
+    /// it offers the shared cache. `None` once every part of it has run.
+    pub(in crate::render) fn device_model_bytes(&self) -> Option<u64> {
+        Some(self.shared.upgrade()?.state().device_model_bytes)
     }
 }
 
@@ -162,7 +167,7 @@ impl LevelSetBuilder {
         prepared: PreparedWorldTextures,
         texture_materials: Vec<TextureMaterial>,
     ) {
-        self.queue_part(Some(LevelBuildPart::Textures), move |shared, upload| {
+        self.queue_or_park(LevelBuildPart::Textures, move |shared, upload| {
             let _materials = postretro_memory::family(Family::Materials);
             let (loaded, _timing) =
                 upload_prepared_textures(&upload.device, &upload.writes, &prepared);
@@ -309,7 +314,7 @@ impl LevelSetBuilder {
         offer: Option<ModelCacheOffer>,
     ) {
         let handle = postretro_model::ModelHandle::from(handle);
-        self.queue_part(Some(LevelBuildPart::Model), move |shared, upload| {
+        self.queue_or_park(LevelBuildPart::Model, move |shared, upload| {
             // An entry offered to the shared model cache outlives the set.
             let _models = match offer {
                 Some(_) => postretro_memory::scope(Family::Models, Lifetime::Device),
@@ -317,6 +322,7 @@ impl LevelSetBuilder {
             };
             let mut samplers = std::mem::take(&mut shared.state().samplers);
             let before = gpu_creation_counts();
+            let bytes_before = created_bytes_on_this_thread();
             let entry = Arc::new(renderer_models::build_model_entry(
                 &upload.device,
                 &upload.writes,
@@ -326,6 +332,7 @@ impl LevelSetBuilder {
                 materials,
             ));
             let created = gpu_creation_counts().since(before);
+            let bytes = created_bytes_on_this_thread() - bytes_before;
             let mut state = shared.state();
             state.model_creations.add(created);
             if state.ended() {
@@ -334,6 +341,7 @@ impl LevelSetBuilder {
             }
             state.samplers.merge(samplers);
             if let Some(offer) = offer {
+                state.device_model_bytes += bytes;
                 let (key, cached) = offer.into_cached(&entry);
                 state.models.offer(key, cached);
             }

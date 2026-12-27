@@ -19,7 +19,9 @@ use coloured_bounce_support::fixtures::{
 };
 use coloured_bounce_support::{Bake, Fixture, Run, cache_tally, current_compiler, write_png};
 use postretro_level_format::cells::CellsSection;
-use postretro_level_format::level_load_cost::{LevelLoad, LevelLoadSections, LoadTerm};
+use postretro_level_format::level_load_cost::{
+    LevelLoad, LevelLoadSections, LevelModels, LoadTerm,
+};
 use postretro_level_format::portals::PortalsSection;
 use postretro_level_format::sky::{
     ORDER_OUTSIDE, SKIP_SOLID, SkyAtlases, SkyImage, SkyLayerKind, SkySection,
@@ -377,7 +379,7 @@ fn a_seamless_seams_share_counts_the_levels_sky_images() {
     let sections = LevelLoadSections::from_prl(&file, &meta).unwrap();
     assert_eq!(priced(sections.load()), held);
     let world = load_prl(bake.prl.to_str().unwrap()).unwrap();
-    assert_eq!(priced(world.priced_load()), held);
+    assert_eq!(priced(world.priced_load(LevelModels::default())), held);
 }
 
 #[test]

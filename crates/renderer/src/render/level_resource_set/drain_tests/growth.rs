@@ -3,6 +3,8 @@
 //! See: context/lib/rendering_pipeline.md §4 (Seam windows), §12 (Memory Accounting)
 
 use super::*;
+use crate::render::GuardedChange;
+use crate::render::fit_guard::Permit;
 
 /// Demand past an unpublished set's pool grows it, and the bytes the growth
 /// added stand on that set's rows until it retires.
@@ -121,11 +123,8 @@ fn a_set_told_to_make_its_growth_wait_does_and_the_other_does_not() {
     for set in [published, unpublished] {
         sets.drain(Resource::Lightmap, set, true, &[0]);
     }
-    let renderer = &mut sets.renderer;
-    renderer
-        .hold_lightmap_growth(unpublished, GrowthHold::OnceBegun)
-        .unwrap();
-    renderer.permit_lightmap_growth(unpublished, false).unwrap();
+    let pools = GuardedChange::lightmap(unpublished);
+    sets.renderer.permit_guarded(pools, Permit::None);
 
     assert!(
         sets.drain_lightmap(unpublished, false, &[1]).is_empty(),
@@ -146,9 +145,7 @@ fn a_set_told_to_make_its_growth_wait_does_and_the_other_does_not() {
     }
     sets.grow(Resource::Lightmap, published);
 
-    sets.renderer
-        .permit_lightmap_growth(unpublished, true)
-        .unwrap();
+    sets.renderer.permit_guarded(pools, Permit::Growth);
     sets.grow(Resource::Lightmap, unpublished);
     assert_eq!(sets_made(&sets), 2);
 }

@@ -22,7 +22,7 @@ pub(super) enum PoolsState {
 
 /// What the guard lets one level's streamed pools do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Permit {
+pub(in crate::render) enum Permit {
     None,
     Growth,
     Resize,
@@ -80,7 +80,7 @@ impl Renderer {
     }
 
     /// Let `change`'s pools do what `permit` says, and nothing else.
-    pub(super) fn permit_guarded(&mut self, change: GuardedChange, permit: Permit) {
+    pub(in crate::render) fn permit_guarded(&mut self, change: GuardedChange, permit: Permit) {
         let Ok(level) = self.level_set_mut(change.set) else {
             return;
         };

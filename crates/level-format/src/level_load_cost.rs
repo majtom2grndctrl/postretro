@@ -13,7 +13,6 @@
 use crate::animated_billboard_direct_scatter_delta_volumes::AnimatedBillboardDirectScatterDeltaVolumesSection;
 use crate::animated_light_weight_maps::AnimatedLightWeightMapsSection;
 use crate::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
-use crate::map_entity::MapEntityRecord;
 use crate::probe_depth_tiles::ProbeDepthTilesSection;
 use crate::reflection_probes::ReflectionProbesSection;
 use crate::sdf_atlas::SdfAtlasSection;
@@ -31,7 +30,7 @@ mod world;
 
 pub use lightmaps::{LIGHTMAP_BLOCK_TABLE_ENTRY_BYTES, LightmapLoad};
 pub use materials::{MATERIAL_UNIFORM_BYTES, PLACEHOLDER_SLOT_BYTES};
-pub use models::{MODEL_VERTEX_BYTES, ModelLoad};
+pub use models::{LevelModels, MODEL_VERTEX_BYTES, ModelLoad};
 pub use probes::{
     PROBE_MAP_ENTRY_BYTES, PROBE_SUMS_BYTES, PROBE_TABLE_HEADER_BYTES, PROBE_TABLE_ROW_BYTES,
 };
@@ -110,7 +109,7 @@ pub struct LevelLoad<'a> {
     pub texture_keys: Option<&'a TextureCacheKeysSection>,
     /// With its images: a loaded level lets go of them once they are uploaded.
     pub sky: Option<&'a SkySection>,
-    pub entities: &'a [MapEntityRecord],
+    pub models: LevelModels<'a>,
     /// `None` on a level with no id 34.
     pub sh: Option<ShLoad>,
     pub probe_depth_tiles: Option<&'a ProbeDepthTilesSection>,
@@ -152,11 +151,13 @@ impl LevelLoadCost {
     }
 
     pub fn total(&self) -> u64 {
-        self.bytes.iter().sum()
+        // A damaged file's counts must not wrap to a small figure.
+        self.bytes.iter().copied().fold(0, u64::saturating_add)
     }
 
-    /// Whether the level may load a model these figures miss: one only a
-    /// script's descriptor names, or one that could not be read.
+    /// Whether the level may load a model these figures miss: one that could
+    /// not be read or, from [`LevelModels::Placed`], one only a script's
+    /// descriptor names.
     pub fn is_lower_bound(&self) -> bool {
         self.lower_bound
     }
@@ -177,7 +178,7 @@ pub fn price_level_load(level: &LevelLoad<'_>, assets: &mut dyn LoadAssets) -> L
             ),
             LoadTerm::SkyImages => level.sky.map_or(0, |sky| SkyAtlases::of(sky).bytes()),
             LoadTerm::Models => {
-                let models = models::price(level.entities, &mut materials, assets);
+                let models = models::price(level.models, &mut materials, assets);
                 cost.lower_bound |= models.lower_bound;
                 models.bytes
             }
@@ -197,7 +198,7 @@ pub fn price_level_load(level: &LevelLoad<'_>, assets: &mut dyn LoadAssets) -> L
 fn storage_bytes(bytes: u64, empty_minimum: u64) -> u64 {
     match bytes {
         0 => empty_minimum,
-        _ => bytes.next_multiple_of(4),
+        _ => bytes.checked_next_multiple_of(4).unwrap_or(u64::MAX),
     }
 }
 

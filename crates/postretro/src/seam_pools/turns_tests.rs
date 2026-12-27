@@ -4,6 +4,7 @@ use postretro_level_format::lightmap_pool::PerPool;
 use postretro_level_format::pool_window_cost::PoolWindow;
 use postretro_render_cpu::seam_window::{SeamWindow, SeamWindowCells};
 
+use super::super::policy::{EntryWindow, Eye, Facts, HeldLevel, ResizePolicy, Viewer};
 use super::*;
 
 const REGION: u32 = 1;
@@ -290,6 +291,37 @@ fn an_ask_that_came_up_short_lets_the_other_family_go_and_waits_for_demand() {
 }
 
 #[test]
+fn an_ask_that_came_up_short_holds_back_no_other_size() {
+    let want = Want::Window(size(&window(2)));
+    let mut level = Level::new(None);
+    level.step(&want);
+    level.end(AskEnd::Short, &want);
+    level.end(AskEnd::Done, &want);
+    level.step(&want);
+    level.log();
+    assert!(!level.pools.demand_fell);
+    level.settle(&Want::WholeMap);
+    let mut regrows = level.log();
+    regrows.sort();
+    assert_eq!(regrows, ["Lightmap regrow whole", "Sh regrow whole"]);
+    assert!(!level.turns.at_window_size());
+
+    // Nor does a regrow that did.
+    level.settle(&want);
+    level.step(&Want::WholeMap);
+    level.log();
+    level.end(AskEnd::Short, &Want::WholeMap);
+    level.end(AskEnd::Done, &Want::WholeMap);
+    level.step(&Want::WholeMap);
+    assert_eq!(level.log().len(), 1, "the other family's alone");
+    level.settle(&want);
+    let log = level.log();
+    for shrink in ["Lightmap shrink 2", "Sh shrink 2"] {
+        assert!(log.iter().any(|line| line == shrink), "{log:?}");
+    }
+}
+
+#[test]
 fn an_ask_that_came_up_short_gives_way_to_a_family_with_something_new_to_ask() {
     let mut level = Level::new(None);
     let want = Want::Window(size(&window(2)));
@@ -380,25 +412,120 @@ fn a_growth_is_expected_only_below_the_whole_maps_size_and_outside_the_window() 
     }
 }
 
+// The eye may leave the window between a shrink's swap and the frame that hears
+// of its end.
+#[test]
+fn a_growth_is_expected_outside_the_window_a_shrink_still_open_goes_to() {
+    let want = Want::Window(size(&window(2)));
+    let mut level = Level::new(None);
+    level.step(&want);
+    level.pools.begun = true;
+    assert!(level.turns.expects_growth(Family::Lightmap, Some(OUTSIDE)));
+    assert!(!level.turns.expects_growth(Family::Sh, Some(OUTSIDE)));
+    for inside in [Some(REGION), Some(2), None] {
+        assert!(!level.turns.expects_growth(Family::Lightmap, inside));
+    }
+    level.end(AskEnd::Done, &Want::WholeMap);
+    level.pools.begun = true;
+    level.end(AskEnd::Done, &Want::WholeMap);
+    assert!(!level.turns.at_window_size());
+    assert!(!level.turns.expects_growth(Family::Lightmap, Some(OUTSIDE)));
+}
+
+/// The policy's step over what the turns count of `grown`, then the turns'.
+fn frame(
+    policy: &mut ResizePolicy,
+    level: &mut Level,
+    cell: u32,
+    grown: PerPool<u32>,
+    changed: PerPool<bool>,
+) {
+    let grown = NeedReached {
+        lightmap: grown,
+        sh: None,
+    };
+    let decision = policy.step(&Facts {
+        eyes: &[Eye {
+            viewer: Viewer::Local,
+            cell: Some(cell),
+        }],
+        held: Some(HeldLevel {
+            exit: &window(2),
+            entry: EntryWindow::Known,
+        }),
+        grown: level.turns.below_whole_map_only(grown, changed),
+        wait_open: true,
+        swap_queued: false,
+    });
+    level.step(&decision.want);
+}
+
+// The masks' shrink is open yet when a need takes the lightmap's pool, which
+// has shrunk, past the window's size.
+#[test]
+fn a_growth_beside_the_other_pools_open_shrink_is_kept_by_every_later_shrink() {
+    let (none, unchanged) = (PerPool::default(), PerPool::default());
+    let shrunk = PerPool {
+        lightmap: true,
+        mask: false,
+    };
+    let least = |level: &Level| match &level.pools.open {
+        Some((Family::Lightmap, Ask::Shrink(size))) => size.least.lightmap,
+        other => panic!("{other:?}"),
+    };
+    let mut policy = ResizePolicy::default();
+    let mut level = Level::new(None);
+    frame(&mut policy, &mut level, REGION, none, unchanged);
+    // Past the whole map's size: before either pool shrank.
+    frame(&mut policy, &mut level, REGION, PerPool::both(9), unchanged);
+    assert_eq!(least(&level), none);
+    level.pools.begun = true;
+    let grown = PerPool {
+        lightmap: 4,
+        mask: 9,
+    };
+    frame(&mut policy, &mut level, REGION, grown, shrunk);
+    let kept = PerPool {
+        lightmap: 4,
+        mask: 0,
+    };
+    // It is over at the window's size, and the SH's turn is taken back too.
+    for cell in [REGION, REGION, OUTSIDE, OUTSIDE] {
+        level.pools.end = level.pools.open.is_some().then_some(AskEnd::Done);
+        frame(&mut policy, &mut level, cell, none, unchanged);
+    }
+    level.log();
+    level.pools.end = level.pools.open.is_some().then_some(AskEnd::Done);
+    frame(&mut policy, &mut level, OUTSIDE, none, unchanged);
+    assert!(!level.turns.at_window_size());
+    while !matches!(level.pools.open, Some((Family::Lightmap, _))) {
+        level.pools.end = level.pools.open.is_some().then_some(AskEnd::Done);
+        frame(&mut policy, &mut level, REGION, none, unchanged);
+    }
+    assert_eq!(least(&level), kept);
+}
+
 #[test]
 fn only_a_growth_below_the_whole_maps_size_counts_as_a_needed_one() {
     let grown = NeedReached {
         lightmap: PerPool::both(9),
         sh: Some(Default::default()),
     };
+    let changed = PerPool::both(true);
     let mut level = Level::new(None);
-    let counted = level.turns.below_whole_map_only(grown.clone());
+    let counted = level.turns.below_whole_map_only(grown.clone(), changed);
     assert_eq!(counted, NeedReached::default());
 
     let want = Want::Window(size(&window(2)));
     level.step(&want);
     level.end(AskEnd::Done, &want);
-    let counted = level.turns.below_whole_map_only(grown.clone());
+    let counted = level.turns.below_whole_map_only(grown.clone(), changed);
     let lightmap_only = NeedReached {
         sh: None,
         ..grown.clone()
     };
     assert_eq!(counted, lightmap_only, "the SH pools have yet to shrink");
     level.end(AskEnd::Done, &want);
-    assert_eq!(level.turns.below_whole_map_only(grown.clone()), grown);
+    let counted = level.turns.below_whole_map_only(grown.clone(), changed);
+    assert_eq!(counted, grown);
 }

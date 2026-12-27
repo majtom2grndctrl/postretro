@@ -59,9 +59,10 @@ pub struct LightmapPoolStep {
 
 impl LightmapPoolStep {
     /// What the step holds, until its swap's old generation leaves, over what
-    /// the pool holds now.
+    /// the pool holds now. Without its staging, which comes from the device's
+    /// shared blocks: the fit guard counts those once, for every change.
     pub fn transient_bytes(&self) -> u64 {
-        self.generation_bytes + self.table_bytes + self.staging_bytes
+        self.generation_bytes + self.table_bytes
     }
 }
 
@@ -175,6 +176,7 @@ impl LightmapStreamState {
         true
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub(crate) fn asked_resize(&self, kind: PoolKind) -> Option<LightmapPoolResize> {
         self.resizes.asked[kind]
     }

@@ -1,4 +1,5 @@
-//! The models a level's own placements name.
+//! The models a level loads: those its own placements name, or a list its loader
+//! knows in full.
 
 use std::collections::HashSet;
 
@@ -27,6 +28,22 @@ const MODEL_FREE_CLASSNAMES: [&str; 5] = [
     SEAM_CLASSNAME,
 ];
 
+/// The models to price, each once however often it is named.
+#[derive(Debug, Clone, Copy)]
+pub enum LevelModels<'a> {
+    /// Those these placements name themselves. The price is a lower bound with
+    /// any placement whose descriptor may name another.
+    Placed(&'a [MapEntityRecord]),
+    /// Every model the level loads, by handle.
+    All(&'a [String]),
+}
+
+impl Default for LevelModels<'_> {
+    fn default() -> Self {
+        Self::Placed(&[])
+    }
+}
+
 /// What one loaded model uploads.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelLoad {
@@ -45,28 +62,37 @@ pub(super) struct ModelPrice {
 }
 
 pub(super) fn price(
-    entities: &[MapEntityRecord],
+    models: LevelModels<'_>,
     materials: &mut MaterialPrices,
     assets: &mut dyn LoadAssets,
 ) -> ModelPrice {
+    let (handles, lower_bound): (HashSet<&str>, bool) = match models {
+        LevelModels::Placed(entities) => (
+            entities.iter().filter_map(placed_model).collect(),
+            entities.iter().any(may_name_a_model),
+        ),
+        LevelModels::All(handles) => (handles.iter().map(String::as_str).collect(), false),
+    };
     let mut price = ModelPrice {
         bytes: 0,
-        lower_bound: entities.iter().any(|entity| {
-            entity.classname != PROP_MESH_CLASSNAME
-                && !MODEL_FREE_CLASSNAMES.contains(&entity.classname.as_str())
-        }),
+        lower_bound,
     };
-    let mut seen = HashSet::new();
-    for handle in entities.iter().filter_map(placed_model) {
-        if !seen.insert(handle) {
-            continue;
-        }
+    for handle in handles {
         match assets.model(handle) {
-            Some(model) => price.bytes += model_bytes(&model, materials, assets),
+            Some(model) => {
+                let bytes = model_bytes(&model, materials, assets);
+                price.bytes = price.bytes.saturating_add(bytes);
+            }
             None => price.lower_bound = true,
         }
     }
     price
+}
+
+/// Whether a script's descriptor may name a model for `entity`.
+fn may_name_a_model(entity: &MapEntityRecord) -> bool {
+    entity.classname != PROP_MESH_CLASSNAME
+        && !MODEL_FREE_CLASSNAMES.contains(&entity.classname.as_str())
 }
 
 /// A `prop_mesh` placement's model: the last `model` key wins, as in the
@@ -88,13 +114,16 @@ fn model_bytes(
     materials: &mut MaterialPrices,
     assets: &mut dyn LoadAssets,
 ) -> u64 {
-    let textures: u64 = model
+    let textures = model
         .material_keys
         .iter()
-        .map(|key| materials.bundle_bytes(key, assets))
-        .sum();
-    model.vertices * MODEL_VERTEX_BYTES
-        + model.indices * INDEX_BYTES
-        + textures
-        + model.materials * MATERIAL_UNIFORM_BYTES
+        .map(|key| materials.bundle_bytes(key, assets));
+    [
+        model.vertices.saturating_mul(MODEL_VERTEX_BYTES),
+        model.indices.saturating_mul(INDEX_BYTES),
+        model.materials.saturating_mul(MATERIAL_UNIFORM_BYTES),
+    ]
+    .into_iter()
+    .chain(textures)
+    .fold(0, u64::saturating_add)
 }

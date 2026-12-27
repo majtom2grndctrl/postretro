@@ -205,6 +205,7 @@ impl App {
                 SetBuild::AtOnce => {}
                 SetBuild::Parked => builder.park_geometry(),
                 SetBuild::ThroughSeam(_) => {
+                    builder.park_assets();
                     builder.park_geometry();
                     renderer.guard_load_beside(pending.id());
                 }

@@ -8,8 +8,8 @@ use postretro_level_format::bvh::{BvhLeaf, BvhNode, BvhSection};
 use postretro_level_format::geometry::{GeometrySection, Vertex};
 use postretro_level_format::level_load_cost::{
     CULL_FIXED_BYTES, CULL_LEAF_BYTES, EMISSIVE_ID_BYTES, GLOW_TABLE_BYTES,
-    LIGHTMAP_BLOCK_TABLE_ENTRY_BYTES, LevelLoad, LevelLoadCost, LevelLoadSections, LoadAssets,
-    LoadTerm, MODEL_VERTEX_BYTES, ModelLoad, PROBE_MAP_ENTRY_BYTES, PROBE_SUMS_BYTES,
+    LIGHTMAP_BLOCK_TABLE_ENTRY_BYTES, LevelLoad, LevelLoadCost, LevelLoadSections, LevelModels,
+    LoadAssets, LoadTerm, MODEL_VERTEX_BYTES, ModelLoad, PROBE_MAP_ENTRY_BYTES, PROBE_SUMS_BYTES,
     PROBE_TABLE_HEADER_BYTES, PROBE_TABLE_ROW_BYTES, SPEC_OWNER_BYTES, ShLoad, WORLD_VERTEX_BYTES,
     WholeShLoad, price_level_load,
 };
@@ -85,6 +85,10 @@ const WHOLE_SH: [&str; 23] = [
     "Animated Direct SH Compose Delta Compaction Meta",
 ];
 
+/// The fixture model again, under a handle no placement names: a weapon's or
+/// an enemy's, as the runtime would read it.
+pub(in crate::render) const UNPLACED_MODEL: &str = "unplaced";
+
 /// Bundles read from cache roots, and the fixture model.
 pub(crate) struct DiskAssets {
     roots: Vec<PathBuf>,
@@ -99,7 +103,9 @@ impl LoadAssets for DiskAssets {
     }
 
     fn model(&mut self, handle: &str) -> Option<ModelLoad> {
-        (handle == MODEL).then(|| postretro_model::load_cost::model_load(&parsed_model()))
+        [MODEL, UNPLACED_MODEL]
+            .contains(&handle)
+            .then(|| postretro_model::load_cost::model_load(&parsed_model()))
     }
 }
 
@@ -245,12 +251,20 @@ fn a_whole_load_allocates_what_it_is_priced_at() {
 
 /// What [`legacy_fixture`]'s level, its model queued with it, is priced at.
 pub(in crate::render) fn legacy_price(fixture: &LegacyFixture) -> LevelLoadCost {
-    let (geometry, bvh) = one_triangle();
     let entities = [MapEntityRecord {
         classname: "prop_mesh".to_owned(),
         key_values: vec![("model".to_owned(), MODEL.to_owned())],
         ..MapEntityRecord::default()
     }];
+    legacy_price_with(fixture, LevelModels::Placed(&entities))
+}
+
+/// [`legacy_price`] of the level loading `models`.
+pub(in crate::render) fn legacy_price_with(
+    fixture: &LegacyFixture,
+    models: LevelModels<'_>,
+) -> LevelLoadCost {
+    let (geometry, bvh) = one_triangle();
     let mut assets = DiskAssets {
         roots: vec![fixture.dir.path().to_owned(), dev_root().join("cache")],
     };
@@ -260,7 +274,7 @@ pub(in crate::render) fn legacy_price(fixture: &LegacyFixture) -> LevelLoadCost 
             bvh: (&bvh).into(),
             world_textures: fixture.names.len(),
             texture_keys: Some(&fixture.keys),
-            entities: &entities,
+            models,
             sh: Some(ShLoad::Whole(WholeShLoad::of_sections(
                 &fixture.sh,
                 Some(&fixture.direct),
@@ -307,7 +321,10 @@ fn a_built_files_load_allocates_what_the_file_is_priced_at() {
     };
     let price = price_level_load(&sections.load(), &mut assets);
     assert_eq!(
-        price_level_load(&world.priced_load(), &mut assets),
+        price_level_load(
+            &world.priced_load(LevelModels::Placed(&world.map_entities)),
+            &mut assets
+        ),
         price,
         "a loaded level is priced as its file is"
     );

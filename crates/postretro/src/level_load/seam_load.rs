@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use postretro_level_format::level_load_cost::{
-    LevelLoadCost, LoadAssets, ModelLoad, price_level_load,
+    LevelLoadCost, LevelModels, LoadAssets, ModelLoad, price_level_load,
 };
 use postretro_level_format::pool_window_cost::{
     WindowRoleBytes, WindowedLightmapPools, price_pool_window,
@@ -62,7 +62,10 @@ pub(super) struct SeamLoadParts {
     pub(super) sh: Option<WholeShPool>,
     pub(super) lightmap: Option<WindowedLightmapPools>,
     pub(super) draws_fluid: bool,
-    /// Each model prep read, at what it uploads: none where the cache holds it.
+    /// Every model the load reads.
+    pub(super) handles: Vec<String>,
+    /// Each of those that could be read, at what it uploads: none where the
+    /// cache holds it.
     pub(super) models: HashMap<String, ModelLoad>,
 }
 
@@ -83,7 +86,10 @@ pub(super) fn price_seam_load(
         models: &parts.models,
     };
     Ok(WindowedLoad {
-        own: price_level_load(&world.priced_load(), &mut assets),
+        own: price_level_load(
+            &world.priced_load(LevelModels::All(&parts.handles)),
+            &mut assets,
+        ),
         window: parts.window,
         first_pools: cost.first_pool,
         streams_lightmap,

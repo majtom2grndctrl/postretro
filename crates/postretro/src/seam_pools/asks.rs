@@ -36,6 +36,13 @@ enum Part {
     Short,
 }
 
+impl AskedPools {
+    /// The lightmap's pools that stand at the size last asked of them.
+    pub(super) fn lightmap_changed(&self) -> PerPool<bool> {
+        PerPool::from_fn(|kind| self.lightmap[kind] == Part::Done)
+    }
+}
+
 /// `set`'s pools, asked through the renderer.
 pub(super) struct RendererPools<'a> {
     pub(super) renderer: &'a mut Renderer,

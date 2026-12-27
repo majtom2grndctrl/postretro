@@ -6,7 +6,6 @@ mod diagnostics;
 mod resize;
 
 use postretro_level_loader::{DrainBounds, LightmapDrainBatch, LightmapDrainOutcome};
-use postretro_render_cpu::lightmap_pool::GrowthHold;
 use postretro_render_cpu::streaming_ledger::{DrainSpend, StreamedDrain};
 
 use super::Renderer;
@@ -134,40 +133,6 @@ impl Renderer {
     pub fn land_lightmap_synchronously(&mut self, set: LevelSetId) -> Result<(), LevelSetMiss> {
         self.streamed_lightmap(set)?
             .set_stream_landing_policy(LandingPolicy::Synchronous);
-        Ok(())
-    }
-
-    /// How a size change of `set`'s lightmap pools holds its level from now
-    /// on; one already open finishes as it began. A level alone keeps
-    /// [`GrowthHold::ThroughSwap`]. One held beside another takes
-    /// [`GrowthHold::OnceBegun`], under which a growth is sized before it
-    /// begins and [`permit_lightmap_growth`](Self::permit_lightmap_growth)
-    /// can make it wait.
-    ///
-    /// # Panics
-    ///
-    /// For [`GrowthHold::WhilePlanning`]: no upload job makes the second
-    /// writes that installs beside a copy need.
-    pub fn hold_lightmap_growth(
-        &mut self,
-        set: LevelSetId,
-        hold: GrowthHold,
-    ) -> Result<(), LevelSetMiss> {
-        self.streamed_lightmap(set)?.hold_stream_growth(hold);
-        Ok(())
-    }
-
-    /// Whether a growth of `set`'s lightmap pools that is sized may begin,
-    /// from now on until said otherwise: permitted by default. One made to
-    /// wait holds nothing, and its outcomes say
-    /// [`growth_waits`](LightmapDrainOutcome::growth_waits). Permit it before
-    /// going back to [`GrowthHold::ThroughSwap`], which it must begin to reach.
-    pub fn permit_lightmap_growth(
-        &mut self,
-        set: LevelSetId,
-        permitted: bool,
-    ) -> Result<(), LevelSetMiss> {
-        self.streamed_lightmap(set)?.permit_stream_growth(permitted);
         Ok(())
     }
 

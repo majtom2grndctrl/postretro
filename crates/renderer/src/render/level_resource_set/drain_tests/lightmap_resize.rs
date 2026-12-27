@@ -2,7 +2,8 @@
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool; Seam windows)
 
 use super::*;
-use crate::render::{LightmapPoolResizeEnd, LightmapPoolStepCause};
+use crate::render::fit_guard::Permit;
+use crate::render::{GuardedChange, LightmapPoolResizeEnd, LightmapPoolStepCause};
 
 const KIND: PoolKind = PoolKind::Lightmap;
 
@@ -21,7 +22,8 @@ fn bound(sets: &Sets, set: LevelSetId) -> (wgpu::BindGroup, wgpu::BindGroup, wgp
 /// layers it goes from and to.
 fn resize(sets: &mut Sets, set: LevelSetId, resize: LightmapPoolResize) -> (u32, u32) {
     let renderer = &mut sets.renderer;
-    renderer.permit_lightmap_pool_resize(set, false).unwrap();
+    let pools = GuardedChange::lightmap(set);
+    renderer.permit_guarded(pools, Permit::None);
     assert_eq!(
         renderer.ask_lightmap_pool_resize(set, KIND, resize),
         Ok(true)
@@ -35,7 +37,7 @@ fn resize(sets: &mut Sets, set: LevelSetId, resize: LightmapPoolResize) -> (u32,
     let step = renderer.lightmap_pool_step(set, KIND).unwrap();
     let step = step.expect("refused, it waits");
     assert_eq!(step.cause, LightmapPoolStepCause::Resize(resize));
-    renderer.permit_lightmap_pool_resize(set, true).unwrap();
+    renderer.permit_guarded(pools, Permit::Resize);
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         assert!(Instant::now() < deadline, "the resize never ended");

@@ -18,9 +18,10 @@ mod facts;
 mod price;
 
 use super::Renderer;
-use super::level_build::{BuildProgress, LevelSetBuilderProbe};
+use super::level_build::{BuildProgress, LevelSetBuilder, LevelSetBuilderProbe};
 use super::level_resource_set::LevelSetId;
-use facts::{Permit, PoolsState};
+pub(super) use facts::Permit;
+use facts::PoolsState;
 pub use price::{LoadBytes, LoadPrice};
 
 /// Weighings a change let start has to begin in. A regrow takes two drains; a
@@ -126,8 +127,6 @@ struct FirstAllocation {
     set: LevelSetId,
     /// `None` until the caller knows: the pools wait for it.
     price: Option<LoadBytes>,
-    /// The model cache's bytes as the load began.
-    models_before: u64,
 }
 
 struct Granted {
@@ -157,22 +156,18 @@ impl Renderer {
     /// Guard the load whose set will be `set`, built beside the running level:
     /// from here until one level's bytes are left, each change of either
     /// level's pools waits for [`Self::weigh_residency_changes`]. Call once its
-    /// build has begun with its geometry parked
-    /// ([`LevelSetBuilder::park_geometry`](super::LevelSetBuilder::park_geometry)),
-    /// which the guard then releases. A growth already begun finishes as it
-    /// began. For a load ahead of a swap only: one that replaces a level at
-    /// once is not guarded.
+    /// build has begun with its assets and its geometry parked
+    /// ([`LevelSetBuilder::park_assets`](super::LevelSetBuilder::park_assets),
+    /// [`park_geometry`](super::LevelSetBuilder::park_geometry)), which the
+    /// guard then releases. A growth already begun finishes as it began. For a
+    /// load ahead of a swap only: one that replaces a level at once is not
+    /// guarded.
     pub fn guard_load_beside(&mut self, set: LevelSetId) {
-        let models_before = price::model_bytes(self.device.ledger());
         let scope = self.fit_guard.scope.get_or_insert_default();
         if !scope.levels.contains(&set) {
             scope.levels.push(set);
         }
-        scope.first = Some(FirstAllocation {
-            set,
-            price: None,
-            models_before,
-        });
+        scope.first = Some(FirstAllocation { set, price: None });
         // A growth that still waits must be answered beside this load too.
         scope.release_told = false;
         // For drains of this frame, which may come before a weighing.
@@ -183,10 +178,11 @@ impl Renderer {
     }
 
     /// Say what the guarded load `set` will hold
-    /// ([`load_bytes`](Self::load_bytes)). Its pools wait until this is said
-    /// and its build is finished but for them. Say it before its textures and
-    /// models queue, or no other change is weighed with them.
-    /// Nothing for any other load.
+    /// ([`load_bytes`](Self::load_bytes)). Its textures and models upload from
+    /// the next weighing with no change in flight: every later change is
+    /// weighed with them, and one let start before is over. Its pools wait
+    /// until this is said and its build is finished but for them. Nothing for
+    /// any other load.
     pub fn price_load_beside(&mut self, set: LevelSetId, bytes: LoadBytes) {
         let first = self.fit_guard.scope.as_mut().and_then(|s| s.first.as_mut());
         if let Some(first) = first.filter(|first| first.set == set) {
@@ -224,11 +220,16 @@ impl Renderer {
             scope.release_told = false;
             scope.refusal_logged = false;
         }
+        let in_flight = scope.granted.is_some() || !reading.changing.is_empty();
+        if !in_flight {
+            self.release_priced_assets(&scope);
+        }
+        let (held_bytes, owed_bytes) = self.bytes_held_and_owed(&scope);
         let facts = FitFacts {
             target_bytes: self.fit_guard.target_bytes,
-            held_bytes: self.device.ledger().held_bytes(),
-            owed_bytes: self.bytes_owed(&scope),
-            in_flight: scope.granted.is_some() || !reading.changing.is_empty(),
+            held_bytes,
+            owed_bytes,
+            in_flight,
             leaving,
             swap_queued,
             waiting: &reading.waiting,
@@ -335,6 +336,10 @@ impl Renderer {
             .map(|(_, probe)| probe)
     }
 
+    fn load_build(&self, set: LevelSetId) -> Option<LevelSetBuilder> {
+        self.level_build(set)?.builder()
+    }
+
     fn read_changes(&self, scope: &Scope) -> Reading {
         let running = self.active_level_set();
         let granted = scope.granted.as_ref().map(|granted| granted.waited.key);
@@ -384,22 +389,33 @@ impl Renderer {
         let reading = self.read_changes(scope);
         let first = |change: &&WaitingChange<_>| change.cause == ChangeCause::FirstAllocation;
         let first = reading.waiting.iter().find(first)?;
-        let settled = self.device.ledger().held_bytes() + self.bytes_owed(scope);
-        Some(settled + first.transient_bytes)
+        let (held, owed) = self.bytes_held_and_owed(scope);
+        Some(held + owed + first.transient_bytes)
     }
 
-    /// What a parked load has made: its own rows, and the models it added.
+    /// What a load still building has made: its own rows, and the models it
+    /// offers the cache, which are the device's.
     fn parked_bytes_made(&self, first: &FirstAllocation) -> u64 {
-        let ledger = self.device.ledger();
-        let models = price::model_bytes(ledger).saturating_sub(first.models_before);
-        ledger.lifetime_bytes(first.set.lifetime()) + models
+        let models = self
+            .level_build(first.set)
+            .and_then(LevelSetBuilderProbe::device_model_bytes)
+            .unwrap_or(0);
+        models + self.device.ledger().lifetime_bytes(first.set.lifetime())
     }
 
-    /// What may yet be allocated that no change's own bytes count: the device's
-    /// staging, which any of them can make, and a parked load's textures and
-    /// models. So every projection counts it.
-    fn bytes_owed(&self, scope: &Scope) -> u64 {
-        price::staging_to_come(self.device.ledger()) + self.parked_bytes_to_come(scope)
+    /// What is held, and what may yet be allocated that no change's own bytes
+    /// count: the device's staging, which any of them can make, and a parked
+    /// load's textures and models. So every projection counts both.
+    ///
+    /// Other threads make textures and models, and make and drop staging,
+    /// between the reads. Their order counts such bytes twice, never not at all.
+    fn bytes_held_and_owed(&self, scope: &Scope) -> (u64, u64) {
+        let ledger = self.device.ledger();
+        let parked = self.parked_bytes_to_come(scope);
+        let staging_before = price::staging_to_come(ledger);
+        let held = ledger.held_bytes();
+        let staging = staging_before.max(price::staging_to_come(ledger));
+        (held, staging.saturating_add(parked))
     }
 
     /// What a parked load's textures and models have yet to allocate.
@@ -407,6 +423,13 @@ impl Renderer {
         let Some(first) = scope.first.as_ref() else {
             return 0;
         };
+        // Nothing of an ended build is to come.
+        if matches!(
+            self.load_progress(first.set),
+            BuildProgress::Released | BuildProgress::Failed
+        ) {
+            return 0;
+        }
         first.price.map_or(0, |price| {
             price.parked.saturating_sub(self.parked_bytes_made(first))
         })
@@ -483,8 +506,16 @@ impl Renderer {
         }
     }
 
+    /// Let a priced load's textures and models upload.
+    fn release_priced_assets(&self, scope: &Scope) {
+        let priced = scope.first.as_ref().filter(|first| first.price.is_some());
+        if let Some(build) = priced.and_then(|first| self.load_build(first.set)) {
+            build.release_assets();
+        }
+    }
+
     fn release_parked_load(&self, set: LevelSetId) {
-        if let Some(build) = self.level_build(set) {
+        if let Some(build) = self.load_build(set) {
             build.release_geometry();
         }
     }

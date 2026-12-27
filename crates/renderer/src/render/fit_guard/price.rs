@@ -53,24 +53,40 @@ impl Renderer {
     pub fn load_bytes(&self, load: LoadPrice<'_>) -> LoadBytes {
         let extent = self.scene_extent();
         let scene = (extent.width, extent.height);
-        let texels = |(width, height): (u32, u32)| u64::from(width) * u64::from(height);
+        let sum = |bytes: &[u64]| bytes.iter().copied().fold(0, u64::saturating_add);
+        let texels =
+            |(width, height): (u32, u32)| u64::from(width).saturating_mul(u64::from(height));
         let fog = scatter_dims_for(scene.0, scene.1, load.fog_pixel_scale);
-        let mut targets = texels(fog) * COLOUR_TEXEL_BYTES;
+        let mut targets = texels(fog).saturating_mul(COLOUR_TEXEL_BYTES);
         if load.draws_fluid {
             let quality = self.reflection_quality();
             let reflection = quality.target_extent(scene).map_or(0, texels);
             let mirror =
                 planar_preset(quality).map_or(0, |preset| texels(preset.target_extent(scene)));
-            targets += (reflection + mirror) * (COLOUR_TEXEL_BYTES + DEPTH_TEXEL_BYTES);
+            let fluid =
+                sum(&[reflection, mirror]).saturating_mul(COLOUR_TEXEL_BYTES + DEPTH_TEXEL_BYTES);
+            targets = sum(&[targets, fluid]);
         }
         let staging = match load.streams_lightmap {
             true => WARM_STAGING_TOTAL_BYTES,
             false => 0,
         };
-        let own = load.own.total() + load.first_pools.total();
+        let pools = load.first_pools;
+        let [textures, models] =
+            [LoadTerm::WorldTextures, LoadTerm::Models].map(|term| load.own.bytes(term));
+        // Summed so that a damaged file's figures refuse the load, never wrap
+        // to a small one.
         LoadBytes {
-            total: own + targets + staging + UNPRICED_BYTES,
-            parked: load.own.bytes(LoadTerm::WorldTextures) + load.own.bytes(LoadTerm::Models),
+            total: sum(&[
+                load.own.total(),
+                pools.sh,
+                pools.lightmap.lightmap,
+                pools.lightmap.mask,
+                targets,
+                staging,
+                UNPRICED_BYTES,
+            ]),
+            parked: sum(&[textures, models]),
         }
     }
 }
@@ -80,9 +96,4 @@ impl Renderer {
 pub(super) fn staging_to_come(ledger: &Ledger) -> u64 {
     (SHARED_UPLOAD_BLOCK_BYTES + SHARED_FRAME_STAGING_BYTES)
         .saturating_sub(ledger.bytes_of(Family::Staging, Lifetime::Device))
-}
-
-/// The model cache's bytes: a load's models are the device's, not its set's.
-pub(super) fn model_bytes(ledger: &Ledger) -> u64 {
-    ledger.bytes_of(Family::Models, Lifetime::Device)
 }

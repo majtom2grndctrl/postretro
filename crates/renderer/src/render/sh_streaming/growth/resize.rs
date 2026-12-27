@@ -163,6 +163,7 @@ impl ShResidencyState {
 
     /// The planned resize asked for and not done: the latest ask, or else the
     /// one under way.
+    #[cfg(any(test, feature = "test-seams"))]
     pub(in crate::render) fn asked_pool_resize(&self) -> Option<&ShPoolResize> {
         self.growth.resize.asked.as_ref().or_else(|| {
             let planned = self.growth.open.as_ref()?.planned.as_ref()?;

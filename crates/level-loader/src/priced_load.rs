@@ -2,7 +2,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Seam windows, Fit guard)
 
 use postretro_level_format::level_load_cost::{
-    BvhLoad, LevelLoad, LightmapLoad, MeshLoad, ShLoad, StreamedShLoad, WholeShLoad,
+    BvhLoad, LevelLoad, LevelModels, LightmapLoad, MeshLoad, ShLoad, StreamedShLoad, WholeShLoad,
 };
 
 use crate::prl::LevelWorld;
@@ -11,8 +11,9 @@ impl LevelWorld {
     /// What this level allocates outside its streamed pools follows from
     /// (`price_level_load`). Which families stream is what this load does, so
     /// one that streams none here is priced whole. Read it before
-    /// [`Self::drop_sky_images`], which leaves no image to price.
-    pub fn priced_load(&self) -> LevelLoad<'_> {
+    /// [`Self::drop_sky_images`], which leaves no image to price. `models`: those
+    /// it loads, as far as the caller knows them.
+    pub fn priced_load<'a>(&'a self, models: LevelModels<'a>) -> LevelLoad<'a> {
         LevelLoad {
             geometry: MeshLoad {
                 vertices: self.vertices.len() as u64,
@@ -31,7 +32,7 @@ impl LevelWorld {
             world_textures: self.texture_names.len(),
             texture_keys: Some(&self.texture_cache_keys),
             sky: self.sky.as_ref(),
-            entities: &self.map_entities,
+            models,
             sh: self.priced_sh(),
             probe_depth_tiles: self.probe_depth_tiles(),
             billboard_scatter: self.billboard_direct_scatter_volume(),

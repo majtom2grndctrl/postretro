@@ -3,7 +3,7 @@
 use std::io;
 
 use super::sh::{ShLoad, StreamedShLoad, WholeShLoad};
-use super::{BvhLoad, LevelLoad, LightmapLoad, MeshLoad};
+use super::{BvhLoad, LevelLoad, LevelModels, LightmapLoad, MeshLoad};
 use crate::animated_billboard_direct_scatter_delta_volumes::AnimatedBillboardDirectScatterDeltaVolumesSection;
 use crate::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use crate::animated_light_weight_maps::AnimatedLightWeightMapsSection;
@@ -161,7 +161,7 @@ impl LevelLoadSections {
             world_textures: self.world_textures,
             texture_keys: self.texture_keys.as_ref(),
             sky: self.sky.as_ref(),
-            entities: &self.entities.entries,
+            models: LevelModels::Placed(&self.entities.entries),
             sh: self.sh,
             probe_depth_tiles: self.probe_depth_tiles.as_ref(),
             billboard_scatter: self.billboard_scatter.as_ref(),

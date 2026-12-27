@@ -181,8 +181,8 @@ fn an_eye_gone_from_the_window_counts_its_misses_and_warns_of_nothing_until_the_
 }
 
 #[test]
-fn a_held_level_settling_past_its_window_grows_in_its_own_turn_and_is_not_released() {
-    let test = "a_held_level_settling_past_its_window_grows_in_its_own_turn_and_is_not_released";
+fn a_held_level_settling_past_its_window_grows_in_its_own_turn_and_warns_of_nothing() {
+    let test = "a_held_level_settling_past_its_window_grows_in_its_own_turn_and_warns_of_nothing";
     let (left, entered) = (left_case(), entered_case(SEAM));
     let Some(mut walk) = Walk::start(test, &left, REGION) else {
         return;
@@ -218,10 +218,7 @@ fn a_held_level_settling_past_its_window_grows_in_its_own_turn_and_is_not_releas
     let own = |cause: &ChangeCause| *cause == ChangeCause::BesideNeed;
     assert!(!causes.is_empty() && causes.iter().all(own), "{causes:?}");
     assert_eq!(walk.sizes, [window], "the running level's never moved");
-    let (release, growth) = release_and_growth_warnings(&capture);
-    assert_eq!(release, NONE);
-    let told = |line: &String| line.contains("outgrew the SH dense pool");
-    assert!(growth.iter().any(told), "{growth:?}");
+    assert_eq!(warnings(&capture), NONE);
 }
 
 impl Walk {

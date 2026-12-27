@@ -1,9 +1,10 @@
-// Holding a build's geometry and finish back until the caller releases them,
-// with nothing on the upload thread waiting meanwhile.
+// Holding a build's parts back until the caller releases them, its textures and
+// models apart from its geometry and finish, with nothing on the upload thread
+// waiting meanwhile.
 // See: context/lib/rendering_pipeline.md §3 (Per-load sets)
 
 use super::builder::LevelSetBuilder;
-use super::shared::{BuildShared, PartDone};
+use super::shared::{BuildShared, BuildState, PartDone};
 use super::{LevelBuildError, LevelBuildPart};
 use crate::render::upload_thread::{UploadContext, UploadError};
 
@@ -18,7 +19,46 @@ pub(super) struct BuildPart {
     pub(super) work: PartWork,
 }
 
+/// What a part a build can park waits for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Parking {
+    /// [`LevelSetBuilder::release_assets`].
+    Assets,
+    /// [`LevelSetBuilder::release_geometry`].
+    Geometry,
+}
+
+impl Parking {
+    fn of(part: LevelBuildPart) -> Self {
+        match part {
+            LevelBuildPart::Textures | LevelBuildPart::Model => Self::Assets,
+            _ => Self::Geometry,
+        }
+    }
+
+    fn parts(self, state: &mut BuildState) -> &mut Option<Vec<BuildPart>> {
+        match self {
+            Self::Assets => &mut state.parked_assets,
+            Self::Geometry => &mut state.parked,
+        }
+    }
+}
+
 impl LevelSetBuilder {
+    /// Park this build's textures and models too, until
+    /// [`Self::release_assets`]: before it, the build holds none of their
+    /// bytes. A model the cache holds adds none and still runs as queued. Call
+    /// before the first part; an ended build stays as it is.
+    pub fn park_assets(&self) {
+        self.park(Parking::Assets);
+    }
+
+    /// Queue the textures and models parked, in the order they came, and park
+    /// no more of them. Otherwise as [`Self::release_geometry`].
+    pub(in crate::render) fn release_assets(&self) {
+        self.release(&[Parking::Assets]);
+    }
+
     /// Park this build's geometry and finish: each is kept with the build as
     /// it is queued, and reaches the upload thread only at
     /// [`Self::release_geometry`]. Every other part still runs as queued.
@@ -27,23 +67,33 @@ impl LevelSetBuilder {
     /// upload thread free. Call before the first part; an ended build stays
     /// as it is.
     pub fn park_geometry(&self) {
+        self.park(Parking::Geometry);
+    }
+
+    /// Queue everything parked, any textures and models first, each in the
+    /// order it came, and park nothing more. Does nothing to a build that is
+    /// not parked, a cancelled one included. Never waits on the upload thread.
+    pub fn release_geometry(&self) {
+        self.release(&[Parking::Assets, Parking::Geometry]);
+    }
+
+    fn park(&self, parking: Parking) {
         let mut state = self.shared.state();
         if !state.ended() {
-            state.parked.get_or_insert_default();
+            parking.parts(&mut state).get_or_insert_default();
         }
     }
 
-    /// Queue what was parked, in the order it came, and park nothing more.
-    /// Does nothing to a build that is not parked, a cancelled one included.
-    /// Never waits on the upload thread.
-    pub fn release_geometry(&self) {
+    fn release(&self, parkings: &[Parking]) {
         let mut queued = true;
         {
             // Sent under the lock, so a finish queued from another thread
             // meanwhile cannot pass its geometry.
             let mut state = self.shared.state();
-            for part in state.parked.take().into_iter().flatten() {
-                queued &= self.send_part(part);
+            for parking in parkings {
+                for part in parking.parts(&mut state).take().into_iter().flatten() {
+                    queued &= self.send_part(part);
+                }
             }
         }
         if !queued {
@@ -52,21 +102,21 @@ impl LevelSetBuilder {
         }
     }
 
-    /// Queue a part that parking holds back.
+    /// Queue a part, or keep it while the build parks its kind.
     pub(super) fn queue_or_park(
         &self,
-        part: LevelBuildPart,
+        kind: LevelBuildPart,
         work: impl FnOnce(&BuildShared, &UploadContext) -> Result<PartDone, LevelBuildError>
         + Send
         + 'static,
     ) {
         let part = BuildPart {
-            part: Some(part),
+            part: Some(kind),
             work: Box::new(work),
         };
         {
             let mut state = self.shared.state();
-            if let Some(parked) = state.parked.as_mut() {
+            if let Some(parked) = Parking::of(kind).parts(&mut state) {
                 parked.push(part);
                 return;
             }

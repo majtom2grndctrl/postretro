@@ -189,12 +189,37 @@ impl Pair {
     }
 
     pub(super) fn begin_through(&mut self, seam: &str, beside: &CommitCase) -> bool {
-        use_case(&mut self.app, beside, |_| {});
+        self.begin_edited(seam, beside, |_| {})
+    }
+
+    pub(super) fn begin_edited(
+        &mut self,
+        seam: &str,
+        beside: &CommitCase,
+        extra: impl Fn(&mut LevelPrepInputs) + 'static,
+    ) -> bool {
+        use_case(&mut self.app, beside, extra);
         self.app.begin_level_load_beside(
             beside.map.clone(),
             beside.content_root.clone(),
             SetBuild::ThroughSeam(Arc::from(seam)),
         )
+    }
+
+    /// Suspended, and `case` loaded in the level's place once resumed: on a
+    /// renderer that knows neither level.
+    pub(super) fn suspend_and_load(&mut self, case: &CommitCase) {
+        self.app.suspend_platform();
+        let resumed = crate::level_load::test_support::offscreen_renderer_or_skip("resume");
+        self.app.renderer = Some(resumed.expect("the first renderer built"));
+        self.app.boot_state = BootState::Frontend;
+        use_case(&mut self.app, case, |_| {});
+        request_path(&mut self.app, &case.map);
+        run_to_commit(&mut self.app, &self.exit, "the resumed level");
+        retire_all(&mut self.app);
+        self.target = u64::MAX;
+        self.causes();
+        self.sizes.clear();
     }
 
     pub(super) fn loading(&self) -> bool {

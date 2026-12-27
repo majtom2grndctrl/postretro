@@ -24,7 +24,7 @@ use postretro_level_format::SectionId;
 use postretro_level_format::lightmap::LightmapBlockIndex;
 use postretro_level_format::shadowmask_atlas::ShadowmaskBlockIndex;
 use postretro_level_loader::{LightmapDrainBatch, LightmapDrainOutcome, LightmapLeft};
-use postretro_render_cpu::lightmap_pool::{GrowthHold, placeholder_block_table};
+use postretro_render_cpu::lightmap_pool::placeholder_block_table;
 
 use crate::render::residency::{ResidencyAllocation, ResidencyAllocationState, texture_row};
 use crate::render::{LIGHTMAP_SHADOWMASK, LIGHTMAP_STATIC_DIRECTION, LIGHTMAP_STATIC_IRRADIANCE};
@@ -378,20 +378,6 @@ impl LightmapResources {
     ) {
         if let Some(stream) = self.stream.as_mut() {
             stream.set_landing_policy(policy);
-        }
-    }
-
-    /// How a size change of the streamed pools holds the level, and whether
-    /// one sized apart may begin, from now on.
-    pub(crate) fn hold_stream_growth(&mut self, hold: GrowthHold) {
-        if let Some(stream) = self.stream.as_mut() {
-            stream.hold_growth(hold);
-        }
-    }
-
-    pub(crate) fn permit_stream_growth(&mut self, permitted: bool) {
-        if let Some(stream) = self.stream.as_mut() {
-            stream.permit_growth(permitted);
         }
     }
 

@@ -60,10 +60,16 @@ struct HeldLoad {
     /// The load's own window there, once read and priced.
     entry: Option<Arc<SeamWindow>>,
     missing: bool,
+    /// Its set has arrived: what it settles on may take its pools past its
+    /// window, up to its whole map's size, and warns of nothing.
+    quiet: bool,
 }
 
 impl RunningPools {
-    fn new(set: LevelSetId, entered: Option<Arc<SeamWindow>>) -> Self {
+    /// For `held`, the load the level was until now, if it was held.
+    fn new(set: LevelSetId, held: Option<HeldLoad>) -> Self {
+        let quiet = held.as_ref().is_some_and(|held| held.quiet);
+        let entered = held.and_then(|held| held.entry);
         Self {
             set,
             turns: Turns::of_level(entered.as_ref()),
@@ -71,7 +77,8 @@ impl RunningPools {
             want: Want::AsTheyStand,
             asked: AskedPools::default(),
             local: None,
-            quiet: Default::default(),
+            // As the renderer was told; the next step says what holds now.
+            quiet: [quiet; Family::ALL.len()],
         }
     }
 }
@@ -110,6 +117,7 @@ impl SeamPools {
             set: None,
             entry: None,
             missing: false,
+            quiet: false,
         });
     }
 
@@ -138,10 +146,7 @@ impl SeamPools {
         if self.running.as_ref().map(|running| running.set) == set {
             return;
         }
-        let entered = self
-            .held
-            .take_if(|held| set.is_some() && held.set == set)
-            .and_then(|held| held.entry);
-        self.running = set.map(|set| RunningPools::new(set, entered));
+        let held = self.held.take_if(|held| set.is_some() && held.set == set);
+        self.running = set.map(|set| RunningPools::new(set, held));
     }
 }

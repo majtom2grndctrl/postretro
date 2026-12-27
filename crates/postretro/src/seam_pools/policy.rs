@@ -63,7 +63,7 @@ pub(crate) struct Facts<'a> {
     /// `None` too once a load failed, a superseding one among them.
     pub(crate) held: Option<HeldLevel<'a>>,
     /// Growths that landed since the last frame, in pools that stood below the
-    /// whole map's size.
+    /// whole map's size, their family's shrink over or not.
     pub(crate) grown: NeedReached,
     /// A crossing waits for the held level.
     pub(crate) wait_open: bool,

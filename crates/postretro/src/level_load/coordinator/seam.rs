@@ -60,7 +60,7 @@ impl SeamPrep {
         self.load = Some(Arc::new(load));
     }
 
-    fn take_parts(&mut self) -> Option<SeamLoadParts> {
+    fn take_parts(&mut self, handles: &[String]) -> Option<SeamLoadParts> {
         if self.lightmap.is_none() || self.draws_fluid.is_none() {
             return None;
         }
@@ -69,6 +69,7 @@ impl SeamPrep {
             sh: self.sh.take(),
             lightmap: self.lightmap.take()?,
             draws_fluid: self.draws_fluid.take()?,
+            handles: handles.to_vec(),
             models: std::mem::take(&mut self.models),
         })
     }
@@ -103,15 +104,16 @@ impl PrepShared {
     }
 
     /// Price the load once its window, its pools' sizing and every model are
-    /// known.
+    /// known. Reads what prep parsed and nothing uploaded: the build's textures
+    /// and models wait for the price. Does nothing for a load through no seam.
     pub(super) fn price_seam_load(self: &Arc<Self>, state: &mut PrepState) {
-        if state.predicted_models.is_none() || !state.models.iter().all(Option::is_some) {
+        if self.inputs.through_seam.is_none() || !state.models.iter().all(Option::is_some) {
             return;
         }
-        let Some(world) = state.world.clone() else {
+        let (Some(handles), Some(world)) = (&state.predicted_models, state.world.clone()) else {
             return;
         };
-        let Some(parts) = state.seam.take_parts() else {
+        let Some(parts) = state.seam.take_parts(handles) else {
             return;
         };
         self.spawn(state, PrepKind::SeamPrice, move |shared| {

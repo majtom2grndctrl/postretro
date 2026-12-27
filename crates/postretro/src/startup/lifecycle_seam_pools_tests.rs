@@ -21,6 +21,7 @@ use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::fit_guard::ChangeCause;
 
 use super::*;
+use crate::level_load::PrepKind;
 use crate::lightmap_streaming::controller::BlockPhase;
 use crate::lightmap_streaming::prl_test_fixture::{FIXTURE_CELLS, StreamedLightmapPrl};
 use crate::seam_pools::Crossing;
@@ -97,6 +98,19 @@ fn write_big_blocks(sections: &mut [SectionBlob]) {
     replace(SectionId::LightmapPoolBound, bound.to_bytes());
 }
 
+/// Whole-map layers no more than one window's: any growth is past them.
+fn write_least_bound(sections: &mut [SectionBlob]) {
+    write_big_blocks(sections);
+    let bound = sections
+        .iter_mut()
+        .find(|section| section.section_id == SectionId::LightmapPoolBound as u32);
+    let least = LightmapPoolBoundSection {
+        worst_lightmap_layers: 1,
+        worst_mask_layers: 0,
+    };
+    bound.expect("the fixture stores it").data = least.to_bytes();
+}
+
 fn add_seam(world: &mut LevelWorld) {
     add_named_seam(world, SEAM);
 }
@@ -147,7 +161,15 @@ fn add_two_windows(world: &mut LevelWorld) {
 }
 
 fn case(label: &'static str, edit_world: fn(&mut LevelWorld)) -> CommitCase {
-    let level = StreamedLightmapPrl::write_edited(|sections| write_big_blocks(sections));
+    case_with(label, write_big_blocks, edit_world)
+}
+
+fn case_with(
+    label: &'static str,
+    write: fn(&mut [SectionBlob]),
+    edit_world: fn(&mut LevelWorld),
+) -> CommitCase {
+    let level = StreamedLightmapPrl::write_edited(|sections| write(sections));
     CommitCase {
         label,
         map: level.path().to_path_buf(),
@@ -391,6 +413,89 @@ fn a_shrink_the_eyes_demand_does_not_fit_is_taken_back_until_that_falls() {
     pair.until("its window's size", |pair| pair.layers() == EXIT);
     assert!(held(&pair.app));
     assert_eq!(warnings(&capture), [""; 0]);
+}
+
+// The renderer a suspended level resumes on numbers its sets from the start.
+#[test]
+fn a_level_resumed_under_the_id_of_one_that_was_regrowing_shrinks_for_its_next_seam() {
+    let test = "a_level_resumed_under_the_id_of_one_that_was_regrowing_shrinks_for_its_next_seam";
+    let (left, entered) = (exit_case(), entry_case());
+    let Some(mut pair) = Pair::start(test, &left) else {
+        return;
+    };
+    assert!(pair.begin(&entered));
+    pair.until("the held bundle", |pair| held(&pair.app));
+    pair.until("its window's size", |pair| pair.layers() == EXIT);
+    pair.set_target(0);
+    pair.eye = HOP_RING;
+    let set = pair.running();
+    pair.until("a regrow asked", |pair| {
+        let renderer = pair.renderer();
+        renderer.asked_lightmap_pool_resize(set, PoolKind::Lightmap) != Ok(None)
+    });
+    assert!(pair.app.seam_pools.at_window_size());
+
+    pair.suspend_and_load(&left);
+    assert_eq!(pair.running(), set, "the case this is about");
+    assert!(!pair.app.seam_pools.at_window_size(), "before any frame");
+    pair.eye = REGION;
+    pair.frames(4);
+    assert!(!pair.app.seam_pools.at_window_size());
+    assert_eq!(pair.layers(), WHOLE);
+    let again = entry_case();
+    assert!(pair.begin(&again));
+    pair.until("its window's size", |pair| pair.layers() == EXIT);
+}
+
+// What they take is weighed with every change from the price on, so none of it
+// may be made before.
+#[test]
+fn a_load_through_a_seam_uploads_no_texture_or_model_before_its_price_is_known() {
+    fn model() -> postretro_level_format::map_entity::MapEntityRecord {
+        crate::level_load::model_tests::record("prop_mesh", &[("model", ZONES)], 0)
+    }
+    let test = "a_load_through_a_seam_uploads_no_texture_or_model_before_its_price_is_known";
+    let left = exit_case();
+    let mut entered = case("entered", |world| {
+        add_window(world, 3);
+        world.map_entities.push(model());
+    });
+    entered.edit_hand_out = Some(|hand_out| {
+        if let postretro_level_loader::HandOut::Entities(entities) = hand_out {
+            Arc::make_mut(entities).map_entities.push(model());
+        }
+    });
+    let Some(mut pair) = Pair::start(test, &left) else {
+        return;
+    };
+    // Its one model stays unread, so nothing prices the load.
+    let hold = Hold::default();
+    let parked = hold.clone();
+    assert!(pair.begin_edited(SEAM, &entered, move |inputs| {
+        let parked = parked.clone();
+        inputs.hooks.before_model_parse = Some(Arc::new(move |_| parked.park()));
+    }));
+    let probe = |pair: &Pair| {
+        let stages = pair.app.level_loads.staged().expect("it still loads");
+        stages.probe()
+    };
+    pair.until("its model's parse", |_| hold.reached());
+    pair.until("all prep but that", |pair| {
+        let state = probe(pair).state();
+        state.finished.contains(&PrepKind::Textures)
+    });
+    pair.frames(60);
+    let early = probe(&pair).upload_parts_done();
+    let assets = [LevelBuildPart::Textures, LevelBuildPart::Model];
+    assert!(!assets.iter().any(|part| early.contains(part)), "{early:?}");
+    assert!(
+        pair.ended
+            .iter()
+            .all(|over| over.cause == ChangeCause::Shrink)
+    );
+
+    hold.release();
+    pair.until("the held bundle", |pair| held(&pair.app));
 }
 
 /// The one warning of a held level released for a growth, and the growth net's.

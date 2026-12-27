@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use postretro_level_format::lightmap_pool::PerPool;
 use postretro_render_cpu::seam_window::SeamWindow;
 
 use super::policy::{NeedReached, Want, WindowSize};
@@ -89,8 +90,9 @@ struct Standing {
     absent: bool,
     /// Its last ask came up short: the other family goes first.
     short: bool,
-    /// Nothing has changed since it did, so asking again would end the same.
-    waits: bool,
+    /// The ask that did, while nothing has changed since: made again it would
+    /// end the same. Any other goes ahead.
+    waits: Option<Ask>,
 }
 
 /// Where every family stands, and whose turn it is.
@@ -119,7 +121,7 @@ impl Turns {
             }),
             absent: false,
             short: false,
-            waits: false,
+            waits: None,
         };
         Self {
             lightmap: standing(),
@@ -135,11 +137,30 @@ impl Turns {
         !standing.absent && standing.place != Place::WholeMap
     }
 
+    /// The window `family` is asked to shrink to, from the ask to its end.
+    fn shrinking_to(&self, family: Family) -> Option<&SeamWindow> {
+        match self.turn.as_ref().filter(|turn| turn.family == family)?.ask {
+            Ask::Shrink(ref size) => Some(&size.window),
+            Ask::RegrowToWindow(_) | Ask::RegrowToWhole => None,
+        }
+    }
+
     /// Of `grown`, what pools that stand below the whole map's size on purpose
-    /// grew to: any other growth is past every compiled size.
-    pub(crate) fn below_whole_map_only(&self, mut grown: NeedReached) -> NeedReached {
+    /// grew to: any other growth is past every compiled size. `changed`: the
+    /// lightmap's pools the last ask of them has changed. One that shrank stands
+    /// below while the other's shrink is still open; the SH's all shrink at
+    /// once, and the ask is over before any of them grows.
+    pub(crate) fn below_whole_map_only(
+        &self,
+        mut grown: NeedReached,
+        changed: PerPool<bool>,
+    ) -> NeedReached {
         if !self.below_whole_map(Family::Lightmap) {
-            grown.lightmap = Default::default();
+            let shrinks = self.shrinking_to(Family::Lightmap).is_some();
+            grown.lightmap = PerPool::from_fn(|kind| match shrinks && changed[kind] {
+                true => grown.lightmap[kind],
+                false => 0,
+            });
         }
         if !self.below_whole_map(Family::Sh) {
             grown.sh = None;
@@ -151,20 +172,23 @@ impl Turns {
     /// shrink there. An ask counts before it begins: what does not fit the
     /// smaller size would keep it from beginning.
     pub(crate) fn at_window_size(&self) -> bool {
-        let shrinks = matches!(&self.turn, Some(turn) if matches!(turn.ask, Ask::Shrink(_)));
-        shrinks || Family::ALL.iter().any(|&f| self.below_whole_map(f))
+        Family::ALL
+            .iter()
+            .any(|&f| self.shrinking_to(f).is_some() || self.below_whole_map(f))
     }
 
     /// Whether a growth `family`'s demand needs is expected: the local eye is
-    /// outside the window the family stands at.
+    /// outside the window the family stands at, or is shrinking to. A shrink's
+    /// end is heard a frame after its pools have swapped.
     pub(crate) fn expects_growth(&self, family: Family, local: Option<u32>) -> bool {
         let standing = self.standing(family);
-        match (&standing.place, local) {
-            (Place::Below(window, _), Some(cell)) => {
-                !standing.absent && !window.cells.in_window(cell)
-            }
-            (Place::Below(..), None) | (Place::WholeMap, _) => false,
-        }
+        let stands_at = match &standing.place {
+            Place::Below(window, _) => Some(&**window),
+            Place::WholeMap => None,
+        };
+        let mut windows = stands_at.into_iter().chain(self.shrinking_to(family));
+        !standing.absent
+            && local.is_some_and(|cell| windows.any(|window| !window.cells.in_window(cell)))
     }
 
     /// One frame: hear how the last ask ended, take back one no longer wanted,
@@ -179,8 +203,8 @@ impl Turns {
     ) {
         self.hear_end(asks);
         for family in Family::ALL {
-            if self.standing(family).waits && asks.worth_retrying(family, moved) {
-                self.standing_mut(family).waits = false;
+            if self.standing(family).waits.is_some() && asks.worth_retrying(family, moved) {
+                self.standing_mut(family).waits = None;
             }
         }
         self.take_back(want, asks);
@@ -201,7 +225,7 @@ impl Turns {
         self.last = Some(family);
         let standing = self.standing_mut(family);
         standing.short = end == AskEnd::Short;
-        standing.waits = standing.short;
+        standing.waits = standing.short.then(|| ask.clone());
         standing.place = match (end, ask) {
             (AskEnd::Done, Ask::RegrowToWhole) => Place::WholeMap,
             (AskEnd::Done, Ask::RegrowToWindow(window)) => Place::Below(window, Reach::Exact),
@@ -244,6 +268,8 @@ impl Turns {
             .min_by_key(|&(family, _)| (self.standing(family).short, self.last == Some(family)))
         {
             if asks.ask(family, &ask) {
+                // Why the last one came up short is forgotten with it.
+                self.standing_mut(family).waits = None;
                 self.turn = Some(Turn { family, ask });
                 return;
             }
@@ -251,10 +277,11 @@ impl Turns {
         }
     }
 
-    /// What `family` asks next, unless it waits.
+    /// What `family` asks next, unless that is what it waits to ask again.
     fn may_ask(&self, family: Family, want: &Want) -> Option<Ask> {
         let standing = self.standing(family);
-        (!standing.waits).then(|| standing.next(want, family))?
+        let next = standing.next(want, family)?;
+        (standing.waits.as_ref() != Some(&next)).then_some(next)
     }
 
     fn standing(&self, family: Family) -> &Standing {

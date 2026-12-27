@@ -7,7 +7,7 @@
 use std::cell::Cell;
 use wgpu::util::DeviceExt;
 
-use postretro_memory::{Allocation, Claim, Family, Lifetime, ResourceKind};
+use postretro_memory::{Allocation, Claim, Family, Lifetime, ResourceKind, current_claim};
 
 use super::gpu_device::GpuDevice;
 use super::gpu_tracked::{GpuBuffer, GpuQuerySet, GpuTexture, Tracked};
@@ -57,6 +57,14 @@ thread_local! {
             pipelines: 0,
         })
     };
+    static CREATED_BYTES: Cell<u64> = const { Cell::new(0) };
+}
+
+/// The calling thread's running total of the buffer and texture bytes it
+/// recorded, whether or not they are still held. Staging is left out: an
+/// upload that finds no block free makes one, which is not its content's.
+pub(crate) fn created_bytes_on_this_thread() -> u64 {
+    CREATED_BYTES.with(Cell::get)
 }
 
 /// The calling thread's running totals. Counts only creations routed through
@@ -64,6 +72,13 @@ thread_local! {
 /// creation of these kinds is.
 pub fn gpu_creation_counts() -> GpuCreationCounts {
     COUNTS.with(Cell::get)
+}
+
+fn count_bytes(bytes: u64) {
+    if current_claim().is_some_and(|claim| claim.family == Family::Staging) {
+        return;
+    }
+    CREATED_BYTES.with(|total| total.set(total.get().saturating_add(bytes)));
 }
 
 fn count(bump: impl FnOnce(&mut GpuCreationCounts)) {
@@ -123,6 +138,7 @@ pub(crate) fn in_family<T>(family: Family, build: impl FnOnce() -> T) -> T {
 fn track_buffer(device: &GpuDevice, buffer: wgpu::Buffer, label: Option<&str>) -> GpuBuffer {
     // The created size, not the request: `create_buffer_init` pads its
     // contents to the copy alignment.
+    count_bytes(buffer.size());
     let entry = device.ledger().record(Allocation {
         kind: ResourceKind::Buffer,
         bytes: buffer.size(),
@@ -138,6 +154,7 @@ fn track_texture(
     desc: &wgpu::TextureDescriptor,
 ) -> GpuTexture {
     let bytes = texture_bytes(desc);
+    count_bytes(bytes.bytes);
     let entry = device.ledger().record(Allocation {
         kind: ResourceKind::Texture,
         bytes: bytes.bytes,

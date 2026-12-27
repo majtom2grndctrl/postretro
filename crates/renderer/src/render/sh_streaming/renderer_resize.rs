@@ -1,5 +1,5 @@
 //! The renderer's entry points into the planned resizes of a level set's
-//! streamed SH pools: what whoever decides them asks, permits and reads.
+//! streamed SH pools: what whoever decides them asks and reads.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool; Seam windows)
 
 use postretro_level_format::sh_pool_size::ShPoolBound;
@@ -31,6 +31,7 @@ impl Renderer {
     }
 
     /// The planned resize `set` was asked for and has not finished.
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn asked_sh_pool_resize(
         &self,
         set: LevelSetId,
@@ -42,30 +43,6 @@ impl Renderer {
     /// new generation already: that one finishes.
     pub fn withdraw_sh_pool_resize(&mut self, set: LevelSetId) -> Result<bool, LevelSetMiss> {
         Ok(self.sh_pools_mut(set)?.withdraw_pool_resize())
-    }
-
-    /// Whether `set`'s planned resizes may take their next step, until said
-    /// otherwise: read before one begins, while it clears, and before it
-    /// creates anything. Permitted by default.
-    pub fn permit_sh_pool_resize(
-        &mut self,
-        set: LevelSetId,
-        permitted: bool,
-    ) -> Result<(), LevelSetMiss> {
-        self.sh_pools_mut(set)?.permit_pool_resize(permitted);
-        Ok(())
-    }
-
-    /// Whether a growth `set`'s mandatory work needs may create its
-    /// generation, until said otherwise. Permitted by default; refused, what
-    /// waits on it counts as a miss.
-    pub fn permit_sh_pool_growth(
-        &mut self,
-        set: LevelSetId,
-        permitted: bool,
-    ) -> Result<(), LevelSetMiss> {
-        self.sh_pools_mut(set)?.permit_pool_growth(permitted);
-        Ok(())
     }
 
     /// The size a growth `set`'s mandatory work needs reaches with no warning:

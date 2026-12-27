@@ -181,3 +181,68 @@ fn a_need_that_does_not_fit_with_a_swap_queued_releases_nothing() {
         "{warned:?}"
     );
 }
+
+/// Every growth line the net logged.
+fn growths_told(capture: &LogCapture) -> usize {
+    let lines = warnings(capture);
+    lines
+        .iter()
+        .filter(|line| line.contains("The lightmap pool grew to"))
+        .count()
+}
+
+// What the held level settles on may be past its window. Its whole map's size is
+// what it expects; past even that, something was compiled wrong.
+#[test]
+fn a_held_levels_growth_warns_only_past_its_whole_maps_size() {
+    let test = "a_held_levels_growth_warns_only_past_its_whole_maps_size";
+    let left = exit_case();
+    let one_layer = |world: &mut LevelWorld| add_window(world, 1);
+    let within = case("entered", one_layer);
+    let past = case_with("entered, its bound too small", write_least_bound, one_layer);
+    for (entered, told) in [(&within, 0), (&past, 1)] {
+        let Some(mut pair) = Pair::start(test, &left) else {
+            return;
+        };
+        assert!(pair.begin(entered));
+        pair.until("the held bundle", |pair| held(&pair.app));
+        let beside = held_set(&pair.app);
+        let small = pair.layers_of(beside);
+        let capture = LogCapture::start();
+        pair.settled_on = Some(CROWDED);
+        pair.until("its growth", |pair| pair.layers_of(beside) > small);
+        pair.until("the growth over", |pair| pair.changing(beside) == 0);
+        pair.frames(4);
+        assert!(held(&pair.app));
+        assert_eq!(growths_told(&capture), told, "{}", entered.label);
+        assert_eq!(warnings(&capture).len(), told, "{}", entered.label);
+    }
+}
+
+// Once it runs, its eye is in the window it was sized for: a demand past that is
+// a surprise again.
+#[test]
+fn a_level_entered_warns_of_a_growth_in_its_window_however_quiet_it_was_while_held() {
+    let test = "a_level_entered_warns_of_a_growth_in_its_window_however_quiet_it_was_while_held";
+    let left = exit_case();
+    let entered = case("entered", |world| {
+        add_window(world, 1);
+        let records = &mut world.seam_windows.as_mut().unwrap().records;
+        records[0].region_cells = vec![REGION, CROWDED];
+    });
+    let Some(mut pair) = Pair::start(test, &left) else {
+        return;
+    };
+    assert!(pair.begin(&entered));
+    pair.until("the held bundle", |pair| held(&pair.app));
+    pair.frames(4);
+    commit_held(&mut pair.app);
+    pair.until("the region resident", |pair| pair.resident());
+    let small = pair.layers();
+    let capture = LogCapture::start();
+    pair.eye = CROWDED;
+    pair.until("its growth", |pair| pair.need_growths() == 1);
+    pair.frames(4);
+    assert!(pair.layers() > small);
+    assert_eq!(growths_told(&capture), 1);
+}

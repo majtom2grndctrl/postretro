@@ -14,7 +14,7 @@ use postretro_level_loader::{
     ShStreamManifest,
 };
 use postretro_memory::{Family, Lifetime, MemorySnapshot};
-use postretro_render_cpu::lightmap_pool::{GrowthHold, PerPool, PoolKind, StreamedPoolSizing};
+use postretro_render_cpu::lightmap_pool::{PerPool, PoolKind, StreamedPoolSizing};
 use postretro_render_cpu::reflection_probe_pool::ProbeInstallMode;
 use postretro_render_data::material::TextureMaterial;
 

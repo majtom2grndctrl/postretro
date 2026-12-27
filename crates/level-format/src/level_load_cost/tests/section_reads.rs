@@ -94,7 +94,7 @@ fn a_built_file_prices_as_its_sections_do() {
         geometry: (&geometry).into(),
         world_textures: names.names.len(),
         texture_keys: Some(&keys),
-        entities: &entities.entries,
+        models: LevelModels::Placed(&entities.entries),
         sh: Some(ShLoad::Whole(WholeShLoad::of_sections(
             &volume, None, None, None, None,
         ))),

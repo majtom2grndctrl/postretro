@@ -29,7 +29,9 @@ impl App {
             return;
         };
         self.seam_pools.follow_running(renderer.active_level_set());
-        self.seam_pools.follow_held(&self.level_loads, renderer);
+        let streaming = self.session.as_mut().map(|session| &mut session.streaming);
+        self.seam_pools
+            .follow_held(&self.level_loads, renderer, streaming);
         if let Some(release) = self.seam_pools.release(&eyes, renderer) {
             self.release_for_window(release);
         }
@@ -142,8 +144,14 @@ fn open_cell(level: &LevelWorld, cell: u32) -> Option<u32> {
 
 impl SeamPools {
     /// Learn what the held load's stages told since the last frame, and price
-    /// it for the fit guard.
-    fn follow_held(&mut self, loads: &LevelLoads, renderer: &mut Renderer) {
+    /// it for the fit guard. Once its set arrives, expect the growths its
+    /// settling needs.
+    fn follow_held(
+        &mut self,
+        loads: &LevelLoads,
+        renderer: &mut Renderer,
+        streaming: Option<&mut SessionStreaming>,
+    ) {
         let active = loads.active();
         let generation = active.map(|active| active.generation);
         self.held
@@ -151,8 +159,20 @@ impl SeamPools {
         let (Some(held), Some(active)) = (self.held.as_mut(), active) else {
             return;
         };
-        let ActivePhase::Staged(stages) = &active.phase else {
-            return;
+        let stages = match &active.phase {
+            ActivePhase::Queued => return,
+            ActivePhase::Staged(stages) => stages,
+            ActivePhase::Ready(ready) => {
+                if let (false, Some(set), Some(streaming)) =
+                    (held.quiet, ready.bundle.set, streaming)
+                {
+                    held.quiet = true;
+                    for family in Family::ALL {
+                        expect_growth(renderer, streaming, set, family, true);
+                    }
+                }
+                return;
+            }
         };
         let Some(set) = stages.set() else {
             return;
@@ -180,9 +200,10 @@ impl SeamPools {
     /// The policy's step: the size wanted is kept for [`Self::size_running`].
     fn release(&mut self, eyes: &[Eye], renderer: &mut Renderer) -> Option<Release> {
         let running = self.running.as_mut()?;
-        let grown = running
-            .turns
-            .below_whole_map_only(take_need_growth(renderer, running.set));
+        let grown = running.turns.below_whole_map_only(
+            take_need_growth(renderer, running.set),
+            running.asked.lightmap_changed(),
+        );
         let decision = running.policy.step(&Facts {
             eyes,
             held: self.held.as_ref().map(|held| HeldLevel {
@@ -248,8 +269,8 @@ fn lightmap_growth_open(renderer: &Renderer, set: LevelSetId) -> bool {
 }
 
 /// Whether growths of `family` up to its whole map's size go unwarned: the
-/// pools stand below it on purpose, and the eye is where they were not sized
-/// for.
+/// pools stand below it on purpose, and what the level draws or settles on is
+/// where they were not sized for.
 fn expect_growth(
     renderer: &mut Renderer,
     streaming: &mut SessionStreaming,

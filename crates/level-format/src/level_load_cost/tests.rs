@@ -146,7 +146,7 @@ fn price(level: &LevelLoad<'_>) -> LevelLoadCost {
 
 fn models_cost(entries: Vec<MapEntityRecord>, assets: &mut Assets) -> LevelLoadCost {
     let level = LevelLoad {
-        entities: &entries,
+        models: LevelModels::Placed(&entries),
         ..LevelLoad::default()
     };
     price_level_load(&level, assets)
@@ -348,4 +348,64 @@ fn a_model_that_cannot_be_read_makes_the_price_a_lower_bound() {
         &mut assets(),
     );
     assert!(cost.is_lower_bound());
+}
+
+#[test]
+fn a_list_of_every_model_is_priced_each_once_whatever_the_placements_say() {
+    let mut assets = assets();
+    let model = |vertices| ModelLoad {
+        vertices,
+        ..ModelLoad::default()
+    };
+    assets.models.insert("guard.gltf", model(10));
+    assets.models.insert("rifle.gltf", model(3));
+    let handles = ["guard.gltf", "rifle.gltf", "guard.gltf"].map(str::to_owned);
+    let level = LevelLoad {
+        models: LevelModels::All(&handles),
+        ..LevelLoad::default()
+    };
+    let cost = price_level_load(&level, &mut assets);
+    assert_eq!(cost.bytes(LoadTerm::Models), 13 * 32);
+    assert!(!cost.is_lower_bound());
+
+    assets.models.remove("rifle.gltf");
+    let cost = price_level_load(&level, &mut assets);
+    assert_eq!(cost.bytes(LoadTerm::Models), 10 * 32);
+    assert!(cost.is_lower_bound(), "one could not be read");
+}
+
+// The grids a file may claim, whose bytes do not fit 64 bits.
+#[test]
+fn a_damaged_files_sizes_never_wrap_to_a_small_price() {
+    let huge = [u32::MAX; 3];
+    let atlas = ShAtlasLoad {
+        format: crate::lightmap::IRRADIANCE_FORMAT_BC6H,
+        dimensions: [u32::MAX; 2],
+        layers: u32::MAX,
+    };
+    let delta = ShDeltaLoad {
+        entries: u64::MAX,
+        tile_f16: u64::MAX,
+    };
+    let streamed = ShLoad::Streamed(StreamedShLoad {
+        grid_dimensions: huge,
+        direct: true,
+        animated_direct: true,
+    });
+    let whole = ShLoad::Whole(WholeShLoad {
+        grid_dimensions: huge,
+        base: atlas,
+        direct: Some(atlas),
+        indirect_delta: delta,
+        direct_delta: delta,
+        animated_direct_delta: Some(delta),
+    });
+    for sh in [streamed, whole] {
+        let cost = price(&LevelLoad {
+            sh: Some(sh),
+            ..LevelLoad::default()
+        });
+        assert_eq!(cost.bytes(LoadTerm::ShVolumes), u64::MAX, "{sh:?}");
+        assert_eq!(cost.total(), u64::MAX, "{sh:?}");
+    }
 }

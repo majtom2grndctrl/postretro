@@ -1729,6 +1729,9 @@ impl App {
         // dispatch. A cancelled load reports nothing, so a suspended boot
         // load resumes and installs instead of exiting.
         self.cancel_level_load_for_suspend();
+        // The next renderer hands its set ids out from the start, so the level
+        // resumed may take the id of the one these sizes were asked of.
+        self.seam_pools = Default::default();
         // A crossing client's arrival offer clears with the suspend (pin P6),
         // not only at the next install.
         self.spawn_poses.set_seam_offers(Default::default());

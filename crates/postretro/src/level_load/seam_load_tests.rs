@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use postretro_level_format::level_load_cost::{LevelLoad, LoadTerm};
 use postretro_level_format::lightmap_pool::PerPool;
 use postretro_level_format::map_entity::MapEntityRecord;
 use postretro_level_format::seam_windows::{SeamWindowRecord, SeamWindowsSection};
@@ -9,7 +10,11 @@ use postretro_render_cpu::sh_residency::ShResidencyPlan;
 
 use super::*;
 use crate::level_load::LevelPrepInputs;
-use crate::level_load::test_support::{inputs_for, no_prm_root, run_prep, test_pool};
+use crate::level_load::model_prediction::predict_level_models;
+use crate::level_load::model_tests::{dev_content_root, dev_descriptors};
+use crate::level_load::test_support::{
+    inputs_for, no_prm_root, prediction_inputs, run_prep, test_pool,
+};
 
 const MISSING_MODEL: &str = "models/no-such-model.glb";
 
@@ -123,4 +128,54 @@ fn a_model_that_cannot_be_read_leaves_the_price_a_lower_bound() {
         panic!("it has a window: {told:?}");
     };
     assert!(load.is_lower_bound());
+}
+
+// The map names none of them: its session's weapons and its players do, whom
+// only a script's descriptors tell of.
+#[test]
+fn the_price_holds_every_model_the_load_reads_whatever_the_map_places() {
+    fn player_start() -> MapEntityRecord {
+        MapEntityRecord {
+            classname: "player_spawn".to_owned(),
+            ..MapEntityRecord::default()
+        }
+    }
+    let session = prediction_inputs(&dev_descriptors(), false);
+    let handles = predict_level_models(&[player_start()], &session);
+    assert!(handles.len() > 1, "{handles:?}");
+    let (_, told) = prepared(Some("gate"), |inputs| {
+        inputs.content_root = dev_content_root();
+        inputs.models = session.clone();
+        inputs.hooks.edit_world = Some(|world| {
+            add_window(world);
+            world.map_entities.push(player_start());
+        });
+        inputs.hooks.edit_hand_out = Some(|hand_out| {
+            if let HandOut::Entities(entities) = hand_out {
+                Arc::make_mut(entities).map_entities.push(player_start());
+            }
+        });
+    });
+    let Some(SeamLoad::Windowed(load)) = told.as_deref() else {
+        panic!("it has a window: {told:?}");
+    };
+    let read = |handle: &String| {
+        let path = dev_content_root().join(handle);
+        let model = postretro_model::gltf_loader::load_model(&path).expect("it can be read");
+        let load = postretro_model::load_cost::model_load(&model);
+        (handle.clone(), load)
+    };
+    let models = handles.iter().map(read).collect();
+    let mut assets = PreppedAssets {
+        prm_cache_root: &no_prm_root(),
+        models: &models,
+    };
+    let alone = LevelLoad {
+        models: LevelModels::All(&handles),
+        ..LevelLoad::default()
+    };
+    let alone = price_level_load(&alone, &mut assets).bytes(LoadTerm::Models);
+    assert!(alone > 0);
+    assert_eq!(load.price().own.bytes(LoadTerm::Models), alone);
+    assert!(!load.is_lower_bound());
 }

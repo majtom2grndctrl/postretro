@@ -107,7 +107,10 @@ impl ShAtlasLoad {
         let layers = u64::from(self.layers.max(1));
         if self.format == IRRADIANCE_FORMAT_BC6H {
             let [width, height] = texels.map(|side| u64::from(side.div_ceil(4)));
-            width * height * layers * BC6H_BLOCK_BYTES
+            width
+                .saturating_mul(height)
+                .saturating_mul(layers)
+                .saturating_mul(BC6H_BLOCK_BYTES)
         } else {
             self.composed_bytes()
         }
@@ -135,10 +138,13 @@ impl ShDeltaLoad {
     /// The tiles, each entry's light and tile offset, and the per-cell tables,
     /// which an absent family binds zeroed.
     fn bytes(&self, cells: u64) -> u64 {
-        storage_bytes(self.tile_f16 * 2, 4)
-            + storage_bytes(self.entries * 4, 4)
-            + self.entries * 4
-            + cells * CELL_BYTES
+        let entries = self.entries.saturating_mul(4);
+        total([
+            storage_bytes(self.tile_f16.saturating_mul(2), 4),
+            storage_bytes(entries, 4),
+            entries,
+            cells.saturating_mul(CELL_BYTES),
+        ])
     }
 }
 
@@ -158,7 +164,17 @@ pub(super) fn bytes(level: &LevelLoad<'_>) -> u64 {
         ShLoad::Streamed(load) => streamed_tables(load),
         ShLoad::Whole(load) => whole_volumes(load),
     };
-    moments + depth_tiles + volumes_and_tables + volumes::scatter_bytes(level)
+    total([
+        moments,
+        depth_tiles,
+        volumes_and_tables,
+        volumes::scatter_bytes(level),
+    ])
+}
+
+/// A damaged file's sizes must not wrap to a small figure.
+fn total<const N: usize>(bytes: [u64; N]) -> u64 {
+    bytes.into_iter().fold(0, u64::saturating_add)
 }
 
 fn affinity_cells(grid: [u32; 3]) -> u64 {
@@ -174,8 +190,8 @@ fn indirection_bytes(grid: [u32; 3]) -> u64 {
 fn streamed_tables(load: &StreamedShLoad) -> u64 {
     let families =
         1 + u64::from(load.direct || load.animated_direct) + u64::from(load.animated_direct);
-    indirection_bytes(load.grid_dimensions)
-        + families * affinity_cells(load.grid_dimensions) * CELL_BYTES
+    let tables = affinity_cells(load.grid_dimensions).saturating_mul(families * CELL_BYTES);
+    indirection_bytes(load.grid_dimensions).saturating_add(tables)
 }
 
 /// Every atlas and every family's storage. Here each compose pass binds an
@@ -183,20 +199,22 @@ fn streamed_tables(load: &StreamedShLoad) -> u64 {
 fn whole_volumes(load: &WholeShLoad) -> u64 {
     let cells = affinity_cells(load.grid_dimensions);
     let indirection = indirection_bytes(load.grid_dimensions);
-    let mut total = load.base.stored_bytes()
-        + load.base.composed_bytes()
-        + load.indirect_delta.bytes(cells)
-        + indirection
-        + load
-            .direct
-            .map_or(DIRECT_BASE_DUMMY_BYTES, |direct| direct.stored_bytes());
+    let mut bytes = total([
+        load.base.stored_bytes(),
+        load.base.composed_bytes(),
+        load.indirect_delta.bytes(cells),
+        indirection,
+        load.direct
+            .map_or(DIRECT_BASE_DUMMY_BYTES, |direct| direct.stored_bytes()),
+    ]);
     if load.direct.is_some() || load.animated_direct_delta.is_some() {
         // The promotion-free atlas and the promotion handoff atlas.
         let composed = load.direct.unwrap_or(load.base).composed_bytes();
-        total += 2 * composed + load.direct_delta.bytes(cells) + indirection;
+        let promoted = load.direct_delta.bytes(cells);
+        bytes = total([bytes, composed, composed, promoted, indirection]);
         if let Some(animated) = load.animated_direct_delta {
-            total += composed + animated.bytes(cells) + indirection;
+            bytes = total([bytes, composed, animated.bytes(cells), indirection]);
         }
     }
-    total
+    bytes
 }

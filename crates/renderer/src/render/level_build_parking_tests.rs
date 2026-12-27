@@ -175,6 +175,42 @@ fn a_parked_build_queues_no_geometry_job_and_creates_no_pool() {
     }
 }
 
+// Its textures and models go first and alone, or with the rest where nothing
+// released them before.
+#[test]
+fn a_build_with_its_assets_parked_makes_none_of_them_until_they_are_released() {
+    let test = "a_build_with_its_assets_parked_makes_none_of_them_until_they_are_released";
+    let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
+        return;
+    };
+    use LevelBuildPart::{Finish, Geometry, Model, Smoke, Textures};
+    for assets_first in [true, false] {
+        let (builder, mut pending, events) = begin(&mut renderer);
+        let set = pending.id().lifetime();
+        builder.park_assets();
+        builder.park_geometry();
+        legacy_fixture(0x5A).queue(&builder, true);
+        builder.finish();
+        run_upload_job(&renderer);
+        assert_eq!(parts_done(&events), [Smoke]);
+        let ledger = renderer.device.ledger().summary();
+        assert_eq!(ledger.bytes_of(Family::Materials, set), 0);
+        assert_eq!(ledger.bytes_of(Family::Models, set), 0);
+        if assets_first {
+            builder.release_assets();
+            run_upload_job(&renderer);
+            assert_eq!(parts_done(&events), [Smoke, Textures, Model]);
+        }
+        builder.release_geometry();
+        let id = take(&mut renderer, &mut pending).expect("the released build succeeds");
+        assert_eq!(
+            parts_done(&events),
+            [Smoke, Textures, Model, Geometry, Finish]
+        );
+        assert!(renderer.release_level_set(id));
+    }
+}
+
 // The running level's shrink, and another load, both need the thread while a
 // build is parked.
 #[test]
@@ -322,7 +358,9 @@ fn a_part_failing_beside_a_parked_geometry_ends_the_build_once() {
     };
     let (builder, mut pending, events) = begin(&mut renderer);
     let id = pending.id();
+    builder.park_assets();
     builder.park_geometry();
+    legacy_fixture(0x5A).queue(&builder, false);
     let level = LevelData::queue(&builder);
     builder.finish();
     builder.test_part(|_| Err(LevelBuildError::DuplicatePart("test")));
@@ -351,6 +389,8 @@ fn dropping_the_renderer_with_a_parked_build_ends_the_upload_thread() {
     builder.park_geometry();
     let level = LevelData::queue(&builder);
     builder.finish();
+    builder.park_assets();
+    legacy_fixture(0x5A).queue(&builder, false);
     let probe = builder.probe();
     let mut retirement = renderer.take_upload_retirement().unwrap();
     drop(renderer);

@@ -231,7 +231,12 @@ fn both_generations_and_both_tables_stand_on_the_ledger_until_the_old_ones_drop(
             [pools + step.generation_bytes, table + step.table_bytes]
         );
         assert_eq!(step.table_bytes, table, "a table of the same size");
-        assert!(step.staging_bytes >= table);
+        assert!(table > 0 && step.staging_bytes >= table);
+        assert_eq!(
+            step.transient_bytes(),
+            step.generation_bytes + step.table_bytes,
+            "the shared staging is counted apart"
+        );
         assert_eq!(held(Some(Lifetime::Retiring)), [0, 0]);
         assert_eq!(stream.state.next_step(kind), None, "begun");
 

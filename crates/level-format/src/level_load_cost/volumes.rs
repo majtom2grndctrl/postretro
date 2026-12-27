@@ -41,9 +41,9 @@ pub(super) fn scatter_bytes(level: &LevelLoad<'_>) -> u64 {
         return volume;
     };
     let words = |count: usize| count as u64 * 4;
-    volume.saturating_mul(2)
-        + storage_bytes(delta.delta_rgba.len() as u64 * 2, 4)
+    let tables = storage_bytes(delta.delta_rgba.len() as u64 * 2, 4)
         + storage_bytes(words(delta.affinity_offsets.len()), 8)
         + storage_bytes(words(delta.affinity_lights.len()), 4)
-        + storage_bytes(words(delta.animation_descriptor_indices.len()), 4)
+        + storage_bytes(words(delta.animation_descriptor_indices.len()), 4);
+    volume.saturating_mul(2).saturating_add(tables)
 }

@@ -80,8 +80,13 @@ pub(super) struct BuildState {
     pub(super) creations: GpuCreationCountsSum,
     /// The share of `creations` the model parts made (cache misses).
     pub(super) model_creations: GpuCreationCountsSum,
-    /// The geometry and finish held back so far while the build is parked;
-    /// `None` when each queues as it comes, the default.
+    /// Bytes of the models offered to the shared cache: the device's in the
+    /// ledger, where no row names the build that made them.
+    pub(super) device_model_bytes: u64,
+    /// The textures and models held back so far; `None` when each queues as
+    /// it comes, the default.
+    pub(super) parked_assets: Option<Vec<BuildPart>>,
+    /// The geometry and finish held back so far, likewise.
     pub(super) parked: Option<Vec<BuildPart>>,
 }
 
@@ -190,7 +195,8 @@ impl BuildShared {
             };
             std::mem::replace(&mut *state, failed)
         };
-        let parked = partial.parked.take().unwrap_or_default();
+        let mut parked = partial.parked_assets.take().unwrap_or_default();
+        parked.extend(partial.parked.take().into_iter().flatten());
         // The partial resources drop outside the lock: a main-thread cancel
         // takes it and must never wait on GPU work.
         drop(partial);

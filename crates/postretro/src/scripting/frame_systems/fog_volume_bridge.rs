@@ -33,6 +33,7 @@ use crate::scripting_systems::curve_sample::sample_linear_curve;
 /// `anisotropy` and `ambient_scatter` differ from `radial_falloff`: the
 /// author-facing `scatter_bias` KVP has no runtime component equivalent — the
 /// compiler's HG translation is the only way to change it.
+#[derive(Clone)]
 pub struct FogVolumeAabb {
     pub min: Vec3,
     pub max: Vec3,
@@ -48,6 +49,7 @@ pub struct FogVolumeAabb {
 /// in a side-table because animation start time is engine state — it must not
 /// round-trip through the script-visible `FogVolumeComponent` where each
 /// `setFogAnimation` would clobber the moment a curve was installed.
+#[derive(Clone)]
 struct FogAnimSlot {
     animation_start_time_ms: f64,
     cached_animation: FogAnimation,
@@ -55,6 +57,7 @@ struct FogAnimSlot {
 
 /// State carried across frames. Owned by the game layer so the renderer never
 /// holds component data.
+#[derive(Clone)]
 pub(crate) struct FogVolumeBridge {
     /// Compile-time AABB and shape parameters per entity, keyed by `EntityId`.
     aabbs: HashMap<EntityId, FogVolumeAabb>,

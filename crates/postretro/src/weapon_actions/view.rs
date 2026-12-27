@@ -18,7 +18,7 @@ use crate::viewmodel::motion::{FrameClock, ResolvedClips};
 
 /// What the local pawn sees of its own weapon. Everything from `pawn` on is for one
 /// frame.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct WeaponView {
     pub(super) track: ActionTrack,
     /// What the local weapon told the track since the last frame.

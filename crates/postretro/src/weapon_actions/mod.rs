@@ -36,7 +36,7 @@ pub(crate) use local::TickOutcome;
 
 /// The weapon action of every player body on this machine, and of its own player's
 /// first-person weapon, for as long as one level.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct WeaponActions {
     links: ClipLinks,
     local: LocalWeapon,

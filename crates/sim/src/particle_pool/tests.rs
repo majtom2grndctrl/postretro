@@ -452,3 +452,30 @@ fn spawn_integrate_expire_allocations_do_not_scale_with_particle_count() {
     );
     assert_eq!(large_rewrite, small_rewrite);
 }
+
+#[test]
+fn part_of_a_step_moves_particles_along_the_whole_steps_line_and_retires_none() {
+    let mut registry = EntityRegistry::new();
+    let id = emitter(&mut registry, 0.5);
+    let mut params = parameters();
+    params.lifetime = 0.01;
+    let mut pool = ParticlePool::new();
+    let velocity = Vec3::new(3.0, 6.0, -1.0);
+    assert!(pool.spawn_emitter(id, &params, Vec3::ONE, velocity, 0.5));
+    let step = 1.0 / 60.0;
+    let falling = |_: &[Vec3], accelerations: &mut [(f32, Vec3)]| {
+        accelerations.fill((-9.8, Vec3::X));
+    };
+
+    for part in [0.25, 0.5, 0.75, 1.0] {
+        let mut copy = pool.clone();
+        copy.move_batched(&registry, step * part, falling);
+        assert_eq!(copy.len(), 1, "it dies with the step, not on the way");
+        close_vec(
+            copy.iter().next().unwrap().position,
+            Vec3::ONE + velocity * step * part,
+        );
+    }
+    pool.step_batched(&registry, step, falling);
+    assert_eq!(pool.len(), 0);
+}

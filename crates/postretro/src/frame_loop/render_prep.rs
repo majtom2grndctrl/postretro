@@ -13,6 +13,7 @@ use crate::cpu_timing::FrameStage;
 use crate::model_glow::FrameShots;
 use crate::scene_presentation::{
     self, CollectInputs, FrameStep, FrameView, GlowInputs, PresentationCpu, PresentationWorld,
+    StepSpan,
 };
 
 /// Moves the frame's scene presentation on and collects what `view` draws, with
@@ -48,13 +49,14 @@ pub(super) fn run<'stages>(
         renderer,
         world,
         FrameStep {
+            span: StepSpan::Whole,
             frame_dt: times.frame_dt,
             script_delta: times.frame_script_delta,
             alpha: times.alpha,
             presentation_tick,
         },
         GlowInputs {
-            ai: &app.ai_runtime,
+            npc_weapons: app.ai_runtime.weapons(),
             suppressed: app.client_weapon.suppressed,
             shots: FrameShots {
                 weapon: &outcome.weapon_script_events,

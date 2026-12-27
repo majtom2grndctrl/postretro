@@ -45,7 +45,7 @@ struct Shot {
     waits: bool,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct PeerBodies {
     bodies: HashMap<EntityId, PeerBody>,
     /// Shots no frame has shown yet.
@@ -56,7 +56,7 @@ pub(super) struct PeerBodies {
     sounds: Vec<BodySound>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct PeerBody {
     track: ActionTrack,
     /// The class the body's clips resolve for.

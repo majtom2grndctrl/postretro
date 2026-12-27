@@ -39,7 +39,7 @@ use postretro_renderer::LevelSetId;
 
 pub(crate) use level::{ProbeLevelData, ProbeLevelView};
 #[cfg(any(test, feature = "capture"))]
-pub(crate) use preload::{ProbePreloadSummary, preload_probes};
+pub(crate) use preload::{PreloadedProbes, ProbePreloadSummary, preload_probes};
 pub(crate) use renderer_drain::{ProbeDrainAnswer, ProbeRendererFailure, landing_mode};
 
 use crate::probe_streaming::controller::{ProbeDemandFrame, ProbeResidencyController};

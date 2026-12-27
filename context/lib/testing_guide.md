@@ -205,6 +205,8 @@ A repeated setup costs more than most assertions. Tests that need the same expen
 
 A test that runs `prl-build` or `scripts-build` from another crate asks `postretro-test-built-binary` for it. A plain nested `cargo run` or `cargo build` selects other features and compiles about a hundred crates again.
 
+The same crate finds the stand-in encoder, which takes `ffmpeg`'s place and saves the frames it is sent. A test that reads a video's frames uses it, because an encoded file varies with the `ffmpeg` version.
+
 A blanket `--ignored` also selects manual measurements and historical comparisons.
 Read their ignore reasons and provide their inputs, or exclude them explicitly with
 `--skip`. The cluster and lightmap residency dry runs need compiled PRL paths, as does

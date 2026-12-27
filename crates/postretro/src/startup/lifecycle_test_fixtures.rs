@@ -238,6 +238,8 @@ pub(crate) fn test_app() -> App {
         host_spawn_points: Vec::new(),
         level_spawn_points: Vec::new(),
         spawn_poses: Default::default(),
+        #[cfg(all(debug_assertions, feature = "dev-tools"))]
+        sky_preview: None,
         anim_time_scale: 1.0,
         boot_timings: StartupTimings::new(),
         session_boot_config: crate::startup::session::SessionBootConfig::default(),

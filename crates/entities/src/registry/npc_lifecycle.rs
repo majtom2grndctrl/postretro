@@ -17,6 +17,7 @@ use crate::{
     provenance::DescriptorProvenance,
 };
 
+#[derive(Clone)]
 struct DeclaredNpcLifeState {
     ids: Arc<BTreeMap<String, u8>>,
     profiles: Arc<BTreeMap<String, NpcLifeStateProfile>>,
@@ -24,13 +25,13 @@ struct DeclaredNpcLifeState {
     profile: NpcLifeStateProfile,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NpcLifeStateEntry {
     pub state: String,
     pub tags: Vec<String>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct NpcLifecycle {
     declared: HashMap<EntityId, DeclaredNpcLifeState>,
     default_states: Option<LifeStatesDescriptor>,

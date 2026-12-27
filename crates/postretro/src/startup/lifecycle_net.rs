@@ -150,6 +150,10 @@ impl App {
         self.seam_bindings = Default::default();
         self.presentation.ghost_links = Default::default();
         self.presentation.sky_controls = Default::default();
+        #[cfg(all(debug_assertions, feature = "dev-tools"))]
+        {
+            self.sky_preview = None;
+        }
         self.presentation.ghost_render.clear();
         self.presentation.mover_ghost_render.clear();
         self.presentation.billboard_ghost_render.clear();

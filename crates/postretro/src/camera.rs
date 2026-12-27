@@ -17,15 +17,41 @@ pub const MAX_FOV_DEG: f32 = 130.0;
 pub const NEAR: f32 = 0.1;
 pub const FAR: f32 = 4096.0;
 
-/// Maximum pitch angle in radians (+/- 89 degrees from horizontal).
+/// Maximum pitch angle in degrees from horizontal. An authored look past it is
+/// refused ([`validate_look`]), never clamped.
+pub(crate) const PITCH_LIMIT_DEG: f32 = 89.0;
+/// [`PITCH_LIMIT_DEG`] in radians.
 /// Camera-route playback refuses a pose past it rather than let this clamp it.
-pub(crate) const PITCH_LIMIT: f32 = 89.0 * std::f32::consts::PI / 180.0;
+pub(crate) const PITCH_LIMIT: f32 = PITCH_LIMIT_DEG * std::f32::consts::PI / 180.0;
 
 /// Base movement speed in meters per second (1 unit = 1 meter).
 /// Quake's 320 units/sec was in inches, which is ~8 m/s; using 7 m/s here.
 pub const MOVE_SPEED: f32 = 7.0;
 
 pub const SPRINT_MULTIPLIER: f32 = 2.0;
+
+/// An authored look no camera can take. Each message opens with the JSON key at
+/// fault; the caller adds where it stands.
+#[cfg(any(feature = "observability", feature = "capture"))]
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub(crate) enum LookError {
+    #[error("yaw_deg must be finite, got {value}")]
+    NonFiniteYaw { value: f32 },
+    #[error("pitch_deg must be between -{PITCH_LIMIT_DEG} and {PITCH_LIMIT_DEG}, got {value}")]
+    PitchOutOfRange { value: f32 },
+}
+
+/// Holds an authored yaw and pitch, in degrees, to what a camera can take.
+#[cfg(any(feature = "observability", feature = "capture"))]
+pub(crate) fn validate_look(yaw_deg: f32, pitch_deg: f32) -> Result<(), LookError> {
+    if !yaw_deg.is_finite() {
+        return Err(LookError::NonFiniteYaw { value: yaw_deg });
+    }
+    if !(-PITCH_LIMIT_DEG..=PITCH_LIMIT_DEG).contains(&pitch_deg) {
+        return Err(LookError::PitchOutOfRange { value: pitch_deg });
+    }
+    Ok(())
+}
 
 /// Camera values assembled from one interpolated position and one set of
 /// render-only view effects. Consumers must use both fields together so

@@ -3,14 +3,16 @@
 //! are counted as refused.
 //! See: context/lib/rendering_pipeline.md §4, §7.8
 
+use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_format::reflection_probes::ReflectionProbeClass::Water;
+use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::reflection_probe_pool::{PROBE_INSTALL_SETTLED_TIME, ProbeInstallMode};
 use postretro_renderer::LevelSetId;
-use postretro_visibility::VisibleCells;
+use postretro_visibility::{VisibilityPath, VisibleCells};
 
 use super::test_fixture::{PROBES, PoolStandIn, StreamedProbePrl, stored_tiles};
 use super::tests::set_entries;
-use super::{ProbeLevelData, ProbeLevelView, ProbePreloadSummary, preload_probes};
+use super::{PreloadedProbes, ProbeLevelData, ProbeLevelView, ProbePreloadSummary, preload_probes};
 use crate::lightmap_streaming::test_fixtures::PORTAL;
 use crate::probe_streaming::controller::ProbeDemandFrame;
 use crate::probe_streaming::tables::PerClass;
@@ -25,31 +27,68 @@ fn preload(visible: VisibleCells) -> (ProbePreloadSummary, PoolStandIn) {
 /// [`preload`] of each of `views` in turn through one set of pools. The
 /// summary is the last view's.
 fn preload_views(views: &[VisibleCells]) -> (ProbePreloadSummary, PoolStandIn) {
-    let prl = StreamedProbePrl::write(2);
-    let world = prl.load();
-    let view = ProbeLevelView::of(&world).expect("a streamed probe level");
-    let set = LevelSetId::for_test(31);
-    let mut pools = PoolStandIn::new(set, PerClass { water: 3, world: 0 });
-    pools.synchronous = true;
-    let residency_set = world.cell_residency_set.as_ref().unwrap();
-    let mut resident = PerClass::default();
+    let mut run = PreloadRun::new();
     let mut last = None;
     for visible in views {
-        let cells =
-            CellDemand::new(residency_set.max_lead).frame(residency_set, 0, PORTAL, visible);
+        last = Some(run.view(0, PORTAL, visible));
+    }
+    (last.expect("at least one view"), run.pools)
+}
+
+/// Views of the fixture preloaded one after another into load 31's pools. Its
+/// last cell has no baked set, as a solid cell has none.
+struct PreloadRun {
+    world: LevelWorld,
+    residency_set: CellResidencySetSection,
+    pools: PoolStandIn,
+    preloaded: PreloadedProbes,
+}
+
+const SOLID_CELL: u32 = PROBES - 1;
+
+impl PreloadRun {
+    fn new() -> Self {
+        let world = StreamedProbePrl::write(2).load();
+        let mut residency_set = world.cell_residency_set.clone().expect("a streamed level");
+        let solid = residency_set.offsets[SOLID_CELL as usize];
+        residency_set.offsets[PROBES as usize] = solid;
+        residency_set.entries.truncate(solid as usize);
+        let mut pools = PoolStandIn::new(LevelSetId::for_test(31), PerClass { water: 3, world: 0 });
+        pools.synchronous = true;
+        Self {
+            world,
+            residency_set,
+            pools,
+            preloaded: PreloadedProbes::default(),
+        }
+    }
+
+    fn view(
+        &mut self,
+        camera_cell: u32,
+        path: VisibilityPath,
+        visible: &VisibleCells,
+    ) -> ProbePreloadSummary {
+        let view = ProbeLevelView::of(&self.world).expect("a streamed probe level");
+        let cells = CellDemand::new(self.residency_set.max_lead).frame(
+            &self.residency_set,
+            camera_cell,
+            path,
+            visible,
+        );
         let mut modes = Vec::new();
         let summary = preload_probes(
             ProbeLevelData::build(view, None).unwrap(),
             &view.section.probes,
-            set,
+            LevelSetId::for_test(31),
             ProbeDemandFrame {
                 cells,
                 main_view_cells: visible,
             },
-            &mut resident,
+            &mut self.preloaded,
             |batch| {
                 modes.push(batch.mode);
-                Ok(pools.drain(batch))
+                Ok(self.pools.drain(batch))
             },
         )
         .expect("the preload installs");
@@ -60,9 +99,16 @@ fn preload_views(views: &[VisibleCells]) -> (ProbePreloadSummary, PoolStandIn) {
                     .all(|mode| matches!(mode, ProbeInstallMode::Settled)),
             "at most one batch, and that one settled: full weight from the first captured frame"
         );
-        last = Some(summary);
+        summary
     }
-    (last.expect("at least one view"), pools)
+
+    fn resident(&self) -> Vec<u32> {
+        self.pools
+            .resident(Water)
+            .into_iter()
+            .map(|(probe, _, _)| probe)
+            .collect()
+    }
 }
 
 // The captured view's settle set (its mandatory probes, every drawn one
@@ -129,6 +175,38 @@ fn a_repeated_capture_preload_asks_for_no_drain() {
     assert_eq!((once.drains, thrice.drains), (1, 1));
 }
 
+// Play keeps the last cell's probes while the camera is in a wall or outside
+// the hull, and so does a run that preloads view after view. A camera that has
+// stood in no cell has none to keep.
+#[test]
+fn a_view_from_a_solid_cell_keeps_the_probes_of_the_last_cell_a_view_stood_in() {
+    let nothing = VisibleCells::Culled(Vec::new());
+    let from_the_wall = |run: &mut PreloadRun| {
+        run.view(SOLID_CELL, VisibilityPath::SolidCellFallback, &nothing);
+        run.resident()
+    };
+    let mut run = PreloadRun::new();
+    assert!(
+        from_the_wall(&mut run).is_empty(),
+        "no view stood in a cell"
+    );
+    run.view(0, PORTAL, &nothing);
+    let of_the_room = run.resident();
+    assert!(!of_the_room.is_empty());
+    assert_eq!(from_the_wall(&mut run), of_the_room);
+    assert_eq!(from_the_wall(&mut run), of_the_room);
+
+    // A frame between two ticks looks in from a second room.
+    let held_cell = run.preloaded.held_cell();
+    run.view(1, PORTAL, &nothing);
+    assert_ne!(run.resident(), of_the_room);
+    run.preloaded.hold_cell(held_cell);
+    assert_eq!(from_the_wall(&mut run), of_the_room);
+
+    run.preloaded.hold_cell(None);
+    assert!(from_the_wall(&mut run).is_empty(), "the view stands alone");
+}
+
 // AC 34's capture half (P17): the preload reads landings, never its own plan.
 // Where the drain places the view's probes and lands none, it fails rather
 // than render with them unbound.
@@ -151,7 +229,7 @@ fn the_capture_preload_fails_where_its_probes_are_placed_but_not_landed() {
             cells,
             main_view_cells: &visible,
         },
-        &mut PerClass::default(),
+        &mut PreloadedProbes::default(),
         |batch| Ok(pools.drain(batch)),
     )
     .expect_err("nothing landed");

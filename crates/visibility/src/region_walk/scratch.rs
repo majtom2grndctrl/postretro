@@ -17,7 +17,7 @@ use crate::visibility::FrustumPlane;
 ///
 /// It also lends `determine_visible_cells` its `VisibleCells::Culled` buffer;
 /// [`Self::recycle_cells`] takes it back.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct PortalWalkScratch {
     generation: u32,
     reached_at: Vec<u32>,

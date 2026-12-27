@@ -268,6 +268,17 @@ pub struct Transform {
     pub scale: Vec3,
 }
 
+impl Transform {
+    /// `alpha` of the way to `end`, turning the short way.
+    pub fn blend(&self, end: &Self, alpha: f32) -> Self {
+        Self {
+            position: self.position.lerp(end.position, alpha),
+            rotation: self.rotation.slerp(end.rotation, alpha),
+            scale: self.scale.lerp(end.scale, alpha),
+        }
+    }
+}
+
 impl Default for Transform {
     fn default() -> Self {
         Self {
@@ -926,7 +937,7 @@ pub enum RegistryError {
 /// Internal per-slot metadata. `generation` matches the generation a live
 /// `EntityId` must present; `retired` flags a slot permanently removed from
 /// circulation after a generation wrap (see [`EntityRegistry::despawn`]).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Slot {
     generation: u16,
     live: bool,
@@ -954,6 +965,7 @@ struct PresentationCorrectionEntry {
     pinned: bool,
 }
 
+#[derive(Clone)]
 pub struct EntityRegistry {
     slots: Vec<Slot>,
     free_list: Vec<u16>,
@@ -2205,6 +2217,12 @@ impl EntityRegistry {
         Ok(())
     }
 
+    /// The pose `id` began the tick at, or the one a teleport put in its place.
+    /// `None` for a stale id or an entity with no `Transform`.
+    pub fn previous_transform(&self, id: EntityId) -> Option<Transform> {
+        self.previous_transforms[self.validate(id).ok()?]
+    }
+
     /// Render-stage accessor: the entity's visual transform blended between its
     /// previous-tick and current transforms by `alpha` (0 = previous, 1 =
     /// current), then carried by any render-only presentation correction in
@@ -2229,11 +2247,7 @@ impl EntityRegistry {
         // live entity with a Transform always has one. Fall back to current if
         // it is somehow absent rather than failing the render read.
         let previous = self.previous_transforms[index].as_ref().unwrap_or(current);
-        let blended = Transform {
-            position: previous.position.lerp(current.position, alpha),
-            rotation: previous.rotation.slerp(current.rotation, alpha),
-            scale: previous.scale.lerp(current.scale, alpha),
-        };
+        let blended = previous.blend(current, alpha);
         if self.presentation_corrections.is_empty() {
             return Ok(blended);
         }

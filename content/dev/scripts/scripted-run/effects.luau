@@ -60,11 +60,16 @@ function setupLevel(_ctx)
     Postretro.wait(50),
     Postretro.updateState(wire.afterWait, 1),
   })
+  local vanish = Postretro.defineReaction("fuse.vanish", {
+    primitive = "applyDamage", tag = "vanishes", args = { amount = 100 },
+  })
   local crossed = Postretro.defineReaction("wire.crossed", Postretro.updateState(wire.crossed, 1))
 
   return {
-    reactions = { install, first, later, store, crossed },
-    npcEvents = { dies("fuse_first", first), dies("fuse_later", later), dies("fuse_store", store) },
+    reactions = { install, first, later, store, vanish, crossed },
+    npcEvents = {
+      dies("fuse_first", first), dies("fuse_later", later), dies("fuse_store", store), dies("fuse_vanish", vanish),
+    },
     crossings = { UI.onStateCrossing(wire.beforeWait, { above = 0.5 }, { crossed }) },
   }
 end

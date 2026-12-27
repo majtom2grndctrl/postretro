@@ -18,6 +18,7 @@ mod anim;
 
 /// State carried across frames. Owned by the game layer so the renderer never
 /// holds component data.
+#[derive(Clone)]
 pub(crate) struct EmissiveVolumeBridge {
     /// Id-60 record index → `EntityId`, fixed at level load. Co-op binds a
     /// volume by this index.
@@ -258,6 +259,12 @@ impl EmissiveVolumeBridge {
     /// volume changed.
     pub(crate) fn pending_upload(&mut self) -> EmissiveTableUpload<'_> {
         self.table.pending()
+    }
+
+    /// The renderer holds what another bridge sent: send the whole table again.
+    #[cfg(all(feature = "capture", feature = "observability"))]
+    pub(crate) fn resend(&mut self) {
+        self.table.mark_unsent();
     }
 
     /// The renderer accepted every pending write.

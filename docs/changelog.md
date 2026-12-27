@@ -299,7 +299,7 @@ someone holding the previous version's bundle takes.
 - At most 48 dynamic spot lights cast shadows at once, down from 96, which frees
   192 MiB of video memory at the default shadow quality. The lights that matter
   most from where the player stands keep their shadows. One past the limit still
-  lights, but shines through walls.
+  lights surfaces, but shines through walls and shows no beam in fog.
 
 ### Fixed
 

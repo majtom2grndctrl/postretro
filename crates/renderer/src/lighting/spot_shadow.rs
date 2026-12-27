@@ -18,8 +18,8 @@ pub const MAX_SPOT_SHADOW_SLOTS: usize = 96;
 
 /// Spot slots a shadow tier's pool holds, at every resolution. `ShadowTier::new`
 /// is the one reader; everything else asks the live pool. At 1024² a slot is
-/// 4 MiB, so 48 slots hold 192 MiB. On the 256-spot stress level the nearest
-/// light left without a slot was 61 m from the camera.
+/// 4 MiB, so 48 slots hold 192 MiB. Flying `stress-env-volumes`, 256 dynamic
+/// spots, the nearest light left without a slot was 61 m from the camera.
 pub const DEFAULT_SPOT_SHADOW_SLOTS: usize = 48;
 
 const _: () = assert!(DEFAULT_SPOT_SHADOW_SLOTS <= MAX_SPOT_SHADOW_SLOTS);
@@ -30,7 +30,7 @@ pub const SHADOW_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth3
 /// Default resolution (per side) of each square shadow map in the pool.
 pub const DEFAULT_SPOT_SHADOW_MAP_RESOLUTION: u32 = 1024;
 
-/// Size of the `array<mat4x4<f32>, MAX_SPOT_SHADOW_SLOTS>` storage buffer consumed
+/// Size of the `array<mat4x4<f32>, MAX_SPOT_SHADOW_SLOTS>` uniform buffer consumed
 /// by the forward shader at `@group(5) @binding(2)`.
 pub const LIGHT_SPACE_MATRICES_SIZE: u64 = (MAX_SPOT_SHADOW_SLOTS * 16 * 4) as u64;
 
@@ -415,42 +415,39 @@ mod tests {
 
     /// Regression: the WGSL `LightSpaceMatrices` array was hard-coded to 12
     /// while the Rust pool was 64, so any slot ≥ 12 indexed the light-space
-    /// matrix array out of bounds. Pin every shader that declares the array to
-    /// `LIGHT_SPACE_MATRICES_SIZE` so none can silently drift from the pool.
-    ///
-    /// The skinned-mesh fragment shader (M10 mesh shadow receipt) declares the
-    /// SAME `array<mat4x4<f32>, MAX_SPOT_SHADOW_SLOTS>` at its group-2 b7, sampling the
-    /// pool's `matrices_buffer`, so it is scanned here alongside forward + fog — a
-    /// mesh-side drift would index the light-space matrices out of bounds exactly
-    /// as the forward bug did.
+    /// matrix array out of bounds. Every shader that declares the array binds
+    /// the same `matrices_buffer`, so each is pinned to `MAX_SPOT_SHADOW_SLOTS`,
+    /// as is forward's own slot bound for promoted shadowmask records.
     #[test]
-    fn light_space_matrices_array_len_matches_pool() {
+    fn light_space_matrices_array_len_matches_slot_limit() {
         const FORWARD_SRC: &str = include_str!("../shaders/forward.wgsl");
-        const FOG_SRC: &str = include_str!("../shaders/fog_volume.wgsl");
-        const MESH_SRC: &str = include_str!("../shaders/skinned_mesh.wgsl");
-
-        // `LIGHT_SPACE_MATRICES_SIZE` is the byte size of an
-        // `array<mat4x4<f32>, MAX_SPOT_SHADOW_SLOTS>`: each mat4 is 16 f32 × 4 B.
-        let expected_len = (LIGHT_SPACE_MATRICES_SIZE / (16 * 4)) as usize;
+        let shaders = [
+            ("forward.wgsl", FORWARD_SRC),
+            (
+                "fog_volume.wgsl",
+                include_str!("../shaders/fog_volume.wgsl"),
+            ),
+            (
+                "skinned_mesh.wgsl",
+                include_str!("../shaders/skinned_mesh.wgsl"),
+            ),
+            (
+                "kinematic_brush.wgsl",
+                include_str!("../shaders/kinematic_brush.wgsl"),
+            ),
+        ];
+        for (name, source) in shaders {
+            assert_eq!(
+                light_space_matrices_array_len(source),
+                Some(MAX_SPOT_SHADOW_SLOTS),
+                "{name}'s LightSpaceMatrices array must hold MAX_SPOT_SHADOW_SLOTS"
+            );
+        }
+        let bound = format!("const SHADOWMASK_SPOT_SLOT_COUNT: u32 = {MAX_SPOT_SHADOW_SLOTS}u;");
+        assert!(FORWARD_SRC.contains(&bound), "forward.wgsl lacks `{bound}`");
         assert_eq!(
-            expected_len, MAX_SPOT_SHADOW_SLOTS,
-            "LIGHT_SPACE_MATRICES_SIZE must encode exactly MAX_SPOT_SHADOW_SLOTS mat4x4s"
-        );
-
-        assert_eq!(
-            light_space_matrices_array_len(FORWARD_SRC),
-            Some(expected_len),
-            "forward.wgsl LightSpaceMatrices array length must equal the Rust pool size"
-        );
-        assert_eq!(
-            light_space_matrices_array_len(FOG_SRC),
-            Some(expected_len),
-            "fog_volume.wgsl LightSpaceMatrices array length must equal the Rust pool size"
-        );
-        assert_eq!(
-            light_space_matrices_array_len(MESH_SRC),
-            Some(expected_len),
-            "skinned_mesh.wgsl LightSpaceMatrices array length must equal the Rust pool size"
+            LIGHT_SPACE_MATRICES_SIZE,
+            (MAX_SPOT_SHADOW_SLOTS * std::mem::size_of::<[f32; 16]>()) as u64
         );
     }
 

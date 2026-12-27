@@ -95,7 +95,7 @@ struct AnimationDescriptor {
 @group(5) @binding(1) var spot_shadow_compare: sampler_comparison;
 
 // The array length MUST match `MAX_SPOT_SHADOW_SLOTS` in `lighting/spot_shadow.rs`
-// (pinned by `light_space_matrices_array_len_matches_pool`); 96 × mat4x4<f32>
+// (pinned by `light_space_matrices_array_len_matches_slot_limit`); 96 × mat4x4<f32>
 // is 6144 bytes, well under the 16 KiB uniform cap.
 struct LightSpaceMatrices {
     m: array<mat4x4<f32>, 96>,

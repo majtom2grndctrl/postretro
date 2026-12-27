@@ -792,7 +792,7 @@ impl Renderer {
         full.planar_reflection
             .upload_total_light_count(queue, level.total_light_count);
 
-        // Upload slot matrices to both fragment-side storage (group 5 binding 2)
+        // Upload slot matrices to both the fragment-side uniform (group 5 binding 2)
         // and vertex-side dynamic-offset uniform buffer. Matrices come from
         // the candidate list — that's the index space `slot_assignment` is
         // keyed on.

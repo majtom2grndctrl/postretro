@@ -3,7 +3,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use super::super::super::Opening;
@@ -11,13 +11,14 @@ use super::super::super::ending::Read;
 use super::super::super::linked::Links;
 use crate::map::document::NodeId;
 use crate::map::index::Index;
-use crate::map::prefab::{Copy, Edit, InstanceLink, State, instance_links};
+use crate::map::prefab::{Copy, Edit, InstanceLink, Source, State, instance_links};
 use crate::map::view::{Group, ObjectId, View};
 
 /// Every copy one write must reach alike.
 pub(super) struct Unit {
-    /// The copies as one link, by their groups in the map as read.
-    pub(super) link: InstanceLink,
+    /// The copies as one link, by their groups in the map as read: another
+    /// map's stand elsewhere, so [`Unit::link_in`] alone gives it out.
+    link: InstanceLink,
     /// The node of each copy, which holds through every write.
     pub(super) nodes: Vec<NodeId>,
     /// Which link id each copy is on: a group inside follows its counterpart
@@ -36,6 +37,53 @@ pub(super) enum Act {
 }
 
 impl Unit {
+    pub(super) fn prefab(&self) -> &str {
+        &self.link.prefab
+    }
+
+    /// As the run found it.
+    pub(super) fn state(&self) -> State {
+        self.link.state
+    }
+
+    /// Whether there is a prefab to hold it against.
+    pub(super) fn has_prefab(&self) -> bool {
+        self.link.present.is_ok()
+    }
+
+    /// The copies `view` still holds: the place of each among them, and its
+    /// group there.
+    pub(super) fn copies_in<'v>(
+        &'v self,
+        view: &'v View<'_>,
+    ) -> impl Iterator<Item = (usize, usize)> + 'v {
+        let nodes = self.nodes.iter().enumerate();
+        nodes.filter_map(|(at, &node)| match view.object_at(node) {
+            Some(ObjectId::Group(group)) => Some((at, group)),
+            _ => None,
+        })
+    }
+
+    /// The link as `view` holds it, without the copies `gone`; `None` where
+    /// none is left.
+    pub(super) fn link_in(&self, view: &View<'_>, gone: &HashSet<NodeId>) -> Option<InstanceLink> {
+        let stands = self.copies_in(view);
+        let stands = stands.filter(|&(at, _)| !gone.contains(&self.nodes[at]));
+        let copies = stands.map(|(at, group)| Copy {
+            group,
+            ..self.link.copies[at].clone()
+        });
+        let mut link = InstanceLink {
+            copies: copies.collect(),
+            ..self.link.clone()
+        };
+        let worst = link.copies.iter().map(|copy| copy.state).max()?;
+        if link.present.is_ok() {
+            link.state = worst;
+        }
+        Some(link)
+    }
+
     /// `None` for one to be left whatever the map holds, whose `says` tells
     /// why.
     pub(super) fn act(&self, overwrite: bool) -> Option<Act> {
@@ -45,6 +93,28 @@ impl Unit {
             State::Outdated => Some(Act::Rebuild),
             State::Edited => (overwrite && self.link.rebuilds()).then_some(Act::Rebuild),
         }
+    }
+
+    /// Whether a new name alone would make an edit of a copy that holds none:
+    /// its faces are stated by other points than the prefab's, so once that
+    /// changes, what the copy holds would not match the version it names.
+    pub(super) fn needs_restating(
+        &self,
+        opening: &Opening,
+        view: &View<'_>,
+        source: &Source,
+    ) -> bool {
+        let name = source.instance_name(self.prefab());
+        let behind = self.copies_in(view).map(|(_, group)| group);
+        let behind: Vec<usize> = behind
+            .filter(|&group| view.groups[group].name != name)
+            .collect();
+        if behind.is_empty() {
+            return false;
+        }
+        let file = Path::new(&opening.input.typed);
+        let sound = source.as_rebuilt(view, &behind, file, &opening.definitions);
+        sound.contains(&false)
     }
 }
 

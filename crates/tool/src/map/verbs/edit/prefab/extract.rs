@@ -39,6 +39,7 @@ use crate::map::view::containers::{LINK_KEY, TB_NAME_KEY};
 use crate::map::view::{ObjectId, View};
 
 mod says;
+mod unfinished;
 
 /// Which prefab the run writes.
 enum Asked {
@@ -542,29 +543,7 @@ impl Plan {
         self.say_lost(session, &library.shown(&self.prefab), &saved.lost);
 
         let shown = library.shown(&self.prefab);
-        let map = shell_word(&opening.input.typed).into_owned();
-        let if_map_fails = match &self.over {
-            None => format!("Prefab {shown} was written: delete it before you run this again."),
-            Some(_) => {
-                let view = View::of(first);
-                let on_disk = |twin: &Twin| {
-                    let node = session.index.view.node_of(ObjectId::Group(twin.group))?;
-                    match view.object_at(node)? {
-                        ObjectId::Group(group) => Some(group),
-                        _ => None,
-                    }
-                };
-                let groups: Vec<usize> = self.twins.iter().filter_map(on_disk).collect();
-                let definitions = &opening.definitions;
-                let edited = source.edited(&view, &groups, &self.prefab, file, definitions);
-                format!(
-                    "The edit is safe in prefab {shown}, which was written; `update-prefabs {} \
-                     {map}{}` finishes this map.",
-                    self.prefab,
-                    if edited { " --overwrite" } else { "" }
-                )
-            }
-        };
+        let if_map_fails = self.unfinished(session, file, &source, first, &shown);
         let marker = |twin: &Twin| session.index.view.node_of(ObjectId::Group(twin.group));
         let updated = match &self.over {
             Some(_) => self.twins.iter().filter_map(marker).collect(),
@@ -653,7 +632,7 @@ impl Plan {
             })
             .collect();
 
-        let name = format!("prefab:{}@{}", self.prefab, source.version);
+        let name = source.instance_name(&self.prefab);
         let prefab = View::of(&source.document);
         for ((&node, frame), linked) in nodes.iter().zip(&self.frames).zip(linked) {
             session.run.set_key(node, TB_NAME_KEY, &name)?;

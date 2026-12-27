@@ -18,14 +18,16 @@ use crate::map::prefab::state::{InstanceLink, State};
 use crate::map::prefab::values::Labelled;
 use crate::map::prefab::{Library, Unusable};
 
-/// A prefab by its mod's root and its name.
+/// A prefab by its mod's root, links on the way to it followed, and its name.
 type Of = (PathBuf, String);
 
 /// Every map of a run, as its messages need them.
 pub(crate) struct Across {
     /// The paths the run was given, as words of a command.
     paths: String,
-    edited: HashMap<Of, usize>,
+    /// By the prefab's name alone, which is all the command that drops them
+    /// goes by: it reaches the like-named prefab of every mod of the run.
+    edited: HashMap<String, usize>,
     anew: HashMap<Of, Anew>,
 }
 
@@ -52,10 +54,12 @@ impl Across {
 
     /// Take in a link of a map of the run, first to last.
     pub(crate) fn add(&mut self, link: &InstanceLink, here: &Here<'_>) {
-        let of = of(link, here.library);
         if link.state == State::Edited && link.rebuilds() {
-            *self.edited.entry(of).or_default() += 1;
-        } else if matches!(link.present, Err(Unusable::Missing | Unusable::BadName))
+            *self.edited.entry(link.prefab.clone()).or_default() += 1;
+            return;
+        }
+        let of = of(link, here.library);
+        if matches!(link.present, Err(Unusable::Missing | Unusable::BadName))
             && !self.anew.contains_key(&of)
             && let Some(anew) = Anew::of(link, here, &self.names(&of.0))
         {
@@ -70,10 +74,10 @@ impl Across {
     }
 
     /// The command that drops the edit of `link`, and what else it drops.
-    pub(super) fn dropping(&self, link: &InstanceLink, library: &Library) -> String {
+    pub(super) fn dropping(&self, link: &InstanceLink) -> String {
         let prefab = shell_word(&link.prefab);
         let drops = format!("`update-prefabs {prefab} {} --overwrite`", self.paths);
-        match self.edited.get(&of(link, library)) {
+        match self.edited.get(&link.prefab) {
             None | Some(1) => format!("{drops} drops the edit, the only one of `{prefab}` there"),
             Some(count) => {
                 format!("{drops} drops the edit of every edited link of `{prefab}` there, {count}")
@@ -127,7 +131,9 @@ impl Across {
 }
 
 fn of(link: &InstanceLink, library: &Library) -> Of {
-    (library.mod_root().to_path_buf(), link.prefab.clone())
+    let root = library.mod_root();
+    let real = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    (real, link.prefab.clone())
 }
 
 impl Anew {

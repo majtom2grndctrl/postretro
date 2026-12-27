@@ -15,6 +15,7 @@ use glam::DVec3;
 use super::content::{Content, Held, Placed, Reads};
 use super::facing::{self, Halves};
 use super::projection::{Projection, trailing};
+use super::same::holds_slid;
 use crate::map::document::{Brush, Face, SurfaceField};
 use crate::map::edit::facing::carried_origin;
 use crate::map::geometry::Plane;
@@ -111,6 +112,10 @@ impl Way {
 
 /// The way `instance` rounds to the content of `version`, if one does.
 fn way_to(instance: &Content<'_>, version: Version, reads: &Reads<'_>) -> Option<Way> {
+    // The digest wraps it away.
+    if holds_slid(instance, reads) {
+        return None;
+    }
     let halves: &[Halves] = if turns(&instance.held, reads) {
         &[Halves::None, Halves::Sixteenths, Halves::Any]
     } else {

@@ -6,11 +6,12 @@
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
 mod attempt;
+mod lost;
 mod report;
 mod told;
 mod units;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use super::super::chain::{How, read};
@@ -18,6 +19,7 @@ use super::super::many::Error;
 use super::super::session::Notes;
 use super::super::{Opening, Seams, open};
 use super::taken;
+use crate::map::document::NodeId;
 use crate::map::edit::{Finished, proved};
 use crate::map::editor;
 use crate::map::fgd::did_you_mean;
@@ -25,7 +27,8 @@ use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::output::Output;
 use crate::map::prefab::{
-    Across, Here, InstanceName, Library, Source, State, prefab_of_file, refused,
+    Across, Here, InstanceLink, InstanceName, Library, Refused, Source, State, prefab_of_file,
+    refused,
 };
 use crate::map::save::Opened;
 use crate::map::save::batch::Batch;
@@ -33,10 +36,11 @@ use crate::map::select::suggest::close_matches;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::verbs::walk::maps_named;
-use crate::map::view::ObjectId;
+use crate::map::view::{ObjectId, View};
 use attempt::{Did, Job, write};
+use lost::Losses;
 use report::{Done, FileReport, Row, Run, maps};
-use units::{Unit, units};
+use units::{Act, Unit, units};
 
 /// One map and what the run makes of it.
 struct Planned {
@@ -47,7 +51,11 @@ struct Planned {
     units: Vec<Unit>,
     /// By unit; `None` for one no write was tried on.
     did: Vec<Option<Did>>,
+    /// The copies the run leaves none of, written or not.
+    gone: HashSet<NodeId>,
     notes: Notes,
+    /// The writes a save has dropped from the map.
+    lost: Vec<String>,
 }
 
 pub(in crate::map::verbs::edit) fn update_prefabs(
@@ -63,8 +71,11 @@ pub(in crate::map::verbs::edit) fn update_prefabs(
         dry_run: how.dry_run,
         json: how.json,
         files: Vec::new(),
+        lost: Vec::new(),
         warnings: Vec::new(),
     };
+    // The front end warns of them on stderr.
+    let mut losses = Losses::new(seams.cache.as_deref().filter(|_| how.json));
     let mut planned = Vec::new();
     let mut names = BTreeSet::new();
     for map in maps_named(paths)? {
@@ -76,34 +87,42 @@ pub(in crate::map::verbs::edit) fn update_prefabs(
             }
         };
         names.extend(Library::of_map(Path::new(&map)).names());
-        planned.push(plan(opened, first, prefab, overwrite, args, &mut names));
+        let lost = losses.of_map(&map);
+        run.lost.extend(losses.of_prefabs(&map, &opened.text));
+        let held = plan(opened, first, prefab, overwrite, args, &mut names);
+        planned.push(Planned { lost, ..held });
     }
     if let Some(prefab) = prefab.filter(|&prefab| !names.contains(prefab)) {
         let close = close_matches(prefab, names.iter().map(String::as_str));
         let close = did_you_mean(&close).map(|close| format!("; {close}?"));
+        run.files = planned.into_iter().map(Planned::read).collect();
         let message = format!(
-            "no prefab file and no instance is named `{prefab}` in {} read{}; nothing written",
-            maps(planned.len()),
+            "no prefab file and no instance is named `{prefab}` in {} read; nothing written{}",
+            maps(run.files.len()),
             close.unwrap_or_default()
         );
         return Ok(run.output(Some(&Error::refused(message, &[])), false));
     }
 
-    let mut scripts = BTreeSet::new();
+    // One script or project FGD may serve many maps, and warns once.
+    let mut told = BTreeSet::new();
     let mut batch = Batch::new(seams.cache.clone());
     let mut problems: Vec<(String, String)> = Vec::new();
     let mut across = Across::new(paths);
     for planned in &planned {
-        planned.join(&mut across);
+        planned.join(&run, &mut across);
     }
     for planned in planned {
         let name = planned.first.input.typed.clone();
         let mut report = planned.report(&run, &across);
+        let mut once = |mut warnings: Vec<String>| {
+            warnings.retain(|warning| told.insert(warning.clone()));
+            warnings
+        };
+        let unread = once(planned.first.definitions.warnings().collect());
+        report.warnings.splice(0..0, unread);
         match planned.script_warnings() {
-            // A script two maps read warns once.
-            Ok(warnings) => report
-                .warnings
-                .extend(warnings.into_iter().filter(|w| scripts.insert(w.clone()))),
+            Ok(warnings) => report.warnings.extend(once(warnings)),
             Err(problem) => problems.push((name.clone(), problem)),
         }
         let finished = match planned.last.map(finished).transpose() {
@@ -241,13 +260,13 @@ fn plan(
         names.extend(InstanceName::read(&group.name).map(|name| name.prefab));
     }
     let mut units = units(&first, &read);
-    units.retain(|unit| prefab.is_none_or(|prefab| unit.link.prefab == prefab));
+    units.retain(|unit| prefab.is_none_or(|prefab| unit.prefab() == prefab));
 
     let library = Library::of_map(file);
     let in_prefab = prefab_of_file(file).is_some();
     let mut sources: BTreeMap<&str, Source> = BTreeMap::new();
-    for unit in units.iter().filter(|unit| unit.link.present.is_ok()) {
-        let name = unit.link.prefab.as_str();
+    for unit in units.iter().filter(|unit| unit.has_prefab()) {
+        let name = unit.prefab();
         if !in_prefab && !sources.contains_key(name) {
             let map = first.document();
             let source = Source::read(&library, name, map, file, &first.definitions);
@@ -255,11 +274,12 @@ fn plan(
         }
     }
     let jobs = units.iter().enumerate().filter_map(|(at, unit)| {
-        let job = Job {
-            unit,
-            act: unit.act(overwrite)?,
-            source: sources.get(unit.link.prefab.as_str())?,
+        let source = sources.get(unit.prefab())?;
+        let act = match unit.act(overwrite)? {
+            Act::Rename if unit.needs_restating(&first, &read.index.view, source) => Act::Rebuild,
+            act => act,
         };
+        let job = Job { unit, act, source };
         unit.apart.is_none().then_some((at, job))
     });
     let (at, jobs): (Vec<usize>, Vec<Job<'_>>) = jobs.unzip();
@@ -271,39 +291,69 @@ fn plan(
         did[at] = Some(done);
     }
     drop(read);
+    let last = written.last.filter(|_| wrote);
+    let view = View::of(last.as_ref().unwrap_or(&first).document());
+    let nodes = units.iter().flat_map(|unit| &unit.nodes).copied();
+    let gone = nodes.filter(|&node| view.object_at(node).is_none());
+    let gone = gone.collect();
+    let told = |said: Vec<String>| {
+        said.iter()
+            .map(|said| in_map(said, &first.input.typed))
+            .collect()
+    };
+    let notes = Notes {
+        notes: told(written.notes.notes),
+        warnings: told(written.notes.warnings),
+    };
     Planned {
-        last: written.last.filter(|_| wrote),
+        last,
         opened,
         units,
         did,
-        notes: written.notes,
+        gone,
+        notes,
+        lost: Vec::new(),
         first,
     }
 }
 
 impl Planned {
-    /// Tell `across` of the instances of the map, as read.
-    fn join(&self, across: &mut Across) {
+    /// The map as read, where nothing in it is asked for.
+    fn read(self) -> FileReport {
+        FileReport::of(self.first.input.typed, self.lost)
+    }
+
+    /// The map a reader of the report finds, which its commands run on: the
+    /// one read, under `--dry-run`.
+    fn left(&self, run: &Run) -> &Opening {
+        let last = self.last.as_ref().filter(|_| !run.dry_run);
+        last.unwrap_or(&self.first)
+    }
+
+    /// Tell `across` of the instances of the map, as the run leaves it.
+    fn join(&self, run: &Run, across: &mut Across) {
         let file = self.first.input.typed.as_str();
         if prefab_of_file(Path::new(file)).is_some() {
             return;
         }
         let here = Here {
-            index: &Index::build(self.first.document()),
+            index: &Index::build(self.left(run).document()),
             file,
             library: &Library::of_map(Path::new(file)),
             definitions: &self.first.definitions,
         };
-        for unit in &self.units {
-            across.add(&unit.link, &here);
+        for (unit, did) in self.units.iter().zip(&self.did) {
+            let rebuilt = !run.dry_run && matches!(did, Some(Did::Rebuilt(_)));
+            let link = unit.link_in(&here.index.view, &self.gone);
+            if let Some(link) = link.filter(|_| !rebuilt) {
+                across.add(&link, &here);
+            }
         }
     }
 
-    /// Every instance the run looked at. Its commands run on the map as the
-    /// run leaves it: the one read, under `--dry-run`.
+    /// Every instance the run looked at.
     fn report(&self, run: &Run, across: &Across) -> FileReport {
-        let last = self.last.as_ref().filter(|_| !run.dry_run);
-        let index = Index::build(last.unwrap_or(&self.first).document());
+        let index = Index::build(self.left(run).document());
         let was = Index::build(self.first.document());
         let file = self.first.input.typed.as_str();
         let library = Library::of_map(Path::new(file));
@@ -316,42 +366,54 @@ impl Planned {
         };
         let units = self.units.iter().zip(&self.did);
         let instances = units.map(|(unit, did)| {
-            let copies = unit.nodes.iter().zip(&unit.link.copies);
-            let copies = copies.map(|(&node, copy)| match index.view.object_at(node) {
-                Some(object) => index.descriptor(object).to_string(),
-                None => was.descriptor(ObjectId::Group(copy.group)).to_string(),
-            });
+            // One that is gone by the name it had.
+            let named = |node: NodeId| {
+                let now = index.view.object_at(node);
+                let now = now.map(|object| index.descriptor(object));
+                let was = || Some(was.descriptor(was.view.object_at(node)?));
+                now.or_else(was).unwrap_or_default().to_string()
+            };
             let mut row = Row {
-                copies: copies.collect(),
-                prefab: unit.link.prefab.clone(),
-                state: unit.link.state.name(),
+                copies: unit.nodes.iter().map(|&node| named(node)).collect(),
+                prefab: unit.prefab().to_string(),
+                state: unit.state().name(),
                 done: Done::Left,
                 reasons: Vec::new(),
                 notes: Vec::new(),
             };
+            let gone = unit.nodes.iter().filter(|node| self.gone.contains(node));
+            let gone: Vec<NodeId> = gone.copied().collect();
+            // What was tried on it before counts no more.
+            if gone.len() == unit.nodes.len() {
+                row.done = Done::Gone;
+                return row;
+            }
+            row.notes = gone.iter().map(|&node| went(&named(node))).collect();
             match did {
                 Some(Did::Nothing) => row.done = Done::Nothing,
                 Some(Did::Renamed) => row.done = Done::Renamed,
                 Some(Did::Gone) => row.done = Done::Gone,
                 Some(Did::Rebuilt(told)) => {
                     row.done = Done::Rebuilt;
-                    row.notes = told.notes(&index, file);
+                    row.notes.extend(told.notes(&index, &was, file));
                 }
                 Some(Did::Left(reasons)) => {
                     let reasons = reasons.iter();
                     row.reasons = reasons.map(|reason| in_map(reason, file)).collect();
                 }
-                None => row.reasons = unit.left(&here, across, in_prefab.as_deref()),
+                None => {
+                    let link = unit.link_in(&index.view, &self.gone);
+                    let link = link.expect("a copy stands");
+                    row.reasons = left(unit, &link, &here, across, in_prefab.as_deref());
+                }
             }
             row
         });
         FileReport {
-            name: file.to_string(),
             instances: instances.collect(),
             notes: self.notes.notes.clone(),
             warnings: self.notes.warnings.clone(),
-            changed: false,
-            written: false,
+            ..FileReport::of(file.to_string(), self.lost.clone())
         }
     }
 
@@ -367,35 +429,34 @@ impl Planned {
     }
 }
 
-impl Unit {
-    /// Why no write was tried on the unit. `here` is the map as reported.
-    fn left(
-        &self,
-        here: &Here<'_>,
-        across: &Across,
-        in_prefab: Option<&[crate::map::prefab::Refused]>,
-    ) -> Vec<String> {
-        let mut link = self.link.clone();
-        for (copy, &node) in link.copies.iter_mut().zip(&self.nodes) {
-            if let Some(ObjectId::Group(group)) = here.index.view.object_at(node) {
-                copy.group = group;
-            }
-        }
-        if let Some(refused) = in_prefab {
-            let own = |copy: &crate::map::prefab::Copy| ObjectId::Group(copy.group);
-            let of = link.copies.iter().map(own);
-            let of: Vec<ObjectId> = of.collect();
-            let held = refused.iter();
-            let held = held.filter(|held| held.objects.iter().any(|object| of.contains(object)));
-            return held.map(|held| held.message.clone()).collect();
-        }
-        // What parts the rooms comes first: nothing else is written before it.
-        // An outdated link then wants no more than the run that left it.
-        let apart = self.apart.iter().map(|reason| in_map(reason, here.file));
-        let says = match (&self.apart, link.state) {
-            (Some(_), State::Outdated) => None,
-            _ => link.says(here, Some(across)),
-        };
-        apart.chain(says).collect()
+/// What is said of a copy `named` that the rest of its link outlasts.
+fn went(named: &str) -> String {
+    let named = shell_word(named);
+    format!("{named} is gone: the instance around it was rebuilt without it")
+}
+
+/// Why no write was tried on `unit`, whose copies `here`, the map as
+/// reported, holds as `link`.
+fn left(
+    unit: &Unit,
+    link: &InstanceLink,
+    here: &Here<'_>,
+    across: &Across,
+    in_prefab: Option<&[Refused]>,
+) -> Vec<String> {
+    if let Some(refused) = in_prefab {
+        let of = link.copies.iter().map(|copy| ObjectId::Group(copy.group));
+        let of: Vec<ObjectId> = of.collect();
+        let held = refused.iter();
+        let held = held.filter(|held| held.objects.iter().any(|object| of.contains(object)));
+        return held.map(|held| held.message.clone()).collect();
     }
+    // What parts the rooms comes first: nothing else is written before it.
+    // An outdated link then wants no more than the run that left it.
+    let apart = unit.apart.iter().map(|reason| in_map(reason, here.file));
+    let says = match (&unit.apart, link.state) {
+        (Some(_), State::Outdated) => None,
+        _ => link.says(here, Some(across)),
+    };
+    apart.chain(says).collect()
 }

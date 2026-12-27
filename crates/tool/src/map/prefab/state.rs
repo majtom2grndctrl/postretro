@@ -12,7 +12,7 @@ use super::digest::{Version, matches_version, version};
 use super::library::{Library, Unusable};
 use super::name::InstanceName;
 use super::refused::refused;
-use super::same::same;
+use super::same::{holds_slid, same};
 use crate::map::dialect::Dialect;
 use crate::map::document::Document;
 use crate::map::fgd::Definitions;
@@ -164,10 +164,13 @@ impl<'m> Changes<'m> {
         let (Ok(then), Ok(mut now)) = (then, now) else {
             return true;
         };
-        // From where it stood, not from the prefab's frame.
-        now.frame = now.frame.after(&then.frame.inverse()).tidy();
-        !reading(self.file, self.definitions, |reads| {
-            same(&then, &now, reads)
+        reading(self.file, self.definitions, |reads| {
+            if holds_slid(&then, reads) != holds_slid(&now, reads) {
+                return true;
+            }
+            // From where it stood, not from the prefab's frame.
+            now.frame = now.frame.after(&then.frame.inverse()).tidy();
+            !same(&then, &now, reads)
         })
     }
 }
@@ -290,6 +293,11 @@ impl Source {
         Self { document, version }
     }
 
+    /// What an instance of this, the prefab `prefab`, is named.
+    pub(crate) fn instance_name(&self, prefab: &str) -> String {
+        format!("prefab:{prefab}@{}", self.version)
+    }
+
     /// Whether each of `groups` of `view`, of the map at `file`, holds what
     /// this does and matches its version too, as a rebuild leaves an
     /// instance. One that only holds the same, its faces stated by other
@@ -316,23 +324,29 @@ impl Source {
 }
 
 impl Source {
-    /// Whether any of `groups` of `view`, on a link of instances of `prefab`
-    /// in the map at `file`, would read as edited beside this.
+    /// The groups of each link of instances of `prefab` in `view`, of the map
+    /// at `file`, that would read as edited beside this and that a rebuild may
+    /// write.
     pub(crate) fn edited(
         &self,
         view: &View<'_>,
-        groups: &[usize],
         prefab: &str,
         file: &Path,
         definitions: &Definitions,
-    ) -> bool {
+    ) -> Vec<Vec<usize>> {
+        let links = found(view).into_iter();
+        let links = links.filter(|link| link.prefab == prefab);
         reading(file, definitions, |reads| {
             let compared = Compared::of(&self.document, reads);
-            groups.iter().any(|&group| {
-                let name = InstanceName::read(&view.groups[group].name);
-                let (state, _) = compared.judge(view, group, name, prefab, reads);
-                state == State::Edited
-            })
+            let edited = |groups: &Vec<usize>| {
+                let edits = groups.iter().filter_map(|&group| {
+                    let name = InstanceName::read(&view.groups[group].name);
+                    compared.judge(view, group, name, prefab, reads).1
+                });
+                let edits: Vec<Edit> = edits.collect();
+                !edits.is_empty() && !edits.iter().any(Edit::holds_back)
+            };
+            links.map(|link| link.groups).filter(edited).collect()
         })
     }
 

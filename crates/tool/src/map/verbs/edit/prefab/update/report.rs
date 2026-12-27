@@ -19,6 +19,9 @@ pub(super) struct Run {
     pub(super) json: bool,
     /// Each map read, in the order the paths reached it.
     pub(super) files: Vec<FileReport>,
+    /// What a save dropped from a prefab's file, for `--json` alone, as the
+    /// front end prints it.
+    pub(super) lost: Vec<String>,
     /// Warnings about the whole run, such as a running editor.
     pub(super) warnings: Vec<String>,
 }
@@ -31,9 +34,26 @@ pub(super) struct FileReport {
     pub(super) notes: Vec<String>,
     /// Without the `postretro map: <file>: ` prefix.
     pub(super) warnings: Vec<String>,
+    /// As [`Run::lost`], for this map.
+    pub(super) lost: Vec<String>,
     /// Whether the run writes this map, but for `--dry-run`.
     pub(super) changed: bool,
     pub(super) written: bool,
+}
+
+impl FileReport {
+    /// The map `name`, before anything is known of its instances.
+    pub(super) fn of(name: String, lost: Vec<String>) -> Self {
+        Self {
+            name,
+            instances: Vec::new(),
+            notes: Vec::new(),
+            warnings: Vec::new(),
+            lost,
+            changed: false,
+            written: false,
+        }
+    }
 }
 
 /// The instances one write reaches: a link, or one alone.
@@ -175,7 +195,10 @@ impl Run {
                 .with("written", file.written)
                 .with("instances", Json::Array(instances))
                 .with("notes", strings(&file.notes))
-                .with("warnings", strings(&file.warnings))
+                .with(
+                    "warnings",
+                    strings(&[&file.lost[..], &file.warnings].concat()),
+                )
                 .build()
         });
         let mut fields = Fields::new();
@@ -185,7 +208,8 @@ impl Run {
         fields.push("overwrite", self.overwrite);
         fields.push("dry_run", self.dry_run);
         fields.push("files", Json::Array(files.collect()));
-        fields.push("warnings", strings(&self.warnings));
+        let warnings = [&self.lost[..], &self.warnings].concat();
+        fields.push("warnings", strings(&warnings));
         if let Some(error) = error {
             fields.push("error", error.json());
         }

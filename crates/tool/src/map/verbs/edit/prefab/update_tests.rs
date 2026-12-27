@@ -120,6 +120,93 @@ fn update_rebuilds_every_outdated_instance_in_place() {
         let told = update(&hall, &["lamp", MAP]);
         assert!(told.contains("Nothing changed"), "{told}");
         assert_eq!(hall.read(MAP), after);
+
+        // A light the prefab gains and then drops.
+        let lamp = hall.read(LAMP);
+        done(&hall, "add", &[&[LAMP][..], &GLOW].concat());
+        for (prefab, count) in [(hall.read(LAMP), 6), (lamp, 3)] {
+            hall.write(LAMP, &prefab);
+            update(&hall, &["lamp", MAP]);
+            let held = value(&hall, MAP, "light", "label");
+            let held = held
+                .iter()
+                .filter(|label| *label == "bulb" || *label == "glow");
+            // The door has a bulb of its own.
+            assert_eq!(held.count(), count + 1, "{format}");
+            assert_eq!(standing(&hall, MAP), before);
+        }
+        assert_eq!(hall.read(MAP), after);
+    }
+
+    // At 45 degrees, where a value is protected.
+    let hall = hall("valve");
+    let bulb = "\"label\" \"bulb\"";
+    let protects = format!("{bulb}\n\"_tb_protected_properties\" \"light\"");
+    let prefab = hall.read(DOOR).replace(bulb, &protects);
+    hall.write(DOOR, &prefab);
+    hall.write(
+        MAP,
+        &saved_at("F_door-light-protected-rot45_valve", &prefab),
+    );
+    let (stood, lights) = (standing(&hall, MAP), value(&hall, MAP, "light", "light"));
+    assert!(lights.iter().any(|light| light != "300"), "{lights:?}");
+    hall.write(DOOR, &prefab.replace("\"512\"", "\"256\""));
+    let ran = rows(&hall, &["door", MAP]);
+    assert!(ran.iter().all(|row| row.1 == "rebuilt"), "{ran:?}");
+    assert_eq!(standing(&hall, MAP), stood);
+    assert_eq!(value(&hall, MAP, "light", "light"), lights);
+    assert!(hall.alike(MAP).iter().all(|state| state == "current"));
+}
+
+/// A light at the pivot, as `add` takes one.
+const GLOW: [&str; 6] = [
+    "light",
+    "--origin",
+    "0,0,8",
+    "label=glow",
+    "light=9",
+    "_falloff_range=9",
+];
+
+/// The prefab with one face stated by points sixteen times as far along it,
+/// as TrenchBroom states one reshaped and put back.
+pub(in crate::map::verbs::edit) fn restated(prefab: &str) -> String {
+    let mut document = Document::parse(prefab.to_string()).expect("a prefab");
+    let held = document
+        .entities
+        .iter()
+        .position(|entity| !entity.brushes.is_empty());
+    let entity = document.entities[held.expect("a brush")].edit();
+    let face = &mut entity.brushes[0].edit().faces[0];
+    let [at, one, other] = face.points;
+    face.points = [at, at + (one - at) * 16.0, at + (other - at) * 16.0];
+    face.source.text = None;
+    let restated = document.print();
+    assert_ne!(restated, prefab);
+    restated
+}
+
+// Regression: an instance that held what its prefab does took the new name
+// with its faces as they were, and read as edited at the next change.
+#[test]
+fn an_instance_of_a_prefab_stated_anew_stays_one() {
+    for format in ["standard", "valve"] {
+        let hall = hall(format);
+        place(&hall, &["door", "--at", "0,0,0"]);
+        place(&hall, &["door", "--at", "64,1024,0", "--rotate", "90"]);
+        let before = standing(&hall, MAP);
+        let door = restated(&hall.read(DOOR));
+        hall.write(DOOR, &door);
+        assert_eq!(hall.alike(MAP), ["current"; 2], "{format}");
+        let told = update(&hall, &["door", MAP]);
+        assert_eq!(told.matches("holds what it did").count(), 2, "{told}");
+        assert_eq!(standing(&hall, MAP), before, "{format}");
+        let told = update(&hall, &["door", MAP]);
+        assert!(told.contains("Nothing changed"), "{told}");
+        hall.write(DOOR, &door.replace("\"512\"", "\"256\""));
+        assert_eq!(hall.alike(MAP), ["outdated"; 2], "{format}");
+        update(&hall, &["door", MAP]);
+        assert_eq!(hall.alike(MAP), ["current"; 2], "{format}");
     }
 }
 
@@ -147,7 +234,10 @@ fn update_takes_one_prefab_or_all() {
     }
     let output = hall.run("update-prefabs", &["lmap", MAP]);
     assert_eq!(output.code, 1, "{output:?}");
-    assert!(output.stderr.contains("did you mean `lamp`"), "{output:?}");
+    let says = "in 1 map read; nothing written; did you mean `lamp`?";
+    assert!(output.stderr.contains(says), "{output:?}");
+    let (_, ran) = hall.json("update-prefabs", &["lmap", MAP]);
+    assert_eq!(ran["files"].as_array().map(Vec::len), Some(1), "{ran}");
 }
 
 #[test]
@@ -201,6 +291,19 @@ fn an_unlinked_instance_still_updates() {
     assert_eq!(hall.alike(MAP), ["current"; 2]);
     let (instances, _) = links(&hall, MAP);
     assert_ne!(instances[0], instances[1]);
+
+    let edits = |hall: &Mod, lamp: &str| {
+        let bulb = format!("{lamp}/label:bulb");
+        done(hall, "set", &[MAP, &bulb, "_falloff_range=64"]);
+        value(hall, MAP, "light", "_falloff_range")
+    };
+    assert_eq!(edits(&hall, &named(&hall, "prefab:lamp")[0]), ["64", "512"]);
+    // One in a room that is unlinked.
+    let hall = rooms();
+    let room = named(&hall, "room").remove(1);
+    done(&hall, "unlink", &[MAP, &room]);
+    let held = edits(&hall, &named(&hall, "prefab:lamp")[1]);
+    assert_eq!(held, ["256", "64", "256", "256"]);
 }
 
 /// Four linked rooms, each with one lamp, the first at the origin.
@@ -282,6 +385,16 @@ fn a_newly_protected_key_takes_the_prefabs_value() {
     );
     assert_eq!(value(&hall, MAP, "light", "_falloff_range"), ["64", "256"]);
     assert_eq!(hall.alike(MAP), ["current"; 2]);
+
+    // On a light that comes with the update.
+    let words = [&[LAMP][..], &GLOW].concat();
+    done(&hall, "add", &words);
+    done(&hall, "protect", &[LAMP, "label:glow", "light"]);
+    let told = update(&hall, &["lamp", MAP]);
+    let says = "`glow.light` is the instance's own to give now, and holds the prefab's 9";
+    assert_eq!(told.matches(says).count(), 2, "{told}");
+    let lights = value(&hall, MAP, "light", "light");
+    assert_eq!(lights.iter().filter(|light| *light == "9").count(), 2);
 }
 
 #[test]
@@ -296,6 +409,31 @@ fn values_an_update_dropped_are_named() {
     };
     prefab(&|lamp| lamp.replace("\"_tb_protected_properties\" \"light\"\n", ""));
     prefab(&|lamp| lamp.replace("\"bulb\"", "\"globe\""));
+    // The light itself goes.
+    prefab(&|lamp| {
+        let glow = [
+            ("classname", "light"),
+            ("origin", "0 0 8"),
+            ("light", "9"),
+            ("_falloff_range", "9"),
+        ];
+        let world = lamp.split("// entity 1").next().expect("a world");
+        format!("{world}{}", entity(1, &glow, &[]))
+    });
+
+    // One only the instance ever protected.
+    let hall = hall("valve");
+    place(&hall, &["lamp", "--at", "0,0,0"]);
+    done(
+        &hall,
+        "protect",
+        &[MAP, "group#1/label:bulb", "_falloff_range"],
+    );
+    let own = [MAP, "group#1/label:bulb", "_falloff_range=64"];
+    done(&hall, "set", &own);
+    let told = update(&hall, &["lamp", MAP, "--overwrite"]);
+    let says = "`bulb._falloff_range=64` was not kept: the prefab does not protect";
+    assert!(told.contains(says), "{told}");
 }
 
 #[test]
@@ -328,10 +466,33 @@ fn one_locked_copy_holds_its_link() {
 #[test]
 fn ids_hold_over_an_update() {
     let hall = hall("valve");
+    // Two groups of one name, told apart by what they hold.
+    for (label, at) in [("one", "0,0,8"), ("two", "0,0,24")] {
+        let (label, own) = (format!("label={label}"), format!("label:{label}"));
+        let light = ["light", "--origin", at, &label, "light=9"];
+        let words = [&[DOOR][..], &light, &["_falloff_range=9"]].concat();
+        done(&hall, "add", &words);
+        done(&hall, "group", &[DOOR, &own, "--name", "twin"]);
+    }
+    let twins = |hall: &Mod| {
+        let document = Document::parse(hall.read(MAP)).expect("a map");
+        let entities = document.entities.iter();
+        let twins = entities.filter(|entity| {
+            let label = entity.property("label");
+            label.is_some_and(|label| ["one", "two"].contains(&label))
+        });
+        let word = |entity: &crate::map::document::Entity, key: &str| {
+            entity.property(key).expect("a value").to_string()
+        };
+        let held = twins.map(|twin| (word(twin, "_tb_group"), word(twin, "label")));
+        held.collect::<BTreeSet<_>>()
+    };
     for at in ["0,0,0", "0,1024,0"] {
         place(&hall, &["door", "--at", at]);
     }
     let before = standing(&hall, MAP);
+    let held = twins(&hall);
+    assert_eq!(held.len(), 4, "{held:?}");
     let prefab = hall.read(DOOR);
     // One group renamed, and one the prefab gains.
     let renamed = prefab.replace("\"_tb_name\" \"leaf\"", "\"_tb_name\" \"panel\"");
@@ -361,10 +522,11 @@ fn ids_hold_over_an_update() {
             .any(|(held, stands)| held == name && stands == stood);
         assert!(held, "{name} {stood}: {after:?}");
     }
-    // A leaf, its knob and the new group, in each.
+    assert_eq!(twins(&hall), held);
+    // A leaf, its knob, the twins and the new group, in each.
     let (_, inner) = links(&hall, MAP);
     let distinct: BTreeSet<&String> = inner.iter().collect();
-    assert_eq!((inner.len(), distinct.len()), (6, 6), "{inner:?}");
+    assert_eq!((inner.len(), distinct.len()), (10, 10), "{inner:?}");
 }
 
 #[test]

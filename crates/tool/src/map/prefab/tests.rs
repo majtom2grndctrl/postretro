@@ -164,6 +164,7 @@ const EDITS: &[(&str, &str, &str)] = &[
     ("a texture", "( 248 124 128 ) ( 248 125 128 ) ( 248 124 129 ) test/grid64", "( 248 124 128 ) ( 248 125 128 ) ( 248 124 129 ) test/wide128x32"),
     ("an offset shifted by a texel", "-0.9911384352281948 1.7216797", "-0.9911384352281948 2.7216797"),
     ("an offset shifted by an eighth of one", "-0.9911384352281948 1.7216797", "-0.9911384352281948 1.8466797"),
+    ("the offset of a texture not found, by whole texels", "test/absent [ 0 -1 0 0 ]", "test/absent [ 0 -1 0 3 ]"),
     ("a scale", "-0.9911384352281948 1.7216797 ] 270 1 1", "-0.9911384352281948 1.7216797 ] 270 1 1.01"),
     ("a light's brightness", "\"label\" \"bulb\"\n\"light\" \"300\"", "\"label\" \"bulb\"\n\"light\" \"310\""),
     ("a key added", "\"name\" \"open\"", "\"name\" \"open\"\n\"wait\" \"1\""),
@@ -183,7 +184,6 @@ const EDITS: &[(&str, &str, &str)] = &[
 const NO_EDITS: &[(&str, &str, &str)] = &[
     ("a rotation field", "] 270 1 1", "] 12.5 1 1"),
     ("an offset a whole texture on", "[ 0 0 -1 45 ]", "[ 0 0 -1 109 ]"),
-    ("the offset of a texture not found, by a texel", "test/absent [ 0 -1 0 0 ]", "test/absent [ 0 -1 0 3 ]"),
     ("a point snapped by a turn", "( 256 129 32 )", "( 256.001 129.001 32 )"),
     ("a facing of no turn", "\"origin\" \"288 192 64\"", "\"origin\" \"288 192 64\"\n\"angles\" \"0 0 0\""),
     ("ids", "\"_tb_linked_group_id\" \"37163bdc", "\"_tb_linked_group_id\" \"47163bdc"),

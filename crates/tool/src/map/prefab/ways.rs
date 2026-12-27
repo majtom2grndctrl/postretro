@@ -168,7 +168,7 @@ impl InstanceLink {
         let named = here.named(copy.group);
         let prefab = &self.prefab;
         let dropping = || match across {
-            Some(across) => across.dropping(self, here.library),
+            Some(across) => across.dropping(self),
             None => format!(
                 "`update-prefabs {prefab} {map} --overwrite` drops the edit, and that of every \
                  edited instance of `{prefab}` there"

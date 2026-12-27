@@ -14,7 +14,7 @@ use super::attempt::Job;
 use crate::map::document::{Entity, NodeId};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::prefab::{LABEL, State, protected_keys};
+use crate::map::prefab::{InstanceName, LABEL, State, protected_keys};
 use crate::map::query::diff::content::bounds_text;
 use crate::map::view::{Bounds, ObjectId, View};
 
@@ -25,6 +25,13 @@ pub(super) struct Told {
     lost: Vec<Value>,
     /// What the prefab protects that the instance did not.
     gained: Vec<Value>,
+    /// Whether what an instance lost was the prefab's to protect until now.
+    was_protected: bool,
+    /// Each instance inside a copy that went with what it was rebuilt from,
+    /// and the prefab it is of.
+    dropped: Vec<(NodeId, NodeId, String)>,
+    /// The copies that hold what they did, their faces stated anew.
+    restated: Vec<NodeId>,
     /// Each copy whose edit was dropped, with its bounds before and after.
     moved: Vec<(NodeId, Option<Bounds>, Option<Bounds>)>,
     /// The copies whose faces their format could not state exactly.
@@ -60,7 +67,12 @@ pub(super) fn of(
     job: &Job<'_>,
     last: &Opening,
 ) -> Told {
-    let mut told = Told::default();
+    let state = job.unit.state();
+    let mut told = Told {
+        // One held what its version did, that version's protected keys too.
+        was_protected: state == State::Outdated,
+        ..Told::default()
+    };
     let group = |view: &View<'_>, node: NodeId| match view.object_at(node) {
         Some(ObjectId::Group(group)) => Some(group),
         _ => None,
@@ -70,22 +82,29 @@ pub(super) fn of(
         let (Some(old), Some(new)) = (group(before, node), group(after, node)) else {
             continue;
         };
-        now.push(new);
+        now.push((node, new));
         told.values(node, &entities(before, old), &entities(after, new));
         told.names(before, old, after);
-        if job.unit.link.state == State::Edited {
+        told.dropped(node, before, old, after);
+        if state == State::Edited {
             let bounds = |view: &View<'_>, group: usize| view.groups[group].bounds;
             told.moved
                 .push((node, bounds(before, old), bounds(after, new)));
         }
     }
     let file = Path::new(&last.input.typed);
+    let groups: Vec<usize> = now.iter().map(|&(_, group)| group).collect();
     let sound = job
         .source
-        .as_rebuilt(after, &now, file, &last.definitions)
+        .as_rebuilt(after, &groups, file, &last.definitions)
         .into_iter();
-    let loose = nodes.iter().zip(sound).filter(|(_, sound)| !sound);
-    told.misaligned = loose.map(|(&node, _)| node).collect();
+    let loose = now.iter().zip(sound).filter(|(_, sound)| !sound);
+    told.misaligned = loose.map(|(&(node, _), _)| node).collect();
+    if state == State::Current {
+        let restated = now.iter().map(|&(node, _)| node);
+        let restated = restated.filter(|node| !told.misaligned.contains(node));
+        told.restated = restated.collect();
+    }
     told
 }
 
@@ -158,21 +177,61 @@ impl Told {
         }
     }
 
-    /// Each thing to tell, as the map `file` that `index` reads names it.
-    pub(super) fn notes(&self, index: &Index<'_>, file: &str) -> Vec<String> {
+    /// The instances in the copy `old` that `after` holds none of.
+    fn dropped(&mut self, copy: NodeId, before: &View<'_>, old: usize, after: &View<'_>) {
+        let contents = Contents {
+            view: before,
+            group: Some(old),
+        };
+        for group in contents.groups() {
+            let held = &before.groups[group];
+            let node = before.document.entities[held.source].id;
+            if let Some(name) = InstanceName::read(&held.name)
+                && after.object_at(node).is_none()
+            {
+                self.dropped.push((copy, node, name.prefab));
+            }
+        }
+    }
+
+    /// Each thing to tell, as the map `file` that `index` reads names it, and
+    /// `was`, the map the run read, names what is gone.
+    pub(super) fn notes(&self, index: &Index<'_>, was: &Index<'_>, file: &str) -> Vec<String> {
         let named = |node: NodeId| {
             let object = index.view.object_at(node);
             object.map(|object| index.descriptor(object))
         };
         let shell = |node: NodeId| shell_word(named(node).unwrap_or("the instance")).into_owned();
         let mut notes = Vec::new();
+        for (copy, node, prefab) in &self.dropped {
+            let inner = was.view.object_at(*node);
+            let inner = inner.map_or(String::new(), |inner| {
+                format!("{}, ", was.shell_descriptor(inner))
+            });
+            notes.push(format!(
+                "{} was rebuilt without {inner}an instance of `{prefab}`, which its own prefab does \
+                 not hold",
+                shell(*copy)
+            ));
+        }
+        for &copy in &self.restated {
+            notes.push(format!(
+                "{} holds what it did; its faces are stated by the prefab's own points now, or it \
+                 would read as edited once the prefab changes",
+                shell(copy)
+            ));
+        }
+        let protects = match self.was_protected {
+            true => "no longer protects",
+            false => "does not protect",
+        };
         for value in &self.lost {
             let copy = shell(value.copy);
             let given = value.value.as_deref().unwrap_or("<none>");
             notes.push(match &value.holder {
                 Ok(label) => format!(
-                    "{copy}: its own `{label}.{}={given}` was not kept: the prefab no longer \
-                     protects that key on an entity of that label",
+                    "{copy}: its own `{label}.{}={given}` was not kept: the prefab {protects} \
+                     that key on an entity of that label",
                     value.key
                 ),
                 Err(class) => format!(

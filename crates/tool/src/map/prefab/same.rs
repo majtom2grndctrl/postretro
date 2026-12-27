@@ -20,7 +20,7 @@ use crate::map::edit::facing::carried_origin;
 use crate::map::edit::transform::centres;
 use crate::map::edit::uv;
 use crate::map::merge::linked::{BrushFaces, Motion, is_square};
-use crate::map::query::diff::textures::{Size, Wraps};
+use crate::map::query::diff::textures::{NOT_FOUND, Size, Wraps};
 use crate::map::view::reading::parse_origin;
 
 /// On a point entity's `origin`, saved to six digits at every motion.
@@ -34,7 +34,46 @@ const GRADIENT: f64 = TEXEL / 1000.0;
 pub(crate) fn same(prefab: &Content<'_>, instance: &Content<'_>, reads: &Reads<'_>) -> bool {
     let frame = instance.frame;
     let same = Same { frame, reads };
-    same.held(&prefab.held, &instance.held)
+    same.held(&prefab.held, &instance.held) && !holds_slid(instance, reads)
+}
+
+/// Whether a face of `instance`, in the entities and the groups in it too, was
+/// [`slid`].
+pub(super) fn holds_slid(instance: &Content<'_>, reads: &Reads<'_>) -> bool {
+    fn any(held: &Held<'_>, slid: &dyn Fn(&Brush) -> bool) -> bool {
+        held.brushes.iter().any(|brush| slid(brush))
+            || held
+                .entities
+                .iter()
+                .any(|placed| placed.entity.brushes.iter().any(slid))
+            || held.groups.iter().any(|group| any(group, slid))
+    }
+    any(&instance.held, &|brush| {
+        let mut faces = brush.faces.iter();
+        faces.any(|face| {
+            let wraps = (reads.wraps)(&face.surface.texture);
+            slid(face, &instance.frame, wraps)
+        })
+    })
+}
+
+/// Whether the texture of `face`, of an instance at `frame`, was given an
+/// offset since the last motion, where nothing finds its file: each motion
+/// wraps one by a texel there, so a larger one came later. By how the level
+/// draws a missing texture a whole texel is nothing, but it is the author's.
+fn slid(face: &Face, frame: &Motion, wraps: Wraps) -> bool {
+    !frame.is_still()
+        && wraps.drawn == NOT_FOUND
+        && uv::wraps(&face.surface)
+        && offsets(face).iter().any(|&offset| offset > 1.0)
+}
+
+/// How far from none each offset of `face` is.
+fn offsets(face: &Face) -> [f64; 2] {
+    uv::offset_fields(&face.surface).map(|at| match face.surface.fields.get(at) {
+        Some(SurfaceField::Number(offset)) => offset.abs(),
+        _ => f64::INFINITY,
+    })
 }
 
 /// Whether two brushes of one map hold the same, whatever corners state their
@@ -161,10 +200,7 @@ impl<'r> Same<'r> {
 /// find the texture a motion wraps by one texel, which leaves an offset under
 /// one, and a whole texel in a larger one is an edit.
 fn wrapped(copy: &Face, wraps: Wraps) -> Size {
-    let offset = uv::offset_fields(&copy.surface).map(|at| match copy.surface.fields.get(at) {
-        Some(SurfaceField::Number(offset)) => offset.abs(),
-        _ => f64::INFINITY,
-    });
+    let offset = offsets(copy);
     [0, 1].map(|axis| {
         if wraps.locked[axis] == 1 && offset[axis] <= 1.0 {
             1

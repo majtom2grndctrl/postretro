@@ -7,7 +7,7 @@ use super::place_tests::{LAMP, MAP, done, hall, lamp, refused, value};
 use super::update_tests::{named, place, rows, update, wider};
 use super::values_tests::commands;
 use crate::map::prefab::test_mod::{Mod, saved_at};
-use crate::map::prefab::tests::version_of;
+use crate::map::prefab::tests::{saved, version_of};
 use crate::map::test_maps::{entity, map, worldspawn};
 
 const YARD: &str = "maps/yard.map";
@@ -208,6 +208,16 @@ fn an_edited_link_is_told_how_many_edits_overwrite_drops() {
     assert!(told.contains("the only one of `lamp` there"), "{told}");
     let edited = format!("{}/label:bulb", named(&hall, "prefab:lamp")[1]);
     done(&hall, "set", &[MAP, &edited, "_falloff_range=96"]);
+
+    // The command goes by the prefab's name, whatever mod its map is in.
+    let other = super::extract_tests::hall_with_lamp();
+    let bulb = "group#1/label:bulb";
+    done(&other, "set", &[MAP, bulb, "_falloff_range=64"]);
+    let theirs = other.path(MAP).display().to_string();
+    for (_, _, told) in rows(&hall, &["lamp", MAP, &theirs]) {
+        assert!(told.contains("of `lamp` there, 3"), "{told}");
+    }
+
     hall.write(YARD, &hall.read(MAP));
     let ran = rows(&hall, &["--all", "maps/hall.map", "maps/yard.map"]);
     assert_eq!(ran.len(), 4, "{ran:?}");
@@ -228,6 +238,23 @@ fn an_edited_link_is_told_how_many_edits_overwrite_drops() {
         assert_eq!(hall.alike(file), ["current"; 2]);
         assert_eq!(value(&hall, file, "light", "_falloff_range"), ["64"; 2]);
     }
+}
+
+/// A mod reached by a link on the way to it is the same mod.
+#[cfg(unix)]
+#[test]
+fn a_mod_reached_two_ways_is_one() {
+    let hall = hall("valve");
+    place(&hall, &["lamp", "--at", "0,0,0"]);
+    hall.write(YARD, &hall.read(MAP));
+    std::fs::remove_file(hall.path(LAMP)).expect("removes");
+    let link = hall.path("again");
+    std::os::unix::fs::symlink(hall.path("."), &link).expect("a link");
+    let yard = link.join(YARD).display().to_string();
+    let ran = rows(&hall, &["lamp", MAP, &yard]);
+    let made = |row: &&(String, String, String)| row.2.contains("makes a prefab of this instance");
+    assert_eq!(ran.iter().filter(made).count(), 1, "{ran:?}");
+    assert!(ran[1].2.contains("has made prefab `lamp_2`"), "{ran:?}");
 }
 
 #[test]
@@ -268,7 +295,14 @@ fn a_name_that_gives_no_known_version_is_judged_by_its_contents() {
 #[test]
 fn nothing_is_written_over_what_trenchbroom_moved() {
     for format in ["standard", "valve"] {
-        for name in ["move16", "rot90", "mirror-x", "rot45", "separate-1-of-3"] {
+        for name in [
+            "move16",
+            "rot90",
+            "mirror-x",
+            "rot45",
+            "rot45-at-5300",
+            "separate-1-of-3",
+        ] {
             let hall = hall(format);
             let prefab = hall.read(super::place_tests::DOOR);
             hall.write(MAP, &saved_at(&format!("F_door-{name}_{format}"), &prefab));
@@ -276,6 +310,14 @@ fn nothing_is_written_over_what_trenchbroom_moved() {
             let told = update(&hall, &["door", MAP]);
             assert_eq!(hall.read(MAP), before, "{name} {format}: {told}");
         }
+        let hall = hall(format);
+        let prefab = saved(&format!("F_bulb.prefab_{format}"));
+        hall.write("prefabs/bulb.prefab.map", &prefab);
+        let bulb = saved_at(&format!("F_bulb-moved-rot45_{format}"), &prefab);
+        hall.write(MAP, &bulb);
+        let told = update(&hall, &["bulb", MAP]);
+        assert!(told.contains("nothing to do"), "{told}");
+        assert_eq!(hall.read(MAP), bulb, "{format}: {told}");
     }
 }
 
@@ -350,4 +392,17 @@ fn updates_on_two_branches_part_no_group_from_its_id() {
         // A new group's `_tb_id` is the map's next, as TrenchBroom gives it.
         assert!(key == "_tb_id" || made[0] != made[1], "{made:?}");
     }
+    // Two that both update one prefab write one name for its instance.
+    let names = [&["lamp"][..], &["door", "lamp"]].map(|prefabs| {
+        hall.write(MAP, &base);
+        for prefab in prefabs {
+            update(&hall, &[prefab, MAP]);
+        }
+        let mut names = ids("_tb_name");
+        names.retain(|name| name.contains("prefab:lamp@"));
+        names
+    });
+    assert_eq!(names[0].len(), 1);
+    assert_eq!(names[0], names[1]);
+    assert!(!base.contains(&names[0][0]));
 }

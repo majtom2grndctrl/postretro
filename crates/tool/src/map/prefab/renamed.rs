@@ -224,7 +224,7 @@ impl Judge<'_> {
                     if self.stays(&before, name.version) {
                         continue;
                     }
-                } else if let Some(version) = self.present(&before, &after) {
+                } else if let Some(version) = self.present(&before, &after, name.version) {
                     told.push((group, version));
                     continue;
                 } else if let Some(own) = name.version
@@ -268,15 +268,25 @@ impl Judge<'_> {
     /// The version of an instance that holds what the prefab does before the
     /// run: the prefab's after it, but where the new texture is of another
     /// size, so that offsets a motion wrapped draw apart. Such a one is
-    /// outdated then, by a version of its own.
-    fn present(&self, before: &Content<'_>, after: &Content<'_>) -> Option<Version> {
+    /// outdated then, by a version of its own. So is one that `own`, the
+    /// version its name gives, was made from, whose faces other points state
+    /// than the prefab's do now: by the prefab's version it would be edited.
+    fn present(
+        &self,
+        before: &Content<'_>,
+        after: &Content<'_>,
+        own: Option<Version>,
+    ) -> Option<Version> {
         let (saved, renamed) = (self.saved.as_ref()?, self.after.as_ref()?);
         if !self.is_present(before) {
             return None;
         }
         let renamed = Content::of_prefab(&View::of(renamed));
         if same(&renamed, after, self.now) {
-            return Some(version(&renamed, self.now));
+            let present = version(&renamed, self.now);
+            let own = own.filter(|_| !matches_version(after, present, self.now));
+            let own = own.and_then(|own| self.carried(before, after, own));
+            return Some(own.unwrap_or(present));
         }
         let prefab = Content::of_prefab(&View::of(saved));
         let own = |was| self.carried(before, after, version(&prefab, was));

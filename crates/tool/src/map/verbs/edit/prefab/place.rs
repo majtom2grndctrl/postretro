@@ -137,7 +137,7 @@ pub(in crate::map::verbs::edit) fn place<'a>(
         return Ok(session);
     }
 
-    let name = format!("prefab:{prefab}@{}", source.version);
+    let name = source.instance_name(&prefab);
     match write(&mut session, &view, &name, prefab, &frame) {
         Ok(instance) => session.placed = Some(instance),
         Err(reason) => {

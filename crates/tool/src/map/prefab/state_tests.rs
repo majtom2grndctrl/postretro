@@ -346,8 +346,8 @@ fn a_map_reads_its_prefabs_from_any_folder_it_is_named_from() {
 }
 
 /// The editor finds no texture by some names the build does, and there a
-/// motion wraps an offset by one texel; a whole texel given by hand is an
-/// edit all the same.
+/// motion wraps an offset by one texel; whole texels given by hand since are
+/// an edit all the same, and so they are where nothing finds a file.
 #[test]
 fn a_texel_shows_on_a_texture_only_the_build_finds() {
     let size = ["test/grid64_e", "textures/test/grid64", "TEST\\grid64"];
@@ -378,20 +378,48 @@ fn a_texel_shows_on_a_texture_only_the_build_finds() {
         fields[5] = &slid;
         let slid = format!("{before}{texture}{}", fields.join(" "));
         hall.write(MAP, &map.replacen(face, &slid, 1));
-        let expected = if texture == "test/absent_e" {
-            "current"
-        } else {
-            "edited"
-        };
-        assert_eq!(hall.alike(MAP), [expected], "{texture}: {face} {slid}");
+        assert_eq!(hall.alike(MAP), ["edited"], "{texture}: {face} {slid}");
         // Its own version's content neither, or an update would drop it.
         hall.write(PREFAB, &brighter(&prefab));
-        let expected = if texture == "test/absent_e" {
-            "outdated"
-        } else {
-            "edited"
+        assert_eq!(hall.alike(MAP), ["edited"], "{texture}, the prefab changed");
+    }
+}
+
+/// Where a motion wraps an offset by one texel, an instance the verbs carry is
+/// no edited one, however far its prefab's offset lies.
+#[test]
+fn no_verb_leaves_an_offset_that_reads_as_an_edit() {
+    for format in ["standard", "valve"] {
+        let prefab = saved(&format!("F_door.prefab_{format}"));
+        let slid = match format {
+            "valve" => prefab.replace("test/absent [ 0 -1 0 0 ]", "test/absent [ 0 -1 0 37 ]"),
+            _ => prefab.replace("test/absent 0 0 ", "test/absent 37 0 "),
         };
-        assert_eq!(hall.alike(MAP), [expected], "{texture}, the prefab changed");
+        assert_ne!(slid, prefab, "{format}");
+        let hall = Mod::new();
+        hall.write(PREFAB, &slid);
+        hall.write(MAP, &saved_at(&format!("F_door-placed_{format}"), &prefab));
+        let remove = hall.run("remove", &[MAP, "group#3"]);
+        assert_eq!(remove.code, 0, "{}", remove.stderr);
+        let runs: [&[&str]; 6] = [
+            &["place", MAP, "door", "--at", "0,0,0"],
+            &["place", MAP, "door", "--at", "5,1024,2", "--rotate", "90"],
+            &["clone", MAP, "group#1", "--by", "0,2048,0", "--linked"],
+            &["move", MAP, "group#1", "3,0,0"],
+            &["rotate", MAP, "group#4", "90"],
+            &["mirror", MAP, "group#4", "x"],
+        ];
+        for run in runs {
+            let ran = hall.run(run[0], &run[1..]);
+            assert_eq!(ran.code, 0, "{run:?}: {}", ran.stderr);
+            let states = hall.alike(MAP);
+            let current = states.iter().all(|state| state == "current");
+            assert!(current, "{format} {run:?}: {states:?}");
+        }
+        hall.write(PREFAB, &brighter(&slid));
+        let states = hall.alike(MAP);
+        let outdated = states.iter().all(|state| state == "outdated");
+        assert!(outdated, "{format}: {states:?}");
     }
 }
 

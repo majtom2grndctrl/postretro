@@ -62,7 +62,8 @@ pub(super) struct Written {
 ///
 /// All go in one write, since two may pass only together. What the finished
 /// map refuses is halved until a unit refuses alone; those are tried again
-/// once others are written, which may be what they waited for.
+/// once others are written, which may be what they waited for, and else
+/// [`together`], as halving may have parted two that wait for each other.
 pub(super) fn write(first: &Opening, jobs: &[Job<'_>], args: &Args) -> Written {
     let mut written = Written {
         last: None,
@@ -79,7 +80,7 @@ pub(super) fn write(first: &Opening, jobs: &[Job<'_>], args: &Args) -> Written {
                 let standing = written.last.as_ref().unwrap_or(first);
                 set.retain(|&at| {
                     let view = View::of(standing.document());
-                    let there = groups_of(&view, jobs[at].unit).next().is_some();
+                    let there = jobs[at].unit.copies_in(&view).next().is_some();
                     if !there {
                         written.did[at] = Did::Gone;
                     }
@@ -90,12 +91,7 @@ pub(super) fn write(first: &Opening, jobs: &[Job<'_>], args: &Args) -> Written {
                 }
                 match attempt(standing, jobs, &set, args) {
                     Ok(done) => {
-                        for (at, did) in done.did {
-                            written.did[at] = did;
-                        }
-                        written.notes.notes.extend(done.notes.notes);
-                        written.notes.warnings.extend(done.notes.warnings);
-                        written.last = Some(done.last);
+                        written.take(done);
                         progress = true;
                     }
                     Err(Fault::Of(faults)) => {
@@ -117,10 +113,55 @@ pub(super) fn write(first: &Opening, jobs: &[Job<'_>], args: &Args) -> Written {
                 }
             }
         }
-        if !progress || refused.is_empty() {
+        if !progress {
+            let standing = written.last.as_ref().unwrap_or(first);
+            let mut sets = refused.values().flat_map(|refused| together(refused));
+            let Some(done) = sets.find_map(|set| attempt(standing, jobs, &set, args).ok()) else {
+                return written;
+            };
+            for refused in refused.values_mut() {
+                refused.retain(|at| !done.did.iter().any(|(did, _)| did == at));
+            }
+            written.take(done);
+        }
+        refused.retain(|_, refused| !refused.is_empty());
+        if refused.is_empty() {
             return written;
         }
         waiting = refused;
+    }
+}
+
+/// The most units refused alone that are tried in other sets: each try judges
+/// the whole map, and there are as many as pairs.
+const MOST_TOGETHER: usize = 8;
+
+/// The sets to try of units each refused alone, and all together: without one
+/// of them, then each pair.
+fn together(refused: &[usize]) -> Vec<Vec<usize>> {
+    let count = refused.len();
+    if !(3..=MOST_TOGETHER).contains(&count) {
+        return Vec::new();
+    }
+    let without = |one: usize| [&refused[..one], &refused[one + 1..]].concat();
+    let mut sets: Vec<Vec<usize>> = (0..count).map(without).collect();
+    // Of three, those are the pairs.
+    if count > 3 {
+        for (at, &one) in refused.iter().enumerate() {
+            sets.extend(refused[at + 1..].iter().map(|&other| vec![one, other]));
+        }
+    }
+    sets
+}
+
+impl Written {
+    fn take(&mut self, done: Done) {
+        for (at, did) in done.did {
+            self.did[at] = did;
+        }
+        self.notes.notes.extend(done.notes.notes);
+        self.notes.warnings.extend(done.notes.warnings);
+        self.last = Some(done.last);
     }
 }
 
@@ -133,28 +174,18 @@ fn by_depth(first: &Opening, jobs: &[Job<'_>]) -> BTreeMap<usize, Vec<usize>> {
         let inside = |group: usize| {
             let mut around = view.enclosing_groups(ObjectId::Group(group));
             around.any(|around| {
-                let mut copies = jobs.iter().flat_map(|job| &job.unit.link.copies);
-                copies.any(|copy| copy.group == around)
+                let mut copies = jobs.iter().flat_map(|job| job.unit.copies_in(&view));
+                copies.any(|(_, group)| group == around)
             })
         };
-        let copies = job.unit.link.copies.iter();
+        let copies = job.unit.copies_in(&view).map(|(_, group)| group);
         let depth = copies
-            .filter(|copy| inside(copy.group))
-            .map(|copy| view.enclosing_groups(ObjectId::Group(copy.group)).count())
+            .filter(|&group| inside(group))
+            .map(|group| view.enclosing_groups(ObjectId::Group(group)).count())
             .max();
         levels.entry(depth.unwrap_or(0)).or_default().push(at);
     }
     levels
-}
-
-/// The copies of `unit` that `view` still holds: the place of each among
-/// them, and its group.
-fn groups_of<'v>(view: &'v View<'_>, unit: &'v Unit) -> impl Iterator<Item = (usize, usize)> + 'v {
-    let nodes = unit.nodes.iter().enumerate();
-    nodes.filter_map(|(at, &node)| match view.object_at(node) {
-        Some(ObjectId::Group(group)) => Some((at, group)),
-        _ => None,
-    })
 }
 
 struct Done {
@@ -240,7 +271,7 @@ fn attempt(
 /// may write or could not reach each alike.
 fn copies(session: &mut Session<'_>, job: &Job<'_>) -> Result<Vec<Held>, Vec<String>> {
     let view = &session.index.view;
-    let found: Vec<(usize, usize)> = groups_of(view, job.unit).collect();
+    let found: Vec<(usize, usize)> = job.unit.copies_in(view).collect();
     let mut reasons: Vec<String> = Vec::new();
     let mut say = |reason: String| {
         if !reasons.contains(&reason) {
@@ -402,7 +433,6 @@ fn inner_links(
 impl Job<'_> {
     /// What each copy is called once written.
     fn name(&self) -> String {
-        let prefab = &self.unit.link.prefab;
-        format!("prefab:{prefab}@{}", self.source.version)
+        self.source.instance_name(self.unit.prefab())
     }
 }

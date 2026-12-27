@@ -424,7 +424,7 @@ postretro map update-prefabs wall_lamp maps/                                    
 
 This lamp reaches 24 units along +x, so `--rotate 180` hangs it on a wall that faces -x. `place` reports the group it added, here `group#2`. To change a parameter later, `set` it there. A key that is no parameter refuses in `place`, and the message names the `protect` that makes it one. So does a second instance at the same pivot and turn. A tag or a name as a parameter needs care, as the door below shows.
 
-**Put textures in place first.** Add each texture's file, at its final size, before you place prefabs. Versions count on the sizes, so a file added or resized later makes instances read as `edited` at the prefab's next change.
+**Put textures in place first.** Add each texture's file, at its final size, before you place prefabs. Versions count on the sizes. So a file added, resized or lost later can make instances read as `edited`, at once or at the prefab's next change.
 
 **Change it.** Edit the prefab's file, or edit one instance and save it back with `extract --overwrite`. Then run `update-prefabs` over every map: it rebuilds the other instances where they stand, and each keeps its own values. An edit inside an instance is in no prefab until you save it, and a warning says so. Moving, turning, mirroring or cloning a whole instance is no such edit, and neither is a new value for a parameter.
 

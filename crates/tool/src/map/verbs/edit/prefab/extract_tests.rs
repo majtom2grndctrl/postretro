@@ -586,6 +586,26 @@ fn a_map_write_that_fails_after_the_prefabs_names_what_was_written() {
     run_the_update(&hall, &output.stderr);
     assert_eq!(hall.alike(MAP), ["current"]);
     assert_eq!(value(&hall, MAP, "light", "_falloff_range"), ["99"]);
+
+    // Where the way on drops the edit of another link, it says so.
+    for others in [0, 1] {
+        let hall = hall_with_lamp();
+        let copy = [MAP, "group#1", "--by", "0,512,0", "--linked"];
+        done(&hall, "clone", &copy);
+        done(&hall, "place", &[MAP, "lamp", "--at", "0,1024,0"]);
+        // Each copy edited by another hand.
+        let mut text = hall.read(MAP);
+        for range in ["99", "98", "97"].iter().take(2 + others) {
+            text = text.replacen("\"256\"", &format!("\"{range}\""), 1);
+        }
+        hall.write(MAP, &text);
+        then_change(&hall);
+        let output = hall.run("extract", &[MAP, "group#1", "--overwrite"]);
+        let told = output.stderr;
+        assert!(told.contains(" --overwrite` finishes this map"), "{told}");
+        let says = "drops the edit of 1 other edited link of `lamp` there";
+        assert_eq!(told.contains(says), others == 1, "{told}");
+    }
 }
 
 /// A lamp placed in the hall, as `group#1`.
@@ -613,6 +633,12 @@ fn a_save_that_drops_a_prefab_write_is_told() {
         warned(hall, "place", &place, told);
         let extract = [MAP, "group#1", "--overwrite", "--dry-run"];
         warned(hall, "extract", &extract, told);
+        let update = ["lamp", MAP, "--dry-run"];
+        warned(hall, "update-prefabs", &update, told);
+        let (_, ran) = hall.json("update-prefabs", &update);
+        let listed = ran["warnings"].to_string();
+        let lost = listed.contains("lamp.prefab.map: warning: the last write");
+        assert_eq!(lost, told, "{ran}");
         // It reads no prefab.
         warned(hall, "stats", &[MAP], false);
     };
@@ -636,6 +662,15 @@ fn a_save_that_drops_a_prefab_write_is_told() {
     each(&hall, false);
     hall.write(LAMP, &lamp());
     each(&hall, true);
+
+    // One to the map itself.
+    let hall = hall_with_lamp();
+    let before = hall.read(MAP);
+    done(&hall, "add", &[MAP, "player_spawn", "--origin", "0,0,8"]);
+    hall.write(MAP, &before);
+    let (_, ran) = hall.json("update-prefabs", &["lamp", MAP, "--dry-run"]);
+    let listed = ran["files"][0]["warnings"].to_string();
+    assert!(listed.contains("the last write"), "{ran}");
 
     // A new prefab, saved over by an empty map.
     let hall = pillar("valve");

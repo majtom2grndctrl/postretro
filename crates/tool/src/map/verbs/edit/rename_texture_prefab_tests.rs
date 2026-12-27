@@ -6,6 +6,7 @@
 
 use super::moves_tests::write_png;
 use super::prefab::place_tests::{DOOR, LAMP, MAP, done, hall, value};
+use super::prefab::update_tests::restated;
 use super::prefab::values_tests::commands;
 use crate::map::document::Document;
 use crate::map::output::Output;
@@ -195,6 +196,22 @@ fn a_texture_of_another_size_leaves_a_wrapped_instance_outdated() {
         assert_eq!(hall.alike(MAP), ["current", "outdated"], "{format}");
         done(&hall, "update-prefabs", &["door", MAP]);
         assert_eq!(hall.alike(MAP), ["current"; 2], "{format}");
+    }
+}
+
+// Regression: an instance whose faces other points state than the prefab's do
+// took the prefab's version, and read as edited at its next change.
+#[test]
+fn an_instance_of_a_prefab_stated_anew_keeps_its_own_version() {
+    for format in FORMATS {
+        let hall = walls(format);
+        place(&hall, "0,0,0", &[]);
+        hall.write(DOOR, &restated(&hall.read(DOOR)));
+        assert_eq!(hall.alike(MAP), ["current"]);
+        rename(&hall, OLD, NEW, &[DOOR, MAP]);
+        assert_eq!(hall.alike(MAP), ["current"], "{format}");
+        change_door(&hall);
+        assert_eq!(hall.alike(MAP), ["outdated"], "{format}");
     }
 }
 

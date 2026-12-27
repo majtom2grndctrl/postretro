@@ -1,0 +1,303 @@
+//! The state of each instance of a map: what it holds beside what its prefab
+//! holds now, and beside the version its name gives.
+
+use std::cell::OnceCell;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use super::content::{Content, Misplaced, Reads};
+use super::digest::{Version, matches_version, version};
+use super::facing::quarter;
+use super::library::{Library, Unusable};
+use super::name::InstanceName;
+use super::refused::refused;
+use super::same::same;
+use crate::map::dialect::Dialect;
+use crate::map::document::Document;
+use crate::map::fgd::Definitions;
+use crate::map::index::Index;
+use crate::map::query::diff::textures::TextureSizes;
+use crate::map::view::{Bounds, View};
+
+/// What an instance is, in the order a link takes them: a link is what its
+/// worst copy is, since TrenchBroom carries an edit to every copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum State {
+    NoUsablePrefab,
+    /// It holds what the prefab holds now.
+    Current,
+    /// It holds what the version in its name held.
+    Outdated,
+    Edited,
+}
+
+impl State {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::NoUsablePrefab => "no usable prefab",
+            Self::Current => "current",
+            Self::Outdated => "outdated",
+            Self::Edited => "edited",
+        }
+    }
+}
+
+/// What makes a copy edited. The last three hold back its link whatever a
+/// caller asks for: nothing says where a rebuild would stand, or as what.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Edit {
+    /// It holds something else. `off_axes` where that may be rounding alone:
+    /// a Standard map loses some alignments off the quarter turns.
+    Content { off_axes: bool },
+    /// Its name, given here, names no prefab.
+    Renamed(String),
+    /// Its name names another prefab than its link's, given here.
+    OtherPrefab(String),
+    /// The author scaled or sheared it.
+    Scaled,
+    /// Its `_tb_transformation` does not say where it stands.
+    PlaceLost,
+}
+
+/// One group of an instance's link.
+#[derive(Debug, Clone)]
+pub(crate) struct Copy {
+    pub(crate) group: usize,
+    pub(crate) state: State,
+    /// Why it is edited, when it is.
+    pub(crate) edit: Option<Edit>,
+    /// The version its name gives.
+    pub(crate) version: Option<Version>,
+}
+
+/// An instance alone, or every copy on its link.
+#[derive(Debug, Clone)]
+pub(crate) struct InstanceLink {
+    /// The prefab most copies name, the first of them where even.
+    pub(crate) prefab: String,
+    pub(crate) state: State,
+    /// File order.
+    pub(crate) copies: Vec<Copy>,
+    /// The prefab's version now, or why it has no use.
+    pub(crate) present: Result<Version, Unusable>,
+}
+
+/// Whether any group of the map is named as a prefab's instance.
+pub(crate) fn holds_instance(view: &View<'_>) -> bool {
+    let mut groups = view.groups.iter();
+    groups.any(|group| InstanceName::read(&group.name).is_some())
+}
+
+/// Every link of the map at `file` that holds an instance, in file order.
+/// Nothing is read from disk where there is none.
+pub(crate) fn instance_links(
+    index: &Index<'_>,
+    file: &Path,
+    definitions: &Definitions,
+) -> Vec<InstanceLink> {
+    let found = found(&index.view);
+    if found.is_empty() {
+        return Vec::new();
+    }
+    let sizes = OnceCell::new();
+    let size = |texture: &str| {
+        let sizes = sizes.get_or_init(|| TextureSizes::for_map(file));
+        sizes.size(texture)
+    };
+    let reads = Reads {
+        definitions,
+        size: &size,
+    };
+    judged(&index.view, found, &Library::of_map(file), &reads)
+}
+
+/// A link's copies and the prefab they are judged by.
+struct Found {
+    prefab: String,
+    groups: Vec<usize>,
+}
+
+fn found(view: &View<'_>) -> Vec<Found> {
+    let names: Vec<_> = view
+        .groups
+        .iter()
+        .map(|group| InstanceName::read(&group.name).map(|name| name.prefab))
+        .collect();
+    let mut links: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut sets: Vec<Vec<usize>> = Vec::new();
+    for (at, group) in view.groups.iter().enumerate() {
+        let set = match group.link_id.as_deref() {
+            Some(link) => *links.entry(link).or_insert(sets.len()),
+            None => sets.len(),
+        };
+        if set == sets.len() {
+            sets.push(Vec::new());
+        }
+        sets[set].push(at);
+    }
+    sets.into_iter()
+        .filter_map(|groups| {
+            let named: Vec<&String> = groups.iter().filter_map(|&at| names[at].as_ref()).collect();
+            let times = |name: &String| named.iter().filter(|other| **other == name).count();
+            let most = named.iter().map(|name| times(name)).max()?;
+            let prefab = named.iter().find(|name| times(name) == most)?.to_string();
+            Some(Found { prefab, groups })
+        })
+        .collect()
+}
+
+fn judged(
+    view: &View<'_>,
+    found: Vec<Found>,
+    library: &Library,
+    reads: &Reads<'_>,
+) -> Vec<InstanceLink> {
+    let mut prefabs: BTreeMap<String, Result<Document, Unusable>> = BTreeMap::new();
+    for link in &found {
+        let read = || usable(library, &link.prefab, view.document);
+        prefabs.entry(link.prefab.clone()).or_insert_with(read);
+    }
+    let compared: BTreeMap<&str, Result<Compared<'_>, Unusable>> = prefabs
+        .iter()
+        .map(|(name, prefab)| {
+            let compared = prefab
+                .as_ref()
+                .map(|document| Compared::of(document, reads))
+                .map_err(Clone::clone);
+            (name.as_str(), compared)
+        })
+        .collect();
+    found
+        .into_iter()
+        .map(|link| {
+            let prefab = compared[link.prefab.as_str()].as_ref();
+            let copies: Vec<Copy> = link
+                .groups
+                .iter()
+                .map(|&group| {
+                    let name = InstanceName::read(&view.groups[group].name);
+                    let version = name.as_ref().and_then(|name| name.version);
+                    let (state, edit) = match prefab {
+                        Err(_) => (State::NoUsablePrefab, None),
+                        Ok(prefab) => prefab.judge(view, group, name, &link.prefab, reads),
+                    };
+                    Copy {
+                        group,
+                        state,
+                        edit,
+                        version,
+                    }
+                })
+                .collect();
+            InstanceLink {
+                state: copies
+                    .iter()
+                    .map(|copy| copy.state)
+                    .max()
+                    .unwrap_or(State::NoUsablePrefab),
+                copies,
+                present: prefab.map(|prefab| prefab.version).map_err(Clone::clone),
+                prefab: link.prefab,
+            }
+        })
+        .collect()
+}
+
+/// The prefab as saved, where the instances of `map` can be held against it.
+fn usable(library: &Library, prefab: &str, map: &Document) -> Result<Document, Unusable> {
+    let document = library.read(prefab)?;
+    // A map whose format cannot be told holds no face, so no instance is.
+    if let (Ok(theirs), Ok(ours)) = (Dialect::of(&document), Dialect::of(map))
+        && theirs != ours
+    {
+        return Err(Unusable::OtherFormat {
+            prefab: theirs,
+            map: ours,
+        });
+    }
+    let refused = refused(&Index::build(&document), &library.shown(prefab));
+    match refused.into_iter().next() {
+        Some(refused) => Err(Unusable::Refused(refused.message)),
+        None => Ok(document),
+    }
+}
+
+/// A prefab ready to be held against its instances.
+struct Compared<'d> {
+    content: Content<'d>,
+    version: Version,
+    bounds: Option<Bounds>,
+    dialect: Option<Dialect>,
+}
+
+impl<'d> Compared<'d> {
+    fn of(document: &'d Document, reads: &Reads<'_>) -> Self {
+        let view = View::of(document);
+        let content = Content::of_prefab(&view);
+        Self {
+            version: version(&content, reads),
+            content,
+            bounds: super::bounds(&view),
+            dialect: Dialect::of(document).ok(),
+        }
+    }
+
+    /// The state of `group`, on a link of instances of `prefab`.
+    fn judge(
+        &self,
+        view: &View<'_>,
+        group: usize,
+        name: Option<InstanceName>,
+        prefab: &str,
+        reads: &Reads<'_>,
+    ) -> (State, Option<Edit>) {
+        let edited = |edit| (State::Edited, Some(edit));
+        let instance = match Content::of_instance(view, group) {
+            Ok(instance) => instance,
+            Err(Misplaced::Scaled) => return edited(Edit::Scaled),
+            Err(Misplaced::Unread) => return edited(Edit::PlaceLost),
+        };
+        let holds = same(&self.content, &instance, reads);
+        let held = |version| matches_version(&instance, version, reads);
+        let version = name.as_ref().and_then(|name| name.version);
+        let known = holds || version.is_some_and(held);
+        if !known && self.is_lost(&instance, view.groups[group].bounds) {
+            return edited(Edit::PlaceLost);
+        }
+        match name {
+            None => edited(Edit::Renamed(view.groups[group].name.clone())),
+            Some(name) if name.prefab != prefab => edited(Edit::OtherPrefab(name.prefab)),
+            Some(_) if holds => (State::Current, None),
+            Some(_) if known => (State::Outdated, None),
+            Some(_) => edited(Edit::Content {
+                off_axes: self.dialect == Some(Dialect::Standard)
+                    && !quarter(instance.frame.rotation),
+            }),
+        }
+    }
+
+    /// Whether what `instance` holds, within `held`, stands nowhere near
+    /// where its frame puts the prefab. TrenchBroom puts every frame of a set
+    /// it unlinks back to the map's origin.
+    fn is_lost(&self, instance: &Content<'_>, held: Option<Bounds>) -> bool {
+        let (Some(own), Some(held)) = (self.bounds, held) else {
+            return false;
+        };
+        let corners = [own.min.x, own.max.x].into_iter().flat_map(|x| {
+            [own.min.y, own.max.y]
+                .into_iter()
+                .flat_map(move |y| [own.min.z, own.max.z].map(|z| glam::DVec3::new(x, y, z)))
+        });
+        let Some(due) = Bounds::of_points(corners.map(|corner| instance.frame.point(corner)))
+        else {
+            return false;
+        };
+        let near = (due.max - due.min).max_element().max(NEAR);
+        let apart = (held.min - due.max).max(due.min - held.max);
+        apart.max_element() > near
+    }
+}
+
+/// How far, at least, an edit may put all of an instance from its place and
+/// still be an edit: two of the 64-unit tiles levels are laid out in.
+const NEAR: f64 = 128.0;

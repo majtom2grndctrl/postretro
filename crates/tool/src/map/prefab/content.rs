@@ -29,6 +29,15 @@ pub(crate) struct Content<'d> {
     pub(crate) frame: Motion,
 }
 
+/// Why a group's `_tb_transformation` places no prefab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Misplaced {
+    /// It is no placement at all.
+    Unread,
+    /// It scales or shears.
+    Scaled,
+}
+
 /// A group's own contents.
 #[derive(Default)]
 pub(super) struct Held<'d> {
@@ -90,22 +99,30 @@ impl<'d> Content<'d> {
         }
     }
 
-    /// Group `group` of `view`, as an instance; `None` when its placement
-    /// scales, shears or does not read.
-    pub(crate) fn of_instance(view: &View<'d>, group: usize) -> Option<Self> {
+    /// Group `group` of `view`, as an instance.
+    pub(crate) fn of_instance(view: &View<'d>, group: usize) -> Result<Self, Misplaced> {
         let entity = &view.document.entities[view.groups[group].source];
         let placement = match entity.property("_tb_transformation") {
-            Some(text) => parse_placement(text)?,
+            Some(text) => parse_placement(text).ok_or(Misplaced::Unread)?,
             None => DMat4::IDENTITY,
         };
-        Some(Self {
+        let frame = Motion::placed(&placement).ok_or(Misplaced::Scaled)?;
+        Ok(Self {
             held: Held {
                 name: "",
                 ..held(view, Some(group))
             },
-            frame: Motion::placed(&placement)?.tidy(),
+            frame: frame.tidy(),
         })
     }
+}
+
+/// The keys `entity` protects, sorted, each once.
+pub(super) fn protected_keys(entity: &Entity) -> Vec<String> {
+    let mut keys = protected::keys(entity);
+    keys.sort_unstable();
+    keys.dedup();
+    keys
 }
 
 /// What `group` holds, or, for `None`, all that no group of the map holds.
@@ -128,13 +145,10 @@ fn held<'d>(view: &View<'d>, group: Option<usize>) -> Held<'d> {
         .filter(|entity| here(entity.container))
         .map(|placed| {
             let entity = &document.entities[placed.source];
-            let mut protected = protected::keys(entity);
-            protected.sort_unstable();
-            protected.dedup();
             Placed {
                 entity,
                 origin: placed.origin,
-                protected,
+                protected: protected_keys(entity),
             }
         })
         .collect();

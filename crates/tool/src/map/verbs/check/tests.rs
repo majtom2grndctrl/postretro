@@ -73,9 +73,18 @@ impl Bench {
         std::fs::write(self.root.path().join(file), text).expect("writes");
     }
 
+    pub(super) fn write_prefab(&self, name: &str, text: &str) {
+        std::fs::create_dir_all(self.root.path().join("prefabs")).expect("a folder");
+        self.write(&format!("prefabs/{name}.prefab.map"), text);
+    }
+
     /// `check` on the map, the compiler answering as `said`.
     pub(super) fn check(&self, said: &Said) -> Checked {
-        self.check_with(&|| {
+        self.check_folder("maps", said)
+    }
+
+    pub(super) fn check_folder(&self, folder: &str, said: &Said) -> Checked {
+        self.check_with(folder, &|| {
             Ok(Run {
                 warnings: said.0.iter().map(|line| line.to_string()).collect(),
                 outcome: said.1(),
@@ -83,8 +92,8 @@ impl Bench {
         })
     }
 
-    fn check_with(&self, ask: &dyn Fn() -> Result<Run, Unasked>) -> Checked {
-        let input = load(&self.root.path().join("maps"), true).unwrap_or_else(|_| panic!("reads"));
+    fn check_with(&self, folder: &str, ask: &dyn Fn() -> Result<Run, Unasked>) -> Checked {
+        let input = load(&self.root.path().join(folder), true).unwrap_or_else(|_| panic!("reads"));
         Checked::of(&input.maps, &|_, _| ask()).unwrap_or_else(|_| panic!("checks"))
     }
 }
@@ -257,6 +266,18 @@ fn broken(rule: Rule) -> (String, Said, Vec<String>, [&'static str; 2]) {
             vec!["name:door".to_string()],
             ["`path` names `door_opne`", "did you mean `door_open`"],
         ),
+        Rule::Instance => (
+            on_floor(&[group("3", "prefab:lamp@a00000000", &[])]),
+            quiet,
+            vec!["group#3".to_string()],
+            ["no usable prefab", "Get it back from git"],
+        ),
+        Rule::UnusablePrefab => (
+            lit(&[("_tb_protected_properties", "light")]),
+            quiet,
+            lamp,
+            ["has no `label`", "label=<name>"],
+        ),
         Rule::BuriedLight => (
             on_floor(&[light("32 32 -8", &[])]),
             quiet,
@@ -363,7 +384,12 @@ fn each_check_rule_reports_at_its_severity() {
         if rule == Rule::UnreadDefinitions {
             bench.write("postretro.toml", MANIFEST);
         }
-        let checked = bench.check(&said);
+        let checked = if rule == Rule::UnusablePrefab {
+            bench.write_prefab("lamp", &text);
+            bench.check_folder("prefabs", &said)
+        } else {
+            bench.check(&said)
+        };
         let error = checked.code() == 1;
         let found = of(checked);
         let [(got, named, message)] = &found[..] else {
@@ -388,6 +414,8 @@ fn each_check_rule_reports_at_its_severity() {
             | Rule::BuriedLight
             | Rule::ChangedCopy
             | Rule::ScaledCopy
+            | Rule::Instance
+            | Rule::UnusablePrefab
             | Rule::DroppedKey
             | Rule::DroppedContainer
             | Rule::LeaksUntested
@@ -431,7 +459,7 @@ fn check_exits_by_its_worst_finding() {
     assert_eq!(files, ["map.map", "trap.map"]);
 
     // With no compiler to ask, the tool's findings stand and the run fails.
-    let checked = bench.check_with(&|| Err((None, "no prl-build".to_string())));
+    let checked = bench.check_with("maps", &|| Err((None, "no prl-build".to_string())));
     assert_eq!((checked.code(), checked.rows.len()), (2, 2));
     let text = checked.to_text();
     assert!(

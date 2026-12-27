@@ -8,7 +8,10 @@
 
 use std::path::PathBuf;
 
-use super::*;
+use super::content::{Content, Reads};
+use super::digest;
+use super::digest::{matches_version, version};
+use super::same::same;
 use crate::map::document::{Document, Face, SurfaceField};
 use crate::map::edit::uv;
 use crate::map::fgd::Definitions;
@@ -18,7 +21,7 @@ use crate::map::view::View;
 
 const FORMATS: [&str; 2] = ["standard", "valve"];
 
-fn saved(name: &str) -> String {
+pub(super) fn saved(name: &str) -> String {
     let root = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
     let path = PathBuf::from(root).join(format!("tests/fixtures/map/prefab/{name}.map"));
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
@@ -32,14 +35,26 @@ fn size(texture: &str) -> Size {
     }
 }
 
+/// `ask`, with the engine's classes and the sizes of the textures the maps
+/// use.
+pub(super) fn reading<T>(ask: impl FnOnce(&Reads<'_>) -> T) -> T {
+    let definitions = Definitions::of(None);
+    ask(&Reads {
+        definitions: &definitions,
+        size: &size,
+    })
+}
+
+/// The version of the prefab `text`.
+pub(super) fn version_of(text: &str) -> String {
+    let document = Document::parse(text.to_string()).expect("a map");
+    let content = Content::of_prefab(&View::of(&document));
+    reading(|reads| version(&content, reads).to_string())
+}
+
 /// How the instances of `map` read against `prefab`: whether each holds what
 /// it holds, and whether its content matches the prefab's version.
 fn read(prefab: &str, map: &str) -> Vec<(bool, bool)> {
-    let definitions = Definitions::of(None);
-    let reads = Reads {
-        definitions: &definitions,
-        size: &size,
-    };
     let parse = |text: &str| Document::parse(text.to_string()).expect("a map");
     let (prefab, map) = (parse(prefab), parse(map));
     let (prefab, map) = (View::of(&prefab), View::of(&map));
@@ -52,17 +67,19 @@ fn read(prefab: &str, map: &str) -> Vec<(bool, bool)> {
         Some(_) => Content::of_instance(&prefab, 0).expect("a placement"),
         None => Content::of_prefab(&prefab),
     };
-    let version = version(&prefab, &reads);
     let instances = (0..map.groups.len()).filter(|&at| map.groups[at].name.starts_with("prefab:"));
-    instances
-        .map(|at| {
-            let instance = Content::of_instance(&map, at).expect("a placement");
-            (
-                same(&prefab, &instance, &reads),
-                matches_version(&instance, version, &reads),
-            )
-        })
-        .collect()
+    reading(|reads| {
+        let version = version(&prefab, reads);
+        instances
+            .map(|at| {
+                let instance = Content::of_instance(&map, at).expect("a placement");
+                (
+                    same(&prefab, &instance, reads),
+                    matches_version(&instance, version, reads),
+                )
+            })
+            .collect()
+    })
 }
 
 const HOLDS: (bool, bool) = (true, true);
@@ -246,17 +263,8 @@ fn a_prefabs_version_does_not_change_under_the_same_method() {
         ["a4f3e2d31", "aef7e12e8"],
         ["a44a0c96c", "a44a0c96c"],
     ];
-    let versions = [DOOR, "F_door.prefab-layered_@", "F_bulb.prefab_@"].map(|name| {
-        FORMATS.map(|format| {
-            let document = Document::parse(saved(&name.replace('@', format))).expect("a map");
-            let definitions = Definitions::of(None);
-            let reads = Reads {
-                definitions: &definitions,
-                size: &size,
-            };
-            version(&Content::of_prefab(&View::of(&document)), &reads).to_string()
-        })
-    });
+    let versions = [DOOR, "F_door.prefab-layered_@", "F_bulb.prefab_@"]
+        .map(|name| FORMATS.map(|format| version_of(&saved(&name.replace('@', format)))));
     assert_eq!(versions[0], versions[1], "a layer is no content");
     assert_eq!(versions, PINNED);
 }

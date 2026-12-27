@@ -75,9 +75,12 @@ impl Lookup {
 /// root comes from the map's absolute path: a bare `t.map` typed inside
 /// `maps/` has no grandparent, and the working directory is not its mod.
 pub(crate) fn textures_folder(map: &Path) -> PathBuf {
-    let working = std::env::current_dir().unwrap_or_default();
-    let map = lexically_absolute(map, &working);
-    content_root_for_map(&map).join("textures")
+    content_root_for_map(&absolute(map)).join("textures")
+}
+
+/// `path` from the root, its parent steps resolved.
+pub(crate) fn absolute(path: &Path) -> PathBuf {
+    lexically_absolute(path, &std::env::current_dir().unwrap_or_default())
 }
 
 impl TextureSizes {

@@ -33,16 +33,7 @@ mod nesting;
 #[cfg(test)]
 mod nesting_tests;
 mod output;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        unused_imports,
-        reason = "the verbs that read prefabs come next"
-    )
-)]
 mod prefab;
-#[cfg_attr(not(test), expect(dead_code, reason = "as for `prefab`"))]
 mod protected;
 mod query;
 mod save;

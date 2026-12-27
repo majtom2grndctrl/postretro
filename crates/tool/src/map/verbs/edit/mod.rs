@@ -60,7 +60,7 @@ mod linked_tests;
 mod lock_tests;
 mod moves;
 #[cfg(test)]
-pub(in crate::map::verbs) mod moves_tests;
+pub(crate) mod moves_tests;
 mod names;
 mod new_face_report;
 #[cfg(test)]

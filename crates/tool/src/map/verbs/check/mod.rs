@@ -11,6 +11,9 @@ mod compiler_tests;
 mod containers;
 mod entities;
 mod finding;
+mod prefabs;
+#[cfg(test)]
+mod prefabs_tests;
 mod references;
 #[cfg(test)]
 mod rules_tests;
@@ -33,6 +36,7 @@ use crate::map::fgd::Definitions;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::output::{Failure, Output};
+use crate::map::prefab::prefab_of_file;
 use crate::map::view::View;
 use crate::project::Project;
 use finding::{Finding, Findings, Rule, Severity};
@@ -62,6 +66,8 @@ struct Summary {
     linked_groups: usize,
     links: usize,
     leaks_tested: bool,
+    /// The compiler reads no prefab file.
+    prefab: bool,
 }
 
 pub(super) fn check(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
@@ -133,16 +139,23 @@ impl Checked {
             let mut findings = Findings::default();
             own_rules(&index, Path::new(&map.file), &definitions, &mut findings);
             let mut leaks_tested = false;
-            match ask(map, &index.view) {
-                Ok(run) => leaks_tested = compiler::relay(&index.view, &run, &mut findings),
-                Err(unasked) => {
-                    checked.unasked.get_or_insert(unasked);
+            let prefab = prefab_of_file(Path::new(&map.file)).is_some();
+            if prefab {
+                prefabs::unusable(&index, &map.file, &mut findings);
+            } else {
+                match ask(map, &index.view) {
+                    Ok(run) => leaks_tested = compiler::relay(&index.view, &run, &mut findings),
+                    Err(unasked) => {
+                        checked.unasked.get_or_insert(unasked);
+                    }
                 }
             }
             let findings = findings.sorted();
-            checked
-                .summaries
-                .push(summary(&index, map, &findings, leaks_tested));
+            checked.summaries.push(Summary {
+                leaks_tested,
+                prefab,
+                ..summary(&index, map, &findings)
+            });
             checked.rows.extend(findings.into_iter().map(|finding| {
                 Row {
                     file: map.file.clone(),
@@ -188,6 +201,7 @@ impl Checked {
                 .with("linked_groups", map.linked_groups)
                 .with("links", map.links)
                 .with("leaks_tested", map.leaks_tested)
+                .with("prefab", map.prefab)
                 .build()
         });
         let mut out = Fields::new()
@@ -248,10 +262,15 @@ impl Checked {
                     counted(map.links, "link")
                 );
             }
+            if map.prefab {
+                out.push_str("; a prefab, which the compiler does not read");
+            }
             out.push('\n');
         }
         let compiler = if self.unasked.is_some() {
             "what the compiler finds, leaks among it; and "
+        } else if self.summaries.iter().any(|map| map.prefab) {
+            "what the compiler would find in a prefab, which it finds where one is placed; and "
         } else {
             ""
         };
@@ -279,6 +298,7 @@ fn own_rules(
     brushes::buried_lights(index, findings);
     containers::containers(view, definitions, findings);
     containers::linked_copies(view, definitions, findings);
+    prefabs::instances(index, file, definitions, findings);
 }
 
 /// The class definitions of each project the maps lie in, read once.
@@ -315,7 +335,7 @@ impl Projects {
     }
 }
 
-fn summary(index: &Index<'_>, map: &Loaded, findings: &[Finding], leaks_tested: bool) -> Summary {
+fn summary(index: &Index<'_>, map: &Loaded, findings: &[Finding]) -> Summary {
     let of = |severity| {
         findings
             .iter()
@@ -330,7 +350,8 @@ fn summary(index: &Index<'_>, map: &Loaded, findings: &[Finding], leaks_tested: 
         warnings: of(Severity::Warning),
         linked_groups: linked().count(),
         links: links.len(),
-        leaks_tested,
+        leaks_tested: false,
+        prefab: false,
     }
 }
 

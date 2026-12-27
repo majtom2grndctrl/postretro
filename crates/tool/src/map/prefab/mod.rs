@@ -1,17 +1,36 @@
 //! Prefabs and their instances, read: what one holds, the version a name
-//! gives, and whether an instance holds what its prefab holds. Nothing here
-//! writes.
+//! gives, and the state each instance of a map is in. Nothing here writes.
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
 mod content;
 mod digest;
 mod facing;
+mod library;
+mod name;
+mod parameters;
 mod projection;
+mod refused;
 mod same;
+mod state;
+#[cfg(test)]
+mod state_tests;
+#[cfg(test)]
+pub(crate) mod test_mod;
 #[cfg(test)]
 mod tests;
+mod ways;
 
-pub(crate) use content::{Content, Reads};
-pub(crate) use digest::{matches_version, version};
-pub(crate) use same::same;
+use crate::map::view::{Bounds, View};
+
+pub(crate) use library::{Library, prefab_of_file};
+pub(crate) use parameters::parameters;
+pub(crate) use refused::refused;
+pub(crate) use state::{InstanceLink, holds_instance, instance_links};
+
+/// The bounds of all `view` holds: a prefab's, measured from its pivot.
+pub(crate) fn bounds(view: &View<'_>) -> Option<Bounds> {
+    let entities = view.entities.iter().map(|entity| entity.bounds);
+    let brushes = view.brushes.iter().map(|brush| brush.bounds);
+    entities.chain(brushes).reduce(Bounds::union)
+}

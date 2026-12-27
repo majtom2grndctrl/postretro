@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use super::{direct_members, warnings_json};
 use crate::map::index::Index;
+use crate::map::prefab::{InstanceLink, parameters};
 use crate::map::verbs::json::{Fields, Json};
 use crate::map::view::{Container, ObjectId};
 
@@ -33,8 +34,36 @@ fn member_count(index: &Index<'_>, container: Container) -> usize {
     entities + brushes + groups
 }
 
+/// What `place` needs of a prefab file: its bounds from the pivot, and each
+/// parameter with the prefab's value.
+pub(crate) fn prefab(index: &Index<'_>, name: &str) -> Json {
+    let bounds = crate::map::prefab::bounds(&index.view);
+    let parameters = parameters(&index.view);
+    let parameters = parameters
+        .iter()
+        .map(|parameter| Json::descriptor(parameter));
+    Fields::new()
+        .with("name", name)
+        .with("bounds", bounds.as_ref().map(Json::bounds))
+        .with("parameters", Json::Array(parameters.collect()))
+        .build()
+}
+
+/// The prefab of `group`, its state, and that of its link.
+fn instance(group: usize, instances: &[InstanceLink]) -> Option<Json> {
+    let held = |link: &InstanceLink| {
+        let copy = link.copies.iter().find(|copy| copy.group == group)?;
+        let fields = Fields::new()
+            .with("prefab", link.prefab.as_str())
+            .with("state", copy.state.name())
+            .with("link_state", link.state.name());
+        Some(fields.build())
+    };
+    instances.iter().find_map(held)
+}
+
 /// The fields `ls` prints for one map, after `file`.
-pub(crate) fn ls(index: &Index<'_>) -> Fields {
+pub(crate) fn ls(index: &Index<'_>, instances: &[InstanceLink]) -> Fields {
     let view = &index.view;
     let descriptor = |object: ObjectId| Json::descriptor(index.descriptor(object));
     let layers: Vec<Json> = (0..view.layers.len())
@@ -49,13 +78,16 @@ pub(crate) fn ls(index: &Index<'_>) -> Fields {
     let groups: Vec<Json> = (0..view.groups.len())
         .map(|group| {
             let held = &view.groups[group];
-            Fields::new()
+            let mut fields = Fields::new()
                 .with("descriptor", descriptor(ObjectId::Group(group)))
                 .with("name", held.name.as_str())
                 .with("link_id", held.link_id.clone())
                 .with("linked", held.linked)
-                .with("members", member_count(index, Container::Group(group)))
-                .build()
+                .with("members", member_count(index, Container::Group(group)));
+            if let Some(instance) = instance(group, instances) {
+                fields.push("instance", instance);
+            }
+            fields.build()
         })
         .collect();
     let regions: Vec<Json> = index

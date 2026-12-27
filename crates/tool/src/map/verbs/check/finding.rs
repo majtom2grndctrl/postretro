@@ -78,6 +78,10 @@ rules! {
     ChangedCopy = "changed-copy", Warning;
     /// A linked copy the author scaled or sheared.
     ScaledCopy = "scaled-copy", Warning;
+    /// A prefab instance that is not what its prefab holds now.
+    Instance = "instance", Warning;
+    /// Something in a prefab file that keeps it from being placed.
+    UnusablePrefab = "unusable-prefab", Warning;
     /// A key TrenchBroom drops from a group or layer.
     DroppedKey = "dropped-key", Warning;
     /// A group or layer TrenchBroom drops whole.

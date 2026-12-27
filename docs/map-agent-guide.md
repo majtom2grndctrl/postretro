@@ -649,6 +649,8 @@ Mend each error. Weigh each warning against the task: a warning can be meant, an
 | `buried-light` | warning | A light stands inside a brush. |
 | `changed-copy` | warning | A copy in a linked group no longer matches the others. |
 | `scaled-copy` | warning | A copy in a linked group is scaled or sheared. |
+| `instance` | warning | A prefab instance is outdated or edited, or its prefab cannot be used. The message names the command that mends it. |
+| `unusable-prefab` | warning | A prefab file holds what `place` refuses. |
 | `dropped-key` | warning | TrenchBroom drops a key from a group or layer. |
 | `dropped-container` | warning | TrenchBroom drops a group or layer. |
 | `leaks-untested` | warning | Nothing in the map could be tested for leaks. |
@@ -657,7 +659,7 @@ Mend each error. Weigh each warning against the task: a warning can be meant, an
 
 **What it does not test.** Errors in lighting, the texture bake and scripts show only in a full `prl-build`. `check` does not look up an archetype, weapon or model a script or catalog defines. It tests for leaks from the entities the map holds, so test a room with no entity in it with `leaks --from`. A `light_sun`, an `ai_attack_pool` or a `kinematic_waypoint` past the walls is no error here: the first two work from anywhere, and a door may slide out of sight. `leaks` still lists them.
 
-**The report.** Text prints a line for each finding, with up to four descriptors, then a line for each map with its counts. `--json` names every object: `findings` holds each finding's `file`, `rule`, `severity`, `objects`, `count` and `message`; `maps` holds each map's `file`, `errors`, `warnings`, `linked_groups`, `links` and `leaks_tested`. Match on `rule`, not on the message.
+**The report.** Text prints a line for each finding, with up to four descriptors, then a line for each map with its counts. `--json` names every object: `findings` holds each finding's `file`, `rule`, `severity`, `objects`, `count` and `message`; `maps` holds each map's `file`, `errors`, `warnings`, `linked_groups`, `links`, `leaks_tested` and `prefab`, true for a prefab file, which the compiler does not read. Match on `rule`, not on the message.
 
 | Exit status | Meaning |
 |---|---|

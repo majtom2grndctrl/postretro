@@ -1,5 +1,6 @@
 // Host open authorized shots and pending hit declarations held for their FIRE.
 // See: context/lib/networking.md §Combat authority: FIRE vs HIT
+use crate::command_queue::kept_facings::KeptFacing;
 use crate::splash_march::SplashMarch;
 use crate::{HostCommandQueues, NetworkIdAllocator, activation_ledger, prediction};
 use postretro_combat_model::{AuthorizedShot, OpenAuthorizedShot, ShotId};
@@ -115,9 +116,22 @@ impl OpenAuthorizedShots {
 
     /// A march outlives its open shot only while bound to a declaration, and
     /// a bound march resolves within its frozen reach, inside the same budget.
-    pub(crate) fn prune_stale(&mut self, current_tick: u32) {
-        self.shots.retain(|_, shot| {
-            current_tick.wrapping_sub(shot.shot.fire_tick) <= shot.shot.timeout_budget_ticks
+    pub(crate) fn prune_stale(&mut self, queues: &HostCommandQueues, current_tick: u32) {
+        self.shots.retain(|_, open| {
+            let aged_from = match open.shot.melee.as_mut() {
+                None => Some(open.shot.fire_tick),
+                Some(melee) => {
+                    if melee.closed_tick.is_none()
+                        && queues.has_reached(open.owner_client_id, melee.window.1)
+                    {
+                        melee.closed_tick = Some(current_tick);
+                    }
+                    melee.closed_tick
+                }
+            };
+            aged_from.is_none_or(|from| {
+                current_tick.wrapping_sub(from) <= open.shot.timeout_budget_ticks
+            })
         });
         self.marches.retain(|_, march| {
             current_tick.wrapping_sub(march.shot.fire_tick) <= march.shot.timeout_budget_ticks
@@ -166,6 +180,9 @@ pub struct PendingHitDeclaration {
     pub(crate) undecided_expiry: bool,
     /// Owner-scoped FIRE authorization captured before its open HIT record can retire.
     pub(crate) fire_authorized: bool,
+    /// The yaw the client's command for the declared tick carried, read when a
+    /// melee shot's declaration comes ready.
+    pub(crate) facing: Option<KeptFacing>,
 }
 
 #[derive(Debug, Default)]
@@ -191,11 +208,13 @@ impl PendingHitDeclarations {
         if !crate::wire_convert::valid_wire_shot_id(declaration.shot_id) {
             return false;
         }
-        if self
-            .declarations
-            .iter()
-            .any(|p| p.client_id == client_id && p.declaration.shot_id == declaration.shot_id)
-        {
+        // A strike declares on each tick that finds new victims, perhaps before
+        // the host knows the shot. Any other shot settles at its first.
+        if self.declarations.iter().any(|p| {
+            p.client_id == client_id
+                && p.declaration.shot_id == declaration.shot_id
+                && p.declaration.client_tick == declaration.client_tick
+        }) {
             return true;
         }
         if self
@@ -213,6 +232,7 @@ impl PendingHitDeclarations {
             first_received_tick: tick,
             undecided_expiry: false,
             fire_authorized: false,
+            facing: None,
         });
         true
     }
@@ -273,6 +293,15 @@ impl PendingHitDeclarations {
                 open.shot.is_projectile
                     && current_tick.wrapping_sub(open.shot.fire_tick) < MIN_PROJECTILE_HOLD_TICKS
             });
+            // A strike's contacts are judged once the host resolves their tick.
+            let melee = open_shot
+                .as_ref()
+                .is_some_and(|open| open.shot.melee.is_some());
+            let client_tick = pending.declaration.client_tick;
+            if melee && !command_queues.has_reached(pending.client_id, client_tick) {
+                waiting.push_back(pending);
+                continue;
+            }
             use activation_ledger::OrdinalStatus;
             let ordinal =
                 command_queues
@@ -292,6 +321,9 @@ impl PendingHitDeclarations {
                     || matches!(ordinal, OrdinalStatus::Rejected | OrdinalStatus::Authorized)
                     || expired)
             {
+                if melee {
+                    pending.facing = command_queues.kept_facing(pending.client_id, client_tick);
+                }
                 pending.undecided_expiry = expired && !shot_open;
                 pending.fire_authorized = matches!(ordinal, OrdinalStatus::Authorized)
                     || open_shot
@@ -326,6 +358,7 @@ mod activation_tests {
                 ordinal,
             },
             records: Vec::new(),
+            client_tick: 0,
         }
     }
 

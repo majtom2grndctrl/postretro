@@ -238,11 +238,60 @@ pub struct WeaponComponent {
 }
 
 impl WeaponComponent {
-    /// Cancel only future activation work, preserving resources and recovery.
+    /// Cancel only future activation work, preserving resources and recovery. A
+    /// combo ends with it, whether its strike is live or has finished.
     pub fn cancel_activation(&mut self) -> Option<postretro_foundation::ActivationToken> {
+        if let WieldableState::Chained(_) = self.state {
+            self.state = WieldableState::Idle;
+        }
         let cursor = self.state.activation_cursor()?;
         self.state = WieldableState::Idle;
         Some(cursor.token)
+    }
+
+    /// The chain a start of `lane` in `mode` at client tick `start_tick`
+    /// continues, which waits for no recovery.
+    pub fn continued_chain(
+        &self,
+        lane: postretro_foundation::ActivationLane,
+        mode: Option<u8>,
+        start_tick: u32,
+    ) -> Option<postretro_foundation::StrikeChain> {
+        match self.state {
+            WieldableState::Chained(chain) => Some(chain),
+            _ => None,
+        }
+        .filter(|chain| chain.continues(lane, mode, start_tick))
+    }
+
+    /// A start the host refused ends the combo it belonged to.
+    pub fn end_refused_combo(&mut self, refused: postretro_foundation::ActivationToken) {
+        let combo_start = match self.state {
+            WieldableState::Chained(chain) => Some(chain.combo_start),
+            _ => self
+                .state
+                .activation_cursor()
+                .and_then(|cursor| cursor.strike)
+                .map(|strike| strike.combo_start),
+        };
+        if combo_start.is_some_and(|start| {
+            postretro_foundation::refusal_ends_combo(refused.start_tick, start)
+        }) {
+            self.end_combo();
+        }
+    }
+
+    /// Nothing continues the current combo. A strike already under way runs on.
+    pub(super) fn end_combo(&mut self) {
+        match &mut self.state {
+            WieldableState::Chained(_) => self.state = WieldableState::Idle,
+            WieldableState::Charging(cursor) | WieldableState::Executing(cursor) => {
+                if let Some(strike) = cursor.strike.as_mut() {
+                    strike.ticks.chain = None;
+                }
+            }
+            _ => {}
+        }
     }
 
     /// The generic attachment boundary reinstalls the serde-skipped activation

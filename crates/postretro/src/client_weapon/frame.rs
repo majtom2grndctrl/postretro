@@ -219,6 +219,7 @@ impl ClientWeaponFrame {
             self.records.request(token, id);
         }
         let before = component.cooldown_remaining_ms;
+        let melee = component.effective().resolution == postretro_foundation::ResolutionMode::Melee;
         let advanced =
             weapon::activation_prediction::advance_predicted_weapon_tick_with_reload_gate(
                 component,
@@ -238,10 +239,16 @@ impl ClientWeaponFrame {
             );
         if let Some(token) = advanced.initiated {
             command.activation.initiation = Some(token);
+            command.activation.strike = advanced.declared;
             self.records.request(token, id);
         }
         if let Some(token) = advanced.rejected {
             self.records.local_terminal(token);
+            // A press that swings nothing here is only consumed. The host would
+            // refuse it, and a refused start ends the combo on both.
+            if melee {
+                command.activation.initiation = None;
+            }
         }
         if let Some((token, _)) = advanced.terminal {
             self.records.local_terminal(token);

@@ -903,6 +903,7 @@ mod tests {
                 is_projectile: false,
                 fire_origin: glam::Vec3::ZERO,
                 timeout_budget_ticks: MAX_OPEN_SHOT_AGE_TICKS,
+                melee: None,
                 damage_type: None,
             },
             CLIENT_A,
@@ -912,6 +913,7 @@ mod tests {
             postretro_net::wire::HitDeclaration {
                 shot_id: crate::wire_convert::shot_id_to_wire(shot_id),
                 records: Vec::new(),
+                client_tick: 0,
             },
         );
         weaponless_fire_logged.insert(pawn);
@@ -1306,6 +1308,7 @@ mod tests {
                 is_projectile: false,
                 fire_origin: glam::Vec3::ZERO,
                 timeout_budget_ticks: MAX_OPEN_SHOT_AGE_TICKS,
+                melee: None,
                 damage_type: None,
             },
             CLIENT_A,
@@ -1315,6 +1318,7 @@ mod tests {
             postretro_net::wire::HitDeclaration {
                 shot_id: crate::wire_convert::shot_id_to_wire(shot_id),
                 records: Vec::new(),
+                client_tick: 0,
             },
         );
         weaponless_fire_logged.insert(old_pawn);

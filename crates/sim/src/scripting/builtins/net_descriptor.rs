@@ -2157,6 +2157,7 @@ mod tests {
                                 release_tick: tick,
                             }),
                             cancel: None,
+                            ..Default::default()
                         },
                         controller_starts: false,
                         primary: FireButtonState {

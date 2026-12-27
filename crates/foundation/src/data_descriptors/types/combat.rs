@@ -14,7 +14,7 @@ pub use attack_mode::{
 };
 pub use health::{AuthoredHandle, DefenseLayerEntry, HealthDescriptor, HitboxDescriptor};
 pub use projectile_attack::ResolvedProjectileMode;
-pub use weapon_speed::{WEAPON_SPEED_RANGE, WeaponSpeedDescriptor};
+pub use weapon_speed::{WEAPON_SPEED_RANGE, WeaponSpeedDescriptor, composed_duration_ms};
 
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,8 @@ pub const MAX_EQUIP_MS: u32 = 60_000;
 pub enum ResolutionMode {
     Hitscan,
     Projectile,
+    /// Its actions hold strikes, which sweep the bodies around the wielder.
+    Melee,
 }
 
 /// Descriptor-owned tuning for a straight-line direct-impact projectile.

@@ -2,7 +2,7 @@
 // See: context/lib/networking.md §Combat authority · §`shot_id`: the security spine
 use crate::prediction::client_tick_le;
 use crate::sim::RemoteStartAim;
-use postretro_foundation::{ActivationInput, ActivationRelease, ActivationToken};
+use postretro_foundation::{ActivationInput, ActivationRelease, ActivationToken, DeclaredStrike};
 use postretro_sim::weapon::pawn_gate::VaultSparedCharges;
 use std::collections::VecDeque;
 
@@ -54,6 +54,8 @@ pub(crate) struct RetainedStart {
     /// The start's shot fires along it, whichever later command delivers it.
     pub aim: RemoteStartAim,
     pub teleport_yaw_stamp: f32,
+    /// The strike the carrying command declared.
+    pub strike: DeclaredStrike,
     /// Host tick at which playout first found it due. Expiry runs from here, so
     /// a start playout has not reached yet is never refused for waiting.
     due_since: Option<u32>,
@@ -122,7 +124,14 @@ impl ActivationEdges {
         aim: RemoteStartAim,
         tick: u32,
     ) {
-        self.observe_start_stamped(token, firing_slot, aim, 0.0, tick);
+        self.observe_start_stamped(
+            token,
+            firing_slot,
+            aim,
+            0.0,
+            DeclaredStrike::default(),
+            tick,
+        );
     }
 
     pub fn observe_start_stamped(
@@ -131,6 +140,7 @@ impl ActivationEdges {
         firing_slot: u8,
         aim: RemoteStartAim,
         teleport_yaw_stamp: f32,
+        strike: DeclaredStrike,
         tick: u32,
     ) {
         if self.is_settled(token)
@@ -153,6 +163,7 @@ impl ActivationEdges {
             .is_some_and(|closed| !self.retain(token, None, Some(closed), tick))
             .then_some(true);
         self.starts.push_back(RetainedStart {
+            strike,
             teleport_yaw_stamp,
             token,
             firing_slot,

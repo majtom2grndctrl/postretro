@@ -377,6 +377,7 @@ fn e10_loopback_post_tick_hits_settle_both_npcs_and_publish_one_host_entry() {
                     ordinal: 0,
                 },
                 records,
+                client_tick: 0,
             },
         )));
     h.advance(12);
@@ -414,6 +415,7 @@ fn e10_loopback_post_tick_hits_settle_both_npcs_and_publish_one_host_entry() {
             is_projectile: false,
             fire_origin: Vec3::ZERO,
             timeout_budget_ticks: 180,
+            melee: None,
             damage_type: None,
         },
     );

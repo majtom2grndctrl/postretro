@@ -535,6 +535,7 @@ fn connected_obstructed_muzzle_declaration_marches_host_splash_from_eye() {
             point: Vec3::new(0.0, 0.5, -0.5).to_array(),
             zone: None,
         }],
+        client_tick: 0,
     });
     assert_eq!(
         ingest(
@@ -623,6 +624,7 @@ fn connected_lateral_muzzle_convergence_matches_host_splash_march() {
             point: Vec3::new(0.0, 0.5, -3.8).to_array(),
             zone: None,
         }],
+        client_tick: 0,
     });
     assert_eq!(
         ingest(
@@ -700,6 +702,7 @@ fn remote_projectile_contact_within_muzzle_range_validates() {
                     point: contact.to_array(),
                     zone: None,
                 }],
+                client_tick: 0,
             },
         ),
         (true, true)
@@ -761,6 +764,7 @@ fn rejected_remote_projectile_fire_cannot_later_declare_plausible_damage() {
                     point: Vec3::new(0.0, 0.5, -5.0).to_array(),
                     zone: None,
                 }],
+                client_tick: 0,
             },
         ),
         (false, false)
@@ -812,6 +816,7 @@ fn connected_client_projectile_declares_later_and_host_applies_authorized_credit
             point: Vec3::new(0.0, 0.5, -2.0).to_array(),
             zone: None,
         }],
+        client_tick: 0,
     });
     assert_eq!(
         ingest(
@@ -1061,6 +1066,7 @@ fn verify_npc_hitscan(
     let declaration = delivered(HitDeclaration {
         shot_id: crate::wire_convert::shot_id_to_wire(shot_id),
         records,
+        client_tick: 0,
     });
     let mut registry = registry.borrow_mut();
     if let Some(shots_pass) = rebound_shots_pass {
@@ -1168,6 +1174,7 @@ fn ready_remote_hit_reaches_retaliation_selection_in_the_same_simulation_tick() 
                 point: Vec3::new(0.0, 0.5, 0.0).to_array(),
                 zone: None,
             }],
+            client_tick: 0,
         },
     );
     let mut ready =
@@ -1275,6 +1282,7 @@ fn a_remote_shot_declared_before_death_lands_after_the_respawn_and_touches_no_le
                 point: Vec3::new(0.0, 0.5, 0.0).to_array(),
                 zone: None,
             }],
+            client_tick: 0,
         },
     );
     let mut ready =
@@ -1416,6 +1424,7 @@ fn a_player_event_sees_a_remote_hit_flushed_after_the_sim_on_the_same_tick() {
             point: Vec3::new(0.0, 0.5, -2.0).to_array(),
             zone: None,
         }],
+        client_tick: 0,
     });
     // The post-sim flush and its death sweep, in frame-loop order.
     assert_eq!(
@@ -1491,6 +1500,7 @@ fn held_descriptor_ready_and_pending_hits_recheck_ownership_before_sweep() {
                     normal: [0.0, 0.0, 1.0],
                     zone: None,
                 }],
+                client_tick: 0,
             },
         );
         let mut host = HostSimulation::new(registry.clone(), CollisionWorld::new(), Vec::new());

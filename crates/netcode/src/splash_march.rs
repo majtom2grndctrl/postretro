@@ -716,6 +716,7 @@ fn release(
             .clone()
             .or_else(|| crate::emission::descriptor_name(registry, shot.weapon)),
         deferred: false,
+        repeat: false,
         damaged_pawns: Vec::new(),
     };
     let Some(splash) = shot.splash.as_ref() else {

@@ -120,13 +120,14 @@ pub(crate) fn weapon_in_hand(registry: &EntityRegistry, pawn: EntityId) -> Optio
         WieldableState::Lowering => (equip(EquipPhase::Lowering), None),
         WieldableState::Raising => (equip(EquipPhase::Raising), None),
         WieldableState::Reloading | WieldableState::ShellLoading => (None, Some(timer)),
-        WieldableState::Idle | WieldableState::Charging(_) | WieldableState::Executing(_) => {
-            (None, None)
-        }
+        WieldableState::Idle
+        | WieldableState::Chained(_)
+        | WieldableState::Charging(_)
+        | WieldableState::Executing(_) => (None, None),
     };
     Some(WeaponInHand {
         weapon,
-        idle: component.state == WieldableState::Idle,
+        idle: component.state.is_idle(),
         equip,
         reload,
         switched_from: inventory

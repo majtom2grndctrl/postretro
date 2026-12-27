@@ -109,8 +109,14 @@ impl WeaponDescriptor {
                     reason: "`components.weapon.projectile` must be omitted when `components.weapon.resolution` is `hitscan`".to_string(),
                 });
             }
-            (ResolutionMode::Hitscan, None) => {}
+            (ResolutionMode::Melee, Some(_)) => {
+                return Err(DescriptorError::InvalidShape {
+                    reason: "`components.weapon.projectile` must be omitted when `components.weapon.resolution` is `melee`".to_string(),
+                });
+            }
+            (ResolutionMode::Hitscan | ResolutionMode::Melee, None) => {}
         }
+        self.validate_action_forms()?;
         if let Some(splash) = self.splash.as_ref() {
             validate_splash_descriptor(splash)?;
         }
@@ -185,5 +191,43 @@ impl WeaponDescriptor {
         )?;
         self.validate_glow()?;
         Ok(self)
+    }
+
+    /// A melee weapon strikes on every action it can run, in every mode it
+    /// lists, and no other weapon does.
+    fn validate_action_forms(&self) -> Result<(), DescriptorError> {
+        let melee = self.resolution == ResolutionMode::Melee;
+        let check = |path: String, action: Option<&crate::WeaponActivationDescriptor>| {
+            let reason = match action {
+                Some(action) if action.is_melee() && !melee => {
+                    "holds a strike, which needs `components.weapon.resolution` to be `melee`"
+                }
+                Some(action) if !action.is_melee() && melee => {
+                    "must hold strikes, since `components.weapon.resolution` is `melee`"
+                }
+                _ => return Ok(()),
+            };
+            Err(DescriptorError::InvalidShape {
+                reason: format!("`{path}.steps` {reason}"),
+            })
+        };
+        check("components.weapon.primary".into(), Some(&self.primary))?;
+        check(
+            "components.weapon.secondary".into(),
+            self.secondary.as_ref(),
+        )?;
+        for (index, mode) in self.modes.iter().enumerate() {
+            let path = format!("components.weapon.modes[{index}]");
+            check(format!("{path}.primary"), mode.primary.as_ref())?;
+            check(format!("{path}.secondary"), mode.secondary.as_ref())?;
+            if melee && mode.projectile.is_some() {
+                return Err(DescriptorError::InvalidShape {
+                    reason: format!(
+                        "`{path}.projectile` must be omitted on a weapon whose `resolution` is `melee`"
+                    ),
+                });
+            }
+        }
+        Ok(())
     }
 }

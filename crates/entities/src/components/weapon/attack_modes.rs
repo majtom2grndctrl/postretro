@@ -188,12 +188,14 @@ impl WeaponComponent {
     }
 
     /// Apply the listed mode at `index`; `false`, changing nothing, when the
-    /// weapon lists no mode there or already applies it.
+    /// weapon lists no mode there or already applies it. A combo belongs to its
+    /// mode, so it ends here, and changing back does not resume it.
     pub fn apply_attack_mode(&mut self, index: u8) -> bool {
         if usize::from(index) >= self.attack_modes.len() || self.applied_mode == Some(index) {
             return false;
         }
         self.applied_mode = Some(index);
+        self.end_combo();
         true
     }
 }

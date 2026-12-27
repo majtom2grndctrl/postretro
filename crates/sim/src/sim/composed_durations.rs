@@ -2,7 +2,7 @@
 // of the entity wielding it, as whole milliseconds. Pure and total.
 // See: context/lib/entity_model.md §Components (Weapon speed)
 
-use postretro_foundation::MAX_EQUIP_MS;
+use postretro_foundation::{MAX_EQUIP_MS, composed_duration_ms};
 
 use super::EquipDurations;
 
@@ -12,8 +12,8 @@ use super::EquipDurations;
 #[must_use]
 pub fn composed_equip(lower_ms: u32, raise_ms: u32, switch_speed: f32) -> EquipDurations {
     EquipDurations {
-        lower_ms: composed_ms(lower_ms, switch_speed, MAX_EQUIP_MS),
-        raise_ms: composed_ms(raise_ms, switch_speed, MAX_EQUIP_MS),
+        lower_ms: composed_duration_ms(lower_ms, switch_speed, MAX_EQUIP_MS),
+        raise_ms: composed_duration_ms(raise_ms, switch_speed, MAX_EQUIP_MS),
     }
 }
 
@@ -21,18 +21,7 @@ pub fn composed_equip(lower_ms: u32, raise_ms: u32, switch_speed: f32) -> EquipD
 /// never instant.
 #[must_use]
 pub fn composed_reload_ms(reload_ms: u32, reload_speed: f32) -> u32 {
-    composed_ms(reload_ms, reload_speed, u32::MAX).max(1)
-}
-
-/// `baseline / speed` to the nearest millisecond. Speed 1 is the baseline
-/// exactly, and so is a speed no evaluation can produce. A non-zero baseline
-/// never rounds away to an instant action.
-fn composed_ms(baseline: u32, speed: f32, max_ms: u32) -> u32 {
-    if baseline == 0 || speed == 1.0 || !speed.is_finite() || speed <= 0.0 {
-        return baseline;
-    }
-    let composed = (f64::from(baseline) / f64::from(speed)).round();
-    composed.clamp(1.0, f64::from(max_ms)) as u32
+    composed_duration_ms(reload_ms, reload_speed, u32::MAX).max(1)
 }
 
 #[cfg(test)]

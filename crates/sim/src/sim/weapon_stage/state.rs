@@ -65,7 +65,7 @@ pub(super) fn transition_wieldable_state(
         }
         (WieldableState::Charging(_) | WieldableState::Executing(_), _) => StateTransition::Noop,
         (
-            WieldableState::Idle,
+            WieldableState::Idle | WieldableState::Chained(_),
             WieldableStateEvent::BeginReload {
                 duration_ms,
                 reload_style,
@@ -83,9 +83,19 @@ pub(super) fn transition_wieldable_state(
             component.publish_reload_feedback(ReloadFeedback::Started, feedback_tick);
             StateTransition::ReloadStarted
         }
-        (WieldableState::Idle, WieldableStateEvent::Expired { .. })
+        (WieldableState::Chained(_), WieldableStateEvent::Cancel { .. }) => {
+            component.cancel_activation();
+            StateTransition::Noop
+        }
+        (
+            WieldableState::Idle | WieldableState::Chained(_),
+            WieldableStateEvent::Expired { .. },
+        )
         | (WieldableState::Idle, WieldableStateEvent::Cancel { .. }) => StateTransition::Noop,
-        (WieldableState::Idle, WieldableStateEvent::BeginLower { duration_ms }) => {
+        (
+            WieldableState::Idle | WieldableState::Chained(_),
+            WieldableStateEvent::BeginLower { duration_ms },
+        ) => {
             begin_lowering(component, duration_ms);
             StateTransition::Noop
         }

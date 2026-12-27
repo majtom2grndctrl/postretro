@@ -36,6 +36,7 @@ mod activation_cadence;
 #[cfg(test)]
 mod assist_level_tests;
 mod departed_weapons;
+pub(crate) mod kept_facings;
 mod playout_target;
 mod press_edges;
 #[cfg(test)]
@@ -222,6 +223,7 @@ pub struct CommandQueueTestState {
 struct ClientCommandState {
     activation_edges: crate::activation_edges::ActivationEdges,
     cadence: activation_cadence::ActivationCadence,
+    kept_facings: kept_facings::KeptFacings,
     /// Use and drop rising edges, retained like reload presses.
     press_edges: press_edges::PressEdges,
     /// Weapon-switch declarations, released in client-tick order with starts
@@ -341,6 +343,13 @@ impl ClientCommandState {
         self.observe_reload_level(&cmd);
         self.press_edges.observe(&cmd);
         self.observe_activation(&cmd);
+        self.kept_facings.observe(
+            cmd.client_tick,
+            kept_facings::KeptFacing {
+                yaw: cmd.movement.facing_yaw,
+                teleport_yaw_stamp: cmd.teleport_yaw_stamp,
+            },
+        );
 
         // Stale: a command at or below the resolved cursor describes a tick the host
         // already settled authoritatively. Drop it. Wrap-aware `<=` (serial-number

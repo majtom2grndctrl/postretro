@@ -62,6 +62,7 @@ mod fluid_splash;
 #[cfg(test)]
 mod fluid_splash_tests;
 mod impact;
+pub mod melee;
 pub mod spread;
 
 pub use client_pull::{
@@ -964,6 +965,8 @@ fn fire_hitscan(
                 events.impacts.push(impact);
             }
         }
+        // A strike hits nobody as it starts: its window sweeps (`melee`).
+        ResolutionMode::Melee => {}
         ResolutionMode::Projectile => {
             let Some(projectile) = projectile else {
                 log::warn!(

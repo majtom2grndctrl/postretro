@@ -365,6 +365,7 @@ impl HostSeatRig {
             &HitDeclaration {
                 shot_id: crate::wire_convert::shot_id_to_wire(self.shot_id),
                 records,
+                client_tick: 0,
             },
         ));
     }
@@ -482,6 +483,7 @@ fn shot(shot_id: ShotId, range: f32, splash: Option<SplashDescriptor>) -> Author
         is_projectile: true,
         fire_origin: Vec3::ZERO,
         timeout_budget_ticks: 180,
+        melee: None,
         damage_type: None,
     }
 }

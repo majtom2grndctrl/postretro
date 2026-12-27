@@ -54,9 +54,10 @@ impl ActionTimer {
             WieldableState::Reloading | WieldableState::ShellLoading => {
                 WireWeaponActionKind::Reload
             }
-            WieldableState::Idle | WieldableState::Charging(_) | WieldableState::Executing(_) => {
-                return None;
-            }
+            WieldableState::Idle
+            | WieldableState::Chained(_)
+            | WieldableState::Charging(_)
+            | WieldableState::Executing(_) => return None,
         };
         let total_ms = component.state_total_ms;
         if total_ms == 0 {

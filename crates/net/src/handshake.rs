@@ -84,8 +84,9 @@ pub const PROTOCOL_ID: u32 = 0x_5052_4C48; // "PRLH"
 /// `SNAPSHOT_VERSION` holds, since declarations ride Input.
 /// The weapon action on entity records, the mesh-animation payload's rate scale,
 /// and the host tick on the activation and switch accepts advance it to 52
-/// (`SNAPSHOT_VERSION` 33).
-pub const WIRE_VERSION: u32 = 52;
+/// (`SNAPSHOT_VERSION` 33). A start's declared strike and a hit declaration's
+/// client tick advance it to 53.
+pub const WIRE_VERSION: u32 = 53;
 
 #[must_use]
 pub const fn transport_protocol_id() -> u64 {
@@ -1757,6 +1758,7 @@ mod switch_tick_epoch_tests {
         let declaration = HitDeclaration {
             shot_id,
             records: Vec::new(),
+            client_tick: 0,
         };
         let client_cases = [
             (
@@ -1872,7 +1874,7 @@ mod server_vocabulary_tests {
         );
 
         assert_eq!(PROTOCOL_ID, 0x_5052_4C48, "PROTOCOL_ID is \"PRLH\"");
-        assert_eq!(WIRE_VERSION, 52);
+        assert_eq!(WIRE_VERSION, 53);
         assert_eq!(crate::wire::SNAPSHOT_VERSION, 33);
     }
 }

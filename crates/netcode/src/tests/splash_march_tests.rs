@@ -649,7 +649,9 @@ fn a_declaration_that_never_arrives_sets_off_nothing_and_its_march_expires() {
     let budget = rig.march().unwrap().shot.timeout_budget_ticks;
     rig.steps(20);
     assert!(rig.march().is_some(), "waits for its declaration");
-    rig.f.open_shots.prune_stale(rig.fire_tick + budget + 1);
+    rig.f
+        .open_shots
+        .prune_stale(&HostCommandQueues::new(), rig.fire_tick + budget + 1);
     assert!(rig.march().is_none());
 }
 

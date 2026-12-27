@@ -439,6 +439,7 @@ impl Rig {
                 }),
                 release,
                 cancel: None,
+                ..Default::default()
             },
             controller_starts: false,
             primary: FireButtonState {

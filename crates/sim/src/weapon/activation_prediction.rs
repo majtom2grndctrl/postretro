@@ -3,7 +3,9 @@
 use super::execution::{
     ActivationCommand, WeaponActivationAdvance, advance_weapon_activation_with_shell_preemption,
 };
-use postretro_combat_model::activation::{ActivationAdvance, advance_activation, start_activation};
+use postretro_combat_model::activation::{
+    ActivationAdvance, ActivationTermination, advance_activation, start_activation,
+};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_foundation::{ActivationInput, ActivationPhase, ActivationProgram, ActivationToken};
@@ -41,11 +43,10 @@ impl ClientActivationTiming {
             return ActivationAdvance::default();
         };
         let result = advance_activation(&mut cursor, program, tick, true, input);
-        *state = match cursor.phase {
-            ActivationPhase::Charging => WieldableState::Charging(cursor),
-            ActivationPhase::Executing => WieldableState::Executing(cursor),
-            ActivationPhase::Terminal => WieldableState::Idle,
-        };
+        *state = WieldableState::after_advance(
+            cursor,
+            result.terminal == Some(ActivationTermination::Completed),
+        );
         result
     }
     pub fn cancel(&mut self, state: &mut WieldableState, token: ActivationToken) {
@@ -102,10 +103,7 @@ pub fn advance_predicted_weapon_tick_with_reload_gate(
         },
     );
     if let Some(token) = cancelled {
-        result.terminal = Some((
-            token,
-            postretro_combat_model::activation::ActivationTermination::Cancelled,
-        ));
+        result.terminal = Some((token, ActivationTermination::Cancelled));
     }
     result
 }

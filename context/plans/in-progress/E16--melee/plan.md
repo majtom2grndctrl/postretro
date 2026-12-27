@@ -10,7 +10,7 @@ Every source symbol Decisions and Path cite was re-read at `1641350c`, 575 commi
 ## Coming from the owner
 
 - The owner will ask at least twice for a pull of `origin/main`. Merge only on that word.
-- Another session is making melee weapon models for this brief. Task 10 uses them for the dev blade.
+- Melee models arrived 2026-12-26 (`d461cfd2`): `models/{blade,fists,hammer}/view.gltf`, animated first-person views with `hit` spans in clip `extras.events` as `time` and `end` seconds. Tasks 9 and 10 use them. Hammer `sweep` omits its span on purpose, for a script-timed strike. `melee-preview.map` shows every clip.
 - `E20--scripted-run-video` may land first. If it does, use it for the presentation rows and to prepare rows 82–85.
 
 ## Corrections
@@ -113,7 +113,7 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 23 | P53 and a cross-action press, host and joined client | 4, 5 | achievable as stated |
 | 24 | `rangeScale` and `damageType` against inherited and authored strikes | 4 | achievable as stated |
 | 25 | hold trigger loops the combo after recovery | 4 | achievable as stated |
-| 26 | P39, both links | 1 | achievable as stated |
+| 26 | P39, both links | 1 | proven |
 | 27 | chain shorter than a tick at three rates | 4 | achievable as stated |
 | 28 | charged strike, host and joined client | 4, 5 | achievable as stated |
 | 29 | kept press on three seats; hitscan consumes | 4, 5 | achievable as stated |
@@ -121,7 +121,7 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 31 | P37 | 4 | achievable as stated |
 | 32 | combo at each opening tick, lossless link | 5 | achievable as stated |
 | 33 | one refused and one permitted record per host check | 5 | achievable as stated |
-| 34 | P11, P12 | 1 | achievable as stated |
+| 34 | P11, P12 | 1 | proven |
 | 35 | P13 | 5 | achievable as stated |
 | 36 | P14 | 5 | achievable as stated |
 | 37 | P36 | 5 | achievable as stated |
@@ -178,7 +178,7 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | First slice: a milliseconds-timed blade on the host/client harness under 250 ms of delay. It tests that the yaw the client sent admits the leading edge of a fast turning sweep, and that both peers agree on the chain after the host refuses a start mid-combo (rows 26, 34) | integrating executor | — | |
+| 1 | First slice: a milliseconds-timed blade on the host/client harness under 250 ms of delay. It tests that the yaw the client sent admits the leading edge of a fast turning sweep, and that both peers agree on the chain after the host refuses a start mid-combo (rows 26, 34) | integrating executor | — | done: `conditioned_tests/melee/{judged_tick,refused_combo}.rs`, both links; `weapon/melee/shape.rs`, `weapon_activation/strike.rs` and `kept_facings.rs` unit tests; wire 53 |
 | 2 | Sweep and lookup: one spatial lookup for the sweep and splash, occlusion, corpses, zones, the 32 bound, knockback direction, host and NPC sweep stages | worker, sim | 1 | |
 | 3 | `defineStrike` and melee weapons in both languages: parsers, field table, shape errors, `weaponSpeed.attack`, SDK types, type tests, parity test | worker, scripting | 1 | |
 | 4 | Host strikes complete: speed, charge, stances, buffer, chain edges, every cut, and the `strikes` dump timed in milliseconds | worker, sim | 2, 3 | |
@@ -190,4 +190,4 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 10 | Remaining conversions, removal of contact attacks, a dev blade with a swing clip, docs and changelog | worker, content and docs | 7, 9 | |
 | 11 | Measurements for row 80 | integrating executor | 10 | |
 
-One content gap for row 85: no dev model has a player swing. The only blade-like prop, `melee_baton`, has no skeleton, and the player's body library has no melee clip. Task 10 uses the owner's incoming melee models, or else builds a skinned baton view with a swing and a `hit` span. The third-person body swing needs an owner-supplied Mixamo clip, or the body shows no swing in the dev mod.
+One content gap for row 85: the body library has no melee clip, so the third-person swing needs an owner-supplied Mixamo clip, or the body shows no swing in the dev mod. The blade, fists and hammer views settle the first-person half.

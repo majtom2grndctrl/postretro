@@ -3,10 +3,12 @@ mod compiled;
 mod mode_numbers;
 mod modes;
 mod scaled;
+mod strike;
 pub use compiled::*;
 pub use mode_numbers::*;
 pub use modes::*;
 pub use scaled::*;
+pub use strike::*;
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
@@ -77,6 +79,8 @@ pub struct ActivationInput {
     pub initiation: Option<ActivationToken>,
     pub release: Option<ActivationRelease>,
     pub cancel: Option<ActivationToken>,
+    /// Read only beside an initiation.
+    pub strike: DeclaredStrike,
 }
 impl ActivationInput {
     pub fn without_edges(self) -> Self {
@@ -90,6 +94,8 @@ impl ActivationInput {
 pub enum ActivationPhase {
     Charging,
     Executing,
+    /// A strike whose shot is out: live until `due_tick`, its last tick.
+    Swinging,
     Terminal,
 }
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -110,6 +116,9 @@ pub struct ActivationCursor {
     /// reach, damage type and projectile the start resolved.
     #[serde(default)]
     pub mode: Option<u8>,
+    /// The strike a melee execution runs.
+    #[serde(default)]
+    pub strike: Option<LiveStrike>,
 }
 
 use std::sync::Arc;

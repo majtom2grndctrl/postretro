@@ -24,7 +24,8 @@ use crate::sprite_collection::derive_collection_id;
 use crate::weapon::{self, FireButtonState, WeaponFireAuthorization, WeaponFireCommand};
 use postretro_collision::EnvironmentView;
 use postretro_combat_model::{
-    AuthorizedShot, MAX_OPEN_SHOT_AGE_TICKS, OpenAuthorizedShot, projectile_timeout_budget_ticks,
+    AuthorizedShot, MAX_OPEN_SHOT_AGE_TICKS, MeleeShot, OpenAuthorizedShot,
+    projectile_timeout_budget_ticks,
 };
 use postretro_entities::components::billboard_emitter::{BillboardEmitterComponent, LifetimeCurve};
 use postretro_entities::components::inventory::Inventory;

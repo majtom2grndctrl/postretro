@@ -145,6 +145,7 @@ fn client_shot(
         is_projectile: projectile,
         fire_origin: Vec3::ZERO,
         timeout_budget_ticks: MAX_OPEN_SHOT_AGE_TICKS,
+        melee: None,
         damage_type: None,
     }
 }
@@ -228,6 +229,7 @@ impl ClientShotHost {
                 point: point.to_array(),
                 zone: None,
             }],
+            client_tick: 0,
         }
     }
 

@@ -1,6 +1,7 @@
 //! Closed authoring data for weapon actions. Runtime programs live beside the component.
 use serde::{Deserialize, Serialize};
 
+use super::StrikeDescriptor;
 use crate::{DescriptorError, NumberOrIr, validate_sound_key};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +115,8 @@ pub enum ActivationStepDescriptor {
         #[serde(rename = "durationMs")]
         duration_ms: f32,
     },
+    /// One strike of a melee action's combo. Never beside a shot or a wait.
+    Strike(Box<StrikeDescriptor>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -143,6 +146,13 @@ impl WeaponActivationDescriptor {
             sounds: None,
             emits: None,
         }
+    }
+
+    /// Whether this action runs strikes rather than shots.
+    pub fn is_melee(&self) -> bool {
+        self.steps
+            .iter()
+            .any(|step| matches!(step, ActivationStepDescriptor::Strike(_)))
     }
 
     /// Whether this action's charge keeps charging through a vault that blocks

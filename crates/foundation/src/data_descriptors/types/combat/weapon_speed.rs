@@ -11,6 +11,18 @@ use crate::data_descriptors::{DescriptorError, NumberOrIr};
 /// expression's result clamps to it. The lower bound keeps a duration finite.
 pub const WEAPON_SPEED_RANGE: (f32, f32) = (0.1, 10.0);
 
+/// `baseline / speed` to the nearest millisecond, the one rule every duration a
+/// `weaponSpeed` entry divides composes by. Speed 1 is the baseline exactly, and
+/// so is a speed no evaluation can produce. A non-zero baseline never rounds
+/// away to an instant action.
+pub fn composed_duration_ms(baseline: u32, speed: f32, max_ms: u32) -> u32 {
+    if baseline == 0 || speed == 1.0 || !speed.is_finite() || speed <= 0.0 {
+        return baseline;
+    }
+    let composed = (f64::from(baseline) / f64::from(speed)).round();
+    composed.clamp(1.0, f64::from(max_ms)) as u32
+}
+
 /// How fast this entity handles whatever weapon it wields. Each entry is a
 /// literal or a Number expression over the entity's own values, and divides
 /// the weapon's authored duration: 1.25 is 25% faster. An omitted entry is 1.

@@ -93,6 +93,7 @@ pub use loadout_wire::{
 #[cfg(feature = "dev-tools")]
 mod lag_seed;
 mod lifecycle;
+mod melee_hits;
 mod movement_state;
 mod mover_glide;
 pub use mover_glide::{
@@ -1820,6 +1821,7 @@ pub fn client_send_hit_declaration(
         wire::HitDeclaration {
             shot_id: crate::wire_convert::shot_id_to_wire(shot_id),
             records,
+            client_tick: 0,
         },
     )));
     Some(record_count)
@@ -1862,6 +1864,7 @@ pub fn client_send_projectile_resolution_declaration(
         wire::HitDeclaration {
             shot_id: crate::wire_convert::shot_id_to_wire(shot_id),
             records,
+            client_tick: 0,
         },
     )));
     Some(record_count)
@@ -2295,6 +2298,8 @@ struct HitDeclarationResult {
     /// A splash declaration bound to its shot's march: the verdict and the
     /// blast wait for the march's release (`splash_march`).
     deferred: bool,
+    /// A later tick's contacts of a swing whose verdict already went.
+    repeat: bool,
     /// Player pawns the health chokepoint took this shot's contacts or blast
     /// as damage on, in dispatch order; its observer impact cue names them.
     damaged_pawns: Vec<EntityId>,
@@ -2415,7 +2420,7 @@ fn finish_hit_declaration(
     on_remote_impact: &mut impl FnMut(emission::WeaponEmission),
 ) -> bool {
     let hit_accepted = result.hit_accepted;
-    if let Some(client_id) = client_id {
+    if let Some(client_id) = client_id.filter(|_| !result.repeat) {
         send_shot_verdict(
             server,
             client_id,
@@ -2476,7 +2481,7 @@ pub fn host_take_ready_hit_declarations(
     pending_hit_declarations: &mut PendingHitDeclarations,
     current_tick: u32,
 ) -> Vec<PendingHitDeclaration> {
-    open_shots.prune_stale(current_tick);
+    open_shots.prune_stale(command_queues, current_tick);
     pending_hit_declarations.drain_ready(command_queues, open_shots, current_tick)
 }
 
@@ -2518,19 +2523,23 @@ pub fn host_ingest_ready_hit_declarations(
             );
             continue;
         }
-        let result = ingest_hit_declaration(
-            HostHitIngestContext {
-                registry: &mut *registry,
-                friendly_fire,
-                collision_world,
-                allocator,
-                owners,
-                open_shots: &mut *open_shots,
-            },
-            pending.client_id,
-            &pending.declaration,
-            &mut on_impact,
-        );
+        let mut context = HostHitIngestContext {
+            registry: &mut *registry,
+            friendly_fire,
+            collision_world,
+            allocator,
+            owners,
+            open_shots: &mut *open_shots,
+        };
+        let result = match melee_hits::ingest(&mut context, &pending, &mut on_impact) {
+            Some(result) => result,
+            None => ingest_hit_declaration(
+                context,
+                pending.client_id,
+                &pending.declaration,
+                &mut on_impact,
+            ),
+        };
         if result.deferred {
             continue;
         }
@@ -2595,6 +2604,7 @@ fn ingest_hit_declaration(
             contacts: Vec::new(),
             weapon,
             deferred: false,
+            repeat: false,
             damaged_pawns: Vec::new(),
         };
     }
@@ -2614,6 +2624,7 @@ fn ingest_hit_declaration(
             contacts: Vec::new(),
             weapon,
             deferred: bound,
+            repeat: false,
             damaged_pawns: Vec::new(),
         };
     }
@@ -2704,6 +2715,7 @@ fn ingest_hit_declaration(
         contacts,
         weapon,
         deferred: false,
+        repeat: false,
         damaged_pawns,
     }
 }
@@ -4544,6 +4556,7 @@ mod tests {
             is_projectile: false,
             fire_origin: Vec3::ZERO,
             timeout_budget_ticks: MAX_OPEN_SHOT_AGE_TICKS,
+            melee: None,
             damage_type: None,
         }
     }
@@ -5353,6 +5366,7 @@ mod tests {
             wire::HitDeclaration {
                 shot_id: crate::wire_convert::shot_id_to_wire(self.shot_id),
                 records,
+                client_tick: 0,
             }
         }
 
@@ -5422,6 +5436,7 @@ mod tests {
                     is_projectile: false,
                     fire_origin: Vec3::ZERO,
                     timeout_budget_ticks: MAX_OPEN_SHOT_AGE_TICKS,
+                    melee: None,
                     damage_type: None,
                 },
                 7,
@@ -5605,6 +5620,7 @@ mod tests {
                 ordinal: 0,
             },
             records: Vec::new(),
+            client_tick: 0,
         };
         for tick in 0..64 {
             assert!(pending.push_at(7, make(tick), 100));
@@ -5917,6 +5933,7 @@ mod tests {
                         ordinal: 0,
                     },
                     records: Vec::new(),
+                    client_tick: 0,
                 },
                 100
             ));
@@ -6345,7 +6362,7 @@ mod tests {
             8,
         );
 
-        shots.prune_stale(200);
+        shots.prune_stale(&HostCommandQueues::new(), 200);
         assert!(shots.get(stale).is_none());
         assert!(shots.get(newest_retained).is_some());
         assert!(shots.get(other_client).is_some());
@@ -6415,20 +6432,20 @@ mod tests {
         shots.record(kept, 7);
         shots.record(expired, 7);
 
-        shots.prune_stale(10 + timeout);
+        shots.prune_stale(&HostCommandQueues::new(), 10 + timeout);
         assert!(
             shots.get(kept_id).is_some(),
             "the budget is inclusive at its final tick"
         );
         assert!(shots.get(expired_id).is_some());
 
-        shots.prune_stale(11 + timeout);
+        shots.prune_stale(&HostCommandQueues::new(), 11 + timeout);
         assert!(shots.get(kept_id).is_none());
         assert!(
             shots.get(expired_id).is_some(),
             "the later shot retains its own budget"
         );
-        shots.prune_stale(12 + timeout);
+        shots.prune_stale(&HostCommandQueues::new(), 12 + timeout);
         assert_eq!(
             shots.len(),
             0,
@@ -6450,6 +6467,7 @@ mod tests {
                         0,
                     )),
                     records: Vec::new(),
+                    client_tick: 0,
                 },
             );
         }
@@ -6463,6 +6481,7 @@ mod tests {
                     0,
                 )),
                 records: Vec::new(),
+                client_tick: 0,
             },
         );
 
@@ -6502,6 +6521,7 @@ mod tests {
                     0,
                 )),
                 records: Vec::new(),
+                client_tick: 0,
             },
         );
         pending.remove_pawn_shots(&allocator, pawn);

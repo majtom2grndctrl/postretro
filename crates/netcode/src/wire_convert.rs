@@ -356,6 +356,8 @@ fn activation_input_to_wire(
             }),
         cancel: input.cancel.map(token_to_wire),
         attack_mode_press: postretro_foundation::NO_ATTACK_MODE,
+        strike_speed: input.strike.speed_thousandths,
+        strike_index: input.strike.index,
     }
 }
 pub(crate) fn activation_input_from_wire(
@@ -370,6 +372,10 @@ pub(crate) fn activation_input_from_wire(
                 release_tick: r.release_tick,
             }),
         cancel: input.cancel.map(token_from_wire),
+        strike: postretro_foundation::DeclaredStrike {
+            speed_thousandths: input.strike_speed,
+            index: input.strike_index,
+        },
     }
 }
 

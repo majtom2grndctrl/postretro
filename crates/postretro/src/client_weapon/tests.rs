@@ -812,6 +812,7 @@ fn client_weapon_charge_correction_uses_frozen_zero_scale_and_preserves_live_fli
             release_tick: 5,
         }),
         cancel: None,
+        ..Default::default()
     };
     let mut frame = ClientWeaponFrame::default();
     predict(&mut frame, &mut registry, &mut start, 5);

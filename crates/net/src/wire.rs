@@ -1064,6 +1064,11 @@ pub struct WireActivationInput {
     /// interned number of the mode it left the owner's weapon in; 0 for none
     /// (`WIRE_VERSION` 47). An edge: the host retains it on its press lane.
     pub attack_mode_press: u32,
+    /// Attack speed a strike's start latched, in thousandths; 0 when the start
+    /// is no strike.
+    pub strike_speed: u16,
+    /// The strike's index in its action; 0 when the start is no strike.
+    pub strike_index: u8,
 }
 /// Reliable owner-private activation lifecycle. Recovery is whole fixed ticks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Encode, Decode)]
@@ -1120,6 +1125,9 @@ pub struct HitRecord {
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct HitDeclaration {
     pub shot_id: WireShotId,
+    /// Client tick of these contacts. Read for a melee shot, which takes a
+    /// declaration on each tick that finds new victims; ignored for any other.
+    pub client_tick: u32,
     pub records: Vec<HitRecord>,
 }
 
@@ -1831,6 +1839,7 @@ mod tests {
                 ordinal: 0,
             },
             records: Vec::new(),
+            client_tick: 0,
         };
         assert!(round_trips(&empty));
 
@@ -1855,6 +1864,7 @@ mod tests {
                     zone: None,
                 },
             ],
+            client_tick: 0,
         };
         assert!(round_trips(&declaration));
         let msg = ClientMessage::HitDeclaration(declaration.clone());
@@ -2053,6 +2063,7 @@ mod tests {
                     point: [1.0, 2.0, 3.0],
                     zone: Some("torso".to_string()),
                 }],
+                client_tick: 0,
             }),
         ];
         for msg in variants {
@@ -4791,6 +4802,7 @@ mod activation_tests {
         let declaration = HitDeclaration {
             shot_id: id,
             records: Vec::new(),
+            client_tick: 0,
         };
         assert_eq!(
             decode::<HitDeclaration>(&encode(&declaration)).unwrap(),

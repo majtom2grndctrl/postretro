@@ -355,6 +355,7 @@ impl Scene {
             is_projectile,
             fire_origin: Vec3::ZERO,
             timeout_budget_ticks: 180,
+            melee: None,
             damage_type: None,
         }
     }

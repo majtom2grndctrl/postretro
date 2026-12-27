@@ -9,7 +9,7 @@ use crate::prediction::client_tick_le;
 use crate::sim::{RemoteStartAim, SimCommand};
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::{EntityId, EntityRegistry};
-use postretro_foundation::{ActivationInput, ActivationToken};
+use postretro_foundation::{ActivationInput, ActivationToken, DeclaredStrike};
 use postretro_net::wire::InputCommand;
 use postretro_sim::weapon::pawn_gate::VaultSparedCharges;
 
@@ -29,6 +29,7 @@ impl ClientCommandState {
                     yaw: command.movement.facing_yaw,
                 },
                 command.teleport_yaw_stamp,
+                input.strike,
                 self.host_tick,
             );
         }
@@ -56,6 +57,7 @@ impl ClientCommandState {
                     edges.has_due_start(slot, resolved_tick)
                 });
             command.activation.initiation = None;
+            command.activation.strike = DeclaredStrike::default();
             let press_first = self
                 .activation_edges
                 .oldest_start_tick()
@@ -136,11 +138,15 @@ impl ClientCommandState {
             DueStart::Expired(token) => return Some(token),
             DueStart::Start(start) => start,
         };
+        // The declared strike is the client's word. The machine derives its own
+        // once the start binds, and refuses one that disagrees.
+        let continues = start.strike.index > 0;
         let newest = self.newest_observed_tick().unwrap_or(resolved_tick);
-        let refused = if self
-            .cadence
-            .client_half_refuses(start.firing_slot, start.token.start_tick)
-        {
+        let refused = if self.cadence.client_half_refuses(
+            start.firing_slot,
+            start.token.start_tick,
+            continues,
+        ) {
             Some(LaneRefusal::ClientHalf)
         } else if live.is_none()
             && self
@@ -158,7 +164,7 @@ impl ClientCommandState {
         if live.is_some()
             || !self
                 .cadence
-                .host_time_allows(start.firing_slot, self.host_tick)
+                .host_time_allows(start.firing_slot, self.host_tick, continues)
         {
             return None;
         }
@@ -168,6 +174,7 @@ impl ClientCommandState {
         self.cadence
             .begin(start.token, start.firing_slot, self.host_tick, newest);
         command.activation.initiation = Some(start.token);
+        command.activation.strike = start.strike;
         command.firing_slot = start.firing_slot;
         None
     }
@@ -209,20 +216,22 @@ impl HostCommandQueues {
     pub const START_RETENTION_TICKS: u32 = crate::activation_edges::RETENTION_TICKS;
 
     /// Client half of the cadence rule for a start about to bind `weapon` in
-    /// `firing_slot`.
+    /// `firing_slot`. `continues`: the start is the next strike of its weapon's
+    /// open chain.
     pub fn activation_cadence(
         &self,
         client_id: u64,
         weapon: EntityId,
         firing_slot: u8,
         start_tick: u32,
+        continues: bool,
     ) -> CadenceVerdict {
         self.clients
             .get(&client_id)
             .map_or(CadenceVerdict::Unrecorded, |state| {
                 state
                     .cadence
-                    .client_spacing(weapon, firing_slot, start_tick)
+                    .client_spacing(weapon, firing_slot, start_tick, continues)
             })
     }
 
@@ -403,12 +412,15 @@ impl HostCommandQueues {
 
     /// The host machine began `token`'s recovery this host tick. `charged`: the
     /// action charges, so its shots began at the delivered release.
+    /// `chain_opens`: ticks until a strike's chain opens, when it has one.
+    #[allow(clippy::too_many_arguments)]
     pub fn activation_recovery_began(
         &mut self,
         client_id: u64,
         token: ActivationToken,
         weapon: EntityId,
         recovery_ticks: u32,
+        chain_opens: Option<u32>,
         charged: bool,
     ) {
         if let Some(state) = self.clients.get_mut(&client_id) {
@@ -418,6 +430,7 @@ impl HostCommandQueues {
                 token,
                 weapon,
                 recovery_ticks,
+                chain_opens,
                 charged,
                 host_tick,
                 cool_ticks,
@@ -495,7 +508,7 @@ mod tests {
     fn fire_slow(queues: &mut HostCommandQueues, resolved: &ResolvedCommand) {
         if let Some(start) = resolved.command.activation.initiation {
             let weapon = EntityId::from_raw(9 + u32::from(resolved.command.firing_slot));
-            queues.activation_recovery_began(CLIENT, start, weapon, SLOW, false);
+            queues.activation_recovery_began(CLIENT, start, weapon, SLOW, None, false);
         }
     }
 
@@ -557,7 +570,7 @@ mod tests {
                     let weapon = EntityId::from_raw(9);
                     assert!(queues.activations.accept(CLIENT, id, weapon, &program, 0));
                     queues.activation_admitted(CLIENT, start, false);
-                    queues.activation_recovery_began(CLIENT, start, weapon, SLOW, false);
+                    queues.activation_recovery_began(CLIENT, start, weapon, SLOW, None, false);
                 }
             },
         );
@@ -653,6 +666,7 @@ mod tests {
                         start,
                         EntityId::from_raw(9),
                         SLOW,
+                        None,
                         true,
                     );
                 }

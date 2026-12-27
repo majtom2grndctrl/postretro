@@ -220,6 +220,11 @@ impl ActivationRecords {
         if let Ok(postretro_entities::ComponentValue::Weapon(component)) = registry
             .get_component_value_mut(record.weapon, postretro_entities::ComponentKind::Weapon)
         {
+            // The host ended the start's combo here too, whatever this client
+            // has since begun in it.
+            if cancel {
+                component.end_refused_combo(token);
+            }
             if component
                 .state
                 .activation_cursor()

@@ -100,7 +100,7 @@ pub(in crate::sim) fn run_remote_weapon_commands(
         let firing_mode = weapon_component.firing_mode();
         let firing = weapon_component.effective_in(firing_mode);
         let firing_resolution = firing.resolution;
-        let pose_available = (firing_resolution != ResolutionMode::Projectile
+        let pose_available = (firing_resolution == ResolutionMode::Hitscan
             && firing.knockback.is_none())
             || remote_projectile_aim(&registry, remote).is_some();
         let descriptor_available =
@@ -140,6 +140,7 @@ pub(in crate::sim) fn run_remote_weapon_commands(
         );
         if let Some(rejected) = remote.rejected_activation {
             machine.activation.rejected = Some(rejected);
+            weapon_component.end_refused_combo(rejected);
         }
         let frozen = machine
             .activation
@@ -274,6 +275,13 @@ pub(in crate::sim) fn run_remote_weapon_commands(
                 };
                 (false, fire_origin, None, MAX_OPEN_SHOT_AGE_TICKS, None)
             }
+            ResolutionMode::Melee => {
+                // Its declarations are judged by the pawn at their own ticks.
+                let Some((eye, _)) = remote_projectile_aim(&registry, remote) else {
+                    continue;
+                };
+                (false, eye, None, MAX_OPEN_SHOT_AGE_TICKS, None)
+            }
             ResolutionMode::Projectile => {
                 let Some(projectile) = projectile.as_ref() else {
                     log::warn!(
@@ -394,6 +402,16 @@ pub(in crate::sim) fn run_remote_weapon_commands(
             }
             _ => None,
         };
+        let melee = frozen.as_ref().and_then(|shot| {
+            let strike = shot.activation.strike?;
+            Some(MeleeShot {
+                arc_degrees: shot.activation.compiled_strike()?.arc_degrees,
+                window: strike.window(),
+                struck: Vec::new(),
+                answered: false,
+                closed_tick: None,
+            })
+        });
         authorized.push(OpenAuthorizedShot {
             shot: AuthorizedShot {
                 sounds: frozen.as_ref().map(|shot| shot.sounds.clone()),
@@ -426,6 +444,7 @@ pub(in crate::sim) fn run_remote_weapon_commands(
                 is_projectile,
                 fire_origin,
                 timeout_budget_ticks,
+                melee,
             },
             owner_client_id: remote.owner_client_id,
         });

@@ -64,6 +64,25 @@ pub struct AuthorizedShot {
     pub is_projectile: bool,
     pub fire_origin: Vec3,
     pub timeout_budget_ticks: u32,
+    /// The swing this shot is, for a strike; `range` is then its reach.
+    pub melee: Option<MeleeShot>,
+}
+
+/// A swing's host-side record: what its declarations are judged by and what
+/// they have settled so far. Never on the wire.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeleeShot {
+    pub arc_degrees: f32,
+    /// First and last client tick the hit window is open on.
+    pub window: (u32, u32),
+    /// Bodies the strike already hit; it hits none twice.
+    pub struck: Vec<EntityId>,
+    /// The swing's one verdict went out with its first declaration.
+    pub answered: bool,
+    /// Host tick by which the window's last client tick had resolved. The shot
+    /// ages from here: a stream that stalls mid-swing sends its declarations
+    /// with the commands it owes.
+    pub closed_tick: Option<u32>,
 }
 
 /// Keep a projectile declaration open through its maximum authored travel time

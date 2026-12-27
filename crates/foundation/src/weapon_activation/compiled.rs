@@ -1,10 +1,12 @@
 //! Install-time binding of authored actions. Evaluation only reads installed trees.
-use super::{ActivationProgram, ActivationStep, ChargeTiming, MAX_ACTIVATION_STEPS};
+use super::{
+    ActivationProgram, ActivationStep, ChargeTiming, CompiledStrike, MAX_ACTIVATION_STEPS,
+};
 use crate::{
     ActivationCharge, ActivationStepDescriptor, ActivationTrigger, BakedIr, BindingScope,
-    BoundProgram, CURRENT_IR_VERSION, DescriptorError, IrNode, IrType, IrValue, NumberOrIr,
-    ResolvedInput, ResolvedOutput, ShotScaleDescriptor, WeaponActivationDescriptor, bind,
-    eval_value_checked,
+    BoundProgram, CURRENT_IR_VERSION, DescriptorError, IrNode, IrType, IrValue, MAX_ACTION_STRIKES,
+    NumberOrIr, ResolvedInput, ResolvedOutput, ShotScaleDescriptor, WeaponActivationDescriptor,
+    bind, eval_value_checked,
 };
 use std::sync::Arc;
 
@@ -147,13 +149,17 @@ impl CompiledShotScales {
     }
 }
 
-/// One installed action wraps the canonical timing program, with one scale row per shot.
+/// One installed action wraps the canonical timing program, with one scale row per
+/// shot. A melee action times one shot per execution, since each strike of its
+/// combo is its own; its scale rows are one per strike.
 #[derive(Debug)]
 pub struct CompiledActivation {
     pub timing: ActivationProgram,
     pub trigger: ActivationTrigger,
     pub recovery_ms: f32,
     pub scales: Arc<[CompiledShotScales]>,
+    /// The combo, in order; empty for an action that shoots.
+    pub strikes: Arc<[CompiledStrike]>,
 }
 impl CompiledActivation {
     pub fn compile(
@@ -171,6 +177,7 @@ impl CompiledActivation {
             .transpose()?;
         let mut steps = Vec::with_capacity(action.steps.len());
         let mut scales = Vec::new();
+        let mut strikes = Vec::new();
         for (index, step) in action.steps.iter().enumerate() {
             match step {
                 ActivationStepDescriptor::Shot { scale } => {
@@ -190,7 +197,25 @@ impl CompiledActivation {
                         ticks: activation_duration_ticks(*duration_ms),
                     });
                 }
+                ActivationStepDescriptor::Strike(strike) => {
+                    let path = format!("{path}.steps[{index}]");
+                    let last = index + 1 == action.steps.len();
+                    strikes.push(CompiledStrike::compile(strike, &path, last)?);
+                    scales.push(CompiledShotScales::compile(
+                        &strike.scale.to_shot_scale(),
+                        &format!("{path}.scale"),
+                    )?);
+                }
             }
+        }
+        if !strikes.is_empty() {
+            if !steps.is_empty() {
+                return Err(invalid(path, "holds strikes or shots, not both"));
+            }
+            if strikes.len() > MAX_ACTION_STRIKES {
+                return Err(invalid(path, "must list at most 16 strikes"));
+            }
+            steps.push(ActivationStep::Shot);
         }
         let timing =
             ActivationProgram::new(steps, charge, activation_duration_ticks(action.recovery_ms))
@@ -200,15 +225,17 @@ impl CompiledActivation {
             trigger: action.trigger,
             recovery_ms: action.recovery_ms,
             scales: scales.into(),
+            strikes: strikes.into(),
         })
     }
+    /// `row`: the shot's ordinal, or a melee execution's strike index.
     pub fn resolve_scales(
         &self,
-        ordinal: u8,
+        row: u8,
         charge: f32,
     ) -> Result<ResolvedShotScales, ActivationScaleError> {
         self.scales
-            .get(usize::from(ordinal))
+            .get(usize::from(row))
             .ok_or(ActivationScaleError { field: "ordinal" })?
             .evaluate(if self.timing.charge.is_some() {
                 charge

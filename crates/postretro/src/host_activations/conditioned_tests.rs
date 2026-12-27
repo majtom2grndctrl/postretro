@@ -426,6 +426,7 @@ struct Fixture {
     /// starts, set at each resolution with its velocity cleared, as its
     /// movement would have left it.
     host_pose: Option<fn(u32) -> Vec3>,
+    melee: melee::ClientMelee,
 }
 
 impl Fixture {
@@ -547,6 +548,7 @@ impl Fixture {
             switch_receive: None,
             vault_ticks: None,
             host_pose: None,
+            melee: Default::default(),
         };
         for _ in 0..256 {
             fixture.transport();
@@ -686,6 +688,9 @@ impl Fixture {
                                     recovery,
                                 );
                             }
+                            if effect.rejected {
+                                self.melee.retract(effect.token);
+                            }
                             if self.mirror_rejection_despawn && effect.rejected {
                                 self.frame.retract_rejected_activation(
                                     &mut self.local.borrow_mut(),
@@ -780,6 +785,8 @@ impl Fixture {
                     }),
                 cancel: command.activation.cancel.map(wire_token),
                 attack_mode_press: 0,
+                strike_speed: command.activation.strike.speed_thousandths,
+                strike_index: command.activation.strike.index,
             },
         };
         if let Some(receive) = self.receive.as_mut().filter(|_| !self.weapon_only_input) {
@@ -860,6 +867,7 @@ impl Fixture {
                 wire::HitDeclaration {
                     shot_id: netcode::wire_convert::shot_id_to_wire(shot),
                     records,
+                    client_tick: 0,
                 },
             )));
     }
@@ -909,6 +917,10 @@ impl Fixture {
         self.observe_owner_tick(accepted_switch, declaration);
         for queued in std::mem::take(&mut self.frame.due) {
             let id = queued.shot.activation.shot_id;
+            if queued.shot.resolution == postretro_foundation::ResolutionMode::Melee {
+                self.melee.begin(queued.pawn, &queued.shot);
+                continue;
+            }
             let resolution = weapon::resolve_client_shot(
                 Some(queued.pawn),
                 queued.component,
@@ -999,6 +1011,7 @@ impl Fixture {
                 self.declare(id, records);
             }
         }
+        self.sweep_swings(tick, command.movement.facing_yaw);
     }
 
     fn advance_projectiles(&mut self) {
@@ -1833,6 +1846,7 @@ fn conditioned_activation_release_before_admission_and_same_tick_early_release_a
             initiation: Some(start),
             release: Some(release),
             cancel: None,
+            ..Default::default()
         };
         fixture.predict(start.start_tick, &mut initiating);
         // The release arrives first on the reliable stream, while command
@@ -3795,6 +3809,7 @@ fn conditioned_cancel_mid_burst_keeps_every_round_fired_before_it_after_a_stall(
 // Late tuning payloads on join: composition waits, then lands on the host slot.
 mod late_join;
 mod life_states;
+mod melee;
 mod owner_seat;
 mod receive_alternate;
 // Reload, use and drop edges and switches delivered once, in client-tick order,

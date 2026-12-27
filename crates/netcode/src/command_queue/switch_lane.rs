@@ -570,7 +570,7 @@ mod tests {
                 let weapon = EntityId::from_raw(9);
                 assert!(queues.activations.accept(CLIENT, id, weapon, &program, 0));
                 queues.activation_admitted(CLIENT, token, false);
-                queues.activation_recovery_began(CLIENT, token, weapon, 36, false);
+                queues.activation_recovery_began(CLIENT, token, weapon, 36, None, false);
             }
             if !deliveries.is_empty() {
                 switched_at = Some(host);

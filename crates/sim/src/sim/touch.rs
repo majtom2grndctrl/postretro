@@ -1641,6 +1641,7 @@ mod tests {
                     due_tick: 20,
                     charge: 0.5,
                     mode: None,
+                    strike: None,
                 };
                 weapon.state = if charging {
                     WieldableState::Charging(cursor)
@@ -2891,6 +2892,7 @@ mod tests {
             due_tick: 20,
             charge: 1.0,
             mode: None,
+            strike: None,
         };
         before.state = WieldableState::Executing(cursor);
         before.cooldown_remaining_ms = 87.0;

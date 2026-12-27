@@ -1,15 +1,17 @@
 // See: context/lib/entity_model.md §4, §5 · context/lib/networking.md
 //! Central activation transitions and per-shot resource authority.
+use super::melee::combo;
 use super::{FireButtonState, WeaponFireAuthorization};
 use postretro_combat_model::activation::{
-    ActivationTermination, advance_activation, start_activation,
+    ActivationTermination, DueActivationShot, advance_activation, start_activation,
 };
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_foundation::{
-    ActivationInput, ActivationLane, ActivationPhase, ActivationToken, CompiledActivation,
-    ProjectileBodyVisual, ScaledShotValues, ShotId, ShotResourceCost, ShotScaleInputs,
-    WeaponActivationDescriptor,
+    ActivationCursor, ActivationInput, ActivationLane, ActivationPhase, ActivationToken,
+    CompiledActivation, CompiledStrike, DeclaredStrike, LiveStrike, ProjectileBodyVisual,
+    ScaledShotValues, ShotId, ShotResourceCost, ShotScaleInputs, WeaponActivationDescriptor,
+    composed_recovery_ms,
 };
 use std::sync::Arc;
 
@@ -40,12 +42,16 @@ pub struct ResolvedActivationShot {
     /// The attack mode the execution started in, which every reader of this
     /// shot resolves through (`WeaponComponent::effective_in`).
     pub mode: Option<u8>,
+    /// The strike this shot is, on a melee weapon.
+    pub strike: Option<LiveStrike>,
 }
 #[derive(Debug, Clone, Default)]
 pub struct WeaponActivationAdvance {
     /// Installed program bound before any later descriptor replacement.
     pub program: Option<Arc<CompiledActivation>>,
     pub initiated: Option<ActivationToken>,
+    /// What the start that began this tick says of its strike.
+    pub declared: DeclaredStrike,
     pub rejected: Option<ActivationToken>,
     pub execution_charge: Option<f32>,
     /// Retained even when this attempt is refused before debit.
@@ -67,9 +73,14 @@ impl PartialEq for ResolvedActivationShot {
             && self.action == other.action
             && self.recovery_ms == other.recovery_ms
             && self.mode == other.mode
+            && self.strike == other.strike
     }
 }
 impl ResolvedActivationShot {
+    /// The installed strike this shot is, on a melee weapon.
+    pub fn compiled_strike(&self) -> Option<&CompiledStrike> {
+        self.program.strikes.get(usize::from(self.strike?.index))
+    }
     pub fn with_authoritative_charge(
         &self,
         charge: f32,
@@ -81,7 +92,7 @@ impl ResolvedActivationShot {
         };
         let values = self
             .program
-            .resolve_scales(self.shot_id.ordinal, charge)?
+            .resolve_scales(scale_row(self.shot_id, self.strike), charge)?
             .apply(self.base)?;
         let mut corrected = self.clone();
         corrected.charge = charge;
@@ -92,6 +103,7 @@ impl ResolvedActivationShot {
 impl PartialEq for WeaponActivationAdvance {
     fn eq(&self, other: &Self) -> bool {
         self.initiated == other.initiated
+            && self.declared == other.declared
             && self.rejected == other.rejected
             && self.execution_charge == other.execution_charge
             && self.attempted == other.attempted
@@ -145,7 +157,10 @@ pub fn controller_activation_request(
                     button.active
                         && (weapon.state.allows_fire()
                             || weapon.state == WieldableState::ShellLoading)
-                        && weapon.cooldown_remaining_ms <= 0.0
+                        && (weapon.cooldown_remaining_ms <= 0.0
+                            || weapon
+                                .continued_chain(lane, weapon.applied_mode, tick)
+                                .is_some())
                         && !weapon.mode_switch_holds(tick)
                 }
             }
@@ -172,19 +187,30 @@ pub fn controller_activation_request(
     })
 }
 
-/// Scale bases for a shot of an execution started in `mode`.
-pub fn shot_scale_inputs(weapon: &WeaponComponent, mode: Option<u8>) -> ShotScaleInputs {
+/// The scale row a shot resolves: its ordinal, or its strike's index.
+fn scale_row(shot: ShotId, strike: Option<LiveStrike>) -> u8 {
+    strike.map_or(shot.ordinal, |strike| strike.index)
+}
+
+/// Scale bases for a shot of an execution started in `mode`. A strike's own
+/// values stand; what it omits is the weapon's in that mode.
+pub fn shot_scale_inputs(
+    weapon: &WeaponComponent,
+    mode: Option<u8>,
+    strike: Option<&CompiledStrike>,
+) -> ShotScaleInputs {
     let stats = weapon.effective_in(mode);
+    let knockback = strike.and_then(|s| s.knockback).or(stats.knockback);
     ShotScaleInputs {
-        damage: stats.damage,
-        range: stats.range,
+        damage: strike.and_then(|s| s.damage).unwrap_or(stats.damage),
+        range: strike.and_then(|s| s.reach).unwrap_or(stats.range),
         projectile_speed: stats.projectile.map(|p| p.speed),
         projectile_radius: stats.projectile.map(|p| p.radius),
         projectile_size: stats.projectile.map(|p| match p.visual.body {
             ProjectileBodyVisual::Sprite { size, .. } => size,
             ProjectileBodyVisual::Model { .. } => 1.0,
         }),
-        knockback_speed: stats.knockback.map(|k| k.speed),
+        knockback_speed: knockback.map(|k| k.speed),
         splash_knockback_speed: stats.splash.and_then(|s| s.knockback.map(|k| k.speed)),
         resource_cost: if let Some(ammo) = stats.ammo {
             ShotResourceCost::Ammo(ammo.cost_per_shot)
@@ -259,6 +285,26 @@ pub fn advance_weapon_activation(
     )
 }
 
+/// Base and scaled values for one due shot.
+fn resolve_shot_values(
+    weapon: &WeaponComponent,
+    program: &CompiledActivation,
+    cursor: &ActivationCursor,
+    due: DueActivationShot,
+) -> (
+    Result<ScaledShotValues, postretro_foundation::ActivationScaleError>,
+    ShotScaleInputs,
+) {
+    let strike = cursor
+        .strike
+        .and_then(|strike| program.strikes.get(usize::from(strike.index)));
+    let base = shot_scale_inputs(weapon, cursor.mode, strike);
+    let values = program
+        .resolve_scales(scale_row(due.shot_id, cursor.strike), due.charge)
+        .and_then(|scales| scales.apply(base));
+    (values, base)
+}
+
 /// Shell interruption and its first due shot share one evaluation and resource gate.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn advance_weapon_activation_with_shell_preemption(
@@ -299,18 +345,27 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
         let start_mode = weapon.applied_mode;
         let program = action_program(weapon, start_mode, token.lane).cloned();
         let shell = weapon.state == WieldableState::ShellLoading && allow_shell_preemption;
+        let start = program.as_deref().and_then(|program| {
+            combo::start_of(
+                weapon,
+                program,
+                start_mode,
+                token,
+                command.input.strike,
+                command.controller_starts,
+            )
+        });
         let can_start = command.real_command
             && allow_start
-            && weapon.cooldown_remaining_ms <= 0.0
+            && start.is_some_and(|start| start.continues || weapon.cooldown_remaining_ms <= 0.0)
             // The hold counts client ticks; a start carries its own, which
             // locally is this command's tick and on the host the owner's.
             && !weapon.mode_switch_holds(token.start_tick)
-            && (weapon.state.allows_fire() || shell)
-            && program.is_some();
-        if can_start {
-            let program = program.unwrap();
+            && (weapon.state.allows_fire() || shell);
+        if let Some((program, start)) = program.zip(start).filter(|_| can_start) {
             let mut cursor = start_activation(token, command.pawn, command.tick, &program.timing);
             cursor.mode = start_mode;
+            cursor.strike = start.strike;
             let mut accepted = true;
             if shell {
                 // Charged actions cannot interrupt the existing per-shell loop.
@@ -324,10 +379,7 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
                         command.input,
                     );
                     if let Some(due) = advanced.shot {
-                        let base = shot_scale_inputs(weapon, cursor.mode);
-                        let values = program
-                            .resolve_scales(due.shot_id.ordinal, due.charge)
-                            .and_then(|scales| scales.apply(base));
+                        let (values, base) = resolve_shot_values(weapon, &program, &cursor, due);
                         accepted = values.as_ref().is_ok_and(|values| {
                             predicted
                                 || shot_resource_verdict(weapon, values.resource_cost)
@@ -354,6 +406,7 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
                 };
                 result.program = Some(program.clone());
                 result.initiated = Some(token);
+                result.declared = start.declared();
                 if cursor.phase != ActivationPhase::Charging {
                     result.execution_charge = Some(1.0);
                 }
@@ -362,6 +415,12 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
             }
         } else {
             result.rejected = Some(token);
+            // A controller's early press is only consumed. A remote start this
+            // machine refuses is one its client began, so the combo it belonged
+            // to ends here as it will there.
+            if !command.controller_starts {
+                weapon.end_refused_combo(token);
+            }
         }
     }
     let Some(mut cursor) = weapon.state.activation_cursor() else {
@@ -395,15 +454,8 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
             result.terminal = Some((cursor.token, ActivationTermination::Cancelled));
             return result;
         }
-        let (values, base) = prepared_values.unwrap_or_else(|| {
-            let base = shot_scale_inputs(weapon, cursor.mode);
-            (
-                program
-                    .resolve_scales(due.shot_id.ordinal, due.charge)
-                    .and_then(|scales| scales.apply(base)),
-                base,
-            )
-        });
+        let (values, base) =
+            prepared_values.unwrap_or_else(|| resolve_shot_values(weapon, &program, &cursor, due));
         match values {
             Ok(values) => {
                 let verdict = if predicted {
@@ -412,8 +464,11 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
                     shot_resource_verdict(weapon, values.resource_cost)
                 };
                 result.authorization = Some(verdict);
+                let recovery_ms = cursor.strike.map_or(program.recovery_ms, |strike| {
+                    composed_recovery_ms(program.recovery_ms, strike.speed_thousandths)
+                });
                 if verdict != WeaponFireAuthorization::Rejected {
-                    weapon.cooldown_remaining_ms = program.recovery_ms;
+                    weapon.cooldown_remaining_ms = recovery_ms;
                 }
                 if verdict == WeaponFireAuthorization::Accepted {
                     let shell_counter = weapon.shells_fired;
@@ -437,11 +492,16 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
                         action: action_descriptor(weapon, cursor.mode, cursor.token.lane)
                             .unwrap()
                             .clone(),
-                        recovery_ms: program.recovery_ms,
+                        recovery_ms,
                         mode: cursor.mode,
+                        strike: cursor.strike,
                     });
                 }
-                if verdict != WeaponFireAuthorization::Accepted || result.overheat {
+                // An overheat stops the shots still to come; a strike has none,
+                // and its swing is already out.
+                if verdict != WeaponFireAuthorization::Accepted
+                    || (result.overheat && cursor.strike.is_none())
+                {
                     cursor.phase = ActivationPhase::Terminal;
                     result.terminal = Some((cursor.token, ActivationTermination::Cancelled));
                 }
@@ -457,11 +517,10 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
     if result.terminal.is_none() {
         result.terminal = advanced.terminal.map(|reason| (cursor.token, reason));
     }
-    weapon.state = match cursor.phase {
-        ActivationPhase::Charging => WieldableState::Charging(cursor),
-        ActivationPhase::Executing => WieldableState::Executing(cursor),
-        ActivationPhase::Terminal => WieldableState::Idle,
-    };
+    weapon.state = WieldableState::after_advance(
+        cursor,
+        matches!(result.terminal, Some((_, ActivationTermination::Completed))),
+    );
     result
 }
 fn warn_invalid_scale(weapon: &WeaponComponent, field: &'static str) {

@@ -332,6 +332,7 @@ fn descriptor_hit_credits_owner_and_despawns(meshless: bool) {
         is_projectile: false,
         fire_origin: Vec3::ZERO,
         timeout_budget_ticks: 180,
+        melee: None,
         damage_type: None,
     };
     let ctx = ScriptCtx::new();

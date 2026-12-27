@@ -171,13 +171,20 @@ pub(super) fn guard_initiation(
     // The lane refused a retained start: it never binds this tick's weapon, so
     // its refusal reports its own weapon's recovery.
     if let Some(token) = command.rejected_activation.take() {
-        let recovery = refused_start_recovery_ticks(
+        let weapon = refused_start_weapon(
             registry,
             queues,
             command.owner_client_id,
             command.pawn,
             token,
         );
+        let recovery = weapon.map_or(0, |weapon| recovery_ticks(registry, weapon));
+        if let Some(weapon) = weapon
+            && let Ok(ComponentValue::Weapon(component)) =
+                registry.get_component_value_mut(weapon, ComponentKind::Weapon)
+        {
+            component.end_refused_combo(token);
+        }
         let id = id_for(token);
         reject_initiation(
             queues,
@@ -207,6 +214,7 @@ pub(super) fn guard_initiation(
             weapon,
             command.command.firing_slot,
             token.start_tick,
+            continues_chain(registry, weapon, token, command.command.attack_mode_press),
         ),
         None => netcode::CadenceVerdict::Unrecorded,
     };
@@ -312,10 +320,39 @@ fn start_aim(
     queues.start_aim_in_registry(command.owner_client_id, token, command.pawn, registry)
 }
 
+/// The mode a start takes: the applied mode once any selection press its
+/// command delivers has applied, as the weapon stage applies it before the
+/// start decision (research O25).
+fn start_mode(
+    component: &WeaponComponent,
+    press: Option<postretro_sim::weapon::mode_selection::AttackModePress>,
+) -> Option<u8> {
+    press
+        .and_then(|press| {
+            postretro_sim::weapon::mode_selection::listed_attack_mode(component, press.mode)
+        })
+        .or(component.applied_mode)
+}
+
+/// Whether a start is the next strike of `weapon`'s open chain, which the
+/// recovery it interrupts never holds.
+fn continues_chain(
+    registry: &EntityRegistry,
+    weapon: EntityId,
+    token: ActivationToken,
+    press: Option<postretro_sim::weapon::mode_selection::AttackModePress>,
+) -> bool {
+    registry
+        .get_component::<WeaponComponent>(weapon)
+        .is_ok_and(|component| {
+            component
+                .continued_chain(token.lane, start_mode(component, press), token.start_tick)
+                .is_some()
+        })
+}
+
 /// Whether a start's action on `lane` of `weapon` charges: its shot fires at
-/// the release. Judged in the mode the start takes, the applied mode once any
-/// selection press this command delivers has applied, as the weapon stage
-/// applies it before the start decision (research O25).
+/// the release. Judged in the mode the start takes ([`start_mode`]).
 fn action_charges(
     registry: &EntityRegistry,
     weapon: EntityId,
@@ -325,38 +362,30 @@ fn action_charges(
     registry
         .get_component::<WeaponComponent>(weapon)
         .is_ok_and(|component| {
-            let mode = press
-                .and_then(|press| {
-                    postretro_sim::weapon::mode_selection::listed_attack_mode(component, press.mode)
-                })
-                .or(component.applied_mode);
+            let mode = start_mode(component, press);
             postretro_sim::weapon::execution::action_descriptor(component, mode, lane)
                 .is_some_and(|action| action.charge.is_some())
         })
 }
 
-/// Recovery of the weapon in the firing slot a refused retained start named,
-/// or zero when that slot is empty. The delivering command may name another
-/// slot; the client applies a refusal's recovery to the start's own weapon.
-fn refused_start_recovery_ticks(
+/// The weapon in the firing slot a refused retained start named, if any. The
+/// delivering command may name another slot; the client applies a refusal's
+/// recovery to the start's own weapon.
+fn refused_start_weapon(
     registry: &EntityRegistry,
     queues: &netcode::HostCommandQueues,
     client: u64,
     pawn: EntityId,
     token: ActivationToken,
-) -> u32 {
-    queues
-        .refused_start_slot(client, token)
-        .and_then(|slot| {
-            registry
-                .get_component::<Inventory>(pawn)
-                .ok()?
-                .wieldables
-                .get(usize::from(slot))
-                .copied()
-                .flatten()
-        })
-        .map_or(0, |weapon| recovery_ticks(registry, weapon))
+) -> Option<EntityId> {
+    let slot = queues.refused_start_slot(client, token)?;
+    registry
+        .get_component::<Inventory>(pawn)
+        .ok()?
+        .wieldables
+        .get(usize::from(slot))
+        .copied()
+        .flatten()
 }
 
 fn reject_initiation(
@@ -491,6 +520,11 @@ fn record_activation_progress(
             shot.activation().token,
             progress.weapon,
             recovery_ticks,
+            advance
+                .shot
+                .as_ref()
+                .and_then(|shot| shot.strike?.ticks.chain)
+                .map(|chain| chain.opens),
             advance
                 .program
                 .as_ref()
@@ -1129,6 +1163,7 @@ mod tests {
             due_tick: 20,
             charge: 1.0,
             mode: None,
+            strike: None,
         });
         component.magazine = 4;
         component.cooldown_remaining_ms = 87.0;
@@ -1174,6 +1209,7 @@ mod tests {
                 release: None,
                 cancel: None,
                 attack_mode_press: 0,
+                ..Default::default()
             },
         }
     }
@@ -1198,7 +1234,7 @@ mod tests {
     // weapon the delivering command named, which the client then adopted onto
     // the start's own weapon.
     #[test]
-    fn lane_refusal_reports_the_refused_starts_own_weapon_recovery() {
+    fn lane_refusal_names_the_refused_starts_own_weapon() {
         let (mut registry, pawn, weapon, _, descriptor) = fixture();
         let other = registry.spawn(Transform::default());
         registry
@@ -1233,11 +1269,9 @@ mod tests {
         let resolved = resolve_backlog(&mut queues, pawn, Vec::new());
         assert_eq!(resolved.rejected_activation, Some(start));
         assert_eq!(resolved.command.firing_slot, 1);
-        let own = recovery_ticks(&registry, weapon);
-        assert_ne!(own, recovery_ticks(&registry, other));
         assert_eq!(
-            refused_start_recovery_ticks(&registry, &queues, 7, pawn, start),
-            own
+            refused_start_weapon(&registry, &queues, 7, pawn, start),
+            Some(weapon)
         );
     }
 

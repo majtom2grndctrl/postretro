@@ -1,4 +1,4 @@
-// One job's landing on the mirror: its copies, uploads, second writes and table writes, and a swap.
+// One job's landing on the mirror: its copies, uploads and table writes, and a swap.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool; Streaming frame bounds)
 
 use postretro_level_format::lightmap_pool::mask_item;
@@ -62,18 +62,12 @@ impl Rig {
             Job::Plan {
                 plan,
                 live,
-                growing,
                 table,
-                next_table,
                 holds,
             } => {
-                self.land_plan(&plan, live, growing);
+                self.land_plan(&plan, live);
                 for write in plan.writes() {
                     self.tables[table][write.index as usize] = write.entry;
-                }
-                for write in &plan.next_table_writes {
-                    let next = next_table.expect("a second table takes these");
-                    self.tables[next][write.index as usize] = write.entry;
                 }
                 if holds {
                     self.model.slices_landed();
@@ -82,12 +76,7 @@ impl Rig {
         }
     }
 
-    fn land_plan(
-        &mut self,
-        plan: &DrainPlan,
-        live: PerPool<usize>,
-        growing: PerPool<Option<usize>>,
-    ) {
+    fn land_plan(&mut self, plan: &DrainPlan, live: PerPool<usize>) {
         for kind in PoolKind::ALL {
             for copy in &plan.pools[kind].copies {
                 assert_ne!(copy.src.layer, copy.dst.layer);
@@ -112,26 +101,6 @@ impl Rig {
                 if let Some(place) = *place {
                     let item = mask_item(upload.block, plane);
                     fill(PoolKind::Mask, item, place, upload.plane_extents[plane]);
-                }
-            }
-        }
-        for kind in PoolKind::ALL {
-            for copy in &plan.pools[kind].second_writes {
-                let to = growing[kind].expect("a second write names a growing generation");
-                let texels =
-                    self.generations[kind][live[kind]].read(copy.src, copy.width, copy.height);
-                let was = self.generations[kind][to].read(copy.dst, copy.width, copy.height);
-                self.reached.retenanted +=
-                    u32::from(was.iter().any(|&t| t.is_some() && !texels.contains(&t)));
-                self.generations[kind][to].write(copy.dst, copy.width, &texels);
-                let past = u32::from(self.live[kind] == to);
-                if self.generations[kind][to].layers() < self.generations[kind][live[kind]].layers()
-                {
-                    self.reached.shrink_second_writes += 1;
-                    self.reached.shrink_second_writes_past_swap += past;
-                } else {
-                    self.reached.second_writes += 1;
-                    self.reached.second_writes_past_swap += past;
                 }
             }
         }

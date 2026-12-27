@@ -1,10 +1,10 @@
-// A pool's planned shrink cut short: what an abort, a reset, a given-up generation, a failed install or a dropped layout leaves.
+// A pool's planned shrink cut short: what an abort, a reset, a given-up generation or a dropped layout leaves.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool; Seam windows)
 
 use postretro_level_format::lightmap_pool::PoolKind::{Lightmap, Mask};
 
 use super::shrink_fixtures::*;
-use super::unheld_growth_fixtures::*;
+use super::sized_growth_fixtures::*;
 use super::*;
 
 /// Every phase of a shrink, each a rig about to plan the drain that ends it,
@@ -123,16 +123,12 @@ fn a_reset_in_any_phase_drops_the_shrink_and_keeps_its_ask() {
 }
 
 // The caller could not build the generation. The next drain drops the shrink,
-// held or not, with the live pool as it was, installs in it since included. The
-// ask, or one made anew, is refused as after a misfit until demand falls.
+// with the live pool as it was. The ask, or one made anew, is refused as after a misfit until demand falls.
 #[test]
 fn a_shrink_whose_generation_is_given_up_waits_for_demand_to_fall() {
     for hold in HOLDS {
         let mut rig = sparse(hold);
         lay_out(&mut rig, Lightmap, 2);
-        if hold == GrowthHold::WhilePlanning {
-            rig.drain(request(&[mandatory(4)], &[], &[4]), 1);
-        }
         rig.model.abandon_generation(Lightmap);
         rig.plan(DrainRequest::default(), 1);
         assert!(rig.model.shrinking(Lightmap).is_none());
@@ -158,7 +154,7 @@ fn a_shrink_whose_generation_is_given_up_waits_for_demand_to_fall() {
 // layout.
 #[test]
 fn a_model_that_lost_its_worker_begins_no_shrink() {
-    let mut rig = sparse(GrowthHold::WhilePlanning);
+    let mut rig = sparse(GrowthHold::OnceBegun);
     begin(&mut rig, Lightmap, 3);
     rig.model.lose_plan_worker();
     finish(&mut rig);
@@ -177,10 +173,10 @@ fn a_model_that_lost_its_worker_begins_no_shrink() {
 }
 
 // A caller that runs each plan in its own drain swaps in the drain of the last
-// slice. An install that fails there leaves both generations, and a drain that
-// aborts there swaps nothing.
+// slice. One that aborts swaps nothing, and leaves both generations and both
+// tables to the next.
 #[test]
-fn a_swap_in_its_own_drain_undoes_and_fails_an_install_whole() {
+fn a_swap_in_its_own_drain_undoes_whole() {
     let demand = PoolDemand::new(ALIGN, vec![HALF; 6], None);
     let layers = PerPool {
         lightmap: 4,
@@ -189,7 +185,6 @@ fn a_swap_in_its_own_drain_undoes_and_fails_an_install_whole() {
     let mut model = LightmapPoolModel::new(demand, EDGE, layers).unwrap();
     model.plan_off_thread();
     model.spread_growth();
-    model.hold_growth(GrowthHold::WhilePlanning);
     let set: Vec<LightmapTarget> = (0..4).map(mandatory).collect();
     model.plan_drain(request(&set, &[], &[0, 1, 2]));
     model.ask_resize(Lightmap, PoolResize::Shrink(3));
@@ -199,38 +194,31 @@ fn a_swap_in_its_own_drain_undoes_and_fails_an_install_whole() {
     model.plan_drain(DrainRequest::default());
     model.generation_arrived(Lightmap);
 
-    let before = model.snapshot();
-    let more = [mandatory(4)];
-    let last = request(&more, &[0], &[3, 4]);
-    let plan = model.plan_drain(last);
-    assert!(plan.pools.lightmap.generation_shrunk && !plan.pools.lightmap.shrink_dropped);
-    assert_eq!(model.live_layers(Lightmap), 3);
-    model.abort_drain();
-    assert_eq!(model.snapshot().placement_difference(&before), None);
-    assert_eq!(model.live_layers(Lightmap), 4);
-    assert!(model.shrinking(Lightmap).is_some());
-
-    assert_eq!(model.plan_drain(last).installed, vec![3, 4]);
-    model.fail_install(3).unwrap();
-    let plan = model.plan();
-    assert!(plan.pools.lightmap.generation_shrunk);
-    assert_eq!(plan.pools.lightmap.second_writes.len(), 1);
-    let resident: Vec<u32> = (0..6).filter(|&b| model.is_resident(b)).collect();
-    assert_eq!(resident, vec![1, 2, 4]);
-    let entry = |model: &LightmapPoolModel, block| model.table_entry(block);
-    for block in 0..6 {
-        assert_eq!(entry(&model, block), model.live_entry(block));
+    let before = (model.snapshot(), model.shrink_snapshot());
+    let entries = |model: &LightmapPoolModel| -> Vec<BlockTableEntry> {
+        (0..6).map(|block| model.table_entry(block)).collect()
+    };
+    let old = entries(&model);
+    for aborts in [true, false] {
+        let plan = model.plan_drain(DrainRequest::default());
+        assert!(plan.pools.lightmap.generation_shrunk && !plan.pools.lightmap.shrink_dropped);
+        assert_eq!(model.live_layers(Lightmap), 3);
+        assert_eq!(model.asked_resize(Lightmap), None);
+        if aborts {
+            model.abort_drain();
+            assert_eq!(model.snapshot().placement_difference(&before.0), None);
+            assert_eq!(model.shrink_snapshot(), before.1);
+            assert_eq!(model.live_layers(Lightmap), 4);
+            assert_eq!(entries(&model), old);
+            let ask = Some(PoolResize::Shrink(3));
+            assert_eq!(model.asked_resize(Lightmap), ask);
+        }
     }
-    assert_eq!(model.pool(Lightmap).occupied_layers(), 2);
-    model.abort_drain();
-    assert_eq!(model.snapshot().placement_difference(&before), None);
-
-    model.plan_drain(last);
-    model.fail_install(3).unwrap();
     model.release_retirement(Lightmap);
-    model.plan_drain(DrainRequest::default());
-    for block in 0..6 {
-        assert_eq!(entry(&model, block), model.live_entry(block), "{block}");
+    for ready in [&[][..], &[3]] {
+        let live: Vec<_> = (0..6).map(|block| model.live_entry(block)).collect();
+        assert_eq!(entries(&model), live);
+        assert_eq!(model.plan_drain(request(&[], &[], ready)).installed, ready);
     }
 }
 
@@ -242,7 +230,7 @@ fn a_dropped_layout_stops_at_the_workers_next_check() {
     let blocks = [(HALF, AB), (HALF, A), (HALF, AB), (HALF, A), (HALF, NONE)];
     let set = [mandatory(0), mandatory(1), band(2, 1), band(3, 2)];
     let asked = || {
-        let mut rig = rig(&blocks, 4, &set, GrowthHold::WhilePlanning);
+        let mut rig = rig(&blocks, 4, &set, GrowthHold::OnceBegun);
         rig.model.ask_resize(Mask, PoolResize::Shrink(2));
         rig.drain(request(&[mandatory(4)], &[], &[]), 1);
         rig.model.take_plan_request().unwrap()

@@ -11,7 +11,6 @@ mod growth;
 mod growth_spread;
 mod journal;
 mod landing_hold;
-mod next_generation;
 mod pair;
 mod parked;
 mod placement;
@@ -22,7 +21,6 @@ mod reservation;
 mod reset_spread;
 mod resize;
 mod roomless;
-mod second_writes;
 mod shared;
 mod shrink;
 mod shrink_copy;
@@ -62,10 +60,9 @@ pub use pool_state::{PoolOccupancy, PoolState};
 use repack::RepackEntry;
 pub use reset_spread::RESET_CLEARS_PER_DRAIN;
 pub use resize::{PoolResize, ResizeRefusal};
-pub use second_writes::GenerationCopy;
 use shared::Shared;
 pub use shrink::{PoolShrink, SHRINK_EVICTIONS_PER_DRAIN};
-pub use shrink_copy::ShrinkSlice;
+pub use shrink_copy::{GenerationCopy, ShrinkSlice};
 pub use sized_growth::GrowthHold;
 pub use swap_wait::SwapWait;
 use targets::Targets;
@@ -636,7 +633,6 @@ impl LightmapPoolModel {
             s.demand.capacity(),
             p.uploads.capacity(),
             p.table_writes.capacity(),
-            p.next_table_writes.capacity(),
             p.installed.capacity(),
             p.refused.capacity(),
             p.deferred.capacity(),
@@ -682,14 +678,14 @@ mod shrink_undo_tests;
 #[cfg(test)]
 mod shrink_wait_tests;
 #[cfg(test)]
-mod unheld_growth_cases;
+mod sized_growth_cases;
 #[cfg(test)]
-mod unheld_growth_fixtures;
+mod sized_growth_fixtures;
 #[cfg(test)]
-mod unheld_growth_proptests;
+mod sized_growth_proptests;
 #[cfg(test)]
-mod unheld_growth_reached;
+mod sized_growth_reached;
 #[cfg(test)]
-mod unheld_growth_tests;
+mod sized_growth_tests;
 #[cfg(test)]
 mod worker_pair_tests;

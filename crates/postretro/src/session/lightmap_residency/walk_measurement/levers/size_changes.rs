@@ -6,16 +6,15 @@ use postretro_render_cpu::lightmap_pool::{GrowthHold, LightmapPoolModel};
 use super::lever_from_env;
 
 /// How every run's pools grow and resize: `held`, spread across drains with
-/// the level held to the swap, as the engine grows; `unheld`, held only while
-/// the planning worker sizes one; or `refused`, unheld with every growth
-/// refused, as the fit guard may. Unset, a pool grows inside one drain. See
-/// [`parse_growth`].
+/// the level held to the swap, as a level alone grows; or `refused`, held only
+/// while the planning worker sizes one and then made to wait, as the fit guard
+/// may. Unset, a pool grows inside one drain. See [`parse_growth`].
 pub(crate) const GROWTH_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_GROWTH";
 
 /// Every run's seam region, `CELL:METRES`: the pools shrink to its window's
 /// bound and margin as the eye's cell enters it and regrow as it leaves, or
 /// with `CELL:METRES:bound` to the bound alone. It needs [`GROWTH_ENV`] at
-/// `held` or `unheld`. See [`parse_region`].
+/// `held`. See [`parse_region`].
 pub(crate) const REGION_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_REGION";
 
 /// Frames from the drain that asks for a generation to the one that finds it
@@ -32,7 +31,6 @@ pub(crate) const CREATION_FRAMES: u64 = 3;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WalkGrowth {
     Held,
-    Unheld,
     Refused,
 }
 
@@ -40,7 +38,6 @@ impl WalkGrowth {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Held => "held",
-            Self::Unheld => "unheld",
             Self::Refused => "refused",
         }
     }
@@ -50,7 +47,7 @@ impl WalkGrowth {
         model.spread_growth();
         model.hold_growth(match self {
             Self::Held => GrowthHold::ThroughSwap,
-            Self::Unheld | Self::Refused => GrowthHold::WhilePlanning,
+            Self::Refused => GrowthHold::OnceBegun,
         });
         model.permit_growth(self != Self::Refused);
     }
@@ -103,10 +100,8 @@ impl SizeChangeLevers {
     /// inside one drain.
     pub(crate) fn checked(self) -> Result<Self, String> {
         let spreads = self.growth.is_some();
-        if self.region.is_some()
-            && !matches!(self.growth, Some(WalkGrowth::Held | WalkGrowth::Unheld))
-        {
-            return Err(format!("{REGION_ENV} needs {GROWTH_ENV}=held or unheld"));
+        if self.region.is_some() && self.growth != Some(WalkGrowth::Held) {
+            return Err(format!("{REGION_ENV} needs {GROWTH_ENV}=held"));
         }
         if self.creation_frames.is_some() && !spreads {
             return Err(format!("{CREATION_FRAMES_ENV} needs {GROWTH_ENV}"));
@@ -144,10 +139,9 @@ impl SizeChangeLevers {
 pub(crate) fn parse_growth(value: &str) -> Result<WalkGrowth, String> {
     match value.trim() {
         "held" => Ok(WalkGrowth::Held),
-        "unheld" => Ok(WalkGrowth::Unheld),
         "refused" => Ok(WalkGrowth::Refused),
         other => Err(format!(
-            "{GROWTH_ENV}: {other:?} is none of held, unheld and refused"
+            "{GROWTH_ENV}: {other:?} is neither held nor refused"
         )),
     }
 }
@@ -186,8 +180,7 @@ mod tests {
 
     #[test]
     fn each_lever_parses_and_refuses_by_name() {
-        assert_eq!(parse_growth(" unheld "), Ok(WalkGrowth::Unheld));
-        assert_eq!(parse_growth("held"), Ok(WalkGrowth::Held));
+        assert_eq!(parse_growth(" held "), Ok(WalkGrowth::Held));
         assert_eq!(parse_growth("refused"), Ok(WalkGrowth::Refused));
         assert!(parse_growth("spread").unwrap_err().contains(GROWTH_ENV));
         let region = WalkRegion {
@@ -228,9 +221,7 @@ mod tests {
         for growth in [None, Some(WalkGrowth::Refused)] {
             assert!(at(growth).checked().unwrap_err().contains(REGION_ENV));
         }
-        for growth in [WalkGrowth::Held, WalkGrowth::Unheld] {
-            assert!(at(Some(growth)).checked().is_ok());
-        }
+        assert!(at(Some(WalkGrowth::Held)).checked().is_ok());
         let slow = SizeChangeLevers {
             creation_frames: Some(5),
             ..SizeChangeLevers::UNSET
@@ -242,7 +233,7 @@ mod tests {
     fn the_label_names_what_is_set_and_nothing_else() {
         assert_eq!(SizeChangeLevers::UNSET.label(), "");
         let set = SizeChangeLevers {
-            growth: Some(WalkGrowth::Unheld),
+            growth: Some(WalkGrowth::Held),
             region: Some(WalkRegion {
                 cell: 7,
                 metres: 24.0,
@@ -252,7 +243,7 @@ mod tests {
         };
         assert_eq!(
             set.label(),
-            " | growth unheld | region 7:24:bound | creation 6 frames"
+            " | growth held | region 7:24:bound | creation 6 frames"
         );
     }
 }

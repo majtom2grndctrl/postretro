@@ -53,10 +53,6 @@ impl LightmapStreamState {
     /// How a pool's size change holds the level from now on: one already
     /// open finishes as it began.
     pub(crate) fn hold_growth(&mut self, hold: GrowthHold) {
-        assert!(
-            hold != GrowthHold::WhilePlanning,
-            "the jobs here make no second write, which installs beside a copy need"
-        );
         self.model.hold_growth(hold);
     }
 

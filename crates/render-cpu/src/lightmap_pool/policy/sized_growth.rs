@@ -1,13 +1,12 @@
 // A growth whose size came back and whose generation is not asked for yet, and what holds the level while a pool grows.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool; Seam windows)
 //
-// Under any `GrowthHold` but `ThroughSwap` a growth is sized first and begun
-// apart. Sizing gives back the seats the plan took past the live layers, so
-// the pool's layer count stays the live generation's, and nothing places past
-// it, until the swap adds the grown layers. A sized growth begins in the first
-// drain its caller permits and no repack is out in. Until it does, nothing
-// holds the level for it, the level installs what fits, and a pair that asks
-// again reuses the size.
+// Under `GrowthHold::OnceBegun` a growth is sized first and begun apart. Sizing
+// gives back the seats the plan took past the live layers, so the pool's layer
+// count stays the live generation's, and nothing places past it, until the swap
+// adds the grown layers. A sized growth begins in the first drain its caller
+// permits and no repack is out in. Until it does, nothing holds the level for
+// it, the level installs what fits, and a pair that asks again reuses the size.
 //
 // The size covers more demand than it was asked for, by the pool margin. So it
 // stands while the mandatory and visible demand stays within that, or falls
@@ -41,11 +40,6 @@ pub enum GrowthHold {
     /// planned resize holds from the drain that asks for its layout or its
     /// generation.
     OnceBegun,
-    /// Only while the planning worker sizes it, or lays a shrink out. Installs
-    /// and evictions go on beside its copy, and reach both generations. No
-    /// caller in play chooses it: it is the remedy should a pause held to the
-    /// swap outlast the residency lead.
-    WhilePlanning,
 }
 
 /// A growth sized and not begun, and the pool's mandatory and visible demand,
@@ -138,12 +132,7 @@ impl LightmapPoolModel {
 
     /// Whether a growth is sized first and begun apart.
     pub(super) fn sizes_growth_apart(&self) -> bool {
-        self.growth_spread.on && self.growth_spread.hold != GrowthHold::ThroughSwap
-    }
-
-    /// Whether resizes copy with the level unheld.
-    pub(super) fn grows_unheld(&self) -> bool {
-        self.growth_spread.on && self.growth_spread.hold == GrowthHold::WhilePlanning
+        self.growth_spread.on && self.growth_spread.hold == GrowthHold::OnceBegun
     }
 
     /// Take back the layers each planned growth added, and every seat of

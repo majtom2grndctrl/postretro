@@ -233,25 +233,24 @@ impl LightmapPoolModel {
     /// drain that asks for it until it lands, and then through its spread.
     ///
     /// A growth holds it too, from the drain that asks for the generation to
-    /// the drain that swaps it in, and so does a planned resize, unless they
-    /// copy unheld ([`GrowthHold::WhilePlanning`](super::GrowthHold)). One
-    /// sized and not begun holds nothing. Where slices land later
+    /// the drain that swaps it in, and so does a planned resize. One sized and
+    /// not begun holds nothing. Where slices land later
     /// ([`land_slices_later`](Self::land_slices_later)), each hold lasts to
     /// the drain that lands its last one.
     pub fn level_held(&self) -> bool {
         self.repack_spreading()
             || self.plan_out()
-            || ((self.growth_pending() || self.resize.shrink.is_some()) && !self.grows_unheld())
+            || self.growth_pending()
+            || self.resize.shrink.is_some()
             || self.landing_hold.slices_out()
     }
 
     /// A drain while the level holds: the worker's chain or layout lands if it
     /// was offered, or the next slice of a spread applies, then the next slice
-    /// of each arrived generation's layers, and nothing else. A growth sized
-    /// apart begins here once the hold's last copy has landed; one that copies
-    /// unheld takes no slice. A shrink takes its slice either way. The request
-    /// carries nothing: a target or a pair reaching a held level breaks the
-    /// drain contract, which the caller checks first
+    /// of each arrived generation's layers or blocks, and nothing else. A
+    /// growth sized apart begins here once the hold's last copy has landed. The
+    /// request carries nothing: a target or a pair reaching a held level breaks
+    /// the drain contract, which the caller checks first
     /// ([`level_held`](Self::level_held)). Walks only the slices, and a
     /// drain's count of the blocks a layout leaves out.
     pub(super) fn plan_held_drain(&mut self, request: DrainRequest<'_>) {
@@ -291,9 +290,8 @@ impl LightmapPoolModel {
         if self.sizes_growth_apart() {
             self.begin_sized_growths();
         }
-        if !self.grows_unheld() {
-            self.slice_growths();
-        }
+        self.slice_growths();
+        self.slice_shrink();
         self.finish();
         if makes_no_room {
             self.extend_jam();

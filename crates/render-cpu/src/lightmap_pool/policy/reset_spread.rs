@@ -221,8 +221,8 @@ impl LightmapPoolModel {
     /// on the GPU, and what its reset kept for an undo goes.
     pub(super) fn settle_reset(&mut self) {
         let epoch = self.reset.epoch;
-        // While a pool shrinks the drain wrote both tables; if its swap landed
-        // since, only the second one's writes are to a table still tracked.
+        // While a pool shrinks the drain's writes are to the second table: live
+        // by now, if its swap landed since.
         let shrunk = std::mem::take(&mut self.resize.next_table_live);
         let plan = &self.plan;
         if let Some(mirror) = &mut self.reset.mirror {

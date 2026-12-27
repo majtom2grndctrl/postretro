@@ -18,13 +18,9 @@
 // then grows no further until its gate lifts, as after a chain at the device
 // limit.
 //
-// That is `GrowthHold::ThroughSwap`. Under the other holds a growth is sized
+// That is `GrowthHold::ThroughSwap`. Under `GrowthHold::OnceBegun` one is sized
 // before it is asked for (`sized_growth`), and the pool's layer count is the
-// live generation's until the swap. `GrowthHold::OnceBegun` then copies in
-// held drains, as above. Under `GrowthHold::WhilePlanning` the level installs
-// beside the copy: slices run in unheld drains, ahead of the drain's pairs,
-// and a pair uploaded after its layer's slice carries a second write
-// (`second_writes`).
+// live generation's until the swap.
 
 use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
 
@@ -134,12 +130,6 @@ impl LightmapPoolModel {
     /// Whether any pool's next generation is asked for and not yet live.
     pub fn growth_pending(&self) -> bool {
         self.growth_spread.any_pending()
-    }
-
-    /// Live layers of `kind` whose copy into its growing generation is asked
-    /// for: an upload into one of them needs a second write.
-    pub(super) fn growth_layers_asked(&self, kind: PoolKind) -> u32 {
-        self.growth_spread.pending[kind].map_or(0, |pending| pending.copied)
     }
 
     /// Layers of `kind`'s live generation: a growing pool's model may already

@@ -6,12 +6,11 @@
 // nothing changes, and the hold ends there. Otherwise the band blocks it left
 // out leave first, a fixed number a drain, the layout still offered and the
 // level held for it. The drain that evicts the last of them lands the layout
-// and asks for the generation, and from then on both generations hold the same
-// items (`next_generation`). The level stays held to the swap, unless its
-// `GrowthHold` copies beside the drains' installs.
+// and asks for the generation. The level stays held to the swap, so until then
+// both generations hold the same items.
 //
 // Every block changes address, so the block table has a second generation too.
-// It starts with no entry resident and fills as blocks are copied or installed
+// It starts with no entry resident and fills as blocks are copied
 // (`shrink_copy`). The live table goes on addressing the live pool, and the
 // swap takes both second ones at once. The other pool does not move: the
 // second table names it where it is.

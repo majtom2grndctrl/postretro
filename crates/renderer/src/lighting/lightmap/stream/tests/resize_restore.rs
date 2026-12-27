@@ -62,7 +62,7 @@ fn ask_everything(level: &mut Bound, kind: PoolKind) {
     let state = level.state();
     state.permit_resize(false);
     state.model.permit_growth(false);
-    state.model.hold_growth(GrowthHold::WhilePlanning);
+    state.model.hold_growth(GrowthHold::OnceBegun);
     let shrink = PoolResize::Shrink(TIGHT[kind]);
     assert!(state.ask_layers(kind, LightmapPoolResize::Shrink(TIGHT[kind]), shrink));
 }
@@ -190,7 +190,7 @@ fn a_restore_of_unused_pools_forgets_what_was_asked_of_them() {
     }
     state.permit_resize(false);
     state.model.permit_growth(false);
-    state.model.hold_growth(GrowthHold::WhilePlanning);
+    state.model.hold_growth(GrowthHold::OnceBegun);
     resources.drop_stream_batches(&ctx.device);
     assert!(resources.resizable_stream().is_none(), "control: declined");
 

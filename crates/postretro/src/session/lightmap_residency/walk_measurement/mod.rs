@@ -69,7 +69,7 @@
 // (not the bake-gap replay, as above); the band cap is half of it, as in
 // production. The label and `walk-result` line (`in_hand_cap_mib`, null when unset) carry it. It has no dev-tools slider.
 // Pool size changes (`levers::size_changes`, `seam_region`):
-// `POSTRETRO_LIGHTMAP_WALK_GROWTH` = `held` | `unheld` | `refused` spreads
+// `POSTRETRO_LIGHTMAP_WALK_GROWTH` = `held` | `refused` spreads
 // growth across drains, as the engine does with `held`; unset, a pool grows
 // inside one drain. `POSTRETRO_LIGHTMAP_WALK_REGION=CELL:METRES[:bound]`
 // shrinks the pools to that region's window as the eye enters it and regrows

@@ -5,7 +5,7 @@ use postretro_level_format::lightmap_pool::PoolKind::{Lightmap, Mask};
 use postretro_level_loader::LightmapTarget;
 
 use super::shrink_fixtures::*;
-use super::unheld_growth_fixtures::*;
+use super::sized_growth_fixtures::*;
 use super::*;
 
 /// An empty drain that begins no resize, and what it says of each pool's ask.

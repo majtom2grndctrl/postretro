@@ -4,9 +4,8 @@
 // While a size change is open the first try seats each pair alone, so one
 // with no room holds back no other. A pair it cannot seat, its band victims
 // spent, defers and is a counted miss until the swap. A drain sees one open
-// with the level unheld where a sized growth waits to begin, and through the
-// copy under `GrowthHold::WhilePlanning`. No hold counts this wait: it is
-// counted here.
+// with the level unheld where a sized growth waits to begin. No hold counts
+// this wait: it is counted here.
 
 use postretro_level_format::lightmap_pool::PoolKind;
 

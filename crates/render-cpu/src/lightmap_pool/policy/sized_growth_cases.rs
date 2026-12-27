@@ -77,11 +77,7 @@ fn step(resizes: bool) -> impl Strategy<Value = Step> {
         rare(0.75),
         prop::option::weighted(
             0.1,
-            prop_oneof![
-                Just(GrowthHold::ThroughSwap),
-                Just(GrowthHold::OnceBegun),
-                Just(GrowthHold::WhilePlanning),
-            ],
+            prop_oneof![Just(GrowthHold::ThroughSwap), Just(GrowthHold::OnceBegun)],
         ),
     );
     let drain = (

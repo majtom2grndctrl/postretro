@@ -150,72 +150,56 @@ fn runs(stats: &SizeChangeStats) -> Vec<(u32, u32, u64, u64)> {
 // upload thread's jobs take: each creates a generation in three frames and
 // zeroes five layers two a job, two frames more. The shrink's layout takes a
 // frame first; its copies land in the frame it arrives, and a regrow's four
-// layers, two a drain, in the next. Only how long the level is held differs.
+// layers, two a drain, in the next. Each holds the level until it swaps.
 #[test]
-fn a_region_crossing_shrinks_and_regrows_the_pool_held_or_not() {
-    let held = Walked::with_region(WalkGrowth::Held, None).cross();
-    let unheld = Walked::with_region(WalkGrowth::Unheld, None).cross();
-    for walked in [&held, &unheld] {
-        let stats = walked.stats();
-        assert_eq!(runs(stats), [(FULL, WINDOW, 1, 6), (WINDOW, FULL, 0, 6)]);
-        assert_eq!((stats.shrinks_asked, stats.regrows_asked), (1, 1));
-        assert_eq!((stats.misfits, stats.withdrawn), (0, 0));
-        assert_eq!(stats.layouts.len(), 1);
-        assert!(stats.runs[0].blocks_copied > 0);
-        let region = walked.driver.region().unwrap().run();
-        assert_eq!((region.entries, region.frames_inside), (1, 20));
-        let counters = walked.driver.session().controller.counters();
-        assert_eq!(stats.holds_begun(), counters.holds);
-        let longest = HoldCause::ALL.map(|cause| stats.hold(cause).longest);
-        assert_eq!(
-            longest.iter().max(),
-            Some(&u64::from(counters.longest_hold_frames))
-        );
-    }
+fn a_region_crossing_shrinks_and_regrows_the_pool() {
+    let walked = Walked::with_region(WalkGrowth::Held, None).cross();
+    let stats = walked.stats();
+    assert_eq!(runs(stats), [(FULL, WINDOW, 1, 6), (WINDOW, FULL, 0, 6)]);
+    assert_eq!((stats.shrinks_asked, stats.regrows_asked), (1, 1));
+    assert_eq!((stats.misfits, stats.withdrawn), (0, 0));
+    assert_eq!(stats.layouts.len(), 1);
+    assert!(stats.runs[0].blocks_copied > 0);
+    let region = walked.driver.region().unwrap().run();
+    assert_eq!((region.entries, region.frames_inside), (1, 20));
+    let counters = walked.driver.session().controller.counters();
+    assert_eq!(stats.holds_begun(), counters.holds);
+    let longest = HoldCause::ALL.map(|cause| stats.hold(cause).longest);
+    assert_eq!(
+        longest.iter().max(),
+        Some(&u64::from(counters.longest_hold_frames))
+    );
     // Two drains a frame.
-    assert_eq!(held.holds(HoldCause::Shrink), (1, 14));
-    assert_eq!(held.holds(HoldCause::Regrow), (1, 13));
-    assert_eq!(unheld.holds(HoldCause::Shrink), (1, 3), "the layout alone");
-    assert_eq!(unheld.holds(HoldCause::Regrow), (0, 0));
+    assert_eq!(walked.holds(HoldCause::Shrink), (1, 14));
+    assert_eq!(walked.holds(HoldCause::Regrow), (1, 13));
 }
 
-// A generation's creation time moves every resize by itself, and a regrow's
-// four layers copy whatever the hold.
+// A generation's creation time moves every resize by itself.
 #[test]
 fn a_slower_creation_delays_each_swap_by_as_many_frames() {
-    let usual = Walked::with_region(WalkGrowth::Unheld, None).cross();
-    let slow = Walked::with_region(WalkGrowth::Unheld, Some(8)).cross();
+    let usual = Walked::with_region(WalkGrowth::Held, None).cross();
+    let slow = Walked::with_region(WalkGrowth::Held, Some(8)).cross();
     for (usual, slow) in runs(usual.stats()).iter().zip(runs(slow.stats())) {
         assert_eq!(slow.2, usual.2, "it begins as soon");
         assert_eq!(slow.3, usual.3 + 5);
     }
 }
 
-// Leaving a shrunk pool for a cell that wants more than it holds: unheld, the
-// pair with no room waits for the swap and its miss is filed there; held, the
-// same miss waits on the regrow's hold.
+// Leaving a shrunk pool for a cell that wants more than it holds: the pair
+// with no room waits on the regrow's hold, and its miss is filed there.
 #[test]
-fn a_drawn_block_short_of_room_waits_for_the_swap_unheld_and_on_the_hold_held() {
-    let late = |growth| {
-        let mut walked = Walked::with_region(growth, None);
-        walked.stand(0, 25);
-        assert_eq!(walked.layers(), WINDOW);
-        let mut swap_waits = 0;
-        for _ in 0..20 {
-            swap_waits += walked.frame(3, &[3, 4, 5]).awaiting_swap;
-        }
-        assert_eq!(walked.layers(), FULL);
-        let stats = walked.stats();
-        let on_holds = stats.hold(HoldCause::Regrow).late;
-        (
-            swap_waits,
-            on_holds,
-            stats.swap_waits,
-            stats.longest_swap_wait,
-        )
-    };
-    assert_eq!(late(WalkGrowth::Unheld), (6, 0, 1, 11));
-    assert_eq!(late(WalkGrowth::Held), (0, 12, 0, 0));
+fn a_drawn_block_short_of_room_waits_on_the_regrows_hold() {
+    let mut walked = Walked::with_region(WalkGrowth::Held, None);
+    walked.stand(0, 25);
+    assert_eq!(walked.layers(), WINDOW);
+    let mut swap_waits = 0;
+    for _ in 0..20 {
+        swap_waits += walked.frame(3, &[3, 4, 5]).awaiting_swap;
+    }
+    assert_eq!(walked.layers(), FULL);
+    let stats = walked.stats();
+    assert_eq!(stats.hold(HoldCause::Regrow).late, 12);
+    assert_eq!((swap_waits, stats.swap_waits), (0, 0));
 }
 
 // A refused growth never begins: its pair waits, the level held only while
@@ -231,7 +215,7 @@ fn a_refused_growth_waits_unheld_and_begins_nothing() {
     assert_eq!(stats.sized_drains, 21, "from its size to the last drain");
     assert_eq!(refused.driver.mirror().stats.growths(), 0);
 
-    let mut permitted = Walked::new(WINDOW, WalkGrowth::Unheld, None);
+    let mut permitted = Walked::new(WINDOW, WalkGrowth::Held, None);
     permitted.stand(3, 12);
     assert!(permitted.layers() > WINDOW);
     assert_eq!(permitted.stats().sized_drains, 0);
@@ -242,7 +226,7 @@ fn a_refused_growth_waits_unheld_and_begins_nothing() {
 // and one that turns back later gets the shrink, then the regrow.
 #[test]
 fn an_eye_that_turns_back_withdraws_a_shrink_that_has_not_begun() {
-    let mut early = Walked::with_region(WalkGrowth::Unheld, None);
+    let mut early = Walked::with_region(WalkGrowth::Held, None);
     early.stand(3, 12);
     early.stand(0, 1);
     early.stand(3, 20);
@@ -250,10 +234,10 @@ fn an_eye_that_turns_back_withdraws_a_shrink_that_has_not_begun() {
     assert_eq!(early.stats().withdrawn, 1);
     assert_eq!(runs(early.stats()), []);
 
-    let mut late = Walked::with_region(WalkGrowth::Unheld, None);
+    let mut late = Walked::with_region(WalkGrowth::Held, None);
     late.stand(3, 12);
     late.stand(0, 3);
-    late.stand(3, 20);
+    late.stand(3, 24);
     assert_eq!(late.stats().withdrawn, 0);
     let layers: Vec<_> = runs(late.stats())
         .iter()

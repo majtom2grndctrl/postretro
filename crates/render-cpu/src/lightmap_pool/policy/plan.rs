@@ -104,12 +104,6 @@ pub struct PoolPlan {
     /// This drain's slice of a spread growth's live layers, recorded after
     /// the drain's repack copies.
     pub growth_slice: Option<super::GrowthSlice>,
-    /// Copies of this drain's uploads into the pool's next generation: into a
-    /// growing one for each half whose layer a slice was already asked to
-    /// copy, into a shrink's for every half once it has arrived. They run
-    /// after the uploads, in the job that makes them. Empty while the level is
-    /// held to its swap, which uploads nothing.
-    pub second_writes: Vec<super::GenerationCopy>,
     /// The grown generation went live: in this drain, or at a landing since
     /// the last one ([`land_slices_later`](super::LightmapPoolModel::land_slices_later)).
     pub generation_live: bool,
@@ -172,7 +166,6 @@ impl PoolPlan {
         self.growth_sized = None;
         self.growth_request = None;
         self.growth_slice = None;
-        self.second_writes.clear();
         self.generation_live = false;
         self.regrew = false;
         self.growth_dropped = false;
@@ -191,10 +184,9 @@ impl PoolPlan {
     }
 
     #[cfg(test)]
-    pub(super) fn capacities(&self) -> [usize; 4] {
+    pub(super) fn capacities(&self) -> [usize; 3] {
         [
             self.copies.capacity(),
-            self.second_writes.capacity(),
             self.room_reserved.capacity(),
             self.room_returned.capacity(),
         ]
@@ -215,13 +207,12 @@ impl PoolPlan {
 ///    live layers into its growing generation, which goes live once the
 ///    slice that swaps is submitted.
 /// 3. `uploads`: each pair's texels, after the copies, since a new block may
-///    land where a moved one used to be; then each pool's `second_writes`,
-///    which copy them into its growing generation in the same job.
+///    land where a moved one used to be.
 /// 4. `table_writes`: only changed entries, one per block whatever moved. A
 ///    freed block's entry turns non-resident in the same batch that writes
-///    texels into its old region. While a pool shrinks, `next_table_writes`
-///    go to the second table with them.
-/// 5. a `shrink_slice`, a job of its own.
+///    texels into its old region.
+/// 5. a `shrink_slice`, a job of its own, its entries for the second table
+///    with it.
 ///
 /// The outcome lists map onto `LightmapDrainOutcome`: `installed`, `refused`,
 /// `deferred` (payloads owned back), `evicted`, and each pool's `room_reserved`
@@ -235,12 +226,6 @@ pub struct DrainPlan {
     pub pools: PerPool<PoolPlan>,
     pub uploads: Vec<BlockUpload>,
     pub table_writes: Vec<TableWrite>,
-    /// Entries of the second table while a pool shrinks into a generation that
-    /// has arrived: the drain's installs, at their second writes, and its
-    /// evictions. Sorted. They go to that table even should its swap land
-    /// first. The live table's writes go to the one live when the drain
-    /// planned.
-    pub next_table_writes: Vec<TableWrite>,
     /// Pairs placed, sampleable once this plan is submitted: every upload,
     /// plus any ready pair whose block was already resident (no upload).
     pub installed: Vec<u32>,
@@ -288,15 +273,12 @@ impl DrainPlan {
         })
     }
 
-    /// Every write the drain makes to the second table while a pool shrinks:
-    /// its own, then its slice's.
+    /// The drain's writes to the second table while a pool shrinks: its slice's.
     pub(super) fn next_writes(&self) -> impl Iterator<Item = &TableWrite> {
-        let slices = PoolKind::ALL
+        PoolKind::ALL
             .into_iter()
-            .filter_map(|kind| self.pools[kind].shrink_slice.as_ref());
-        self.next_table_writes
-            .iter()
-            .chain(slices.flat_map(|slice| &slice.entries))
+            .filter_map(|kind| self.pools[kind].shrink_slice.as_ref())
+            .flat_map(|slice| &slice.entries)
     }
 
     /// Whether `kind` ran a repack this drain.
@@ -350,7 +332,6 @@ impl DrainPlan {
         self.pools.mask.clear();
         self.uploads.clear();
         self.table_writes.clear();
-        self.next_table_writes.clear();
         self.installed.clear();
         self.refused.clear();
         self.deferred.clear();

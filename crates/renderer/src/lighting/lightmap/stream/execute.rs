@@ -47,10 +47,6 @@ impl LightmapStreamState {
                     || plan.uploads.is_empty(),
                 "a held drain uploads nothing"
             );
-            debug_assert!(
-                pool.second_writes.is_empty() && plan.next_table_writes.is_empty(),
-                "a pool that changes size holds the level, so no job writes both generations"
-            );
             debug_assert!(self.pools[kind].as_ref().is_none_or(|generation| {
                 generation.live.array_layers() == self.model.live_layers(kind) + 1
             }));

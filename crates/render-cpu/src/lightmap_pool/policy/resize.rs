@@ -7,9 +7,8 @@
 // else open in either pool: no size change, repack, plan or generation still
 // retiring, and no growth a waiting pair needs, which goes first. Until then
 // it costs nothing and holds nothing. Once it begins it holds the level to its
-// swap, unless the level's `GrowthHold` copies beside installs. One that can
-// neither begin nor is waiting for anything is refused, and each drain says so
-// while it stands.
+// swap. One that can neither begin nor is waiting for anything is refused, and
+// each drain says so while it stands.
 //
 // A regrow copies as a growth does, with no pair waiting on it. A shrink is
 // planned first (`shrink_layout`), then copies block by block (`shrink`).
@@ -89,7 +88,7 @@ impl ResizeState {
         }
     }
 
-    /// Whether `kind`'s pool has a next generation to keep in step.
+    /// Whether `kind`'s pool has a next generation.
     pub(super) fn shrinks(&self, kind: PoolKind) -> bool {
         self.shrink.as_ref().is_some_and(|open| open.kind == kind)
     }
@@ -97,11 +96,6 @@ impl ResizeState {
     pub(super) fn next_of(&self, kind: PoolKind) -> Option<&PoolState> {
         let open = self.shrink.as_ref().filter(|open| open.kind == kind)?;
         Some(&open.next.pool)
-    }
-
-    pub(super) fn next_pool(&mut self, kind: PoolKind) -> Option<&mut PoolState> {
-        let open = self.shrink.as_mut().filter(|open| open.kind == kind)?;
-        Some(&mut open.next.pool)
     }
 }
 

@@ -6,8 +6,8 @@ use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::TestRunner;
 
-use super::unheld_growth_cases::*;
-use super::unheld_growth_fixtures::*;
+use super::sized_growth_cases::*;
+use super::sized_growth_fixtures::*;
 use super::*;
 
 fn class_of(code: u8) -> Option<LightmapBlockClass> {
@@ -57,8 +57,7 @@ impl Driver {
             }
             let shrink = rig.model.shrink_snapshot().progress();
             let shrink = shrink.filter(|_| rig.model.shrinking(kind).is_some());
-            let grows =
-                rig.model.growing(kind).is_some() && rig.model.growth_layers_asked(kind) == 0;
+            let grows = rig.model.growth_layers_copied(kind) == Some(0);
             let shrinks = shrink.is_some_and(|(arrived, ..)| !arrived);
             if (grows || shrinks) && step.gives_up {
                 rig.model.abandon_generation(kind);
@@ -177,11 +176,7 @@ impl Driver {
         let shrinks = PoolKind::ALL.iter().any(|&k| model.shrinking(k).is_some());
         assert!(!(shrinks && model.growth_pending()), "one resize at a time");
         if shrinks || model.growth_pending() {
-            assert_eq!(
-                model.level_held(),
-                !model.grows_unheld(),
-                "a copy holds the level, or nothing"
-            );
+            assert!(model.level_held(), "a copy holds the level");
             assert!(!model.plan_out(), "a plan is asked while a pool copies");
             assert!(
                 pools.iter().all(|pool| pool.copies.is_empty()),
@@ -190,12 +185,9 @@ impl Driver {
             let begins = pools
                 .iter()
                 .any(|pool| pool.shrink_request.is_some() || pool.growth_request.is_some());
-            if !model.grows_unheld() && !begins {
+            if !begins {
                 assert!(plan.uploads.is_empty() && plan.evicted.is_empty());
             }
-        }
-        if !model.grows_unheld() {
-            assert!(pools.iter().all(|pool| pool.second_writes.is_empty()));
         }
         let sized = model.sized_growths();
         let sized = sized.lightmap.is_some() || sized.mask.is_some();
@@ -324,14 +316,10 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(512))]
 
     // The rig checks at every landing that each resident entry samples its
-    // own texels in the live generations, the swap's landing among them; at
-    // every drain that no two items own one rect and none sits past the live
-    // layers before the swap.
-    #[test]
-    fn a_growth_beside_installs_carries_every_resident_blocks_texels(case in case(false)) {
-        run(&case, GrowthHold::WhilePlanning);
-    }
-
+    // own texels in the live generations, the swap's landing among them, and
+    // each of a shrink's second table in those its swap makes live; at every
+    // drain that no two items own one rect, none sits past the live layers
+    // before the swap, and a shrinking pool's generations hold the same items.
     #[test]
     fn a_growth_held_to_its_swap_carries_every_resident_blocks_texels(case in case(false)) {
         run(&case, GrowthHold::ThroughSwap);
@@ -342,8 +330,8 @@ proptest! {
         run(&case, GrowthHold::ThroughSwap);
     }
 
-    // Sized apart, then held: no drain of its copy uploads, evicts or writes
-    // twice, and one that waits holds nothing.
+    // Sized apart, then held: no drain of its copy uploads or evicts, and one
+    // that waits holds nothing.
     #[test]
     fn a_growth_held_once_begun_carries_every_resident_blocks_texels(case in case(false)) {
         run(&case, GrowthHold::OnceBegun);
@@ -372,19 +360,6 @@ proptest! {
     }
 }
 
-proptest! {
-    // More of them: a block back at another rect before its slice is rare.
-    #![proptest_config(ProptestConfig::with_cases(2048))]
-
-    // The rig also checks, at every landing, that each entry of the second
-    // table samples its own texels in the generation about to go live; and at
-    // every drain, that a shrinking pool's generations hold the same items.
-    #[test]
-    fn a_resize_beside_installs_carries_every_resident_blocks_texels(case in case(true)) {
-        run(&case, GrowthHold::WhilePlanning);
-    }
-}
-
 fn reached(resizes: bool, run: impl Fn(&Case) -> Reached) -> Reached {
     let mut runner = TestRunner::deterministic();
     let mut total = Reached::default();
@@ -402,29 +377,6 @@ fn assert_reached(total: &Reached, counts: &[(&str, u32)]) {
     }
 }
 
-// The cases above reach the orders they are about: a slice asked for with
-// uploads out, a second write past its swap, a rect re-tenanted in the
-// growing generation, a repack, and a growth refused.
-#[test]
-fn the_random_cases_reach_every_order_a_growth_can_meet() {
-    let total = reached(false, |case| run(case, GrowthHold::WhilePlanning));
-    assert_reached(
-        &total,
-        &[
-            ("swaps", total.swaps),
-            ("second writes", total.second_writes),
-            (
-                "second writes past their swap",
-                total.second_writes_past_swap,
-            ),
-            ("slices behind uploads", total.slices_behind_uploads),
-            ("rects re-tenanted", total.retenanted),
-            ("repack copies", total.repack_copies),
-            ("refused drains", total.refused_drains),
-        ],
-    );
-}
-
 // Held once begun, the cases reach a growth made to wait and one that swaps,
 // with a repack beside them; and switched between holds, every kind of copy.
 #[test]
@@ -434,43 +386,37 @@ fn the_random_cases_reach_a_growth_that_waits_and_then_holds() {
         &total,
         &[
             ("swaps", total.swaps),
+            ("slices behind uploads", total.slices_behind_uploads),
             ("repack copies", total.repack_copies),
             ("refused drains", total.refused_drains),
         ],
     );
-    assert_eq!(total.second_writes, 0);
     let total = reached(true, run_switching);
     assert_reached(
         &total,
         &[
             ("swaps", total.swaps),
-            ("second writes", total.second_writes),
             ("refused drains", total.refused_drains),
             ("shrink swaps", total.shrink_swaps),
-            ("shrink second writes", total.shrink_second_writes),
         ],
     );
 }
 
-// Those with resizes reach a shrink's own orders under either hold: a block
-// evicted or back before its slice, a copy over a rect re-tenanted, a layout
-// that does not fit, one withdrawn while the worker has it, one whose band
-// blocks take more than a drain to leave; then a regrow, a
-// pair's growth and a repack in the smaller pool; and a shrink dropped, or a
-// drain of its aborted.
+// Those with resizes reach a shrink's own orders under either hold: a queued
+// block evicted for the layout, a layout that does not fit, one withdrawn while
+// the worker has it, one whose band blocks take more than a drain to leave;
+// then a regrow, a pair's growth and a repack in the smaller pool; and a shrink
+// dropped, or a drain of its aborted.
 #[test]
 fn the_random_cases_reach_every_order_a_shrink_can_meet() {
-    for hold in [
-        GrowthHold::WhilePlanning,
-        GrowthHold::ThroughSwap,
-        GrowthHold::OnceBegun,
-    ] {
+    for hold in [GrowthHold::ThroughSwap, GrowthHold::OnceBegun] {
         let total = reached(true, |case| run(case, hold));
         assert_reached(
             &total,
             &[
                 ("shrink swaps", total.shrink_swaps),
                 ("shrink copies", total.shrink_copies),
+                ("queued blocks passed over", total.passed_over),
                 ("layouts that do not fit", total.misfits),
                 ("layouts withdrawn", total.withdrawn_layouts),
                 ("drains evicting for a layout", total.eviction_drains),
@@ -479,28 +425,6 @@ fn the_random_cases_reach_every_order_a_shrink_can_meet() {
                 ("repacks in a shrunk pool", total.repacks_while_shrunk),
                 ("shrinks dropped", total.dropped_shrinks),
                 ("drains aborted mid-shrink", total.aborts_while_shrinking),
-            ],
-        );
-        if hold != GrowthHold::WhilePlanning {
-            assert_eq!(total.shrink_second_writes + total.second_writes, 0);
-            continue;
-        }
-        assert_reached(
-            &total,
-            &[
-                ("second writes", total.shrink_second_writes),
-                (
-                    "second writes past their swap",
-                    total.shrink_second_writes_past_swap,
-                ),
-                ("queued blocks passed over", total.passed_over),
-                ("sources reused before their slice", total.reused_sources),
-                (
-                    "destinations reused before their slice",
-                    total.reused_destinations,
-                ),
-                ("installs queued before arrival", total.queued_installs),
-                ("blocks moved before arrival", total.moved_while_queued),
             ],
         );
     }

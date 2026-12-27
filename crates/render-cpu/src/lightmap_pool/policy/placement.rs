@@ -163,10 +163,6 @@ impl LightmapPoolModel {
             self.plan_held_drain(request);
             return &self.plan;
         }
-        // A growth that copies unheld takes its slice ahead of the pairs, so
-        // one placed below knows whether its layer's copy was asked for.
-        self.slice_growths();
-        self.drop_abandoned_shrink();
         self.apply_targets_timed(request);
         self.lift_growth_caps();
         self.check_sized_growths();
@@ -471,8 +467,6 @@ impl LightmapPoolModel {
                 self.plan.installed.push(block);
             }
         }
-        self.rebuild_second_writes();
-        self.copy_shrink();
         self.plan.awaiting_swap.sort_unstable();
         for at in 0..self.touched.len() {
             let touched = self.touched[at];

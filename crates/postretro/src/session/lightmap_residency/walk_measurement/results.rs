@@ -445,7 +445,7 @@ mod tests {
         assert_eq!(unset["hold_kinds"]["repack"]["holds"], json!(0));
         let resized = Levers {
             size_changes: SizeChangeLevers {
-                growth: Some(WalkGrowth::Unheld),
+                growth: Some(WalkGrowth::Held),
                 region: Some(WalkRegion {
                     cell: 7,
                     metres: 24.0,
@@ -456,7 +456,7 @@ mod tests {
             ..DEFAULT_LEVERS
         };
         let line = line_with(resized);
-        assert_eq!(line["growth"], json!("unheld"));
+        assert_eq!(line["growth"], json!("held"));
         assert_eq!(line["region"], json!("7:24:bound"));
         assert_eq!(line["creation_frames"], json!(6));
     }

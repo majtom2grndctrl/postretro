@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
 use postretro_level_loader::{LightmapBlockClass, LightmapTarget};
 
-pub(super) use super::unheld_growth_reached::Reached;
+pub(super) use super::sized_growth_reached::Reached;
 use super::*;
 
 mod checks;
@@ -59,10 +59,6 @@ impl Generation {
         }
     }
 
-    fn layers(&self) -> u32 {
-        self.texels.len() as u32 / (EDGE * EDGE) - 1
-    }
-
     fn row(place: BlockPlacement, y: u32, width: u32) -> std::ops::Range<usize> {
         assert!(place.x + width <= EDGE && place.y + y < EDGE);
         let at = ((place.layer * EDGE + place.y + y) * EDGE + place.x) as usize;
@@ -93,10 +89,8 @@ enum Job {
     Plan {
         plan: Box<DrainPlan>,
         live: PerPool<usize>,
-        growing: PerPool<Option<usize>>,
-        /// The block table live when the drain planned, and the second one.
+        /// The block table live when the drain planned.
         table: usize,
-        next_table: Option<usize>,
         holds: bool,
     },
     Shrink {
@@ -125,19 +119,6 @@ type RigState = (
     Option<usize>,
 );
 
-/// Whether an item other than the one `seat` was made for sits on part of it.
-fn is_taken(pool: &PoolState, seat: Slot) -> bool {
-    pool.resident_items().iter().any(|&item| {
-        let slot = pool.slot(item).unwrap();
-        slot.owner != seat.owner
-            && slot.layer == seat.layer
-            && slot.x < seat.x + seat.width
-            && seat.x < slot.x + slot.width
-            && slot.y < seat.y + seat.height
-            && seat.y < slot.y + slot.height
-    })
-}
-
 /// The renderer's drain without its GPU: each drain's jobs go out in order
 /// and land, a drain's together, when the caller says.
 pub(super) struct Rig {
@@ -152,9 +133,6 @@ pub(super) struct Rig {
     out: VecDeque<Vec<Job>>,
     /// The model as the last plan found it, for an abort.
     before: RigState,
-    /// Each block a shrink queued, with its seats when it was: every half's in
-    /// the shrinking pool, live then next.
-    queued: Vec<(u32, Vec<[Slot; 2]>)>,
     /// The level was held before the drain planned.
     was_held: bool,
     /// Run a drain's slices ahead of its uploads, the plan's order, rather
@@ -188,7 +166,6 @@ impl Rig {
             next_table: None,
             out: VecDeque::new(),
             before: Self::state(&model),
-            queued: Vec::new(),
             was_held: false,
             slices_first: false,
             reached: Reached::default(),
@@ -307,29 +284,6 @@ impl Rig {
         self.reached.eviction_drains += u32::from(layout.is_some_and(|layout| layout.evicted > 0));
         let mut slices = Vec::new();
         let shrink = self.model.shrink_snapshot();
-        self.queued.truncate(shrink.queue().len());
-        for &block in &shrink.queue()[self.queued.len()..] {
-            let seats = PoolKind::ALL.iter().flat_map(|&kind| {
-                let next = self.model.resize.next_of(kind);
-                let live = &self.model.pools[kind];
-                let halves = self
-                    .model
-                    .halves(block)
-                    .filter(move |&(half, _)| half == kind);
-                halves.filter_map(move |(_, item)| Some([live.slot(item)?, next?.slot(item)?]))
-            });
-            let seats: Vec<_> = seats.collect();
-            let mut before = self.queued.iter().filter(|(queued, _)| *queued == block);
-            let moved = before.any(|(_, was)| was.iter().zip(&seats).any(|(a, b)| a[0] != b[0]));
-            self.reached.moved_while_queued += u32::from(moved);
-            self.queued.push((block, seats));
-        }
-        if let (Some((false, ..)), Some((false, ..))) =
-            (shrink.progress(), self.before.1.progress())
-        {
-            self.reached.queued_installs +=
-                (shrink.queue().len() - self.before.1.queue().len()) as u32;
-        }
         for kind in PoolKind::ALL {
             let pool = &plan.pools[kind];
             if pool.growth_dropped || pool.shrink_dropped {
@@ -343,7 +297,7 @@ impl Rig {
             let shrunk = self.model.live_layers(kind) < self.model.first_layers(kind);
             self.reached.repacks_while_shrunk += u32::from(shrunk && pool.repack.is_some());
             if let Some(slice) = &pool.shrink_slice {
-                assert_eq!(held, !self.model.grows_unheld());
+                assert!(held);
                 assert!(
                     slice.copies.len() <= self.model.repack_copies_this_drain().max(2),
                     "a slice keeps a repack's count"
@@ -352,29 +306,15 @@ impl Rig {
                 let at = |of: &parked_checks::ShrinkSnapshot| of.progress().unwrap().1;
                 let passed = at(&shrink) - at(&self.before.1);
                 self.reached.passed_over += (passed - slice.entries.len()) as u32;
-                let copied = |b: u32| slice.entries.iter().any(|entry| entry.index == b + 1);
-                for (block, seats) in &self.queued[at(&self.before.1)..at(&shrink)] {
-                    if copied(*block) {
-                        continue;
-                    }
-                    let next = self.model.resize.next_of(kind).unwrap();
-                    for &[live, next_seat] in seats {
-                        let sources = &self.model.pools[kind];
-                        self.reached.reused_sources += u32::from(is_taken(sources, live));
-                        self.reached.reused_destinations += u32::from(is_taken(next, next_seat));
-                    }
-                }
                 slices.push(Job::Shrink {
                     kind,
                     slice: slice.clone(),
                     from: self.live[kind],
                     to: self.growing[kind].expect("a slice copies into a generation"),
                     next_table: self.next_table.expect("and fills a table"),
-                    holds: held,
+                    holds: true,
                 });
-                if held {
-                    self.model.slices_requested();
-                }
+                self.model.slices_requested();
             }
             if let Some(shrink) = pool.shrink_request {
                 assert_eq!(self.growing, PerPool::default(), "one resize at a time");
@@ -386,17 +326,15 @@ impl Rig {
             }
             if let Some(slice) = pool.growth_slice {
                 self.reached.slices_behind_uploads += u32::from(uploads_out);
-                assert_eq!(held, !self.model.grows_unheld());
+                assert!(held);
                 slices.push(Job::Slice {
                     kind,
                     slice,
                     from: self.live[kind],
                     to: self.growing[kind].expect("a slice copies into a generation"),
-                    holds: held,
+                    holds: true,
                 });
-                if held {
-                    self.model.slices_requested();
-                }
+                self.model.slices_requested();
             }
             if let Some(growth) = pool.growth_request {
                 assert!(self.growing[kind].is_none(), "one generation at a time");
@@ -416,9 +354,7 @@ impl Rig {
         let job = Job::Plan {
             plan,
             live: self.live,
-            growing: self.growing,
             table: self.live_table,
-            next_table: self.next_table,
             holds,
         };
         match self.slices_first {

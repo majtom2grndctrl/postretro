@@ -3,16 +3,12 @@
 
 use postretro_level_loader::LightmapTarget;
 
-use super::unheld_growth_fixtures::*;
+use super::sized_growth_fixtures::*;
 use super::*;
 
 pub(super) const HALF: (u32, u32) = (EDGE, EDGE / 2);
 pub(super) const AB: [bool; 2] = [true, true];
-pub(super) const HOLDS: [GrowthHold; 3] = [
-    GrowthHold::WhilePlanning,
-    GrowthHold::ThroughSwap,
-    GrowthHold::OnceBegun,
-];
+pub(super) const HOLDS: [GrowthHold; 2] = [GrowthHold::ThroughSwap, GrowthHold::OnceBegun];
 
 /// `blocks` in pools of `layers`, those of `set` resident and landed.
 pub(super) fn rig(
@@ -51,7 +47,7 @@ pub(super) fn begin(rig: &mut Rig, kind: PoolKind, layers: u32) {
 pub(super) fn finish(rig: &mut Rig) {
     for _ in 0..64 {
         for kind in PoolKind::ALL {
-            if rig.model.growing(kind).is_some() && rig.model.growth_layers_asked(kind) == 0 {
+            if rig.model.growth_layers_copied(kind) == Some(0) {
                 rig.model.generation_arrived(kind);
             }
         }
@@ -107,7 +103,7 @@ pub(super) fn mask_pool_due_a_repack() -> Rig {
         lightmap: 4,
         mask: 1,
     };
-    let mut rig = Rig::new(&blocks, layers, GrowthHold::WhilePlanning);
+    let mut rig = Rig::new(&blocks, layers, GrowthHold::OnceBegun);
     rig.model.set_repack_copies_per_drain(1);
     let set = [0, 1, 3, 4, 5].map(mandatory);
     rig.drain(request(&set, &[], &[0, 1, 3, 4, 5]), 0);

@@ -4,32 +4,27 @@
 use postretro_level_format::lightmap_pool::PoolKind::Lightmap;
 
 use super::shrink_fixtures::*;
-use super::unheld_growth_fixtures::*;
+use super::sized_growth_fixtures::*;
 use super::*;
 
-// A need no smaller generation has room for arises mid-shrink: the pair is a
-// counted miss that opens no hold, the shrink finishes, and the growth takes
-// its turn once the old generation is gone.
+// A need comes up that a shrunk pool has no room for, its old generation still
+// retiring: the pair is a counted miss, and the growth takes its turn once that
+// generation is gone.
 #[test]
-fn a_growth_needed_mid_shrink_waits_for_its_swap_then_takes_its_turn() {
-    let mut rig = sparse(GrowthHold::WhilePlanning);
-    rig.model.set_repack_copies_per_drain(1);
+fn a_growth_a_shrunk_pool_needs_waits_for_the_old_generation_to_go() {
+    let mut rig = sparse(GrowthHold::OnceBegun);
     begin(&mut rig, Lightmap, 2);
-    let plans = rig.model.plan_counts();
-    let set = [mandatory(8)];
-    for drain in 1..=4 {
-        let plan = rig.drain(request(&set, &[], &[8]), 1);
-        assert_eq!(plan.awaiting_swap, vec![8]);
-        assert!(plan.pools.lightmap.shrink_slice.is_some());
-        assert!(!rig.model.level_held() && rig.model.growing(Lightmap).is_none());
-        assert_eq!(rig.model.swap_wait().drains, drain);
+    finish(&mut rig);
+    assert!(rig.model.retiring(Lightmap));
+    rig.drain(request(&[mandatory(8)], &[], &[8]), 1);
+    rig.drain_hold();
+    for _ in 0..4 {
+        let plan = rig.drain(request(&[], &[], &[8]), 1);
+        assert_eq!(plan.deferred, vec![8]);
+        assert!(!rig.model.level_held() && !rig.model.size_change_open());
     }
-    assert_eq!(rig.model.plan_counts(), plans, "and asks for no plan");
-    rig.land(1);
-    assert_eq!(rig.model.live_layers(Lightmap), 2);
     rig.model.release_retirement(Lightmap);
     rig.drain(request(&[], &[], &[8]), 1);
-    rig.drain_hold();
     let growth = rig.model.growing(Lightmap).expect("the growth's turn");
     assert_eq!(growth.from_layers, 2);
     finish(&mut rig);
@@ -46,7 +41,7 @@ fn a_growth_needed_mid_shrink_waits_for_its_swap_then_takes_its_turn() {
 // and the shrink begins.
 #[test]
 fn a_layout_that_does_not_fit_waits_for_demand_to_fall() {
-    let mut rig = sparse(GrowthHold::WhilePlanning);
+    let mut rig = sparse(GrowthHold::OnceBegun);
     rig.drain(request(&[mandatory(4), band(5, 3)], &[], &[4, 5]), 1);
     assert!(rig.model.shrink_may_fit(Lightmap), "none has failed");
     let plan = lay_out(&mut rig, Lightmap, 2);
@@ -89,7 +84,7 @@ fn a_layout_that_does_not_fit_waits_for_demand_to_fall() {
 // More layers than the ones that did not fit is another question.
 #[test]
 fn a_misfit_holds_back_only_as_few_layers() {
-    let mut rig = sparse(GrowthHold::WhilePlanning);
+    let mut rig = sparse(GrowthHold::OnceBegun);
     lay_out(&mut rig, Lightmap, 1);
     let plans = rig.model.plan_counts();
     rig.drain(DrainRequest::default(), 1);
@@ -97,34 +92,6 @@ fn a_misfit_holds_back_only_as_few_layers() {
     assert!(!rig.model.level_held());
     begin(&mut rig, Lightmap, 2);
     finish(&mut rig);
-}
-
-// A pair needs the mask pool repacked while the lightmap pool's shrink copies:
-// it waits, a counted miss, and opens no hold. The repack plans once the swap
-// has landed.
-#[test]
-fn a_repack_waits_unheld_for_the_other_pools_shrink() {
-    let mut rig = mask_pool_due_a_repack();
-    begin(&mut rig, Lightmap, 3);
-    let plans = rig.model.plan_counts();
-    let mut slices = 0;
-    while rig.model.shrinking(Lightmap).is_some() {
-        rig.drain(request(&[mandatory(2)], &[0], &[2]), 1);
-        if !rig.model.level_held() {
-            assert_eq!(plan_awaiting(&rig), vec![2]);
-            assert_eq!(rig.model.plan_counts(), plans);
-        }
-        slices += 1;
-        assert!(slices < 16, "the shrink ends");
-    }
-    assert!(slices > 3 && rig.model.level_held(), "now the repack plans");
-    rig.drain_hold();
-    assert!(rig.reached.repack_copies > 0);
-    assert_eq!(rig.drain(request(&[], &[], &[2]), 1).installed, vec![2]);
-}
-
-fn plan_awaiting(rig: &Rig) -> Vec<u32> {
-    rig.model.plan().awaiting_swap.clone()
 }
 
 // The other way round: a shrink asked for while a repack's slices are out
@@ -155,7 +122,7 @@ fn a_shrink_begins_only_with_nothing_ahead_of_it() {
     let mut blocks = vec![(FULL, NONE); 4];
     blocks.push((FULL, NONE));
     let set = [mandatory(0), band(1, 1)];
-    let mut rig = rig(&blocks, 2, &set, GrowthHold::WhilePlanning);
+    let mut rig = rig(&blocks, 2, &set, GrowthHold::OnceBegun);
     rig.model.permit_growth(false);
     rig.drain(request(&[mandatory(1), mandatory(2)], &[], &[2]), 1);
     assert!(rig.run_chain());
@@ -164,7 +131,8 @@ fn a_shrink_begins_only_with_nothing_ahead_of_it() {
     rig.model.ask_resize(Lightmap, PoolResize::Shrink(1));
     let plans = rig.model.plan_counts();
     let waits = |rig: &mut Rig| {
-        rig.drain(request(&[], &[], &[2]), 1);
+        let ready: &[u32] = if rig.model.level_held() { &[] } else { &[2] };
+        rig.drain(request(&[], &[], ready), 1);
         assert_eq!(rig.model.plan_counts(), plans, "it asks for no layout");
         assert!(rig.model.shrinking(Lightmap).is_none() && !rig.model.plan_out());
     };
@@ -194,7 +162,7 @@ fn a_shrink_begins_only_with_nothing_ahead_of_it() {
 // begun it is not.
 #[test]
 fn a_shrink_is_withdrawn_until_it_begins() {
-    let mut rig = sparse(GrowthHold::WhilePlanning);
+    let mut rig = sparse(GrowthHold::OnceBegun);
     rig.model.permit_resize(false);
     rig.model.ask_resize(Lightmap, PoolResize::Shrink(2));
     rig.drain(DrainRequest::default(), 1);
@@ -233,7 +201,7 @@ fn a_shrink_is_withdrawn_until_it_begins() {
 // freed.
 #[test]
 fn a_target_without_room_tries_again_after_the_swap() {
-    let mut rig = sparse(GrowthHold::WhilePlanning);
+    let mut rig = sparse(GrowthHold::OnceBegun);
     rig.drain(request(&[mandatory(8)], &[], &[]), 1);
     let held = |rig: &Rig| rig.model.pools.lightmap.room.slot(8).is_some();
     lay_out(&mut rig, Lightmap, 3);

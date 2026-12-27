@@ -9,11 +9,18 @@ use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
 use postretro_level_loader::LightmapRefusal;
 
 use super::drain_steps::LightmapBudgetStep;
-use super::next_generation::{Generation, pool_in};
 use super::plan::{EvictionReason, PoolGrowth, RepackKind};
-use super::{JournalOp, LightmapPoolModel};
+use super::{JournalOp, LightmapPoolModel, Slot};
 
 impl LightmapPoolModel {
+    /// A free rect for `item` in the current layers of `kind`'s pool.
+    pub(super) fn allocate_item(&mut self, kind: PoolKind, item: u32) -> Option<Slot> {
+        let cancel = self.plan_state.cancel.as_deref();
+        let pool = &mut self.pools[kind];
+        let (width, height) = pool.alloc_extent(item);
+        pool.allocate_in_layers(width, height, cancel)
+    }
+
     /// Land each half with reserved room and allocate the rest in their pools'
     /// current layers, as far as they go. `only` leaves the other pool's halves
     /// out. Returns the pools a half found no room in.
@@ -26,8 +33,8 @@ impl LightmapPoolModel {
             {
                 continue;
             }
-            match self.allocate_seat(kind, item) {
-                Some(seat) => self.place_seat(kind, item, seat),
+            match self.allocate_item(kind, item) {
+                Some(slot) => self.place(kind, item, slot),
                 None => short[kind] = true,
             }
         }
@@ -92,7 +99,7 @@ impl LightmapPoolModel {
             let JournalOp::Free { kind, item, .. } = self.journal[at] else {
                 continue;
             };
-            // A victim's frees sit together, one per half and generation.
+            // A victim's frees sit together, one per half.
             let victim = kind.block_of(item);
             let mut first = at;
             while first > checkpoint
@@ -114,35 +121,22 @@ impl LightmapPoolModel {
     fn reinstate_whole(&mut self, victim: u32, run: std::ops::Range<usize>) {
         let cancel = self.plan_state.cancel.as_deref();
         let rects_free = self.journal[run.clone()].iter().all(|op| match *op {
-            JournalOp::Free {
-                generation: Generation::Live,
-                kind,
-                slot,
-                ..
-            } => self.pools[kind].allocator.can_restore_checked(slot, cancel),
-            JournalOp::Free { kind, slot, .. } => self
-                .resize
-                .next_of(kind)
-                .is_some_and(|next| next.allocator.can_restore_checked(slot, cancel)),
+            JournalOp::Free { kind, slot, .. } => {
+                self.pools[kind].allocator.can_restore_checked(slot, cancel)
+            }
             _ => false,
         });
         if !rects_free {
             return;
         }
         for at in run {
-            let JournalOp::Free {
-                generation,
-                kind,
-                item,
-                slot,
-            } = self.journal[at]
-            else {
+            let JournalOp::Free { kind, item, slot } = self.journal[at] else {
                 continue;
             };
             // A rect free on its own can still lose to the victim's other
             // plane on a shared shelf; the victim then stays out whole.
             let cancel = self.plan_state.cancel.as_deref();
-            if pool_in(&mut self.pools, &mut self.resize, generation, kind)
+            if self.pools[kind]
                 .allocator
                 .restore_checked(slot, cancel)
                 .is_err()
@@ -152,7 +146,7 @@ impl LightmapPoolModel {
                 }
                 return;
             }
-            self.place_in(generation, kind, item, slot);
+            self.place(kind, item, slot);
         }
         #[cfg(test)]
         self.scratch.victims.push(victim);
@@ -424,8 +418,8 @@ impl LightmapPoolModel {
         let checkpoint = self.journal.len();
         let mut short = PerPool::default();
         for (kind, item) in self.halves(block) {
-            match self.allocate_seat(kind, item) {
-                Some(seat) => self.place_seat(kind, item, seat),
+            match self.allocate_item(kind, item) {
+                Some(slot) => self.place(kind, item, slot),
                 None => short[kind] = true,
             }
         }

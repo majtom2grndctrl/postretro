@@ -5,16 +5,12 @@ use postretro_level_format::lightmap_pool::PoolKind::Lightmap;
 use postretro_level_loader::LightmapTarget;
 
 use super::shrink_fixtures::{HOLDS, finish, lay_out, sparse};
-use super::unheld_growth_fixtures::*;
+use super::sized_growth_fixtures::*;
 use super::*;
 
-/// The holds that last to the swap.
-const TO_THE_SWAP: [GrowthHold; 2] = [GrowthHold::ThroughSwap, GrowthHold::OnceBegun];
-
 /// Drain empty batches, each landing one drain's jobs, until the hold ends:
-/// each generation arrives as it is asked for, no drain evicts, uploads or
-/// copies anything twice, and `resize` says whose hold it is. Returns the last
-/// drain's plan.
+/// each generation arrives as it is asked for, no drain evicts or uploads, and
+/// `resize` says whose hold it is. Returns the last drain's plan.
 fn hold_to_the_swap(rig: &mut Rig, resize: bool) -> DrainPlan {
     for _ in 0..64 {
         assert!(rig.model.level_held());
@@ -24,9 +20,7 @@ fn hold_to_the_swap(rig: &mut Rig, resize: bool) -> DrainPlan {
             let shrink = rig.model.shrink_snapshot().progress();
             let arrives = match rig.model.shrinking(kind).and(shrink) {
                 Some((arrived, ..)) => !arrived,
-                None => {
-                    rig.model.growing(kind).is_some() && rig.model.growth_layers_asked(kind) == 0
-                }
+                None => rig.model.growth_layers_copied(kind) == Some(0),
             };
             if arrives {
                 rig.model.generation_arrived(kind);
@@ -34,9 +28,6 @@ fn hold_to_the_swap(rig: &mut Rig, resize: bool) -> DrainPlan {
         }
         let plan = rig.drain(DrainRequest::default(), 1).clone();
         assert!(plan.uploads.is_empty() && plan.evicted.is_empty());
-        for kind in PoolKind::ALL {
-            assert!(plan.pools[kind].second_writes.is_empty());
-        }
         if !rig.model.level_held() {
             return plan;
         }
@@ -80,7 +71,7 @@ fn a_growth_made_to_wait_holds_nothing_and_once_begun_holds_to_its_swap() {
     assert_eq!(rig.model.plan_counts(), plans);
     assert_eq!(rig.drain(request(&[], &[], &[5]), 1).installed, vec![5]);
     land_all(&mut rig);
-    assert_eq!((rig.reached.swaps, rig.reached.second_writes), (1, 0));
+    assert_eq!(rig.reached.swaps, 1);
 }
 
 // The permit is for the size it was given on. Demand past that drops the size,
@@ -186,7 +177,7 @@ fn a_repacks_slices_land_before_the_other_pools_generation_is_asked_for() {
 // the pool.
 #[test]
 fn a_planned_resize_holds_from_its_first_drain_and_waiting_holds_nothing() {
-    for hold in TO_THE_SWAP {
+    for hold in HOLDS {
         let mut rig = sparse(hold);
         let waits = |rig: &mut Rig| {
             for _ in 0..3 {
@@ -219,7 +210,6 @@ fn a_planned_resize_holds_from_its_first_drain_and_waiting_holds_nothing() {
         // with the old one still retiring.
         assert_eq!(rig.model.asked_resize(Lightmap), None);
         waits(&mut rig);
-        assert_eq!(rig.reached.shrink_second_writes, 0);
     }
 }
 
@@ -227,7 +217,7 @@ fn a_planned_resize_holds_from_its_first_drain_and_waiting_holds_nothing() {
 // nothing plans or holds after it.
 #[test]
 fn a_misfit_ends_its_hold_in_the_drain_it_lands() {
-    for hold in TO_THE_SWAP {
+    for hold in HOLDS {
         let mut rig = sparse(hold);
         rig.drain(request(&[mandatory(4)], &[], &[4]), 1);
         let plan = lay_out(&mut rig, Lightmap, 2);
@@ -285,26 +275,27 @@ fn a_growth_open_when_its_levels_hold_changes_finishes_as_it_began() {
     land_all(&mut rig);
 }
 
-// So does a shrink, its layout out on the worker when the hold changes: held to
-// its swap though the level would now install beside the copy, and the other way
-// round.
+// So does a shrink, its layout out on the worker when the hold changes, and a
+// regrow, its generation asked for. The new hold is in force once each swapped.
 #[test]
-fn a_shrink_open_when_its_levels_hold_changes_finishes_as_it_began() {
+fn a_resize_open_when_its_levels_hold_changes_finishes_as_it_began() {
     let mut rig = sparse(GrowthHold::OnceBegun);
     rig.model.ask_resize(Lightmap, PoolResize::Shrink(2));
     rig.drain(DrainRequest::default(), 1);
-    rig.model.hold_growth(GrowthHold::WhilePlanning);
+    rig.model.hold_growth(GrowthHold::ThroughSwap);
     assert!(rig.run_chain());
+    assert_eq!(rig.model.growth_hold(), GrowthHold::OnceBegun);
     hold_to_the_swap(&mut rig, true);
     rig.model.release_retirement(Lightmap);
     rig.drain(DrainRequest::default(), 1);
-    assert_eq!(rig.model.growth_hold(), GrowthHold::WhilePlanning);
+    assert_eq!(rig.model.growth_hold(), GrowthHold::ThroughSwap);
 
     rig.model.ask_resize(Lightmap, PoolResize::Regrow(4));
     rig.drain(DrainRequest::default(), 1);
     rig.model.hold_growth(GrowthHold::OnceBegun);
-    assert!(rig.model.growing(Lightmap).is_some() && !rig.model.level_held());
-    finish(&mut rig);
+    assert!(rig.model.growing(Lightmap).is_some());
+    assert_eq!(rig.model.growth_hold(), GrowthHold::ThroughSwap);
+    hold_to_the_swap(&mut rig, true);
     rig.drain(DrainRequest::default(), 1);
     assert_eq!(rig.model.growth_hold(), GrowthHold::OnceBegun);
 }
@@ -356,8 +347,7 @@ fn a_layouts_evictions_spread_over_the_drains_ahead_of_its_first_copy() {
                 let plan = rig.model.plan();
                 assert_eq!(evicted(plan), blocks);
                 assert_eq!(plan.pools.lightmap.shrink_request.is_some(), last);
-                let unheld = last && hold == GrowthHold::WhilePlanning;
-                assert_eq!(rig.model.held_for_resize(), !unheld);
+                assert!(rig.model.held_for_resize());
                 match aborts {
                     true => rig.abort(),
                     false => {

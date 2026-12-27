@@ -21,12 +21,10 @@ pub(super) struct NextGeneration {
     pub(super) pool: PoolState,
     /// The second table as the GPU holds it after the last committed drain.
     pub(super) table: TableMirror,
-    /// Blocks to copy, each with an entry to write: at first every resident
-    /// one, those with no half in the pool included; then each installed
-    /// before the generation arrives. A slice passes over one that has left.
+    /// Blocks to copy, each with an entry to write: every one resident when it
+    /// was laid out, those with no half in the pool included. A slice passes
+    /// over one evicted for the layout.
     pub(super) queue: Vec<u32>,
-    /// The drain that last wrote each block's entry in the second table.
-    pub(super) written: Vec<u64>,
 }
 
 /// What the worker planned for a shrink.
@@ -131,12 +129,10 @@ impl LightmapPoolModel {
         for &item in &waiting {
             pool.roomless.mark_tried(item);
         }
-        let blocks = self.block_count() as usize;
         layout.next = Some(Box::new(NextGeneration {
             pool,
-            table: TableMirror::new(blocks),
+            table: TableMirror::new(self.block_count() as usize),
             queue: self.resident_blocks().to_vec(),
-            written: vec![0; blocks],
         }));
         Some(layout)
     }

@@ -457,11 +457,8 @@ fn advance_matching(
 
         let remaining_range = component.remaining_range.max(0.0);
         let remaining_lifetime = component.remaining_lifetime.max(0.0);
-        let requested_distance = component.speed * dt;
         let lifetime_distance = component.speed * remaining_lifetime;
-        let segment_length = requested_distance
-            .min(remaining_range)
-            .min(lifetime_distance);
+        let segment_length = component.flight_length(dt);
         let expires_after_segment = segment_length >= remaining_range
             || segment_length >= lifetime_distance
             || component.remaining_range <= 0.0

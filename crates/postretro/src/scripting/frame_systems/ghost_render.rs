@@ -26,7 +26,8 @@ use postretro_visibility::VisibleCells;
 
 use super::attachments::{self, HolderPose, SocketPoseResolver};
 use super::mesh_anim::MeshClipTables;
-use super::mesh_render::{resolve_sample, should_resample, state_fingerprint};
+use super::mesh_render::{resolve_sample, state_fingerprint};
+use super::resample::ResampleClock;
 use crate::ghost_links::GhostMember;
 
 /// One ghost: a member entity seen through one link. Generation-checked, so a
@@ -72,7 +73,7 @@ pub(crate) fn presented_body_look(
 /// at mapped transforms under ghost palette keys. A fading ghost re-emits it
 /// unchanged, since its entity may be gone and its live pose may be outside
 /// the volume.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct GhostGroup {
     instances: Vec<MeshInstanceInput>,
     /// The holder's palette must resample this frame, however far the view.
@@ -133,7 +134,7 @@ pub(crate) struct GhostView<'a> {
 /// the real entity moves on; a shared key would serve it the live pose. The
 /// captured fades, keyed by entity and tag, are shared safely: the first
 /// of a ghost and its real draw to come captures, and the other samples the same fade.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct GhostRenderCollector {
     instances: Vec<MeshInstanceInput>,
     /// The last judged frame's ghosts, in member order.
@@ -145,8 +146,8 @@ pub(crate) struct GhostRenderCollector {
     /// swapped.
     last_state: HashMap<GhostDrawKey, u64>,
     last_state_scratch: HashMap<GhostDrawKey, u64>,
-    /// Collections so far: the resample stride's phase.
-    frame_index: u64,
+    /// The resample stride's phase, advanced once per collection.
+    resample: ResampleClock,
     world_pose: Vec<Mat4>,
     holder_handles: HashMap<String, ModelHandle>,
     attachment_handles: HashMap<String, ModelHandle>,
@@ -221,9 +222,8 @@ impl GhostRenderCollector {
                 continue;
             }
             // The real draw's time-slicing policy, by the ghost's own distance.
-            let resample_holder = should_resample(
+            let resample_holder = self.resample.resamples(
                 holder.w_axis.truncate().distance(view.camera_pos),
-                self.frame_index,
                 ghost.key.1.to_raw(),
                 group.force_resample,
             );
@@ -241,7 +241,13 @@ impl GhostRenderCollector {
                 self.instances.push(drawn);
             }
         }
-        self.frame_index = self.frame_index.wrapping_add(1);
+        self.resample.advance();
+    }
+
+    /// Holds each distant ghost's pose: see [`ResampleClock::hold`].
+    #[cfg(all(feature = "capture", feature = "observability"))]
+    pub(crate) fn hold_distant_poses(&mut self) {
+        self.resample.hold();
     }
 
     /// The ghost instances to hand the renderer for the view last collected.

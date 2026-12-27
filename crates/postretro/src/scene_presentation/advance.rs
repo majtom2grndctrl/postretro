@@ -2,7 +2,8 @@
 // looks move on by the frame's time, and what the renderer keeps uploads.
 // See: context/lib/rendering_pipeline.md §1 · context/lib/entity_model.md
 
-use postretro_ai::AiRuntime;
+use glam::Vec3;
+use postretro_ai::AiWeaponControllers;
 use postretro_entities::EntityId;
 use postretro_foundation::ActivationToken;
 use postretro_render_cpu::flash_limiter::LimiterFrameUniform;
@@ -12,11 +13,22 @@ use super::{PresentationCpu, PresentationState, PresentationWorld};
 use crate::cpu_timing::{EmissiveStage, ParticleStage};
 use crate::model_glow::{FrameShots, GlowStage};
 use crate::render::Renderer;
-use crate::scripting_systems;
+use crate::scripting_systems::{self, particle_sim};
+
+/// How much of a frame or tick one step covers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StepSpan {
+    Whole,
+    /// Its first part, on a copy that is drawn and dropped. Nothing is emitted
+    /// and no particle retires: both belong to the whole step.
+    #[cfg(all(feature = "capture", feature = "observability"))]
+    Part,
+}
 
 /// The time one presented frame or tick moves presentation on by.
 #[derive(Clone, Copy)]
 pub(crate) struct FrameStep {
+    pub(crate) span: StepSpan,
     pub(crate) frame_dt: f32,
     /// `frame_dt` on the script clock: zero while it is frozen.
     pub(crate) script_delta: f32,
@@ -30,7 +42,7 @@ pub(crate) struct FrameStep {
 /// What model glows read of the simulation beyond the registry.
 #[derive(Clone, Copy)]
 pub(crate) struct GlowInputs<'a> {
-    pub(crate) ai: &'a AiRuntime,
+    pub(crate) npc_weapons: &'a AiWeaponControllers,
     /// The local activation whose charge the HUD has already cleared.
     pub(crate) suppressed: Option<(EntityId, ActivationToken)>,
     /// The shots this frame or tick sounds.
@@ -48,8 +60,10 @@ pub(crate) fn advance(
     glow: GlowInputs<'_>,
     cpu: &PresentationCpu,
 ) {
-    emit_particles(state, world, step, cpu);
-    step_particles(state, world, step.frame_dt, cpu);
+    if step.span == StepSpan::Whole {
+        emit_particles(state, world, step, cpu);
+    }
+    step_particles(state, world, step, cpu);
     // One limiter input for every flash clamp of the frame.
     let limiter = scripting_systems::ghost_render::ghost_limiter_frame(
         &world.script_ctx.slot_table.borrow(),
@@ -118,7 +132,7 @@ fn emit_particles(
 fn step_particles(
     state: &mut PresentationState,
     world: PresentationWorld<'_>,
-    frame_dt: f32,
+    step: FrameStep,
     cpu: &PresentationCpu,
 ) {
     let _scope = cpu.particle.scope(ParticleStage::Sim);
@@ -132,18 +146,17 @@ fn step_particles(
     if cpu.particle.gate().is_enabled() {
         environment = environment.timed(&environment_timer);
     }
-    scripting_systems::particle_sim::tick_batched(
-        &mut state.particle_pool,
-        &registry,
-        frame_dt,
-        |positions, accelerations| {
-            postretro_collision::resolve_particle_accelerations(
-                environment,
-                positions,
-                accelerations,
-            )
-        },
-    );
+    let accelerate = |positions: &[Vec3], accelerations: &mut [(f32, Vec3)]| {
+        postretro_collision::resolve_particle_accelerations(environment, positions, accelerations)
+    };
+    let pool = &mut state.particle_pool;
+    match step.span {
+        StepSpan::Whole => {
+            particle_sim::tick_batched(pool, &registry, step.frame_dt, accelerate);
+        }
+        #[cfg(all(feature = "capture", feature = "observability"))]
+        StepSpan::Part => pool.move_batched(&registry, step.frame_dt, accelerate),
+    }
     if let Some(nanos) = environment_timer.body_resolve_nanos() {
         cpu.particle.add_nanos(ParticleStage::Environment, nanos);
     }
@@ -166,13 +179,13 @@ fn resolve_model_glows(
         return;
     }
     let GlowInputs {
-        ai,
+        npc_weapons,
         suppressed,
         shots,
     } = glow;
     GlowStage {
         endpoint: world.net_endpoint,
-        ai,
+        npc_weapons,
         suppressed,
         shots,
         anim_time: state.anim_time,
@@ -221,7 +234,7 @@ fn update_lights(
             // promotion-gate state. Retry the entire bridge
             // transaction next frame instead of advancing
             // only the CPU-side dirty generation.
-            state.light_bridge.retry_snapshot_upload();
+            state.light_bridge.resend();
         }
     }
 }

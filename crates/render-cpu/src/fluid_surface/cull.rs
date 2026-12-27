@@ -20,7 +20,7 @@ struct BoundsSource {
 
 /// Per-frame fluid surface culling: which volumes draw, with what packed look,
 /// in back-to-front order. Reuses its buffers; allocates only while growing.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct FluidSurfaceRenderCollector {
     /// `(volume_index, min, max)` for each volume with drawable faces.
     bounds: Vec<(u32, Vec3, Vec3)>,

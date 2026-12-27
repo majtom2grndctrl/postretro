@@ -2,7 +2,7 @@
 // strengths the light bridge packs following lights at.
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter), §9
 
-use postretro_ai::AiRuntime;
+use postretro_ai::AiWeaponControllers;
 use postretro_entities::components::mesh::resolve_pending_animation_stamps;
 use postretro_entities::{DataRegistry, EntityId, EntityRegistry};
 use postretro_foundation::ActivationToken;
@@ -18,7 +18,8 @@ use crate::viewmodel::asset::drawn_viewmodel;
 /// What the glow stage reads besides the registry and the descriptors.
 pub(crate) struct GlowStage<'a> {
     pub(crate) endpoint: Option<&'a NetEndpoint>,
-    pub(crate) ai: &'a AiRuntime,
+    /// The weapons NPCs carry.
+    pub(crate) npc_weapons: &'a AiWeaponControllers,
     /// The local activation whose charge the HUD has already cleared.
     pub(crate) suppressed: Option<(EntityId, ActivationToken)>,
     /// The shots this frame sounds.
@@ -55,7 +56,7 @@ impl GlowStage<'_> {
             Some(NetEndpoint::Client { replication, .. }) => Some(&**replication),
             _ => None,
         };
-        let weapons = WeaponStates::new(registry, self.endpoint, self.ai, self.suppressed)
+        let weapons = WeaponStates::new(registry, self.endpoint, self.npc_weapons, self.suppressed)
             .without_outdated(&mut glow.slots);
         glow.resolve(&GlowFrame {
             registry,

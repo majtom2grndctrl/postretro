@@ -1,4 +1,4 @@
-// Output checks for a capture run, made before its first tick.
+// Checks that a capture run can write what it asks for, made before its map loads.
 // See: context/lib/rendering_pipeline.md §7.8
 
 use std::collections::HashMap;
@@ -6,36 +6,65 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-use super::CaptureSection;
+use super::video::check_encoder;
+use super::{CaptureRequest, CaptureSection};
 use crate::capture::{path_alias_key, preflight_output_path, reject_path_alias};
 
-/// Refuse a run that could not write every PNG it asks for: an output that is
+/// Refuse a run that could not write everything it asks for: an output that is
 /// the map, the runspec or another capture's output under any spelling, or one
 /// that cannot be written where it is named. Paths resolve against the working
-/// directory, as the runspec's `map` does. Writes no PNG.
+/// directory, as the runspec's `map` does. Leaves nothing behind.
 pub(crate) fn check_capture_outputs(
     capture: &CaptureSection,
     map: &Path,
     runspec: &Path,
 ) -> Result<()> {
-    let mut claimed: HashMap<PathBuf, usize> = HashMap::with_capacity(capture.frames.len());
-    for (index, frame) in capture.frames.iter().enumerate() {
-        let output = frame.output.as_path();
+    let named: Vec<(String, &Path)> = match &capture.request {
+        CaptureRequest::Frames(frames) => frames
+            .iter()
+            .enumerate()
+            .map(|(index, frame)| {
+                (
+                    format!("capture.frames[{index}].output"),
+                    frame.output.as_path(),
+                )
+            })
+            .collect(),
+        CaptureRequest::Video(video) => {
+            let output = video.output.as_deref();
+            let sheet = video.sheet.as_ref().map(|sheet| sheet.output.as_path());
+            [
+                ("capture.video.output", output),
+                ("capture.video.sheet", sheet),
+            ]
+            .into_iter()
+            .filter_map(|(key, output)| Some((key.to_string(), output?)))
+            .collect()
+        }
+    };
+    let mut claimed: HashMap<PathBuf, usize> = HashMap::with_capacity(named.len());
+    for (index, (key, output)) in named.iter().enumerate() {
         let mut check = || -> Result<()> {
             reject_path_alias(output, map, "map")?;
             reject_path_alias(output, runspec, "runspec")?;
             if let Some(earlier) = claimed.insert(path_alias_key(output)?, index) {
-                bail!(
-                    "names the same file as capture.frames[{earlier}].output `{}`",
-                    capture.frames[earlier].output.display()
-                );
+                let (key, output) = &named[earlier];
+                bail!("names the same file as {key} `{}`", output.display());
             }
             preflight_output_path(output)
         };
-        check()
-            .with_context(|| format!("capture.frames[{index}].output `{}`", output.display()))?;
+        check().with_context(|| format!("{key} `{}`", output.display()))?;
     }
     Ok(())
+}
+
+/// Refuse a run whose video could not be encoded, by `ffmpeg` or by the one on
+/// `PATH`. A run that encodes nothing starts no program.
+pub(crate) fn check_capture_encoder(capture: &CaptureSection, ffmpeg: Option<&Path>) -> Result<()> {
+    match &capture.request {
+        CaptureRequest::Video(video) if video.output.is_some() => check_encoder(ffmpeg),
+        CaptureRequest::Video(_) | CaptureRequest::Frames(_) => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -74,7 +103,7 @@ mod tests {
             let capture = CaptureSection {
                 mode: CaptureMode::Isolated,
                 reflection_quality: None,
-                frames,
+                request: CaptureRequest::Frames(frames),
             };
             check_capture_outputs(&capture, &root.join("level.prl"), &root.join("run.json"))
                 .err()

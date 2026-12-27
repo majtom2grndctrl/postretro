@@ -27,7 +27,7 @@ const SIDE_PARTS: [&str; 2] = [
 
 /// How long the arms have been held up. It runs on the game tick like every weapon
 /// clip.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct HoldClock {
     ticks: u64,
     seconds: f64,
@@ -36,8 +36,7 @@ pub(super) struct HoldClock {
 impl HoldClock {
     pub(super) fn advance(&mut self, clock: FrameClock) {
         self.ticks += u64::from(clock.ticks);
-        let behind = 1.0 - f64::from(clock.alpha.clamp(0.0, 1.0));
-        let shown = (self.ticks as f64 - behind).max(0.0);
+        let shown = (self.ticks as f64 - clock.behind_ticks()).max(0.0);
         self.seconds = elapsed_over_ticks_ms(shown, clock.tick_dt) / 1000.0;
     }
 }

@@ -1,0 +1,62 @@
+{
+  "map": "content/dev/maps/campaign-test.prl",
+  "ticks": 200,
+  "commands": [
+    {
+      "tick": 0,
+      "select_slot": 5,
+      "aim": {
+        "yaw_deg": -68.0,
+        "pitch_deg": -1.0
+      }
+    },
+    {
+      "tick": 90,
+      "fire": true
+    },
+    {
+      "tick": 96
+    }
+  ],
+  "capture": {
+    "video": {
+      "output": "target/captures/rocket-fly.mp4",
+      "sheet": "target/captures/rocket-fly.png",
+      "resolution": [
+        1280,
+        720
+      ],
+      "from": 60,
+      "to": 200,
+      "slow": [
+        {
+          "from": 88,
+          "to": 136,
+          "factor": 4
+        }
+      ],
+      "camera": [
+        {
+          "tick": 60,
+          "position": [
+            -67.5,
+            3.0,
+            -47.5
+          ],
+          "yaw_deg": -75.0,
+          "pitch_deg": -12.0
+        },
+        {
+          "tick": 160,
+          "position": [
+            -60.0,
+            2.5,
+            -55.0
+          ],
+          "yaw_deg": -140.0,
+          "pitch_deg": -8.0
+        }
+      ]
+    }
+  }
+}

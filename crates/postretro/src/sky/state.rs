@@ -3,6 +3,7 @@
 
 use postretro_foundation::{SkyControlMove, SkyControlPath, SkyControlPlay, SkyControlSet};
 use postretro_level_format::sky::SkySection;
+use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::flash_clamp::{SkyControlClamp, SkyControlInput, SkyPlay};
 use postretro_render_cpu::flash_limiter::LimiterFrameUniform;
 use postretro_render_cpu::sky::DrawnControls;
@@ -85,7 +86,7 @@ impl Control {
 }
 
 /// A level's sky controls on this peer. Empty where it has no sky.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct SkyControls {
     /// In the order the level's Sky section lists them, which is the order its
     /// sky draws them in.
@@ -101,12 +102,14 @@ pub(crate) struct SkyControls {
     pub(super) clamp: SkyControlClamp,
     inputs: Vec<SkyControlInput>,
     drawn: DrawnControls,
-    /// This level's live preview, gone with these controls.
-    #[cfg(all(debug_assertions, feature = "dev-tools"))]
-    pub(super) preview: Option<super::preview::SkyPreview>,
 }
 
 impl SkyControls {
+    /// The controls of an installed level, at their start values.
+    pub(crate) fn of(level: &LevelWorld) -> Self {
+        level.sky.as_ref().map(Self::for_level).unwrap_or_default()
+    }
+
     pub(crate) fn for_level(section: &SkySection) -> Self {
         Self {
             controls: section

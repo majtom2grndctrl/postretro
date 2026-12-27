@@ -140,7 +140,7 @@ fn weapon_in_hand<'a>(
 }
 
 /// The NPC classes whose every shot comes from the weapon in their hand.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct HandFirers(HashSet<String>);
 
 impl HandFirers {

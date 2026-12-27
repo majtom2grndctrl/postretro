@@ -104,6 +104,8 @@ mod observability;
 // before boot constructs winit state, so this remains independent of UI.
 #[cfg(feature = "capture")]
 mod capture;
+#[cfg(any(feature = "observability", feature = "capture"))]
+mod json_key;
 mod options;
 mod os_preferences;
 // Camera-route playback: flies the windowed camera along a pose file and
@@ -1223,6 +1225,12 @@ pub(crate) struct App {
     /// that turn the world into what the renderer draws. Beside `session`, not in
     /// it: suspend and unload clear parts of it with no session present.
     presentation: scene_presentation::PresentationState,
+
+    /// The installed level's live sky preview. Beside `presentation`, not in it:
+    /// that state is copied for a moment between two ticks, and a copy watches
+    /// no file. Cleared with the level's sky controls.
+    #[cfg(all(debug_assertions, feature = "dev-tools"))]
+    sky_preview: Option<sky::SkyPreview>,
 
     /// Per-frame multiplier on the animation clock's advancement. `1.0` is
     /// real-time; `0.5` half-rate; `0.0` holds every clip and fade (pause). The

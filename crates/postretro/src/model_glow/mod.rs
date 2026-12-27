@@ -108,6 +108,7 @@ pub(crate) struct GlowFrame<'a> {
 }
 
 /// A model some instance declares a glow on, by path.
+#[derive(Clone)]
 struct GlowingModel {
     handle: ModelHandle,
     /// Reported as declaring a glow its materials cannot show.
@@ -116,7 +117,7 @@ struct GlowingModel {
 
 /// The frame's glows, limited. An instance absent here declares none and draws
 /// as authored.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ModelGlow {
     weapons: WeaponGlows,
     clocks: GlowClocks,

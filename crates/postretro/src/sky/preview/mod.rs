@@ -27,7 +27,7 @@ const POLL: Duration = Duration::from_millis(200);
 
 /// One level's preview. Dropping it stops its thread.
 #[derive(Debug)]
-pub(super) struct SkyPreview {
+pub(crate) struct SkyPreview {
     reads: Receiver<SkyRead>,
     _stop: Sender<()>,
 }
@@ -149,13 +149,13 @@ pub(super) fn install(app: &mut crate::App) {
     let Some(level) = app.level.as_ref().map(PreviewLevel::of) else {
         return;
     };
-    app.presentation.sky_controls.preview = SkyPreview::start(&app.content_root, level, since);
+    app.sky_preview = SkyPreview::start(&app.content_root, level, since);
 }
 
 /// Once a frame, before anything is staged for the frame's uploads: warns what
 /// the reads said and gives the renderer the newest sky among them.
 pub(super) fn poll(app: &mut crate::App) {
-    let Some(preview) = app.presentation.sky_controls.preview.as_ref() else {
+    let Some(preview) = app.sky_preview.as_ref() else {
         return;
     };
     let mut newest = None;

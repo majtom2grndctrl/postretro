@@ -1,10 +1,10 @@
 // How a runspec's sparse command timeline resolves at one tick: the entry in
-// force, the aim it left the player with, and the fire button's edge.
+// force, the entry that arrives on it, and the fire button's edge.
 // See: context/lib/boot_sequence.md §3
 
-use glam::{Vec2, Vec3};
+use glam::Vec2;
 
-use super::{AimCommand, CommandEntry};
+use super::CommandEntry;
 use crate::movement::MovementInput;
 use crate::weapon::FireButtonState;
 
@@ -15,14 +15,9 @@ pub(super) fn active_command_at(commands: &[CommandEntry], tick: u32) -> Option<
     commands.iter().rev().find(|entry| entry.tick <= tick)
 }
 
-/// The effective aim for `tick`: the most recent aim among arrived entries. Aim
-/// carries no neutral, so it persists across later entries that omit `aim`.
-pub(super) fn effective_aim_at(commands: &[CommandEntry], tick: u32) -> Option<&AimCommand> {
-    commands
-        .iter()
-        .filter(|entry| entry.tick <= tick)
-        .rev()
-        .find_map(|entry| entry.aim.as_ref())
+/// The command that arrives on `tick` itself. What it sets once, it sets here.
+pub(super) fn arriving_command_at(commands: &[CommandEntry], tick: u32) -> Option<&CommandEntry> {
+    active_command_at(commands, tick).filter(|entry| entry.tick == tick)
 }
 
 /// Derive the weapon fire button from the held/level `fire` signal: `active` is
@@ -35,7 +30,7 @@ pub(super) fn fire_button_state(fire_active: bool, prev_fire_active: bool) -> Fi
 }
 
 /// Neutral movement intent for ticks before the first command (or gaps the
-/// vocabulary treats as neutral), carrying the driver-derived facing.
+/// vocabulary treats as neutral), carrying where the player looks.
 pub(super) fn neutral_movement((facing_pitch, facing_yaw): (f32, f32)) -> MovementInput {
     MovementInput {
         wish_dir: Vec2::ZERO,
@@ -48,41 +43,6 @@ pub(super) fn neutral_movement((facing_pitch, facing_yaw): (f32, f32)) -> Moveme
         facing_yaw,
         facing_pitch,
     }
-}
-
-/// The player's view at `tick`, as the camera's `(pitch, yaw)`. An aim with no
-/// heading of its own keeps the heading before it, `0.0` when there is none.
-pub(super) fn camera_aim_at(commands: &[CommandEntry], tick: u32) -> (f32, f32) {
-    let pitch =
-        effective_aim_at(commands, tick).map_or(0.0, |aim| pitch_from_direction(aim.direction));
-    let yaw = commands
-        .iter()
-        .filter(|entry| entry.tick <= tick)
-        .rev()
-        .find_map(|entry| yaw_from_direction(entry.aim.as_ref()?.direction))
-        .unwrap_or(0.0);
-    (pitch, yaw)
-}
-
-/// Derive the engine facing yaw from an aim direction's horizontal projection.
-/// Inverts the camera's `forward = (-sin(yaw), 0, -cos(yaw))` mapping, so a
-/// direction of `-Z` yields yaw `0`. Purely horizontal — pitch is ignored.
-/// `None` for a direction that carries no heading: straight up or down,
-/// zero-length, or non-finite. `atan2` would call the first two an arbitrary `-π`.
-fn yaw_from_direction(direction: [f32; 3]) -> Option<f32> {
-    let dir = Vec3::from_array(direction);
-    let vertical = dir.x == 0.0 && dir.z == 0.0;
-    (dir.is_finite() && !vertical).then(|| (-dir.x).atan2(-dir.z))
-}
-
-/// The pitch of an aim direction, positive looking up, as the camera's. Neutral
-/// for a zero-length or non-finite direction, which carries no aim.
-fn pitch_from_direction(direction: [f32; 3]) -> f32 {
-    let dir = Vec3::from_array(direction);
-    if dir == Vec3::ZERO || !dir.is_finite() {
-        return 0.0;
-    }
-    dir.y.atan2(dir.x.hypot(dir.z))
 }
 
 /// Warn (stderr) about any command authored at a tick the run never reaches —

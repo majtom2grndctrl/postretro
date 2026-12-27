@@ -71,15 +71,18 @@ Map units, 1 unit = 0.0254 m. Engine x = -y, y = z, z = -x."""
 
     def rooms(self, *rooms, wall=16):
         """Boxes in a row along y that share their side walls. Each is
-        (name, lo, hi, keys): `floor` and `back` name textures, and `door` cuts
-        a crawl hole at the near end of the left wall, outside the view of a
-        camera there."""
+        (name, lo, hi, keys): `floor` and `back` name textures, `door` cuts a
+        crawl hole at the near end of the left wall, outside the view of a
+        camera there, and `mouth` leaves the near end open."""
         for index, (name, lo, hi, keys) in enumerate(rooms):
             (x0, y0, z0), (x1, y1, z1) = lo, hi
             w = wall
             self.solid(f"{name} floor", (x0 - w, y0 - w, z0 - w), (x1 + w, y1 + w, z0), keys.get("floor", "grey"))
             self.solid(f"{name} ceiling", (x0 - w, y0 - w, z1), (x1 + w, y1 + w, z1 + w))
-            self.solid(f"{name} near wall", (x0 - w, y0 - w, z0), (x0, y1 + w, z1))
+            if keys.get("mouth"):
+                self.solid(f"{name} left wall by the mouth", (x0 - w, y1, z0), (x0, y1 + w, z1))
+            else:
+                self.solid(f"{name} near wall", (x0 - w, y0 - w, z0), (x0, y1 + w, z1))
             self.solid(f"{name} far wall", (x1, y0 - w, z0), (x1 + w, y1 + w, z1), keys.get("back", "black"))
             if keys.get("door"):
                 self.solid(f"{name} left wall", (x0 + 24, y1, z0), (x1, y1 + w, z1))

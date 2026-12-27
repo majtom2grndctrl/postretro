@@ -28,7 +28,8 @@ pub(crate) struct FrameClock {
     pub(crate) tick_dt: f32,
     /// Ticks run since the layer last advanced.
     pub(crate) ticks: u32,
-    /// Interpolation share toward the latest tick, 0..=1.
+    /// Interpolation share toward the latest tick, 0..=1. A frame past that tick,
+    /// drawn before the next has run, goes on to 2.
     pub(crate) alpha: f32,
     /// Time since the previous frame, seconds.
     pub(crate) frame_dt: f32,
@@ -65,9 +66,15 @@ pub(crate) struct FrameInputs<'a> {
 }
 
 impl FrameClock {
-    /// How far behind the latest tick this frame presents, seconds.
+    /// How far behind the latest tick this frame presents, in ticks. Below 0 once
+    /// it is past that tick.
+    pub(crate) fn behind_ticks(&self) -> f64 {
+        1.0 - f64::from(self.alpha.clamp(0.0, 2.0))
+    }
+
+    /// [`Self::behind_ticks`] in seconds.
     fn behind_s(&self) -> f32 {
-        (1.0 - self.alpha.clamp(0.0, 1.0)) * self.tick_dt
+        self.behind_ticks() as f32 * self.tick_dt
     }
 }
 

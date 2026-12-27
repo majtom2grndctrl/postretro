@@ -331,6 +331,11 @@ impl MeshPass {
         }
     }
 
+    /// See [`Renderer::hold_pose_history`](crate::render::Renderer::hold_pose_history).
+    pub(in crate::render) fn hold_pose_history(&mut self, held: bool) {
+        self.palette_cache.hold(held);
+    }
+
     /// Level-load clear hook: reset per-level transient mesh-pass state. Called
     /// when a level set is published (`reset_level_frame_state`) and from
     /// `Renderer::clear_mesh_pass_for_level_load`, which the parse-and-upload

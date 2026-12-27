@@ -86,7 +86,7 @@ fn capture_outputs_are_checked_before_the_first_tick() {
             }
         });
         std::fs::write(&spec, runspec.to_string()).expect("runspec fixture");
-        let error = run_headless_inner(spec.to_str(), TriggerPoolSeedPolicy::ArmAll, None)
+        let error = run_headless_inner(spec.to_str(), TriggerPoolSeedPolicy::ArmAll, None, None)
             .expect_err("the run fails");
         format!("{error:#}")
     };

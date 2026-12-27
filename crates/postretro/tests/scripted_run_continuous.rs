@@ -12,7 +12,7 @@ mod support;
 
 use scripted_run::actors::HALL;
 use scripted_run::{
-    Camera, Eye, FixtureMod, Frame, Input, Mode, Run, Shot, UNIT, View, assert_same_pngs,
+    Aim, Camera, Eye, FixtureMod, Frame, Input, Mode, Run, Shot, UNIT, View, assert_same_pngs,
     component, map_point, of_player, room_y, shown_weights,
 };
 
@@ -23,14 +23,14 @@ const TURN: u32 = 10;
 /// A run of the pools map in which the player stands and turns on [`TURN`]. The
 /// light of the room behind reaches none of what it saw before.
 fn turning(ticks: u32) -> Run {
-    let look = |direction| Input {
-        aim: Some(direction),
+    let look = |yaw_deg| Input {
+        aim: Some(Aim::new(yaw_deg, 0.0)),
         ..Input::default()
     };
     Run::new(ticks)
         .mode(Mode::Settled)
-        .input(0, look([0.0, 0.0, -1.0]))
-        .input(TURN, look([0.0, 0.0, 1.0]))
+        .input(0, look(0.0))
+        .input(TURN, look(180.0))
 }
 
 /// The promotion weight of the light tagged `tag` that each of `shots`, which

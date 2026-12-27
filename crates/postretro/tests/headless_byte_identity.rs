@@ -151,17 +151,23 @@ fn batch_runspec_requesting_cpu_timing_is_rejected_by_name() {
 fn capture_section_without_feature_fails_before_map_load() {
     let temp = tempfile::tempdir().expect("create runspec directory");
     let runspec = temp.path().join("runspec.json");
-    fs::write(
-        &runspec,
-        br#"{ "map": "content/dev/maps/unused.prl", "ticks": 1, "capture": { "frames": [{ "tick": 0, "output": "a.png", "resolution": [64, 64] }] } }"#,
-    )
-    .expect("write runspec");
+    for capture in [
+        serde_json::json!({ "frames": [{ "tick": 0, "output": "a.png", "resolution": [64, 64] }] }),
+        serde_json::json!({ "video": { "output": "a.mp4", "resolution": [64, 64] } }),
+    ] {
+        let spec = serde_json::json!({
+            "map": "content/dev/maps/unused.prl",
+            "ticks": 1,
+            "capture": capture,
+        });
+        fs::write(&runspec, spec.to_string()).expect("write runspec");
 
-    let run = headless_dump(&runspec, None);
-    assert!(!run.status.success());
-    assert!(run.stdout.is_empty(), "no document on rejection");
-    let stderr = String::from_utf8_lossy(&run.stderr);
-    assert!(stderr.contains("`capture` section"), "{stderr}");
-    assert!(stderr.contains("`capture` feature"), "{stderr}");
-    assert!(!stderr.contains("map not found"), "{stderr}");
+        let run = headless_dump(&runspec, None);
+        assert!(!run.status.success());
+        assert!(run.stdout.is_empty(), "no document on rejection");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(stderr.contains("`capture` section"), "{stderr}");
+        assert!(stderr.contains("`capture` feature"), "{stderr}");
+        assert!(!stderr.contains("map not found"), "{stderr}");
+    }
 }

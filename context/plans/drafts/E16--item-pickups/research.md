@@ -193,6 +193,25 @@ A client can name only what the author put on a button, and `when` says when the
 
 A menu that opens for a guest is the other half. An author could also count players in and out of a shop's trigger with a per-player slot, but a use trigger enters on every press and exits once, and a level change fires no exit. `occupancy` already knows who is inside, so `inside` reads it.
 
+### What a button does today
+The natural way to write a sale now, with cash as a per-player slot:
+
+```ts
+const sellShells = defineReaction("sellShells", [
+  players().addSlot(wallet.cash, -50),
+  players().grantAmmo("shells", 8),
+]);
+Button({ id: "buyShells", label: "8 shells, 50 cash", onPress: "sellShells" });
+```
+
+| Who presses | What happens |
+|---|---|
+| Single player | They pay and get shells. They also get them with no cash, and pay at full shells |
+| The host, in co-op | Every player pays and every player gets shells: the press names nobody, so `players()` is the only subject to write |
+| A guest | Nothing. The group command logs at debug and stops (`dispatch_group`) |
+
+With the rule, an error at load names the button, the reaction and `addSlot`, and a press does nothing in single player too. The fix is `onPress: buyShells`, the transaction. A button may still do its own work around the ask: `[playSound("ui/click"), fire(buyShells), closeDialog()]`.
+
 ## Saving a take
 Quitting to the menu, joining another game and a clean exit save the character and world, not the run. A take can write to all three: a weapon or a resource goes to the character, a `persist: "run"` slot to the run.
 
@@ -212,6 +231,30 @@ In co-op the run is the host's. Under `"revert"` a guest's own character still s
 
 ## Action key
 Today `assist` is a `hold` beside `use`'s `press` on E, so `use` waits for key-up even with no teammate near, and a one-second hold for trading cannot join them: a key carries one hold. Choosing at key-down from who is in reach frees the hold slot. Cost: a player standing on a downed teammate cannot loot until they step away. Reading the hold first (trade past one second, revive otherwise) would make every revive start on release.
+
+## What the docs must say
+The state docs and this brief agree on ownership: the engine owns nouns, an author owns policy, a limit moves by derivation and not by a write, per-player values read through one lookup, and only the host decides. What the docs lack is one place that says where a new piece of state belongs. `scripting.md` §5 describes each store apart, and the line between an engine count and a mod slot is only in `context/research/combat-events.md` §2. Proposed for `scripting.md` §5:
+
+| State | Home | Changed by | Seen by | Saved with |
+|---|---|---|---|---|
+| Anything the engine simulates or limits: health, layers, resources, weapons | the engine, on the pawn or enemy | the host, by an engine verb, never above its limit | its own player | the character; an enemy's not at all |
+| A player's progress: XP, upgrades, skill levels | per-player store slot | the host | its own player, when `network: "ownerPrivate"` | the character, when `persist: true` |
+| A fact about the world everyone shares: a door paid for, a wave count | store slot, `network: "shared"` | the host | everyone | the run or the world, by `persist` |
+| One machine's own: a menu page, a filter | store slot with no `network` | that machine | that machine | the world file, when `persist: true` |
+
+Sections to change at promotion, marked "decided, not yet built":
+
+| Doc | Change |
+|---|---|
+| `scripting.md` §5 | The table above. The resource pair, `weaponSlots`, `ammoReserveMax` and `inside` join the per-player readings; the prompts and `weaponFeed` join the local ones; `weaponResource` and the cell pair go. `.amount` on a ref. In Saves: `onQuit`, optional counts, `saveRun()`, the kept takes section, and that quitting can now save the run |
+| `scripting.md` §10.4, §10.8 | `saveRun()`; `openMenu` and `showDialog` for a player; grants and takes of a resource, refused at the limit |
+| `scripting.md` §11, Adopters | `max`, `refill`, `health.max`, `inventory.slots` and amounts, under the rules a layer's capacity follows |
+| `scripting.md` §12 | The new player events, `itemSpawn` members and `transact` in the tables. A button's reaction leaves the class whose steps the host may land: it presents, changes its own machine, or asks |
+| `ui.md` §3, §4, §6 | Expressions in conditions and values; what `onPress` takes; a button asks and the host decides. §6 says event-time writes go through `setState`; for a shared slot in a level that ends |
+| `entity_model.md` §2 | Weapon resources without `cell`, charge on the carrier, what a level change keeps, the slot limit, items |
+| `networking.md` | §What gates: partial tuning updates, meters without `cell`. §Presentation events: menus travel reliably. §Session-state ledger: the kept takes section. §Combat authority: the cell readings |
+| `input.md` §2, `audio.md` §4, `index.md` | The action key; dry fire from the count; routes |
+| `combat-events.md` §2 | The line is the limit, not whether the engine knows the word |
 
 ## Orderings
 | Id | Scenario | Ordering | Expected outcome |
@@ -239,3 +282,4 @@ Today `assist` is a `hold` beside `use`'s `press` on E, so `use` waits for key-u
 | P21 | Two players are on a paid door's plate on one tick, each able to pay | The first fire settles whole before the second is judged | One pays; the second changes nothing |
 | P22 | A `transacted` reaction buys again, or a `refused` reaction retries | The second sale's event waits for the next tick's pass | One run per tick, and the tick ends |
 | P23 | A trigger's sale and a button's ask by one player reach one tick, with cash for one | Triggers settle first, then asks | The trigger's sale goes through; the ask is refused |
+| P24 | A plate's transaction asks whether the player is `inside` that plate, as they step on or off | The plate counts them in or out, then fires, then the tick's counts are published | Stepping on sells on that tick; stepping off sells nothing |

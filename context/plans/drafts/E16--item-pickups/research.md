@@ -75,7 +75,7 @@ Least new vocabulary. The engine cannot tell whether a reaction would help, so t
 | Rival | Why not |
 |---|---|
 | `defineAmmoType`, ammo only | Cash and scrap need a second mechanism, and a cell a third |
-| A per-owner store slot, items giving through `give.slot` | `range` is optional, so a slot can be unlimited. `set_per_seat_value` stores what it is given and each caller applies the range. They differ: `restored_value` lowers a save's excess, and the join seed discards it. |
+| A per-owner store slot, items giving to it | `range` is optional, so a slot can be unlimited. `set_per_seat_value` stores what it is given and each caller applies the range. They differ: `restored_value` lowers a save's excess, and the join seed discards it. |
 | A `"supply"` slot type in the store | The type forces a limit, but each new writer must still remember it |
 | `max` as a map on the player descriptor | The name stays a string repeated across weapon, grant and limit, where a typo makes a silent second pool |
 | Keep `cell` per weapon beside the shared type | Two ways to author a refilling charge, and plasma could not be picked up |
@@ -173,6 +173,8 @@ The trigger form stays for vending machines and doors that cost money. Its HUD c
 | A transaction with a `then` list | An effect sits beside its price | Opaque again, `then` is a Luau keyword, and a mod-wide body cannot reach map members |
 
 `takeResource` followed by `grantResource` is no purchase: a take stops at zero and the grant still runs.
+
+**How an entry is written: `shells.amount(8)`.** Rivals: `give(shells, 8)` with `spend(cash, 50)`, two imports that repeat what the list's name says and allow a spend among the gives; and `shells.give(8)`, which reads as a step that acts, as `door.start()` does. Reactions keep `on.player.grantResource(shells, 8)`, where the target comes first.
 
 **When to refuse.** Refusing unless every part helps would cover a tally in `gives`, and would keep a player at full health from the armor in a bundle. Items already sell on any part. One rule for both, with tallies in `transacted`, is less to learn and leaves the choice to the player.
 

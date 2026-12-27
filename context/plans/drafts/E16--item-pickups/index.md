@@ -13,11 +13,11 @@ Marked (owner): decided by the owner in session, 2026-12-26 and 27, or a recomme
 
 **What an item is**
 - **Items extend `components.touchable`; there is no second pickup system.** `done/E16--wieldable-pickup-drop` split a touch into facts, policy and effects so that later effects join it. A weapon in the world still is a weapon instance.
-- **`gives` is a closed list of engine grants:** health, a resource, a defense layer, a weapon, or a number slot that has a `range`. Closed, because the engine must know beforehand whether a give would change anything; a reaction body cannot answer that. Anything else hangs off the `pickedUp` event. Amounts are a literal or a Number expression over the taker.
+- **`gives` is a closed list of engine grants:** health, a resource, a defense layer, a weapon, or a number slot that has a `range`. Closed, because the engine must know beforehand whether a give would change anything; a reaction body cannot answer that. Anything else hangs off the `pickedUp` event. An entry is written `shells.amount(8)`: the thing itself says how much of it, and the list it stands in says whether it is given or paid. `amount` takes a literal or a Number expression over the taker. Resources, layers, number slots and `player.health` have it.
 - **An item that would change nothing stays.** It is taken when any give would change the taker, and then every give applies in list order, clamped, and the whole item is used up. A touchable with neither `gives` nor `weapon` (a key, a power-up) is always taken. `takeWhen`, a Bool over the taker read as a player-event condition reads it, replaces the rule. It cannot put a weapon into full slots, but it may let a player take a second copy of one they own when `ifOwned` is absent.
 - **One function answers "would this change anything" and applies the change**, for grants from items, reactions and policies alike. Prompt, refusal and grant then cannot disagree.
 - **A weapon the player already owns is left, unless `ifOwned` lists what it gives instead.** That list follows the rules for `gives`.
-- **`give.weapon(weapon)` gives a fresh one into a free slot**, or its `ifOwned` list to a player who has one. It never trades: with slots full, that part changes nothing. **`give.slot(slot, amount)` raises a store slot up to the top of its range**, a player's own or a global one, so an item or a purchase can raise a stat and be refused at its ceiling. A shared slot is raised once, whoever is credited. `ifOwned` cannot hold `give.weapon`, so no weapon gives itself.
+- **A weapon is listed by itself, as in a loadout: `gives: [shotgun]`** gives a fresh one into a free slot, or its `ifOwned` list to a player who has one. It never trades: with slots full, that part changes nothing. **A slot's amount raises it up to the top of its range**, a player's own or a global one, so an item or a purchase can raise a stat and be refused at its ceiling. A shared slot is raised once, whoever is credited. `ifOwned` cannot list a weapon, so none gives itself.
 - **`inventory.slots` is authored on the player descriptor: how many weapons a player carries, default 10**, the classic boomer-shooter loadout (owner). An author may set 1 to 64, as a number or an expression over the player, so a backpack upgrade can add slots (owner). Fewer slots later drop nothing. It counts wieldables, and a weapon is the only kind today. Number keys reach the first ten and the existing next/previous commands reach the rest. 64 is the engine's fixed ceiling, raised from ten so that no author meets it by accident; `research.md` §Slot ceiling has the cost.
 - **`inventory.whenFull` is the author's rule for a `press` weapon when every slot is full:** `"leave"` (default), where `use` does not take it, or `"trade"`, where `use` trades it for the weapon in hand (owner). An `auto` weapon always stays. A held weapon the player could not drop is never traded.
 - **`trade_wieldable` is a new input command that trades on its own press, under either rule.** It is unbound by default, as `select_attack_mode_1` is. With a free slot it takes the weapon without giving one up. It takes only weapons, `auto` ones included when slots are full (owner). It is relevant when any registered weapon has a `touchable`. Holding a key to trade is then a binding, not engine behavior (owner): the recipe in Scripting surface puts it on a one-second hold of the action key.
@@ -36,7 +36,7 @@ Marked (owner): decided by the owner in session, 2026-12-26 and 27, or a recomme
 
 **Transactions**
 - **A transaction says what a player pays and what they get** (owner): `defineTransaction({ cost?, gives, when?, credits? })`, registered in `defineMod({ transactions })`, up to 256. It is data, so one definition serves a menu button, a vending machine and a paid door. It covers crafting, upgrades and selling back, and no `cost` means free (owner).
-- **`cost` lists what is paid: `spend(countable, amount)`**, a resource or a number slot with a `range`. A player who cannot pay all of it pays none (owner). A slot is never spent below the bottom of its range. A shared slot is a team's pool or a limited stock. An amount may be an expression over the payer, so a price can follow a stat; a fraction rounds up for a resource.
+- **`cost` lists what is paid, in the same amounts:** resources and number slots with a `range`. A player who cannot pay all of it pays none (owner). A slot is never spent below the bottom of its range. A shared slot is a team's pool or a limited stock. An amount may be an expression over the payer, so a price can follow a stat; a fraction rounds up for a resource.
 - **`gives` is the list items use, by the rule items use.** A sale that would change nothing is refused; one where any part would help goes through, and every part applies as far as it can (owner). A part helps when a credited player ends with more of it than before they paid, so paying 20 shells to get 8 is refused. Full shells cannot be bought on their own, and a player desperate for the armor in a bundle can have it at full health. `credits: "everyone"` supplies the team on one player's money, as on an item.
 - **A slot in `cost` or `gives` must be a number the script may write, with a `range`, and either per-player or `network: "shared"`.** A global slot that is not shared is a separate copy on each machine, so a guest would see the wrong stock.
 - **`when` is a Bool over the payer, read on the host with the cost.** A player who could not take an item cannot buy: one whose life state forbids touch, or at zero health with no life states, so a menu left open sells no health to the dead.
@@ -127,7 +127,7 @@ Marked (owner): decided by the owner in session, 2026-12-26 and 27, or a recomme
 ### Scripting surface
 ```ts
 // items.ts
-import { defineEntity, defineReaction, defineResource, getGameState, give, glow, pickedUp, players, read } from "postretro";
+import { defineEntity, defineReaction, defineResource, getGameState, glow, pickedUp, players, read } from "postretro";
 import type { PlayerEventParams } from "postretro";
 import { flashScreen } from "postretro/ui";
 import { armor } from "./defenses";
@@ -147,7 +147,7 @@ export const medkit = defineEntity({
   canonicalName: "medkit",
   components: {
     mesh: { model: "models/items/medkit.gltf" },
-    touchable: { gives: [give.health(25)], sound: "items/medkit" },
+    touchable: { gives: [player.health.amount(25)], sound: "items/medkit" },
   },
 });
 
@@ -156,7 +156,7 @@ export const cashStack = defineEntity({
   canonicalName: "cash_stack",
   components: {
     mesh: { model: "models/items/cash.gltf" },
-    touchable: { gives: [give(cash, 10)], credits: "everyone" },
+    touchable: { gives: [cash.amount(10)], credits: "everyone" },
   },
 });
 
@@ -167,7 +167,7 @@ export const fieldKit = defineEntity({
     mesh: { model: "models/items/field_kit.gltf" },
     touchable: {
       mode: "press", label: "Field kit", radius: 1.2,
-      gives: [give.health(100), give.layer(armor, 50)],
+      gives: [player.health.amount(100), armor.amount(50)],
       takeWhen: read(player.health).lt(50),
     },
   },
@@ -179,7 +179,7 @@ export const shotgun = defineEntity({
   components: {
     weapon: { /* … */ ammo: { resource: shells, magazine: 8, reserve: 16 } },
     mesh: { model: "models/shotgun.gltf" },
-    touchable: { mode: "press", label: "Shotgun", ifOwned: [give(shells, 8)] },
+    touchable: { mode: "press", label: "Shotgun", ifOwned: [shells.amount(8)] },
   },
 });
 
@@ -221,7 +221,7 @@ export function setupLevel() {
 
 // shop.ts. What is for sale. A gun on a shop shelf needs none of this: see `price` below.
 import {
-  defineReaction, defineTransaction, getGameState, give, players, read, refused, spend,
+  defineReaction, defineTransaction, getGameState, players, read, refused,
 } from "postretro";
 import type { PlayerEventParams } from "postretro";
 import { playSound } from "postretro/ui";
@@ -229,19 +229,20 @@ import { armor } from "./defenses";
 import { cash, shells, shotgun } from "./items";
 import { skills } from "./skills";
 // Only for a player still at the counter, whose trigger is tagged "shop".
-const atShop = read(getGameState().occupancy.tag("shop").inside);
+const { occupancy, player } = getGameState();
+const atShop = read(occupancy.tag("shop").inside);
 export const shellsPrice = 50;
 export const vigorPrice = read(skills.vigor).plus(1).times(100); // dearer each level
 // Refused at full shells.
-export const buyShells = defineTransaction({ cost: [spend(cash, shellsPrice)], gives: [give(shells, 8)], when: atShop });
-export const sellShells = defineTransaction({ cost: [spend(shells, 8)], gives: [give(cash, 25)], when: atShop });
-export const buyShotgun = defineTransaction({ cost: [spend(cash, 400)], gives: [give.weapon(shotgun)], when: atShop });
+export const buyShells = defineTransaction({ cost: [cash.amount(shellsPrice)], gives: [shells.amount(8)], when: atShop });
+export const sellShells = defineTransaction({ cost: [shells.amount(8)], gives: [cash.amount(25)], when: atShop });
+export const buyShotgun = defineTransaction({ cost: [cash.amount(400)], gives: [shotgun], when: atShop });
 // Sold while either part would help.
 export const buyFieldKit = defineTransaction({
-  cost: [spend(cash, 120)], gives: [give.health(100), give.layer(armor, 50)], when: atShop,
+  cost: [cash.amount(120)], gives: [player.health.amount(100), armor.amount(50)], when: atShop,
 });
 // Paid in XP, refused at the top of vigor's range.
-export const raiseVigor = defineTransaction({ cost: [spend(skills.xp, vigorPrice)], gives: [give.slot(skills.vigor, 1)] });
+export const raiseVigor = defineTransaction({ cost: [skills.xp.amount(vigorPrice)], gives: [skills.vigor.amount(1)] });
 // One buzzer for every refused purchase in the game.
 const buzz = defineReaction((_on: PlayerEventParams) => playSound("ui/denied"));
 export const shopEvents = [players().on(refused(), [buzz])];
@@ -249,11 +250,11 @@ export const shopEvents = [players().on(refused(), [buzz])];
 //             playerRequests: [respawnMe], stores: [vault], playerEvents: shopEvents, reactions: [buzz], … })
 
 // vault.ts. A vending machine, and a door that costs money. The shared slot needs `postretro mint-identity`.
-import { defineStore, defineTransaction, give, spend } from "postretro";
+import { defineStore, defineTransaction } from "postretro";
 import { cash, shells } from "./items";
 export const vault = defineStore("vault", { open: { type: "number", default: 0, range: [0, 1], network: "shared" } });
-export const vendShells = defineTransaction({ cost: [spend(cash, 50)], gives: [give(shells, 8)] });
-export const openVault = defineTransaction({ cost: [spend(cash, 500)], gives: [give.slot(vault.open, 1)] });
+export const vendShells = defineTransaction({ cost: [cash.amount(50)], gives: [shells.amount(8)] });
+export const openVault = defineTransaction({ cost: [cash.amount(500)], gives: [vault.open.amount(1)] });
 
 // the shop's level script. The counter, the machine and the door's plate are triggers.
 import { defineReaction, getMapEntities, players, transacted, updateState } from "postretro";
@@ -369,7 +370,7 @@ export const tradePrompt = HStack({ visibleWhen: stateEquals(player.assistAvaila
 item_spawn   item "shotgun"   respawn_ms "30000"   per_player "1"   keep_taken "0"
 item_spawn   item "shotgun"   price "400"   price_resource "cash"   respawn_ms "1000"
 ```
-Luau mirrors the scripts: `Postretro.defineResource("shells", { max = 50 })`, `Postretro.give(shells, 8)`, `Postretro.give.health(25)`, `Postretro.spend(cash, 50)`, `Postretro.defineTransaction("buyShells", { cost = { … }, gives = { … } })`, `on.activators:transact(vendShells)`, `Postretro.transacted(openVault)`, `Postretro.refused()`, `Postretro.pickedUp(medkit)`, `Postretro.shotFired()`, `Postretro.definePlayerRequest("respawnMe")`, `Postretro.requested(respawnMe)`, `Postretro.fire(buyShells)`.
+Luau mirrors the scripts: `Postretro.defineResource("shells", { max = 50 })`, `shells:amount(8)`, `player.health:amount(25)`, `Postretro.defineTransaction("buyShells", { cost = { … }, gives = { … } })`, `on.activators:transact(vendShells)`, `Postretro.transacted(openVault)`, `Postretro.refused()`, `Postretro.pickedUp(medkit)`, `Postretro.shotFired()`, `Postretro.definePlayerRequest("respawnMe")`, `Postretro.requested(respawnMe)`, `Postretro.fire(buyShells)`.
 
 ## Acceptance
 P-numbers cite the orderings pinned in `research.md` §Orderings.
@@ -377,7 +378,7 @@ P-numbers cite the orderings pinned in `research.md` §Orderings.
 ### Automated
 **Surface**
 - [ ] The example, completed into a `content/dev` script in TS and Luau, lowers to the same descriptors, and each of its items is taken as its comment says.
-- [ ] Each of these fails load naming the key path: a weapon's `resource` key, `ammo` beside `heat`, a bare-string or unregistered resource, two resources with one name, a 257th resource, `reloadMs` or `reloadStyle` without `magazine`, a literal `max` that is not a whole number from 1 to 16,777,216, a literal `refill` rate at or below zero or delay below zero, a slot in `gives` or `cost` that is not a number, has no `range`, is readonly, or is global and not shared, `give.weapon` inside `ifOwned`, `ifOwned` without `weapon`, `gives` beside `weapon`, `credits: "everyone"` beside `weapon`, a negative or non-finite literal amount, a literal `inventory.slots` outside 1 to 64, an unknown `saves.onQuit`, a literal `health.max` below 1, two transactions or two player requests with one name, a 257th of either, a transaction with no `gives`, one count twice in a `cost`, an `onPress`, `fire`, `transact`, `transacted`, `refused` or `requested` naming one that is not registered, a `when` that is not a Bool, an unknown `whenFull`, `droppedWieldables.max` outside 1 to 1,024. So does a literal `spend` amount that is not above zero, or not whole for a resource. A `price` that is not a whole number of at least 1, or names no registered resource, warns once naming the point, and the point stays empty: it never gives its item away.
+- [ ] Each of these fails load naming the key path: a weapon's `resource` key, `ammo` beside `heat`, a bare-string or unregistered resource, two resources with one name, a 257th resource, `reloadMs` or `reloadStyle` without `magazine`, a literal `max` that is not a whole number from 1 to 16,777,216, a literal `refill` rate at or below zero or delay below zero, a slot in `gives` or `cost` that is not a number, has no `range`, is readonly, or is global and not shared, a weapon inside `ifOwned`, an entity in `gives` that is not a weapon, a weapon, a layer or `player.health` in `cost`, `ifOwned` without `weapon`, `gives` beside `weapon`, `credits: "everyone"` beside `weapon`, a negative or non-finite literal amount, a literal `inventory.slots` outside 1 to 64, an unknown `saves.onQuit`, a literal `health.max` below 1, two transactions or two player requests with one name, a 257th of either, a transaction with no `gives`, one count twice in a `cost`, an `onPress`, `fire`, `transact`, `transacted`, `refused` or `requested` naming one that is not registered, a `when` that is not a Bool, an unknown `whenFull`, `droppedWieldables.max` outside 1 to 1,024. So does a literal amount in `cost` that is not above zero, or not whole for a resource. A `price` that is not a whole number of at least 1, or names no registered resource, warns once naming the point, and the point stays empty: it never gives its item away.
 
 **Taking and refusing**
 - [ ] A 25-point medkit: at 100/100 it stays; at 99 it is taken and health is 100; at 50 health is 75.
@@ -430,7 +431,7 @@ P-numbers cite the orderings pinned in `research.md` §Orderings.
 - [ ] `raiseVigor` costs 100, then 200, and at the top of the range is refused with XP unchanged. The price in the menu follows.
 - [ ] `buyShotgun` puts a fresh one in a free slot and in hand only when hands are empty. With slots full, under `"trade"` too, it is refused; to an owner it gives the `ifOwned` shells, or is refused at full shells. Bundled with shells, it sells the shells at full slots.
 - [ ] Of two players on the vault's plate on one tick, each with 500, one pays and the door opens once; whoever steps on it later pays nothing (P21). After a level load the door is shut and for sale again.
-- [ ] A sale paid from a shared slot charges the pool once, on every screen, and is refused when the pool is short. With `credits: "everyone"`, one player pays and each player is supplied: their own amount where it is an expression, a fresh weapon each for `give.weapon`, and one raise in all for a shared slot. It sells when any of them would gain. A team heal is refused when it would help only a player at zero health. A stock slot at the bottom of its range sells nothing.
+- [ ] A sale paid from a shared slot charges the pool once, on every screen, and is refused when the pool is short. With `credits: "everyone"`, one player pays and each player is supplied: their own amount where it is an expression, a fresh weapon each, and one raise in all for a shared slot. It sells when any of them would gain. A team heal is refused when it would help only a player at zero health. A stock slot at the bottom of its range sells nothing.
 - [ ] `gives` apply in order: a belt upgrade before shells makes room for them at the old limit.
 - [ ] Paying 20 shells for a shotgun already owned, whose `ifOwned` gives 8, is refused, from a button and from a shelf.
 - [ ] A `transacted()` reaction that buys again, and a `refused()` reaction that tries again, each run once per tick (P22). On 60 cash, a machine's sale and a button's ask on one tick sell once, the machine's (P23).
@@ -517,7 +518,7 @@ P-numbers cite the orderings pinned in `research.md` §Orderings.
 - A guest's menu: `PresentationCommand` rides an unreliable channel, so `openMenu` needs `ServerMessage`. `player_events/validate.rs` refuses it today as machine-local. `ModalStack::push_named` always pushes, and `clear_frontend_menu_for_host_level` clears a following client's menus only when the frontend menu is up.
 - Maximum health: `sim/defense_parameters.rs` is the evaluator to join. `respawn.rs`, `check_join_loadout` and `HealthComponent::from_descriptor` each read the descriptor's number today, before any per-player value is at hand. `install_descriptor_player_health_range` also fixes the reading's range from it, and that range is in the replicated schema, so the range must stop depending on it.
 - `inside`: `session/occupancy_families.rs` writes the two counts each tick from the volumes' players; the new reading is owner-private. A family exists only for a tag its collectors see, and `mod_scope_references` and the level's collector must learn to read transactions and player-event conditions.
-- Dev weapons with starting reserves of 400 and 600 need a `max`. `give` is a function with members; in Luau that takes a metatable, which the state-ref prelude already uses.
+- Dev weapons with starting reserves of 400 and 600 need a `max`. `amount` is a hidden method, as `byPlayer` is on a state ref and `current` on a layer handle, in both prelude files. A weapon handle is a plain descriptor and takes none.
 - Points: `SpawnerComponent`, `resolve_spawners_for_level`, `resolved_spawner_mesh_models` (models must preload), `TriggerCommand::Fire`.
 - Events: `PlayerEventTrigger` and `player_events/assist_sources.rs`, for `pickedUp` and `shotFired`.
 - Per-player disappearance: `exclude_entity_for_client` sends no removal, so a client that already has the item keeps drawing it. Per-player points need a removal record. The host's own view needs its own hiding.
@@ -532,13 +533,13 @@ P-numbers cite the orderings pinned in `research.md` §Orderings.
 | Name | Rust | Wire | TS / Luau | FGD KVP |
 |---|---|---|---|---|
 | Item block | `TouchableDescriptor` | descriptor data | `touchable`: `mode`, `radius`, `label`, `gives`, `takeWhen`, `ifOwned`, `credits`, `sound` | n/a |
-| Gives | closed enum | `kind`: `"health"`, `"resource"`, `"layer"`, `"weapon"`, `"slot"` | `give(resource, amount)`, `give.health(amount)`, `give.layer(layer, amount)`, `give.weapon(weapon)`, `give.slot(slot, amount)` | n/a |
+| Gives | closed enum | `kind`: `"health"`, `"resource"`, `"layer"`, `"weapon"`, `"slot"` | `.amount(n)` on a resource, a layer, a number slot and `player.health`; a weapon handle by itself | n/a |
 | Who is credited | closed enum | `"taker"`, `"everyone"` | same | n/a |
 | Resource, up to 256 | registered name, `max`, `refill` | name string | `defineResource`; `resources` in `defineMod`; `refill`: `perSecond`, `delayMs` | n/a |
 | Resource readings | owner-private slot pair | `player.resource.<name>`, `player.resource.<name>.max` | `handle.current`, `handle.max` | n/a |
 | Resource verbs | grant and take on the count | `"grantResource"`, `"takeResource"` | `grantResource(resource, amount)`, `takeResource(resource, amount)`, wherever `grantAmmo` was | n/a |
 | Transaction, up to 256 | registered name, `TransactionDescriptor` | name string, §Wire format | `defineTransaction`: `cost`, `gives`, `when`, `credits`; `transactions` in `defineMod` | n/a |
-| Cost | closed enum | `kind`: `"resource"`, `"slot"` | `spend(resource or slot, amount)` | n/a |
+| Cost | closed enum | `kind`: `"resource"`, `"slot"` | `.amount(n)` on a resource or a number slot | n/a |
 | Transaction verb | in-tick command | `"transact"` | `transact(transaction)` on `on.activators`, `on.player` | n/a |
 | Transaction events | `PlayerEventTrigger` variants | `"transacted"`, `"refused"` | `transacted(transaction?)`, `refused(transaction or item?)` | n/a |
 | Weapon ammo | optional block on the weapon descriptor | tuning row | `ammo`: `resource`, `magazine`, `costPerShot`, `reserve`, `reloadMs`, `reloadStyle` | n/a |
@@ -581,5 +582,6 @@ Every message is bitcode, which fixes integer width, lengths and byte order. Tun
 - **Kept takes (save, not wire):** a named section of the run's ledger document, a list of maps by catalog id. Each map lists its emptied points by item name and authored position, so an edit elsewhere in the map disturbs no record. A `per_player` entry lists its takers' character ids, the host's selected one included; an ordinary entry has none. A missing section means nothing was taken. An entry matching no point is dropped.
 
 ## Open questions
-- Names and shapes for the owner's sign-off. Purchases: `defineTransaction` with `cost`, `gives`, `when`, `credits`; `spend`; `give.weapon`, `give.slot`; `transact`; `transacted`, `refused`; `transactions`. Asking: `definePlayerRequest`, `playerRequests`, `requested`, either handle in `onPress` and `fire`. Menus: `audience`, `occupancy.tag(tag).inside`, a Number expression in `bind`. And refusing a button whose reaction changes the game directly. Rivals in `research.md` §Transactions and §Asking from a menu. — owner — **blocks build**
+- Names and shapes, tentatively approved by the owner, to confirm at sign-off. Purchases: `defineTransaction` with `cost`, `gives`, `when`, `credits`; `.amount(n)`, and a weapon listed by itself; `transact`; `transacted`, `refused`; `transactions`. Asking: `definePlayerRequest`, `playerRequests`, `requested`, either handle in `onPress` and `fire`. Menus: `audience`, `occupancy.tag(tag).inside`, a Number expression in `bind`. Rivals in `research.md` §Transactions and §Asking from a menu. — owner — **blocks build**
+- Refusing a button whose reaction changes the game directly: the owner has not ruled on it. — owner — **blocks build**
 - How `sound` reaches other peers: an observer cue or the despawn record — **delegated**.

@@ -84,6 +84,9 @@ USAGE:
       [--resolve <note>] [--force-lock] [--json]
   postretro map unlink <file.map> <term>… [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--json]
+  postretro map place <file.map> <prefab> --at <x,y,z> [--rotate 90|180|270]
+      [<label>.<key>=<value>]… [--grid <n>|none] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
   postretro map protect <file.map> <term>… <key> [--all] [--undeclared]
       [--dry-run] [--resolve <note>] [--force-lock] [--json]
   postretro map unprotect <file.map> <term>… <key> [--all] [--dry-run]
@@ -182,6 +185,7 @@ the report and writes nothing):
             group that follow it and each other
   unlink    give a copy of a linked group a link of its own, so an edit in
             it lands there alone
+  place     write an instance of a prefab at a point
   protect   mark a key as each copy's own: in a prefab, a parameter place
             takes and update-prefabs keeps
   unprotect take that mark off

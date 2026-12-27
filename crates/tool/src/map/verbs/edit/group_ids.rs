@@ -7,6 +7,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
+use super::Session;
 use super::copies::{Kind, Member};
 use crate::map::document::{Document, NodeId};
 use crate::map::view::containers::{GROUP_KEY, ID_KEY, LAYER_KEY, LINK_KEY, parse_id};
@@ -21,16 +22,19 @@ pub(super) struct GroupIds<'a> {
     highest: u64,
     /// How many groups hold each link id, copies made so far included.
     links: HashMap<String, usize>,
-    /// What minted link ids derive from: the text of the map as read, hashed
-    /// once an id is minted.
+    /// What minted link ids derive from, hashed once an id is minted: the
+    /// text of the map as read, and the words of the run, so that two edits
+    /// of one map mint different ones.
     before: &'a Document,
+    words: String,
     seed: OnceCell<blake3::Hash>,
     minted: u64,
 }
 
 impl<'a> GroupIds<'a> {
-    /// The ids of `document`, the working tree of a run that read `before`.
-    pub(super) fn of(document: &Document, before: &'a Document) -> Self {
+    /// The ids of the run's working tree as it is now.
+    pub(super) fn of(session: &Session<'a>) -> Self {
+        let document = &session.run.doc;
         let values = |key: &'static str| {
             document
                 .entities
@@ -52,7 +56,8 @@ impl<'a> GroupIds<'a> {
                     links
                 },
             ),
-            before,
+            before: session.opening.document(),
+            words: session.words.clone(),
             seed: OnceCell::new(),
             minted: 0,
         }
@@ -87,10 +92,16 @@ impl<'a> GroupIds<'a> {
     }
 
     /// A link id the map has never held, in TrenchBroom's form: a version 4 UUID.
-    /// It derives from the map, so a dry run gives the ids the run writes.
+    /// It derives from the map and the run's words, so a dry run gives the ids
+    /// the run writes.
     pub(super) fn link(&mut self) -> String {
-        let text = || blake3::hash(self.before.print().as_bytes());
-        let seed = *self.seed.get_or_init(text);
+        let seed = *self.seed.get_or_init(|| {
+            let mut hasher = blake3::Hasher::new();
+            hasher.update(self.before.print().as_bytes());
+            hasher.update(b"\0");
+            hasher.update(self.words.as_bytes());
+            hasher.finalize()
+        });
         loop {
             let mut hasher = blake3::Hasher::new_keyed(seed.as_bytes());
             hasher.update(&self.minted.to_le_bytes());

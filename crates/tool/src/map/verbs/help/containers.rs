@@ -77,6 +77,32 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
             "\x20 --into <group or layer>\n\
              \x20            where the objects go",
         ),
+        "place" => (
+            "postretro map place <map> <prefab> --at <x,y,z> [--rotate 90|180|270]\n      \
+             [<label>.<key>=<value>]… [--grid <n>|none] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Write an instance of a prefab of the mod: a group that holds all the prefab\n\
+             does, with the prefab's pivot at --at. <prefab> is what its file\n\
+             `prefabs/<prefab>.prefab.map` is called. `ls` on that file gives its bounds\n\
+             from the pivot, and each parameter with the prefab's value in the form\n\
+             this takes. A value is read in the prefab's frame, so a facing turns with\n\
+             the instance. `set` changes one later.\n\
+             \n\
+             The instance goes into the default layer, on a link of its own; `put` moves\n\
+             it, and `clone --linked` makes copies that follow it. Groups linked to each\n\
+             other in the prefab are not linked in an instance, and the report says so.\n\
+             \n\
+             Refused: a key the prefab does not protect; an instance of the prefab with\n\
+             that pivot and turn already; a prefab in the other map format, or one that\n\
+             `check` warns of; a map that is itself a prefab's file; a landing in a\n\
+             locked region, without --force-lock.",
+            "\x20 --at <x,y,z>\n\
+             \x20            where the prefab's pivot goes\n\
+             \x20 --rotate 90|180|270\n\
+             \x20            turn it about the pivot, counterclockwise from above\n\
+             \x20 --grid <n>|none\n\
+             \x20            refuse a corner this takes off the grid; 1 without it",
+        ),
         "ungroup" => (
             "postretro map ungroup <map> <term>… [--all] [--dry-run]\n      \
              [--resolve <note>] [--force-lock] [--json]",

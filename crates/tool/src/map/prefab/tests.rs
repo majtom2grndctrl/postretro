@@ -21,7 +21,7 @@ use crate::map::view::View;
 
 const FORMATS: [&str; 2] = ["standard", "valve"];
 
-pub(super) fn saved(name: &str) -> String {
+pub(crate) fn saved(name: &str) -> String {
     let root = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
     let path = PathBuf::from(root).join(format!("tests/fixtures/map/prefab/{name}.map"));
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))

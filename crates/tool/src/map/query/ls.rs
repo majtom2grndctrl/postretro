@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use super::{direct_members, warnings_json};
 use crate::map::index::Index;
-use crate::map::prefab::{InstanceLink, parameters};
+use crate::map::prefab::{InstanceLink, listed};
 use crate::map::verbs::json::{Fields, Json};
 use crate::map::view::{Container, ObjectId};
 
@@ -38,7 +38,7 @@ fn member_count(index: &Index<'_>, container: Container) -> usize {
 /// parameter with the prefab's value.
 pub(crate) fn prefab(index: &Index<'_>, name: &str) -> Json {
     let bounds = crate::map::prefab::bounds(&index.view);
-    let parameters = parameters(&index.view);
+    let parameters = listed(&index.view);
     let parameters = parameters
         .iter()
         .map(|parameter| Json::descriptor(parameter));

@@ -27,7 +27,7 @@ pub(in crate::map::verbs::edit) fn unlink<'a>(
     let selected = session.select(&terms, args.all)?;
     let mut table = Table::of(&session.index.view);
     let read = Table::of(&session.index.view);
-    let mut ids = GroupIds::of(&session.run.doc, opening.document());
+    let mut ids = GroupIds::of(&session);
     // Groups an earlier selected copy's unlinking reached already.
     let mut done: HashSet<usize> = HashSet::new();
     let mut left: Vec<usize> = Vec::new();

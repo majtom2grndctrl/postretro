@@ -254,9 +254,31 @@ fn judged(
         .collect()
 }
 
+/// A prefab as saved, for a map its instances can stand in.
+pub(crate) struct Source {
+    pub(crate) document: Document,
+    pub(crate) version: Version,
+}
+
+impl Source {
+    /// The prefab for the map `map`, of the file `file`.
+    pub(crate) fn read(
+        library: &Library,
+        prefab: &str,
+        map: &Document,
+        file: &Path,
+        definitions: &Definitions,
+    ) -> Result<Self, Unusable> {
+        let document = usable(library, prefab, map)?;
+        let content = Content::of_prefab(&View::of(&document));
+        let version = reading(file, definitions, |reads| version(&content, reads));
+        Ok(Self { document, version })
+    }
+}
+
 /// The prefab as saved, where the instances of `map` can be held against it.
 fn usable(library: &Library, prefab: &str, map: &Document) -> Result<Document, Unusable> {
-    let document = library.read(prefab)?;
+    let document = library.read(prefab, map.newline)?;
     // A map whose format cannot be told holds no face, so no instance is.
     if let (Ok(theirs), Ok(ours)) = (Dialect::of(&document), Dialect::of(map))
         && theirs != ours

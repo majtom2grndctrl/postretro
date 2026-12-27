@@ -6,21 +6,22 @@
 
 /// The reasons, each with the message it prints.
 macro_rules! reasons {
-    ($($(#[$doc:meta])* $name:ident { $($field:ident),* } => $text:literal,)*) => {
+    ($(#[$about:meta])* $reasons:ident: $($(#[$doc:meta])* $name:ident { $($field:ident),* } => $text:literal,)*) => {
+        $(#[$about])*
         #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Blocked {
+        pub(crate) enum $reasons {
             $($(#[$doc])* $name { $($field: String),* },)*
         }
 
         #[cfg(test)]
-        impl Blocked {
+        impl $reasons {
             /// One of each reason, every field holding `field`.
             pub(crate) fn each(field: &str) -> Vec<Self> {
                 vec![$(Self::$name { $($field: field.to_string()),* }),*]
             }
         }
 
-        impl std::fmt::Display for Blocked {
+        impl std::fmt::Display for $reasons {
             fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 match self {
                     $(Self::$name { $($field),* } => write!(formatter, $text),)*
@@ -30,7 +31,12 @@ macro_rules! reasons {
     };
 }
 
+pub(crate) use reasons;
+
 reasons! {
+    /// What blocks an edit over a link or a lock.
+    Blocked:
+
     /// An edit to a locked region's own entity or brush.
     LockedRegion { object, region } =>
         "{object} belongs to locked region `{region}`; no flag edits a locked region's own \

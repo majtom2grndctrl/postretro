@@ -39,9 +39,6 @@ mod face_carry_tests;
 mod faces;
 mod grid_test;
 mod group_ids;
-mod instances;
-#[cfg(test)]
-mod instances_tests;
 mod light;
 #[cfg(test)]
 mod light_tests;
@@ -72,10 +69,8 @@ mod opening;
 mod pivot;
 #[cfg(test)]
 mod pivot_tests;
+mod prefab;
 mod print;
-mod protect;
-#[cfg(test)]
-mod protect_tests;
 mod reach;
 #[cfg(test)]
 mod reach_tests;
@@ -152,6 +147,7 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
     "put",
     "ungroup",
     "unlink",
+    "place",
     "protect",
     "unprotect",
     "retexture",
@@ -197,7 +193,7 @@ pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
         "apply" => &["--dry-run"],
         "rotate" | "mirror" | "retexture" | "rename-texture" | "face" | "brush" | "push"
         | "clip" | "carve" | "intersect" | "group" | "layer" | "put" | "ungroup" | "unlink"
-        | "unprotect" => &["--dry-run", "--force-lock"],
+        | "place" | "unprotect" => &["--dry-run", "--force-lock"],
         _ => &["--dry-run", "--force-lock", "--with-refs"],
     }
 }
@@ -220,6 +216,7 @@ pub(in crate::map::verbs) fn valued(verb: &str) -> &'static [&'static str] {
         "rotate" | "mirror" => &["--resolve", "--about", "--grid"],
         "clone" => &["--resolve", "--by", "--count", "--grid"],
         "group" => &["--resolve", "--name", "--into"],
+        "place" => &["--resolve", "--at", "--rotate", "--grid"],
         "layer" => &["--resolve", "--name"],
         "put" => &["--resolve", "--into"],
         "face" => &["--resolve", "--wrap"],
@@ -273,8 +270,9 @@ fn plan<'a>(verb: &str, args: &Args, map: &'a Map<'_>) -> Result<Session<'a>, Re
         "put" => containers::put::put(args, map),
         "ungroup" => containers::ungroup::ungroup(args, map),
         "unlink" => containers::unlink::unlink(args, map),
-        "protect" => protect::protect(args, map),
-        "unprotect" => protect::unprotect(args, map),
+        "protect" => prefab::protect::protect(args, map),
+        "unprotect" => prefab::protect::unprotect(args, map),
+        "place" => prefab::place::place(args, map),
         "retexture" => retexture::retexture(args, map),
         "face" => face::face(args, map),
         "brush" => brush::brush(args, map),

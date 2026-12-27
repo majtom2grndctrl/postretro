@@ -45,7 +45,7 @@ pub(in crate::map::verbs::edit) fn group<'a>(
     let Some(parent) = parent.filter(|_| session.problems.is_empty()) else {
         return Ok(session);
     };
-    let mut ids = GroupIds::of(&session.run.doc, opening.document());
+    let mut ids = GroupIds::of(&session);
     match insert(&mut session, &mut ids, &name, parent, &objects) {
         Ok(home) => {
             let moves: Vec<(ObjectId, Home)> =

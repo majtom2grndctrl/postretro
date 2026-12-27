@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::Opening;
+use super::super::Opening;
 use super::protect::label_scope;
 use crate::map::document::{Entity, NodeId};
 use crate::map::edit::facing::is_facing_key;
@@ -40,7 +40,11 @@ struct KeyEdit {
 }
 
 /// One warning a link of instances the edit left other than their prefab.
-pub(super) fn warnings(first: &Opening, before: &Index<'_>, after: &Index<'_>) -> Vec<String> {
+pub(in crate::map::verbs::edit) fn warnings(
+    first: &Opening,
+    before: &Index<'_>,
+    after: &Index<'_>,
+) -> Vec<String> {
     if !holds_instance(&after.view) {
         return Vec::new();
     }

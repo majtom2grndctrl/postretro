@@ -35,6 +35,8 @@ pub(super) struct Session<'a> {
     /// Each refuses the run; all are reported together.
     pub(super) problems: Vec<String>,
     pub(super) common: Common,
+    /// What the run was asked, but the map and the switches.
+    pub(super) words: String,
     /// `--resolve`'s note, as typed.
     resolve: Option<String>,
     /// Objects the lock test has run on, so each says its refusal or its
@@ -69,6 +71,7 @@ impl<'a> Session<'a> {
             notes: Notes::default(),
             problems: Vec::new(),
             common: Common::of(args),
+            words: words(args),
             resolve: args.value("--resolve").map(str::to_string),
             lock_tested: HashSet::new(),
             pieces: Vec::new(),
@@ -295,6 +298,18 @@ impl Notes {
             self.warnings.push(warning);
         }
     }
+}
+
+/// The words and option values of `args`, each apart from the next.
+fn words(args: &Args) -> String {
+    let second = args.second.iter().flatten();
+    let typed = args.positionals.iter().chain(second);
+    let options = args
+        .valued
+        .iter()
+        .map(|(name, value)| format!("{name}={value}"));
+    let words: Vec<String> = typed.cloned().chain(options).collect();
+    words.join("\0")
 }
 
 /// Flags every edit verb reads for itself, one line of a recipe included.

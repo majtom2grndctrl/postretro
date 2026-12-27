@@ -98,6 +98,7 @@ pub(super) fn verb(name: &str) -> Option<String> {
             | "put"
             | "ungroup"
             | "unlink"
+            | "place"
             | "protect"
             | "unprotect"
     ) {

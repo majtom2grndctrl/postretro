@@ -3,9 +3,9 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use super::linked_keys::in_frame;
-use super::set::suggest;
-use super::{Map, Session, entity_node};
+use super::super::linked_keys::in_frame;
+use super::super::set::{suggest, unwritable};
+use super::super::{Map, Session, entity_node};
 use crate::map::blocked::Blocked;
 use crate::map::document::{Entity, NodeId};
 use crate::map::index::Index;
@@ -16,7 +16,10 @@ use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::ObjectId;
 
-pub(super) fn protect<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+pub(in crate::map::verbs::edit) fn protect<'a>(
+    args: &Args,
+    map: &'a Map,
+) -> Result<Session<'a>, Refusal> {
     let (mut session, entities, key) = selected("protect", args, map)?;
     if let Some(reason) = unprotectable(&key) {
         let problem = format!("cannot protect `{key}`: {reason}");
@@ -62,7 +65,10 @@ pub(super) fn protect<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refu
     Ok(session)
 }
 
-pub(super) fn unprotect<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+pub(in crate::map::verbs::edit) fn unprotect<'a>(
+    args: &Args,
+    map: &'a Map,
+) -> Result<Session<'a>, Refusal> {
     let (mut session, entities, key) = selected("unprotect", args, map)?;
     for (object, at) in entities {
         let named = session.describe(object);
@@ -108,7 +114,7 @@ fn selected<'a>(
     let Some(key) = key else {
         return Err(usage(format!("{verb} needs a selection and a key")));
     };
-    if let Some(reason) = super::set::unwritable(&key) {
+    if let Some(reason) = unwritable(&key) {
         return Err(usage(format!("`{key}`: {reason}")));
     }
     let mut session = Session::new(map.open()?, args);
@@ -201,7 +207,7 @@ fn take_back(
     let class = session.opening.definitions.of_entity(entity);
     let back = copy.motion.rotation.transpose();
     let value = in_frame(&class, &entity.properties, key, back).map_err(|reason| {
-        let other = super::linked::Place {
+        let other = super::super::linked::Place {
             instance: copy.instance,
             ..place
         };

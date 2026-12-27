@@ -12,11 +12,12 @@ use std::path::Path;
 use super::ending::{Read, Step};
 use super::face::FaceReport;
 use super::linked::Links;
+use super::prefab::edited;
 use super::print::Report;
 use super::refs::{self, Judged};
 use super::session::Notes;
 use super::written::written_objects;
-use super::{Opening, Seams, instances, light, names, refused, rides};
+use super::{Opening, Seams, light, names, refused, rides};
 use crate::map::document::{Brush, Document, Entity, NodeId};
 use crate::map::edit::new_face::Resolved;
 use crate::map::edit::proved;
@@ -242,7 +243,7 @@ impl<'a> Chain<'a> {
         notes
             .notes
             .extend(rides::changes(index, &after, &self.copied));
-        let warnings = instances::warnings(first, index, &after);
+        let warnings = edited::warnings(first, index, &after);
         notes.warnings.extend(warnings);
         let sizes = first.sizes();
         let mut entries = report::entries(

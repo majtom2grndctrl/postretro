@@ -88,10 +88,34 @@ fn ok(output: &Output) {
 /// The one texture whose size a recipe here reads.
 const SIZED: &[&str] = &["trim/edge"];
 
+/// `before` in a mod with that texture and a prefab `lamp`.
+fn hall_in_mod(before: &str) -> (tempfile::TempDir, Bench) {
+    let (root, bench) = in_mod(before, SIZED);
+    let prefab = map(&[
+        worldspawn(&[]),
+        entity(
+            1,
+            &[
+                ("classname", "light"),
+                ("origin", "0 0 16"),
+                ("label", "glow"),
+                ("light", "300"),
+                ("_falloff_range", "256"),
+                ("_tb_protected_properties", "light"),
+            ],
+            &[],
+        ),
+    ]);
+    let folder = root.path().join("prefabs");
+    std::fs::create_dir_all(&folder).expect("prefabs");
+    std::fs::write(folder.join("lamp.prefab.map"), prefab).expect("the prefab writes");
+    (root, bench)
+}
+
 /// The map after `lines`, each run as a command of its own.
 #[track_caller]
 fn singly(before: &str, lines: &str) -> String {
-    let (_root, bench) = in_mod(before, SIZED);
+    let (_root, bench) = hall_in_mod(before);
     for line in lines.lines() {
         let mut words = words(line).expect("the line splits");
         if words.is_empty() {
@@ -108,7 +132,7 @@ fn singly(before: &str, lines: &str) -> String {
 /// The map after `recipe`, which must write.
 #[track_caller]
 fn applied(before: &str, recipe: &str) -> String {
-    let (_root, bench) = in_mod(before, SIZED);
+    let (_root, bench) = hall_in_mod(before);
     ok(&bench.apply(recipe, &[]));
     bench.text()
 }
@@ -194,6 +218,7 @@ mirror group#5 x --about 8
 unlink group#4
 ungroup group#5
 remove label:the_door label:lever --resolve map_note@300,300,80
+place lamp --at 900,900,0 glow.light=450
 ";
 
 /// The names of the verbs in `recipe`.

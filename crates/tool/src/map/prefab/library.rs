@@ -53,9 +53,18 @@ impl Library {
         near.display().to_string()
     }
 
-    /// The prefab as saved. An instance's name may hold anything, so one no
-    /// prefab may have is not looked for.
-    pub(crate) fn read(&self, prefab: &str) -> Result<Document, Unusable> {
+    /// The names of the mod's prefabs, sorted.
+    pub(crate) fn names(&self) -> Vec<String> {
+        let files = std::fs::read_dir(&self.folder).into_iter().flatten();
+        let paths = files.flatten().map(|file| file.path());
+        let mut names: Vec<String> = paths.filter_map(|path| name::of_file(&path)).collect();
+        names.sort_unstable();
+        names
+    }
+
+    /// The prefab as saved, its lines ending in `newline`. An instance's name
+    /// may hold anything, so one no prefab may have is not looked for.
+    pub(crate) fn read(&self, prefab: &str, newline: &str) -> Result<Document, Unusable> {
         let path = self.path(prefab);
         if !name::is_allowed(prefab) || !path.is_file() {
             return Err(Unusable::Missing);
@@ -63,6 +72,7 @@ impl Library {
         let bytes = std::fs::read(&path).map_err(|error| Unusable::Unread(error.to_string()))?;
         let text = String::from_utf8(bytes)
             .map_err(|_| Unusable::Unread("it is not UTF-8 text".to_string()))?;
+        let text = text.replace("\r\n", "\n").replace('\n', newline);
         Document::parse(text).map_err(|error| Unusable::Unread(error.to_string()))
     }
 }

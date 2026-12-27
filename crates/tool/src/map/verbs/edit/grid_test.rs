@@ -24,28 +24,34 @@ pub(super) fn grid_test(
     let Some(step) = grid else {
         return;
     };
-    let lies = |point: &Point| point.0.iter().all(|value| on_grid(value, step));
     let document = session.index.view.document;
     for part in parts.brushes.iter().filter(|part| part.copy.is_none()) {
         let Some((entity, held)) = part.brush_as_read(session) else {
             continue;
         };
-        let off = vertices(&document.entities[entity].brushes[held])
-            .into_iter()
-            .filter(lies)
-            .map(|vertex| (motion.point(&vertex), vertex))
-            .find(|(landed, _)| !lies(landed));
-        if let Some((landed, vertex)) = off {
-            let problem = format!(
-                "{}: vertex {} would land on {}, off grid {}; pass a finer --grid, or --grid none",
-                session.describe(part.object),
-                point_text(&vertex),
-                point_text(&landed),
-                printed(step).unwrap_or_default(),
-            );
+        let brush = &document.entities[entity].brushes[held];
+        if let Some(off) = off_grid(brush, motion, step) {
+            let problem = format!("{}: {off}", session.describe(part.object));
             session.problems.push(problem);
         }
     }
+}
+
+/// The first vertex of `brush` that `motion` takes off the grid `step`, as a
+/// refusal says it.
+pub(super) fn off_grid(brush: &Brush, motion: &ExactMotion, step: &Q) -> Option<String> {
+    let lies = |point: &Point| point.0.iter().all(|value| on_grid(value, step));
+    let (landed, vertex) = vertices(brush)
+        .into_iter()
+        .filter(lies)
+        .map(|vertex| (motion.point(&vertex), vertex))
+        .find(|(landed, _)| !lies(landed))?;
+    Some(format!(
+        "vertex {} would land on {}, off grid {}; pass a finer --grid, or --grid none",
+        point_text(&vertex),
+        point_text(&landed),
+        printed(step).unwrap_or_default(),
+    ))
 }
 
 /// The vertices of `brush`, read exactly where it is a sound solid so read,

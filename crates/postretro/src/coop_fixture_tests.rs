@@ -24,7 +24,7 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::OnceLock,
+    sync::{Mutex, OnceLock, PoisonError},
 };
 
 fn content() -> PathBuf {
@@ -331,8 +331,13 @@ fn commit_dev_manifest(
 /// app. The manifest is evaluated once per test process; each call commits it
 /// to a fresh context.
 pub(crate) fn dev_mod_ctx() -> (ScriptCtx, Vec<EntityTypeDescriptor>) {
-    static MANIFEST: OnceLock<ModManifestResult> = OnceLock::new();
-    let manifest = MANIFEST.get_or_init(|| initialized_dev_mod().1);
+    // A manifest may cross threads but not be shared between them.
+    static MANIFEST: OnceLock<Mutex<ModManifestResult>> = OnceLock::new();
+    let manifest = MANIFEST
+        .get_or_init(|| Mutex::new(initialized_dev_mod().1))
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
     let ctx = ScriptCtx::new();
     postretro_sim::scripting_systems::system_reactions::SystemStateSink::install(
         &ctx,
@@ -346,11 +351,11 @@ pub(crate) fn dev_mod_ctx() -> (ScriptCtx, Vec<EntityTypeDescriptor>) {
     ctx.slot_table.borrow_mut().apply_reconcile_plan(stores);
     commit_dev_manifest(
         &ctx,
-        manifest,
+        &manifest,
         &mut crate::impact_policy::ImpactPolicyRuntime::new(ctx.clone()),
         &mut Default::default(),
     );
-    (ctx, manifest.entities.clone())
+    (ctx, manifest.entities)
 }
 
 /// The dev mod initialized through a test app of its own.

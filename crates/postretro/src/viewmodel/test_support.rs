@@ -53,6 +53,7 @@ pub(crate) fn weapon_viewmodel_descriptor(
             viewmodel_motion: None,
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,

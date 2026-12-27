@@ -46,3 +46,15 @@ pub fn eval_curve(curve: &[f32], t: f32) -> f32 {
     let b = curve[(i + 1).min(curve.len() - 1)];
     a * (1.0 - frac) + b * frac
 }
+
+/// [`eval_curve`] over colours, component by component. Empty is white.
+pub fn eval_color_curve(curve: &[[f32; 3]], t: f32) -> [f32; 3] {
+    let Some(&last) = curve.last() else {
+        return [1.0; 3];
+    };
+    let s = t * (curve.len() - 1) as f32;
+    let i = (s.floor() as usize).min(curve.len() - 1);
+    let next = curve.get(i + 1).copied().unwrap_or(last);
+    let frac = s - i as f32;
+    std::array::from_fn(|c| curve[i][c] * (1.0 - frac) + next[c] * frac)
+}

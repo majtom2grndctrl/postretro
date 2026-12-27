@@ -731,7 +731,7 @@ end
 --- `config.name`, `config.id`, and `config.version` are required. The id gates
 --- multiplayer admission; the version is display-only and never compared. The
 --- first committed id and version remain active across staged reloads. Optional
---- arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`,
+--- arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `particles`, `surfaces`, `maps`, `uiTrees`, `presentationTemplates`,
 --- `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`,
 --- `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. Pure: no engine side
 --- effects until the manifest is returned and validated. `factionSentimentDecay`
@@ -1078,6 +1078,7 @@ for _, part in ipairs({
   dataScriptParts.impactEvents,
   dataScriptParts.attackBudget,
   dataScriptParts.attacks,
+  dataScriptParts.particles,
   dataScriptParts.equipment,
   dataScriptParts.playerEvents,
   dataScriptParts.npcEvents,

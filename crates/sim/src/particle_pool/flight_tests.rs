@@ -80,16 +80,13 @@ fn updraught() -> EnvironmentVolumes {
 
 fn layer(collide: Option<ParticleCollide>) -> ParticleLayer {
     ParticleLayer {
-        blend: ParticleBlend::Cutout,
-        sprite: "chip".to_string(),
         burst: [1, 1],
-        lifetime_ms: DrawRange::fixed(1500.0),
         speed: DrawRange::fixed(5.0),
-        spread_degrees: 0.0,
         gravity_scale: DrawRange::fixed(1.0),
         drag: DrawRange::fixed(0.4),
-        size: DrawRange::fixed(0.1),
+        size: Some(DrawRange::fixed(0.1)),
         collide,
+        ..ParticleLayer::new(ParticleBlend::Cutout, "chip", DrawRange::fixed(1500.0))
     }
 }
 
@@ -262,7 +259,7 @@ fn a_throw_draws_its_layer_and_repeats_from_its_seed() {
     chips.lifetime_ms = DrawRange::new(500.0, 900.0);
     chips.speed = DrawRange::new(3.0, 7.0);
     chips.spread_degrees = 35.0;
-    chips.size = DrawRange::new(0.05, 0.2);
+    chips.size = Some(DrawRange::new(0.05, 0.2));
     let thrown = |seed: u64| {
         let mut pool = ParticlePool::new();
         throw(&mut pool, &chips, Vec3::Z, seed);
@@ -270,7 +267,7 @@ fn a_throw_draws_its_layer_and_repeats_from_its_seed() {
             .map(|chip| {
                 assert_eq!(chip.blend, ParticleBlend::Cutout);
                 assert_eq!(chip.collection, 3);
-                (chip.velocity, chip.lifetime, chip.size)
+                (chip.velocity, chip.lifetime, chip.across(1.0))
             })
             .collect::<Vec<_>>()
     };

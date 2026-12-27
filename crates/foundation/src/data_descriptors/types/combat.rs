@@ -23,7 +23,7 @@ use crate::data_descriptors::types::light::FalloffKind;
 use crate::data_descriptors::types::weapon_resource::{CellResource, HeatResource};
 use crate::data_descriptors::{
     DescriptorError, GlowDescriptor, KnockbackDescriptor, SplashKnockbackDescriptor,
-    ViewmodelMotionDescriptor, WeaponClips, WeaponGlowDescriptor,
+    ViewmodelMotionDescriptor, WeaponClips, WeaponGlowDescriptor, WeaponImpactBlock,
     is_portable_content_relative_asset_path, validate_ascii_identifier, validate_sound_key,
 };
 
@@ -512,6 +512,10 @@ pub struct WeaponDescriptor {
     /// serialized; the script readers set it after deserializing the rest.
     #[serde(skip)]
     pub glow: Option<WeaponGlowDescriptor>,
+    /// What the weapon does to the effect its target throws, on every contact
+    /// it makes. Local and never serialized, like `glow`.
+    #[serde(skip)]
+    pub impact: Option<WeaponImpactBlock>,
     /// Optional model-local projectile origin in metres. This composes through
     /// the resolved steady first-person placement at fire time.
     #[serde(default)]
@@ -751,6 +755,7 @@ mod tests {
             viewmodel_motion: None,
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,

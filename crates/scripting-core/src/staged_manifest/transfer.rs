@@ -4,9 +4,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use super::super::data_descriptors::{
-    EntityTypeDescriptor, FluidRegistry, GhostStyleRegistry, ImpactEventDescriptor, ModThemeTokens,
-    PresentationOverlay, PresentationTemplate, RegisteredUiTree, SwitchingDescriptor,
-    TriggerPoolDescriptor, ViewmodelMotionDescriptor, WeaponPlacementDescriptor,
+    EntityTypeDescriptor, FluidRegistry, GhostStyleRegistry, ImpactDefaults, ImpactEventDescriptor,
+    ModThemeTokens, ParticleEffectRegistry, PresentationOverlay, PresentationTemplate,
+    RegisteredUiTree, SurfaceRegistry, SwitchingDescriptor, TriggerPoolDescriptor,
+    ViewmodelMotionDescriptor, WeaponPlacementDescriptor,
 };
 use super::super::data_registry::{
     FactionRegistry, FactionSentimentDescriptor, ScopedCrossing, ScopedReaction,
@@ -76,6 +77,11 @@ pub struct StagedManifest {
     /// Committed whole; the app re-resolves the installed level's ghost
     /// links against it.
     pub ghost_styles: GhostStyleRegistry,
+    /// Committed whole, as are `surfaces` and `impact_defaults`: the next throw
+    /// uses the edit, and one in flight keeps the layers it was thrown with.
+    pub particles: ParticleEffectRegistry,
+    pub surfaces: SurfaceRegistry,
+    pub impact_defaults: ImpactDefaults,
     pub maps: Vec<ModMapEntry>,
     pub reactions: Vec<ScopedReaction>,
     pub crossings: Vec<ScopedCrossing>,

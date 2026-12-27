@@ -84,6 +84,17 @@ fn non_finite_message(path: Option<&ConvPath<'_>>, value: f64) -> String {
     )
 }
 
+/// An effect handle inside another value is a reference: its `layers` stay
+/// behind, so an effect the registry drops for a bad layer never takes down
+/// what names it. The manifest's own `particles` list converts each handle as
+/// the root, where it keeps them.
+fn is_reference_payload(depth: usize, key: &str, kind: impl FnOnce() -> bool) -> bool {
+    depth > 0 && key == "layers" && kind()
+}
+
+/// The `kind` an effect handle carries.
+pub(crate) const PARTICLES_KIND: &str = "particles";
+
 pub fn json_to_js<'js>(ctx: &Ctx<'js>, v: &serde_json::Value) -> rquickjs::Result<JsValue<'js>> {
     match v {
         serde_json::Value::Null => Ok(JsValue::new_null(ctx.clone())),
@@ -189,6 +200,16 @@ fn js_to_json_inner<'js>(
             // undefined object property as absent. Arrays retain their slot
             // and continue to convert undefined to null above.
             if val.is_undefined() {
+                continue;
+            }
+            let is_effect = || {
+                obj.get::<_, JsValue>("kind")
+                    .ok()
+                    .and_then(|kind| kind.as_string().and_then(|kind| kind.to_string().ok()))
+                    .as_deref()
+                    == Some(PARTICLES_KIND)
+            };
+            if is_reference_payload(depth, &k, is_effect) {
                 continue;
             }
             let child = ConvPath::child(path, PathSeg::Key(k.as_str()));
@@ -316,6 +337,15 @@ fn lua_to_json_inner(
                         LuaValue::Number(f) => f.to_string(),
                         _ => continue,
                     };
+                    let is_effect = || match t.raw_get::<LuaValue>("kind") {
+                        Ok(LuaValue::String(kind)) => {
+                            kind.to_str().ok().as_deref() == Some(PARTICLES_KIND)
+                        }
+                        _ => false,
+                    };
+                    if is_reference_payload(depth, &key_str, is_effect) {
+                        continue;
+                    }
                     let child = ConvPath::child(path, PathSeg::Key(key_str.as_str()));
                     let converted = lua_to_json_inner(v, depth + 1, Some(&child))?;
                     map.insert(key_str, converted);
@@ -448,6 +478,56 @@ mod tests {
         let value: LuaValue = lua.load("return -math.huge").eval().unwrap();
         let err = lua_to_json(value).unwrap_err().to_string();
         assert!(err.contains("non-finite number at `<root>`"), "Luau: {err}");
+    }
+
+    #[test]
+    fn both_walkers_leave_the_layers_of_a_referenced_effect_behind() {
+        let effect = serde_json::json!({ "kind": "particles", "name": "sparks" });
+        let expected = serde_json::json!({
+            "impact": { "particles": effect },
+            "other": { "kind": "defense", "layers": [1] },
+        });
+
+        let rt = rquickjs::Runtime::new().unwrap();
+        let js = rquickjs::Context::full(&rt).unwrap();
+        js.with(|ctx| {
+            let value: JsValue = ctx
+                .eval(
+                    r#"({
+                        impact: { particles: { kind: "particles", name: "sparks", layers: [{ speed: NaN }] } },
+                        other: { kind: "defense", layers: [1] },
+                    })"#,
+                )
+                .unwrap();
+            assert_eq!(js_to_json(&ctx, value).unwrap(), expected);
+            let declared: JsValue = ctx
+                .eval(r#"({ kind: "particles", name: "sparks", layers: [1] })"#)
+                .unwrap();
+            assert_eq!(
+                js_to_json(&ctx, declared).unwrap()["layers"],
+                serde_json::json!([1])
+            );
+        });
+
+        let lua = Lua::new();
+        let value: LuaValue = lua
+            .load(
+                r#"return {
+                    impact = { particles = { kind = "particles", name = "sparks", layers = { { speed = 0/0 } } } },
+                    other = { kind = "defense", layers = { 1 } },
+                }"#,
+            )
+            .eval()
+            .unwrap();
+        assert_eq!(lua_to_json(value).unwrap(), expected);
+        let declared: LuaValue = lua
+            .load(r#"return { kind = "particles", name = "sparks", layers = { 1 } }"#)
+            .eval()
+            .unwrap();
+        assert_eq!(
+            lua_to_json(declared).unwrap()["layers"],
+            serde_json::json!([1])
+        );
     }
 
     #[test]

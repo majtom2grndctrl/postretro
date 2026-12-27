@@ -66,6 +66,11 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
         .variant("dither", "Screen-door: an ordered screen-space pattern keeps or discards each ghost pixel, keeping about its presented opacity's share of them, so ghosts read as stippled rather than see-through.")
         .finish();
     registry
+        .register_type("ParticleRenderProfile")
+        .doc("Static particle presentation preferences for the entire mod. Never a player option.")
+        .field("pixelsPerMeter?", "f32", "Sprite pixels to one metre of world, for every particle whose layer keeps `pixelLook`. Finite and above 0. Optional; defaults to 32.")
+        .finish();
+    registry
         .register_type("RenderProfile")
         .doc("Static renderer preferences declared once for the entire mod.")
         .field(
@@ -87,6 +92,11 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
             "ghosts?",
             "GhostTransparency",
             "How ghosts are made translucent. Optional; defaults to `\"blend\"`. An unknown value warns and uses `\"blend\"`.",
+        )
+        .field(
+            "particles?",
+            "ParticleRenderProfile",
+            "Particle presentation preferences. Optional; defaults to 32 sprite pixels per metre.",
         )
         .finish();
     registry
@@ -362,6 +372,21 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
             "ghostStyles?",
             "Vec<GhostStyleDescriptor>",
             "Engine-global ghost style declarations, each built with `defineGhostStyle`. Optional. A rejected entry warns and is skipped without rejecting the manifest. A hot reload may add, remove or retune styles.",
+        )
+        .field(
+            "particles?",
+            "Vec<ParticlesHandle>",
+            "Particle effects, each a handle from `defineParticles`. Optional. The engine's own, `defaultParticles`, are always registered and never listed. A malformed entry, or a later duplicate name, warns and is skipped without rejecting the manifest. An effect no list holds draws nothing and warns once. A hot reload may add, remove or retune effects.",
+        )
+        .field(
+            "surfaces?",
+            "Vec<SurfaceHandle>",
+            "Surfaces, each a handle from `defineSurface`. Optional; the engine's own cover the textures none of these claims. A malformed entry, or a later duplicate name, warns and is skipped without rejecting the manifest. A hot reload may add, remove or retune surfaces.",
+        )
+        .field(
+            "impact?",
+            "ModImpactDefaults",
+            "How a hit is answered where its target names nothing: `surface` for a texture no surface claims, `body` for a body without `health.impact`. Optional; an omitted key keeps the engine's, dust and blood.",
         )
         .field(
             "uiTrees?",
@@ -767,7 +792,9 @@ fn register_input_types(registry: &mut PrimitiveRegistry) {
 mod tests {
     use super::*;
     use postretro_entities::{FactionRegistry, slot_table::StoreDeclarationSet};
-    use postretro_foundation::{FluidRegistry, GhostStyleRegistry};
+    use postretro_foundation::{
+        FluidRegistry, GhostStyleRegistry, ImpactDefaults, ParticleEffectRegistry, SurfaceRegistry,
+    };
     use postretro_scripting_core::data_descriptors::{
         ModFontAssets, ModThemeTokens, PresentationOverlay, PresentationTemplate,
         SwitchingDescriptor,
@@ -815,6 +842,9 @@ mod tests {
             entity_faction_names: Vec::new(),
             fluids: FluidRegistry::default(),
             ghost_styles: GhostStyleRegistry::default(),
+            particles: ParticleEffectRegistry::default(),
+            surfaces: SurfaceRegistry::default(),
+            impact_defaults: ImpactDefaults::default(),
             ui_trees: Vec::new(),
             presentation_templates: Vec::<PresentationTemplate>::new(),
             presentation_overlays: Vec::<PresentationOverlay>::new(),
@@ -857,6 +887,9 @@ mod tests {
             "friendlyFireDefaults",
             "fluids",
             "ghostStyles",
+            "particles",
+            "surfaces",
+            "impact",
             "uiTrees",
             "presentationTemplates",
             "presentationOverlays",
@@ -934,9 +967,17 @@ mod tests {
                 "BloomRenderProfile",
                 ["resolution?", "pixelated?"].as_slice(),
             ),
+            ("ParticleRenderProfile", ["pixelsPerMeter?"].as_slice()),
             (
                 "RenderProfile",
-                ["bloom?", "reflections?", "specular?", "ghosts?"].as_slice(),
+                [
+                    "bloom?",
+                    "reflections?",
+                    "specular?",
+                    "ghosts?",
+                    "particles?",
+                ]
+                .as_slice(),
             ),
         ] {
             let registered = registry

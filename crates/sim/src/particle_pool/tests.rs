@@ -106,7 +106,7 @@ fn integration_matches_original_euler_curves_drag_and_live_then_orphan_spin() {
             (1, 2, (t - 0.5) * 2.0)
         };
         close(
-            particle.size,
+            particle.across(1.0),
             params.size_curve[a] * (1.0 - fraction) + params.size_curve[b] * fraction,
         );
         close(
@@ -168,18 +168,18 @@ fn spawn_time_parameters_survive_every_block_field_change() {
     let b = particles[1];
     close(a.lifetime, 2.0);
     close(a.velocity.y, -4.5);
-    close(a.size, 1.5);
+    close(a.across(1.0), 1.5);
     close(a.opacity, 0.875);
     assert_eq!(a.collection, old.collection);
-    for (actual, expected) in a.tint.into_iter().zip(old.tint) {
+    for (actual, expected) in a.color.into_iter().zip(old.tint) {
         close(actual, expected);
     }
     close(b.lifetime, 4.0);
     close(b.velocity.y, 6.0);
-    close(b.size, 4.5);
+    close(b.across(1.0), 4.5);
     close(b.opacity, 0.725);
     assert_eq!(b.collection, new.collection);
-    for (actual, expected) in b.tint.into_iter().zip(new.tint) {
+    for (actual, expected) in b.color.into_iter().zip(new.tint) {
         close(actual, expected);
     }
     pool.step(&registry, 1.5, |_| (-10.0, Vec3::ZERO));

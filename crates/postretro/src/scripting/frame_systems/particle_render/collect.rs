@@ -15,6 +15,10 @@ use super::ParticleRenderCollector;
 use super::culling::{MirrorParticleCull, quad_outside_frustum};
 use super::pack::{gameplay_sprite_age, pack_sprite_instance, presentation_sprite_age};
 
+/// Metres across for a layer that keeps its art's own size, until the pixel
+/// grid says what that is.
+const ART_SIZE: f32 = 0.125;
+
 impl ParticleRenderCollector {
     #[cfg(test)]
     pub(crate) fn collect(
@@ -85,7 +89,7 @@ impl ParticleRenderCollector {
         });
 
         for particle in particles.iter() {
-            let (position, size) = (particle.position, particle.size);
+            let (position, size) = (particle.position, particle.across(ART_SIZE));
             let main =
                 !frustum.is_some_and(|frustum| quad_outside_frustum(position, size, frustum));
             let reflected = mirror_cull

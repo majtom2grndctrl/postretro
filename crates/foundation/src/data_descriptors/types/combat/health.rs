@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
-use crate::data_descriptors::{DescriptorError, NumberOrIr};
+use crate::data_descriptors::{DescriptorError, ImpactBlock, NumberOrIr};
 use crate::defense::{
     HandleRef, LAYER_CAPACITY_RANGE, LAYER_DELAY_MS_RANGE, LAYER_RATE_RANGE, MULTIPLIER_RANGE,
 };
@@ -36,6 +36,11 @@ pub struct HealthDescriptor {
     /// that type on health only. A missing key is ×1.
     #[serde(default)]
     pub resist: BTreeMap<String, NumberOrIr>,
+    /// How the body answers a hit. `None` leaves it to the mod's body default.
+    /// Each peer reads it from its own descriptor, so it is never serialized;
+    /// the script readers set it after deserializing the rest.
+    #[serde(skip)]
+    pub impact: Option<ImpactBlock>,
 }
 
 /// A handle reference as authored, kept raw so a bad one is reported with

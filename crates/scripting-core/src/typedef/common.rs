@@ -269,6 +269,10 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "ModMapEntry" => "ModMapEntry".to_string(),
         "FluidDescriptor" => "FluidDescriptor".to_string(),
         "GhostStyleDescriptor" => "GhostStyleDescriptor".to_string(),
+        // Declared by hand in the static SDK block: their unions are stricter
+        // than a registered struct can say.
+        name @ ("ParticlesHandle" | "SurfaceHandle" | "ImpactBlock" | "WeaponImpact"
+        | "ModImpactDefaults") => name.to_string(),
         "MenuCamera" => "MenuCamera".to_string(),
         "Frontend" => "Frontend".to_string(),
         "ModUiTree" => "ModUiTree".to_string(),
@@ -519,6 +523,10 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "ModMapEntry" => "ModMapEntry".to_string(),
         "FluidDescriptor" => "FluidDescriptor".to_string(),
         "GhostStyleDescriptor" => "GhostStyleDescriptor".to_string(),
+        // Declared by hand in the static SDK block: their unions are stricter
+        // than a registered struct can say.
+        name @ ("ParticlesHandle" | "SurfaceHandle" | "ImpactBlock" | "WeaponImpact"
+        | "ModImpactDefaults") => name.to_string(),
         "MenuCamera" => "MenuCamera".to_string(),
         "Frontend" => "Frontend".to_string(),
         "ModUiTree" => "ModUiTree".to_string(),

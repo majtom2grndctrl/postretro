@@ -198,6 +198,7 @@ mod tests {
                 viewmodel_motion: None,
                 clips: None,
                 glow: None,
+                impact: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,

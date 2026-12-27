@@ -180,7 +180,7 @@ fn emitter_cap_counts_old_and_new_parameter_blocks_together() {
         harness
             .pool
             .iter()
-            .filter(|particle| (particle.size - 1.0).abs() < 1e-6)
+            .filter(|particle| (particle.across(1.0) - 1.0).abs() < 1e-6)
             .count(),
         MAX_SPRITES - 2
     );
@@ -188,7 +188,7 @@ fn emitter_cap_counts_old_and_new_parameter_blocks_together() {
         harness
             .pool
             .iter()
-            .filter(|particle| (particle.size - 3.0).abs() < 1e-6)
+            .filter(|particle| (particle.across(1.0) - 3.0).abs() < 1e-6)
             .count(),
         2
     );
@@ -388,12 +388,12 @@ fn same_frame_emitter_rewrite_changes_only_later_spawn_snapshot() {
         .iter()
         .find(|particle| (particle.lifetime - 10.0).abs() < 1e-6)
         .unwrap();
-    assert!((old.size - 1.0).abs() < 1e-6 && (old.opacity - 1.0).abs() < 1e-6);
+    assert!((old.across(1.0) - 1.0).abs() < 1e-6 && (old.opacity - 1.0).abs() < 1e-6);
     assert!((old.velocity.y - 2.0).abs() < 1e-6);
-    assert!(old.tint.iter().all(|value| (*value - 1.0).abs() < 1e-6));
-    assert!((new.size - 2.0).abs() < 1e-6 && (new.opacity - 0.4).abs() < 1e-6);
+    assert!(old.color.iter().all(|value| (*value - 1.0).abs() < 1e-6));
+    assert!((new.across(1.0) - 2.0).abs() < 1e-6 && (new.opacity - 0.4).abs() < 1e-6);
     assert!(new.velocity.length() < 1e-6);
-    assert!(new.tint.iter().all(|value| (*value - 0.25).abs() < 1e-6));
+    assert!(new.color.iter().all(|value| (*value - 0.25).abs() < 1e-6));
     assert_eq!(new.collection, dust_collection);
     assert_ne!(old.collection, new.collection);
 }

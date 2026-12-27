@@ -171,13 +171,7 @@ pub fn entity_descriptor_from_lua(
                 let raw: LuaValue = components_table.get("health").map_err(lua_err)?;
                 if !matches!(raw, LuaValue::Nil) {
                     let json = conv::lua_to_json(raw).map_err(lua_err)?;
-                    let descriptor: HealthDescriptor =
-                        serde_json::from_value(json).map_err(|e| {
-                            DescriptorError::InvalidShape {
-                                reason: format!("`components.health` invalid: {e}"),
-                            }
-                        })?;
-                    health = Some(descriptor.validate()?);
+                    health = Some(health_descriptor_from_json(json)?);
                 }
             }
             if components_table.contains_key("ai").map_err(lua_err)? {

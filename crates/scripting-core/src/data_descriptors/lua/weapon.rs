@@ -29,6 +29,7 @@ pub(super) fn weapon_descriptor_from_lua(
         weapon.remove(WEAPON_CLIPS_KEY);
         weapon.remove(GLOW_KEY);
     }
+    let impact = take_weapon_impact(&mut json)?;
     lower_weapon_attack_modes(&mut json)?;
     validate_optional_knockback_object(&json, "components.weapon.knockback")?;
     if let Some(splash) = json.get("splash") {
@@ -40,6 +41,7 @@ pub(super) fn weapon_descriptor_from_lua(
         })?;
     descriptor.viewmodel_motion = viewmodel_motion;
     descriptor.clips = clips;
+    descriptor.impact = impact;
     glows.apply(&mut descriptor)?;
     descriptor.validate()
 }

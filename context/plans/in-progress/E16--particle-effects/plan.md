@@ -81,10 +81,11 @@ Row 69's "before", at `d011958ed`, release with `dev-tools`, no vsync, start pos
 | Mac, `stress-env-volumes` | 9,955 | 0.061 | 0.838 | 0.535 | 0.566 | 0.142 | 43.6 |
 | Mac, full budget | 64,616 | 0.113 | 4.932 | 3.072 | 3.265 | 0.266 | 43.7 |
 | GTX 1660 Super, `stress-env-volumes` | 9,950 | 0.058 | 0.68 | 0.445 | 0.50 | 0.09 | 46–48 |
-| GTX 1660 Super, full budget | to measure | | | | | | |
+| GTX 1660 Super, full budget | 64,700 | 0.12 | 4.09 | 2.62 | 3.00 | 0.27 | 45–47 |
 
+- **GTX 1660 Super:** 2560×1440 borderless, native. Two full-budget runs agree within 2%. The script and its settings file stay in `target/spike-runs/`.
 - **Mac:** 2560×1440 window, scene at half resolution (1280×720). CPU figures are medians of 7 steady windows; GPU ones of about 200 passes in a Metal System Trace. The frame waits on the GPU, so particle CPU cost does not show in frame time. The memory clock swung between 442 and 1462 MHz, median about 960, without staying low.
-- **How many particles this pose has on screen is unknown**, so its sprite-pass time says little. Close to an emitter, the GTX 1660 Super's pass took 6.7–7.6 ms with highlights and 2.8–2.95 ms without. The "after" run takes the close pose on both machines.
+- **Only about 133 of 10,000 particles are on screen at this pose** (`spike.md`), so its sprite-pass time says little. Close to an emitter, the GTX 1660 Super's pass took 6.7–7.6 ms with highlights and 2.8–2.95 ms without. The "after" run takes the close pose on both machines.
 - **Full-budget map:** `python tools/gen_stress_map.py --preset env-volumes --emitter-rate 330 --emitter-lifetime 5 -o content/dev/maps/spike-env-full.map`, baked with `--sh-probe-spacing 10.0 --lightmap-density 0.25`.
 - The Mac keeps its worktree and both maps at `d011958ed` for the "after" run.
 
@@ -176,9 +177,9 @@ The integrating executor (**I**) owns shared contracts, Cargo, commits and this 
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 0 | **Before any change.** Baseline on the stress map at 10,000 and full budget, nothing colliding: GTX 1660 Super here, the Intel Mac through its own session. Then the splits the Path orders first, behaviour-preserving, one commit: `render/smoke.rs`, `particle_render.rs`, `emitter_bridge.rs` | I | — | splits done, tested alone; baseline taken but for the GTX 1660 Super's full budget |
+| 0 | **Before any change.** Baseline on the stress map at 10,000 and full budget, nothing colliding: GTX 1660 Super here, the Intel Mac through its own session. Then the splits the Path orders first, behaviour-preserving, one commit: `render/smoke.rs`, `particle_render.rs`, `emitter_bridge.rs` | I | — | done: splits tested alone; baseline above |
 | 1 | **First slice, as the Path words it:** one cutout layer thrown by one hitscan at a concrete wall, chosen by a declared surface and landing with `stick`. Tests draw order against water and fog, and a staged trace that agrees with frame-stepped motion through drag and gravity volumes | I | 0 | done: `cutout_sprite_frame_test`, `particle_pool::flight_tests`, `hit_effect_tests` |
-| 2 | **Declarations.** Effects, surfaces, impact blocks and `render.particles` in both VMs, on first load and on reload. Registry, engine defaults, reserved prefix, SDK builders, generated types, Luau mirror | W | 1 | |
+| 2 | **Declarations.** Effects, surfaces, impact blocks and `render.particles` in both VMs, on first load and on reload. Registry, engine defaults, reserved prefix, SDK builders, generated types, Luau mirror | W | 1 | done: `particle_manifest_tests`, `particles_sdk`, `impact_block`, foundation `particles` and `surface` |
 | 3 | **Sprite assets.** One case-blind nested lookup, engine texture root in the build and its launchers, every collection baked and loaded, mod replaces engine, name checks, no borrowed sprite, placeholder art and its generator | W | 2 | |
 | 4 | **Pool and throws.** Per-particle draws, repeatable seeds, age from the throw, delays and durations, inherited velocity, budgets by blend, settled eviction, warm allocation | W | 2 | |
 | 5 | **Sprite instance.** Colour, emissive and frame per particle; one upload, a draw per blend | W | 2 | |

@@ -1398,6 +1398,7 @@ mod tests {
             viewmodel_motion: None,
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1865,6 +1866,116 @@ mod tests {
         assert!(echo.audio);
         drop(registry);
         fs::remove_dir_all(mod_root).expect("temporary mod root should be removed");
+    }
+
+    // A reload replaces effects, surfaces and the mod's impact defaults whole,
+    // whichever runtime rebuilt the manifest.
+    #[test]
+    fn staged_commit_replaces_particles_surfaces_and_impact_defaults() {
+        use crate::data_descriptors::{
+            DrawRange, ImpactBlock, ImpactDefaults, ParticleBlend, ParticleEffect,
+            ParticleEffectRegistry, ParticleLayer, SurfaceDescriptor, SurfaceRegistry,
+        };
+        const FIELDS: &str = r#"
+            name: "Hits", id: "hits", version: "1",
+            damageTypes: [{ kind: "damageType", name: "plasma" }],
+            particles: [{ kind: "particles", name: "chaff", layers: [
+                { blend: "cutout", sprite: "chaff", lifetimeMs: 200, burst: 9 },
+            ] }],
+            surfaces: [{ kind: "surface", name: "carpet", textures: ["carpet"], impact: {
+                particles: { kind: "particles", name: "chaff" },
+                byDamageType: { plasma: { particles: false }, typo: { particles: false } },
+            } }],
+            impact: { body: { particles: { kind: "particles", name: "chaff" } } },
+        "#;
+        let luau = FIELDS
+            .replace(": ", " = ")
+            .replace('[', "{")
+            .replace(']', "}");
+        for (tag, entry, source) in [
+            (
+                "hits_js",
+                "start-script.js",
+                format!("globalThis.__postretroModManifest = {{ {FIELDS} }};"),
+            ),
+            (
+                "hits_luau",
+                "start-script.luau",
+                format!("return {{ {luau} }}"),
+            ),
+        ] {
+            let mod_root = temp_mod_root(tag);
+            fs::write(mod_root.join(entry), source).expect("staged manifest should be written");
+            let result = build_staged_manifest(&mod_root, 1, &StagedManifestBuildConfig::default());
+            assert!(
+                matches!(result.status, StagedManifestBuildStatus::Built(_)),
+                "{entry}: staged manifest must build: {result:?}",
+            );
+
+            let ctx = ScriptCtx::new();
+            {
+                let mut data = ctx.data_registry.borrow_mut();
+                data.replace_particles(ParticleEffectRegistry::new(vec![ParticleEffect {
+                    name: "stale".to_string(),
+                    layers: vec![ParticleLayer::new(
+                        ParticleBlend::Additive,
+                        "stale",
+                        DrawRange::fixed(100.0),
+                    )]
+                    .into(),
+                }]));
+                data.replace_surfaces(SurfaceRegistry::new(vec![SurfaceDescriptor {
+                    name: "stale".to_string(),
+                    textures: vec!["tile".to_string()],
+                    impact: ImpactBlock::throwing("stale"),
+                }]));
+                data.replace_impact_defaults(ImpactDefaults {
+                    surface: Some(ImpactBlock::throwing("stale")),
+                    body: None,
+                });
+            }
+            let mut runtime = ScriptRuntime::new(
+                &PrimitiveRegistry::new(),
+                &ScriptRuntimeConfig::default(),
+                &ctx,
+            )
+            .expect("script runtime should initialize");
+            runtime.staged_manifest_lane = Some(StagedManifestBuildLane::new_for_test_latest(1));
+            let outcome = runtime.commit_staged_manifest_result(
+                &result,
+                &ctx,
+                &SequencedPrimitiveRegistry::new(),
+            );
+            assert!(
+                matches!(
+                    outcome,
+                    StagedManifestCommitOutcome::Committed { generation: 1, .. }
+                ),
+                "{entry}"
+            );
+
+            let data = ctx.data_registry.borrow();
+            assert_eq!(data.particles.get("stale"), None, "{entry}");
+            let chaff = data.particles.get("chaff").expect("the reload declares it");
+            assert_eq!(chaff.layers[0].burst, [9, 9], "{entry}");
+            assert_eq!(data.surfaces.claiming("tile_01"), None, "{entry}");
+            let carpet = data.surfaces.claiming("carpet_01").unwrap();
+            assert_eq!(
+                carpet.impact.by_damage_type.keys().collect::<Vec<_>>(),
+                ["plasma"],
+                "{entry}: rows are judged on a reload too"
+            );
+            assert_eq!(
+                data.impact_defaults,
+                ImpactDefaults {
+                    surface: None,
+                    body: Some(ImpactBlock::throwing("chaff")),
+                },
+                "{entry}"
+            );
+            drop(data);
+            fs::remove_dir_all(mod_root).expect("temporary mod root should be removed");
+        }
     }
 
     #[test]

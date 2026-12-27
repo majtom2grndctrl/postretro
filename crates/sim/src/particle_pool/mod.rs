@@ -7,9 +7,9 @@ use std::sync::Arc;
 use glam::Vec3;
 use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
 use postretro_entities::{EntityId, EntityRegistry};
-use postretro_foundation::{ParticleBlend, ParticleCollide};
+use postretro_foundation::{LifetimeCurve, ParticleBlend, ParticleCollide, ParticleFrames};
 
-use crate::scripting_systems::eval_curve;
+use crate::scripting_systems::{eval_color_curve, eval_curve};
 
 mod flight;
 mod step;
@@ -44,8 +44,23 @@ struct ParticleDraws {
     /// Multiplies the gravity where the particle is.
     gravity_scale: f32,
     drag: f32,
-    /// Metres across, which the size curve multiplies.
-    size: f32,
+    /// Metres across, which the size curve multiplies. `None` keeps the art's.
+    size: Option<f32>,
+    color: [f32; 3],
+    emissive: f32,
+    /// Picks the frame of a layer that holds one, in `[0, 1)`.
+    frame: f32,
+}
+
+/// How a block's particles are drawn, beyond their own values.
+#[derive(Clone, Debug, PartialEq)]
+struct Look {
+    color_curve: LifetimeCurve<[f32; 3]>,
+    emissive_curve: LifetimeCurve,
+    frames: ParticleFrames,
+    stretch: f32,
+    scatter_bias: f32,
+    pixel_look: bool,
 }
 
 impl ParticleParameters {
@@ -55,7 +70,10 @@ impl ParticleParameters {
             gravity_scale: -self.buoyancy,
             drag: self.drag,
             // The curve is the size itself.
-            size: 1.0,
+            size: Some(1.0),
+            color: self.tint,
+            emissive: 0.0,
+            frame: 0.0,
         }
     }
 }
@@ -67,21 +85,44 @@ pub struct ParticleView {
     pub velocity: Vec3,
     pub age: f32,
     pub lifetime: f32,
-    pub size: f32,
+    /// Metres across at birth. `None` keeps the art's own size, which only the
+    /// collection's art can say.
+    pub size: Option<f32>,
+    /// Multiplies the size now.
+    pub growth: f32,
+    /// Share of the sprite drawn now.
     pub opacity: f32,
+    /// Radians.
     pub rotation: f32,
+    /// Colour now, its curve included.
+    pub color: [f32; 3],
+    /// Emissive strength now, its curve included.
+    pub emissive: f32,
+    pub frames: ParticleFrames,
+    /// Picks the frame under [`ParticleFrames::Random`], in `[0, 1)`.
+    pub frame_draw: f32,
+    /// Seconds of travel the particle is drawn long; 0 draws no streak.
+    pub stretch: f32,
+    pub scatter_bias: f32,
+    pub pixel_look: bool,
     pub collection: usize,
     pub blend: ParticleBlend,
-    pub tint: [f32; 3],
     pub emitter: Option<EntityId>,
+}
+
+impl ParticleView {
+    /// Metres across now, for art `art_size` metres across.
+    pub fn across(&self, art_size: f32) -> f32 {
+        self.size.unwrap_or(art_size) * self.growth
+    }
 }
 
 /// What every particle of a block shares.
 struct ParameterBlock {
     size_curve: Arc<[f32]>,
     opacity_curve: Arc<[f32]>,
+    look: Look,
     collection: usize,
-    tint: [f32; 3],
     blend: ParticleBlend,
     collide: Option<ParticleCollide>,
     /// The values the whole block shares; `None` for a thrown layer, whose
@@ -92,12 +133,23 @@ struct ParameterBlock {
 }
 
 impl ParameterBlock {
-    fn shared(parameters: &ParticleParameters, spin_slot: Option<usize>) -> Self {
+    fn shared(
+        parameters: &ParticleParameters,
+        spin_slot: Option<usize>,
+        (flat, flat_color): (&LifetimeCurve, &LifetimeCurve<[f32; 3]>),
+    ) -> Self {
         Self {
             size_curve: Arc::clone(&parameters.size_curve),
             opacity_curve: Arc::clone(&parameters.opacity_curve),
+            look: Look {
+                color_curve: Arc::clone(flat_color),
+                emissive_curve: Arc::clone(flat),
+                frames: ParticleFrames::OverLifetime,
+                stretch: 0.0,
+                scatter_bias: 0.0,
+                pixel_look: false,
+            },
             collection: parameters.collection,
-            tint: parameters.tint,
             blend: ParticleBlend::Additive,
             collide: None,
             draws: Some(parameters.draws()),
@@ -112,7 +164,6 @@ impl ParameterBlock {
             && self.size_curve == parameters.size_curve
             && self.opacity_curve == parameters.opacity_curve
             && self.collection == parameters.collection
-            && self.tint == parameters.tint
     }
 }
 
@@ -124,6 +175,11 @@ struct SpinSlot {
     active_index: usize,
 }
 
+/// How far through its life a particle is, from 0 to 1.
+fn life_share(age: f32, lifetime: f32) -> f32 {
+    (age / lifetime.max(f32::MIN_POSITIVE)).clamp(0.0, 1.0)
+}
+
 /// Game-layer-owned SoA storage. Reserving the bound once keeps admission and
 /// swap-removal allocation-free, even at a new emitter/block high-water mark.
 /// Only a newly minted block clones curve handles; particles hold compact indices.
@@ -131,7 +187,7 @@ pub struct ParticlePool {
     positions: Vec<Vec3>,
     velocities: Vec<Vec3>,
     ages: Vec<f32>,
-    sizes: Vec<f32>,
+    growths: Vec<f32>,
     opacities: Vec<f32>,
     rotations: Vec<f32>,
     draws: Vec<ParticleDraws>,
@@ -140,7 +196,8 @@ pub struct ParticlePool {
     blocks: Vec<Option<ParameterBlock>>,
     free_blocks: Vec<usize>,
     /// A curve that changes nothing, shared by every thrown layer.
-    flat_curve: Arc<[f32]>,
+    flat_curve: LifetimeCurve,
+    flat_color_curve: LifetimeCurve<[f32; 3]>,
     spins: Vec<Option<SpinSlot>>,
     free_spins: Vec<usize>,
     active_spins: Vec<usize>,
@@ -160,6 +217,9 @@ impl ParticlePool {
         let mut blocks = Vec::with_capacity(MAX_LIVE_PARTICLES + IMPACT_PARTICLE_COUNT);
         let size_curve: Arc<[f32]> = Arc::from([0.18, 0.12, 0.0]);
         let opacity_curve: Arc<[f32]> = Arc::from([1.0, 0.7, 0.0]);
+        let flat_curve: LifetimeCurve = Arc::new([1.0]);
+        let flat_color_curve: LifetimeCurve<[f32; 3]> = Arc::new([[1.0; 3]]);
+        let flat = (&flat_curve, &flat_color_curve);
         for index in 0..IMPACT_PARTICLE_COUNT {
             let parameters = ParticleParameters {
                 lifetime: 0.18 * (0.8 + index as f32 * 0.025),
@@ -170,13 +230,13 @@ impl ParticlePool {
                 collection: 0,
                 tint: [1.0, 0.88, 0.45],
             };
-            blocks.push(Some(ParameterBlock::shared(&parameters, None)));
+            blocks.push(Some(ParameterBlock::shared(&parameters, None, flat)));
         }
         Self {
             positions: Vec::with_capacity(MAX_LIVE_PARTICLES),
             velocities: Vec::with_capacity(MAX_LIVE_PARTICLES),
             ages: Vec::with_capacity(MAX_LIVE_PARTICLES),
-            sizes: Vec::with_capacity(MAX_LIVE_PARTICLES),
+            growths: Vec::with_capacity(MAX_LIVE_PARTICLES),
             opacities: Vec::with_capacity(MAX_LIVE_PARTICLES),
             rotations: Vec::with_capacity(MAX_LIVE_PARTICLES),
             draws: Vec::with_capacity(MAX_LIVE_PARTICLES),
@@ -184,7 +244,8 @@ impl ParticlePool {
             block_indices: Vec::with_capacity(MAX_LIVE_PARTICLES),
             blocks,
             free_blocks: Vec::with_capacity(MAX_LIVE_PARTICLES),
-            flat_curve: Arc::from([1.0]),
+            flat_curve,
+            flat_color_curve,
             spins: Vec::with_capacity(MAX_LIVE_PARTICLES),
             free_spins: Vec::with_capacity(MAX_LIVE_PARTICLES),
             active_spins: Vec::with_capacity(MAX_LIVE_PARTICLES),
@@ -246,17 +307,27 @@ impl ParticlePool {
             let block = self.blocks[self.block_indices[index] as usize]
                 .as_ref()
                 .expect("live block");
+            let draws = &self.draws[index];
+            let life = life_share(self.ages[index], draws.lifetime);
+            let shade = eval_color_curve(&block.look.color_curve, life);
             ParticleView {
                 position: self.positions[index],
                 velocity: self.velocities[index],
                 age: self.ages[index],
-                lifetime: self.draws[index].lifetime,
-                size: self.sizes[index],
+                lifetime: draws.lifetime,
+                size: draws.size,
+                growth: self.growths[index],
                 opacity: self.opacities[index],
                 rotation: self.rotations[index],
+                color: std::array::from_fn(|c| draws.color[c] * shade[c]),
+                emissive: draws.emissive * eval_curve(&block.look.emissive_curve, life),
+                frames: block.look.frames,
+                frame_draw: draws.frame,
+                stretch: block.look.stretch,
+                scatter_bias: block.look.scatter_bias,
+                pixel_look: block.look.pixel_look,
                 collection: block.collection,
                 blend: block.blend,
-                tint: block.tint,
                 emitter: block
                     .spin_slot
                     .map(|slot| self.spins[slot].as_ref().expect("live spin slot").emitter),
@@ -365,7 +436,9 @@ impl ParticlePool {
     }
 
     fn mint_emitter_block(&mut self, slot: usize, parameters: &ParticleParameters) -> usize {
-        let index = self.mint_block(ParameterBlock::shared(parameters, Some(slot)));
+        let flat = (&self.flat_curve, &self.flat_color_curve);
+        let block = ParameterBlock::shared(parameters, Some(slot), flat);
+        let index = self.mint_block(block);
         self.spins[slot]
             .as_mut()
             .expect("live spin slot")
@@ -389,8 +462,7 @@ impl ParticlePool {
         self.positions.push(position);
         self.velocities.push(velocity);
         self.ages.push(0.0);
-        self.sizes
-            .push(draws.size * eval_curve(&block_data.size_curve, 0.0));
+        self.growths.push(eval_curve(&block_data.size_curve, 0.0));
         self.opacities
             .push(eval_curve(&block_data.opacity_curve, 0.0));
         self.rotations.push(rotation);
@@ -407,7 +479,7 @@ impl ParticlePool {
         self.positions.swap_remove(index);
         self.velocities.swap_remove(index);
         self.ages.swap_remove(index);
-        self.sizes.swap_remove(index);
+        self.growths.swap_remove(index);
         self.opacities.swap_remove(index);
         self.rotations.swap_remove(index);
         self.draws.swap_remove(index);
@@ -452,7 +524,7 @@ impl ParticlePool {
         self.positions.clear();
         self.velocities.clear();
         self.ages.clear();
-        self.sizes.clear();
+        self.growths.clear();
         self.opacities.clear();
         self.rotations.clear();
         self.draws.clear();

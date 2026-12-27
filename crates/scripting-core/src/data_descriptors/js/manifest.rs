@@ -189,8 +189,8 @@ pub fn drain_default_viewmodel_motion_js(
 /// Drain the optional static renderer profile from a QuickJS mod manifest.
 /// Every malformed field degrades independently so presentation preferences
 /// never reject an otherwise valid manifest: `bloom`, `reflections`,
-/// `specular` and `ghosts` parse apart, so a missing or malformed one never
-/// resets another.
+/// `specular`, `ghosts` and `particles` parse apart, so a missing or malformed
+/// one never resets another.
 pub fn drain_render_profile_js<'js>(
     obj: &Object<'js>,
     scope: &str,
@@ -219,6 +219,7 @@ pub fn drain_render_profile_js<'js>(
         reflections: drain_reflection_profile_js(render, scope)?,
         specular: drain_specular_profile_js(render, scope)?,
         ghosts: drain_ghost_transparency_js(render, scope)?,
+        particles: drain_particle_profile_js(render, scope)?,
     })
 }
 
@@ -390,6 +391,53 @@ fn drain_ghost_transparency_js<'js>(
             }
         },
     )
+}
+
+/// `render.particles`; absent or malformed is the default grid.
+fn drain_particle_profile_js<'js>(
+    render: &Object<'js>,
+    scope: &str,
+) -> Result<ModParticleProfile, DescriptorError> {
+    let raw_particles: JsValue = render.get("particles").map_err(js_err)?;
+    if raw_particles.is_null() || raw_particles.is_undefined() {
+        return Ok(ModParticleProfile::default());
+    }
+    let Some(particles) = raw_particles
+        .as_object()
+        .filter(|_| !raw_particles.is_array())
+    else {
+        warn_particle_profile(scope, "an object");
+        return Ok(ModParticleProfile::default());
+    };
+    let raw: JsValue = particles.get("pixelsPerMeter").map_err(js_err)?;
+    if raw.is_null() || raw.is_undefined() {
+        return Ok(ModParticleProfile::default());
+    }
+    Ok(raw
+        .as_number()
+        .and_then(ModParticleProfile::from_authored)
+        .unwrap_or_else(|| {
+            warn_pixels_per_meter(scope);
+            ModParticleProfile::default()
+        }))
+}
+
+/// The one diagnostic for a non-table `render.particles`, shared by both
+/// runtimes; `shape` names the runtime's container ("an object", "a table").
+pub(crate) fn warn_particle_profile(scope: &str, shape: &str) {
+    log::warn!(
+        "[Scripting] {scope}: `render.particles` must be {shape}; using the default particle profile"
+    );
+}
+
+/// The one diagnostic for an unusable `render.particles.pixelsPerMeter`, shared
+/// by both runtimes so their warnings match word for word.
+pub(crate) fn warn_pixels_per_meter(scope: &str) {
+    log::warn!(
+        "[Scripting] {scope}: `render.particles.pixelsPerMeter` must be above 0 and at most {}; using {}",
+        ModParticleProfile::MAX_PIXELS_PER_METER,
+        ModParticleProfile::default().pixels_per_meter
+    );
 }
 
 /// The one diagnostic for an unusable `render.ghosts`, shared by both

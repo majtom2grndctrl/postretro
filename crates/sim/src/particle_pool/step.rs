@@ -100,10 +100,9 @@ impl ParticlePool {
         let block = self.blocks[self.block_indices[index] as usize]
             .as_ref()
             .expect("live block");
-        let normalized_age =
-            (self.ages[index] / draws.lifetime.max(f32::MIN_POSITIVE)).clamp(0.0, 1.0);
-        self.sizes[index] = draws.size * eval_curve(&block.size_curve, normalized_age);
-        self.opacities[index] = eval_curve(&block.opacity_curve, normalized_age);
+        let life = life_share(self.ages[index], draws.lifetime);
+        self.growths[index] = eval_curve(&block.size_curve, life);
+        self.opacities[index] = eval_curve(&block.opacity_curve, life);
         if let Some(slot) = block.spin_slot {
             self.rotations[index] +=
                 self.spins[slot].as_ref().expect("live spin slot").rate * delta;

@@ -144,6 +144,11 @@ const DATA_SCRIPT_PART_LUAU: &[(&str, &str, &str)] = &[
         "sdk/lib/data_script/attacks.luau",
     ),
     (
+        "particles",
+        include_str!("../../../sdk/lib/data_script/particles.luau"),
+        "sdk/lib/data_script/particles.luau",
+    ),
+    (
         "playerEvents",
         include_str!("../../../sdk/lib/data_script/player_events.luau"),
         "sdk/lib/data_script/player_events.luau",
@@ -707,6 +712,9 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "configureCommand",
     "defineFluid",
     "defineGhostStyle",
+    "defineParticles",
+    "defineSurface",
+    "defaultParticles",
     "defineMapCatalog",
     "defineWeaponPlacement",
     "defineViewmodelMotion",

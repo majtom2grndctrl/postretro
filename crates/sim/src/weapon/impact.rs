@@ -177,7 +177,8 @@ impl<'a> ImpactEffects<'a> {
     fn at(&self, contact: &ImpactParticleRequest) -> Option<&'a ParticleEffect> {
         let texture = contact_texture(self.world, contact.point, 0.0, contact.normal)?;
         let surface = self.surfaces.claiming(self.world.texture_name(texture)?)?;
-        self.particles.get(surface.particles.as_deref()?)
+        self.particles
+            .resolve(surface.impact.any.particles.as_deref()?)
     }
 }
 

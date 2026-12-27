@@ -28,6 +28,7 @@ pub(super) fn weapon_descriptor_from_js<'js>(
         weapon.remove(WEAPON_CLIPS_KEY);
         weapon.remove(GLOW_KEY);
     }
+    let impact = take_weapon_impact(&mut json)?;
     lower_weapon_attack_modes(&mut json)?;
     // A `null` opt-in reads as omitted, as Luau `nil` does; serde's default
     // covers only a missing key.
@@ -48,6 +49,7 @@ pub(super) fn weapon_descriptor_from_js<'js>(
         })?;
     descriptor.viewmodel_motion = viewmodel_motion;
     descriptor.clips = clips;
+    descriptor.impact = impact;
     glows.apply(&mut descriptor)?;
     descriptor.validate()
 }

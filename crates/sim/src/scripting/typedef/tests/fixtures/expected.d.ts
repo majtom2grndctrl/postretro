@@ -1116,6 +1116,8 @@ declare module "postretro" {
     defaultMode?: AttackMode;
     /** Optional hold on new starts after a selection changes this weapon's mode, in whole milliseconds, beside recovery. Range: 0..=60000; defaults to 0. */
     modeSwitchMs?: number;
+    /** What this weapon's shots do to the effect their target throws: `add` throws one beside it, `replace` one instead of it. Applies to contacts the weapon makes. Optional; omitted, each target throws its own. Presentation only: each peer reads it from its own content. */
+    impact?: WeaponImpact;
   };
 
   /** A weapon's or attack mode's alt-fire: an activation, or a route from `attackMode.cycle()` or `attackMode.select(mode)`. */
@@ -1169,6 +1171,8 @@ declare module "postretro" {
     layers?: ReadonlyArray<DefenseLayerEntry>;
     /** Health's own resistance per damage type, keyed by the type's name: scales that type on health only (the body; entity-wide on an unlayered entity). Each value is a literal in [0, 64] or a Number expression, clamped there. A missing type is ×1. Optional. */
     resist?: { readonly [damageType: string]: NumberValue };
+    /** How this body answers a hit: the effect it throws, by damage type where one differs, or `false` for none. Optional; omitted, the mod's `impact.body`. Presentation only. */
+    impact?: ImpactBlock;
   };
 
   /** One defense layer on a descriptor: the registered layer kind it instances, its capacity and recharge, and its own resistances. Each parameter is a literal or a Number expression over global store values, the entity's own per-entity state and, on the player entity only, its seat's per-owner store values; results clamp into the literal ranges. A layer recharges at `rechargeRate` once `rechargeDelayMs` has passed since the entity's last hit. */
@@ -1871,6 +1875,12 @@ declare module "postretro" {
     /** Screen-door: an ordered screen-space pattern keeps or discards each ghost pixel, keeping about its presented opacity's share of them, so ghosts read as stippled rather than see-through. */
     | "dither";
 
+  /** Static particle presentation preferences for the entire mod. Never a player option. */
+  export type ParticleRenderProfile = {
+    /** Sprite pixels to one metre of world, for every particle whose layer keeps `pixelLook`. Finite and above 0. Optional; defaults to 32. */
+    pixelsPerMeter?: number;
+  };
+
   /** Static renderer preferences declared once for the entire mod. */
   export type RenderProfile = {
     /** Bloom presentation preferences. Optional; defaults to half-resolution smooth bloom. */
@@ -1881,6 +1891,8 @@ declare module "postretro" {
     specular?: SpecularRenderProfile;
     /** How ghosts are made translucent. Optional; defaults to `"blend"`. An unknown value warns and uses `"blend"`. */
     ghosts?: GhostTransparency;
+    /** Particle presentation preferences. Optional; defaults to 32 sprite pixels per metre. */
+    particles?: ParticleRenderProfile;
   };
 
   /** Static kinematic-mover defaults for the mod. Authored mover `auto_close_ms` values take precedence. */
@@ -2271,6 +2283,12 @@ declare module "postretro" {
     fluids?: ReadonlyArray<FluidDescriptor>;
     /** Engine-global ghost style declarations, each built with `defineGhostStyle`. Optional. A rejected entry warns and is skipped without rejecting the manifest. A hot reload may add, remove or retune styles. */
     ghostStyles?: ReadonlyArray<GhostStyleDescriptor>;
+    /** Particle effects, each a handle from `defineParticles`. Optional. The engine's own, `defaultParticles`, are always registered and never listed. A malformed entry, or a later duplicate name, warns and is skipped without rejecting the manifest. An effect no list holds draws nothing and warns once. A hot reload may add, remove or retune effects. */
+    particles?: ReadonlyArray<ParticlesHandle>;
+    /** Surfaces, each a handle from `defineSurface`. Optional; the engine's own cover the textures none of these claims. A malformed entry, or a later duplicate name, warns and is skipped without rejecting the manifest. A hot reload may add, remove or retune surfaces. */
+    surfaces?: ReadonlyArray<SurfaceHandle>;
+    /** How a hit is answered where its target names nothing: `surface` for a texture no surface claims, `body` for a body without `health.impact`. Optional; an omitted key keeps the engine's, dust and blood. */
+    impact?: ModImpactDefaults;
     /** Script-registered UI trees (name + `AnchoredTree` + optional `alwaysOn` / `hideBelow`). Optional; malformed entries are logged and skipped without aborting boot. */
     uiTrees?: ReadonlyArray<ModUiTree>;
     /** Passive world-presentation templates. They never participate in modal UI input or focus. */
@@ -3592,6 +3610,111 @@ declare module "postretro" {
   export function defineDamageType(matrix: DamageTypeMatrix, options?: DamageTypeOptions): DamageType;
   export function defineDamageType(name: string, matrix: DamageTypeMatrix, options?: DamageTypeOptions): DamageType;
 
+  /** One value for every particle, or a `[min, max]` pair each particle draws its own from, evenly. */
+  export type ParticleRange = number | readonly [min: number, max: number];
+  /** Red, green and blue, each finite and >= 0. White is `[1, 1, 1]`. */
+  export type ParticleColor = readonly [red: number, green: number, blue: number];
+  /** Every field of a layer but `burst` and `rate`. An omitted number is 0 unless its field says otherwise. An `...OverLifetime` curve is 1 to 256 values sampled evenly from birth to death, each multiplying the field it names. */
+  export type ParticleLayerFields = {
+    /** `"additive"` adds its light and never hides what is behind it: sparks, fire, dust. `"cutout"` covers, cut at half alpha: blood, chips, debris. */
+    readonly blend: "additive" | "cutout";
+    /** Sprite collection: a folder under `textures/`, at any depth, holding one frame or many. `"gore/blood_drop"` reads `textures/gore/blood_drop/blood_drop_00.png` and on. */
+    readonly sprite: string;
+    /** How long a particle lives, in milliseconds. Above 0, at most 600000. */
+    readonly lifetimeMs: ParticleRange;
+    /** Holds the whole layer back this many milliseconds. A `[min, max]` pair is drawn once for each throw or emitter. */
+    readonly delayMs?: ParticleRange;
+    /** Ends `rate` this many milliseconds after the delay. Above 0. Omitted, an emitter's `rate` runs on, and a thrown effect's `rate` is skipped with a warning. */
+    readonly durationMs?: number;
+    /** Starts particles across a sphere or a box about the source, filled evenly, in metres. `radius` is the sphere's; `box` is full side lengths along x, y and z. Omitted: a point. */
+    readonly spawnArea?:
+      | { readonly radius: number; readonly box?: never }
+      | { readonly box: readonly [x: number, y: number, z: number]; readonly radius?: never };
+    /** The middle of the cone particles leave in. `"normal"`, the default, is the source's way out: a surface's normal, the top of an emitter's entity, the back of a projectile. `"up"` is the world's. `"shot"` carries on along the shot and `"reflect"` bounces off as it would; with no shot, both are `"normal"`. A non-zero vector follows the axes of the emitter's entity, or the world's for a throw or a trail. */
+    readonly direction?: "normal" | "up" | "shot" | "reflect" | readonly [x: number, y: number, z: number];
+    /** Half-angle of that cone, in degrees, from 0 to 180. 180 is every way. */
+    readonly spreadDegrees?: number;
+    /** Starting speed, in metres per second. At least 0. */
+    readonly speed?: ParticleRange;
+    /** Share of the source's own velocity a particle leaves with: 1 is all of it. */
+    readonly inheritVelocity?: number;
+    /** Multiplies gravity: 1 falls normally, 0 floats, a negative value rises. */
+    readonly gravityScale?: ParticleRange;
+    /** Share of its speed a particle loses each second. At least 0. */
+    readonly drag?: ParticleRange;
+    /** What a particle does where it meets the world: `"die"`, `"stick"` for the rest of its life, or `{ bounce }`, the share of its speed it keeps, from 0 to 1. Omitted, it passes through. */
+    readonly collide?: "die" | "stick" | { readonly bounce: number };
+    /** Metres across. Above 0. Omitted, the art's own size. */
+    readonly size?: ParticleRange;
+    /** Multiplies `size`. Omitted: flat. */
+    readonly sizeOverLifetime?: readonly number[];
+    /** Starting turn, in degrees. A streak ignores it. */
+    readonly rotationDegrees?: ParticleRange;
+    /** Turn rate, in degrees per second. A negative value turns the other way; a streak ignores it. */
+    readonly spinDegreesPerSecond?: ParticleRange;
+    /** Draws a particle as a streak along its travel, as long as it goes in this many milliseconds. */
+    readonly stretchMs?: number;
+    /** Which of its sprite's frames a particle shows: all once over its life (`"overLifetime"`, the default), one drawn at spawn (`"random"`), or each in turn, looping, at `fps` a second, above 0 and at most 1000. */
+    readonly frames?: "overLifetime" | "random" | { readonly fps: number };
+    /** Tints the art. Two colours give each particle one shade between them. Omitted: white. */
+    readonly color?: ParticleColor | readonly [from: ParticleColor, to: ParticleColor];
+    /** Multiplies `color`. Omitted: flat. */
+    readonly colorOverLifetime?: readonly ParticleColor[];
+    /** Share of the sprite drawn, from 0 to 1. Particles lose whole pixels as it falls. Omitted: all of it. */
+    readonly opacityOverLifetime?: readonly number[];
+    /** Light of its own, as a multiple of its colour. At least 0; 0 is lit by the level alone. */
+    readonly emissive?: ParticleRange;
+    /** Multiplies `emissive`. Omitted: flat. */
+    readonly emissiveOverLifetime?: readonly number[];
+    /** How far an additive layer brightens toward a light behind it, from 0 (evenly) to 100, on fog's scale. Omitted: the engine's tuned value. */
+    readonly scatterBias?: number;
+    /** Whether particles keep to the world's pixel grid, turn and grow in steps, and fade by whole pixels. Default: `true`. */
+    readonly pixelLook?: boolean;
+  };
+  /** One layer of an effect: the particles it throws, how they move and how they look. It needs a `burst`, a `rate` above 0, or both. `burst` is how many leave at once when the delay ends, a whole number or a `[min, max]` pair drawn once for each throw or emitter; `rate` is how many leave each second from then on. */
+  export type ParticleLayer = ParticleLayerFields & (
+    | { readonly burst: ParticleRange; readonly rate?: number }
+    | { readonly burst?: ParticleRange; readonly rate: number }
+  );
+  /** A particle effect from `defineParticles`, or one of `defaultParticles`. Frozen, its `layers` included: copy a layer to change it. */
+  export type ParticlesHandle = {
+    readonly kind: "particles";
+    readonly name: string;
+    readonly layers: readonly ParticleLayer[];
+  };
+  /** The engine's own effects, named `@postretro.sparks` and so on. */
+  export type DefaultParticles = {
+    readonly sparks: ParticlesHandle;
+    readonly dust: ParticlesHandle;
+    readonly chips: ParticlesHandle;
+    readonly blood: ParticlesHandle;
+  };
+  /** One answer to a hit: the effect to throw, or `false` for none. */
+  export type ImpactResponse = { readonly particles: ParticlesHandle | false };
+  /** How a surface or a body answers a hit. `byDamageType` rows are keyed by damage type name, as `resist` is, and answer that type alone; a type with no row takes the block's own `particles`. A row naming an unregistered type is dropped with a warning. */
+  export type ImpactBlock = ImpactResponse & {
+    readonly byDamageType?: { readonly [damageType: string]: ImpactResponse };
+  };
+  /** What a weapon's shots do to the effect their target throws: `add` throws one beside it, on every target; `replace` throws one instead of it, a `byDamageType` row's included. */
+  export type WeaponImpact = {
+    readonly particles:
+      | { readonly add: ParticlesHandle; readonly replace?: never }
+      | { readonly replace: ParticlesHandle; readonly add?: never };
+  };
+  /** The mod's answers for targets that name none of their own: `surface` for a texture no surface claims, `body` for a body without `health.impact`. An omitted one keeps the engine's, dust and blood. */
+  export type ModImpactDefaults = { readonly surface?: ImpactBlock; readonly body?: ImpactBlock };
+  /** What `defineSurface` takes. `textures`: how the names of the textures it covers start, collection folder dropped and letter case ignored; at least one. `impact`: how it answers a hit. */
+  export type SurfaceDeclaration = { readonly textures: readonly string[]; readonly impact: ImpactBlock };
+  /** A declared surface. */
+  export type SurfaceHandle = { readonly kind: "surface"; readonly name: string } & SurfaceDeclaration;
+
+  /** Declare a particle effect: 1 to 64 layers thrown together. List it in `defineMod({ particles: [effect] })` and name it in an `impact` block. A name starting `@postretro.` is the engine's and is refused. A malformed layer drops the whole effect with a warning naming its key path. Copy an effect's `layers` to build another. */
+  export function defineParticles(name: string, layers: readonly ParticleLayer[]): ParticlesHandle;
+  /** The engine's own effects, which every mod has and none lists. Refer to one, or copy its `layers` into an effect of your own; the art is grey and takes its hue from `color`. */
+  export const defaultParticles: DefaultParticles;
+  /** Declare a surface: the textures it covers and how it answers a hit. List it in `defineMod({ surfaces: [surface] })`. A texture belongs to the surface whose entry is the longest start of its name; a mod's beats the engine's at equal length. A malformed surface is dropped with a warning naming its key path. */
+  export function defineSurface(name: string, declaration: SurfaceDeclaration): SurfaceHandle;
+
   /** Input shape for `emitter()`. Required: `lifetime`, `velocity` and `sprite`; other fields fall back to the documented emitter defaults. */
   export type EmitterProps = {
     /** Starts this many particles every second. Omit for the default `0`; use `burst` for a one-off puff. Must be finite and ≥ 0. */
@@ -3839,7 +3962,7 @@ declare module "postretro" {
   export type WeaponEntityDescriptor = EntityTypeDescriptor & { components: EntityTypeComponents & { weapon: WeaponDescriptor } };
   /** Lowers `components.inventory.loadout` weapon references and `components.mesh.mounts[].item` weapon or gear references to their canonical names after validating each reference by value. Validates each behavior `action.wield` (closed keys, a weapon descriptor, a string `at`); the engine lowers that handle. */
   export function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T;
-  /** Pure identity builder for the mod manifest consumed from the default export. `config.name`, `config.id`, and `config.version` are required. Peers must declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`; `:` is not allowed, and the id may not consist entirely of dots. `version` is displayed and never compared; neither field is a security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. `factionSentimentDecay` is an optional non-negative return-to-baseline rate and defaults to zero (hold). `friendlyFireDefaults` holds the `sameFaction` and `crossFaction` rows a pair without its own `friendlyFire` row takes. */
+  /** Pure identity builder for the mod manifest consumed from the default export. `config.name`, `config.id`, and `config.version` are required. Peers must declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`; `:` is not allowed, and the id may not consist entirely of dots. `version` is displayed and never compared; neither field is a security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `particles`, `surfaces`, `maps`, `uiTrees`, `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. `factionSentimentDecay` is an optional non-negative return-to-baseline rate and defaults to zero (hold). `friendlyFireDefaults` holds the `sameFaction` and `crossFaction` rows a pair without its own `friendlyFire` row takes. */
   export function defineMod(config: ModManifestInput): ModManifest;
   /** Configure one engine command for `ModInput.commands`: its default bindings on each device class, and its label, category, order and visibility in the controls panel. Pure: returns one entry and registers nothing, so a result that is never listed configures nothing. List order is manifest order; a command listed again replaces its earlier entry in that entry's place, so its conflicts and `order` ties rank from there. */
   export function configureCommand(command: CommandId, settings?: ModInputCommandSettings & { command?: never }): ModInputCommand;

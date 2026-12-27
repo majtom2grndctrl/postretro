@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use postretro_entities::ScriptCtx;
 use postretro_foundation::{
-    DrawRange, ParticleBlend, ParticleCollide, ParticleEffect, ParticleEffectRegistry,
+    DrawRange, ImpactBlock, ParticleBlend, ParticleCollide, ParticleEffect, ParticleEffectRegistry,
     ParticleLayer, SurfaceDescriptor, SurfaceRegistry,
 };
 use postretro_render_cpu::smoke::SPRITE_INSTANCE_SIZE;
@@ -24,16 +24,13 @@ fn chips() -> ParticleEffect {
     ParticleEffect {
         name: "concrete_hit".to_owned(),
         layers: Arc::new([ParticleLayer {
-            blend: ParticleBlend::Cutout,
-            sprite: CHIP.to_owned(),
             burst: [BURST as u32; 2],
-            lifetime_ms: DrawRange::fixed(4000.0),
             speed: DrawRange::new(2.0, 4.0),
             spread_degrees: 50.0,
             gravity_scale: DrawRange::fixed(1.0),
-            drag: DrawRange::ZERO,
-            size: DrawRange::fixed(0.04),
+            size: Some(DrawRange::fixed(0.04)),
             collide: Some(ParticleCollide::Stick),
+            ..ParticleLayer::new(ParticleBlend::Cutout, CHIP, DrawRange::fixed(4000.0))
         }]),
     }
 }
@@ -69,7 +66,7 @@ fn after_a_shot(wall: &str, frames: u32) -> PresentationState {
         data.replace_surfaces(SurfaceRegistry::new(vec![SurfaceDescriptor {
             name: "concrete".to_owned(),
             textures: vec!["concrete".to_owned()],
-            particles: Some("concrete_hit".to_owned()),
+            impact: ImpactBlock::throwing("concrete_hit"),
         }]));
     }
     let eye = Vec3::new(0.0, 1.5, 5.0);
@@ -137,7 +134,7 @@ fn a_shot_at_concrete_throws_its_chips_and_they_land_on_the_floor() {
 
 #[test]
 fn a_shot_at_an_undeclared_wall_throws_the_engines_burst() {
-    let state = after_a_shot("metal_panel", 1);
+    let state = after_a_shot("tile_panel", 1);
     assert_eq!(
         state.particle_pool.len(),
         crate::weapon::IMPACT_PARTICLE_COUNT
@@ -155,7 +152,7 @@ fn thrown_chips_reach_the_cutout_draw_and_the_burst_the_additive_one() {
     let burst = crate::weapon::IMPACT_PARTICLE_COUNT;
     for (wall, blend, sprites) in [
         ("concrete", ParticleBlend::Cutout, BURST),
-        ("metal", ParticleBlend::Additive, burst),
+        ("tile", ParticleBlend::Additive, burst),
     ] {
         let mut state = after_a_shot(wall, 1);
         state.particle_render.collect(

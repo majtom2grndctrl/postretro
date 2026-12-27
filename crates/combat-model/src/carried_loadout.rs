@@ -280,6 +280,7 @@ impl WieldableTuningPayload {
             viewmodel_motion: None,
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: self.muzzle_offset,
             block_during_reload: self.block_during_reload,
             damage_type: None,
@@ -292,7 +293,8 @@ impl WieldableTuningPayload {
     /// Clear the fields each peer resolves from its own descriptors: sound keys,
     /// and the projectile's `ghost` opt-in, glow and `followGlow`. None is
     /// predicted simulation tuning, so a host change to one never resends tuning
-    /// or rebuilds a client's pawn. The weapon's own glow has no field here.
+    /// or rebuilds a client's pawn. The weapon's own glow and `impact` have no
+    /// field here.
     pub fn strip_local_presentation(&mut self) {
         self.primary.sounds = None;
         if let Some(secondary) = &mut self.secondary {

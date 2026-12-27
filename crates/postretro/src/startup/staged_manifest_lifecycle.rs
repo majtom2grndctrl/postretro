@@ -47,7 +47,7 @@ fn clear_replaced_presentation_overlay_state(
 }
 
 /// Renderer profile (bloom, reflection and specular style, ghost
-/// transparency) a staged manifest result commits, if any.
+/// transparency, particle grid) a staged manifest result commits, if any.
 ///
 /// `None` means "leave the active profile alone" — every non-`Committed`
 /// outcome (stale, failed build, rejected, release no-op) plus a committed
@@ -424,6 +424,9 @@ mod tests {
                 style: postretro_scripting_core::runtime::ModSpecularStyle::Smooth,
             },
             ghosts: postretro_scripting_core::runtime::ModGhostTransparency::Dither,
+            particles: postretro_scripting_core::runtime::ModParticleProfile {
+                pixels_per_meter: 16.0,
+            },
         }
     }
 
@@ -464,6 +467,9 @@ mod tests {
                 entity_faction_names: Vec::new(),
                 fluids: Default::default(),
                 ghost_styles: Default::default(),
+                particles: Default::default(),
+                surfaces: Default::default(),
+                impact_defaults: Default::default(),
                 maps: Vec::new(),
                 reactions: Vec::new(),
                 crossings: Vec::new(),

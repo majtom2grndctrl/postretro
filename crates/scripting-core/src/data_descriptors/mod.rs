@@ -20,7 +20,7 @@ pub use super::registry::EntityId;
 pub use super::runtime::{
     Frontend, MenuCamera, ModAttenuation, ModAttenuationCurve, ModAudioProfile, ModBloomProfile,
     ModBloomResolution, ModGhostAudio, ModGhostTransparency, ModInputBinding, ModInputBlock,
-    ModInputCommand, ModInputGlyphs, ModLoading, ModMapEntry, ModMoverDefaults,
+    ModInputCommand, ModInputGlyphs, ModLoading, ModMapEntry, ModMoverDefaults, ModParticleProfile,
     ModReflectionProfile, ModReflectionStyle, ModRenderProfile, ModSpecularProfile,
     ModSpecularStyle, SavesManifest,
 };
@@ -74,11 +74,14 @@ mod fonts;
 mod ghost_flag;
 mod ghost_styles;
 mod glow_block;
+mod hit_declarations;
+mod impact_block;
 mod input_block;
 mod life_states;
 mod loading_manifest;
 mod movement_sounds;
 pub(crate) mod npc_manifest;
+mod particles;
 mod player_events;
 mod presentation_overlays;
 mod reaction_args;
@@ -86,6 +89,7 @@ mod runtime_manifest;
 mod saves_manifest;
 mod shared_movement_block;
 mod strict_block;
+mod surfaces;
 mod swim_block;
 mod text_shadows;
 mod trigger_events;
@@ -169,13 +173,18 @@ pub use fonts::{drain_fonts_js, drain_fonts_lua};
 pub(crate) use ghost_flag::*;
 pub use ghost_styles::{drain_ghost_styles_js, drain_ghost_styles_lua};
 pub(crate) use glow_block::*;
+pub(crate) use hit_declarations::HitDeclarations;
+pub use impact_block::{drain_impact_defaults_js, drain_impact_defaults_lua};
+pub(crate) use impact_block::{health_descriptor_from_json, take_weapon_impact};
 pub(crate) use life_states::*;
 pub(crate) use movement_sounds::*;
+pub use particles::{drain_particles_js, drain_particles_lua};
 pub use player_events::{PlayerEventSite, drain_player_events_js, drain_player_events_lua};
 pub use presentation_overlays::{drain_presentation_overlays_js, drain_presentation_overlays_lua};
 pub use runtime_manifest::*;
 pub(crate) use shared_movement_block::*;
 pub(crate) use strict_block::{MAX_INHERITANCE_WALK, RawBlock, RawValue};
+pub use surfaces::{drain_surfaces_js, drain_surfaces_lua};
 pub(crate) use swim_block::*;
 pub(crate) use text_shadows::*;
 pub use validate::*;
@@ -197,9 +206,9 @@ pub use postretro_entities::data_descriptors::{
 };
 pub use postretro_foundation::data_descriptors::LightDescriptor;
 pub use postretro_foundation::data_descriptors::types::{
-    arms::*, behavior::*, combat::*, fluid::*, font::*, ghost_style::*, glow::*, knockback::*,
-    manifest::*, movement::*, shared_movement::*, slopes::*, text_shadow::*, viewmodel_motion::*,
-    weapon_clips::*,
+    arms::*, behavior::*, combat::*, fluid::*, font::*, ghost_style::*, glow::*, impact::*,
+    knockback::*, manifest::*, movement::*, particles::*, shared_movement::*, slopes::*,
+    surface::*, text_shadow::*, viewmodel_motion::*, weapon_clips::*,
 };
 
 pub use js::audio_profile::*;

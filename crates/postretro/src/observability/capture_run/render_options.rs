@@ -28,12 +28,14 @@ pub(super) fn apply(renderer: &mut Renderer, capture: &CaptureSection, profile: 
     );
     renderer.set_reflection_quality(reflection_quality);
 
-    // Named in full, so a style added to the profile must be applied here.
+    // Named in full, so a style added to the profile must be applied here. The
+    // renderer has no particle grid to set.
     let ModRenderProfile {
         bloom: _,
         reflections,
         specular,
         ghosts,
+        particles: _,
     } = profile;
     renderer.set_bloom_render_profile(renderer_bloom_profile(profile));
     renderer.set_fluid_reflection_style(renderer_reflection_style(reflections.style));

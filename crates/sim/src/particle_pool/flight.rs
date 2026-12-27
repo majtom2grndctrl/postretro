@@ -149,7 +149,9 @@ impl Stretch {
         let path = self.to - self.from;
         let length = path.length();
         let direction = path / length;
-        let standoff = (draws.size * 0.5).min(MAX_STANDOFF);
+        let standoff = draws
+            .size
+            .map_or(MAX_STANDOFF, |size| (size * 0.5).min(MAX_STANDOFF));
         let facing = (-direction.dot(hit.normal)).max(MIN_FACING);
         let travel = (hit.distance - standoff / facing).max(0.0);
         self.to = self.from + direction * travel;
@@ -157,7 +159,9 @@ impl Stretch {
         self.exit_velocity = Vec3::ZERO;
         self.then = match self.collide {
             _ if !hit.holds => Then::End,
-            ParticleCollide::Stick => Then::Rest,
+            ParticleCollide::Die => Then::End,
+            // A bounce rests until its own path is traced.
+            ParticleCollide::Stick | ParticleCollide::Bounce(_) => Then::Rest,
         };
     }
 }

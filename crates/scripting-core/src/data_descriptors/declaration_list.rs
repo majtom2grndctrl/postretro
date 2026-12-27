@@ -1,6 +1,7 @@
 // Container drain shared by the warn-and-drop manifest declaration lists
-// (`fluids`, `ghostStyles`): each VM converts one entry at a time to JSON, so
-// both runtimes judge each entry with one parser and one set of diagnostics.
+// (`fluids`, `ghostStyles`, `particles`, `surfaces`): each VM converts one
+// entry at a time to JSON, so both runtimes judge each entry with one parser and
+// one set of diagnostics.
 // See: context/lib/scripting.md §2 (Context Model)
 
 use super::player_events::{js_conversion_error, lua_conversion_error};
@@ -47,20 +48,43 @@ pub(super) fn shape(reason: String) -> DescriptorError {
     DescriptorError::InvalidShape { reason }
 }
 
-/// One entry's field path for diagnostics: `<list>[index].<field>`. Every
-/// optional reader treats `null` (a Luau `nil`) as omitted.
-pub(super) struct EntryPath {
-    list: &'static str,
-    index: usize,
-}
+/// The key path of one authored object, for diagnostics: `<list>[index]`, or
+/// an object nested in it. Every optional reader treats `null` (a Luau `nil`)
+/// as omitted.
+pub(super) struct EntryPath(String);
 
 impl EntryPath {
     pub(super) fn new(list: &'static str, index: usize) -> Self {
-        Self { list, index }
+        Self(format!("{list}[{index}]"))
+    }
+
+    /// An object at `path`.
+    pub(super) fn at(path: impl Into<String>) -> Self {
+        Self(path.into())
     }
 
     pub(super) fn field(&self, field: &str) -> String {
-        format!("{}[{}].{field}", self.list, self.index)
+        format!("{}.{field}", self.0)
+    }
+
+    /// The object at this path, which may hold no key outside `keys`, so a
+    /// misspelled one is loud. `noun` says what the object is.
+    pub(super) fn open<'a>(
+        &self,
+        value: &'a serde_json::Value,
+        noun: &str,
+        keys: &[&str],
+    ) -> Result<&'a serde_json::Map<String, serde_json::Value>, DescriptorError> {
+        let serde_json::Value::Object(entry) = value else {
+            return Err(shape(format!("`{}` must be an object", self.0)));
+        };
+        match entry.keys().find(|key| !keys.contains(&key.as_str())) {
+            Some(unknown) => Err(shape(format!(
+                "unknown {noun} field `{}`",
+                self.field(unknown)
+            ))),
+            None => Ok(entry),
+        }
     }
 
     pub(super) fn required<'a>(

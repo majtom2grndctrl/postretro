@@ -1,10 +1,177 @@
 # E25--seamless-seam — plan of record
 
 mode: resumable
-status: approved
-read at: 1a7097f87; what `see-through-surfaces` changed re-read at 9382b5952; `main` merged up to 1054ea303
+status: proposed
+read at: dfc5f5867
 
-**Checkpoint 2 is the current work**, in one pull request into `main`. Branch `e25-seam-windows`. Checkpoint 1 landed in PR #784; its record is below, under *Checkpoint 1*. Checkpoints 3 and 4 extend this file later, each with its own approval and pull request.
+**Checkpoints 3 and 4 are the current work, as one plan and one pull request** into `main` (owner, 2026-12-27). Branch `e25-seam-swap`. Checkpoint 1 landed in PR #784 and checkpoint 2 in PR #808; their records are below.
+
+The source these checkpoints' Decisions and Path rest on was re-read at dfc5f5867. No Decision premise is false. No Acceptance row needs restatement. Three readings need the owner's word (*Readings to confirm*).
+
+## Scope
+- **Builds:** the swap and its capped stepper, loading ahead during play, the blind check, door waits with their events, the D8 fallback, what a swap carries, host-side co-op, the lighting-parity warning and four dev pairs.
+- **Order:** the swap comes first, because its cost is the main unknown. Today's uncapped commit beside a running level takes 26.1 ms of CPU and 21.5 ms of GPU on the seam pair, and 61.5 and 82.3 on the campaign pair, at 1280 × 720. The limit is 16.7 ms each. The stepper moves CPU off the swap frame and moves no GPU time, so the GPU is measured and cut first. The test-only beside verb already holds B, so none of this needs a prefetch. Tasks 1 and 8 are gates: past the limit, work stops and the owner chooses.
+- **What a player sees change:** a `seamless` seam crosses with no loading screen. Classic seams and every other level entry stay as they are.
+- **What an author sees change:** three seam events with their FGD keys, new compiler warnings, a measured prefetch distance, and `mode` `seamless` documented as working.
+- **Not here:** client prefetch (U4), seam movers (U5), scripted transitions (U6), the seam-pair check command.
+- **Landing** finishes the brief: it moves to `done/`, U3 is ticked in `roadmap.md`, and the test-only markers on the beside verb go.
+
+## Readings to confirm
+1. **Id 61 gains three strings.** `on_waiting`, `on_ready` and `on_cancelled` are in the Boundary inventory, but the Wire format block does not say where they are stored. `on_arrive` lives in the seam record (`level-format/src/seams.rs`), so they join it there, in the order waiting, ready, cancelled, after `on_arrive`. `SEAMS_VERSION` becomes 2 and the loader refuses version 1 by name. Every map with a `level_seam`, classic ones included, then needs a rebuild.
+2. **A swap also carries a reload in progress, weapon heat and running statuses.** Hub AC 11 says a swap carries what a classic crossing does: health, life state, ammo, weapons with their magazines and modes, and defense layers (`CarriedState`). A classic crossing drops the other three behind its loading screen. At a swap a player would see a reload stop, or burning end, with nothing on screen to explain it, and an airlock is where players reload. Recommended: carry the three at a swap only, which adds to hub AC 11 and invariant I3. Anything else the brief does not name follows a classic crossing.
+3. **Checkpoints 3 and 4 merge.** The Path's *Checkpoints* bullet split them. Path is not binding, and no Decision or Acceptance row depends on the split.
+
+## Corrections
+- "`check_level_bundle` moves to bundle-ready", "make the stages a resumable list", "streaming reads `script_time`" → all built in checkpoint 1. `COMMIT_STAGES` (`startup/lifecycle_commit_stages.rs`) holds the stages and `StageRun::run_next` runs one. What is missing: a cursor inside a stage, a cap, and an owner for the run between frames. `run_all` is the only production caller.
+- "Game logic can reach the docked-closed rule through the visibility crate" → false. `seal_blocked_portals` is in the engine crate (`scene_presentation/view.rs`) and reads `mover_is_docked_closed` from `physics`. The evaluation lives in the engine crate and calls it there.
+- **The engine's docked-closed rule is looser than the Decision's.** `mover_is_docked_closed` ignores `started`, so it reads a `start_on_spawn` door as closed at spawn. B's blind check adds the Decision's own exclusion. The settle's held visibility keeps the engine's rule, since it draws the frame before that door moves.
+- `resolve_waypoint_chain` is gone. `SpawnStateMovers::of_level` (`runtime_movers/spawn_state.rs`) builds B's movers from map data.
+- "Swap frame commits the world mesh" → no such stage exists. Geometry arrives with `set_publish`.
+- **The swap frame is not a prefix of the stage list.** Some stages a carried player needs on its first tick sit after `level_load`: `respawn_placements`, `fluid_drift`, `weapon_attachment`, `camera_pose`, `fog_masks`, `level_sounds`, `streaming_sessions`, and the half of `tick_state` that hands the mover table and spawn points to the App. Its other half hands over trigger, teleporter and seam bindings, which wait for arming, so it splits. Each stage says whether it runs on the swap frame, in the stepper or at arming. A loading-screen commit keeps today's order.
+- `PreparedModelSweep::install` no longer clears the clip and hit-zone tables; the `model_tables` stage does. It still takes every prepared model on its first run and releases the unlisted ones.
+- "The seam's spawn-set mark is made inside the level-start save" → true, and capture and write are one call there too (`session/saves/save_points.rs`, `save_on_level_start`). All three come apart. The same engine call then returns each guest's carried loadout to it (`send_character_loadouts`). A swap sends it once, with the harvest, as a classic crossing does.
+- **`living-sky` built its carry** (`sky/carry.rs`, `carry`), and nothing calls it. The swap and D8 do.
+- **`seam_pools`' `Crossing` holds two flags and no seam or load.** A queued swap must end with the load it was queued for, and an open wait must outlive that load's release (P17, P57). The wait moves to the seam's own state; the queued swap names its load.
+- **The guard's one release is per dispatch** (`guard_load_beside` clears `release_told`), so P52 needs a mark that outlives a re-dispatch.
+- **No Running frame settles a beside load in production.** Only test fixtures drive it. Task 9 adds the drive.
+- **A classic request cancels a held B today** (`drain_level_requests`). D8 keeps it, so conversion is a new path.
+- **The shadow-tier option has no live effect today**, and a load in flight ignores it. The restart rule is new work. No code compares the tier B's materials were written under with the current one.
+- **The audio crate cannot move a live voice.** A positional voice resolves its key each frame and freezes when the key stops resolving; own-pawn voices hold no position.
+- **The offscreen rig runs no tick, script, sound or mesh** (`lifecycle_beside_frame_cost_measurement.rs`), so today it would time a horde swap with no NPC in it. The Mac's adapter reports no pass timing either: its GPU figure is submit-to-done time a frame.
+- **View feel resets when the followed pawn's id changes** (`sync_view_feel_driver`), and a swap always changes it.
+- "`GENERATED_PREFETCH_METERS` mirrors `lead_map::MAX_LEAD_METERS`" → that constant is 32. Its 15 m/s is a literal; the comment is corrected with the measured figure.
+
+## Delegated answers
+- **The hold during the stepper: decided by entity, answered for each step of the tick.** Only carried players and what they spawned are ticked. Nothing of B's that is map-placed or reaction-spawned moves, thinks, fires, is touched, takes damage or dies.
+  - Carried players keep every part of the tick that acts on them: tick-start respawn, deferred effects, movement and teleport, pose inputs, weapons and projectiles, fluids, statuses, the death sweep, assist and mod-wide player events.
+  - The seam stage still tracks carried capsules, so a latch clears on leaving (P90), and fires nothing.
+  - The tick's stages do not divide on this line. The trigger scope holds the seam run and the touch system; Steering holds agents, player pose and the movers' blocking pass. Task 7 lists every step of the tick, and of the host's tick start and settle, with one of three answers: runs, skipped, or carried only.
+  - Held entities are known in one place, which the tick and the damage chokepoint both ask.
+  - The App's mover table holds B's spawn poses from the swap frame, so carried players collide with B's doors.
+- **Spawn order: reserved slots.** Each placement's slot is reserved in map order when the swap frame starts. Early and late spawns fill their own, and what a carried player spawns takes slots past the range. Before `levelLoad`, free slots past the range go back in ascending order, so what `levelLoad` spawns also takes slots as it does after a loading-screen install (the free list is last-freed first today). Registry order then matches, which map queries and `npcs` read. Task 4 first proves how many entities a placement makes; a placement that makes several reserves that many.
+- **Deferred commands.** A mod reaction's command to a group, tag or spawner of B's joins a list on the stepper run and resolves on the last frame. An unload drops the list with the run.
+- **Where the evaluation runs.** After the last fixed tick returns and before `script_drain::drain_events`, as hub D6 says. `LevelStreaming::settle_report` answers from the last frame's targets, so the evaluation asks a new question: whether the set for this tick's poses is resident (P55).
+- **View carry.** The harvest takes the local view's motion with the arrival, and the arriving pawn's id is adopted without a reseed. The flash, vignette and shake decays skip their reset on a swap.
+- **Voice carry.** Candidate: one audio verb that maps the positions of chosen live voices. Own-pawn voices skip the fade.
+- **Level clocks.** Unload and every commit stage that zeroes a level clock take the entry's kind. Install-time animations take the current clock as their start in place of `0.0`. `ReactionScheduler` gains a clock-only restart, since `clear` also drops waits.
+- **A cap on the stepper** starts at 4 ms, streaming's figure, and Task 8 sizes it.
+- **The gate's limit** is the brief's: 16.7 ms, or the same route's steady-play p99 where that is higher, for CPU and GPU apart. The p99 comes from the same runs, before the swap.
+- **GPU time on the swap frame.** The brief decides that the settle set composes there, from post-commit state. What else that frame does for the first time is ours to move or remove, and it is most of the excess on the map with the fewest rows: campaign-test's commit frame runs 44.5 ms over a steady one, about 12 of it compose. Task 3 finds the causes and cuts them.
+- **Six-face cost, prefetch distance, compose cost, mark names** — Tasks 10, 17, 1 and 6.
+
+## AC-to-proof
+
+Only what checkpoints 1 and 2 left open. Rows count within their heading. "App" tests drive the real frame steps; GPU tests run with `POSTRETRO_REQUIRE_GPU=1`.
+
+| AC | Row (short) | Proof | Task | Status |
+|---|---|---|---|---|
+| Entry 4 | Seam-swap column of the commit-edge table; one swap line, none when cancelled (P71) | one App test per table row; log capture | 6 | achievable |
+| Entry 10 | A `levelLoad` light change composes on the stepper's last frame (P21) | GPU test, composed rows read back | 6 | achievable |
+| Load 2 | A D8 settle lifts the budgets; the door's wait lifts none (P66) | test-clock App tests | 12, 13 | achievable |
+| Load 3 | Streaming clock across a swap and D8; probe fades (P47, P50, P58) | App tests across both | 6, 13 | achievable |
+| Load 4 | One load's end leaves the other (P24), on a real prefetch and swap | rerun through production verbs | 9, 12 | achievable |
+| Window 1 | The pair swaps; P48's and P54's waits | small pair routinely; the stress pair on demand | 12 | achievable |
+| Window 2, 5 | P36's activation; a swap and a D8 meeting a resize (P76) | App tests | 12, 13 | achievable |
+| Window 4 | B regrows after a real swap and after D8 (P26) | App tests | 12, 13 | achievable |
+| Window 8 | Entering a region starts a prefetch; a wait or queued swap delays release (P16, P42) | App tests with scripted eyes | 9, 12 | achievable |
+| Window 9 | One release and warning across a re-dispatch (P52); P17, P29, P56, P57 | App tests, log capture | 9, 12, 13 | achievable |
+| Window 10, 12 | A client's activation (P14); a real remote dispatch (P37, P45) | in-process host and client | 15 | achievable |
+| Window 11 | Return seam's allocation; tier restart in a blind hold (P18, P22) | App tests, ledger read | 9, 12 | achievable |
+| Window 15 | Blind check and spawn order read the one seam-cell list | one source test for each reader | 5, 10 | achievable |
+| Window 16 | A one-sided `seamless` seam's activation warns once (P97) | App test, log capture | 12 | achievable |
+| Blind 1 | Six faces; capped, empty and solid read not blind | walk tests on a door fixture, eye turned away | 10 | achievable |
+| Blind 2 | `start_on_spawn` and single-waypoint movers; the compiler and `levelLoad` warnings | walk, compiler and App tests | 10, 12 | achievable |
+| Blind 3 | A live or `down` NPC holds; a corpse does not; no D8 | App test, one case each | 12 | achievable |
+| Blind 4 | A blocked host arrival holds, then D8 (P19); a remote one does not hold (P35) | App and host-client tests | 12, 13, 15 | achievable |
+| Blind 5 | Wait lines name every holder and each change (P100) | log capture | 12 | achievable |
+| Blind 6 | Remote eyes; a remote player keeps B (P14) | host-client tests | 15 | achievable |
+| Blind 7 | The settle answer for this tick's poses (P55) | App test; first frame's misses read | 12 | achievable |
+| Swap 1 | One commit check per bundle; streaming identity kept (P5); a disarm still swaps (P34) | check counter, session identity | 6, 12 | achievable |
+| Swap 2 | A classic seam on the same frame wins (P12) | App test | 12 | achievable |
+| Stepper 1 | Swap-frame contents; no placement twice; one unit past the cap (P81, P87, P93) | registry read after each frame under a test clock | 4, 5, 6 | achievable |
+| Stepper 2 | First shot sounds, draws and lands (P81) | App test | 6 | achievable |
+| Stepper 3 | Mod events fire once; parked waits drop; commands wait (P83, P85, P94, P95, P102) | App tests, one per pin | 7, 14 | achievable |
+| Stepper 4 | The hold and the arming (P64, P70, P72, P73, P82, P90, P92) | App tests, one per pin | 7 | achievable |
+| Stepper 5 | A request or suspend mid-stepper (P59) | App test per route | 6, 15 | achievable |
+| Stepper 6 | Late-spawn and incomplete-entry counts (P60) | App test with a scripted eye | 6 | achievable |
+| Stepper 7 | Nearest first within a stage | spawn log against the order | 5 | achievable |
+| Stepper 8 | Map queries and `npcs` match a loading-screen install (P65, P86, P96) | both orders run, results compared; a `levelLoad` that spawns three tagged NPCs after shots have come and gone | 4, 7 | achievable |
+| Stepper 9 | Respawn, spawn set and a client admitted mid-stepper (P61, P62, P89) | App and host-client tests | 6, 15 | achievable |
+| Stepper 10 | One warning for a frame over 16.7 ms, none for a loading-screen commit (P63) | test clock, log capture | 6 | achievable |
+| Presentation 1 | Clocks, tweens, cells, roster, the tree warning (P33, P84) | App tests; a relevelling client | 14, 15 | achievable |
+| Presentation 2 | A's trees and world presentation go; B's come with its data script | App test | 14 | achievable |
+| Presentation 3 | No step in the view (P99) | presented view compared across the swap | 14 | achievable |
+| Presentation 4 | Voices re-anchor or fade | audio-state test | 14 | achievable; how it sounds is manual |
+| Reading 2 | A reload, heat and a burning status carry on across a swap, and end at a classic crossing as today | App test on both orders | 14 | achievable, if confirmed |
+| Presentation 5 | The save holds the harvest and writes later (P40); guests get their loadouts | App test, files read; a host-client test counts one loadout message a guest | 14, 15 | achievable |
+| Presentation 6 | Lighting-parity warning, on and silent | compiler tests | 11 | achievable |
+| Presentation 7 | **cancelled** once, and never otherwise (P13, P16, P28, P39, P43) | App tests, one per pin | 12 | achievable |
+| Presentation 8 | The scripting example on the airlock pair; lamps back at authored brightness | App test in both languages; wire compared | 16 | achievable |
+| Hub AC 10, 14, 18, 20 | The target table, D7's tables and clock, the timeout, tier changes | one table-driven test per table; every pinned ordering of U3's has a named test | 9, 12, 13 | achievable |
+| Hub AC 11 | No loading state between the two levels' frames; a seam blind on an early tick and not on the last does not swap; the rest by Swap 1 and Blind 7 | App test over the frames of a swap; App test of several ticks | 6, 12 | achievable |
+| Hub AC 12, rest | Held movement with no re-press; no catch-up tick for the commit's length; a zero-tick swap frame draws at the arrival eye | App test with scripted instants, at zero, one and several ticks; tick count and presented pose read | 6 | achievable |
+| Hub AC 13 | The first frame draws settled light, turning on that frame included | Entry 10's and Blind 7's tests, with a turn on the swap frame | 6, 12 | achievable |
+| Hub AC 15 | An open door waits and a docked one swaps; a bent hallway swaps from its blind cells only; B's door spawning open never swaps | App tests on a door fixture and a bent fixture | 10, 12 | achievable |
+| Hub AC 16, 17 | A tripped walk never swaps; the two compiler warnings | Blind 1's and Blind 2's tests | 10 | achievable |
+| Hub AC 19 | A superseded B leaves the ledger before the next uploads; the peak | App test reading the ledger; the peak is reported | 9, 17 | achievable |
+| Hub AC 21 | Each client relevels once and arrives by D4 or D5 | Window 10's and Stepper 9's host-client tests | 15 | achievable |
+| Manual 1 | Playtest the pairs | owner, in-engine | 18 | manual |
+| Manual 2 | AC 12 on the horde pair, both graphics cards, pass or fail | the offscreen rig at the gate, then a window on the finished build | 8, 17 | machine-measured |
+| Manual 3 | Figures to report | measured | 17 | report only |
+| Manual 4 | A straight run arrives with B ready | measured on the Mac 5300M | 17 | machine-measured |
+| Manual 5 | Classic entries still read as one | owner, in-engine, since the stage list changes again | 18 | manual |
+
+## Tasks
+
+In order, one commit or more each, this file updated in the same commit. Every builder gets the brief, `research.md`, the routed docs, its rows and pins in full, and R1–R4 word for word, and does one self-review and fix round. The executor integrates, runs Cargo and commits. A file past about 800 lines gets the part a task extends split out first, in its own commit; `main.rs` only gains calls into new modules.
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| 1 | **Where the GPU time goes.** The rig first learns to run what a Running frame runs from the poll to the submit: ticks, the posed frame with its meshes, sounds and the script drain. Then today's uncapped commit on the seam and campaign pairs, which exist: CPU by stage; GPU a frame; compose alone, by `first_compose_cost`'s comparison, for the seam's own cells; and each other first-time cost, found by removing it. Also `main`'s pictures, for Task 17. **Gate:** a seam-sized compose that is past the limit beside a steady frame is a Decision, so work stops for the owner. The horde pair is measured as Task 2 lands | builder, then measurement agent | — | |
+| 2 | **Horde pair**, from the map generator: an open seam, at least 256 map-placed NPCs in B, sized to fit the memory target in a window beside its twin. B spreads them near and far from the seam. A speed bump on the approach | builder | — | |
+| 3 | **Cut the swap frame's other first-time GPU work,** by what Task 1 found, inside the brief's Decisions. Before and after figures on the same pairs | builder | 1, 2 | |
+| 4 | **Stages that pause.** A cursor inside each stage that grows with entity count, and reserved slots. A loading-screen commit runs the same list whole and gives the same registry | builder | 3 | |
+| 5 | **Swap frame against stepper.** Which stages and placements go on the swap frame, by the seam-cell list; the nearest-first order from the load's worker, with the portal-distance metric moved to a crate the runtime can use; the model sweep that runs twice | builder | 4 | |
+| 6 | **The swap verb and its stepper.** Release through the seam-carrying unload, arrival and latch, the seam's spawn-set mark made at the release, the commit-edge column, the run held between frames, the cap, the swap line with its counts, the over-limit warning, unload mid-stepper. The clock rules land here, since the edge writes them | builder | 5 | |
+| 7 | **The hold.** Every step of the tick answered, the damage chokepoint, spawns and commands that wait, arming and `arrive` on the last frame | builder | 6 | |
+| 8 | **Gate: does the swap fit?** At least 10 crossings of the horde pair at 1920 × 1080 on the Mac 5300M, in the offscreen rig as Task 1 extended it, since nothing starts a swap in a window until Task 12; the GTX 1660 Super too when the Windows machine has a slot. The figures name what the rig still leaves out, the display resolve and the surface. Then a review of Tasks 3 to 7 alone, sized by its diff. The cap is set here. **Past the limit, stop:** the owner gets the CPU figures by stage, the GPU figure a frame and the options | measurement agent, then executor | 7 | |
+| 9 | **Loading ahead.** The hub's target table each tick, the dispatch at the redraw boundary, B's matching seam checked at bundle-ready, the settle set from the seam-cell list plus player-start views, the settle beside A on Running frames, failure memory, supersede, cancel, the shadow-tier restart, the Surface Depth rewrite, P52's mark and the diagnostics. Two commits: dispatch and settle, then failure, supersede and restart. Trace the 28 to 30 ms GPU frame before B is ready, which players would now meet | builder | 8 | |
+| 10 | **Blind check.** The six-face walk, A's side from live movers and B's from map data with the stricter rule, the solid and capped cases, the two compiler warnings, and its cost on the street stress map. A mover that spins between two waypoints is a test case | builder | 8 | |
+| 11 | **Lighting parity.** The compiler warning, from the lightmap's and SH bake's own reach data where it answers | builder | 8 | |
+| 12 | **Activation, waits and events.** D7's tables, the wait's clock, NPC and blocked-arrival holds, holder lines, the queued swap that names its load, multi-seam and classic precedence, the `levelLoad` door warning. Events and FGD keys through id 61, both script languages, the SDK types and their docs. Two commits: tables and holds, then events and SDK | builder | 6, 7, 9, 10 | |
+| 13 | **D8.** A held B becomes a loading-screen load without reloading: one bundle load, sky carried, budgets lifted, the settle's timeout fresh, relevel and hints at the conversion (P11) | builder | 12 | |
+| 14 | **What a swap keeps.** Mod cells, tweens, reactions, crossings and player events; view motion; voices; sky; roster; what Reading 2 adds; the save's capture at the harvest and its write after the swap frame. A table in the unload code states keep, drop or classic for every item it clears, and a source test fails on one with no entry | builder | 6, 12 | |
+| 15 | **Co-op until U4.** One relevel and one hint per client on the last frame, remote eyes and arrivals, clients admitted mid-stepper, each guest's loadout once. Then a playtest on the real PC and Mac with injected latency and identical `.prl` files, before the pairs are polished | builder, then owner | 13, 14 | |
+| 16 | **Airlock, bent hallway and docked platform pairs**, with the scripting example in both languages and `docs/level-seams.md`. No script verb shows or hides an entity, so a candidate for the airlock's button is a cover plate that a mover slides away on the last kill | builder | 12 | |
+| 17 | **Measure on both machines.** Dispatch to Ready on the reference pairs, then the shipped distance and a rebake; Manual 2 again on the finished build; Manual 3's figures; Manual 4. Pictures against `main` | measurement agent | 15, 16 | |
+| 18 | **Row sweep** by a builder of none of the tasks above: each row, pin and U3 ordering has its named test, shown to fail with its production code broken. The owner's playtests run beside it | builder, owner | 17 | |
+| 19 | `/preflight`, then the review panel and fix loop | executor | 18 | |
+| 20 | `context/lib` text, the hub's amended rows, the roadmap, this file's results, the pull request, on "land the plane" | executor | 19 | |
+
+Tasks 1 and 2 may run together, and Tasks 10 and 11 beside Task 9, with one Cargo job at a time on the Mac and none during a measurement.
+
+## Risks
+- **The swap frame's GPU may not fit.** It is past the limit on both pairs measured, at 720p. Those figures compose a whole spawn view, and a seam's own cells are fewer. At about 4 µs a row, a budget of 5 ms composes some 1,250 rows. Task 1 answers it before any swap code is written.
+- **The hold reaches many systems.** A new tick stage added elsewhere would tick held entities. A source test fails on a step of the tick with no answer in Task 7's list.
+- **A flat-water mirror could show past the seam.** The six-face walk follows straight sightlines only. The bent-hallway playtest looks for it; an author's remedy is no mirror in the seam.
+- **The stress pair may not cross in a window at 1080p.** Its computed total, 2,077 MiB, is past the target. PR #809 takes 192 MiB off it; until that lands and a window is tried, this stands. The horde pair is sized without relying on that.
+- **Size.** One branch carries what two would have. The review at Task 8 and merging `main` before Tasks 4, 9 and 17 keep it checkable.
+
+## Overlap with open work
+Read on 2026-12-27; recheck at each merge of `main`.
+
+| Work | Touches |
+|---|---|
+| `E16--particle-effects` (branch) | The biggest overlap: fixed ticks, script drains, unload, the commit, sprite collections and the particle pool. Whichever lands second adds its commit stage and unload entries to the lists here, puts its device bytes in `SHARED_DEVICE_BYTES` and checks its emitters under the hold |
+| PR #809, 48 shadow slots | `SHARED_SHADOW_BYTES` and `SHARED_DEVICE_BYTES`; its rerun of the stress crossing passes with the order of changes unchanged, at 1,597.4 MiB with shared costs |
+| `movement--eye-easing` (ready) | The eased eye joins the view carry. Whichever lands second checks the swap on screen |
+| `portal-area-cut-retirement` | Regions and windows change: rebake the pairs after it lands |
+
+# Checkpoint 2 (landed: PR #808, merge dfc5f5867)
+
+approved; read at: 1a7097f87; what `see-through-surfaces` changed re-read at 9382b5952; `main` merged up to 1054ea303
+
+**This plan covers checkpoint 2 only**, in one pull request into `main`. Branch `e25-seam-windows`.
 
 Every source symbol checkpoint 2's Decisions and Path cite was re-read at 1a7097f87. No Decision premise is false. One Acceptance row changed meaning during the build, on the owner's ruling of 2026-12-25: lightmap resizes hold (row 6). The owner approved this plan and how three passages read (*Confirmed readings*).
 
@@ -106,7 +273,7 @@ In order on the feature branch, one commit or more each, this file updated in th
 | 16 | Row sweep: every row and pin above has its own named test, each shown to fail with its production code broken | builder that wrote none of 13, 14a or 14b | 15 | done: 89 clauses and pins read: 76 proved, 13 open for checkpoints 3 and 4 (named in *AC-to-proof*). 17 were weak or missing before this task. **Guard fault found and fixed:** the stress pair, crossed for the first time, made B's pools before A's mask and SH shrinks, failing 3 runs of 3. The guard noted a finished change as passed over, and a level's lightmap and mask pools share one key, so A's second shrink went to the back. Only a change that did not begin, or was set aside, is noted now. With all 605 MiB of shared cost the old order would have refused A's mask shrink. The crossing has passed 23 of 23 since. 28 deliberate breaks, 27 caught; the survivor raises the lightmap's slices with an awaited SH step, which changes nothing while one resize runs at a time. New tests 20 of 20 alone, and 8 of 8 suite runs with every core busy. Tests: render-cpu 1348, renderer 2266, engine 4202, and 4661 with `dev-tools,capture,observability`; clippy clean. Not covered: the windowed and held frames' calls to the policy, the guard and the awaited step are pinned in source text, since no test runs a windowed frame; the App's ask for a mask shrink is proved by the stress crossing alone, which is `#[ignore]` |
 | 17 | Pictures against `main`. Then, on a quiet Mac: each resize step's frames, the longest lightmap hold, the two-level peak on the stress pair, a held level's cost at window size | measurement agent | 16 | done: see *Measured*. Six of six maps bake the same as on `main` and 73 of 73 pictures match. Every figure is inside its limit but one frame of the seam policy, 0.102 ms against 0.1. No production code changed |
 | 18 | `/preflight`, then the review panel and fix loop | executor | 17 | done. **Panel:** 12 read-only reviewers found one serious fault, about ten medium ones and small ones, and no breach of R1–R4. The serious one: a growth's copy could name an SH slot past a shrink's cap, which would have ended the game. Also fixed: the guard left out models only a script names; textures and models went up before the load was priced; an ask that came up short, or was refused, blocked the other family; a suspended level's turn attached to the resumed one. `GrowthHold::WhilePlanning` is removed (*Risks*). Declined, each trivial: an early way out of a step that costs 1.8 µs, counters only tests read, and small allocations while a guard is open. **The fixes, reviewed again** by three: five smaller findings, one a regrow asked for without end, all fixed. **Gate,** on the tree with `main` at 1054ea303 merged: format, clippy, release builds, crate graph and the Python suites pass. The workspace passed 25,310 tests and failed one, the engine with `dev-tools,capture,observability` 4,806 and one. Both were checks that scan the source for a name; two renames fixed them. Rerun after that: entities 435, renderer 2,335, engine 4,268, and 4,807 with those features, none failing |
-| 19 | `context/lib` text for what is now built, this file's results, push and pull request, on "land the plane" | executor | 18 | text and results done; push and pull request wait for the owner's word |
+| 19 | `context/lib` text for what is now built, this file's results, push and pull request, on "land the plane" | executor | 18 | done: PR #808, on the owner's word |
 
 **The gate at Task 5.** The shrink is the one mechanism nothing has proved. Task 5 walks the same route three ways: no resize, a shrink and regrow with installs held as growth holds today, and the same unheld. If unheld is not clearly better than held, the work stops there and the owner sees the figures before the GPU half is built. Tasks 8, 10, 11 and 12 do not depend on it.
 
@@ -171,7 +338,9 @@ Task 17, 2026-12-26, on the Mac 5300M: this branch against `main` at a67e16b75, 
 - **605 MiB leaves out models.** On a real window the device holds 604, 604 and 568 MiB without them. With the dev mod they add 195 to 238 on every map, the stress pair included, which places none. The guard counts them, those only a script names too since Task 18's review; the Build Summary's 721.5 MiB a side does not.
 - **What that leaves the stress pair.** In the rig at 1920 × 1080 A's first shrink was projected at 1,984.2 and peaked at 1,976.7, and every change started. Computed, not run: a window with a 1080p scene comes to about 2,024, or 2,077 with shadows and staging full, past the 2,048 target. The guard would then hold A's shrink back, so B would get no pools.
 - **An eye that jumps from the seam to the hall copies SH twice:** a growth it needs, 1.2 s, then the regrow for the last 7%, 10.3 s of paced copying. On foot the regrow starts as the eye leaves the region, with little to copy. Nothing is held or late meanwhile. Left as is.
-- **Not measured:** a crossing in a window, P75 with an oversized cluster, and frame costs with vsync on.
+- **Windows, before landing** (GTX 1660 Super, 5a57c0508): the release build and the renderer suite pass, and the stress crossing passes at a peak of 1,691.4 MiB, 1,791.4 with shared costs. A classic walk through the stress pair in a window settles in 66 and 41 ms with no miss at the reveal. The workspace suite had four failures: two map-check path tests, a recorded mover run that also fails on `main`, and one settle cancel test that failed once and then passed three times alone.
+- **Pictures, before landing:** 42 of 42 match `main`'s, over 11 maps.
+- **Not measured:** a seamless crossing in a window, P75 with an oversized cluster, and frame costs with vsync on.
 
 ## Working notes
 - **Numbers.** Hallway route peak 1,949 MiB: SH 636, shadows 488, lightmap 471, materials 128, staging 116. campaign-test about 1.1 to 1.2 GiB. Streaming has 4 ms of CPU a frame for both levels. Per-drain counts: 256 blocks for a repack, 2 layers for a growth, 256 slots for an SH slice, 8 MiB of SH zeroing a job.

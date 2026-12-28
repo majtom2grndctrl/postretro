@@ -299,7 +299,7 @@ The swap by its verb (Task 6), same pair, machine and size, 8 crossings by turns
 7. The missing proofs above.
 8. Docs and comments.
 
-One check is open: whether the SH side needs what `settle_lightmap_plan` does for a failed growth job.
+SH needs nothing like `settle_lightmap_plan` for a failed growth job. Capture grows SH pools on the frame thread, with no job to fail, and its preload submits a frame a pass.
 
 **For later tasks**
 - Task 12: whoever sets `swap_queued` clears it on a finished and an abandoned swap. The swap runs from the request drain only.

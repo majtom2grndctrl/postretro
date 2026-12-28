@@ -353,6 +353,14 @@ The GTX 1660 Super runs H12, H13 and H14 first. The Mac runs all four, and its f
 | H13. The early submit's own GPU work is small | The same, 2 processes each way with the copies waited for before the frame | The waited time is under 2 ms | It is more | Refuted: add it to the swap frame's GPU figure in the gate |
 | H14. Sprite sheets that load with the level leave the swap frame, and nothing takes their place | H12's run on the build with the change, by turns with H12's | `sprite_collections` is under 0.5 ms, and the swap frame's median CPU falls by at least 80% of what the stage cost before | The stage stays, or its cost shows up in another stage or in a frame before the swap | Confirmed: the gate judges this build. Refuted: find where the work went before gating |
 
+**After the gate's first round.** The owner chose to fix both CPU causes, time again on both machines, then trace what is left on the Mac's GPU (2026-12-28).
+
+| Hypothesis | Run | Confirmed if | Refuted if | What it changes |
+|---|---|---|---|---|
+| H15. Making room in the entity registry while the level is held takes that cost off the first arrival | The gate again, 5 processes each way, on the build with both changes | `placements` is under 1 ms on first crossings, the swap frame's CPU into the horde level is under 10, and no held frame is over 2 ms slower than before | The stage stays over 1 ms, or the held frames pay it in one piece | Refuted: profile the stage again before anything else |
+| H16. Feet probed only where a player may see them cut the crowd's first tick, and every later one | The same runs | The last stepper frame's CPU is under 16.7 ms on every crossing, and a steady tick in the horde level is at least 1 ms shorter | Most of the horde is perceived from the seam, so the ticks barely move | Refuted: the owner chooses between a held frame more and a slower one |
+| H17. With the CPU short, the swap frame's GPU passes the limit by the light rows it composes | One crossing each way with `POSTRETRO_GPU_TIMING=1`, 3 processes, each pass's time on the swap frame against the median of the held and later frames | The compose passes hold most of what the swap frame has over a steady one | Another pass does, or the passes do not add up to it | Names the pass to work on. Not the gate's figure: timing splits passes |
+
 ## Overlap with open work
 Read on 2026-12-27; recheck at each merge of `main`.
 

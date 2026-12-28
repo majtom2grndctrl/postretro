@@ -408,9 +408,18 @@ impl Rig {
                 .and_then(LevelStreaming::last_frame_lightmap_misses)
                 .unwrap_or(0),
             stages: [0.0; STAGES],
+            passes: Vec::new(),
         };
+        let renderer = self.app.renderer.as_mut().unwrap();
+        let passes = renderer
+            .take_timed_frame_passes()
+            .expect("the GPU's pass times read back");
         let stages = self.end(ready.frame, ready.held);
-        self.frames.push(FrameCost { stages, ..cost });
+        self.frames.push(FrameCost {
+            stages,
+            passes,
+            ..cost
+        });
         ready.step
     }
 

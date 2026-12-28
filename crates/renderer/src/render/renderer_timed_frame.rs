@@ -32,6 +32,27 @@ impl Renderer {
         Ok(started.elapsed())
     }
 
+    /// Each pass's GPU milliseconds in the last timed frame, for the passes it
+    /// ran; empty without per-pass timing. Waits for the readback, so call it
+    /// after every timed frame or a frame's sample is another's.
+    pub fn take_timed_frame_passes(&mut self) -> Result<Vec<(&'static str, f32)>> {
+        let Self { device, full, .. } = self;
+        let Some(timing) = full.as_mut().and_then(|full| full.frame_timing.as_mut()) else {
+            return Ok(Vec::new());
+        };
+        // The first call starts the map, the second reads it.
+        timing.post_submit(device);
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .context("waiting for a timed frame's passes failed")?;
+        timing.post_submit(device);
+        let passes = timing.take_partial_window().passes;
+        let ran = passes.iter();
+        Ok(ran
+            .filter_map(|pass| Some((pass.label, pass.average_ms?)))
+            .collect())
+    }
+
     /// Record, submit and wait for one offscreen world frame, as
     /// [`Self::capture_measurement_frame_indirect`] does, and answer when it was
     /// submitted and when it finished. It copies no pixels, resolves to no

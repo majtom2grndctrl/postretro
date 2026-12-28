@@ -5194,6 +5194,7 @@ impl App {
                     alpha,
                     remote_riders,
                 },
+                plants_feet: &|_| true,
             },
         );
     }

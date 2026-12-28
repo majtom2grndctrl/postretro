@@ -584,6 +584,7 @@ where
             tiers.agent_step(id)
         })
     };
+    let may_be_seen = |id| tiers.is_none_or(|tiers| tiers.may_be_seen(id));
 
     drop(stage);
     // Traps run after this tick's trigger and teleport requests were issued,
@@ -651,6 +652,7 @@ where
                 remote_network_ids: &HashMap::new(),
                 local_pawn_owns_direction: false,
                 riders: RiderFeet::Skip,
+                plants_feet: &may_be_seen,
             },
         );
         drop(substage);

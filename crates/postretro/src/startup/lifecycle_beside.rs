@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use postretro_level_loader::LevelLoadProgress;
+use postretro_level_loader::{LevelLoadProgress, LevelWorld};
 use postretro_render_cpu::seam_window::SeamWindow;
 
 use super::lifecycle_bundle_ready::BundlePoll;
@@ -33,6 +33,23 @@ pub(crate) enum BesideLoadStep {
     /// It ended without a bundle this frame: failed (reported once) or
     /// cancelled because no level runs. The running level is untouched.
     Ended,
+}
+
+/// Room for what a level's sections do not count: players and what they carry,
+/// shots, and what its scripts spawn as it starts.
+const SLOTS_BESIDE_A_LEVELS_OWN: usize = 64;
+
+/// At most how many entities `world`'s own sections and placements become.
+fn entities_placed_by(world: &LevelWorld) -> usize {
+    world.map_entities.len()
+        + world.lights.len()
+        + world.fog_volumes.len()
+        + world.trigger_volumes.len()
+        + world.teleporters.teleporters.len()
+        + world.seams.seams.len()
+        + world.ghost_links.links.len()
+        + world.emissive.volumes.len()
+        + world.kinematic_geometry.movers.len()
 }
 
 impl App {
@@ -145,11 +162,29 @@ impl App {
         self.try_dispatch_level_load();
         match self.poll_active_bundle() {
             BundlePoll::Pending => BesideLoadStep::Running,
-            BundlePoll::Held => BesideLoadStep::Held,
+            BundlePoll::Held => {
+                self.make_room_for_held_entities();
+                BesideLoadStep::Held
+            }
             BundlePoll::Failed(failure) => {
                 self.finish_level_failure(failure.to_string(), event_loop);
                 BesideLoadStep::Ended
             }
+        }
+    }
+
+    /// Grow the entity registry a step toward what the held level needs beside
+    /// the entities a swap keeps. Its placements take their slots on the swap
+    /// frame, and for a crowd that much new storage is most of a frame's time. A
+    /// commit that comes sooner grows the rest itself.
+    fn make_room_for_held_entities(&mut self) {
+        let Some(bundle) = self.level_loads.held_bundle() else {
+            return;
+        };
+        let slots = entities_placed_by(&bundle.world) + SLOTS_BESIDE_A_LEVELS_OWN;
+        if let Some(session) = self.session.as_ref() {
+            let mut registry = session.scripting.script_ctx.registry.borrow_mut();
+            registry.make_room_step(slots);
         }
     }
 

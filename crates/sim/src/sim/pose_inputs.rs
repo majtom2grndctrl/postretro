@@ -280,6 +280,10 @@ pub struct PresentationPoseInputs<'a> {
     pub local_pawn_owns_direction: bool,
     /// How this pass treats feet standing on a mover.
     pub riders: super::RiderFeet<'a>,
+    /// Whether this pass probes a body's feet. Only the drawn pose reads the
+    /// probes, so a body no player may see keeps the ones it has. Probing poses
+    /// its whole skeleton and casts a ray a foot.
+    pub plants_feet: &'a dyn Fn(EntityId) -> bool,
 }
 
 pub fn update_presentation_pose_inputs(
@@ -299,6 +303,7 @@ pub fn update_presentation_pose_inputs(
         remote_network_ids,
         local_pawn_owns_direction,
         riders,
+        plants_feet,
     } = presentation;
     sync_player_mesh_origin_offsets(registry);
     update_pose_inputs(
@@ -318,6 +323,7 @@ pub fn update_presentation_pose_inputs(
         hit_zone_store,
         anim_time,
         riders,
+        plants_feet,
     );
 }
 
@@ -617,7 +623,8 @@ pub(super) const FOOT_PENETRATION_ALLOWANCE: f32 = 0.15;
 /// headless runs of a tick sequence produce identical probes. Feet on a mover
 /// follow `riders` ([`super::RiderFeet`]): the fixed tick skips them and a
 /// per-frame pass probes them from presented poses, which are not fixed-tick
-/// state.
+/// state. A body `plants_feet` refuses is left as it is.
+#[allow(clippy::too_many_arguments)] // mirrors the pose pass's inputs.
 pub(super) fn update_foot_ground_probes(
     registry: &mut EntityRegistry,
     collision_world: &CollisionWorld,
@@ -626,6 +633,7 @@ pub(super) fn update_foot_ground_probes(
     hit_zone_store: &HitZoneStore,
     anim_time: f64,
     riders: super::RiderFeet<'_>,
+    plants_feet: &dyn Fn(EntityId) -> bool,
 ) {
     let mut candidates = hit_zone_store.foot_probe_candidates();
     candidates.clear();
@@ -636,7 +644,7 @@ pub(super) fn update_foot_ground_probes(
                 let ComponentValue::Mesh(mesh) = value else {
                     return None;
                 };
-                is_foot_probe_candidate(mesh, hit_zone_store).then_some(id)
+                (is_foot_probe_candidate(mesh, hit_zone_store) && plants_feet(id)).then_some(id)
             }),
     );
 

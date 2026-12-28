@@ -164,3 +164,74 @@ fn free_slots_go_out_lowest_first_whatever_came_and_went() {
     let gap = unfilled.entity();
     assert!(!registry.exists(gap), "its generation moved on");
 }
+
+/// Steps until there is room for `slots`: how many it took.
+fn make_room(registry: &mut EntityRegistry, slots: usize) -> usize {
+    (1..=1000)
+        .find(|_| registry.make_room_step(slots))
+        .expect("it ends")
+}
+
+// Production change this catches: room made ahead that moves which slot a
+// spawn takes, so scripts and queries meet entities in another order.
+#[test]
+fn room_made_ahead_changes_no_id() {
+    let run = |room: bool| {
+        let mut registry = EntityRegistry::new();
+        let first: Vec<EntityId> = (0..6).map(|n| registry.spawn(at(n as f32))).collect();
+        registry.despawn(first[1]).unwrap();
+        if room {
+            make_room(&mut registry, 100);
+        }
+        registry.despawn(first[4]).unwrap();
+        let mut ids: Vec<EntityId> = (0..40).map(|_| registry.spawn(at(0.0))).collect();
+        registry.clear_for_level_unload();
+        ids.extend((0..90).map(|_| registry.spawn(at(0.0))));
+        ids
+    };
+    assert_eq!(run(true), run(false));
+}
+
+#[test]
+fn room_made_ahead_comes_in_bounded_steps_and_spawns_then_move_no_storage() {
+    let mut registry = EntityRegistry::new();
+    registry.spawn(at(0.0));
+    let mut done = false;
+    while !done {
+        let slots = registry.slot_count();
+        let storage = |registry: &EntityRegistry| -> Vec<usize> {
+            registry.components.iter().map(Vec::capacity).collect()
+        };
+        let before = storage(&registry);
+        done = registry.make_room_step(300);
+        let moved = before
+            .iter()
+            .zip(storage(&registry))
+            .filter(|(before, after)| *before != after)
+            .count();
+        let added = registry.slot_count() - slots;
+        assert!(moved <= COLUMNS_PER_STEP && added <= SLOTS_PER_STEP);
+        assert!(moved == 0 || added == 0, "one kind of work a step");
+    }
+    assert_eq!(registry.slot_count(), 300);
+    let columns: Vec<_> = registry.components.iter().map(|c| c.as_ptr()).collect();
+    for _ in 1..300 {
+        registry.spawn(at(0.0));
+    }
+    assert_eq!(registry.slot_count(), 300);
+    let after: Vec<_> = registry.components.iter().map(|c| c.as_ptr()).collect();
+    assert_eq!(after, columns);
+    assert!(registry.make_room_step(300), "nothing left to do");
+}
+
+#[test]
+fn room_is_never_made_past_what_the_registry_can_hold() {
+    let mut registry = EntityRegistry::new();
+    registry.set_test_capacity_limit(3);
+    make_room(&mut registry, 50);
+    assert_eq!(registry.slot_count(), 3);
+    for _ in 0..3 {
+        assert!(registry.try_spawn(at(0.0), &[]).is_some());
+    }
+    assert_eq!(registry.try_spawn(at(0.0), &[]), None);
+}

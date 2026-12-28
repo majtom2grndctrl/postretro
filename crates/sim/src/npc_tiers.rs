@@ -92,6 +92,8 @@ pub enum NpcTier {
 #[derive(Debug, Clone, Copy)]
 struct TierEntry {
     tier: NpcTier,
+    /// Whether a player perceives the cell it stands in.
+    perceived: bool,
     /// The last tick it was perceived, `alwaysActive`, engaged or stimulated;
     /// the move-down hold counts from it. `None` before any.
     last_active: Option<u64>,
@@ -154,6 +156,7 @@ impl NpcTiers {
             let fresh = !self.entries.contains_key(&id);
             let entry = self.entries.entry(id).or_insert(TierEntry {
                 tier: NpcTier::Dormant,
+                perceived,
                 last_active: None,
                 last_step: tick.saturating_sub(1),
                 started: false,
@@ -164,6 +167,7 @@ impl NpcTiers {
                 seen: tick,
             });
             entry.seen = tick;
+            entry.perceived = perceived;
 
             let archetype = match entry.archetype_always_active {
                 Some((generation, value)) if generation == inputs.descriptor_generation => value,
@@ -284,6 +288,12 @@ impl NpcTiers {
     /// `id`'s tier, `None` outside the tiers (dead, removed, or not an NPC).
     pub fn tier(&self, id: EntityId) -> Option<NpcTier> {
         self.entries.get(&id).map(|entry| entry.tier)
+    }
+
+    /// Whether some player may see `id` this tick. Bodies outside the tiers
+    /// always may.
+    pub fn may_be_seen(&self, id: EntityId) -> bool {
+        self.entries.get(&id).is_none_or(|entry| entry.perceived)
     }
 
     /// The tier choice's tick count.

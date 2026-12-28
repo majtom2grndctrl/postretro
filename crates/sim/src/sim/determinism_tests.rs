@@ -3371,6 +3371,7 @@ fn probe_leg_entity_in(
             remote_network_ids: &HashMap::new(),
             local_pawn_owns_direction: false,
             riders: crate::sim::RiderFeet::Skip,
+            plants_feet: &|_| true,
         },
     );
 
@@ -3426,6 +3427,7 @@ fn presentation_pass_seats_a_player_mesh_on_its_live_capsule_sole() {
                 remote_network_ids: &HashMap::new(),
                 local_pawn_owns_direction: false,
                 riders: crate::sim::RiderFeet::Skip,
+                plants_feet: &|_| true,
             },
         );
         let position = registry
@@ -3603,6 +3605,7 @@ fn connected_client_presentation_probes_freshly_displayed_remote_transform() {
             remote_network_ids: &HashMap::new(),
             local_pawn_owns_direction: false,
             riders: crate::sim::RiderFeet::Skip,
+            plants_feet: &|_| true,
         },
     );
 
@@ -3640,6 +3643,7 @@ fn unavailable_probe_inputs_clear_stale_feet_and_publish_zero_count() {
                 remote_network_ids: &HashMap::new(),
                 local_pawn_owns_direction: false,
                 riders: crate::sim::RiderFeet::Skip,
+                plants_feet: &|_| true,
             },
         );
     };

@@ -75,7 +75,7 @@ pub(super) enum Phase {
 }
 
 /// One frame's costs in milliseconds, and what it did.
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub(super) struct FrameCost {
     /// Which of the run's commits it belongs to: 0 in a run that counts none.
     pub(super) crossing: u32,
@@ -125,6 +125,8 @@ pub(super) struct FrameCost {
     /// The frame's own stages, by [`FrameStage`]; fixed ticks as a count.
     #[serde(serialize_with = "by_label")]
     pub(super) stages: [f64; STAGES],
+    /// Each pass the GPU ran, under `POSTRETRO_GPU_TIMING=1`; else empty.
+    pub(super) passes: Vec<(&'static str, f32)>,
 }
 
 fn by_label<S: Serializer>(stages: &[f64; STAGES], out: S) -> Result<S::Ok, S::Error> {

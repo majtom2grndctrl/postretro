@@ -7,8 +7,9 @@
 
 use std::cell::Cell;
 
-use postretro_entities::MeshDescriptor;
 use postretro_entities::components::mesh::MeshComponent;
+use postretro_entities::{ComponentKind, MeshDescriptor};
+use postretro_level_loader::LevelWorld;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
 use super::*;
@@ -1573,3 +1574,48 @@ fn telemetry_beside_commit_orders_install_then_running_release_then_phases() {
 
 #[path = "lifecycle_streaming_release_tests.rs"]
 mod streaming_release;
+
+// The swap frame reserves a slot for each placement. Growing the registry
+// there took 10 ms and more on a first arrival at a crowd.
+#[test]
+fn a_held_levels_entities_have_their_slots_before_the_commit() {
+    const CROWD: usize = 150;
+    let test = "a_held_levels_entities_have_their_slots_before_the_commit";
+    let running = CommitCase::textured_with_model();
+    let mut crowded = props_case("crowded", &[RIFLE]);
+    crowded.edit_world = Some(|world: &mut LevelWorld| {
+        let prop = world.map_entities[0].clone();
+        world.map_entities.resize(CROWD, prop);
+    });
+    let Some((mut app, exit)) = running_level(test, &running) else {
+        return;
+    };
+    let slots = |app: &App| {
+        let registry = &app.session.as_ref().unwrap().scripting.script_ctx.registry;
+        registry.borrow().slot_count()
+    };
+    assert!(slots(&app) < CROWD);
+    begin_beside(&mut app, &crowded, |_| {});
+    run_running_until(&mut app, &exit, "the held bundle", held, |_, _| {});
+    let mut before = slots(&app);
+    run_running_until(
+        &mut app,
+        &exit,
+        "room for the crowd",
+        |app| slots(app) >= CROWD,
+        |app, _| {
+            let now = slots(app);
+            assert!(now - before <= 32, "a bounded step a frame");
+            before = now;
+        },
+    );
+    let room = slots(&app);
+    commit_held(&mut app);
+    let registry = &script_ctx(&app).registry;
+    let spawned = registry
+        .borrow()
+        .iter_with_kind(ComponentKind::Mesh)
+        .count();
+    assert!(spawned >= CROWD);
+    assert_eq!(slots(&app), room, "the commit grew nothing");
+}

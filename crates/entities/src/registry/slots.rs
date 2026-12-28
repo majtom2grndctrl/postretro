@@ -39,6 +39,11 @@ impl ReservedSlot {
     }
 }
 
+/// Component columns one [`EntityRegistry::make_room_step`] moves to storage of
+/// the size asked for, and empty slots it adds once every column has it.
+const COLUMNS_PER_STEP: usize = 4;
+const SLOTS_PER_STEP: usize = 32;
+
 impl EntityRegistry {
     /// Returns `None` when all 65,536 entity slots are exhausted (free list
     /// empty and slot vector at `u16::MAX`). Callers that must not panic
@@ -119,16 +124,58 @@ impl EntityRegistry {
         self.free_list.sort_unstable_by(|a, b| b.cmp(a));
     }
 
-    fn is_full(&self) -> bool {
-        #[cfg(any(test, feature = "test-support"))]
-        if self.free_list.is_empty()
-            && self
-                .test_capacity_limit
-                .is_some_and(|limit| self.slots.len() >= limit)
-        {
+    /// Grow toward `slots` slots by one bounded step, so a level's entities
+    /// spawn into storage that is already there. Returns whether it holds that
+    /// many, or as many as it ever can.
+    ///
+    /// The new slots go out after every slot freed before them, lowest first:
+    /// each spawn takes the slot it would have taken without them.
+    pub fn make_room_step(&mut self, slots: usize) -> bool {
+        let target = slots.min(self.slot_limit());
+        let missing = target.saturating_sub(self.slots.len());
+        if missing == 0 {
             return true;
         }
-        self.free_list.is_empty() && self.slots.len() >= u16::MAX as usize
+        let mut moved = 0;
+        for column in &mut self.components {
+            if column.capacity() >= target {
+                continue;
+            }
+            if moved == COLUMNS_PER_STEP {
+                return false;
+            }
+            column.reserve(missing);
+            moved += 1;
+        }
+        if moved > 0 {
+            return false;
+        }
+        let first = self.slots.len();
+        let added = missing.min(SLOTS_PER_STEP);
+        for _ in 0..added {
+            self.push_slot();
+        }
+        // `allocate_slot` pops from the end.
+        self.free_list
+            .splice(0..0, (first..first + added).rev().map(|index| index as u16));
+        added == missing
+    }
+
+    /// Slots it holds, live or not. It never holds fewer later.
+    pub fn slot_count(&self) -> usize {
+        self.slots.len()
+    }
+
+    fn slot_limit(&self) -> usize {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(limit) = self.test_capacity_limit {
+            return limit;
+        }
+        u16::MAX as usize
+    }
+
+    fn is_full(&self) -> bool {
+        self.free_list.is_empty() && self.slots.len() >= self.slot_limit()
     }
 
     /// The slot the next entity takes: the last one freed, else a new one.
@@ -136,6 +183,11 @@ impl EntityRegistry {
         if let Some(index) = self.free_list.pop() {
             return index;
         }
+        self.push_slot()
+    }
+
+    /// Add one empty slot, on no list.
+    fn push_slot(&mut self) -> u16 {
         let index = u16::try_from(self.slots.len())
             .expect("entity index exceeds u16::MAX; raise index bit width");
         self.slots.push(Slot {

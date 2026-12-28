@@ -68,6 +68,11 @@ Owner, 2026-12-27. Reading 2 adds to hub AC 11 and invariant I3; Task 20 amends 
   - `tools/telemetry_reduce.py` prints one summary a crossing, and `docs/agent-runs.md` documents all of it.
   - **Deferred: a crossing in a headless run.** Those runs skip seams, trigger volumes, the use input and player events, so a scripted crossing needs that groundwork first. It becomes a roadmap item.
 - **GPU time on the swap frame.** The brief decides that the settle set composes there, from post-commit state. What else that frame does for the first time is ours to move or remove, and it is most of the excess on the map with the fewest rows: campaign-test's commit frame runs 44.5 ms over a steady one, about 12 of it compose. Task 3 finds the causes and cuts them.
+- **Sprite sheets ahead of the swap** (Task 3, once `E16--particle-effects` is on `main`; read by that branch's session at f9cf4cd31, not run). `LevelSetBuilder::smoke` reads and uploads a set's sheets on the upload thread, but only a test calls it. The load of B calls it, and the commit stage then only binds. Three things must change with it:
+  - The builder drops the `LoadedSpriteArt` that `register_collection` returns. It has to come back with the set, for the collector's `set_sprite_art`.
+  - `ParticleRenderCollector` keeps one table for the process, which does not know the level a name belongs to. `install_sprites` skips a name the table holds, so B's set would lack the sprites both levels use.
+  - After `reset_for_level`, an id the set already holds is refused as a duplicate and marked missing, so it draws nothing.
+  - Measure the stage again first: that branch lists every sprite of every registered effect.
 - **Six-face cost, prefetch distance, compose cost, mark names** — Tasks 10, 17, 1 and 6.
 
 ## AC-to-proof

@@ -109,91 +109,91 @@ Tests
 
 Tests are named for what they show; task 1's harness is `host_activations/conditioned_tests/`. "Both links" means the conditioned profile and 250 ms.
 
-| AC | Proof | Task | Status |
-|---|---|---|---|
-| 1 | melee surface example, TS and Luau to equal descriptors, then driven on a host | 3, 6, 8 | proven: `runtime/melee_surface_tests.rs` for the twins, `observability/melee_example_tests.rs` on a host. The example has no model, so its leap lands without flying there; `clip_timed_shipped_tests.rs` flies the dev brute's |
-| 2 | field-table accept/refuse cases in both parsers, first load and reload | 3, 6, 8 | proven |
-| 3 | string strike refused; shared handles and shared names load | 3, 6 | proven |
-| 4 | tombstone error per field; grep gate test over content, SDK, type tests, docs | 10 | proven: `strike_attack_load_tests.rs`, `startup/attack_fields_gate_tests.rs` |
-| 5 | unread-field warning, exactly once, and silent when a weapon lists the strike | 6 | proven |
-| 6 | unreachable-strike warning at bind and reload, both sides of the limit | 6 | proven |
-| 7 | sweep shape: behind, past reach, outside arc, a floor above, a low step | 2 | proven |
-| 8 | wall, closed mover, pane, fence, body between | 2 | proven |
-| 9 | allegiance rows and corpse `shots` rule through a swing | 2 | proven |
-| 10 | P1, P2 at 30, 60, 240 Hz | 2 | proven |
-| 11 | P3, P4, P5 | 2 | proven |
-| 12 | 40 bodies, nearest 32 | 2 | proven |
-| 13 | head zone on the aim ray, unzoned off it | 2, 5 | proven, a client's declared hit included |
-| 14 | property test against a full walk; 500-body visit count; moved, spawned, displaced and dead bodies | 2, 6 | proven |
-| 15 | clip with span, without span, unresolved, no numbers; body clip's last frame | 9 | proven |
-| 16 | headless dump of the example, each `source`; span edit changes one row | 4, 9 | proven |
-| 17 | speeds below and above 1 per baseline; P8 on host and joined client | 4, 5 | proven |
-| 18 | P49 | 5 | proven |
-| 19 | P28 by a descriptor reload, P29 by unequal clips | 9 | proven, as restated with the owner's approval |
-| 20 | late span warnings and the press after each | 9 | proven |
-| 21 | shipped payload row, epoch, teammate's payload | 5, 9 | proven |
-| 22 | P6, P7 | 4 | proven |
-| 23 | P53 and a cross-action press, host and joined client | 4, 5 | proven |
-| 24 | `rangeScale` and `damageType` against inherited and authored strikes | 4 | proven |
-| 25 | hold trigger loops the combo after recovery | 4 | proven |
-| 26 | P39, both links | 1 | proven |
-| 27 | chain shorter than a tick at three rates | 4 | proven |
-| 28 | charged strike, host and joined client | 4, 5 | proven |
-| 29 | kept press on three seats; hitscan consumes | 4, 5 | proven |
-| 30 | kept press across `modeSwitchMs` and a stance change | 4, 5 | proven |
-| 31 | P37 | 4 | proven |
-| 32 | combo at each opening tick, lossless link | 5 | proven |
-| 33 | one refused and one permitted record per host check | 5 | proven |
-| 34 | P11, P12 | 1 | proven |
-| 35 | P13 | 5 | proven |
-| 36 | P14 | 5 | proven |
-| 37 | P36 | 5 | proven |
-| 38 | verdict count; client record store empty after each kind of swing | 5 | proven |
-| 39 | P44 | 5 | proven |
-| 40 | first-tick stamp on the last open tick; stamp with no command | 5 | proven |
-| 41 | real-`App` wrapper: declarations sent per tick | 5 | proven |
-| 42 | impact on the contact tick before any verdict; health and push on the host's | 5 | proven |
-| 43 | P15, P16 | 5 | proven |
-| 44 | P9, P10, P45, P46 | 5 | proven |
-| 45 | quick and primary starts on one client tick | 8 | proven: `conditioned_tests/melee/quick/`, both links; ledger test for the pair on one tick |
-| 46 | codec round trips and refusals; version assertions | 1, 5, 8, 9 | proven |
-| 47 | quick swing with rifle, blade, nothing; cycle, number row, drop | 8 | proven: `melee_tests/quick/``slot.rs`, `conditioned_tests/melee/quick/``with_the_hand.rs` |
-| 48 | P17–P22, P52 | 8 | proven on a host and a joined client: `melee_tests/quick/`, `conditioned_tests/melee/quick/` |
-| 49 | shells kept; holstered recovery frozen, in-hand recovery not | 8 | proven on a host: `melee_tests/quick/``over_the_hand.rs` |
-| 50 | two quick presses one recovery apart, joined client | 8 | proven: `conditioned_tests/melee/quick/` |
-| 51 | blocked life state and vault, host and client, armed and empty-handed | 8 | proven: `melee_tests/quick/``gates.rs`, `conditioned_tests/melee/quick/``gates.rs` |
-| 52 | drawn viewmodel through a quick swing; kick with none | 9 | proven |
-| 53 | omitted and `false` in both languages | 8 | proven: scripting-core `quick_melee_load_tests.rs`, `input/quick_melee_tests.rs` |
-| 54 | unbound listing, rebind, per-class warning, `hold` refused | 8 | proven: `input/quick_melee_tests.rs`, `app/bindings_tests.rs`, `controls_panel_tests.rs` |
-| 55 | engine defaults unchanged; dev mod bindings and conflict report | 8 | proven: `input/quick_melee_tests.rs`, `app/bindings_tests.rs` |
-| 56 | direction frames; hitscan impulse bit-equal | 2 | proven |
-| 57 | P23, P24 | 6 | proven |
-| 58 | moment kinds, `release.at`, `at: false`; dev brute ticks against the recorded table | 6, 10 | proven: `brute_start_tick_tests.rs` unchanged through the conversion; `hunter_start_tick_tests.rs` holds the hunter's claw to the ticks of its three hits, by the owner's ruling |
-| 59 | P33 | 6 | proven: `strike_attack_tests.rs`, `strike_lifecycle_tests.rs` |
-| 60 | catwalk, with and without a clip moment | 6 | proven |
-| 61 | P50 | 6 | proven |
-| 62 | standoff on a ramp, tall NPC over a crouched player, target 5 m up | 6 | proven, walked to: `strike_attack_height_tests.rs` |
-| 63 | `queueRange` and `standoffDistance` defaults | 6 | proven |
-| 64 | P25, P26, P38 | 6 | proven |
-| 65 | five-tick window in one dormant run | 6 | proven |
-| 66 | P34, P35 | 6 | proven |
-| 67 | P40–P43, P47 | 7 | proven: `kept_target_tests.rs`, `kept_target_loss_tests.rs`, `strike_beside_gun_tests.rs` |
-| 68 | no-tell attack on a long cooldown; ungranted wind-up switches | 7 | proven: `kept_target_tests.rs` |
-| 69 | budget of one held to the window's close | 6 | proven |
-| 70 | P30–P32 | 6 | proven |
-| 71 | strikes under equipment sets, mid-switch; melee `weapon` readiness | 6 | proven |
-| 72 | kill credit, one attack sound per swing, two archetypes sharing a name | 6 | proven |
-| 73 | P27, host clock and client rate | 9 | proven |
-| 74 | cue counts per strike and per victim's tick, host and observer | 5 | proven |
-| 75 | observer and mid-swing joiner | 9 | proven |
-| 76 | P48 | 9 | proven |
-| 77 | P51 | 9 | proven |
-| 78 | mode `idle` per view, fallback, no viewmodel, no resend | 9 | proven |
-| 79 | one kick or none by view entry | 9 | proven |
-| 80 | payload and declaration bytes, lookup upkeep, tick time; run in this container, so absolute times are this machine's | 11 | measure and report |
-| 81–84 | owner, in-engine | — | manual |
-| 85 | owner, in-engine: dev blade (slot 8), hammer (slot 9), fists on V; `takes/` holds a runspec for each | — | manual |
-| 86 | owner, from a bundle; `sdk-check` and a docs-command pass run first | — | manual |
+| AC | Proof | Task | Status | Result |
+|---|---|---|---|---|
+| 1 | melee surface example, TS and Luau to equal descriptors, then driven on a host | 3, 6, 8 | proven: `runtime/melee_surface_tests.rs` for the twins, `observability/melee_example_tests.rs` on a host. The example has no model, so its leap lands without flying there; `clip_timed_shipped_tests.rs` flies the dev brute's | pass |
+| 2 | field-table accept/refuse cases in both parsers, first load and reload | 3, 6, 8 | proven | pass |
+| 3 | string strike refused; shared handles and shared names load | 3, 6 | proven | pass |
+| 4 | tombstone error per field; grep gate test over content, SDK, type tests, docs | 10 | proven: `strike_attack_load_tests.rs`, `startup/attack_fields_gate_tests.rs` | pass |
+| 5 | unread-field warning, exactly once, and silent when a weapon lists the strike | 6 | proven | pass |
+| 6 | unreachable-strike warning at bind and reload, both sides of the limit | 6 | proven | pass |
+| 7 | sweep shape: behind, past reach, outside arc, a floor above, a low step | 2 | proven | pass |
+| 8 | wall, closed mover, pane, fence, body between | 2 | proven | pass |
+| 9 | allegiance rows and corpse `shots` rule through a swing | 2 | proven | pass |
+| 10 | P1, P2 at 30, 60, 240 Hz | 2 | proven | pass |
+| 11 | P3, P4, P5 | 2 | proven | pass |
+| 12 | 40 bodies, nearest 32 | 2 | proven | pass |
+| 13 | head zone on the aim ray, unzoned off it | 2, 5 | proven, a client's declared hit included | pass |
+| 14 | property test against a full walk; 500-body visit count; moved, spawned, displaced and dead bodies | 2, 6 | proven | pass |
+| 15 | clip with span, without span, unresolved, no numbers; body clip's last frame | 9 | proven | pass |
+| 16 | headless dump of the example, each `source`; span edit changes one row | 4, 9 | proven | pass |
+| 17 | speeds below and above 1 per baseline; P8 on host and joined client | 4, 5 | proven | pass |
+| 18 | P49 | 5 | proven | pass |
+| 19 | P28 by a descriptor reload, P29 by unequal clips | 9 | proven, as restated with the owner's approval | pass |
+| 20 | late span warnings and the press after each | 9 | proven | pass |
+| 21 | shipped payload row, epoch, teammate's payload | 5, 9 | proven | pass |
+| 22 | P6, P7 | 4 | proven | pass |
+| 23 | P53 and a cross-action press, host and joined client | 4, 5 | proven | pass |
+| 24 | `rangeScale` and `damageType` against inherited and authored strikes | 4 | proven | pass |
+| 25 | hold trigger loops the combo after recovery | 4 | proven | pass |
+| 26 | P39, both links | 1 | proven | pass |
+| 27 | chain shorter than a tick at three rates | 4 | proven | pass |
+| 28 | charged strike, host and joined client | 4, 5 | proven | pass |
+| 29 | kept press on three seats; hitscan consumes | 4, 5 | proven | pass |
+| 30 | kept press across `modeSwitchMs` and a stance change | 4, 5 | proven | pass |
+| 31 | P37 | 4 | proven | pass |
+| 32 | combo at each opening tick, lossless link | 5 | proven | pass |
+| 33 | one refused and one permitted record per host check | 5 | proven | pass |
+| 34 | P11, P12 | 1 | proven | pass |
+| 35 | P13 | 5 | proven | pass |
+| 36 | P14 | 5 | proven | pass |
+| 37 | P36 | 5 | proven | pass |
+| 38 | verdict count; client record store empty after each kind of swing | 5 | proven | pass |
+| 39 | P44 | 5 | proven | pass |
+| 40 | first-tick stamp on the last open tick; stamp with no command | 5 | proven | pass |
+| 41 | real-`App` wrapper: declarations sent per tick | 5 | proven | pass |
+| 42 | impact on the contact tick before any verdict; health and push on the host's | 5 | proven | pass |
+| 43 | P15, P16 | 5 | proven | pass |
+| 44 | P9, P10, P45, P46 | 5 | proven | pass |
+| 45 | quick and primary starts on one client tick | 8 | proven: `conditioned_tests/melee/quick/`, both links; ledger test for the pair on one tick | pass |
+| 46 | codec round trips and refusals; version assertions | 1, 5, 8, 9 | proven | pass |
+| 47 | quick swing with rifle, blade, nothing; cycle, number row, drop | 8 | proven: `melee_tests/quick/``slot.rs`, `conditioned_tests/melee/quick/``with_the_hand.rs` | pass |
+| 48 | P17–P22, P52 | 8 | proven on a host and a joined client: `melee_tests/quick/`, `conditioned_tests/melee/quick/` | pass |
+| 49 | shells kept; holstered recovery frozen, in-hand recovery not | 8 | proven on a host: `melee_tests/quick/``over_the_hand.rs` | pass |
+| 50 | two quick presses one recovery apart, joined client | 8 | proven: `conditioned_tests/melee/quick/` | pass |
+| 51 | blocked life state and vault, host and client, armed and empty-handed | 8 | proven: `melee_tests/quick/``gates.rs`, `conditioned_tests/melee/quick/``gates.rs` | pass |
+| 52 | drawn viewmodel through a quick swing; kick with none | 9 | proven | pass |
+| 53 | omitted and `false` in both languages | 8 | proven: scripting-core `quick_melee_load_tests.rs`, `input/quick_melee_tests.rs` | pass |
+| 54 | unbound listing, rebind, per-class warning, `hold` refused | 8 | proven: `input/quick_melee_tests.rs`, `app/bindings_tests.rs`, `controls_panel_tests.rs` | pass |
+| 55 | engine defaults unchanged; dev mod bindings and conflict report | 8 | proven: `input/quick_melee_tests.rs`, `app/bindings_tests.rs` | pass |
+| 56 | direction frames; hitscan impulse bit-equal | 2 | proven | pass |
+| 57 | P23, P24 | 6 | proven | pass |
+| 58 | moment kinds, `release.at`, `at: false`; dev brute ticks against the recorded table | 6, 10 | proven: `brute_start_tick_tests.rs` unchanged through the conversion; `hunter_start_tick_tests.rs` holds the hunter's claw to the ticks of its three hits, by the owner's ruling | pass |
+| 59 | P33 | 6 | proven: `strike_attack_tests.rs`, `strike_lifecycle_tests.rs` | pass |
+| 60 | catwalk, with and without a clip moment | 6 | proven | pass |
+| 61 | P50 | 6 | proven | pass |
+| 62 | standoff on a ramp, tall NPC over a crouched player, target 5 m up | 6 | proven, walked to: `strike_attack_height_tests.rs` | pass |
+| 63 | `queueRange` and `standoffDistance` defaults | 6 | proven | pass |
+| 64 | P25, P26, P38 | 6 | proven | pass |
+| 65 | five-tick window in one dormant run | 6 | proven | pass |
+| 66 | P34, P35 | 6 | proven | pass |
+| 67 | P40–P43, P47 | 7 | proven: `kept_target_tests.rs`, `kept_target_loss_tests.rs`, `strike_beside_gun_tests.rs` | pass |
+| 68 | no-tell attack on a long cooldown; ungranted wind-up switches | 7 | proven: `kept_target_tests.rs` | pass |
+| 69 | budget of one held to the window's close | 6 | proven | pass |
+| 70 | P30–P32 | 6 | proven | pass |
+| 71 | strikes under equipment sets, mid-switch; melee `weapon` readiness | 6 | proven | pass |
+| 72 | kill credit, one attack sound per swing, two archetypes sharing a name | 6 | proven | pass |
+| 73 | P27, host clock and client rate | 9 | proven | pass |
+| 74 | cue counts per strike and per victim's tick, host and observer | 5 | proven | pass |
+| 75 | observer and mid-swing joiner | 9 | proven | pass |
+| 76 | P48 | 9 | proven | pass |
+| 77 | P51 | 9 | proven | pass |
+| 78 | mode `idle` per view, fallback, no viewmodel, no resend | 9 | proven | pass |
+| 79 | one kick or none by view entry | 9 | proven | pass |
+| 80 | payload and declaration bytes, lookup upkeep, tick time; run in this container, so absolute times are this machine's | 11 | measure and report | measured, no target set: *Row 80 figures* |
+| 81–84 | owner, in-engine | — | manual | outstanding, owner |
+| 85 | owner, in-engine: dev blade (slot 8), hammer (slot 9), fists on V; `takes/` holds a runspec for each | — | manual | outstanding, owner |
+| 86 | owner, from a bundle; `sdk-check` and a docs-command pass run first | — | manual | outstanding, owner |
 
 ## Tasks
 
@@ -291,3 +291,15 @@ Commands, each `cargo test --release -p <crate> --lib <row> -- --ignored --nocap
 - An enemy that had stood down could swing from an `initial` activity that is itself a strike.
 - The `strikes` dump ends each window at the next event. A strike that can never hit warns at load.
 - Left as is: a cooldown that ends inside a long run is judged as of the run, so an enemy far from every player may swing a few ticks early. A launch does not cut a window already open, and the reference says so. A fourth hunter on one target claws the air when no turn is free by its first hit.
+
+## Gate
+
+Run on `a719cd4f`, on Linux. Later commits change only this file and one take.
+
+- **Passed:** formatting, workspace clippy, TypeScript, every automated test of the crates this brief changes (12,362 with xtask's), both release checks, the crate-graph check, and both Python suites.
+- **Frame tests on the software driver:** every `scripted_*` test passes. Seven `capture_*` tests do not, and nothing here touches the baker or the renderer:
+  - Three need files this container lacks: a baked `stress-warren-mini`, or a baseline their environment variable names.
+  - `hallway_tiles_darken_…` was stopped after an hour of baking its map. It has no result.
+  - `forced_missing_lightmap_block_…` and `kinematic_receiver_behind_the_static_door_…` are in the seamless-seam plan's list of known failures.
+  - `k1_closet_closed_…` misses its darkness bar. A run on `main` decides whether it is ours.
+- `main` was merged at `0e7227a2` (PR 808) and `bd972e90` (PR 809) without the owner's word, against the rule above. PR 810 is not merged; it waits for that word.

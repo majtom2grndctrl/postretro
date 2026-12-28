@@ -285,9 +285,15 @@ pub enum SectionId {
     /// Written only when the map has an area light; absent means none.
     /// See `area_glow::AreaGlowSection`.
     AreaGlow = 62,
+    /// Optional seam windows: per seamless `level_seam`, the cells its next
+    /// level prefetches from, the cells both levels' pools are sized over
+    /// while it is held, and the bound that sizes them. Absent means no
+    /// seamless seam has a window.
+    /// See `seam_windows::SeamWindowsSection`.
+    SeamWindows = 63,
     /// Required per-texture see-through class and its shot and sight rules,
     /// index-aligned with TextureNames. Every map emits it; a level without
-    /// it is stale. ID 63 stays reserved.
+    /// it is stale.
     /// See `surface_class::SurfaceClassSection`.
     SurfaceClass = 64,
     /// Optional skies: controls, layers, images, skip maps, and which textures
@@ -358,6 +364,7 @@ impl SectionId {
             60 => Some(Self::Emissive),
             61 => Some(Self::Seams),
             62 => Some(Self::AreaGlow),
+            63 => Some(Self::SeamWindows),
             64 => Some(Self::SurfaceClass),
             65 => Some(Self::Sky),
             66 => Some(Self::BlockingVolumes),
@@ -424,6 +431,7 @@ mod tests {
             SectionId::Emissive,
             SectionId::Seams,
             SectionId::AreaGlow,
+            SectionId::SeamWindows,
             SectionId::SurfaceClass,
             SectionId::Sky,
             SectionId::BlockingVolumes,
@@ -435,6 +443,5 @@ mod tests {
         }
 
         assert_eq!(SectionId::from_u32(14), None);
-        assert_eq!(SectionId::from_u32(63), None);
     }
 }

@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use super::commands::{Command, CommandSender, Leftovers, RunAhead, ThreadGone};
-use super::pending::{LaneRank, PendingCommands};
+use super::pending::{LaneRank, PendingCommands, RaisedBelow};
 use super::{BuildClock, BuiltBatch, StreamJob};
 use crate::render::uploads::{SliceBound, StagingCounts, StagingPool};
 use crate::render::{GpuBuffer, GpuDevice};
@@ -112,6 +112,7 @@ impl StreamThread {
         let lane = self.next_lane.fetch_add(1, Ordering::Relaxed);
         let (out, slices) = mpsc::channel();
         let cancel = Arc::new(AtomicU64::new(0));
+        let raised = RaisedBelow::default();
         let counts = pool.counts_reader();
         let clock = BuildClock::default();
         let opened = self
@@ -126,6 +127,7 @@ impl StreamThread {
                 scratch_row,
                 clock: clock.clone(),
                 rank: rank.clone(),
+                raised: raised.clone(),
             })
             .is_ok();
         StreamLane {
@@ -133,6 +135,7 @@ impl StreamThread {
             commands: self.commands.clone(),
             slices: Some(slices),
             cancel,
+            raised,
             next_ticket: 0,
             counts,
             clock,
@@ -149,6 +152,7 @@ pub(crate) struct StreamLane {
     commands: CommandSender,
     slices: Option<mpsc::Receiver<LaneMessage>>,
     cancel: Arc<AtomicU64>,
+    raised: RaisedBelow,
     next_ticket: u64,
     #[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]
     counts: StagingCounts,
@@ -248,6 +252,19 @@ impl StreamLane {
         self.cancel.fetch_max(ticket, Ordering::AcqRel);
     }
 
+    /// The thread builds this lane's jobs with a ticket below `ticket`, and
+    /// whatever else it sent among them, before any other load's: until the
+    /// next call says otherwise.
+    pub(crate) fn raise_below(&self, ticket: u64) {
+        self.raised.set(ticket);
+    }
+
+    /// The last [`Self::raise_below`].
+    #[cfg(test)]
+    pub(crate) fn raised_below(&self) -> u64 {
+        self.raised.get()
+    }
+
     /// The lane's staging pool counts: acquired, created, live.
     #[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]
     pub(crate) fn staging_counts(&self) -> (u64, u64, u64) {
@@ -317,9 +334,10 @@ fn run(
                     scratch_row,
                     clock,
                     rank,
+                    raised,
                 }) => {
                     scratch_row.set_reserved(0);
-                    queued.open(lane, rank);
+                    queued.open(lane, rank, raised);
                     lanes.insert(
                         lane,
                         LaneState {

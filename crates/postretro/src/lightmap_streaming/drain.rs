@@ -346,7 +346,8 @@ impl LightmapResidencyController {
             }
             self.ready.insert(block, prepared);
         }
-        self.note_hold(outcome.held);
+        self.note_hold(outcome.held, outcome.held_for_resize);
+        self.note_growth_wait(outcome.growth_waits);
         let before = self.pool.map(|pool| pool.band_headroom_texels);
         let headroom_grew = PoolKind::ALL
             .iter()
@@ -372,9 +373,11 @@ impl LightmapResidencyController {
     /// Tracks the level hold across outcomes: one outcome a frame, from the
     /// request drain that begins a hold to the drain that ends it. A hold
     /// that ends past [`HOLD_CEILING_FRAMES`] is logged and counted, unless
-    /// the level streams beside the running one.
-    fn note_hold(&mut self, held: bool) {
+    /// the level streams beside the running one. A planned resize's
+    /// (`for_resize`) is counted apart and not logged.
+    fn note_hold(&mut self, held: bool, for_resize: bool) {
         if held {
+            self.held_for_resize = for_resize;
             if !self.held {
                 self.counters.holds += 1;
                 self.hold_frames = 0;
@@ -383,7 +386,7 @@ impl LightmapResidencyController {
             self.counters.held_drains += 1;
         } else if self.held {
             // This drain ended the hold: a repack's last copy slice, or a
-            // growth's swap.
+            // growth's or resize's swap.
             self.hold_frames += 1;
             let frames = std::mem::take(&mut self.hold_frames);
             self.held = false;
@@ -392,7 +395,9 @@ impl LightmapResidencyController {
             }
             let counters = &mut self.counters;
             counters.longest_hold_frames = counters.longest_hold_frames.max(frames);
-            if frames > HOLD_CEILING_FRAMES {
+            if frames > HOLD_CEILING_FRAMES && self.held_for_resize {
+                counters.resize_holds_past_ceiling += 1;
+            } else if frames > HOLD_CEILING_FRAMES {
                 counters.holds_past_ceiling += 1;
                 log::warn!(
                     "[Lightmap streaming] A level hold lasted {frames} frames, past its \
@@ -404,17 +409,50 @@ impl LightmapResidencyController {
         self.held = held;
     }
 
+    /// Tracks an unheld growth wait across outcomes: from the one that first
+    /// says a sized growth `waits` to the first that does not, because it began
+    /// or because demand no longer needs it. One that passes
+    /// [`HOLD_CEILING_FRAMES`] is logged and counted once, as it passes: a
+    /// growth never permitted is still reported. A level beside the running
+    /// one reaches no ceiling.
+    fn note_growth_wait(&mut self, waits: bool) {
+        if !waits {
+            self.growth_wait_frames = None;
+            return;
+        }
+        let counters = &mut self.counters;
+        counters.growth_waits += u64::from(self.growth_wait_frames.is_none());
+        let frames = self.growth_wait_frames.map_or(1, |frames| frames + 1);
+        self.growth_wait_frames = Some(frames);
+        if self.beside {
+            return;
+        }
+        counters.longest_growth_wait_frames = counters.longest_growth_wait_frames.max(frames);
+        if frames == HOLD_CEILING_FRAMES + 1 {
+            counters.growth_waits_past_ceiling += 1;
+            log::warn!(
+                "[Lightmap streaming] A pool growth passed its {HOLD_CEILING_FRAMES}-frame \
+                 ceiling: it is sized and has not been let begin for {frames} frames, and the \
+                 blocks it would seat stay missing"
+            );
+        }
+    }
+
     /// The latest outcome held the level's pools still.
     #[cfg(test)]
     pub(crate) fn level_held(&self) -> bool {
         self.held
     }
 
+    pub(crate) fn expect_growth_within(&mut self, layers: PerPool<u32>) {
+        self.expected_layers = layers;
+    }
+
     /// A growth is demand the pool's first generation did not hold. The renderer's
     /// pool knows no cell, so the warning is logged here, once per growth.
     fn warn_growth(&self, pools: &LightmapPoolReport) {
         for kind in PoolKind::ALL {
-            if pools[kind].grew {
+            if pools[kind].grew && pools[kind].layers > self.expected_layers[kind] {
                 log::warn!(
                     "[Lightmap streaming] The {} pool grew to {} layers at camera cell {}: demand \
                      past the pool's first generation. It keeps that size for the level",

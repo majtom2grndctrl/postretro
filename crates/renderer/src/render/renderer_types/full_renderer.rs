@@ -72,6 +72,8 @@ pub(in crate::render) struct FullRenderer {
     /// This full renderer's identity: an off-main build carries it, and its
     /// receipt refuses a set built against another (pre-suspend) renderer.
     pub(in crate::render) build_token: std::sync::Arc<()>,
+    /// Off-main builds not yet seen to end, each by its set's key.
+    pub(in crate::render) level_builds: Vec<(LevelSetId, LevelSetBuilderProbe)>,
     /// World materials `install_textures` staged for the next build, which
     /// takes them into its set.
     pub(in crate::render) pending_textures: Option<LevelTextures>,

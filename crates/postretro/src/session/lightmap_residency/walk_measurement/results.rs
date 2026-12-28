@@ -21,7 +21,9 @@
 // `late_blocks_spawn` is the spawn step's. `sh_late` counts SH visible-miss
 // episodes after the spawn step; `sh_late_read_in_flight`,
 // `sh_late_held_by_drain_budget` and `sh_late_waiting_on_stream` (the wait's
-// bucket) are whole-run episode buckets.
+// bucket) are whole-run episode buckets. `lm_mirror_misses` and
+// `sh_mirror_misses` are what only the planar mirror drew while not resident,
+// block-frames and episodes: whole-run, and in none of the counts above.
 //
 // The drain-budget tallies (`budget_tallies`, `drain_tally`) are after the
 // spawn step, each with a `_spawn` twin for the spawn step alone:
@@ -42,6 +44,8 @@
 //   `largest_drains`: the five largest by decoded bytes admitted, each with
 //   `bytes`, `sh_bytes`, `lightmap_bytes` and `items`. Completed mode counts
 //   both of a frame's drains.
+//
+// `size_change_report` lists the keys of a walk that resizes its pools.
 
 use std::io::Write;
 
@@ -50,6 +54,7 @@ use serde_json::{Value, json};
 use super::levers::{Levers, order_name};
 use super::modes::{ReadsMode, WalkModes};
 use super::report::{RunReport, max_and_p95};
+use super::size_change_report;
 use crate::streaming::latency_histogram::LatencyHistogram;
 use postretro_camera_route::{Walk, WalkKind};
 
@@ -118,6 +123,7 @@ pub(super) fn result_line(keys: &RunKeys<'_>, report: &RunReport) -> Value {
         "unit_ns": keys.levers.drain_budget.map(|budget| budget.unit_ns),
         "price_scale": keys.levers.price_scale.map(|scale| scale.factor),
         "planar": keys.modes.planar,
+        "speed_mps": keys.modes.speed,
         "modes": keys.modes.label(),
     });
     let lightmap_part = json!({
@@ -154,6 +160,7 @@ pub(super) fn result_line(keys: &RunKeys<'_>, report: &RunReport) -> Value {
         "sh_late_held_by_drain_budget":
             sh.map(|sh| sh.counters.miss_buckets.held_by_drain_budget),
         "sh_late_waiting_on_stream": sh.map(|sh| sh.counters.miss_buckets.waiting_on_stream),
+        "sh_mirror_misses": sh.map(|sh| sh.counters.mirror_misses),
         "sh_max_drain_decoded_bytes": sh.map(|sh| sh.counters.max_drain_decoded_bytes),
     });
     let sh_workers = sh.and_then(|sh| sh.workers);
@@ -170,10 +177,15 @@ pub(super) fn result_line(keys: &RunKeys<'_>, report: &RunReport) -> Value {
     });
     let counters = report.counters.unwrap_or_default();
     let budget_part = json!({
+        "lm_mirror_misses": counters.mirror_misses,
         "lm_holds": counters.holds,
         "lm_hold_deferrals": counters.hold_deferrals,
         "lm_longest_hold_frames": counters.longest_hold_frames,
         "lm_holds_past_ceiling": counters.holds_past_ceiling,
+        "lm_resize_holds_past_ceiling": counters.resize_holds_past_ceiling,
+        "lm_growth_waits": counters.growth_waits,
+        "lm_longest_growth_wait_frames": counters.longest_growth_wait_frames,
+        "lm_growth_waits_past_ceiling": counters.growth_waits_past_ceiling,
         "lm_cut_pairs": counters.cut_pairs,
         "lm_cut_again": counters.cut_again,
         "lm_band_cuts": counters.band_cuts,
@@ -197,6 +209,7 @@ pub(super) fn result_line(keys: &RunKeys<'_>, report: &RunReport) -> Value {
         decode_part,
         budget_part,
         tallies_part,
+        size_change_report::json(&keys.levers, report),
     ] {
         if let Value::Object(fields) = part {
             line.extend(fields);
@@ -277,6 +290,7 @@ pub(super) fn print_instruments(keys: &RunKeys<'_>, report: &RunReport) {
         (None, _) => println!("   SH off"),
     }
     report.tallies.print(report.sh.as_ref());
+    size_change_report::print(report);
     let line = result_line(keys, report);
     println!("walk-result {line}");
     if let Ok(path) = std::env::var(RESULTS_OUT_ENV) {
@@ -293,13 +307,20 @@ pub(super) fn print_instruments(keys: &RunKeys<'_>, report: &RunReport) {
 mod tests {
     use super::super::cores::Cores;
     use super::super::levers::{
-        DEFAULT_LEVERS, parse_drain_cap, parse_in_hand_cap, parse_price_scale, parse_slice_count,
-        parse_step_order,
+        DEFAULT_LEVERS, SizeChangeLevers, WalkGrowth, WalkRegion, parse_drain_cap,
+        parse_in_hand_cap, parse_price_scale, parse_slice_count, parse_step_order,
     };
     use super::super::modes::Projection;
+    use super::super::sh_walk::ShRunStats;
     use super::*;
+    use crate::lightmap_streaming::controller::LightmapResidencyCounters;
+    use crate::sh_streaming::controller::ShResidencyCounters;
 
     fn line_with(levers: Levers) -> Value {
+        line_of(levers, &RunReport::default())
+    }
+
+    fn line_of(levers: Levers, report: &RunReport) -> Value {
         let walk = Walk {
             kind: WalkKind::FarPointTour,
             cells: Vec::new(),
@@ -313,6 +334,7 @@ mod tests {
             pitch: 0.0,
             pitch_degrees: 0.0,
             reads: ReadsMode::CompletedReads,
+            speed: None,
             record_out: None,
             record_in: None,
             planar: false,
@@ -327,7 +349,34 @@ mod tests {
             modes: &modes,
             sh: ShStatus::Off,
         };
-        result_line(&keys, &RunReport::default())
+        result_line(&keys, report)
+    }
+
+    // What only the mirror drew is in neither stream's late counts, so the
+    // line has to carry it on its own.
+    #[test]
+    fn result_line_carries_each_streams_mirror_misses_and_null_for_sh_when_off() {
+        let off = line_with(DEFAULT_LEVERS);
+        assert_eq!(off["lm_mirror_misses"], json!(0));
+        assert_eq!(off["sh_mirror_misses"], Value::Null);
+
+        let report = RunReport {
+            counters: Some(LightmapResidencyCounters {
+                mirror_misses: 7,
+                ..Default::default()
+            }),
+            sh: Some(ShRunStats {
+                counters: ShResidencyCounters {
+                    mirror_misses: 3,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+            ..RunReport::default()
+        };
+        let line = line_of(DEFAULT_LEVERS, &report);
+        assert_eq!(line["lm_mirror_misses"], json!(7));
+        assert_eq!(line["sh_mirror_misses"], json!(3));
     }
 
     // Tagged results tell a capped run from a production one.
@@ -383,5 +432,32 @@ mod tests {
             ..DEFAULT_LEVERS
         };
         assert_eq!(line_with(sliced)["slice_count"], json!(224));
+    }
+
+    // A resized walk's line names its levers; an unset one's are null.
+    #[test]
+    fn result_line_carries_the_size_change_levers_and_null_when_unset() {
+        let unset = line_with(DEFAULT_LEVERS);
+        for key in ["growth", "region", "creation_frames", "window_layers"] {
+            assert_eq!(unset[key], Value::Null, "{key}");
+        }
+        assert_eq!(unset["shrinks"]["asked"], json!(0));
+        assert_eq!(unset["hold_kinds"]["repack"]["holds"], json!(0));
+        let resized = Levers {
+            size_changes: SizeChangeLevers {
+                growth: Some(WalkGrowth::Held),
+                region: Some(WalkRegion {
+                    cell: 7,
+                    metres: 24.0,
+                    at_bound: true,
+                }),
+                creation_frames: Some(6),
+            },
+            ..DEFAULT_LEVERS
+        };
+        let line = line_with(resized);
+        assert_eq!(line["growth"], json!("held"));
+        assert_eq!(line["region"], json!("7:24:bound"));
+        assert_eq!(line["creation_frames"], json!(6));
     }
 }

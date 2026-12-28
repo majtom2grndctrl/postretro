@@ -1,18 +1,18 @@
-// The ledger's peaks: requested bytes held, in total and per family, at their highest since
-// the last playback window closed, kept as rows land and leave.
+// The ledger's running figures: requested bytes held, in total, per family and per lifetime,
+// and their peaks since the last playback window closed or an open step began.
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
 use serde::{Deserialize, Serialize};
 
 use crate::pool::{HighWaterRead, HighWaterSince};
-use crate::row::Family;
+use crate::row::{Family, Lifetime, Row};
 
 const FAMILIES: usize = Family::ALL.len();
 
 /// Bytes the ledger holds (live, pending-free and parked rows) and their
 /// peaks since the window baseline. Kept under the ledger's lock: a row's
-/// creation raises them, its completion lowers what is held, and nothing
-/// allocates.
+/// creation raises them and its completion lowers what is held. Only a new
+/// lifetime or step can allocate.
 #[derive(Debug, Default)]
 pub(crate) struct HeldBytes {
     total: u64,
@@ -21,22 +21,87 @@ pub(crate) struct HeldBytes {
     peak_families: [u64; FAMILIES],
     /// Window takes so far, so a peek can name its baseline.
     takes: u64,
+    /// Each lifetime that holds bytes: a handful at once, searched in place.
+    lifetimes: Vec<(Lifetime, u64)>,
+    /// Each open step's id and the highest `total` since it opened.
+    steps: Vec<(u64, u64)>,
+    next_step: u64,
 }
 
 impl HeldBytes {
-    /// A row of `bytes` under `family` entered the ledger.
-    pub(crate) fn add(&mut self, family: Family, bytes: u64) {
-        let index = family as usize;
-        self.total += bytes;
-        self.families[index] += bytes;
+    /// `row` entered the ledger.
+    pub(crate) fn add(&mut self, row: &Row) {
+        let index = row.family as usize;
+        self.total += row.bytes;
+        self.families[index] += row.bytes;
         self.peak_total = self.peak_total.max(self.total);
         self.peak_families[index] = self.peak_families[index].max(self.families[index]);
+        for (_, peak) in &mut self.steps {
+            *peak = (*peak).max(self.total);
+        }
+        self.add_to_lifetime(row.lifetime, row.bytes);
     }
 
-    /// A row of `bytes` under `family` left the ledger: its GPU work completed.
-    pub(crate) fn remove(&mut self, family: Family, bytes: u64) {
-        self.total -= bytes;
-        self.families[family as usize] -= bytes;
+    /// `row` left the ledger: its GPU work completed.
+    pub(crate) fn remove(&mut self, row: &Row) {
+        self.total -= row.bytes;
+        self.families[row.family as usize] -= row.bytes;
+        self.take_from_lifetime(row.lifetime, row.bytes);
+    }
+
+    /// `row` is about to move to `lifetime`.
+    pub(crate) fn retag(&mut self, row: &Row, lifetime: Lifetime) {
+        self.take_from_lifetime(row.lifetime, row.bytes);
+        self.add_to_lifetime(lifetime, row.bytes);
+    }
+
+    fn add_to_lifetime(&mut self, lifetime: Lifetime, bytes: u64) {
+        if bytes == 0 {
+            return;
+        }
+        match self.lifetimes.iter_mut().find(|(of, _)| *of == lifetime) {
+            Some((_, held)) => *held += bytes,
+            None => self.lifetimes.push((lifetime, bytes)),
+        }
+    }
+
+    fn take_from_lifetime(&mut self, lifetime: Lifetime, bytes: u64) {
+        let Some(at) = self.lifetimes.iter().position(|(of, _)| *of == lifetime) else {
+            debug_assert_eq!(bytes, 0, "{lifetime} holds none of a row's bytes");
+            return;
+        };
+        self.lifetimes[at].1 -= bytes;
+        if self.lifetimes[at].1 == 0 {
+            self.lifetimes.swap_remove(at);
+        }
+    }
+
+    /// Requested bytes every row under `lifetime` holds now.
+    pub(crate) fn of_lifetime(&self, lifetime: Lifetime) -> u64 {
+        self.lifetimes
+            .iter()
+            .find(|(of, _)| *of == lifetime)
+            .map_or(0, |(_, bytes)| *bytes)
+    }
+
+    /// Open a step at what is held now; returns its id.
+    pub(crate) fn open_step(&mut self) -> u64 {
+        let id = self.next_step;
+        self.next_step += 1;
+        self.steps.push((id, self.total));
+        id
+    }
+
+    /// The highest total since step `id` opened.
+    pub(crate) fn step_peak(&self, id: u64) -> u64 {
+        self.steps
+            .iter()
+            .find(|(step, _)| *step == id)
+            .map_or(self.total, |(_, peak)| *peak)
+    }
+
+    pub(crate) fn close_step(&mut self, id: u64) {
+        self.steps.retain(|(step, _)| *step != id);
     }
 
     /// Requested bytes every row holds now.

@@ -82,10 +82,14 @@ impl ShResidencyController {
                 .is_some_and(TargetClass::is_mandatory)
         };
         let mut broken = Vec::new();
-        self.stream_waits.retain(|&cluster_id, &mut since| {
-            let waits = Self::waits_on_stream(&states[cluster_id as usize]);
+        self.stream_waits.retain(|&cluster_id, since| {
+            let state = &states[cluster_id as usize];
+            let waits = Self::waits_on_stream(state);
             if !waits {
-                broken.push((cluster_id, since));
+                broken.push((cluster_id, *since));
+            } else if state.class == Some(TargetClass::Mirror) {
+                // Nobody's lateness: its wait starts once it is demanded more.
+                *since = drain;
             }
             waits
         });

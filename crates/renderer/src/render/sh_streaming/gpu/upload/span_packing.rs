@@ -27,10 +27,10 @@ pub(in crate::render::sh_streaming) struct WordUploadSpan {
 }
 
 /// Longest run of unchanged words a span re-uploads to join its neighbors.
-/// The compose mirror equals its GPU buffer outside the changed set (every
-/// mutation is uploaded in the drain that makes it, and a rolled-back install
-/// uploads nothing), so a filled gap rewrites identical values. One copy
-/// command costs far more than a kilobyte of staging.
+/// The compose mirror equals its GPU buffer outside the changed set, but for
+/// the words of a placement still open, so a filled gap rewrites identical
+/// values only in that placement's own request. One copy command costs far
+/// more than a kilobyte of staging.
 pub(in crate::render::sh_streaming) const WORD_SPAN_MAX_GAP: u32 = 256;
 
 /// A half-open dense range a word upload copies whole from its mirror.

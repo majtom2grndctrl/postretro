@@ -31,23 +31,34 @@ impl SessionStreaming {
     /// A drain whose fixed work has no room in what is left does not run: its
     /// admitted work and target changes wait, whole and in order, for the next
     /// frame that has room. That is no failure of the load's: nothing is rolled
-    /// back or declined, and its reads go on.
+    /// back or declined, and its reads go on. Nor does it hold the running
+    /// level back: a resize step of the load's that a growth of the running
+    /// level's waits on moves on last, whatever is left.
     pub(crate) fn run_beside_streaming_step(
         &mut self,
         renderer: &mut Renderer,
         frame: StreamingFrame<'_>,
         step: BesideStep<'_>,
     ) -> Result<()> {
+        if let BesideStep(Some(load)) = step {
+            self.run_beside_drains(renderer, frame, load)?;
+        }
+        renderer.advance_awaited_resize()
+    }
+
+    fn run_beside_drains(
+        &mut self,
+        renderer: &mut Renderer,
+        frame: StreamingFrame<'_>,
+        load: BesideLoad<'_>,
+    ) -> Result<()> {
         let StreamingFrame { scene_time, cpu } = frame;
-        let BesideStep(Some(BesideLoad {
+        let BesideLoad {
             set,
             level,
             settling,
             begun,
-        })) = step
-        else {
-            return Ok(());
-        };
+        } = load;
         if begun.lightmap
             && let Some((streaming, share)) = self.beside(set)
         {

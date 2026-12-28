@@ -213,6 +213,11 @@ impl RetiredDirectSparseResources {
 }
 
 impl StreamingSparseBuffers {
+    /// The entries and f16 tiles its backings hold.
+    pub(in crate::render::sh_streaming) fn capacity(&self) -> (u32, u32) {
+        (self.entry_capacity, self.tile_f16_capacity)
+    }
+
     /// One direct family's backings: `layout` raised to `sparse_capacity`,
     /// the compaction table's per-cell prefix written at creation. What a
     /// growth's generation creates on the upload thread. Every limit is

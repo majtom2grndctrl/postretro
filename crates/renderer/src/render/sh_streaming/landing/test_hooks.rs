@@ -22,6 +22,19 @@ impl ShResidencyState {
         self.stream.landing.out()
     }
 
+    /// Every request out, oldest first: whether it is a resize's own, and
+    /// whether the thread builds it before any other load's.
+    pub(in crate::render) fn raised_requests(&self) -> Vec<(bool, bool)> {
+        let own = |note: &LandingNote| {
+            matches!(
+                note,
+                LandingNote::GrowthSlice { .. } | LandingNote::Move { .. }
+            )
+        };
+        let out = self.stream.landing.raised_out();
+        out.map(|(note, raised)| (own(note), raised)).collect()
+    }
+
     /// `send_words` for a state with no GPU pools: the note alone, landed
     /// at once under the synchronous test policy.
     pub(in crate::render::sh_streaming) fn send_words_without_gpu(

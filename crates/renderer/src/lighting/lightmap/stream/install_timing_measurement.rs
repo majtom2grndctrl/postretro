@@ -21,7 +21,7 @@ use postretro_render_cpu::lightmap_pool::{PerPool, PoolDemand};
 
 use super::super::StreamingPoolPlan;
 use super::super::pool_sample_harness::{SCALE, direction_texel, irradiance_texel, mask_byte};
-use super::super::test_fixtures::{FixtureTexels, block_fixture};
+use super::super::test_fixtures::{FixtureTexels, block_fixture, pool_sizing};
 use super::LightmapStreamState;
 use crate::render::gpu_test_harness::bc_gpu_or_skip;
 
@@ -51,15 +51,18 @@ fn lightmap_drain_install_timing() {
             shadowmask: Some(&mask_byte),
         },
     );
+    let demand = PoolDemand::new(
+        fixture.index.header.block_alignment(),
+        extents.clone(),
+        Some(vec![[true; 2]; extents.len()]),
+    );
     let plan = StreamingPoolPlan {
         header: fixture.index.header,
-        demand: PoolDemand::new(
-            fixture.index.header.block_alignment(),
-            extents.clone(),
-            Some(vec![[true; 2]; extents.len()]),
-        ),
+        sizing: pool_sizing(&fixture.index.header, &demand),
+        demand,
         content_tag: TAG,
         first_generation_layers: PerPool::both(1),
+        whole_map_bound: PerPool::both(1),
         max_array_layers: ctx.device.limits().max_texture_array_layers,
     };
     let mut state = LightmapStreamState::new(&ctx.device, &ctx.queue, &plan, 0);

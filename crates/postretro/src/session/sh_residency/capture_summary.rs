@@ -71,6 +71,7 @@ impl ShStreamingSession {
             failed_clusters: count(controller.failed_clusters, "failed state count")?,
             misses: controller.counters.misses,
             miss_buckets: controller.counters.miss_buckets,
+            mirror_misses: controller.counters.mirror_misses,
             rereads: controller.counters.rereads,
             installs: controller.counters.installs,
             evictions: controller.counters.evictions,

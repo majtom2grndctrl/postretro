@@ -1063,6 +1063,12 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             continue;
         }
 
+        if classname == seams::SEAM_PREFETCH_CLASSNAME {
+            let props = collect_entity_properties(&geo_map, entity_id);
+            seams.extract_prefetch(&geo_map, &brush_ids, &props, scale, entities.len() - 1)?;
+            continue;
+        }
+
         if classname == postretro_level_format::ghost_links::GHOST_LINK_CLASSNAME {
             let props = collect_entity_properties(&geo_map, entity_id);
             ghost_links.extract(
@@ -1639,7 +1645,8 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     let ghost_links = ghost_links.finish(teleporters.destinations(), &member_groups.tree)?;
     player_starts::warn_without_player_spawn(&map_entities);
     seams.warn_without_player_spawn(&map_entities);
-    let seams = seams.finish(teleporters.destinations(), &member_groups.tree)?;
+    let (seams, seam_prefetch_regions) =
+        seams.finish(teleporters.destinations(), &member_groups.tree)?;
     blocking_volume_warnings::warn_of_misplaced_volumes(
         &blocking_volumes,
         &leak_seeds,
@@ -1678,6 +1685,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         teleporters,
         ghost_links,
         seams,
+        seam_prefetch_regions,
         sh_protect_aabbs,
         uniform_grid_optout,
         cell_grid_pitch_m: crate::format::quake_map::cell_grid_pitch_m(format),

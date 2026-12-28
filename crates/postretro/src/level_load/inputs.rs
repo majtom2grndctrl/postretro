@@ -4,6 +4,7 @@
 //! See: context/plans/done/level-load-pipeline/index.md (Settings and scene extent, dispatch to commit)
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use postretro_level_format::lightmap_pool::PerPool;
 use postretro_level_loader::ShStreamingMode;
@@ -48,6 +49,9 @@ pub(crate) struct LevelPrepInputs {
     /// The load's renderer-set builder, begun at dispatch; prep tasks hand
     /// it each GPU-bound product. `None` runs prep only (no renderer).
     pub(crate) upload: Option<super::upload::UploadBuilder>,
+    /// The seam the level is loaded through beside the running one: its first
+    /// pools take its window there. `None` sizes them for the whole map.
+    pub(crate) through_seam: Option<Arc<str>>,
     /// Each streamed lightmap pool's first generation in place of the level's
     /// own sizing: --lightmap-first-generation, in a dev-tools build.
     /// None keeps the level's.
@@ -115,6 +119,7 @@ impl App {
                 )
             },
             upload: None,
+            through_seam: None,
             #[cfg(feature = "dev-tools")]
             lightmap_first_generation: self.playback.lightmap_first_generation(),
             #[cfg(not(feature = "dev-tools"))]

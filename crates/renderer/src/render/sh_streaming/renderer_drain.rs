@@ -18,6 +18,15 @@ use crate::render::level_resource_set::{
 use crate::render::streaming_spend::record_drain;
 use crate::render::uploads::stream_landing::LandingPolicy;
 
+/// The composed indirect tile a probe's word leads to, and where.
+#[cfg(any(test, feature = "test-seams"))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SampledShTile {
+    pub slot: u32,
+    /// Irradiance texels, no gutter, as the pool stores them.
+    pub texels: Vec<u8>,
+}
+
 /// Why an SH drain placed nothing of its batch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShSetDrainError {
@@ -68,7 +77,8 @@ impl Renderer {
         mut batch: ShDrainBatch,
     ) -> Result<ShDrainOutcome, ShSetDrainError> {
         // Frames compose the published set: its clusters wait for that.
-        if self.active_level_set() == Some(set) {
+        let drawn = self.active_level_set() == Some(set);
+        if drawn {
             batch.settle.clear();
         }
         let cpu = std::rc::Rc::clone(&self.drain_cpu);
@@ -106,6 +116,7 @@ impl Renderer {
         };
         // What the drain makes lives as long as the set, published or not.
         let _lifetime = postretro_memory::lifetime(set.lifetime());
+        state.set_drawn(drawn);
         state.attach_stream(stream_thread, lane_rank);
         // A growth's generation builds on the renderer's upload thread, ahead
         // of any level load queued there.
@@ -127,7 +138,8 @@ impl Renderer {
         state.meter.close();
         if !matches!(bounds, DrainBounds::Left(_)) {
             let landed = state.meter.landed_slices();
-            streaming_spend.record_sh_gpu(landed.bytes, landed.copies);
+            let zeroes = state.growth_asked_zeroing();
+            streaming_spend.record_sh_gpu(landed.bytes, landed.copies, zeroes);
         }
         let spend = state.meter.fixed.last_spend();
         record_drain(streaming_spend, set, StreamedDrain::Sh, &bounds, spend);
@@ -204,6 +216,35 @@ impl Renderer {
         super::gpu::pool_readback_test_support::read_pool(&self.device, &self.queue, &gpu.total)
     }
 
+    /// Every probe `set`'s frames sample, by dense index, read off the GPU: the
+    /// word the shader follows, which a move changes later than its CPU mirror,
+    /// and the tile there.
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn read_sampled_sh_tiles(
+        &self,
+        set: LevelSetId,
+    ) -> Result<std::collections::BTreeMap<u32, SampledShTile>, LevelSetMiss> {
+        use super::gpu::pool_readback_test_support::{read_pool, tile_texels};
+        let level = self.level_set(set)?;
+        let state = level.sh_streaming.as_ref();
+        let state = state.ok_or(LevelSetMiss::NotStreaming(set))?;
+        let gpu = state.gpu.as_ref().expect("streamed SH holds pools");
+        let atlas = read_pool(&self.device, &self.queue, &gpu.total);
+        let moments = read_pool(&self.device, &self.queue, &gpu.depth_moments);
+        // A moment texel's B and A are its probe's word.
+        let words = moments.as_chunks::<8>().0.iter();
+        let words = words.map(|&[_, _, _, _, a, b, c, d]| u32::from_le_bytes([a, b, c, d]));
+        Ok((0..)
+            .zip(words)
+            .filter(|&(_, word)| word != 0)
+            .map(|(dense, word)| {
+                let slot = word >> super::PROBE_INDIRECTION_SLOT_SHIFT;
+                let texels = tile_texels(&atlas, gpu.shape, slot);
+                (dense, SampledShTile { slot, texels })
+            })
+            .collect())
+    }
+
     /// The content checks `set`'s streamed SH chunks need, for whatever
     /// decodes them to run beside the decode: every chunk handed to
     /// [`Self::drain_sh_residency`] carries its verdict. `Ok(None)` when the
@@ -232,5 +273,60 @@ impl Renderer {
     ) -> postretro_level_loader::ShChunkVerdict {
         let checker = self.sh_chunk_checker(set).ok().flatten();
         postretro_level_loader::check_sh_chunk(checker.as_deref(), chunk)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use postretro_level_loader::{PreparedShCluster, load_prl};
+    use postretro_render_data::material::TextureMaterial;
+
+    use super::*;
+    use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
+    use crate::render::{PreviousLevelSet, level_world_to_geometry};
+
+    #[test]
+    fn a_landed_cluster_waits_for_frames_on_the_published_set_alone() {
+        let test = "a_landed_cluster_waits_for_frames_on_the_published_set_alone";
+        let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
+            return;
+        };
+        let (_temp, path) = super::super::write_nine_cluster_prl();
+        let mut manifest = None;
+        let [unpublished, published] = [(); 2].map(|()| {
+            let mut world = load_prl(path.to_str().unwrap()).unwrap();
+            manifest = world.sh_stream_manifest().cloned();
+            renderer.normalize_world_uvs(&mut world);
+            let payloads = world.take_gpu_lighting_payloads();
+            let materials = vec![TextureMaterial::DEFAULT; world.texture_names.len()];
+            let geometry = level_world_to_geometry(&world, &materials);
+            let set = renderer.build_level_set(&geometry, payloads).unwrap();
+            renderer.publish_level_set(set, PreviousLevelSet::KeepResident);
+            set
+        });
+        let manifest = manifest.expect("the level streams SH");
+        for (set, generation, composed) in [(published, 1, true), (unpublished, 2, false)] {
+            renderer.land_sh_synchronously(set).unwrap();
+            let chunk = manifest.read_and_decode_cluster(0).unwrap();
+            let batch = ShDrainBatch {
+                generation,
+                content_tag: manifest.content_tag(),
+                target_reset: Some(vec![1]),
+                mandatory: vec![0],
+                ready: vec![PreparedShCluster {
+                    verdict: renderer.check_sh_chunk(set, &chunk),
+                    generation,
+                    content_tag: manifest.content_tag(),
+                    chunk,
+                }],
+                ..ShDrainBatch::default()
+            };
+            let outcome = renderer.drain_sh_residency(set, batch).unwrap();
+            assert_eq!(outcome.installed, [0]);
+            assert_eq!(outcome.sampleable, [0u32; 0], "no frame has composed it");
+            let level = renderer.level_set(set).unwrap();
+            let state = level.sh_streaming.as_ref().unwrap();
+            assert_eq!(state.a_cluster_will_turn_sampleable(|_| true), composed);
+        }
     }
 }

@@ -149,3 +149,37 @@ fn only_a_held_frame_drains_as_settling() {
     );
     assert!(!frame_loop.contains("settling: true"));
 }
+
+// No test runs a windowed frame, so the calls that keep two levels' pools
+// within the memory target are pinned where the frames make them: a level's
+// pools are sized and weighed ahead of its drains, the drains are told whether
+// the mirror's cells are optional, and a change that another waits on moves
+// last, on whatever they left.
+#[test]
+fn every_frame_weighs_pool_changes_before_it_drains_and_moves_an_awaited_one_last() {
+    let redraw = crate::frame_loop::source::redraw_in_execution_order();
+    let at = |needle: &str| {
+        let found: Vec<_> = redraw.match_indices(needle).collect();
+        assert_eq!(found.len(), 1, "a frame has one `{needle}`");
+        found[0].0
+    };
+    let order = [
+        "app.step_seam_pools(visible_render.stats.camera_cell);",
+        "mirror_is_optional: app.seam_pools.at_window_size(),",
+        ".with_optional_mirror(mirror_is_optional),",
+        ".run_level_streaming_step(",
+        ".run_beside_streaming_step(",
+    ]
+    .map(at);
+    assert!(order.is_sorted(), "{order:?}");
+
+    let held = include_str!("held_frame.rs");
+    let weighs = held.find("self.weigh_pool_changes();").expect("it weighs");
+    let streams = held.find("self.stream_held_bundle(view)");
+    assert!(weighs < streams.expect("it streams"));
+
+    let beside = include_str!("../session/level_streaming/beside.rs");
+    let last = "self.run_beside_drains(renderer, frame, load)?;\n        }\n        \
+                renderer.advance_awaited_resize()\n    }\n";
+    assert!(beside.contains(last));
+}

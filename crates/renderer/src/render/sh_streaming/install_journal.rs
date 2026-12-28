@@ -134,6 +134,34 @@ impl InstallJournal {
         self.undo.is_empty()
     }
 
+    /// Every node ordinal it references: its words, and the slots its upload
+    /// was planned at, name the node's range as it stands.
+    pub(super) fn named_nodes(&self) -> impl Iterator<Item = u32> + '_ {
+        self.undo.iter().filter_map(|undo| match undo {
+            Undo::NodeRef { node, .. } => Some(*node),
+            _ => None,
+        })
+    }
+
+    /// Every sparse row it references, by family.
+    pub(super) fn named_rows(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.undo.iter().filter_map(|undo| match undo {
+            Undo::SparseRowRef { key, .. } => Some(*key),
+            _ => None,
+        })
+    }
+
+    /// Every range it allocated ends by `cap`.
+    pub(super) fn ends_within(&self, cap: &super::pool_demand::PoolCap) -> bool {
+        self.dense
+            .iter()
+            .all(|undo| undo.range.end() <= cap.dense_slots)
+            && self
+                .sparse
+                .iter()
+                .all(|undo| cap.holds_row(undo.section_id, undo.ranges))
+    }
+
     /// The last `count` first-written runs, ascending within their run.
     pub(super) fn last_firsts(&self, count: usize) -> &[(u32, u32)] {
         &self.firsts[self.firsts.len() - count..]

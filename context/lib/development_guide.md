@@ -442,8 +442,20 @@ When you find a misleading, stale, or code-restating comment in a file you're al
 ### 6.3 Root-causing & verification
 
 - **Trace the whole data path before concluding.** Enumerate every pipeline stage; assign each a clean/suspect verdict before ranking causes. The first plausible cause is rarely the real one.
-- **Confirm with a cheap experiment before fixing.** Devise a discriminating test that pins or bypasses the suspect stage and predicts outcomes under each hypothesis. Implement the fix only once the experiment has narrowed it down.
+- **Confirm with a cheap experiment before fixing.** Devise a discriminating test that pins or bypasses the suspect stage. Implement the fix only once the experiment has narrowed it down.
 - **Prefer live, reusable debug toggles** (debug-UI checkboxes, env flags) over throwaway instrumentation.
+
+**Hypothesis before run** (owner). Every run made to learn something starts from a written hypothesis: experiments, performance runs, captures, playtests, repros. A suite a change must pass is exempt: its assertions are its hypotheses.
+
+- **Write first:** the hypothesis, the result that confirms it, the result that refutes it, and what each changes next. If no result changes the next step, do not run.
+- **Try data in hand.** Source, arithmetic or an earlier run may already answer it.
+- **Make the fewest runs that separate the outcomes,** then stop. A grid of settings is not a hypothesis.
+- **Pilot first.** One run of the hardest configuration shows the data is the right data.
+- **Measure the spread.** Repeat the unchanged case. A difference inside its spread is no result.
+- **Confirm a suspect is present before removing it.** Check in source, or count. A change after removing what was never there is spread.
+- **Report the verdict:** confirmed, refuted or not separated.
+
+What a stress or performance run pins: `testing_guide.md` §Resource bounds. What skews a frame timing: `rendering_pipeline.md` §12.
 
 ### 6.4 Diagnostic gating
 

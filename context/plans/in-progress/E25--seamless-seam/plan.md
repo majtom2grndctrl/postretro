@@ -198,7 +198,7 @@ Tasks 1 and 2 may run together, and Tasks 10 and 11 beside Task 9, with one Carg
 - `campaign-test` did not load, so its pair was not measured. Rebake it before Task 17's pictures.
 
 ## Next runs
-Written before the runs, per `testing_guide.md` §Runs that answer a question. All on the horde pair through its seam, commit-frame GPU time, against the plain spread of 20.8 to 30.5 ms.
+Written before the runs, per `development_guide.md` §6.3. All on the horde pair through its seam, commit-frame GPU time, against the plain spread of 20.8 to 30.5 ms.
 
 | Hypothesis | Run | Confirmed if | Refuted if | What it changes |
 |---|---|---|---|---|

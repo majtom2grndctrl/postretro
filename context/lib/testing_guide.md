@@ -173,18 +173,6 @@ Peak-byte assertions use the same allocator's process-wide counters of live byte
 
 A prediction that reads the current pool's width, as `rayon::current_num_threads()` does, is computed inside a pool as wide as the measured work's. On the test thread it reads the global pool, whose width is the host's core count, so the bound holds on one machine and fails on another.
 
-### Runs that answer a question
-
-Performance runs, captures, playtests and repro runs start from a written hypothesis (owner). A suite a change must pass is exempt: its assertions are its hypotheses.
-
-- **Write it before the run:** the hypothesis, the result that would confirm it, the result that would refute it, and what each changes next. If no result changes the next step, do not run.
-- **Try data in hand first.** Source, arithmetic or an earlier run may already answer it.
-- **Make the fewest runs that separate the outcomes.** Stop once they do. A grid of settings is not a hypothesis.
-- **Pilot first.** One run of the hardest configuration shows the data is the right data.
-- **Measure the spread.** Repeat the unchanged case. A difference inside its spread is no result.
-- **Confirm a suspect is present before removing it.** A change after a removal can be spread. Check in source, or count, that the work was there to remove.
-- **Report the verdict:** confirmed, refuted or not separated.
-
 Manual stress and performance runs pin the fixture, inputs, machine class, worker count, cache mode, metric, baseline, and cleanup. Name upstream limits that could stop the run before the target stage. Any measurement override must preserve the target workload. A performance ceiling is the chosen design's measured cost plus a stated margin (default 25%), citing the run that measured it. A build over its ceiling stops for the owner; it never starts a tuning loop.
 
 ### GPU tests

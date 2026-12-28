@@ -212,7 +212,7 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 9 | Clips, in two slices, timing then presentation: `hit` spans resolved on the host, the strike in the action record, owner, observer and joiner views, mode poses, the quick viewmodel, NPC attack rate | worker, presentation | 5, 6, 8 | done: `sim/strike_timings/` resolves a level's spans, `ai/src/attack_pace.rs` latches an NPC's speed, `WeaponComponent::swing_shown` is what every view draws |
 | 10 | Remaining conversions, removal of contact attacks, a dev blade with a swing clip, docs and changelog | worker, content and docs | 7, 9 | done: every dev, SDK and docs attack swings a strike; `damage`, `maxRange` and `damageType` are refused by name; `dev-hammer.ts`, `dev-fists.ts`; `runtime/melee_docs_tests.rs` loads the documented examples; `takes/` re-records each clip |
 | 11 | Measurements for row 80 | integrating executor | 10 | done: four `#[ignore]`d rows that print and gate nothing; figures and commands under *Row 80 figures* |
-| 12 | Several clip moments in one attack, a swing committed through a closed aggro gate, and the dev hunter's claw across its arc | worker, AI and scripting | 11 | built: `strike_moment_tests.rs`, `committed_swing_tests.rs`, `hunter_start_tick_tests.rs`; round 4's fixes in progress |
+| 12 | Several clip moments in one attack, a swing committed through a closed aggro gate, and the dev hunter's claw across its arc | worker, AI and scripting | 11 | built: `strike_moment_tests.rs`, `committed_swing_tests.rs`, `hunter_start_tick_tests.rs` |
 
 One content gap for row 85: the body library has no melee clip, so the third-person swing needs an owner-supplied Mixamo clip, or the body shows no swing in the dev mod. The blade, fists and hammer views settle the first-person half.
 
@@ -281,3 +281,13 @@ Commands, each `cargo test --release -p <crate> --lib <row> -- --ignored --nocap
 - A reload press the client spent under its own quick swing reloaded on a host that had already finished the swing, and ended the combo in hand. The host now spends it too.
 - A cancel in a command older than the newest is no longer taken for a cut.
 - Left as is: hold-to-crouch and hold-to-sprint read a finished tap as held for the whole frame it lands in, as before this brief. A forged flood of cancels can hold a window open about 20 ticks longer, and cheating is out of scope.
+
+**Round 4** (4 reviewers over task 12, then 1 over their fixes): no must-fix finding.
+
+- An enemy due to stand down could still open fire with a gun while an earlier strike's window was open. It now only finishes its swing.
+- A charge-up weapon restarted its cooldown at every blow of one attack, and a blow that landed after its activity was left could count for the next one. Each blow now answers to the entry that pressed it.
+- An attack with several moments struck extra times when its clip could time only part of the entry. An untimed strike now spends the entry.
+- A long run dropped a moment that followed a charge, and started the cooldown at the run instead of the moment.
+- An enemy that had stood down could swing from an `initial` activity that is itself a strike.
+- The `strikes` dump ends each window at the next event. A strike that can never hit warns at load.
+- Left as is: a cooldown that ends inside a long run is judged as of the run, so an enemy far from every player may swing a few ticks early. A launch does not cut a window already open, and the reference says so. A fourth hunter on one target claws the air when no turn is free by its first hit.

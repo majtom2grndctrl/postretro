@@ -102,7 +102,7 @@ Least new vocabulary. The engine cannot tell whether a reaction would help, so t
 | When another item is taken | `on("taken")` on that point calls `fire` |
 | When a player is out of shells | `players().on(becomes(read(shells.current).lt(1)))` calls `fire` |
 | When a player is low | `players().on(becomes(read(player.health).lt(20)))` calls `fire` |
-| Every level load | default |
+| Every fresh start of the level | default |
 | Once per run | `keep_taken`, or `itemSpawns.keepTaken` |
 
 ## Dropped weapons
@@ -249,7 +249,7 @@ Sections to change at promotion, marked "decided, not yet built":
 | `scripting.md` §5 | The table above. The resource pair, `weaponSlots`, `ammoReserveMax` and `inside` join the per-player readings; the prompts and `weaponFeed` join the local ones; `weaponResource` and the cell pair go. `.amount` on a ref. In Saves: `onQuit`, optional counts, `saveRun()`, the kept takes section, the emptied points of the level under way, and that quitting can now save the run |
 | `scripting.md` §10.4, §10.8 | `saveRun()`; `openMenu` and `showDialog` for a player; grants and takes of a resource, refused at the limit |
 | `scripting.md` §11, Adopters | `max`, `refill`, `health.max`, `inventory.slots` and amounts, under the rules a layer's capacity follows |
-| `scripting.md` §12 | The new player events, `itemSpawn` members and `transact` in the tables. A button's reaction leaves the class whose steps the host may land: it presents, changes its own machine, or asks |
+| `scripting.md` §12 | The new player events, `itemSpawn` members and `transact` in the tables. A button's reaction leaves the class whose steps the host may land: it presents, changes its own machine, runs game-flow, session and save verbs, or asks |
 | `ui.md` §3, §4, §6 | Expressions in conditions and values; what `onPress` takes; a button asks and the host decides. §6 says event-time writes go through `setState`; for a shared slot in a level that ends |
 | `entity_model.md` §2 | Weapon resources without `cell`, charge on the carrier, what a level change keeps, the slot limit, items |
 | `networking.md` | §What gates: partial tuning updates, meters without `cell`. §Presentation events: menus travel reliably. §Session-state ledger: the kept takes section. §Combat authority: the cell readings |
@@ -264,7 +264,7 @@ Roadmap entries to add: loot drops from enemies; crossings and movement events t
 |---|---|---|---|
 | P1 | Trade for the oldest dropped weapon while the floor is at its limit | The take is counted before the drop | The player holds that weapon, the one given up is on the floor, nothing is removed |
 | P2 | `use`, `trade_wieldable` or `drop` pressed by one player on one tick | Each acts on the items present when the tick began | At most one weapon is taken by trading, and a weapon given up on a tick is not taken back on it |
-| P3 | `respawn_ms` 0 at a point, with and without a mod default | Take, then any later tick | The timer is off for that point; the item returns only by a fire or a level load |
+| P3 | `respawn_ms` 0 at a point, with and without a mod default | Take, then any later tick | The timer is off for that point; the item returns only by a fire or a fresh start of the level, which Continue is not |
 | P4 | Take, fire during the wait, take again before the first wait would have ended | The fire cancels the first wait | The item returns one full delay after the second take |
 | P5 | A per-player item returns to a taker while its removal is unacked, or after a late ack of its earlier baseline | Removal, late ack or return, in either order | The return sends a full baseline, no later removal hides it, and the client draws it |
 | P6 | Take from a `per_player` point, disconnect, rejoin as the same character | The seat hold expires before the rejoin | The character may not take again; a different one may |
@@ -298,4 +298,7 @@ Roadmap entries to add: loot drops from enemies; crossings and movement events t
 | P34 | A hot reload removes or reorders transactions while an ask waits, or while the loaded level's trigger names one | Names resolve when the sale is judged | A surviving name sells what it now says; a removed one sells nothing and warns, naming it; no ask buys a different transaction |
 | P35 | A guest presses to buy and leaves before the next tick | Once a player's final character is sent, their waiting asks are dropped | The sale is in the character they leave with, or it did not happen |
 | P36 | Cash is taken from an ordinary point, a checkpoint saves, and the game ends by a quit or a crash, once or twice in a row | The save records the emptied point with the cash; Continue restores it before its own level-start save | The cash is held once and the point is empty, until a timer, a `fire` or a fresh start fills it |
-| P37 | A take's reaction waits, and the level ends or the player quits during the wait | Steps before the `wait` land on the take's tick; the rest are dropped with the level | The take and the steps before the `wait` are kept or lost as one; the later ones never land |
+| P37 | A take's reaction waits, and the level ends or the player quits during the wait | Steps before the `wait` land on the take's tick, a `fire` target's by the end of that frame, and both before any save; the rest are dropped with the level | The take and the steps before the `wait` are kept or lost as one; the later ones never land |
+| P38 | A player takes cash, quits to the menu, then exits, joins another game and returns, or exits while Continue's level is loading | One save with the level, then others with no level of this run under way | Only a level start of the run itself clears its emptied points. A backdrop or a host's level neither clears nor adds to them, and a later save writes the level, checkpoint and points it already had |
+| P40 | One reaction opens a menu and another changes the level on one tick, in either order; the new level then opens one itself | The old level's menus close as it ends, not as the change is asked for; then the new level's events run | Nothing the old level opened is up in the new one, and what the new level opens is |
+| P41 | The run file cannot be written as a player quits under `"keep"`, or the process dies between the two writes | Run first, then the character, as at a checkpoint | A failed run write leaves the character as it was; no take is held twice |

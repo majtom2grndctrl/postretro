@@ -1519,6 +1519,34 @@
 // entity 8
 {
 "classname" "light"
+"origin" "0 128 112"
+"light" "140"
+"_color" "255 180 110"
+"_falloff_range" "288"
+"delay" "0"
+"style" "1"
+"_bake_only" "0"
+"_shadow_type" "static_light_map"
+"_light_size" "0.75"
+}
+// entity 9
+{
+"classname" "light"
+"origin" "0 -128 112"
+"light" "140"
+"_color" "255 180 110"
+"_falloff_range" "288"
+"delay" "0"
+"style" "0"
+"_bake_only" "0"
+"_shadow_type" "static_light_map"
+"_light_size" "0.75"
+"brightness_curve" "[0, 1.0] [800, 0.25] [1600, 1.0]"
+"period_ms" "1600"
+}
+// entity 10
+{
+"classname" "light"
 "origin" "1344 -64 208"
 "light" "220"
 "_color" "255 215 170"
@@ -1529,7 +1557,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 9
+// entity 11
 {
 "classname" "light"
 "origin" "960 -256 208"
@@ -1542,7 +1570,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 10
+// entity 12
 {
 "classname" "light"
 "origin" "960 160 208"
@@ -1555,7 +1583,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 11
+// entity 13
 {
 "classname" "light"
 "origin" "584 160 208"
@@ -1568,7 +1596,20 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 12
+// entity 14
+{
+"classname" "light"
+"origin" "832 -352 224"
+"light" "220"
+"_color" "255 215 170"
+"_falloff_range" "352"
+"delay" "0"
+"style" "0"
+"_bake_only" "0"
+"_shadow_type" "static_light_map"
+"_light_size" "0.75"
+}
+// entity 15
 {
 "classname" "light"
 "origin" "-736 320 144"
@@ -1581,7 +1622,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 13
+// entity 16
 {
 "classname" "light"
 "origin" "2096 112 200"
@@ -1594,7 +1635,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 14
+// entity 17
 {
 "classname" "light"
 "origin" "1808 -176 200"
@@ -1607,7 +1648,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 15
+// entity 18
 {
 "classname" "light"
 "origin" "2096 -784 200"
@@ -1620,7 +1661,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 16
+// entity 19
 {
 "classname" "light"
 "origin" "1808 -1072 200"
@@ -1633,7 +1674,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 17
+// entity 20
 {
 "classname" "light"
 "origin" "2096 -1680 200"
@@ -1646,7 +1687,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 18
+// entity 21
 {
 "classname" "light"
 "origin" "1808 -1968 200"
@@ -1659,7 +1700,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 19
+// entity 22
 {
 "classname" "light"
 "origin" "2992 -1680 200"
@@ -1672,7 +1713,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 20
+// entity 23
 {
 "classname" "light"
 "origin" "2704 -1968 200"
@@ -1685,7 +1726,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 21
+// entity 24
 {
 "classname" "light"
 "origin" "2992 -784 200"
@@ -1698,7 +1739,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 22
+// entity 25
 {
 "classname" "light"
 "origin" "2704 -1072 200"
@@ -1711,7 +1752,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 23
+// entity 26
 {
 "classname" "light"
 "origin" "2992 112 200"
@@ -1724,7 +1765,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 24
+// entity 27
 {
 "classname" "light"
 "origin" "2704 -176 200"
@@ -1737,7 +1778,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 25
+// entity 28
 {
 "classname" "light"
 "origin" "3888 112 200"
@@ -1750,7 +1791,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 26
+// entity 29
 {
 "classname" "light"
 "origin" "3600 -176 200"
@@ -1763,7 +1804,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 27
+// entity 30
 {
 "classname" "light"
 "origin" "3888 -784 200"
@@ -1776,7 +1817,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 28
+// entity 31
 {
 "classname" "light"
 "origin" "3600 -1072 200"
@@ -1789,7 +1830,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 29
+// entity 32
 {
 "classname" "light"
 "origin" "3888 -1680 200"
@@ -1802,7 +1843,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 30
+// entity 33
 {
 "classname" "light"
 "origin" "3600 -1968 200"
@@ -1815,7 +1856,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 31
+// entity 34
 {
 "classname" "light"
 "origin" "4784 -1680 200"
@@ -1828,7 +1869,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 32
+// entity 35
 {
 "classname" "light"
 "origin" "4496 -1968 200"
@@ -1841,7 +1882,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 33
+// entity 36
 {
 "classname" "light"
 "origin" "4784 -784 200"
@@ -1854,7 +1895,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 34
+// entity 37
 {
 "classname" "light"
 "origin" "4496 -1072 200"
@@ -1867,7 +1908,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 35
+// entity 38
 {
 "classname" "light"
 "origin" "4784 112 200"
@@ -1880,7 +1921,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 36
+// entity 39
 {
 "classname" "light"
 "origin" "4496 -176 200"
@@ -1893,7 +1934,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 37
+// entity 40
 {
 "classname" "light"
 "origin" "1248 -704 144"
@@ -1906,1890 +1947,1922 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 38
+// entity 41
+{
+"classname" "kinematic_mover"
+"name" "horde_lift"
+"path" "horde_lift_low"
+"speed" "1"
+"wait_ms" "1000"
+"move_mode" "ping_pong"
+"start_on_spawn" "1"
+"block_policy" "reverse"
+{
+( 576 -352 0 ) ( 576 -448 32 ) ( 576 -448 0 ) 50-free-textures/concrete_stone_029 0 0 0 1 1
+( 576 -448 0 ) ( 672 -448 32 ) ( 672 -448 0 ) 50-free-textures/concrete_stone_029 0 0 0 1 1
+( 576 -448 0 ) ( 672 -352 0 ) ( 576 -352 0 ) 50-free-textures/concrete_stone_029 0 0 0 1 1
+( 576 -352 32 ) ( 672 -448 32 ) ( 576 -448 32 ) 50-free-textures/concrete_stone_029 0 0 0 1 1
+( 672 -352 0 ) ( 576 -352 32 ) ( 576 -352 0 ) 50-free-textures/concrete_stone_029 0 0 0 1 1
+( 672 -448 0 ) ( 672 -352 32 ) ( 672 -352 0 ) 50-free-textures/concrete_stone_029 0 0 0 1 1
+}
+}
+// entity 42
+{
+"classname" "kinematic_waypoint"
+"name" "horde_lift_low"
+"next" "horde_lift_high"
+"origin" "624 -400 16"
+}
+// entity 43
+{
+"classname" "kinematic_waypoint"
+"name" "horde_lift_high"
+"origin" "624 -400 112"
+}
+// entity 44
 {
 "classname" "reference_enemy"
 "origin" "960 32 136"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 39
+// entity 45
 {
 "classname" "reference_enemy"
 "origin" "960 -96 136"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 40
+// entity 46
 {
 "classname" "reference_enemy"
 "origin" "960 -224 136"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 41
+// entity 47
 {
 "classname" "reference_enemy"
 "origin" "960 -352 136"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 42
+// entity 48
 {
 "classname" "reference_enemy"
 "origin" "1312 0 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 43
+// entity 49
 {
 "classname" "reference_enemy"
 "origin" "1312 -128 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 44
+// entity 50
 {
 "classname" "reference_enemy"
 "origin" "2240 256 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 45
+// entity 51
 {
 "classname" "reference_enemy"
 "origin" "2240 -32 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 46
+// entity 52
 {
 "classname" "reference_enemy"
 "origin" "2240 -320 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 47
+// entity 53
 {
 "classname" "reference_enemy"
 "origin" "2096 112 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 48
+// entity 54
 {
 "classname" "reference_enemy"
 "origin" "1952 256 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 49
+// entity 55
 {
 "classname" "reference_enemy"
 "origin" "1952 -32 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 50
+// entity 56
 {
 "classname" "reference_enemy"
 "origin" "1952 -320 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 51
+// entity 57
 {
 "classname" "reference_enemy"
 "origin" "1808 -176 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 52
+// entity 58
 {
 "classname" "reference_enemy"
 "origin" "1664 256 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 53
+// entity 59
 {
 "classname" "reference_enemy"
 "origin" "1664 -32 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 54
+// entity 60
 {
 "classname" "reference_enemy"
 "origin" "1664 -320 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 55
+// entity 61
 {
 "classname" "reference_enemy"
 "origin" "2240 -640 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 56
+// entity 62
 {
 "classname" "reference_enemy"
 "origin" "2240 -784 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 57
+// entity 63
 {
 "classname" "reference_enemy"
 "origin" "2240 -928 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 58
+// entity 64
 {
 "classname" "reference_enemy"
 "origin" "2240 -1072 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 59
+// entity 65
 {
 "classname" "reference_enemy"
 "origin" "2240 -1216 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 60
+// entity 66
 {
 "classname" "reference_enemy"
 "origin" "2096 -640 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 61
+// entity 67
 {
 "classname" "reference_enemy"
 "origin" "2096 -784 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 62
+// entity 68
 {
 "classname" "reference_enemy"
 "origin" "2096 -928 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 63
+// entity 69
 {
 "classname" "reference_enemy"
 "origin" "2096 -1216 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 64
+// entity 70
 {
 "classname" "reference_enemy"
 "origin" "1952 -640 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 65
+// entity 71
 {
 "classname" "reference_enemy"
 "origin" "1952 -784 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 66
+// entity 72
 {
 "classname" "reference_enemy"
 "origin" "1952 -928 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 67
+// entity 73
 {
 "classname" "reference_enemy"
 "origin" "1952 -1072 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 68
+// entity 74
 {
 "classname" "reference_enemy"
 "origin" "1952 -1216 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 69
+// entity 75
 {
 "classname" "reference_enemy"
 "origin" "1808 -640 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 70
+// entity 76
 {
 "classname" "reference_enemy"
 "origin" "1808 -928 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 71
+// entity 77
 {
 "classname" "reference_enemy"
 "origin" "1808 -1072 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 72
+// entity 78
 {
 "classname" "reference_enemy"
 "origin" "1808 -1216 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 73
+// entity 79
 {
 "classname" "reference_enemy"
 "origin" "1664 -640 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 74
+// entity 80
 {
 "classname" "reference_enemy"
 "origin" "1664 -784 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 75
+// entity 81
 {
 "classname" "reference_enemy"
 "origin" "1664 -928 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 76
+// entity 82
 {
 "classname" "reference_enemy"
 "origin" "1664 -1072 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 77
+// entity 83
 {
 "classname" "reference_enemy"
 "origin" "1664 -1216 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 78
+// entity 84
 {
 "classname" "reference_enemy"
 "origin" "2240 -1536 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 79
+// entity 85
 {
 "classname" "reference_enemy"
 "origin" "2240 -1680 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 80
+// entity 86
 {
 "classname" "reference_enemy"
 "origin" "2240 -1824 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 81
+// entity 87
 {
 "classname" "reference_enemy"
 "origin" "2240 -1968 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 82
+// entity 88
 {
 "classname" "reference_enemy"
 "origin" "2240 -2112 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 83
+// entity 89
 {
 "classname" "reference_enemy"
 "origin" "2096 -1536 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 84
+// entity 90
 {
 "classname" "reference_enemy"
 "origin" "2096 -1680 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 85
+// entity 91
 {
 "classname" "reference_enemy"
 "origin" "2096 -1824 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 86
+// entity 92
 {
 "classname" "reference_enemy"
 "origin" "2096 -2112 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 87
+// entity 93
 {
 "classname" "reference_enemy"
 "origin" "1952 -1536 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 88
+// entity 94
 {
 "classname" "reference_enemy"
 "origin" "1952 -1680 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 89
+// entity 95
 {
 "classname" "reference_enemy"
 "origin" "1952 -1824 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 90
+// entity 96
 {
 "classname" "reference_enemy"
 "origin" "1952 -1968 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 91
+// entity 97
 {
 "classname" "reference_enemy"
 "origin" "1952 -2112 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 92
+// entity 98
 {
 "classname" "reference_enemy"
 "origin" "1808 -1536 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 93
+// entity 99
 {
 "classname" "reference_enemy"
 "origin" "1808 -1824 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 94
+// entity 100
 {
 "classname" "reference_enemy"
 "origin" "1808 -1968 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 95
+// entity 101
 {
 "classname" "reference_enemy"
 "origin" "1808 -2112 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 96
+// entity 102
 {
 "classname" "reference_enemy"
 "origin" "1664 -1536 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 97
+// entity 103
 {
 "classname" "reference_enemy"
 "origin" "1664 -1680 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 98
+// entity 104
 {
 "classname" "reference_enemy"
 "origin" "1664 -1824 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 99
+// entity 105
 {
 "classname" "reference_enemy"
 "origin" "1664 -1968 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 100
+// entity 106
 {
 "classname" "reference_enemy"
 "origin" "1664 -2112 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 101
+// entity 107
 {
 "classname" "reference_enemy"
 "origin" "3136 -1536 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 102
+// entity 108
 {
 "classname" "reference_enemy"
 "origin" "3136 -1680 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 103
+// entity 109
 {
 "classname" "reference_enemy"
 "origin" "3136 -1824 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 104
+// entity 110
 {
 "classname" "reference_enemy"
 "origin" "3136 -1968 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 105
+// entity 111
 {
 "classname" "reference_enemy"
 "origin" "3136 -2112 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 106
+// entity 112
 {
 "classname" "reference_enemy"
 "origin" "2992 -1536 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 107
+// entity 113
 {
 "classname" "reference_enemy"
 "origin" "2992 -1680 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 108
+// entity 114
 {
 "classname" "reference_enemy"
 "origin" "2992 -1824 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 109
+// entity 115
 {
 "classname" "reference_enemy"
 "origin" "2992 -2112 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 110
+// entity 116
 {
 "classname" "reference_enemy"
 "origin" "2848 -1536 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 111
+// entity 117
 {
 "classname" "reference_enemy"
 "origin" "2848 -1680 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 112
+// entity 118
 {
 "classname" "reference_enemy"
 "origin" "2848 -1824 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 113
+// entity 119
 {
 "classname" "reference_enemy"
 "origin" "2848 -1968 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 114
+// entity 120
 {
 "classname" "reference_enemy"
 "origin" "2848 -2112 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 115
+// entity 121
 {
 "classname" "reference_enemy"
 "origin" "2704 -1536 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 116
+// entity 122
 {
 "classname" "reference_enemy"
 "origin" "2704 -1824 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 117
+// entity 123
 {
 "classname" "reference_enemy"
 "origin" "2704 -1968 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 118
+// entity 124
 {
 "classname" "reference_enemy"
 "origin" "2704 -2112 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 119
+// entity 125
 {
 "classname" "reference_enemy"
 "origin" "2560 -1536 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 120
+// entity 126
 {
 "classname" "reference_enemy"
 "origin" "2560 -1680 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 121
+// entity 127
 {
 "classname" "reference_enemy"
 "origin" "2560 -1824 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 122
+// entity 128
 {
 "classname" "reference_enemy"
 "origin" "2560 -1968 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 123
+// entity 129
 {
 "classname" "reference_enemy"
 "origin" "2560 -2112 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 124
+// entity 130
 {
 "classname" "reference_enemy"
 "origin" "3136 -640 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 125
+// entity 131
 {
 "classname" "reference_enemy"
 "origin" "3136 -784 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 126
+// entity 132
 {
 "classname" "reference_enemy"
 "origin" "3136 -928 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 127
+// entity 133
 {
 "classname" "reference_enemy"
 "origin" "3136 -1072 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 128
+// entity 134
 {
 "classname" "reference_enemy"
 "origin" "3136 -1216 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 129
+// entity 135
 {
 "classname" "reference_enemy"
 "origin" "2992 -640 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 130
+// entity 136
 {
 "classname" "reference_enemy"
 "origin" "2992 -784 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 131
+// entity 137
 {
 "classname" "reference_enemy"
 "origin" "2992 -928 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 132
+// entity 138
 {
 "classname" "reference_enemy"
 "origin" "2992 -1216 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 133
+// entity 139
 {
 "classname" "reference_enemy"
 "origin" "2848 -640 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 134
+// entity 140
 {
 "classname" "reference_enemy"
 "origin" "2848 -784 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 135
+// entity 141
 {
 "classname" "reference_enemy"
 "origin" "2848 -928 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 136
+// entity 142
 {
 "classname" "reference_enemy"
 "origin" "2848 -1072 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 137
+// entity 143
 {
 "classname" "reference_enemy"
 "origin" "2848 -1216 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 138
+// entity 144
 {
 "classname" "reference_enemy"
 "origin" "2704 -640 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 139
+// entity 145
 {
 "classname" "reference_enemy"
 "origin" "2704 -928 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 140
+// entity 146
 {
 "classname" "reference_enemy"
 "origin" "2704 -1072 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 141
+// entity 147
 {
 "classname" "reference_enemy"
 "origin" "2704 -1216 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 142
+// entity 148
 {
 "classname" "reference_enemy"
 "origin" "2560 -640 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 143
+// entity 149
 {
 "classname" "reference_enemy"
 "origin" "2560 -784 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 144
+// entity 150
 {
 "classname" "reference_enemy"
 "origin" "2560 -928 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 145
+// entity 151
 {
 "classname" "reference_enemy"
 "origin" "2560 -1072 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 146
+// entity 152
 {
 "classname" "reference_enemy"
 "origin" "2560 -1216 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 147
+// entity 153
 {
 "classname" "reference_enemy"
 "origin" "3136 256 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 148
+// entity 154
 {
 "classname" "reference_enemy"
 "origin" "3136 112 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 149
+// entity 155
 {
 "classname" "reference_enemy"
 "origin" "3136 -32 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 150
+// entity 156
 {
 "classname" "reference_enemy"
 "origin" "3136 -176 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 151
+// entity 157
 {
 "classname" "reference_enemy"
 "origin" "3136 -320 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 152
+// entity 158
 {
 "classname" "reference_enemy"
 "origin" "2992 256 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 153
+// entity 159
 {
 "classname" "reference_enemy"
 "origin" "2992 112 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 154
+// entity 160
 {
 "classname" "reference_enemy"
 "origin" "2992 -32 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 155
+// entity 161
 {
 "classname" "reference_enemy"
 "origin" "2992 -320 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 156
+// entity 162
 {
 "classname" "reference_enemy"
 "origin" "2848 256 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 157
+// entity 163
 {
 "classname" "reference_enemy"
 "origin" "2848 112 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 158
+// entity 164
 {
 "classname" "reference_enemy"
 "origin" "2848 -32 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 159
+// entity 165
 {
 "classname" "reference_enemy"
 "origin" "2848 -176 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 160
+// entity 166
 {
 "classname" "reference_enemy"
 "origin" "2848 -320 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 161
+// entity 167
 {
 "classname" "reference_enemy"
 "origin" "2704 256 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 162
+// entity 168
 {
 "classname" "reference_enemy"
 "origin" "2704 -32 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 163
+// entity 169
 {
 "classname" "reference_enemy"
 "origin" "2704 -176 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 164
+// entity 170
 {
 "classname" "reference_enemy"
 "origin" "2704 -320 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 165
+// entity 171
 {
 "classname" "reference_enemy"
 "origin" "2560 256 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 166
+// entity 172
 {
 "classname" "reference_enemy"
 "origin" "2560 112 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 167
+// entity 173
 {
 "classname" "reference_enemy"
 "origin" "2560 -32 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 168
+// entity 174
 {
 "classname" "reference_enemy"
 "origin" "2560 -176 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 169
+// entity 175
 {
 "classname" "reference_enemy"
 "origin" "2560 -320 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 170
+// entity 176
 {
 "classname" "reference_enemy"
 "origin" "4032 256 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 171
+// entity 177
 {
 "classname" "reference_enemy"
 "origin" "4032 112 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 172
+// entity 178
 {
 "classname" "reference_enemy"
 "origin" "4032 -32 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 173
+// entity 179
 {
 "classname" "reference_enemy"
 "origin" "4032 -176 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 174
+// entity 180
 {
 "classname" "reference_enemy"
 "origin" "4032 -320 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 175
+// entity 181
 {
 "classname" "reference_enemy"
 "origin" "3888 256 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 176
+// entity 182
 {
 "classname" "reference_enemy"
 "origin" "3888 112 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 177
+// entity 183
 {
 "classname" "reference_enemy"
 "origin" "3888 -32 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 178
+// entity 184
 {
 "classname" "reference_enemy"
 "origin" "3888 -320 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 179
+// entity 185
 {
 "classname" "reference_enemy"
 "origin" "3744 256 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 180
+// entity 186
 {
 "classname" "reference_enemy"
 "origin" "3744 112 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 181
+// entity 187
 {
 "classname" "reference_enemy"
 "origin" "3744 -32 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 182
+// entity 188
 {
 "classname" "reference_enemy"
 "origin" "3744 -176 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 183
+// entity 189
 {
 "classname" "reference_enemy"
 "origin" "3744 -320 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 184
+// entity 190
 {
 "classname" "reference_enemy"
 "origin" "3600 256 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 185
+// entity 191
 {
 "classname" "reference_enemy"
 "origin" "3600 -32 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 186
+// entity 192
 {
 "classname" "reference_enemy"
 "origin" "3600 -176 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 187
+// entity 193
 {
 "classname" "reference_enemy"
 "origin" "3600 -320 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 188
+// entity 194
 {
 "classname" "reference_enemy"
 "origin" "3456 256 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 189
+// entity 195
 {
 "classname" "reference_enemy"
 "origin" "3456 112 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 190
+// entity 196
 {
 "classname" "reference_enemy"
 "origin" "3456 -32 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 191
+// entity 197
 {
 "classname" "reference_enemy"
 "origin" "3456 -176 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 192
+// entity 198
 {
 "classname" "reference_enemy"
 "origin" "3456 -320 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 193
+// entity 199
 {
 "classname" "reference_enemy"
 "origin" "4032 -640 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 194
+// entity 200
 {
 "classname" "reference_enemy"
 "origin" "4032 -784 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 195
+// entity 201
 {
 "classname" "reference_enemy"
 "origin" "4032 -928 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 196
+// entity 202
 {
 "classname" "reference_enemy"
 "origin" "4032 -1072 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 197
+// entity 203
 {
 "classname" "reference_enemy"
 "origin" "4032 -1216 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 198
+// entity 204
 {
 "classname" "reference_enemy"
 "origin" "3888 -640 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 199
+// entity 205
 {
 "classname" "reference_enemy"
 "origin" "3888 -784 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 200
+// entity 206
 {
 "classname" "reference_enemy"
 "origin" "3888 -928 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 201
+// entity 207
 {
 "classname" "reference_enemy"
 "origin" "3888 -1216 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 202
+// entity 208
 {
 "classname" "reference_enemy"
 "origin" "3744 -640 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 203
+// entity 209
 {
 "classname" "reference_enemy"
 "origin" "3744 -784 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 204
+// entity 210
 {
 "classname" "reference_enemy"
 "origin" "3744 -928 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 205
+// entity 211
 {
 "classname" "reference_enemy"
 "origin" "3744 -1072 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 206
+// entity 212
 {
 "classname" "reference_enemy"
 "origin" "3744 -1216 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 207
+// entity 213
 {
 "classname" "reference_enemy"
 "origin" "3600 -640 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 208
+// entity 214
 {
 "classname" "reference_enemy"
 "origin" "3600 -928 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 209
+// entity 215
 {
 "classname" "reference_enemy"
 "origin" "3600 -1072 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 210
+// entity 216
 {
 "classname" "reference_enemy"
 "origin" "3600 -1216 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 211
+// entity 217
 {
 "classname" "reference_enemy"
 "origin" "3456 -640 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 212
+// entity 218
 {
 "classname" "reference_enemy"
 "origin" "3456 -784 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 213
+// entity 219
 {
 "classname" "reference_enemy"
 "origin" "3456 -928 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 214
+// entity 220
 {
 "classname" "reference_enemy"
 "origin" "3456 -1072 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 215
+// entity 221
 {
 "classname" "reference_enemy"
 "origin" "3456 -1216 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 216
+// entity 222
 {
 "classname" "reference_enemy"
 "origin" "4032 -1536 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 217
+// entity 223
 {
 "classname" "reference_enemy"
 "origin" "4032 -1680 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 218
+// entity 224
 {
 "classname" "reference_enemy"
 "origin" "4032 -1824 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 219
+// entity 225
 {
 "classname" "reference_enemy"
 "origin" "4032 -1968 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 220
+// entity 226
 {
 "classname" "reference_enemy"
 "origin" "4032 -2112 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 221
+// entity 227
 {
 "classname" "reference_enemy"
 "origin" "3888 -1536 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 222
+// entity 228
 {
 "classname" "reference_enemy"
 "origin" "3888 -1680 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 223
+// entity 229
 {
 "classname" "reference_enemy"
 "origin" "3888 -1824 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 224
+// entity 230
 {
 "classname" "reference_enemy"
 "origin" "3888 -2112 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 225
+// entity 231
 {
 "classname" "reference_enemy"
 "origin" "3744 -1536 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 226
+// entity 232
 {
 "classname" "reference_enemy"
 "origin" "3744 -1680 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 227
+// entity 233
 {
 "classname" "reference_enemy"
 "origin" "3744 -1824 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 228
+// entity 234
 {
 "classname" "reference_enemy"
 "origin" "3744 -1968 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 229
+// entity 235
 {
 "classname" "reference_enemy"
 "origin" "3744 -2112 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 230
+// entity 236
 {
 "classname" "reference_enemy"
 "origin" "3600 -1536 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 231
+// entity 237
 {
 "classname" "reference_enemy"
 "origin" "3600 -1824 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 232
+// entity 238
 {
 "classname" "reference_enemy"
 "origin" "3600 -1968 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 233
+// entity 239
 {
 "classname" "reference_enemy"
 "origin" "3600 -2112 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 234
+// entity 240
 {
 "classname" "reference_enemy"
 "origin" "3456 -1536 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 235
+// entity 241
 {
 "classname" "reference_enemy"
 "origin" "3456 -1680 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 236
+// entity 242
 {
 "classname" "reference_enemy"
 "origin" "3456 -1824 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 237
+// entity 243
 {
 "classname" "reference_enemy"
 "origin" "3456 -1968 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 238
+// entity 244
 {
 "classname" "reference_enemy"
 "origin" "3456 -2112 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 239
+// entity 245
 {
 "classname" "reference_enemy"
 "origin" "4928 -1536 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 240
+// entity 246
 {
 "classname" "reference_enemy"
 "origin" "4928 -1680 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 241
+// entity 247
 {
 "classname" "reference_enemy"
 "origin" "4928 -1824 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 242
+// entity 248
 {
 "classname" "reference_enemy"
 "origin" "4928 -1968 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 243
+// entity 249
 {
 "classname" "reference_enemy"
 "origin" "4928 -2112 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 244
+// entity 250
 {
 "classname" "reference_enemy"
 "origin" "4784 -1536 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 245
+// entity 251
 {
 "classname" "reference_enemy"
 "origin" "4784 -1680 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 246
+// entity 252
 {
 "classname" "reference_enemy"
 "origin" "4784 -1824 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 247
+// entity 253
 {
 "classname" "reference_enemy"
 "origin" "4784 -2112 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 248
+// entity 254
 {
 "classname" "reference_enemy"
 "origin" "4640 -1536 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 249
+// entity 255
 {
 "classname" "reference_enemy"
 "origin" "4640 -1680 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 250
+// entity 256
 {
 "classname" "reference_enemy"
 "origin" "4640 -1824 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 251
+// entity 257
 {
 "classname" "reference_enemy"
 "origin" "4640 -1968 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 252
+// entity 258
 {
 "classname" "reference_enemy"
 "origin" "4640 -2112 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 253
+// entity 259
 {
 "classname" "reference_enemy"
 "origin" "4496 -1536 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 254
+// entity 260
 {
 "classname" "reference_enemy"
 "origin" "4496 -1824 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 255
+// entity 261
 {
 "classname" "reference_enemy"
 "origin" "4496 -1968 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 256
+// entity 262
 {
 "classname" "reference_enemy"
 "origin" "4496 -2112 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 257
+// entity 263
 {
 "classname" "reference_enemy"
 "origin" "4352 -1536 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 258
+// entity 264
 {
 "classname" "reference_enemy"
 "origin" "4352 -1680 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 259
+// entity 265
 {
 "classname" "reference_enemy"
 "origin" "4352 -1824 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 260
+// entity 266
 {
 "classname" "reference_enemy"
 "origin" "4352 -1968 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 261
+// entity 267
 {
 "classname" "reference_enemy"
 "origin" "4352 -2112 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 262
+// entity 268
 {
 "classname" "reference_enemy"
 "origin" "4928 -640 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 263
+// entity 269
 {
 "classname" "reference_enemy"
 "origin" "4928 -784 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 264
+// entity 270
 {
 "classname" "reference_enemy"
 "origin" "4928 -928 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 265
+// entity 271
 {
 "classname" "reference_enemy"
 "origin" "4928 -1072 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 266
+// entity 272
 {
 "classname" "reference_enemy"
 "origin" "4928 -1216 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 267
+// entity 273
 {
 "classname" "reference_enemy"
 "origin" "4784 -640 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 268
+// entity 274
 {
 "classname" "reference_enemy"
 "origin" "4784 -784 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 269
+// entity 275
 {
 "classname" "reference_enemy"
 "origin" "4784 -928 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 270
+// entity 276
 {
 "classname" "reference_enemy"
 "origin" "4784 -1216 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 271
+// entity 277
 {
 "classname" "reference_enemy"
 "origin" "4640 -640 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 272
+// entity 278
 {
 "classname" "reference_enemy"
 "origin" "4640 -784 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 273
+// entity 279
 {
 "classname" "reference_enemy"
 "origin" "4640 -928 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 274
+// entity 280
 {
 "classname" "reference_enemy"
 "origin" "4640 -1072 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 275
+// entity 281
 {
 "classname" "reference_enemy"
 "origin" "4640 -1216 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 276
+// entity 282
 {
 "classname" "reference_enemy"
 "origin" "4496 -640 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 277
+// entity 283
 {
 "classname" "reference_enemy"
 "origin" "4496 -928 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 278
+// entity 284
 {
 "classname" "reference_enemy"
 "origin" "4496 -1072 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 279
+// entity 285
 {
 "classname" "reference_enemy"
 "origin" "4496 -1216 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 280
+// entity 286
 {
 "classname" "reference_enemy"
 "origin" "4352 -640 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 281
+// entity 287
 {
 "classname" "reference_enemy"
 "origin" "4352 -784 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 282
+// entity 288
 {
 "classname" "reference_enemy"
 "origin" "4352 -928 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 283
+// entity 289
 {
 "classname" "reference_enemy"
 "origin" "4352 -1072 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 284
+// entity 290
 {
 "classname" "reference_enemy"
 "origin" "4352 -1216 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 285
+// entity 291
 {
 "classname" "reference_enemy"
 "origin" "4928 256 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 286
+// entity 292
 {
 "classname" "reference_enemy"
 "origin" "4928 112 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 287
+// entity 293
 {
 "classname" "reference_enemy"
 "origin" "4928 -32 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 288
+// entity 294
 {
 "classname" "reference_enemy"
 "origin" "4928 -176 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 289
+// entity 295
 {
 "classname" "reference_enemy"
 "origin" "4928 -320 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 290
+// entity 296
 {
 "classname" "reference_enemy"
 "origin" "4784 256 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 291
+// entity 297
 {
 "classname" "reference_enemy"
 "origin" "4784 112 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 292
+// entity 298
 {
 "classname" "reference_enemy"
 "origin" "4784 -32 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 293
+// entity 299
 {
 "classname" "reference_enemy"
 "origin" "4784 -320 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 294
+// entity 300
 {
 "classname" "reference_enemy"
 "origin" "4640 256 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 295
+// entity 301
 {
 "classname" "reference_enemy"
 "origin" "4640 112 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 296
+// entity 302
 {
 "classname" "reference_enemy"
 "origin" "4640 -32 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 297
+// entity 303
 {
 "classname" "reference_enemy"
 "origin" "4640 -176 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 298
+// entity 304
 {
 "classname" "reference_enemy"
 "origin" "4640 -320 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 299
+// entity 305
 {
 "classname" "reference_enemy"
 "origin" "4496 256 16"
 "angles" "0 315 0"
 "_tags" "enemy"
 }
-// entity 300
+// entity 306
 {
 "classname" "reference_enemy"
 "origin" "4496 -32 16"
 "angles" "0 90 0"
 "_tags" "enemy"
 }
-// entity 301
+// entity 307
 {
 "classname" "reference_enemy"
 "origin" "4496 -176 16"
 "angles" "0 225 0"
 "_tags" "enemy"
 }
-// entity 302
+// entity 308
 {
 "classname" "reference_enemy"
 "origin" "4496 -320 16"
 "angles" "0 0 0"
 "_tags" "enemy"
 }
-// entity 303
+// entity 309
 {
 "classname" "reference_enemy"
 "origin" "4352 256 16"
 "angles" "0 135 0"
 "_tags" "enemy"
 }
-// entity 304
+// entity 310
 {
 "classname" "reference_enemy"
 "origin" "4352 112 16"
 "angles" "0 270 0"
 "_tags" "enemy"
 }
-// entity 305
+// entity 311
 {
 "classname" "reference_enemy"
 "origin" "4352 -32 16"
 "angles" "0 45 0"
 "_tags" "enemy"
 }
-// entity 306
+// entity 312
 {
 "classname" "reference_enemy"
 "origin" "4352 -176 16"
 "angles" "0 180 0"
 "_tags" "enemy"
 }
-// entity 307
+// entity 313
 {
 "classname" "reference_enemy"
 "origin" "4352 -320 16"

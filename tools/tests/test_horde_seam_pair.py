@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from seam_pair_checks import (GENERATOR, CommandLineChecks, SeamPairChecks,  # noqa: E402
-                              blocked, distance, of_class, origin, overlap, quietly)
+                              blocked, contains, distance, of_class, origin, overlap, quietly)
 
 PAIR = GENERATOR.horde_seam_pair
 STRESS_PAIR = GENERATOR.stress_seam_pair
@@ -28,11 +28,66 @@ class HordeSeamTests(SeamPairChecks, unittest.TestCase):
         return quietly(PAIR.generate, ["horde-seam-a", "horde-seam-b"], GENERATOR.box_brush,
                        GENERATOR.light_entity, GENERATOR.enemy_entity)
 
+    def seam_light_count(self):
+        return len(PAIR.HALLWAY_LIGHTS) + len(PAIR.HALLWAY_ANIMATED)
+
     def test_the_seam_is_open(self):
         for entities in self.maps:
             classes = {keys["classname"] for keys, _ in entities}
             self.assertLessEqual(classes, {"worldspawn", "player_spawn", "level_seam", "light",
-                                           "reference_enemy"})
+                                           "reference_enemy", "kinematic_mover",
+                                           "kinematic_waypoint"})
+            for _, boxes in of_class(entities, "kinematic_mover"):
+                for box, _ in boxes:
+                    self.assertFalse(overlap(box, PAIR.BLOCK), box)
+
+    def test_the_seam_holds_two_lights_that_change_in_play(self):
+        for entities in self.maps:
+            changing = [keys for keys, _ in of_class(entities, "light")
+                        if keys["style"] != "0" or "brightness_curve" in keys]
+            self.assertEqual(len(changing), 2)
+            (_, seam), = of_class(entities, "level_seam")
+            for keys in changing:
+                self.assertEqual(keys["_bake_only"], "0")
+                self.assertTrue(any(contains(box, origin(keys)) for box, _ in seam))
+
+    def test_the_lift_moves_in_clear_air_by_the_near_mouth(self):
+        for side, style in zip(self.sides, PAIR.STYLES):
+            x0, y0, z0, x1, y1, z1 = PAIR.LIFT
+            swept = STRESS_PAIR.turned_box((x0, y0, z0, x1, y1, z1 + PAIR.LIFT_TRAVEL),
+                                           style.turned)
+            for box in side.boxes:
+                self.assertFalse(overlap(swept, box), f"{side.suffix}: {box}")
+        # From just inside the near mouth, facing out.
+        eye = (-384, 320, 63)
+        lift = tuple((PAIR.LIFT[k] + PAIR.LIFT[k + 3]) / 2 for k in range(3))
+        aim = (lift[0], lift[1], lift[2] + PAIR.LIFT_TRAVEL / 2)
+        for side, style in zip(self.sides, PAIR.STYLES):
+            turn = STRESS_PAIR.turned_point
+            self.assertFalse(blocked(turn(eye, style.turned), turn(aim, style.turned),
+                                     side.boxes), side.suffix)
+
+    def test_the_lift_stands_under_a_light_the_compiler_picks_to_cast_shadows(self):
+        for entities, side, style in zip(self.maps, self.sides, PAIR.STYLES):
+            turn = STRESS_PAIR.turned_point
+            light = turn(PAIR.LIFT_LIGHT, style.turned)
+            (keys,) = [k for k, _ in of_class(entities, "light") if origin(k) == light]
+            # What entity-shadow selection asks of a static light.
+            self.assertEqual((keys["_bake_only"], keys["_shadow_type"], keys["style"]),
+                             ("0", "static_light_map", "0"))
+            self.assertNotIn("brightness_curve", keys)
+            self.assertGreaterEqual(int(keys["_falloff_range"]) * M, 4.0)
+            brightest = max(int(k["light"]) for k, _ in of_class(entities, "light")
+                            if k["_bake_only"] == "0")
+            self.assertGreaterEqual(int(keys["light"]), brightest / 2)
+            (_, boxes), = of_class(entities, "kinematic_mover")
+            self.assertLess(distance(light, boxes[0][0]), PAIR.LIFT_LIGHT_FALLOFF)
+            self.assertFalse(blocked(light, turn((-624, 400, 80), style.turned), side.boxes))
+        reached = [keys for keys in npcs(self.maps[1])
+                   if distance(origin(keys), (*STRESS_PAIR.turned_point(
+                       PAIR.LIFT_LIGHT, True), *STRESS_PAIR.turned_point(
+                       PAIR.LIFT_LIGHT, True))) < PAIR.LIFT_LIGHT_FALLOFF]
+        self.assertGreater(len(reached), 0)
 
     def test_b_places_at_least_256_npcs_and_a_none(self):
         a, b = map(npcs, self.maps)

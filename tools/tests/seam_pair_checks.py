@@ -120,6 +120,7 @@ class SeamPairChecks:
     seam that must see neither mouth."""
     PRESET = STEM = PAIR = BLIND = None
     ARGS = ()
+    OUTSIDE_LIGHTS = 10        # more than this many stand outside the seam
 
     @classmethod
     def written_pair(cls, *args):
@@ -139,6 +140,12 @@ class SeamPairChecks:
         cls.maps = [parse_map(text) for text in cls.texts]
         cls.sides = cls.generated_sides()
 
+    def seam_block_box(self):
+        return self.PAIR.BLOCK
+
+    def seam_light_count(self):
+        return len(self.PAIR.HALLWAY_LIGHTS)
+
     def seam_space(self, entities):
         """All that stands in the seam block, measured from the seam's own
         bounds centre: its solids, its seam brushes, and every light in it."""
@@ -150,7 +157,7 @@ class SeamPairChecks:
         def relative(box):
             return tuple(v - centre[k % 3] for k, v in enumerate(box))
 
-        block = self.PAIR.BLOCK
+        block = self.seam_block_box()
         solids = [(relative(box), textures) for box, textures in entities[0][1]
                   if overlap(box, block)]
         lights = [({**keys, "origin": relative(origin(keys))}) for keys, _ in entities
@@ -164,13 +171,14 @@ class SeamPairChecks:
         self.assertEqual(seam_a, seam_b)
         self.assertEqual(lights_a, lights_b)
         self.assertGreater(len(solids_a), 5)
-        self.assertEqual(len(lights_a), len(self.PAIR.HALLWAY_LIGHTS))
+        self.assertEqual(len(lights_a), self.seam_light_count())
 
     def test_the_seam_covers_the_whole_hallway_and_nothing_else(self):
         for entities in self.maps:
             (_, seam), = of_class(entities, "level_seam")
             brushes = [box for box, _ in seam]
-            solids = [box for box, _ in entities[0][1] if overlap(box, self.PAIR.BLOCK)]
+            block = self.seam_block_box()
+            solids = [box for box, _ in entities[0][1] if overlap(box, block)]
             for box in solids:
                 self.assertFalse(any(overlap(box, brush) for brush in brushes), box)
 
@@ -179,7 +187,7 @@ class SeamPairChecks:
 
             # Neither the solids nor the seam's brushes overlap, so the two
             # filling the block means every open unit of it is seam.
-            self.assertEqual(sum(map(volume, solids + brushes)), volume(self.PAIR.BLOCK))
+            self.assertEqual(sum(map(volume, solids + brushes)), volume(block))
 
     def test_the_blind_part_of_the_seam_sees_neither_mouth(self):
         pair = self.PAIR
@@ -210,8 +218,8 @@ class SeamPairChecks:
         for entities in self.maps:
             (_, seam), = of_class(entities, "level_seam")
             outside = [keys for keys, _ in entities
-                       if "light" in keys and not contains(self.PAIR.BLOCK, origin(keys))]
-            self.assertGreater(len(outside), 10)
+                       if "light" in keys and not contains(self.seam_block_box(), origin(keys))]
+            self.assertGreater(len(outside), self.OUTSIDE_LIGHTS)
             for keys in outside:
                 gap = min(distance(origin(keys), box) for box, _ in seam)
                 self.assertGreater(gap, int(keys["_falloff_range"]), keys["origin"])
@@ -254,7 +262,9 @@ class SeamPairChecks:
                 self.assertFalse(any(contains(box, point) for box in side.boxes), point)
 
     def test_the_two_maps_differ_outside_the_seam(self):
-        a, b = ({box for box, _ in entities[0][1]} for entities in self.maps)
+        block = self.seam_block_box()
+        a, b = ({box for box, _ in entities[0][1] if not overlap(box, block)}
+                for entities in self.maps)
         self.assertGreater(len(a - b), len(a) // 2)
 
     def test_same_arguments_give_the_same_bytes(self):

@@ -2,8 +2,10 @@
 (`--preset horde-seam`).
 Governing doc: `content/dev/maps/horde-seam.README.md`.
 
-The swap's cost here is entity count: map B places every NPC, map A none. The
-seam has no door, so its shape alone hides what lies past it:
+The swap's cost here is entity count: map B places every NPC, map A none. It
+also carries the lighting a real combat space changes in play: flickering and
+pulsing lights in the seam, a lift by the near mouth and a light that casts its
+shadow. The seam has no door, so its shape alone hides what lies past it:
 
 * The seam is a Z of hallway inside one solid block, the same code at the same
   coordinates in both maps. From the middle of its long leg neither mouth shows.
@@ -20,8 +22,8 @@ round. Everything is in map units, Quake axes, Z up, with no randomness.
 import math
 from dataclasses import dataclass
 
-from stress_seam_pair import (_C, T, UNIT_M, Side, add_light, add_seam, add_solids, shell,
-                              turned_box, turned_point)
+from stress_seam_pair import (_C, T, UNIT_M, Side, add_light, add_seam, add_solids,
+                              mover_entities, shell, turned_box, turned_point)
 
 # --- The seam block: identical in both maps ---------------------------------
 SEAM_NAME = "horde_seam"
@@ -38,6 +40,9 @@ BLIND = (-64, -160, 64, 160)
 HALLWAY_LIGHTS = ((-320, 320), (0, 256), (0, 0), (0, -256), (320, -320))
 HALLWAY_LIGHT_Z = 112
 HALLWAY_FALLOFF = 288
+# `(x, y, keys)` of the lights that change in play. They stand in the blind part
+# of the long leg and animate the same way in both maps.
+HALLWAY_ANIMATED = ((0, 128, {"style": 1}), (0, -128, {"animate": "kvp"}))
 
 # --- One side, as map A lays it out: west of the seam, facing east ----------
 STUB = (448, -448, 0, 832, -192, 192)        # past the far mouth
@@ -49,6 +54,15 @@ START_DOOR = (-1408, 448, 0, -1216, 512, 160)
 
 WALL_H = 160                   # too high to vault
 COVER_WALLS = ((-752, -320, 0, -704, 256, WALL_H), (-1216, -128, 0, -1168, 448, WALL_H))
+
+# A lift against the approach's north wall, in view through the near mouth.
+LIFT = (-672, 352, 0, -576, 448, 32)
+LIFT_TRAVEL = 96
+# The compiler gives a moving body's shadow to a steady runtime light of 4 m
+# reach or more and at least half the brightest such light's intensity. This one
+# stands over the lift and the near NPCs, and stops short of the seam.
+LIFT_LIGHT = (-832, 352, 224)
+LIFT_LIGHT_FALLOFF = 352
 
 DECK = (-1152, -320, 0, -768, 448, 120)
 DECK_STEPS_Y = (-320, -160)
@@ -205,6 +219,9 @@ def build_side(style, target, box_brush, light_entity, enemy_entity):
     for x, y in HALLWAY_LIGHTS:
         add_light(side, light_entity, "seam", (x, y, HALLWAY_LIGHT_Z), (235, 235, 225),
                   HALLWAY_FALLOFF, 160, bake_only=True)
+    for x, y, keys in HALLWAY_ANIMATED:
+        add_light(side, light_entity, "flicker", (x, y, HALLWAY_LIGHT_Z), (255, 180, 110),
+                  HALLWAY_FALLOFF, 140, **keys)
 
     side.spaces = {name: turned_box(box, turned) for name, box in side_spaces(style).items()}
     add_solids(side, shell(list(side.spaces.values()),
@@ -221,12 +238,18 @@ def build_side(style, target, box_brush, light_entity, enemy_entity):
     light("approach", (-960, 256, 208), 448, 200, bake_only=True)
     light("approach", (-960, -160, 208), 448, 200, bake_only=True)
     light("approach", (-584, -160, 208), 416, 180, bake_only=True)
+    light("lift", LIFT_LIGHT, LIFT_LIGHT_FALLOFF, 220)
     light("stub", (736, -320, 144), 256, 140, bake_only=True)
     for box in boxes:
         for n, slot in enumerate(LIGHT_SLOTS):
             light("room", (*slot_point(box, *slot), 200), 480, 220, bake_only=n > 0)
     if style.horde:
         light("start", (*middle(START), 144), 320, 160, bake_only=True)
+
+    side.entities += mover_entities(
+        "horde_lift", turned_box(LIFT, turned), LIFT_TRAVEL, style.bump_tex, box_brush,
+        [("speed", "1"), ("wait_ms", "1000"), ("move_mode", "ping_pong"),
+         ("start_on_spawn", "1"), ("block_policy", "reverse")])
 
     facing = 180 if turned else 0
     for n, (_, (x, y, z)) in enumerate(horde_places(style)):
@@ -243,6 +266,7 @@ def build_side(style, target, box_brush, light_entity, enemy_entity):
         ("speed bump", at((-1408, 288, 0)), facing),
         ("seam mouth", at((-544, 320, 0)), facing),
         ("blind leg", (0, 0, 0), facing + 270),
+        ("way out", at((-384, 320, 0)), facing + 180),
     ]
     if style.horde:
         door = room_doors(boxes)[len(boxes) // 2]

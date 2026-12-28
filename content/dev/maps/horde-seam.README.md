@@ -3,7 +3,10 @@
 The fixture for what a seamless swap costs when the next map is full of
 entities. Map B places 270 NPCs; map A places none. The seam has no door, so a
 player can run straight out of it while B is still filling in. Lighting is
-modest on purpose: `stress-seam-a` and `-b` cover levels heavy with light.
+modest on purpose, about what a combat space has, with some of it changing in
+play: two lights in the seam that flicker and pulse, a lift by the near mouth
+and a light that casts its shadow. `stress-seam-a` and `-b` cover levels heavy
+with light, and `oversized-seam-a` and `-b` a seam that is too big.
 
 ## How they were made
 
@@ -42,11 +45,18 @@ A is lit cool and B warm.
 - **Seam hallway**, one Z whose long middle leg is 20 m end to end. The
   middle 8 m of that leg sees neither mouth. The hallway is the same, brush for
   brush and light for light, in both maps, and the seam's brushes fill it. No
-  light outside it reaches in.
+  light outside it reaches in. In the middle part one light flickers (`style` 1)
+  and one pulses (`brightness_curve`).
 - **Approach room**, 26 x 20 m, at the near mouth. It holds the speed bump, which
   gives the next map a few seconds to load and never changes. In A it is two
   cover walls, too high to vault, with their gaps at opposite ends. In B it is a
   deck 3 m high from wall to wall, with steps up at one end on both sides.
+- **Lift**, a 2.4 m slab in the approach room against the wall by the near
+  mouth, always rising and falling. A light stands over it. No key makes a
+  static light cast moving shadows: the compiler picks each steady runtime point
+  or spot light of 4 m reach or more and at least half the brightest such
+  light's intensity, and this one is. The lift casts its shadow, and in B so do
+  the NPCs on the deck.
 - **Rooms**, 21 m square, joined in a snake by doorways that never face each
   other. Two pillars stand in each. A has 4, all empty, and starts the player in
   the last, 93 m from the seam and outside its generated prefetch region. B has
@@ -80,6 +90,7 @@ but one that chases the player in holds the way back until it leaves or dies.
 | `speed bump` | inside the approach room's far door, facing the seam |
 | `seam mouth` | just outside the near mouth, facing in |
 | `blind leg` | the middle of the long leg |
+| `way out` | just inside the near mouth, facing out, the lift ahead |
 | `mid horde` | B only: a doorway halfway along the snake |
 
 To cross by hand, launch A from `seam mouth`, or from its player start to meet

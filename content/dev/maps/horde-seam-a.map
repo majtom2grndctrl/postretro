@@ -646,6 +646,34 @@
 // entity 8
 {
 "classname" "light"
+"origin" "0 128 112"
+"light" "140"
+"_color" "255 180 110"
+"_falloff_range" "288"
+"delay" "0"
+"style" "1"
+"_bake_only" "0"
+"_shadow_type" "static_light_map"
+"_light_size" "0.75"
+}
+// entity 9
+{
+"classname" "light"
+"origin" "0 -128 112"
+"light" "140"
+"_color" "255 180 110"
+"_falloff_range" "288"
+"delay" "0"
+"style" "0"
+"_bake_only" "0"
+"_shadow_type" "static_light_map"
+"_light_size" "0.75"
+"brightness_curve" "[0, 1.0] [800, 0.25] [1600, 1.0]"
+"period_ms" "1600"
+}
+// entity 10
+{
+"classname" "light"
 "origin" "-1344 64 208"
 "light" "220"
 "_color" "190 215 255"
@@ -656,7 +684,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 9
+// entity 11
 {
 "classname" "light"
 "origin" "-960 256 208"
@@ -669,7 +697,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 10
+// entity 12
 {
 "classname" "light"
 "origin" "-960 -160 208"
@@ -682,7 +710,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 11
+// entity 13
 {
 "classname" "light"
 "origin" "-584 -160 208"
@@ -695,7 +723,20 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 12
+// entity 14
+{
+"classname" "light"
+"origin" "-832 352 224"
+"light" "220"
+"_color" "190 215 255"
+"_falloff_range" "352"
+"delay" "0"
+"style" "0"
+"_bake_only" "0"
+"_shadow_type" "static_light_map"
+"_light_size" "0.75"
+}
+// entity 15
 {
 "classname" "light"
 "origin" "736 -320 144"
@@ -708,7 +749,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 13
+// entity 16
 {
 "classname" "light"
 "origin" "-2096 -112 200"
@@ -721,7 +762,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 14
+// entity 17
 {
 "classname" "light"
 "origin" "-1808 176 200"
@@ -734,7 +775,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 15
+// entity 18
 {
 "classname" "light"
 "origin" "-2096 784 200"
@@ -747,7 +788,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 16
+// entity 19
 {
 "classname" "light"
 "origin" "-1808 1072 200"
@@ -760,7 +801,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 17
+// entity 20
 {
 "classname" "light"
 "origin" "-2992 784 200"
@@ -773,7 +814,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 18
+// entity 21
 {
 "classname" "light"
 "origin" "-2704 1072 200"
@@ -786,7 +827,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 19
+// entity 22
 {
 "classname" "light"
 "origin" "-2992 -112 200"
@@ -799,7 +840,7 @@
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
-// entity 20
+// entity 23
 {
 "classname" "light"
 "origin" "-2704 176 200"
@@ -811,4 +852,36 @@
 "_bake_only" "1"
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
+}
+// entity 24
+{
+"classname" "kinematic_mover"
+"name" "horde_lift"
+"path" "horde_lift_low"
+"speed" "1"
+"wait_ms" "1000"
+"move_mode" "ping_pong"
+"start_on_spawn" "1"
+"block_policy" "reverse"
+{
+( -672 448 0 ) ( -672 352 32 ) ( -672 352 0 ) 50-free-textures/wood_bark_047 0 0 0 1 1
+( -672 352 0 ) ( -576 352 32 ) ( -576 352 0 ) 50-free-textures/wood_bark_047 0 0 0 1 1
+( -672 352 0 ) ( -576 448 0 ) ( -672 448 0 ) 50-free-textures/wood_bark_047 0 0 0 1 1
+( -672 448 32 ) ( -576 352 32 ) ( -672 352 32 ) 50-free-textures/wood_bark_047 0 0 0 1 1
+( -576 448 0 ) ( -672 448 32 ) ( -672 448 0 ) 50-free-textures/wood_bark_047 0 0 0 1 1
+( -576 352 0 ) ( -576 448 32 ) ( -576 448 0 ) 50-free-textures/wood_bark_047 0 0 0 1 1
+}
+}
+// entity 25
+{
+"classname" "kinematic_waypoint"
+"name" "horde_lift_low"
+"next" "horde_lift_high"
+"origin" "-624 400 16"
+}
+// entity 26
+{
+"classname" "kinematic_waypoint"
+"name" "horde_lift_high"
+"origin" "-624 400 112"
 }

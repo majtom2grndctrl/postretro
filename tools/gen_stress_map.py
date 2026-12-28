@@ -13,9 +13,10 @@ entity, mover, trigger, and animated-lighting paths under load.
 The `env-volumes` preset adds test zones (stress_zones.py) plus fluid/gravity
 volumes and particle emitters (stress_environment.py). The `street` preset is
 not a warren: it writes the occluder classifier's street map (stress_street.py,
-stress-street.README.md). Nor are `seam-pair` and `horde-seam`: each writes two
-maps joined by one seamless level seam (stress_seam_pair.py, stress-seam.README.md;
-horde_seam_pair.py, horde-seam.README.md).
+stress-street.README.md). Nor are `seam-pair`, `horde-seam` and `oversized-seam`:
+each writes two maps joined by one seamless level seam (stress_seam_pair.py,
+stress-seam.README.md; horde_seam_pair.py, horde-seam.README.md;
+oversized_seam_pair.py, oversized-seam.README.md).
 
 The binding engine constraint
 -----------------------------
@@ -208,6 +209,7 @@ import sys
 # when this file is loaded by path (the tests do) rather than run as a script.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import horde_seam_pair  # noqa: E402
+import oversized_seam_pair  # noqa: E402
 import stress_environment  # noqa: E402
 import stress_seam_pair  # noqa: E402
 import stress_street  # noqa: E402
@@ -906,7 +908,7 @@ def scatter_light_xy(lx0, lx1, ly0, ly1, crate_bases, rng):
 
 
 def light_entity(mode, origin, color, falloff, intensity, spot, rng,
-                 animate=None, bake_only=False, carrier=None):
+                 animate=None, bake_only=False, carrier=None, style=0):
     """Return a light entity block (list of "key value" lines + classname).
 
     mode: 'dynamic' -> light_dynamic / light_dynamic_spot (runtime, unbaked:
@@ -920,6 +922,7 @@ def light_entity(mode, origin, color, falloff, intensity, spot, rng,
                   bake automatically).
     `bake_only` marks a `_bake_only 1` fixture (bakes, no runtime entity).
     `carrier` attaches a dynamic light to a named kinematic mover.
+    `style` picks a Quake flicker or pulse preset; 0 is steady.
     """
     cr, cg, cb = color
     if carrier and mode != "dynamic":
@@ -949,7 +952,7 @@ def light_entity(mode, origin, color, falloff, intensity, spot, rng,
     out = ["{", f'"classname" "{cls}"',
            f'"origin" "{origin[0]} {origin[1]} {origin[2]}"',
            f'"light" "{intensity}"', f'"_color" "{cr} {cg} {cb}"',
-           f'"_falloff_range" "{falloff}"', '"delay" "0"', '"style" "0"']
+           f'"_falloff_range" "{falloff}"', '"delay" "0"', f'"style" "{style}"']
     out += extra
     if carrier:
         out.append(f'"carrier" "{carrier}"')
@@ -2104,6 +2107,23 @@ def write_horde_seam(args, parser):
                    nav_cell_size=horde_seam_pair.NAV_CELL_SIZE)
 
 
+def write_oversized_seam(args, parser):
+    """Write both maps of the oversized-seam preset (oversized_seam_pair.py)."""
+    bays = tuple(args.hall_bays or oversized_seam_pair.DEFAULT_BAYS)
+    paths, names = pair_paths(args, parser, oversized_seam_pair.STYLES)
+    try:
+        sides = oversized_seam_pair.generate(bays, names, box_brush, light_entity)
+    except ValueError as error:
+        parser.error(str(error))
+    for path, side in zip(paths, sides):
+        kinds = [kind for kind, _, _ in side.lights]
+        write_side(path, side, f"--preset oversized-seam --hall-bays {bays[0]} {bays[1]}",
+                   f"{len(kinds)} baked lights ({kinds.count('hall') + kinds.count('spot')} "
+                   f"casting in the hall, {kinds.count('pulse')} pulsing)",
+                   worldspawn=oversized_seam_pair.WORLDSPAWN)
+    print(f"hall: about {oversized_seam_pair.hall_bricks(bays):.0f} SH probe blocks")
+
+
 def refuse_unused_knobs(args, parser, used):
     """A fixed layout ignores the warren's knobs, so naming one is a mistake."""
     unused = [f"--{name.replace('_', '-')}" for name, value in vars(args).items()
@@ -2180,6 +2200,11 @@ def main(argv):
         #           (horde_seam_pair.py), the second full of NPCs. A fixed
         #           layout. See horde-seam.README.md.
         "horde-seam": dict(horde_seam=True, out="content/dev/maps/horde-seam"),
+        # oversized-seam: two maps whose seamless seam is a large lit hall, with
+        #           a prefetch region far too small for it
+        #           (oversized_seam_pair.py). A fixed layout but for
+        #           --hall-bays. See oversized-seam.README.md.
+        "oversized-seam": dict(oversized_seam=True, out="content/dev/maps/oversized-seam"),
     }
 
     ap = argparse.ArgumentParser(description=__doc__,
@@ -2208,13 +2233,16 @@ def main(argv):
     ap.add_argument("-o", "--out", default=None,
                     help="map to write (default content/dev/maps/stress-warren.map; "
                          "the street preset defaults to stress-street.map). The "
-                         "seam-pair and horde-seam presets take a stem and write "
-                         "<stem>-a.map and <stem>-b.map (default "
-                         "content/dev/maps/stress-seam or content/dev/maps/horde-seam)")
+                         "seam-pair, horde-seam and oversized-seam presets take a "
+                         "stem and write <stem>-a.map and <stem>-b.map (default "
+                         "content/dev/maps/stress-seam, horde-seam or oversized-seam)")
     ap.add_argument("--hall-bays", nargs=2, type=int, default=None, metavar=("NX", "NY"),
-                    help="seam-pair only: size of each map's dense hall in bays of "
+                    help="the seam pairs' hall size in bays. seam-pair: bays of "
                          f"{stress_seam_pair.BAY} units (default "
-                         f"{stress_seam_pair.DEFAULT_BAYS[0]} {stress_seam_pair.DEFAULT_BAYS[1]})")
+                         f"{stress_seam_pair.DEFAULT_BAYS[0]} {stress_seam_pair.DEFAULT_BAYS[1]}). "
+                         f"oversized-seam: bays of {oversized_seam_pair.BAY} units (default "
+                         f"{oversized_seam_pair.DEFAULT_BAYS[0]} "
+                         f"{oversized_seam_pair.DEFAULT_BAYS[1]})")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--data-script", default=None, metavar="PATH",
                     help="where to write (and reference) the generated data-script "
@@ -2335,8 +2363,8 @@ def main(argv):
                          "marks the ceiling gap. Disable only if the extra step "
                          "brushes make a large grid expensive to build.")
     args = ap.parse_args(argv)
-    if args.hall_bays and args.preset != "seam-pair":
-        ap.error("--hall-bays needs --preset seam-pair")
+    if args.hall_bays and args.preset not in ("seam-pair", "oversized-seam"):
+        ap.error("--hall-bays needs --preset seam-pair or oversized-seam")
 
     # Resolve each knob: explicit CLI value wins; else the preset's value (if a
     # preset was named and sets it); else the original committed default.
@@ -2353,6 +2381,10 @@ def main(argv):
     if preset.get("horde_seam"):
         refuse_unused_knobs(args, ap, used=("preset", "out"))
         write_horde_seam(args, ap)
+        return
+    if preset.get("oversized_seam"):
+        refuse_unused_knobs(args, ap, used=("preset", "out", "hall_bays"))
+        write_oversized_seam(args, ap)
         return
     _DEFAULTS = dict(grid=[7, 6, 3], door_prob=0.15, shaft_prob=0.5,
                      lights="none", light_every=1, crates=0, spot_frac=1.0,

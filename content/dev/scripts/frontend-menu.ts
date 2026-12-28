@@ -315,6 +315,20 @@ export const mapCatalog = defineMapCatalog([
     name: "Horde Seam B",
     tags: ["seam", "combat", "stress"],
   },
+  // The oversized seam pair: a lit hall as the seamless seam `oversized_seam`,
+  // with a prefetch region too small for it. See maps/oversized-seam.README.md.
+  {
+    id: "oversized-seam-a",
+    path: "maps/oversized-seam-a.prl",
+    name: "Oversized Seam A",
+    tags: ["seam", "stress"],
+  },
+  {
+    id: "oversized-seam-b",
+    path: "maps/oversized-seam-b.prl",
+    name: "Oversized Seam B",
+    tags: ["seam", "stress"],
+  },
 ]);
 
 function hasTag(entry: ModMapEntry, tag: string): boolean {

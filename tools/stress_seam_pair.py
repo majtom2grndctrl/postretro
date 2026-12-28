@@ -232,8 +232,13 @@ def shell(spaces, keep_out=None):
     return boxes
 
 
+def _clear(rect, height):
+    return rect[4] if len(rect) > 4 else height
+
+
 def seam_block(block=BLOCK, hallway=HALLWAY, height=HALL_H):
-    """The seam block's solids: `block` less the hallway, whose floor is at 0."""
+    """The seam block's solids: `block` less the hallway, whose floor is at 0.
+    A hallway rect may carry a fifth value, its own clear height."""
     x0, y0, z0, x1, y1, z1 = block
     xs = sorted({x0, x1} | {v for r in hallway for v in (r[0], r[2])})
     ys = sorted({y0, y1} | {v for r in hallway for v in (r[1], r[3])})
@@ -241,7 +246,7 @@ def seam_block(block=BLOCK, hallway=HALLWAY, height=HALL_H):
     for i in range(len(xs) - 1):
         for j in range(len(ys) - 1):
             x, y = (xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2
-            opens = [(0, height)] if any(_inside(r, x, y) for r in hallway) else []
+            opens = [(0, _clear(r, height)) for r in hallway if _inside(r, x, y)]
             for span in _solid_spans(opens, z0, z1):
                 by_span.setdefault(span, set()).add((i, j))
     return [(xs[a], ys[b], lo, xs[c + 1], ys[d + 1], hi)
@@ -278,8 +283,9 @@ def add_solids(side, boxes, textures, box_brush):
 
 def add_light(side, light_entity, kind, point, color, falloff, intensity, **keys):
     side.lights.append((kind, tuple(point), falloff))
+    spot = keys.pop("spot", False)     # aimed straight down
     side.entities.append(light_entity("static", point, color, falloff, intensity,
-                                      False, None, **keys))
+                                      spot, None, **keys))
 
 
 def add_seam(side, name, target, block, hallway, height, box_brush):
@@ -289,9 +295,32 @@ def add_seam(side, name, target, block, hallway, height, box_brush):
     side.seam_brush_count = len(side.boxes)
     seam = ["{", '"classname" "level_seam"', f'"name" "{name}"',
             f'"target" "{target}"', '"mode" "seamless"']
-    for x0, y0, x1, y1 in hallway:
-        seam.append(box_brush(x0, y0, 0, x1, y1, height, *SEAM_TEX).rstrip("\n"))
+    for rect in hallway:
+        x0, y0, x1, y1 = rect[:4]
+        seam.append(box_brush(x0, y0, 0, x1, y1, _clear(rect, height),
+                              *SEAM_TEX).rstrip("\n"))
     side.entities.append(seam + ["}"])
+
+
+def brush_entity(keys, box, texture, box_brush):
+    """A one-brush entity with `(key, value)` pairs."""
+    brush = box_brush(*box, texture, texture, texture).rstrip("\n")
+    return ["{", *(f'"{key}" "{value}"' for key, value in keys), brush, "}"]
+
+
+def mover_entities(name, box, travel, texture, box_brush, keys):
+    """A `kinematic_mover` of one brush that rises `travel` units from `box`,
+    and its two waypoints. `keys` are the mover's further `(key, value)` pairs."""
+    cx, cy, cz = ((box[k] + box[k + 3]) // 2 for k in range(3))
+    low, high = f"{name}_low", f"{name}_high"
+
+    def waypoint(own, z, *more):
+        return ["{", '"classname" "kinematic_waypoint"', f'"name" "{own}"', *more,
+                f'"origin" "{cx} {cy} {z}"', "}"]
+
+    mover = brush_entity([("classname", "kinematic_mover"), ("name", name), ("path", low),
+                          *keys], box, texture, box_brush)
+    return [mover, waypoint(low, cz, f'"next" "{high}"'), waypoint(high, cz + travel)]
 
 
 def hall_solids(style, box, bays):

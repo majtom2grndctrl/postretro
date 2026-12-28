@@ -140,6 +140,9 @@ pub(super) fn print_commit_stages(times: &[(&'static str, Duration)]) {
     }
 }
 
+/// A printed column: its name, and what it reads from a frame.
+type Column<'a> = (&'a str, &'a dyn Fn(&FrameCost) -> f64);
+
 impl Rig {
     fn of(&self, phase: Phase) -> impl Iterator<Item = &FrameCost> {
         self.frames.iter().filter(move |frame| frame.phase == phase)
@@ -197,7 +200,7 @@ impl Rig {
                     [0.5, 0.95, 0.99, 1.0].map(|share| at(&mut values, share));
                 (max > 0.0).then(|| format!("{name} {p50:.2}/{p95:.2}/{p99:.2}/{max:.2}"))
             };
-            let columns: [(&str, &dyn Fn(&FrameCost) -> f64); 15] = [
+            let columns: [Column<'_>; 15] = [
                 ("cpu", &|frame| frame.cpu),
                 ("gpu", &|frame| frame.gpu),
                 ("verb", &|frame| frame.verb),

@@ -107,7 +107,7 @@ pub(super) fn run_level_data_script(handles: &mut WorldInstallHandles<'_>) {
     // crossing instead of silently arming at the already-replicated value.
     // Network baseline application begins only after world install returns.
     // At install this drops the previous level's progress state only; see
-    // `capture_progress_membership` before the `levelLoad` fire.
+    // `capture_progress` before the `levelLoad` fire.
     rebuild_reaction_subscribers(
         handles.progress_tracker,
         handles.crossing_detector,

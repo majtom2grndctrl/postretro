@@ -2,6 +2,7 @@
 //! checks, the distinct model list, and each mesh entity's clip and zone bindings.
 //! See: context/lib/boot_sequence.md §3
 
+use super::lifecycle_commit_units::StageProgress;
 use super::lifecycle_model_sweep::ModelSweep;
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
@@ -74,24 +75,36 @@ pub(super) fn install_sweep_models(
     );
 }
 
-/// The clip-index resolve and zone-multiplier cross-check, still before
-/// `levelLoad`.
-pub(super) fn bind_models(handles: &mut WorldInstallHandles<'_>, state: &WorldInstallState) {
+/// Resolve the next mesh entity's clips and attachments, still before
+/// `levelLoad`. The mount check comes before the first and the zone-multiplier
+/// cross-check after the last.
+pub(super) fn bind_models(
+    handles: &mut WorldInstallHandles<'_>,
+    state: &mut WorldInstallState,
+) -> StageProgress {
     let script_ctx = handles.script_ctx;
-    // Against the loaded models only: the model sweep is what says which NPC
-    // mount sockets, bakes and muzzles exist. Runs on a connected client too, so
-    // both roles warn alike.
-    postretro_sim::scripting::builtins::npc_mounts::check_npc_mount_models(
-        &state.descriptors,
-        handles.hit_zone_store,
-    );
-    crate::resolve_mesh_entity_bindings(
-        &mut script_ctx.registry.borrow_mut(),
+    let mut registry = script_ctx.registry.borrow_mut();
+    let (mesh_entity, progress) = state.pass.next(|| {
+        // Against the loaded models only: the model sweep is what says which NPC
+        // mount sockets, bakes and muzzles exist. Runs on a connected client
+        // too, so both roles warn alike.
+        postretro_sim::scripting::builtins::npc_mounts::check_npc_mount_models(
+            &state.descriptors,
+            handles.hit_zone_store,
+        );
+        postretro_sim::sim::mesh_entities_to_bind(&registry)
+    });
+    crate::resolve_mesh_entity_bindings_for_entities(
+        &mut registry,
         handles.mesh_clip_tables,
         handles.hit_zone_store,
+        mesh_entity,
     );
-    crate::warn_unknown_zone_multipliers(
-        &script_ctx.data_registry.borrow().entities,
-        handles.hit_zone_store,
-    );
+    if progress == StageProgress::Done {
+        crate::warn_unknown_zone_multipliers(
+            &script_ctx.data_registry.borrow().entities,
+            handles.hit_zone_store,
+        );
+    }
+    progress
 }

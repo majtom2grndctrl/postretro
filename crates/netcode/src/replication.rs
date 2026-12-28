@@ -181,6 +181,24 @@ pub fn host_register_descriptor_entities(
     tracked: &mut HashSet<EntityId>,
     overrides: &mut PresentationOverrides,
 ) {
+    host_forget_stale_descriptor_entities(registry, allocator, replicable, tracked);
+    let mut count = 0;
+    for (id, _) in registry.iter_with_kind(ComponentKind::DescriptorProvenance) {
+        if host_register_descriptor_entity(registry, allocator, replicable, tracked, overrides, id)
+        {
+            count += 1;
+        }
+    }
+    log_registered_descriptor_entities(count);
+}
+
+/// Unregister every tracked entity that no longer replicates as a descriptor's.
+pub fn host_forget_stale_descriptor_entities(
+    registry: &EntityRegistry,
+    allocator: &mut NetworkIdAllocator,
+    replicable: &mut ReplicableSet,
+    tracked: &mut HashSet<EntityId>,
+) {
     let stale_ids: Vec<EntityId> = tracked
         .iter()
         .copied()
@@ -191,13 +209,10 @@ pub fn host_register_descriptor_entities(
         replicable.unregister(stale);
         allocator.forget(stale);
     }
-    let mut count = 0;
-    for (id, _) in registry.iter_with_kind(ComponentKind::DescriptorProvenance) {
-        if host_register_descriptor_entity(registry, allocator, replicable, tracked, overrides, id)
-        {
-            count += 1;
-        }
-    }
+}
+
+/// Say how many entities a registration pass newly registered, if any.
+pub fn log_registered_descriptor_entities(count: usize) {
     if count > 0 {
         log::info!("[Net] host registered {count} descriptor entity/entities for replication");
     }

@@ -75,8 +75,8 @@ fn stage_order_marks_and_headless_stages_are_pinned() {
         .iter()
         .map(|stage| {
             let headless = match stage.body {
-                StageBody::World(_) | StageBody::Models => "h ",
-                StageBody::App(_) => "",
+                StageBody::World(_) | StageBody::WorldUnits(_) | StageBody::Models => "h ",
+                StageBody::App(_) | StageBody::AppUnits(_) => "",
             };
             format!("{headless}{} {}", stage.name, stage.mark.unwrap_or("-"))
         })

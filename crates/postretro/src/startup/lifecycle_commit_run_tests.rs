@@ -55,53 +55,6 @@ fn borrow_everything(app: &mut App) {
     assert!(app.renderer.as_mut().is_some());
 }
 
-const ALL_KINDS: [ComponentKind; ComponentKind::COUNT] = [
-    ComponentKind::Transform,
-    ComponentKind::Light,
-    ComponentKind::BillboardEmitter,
-    ComponentKind::SpriteVisual,
-    ComponentKind::FogVolume,
-    ComponentKind::PlayerMovement,
-    ComponentKind::Weapon,
-    ComponentKind::DescriptorProvenance,
-    ComponentKind::Mesh,
-    ComponentKind::Health,
-    ComponentKind::Agent,
-    ComponentKind::Brain,
-    ComponentKind::KinematicMover,
-    ComponentKind::TriggerVolume,
-    ComponentKind::AmmoReserve,
-    ComponentKind::Spawner,
-    ComponentKind::EntityState,
-    ComponentKind::DeferredEffect,
-    ComponentKind::Inventory,
-    ComponentKind::Touchable,
-    ComponentKind::Projectile,
-    ComponentKind::HitVolume,
-    ComponentKind::MapOrdinal,
-    ComponentKind::Immersion,
-    ComponentKind::Teleporter,
-    ComponentKind::ProjectileTrap,
-    ComponentKind::GhostLink,
-    ComponentKind::DefenseLayers,
-    ComponentKind::AttackPool,
-    ComponentKind::Seam,
-    ComponentKind::StatusPresence,
-    ComponentKind::EmissiveVolume,
-    ComponentKind::WeaponSpeed,
-];
-
-/// Every component of every entity, ids included.
-fn registry_dump(app: &App) -> Vec<(EntityId, ComponentValue)> {
-    let ctx = script_ctx(app);
-    let registry = ctx.registry.borrow();
-    ALL_KINDS
-        .into_iter()
-        .flat_map(|kind| registry.iter_with_kind(kind))
-        .map(|(id, value)| (id, value.clone()))
-        .collect()
-}
-
 /// What a level leaves behind besides its registry, as comparable text.
 fn install_dump(app: &App) -> Vec<(&'static str, String)> {
     let session = app.session.as_ref().unwrap();

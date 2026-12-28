@@ -22,7 +22,13 @@ pub fn resolve_mesh_entity_bindings(
 ) {
     // Collect ids first so the mutable per-entity writes do not alias the
     // immutable iteration borrow. Mesh entity counts are small.
-    let needing_resolution: Vec<EntityId> = registry
+    let needing_resolution = mesh_entities_to_bind(registry);
+    resolve_mesh_entity_bindings_for_entities(registry, tables, hit_zone_store, needing_resolution);
+}
+
+/// Every mesh entity with a clip or an attachment to resolve.
+pub fn mesh_entities_to_bind(registry: &EntityRegistry) -> Vec<EntityId> {
+    registry
         .iter_with_kind(ComponentKind::Mesh)
         .filter_map(|(id, value)| match value {
             ComponentValue::Mesh(mesh)
@@ -32,9 +38,7 @@ pub fn resolve_mesh_entity_bindings(
             }
             _ => None,
         })
-        .collect();
-
-    resolve_mesh_entity_bindings_for_entities(registry, tables, hit_zone_store, needing_resolution);
+        .collect()
 }
 
 /// Resolve clip indices and attachment bindings for a known set of newly

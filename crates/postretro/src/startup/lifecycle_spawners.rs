@@ -18,73 +18,101 @@ impl SpawnerInstallDiagnostics {
     }
 }
 
-/// Resolve every map spawner against this level's descriptor registry and
-/// replace the session's fixed-tick spawn cache. The cache contains only AI
-/// descriptors, keyed by canonical name, and carries the nav bake that later
-/// runtime spawns must use for their agent capsule. The context also takes the
-/// unfiltered table, since spawned equipment names weapon archetypes the AI
-/// cache never holds.
+/// Every map spawner's resolution against this level's descriptor registry, one
+/// spawner at a time, and the spawn cache it fills.
+#[derive(Default)]
+pub(crate) struct SpawnerResolution {
+    diagnostics: SpawnerInstallDiagnostics,
+    /// AI descriptors alone, keyed by canonical name.
+    resolved: std::collections::HashMap<
+        String,
+        postretro_scripting_core::data_descriptors::EntityTypeDescriptor,
+    >,
+}
+
+impl SpawnerResolution {
+    pub(crate) fn resolve(
+        &mut self,
+        registry: &mut postretro_entities::EntityRegistry,
+        descriptors: &[postretro_scripting_core::data_descriptors::EntityTypeDescriptor],
+        id: postretro_entities::EntityId,
+    ) {
+        use postretro_entities::components::spawner::SpawnerComponent;
+
+        let Ok(mut spawner) = registry.get_component::<SpawnerComponent>(id).cloned() else {
+            return;
+        };
+        spawner.resolved = match crate::scripting::builtins::data_archetype::find_descriptor(
+            descriptors,
+            &spawner.archetype_name,
+        ) {
+            None => {
+                self.diagnostics.missing_archetype += 1;
+                // Empty archetype_name already warned (absent/empty key) when the
+                // spawner was parsed; don't repeat it as a confusing empty-name
+                // "unknown archetype" here.
+                if !spawner.archetype_name.is_empty() {
+                    log::warn!(
+                        "[Loader] entity_spawner {id}: unknown archetype `{}`; it will spawn nothing",
+                        spawner.archetype_name
+                    );
+                }
+                false
+            }
+            Some(descriptor) if !descriptor_materializes_ai_enemy(descriptor) => {
+                self.diagnostics.non_ai_archetype += 1;
+                log::warn!(
+                    "[Loader] entity_spawner {id}: archetype `{}` is not an AI enemy; it will spawn nothing",
+                    spawner.archetype_name
+                );
+                false
+            }
+            Some(descriptor) => {
+                self.resolved
+                    .insert(spawner.archetype_name.clone(), descriptor.clone());
+                true
+            }
+        };
+        let _ = registry.set_component(id, spawner);
+    }
+
+    /// Replace the session's fixed-tick spawn cache with what resolved. It
+    /// carries the nav bake that later runtime spawns must use for their agent
+    /// capsule, and the unfiltered table, since spawned equipment names weapon
+    /// archetypes the AI cache never holds.
+    pub(crate) fn finish(
+        self,
+        descriptors: &[postretro_scripting_core::data_descriptors::EntityTypeDescriptor],
+        agent_params: Option<postretro_foundation::NavAgentParams>,
+        spawn_context: &crate::spawner::SpawnContext,
+    ) -> SpawnerInstallDiagnostics {
+        spawn_context.replace_level_data(self.resolved, agent_params, descriptors);
+        self.diagnostics
+    }
+}
+
+pub(crate) fn map_spawners(
+    registry: &postretro_entities::EntityRegistry,
+) -> Vec<postretro_entities::EntityId> {
+    registry
+        .iter_with_kind(postretro_entities::ComponentKind::Spawner)
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// The spawner stage in one call.
+#[cfg(test)]
 pub(crate) fn resolve_spawners_for_level(
     registry: &mut postretro_entities::EntityRegistry,
     descriptors: &[postretro_scripting_core::data_descriptors::EntityTypeDescriptor],
     agent_params: Option<postretro_foundation::NavAgentParams>,
     spawn_context: &crate::spawner::SpawnContext,
 ) -> SpawnerInstallDiagnostics {
-    use postretro_entities::components::spawner::SpawnerComponent;
-
-    let mut diagnostics = SpawnerInstallDiagnostics::default();
-    let mut resolved_descriptors = std::collections::HashMap::new();
-    let spawners: Vec<_> = registry
-        .iter_with_kind(postretro_entities::ComponentKind::Spawner)
-        .map(|(id, _)| id)
-        .collect();
-
-    for id in spawners {
-        let mut spawner = registry
-            .get_component::<SpawnerComponent>(id)
-            .expect("iter_with_kind(ComponentKind::Spawner) must yield SpawnerComponent")
-            .clone();
-        let Some(descriptor) = crate::scripting::builtins::data_archetype::find_descriptor(
-            descriptors,
-            &spawner.archetype_name,
-        ) else {
-            diagnostics.missing_archetype += 1;
-            // Empty archetype_name already warned (absent/empty key) when the
-            // spawner was parsed; don't repeat it as a confusing empty-name
-            // "unknown archetype" here.
-            if !spawner.archetype_name.is_empty() {
-                log::warn!(
-                    "[Loader] entity_spawner {id}: unknown archetype `{}`; it will spawn nothing",
-                    spawner.archetype_name
-                );
-            }
-            spawner.resolved = false;
-            let _ = registry.set_component(id, spawner);
-            continue;
-        };
-        if !descriptor_materializes_ai_enemy(descriptor) {
-            diagnostics.non_ai_archetype += 1;
-            log::warn!(
-                "[Loader] entity_spawner {id}: archetype `{}` is not an AI enemy; it will spawn nothing",
-                spawner.archetype_name
-            );
-            spawner.resolved = false;
-            let _ = registry.set_component(id, spawner);
-            continue;
-        }
-
-        let canonical_name = descriptor
-            .canonical_name
-            .as_ref()
-            .expect("find_descriptor matches only descriptors with canonical names")
-            .clone();
-        resolved_descriptors.insert(canonical_name, descriptor.clone());
-        spawner.resolved = true;
-        let _ = registry.set_component(id, spawner);
+    let mut resolution = SpawnerResolution::default();
+    for id in map_spawners(registry) {
+        resolution.resolve(registry, descriptors, id);
     }
-
-    spawn_context.replace_level_data(resolved_descriptors, agent_params, descriptors);
-    diagnostics
+    resolution.finish(descriptors, agent_params, spawn_context)
 }
 
 /// Collect renderable mesh handles referenced by successfully resolved map

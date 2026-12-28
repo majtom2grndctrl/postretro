@@ -2,6 +2,7 @@
 //! bind and keep what the world stages built.
 //! See: context/lib/boot_sequence.md §3
 
+use super::lifecycle_commit_units::{EntityPass, StageProgress};
 use super::lifecycle_model_sweep::{LevelModels, WindowedModelSweep};
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
@@ -294,6 +295,61 @@ impl App {
     pub(super) fn host_register_level(&mut self) {
         self.host_register_descriptor_entities_after_install();
         self.host_register_loaded_movers_after_install();
+    }
+
+    /// [`Self::host_register_level`] a unit at a time: the next descriptor
+    /// entity, the movers and links with the last. `registered` counts them for
+    /// the pass's log line.
+    pub(super) fn host_register_level_unit(
+        &mut self,
+        pass: &mut EntityPass,
+        registered: &mut usize,
+    ) -> StageProgress {
+        use crate::netcode;
+
+        let script_ctx = self.level_script_ctx();
+        let Some(netcode::NetEndpoint::Host {
+            allocator,
+            replicable,
+            descriptor_entities,
+            ..
+        }) = self.level_session_mut().net_endpoint.as_mut()
+        else {
+            // No longer a host part-way: nothing is left to register.
+            *pass = EntityPass::default();
+            return StageProgress::Done;
+        };
+        let registry = script_ctx.registry.borrow();
+        let (entity, progress) = pass.next(|| {
+            netcode::host_forget_stale_descriptor_entities(
+                &registry,
+                allocator,
+                replicable,
+                descriptor_entities,
+            );
+            registry
+                .iter_with_kind(postretro_entities::ComponentKind::DescriptorProvenance)
+                .map(|(id, _)| id)
+                .collect()
+        });
+        if let Some(entity) = entity
+            && netcode::host_register_descriptor_entity(
+                &registry,
+                allocator,
+                replicable,
+                descriptor_entities,
+                &mut script_ctx.presentation_overrides.borrow_mut(),
+                entity,
+            )
+        {
+            *registered += 1;
+        }
+        if progress == StageProgress::Done {
+            netcode::log_registered_descriptor_entities(std::mem::take(registered));
+            drop(registry);
+            self.host_register_loaded_movers_after_install();
+        }
+        progress
     }
 
     /// Enroll descriptor lights and start install-time animations at clock zero.

@@ -56,6 +56,11 @@ mod lifecycle_commit_stages;
 #[path = "lifecycle_commit_tests.rs"]
 mod lifecycle_commit_tests;
 #[cfg(test)]
+#[path = "lifecycle_commit_unit_tests.rs"]
+mod lifecycle_commit_unit_tests;
+#[path = "lifecycle_commit_units.rs"]
+mod lifecycle_commit_units;
+#[cfg(test)]
 #[path = "lifecycle_environment_install_tests.rs"]
 pub(crate) mod lifecycle_environment_install_tests;
 #[path = "lifecycle_finish.rs"]
@@ -131,6 +136,8 @@ mod lifecycle_world_handles;
 mod lifecycle_world_level_load;
 #[path = "lifecycle_world_models.rs"]
 mod lifecycle_world_models;
+#[path = "lifecycle_world_placements.rs"]
+mod lifecycle_world_placements;
 #[cfg(test)]
 #[path = "save_verbs_tests.rs"]
 mod save_verbs_tests;
@@ -202,10 +209,11 @@ pub(crate) use lifecycle_model_sweep::{ModelClipEntry, model_clip_entry};
 #[cfg(all(feature = "capture", feature = "observability"))]
 pub(crate) use lifecycle_model_sweep::{ParsedSweepModel, upload_parsed_models};
 use lifecycle_reaction_rebuild::{
-    SubscriberRebuild, build_trigger_bindings, capture_progress_membership,
-    rebuild_reaction_subscribers,
+    SubscriberRebuild, build_trigger_bindings, rebuild_reaction_subscribers,
 };
-pub(crate) use lifecycle_spawners::{resolve_spawners_for_level, resolved_spawner_mesh_models};
+#[cfg(test)]
+pub(crate) use lifecycle_spawners::resolve_spawners_for_level;
+pub(crate) use lifecycle_spawners::resolved_spawner_mesh_models;
 #[cfg(any(test, feature = "observability"))]
 pub(crate) use lifecycle_world_cpu::install_world_cpu;
 pub(crate) use lifecycle_world_cpu::{

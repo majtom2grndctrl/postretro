@@ -1,11 +1,12 @@
 //! One run of the commit's stages: the cursor, what stages hand one another,
-//! and each stage's time. It borrows nothing between two stages, so the next
+//! and each stage's time. It borrows nothing between two units, so the next
 //! may run on a later frame.
 //! See: context/lib/boot_sequence.md §3
 
 use std::time::{Duration, Instant};
 
 use super::lifecycle_commit_stages::{COMMIT_STAGES, InstallReach, StageBody};
+use super::lifecycle_commit_units::StageProgress;
 use super::lifecycle_install_presentation::{LevelFogMasks, LevelSounds};
 use super::lifecycle_install_world::WorldInstallRole;
 use super::lifecycle_model_sweep::{LevelModels, PreparedModelSweep};
@@ -36,6 +37,8 @@ pub(super) struct CommitState {
     pub(super) sounds: Option<LevelSounds>,
     pub(super) role: WorldInstallRole,
     pub(super) installed: WorldInstallState,
+    /// Descriptor entities the running host registration has registered.
+    pub(super) registered: usize,
     pub(super) report: LevelCommitReport,
     /// How the load settled, until the level enters Running. `None` for an
     /// install no load held.
@@ -63,11 +66,14 @@ impl CommitState {
 }
 
 /// Dropped part-way, a run leaves a level that `unload_level` cleans like any
-/// other: `App::committing_set` names what it had not yet handed to the level.
+/// other: `App::committing_set` names what it had not yet handed to the level,
+/// and the registry takes back the slots no placement filled.
 pub(super) struct StageRun {
     reach: InstallReach,
-    /// The next entry of [`COMMIT_STAGES`].
+    /// The entry of [`COMMIT_STAGES`] to run next, or part-way through.
     next: usize,
+    /// The stage at `next` ran a unit and has more.
+    part_way: bool,
     state: CommitState,
     times: Vec<(&'static str, Duration)>,
 }
@@ -112,6 +118,7 @@ impl StageRun {
                 sounds: Some(LevelSounds::Decoded(presentation.sounds)),
                 role: app.world_install_role(),
                 installed: WorldInstallState::default(),
+                registered: 0,
                 report: LevelCommitReport::default(),
                 hold: Some(settle),
                 named_when_ready,
@@ -123,27 +130,34 @@ impl StageRun {
         Self {
             reach,
             next: 0,
+            part_way: false,
             state,
             times: Vec::with_capacity(COMMIT_STAGES.len()),
         }
     }
 
-    /// Run the next stage this install reaches. Its name, or `None` once every
-    /// stage ran.
-    pub(super) fn run_next(&mut self, app: &mut App) -> Option<&'static str> {
+    /// Run one unit of the next stage this install reaches: a whole stage, or
+    /// one entity's share of one that grows with the level. A caller may look at
+    /// a clock before the next. Returns the stage and whether it has more, or
+    /// `None` once every stage ran.
+    pub(super) fn run_unit(&mut self, app: &mut App) -> Option<(&'static str, StageProgress)> {
         self.next = self.upcoming()?;
         let stage = &COMMIT_STAGES[self.next];
-        self.next += 1;
         let created_before = gpu_creation_counts();
         let started = Instant::now();
         let state = &mut self.state;
-        match stage.body {
+        let progress = match stage.body {
             StageBody::World(run) => {
                 run(
                     &mut app.world_stage_host(state.role).handles,
                     &mut state.installed,
                 );
+                StageProgress::Done
             }
+            StageBody::WorldUnits(run) => run(
+                &mut app.world_stage_host(state.role).handles,
+                &mut state.installed,
+            ),
             StageBody::Models => {
                 app.install_level_models(
                     state.role,
@@ -152,28 +166,45 @@ impl StageRun {
                     &mut state.models,
                 );
                 state.models.count_into(&mut state.report);
+                StageProgress::Done
             }
-            StageBody::App(run) => run(app, state),
-        }
-        self.times.push((stage.name, started.elapsed()));
-        if let Some(mark) = stage.mark {
-            app.level_timings.record(mark);
+            StageBody::App(run) => {
+                run(app, state);
+                StageProgress::Done
+            }
+            StageBody::AppUnits(run) => run(app, state),
+        };
+        self.add_time(stage.name, started.elapsed());
+        self.part_way = progress == StageProgress::More;
+        if progress == StageProgress::Done {
+            self.next += 1;
+            if let Some(mark) = stage.mark {
+                app.level_timings.record(mark);
+            }
         }
         let created = gpu_creation_counts().since(created_before);
         self.count_created(created);
         if self.upcoming().is_none() {
             app.committing_set = None;
         }
-        Some(stage.name)
+        Some((stage.name, progress))
     }
 
     /// Run every stage left, in this frame.
     pub(super) fn run_all(&mut self, app: &mut App) {
-        while self.run_next(app).is_some() {}
+        while self.run_unit(app).is_some() {}
         log::debug!("[Loader] commit stages: {}", self.time_summary());
     }
 
-    /// Add GPU objects the stage that just ran created on this thread.
+    /// A stage's units share one entry.
+    fn add_time(&mut self, stage: &'static str, elapsed: Duration) {
+        match self.times.last_mut() {
+            Some((_, time)) if self.part_way => *time += elapsed,
+            _ => self.times.push((stage, elapsed)),
+        }
+    }
+
+    /// Add GPU objects the unit that just ran created on this thread.
     fn count_created(&mut self, created: postretro_renderer::GpuCreationCounts) {
         let total = &mut self.state.report.created;
         *total = add_creation_counts(*total, created);
@@ -183,7 +214,7 @@ impl StageRun {
         self.state.report
     }
 
-    /// Each stage run so far with its own time on this thread, in order.
+    /// Each stage begun so far with its own time on this thread, in order.
     pub(super) fn stage_times(&self) -> &[(&'static str, Duration)] {
         &self.times
     }
@@ -196,7 +227,8 @@ impl StageRun {
             .join(", ")
     }
 
-    /// The index of the next stage this install reaches.
+    /// The index of the stage this install runs next, one it is part-way through
+    /// included.
     fn upcoming(&self) -> Option<usize> {
         (self.next..COMMIT_STAGES.len()).find(|&index| COMMIT_STAGES[index].reach <= self.reach)
     }
@@ -246,6 +278,7 @@ impl StageRun {
                 sounds: Some(LevelSounds::Load),
                 role: app.world_install_role(),
                 installed: WorldInstallState::default(),
+                registered: 0,
                 report: LevelCommitReport::default(),
                 hold: None,
                 named_when_ready: false,
@@ -261,6 +294,16 @@ impl StageRun {
         run
     }
 
+    /// Visit the level's placements by `rank`, lowest first. Set before the
+    /// `placements` stage.
+    pub(super) fn visiting_by(
+        mut self,
+        rank: impl Fn(&crate::scripting::map_entity::MapEntity) -> f32 + 'static,
+    ) -> Self {
+        self.state.installed.placements.rank = Some(Box::new(rank));
+        self
+    }
+
     /// The level settled under `hold`: its run ends in Running.
     pub(super) fn settled_by(mut self, hold: SettleHold) -> Self {
         self.state.hold = Some(hold);
@@ -269,6 +312,16 @@ impl StageRun {
 
     pub(super) fn next_stage(&self) -> Option<&'static str> {
         self.upcoming().map(|index| COMMIT_STAGES[index].name)
+    }
+
+    /// Run the next stage to its end. Its name, or `None` once every stage ran.
+    pub(super) fn run_next(&mut self, app: &mut App) -> Option<&'static str> {
+        loop {
+            let (stage, progress) = self.run_unit(app)?;
+            if progress == StageProgress::Done {
+                return Some(stage);
+            }
+        }
     }
 
     /// Run the stages before `name`.

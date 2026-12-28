@@ -4,9 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-#[cfg(any(test, feature = "test-support"))]
-use postretro_entities::registry::EntityId;
-use postretro_entities::registry::EntityRegistry;
+use postretro_entities::registry::{EntityId, EntityRegistry, ReservedSlot};
 
 pub(crate) mod attack_pool;
 pub(crate) mod billboard_emitter;
@@ -56,7 +54,7 @@ pub use entity_spawner::{
 };
 #[allow(unused_imports)]
 pub use host_replicated::{
-    descriptor_is_host_replicated, descriptor_materializes_ai_enemy,
+    client_suppresses_placement, descriptor_is_host_replicated, descriptor_materializes_ai_enemy,
     filter_out_client_host_replicated_placements, suppressed_client_host_replicated_mesh_models,
 };
 #[allow(unused_imports)]
@@ -87,16 +85,24 @@ pub fn acquire_wieldable_at_for_test(
 pub use crate::scripting::map_entity::MapEntity;
 
 /// Built-in classname handler. Reads KVPs from `entity`, applies any defaults,
-/// spawns one ECS entity (with a `Transform` at `entity.origin`), copies tags,
-/// and attaches the configured component(s).
+/// spawns its one ECS entity into `slot` (with a `Transform` at
+/// `entity.origin`), copies tags, and attaches the configured component(s).
 ///
-/// Returns the spawned entity's id on success. Returns `None` only when the
-/// registry is exhausted — handlers themselves do not fail on bad KVP data;
-/// per the spec they log-and-fall-back so `level_load` keeps going.
-pub type ClassnameHandler = fn(
+/// Handlers do not fail on bad KVP data; per the spec they
+/// log-and-fall-back so `level_load` keeps going.
+pub type ClassnameHandler =
+    fn(entity: &MapEntity, registry: &mut EntityRegistry, slot: ReservedSlot) -> EntityId;
+
+/// Run `handler` on the next free slot; `None` when the registry is exhausted.
+#[cfg(any(test, feature = "test-support"))]
+pub fn handle_in_next_slot(
+    handler: ClassnameHandler,
     entity: &MapEntity,
     registry: &mut EntityRegistry,
-) -> Option<postretro_entities::registry::EntityId>;
+) -> Option<EntityId> {
+    let slot = registry.reserve_slot()?;
+    Some(handler(entity, registry, slot))
+}
 
 /// Engine-wide dispatch table of built-in classname handlers. Built once at
 /// engine init via [`register_builtins`]; survives level unload — built-in
@@ -166,22 +172,17 @@ pub fn register_builtins(dispatch: &mut ClassnameDispatch) {
 }
 
 /// Walk `entities` and dispatch each one through the built-in classname
-/// handler table. Unregistered classnames are skipped with a `log::debug!` —
-/// not an error: a level legitimately may carry classnames the engine
-/// doesn't handle natively (mod-defined types, future engine types). Per the
-/// data-script-setup error policy, the loader logs and continues; bad data
-/// in one entity must not fail the level load.
+/// handler table ([`dispatch_placement`]).
 ///
 /// # Returns
 ///
 /// The set of classnames *claimed* by a built-in handler — every classname
-/// for which a handler exists in `dispatch`, regardless of whether the handler
-/// successfully spawned an entity (i.e., regardless of whether it returned
-/// `Some` or `None`). A classname that appears in this set must not be
-/// re-processed by [`apply_data_archetype_dispatch`]; built-in dispatch always
-/// wins, even when the registry was exhausted and no entity actually landed.
-/// Contrast with [`apply_data_archetype_dispatch`], which returns only
-/// classnames for which at least one entity was materialized.
+/// for which a handler exists in `dispatch`, regardless of whether an entity
+/// spawned. A classname that appears in this set must not be re-processed by
+/// [`apply_data_archetype_dispatch`]; built-in dispatch always wins, even when
+/// the registry was exhausted and no entity actually landed. Contrast with
+/// [`apply_data_archetype_dispatch`], which returns only classnames for which
+/// at least one entity was materialized.
 pub fn apply_classname_dispatch(
     entities: &[MapEntity],
     dispatch: &ClassnameDispatch,
@@ -189,41 +190,61 @@ pub fn apply_classname_dispatch(
 ) -> HashSet<String> {
     let mut handled: HashSet<String> = HashSet::new();
     for entity in entities {
-        match dispatch.lookup(&entity.classname) {
-            Some(handler) => {
-                // Mark the classname owned by the built-in *before* invoking
-                // the handler. Even if the handler returns `None` (registry
-                // exhausted, etc.), we must not let the data-archetype sweep
-                // re-handle this classname — built-in dispatch wins.
-                handled.insert(entity.classname.clone());
-                // Uniform KVP-write point for all built-in handlers. Writing
-                // the KVP bag for every map-spawned entity (even those with no
-                // KVPs) keeps `getEntityProperty` consistent across spawn paths
-                // and lets callers distinguish map-spawned entities (always
-                // have a kvp_table entry) from runtime-spawned ones (never do).
-                // New built-in handlers inherit this behavior without needing
-                // to call `set_map_kvps` themselves. (The data-archetype path
-                // in `data_archetype.rs` is separate and handles its own KVP
-                // write.)
-                if let Some(entity_id) = handler(entity, registry) {
-                    let _ = registry.set_map_kvps(entity_id, entity.key_values.clone());
-                    if let Some(ordinal) = entity.map_ordinal {
-                        let _ = registry.set_component(
-                            entity_id,
-                            postretro_entities::components::map_ordinal::MapOrdinal(ordinal),
-                        );
-                    }
-                }
-            }
-            None => {
-                log::debug!(
-                    "[Loader] unknown classname '{}', skipping",
-                    entity.classname,
-                );
-            }
+        let handler = dispatch.lookup(&entity.classname);
+        let slot = handler.and_then(|_| registry.reserve_slot());
+        if dispatch_placement(entity, handler, slot, registry) {
+            handled.insert(entity.classname.clone());
         }
     }
     handled
+}
+
+/// Spawn one placement through its built-in handler, into `slot`; `None` for a
+/// slot the registry had no room to reserve. Returns whether a built-in claims
+/// the classname, spawned or not.
+///
+/// A classname without a handler is skipped with a `log::debug!` — not an
+/// error: a level legitimately may carry classnames the engine doesn't handle
+/// natively (mod-defined types, future engine types). Per the
+/// data-script-setup error policy, the loader logs and continues; bad data in
+/// one entity must not fail the level load.
+pub fn dispatch_placement(
+    entity: &MapEntity,
+    handler: Option<ClassnameHandler>,
+    slot: Option<ReservedSlot>,
+    registry: &mut EntityRegistry,
+) -> bool {
+    let Some(handler) = handler else {
+        log::debug!(
+            "[Loader] unknown classname '{}', skipping",
+            entity.classname,
+        );
+        return false;
+    };
+    let Some(slot) = slot else {
+        log::warn!(
+            "[Loader] {origin}: entity registry exhausted; dropping {classname}",
+            origin = entity.diagnostic_origin(),
+            classname = entity.classname,
+        );
+        return true;
+    };
+    let entity_id = handler(entity, registry, slot);
+    // Uniform KVP-write point for all built-in handlers. Writing the KVP bag
+    // for every map-spawned entity (even those with no KVPs) keeps
+    // `getEntityProperty` consistent across spawn paths and lets callers
+    // distinguish map-spawned entities (always have a kvp_table entry) from
+    // runtime-spawned ones (never do). New built-in handlers inherit this
+    // behavior without needing to call `set_map_kvps` themselves. (The
+    // data-archetype path is separate and handles its own KVP write.)
+    let _ = registry.set_map_kvps(entity_id, entity.key_values.clone());
+    if let Some(ordinal) = entity.map_ordinal {
+        let _ = registry.set_component(
+            entity_id,
+            postretro_entities::components::map_ordinal::MapOrdinal(ordinal),
+        );
+    }
+    true
 }
 
 #[cfg(test)]

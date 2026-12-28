@@ -123,8 +123,8 @@ impl App {
 
 /// Which lifecycle moment rebuilds the subscribers. A `progress` counts kills
 /// among the entities carrying its tag at level install, so only an install
-/// captures that membership ([`capture_progress_membership`]); a recompose keeps
-/// it.
+/// captures that membership (the commit's `progress_membership` stage); a
+/// recompose keeps it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SubscriberRebuild {
     LevelInstall,
@@ -133,9 +133,9 @@ pub(super) enum SubscriberRebuild {
 
 /// Rebuild the level's reaction subscribers from the current data registry and
 /// slot table. At level install this only drops the previous level's
-/// kill-progress state: membership is captured later, by
-/// [`capture_progress_membership`], once the map placements it counts exist. A
-/// recompose keeps that membership, its kill record and its fired latches, and
+/// kill-progress state: the commit's `progress_membership` stage captures
+/// membership later, once the map placements it counts exist. A recompose keeps
+/// that membership, its kill record and its fired latches, and
 /// only re-reads the subscriptions. The state-crossing detector reinitializes on
 /// both. Returns progress events a recompose's subscriptions already meet (a
 /// lowered `at`); install returns none. Free function so both [`App`]'s method
@@ -275,23 +275,6 @@ pub(super) fn rebuild_reaction_subscribers(
         script_ctx,
     );
     progress_events
-}
-
-/// Level install: capture kill-progress membership and subscribe the composed
-/// `progress` set. Runs after every map placement has materialized — the
-/// data-archetype sweep (descriptor NPCs, player pawns) and the spawner
-/// resolve — and before `levelLoad`, so a `progress` over a map-placed NPC tag
-/// counts those NPCs while anything `levelLoad` or a later tick spawns stays
-/// out. Returns events whose threshold the set already meets (an `at` at or
-/// below zero); the caller dispatches them after `levelLoad`.
-pub(super) fn capture_progress_membership(
-    progress_tracker: &mut postretro_scripting_core::reaction_dispatch::ProgressTracker,
-    script_ctx: &postretro_entities::ScriptCtx,
-) -> Vec<String> {
-    progress_tracker.initialize(
-        &script_ctx.data_registry.borrow(),
-        &script_ctx.registry.borrow(),
-    )
 }
 
 pub(super) fn reaction_uses_trigger_sentinel(

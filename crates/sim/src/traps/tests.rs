@@ -234,9 +234,12 @@ fn trap_facing_follows_angles_mangle_and_angle_sentinels() {
             key_values: [("weapon".to_string(), "bolt".to_string())].into(),
             tags: Vec::new(),
         };
-        let trap =
-            crate::scripting::builtins::projectile_trap::handle(&map_entity, &mut rig.registry)
-                .unwrap();
+        let trap = crate::scripting::builtins::handle_in_next_slot(
+            crate::scripting::builtins::projectile_trap::handle,
+            &map_entity,
+            &mut rig.registry,
+        )
+        .unwrap();
         rig.install();
         rig.fire(trap);
         rig.step();

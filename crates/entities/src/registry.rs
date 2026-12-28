@@ -6,9 +6,12 @@ mod impact_particle_tests;
 mod inventory_ownership;
 mod map_groups;
 mod presentation_surface;
+mod slots;
 pub use map_groups::{MapGroup, MapGroups};
 use presentation_surface::EmergenceOffset;
 pub use presentation_surface::PresentationSurface;
+pub use slots::ReservedSlot;
+use slots::Slot;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -934,16 +937,6 @@ pub enum RegistryError {
     InventoryRequiresReplacement,
 }
 
-/// Internal per-slot metadata. `generation` matches the generation a live
-/// `EntityId` must present; `retired` flags a slot permanently removed from
-/// circulation after a generation wrap (see [`EntityRegistry::despawn`]).
-#[derive(Clone, Debug)]
-struct Slot {
-    generation: u16,
-    live: bool,
-    retired: bool,
-}
-
 mod npc_equipment;
 mod npc_lifecycle;
 
@@ -1389,165 +1382,6 @@ impl EntityRegistry {
         }
     }
 
-    /// Returns `None` when all 65,536 entity slots are exhausted (free list
-    /// empty and slot vector at `u16::MAX`). Callers that must not panic
-    /// (e.g. script primitives crossing the FFI boundary) should prefer this
-    /// over [`EntityRegistry::spawn`]. Tags are attached at slot-mark time;
-    /// pass `&[]` to spawn untagged.
-    ///
-    /// KVPs from a source `MapEntity` must be written separately via
-    /// `set_map_kvps` after spawn — `try_spawn` does not accept them.
-    pub fn try_spawn(&mut self, transform: Transform, tags: &[String]) -> Option<EntityId> {
-        #[cfg(any(test, feature = "test-support"))]
-        if self.free_list.is_empty()
-            && self
-                .test_capacity_limit
-                .is_some_and(|limit| self.slots.len() >= limit)
-        {
-            return None;
-        }
-        if self.free_list.is_empty() && self.slots.len() >= u16::MAX as usize {
-            return None;
-        }
-        let id = self.spawn(transform);
-        if !tags.is_empty() {
-            // `set_tags` only fails on a stale id — the id was just returned.
-            let _ = self.set_tags(id, tags.to_vec());
-        }
-        Some(id)
-    }
-
-    pub fn spawn(&mut self, transform: Transform) -> EntityId {
-        let index = if let Some(i) = self.free_list.pop() {
-            i
-        } else {
-            let i = u16::try_from(self.slots.len())
-                .expect("entity index exceeds u16::MAX; raise index bit width");
-            self.slots.push(Slot {
-                generation: 0,
-                live: false,
-                retired: false,
-            });
-            for column in &mut self.components {
-                column.push(None);
-            }
-            self.previous_transforms.push(None);
-            self.projectile_presentation_ages.push(None);
-            self.undrawn.push(false);
-            self.emergence_offsets.push(EmergenceOffset::ZERO);
-            self.tags.push(vec![]);
-            i
-        };
-
-        let slot = &mut self.slots[index as usize];
-        debug_assert!(!slot.live, "spawn allocated a live slot");
-        debug_assert!(!slot.retired, "spawn allocated a retired slot");
-        slot.live = true;
-
-        let id = EntityId::new(index, slot.generation);
-        self.components[ComponentKind::Transform as usize][index as usize] =
-            Some(ComponentValue::Transform(transform));
-        self.components[ComponentKind::EntityState as usize][index as usize] =
-            Some(ComponentValue::EntityState(EntityStateComponent::default()));
-        self.components[ComponentKind::DeferredEffect as usize][index as usize] = Some(
-            ComponentValue::DeferredEffect(DeferredEffectComponent::default()),
-        );
-        // Seed previous == current at construction so an entity spawned
-        // mid-tick (after the tick's snapshot pass already ran) never pops:
-        // its first interpolated transform blends from its own spawn pose.
-        self.previous_transforms[index as usize] = Some(transform);
-        self.emergence_offsets[index as usize] = EmergenceOffset::ZERO;
-        id
-    }
-
-    pub fn despawn(&mut self, id: EntityId) -> Result<(), RegistryError> {
-        self.validate(id)?;
-        // Retire before following ownership so malformed self/cyclic membership
-        // terminates, without recursion or retaining stale initial-loadout ids.
-        let mut pending = Vec::new();
-        self.retire_with_inventory(id, &mut pending)?;
-        while let Some(child) = pending.pop() {
-            if self.exists(child) {
-                self.retire_with_inventory(child, &mut pending)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn retire_with_inventory(
-        &mut self,
-        id: EntityId,
-        pending: &mut Vec<EntityId>,
-    ) -> Result<(), RegistryError> {
-        self.validate(id)?;
-        if let Ok(inventory) = self.get_component::<Inventory>(id) {
-            for child in inventory.wieldables.iter().flatten() {
-                if self
-                    .inventory_owner(*child)
-                    .is_some_and(|(holder, _)| holder == id)
-                {
-                    pending.push(*child);
-                }
-            }
-        }
-        self.clear_inventory_ownership(id);
-        self.inventory_owners.remove(&id);
-        let index = id.index() as usize;
-        let had_light = self.components[ComponentKind::Light as usize]
-            .get(index)
-            .is_some_and(Option::is_some);
-        let slot = self
-            .slots
-            .get_mut(index)
-            .ok_or(RegistryError::EntityNotFound(id))?;
-
-        if slot.retired || !slot.live || slot.generation != id.generation() {
-            return Err(RegistryError::GenerationMismatch(id));
-        }
-
-        for column in &mut self.components {
-            column[index] = None;
-        }
-        self.statuses.clear_entity(index, id);
-        self.npc_lifecycle.remove(id);
-        self.npc_equipment.remove(id);
-        if had_light {
-            self.light_membership_generation = self.light_membership_generation.wrapping_add(1);
-        }
-        self.previous_transforms[index] = None;
-        self.presentation_corrections
-            .retain(|entry| entry.entity != id);
-        self.projectile_presentation_ages[index] = None;
-        if std::mem::take(&mut self.undrawn[index]) {
-            self.drawn_generation = self.drawn_generation.wrapping_add(1);
-        }
-        self.emergence_offsets[index] = EmergenceOffset::ZERO;
-        self.tags[index].clear();
-        self.kvp_table.remove(&id);
-        self.map_groups.forget(id);
-        // Seat ownership is a property of a live pawn. Clearing it here is also
-        // what keeps `clear_for_level_unload` — which despawns every live
-        // entity — from leaving an entry behind for a recycled slot index.
-        self.pawn_seats.remove(&id);
-        if self.local_player_pawn == Some(id) {
-            self.local_player_pawn = None;
-        }
-        slot.live = false;
-
-        // Generation-wrap retirement: reusing the slot after wrap would let a
-        // stale `EntityId` compare equal to a freshly allocated one. Retiring
-        // the slot is a tiny long-tail memory cost for a sound uniqueness
-        // invariant.
-        if slot.generation == u16::MAX {
-            slot.retired = true;
-            // NOT pushed back onto the free list — permanent retirement.
-        } else {
-            slot.generation += 1;
-            self.free_list.push(id.index());
-        }
-        Ok(())
-    }
-
     /// Hide (`false`) or show (`true`) a live entity on every draw path. The
     /// entity stays live, mapped and readable by simulation and non-draw
     /// readers; only [`PresentationSurface`] skips it.
@@ -1934,7 +1768,8 @@ impl EntityRegistry {
         std::mem::take(&mut self.end_of_frame_removals)
     }
 
-    /// Despawn every live entity while preserving slot-generation semantics.
+    /// Despawn every live entity, and take back every slot reserved for one,
+    /// while preserving slot-generation semantics.
     /// Level unload uses this instead of replacing the registry wholesale so
     /// stale `EntityId`s from the old level cannot become valid in a later load.
     pub fn clear_for_level_unload(&mut self) {
@@ -1953,6 +1788,7 @@ impl EntityRegistry {
         for id in live_ids {
             let _ = self.despawn(id);
         }
+        self.release_reserved_slots();
         // Every non-retired slot is free now. Rebuild the free list so `pop()`
         // yields the lowest index first: the next level then allocates slots in
         // ascending order, and slot-order walks (`worldQuery`, group

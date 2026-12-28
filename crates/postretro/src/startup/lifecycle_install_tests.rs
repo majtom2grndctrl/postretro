@@ -27,7 +27,7 @@ fn spawner_install_resolves_only_ai_descriptors_and_replaces_prior_level_data() 
     use crate::scripting::builtins::data_archetype_test_fixtures::{
         behavior_enemy_descriptor, mesh_descriptor,
     };
-    use crate::scripting::builtins::entity_spawner;
+    use crate::scripting::builtins::{entity_spawner, handle_in_next_slot};
     use crate::scripting::map_entity::MapEntity;
     use postretro_entities::components::spawner::SpawnerComponent;
 
@@ -45,9 +45,12 @@ fn spawner_install_resolves_only_ai_descriptors_and_replaces_prior_level_data() 
         .collect(),
         tags: vec![],
     };
-    let enemy = entity_spawner::handle(&map_entity("cultist"), &mut registry).unwrap();
-    let non_ai = entity_spawner::handle(&map_entity("crate"), &mut registry).unwrap();
-    let missing = entity_spawner::handle(&map_entity("absent"), &mut registry).unwrap();
+    let mut place = |entity: &MapEntity| {
+        handle_in_next_slot(entity_spawner::handle, entity, &mut registry).unwrap()
+    };
+    let enemy = place(&map_entity("cultist"));
+    let non_ai = place(&map_entity("crate"));
+    let missing = place(&map_entity("absent"));
     let context = crate::spawner::SpawnContext::default();
     context.replace_level_data(std::collections::HashMap::new(), None, &[]);
 

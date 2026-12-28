@@ -222,7 +222,10 @@ fn staged_commit_rebuilds_active_subscribers_for_installed_raw_path_level() {
             SubscriberRebuild::LevelInstall,
         );
         assert!(
-            capture_progress_membership(&mut session.progress_tracker, &ctx).is_empty(),
+            session
+                .progress_tracker
+                .initialize(&ctx.data_registry.borrow(), &ctx.registry.borrow())
+                .is_empty(),
             "one living member is below `at: 1.0`"
         );
     }

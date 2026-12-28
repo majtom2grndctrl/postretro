@@ -4,8 +4,13 @@
 
 #[cfg(any(test, feature = "observability"))]
 use super::lifecycle_commit_stages::{COMMIT_STAGES, StageBody};
+use super::lifecycle_commit_units::EntityPass;
+#[cfg(any(test, feature = "observability"))]
+use super::lifecycle_commit_units::StageProgress;
 #[cfg(any(test, feature = "observability"))]
 use super::lifecycle_model_sweep::{ParsedModelSweep, ParsedSweepModel};
+use super::lifecycle_spawners::SpawnerResolution;
+use super::lifecycle_world_placements::LevelPlacements;
 use super::*;
 
 /// Region companions carry tags and keys for other stages; they are never
@@ -63,14 +68,17 @@ pub(crate) struct WorldInstallState {
     pub(crate) level_spawn_points: Vec<crate::scripting::map_entity::MapEntity>,
     /// Arrival, respawn and joiners choose within this set of them.
     pub(crate) spawn_points: Vec<crate::scripting::map_entity::MapEntity>,
-    /// Every other placement, until the archetype sweep consumes them.
-    pub(super) map_entities: Vec<crate::scripting::map_entity::MapEntity>,
-    /// Classnames the built-in dispatch handled.
-    pub(super) builtin_handled: std::collections::HashSet<String>,
+    /// Every other placement, each with its reserved slot.
+    pub(super) placements: LevelPlacements,
+    /// Where the running stage's pass over entities stands.
+    pub(super) pass: EntityPass,
+    /// What the spawner stage resolved so far.
+    pub(super) spawners: SpawnerResolution,
     /// Trigger reactions partitioned from the final composed active set.
     pub(crate) trigger_bindings: TriggerBindingTable,
     pub(crate) teleporter_bindings: postretro_sim::teleporter_system::TeleporterBindingTable,
     pub(crate) seam_bindings: postretro_sim::seam_system::SeamBindingTable,
+    /// The composed descriptors every placement stage reads, taken once.
     pub(super) descriptors: Vec<postretro_scripting_core::data_descriptors::EntityTypeDescriptor>,
     /// `None` when the map has no navmesh.
     pub(super) agent_params: Option<postretro_foundation::NavAgentParams>,
@@ -107,7 +115,7 @@ pub(crate) struct WorldInstallState {
 /// with `LevelCollision::from_level` (fallible, before any install mutation) and
 /// commits it before this call.
 // The headless driver and tests install through this; a load's commit runs the
-// same list one stage at a time.
+// same list one unit at a time.
 #[cfg(any(test, feature = "observability"))]
 pub(crate) fn install_world_cpu(
     mut handles: WorldInstallHandles<'_>,
@@ -122,13 +130,16 @@ pub(crate) fn install_world_cpu(
     for stage in COMMIT_STAGES {
         match stage.body {
             StageBody::World(run) => run(&mut handles, &mut state),
+            StageBody::WorldUnits(run) => {
+                while run(&mut handles, &mut state) == StageProgress::More {}
+            }
             StageBody::Models => super::lifecycle_world_models::install_sweep_models(
                 &mut handles,
                 &state,
                 timings,
                 &mut model_sweep,
             ),
-            StageBody::App(_) => continue,
+            StageBody::App(_) | StageBody::AppUnits(_) => continue,
         }
         if let Some(mark) = stage.mark {
             timings.record(mark);

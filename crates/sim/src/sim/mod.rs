@@ -127,7 +127,9 @@ use crate::trigger_system::{AuthoritativePlayer, PlayerId, TriggerSystem};
 use crate::weapon;
 use crate::weapon::FireButtonState;
 pub use descriptor_health::install_descriptor_player_health_range;
-pub use mesh_bindings::{resolve_mesh_entity_bindings, resolve_mesh_entity_bindings_for_entities};
+pub use mesh_bindings::{
+    mesh_entities_to_bind, resolve_mesh_entity_bindings, resolve_mesh_entity_bindings_for_entities,
+};
 pub use mover_blast::blast_sightline_origin;
 pub use player_locomotion::{
     CrouchTier, FALL_DELAY_TICKS, JUMP_LOOP_STATE, JumpStates, LocomotionFooting, LocomotionInput,

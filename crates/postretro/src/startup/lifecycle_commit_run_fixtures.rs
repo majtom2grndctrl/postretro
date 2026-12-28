@@ -9,7 +9,9 @@ use std::path::Path;
 use glam::Vec3;
 use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
 use postretro_entities::provenance::DescriptorProvenance;
-use postretro_entities::{ComponentKind, EntityId, EntityTypeDescriptor, Transform};
+use postretro_entities::{
+    ComponentKind, ComponentValue, EntityId, EntityTypeDescriptor, Transform,
+};
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_level_format::environment_volumes::EnvironmentBrush;
 use postretro_level_format::ghost_links::{GhostLinkRecord, GhostMembers};
@@ -93,7 +95,12 @@ fn stage_descriptors() -> Vec<EntityTypeDescriptor> {
     ]
 }
 
-fn placement(classname: &str, x: f32, tags: &[&str], keys: &[(&str, &str)]) -> MapEntityRecord {
+pub(super) fn placement(
+    classname: &str,
+    x: f32,
+    tags: &[&str],
+    keys: &[(&str, &str)],
+) -> MapEntityRecord {
     MapEntityRecord {
         classname: classname.to_string(),
         origin: [x, 1.0, 0.0],
@@ -158,9 +165,14 @@ pub(super) fn furnish(world: &mut LevelWorld) {
 
 /// `levelLoad`, from a level data script: `reactions` as a raw manifest.
 pub(super) fn data_script(reactions: serde_json::Value) -> DataScriptSection {
+    data_script_of(&format!("return {{ reactions: {reactions} }};"))
+}
+
+/// A level data script whose `setupLevel` runs `body`.
+pub(super) fn data_script_of(body: &str) -> DataScriptSection {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("stages.ts");
-    let source = format!("export function setupLevel() {{ return {{ reactions: {reactions} }}; }}");
+    let source = format!("export function setupLevel() {{ {body} }}");
     std::fs::write(&path, source).unwrap();
     DataScriptSection {
         compiled_bytes: postretro_script_compiler::bundle_entry(&path)
@@ -238,5 +250,52 @@ pub(super) fn registered(app: &App) -> BTreeMap<u32, String> {
             });
             (network_id, what)
         })
+        .collect()
+}
+
+const ALL_KINDS: [ComponentKind; ComponentKind::COUNT] = [
+    ComponentKind::Transform,
+    ComponentKind::Light,
+    ComponentKind::BillboardEmitter,
+    ComponentKind::SpriteVisual,
+    ComponentKind::FogVolume,
+    ComponentKind::PlayerMovement,
+    ComponentKind::Weapon,
+    ComponentKind::DescriptorProvenance,
+    ComponentKind::Mesh,
+    ComponentKind::Health,
+    ComponentKind::Agent,
+    ComponentKind::Brain,
+    ComponentKind::KinematicMover,
+    ComponentKind::TriggerVolume,
+    ComponentKind::AmmoReserve,
+    ComponentKind::Spawner,
+    ComponentKind::EntityState,
+    ComponentKind::DeferredEffect,
+    ComponentKind::Inventory,
+    ComponentKind::Touchable,
+    ComponentKind::Projectile,
+    ComponentKind::HitVolume,
+    ComponentKind::MapOrdinal,
+    ComponentKind::Immersion,
+    ComponentKind::Teleporter,
+    ComponentKind::ProjectileTrap,
+    ComponentKind::GhostLink,
+    ComponentKind::DefenseLayers,
+    ComponentKind::AttackPool,
+    ComponentKind::Seam,
+    ComponentKind::StatusPresence,
+    ComponentKind::EmissiveVolume,
+    ComponentKind::WeaponSpeed,
+];
+
+/// Every component of every entity, ids included.
+pub(super) fn registry_dump(app: &App) -> Vec<(EntityId, ComponentValue)> {
+    let ctx = script_ctx(app);
+    let registry = ctx.registry.borrow();
+    ALL_KINDS
+        .into_iter()
+        .flat_map(|kind| registry.iter_with_kind(kind))
+        .map(|(id, value)| (id, value.clone()))
         .collect()
 }

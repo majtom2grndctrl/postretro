@@ -900,7 +900,8 @@ fn npc_budget_retains_placed_and_spawned_exemptions_after_staged_descriptor_relo
             &mut r,
             None,
         );
-        let spawner = entity_spawner::handle(
+        let spawner = crate::scripting::builtins::handle_in_next_slot(
+            entity_spawner::handle,
             &placement(
                 "entity_spawner",
                 &[

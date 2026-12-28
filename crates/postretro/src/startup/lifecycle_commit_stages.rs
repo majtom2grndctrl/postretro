@@ -4,6 +4,7 @@
 //! See: context/lib/boot_sequence.md §3
 
 use super::lifecycle_commit_run::CommitState;
+use super::lifecycle_commit_units::StageProgress;
 use super::lifecycle_install_presentation::LevelSpritePass;
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
@@ -13,7 +14,8 @@ use super::{
     lifecycle_world_models as models,
 };
 
-/// One stage: it runs whole on one call and leaves nothing borrowed.
+/// One stage. A call runs it whole, or one unit of it, and leaves nothing
+/// borrowed.
 pub(super) struct CommitStage {
     pub(super) name: &'static str,
     /// The log-line-C mark that closes with this stage. A stage without one is
@@ -37,9 +39,13 @@ pub(super) enum InstallReach {
 pub(super) enum StageBody {
     /// Renderer-free, over the world handles: a headless install runs it too.
     World(fn(&mut WorldInstallHandles<'_>, &mut WorldInstallState)),
+    /// As `World`, one unit a call: its work grows with the level's entities.
+    WorldUnits(fn(&mut WorldInstallHandles<'_>, &mut WorldInstallState) -> StageProgress),
     /// The model sweep: the one world stage whose models each caller supplies.
     Models,
     App(fn(&mut App, &mut CommitState)),
+    /// As `App`, one unit a call.
+    AppUnits(fn(&mut App, &mut CommitState) -> StageProgress),
 }
 
 const fn world(
@@ -55,6 +61,19 @@ const fn world(
     }
 }
 
+const fn world_units(
+    name: &'static str,
+    mark: Option<&'static str>,
+    run: fn(&mut WorldInstallHandles<'_>, &mut WorldInstallState) -> StageProgress,
+) -> CommitStage {
+    CommitStage {
+        name,
+        mark,
+        reach: InstallReach::World,
+        body: StageBody::WorldUnits(run),
+    }
+}
+
 const fn app(
     name: &'static str,
     mark: Option<&'static str>,
@@ -66,6 +85,20 @@ const fn app(
         mark,
         reach,
         body: StageBody::App(run),
+    }
+}
+
+const fn app_units(
+    name: &'static str,
+    mark: Option<&'static str>,
+    reach: InstallReach,
+    run: fn(&mut App, &mut CommitState) -> StageProgress,
+) -> CommitStage {
+    CommitStage {
+        name,
+        mark,
+        reach,
+        body: StageBody::AppUnits(run),
     }
 }
 
@@ -121,10 +154,11 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         entities::spawn_volumes_and_links(handles);
     }),
     world("movers", Some("bridges_populated"), entities::spawn_movers),
+    // Every placement's slot is taken here, before one spawns.
     world("placements", None, |handles, state| {
         entities::partition_placements(handles, state);
     }),
-    world(
+    world_units(
         "classname_dispatch",
         Some("classname_dispatch"),
         |handles, state| entities::dispatch_classnames(handles, state),
@@ -142,17 +176,17 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     world("descriptors", None, |handles, state| {
         archetypes::read_descriptors(handles, state);
     }),
-    world("archetype_sweep", None, |handles, state| {
-        archetypes::sweep_archetypes(handles, state);
+    world_units("archetype_sweep", None, |handles, state| {
+        archetypes::sweep_archetypes(handles, state)
     }),
     world("boot_pawn", None, |handles, state| {
         archetypes::spawn_boot_pawn(handles, state);
     }),
-    world("spawners", None, |handles, state| {
-        archetypes::resolve_spawners(handles, state);
+    world_units("spawners", None, |handles, state| {
+        archetypes::resolve_spawners(handles, state)
     }),
-    world("traps", None, |handles, state| {
-        archetypes::resolve_traps(handles, state);
+    world_units("traps", None, |handles, state| {
+        archetypes::resolve_traps(handles, state)
     }),
     world("trigger_pools", None, archetypes::arm_trigger_pools),
     world(
@@ -171,25 +205,25 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         reach: Presented,
         body: StageBody::Models,
     },
-    world(
+    world_units(
         "model_bindings",
         Some("model_bindings"),
-        |handles, state| models::bind_models(handles, state),
+        models::bind_models,
     ),
     world("first_player_bind", None, |handles, state| {
         archetypes::bind_first_player(handles, state);
     }),
-    world(
+    world_units(
         "progress_membership",
         Some("progress_membership"),
         level_load::capture_progress,
     ),
     // Every placement is registered before `levelLoad` can address it.
-    app(
+    app_units(
         "host_registration",
         Some("host_registration"),
         World,
-        |app, _| app.host_register_level(),
+        |app, state| app.host_register_level_unit(&mut state.installed.pass, &mut state.registered),
     ),
     app(
         "sprite_collections",

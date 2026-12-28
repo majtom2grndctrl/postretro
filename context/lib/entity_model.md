@@ -169,6 +169,8 @@ Entities enter the world through two paths:
 
 Level-load entities are created once when the level is parsed. Runtime entities are created by game logic in response to player actions or game events. Anonymous particles and impact bursts use the separate presentation pool (§8).
 
+**Reserved slots.** A level reserves one entity slot for each placement before the first of them spawns, so spawn order never changes a placement's id or its place in a query. A reserved slot holds no entity: no id resolves to it, no query visits it, and no other spawn takes it. It fills once. Level unload takes back every slot left unfilled. Entities outside the placements take the next free slot when they spawn.
+
 ### Update
 
 All entities participate in applicable fixed-timestep game logic stages each tick. Once damage settles, a quiescent enemy (zero HP, a despawn already queued, or a body life state at any health, §7c) is excluded from AI and steering but may still participate in other applicable stages; as a corpse it keeps gravity, mover carry and displacement (`movement.md` §6). A dormant NPC runs AI and steering only on its tier's runs (§7c, Tick tiers). See section 5 for update order and model.

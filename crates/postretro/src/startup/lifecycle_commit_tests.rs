@@ -204,7 +204,7 @@ pub(super) fn add_model_and_entities(world: &mut LevelWorld) {
     }
 }
 
-fn trigger_record(
+pub(super) fn trigger_record(
     tag: &str,
     index: usize,
 ) -> postretro_level_format::trigger_volumes::TriggerVolumeRecord {

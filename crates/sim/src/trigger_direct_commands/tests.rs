@@ -21,6 +21,13 @@ use crate::traps::run_trap_stage;
 use crate::traps::trap_test_fixtures::{bolt, entity};
 use crate::trigger_system::{AuthoritativePlayer, PlayerId, TriggerSystem};
 
+/// The check level install makes, a trigger at a time.
+fn warn_unaccepted_trigger_commands(registry: &EntityRegistry) {
+    for trigger in triggers_to_check(registry) {
+        warn_unaccepted_trigger_command(registry, trigger);
+    }
+}
+
 const DT: f32 = 1.0 / 60.0;
 const SPAWN_COUNT: u32 = 2;
 

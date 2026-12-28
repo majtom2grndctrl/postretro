@@ -1117,6 +1117,8 @@ These keys name another entity, and each takes the **closest match**:
 | `target`, `landmark` | `trigger_teleport`, `ghost_link` | A `teleport_destination` |
 | `landmark` | `level_seam` | A `teleport_destination` |
 
+The `seam` key of a `level_seam_prefetch` also names an entity, a `level_seam`, but not by closest match: it takes the seam's `name`, which is unique in the whole map, wherever either sits.
+
 The search starts in the group that holds the entity with the key, and goes outward one group at a time until it reaches the whole map. At each step it looks first at what sits directly there, then at what sits in groups inside it. The first of these with a match decides.
 
 - **Names can repeat from group to group.** Placing a door whose waypoint is `start` does not disturb a lift outside any group that uses its own `start`.
@@ -1149,6 +1151,7 @@ Scripts find a group by the same name: see [getMapGroups](scripting-reference.md
 | Two equally close waypoints, or two equally close destinations | Fails and names both | Rename one, or group each with what refers to it |
 | Two equally close movers for a `carrier` | Warns; the light does not move | Rename one, or group the light with its mover |
 | A path that reaches two waypoints with one name | Fails | Rename one |
+| Two `level_seam_prefetch` brushes naming one seam, as a copied group makes | Fails | Keep one region per seam, outside the copied group |
 | A waypoint no mover's path reaches | Warns | Fix the `path` or `next` meant to reach it, or delete it |
 | `target_scope` `group` with no target carrying the tag in the group | Fails and names the switch, the tag and the group | Tag the target, or move it into the group |
 | `target_scope` `group` on an entity in no group | Warns and reaches the whole map | Group it with what it drives |
@@ -1159,7 +1162,7 @@ Scripts find a group by the same name: see [getMapGroups](scripting-reference.md
 
 - **Reactions and events.** `on_fire`, `on_exit`, a mover's `open_event` and the like run a reaction by name, the same one for every copy.
 - **Other tags.** `ghost_tags`, `member_tag` and `spawned_tags` reach every copy. So does a tag in a script, unless the script asks one map group for its members.
-- **Names that must stay unique.** A group that holds a `level_seam` fails the build once copied, since a seam's `name` is unique in its map. So does one that holds a tagged `ai_attack_pool`, since two pools cannot share a `_tags` tag. Give each copy its own.
+- **Names that must stay unique.** A group that holds a `level_seam` fails the build once copied, since a seam's `name` is unique in its map. So does one that holds a `level_seam_prefetch`, whether or not its seam is in the group: each copy names the same seam, and a seam has one region. So does one that holds a tagged `ai_attack_pool`, since two pools cannot share a `_tags` tag. Give each copy its own.
 
 A `command` cannot reach a light, a fog volume or a glow. To light a lamp from each copy's own button, use a level script: one loop over `getMapGroups` wires every copy, those you add later included. A script finds lights placed in the map, not the light a prop carries, so put a map light beside a lit prop, in the same group.
 
@@ -1277,6 +1280,7 @@ inside. Tick it again to bring them back.
 | Volume | every class ending in `_volume`: blocking, fog, fluid, gravity, push, trigger, emissive, reflection, SH protection, and the two streaming volumes |
 | Teleporter | `trigger_teleport` |
 | Seam | `level_seam` |
+| Seam prefetch | `level_seam_prefetch` |
 | Ghost link | `ghost_link` |
 | Lightmap scale region | `lightmap_scale_region` |
 | Streaming priority region | `stream_priority_region` |

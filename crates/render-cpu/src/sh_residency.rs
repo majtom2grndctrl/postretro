@@ -6,6 +6,7 @@
 use std::fmt;
 
 use postretro_level_format::SectionId;
+use postretro_level_format::sh_pool_size::ShPoolSizeError;
 
 mod dense_spans;
 mod node_map;
@@ -18,8 +19,10 @@ mod stored_nodes;
 
 pub use dense_spans::{DenseSpan, DenseSpans};
 pub use node_map::NodeMap;
-pub use plan::{ClusterStorage, ShResidencyPlan, plan_sh_residency, plan_sh_residency_parts};
-pub use pool_bound::ShPoolBound;
+pub use plan::{
+    ClusterStorage, ShResidencyPlan, WholeShPool, plan_sh_residency, plan_sh_residency_parts,
+};
+pub use pool_bound::window_pool_bound;
 pub use sample_region_tables::SampleRegionTables;
 pub use sample_regions::{
     SAMPLE_REGION_DILATION_CELLS, SampleRegionGrid, ShSampleRegion, affinity_row, brick_rows_in,
@@ -192,6 +195,25 @@ impl fmt::Display for ShResidencyDrainError {
 }
 
 impl std::error::Error for ShResidencyDrainError {}
+
+impl From<ShPoolSizeError> for ShResidencyDrainError {
+    fn from(error: ShPoolSizeError) -> Self {
+        match error {
+            ShPoolSizeError::Overflow => Self::SlotOverflow,
+            ShPoolSizeError::MissingFamily { section_id } => {
+                Self::MandatoryBoundMissingFamily { section_id }
+            }
+            ShPoolSizeError::ExtraFamily { section_id } => {
+                Self::MandatoryBoundExtraFamily { section_id }
+            }
+            ShPoolSizeError::Device { reason } => Self::GpuCapacity { reason },
+            ShPoolSizeError::Malformed { reason } => Self::MalformedChunk {
+                cluster_id: 0,
+                reason,
+            },
+        }
+    }
+}
 
 impl ShResidencyDrainError {
     /// Only a submitted replacement that is still fenced retains the ready

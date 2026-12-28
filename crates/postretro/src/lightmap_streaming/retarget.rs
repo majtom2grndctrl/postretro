@@ -58,13 +58,36 @@ impl LightmapResidencyController {
     fn retarget_dirty(&mut self) {
         for index in 0..self.demand.dirty_len() {
             let block = self.demand.dirty_at(index);
-            let mut next = self.demand.target(&self.map, block);
-            if self.demand.is_held(block) && self.slots[block as usize].phase.holds_pair() {
-                next = Some(BlockTarget::held(next));
-            }
+            let next = if self.slots[block as usize].phase.holds_pair() {
+                self.demand.target_of_pair(&self.map, block)
+            } else {
+                self.demand.target(&self.map, block)
+            };
             self.retarget(block, next);
         }
         self.demand.clear_dirty();
+        if std::mem::take(&mut self.mirror_room_opened) && self.refused_blocks > 0 {
+            self.lift_refused_mirror();
+        }
+    }
+
+    /// A resident block has just become one a mirror's pair may take the place
+    /// of, which raises no headroom: the drawn ones refused are read again.
+    fn lift_refused_mirror(&mut self) {
+        for index in 0..self.demand.drawn_blocks().len() {
+            let block = self.demand.drawn_blocks()[index];
+            let slot = &self.slots[block as usize];
+            if slot.phase == BlockPhase::Refused && slot.target.is_some_and(BlockTarget::is_mirror)
+            {
+                self.lift_refusal(block);
+            }
+        }
+    }
+
+    fn lift_refusal(&mut self, block: u32) {
+        self.unfile_refusal(block);
+        self.refused_blocks -= 1;
+        self.slots[block as usize].phase = BlockPhase::Absent;
     }
 
     fn retarget(&mut self, block: u32, next: Option<BlockTarget>) {
@@ -101,12 +124,14 @@ impl LightmapResidencyController {
         }
         self.targets
             .set(block, next.map(|target| target.drain_class));
+        let baked_band = |target: Option<BlockTarget>| {
+            target.is_some_and(|t| t.class == LightmapBlockClass::Band && !t.is_mirror())
+        };
+        self.mirror_room_opened |= self.slots[index].phase == BlockPhase::Installed
+            && baked_band(next)
+            && !baked_band(previous);
         match (next, self.slots[index].phase) {
-            (None, BlockPhase::Refused) => {
-                self.unfile_refusal(block);
-                self.refused_blocks -= 1;
-                self.slots[index].phase = BlockPhase::Absent;
-            }
+            (None, BlockPhase::Refused) => self.lift_refusal(block),
             (None, BlockPhase::Failed) if self.slots[index].failures < MAX_BLOCK_FAILURES => {
                 self.slots[index].phase = BlockPhase::Absent;
             }
@@ -117,10 +142,12 @@ impl LightmapResidencyController {
                 self.slots[index].phase = BlockPhase::Absent;
                 self.counters.departed_reads += 1;
             }
-            (Some(target), BlockPhase::Refused) if target.class != LightmapBlockClass::Band => {
-                self.unfile_refusal(block);
-                self.refused_blocks -= 1;
-                self.slots[index].phase = BlockPhase::Absent;
+            // No longer the band target the renderer turned away, or one that
+            // takes a band block's place.
+            (Some(target), BlockPhase::Refused)
+                if target.class != LightmapBlockClass::Band || target.is_mirror() =>
+            {
+                self.lift_refusal(block);
             }
             // In flight: the issuer cancels it, or admission discards it.
             // In a drain or installed: the renderer frees it at the drain

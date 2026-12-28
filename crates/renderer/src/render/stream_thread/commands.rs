@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::mpsc;
 use std::thread::Thread;
 
-use super::pending::LaneRank;
+use super::pending::{LaneRank, RaisedBelow};
 use super::thread::LaneMessage;
 use super::{BuildClock, StreamJob};
 use crate::render::GpuBuffer;
@@ -25,6 +25,7 @@ pub(super) enum Command {
         scratch_row: postretro_memory::HostRow,
         clock: BuildClock,
         rank: LaneRank,
+        raised: RaisedBelow,
     },
     Job {
         lane: u64,

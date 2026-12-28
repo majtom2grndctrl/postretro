@@ -252,6 +252,18 @@ someone holding the previous version's bundle takes.
   you can see straight through, the room behind it keeps drawing. The warning
   names the mover and says where each gap is. See "Cells and Portals" in
   `docs/level_design.md`.
+- The build works out what each seamless `level_seam` will cost. Crossing one
+  without a loading screen is not in the game yet, so nothing changes in play.
+  The Build Summary prints a line for each with its window and this map's share
+  of memory, reading "at least" when scripts may load more. It warns when a
+  share is over half of what two maps can have between them, and when a seam
+  has no window because none of its space can hold a player.
+- `level_seam_prefetch` will mark where the next map starts loading. Draw the
+  brush over the space a player crosses on the way to a seamless seam, and set
+  its `seam` key to the seam's `name`. Run `bin/postretro trenchbroom install`
+  again to get it. The build fails when `seam` names no seam in the map, or when
+  two brushes name the same seam. It ignores the brush, with a warning, when the
+  seam is classic. See "Seamless seams" in `docs/level-seams.md`.
 
 ### Changed
 
@@ -325,6 +337,10 @@ someone holding the previous version's bundle takes.
   colour through it, light stopped at it, and a `stream_split_volume` across
   one failed the build. Compile a map again to pick this up. The same goes for
   a small gap at a closed door, which now draws the room behind it.
+- At most 48 dynamic spot lights cast shadows at once, down from 96, which frees
+  192 MiB of video memory at the default shadow quality. The lights that matter
+  most from where the player stands keep their shadows. One past the limit still
+  lights surfaces, but shines through walls and shows no beam in fog.
 
 ### Fixed
 

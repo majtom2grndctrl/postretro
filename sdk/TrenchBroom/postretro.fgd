@@ -257,8 +257,9 @@
 
 // Dynamic-tier lights. The primary lighting split is bake participation: these
 // lights bake into NOTHING (no lightmap, no SH) and are evaluated entirely at
-// runtime, rationed by the 96-slot shadow-map pool. Static baked lights can also
-// be compiler-selected for entity-shadow promotion when moving receivers enter
+// runtime, with shadow maps for at most 48 spots and 6 points at once. The rest
+// light without shadows, and such a spot shows no beam in fog. Static baked
+// lights can also be compiler-selected for entity-shadow promotion when moving receivers enter
 // their influence; dynamic lights remain the authored path for script-driven
 // (gameplay) intensity/color — a script curve can't be baked.
 //
@@ -547,6 +548,15 @@
     ]
     on_arrive(string) : "Reaction on arrival" : "" : "Reaction the destination seam fires once per arriving player."
     _tags(string) : "Space-delimited tags" : ""
+]
+
+// Seam-prefetch brushwork is a non-solid union marking where a seamless seam starts
+// loading its next map. It replaces the region the compiler works out by itself.
+@SolidClass base(MapLabel)
+    color(250 210 120)
+    = level_seam_prefetch : "Seam prefetch region (where a seamless seam starts loading)"
+[
+    seam(string) : "Seam name" : "" : "Required. The `name` of one seamless level_seam in this map; one region per seam."
 ]
 
 // Ghost-link brushwork is a non-solid union over one room copy; while armed, its

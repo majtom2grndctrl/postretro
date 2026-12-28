@@ -18,6 +18,7 @@ const SEE_THROUGH_BRUSH_CLASSES: &[&str] = &[
     "map_region",
     "trigger_teleport",
     "level_seam",
+    "level_seam_prefetch",
     "ghost_link",
     "trigger_volume",
     "fluid_volume",

@@ -6,10 +6,11 @@ use super::*;
 use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
 use postretro_level_format::lightmap::RUNTIME_MAX_TEXTURE_ARRAY_LAYERS as REQUIRED_MAX_TEXTURE_ARRAY_LAYERS;
+use postretro_level_format::sh_pool_size::ShPoolLimits;
 
 /// Storage-binding bytes a hardware adapter must grant. Streamed sparse pools
 /// grow to whatever the device grants, so this is headroom for large levels.
-const HARDWARE_STORAGE_BINDING_BYTES: u64 = 2 * 1024 * 1024 * 1024 - 8;
+const HARDWARE_STORAGE_BINDING_BYTES: u64 = ShPoolLimits::ENGINE.max_storage_buffer_binding_size;
 
 /// Storage-binding bytes a software adapter must grant: the WebGPU spec floor,
 /// which is all Mesa's lavapipe offers.
@@ -201,7 +202,7 @@ pub(crate) fn request_renderer_device(
     // here and refusing under-spec adapters in the pre-check below. wgpu's
     // default for this field is already 8192; setting it explicitly
     // formalizes the dependency.
-    const REQUIRED_MAX_TEXTURE_DIMENSION_2D: u32 = 8192;
+    const REQUIRED_MAX_TEXTURE_DIMENSION_2D: u32 = ShPoolLimits::ENGINE.max_texture_dimension_2d;
     // Single-buffer ceiling. wgpu defaults to 256 MiB; the dev-tools SH
     // irradiance readback (full-atlas Rgba16Float copy) overruns it on large
     // maps (~327 MiB on stress-warren-crates). 2 GiB clears that with headroom
@@ -209,7 +210,7 @@ pub(crate) fn request_renderer_device(
     // silently. It also sits within reach of real adapters: the dev Apple-Silicon
     // device caps below 3 GiB, so a higher floor (e.g. 4 GiB) rejects it.
     // Revisit against a known target-hardware floor once shipping maps exist.
-    const REQUIRED_MAX_BUFFER_SIZE: u64 = 2 * 1024 * 1024 * 1024 - 8;
+    const REQUIRED_MAX_BUFFER_SIZE: u64 = ShPoolLimits::ENGINE.max_buffer_size;
     let adapter_limits = adapter.limits();
     let storage_binding_size = storage_binding_request(
         adapter.get_info().device_type,
@@ -354,7 +355,8 @@ pub(crate) fn build_shadow_vs_resources(
     let shadow_vs_stride = min_ubo_align;
     let shadow_vs_uniform_buffer = device.new_buffer(&wgpu::BufferDescriptor {
         label: Some("Spot Shadow VS Uniforms"),
-        size: (shadow_vs_stride as u64) * (crate::lighting::spot_shadow::SHADOW_POOL_SIZE as u64),
+        size: (shadow_vs_stride as u64)
+            * (crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS as u64),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });

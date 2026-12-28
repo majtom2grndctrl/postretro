@@ -43,6 +43,14 @@ pub use postretro_renderer::{
     SpatialCellSetDiagnostics, SpatialDiagnostics, SpriteCollectionDraw,
     SpriteCollectionRegistration, StreamingReachLever, WorldWireframeMode, level_world_to_geometry,
     lightmap_family_inputs, sprite_specular_exponent_is_valid, validate_level_geometry_ranges,
+    windowed_level_pools,
+};
+
+#[allow(unused_imports)]
+pub use postretro_renderer::{
+    BesideRelease, GuardedChange, GuardedPools, LevelSetMiss, LightmapPoolResize,
+    LightmapPoolResizeEnd, LightmapPoolStepCause, ShPoolResize, ShPoolResizeEnd, ShPoolStepKind,
+    ShPoolStepStage, WeighedChange,
 };
 
 #[cfg(feature = "dev-tools")]

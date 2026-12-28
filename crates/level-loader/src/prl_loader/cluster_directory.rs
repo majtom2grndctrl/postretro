@@ -7,7 +7,7 @@ use postretro_level_format::SectionId;
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::cluster_directory::{
     CLUSTER_DIRECTORY_CONTAINER_VERSION, ClusterDirectoryError, ClusterDirectorySection,
-    ClusterDirectoryShInventory, ClusterDirectoryValidationInputs,
+    ClusterDirectoryShInventory, ClusterDirectoryValidationInputs, ShMandatoryBoundEntry,
 };
 use postretro_level_format::delta_sh_volumes::{AFFINITY_FACTOR, DeltaShVolumesSection};
 use postretro_level_format::direct_sh_delta_volumes::DirectShDeltaVolumesSection;
@@ -226,6 +226,17 @@ fn directory_projections(manifest: &ShStreamManifest) -> StreamingDirectoryProje
             .as_ref()
             .map(animated_direct_delta_projection),
     }
+}
+
+/// Id 49's bound, from whichever copy this load holds: the one parsed here, or
+/// the streaming manifest's.
+pub(super) fn mandatory_bound<'a>(
+    parsed: Option<&'a ClusterDirectorySection>,
+    streaming: Option<&'a ShStreamManifest>,
+) -> &'a [ShMandatoryBoundEntry] {
+    parsed
+        .or(streaming.map(ShStreamManifest::cluster_directory))
+        .map_or(&[][..], |directory| directory.mandatory_bound.as_slice())
 }
 
 /// Section 49 is optional, but when present its structural contract is

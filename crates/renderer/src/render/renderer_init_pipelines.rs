@@ -332,7 +332,7 @@ pub(crate) fn build_renderer_pipelines(
         texture_bind_group_layout,
     );
 
-    // Spot shadow pipeline: shared across all SHADOW_POOL_SIZE slots via dynamic-offset uniform.
+    // Spot shadow pipeline: shared across all MAX_SPOT_SHADOW_SLOTS slots via dynamic-offset uniform.
     // Depth bias (constant=2, slope=1.5) suppresses acne without Peter-Panning.
     let shadow_vs_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("Shadow VS BGL"),

@@ -3,11 +3,12 @@
 
 use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuDevice, GpuTexture};
+use postretro_level_format::sh_pool_size::AtlasShape;
 use postretro_level_loader::{ShStreamBaseMetadata, ShStreamSourceMetadata};
 
 use super::ShResidencyDrainError;
 use super::direct_compose::StreamingDirectViews;
-use super::gpu::{AtlasShape, array_view, texture_bytes, texture_format};
+use super::gpu::{AtlasShapeGpu, array_view, texture_bytes, texture_format};
 use crate::render::sh_volume::ShVolumeResources;
 
 /// Dense SH base/compose textures share a slot geometry and therefore grow as

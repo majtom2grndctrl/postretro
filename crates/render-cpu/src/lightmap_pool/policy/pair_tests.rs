@@ -784,3 +784,32 @@ fn an_evicted_and_retenanted_block_gets_one_32_byte_write_with_both_words() {
     let words = arrived.to_words();
     assert_eq!((words[4], words[5]), (32 | (32 << 12), 8 | (8 << 12)));
 }
+
+// A compaction finds a seat for one plane of a band block and none for the
+// other. The block leaves both pools whole, and nothing copies or seats the
+// plane that had room.
+#[test]
+fn a_band_block_whose_planes_do_not_both_fit_a_compaction_leaves_whole() {
+    let blocks = [((28, 36), BOTH), ((36, 52), BOTH), ((8, 36), B)];
+    let mut pair = Pair::new(&blocks, 6, 2);
+    pair.drain(&[band(0, 1)], &[], &[0]);
+    pair.drain(&[mandatory(2)], &[], &[2]);
+    let plan = pair.drain(&[mandatory(1)], &[], &[1]);
+    assert!(
+        matches!(plan.pools.mask.repack, Some(RepackKind::Compaction(_))),
+        "{:?}",
+        plan.pools.mask.repack
+    );
+    assert_eq!(plan.installed, vec![1]);
+    assert_eq!(
+        plan.evicted.iter().map(|e| e.block).collect::<Vec<_>>(),
+        vec![0]
+    );
+    for plane in 0..2 {
+        assert!(pair.model.plane_placement(0, plane).is_none());
+    }
+    // The seat is given back: with every block gone, nothing stays allocated.
+    pair.drain(&[], &[0, 1, 2], &[]);
+    let allocator = &pair.model.pools.mask.allocator;
+    assert_eq!(allocator, &allocator.emptied());
+}

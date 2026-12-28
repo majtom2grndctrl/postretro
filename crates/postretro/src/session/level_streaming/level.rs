@@ -18,7 +18,7 @@ use crate::probe_streaming::controller::ProbeDemandFrame;
 use crate::session::lightmap_residency::LightmapStreamingSession;
 use crate::session::probe_residency::ProbeStreamingSession;
 use crate::session::sh_residency::{PendingShDrain, ShStreamingSession};
-use crate::streaming::cell_demand::CellDemand;
+use crate::streaming::cell_demand::{CellDemand, DemandFrame};
 use crate::streaming::cluster_hints::ClusterHints;
 use crate::streaming::load::{LoadRank, StreamLoad};
 use crate::streaming::request::StreamResource;
@@ -212,8 +212,9 @@ impl LevelStreaming {
             .residency_set
             .zip(self.cell_demand.as_ref())
             .zip(view.camera_cell)
-            .map(|((residency_set, stage), camera_cell)| {
-                stage.frame(
+            .map(|((residency_set, stage), camera_cell)| DemandFrame {
+                main_view_cells: load.optional_beyond(),
+                ..stage.frame(
                     residency_set,
                     camera_cell as u32,
                     view.path,

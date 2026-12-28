@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use super::commands::Command;
 
@@ -23,10 +23,54 @@ impl LaneRank {
     }
 }
 
+/// The first of a lane's tickets that keeps its load's rank: the jobs below
+/// it go before every other load's, the running level's included. Read live,
+/// as [`LaneRank`] is; zero raises none.
+#[derive(Debug, Clone, Default)]
+pub(super) struct RaisedBelow(Arc<AtomicU64>);
+
+impl RaisedBelow {
+    pub(super) fn set(&self, ticket: u64) {
+        self.0.store(ticket, Ordering::Release);
+    }
+
+    pub(super) fn get(&self) -> u64 {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+/// Whose turn comes first.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Turn {
+    Raised,
+    Running,
+    Beside,
+}
+
 struct PendingLane {
     lane: u64,
     rank: LaneRank,
+    raised: RaisedBelow,
     commands: VecDeque<(u64, Command)>,
+}
+
+impl PendingLane {
+    fn turn(&self) -> Turn {
+        let raised = self.raised.get();
+        let next_ticket = || {
+            self.commands.iter().find_map(|(_, command)| match command {
+                Command::Job { ticket, .. } => Some(*ticket),
+                _ => None,
+            })
+        };
+        if raised > 0 && next_ticket().is_some_and(|ticket| ticket < raised) {
+            Turn::Raised
+        } else if self.rank.is_running() {
+            Turn::Running
+        } else {
+            Turn::Beside
+        }
+    }
 }
 
 /// Every command taken off the channel and not yet run, in its lane's order.
@@ -39,11 +83,12 @@ pub(super) struct PendingCommands {
 }
 
 impl PendingCommands {
-    /// `lane` opened: its commands queue at `rank`.
-    pub(super) fn open(&mut self, lane: u64, rank: LaneRank) {
+    /// `lane` opened: its commands queue at `rank`, but for those `raised`.
+    pub(super) fn open(&mut self, lane: u64, rank: LaneRank, raised: RaisedBelow) {
         self.lanes.push(PendingLane {
             lane,
             rank,
+            raised,
             commands: VecDeque::new(),
         });
     }
@@ -65,9 +110,9 @@ impl PendingCommands {
         }
     }
 
-    /// The next to run: the running level's oldest, else the oldest of a load
-    /// beside it. A command of no lane goes once everything sent before it
-    /// has. With one rank queued this is the order they were sent in.
+    /// The next to run: a raised lane's oldest, else the running level's, else
+    /// that of a load beside it. A command of no lane goes once everything sent
+    /// before it has. With one rank queued this is the order they were sent in.
     pub(super) fn pop(&mut self) -> Option<Command> {
         let heads = || {
             self.lanes
@@ -81,8 +126,7 @@ impl PendingCommands {
         {
             return self.laneless.pop_front().map(|(_, command)| command);
         }
-        let (next, _) =
-            heads().min_by_key(|&(index, at)| (!self.lanes[index].rank.is_running(), at))?;
+        let (next, _) = heads().min_by_key(|&(index, at)| (self.lanes[index].turn(), at))?;
         let (_, command) = self.lanes[next].commands.pop_front()?;
         Some(command)
     }

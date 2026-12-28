@@ -475,7 +475,7 @@ fn an_effect_name_the_wire_refuses_still_throws_on_the_host_and_warns_once() {
             thrown.clone(),
         );
         route_player_presentation(&queue, Some(&mut session.server), Some(&session.seats));
-        assert_eq!(queue.take(), [thrown.clone()]);
+        assert_eq!(queue.take(), std::slice::from_ref(&thrown));
     }
     session.relay_to_clients();
     assert!(

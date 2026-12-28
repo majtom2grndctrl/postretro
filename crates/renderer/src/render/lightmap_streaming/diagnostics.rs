@@ -117,8 +117,14 @@ pub struct LightmapStreamingLiveDiagnostics {
     /// ended it.
     pub longest_hold_frames: u32,
     /// Ended holds past the engine controller's hold ceiling: reported, not
-    /// enforced.
+    /// enforced. Those of a planned pool resize count apart.
     pub holds_past_ceiling: u64,
+    pub resize_holds_past_ceiling: u64,
+    /// Waits of a sized pool growth for permission to begin, the level not
+    /// held; the longest, in frames; and those past the same ceiling.
+    pub growth_waits: u64,
+    pub longest_growth_wait_frames: u32,
+    pub growth_waits_past_ceiling: u64,
     pub failed_reads: u64,
     pub failed_installs: u64,
     pub cancelled_reads: u64,
@@ -126,6 +132,9 @@ pub struct LightmapStreamingLiveDiagnostics {
     /// drawn but outside the baked set at lead L, and drawn but not resident.
     pub drawn_outside_baked_set: u64,
     pub drawn_not_resident: u64,
+    /// Block-frames missing while only the planar mirror drew them, its cells
+    /// an optional demand: in neither bucket's not-resident count.
+    pub mirror_misses: u64,
     pub last_frame_drawn_outside_baked_set: u32,
     pub last_frame_drawn_not_resident: u32,
     /// `drawn_not_resident` by cause, in block-frames; the buckets sum to it.

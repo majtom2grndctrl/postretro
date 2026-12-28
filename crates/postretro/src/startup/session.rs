@@ -455,6 +455,7 @@ pub(crate) fn build_session() -> Result<BootSession> {
         last_relevel: None,
         level_load: None,
         level_loads: Default::default(),
+        seam_pools: Default::default(),
         stage_retirements: Default::default(),
         load_pool: crate::load_pool::EngineLoadPool::shipped(),
         level_requests: VecDeque::new(),

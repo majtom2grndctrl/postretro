@@ -4,6 +4,7 @@
 use postretro_level_format::cluster_directory::{ClusterDirectorySection, ShMandatoryBoundEntry};
 use postretro_level_format::lightmap_pool_bound::LightmapPoolBoundSection;
 use postretro_level_format::probe_depth_tiles::{ProbeDepthTilesSection, moment_sign_bit_set};
+use postretro_level_format::seam_windows::SeamWindowsSection;
 use postretro_level_format::sh_body::ShBodyPresence;
 
 use super::*;
@@ -15,6 +16,10 @@ const CELL_RESIDENCY_SET_CONTAINER_VERSION: u16 = 1;
 /// Id 58's PRL table entry version. The payload's own leading version
 /// (`LIGHTMAP_POOL_BOUND_VERSION`) is the epoch a loader checks.
 const LIGHTMAP_POOL_BOUND_CONTAINER_VERSION: u16 = 1;
+
+/// Id 63's PRL table entry version. The payload's own leading version
+/// (`SEAM_WINDOWS_VERSION`) is the epoch a loader checks.
+const SEAM_WINDOWS_CONTAINER_VERSION: u16 = 1;
 
 /// Id 52's PRL table entry version. The payload's own leading version
 /// (`ENVIRONMENT_VOLUMES_VERSION`) is the epoch a loader checks.
@@ -101,6 +106,8 @@ pub(super) struct FinalizedSectionPlanInputs<'a> {
     pub(super) sh_mandatory_bound: Vec<ShMandatoryBoundEntry>,
     /// Id 58, present when id 22 has blocks and id 51 is emitted.
     pub(super) lightmap_pool_bound: Option<LightmapPoolBoundSection>,
+    /// Id 63, present when a seamless seam has a window.
+    pub(super) seam_windows: Option<SeamWindowsSection>,
     pub(super) cluster_payload: Option<super::cluster_sh_payloads::ClusterPayloadSpool>,
     /// `--whole-load-sh`. See [`legacy_sh_body`].
     pub(super) whole_load_sh: bool,
@@ -238,6 +245,7 @@ pub(super) fn build_finalized_section_plan<'a>(
         cluster_directory,
         sh_mandatory_bound,
         lightmap_pool_bound,
+        seam_windows,
         cluster_payload,
         whole_load_sh,
     } = inputs;
@@ -743,6 +751,15 @@ pub(super) fn build_finalized_section_plan<'a>(
         sections.push(PlannedSection::new(
             SectionId::LightmapPoolBound as u32,
             LIGHTMAP_POOL_BOUND_CONTAINER_VERSION,
+            bytes.len(),
+            move || Ok(bytes),
+        ));
+    }
+    if let Some(section) = seam_windows {
+        let bytes = section.to_bytes()?;
+        sections.push(PlannedSection::new(
+            SectionId::SeamWindows as u32,
+            SEAM_WINDOWS_CONTAINER_VERSION,
             bytes.len(),
             move || Ok(bytes),
         ));

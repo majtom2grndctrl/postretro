@@ -286,6 +286,7 @@ fn a_drain_beside_the_running_levels_gets_what_it_left_and_never_raises() {
                     time: us(left_us),
                     landed_bytes: 96,
                     landed_copies: 3,
+                    zeroes: true,
                 }),
                 ..ShDrainBatch::default()
             })

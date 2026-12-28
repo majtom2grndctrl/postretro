@@ -276,7 +276,7 @@ different cost paths:
 - **`dynamic`** — `light_dynamic` / `light_dynamic_spot`. Unbaked: stresses the
   **runtime** per-frame forward light loop, per-leaf light culling, and the
   shadow pools. Runtime caps (all graceful — extras render unshadowed, nothing
-  is dropped from direct lighting): spot pool `SHADOW_POOL_SIZE = 96`
+  is dropped from direct lighting): spot pool `DEFAULT_SPOT_SHADOW_SLOTS = 48`
   (`spot_shadow.rs`), point/cube pool `CUBE_COUNT = 6` (`cube_shadow.rs`). A
   full per-room set overflows both, exercising the ranking/overflow path.
   Dynamic lights don't bake, so compile is seconds.

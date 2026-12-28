@@ -5,15 +5,16 @@
 //! start to start.
 //!
 //! A frame here holds what a load beside the level can touch: its poll, both
-//! levels' camera walks, the lights and fog, the streaming step, and the
-//! recorded world. It has no simulation tick, script, audio, mesh, mover,
-//! particle or UI work, no display resolve and no surface. It waits for its own
-//! GPU work before the next one starts, so frames never overlap on the GPU as a
-//! window's can.
+//! levels' camera walks, the seam policy and the fit guard's weighing, the
+//! lights and fog, the streaming step, and the recorded world. It has no
+//! simulation tick, script, audio, mesh, mover, particle or UI work, no display
+//! resolve and no surface. It waits for its own GPU work before the next one
+//! starts, so frames never overlap on the GPU as a window's can.
 //!
 //! Each test measures one run and prints it per phase. With
 //! `POSTRETRO_FRAME_COST_OUT` set it also appends every frame, one JSON object a
-//! line. Run one at a time, in release, on a quiet machine:
+//! line. `POSTRETRO_FRAME_COST_EXTENT=1920x1080` draws at that extent instead.
+//! Run one at a time, in release, on a quiet machine:
 //!
 //! ```text
 //! POSTRETRO_REQUIRE_GPU=1 POSTRETRO_FRAME_COST_MAPS=campaign-test,stress-warren-mini-glossy \
@@ -34,9 +35,25 @@ use crate::level_load::test_support::offscreen_renderer_sized_or_skip;
 use crate::render::Renderer;
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::scene_presentation::{PresentationState, prepare_planar_mirror};
+use crate::startup::presented_pose::PresentedPose;
+
+#[path = "lifecycle_seam_cost_measurement_tests.rs"]
+mod seam_cost;
 
 /// The default window's scene extent at a scale factor of 2.
 const EXTENT: (u32, u32) = (1280, 720);
+
+/// `POSTRETRO_FRAME_COST_EXTENT`, as `1920x1080`, or the default.
+fn extent() -> (u32, u32) {
+    let Ok(named) = std::env::var("POSTRETRO_FRAME_COST_EXTENT") else {
+        return EXTENT;
+    };
+    let sides = named.split_once('x').and_then(|(width, height)| {
+        let side = |side: &str| side.parse().ok().filter(|&side: &u32| side > 0);
+        side(width).zip(side(height))
+    });
+    sides.unwrap_or_else(|| panic!("POSTRETRO_FRAME_COST_EXTENT: {named:?} is not like 1920x1080"))
+}
 /// One frame at 60 Hz.
 const FRAME: Duration = Duration::from_nanos(16_666_667);
 /// Frames the running level's streaming must stay still for.
@@ -61,6 +78,10 @@ enum Phase {
     Settling,
     /// Held, its settle set resident.
     Held,
+    /// A lightmap or mask pool of the running level changes size.
+    LightmapResize,
+    /// Its SH pools do.
+    ShResize,
     /// The one frame that commits and first draws it.
     Commit,
     /// The frames after its commit.
@@ -90,6 +111,11 @@ struct FrameCost {
     poll: f64,
     /// Both levels' camera walks.
     walk: f64,
+    /// The seam policy's step, the fit guard's weighing in it.
+    seam: f64,
+    /// That weighing alone, done once more after the frame where it can change
+    /// nothing.
+    weigh: Option<f64>,
     /// The running level's streaming step, every drain of it.
     running_streaming: f64,
     /// The held level's: its demand and offers, then its drains.
@@ -116,6 +142,8 @@ struct Rig {
     exit: TestExit,
     started: Instant,
     paced: bool,
+    /// Where the held level is seen from, if not where it would be entered.
+    beside_at: Option<PresentedPose>,
     frames: Vec<FrameCost>,
 }
 
@@ -123,9 +151,10 @@ impl Rig {
     /// The App of a dev build in Frontend, the dev mod's registry installed;
     /// `None` without an adapter.
     fn new(test: &str) -> Option<Self> {
-        let renderer = offscreen_renderer_sized_or_skip(test, EXTENT.0, EXTENT.1)?;
+        let extent = extent();
+        let renderer = offscreen_renderer_sized_or_skip(test, extent.0, extent.1)?;
         println!(
-            "{test}: {:?} at {EXTENT:?}, GPU pass timing {:?}",
+            "{test}: {:?} at {extent:?}, GPU pass timing {:?}",
             renderer.capture_adapter_identity(),
             renderer.gpu_timing_support(),
         );
@@ -143,6 +172,7 @@ impl Rig {
             exit: TestExit::default(),
             started: Instant::now(),
             paced: true,
+            beside_at: None,
             frames: Vec::with_capacity(4096),
         })
     }
@@ -215,7 +245,9 @@ impl Rig {
             .map(|bundle| std::mem::take(&mut bundle.view));
         let held = held_view.as_mut().map(|held_view| {
             let level = app.held_level().expect("a held bundle");
-            let pose = app.bundle_presented_pose(level);
+            let pose = self
+                .beside_at
+                .unwrap_or_else(|| app.bundle_presented_pose(level));
             let view = pose.held_view(app.camera.aspect());
             (
                 pose,
@@ -223,6 +255,8 @@ impl Rig {
             )
         });
         let walked = Instant::now();
+        app.step_seam_pools(main.stats.camera_cell);
+        let sized = Instant::now();
 
         let App {
             level,
@@ -230,6 +264,7 @@ impl Rig {
             session,
             renderer,
             presentation,
+            seam_pools,
             ..
         } = &mut *app;
         let (Some(session), Some(renderer)) = (session.as_mut(), renderer.as_mut()) else {
@@ -240,11 +275,14 @@ impl Rig {
         let mut levels = vec![LevelFrame {
             set,
             level: world,
-            view: StreamingView::of(&presentation.planar_render, &main),
+            view: StreamingView::of(&presentation.planar_render, &main)
+                .with_optional_mirror(seam_pools.at_window_size()),
             settling: false,
         }];
-        if let (Some(view), Some((_, visible))) = (&held_view, &held) {
-            let bundle = level_loads.held_bundle().expect("a held bundle");
+        // The step above may have let go of it.
+        if let (Some(view), Some((_, visible)), Some(bundle)) =
+            (&held_view, &held, level_loads.held_bundle())
+        {
             levels.push(LevelFrame {
                 set: bundle.set.expect("the held bundle's set is resident"),
                 level: &bundle.world,
@@ -320,6 +358,8 @@ impl Rig {
             verb: ms(verbed - polled),
             poll: ms(polled - start),
             walk: ms(walked - verbed),
+            seam: ms(sized - walked),
+            weigh: None,
             running_streaming: ms((running_drained - step_started).saturating_sub(beside_begin)),
             beside_streaming: ms(beside_begin + (beside_drained - running_drained)),
             draw: ms(drawn.submitted - beside_drained),
@@ -340,10 +380,11 @@ impl Rig {
                 VisibleCells::Culled(cells) => cells,
                 VisibleCells::DrawAll => Vec::new(),
             });
-        if let (Some(mut view), Some((pose, visible))) = (held_view, held) {
+        if let (Some(mut view), Some((pose, visible)), Some(bundle)) =
+            (held_view, held, app.level_loads.held_bundle_mut())
+        {
             view.recycle(visible);
-            let bundle = app.level_loads.held_bundle_mut();
-            bundle.expect("a held bundle").view = view;
+            bundle.view = view;
             // The commit compares its own pose with the one settled here.
             if let Some(hold) = app.level_loads.settle_hold_mut() {
                 hold.pose = Some(pose);
@@ -428,6 +469,7 @@ impl Rig {
                     column("verb", |frame| frame.verb),
                     column("poll", |frame| frame.poll),
                     column("walk", |frame| frame.walk),
+                    column("seam", |frame| frame.seam),
                     column("running", |frame| frame.running_streaming),
                     column("beside", |frame| frame.beside_streaming),
                     column("draw", |frame| frame.draw),

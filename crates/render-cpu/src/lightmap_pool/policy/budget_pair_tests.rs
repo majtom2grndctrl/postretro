@@ -54,7 +54,8 @@ fn short_after_a_spent_try(planes: Vec<[bool; 2]>) -> PerPool<bool> {
     model
         .take_plan_request()
         .expect("a chain is asked for")
-        .short
+        .chain()
+        .1
 }
 
 // A spent clock stops a pool check after its first unit, and a stopped

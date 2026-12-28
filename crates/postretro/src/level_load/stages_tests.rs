@@ -23,6 +23,7 @@ use super::upload::level_build_snapshot;
 use super::*;
 use crate::load_pool::LoadPool;
 use crate::render::{ClearColor, LevelBuildPart, Renderer, ShSampleRegionSets};
+use crate::startup::level_loads::SetBuild;
 use postretro_renderer::{PreviousLevelSet, gpu_creation_counts};
 
 /// A set build waits for the install pipelines (the upload thread's first
@@ -445,6 +446,7 @@ fn load_stage_main_thread_half_creates_nothing() {
             pool.group(),
             level.path().to_path_buf(),
             content_root,
+            &SetBuild::AtOnce,
             Arc::clone(&progress),
         )
         .expect("a renderer and a session dispatch a load");
@@ -788,6 +790,7 @@ fn renderer_less_dispatch_yields_a_prep_only_bundle() {
             pool.group(),
             level.path().to_path_buf(),
             level.path().parent().unwrap().to_path_buf(),
+            &SetBuild::AtOnce,
             Arc::new(LevelLoadProgress::new()),
         )
         .is_none(),

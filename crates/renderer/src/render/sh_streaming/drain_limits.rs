@@ -463,6 +463,13 @@ impl DrainBudget {
         u32::try_from(room).unwrap_or(u32::MAX)
     }
 
+    /// Whether work no [`LimitedStep`] counts may take another record: its
+    /// `first` of the drain always, short of a leftover, else while the clock
+    /// is within the budget.
+    pub(super) fn may_take(&mut self, first: bool) -> bool {
+        (first && self.owes_first) || !self.time_spent()
+    }
+
     /// Whether the clock reads past the budget. Once it has, it stays so.
     pub(super) fn time_spent(&mut self) -> bool {
         if self.spent {

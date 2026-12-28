@@ -201,7 +201,12 @@ mod tests {
             let frame = &frames[0];
             assert_eq!(frame.data.len(), (frame.width * frame.height * 4) as usize);
             assert!(
-                frame.data.chunks_exact(4).any(|pixel| pixel[3] > 0),
+                frame
+                    .data
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|pixel| pixel[3] > 0),
                 "{sprite} has something to draw"
             );
         }

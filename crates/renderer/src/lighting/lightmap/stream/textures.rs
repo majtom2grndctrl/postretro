@@ -1,13 +1,13 @@
 // One streamed pool's textures, its generations, block moves and layer
-// zeroing: each pool grows and retires alone, and a retiring generation stays
-// until its submitted work is done, then drops on the upload thread.
+// zeroing: each pool changes size and retires alone, and a retiring generation
+// stays until its submitted work is done, then drops on the upload thread.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
-use crate::render::{GpuDevice, GpuTexture, StagedUploads};
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture, StagedUploads};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use postretro_render_cpu::lightmap_pool::{PoolCopy, PoolKind};
+use postretro_render_cpu::lightmap_pool::{GenerationCopy, PoolCopy, PoolKind};
 
 use super::super::pool::{
     PoolFormat, PoolPlane, block_copy_regions, direction_descriptor, irradiance_descriptor,
@@ -94,6 +94,13 @@ impl PoolTextures {
             .sum()
     }
 
+    /// The generation stops serving: its rows read `retiring` until it drops.
+    fn retire_rows(&self) {
+        for texture in self.all() {
+            texture.set_lifetime(postretro_memory::Lifetime::Retiring);
+        }
+    }
+
     /// A growth slice: stage copies of whole layers `first..first + count` of
     /// every texture into `next` at the same index, so every placement keeps
     /// its address in the new generation.
@@ -142,9 +149,43 @@ impl PoolTextures {
             uploads.copy_texture_region(texture, region.src, texture, region.dst, region.extent);
         }
     }
+
+    /// Stage one block's copy from its rect here to its rect in `next`, in
+    /// every texture: its texels byte for byte, whatever their format.
+    pub(super) fn stage_block_into(
+        &self,
+        uploads: &mut StagedUploads,
+        format: PoolFormat,
+        next: &PoolTextures,
+        copy: GenerationCopy,
+    ) {
+        let copy = PoolCopy {
+            src: copy.src,
+            dst: copy.dst,
+            width: copy.width,
+            height: copy.height,
+        };
+        for region in block_copy_regions(self.pool(), format, copy) {
+            uploads.copy_texture_region(
+                self.plane(region.plane),
+                region.src,
+                next.plane(region.plane),
+                region.dst,
+                region.extent,
+            );
+        }
+    }
 }
 
-/// One pool's live generation, and the one its last growth retired.
+/// What a swap brings in, and what it retires: a pool's textures and, across
+/// a shrink, the block table that addresses them. A shrink moves every block,
+/// so neither may be bound without the other.
+pub(super) struct Generation {
+    pub(super) textures: PoolTextures,
+    pub(super) table: Option<GpuBuffer>,
+}
+
+/// One pool's live generation, and the one its last swap retired.
 pub(super) struct PoolGeneration {
     pub(super) live: PoolTextures,
     pub(super) retiring: Option<RetiringPool>,
@@ -158,29 +199,41 @@ impl PoolGeneration {
         }
     }
 
-    /// `next` goes live and the old generation retires behind the work
-    /// submitted so far on `queue`.
-    pub(super) fn replace(&mut self, queue: &wgpu::Queue, next: PoolTextures) {
+    /// `next` goes live and the old generation, with the `table` a shrink
+    /// replaced, retires behind the work submitted so far on `queue`.
+    pub(super) fn replace(
+        &mut self,
+        queue: &wgpu::Queue,
+        next: PoolTextures,
+        table: Option<GpuBuffer>,
+    ) {
         debug_assert!(self.retiring.is_none(), "one generation retires at a time");
-        let previous = std::mem::replace(&mut self.live, next);
+        let previous = Generation {
+            textures: std::mem::replace(&mut self.live, next),
+            table,
+        };
+        previous.textures.retire_rows();
+        if let Some(table) = &previous.table {
+            table.set_lifetime(postretro_memory::Lifetime::Retiring);
+        }
         self.retiring = Some(RetiringPool::after_submitted_work(queue, previous));
     }
 
     /// Take a retiring generation whose submitted work is done, for its drop
     /// off the frame thread.
-    pub(super) fn take_completed(&mut self) -> Option<PoolTextures> {
+    pub(super) fn take_completed(&mut self) -> Option<Generation> {
         let done = self
             .retiring
             .as_ref()
             .is_some_and(RetiringPool::is_complete);
-        done.then(|| self.retiring.take().expect("checked above").textures)
+        done.then(|| self.retiring.take().expect("checked above").generation)
     }
 
     /// Take the retiring generation, its work done or not, for its drop off
     /// the frame thread as the level ends: wgpu keeps a texture that
     /// submitted work still reads until that work is done.
-    pub(super) fn take_retiring(&mut self) -> Option<PoolTextures> {
-        self.retiring.take().map(|retiring| retiring.textures)
+    pub(super) fn take_retiring(&mut self) -> Option<Generation> {
+        self.retiring.take().map(|retiring| retiring.generation)
     }
 
     pub(super) fn retiring_bytes(&self) -> u64 {
@@ -188,29 +241,33 @@ impl PoolGeneration {
     }
 }
 
-/// A grown-out generation. It holds the old textures until the submission
+/// A replaced generation. It holds the old textures until the submission
 /// that copied out of them is done; the queue callback holds only the flag,
 /// so it keeps no texture alive and touches no later level's state.
 pub(super) struct RetiringPool {
-    textures: PoolTextures,
+    generation: Generation,
     complete: Arc<AtomicBool>,
 }
 
 impl RetiringPool {
-    /// Retire `textures` behind the work submitted so far on `queue`.
-    pub(super) fn after_submitted_work(queue: &wgpu::Queue, textures: PoolTextures) -> Self {
+    /// Retire `generation` behind the work submitted so far on `queue`.
+    pub(super) fn after_submitted_work(queue: &wgpu::Queue, generation: Generation) -> Self {
         let complete = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&complete);
         queue.on_submitted_work_done(move || flag.store(true, Ordering::Release));
-        Self { textures, complete }
+        Self {
+            generation,
+            complete,
+        }
     }
 
     pub(super) fn is_complete(&self) -> bool {
         self.complete.load(Ordering::Acquire)
     }
 
+    /// The pool's bytes: a retired table reads on its own ledger row.
     pub(super) fn bytes(&self) -> u64 {
-        self.textures.bytes()
+        self.generation.textures.bytes()
     }
 
     #[cfg(test)]

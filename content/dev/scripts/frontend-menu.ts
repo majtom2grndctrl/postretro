@@ -287,6 +287,20 @@ export const mapCatalog = defineMapCatalog([
     name: "Seam Pair B",
     tags: ["seam", "test"],
   },
+  // The stress seam pair, too big to hold at once at full size: one seamless
+  // seam, `stress_seam`. See maps/stress-seam.README.md.
+  {
+    id: "stress-seam-a",
+    path: "maps/stress-seam-a.prl",
+    name: "Stress Seam A",
+    tags: ["seam", "stress"],
+  },
+  {
+    id: "stress-seam-b",
+    path: "maps/stress-seam-b.prl",
+    name: "Stress Seam B",
+    tags: ["seam", "stress"],
+  },
 ]);
 
 function hasTag(entry: ModMapEntry, tag: string): boolean {

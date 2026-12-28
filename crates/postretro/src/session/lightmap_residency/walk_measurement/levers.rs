@@ -1,6 +1,7 @@
 //! A residency walk's levers: the lead, each pool's size, the play drain cap,
 //! the lightmap in-hand cap, the play target slice count, the drain step
-//! order and budget, and the scale on every price the walk charges.
+//! order and budget, the scale on every price the walk charges, and how a
+//! pool changes size (`size_changes`).
 //! See: context/lib/rendering_pipeline.md §4
 
 use std::num::{IntErrorKind, NonZeroU64, NonZeroUsize};
@@ -15,8 +16,16 @@ use crate::lightmap_streaming::controller::LightmapResidencyController;
 use crate::session::level_streaming::SessionStreaming;
 use postretro_renderer::LIGHTMAP_DRAIN_TIME_BUDGET;
 
+mod size_changes;
+
+pub(super) use size_changes::{CREATION_FRAMES, SizeChangeLevers, WalkGrowth, WalkRegion};
+
 /// The runs to make, in place of the default sweep: see [`parse_pool_layers`].
 pub(super) const POOL_LAYERS_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_POOL_LAYERS";
+
+/// The leads to run at, in metres, comma-separated, in place of the default
+/// sweep: see [`parse_leads`].
+pub(super) const LEADS_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_LEADS";
 
 /// `bound` in [`POOL_LAYERS_ENV`]: each pool at its id 58 figure, no margin.
 const AT_THE_BOUND: &str = "bound";
@@ -129,6 +138,7 @@ pub(super) struct Levers {
     pub(super) drain_budget: Option<WalkDrainBudget>,
     /// The factor on every price; `None` is 1.
     pub(super) price_scale: Option<WalkPriceScale>,
+    pub(super) size_changes: SizeChangeLevers,
 }
 
 /// The shipped levers: the run every lever sweep varies one lever from.
@@ -144,6 +154,7 @@ pub(super) const DEFAULT_LEVERS: Levers = Levers {
     step_order: None,
     drain_budget: None,
     price_scale: None,
+    size_changes: SizeChangeLevers::UNSET,
 };
 
 impl Levers {
@@ -520,6 +531,7 @@ pub(super) struct EnvLevers {
     step_order: Option<StepOrder>,
     drain_budget: Option<WalkDrainBudget>,
     price_scale: Option<WalkPriceScale>,
+    size_changes: SizeChangeLevers,
 }
 
 impl EnvLevers {
@@ -539,6 +551,7 @@ impl EnvLevers {
             step_order: step_order_from_env()?,
             drain_budget: drain_budget_from_env(reads)?,
             price_scale: price_scale_from_env()?,
+            size_changes: SizeChangeLevers::from_env()?,
         })
     }
 
@@ -590,6 +603,7 @@ impl EnvLevers {
             ),
             None => println!("walk price scale: 1"),
         }
+        self.size_changes.print();
     }
 
     /// `config` with these levers in place of its own.
@@ -600,6 +614,7 @@ impl EnvLevers {
         config.step_order = self.step_order;
         config.drain_budget = self.drain_budget;
         config.price_scale = self.price_scale;
+        config.size_changes = self.size_changes;
     }
 }
 
@@ -624,6 +639,16 @@ pub(super) fn parse_pool_layers(
                 mask: pool_figure(mask)
                     .map_err(|why| format!("{POOL_LAYERS_ENV} run {run:?}: {why}"))?,
             })
+        })
+        .collect()
+}
+
+/// Each run's lead: a comma-separated list of metres, none negative.
+pub(super) fn parse_leads(list: &str) -> Result<Vec<f32>, String> {
+    list.split(',')
+        .map(|lead| match lead.trim().parse::<f32>() {
+            Ok(metres) if metres.is_finite() && metres >= 0.0 => Ok(metres),
+            _ => Err(format!("{LEADS_ENV}: {lead:?} is not a lead in metres")),
         })
         .collect()
 }

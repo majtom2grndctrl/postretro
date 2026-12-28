@@ -63,11 +63,16 @@ pub(crate) fn assemble_live_diagnostics(
     live.hold_deferrals = counters.hold_deferrals;
     live.longest_hold_frames = counters.longest_hold_frames;
     live.holds_past_ceiling = counters.holds_past_ceiling;
+    live.resize_holds_past_ceiling = counters.resize_holds_past_ceiling;
+    live.growth_waits = counters.growth_waits;
+    live.longest_growth_wait_frames = counters.longest_growth_wait_frames;
+    live.growth_waits_past_ceiling = counters.growth_waits_past_ceiling;
     live.failed_reads = counters.failed_reads;
     live.failed_installs = counters.failed_installs;
     live.cancelled_reads = counters.cancelled_reads;
     live.drawn_outside_baked_set = counters.drawn_outside_baked_set;
     live.drawn_not_resident = counters.drawn_not_resident;
+    live.mirror_misses = counters.mirror_misses;
     live.last_frame_drawn_outside_baked_set = counters.last_frame_drawn_outside_baked_set;
     live.last_frame_drawn_not_resident = counters.last_frame_drawn_not_resident;
     live.miss_buckets = counters.miss_buckets;
@@ -267,7 +272,9 @@ fn format_line(
         "[Lightmap streaming] last {elapsed_seconds:.1} s: {requested} pairs requested \
          ({reads} reads, id 22 {read_22}, id 42 {read_42}), {installs} installs, \
          {evictions} evictions, {refusals} refusals, {deferrals} deferrals, {holds} holds \
-         ({hold_deferrals} pairs waited, {holds_past_ceiling} past ceiling), \
+         ({hold_deferrals} pairs waited, {holds_past_ceiling} past ceiling, \
+         {resize_holds_past_ceiling} resizes past it), {growth_waits} growths made to wait \
+         ({growth_waits_past_ceiling} past ceiling), \
          {failed_installs} failed installs, {failed_reads} failed reads, {repacks} repacks \
          ({mask_repacks} mask), {compactions} compactions ({mask_compactions} mask), \
          {rollbacks} compaction rollbacks ({mask_rollbacks} mask), {growths} growths \
@@ -276,7 +283,7 @@ fn format_line(
          {miss_in_flight}, permit {miss_permit}, in-hand cap {miss_in_hand}, budget \
          {miss_budget}, renderer drain {miss_renderer}, deferred {miss_deferred}, hold \
          {miss_hold}, stream {miss_stream}, frame budget {miss_frame_budget}, refused \
-         {miss_refused}, failed {miss_failed}) \
+         {miss_refused}, failed {miss_failed}), {mirror_misses} an optional mirror's \
          | now: lead {lead:.1} of {max_lead:.1} m, resident {resident_blocks} of {blocks} \
          blocks {resident} decoded (id 22 {resident_22}, id 42 {resident_42}), mandatory \
          {mandatory_blocks} blocks {mandatory} decoded (id 22 {mandatory_22}, id 42 \
@@ -293,6 +300,9 @@ fn format_line(
         holds = delta(|d| d.holds),
         hold_deferrals = delta(|d| d.hold_deferrals),
         holds_past_ceiling = delta(|d| d.holds_past_ceiling),
+        resize_holds_past_ceiling = delta(|d| d.resize_holds_past_ceiling),
+        growth_waits = delta(|d| d.growth_waits),
+        growth_waits_past_ceiling = delta(|d| d.growth_waits_past_ceiling),
         failed_installs = delta(|d| d.failed_installs),
         failed_reads = delta(|d| d.failed_reads),
         repacks = delta(|d| d.repacks.lightmap),
@@ -305,6 +315,7 @@ fn format_line(
         mask_growths = delta(|d| d.growths.mask),
         outside = delta(|d| d.drawn_outside_baked_set),
         not_resident = delta(|d| d.drawn_not_resident),
+        mirror_misses = delta(|d| d.mirror_misses),
         miss_reach = delta(|d| d.miss_buckets.outside_reach),
         miss_in_flight = delta(|d| d.miss_buckets.read_in_flight),
         miss_permit = delta(|d| d.miss_buckets.waiting_on_permit),

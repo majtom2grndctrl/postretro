@@ -7,8 +7,10 @@ use log::Level;
 use postretro_renderer::LightmapMissBuckets;
 use postretro_test_log_capture::LogCapture;
 
+use crate::lightmap_streaming::test_fixtures::Rig;
+
 use super::cut_pair_tests::{cut_again, two_cut};
-use super::hold_tests::{held_rig, slice};
+use super::hold_tests::{frame_that_says, held_rig, settled_rig, slice};
 use super::*;
 
 /// Twice the ceiling: long enough to pass it, and to pass it again.
@@ -43,6 +45,36 @@ fn a_hold_beside_the_running_level_reaches_no_ceiling_until_its_promotion() {
         assert_eq!(counters.holds_past_ceiling, expected, "{after} frames");
     }
     capture.assert_logged_once(Level::Warn, "A level hold lasted");
+}
+
+// A growth made to wait beside the running level warns of nothing, however
+// long. Still waiting at the promotion, it is one wait, counted from there.
+#[test]
+fn a_growth_wait_beside_the_running_level_reaches_no_ceiling_until_its_promotion() {
+    let capture = LogCapture::start();
+    let mut rig = settled_rig();
+    rig.controller.stream_beside();
+    let wait = |rig: &mut Rig, frames: u32| {
+        for _ in 0..frames {
+            frame_that_says(rig, |outcome| outcome.growth_waits = true);
+        }
+        let counters = rig.controller.counters();
+        (
+            counters.growth_waits,
+            counters.longest_growth_wait_frames,
+            counters.growth_waits_past_ceiling,
+        )
+    };
+    assert_eq!(wait(&mut rig, LONG), (1, 0, 0));
+
+    rig.controller.promote();
+    assert_eq!(
+        wait(&mut rig, HOLD_CEILING_FRAMES),
+        (1, HOLD_CEILING_FRAMES, 0)
+    );
+    capture.assert_not_logged(Level::Warn, "A pool growth passed");
+    assert_eq!(wait(&mut rig, 1), (1, HOLD_CEILING_FRAMES + 1, 1));
+    capture.assert_logged_once(Level::Warn, "A pool growth passed");
 }
 
 // A pair the frame budget keeps cutting waits past the ceiling in silence

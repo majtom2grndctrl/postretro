@@ -37,7 +37,7 @@ pub use claim::{ClaimGuard, current_claim, family, lifetime, scope, scope_claim}
 pub use host::{HostReading, HostRow, HostRowWatch, host_readings};
 pub use ledger::{
     ClosedEpoch, FamilyRow, Ledger, LedgerEntry, LedgerSnapshot, LedgerSummary, RecordingGuard,
-    RowState, SnapshotRow, UnclaimedRow,
+    RowState, SnapshotRow, StepPeak, UnclaimedRow,
 };
 pub use peaks::{FamilyPeak, LedgerPeaks};
 pub use pool::{

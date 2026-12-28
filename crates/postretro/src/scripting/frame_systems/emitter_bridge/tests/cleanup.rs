@@ -14,7 +14,8 @@ fn twice() -> Vec<ParticleLayer> {
 
 #[test]
 fn a_gone_emitter_throws_nothing_more_and_its_particles_live_on() {
-    let leave: [(&str, fn(&mut Harness, EntityId)); 3] = [
+    type Leave = fn(&mut Harness, EntityId);
+    let leave: [(&str, Leave); 3] = [
         ("despawned", |harness, id| {
             harness.registry.despawn(id).unwrap();
         }),

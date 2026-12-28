@@ -19,6 +19,7 @@ mod direct_sh_compose_carrier;
 mod direct_sh_resources;
 mod dynamic_depth_cache;
 mod emissive_volumes;
+mod fit_guard;
 mod fluid_reflection_probes;
 mod fluid_scene_inputs;
 mod fluid_surface;
@@ -88,6 +89,8 @@ mod sh_volume;
 mod shader_edits;
 mod shadow_tier;
 mod shadowmask;
+#[cfg(test)]
+mod shared_device_cost_tests;
 mod sky;
 mod smoke;
 pub(crate) mod sorted_stage;
@@ -100,6 +103,7 @@ mod ui;
 mod upload_thread;
 mod upload_writes;
 pub(crate) mod uploads;
+mod window_pools;
 
 #[cfg(test)]
 mod animated_atlas_parity_test;
@@ -242,10 +246,15 @@ mod glossy_overlay_weights_frame_test;
 mod glossy_probe_mips_gpu_test;
 mod level_build;
 #[cfg(test)]
+pub(crate) mod level_load_price_tests;
+#[cfg(test)]
 pub(crate) mod level_pool_zeroing_tests;
 mod level_resource_set;
 #[cfg(test)]
 mod level_resource_set_tests;
+pub(crate) mod level_work;
+#[cfg(test)]
+mod level_work_tests;
 mod material_plan;
 mod model_cache;
 #[cfg(test)]
@@ -376,13 +385,14 @@ use postretro_visibility::{CameraCullVisibility, VisibleCells};
 pub use renderer_resources::{LevelInstallError, lightmap_family_inputs};
 pub(crate) use upload_thread::{UploadContext, UploadSubmitter, UploadThread};
 pub use upload_thread::{UploadError, UploadRetirement};
+pub(crate) use upload_writes::STAGING_BLOCK_BYTES as UPLOAD_STAGING_BLOCK_BYTES;
 pub use upload_writes::UPLOAD_SUBMIT_CHUNK_BYTES;
 #[cfg(feature = "test-seams")]
 pub use upload_writes::UploadWrites;
 
 pub use crate::lighting::lightmap::{
-    LIGHTMAP_DRAIN_TIME_BUDGET, LightmapDrainPhase, LightmapResidencyDrainError,
-    LightmapStreamCounters,
+    LIGHTMAP_DRAIN_TIME_BUDGET, LightmapDrainPhase, LightmapPoolResize, LightmapPoolResizeEnd,
+    LightmapPoolStep, LightmapPoolStepCause, LightmapResidencyDrainError, LightmapStreamCounters,
 };
 use animated_direct_sh_compose::AnimatedDirectShDebugOverride;
 use billboard_direct_scatter_compose::BillboardDirectScatterComposeResources;
@@ -393,6 +403,9 @@ use direct_sh_compose::{
     DirectShComposeTimestampWrites, DirectShDebugOverride,
 };
 use dynamic_depth_cache::{DynamicDepthCacheGpu, DynamicDepthCachePlan};
+pub use fit_guard::{
+    BesideRelease, GuardedChange, GuardedPools, LoadBytes, LoadPrice, WeighedChange,
+};
 use fog_pass::FogPass;
 use frame_timing::FrameTiming;
 pub use geometry_install_marks::GeometryInstallTiming;
@@ -458,8 +471,8 @@ pub use sh_residency::{
 pub use sh_sample_regions::{ShSampleRegion, ShSampleRegionSets};
 pub use sh_streaming::{
     ShBudgetInForce, ShComposePassDiagnostics, ShDrainCounters, ShDrainPhase, ShLimitedStep,
-    ShMissBuckets, ShResidencyDrainError, ShResidencySnapshot, ShSetDrainError,
-    ShStreamingLiveDiagnostics,
+    ShMissBuckets, ShPoolResize, ShPoolResizeEnd, ShPoolStep, ShPoolStepKind, ShPoolStepStage,
+    ShResidencyDrainError, ShResidencySnapshot, ShSetDrainError, ShStreamingLiveDiagnostics,
 };
 use sh_volume::{ShVolumeResources, ShVolumeSections};
 use smoke::SmokePass;
@@ -518,6 +531,7 @@ pub use renderer_types::{
 };
 pub(crate) use renderer_types::{GpuMaterial, POST_RETRO_ANISO_CLAMP};
 pub use rigid_occluder_depth::MoverOccluderAabb;
+pub use window_pools::windowed_level_pools;
 
 #[cfg(feature = "dev-tools")]
 pub use debug_ui::{

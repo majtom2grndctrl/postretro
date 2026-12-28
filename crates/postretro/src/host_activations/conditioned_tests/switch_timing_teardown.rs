@@ -39,14 +39,7 @@ impl Fixture {
     ) {
         let receive = self.receive.as_mut().unwrap();
         assert!(receive.endpoint.has_pending_switch_declarations());
-        receive.endpoint = netcode::NetEndpoint::from_role(
-            &netcode::NetRole::Connect {
-                addr: self.server.local_addr()[0],
-            },
-            None,
-        )
-        .unwrap()
-        .unwrap();
+        receive.replace_endpoint(self.server.local_addr()[0]);
         self.local.borrow_mut().clear_for_level_unload();
         self.frame = Default::default();
         self.predicted = weapon::ClientPredictedShots::new();

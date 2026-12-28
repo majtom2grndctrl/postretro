@@ -86,6 +86,9 @@ pub struct ShStreamingLifecycleSummary {
     pub misses: u64,
     /// `misses` by cause.
     pub miss_buckets: super::ShMissBuckets,
+    /// Episodes of clusters only the planar mirror draws, an optional demand:
+    /// none of `misses`.
+    pub mirror_misses: u64,
     /// Requests issued for a cluster evicted earlier in the level, whatever
     /// class requests it, hysteresis reads of a departing cluster included.
     pub rereads: u64,

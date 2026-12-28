@@ -360,7 +360,8 @@ fn a_policys_throw_shows_once_on_every_machine_whichever_side_of_its_despawn() {
         assert!(!registry.exists(robot));
         drop(registry);
         for (machine, throws) in thrown_everywhere(&mut h).into_iter().enumerate() {
-            assert_eq!(throws, [expected.clone()], "{point:?} on machine {machine}");
+            let expected = std::slice::from_ref(expected);
+            assert_eq!(throws, expected, "{point:?} on machine {machine}");
         }
     }
 }

@@ -1,10 +1,12 @@
 // Sky PRL section (ID 65): a level's skies, their controls, images and skip maps.
 // See: context/lib/build_pipeline.md §PRL section IDs · resource_management.md §4.9
 
+mod atlas;
 pub mod bounds;
 mod image;
 mod wire;
 
+pub use atlas::{SKY_IMAGE_FORMATS, SKY_PAGE_BLOCKS, SkyAtlasSize, SkyAtlases};
 pub use image::{ImageDamage, SkyImage, SkyImageFormat, StoredBytes, StoredSkyImage};
 
 /// Section-internal format epoch; any other version is refused as stale.

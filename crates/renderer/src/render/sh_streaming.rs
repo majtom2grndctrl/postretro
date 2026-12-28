@@ -11,6 +11,7 @@ use postretro_level_format::SectionId;
 #[cfg(test)]
 use postretro_level_format::cluster_directory::{ClusterDirectorySection, ClusterResourceDomain};
 use postretro_level_format::cluster_sh_payloads::DecodedClusterShPayload;
+use postretro_level_format::sh_pool_size::{AtlasShape, ShPoolBound, ShPoolMap};
 use postretro_level_loader::{PreparedShCluster, ShDrainBatch, ShDrainOutcome, ShStreamManifest};
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 use postretro_render_cpu::sh_depth_tiles::ProbeDepthTileReferences;
@@ -88,6 +89,7 @@ mod probe_diagnostics;
 #[cfg(feature = "dev-tools")]
 mod probe_readback;
 mod renderer_drain;
+mod renderer_resize;
 mod requests;
 mod row_bitset;
 mod row_ref_counts;
@@ -137,7 +139,8 @@ pub(crate) use gpu::StagedUploads;
 use gpu::StreamingGpuPools;
 #[cfg(test)]
 pub(in crate::render) use gpu::write_nine_cluster_prl;
-use gpu::{AtlasShape, buffer_with_zeroes, checked_cell_count, u32_bytes};
+use gpu::{buffer_with_zeroes, checked_cell_count, u32_bytes};
+pub use growth::{ShPoolResize, ShPoolResizeEnd, ShPoolStep, ShPoolStepKind, ShPoolStepStage};
 use held::Held;
 use install::InstallGpu;
 use install_journal::InstallJournal;
@@ -149,6 +152,7 @@ pub(crate) use pipelines::StreamingShPipelines;
 use pool_admission::PoolAdmission;
 use pool_rows::ShPoolHighWater;
 use pool_size::plan_initial_pool;
+pub(in crate::render) use pool_size::sh_pool_map;
 #[cfg(feature = "dev-tools")]
 pub(in crate::render) use probe_diagnostics::ProbeResidencyClass;
 pub use renderer_drain::ShSetDrainError;
@@ -185,8 +189,8 @@ const LOGICAL_SPARSE_ENTRY_BYTES: u64 = 16;
 
 pub use postretro_render_cpu::sh_residency::ShResidencyDrainError;
 use postretro_render_cpu::sh_residency::{
-    ClusterStorage, DenseSpans, NodeMap, ShPoolBound, ShResidencyPlan, SparseCapacities,
-    SparseComposeLayout, SparseComposeLayouts,
+    ClusterStorage, DenseSpans, NodeMap, ShResidencyPlan, SparseCapacities, SparseComposeLayout,
+    SparseComposeLayouts,
 };
 #[cfg(test)]
 use postretro_render_cpu::sh_residency::{plan_sh_residency, plan_sh_residency_parts};
@@ -394,7 +398,11 @@ pub(super) struct ShResidencyState {
     placed_log: Vec<placement_run_tests::PlacedLog>,
     /// The stored bound and whole-map figure that size the pool generation.
     pool_bound: ShPoolBound,
+    /// What the first generation is sized from in place of `pool_bound`.
+    first_pool_bound: Option<ShPoolBound>,
     whole_dense_slots: u32,
+    /// What a resize sizes the pools against, once they exist.
+    pool_map: Option<ShPoolMap>,
     /// A refusal at the whole-map cap warns once per loaded level.
     whole_map_refusal_warned: bool,
     /// The plan's sparse compose layouts, shared with the GPU pools so pool

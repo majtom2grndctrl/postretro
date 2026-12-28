@@ -82,14 +82,7 @@ impl ShResidencyState {
             let resuming = self
                 .promotion_cursor
                 .is_some_and(|cursor| cursor.cluster_id == cluster_id);
-            if !resuming
-                && !self.promotes_before_compose(cluster_id)
-                && !installed_cluster_is_sampleable(
-                    installed,
-                    self.indirect_compose_epoch,
-                    self.direct_compose_epoch,
-                )
-            {
+            if !resuming && !self.may_promote(cluster_id, installed) {
                 continue;
             }
             if !self.budget.may_continue(LimitedStep::Promotion) {

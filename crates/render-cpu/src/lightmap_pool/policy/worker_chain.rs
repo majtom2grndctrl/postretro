@@ -10,7 +10,7 @@ use super::LightmapPoolModel;
 use super::pool_state::PoolState;
 use super::shared::Shared;
 use super::targets::Targets;
-use super::worker_plan::{PlanRequest, PlannedChain};
+use super::worker_plan::{PlanRequest, PlanWork, PlannedChain};
 
 // This thread's pool copies (the worker's scratch pools) and cancel checks,
 // for the proofs that a request drain copies nothing and that a cancelled
@@ -51,10 +51,10 @@ impl PlanRequest {
             targets,
             pools,
             reopen_log,
-            pairs,
-            short,
+            work,
             retiring,
             spread_growth,
+            growth_hold,
             cancel,
             #[cfg(test)]
             settings,
@@ -70,11 +70,21 @@ impl PlanRequest {
         let mut model = LightmapPoolModel::scratch(demand, targets, scratch_pools, retiring);
         model.plan_state.cancel = Some(Arc::clone(&cancel));
         model.growth_spread.on = spread_growth;
+        model.growth_spread.hold = growth_hold;
         #[cfg(test)]
         {
             model.growth_sizing = settings.growth_sizing;
             model.downward_only = settings.downward_only;
         }
+        let (pairs, short) = match work {
+            PlanWork::Shrink { kind, to_layers } => {
+                // A layout is no repack: the log stays the next chain's.
+                drop(reopen_log);
+                let layout = model.lay_out_shrink(kind, to_layers)?;
+                return (!model.cancelled()).then(|| PlannedChain::of_shrink(id, layout));
+            }
+            PlanWork::Chain { pairs, short } => (pairs, short),
+        };
         model.reopen_latched(&reopen_log);
         drop(reopen_log);
         model.run_chain(&pairs, short);
@@ -180,6 +190,9 @@ impl LightmapPoolModel {
             return;
         }
         self.place_with_growth(pairs);
+        if self.sizes_growth_apart() {
+            self.shelve_growths(pairs);
+        }
         for kind in PoolKind::ALL {
             if self.plan.pools[kind].growth.is_some() && !self.cancelled() {
                 self.hold_room_for_demand(kind);
@@ -251,6 +264,7 @@ impl LightmapPoolModel {
             plans: std::mem::take(&mut plan.pools),
             deferred: std::mem::take(&mut plan.deferred),
             sizes: plan_state.chain_size,
+            shrink: None,
         }
     }
 

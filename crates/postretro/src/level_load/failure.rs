@@ -44,10 +44,13 @@ pub(crate) enum PrepKind {
     /// material CPU products; credited once every model finished. An empty
     /// prediction credits it at once.
     ModelParse,
+    /// The price of a load through a seam, once its pools are planned and its
+    /// models parsed. No other load has it.
+    SeamPrice,
 }
 
 impl PrepKind {
-    /// Every prep kind: the fixed prep set of every level.
+    /// The fixed prep set of every level.
     pub(crate) const ALL: [PrepKind; 11] = [
         PrepKind::Textures,
         PrepKind::ShResidency,
@@ -61,6 +64,12 @@ impl PrepKind {
         PrepKind::ModelPrediction,
         PrepKind::ModelParse,
     ];
+
+    /// How many kinds a load finishes: the fixed set, and its price through a
+    /// seam.
+    pub(super) fn count(through_seam: bool) -> usize {
+        Self::ALL.len() + usize::from(through_seam)
+    }
 
     /// The kind's mark in log line C, inside `bundle_ready`.
     pub(crate) fn mark(self) -> &'static str {
@@ -76,6 +85,7 @@ impl PrepKind {
             PrepKind::Sounds => "sound_decode",
             PrepKind::ModelPrediction => "model_prediction",
             PrepKind::ModelParse => "model_parse",
+            PrepKind::SeamPrice => "seam_price",
         }
     }
 
@@ -92,6 +102,7 @@ impl PrepKind {
             PrepKind::Sounds => "sound decode",
             PrepKind::ModelPrediction => "model prediction",
             PrepKind::ModelParse => "model parse",
+            PrepKind::SeamPrice => "seam load price",
         }
     }
 

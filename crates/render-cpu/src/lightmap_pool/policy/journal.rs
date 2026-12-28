@@ -141,7 +141,60 @@ pub(super) enum JournalOp {
     SwapGeneration {
         kind: PoolKind,
         pending: super::growth_spread::PendingGrowth,
+        compaction_spent: bool,
     },
+    /// The layers a growth planned in `kind` were taken back, and the texture
+    /// it counted.
+    ShelveLayers {
+        kind: PoolKind,
+    },
+    /// `kind`'s layer limit, `limit` while its growth was given up, was
+    /// lifted.
+    LiftCap {
+        kind: PoolKind,
+        cap: super::growth_spread::GrowthCap,
+        limit: u32,
+    },
+    /// `kind`'s growth was sized and not begun.
+    SizeGrowth {
+        kind: PoolKind,
+    },
+    /// `kind`'s sized growth was dropped, its demand outside what the size
+    /// covers.
+    DropSized {
+        kind: PoolKind,
+        sized: super::sized_growth::SizedGrowth,
+    },
+    /// `kind`'s sized growth asked for its generation.
+    BeginSized {
+        kind: PoolKind,
+        sized: super::sized_growth::SizedGrowth,
+    },
+    /// A planned regrow asked for `kind`'s generation.
+    BeginRegrow {
+        kind: PoolKind,
+    },
+    /// `kind`'s resize was asked for and is done with.
+    CloseAsk {
+        kind: PoolKind,
+        ask: super::PoolResize,
+    },
+    /// The drain evicted blocks an offered layout leaves out, `previous`
+    /// evicted before it.
+    EvictLeftOut {
+        previous: usize,
+    },
+    /// The drain landed a shrink's layout: it began, did not fit, or no
+    /// longer stood.
+    LandShrink,
+    /// The drain dropped a shrink before its swap.
+    DropShrink,
+    /// A slice took a shrink's queue from `previous` blocks.
+    ShrinkSlice {
+        previous: usize,
+    },
+    /// The slice's swap made the smaller generation live.
+    SwapShrink,
     /// A from-empty reset dropped `kind`'s generation before its swap.
     DropGrowth {
         kind: PoolKind,
@@ -228,6 +281,7 @@ impl LightmapPoolModel {
         self.rollback_to(0);
         self.truncate_reopen_log();
         self.landing_hold.unreport_generations();
+        self.swap_wait = self.swap_wait_at_start;
         // Nothing this drain deferred stands.
         self.drain += 1;
         self.plan.clear();
@@ -299,11 +353,13 @@ impl LightmapPoolModel {
         }
     }
 
-    /// Record `slot` (already allocated in `kind`'s pool) as `item`'s placement.
+    /// Record `slot` (already allocated in `kind`'s live pool) as `item`'s
+    /// placement.
     pub(super) fn place(&mut self, kind: PoolKind, item: u32, slot: Slot) {
         self.touch(kind.block_of(item));
-        let tried = self.pools[kind].roomless.tried_stamp(item);
-        self.pools[kind].attach(item, slot);
+        let pool = &mut self.pools[kind];
+        let tried = pool.roomless.tried_stamp(item);
+        pool.attach(item, slot);
         self.journal.push(JournalOp::Place {
             kind,
             item,
@@ -327,9 +383,10 @@ impl LightmapPoolModel {
         let block = kind.block_of(item);
         self.touch(block);
         self.touched[self.touch_index[block as usize] as usize].reason = Some(reason);
-        let slot = self.pools[kind].detach(item);
         let cancel = self.plan_state.cancel.as_deref();
-        self.pools[kind].free_slot(slot, cancel);
+        let pool = &mut self.pools[kind];
+        let slot = pool.detach(item);
+        pool.free_slot(slot, cancel);
         self.journal.push(JournalOp::Free { kind, item, slot });
     }
 
@@ -363,7 +420,11 @@ impl LightmapPoolModel {
         // A spread growth retires its old generation at the swap.
         self.retiring[kind] = !self.growth_spread.on;
         self.pools[kind].texture_allocations += 1;
-        self.set_compaction_spent(kind, false);
+        // A growth sized apart may never begin: its pool's compaction stays
+        // spent until the swap adds the room.
+        if !self.sizes_growth_apart() {
+            self.set_compaction_spent(kind, false);
+        }
     }
 
     /// Undo the journal back to `len`. A dropped request's worker stops
@@ -498,7 +559,28 @@ impl LightmapPoolModel {
             JournalOp::LandPlan => self.unland_plan(),
             JournalOp::BeginGrowth { kind } => self.withdraw_growth(kind),
             JournalOp::GrowthSlice { kind, previous } => self.rewind_growth(kind, previous),
-            JournalOp::SwapGeneration { kind, pending } => self.unswap_generation(kind, pending),
+            JournalOp::SwapGeneration {
+                kind,
+                pending,
+                compaction_spent,
+            } => self.unswap_generation(kind, pending, compaction_spent),
+            JournalOp::ShelveLayers { kind } => {
+                // The growth's own undo, later in this walk, sets the layers.
+                self.pools[kind].texture_allocations += 1;
+            }
+            JournalOp::LiftCap { kind, cap, limit } => self.restore_cap(kind, cap, limit),
+            JournalOp::SizeGrowth { kind } => self.unsize_growth(kind),
+            JournalOp::DropSized { kind, sized } => self.restore_sized(kind, sized),
+            JournalOp::BeginSized { kind, sized } => self.unbegin_sized(kind, sized),
+            JournalOp::BeginRegrow { kind } => self.unbegin_regrow(kind),
+            JournalOp::CloseAsk { kind, ask } => self.reopen_ask(kind, ask),
+            JournalOp::EvictLeftOut { previous } => {
+                self.plan_state.offered_layout_mut().evicted = previous;
+            }
+            JournalOp::LandShrink => self.unland_shrink(),
+            JournalOp::DropShrink => self.undrop_shrink(),
+            JournalOp::ShrinkSlice { previous } => self.rewind_shrink(previous),
+            JournalOp::SwapShrink => self.unswap_shrink(),
             JournalOp::DropGrowth { kind, pending } => self.undrop_growth(kind, pending),
             JournalOp::ClearOld { block, undo } => self.unclear_old(block, undo),
             JournalOp::SeatAsRoom { kind, item, slot } => {

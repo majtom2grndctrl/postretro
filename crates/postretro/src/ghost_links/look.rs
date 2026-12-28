@@ -8,7 +8,7 @@ use postretro_level_loader::LevelWorld;
 
 /// One link's style binding: the name its record carries and what it resolved
 /// to against the committed `ghostStyles` table.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct LinkStyle {
     name: String,
     style: GhostStyle,
@@ -38,7 +38,7 @@ impl LinkStyle {
 /// present at. Each peer resolves its own manifest's styles locally; the script
 /// colour filter is the host's, read from link history (recorded from the
 /// host's link components, or received and rebased on a client).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct LinkLooks {
     links: Vec<LinkStyle>,
     /// Script time filter ramps present at this frame for a member presenting

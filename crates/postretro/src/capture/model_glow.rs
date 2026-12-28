@@ -95,7 +95,7 @@ pub(super) fn resolve_capture_glows(
         glows.resolve(&GlowFrame {
             registry,
             content: &content,
-            weapons: &WeaponStates::new(registry, None, &ai, None),
+            weapons: &WeaponStates::new(registry, None, ai.weapons(), None),
             replication: None,
             first_person: None,
             shots: FrameShots::default(),

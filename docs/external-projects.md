@@ -135,8 +135,8 @@ so upgrading the install upgrades those assets with no step on your side.
 If you launch the engine by hand rather than through the tool, pass
 `--core-root` yourself — pointed at your install's `core/`, as an absolute path
 or relative to wherever you launch from. Without it the engine still boots, but
-the pause menu, the frontend menu, the on-screen keyboard and the boot splash
-are simply absent, each announced by a warning in the log and nothing else.
+the pause menu, the frontend menu, the on-screen keyboard, the boot splash and
+the engine's own sprites are simply absent, each announced by a warning in the log and nothing else.
 `<install>/bin/postretro-engine --help` lists every flag the engine takes.
 
 ## The authoring loop
@@ -165,13 +165,15 @@ To recompile one level, call the compiler directly:
 
 ```bash
 prl-build content/base/maps/arena.map \
-  --baked-root baked --cache-dir .build-caches/prl-cache \
+  --baked-root baked --core-root <install>/core --cache-dir .build-caches/prl-cache \
   -o content/base/maps/arena.prl
 ```
 
-This is the one command in the loop where you type those two paths yourself,
+This is the one command in the loop where you type those paths yourself,
 because the tool has no single-level build of its own — it compiles levels only
-as part of `dist`, where it supplies both flags. Wrap it in a
+as part of `dist`, where it supplies all three. `--core-root` lets the build bake
+the engine's own sprites beside yours; leave it out and the build warns, and the
+engine reads those sprites from their PNGs. Wrap it in a
 shell script or a task runner in your repository and you will never type them
 twice.
 
@@ -199,10 +201,10 @@ This is the whole reason the tooling exists in the shape it does:
 
 - `postretro run` passes the engine its `--baked-root` for you, so the
   engine reads your project's `baked/`.
-- `dist` passes the compiler `--baked-root` and `--cache-dir`, then copies the
+- `dist` passes the compiler `--baked-root`, `--core-root` and `--cache-dir`, then copies the
   finished materials tree into the payload, where the engine's own derivation
   lands on it. It also refuses a `[[recipes]]` entry in
-  `postretro.toml` that names either flag — the compiler honours the last
+  `postretro.toml` that names any of them — the compiler honours the last
   occurrence, so a recipe naming one would quietly override the tool's and
   reintroduce the same failure.
 - The only place you supply them is a direct `prl-build` call, where they must

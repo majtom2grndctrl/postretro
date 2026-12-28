@@ -131,7 +131,7 @@ pub(super) fn arms_instance(
 /// The weights go through the fades the weapon's own pose goes through. So a fade
 /// that interrupts another starts from the weights drawn when it did, held here for as
 /// long as [`FadePoseStore`](postretro_model::fade_store::FadePoseStore) holds the pose.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct GripWeights {
     interrupted: Option<Interrupted>,
     /// Whether anything drew since the last [`end_collection`](Self::end_collection).

@@ -157,7 +157,7 @@ struct SpecLight {
     position_and_range: vec4<f32>, // xyz = position, w = falloff_range
     color_and_pad:      vec4<f32>, // xyz = color × intensity, w = sdf flag (>0.5 ⇒ _shadow_type sdf)
     cone_dir_and_type:  vec4<f32>, // xyz = normalized aim (spot cone, or a directional light's direction; zero for points), w = light type (0 point, 1 spot, 2 directional)
-    cone_cos:           vec4<f32>, // x = cos(inner), y = cos(outer), z = unused, w = falloff model (0 Linear, 1 InverseDistance, 2 InverseSquared); non-spot carries 1/-1 (full bright)
+    cone_cos:           vec4<f32>, // x = cos(inner), y = cos(outer), z = billboards' animated slot, w = falloff model (0 Linear, 1 InverseDistance, 2 InverseSquared); non-spot carries 1/-1 (full bright)
 };
 @group(2) @binding(2) var<storage, read> spec_lights: array<SpecLight>;
 
@@ -382,8 +382,8 @@ fn area_glow_factor(entry: vec4<f32>) -> vec3<f32> {
 @group(5) @binding(1) var spot_shadow_compare: sampler_comparison;
 // Uniform (not storage) so we stay under `max_storage_buffers_per_shader_stage`
 // (default limit 8 on some adapters — wgpu refuses the pipeline if we add
-// a 9th). The array length MUST match `SHADOW_POOL_SIZE` in
-// `lighting/spot_shadow.rs` (pinned by `light_space_matrices_array_len_matches_pool`);
+// a 9th). The array length MUST match `MAX_SPOT_SHADOW_SLOTS` in
+// `lighting/spot_shadow.rs` (pinned by `light_space_matrices_array_len_matches_slot_limit`);
 // 96 × mat4x4<f32> is 6144 bytes, well under the 16 KiB uniform cap.
 struct LightSpaceMatrices {
     m: array<mat4x4<f32>, 96>,

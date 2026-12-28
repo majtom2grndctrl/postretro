@@ -43,6 +43,25 @@ local viewer = Postretro.defineEntity({
   },
 })
 
+local rocketeer = Postretro.defineEntity({
+  canonicalName = "rocketeer",
+  components = { movement = MOVEMENT, health = PLAYER_HEALTH, inventory = { loadout = { Weapons.launcher } } },
+})
+
+local croucher = Postretro.defineEntity({
+  canonicalName = "croucher",
+  components = {
+    movement = {
+      capsule = MOVEMENT.capsule,
+      ground = MOVEMENT.ground,
+      air = MOVEMENT.air,
+      fall = MOVEMENT.fall,
+      crouch = { halfHeight = 0.4, eyeHeight = 0.3, transitionRate = 8 },
+    },
+    health = PLAYER_HEALTH,
+  },
+})
+
 -- Crosses 32 m, the most a level streams ahead of a player, in under a second.
 local runner = Postretro.defineEntity({
   canonicalName = "runner",
@@ -117,6 +136,46 @@ local changer = actor("changer", false, { hold = HOLD, swing = SWING }, {
   transitions = { wait = { { to = "act", when = Postretro.brain.timeInActivityMs:ge(500) } } },
 })
 
+-- Walks to and fro across 5 m, its paddle held up, whether or not a player sees it.
+local walker = actor("walker", false, { hold = HOLD }, {
+  initial = "walk",
+  moveSpeed = 4,
+  alwaysActive = true,
+  activities = { walk = { animation = "hold", motion = "patrol" } },
+  transitions = {},
+  patrol = { points = { { 5, 0 }, { 0, 0 } }, mode = "pingPong" },
+})
+
+-- The next two swing the mast's great paddle, seen by a player or not.
+local pacer = actor("pacer", false, { hold = SWING }, {
+  initial = "walk",
+  moveSpeed = 4,
+  alwaysActive = true,
+  activities = { walk = { animation = "hold", motion = "patrol" } },
+  transitions = {},
+  patrol = { points = { { 5, 0 }, { 0, 0 } }, mode = "pingPong" },
+}, "mast.gltf")
+-- At rest for 0.3 s, then swinging, at first at once and 0.15 s later from the
+-- clip's start again. That second change fades, and ends between two ticks.
+local switcher = actor("switcher", false, {
+  hold = HOLD,
+  swing = SWING,
+  again = { clip = "swing", loop = true, crossfadeMs = 90 },
+}, {
+  initial = "wait",
+  moveSpeed = 1,
+  alwaysActive = true,
+  activities = {
+    wait = { animation = "hold", motion = "hold" },
+    act = { animation = "swing", motion = "hold" },
+    again = { animation = "again", motion = "hold" },
+  },
+  transitions = {
+    wait = { { to = "act", when = Postretro.brain.timeInActivityMs:ge(300) } },
+    act = { { to = "again", when = Postretro.brain.timeInActivityMs:ge(150) } },
+  },
+}, "mast.gltf")
+
 -- Only reactions turn its paddle, from state to state, each fade a second long.
 local function turned(clip)
   return { clip = clip, loop = true, crossfadeMs = 1000, interrupt = "smooth" }
@@ -151,27 +210,58 @@ local guard = Postretro.defineEntity({
   },
 })
 
--- Forty still particles at once, gone after twelve ticks; its spin tween ends
--- before the run does.
+-- Both look alike on every machine: no pixel grid, no turning.
+local green = Postretro.defineParticles("scripted_run_green", { {
+  blend = "additive", sprite = "scripted_run_green", pixelLook = false,
+  rate = 30, lifetimeMs = 1000,
+  spreadDegrees = 17, speed = 1, gravityScale = -0.2, drag = 0.8,
+  size = 0.3, sizeOverLifetime = { 1, 5 }, opacityOverLifetime = { 0, 0.8, 0.6, 0 },
+} })
+-- Forty particles at once, gone after twelve ticks. They are fast enough that
+-- some pixel changes in a seventh of a tick.
+local blue = Postretro.defineParticles("scripted_run_blue", { {
+  blend = "additive", sprite = "scripted_run_blue", pixelLook = false,
+  burst = 40, lifetimeMs = 200,
+  spreadDegrees = 172, speed = 2,
+  size = 0.3,
+} })
+local rising = Postretro.defineParticles("scripted_run_rising", { {
+  blend = "additive", sprite = "scripted_run_blue", pixelLook = false,
+  burst = 1, lifetimeMs = 2000, speed = 3, size = 0.3,
+} })
+local parting = Postretro.defineParticles("scripted_run_parting", { {
+  blend = "additive", sprite = "scripted_run_blue", pixelLook = false,
+  burst = 12, lifetimeMs = 2000, spreadDegrees = 57, speed = 1.5, size = 0.15,
+} })
+-- More at once than one tick has casts for. Those that keep their collision stay
+-- on the walls, and the rest go through them.
+local crowding = Postretro.defineParticles("scripted_run_crowding", { {
+  blend = "additive", sprite = "scripted_run_blue", pixelLook = false,
+  burst = 1000, lifetimeMs = 4000, spreadDegrees = 180, speed = { 3, 5 },
+  size = 0.06, emissive = 1, collide = "stick",
+} })
+M.particles = { green, blue, rising, parting, crowding }
+
 local burst = Postretro.defineEntity({
   canonicalName = "burst",
-  components = {
-    emitter = {
-      rate = 0,
-      burst = 40,
-      spread = 3.0,
-      lifetime = 0.2,
-      velocity = { 0, 0.5, 0 },
-      buoyancy = 0,
-      drag = 0,
-      size_over_lifetime = { 0.3 },
-      opacity_over_lifetime = { 1 },
-      color = { 1, 1, 1 },
-      sprite = "scripted_run_blue",
-      spin_rate = 0,
-      spin_animation = { duration = 0.3, rate_curve = { 0, 6, 2 } },
-    },
-  },
+  components = { emitter = { particles = blue } },
+})
+
+-- One particle, rising evenly.
+local riser = Postretro.defineEntity({
+  canonicalName = "riser",
+  components = { emitter = { particles = rising } },
+})
+
+local crowd = Postretro.defineEntity({
+  canonicalName = "crowd",
+  components = { emitter = { particles = crowding } },
+})
+
+-- A few particles at once, rising and drawing apart.
+local sparks = Postretro.defineEntity({
+  canonicalName = "sparks",
+  components = { emitter = { particles = parting } },
 })
 
 -- A full ghost is opaque and shows its member's own colour at 0.8, under the
@@ -192,7 +282,10 @@ M.murk = Postretro.defineFluid({
 
 M.all = {
   Weapons.rifle, Weapons.slab, Weapons.redGun, Weapons.blueGun, Weapons.heldGun, Weapons.clipGun,
-  player, shadowPlayer, viewer, runner, fuse, lantern, statue, swinger, mast, changer, turner, guard, burst,
+  Weapons.launcher, Weapons.trapLauncher, Weapons.flareLauncher,
+  player, shadowPlayer, viewer, rocketeer, croucher, runner, fuse, lantern, statue, swinger, mast, changer, turner, walker,
+  guard, burst, riser, pacer, switcher, sparks,
+  crowd,
 }
 
 return M

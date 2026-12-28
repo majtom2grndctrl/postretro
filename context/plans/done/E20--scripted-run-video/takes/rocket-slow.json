@@ -1,0 +1,41 @@
+{
+  "map": "content/dev/maps/campaign-test.prl",
+  "ticks": 200,
+  "commands": [
+    {
+      "tick": 0,
+      "select_slot": 5,
+      "aim": {
+        "yaw_deg": -68.0,
+        "pitch_deg": -1.0
+      }
+    },
+    {
+      "tick": 90,
+      "fire": true
+    },
+    {
+      "tick": 96
+    }
+  ],
+  "capture": {
+    "video": {
+      "output": "target/captures/rocket-slow.mp4",
+      "sheet": "target/captures/rocket-slow.png",
+      "resolution": [
+        1280,
+        720
+      ],
+      "from": 60,
+      "to": 200,
+      "slow": [
+        {
+          "from": 88,
+          "to": 136,
+          "factor": 4
+        }
+      ],
+      "viewmodel": true
+    }
+  }
+}

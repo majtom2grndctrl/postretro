@@ -1,5 +1,5 @@
 use super::*;
-use crate::options::{CrouchMode, ShadowQuality};
+use crate::options::{CrouchMode, ParticleQuality, ShadowQuality};
 use postretro_entities::ScriptCtx;
 use postretro_scripting_core::store_bridge::write_state_slot_json;
 use serde_json::json;
@@ -27,6 +27,7 @@ fn opening_options_seeds_every_slot_from_player_options() {
         fog_quality: FogQuality::High,
         surface_depth_quality: SurfaceDepthQuality::Off,
         reflection_quality: ReflectionQuality::Low,
+        particle_quality: ParticleQuality::Medium,
         render_resolution: RenderResolution::Quarter,
         ..PlayerOptions::default()
     };
@@ -65,6 +66,10 @@ fn opening_options_seeds_every_slot_from_player_options() {
     assert_eq!(
         table.get(REFLECTION_QUALITY_SLOT).unwrap().value,
         Some(SlotValue::Enum("low".into()))
+    );
+    assert_eq!(
+        table.get(PARTICLE_QUALITY_SLOT).unwrap().value,
+        Some(SlotValue::Enum("medium".into()))
     );
     assert_eq!(
         table.get(RENDER_RESOLUTION_SLOT).unwrap().value,
@@ -112,6 +117,13 @@ fn engine_option_slot_defaults_match_player_options() {
         table.get(REFLECTION_QUALITY_SLOT).unwrap().value,
         Some(SlotValue::Enum(
             options.reflection_quality.slot_value().into()
+        )),
+        "the slot default must agree with PlayerOptions' default (High)",
+    );
+    assert_eq!(
+        table.get(PARTICLE_QUALITY_SLOT).unwrap().value,
+        Some(SlotValue::Enum(
+            options.particle_quality.slot_value().into()
         )),
         "the slot default must agree with PlayerOptions' default (High)",
     );
@@ -187,6 +199,7 @@ fn write_state_slot_json_validates_every_option_slot() {
     assert!(write_state_slot_json(&ctx, REFLECTION_QUALITY_SLOT, &json!("probes")).is_err());
     // The player owns cost, never style: a style name is no tier.
     assert!(write_state_slot_json(&ctx, REFLECTION_QUALITY_SLOT, &json!("smooth")).is_err());
+    assert!(write_state_slot_json(&ctx, PARTICLE_QUALITY_SLOT, &json!("off")).is_err());
     assert!(write_state_slot_json(&ctx, RENDER_RESOLUTION_SLOT, &json!("eighth")).is_err());
     assert!(write_state_slot_json(&ctx, RENDER_RESOLUTION_SLOT, &json!(2)).is_err());
     assert!(write_state_slot_json(&ctx, INVERT_Y_SLOT, &json!(1)).is_err());
@@ -394,6 +407,41 @@ fn every_remaining_option_slot_updates_its_matching_field() {
         None,
     );
     assert_eq!(effects.reflection_quality, None);
+}
+
+// The particle step reads the option each frame, so the stored value is the
+// whole live change.
+#[test]
+fn a_particle_quality_write_changes_the_option_at_once_and_saves_it() {
+    let ctx = ScriptCtx::new();
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    let mut options = PlayerOptions::default();
+    let mut input = input();
+    let mut bridge = OptionsBridge::new();
+    bridge.seed_on_open(&mut ctx.slot_table.borrow_mut(), &options);
+
+    for (value, quality) in [
+        ("low", ParticleQuality::Low),
+        ("high", ParticleQuality::High),
+        ("medium", ParticleQuality::Medium),
+    ] {
+        write(&ctx, PARTICLE_QUALITY_SLOT, json!(value));
+        bridge.update(
+            0.0,
+            &mut ctx.slot_table.borrow_mut(),
+            &mut options,
+            &mut input,
+            Some(&path),
+        );
+        assert_eq!(options.particle_quality, quality, "`{value}`");
+    }
+
+    bridge.flush_on_clean_exit(&options, Some(&path));
+    assert_eq!(
+        PlayerOptions::load(&path).particle_quality,
+        ParticleQuality::Medium
+    );
 }
 
 #[test]

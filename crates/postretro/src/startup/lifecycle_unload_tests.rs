@@ -10,7 +10,9 @@ use std::collections::BTreeMap;
 
 use postretro_entities::{NamedReaction, PrimitiveDescriptor, ReactionDescriptor};
 use postretro_entities::{SlotOwnership, SlotRecord, SlotSchema, SlotType, SlotValue, Transform};
-use postretro_foundation::{ModMapEntry, WeaponClipAction};
+use postretro_foundation::{
+    DrawRange, ModMapEntry, ParticleBlend, ParticleEffect, ParticleLayer, WeaponClipAction,
+};
 use postretro_model::anim::{ActionLayerMask, Loop, PosedModel};
 use postretro_model::fade_store::FadeOwner;
 use postretro_model::pose_modifier::PoseModifierStack;
@@ -18,6 +20,7 @@ use postretro_model::sample_params::{
     ActionCapture, ActionSample, ActionSource, ClipSample, FadeCaptures, MeshSampleParams,
 };
 use postretro_model::skeleton::Skeleton;
+use postretro_sim::particle_pool::EffectThrow;
 use postretro_test_log_capture::LogCapture;
 
 use crate::weapon_actions::machine_test_fixtures::{player_descriptor, weapon};
@@ -434,20 +437,47 @@ fn reinstall_after_unload_leaves_no_fixture_a_cpu_residue() {
     assert_eq!(app.presentation.fog_volume_bridge.entity_count(), 2);
     assert_eq!(app.collision_world.triangle_count(), 2);
 
-    // A live puff, reusable drain scratch, and a final-tick request all
+    // A live particle, reusable drain scratch, and a final-tick request all
     // belong to the retiring level, even when the next install is immediate.
     {
         let session = app.session.as_mut().unwrap();
-        assert!(
-            app.presentation
-                .particle_pool
-                .spawn_impact(glam::Vec3::ZERO, glam::Vec3::Y, 0)
+        let mut layer =
+            ParticleLayer::new(ParticleBlend::Additive, "smoke", DrawRange::fixed(60_000.0));
+        layer.burst = [1, 1];
+        let effect = ParticleEffect {
+            name: "puff".to_owned(),
+            layers: [layer].into(),
+        };
+        app.presentation.particle_pool.throw(
+            &EffectThrow {
+                effect: &effect,
+                point: glam::Vec3::ZERO,
+                normal: glam::Vec3::Y,
+                struck: false,
+                shot: None,
+                velocity: glam::Vec3::ZERO,
+                tick: 0,
+                order: 0,
+                age: 0.0,
+            },
+            |_| Some(0),
         );
+        assert_eq!(app.presentation.particle_pool.len(), 1);
         let request = postretro_foundation::ImpactParticleRequest {
             point: glam::Vec3::ZERO,
             normal: glam::Vec3::Y,
+            direction: glam::Vec3::ZERO,
+            radius: 0.0,
+            target: postretro_foundation::ImpactTarget::World,
+            mover: None,
+            shot: Default::default(),
+            tick: 0,
+            order: 0,
+            age_secs: 0.0,
         };
-        app.presentation.impact_particle_requests.push(request);
+        app.presentation
+            .impact_particle_requests
+            .push(request.clone());
         session
             .scripting
             .script_ctx
@@ -474,30 +504,13 @@ fn reinstall_after_unload_leaves_no_fixture_a_cpu_residue() {
     {
         let session = app.session.as_mut().unwrap();
         assert!(app.presentation.particle_pool.is_empty());
-        assert_eq!(
-            app.presentation.particle_pool.parameter_block_count(),
-            crate::weapon::IMPACT_PARTICLE_COUNT
-        );
         assert!(app.presentation.impact_particle_requests.is_empty());
         let mut registry = session.scripting.script_ctx.registry.borrow_mut();
-        crate::weapon::drain_impact_particle_requests(
-            &mut registry,
-            &mut app.presentation.particle_pool,
-            &mut app.presentation.impact_particle_requests,
-        );
+        let requests = &mut app.presentation.impact_particle_requests;
+        registry.drain_impact_particle_requests_into(requests);
         assert!(
-            app.presentation.particle_pool.is_empty(),
+            requests.is_empty(),
             "the retiring request never reaches the new level"
-        );
-        crate::weapon::spawn_impact_effect_at(&mut registry, glam::Vec3::X, glam::Vec3::Y);
-        crate::weapon::drain_impact_particle_requests(
-            &mut registry,
-            &mut app.presentation.particle_pool,
-            &mut app.presentation.impact_particle_requests,
-        );
-        assert_eq!(
-            app.presentation.particle_pool.len(),
-            crate::weapon::IMPACT_PARTICLE_COUNT
         );
     }
 

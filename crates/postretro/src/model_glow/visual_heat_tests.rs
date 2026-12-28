@@ -7,10 +7,9 @@ use std::sync::Arc;
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::weapon::WeaponComponent;
-use postretro_entities::data_descriptors::MountDescriptor;
 use postretro_entities::provenance::DescriptorSpawnPath;
 use postretro_entities::{
-    AiCue, AiEmission, Emitter, EntityId, EntityTypeDescriptor, MeshDescriptor, WeaponEmission,
+    AiCue, AiEmission, Emitter, EntityId, EntityTypeDescriptor, WeaponEmission,
 };
 use postretro_foundation::{
     ActivationLane, BehaviorGraphDescriptor, PresentationEasing, ShotId, UnchargedGlow, VisualHeat,
@@ -52,6 +51,8 @@ fn emitted(address: &'static str, emitter: Emitter, weapon: &str) -> WeaponEmiss
         address,
         emitter,
         weapon: Some(weapon.to_owned()),
+        damage_type: None,
+        origin: None,
     }
 }
 
@@ -225,6 +226,8 @@ fn attack(npc: EntityId, launched: bool) -> AiEmission {
             graph: Arc::new(graph),
             attack: if launched { "shoot" } else { "bite" }.to_owned(),
         },
+        weapon: launched.then(|| "rifle".to_owned()),
+        damage_type: None,
     }
 }
 
@@ -325,7 +328,7 @@ fn a_warming_weapon_in_the_world_shows_cold() {
     assert_eq!(stage.body(dropped), 0.0);
 }
 
-fn cue(holder: EntityId, kind: WeaponCueKind) -> ObserverWeaponCueDelivery {
+fn cue(holder: EntityId, kind: WeaponCueKind, weapon: Option<&str>) -> ObserverWeaponCueDelivery {
     ObserverWeaponCueDelivery {
         shot_id: shot_id(),
         kind,
@@ -334,6 +337,8 @@ fn cue(holder: EntityId, kind: WeaponCueKind) -> ObserverWeaponCueDelivery {
         additional_sound: None,
         alias: None,
         emitter: at(holder),
+        weapon: weapon.map(str::to_owned),
+        damage_type: None,
     }
 }
 
@@ -344,134 +349,52 @@ fn observe(stage: &mut Stage, cues: &[ObserverWeaponCueDelivery]) {
     });
 }
 
-fn mount(item: &str, hand: Option<&str>, holster: Option<&str>) -> MountDescriptor {
-    let at = |socket: &str, model: &str| [(socket.to_owned(), model.to_owned())].into();
-    MountDescriptor {
-        item: item.to_owned(),
-        attachments: hand.map(|model| at("hand", model)),
-        muzzle_socket: hand.is_none().then(|| "jaw".to_owned()),
-        holstered: holster.map(|model| at("hip", model)),
-    }
-}
-
-/// An NPC whose attacks fire `weapons`, mounted by `mounts`.
-fn gunner(name: &str, weapons: &[&str], mounts: Vec<MountDescriptor>) -> EntityTypeDescriptor {
-    let attacks: serde_json::Map<_, _> = weapons
+/// A client's copy of another machine's holder, with `attachments` drawn.
+fn remote_holder(stage: &mut Stage, attachments: &[(&str, &str, &str)]) -> EntityId {
+    let mut mesh = MeshComponent::stateless(DARK_MODEL.to_owned());
+    mesh.attachments = attachments
         .iter()
-        .map(|weapon| {
-            (
-                format!("{weapon}_attack"),
-                serde_json::json!({ "weapon": weapon }),
-            )
-        })
+        .map(|(socket, model, weapon)| mounted(socket, model, weapon))
         .collect();
-    let mut npc = weapon(name, None);
-    npc.weapon = None;
-    npc.mesh = Some(MeshDescriptor {
-        mounts: Some(mounts),
-        ..mesh_descriptor(DARK_MODEL)
-    });
-    npc.behavior = Some(
-        serde_json::from_value(serde_json::json!({
-            "initial": "idle",
-            "moveSpeed": 3.0,
-            "attacks": attacks,
-            "activities": { "idle": { "animation": "idle", "motion": "hold" } },
-            "transitions": { "*": [] },
-        }))
-        .unwrap(),
-    );
-    npc
-}
-
-fn draw(stage: &mut Stage, holder: EntityId, attachments: &[(&str, &str, &str)]) {
-    stage.edit::<MeshComponent>(holder, |mesh| {
-        mesh.attachments = attachments
-            .iter()
-            .map(|(socket, model, weapon)| mounted(socket, model, weapon))
-            .collect();
-    });
+    stage.spawn_mesh(mesh)
 }
 
 #[test]
-fn a_client_heats_the_weapon_a_remote_holder_has_drawn() {
-    let mut player = weapon("player", None);
-    player.weapon = None;
-    player.mesh = Some(mesh_descriptor(DARK_MODEL));
-    let both = || {
-        vec![
-            mount("rifle", Some(MODEL), Some(MODEL)),
-            mount("smg", Some(BRIGHT_MODEL), Some(MODEL)),
-        ]
-    };
-    let mut squad = gunner("squad", &["rifle", "smg"], both());
-    squad.equipment = Some(vec![
-        serde_json::from_value(serde_json::json!({ "set": { "name": "any" } })).unwrap(),
-    ]);
-    let mut stage = Stage::client(vec![
-        warming("rifle", RIFLE),
-        warming("smg", RIFLE),
-        player,
-        gunner("guard", &["rifle"], both()),
-        squad,
-    ]);
-    let pawn = stage.display_copy(1, "pawn:player");
-    let guard = stage.display_copy(2, "descriptor:guard");
-    let squad = stage.display_copy(3, "descriptor:squad");
-    draw(&mut stage, pawn, &[("hand", MODEL, "rifle")]);
-    draw(&mut stage, guard, &[("hand", MODEL, "rifle")]);
-    // The holstered rifle comes first, on a socket no entry holds it at.
-    draw(
-        &mut stage,
-        squad,
-        &[("hip", MODEL, "rifle"), ("hand", BRIGHT_MODEL, "smg")],
-    );
-    let fired = |holder| cue(holder, WeaponCueKind::Activate);
+fn a_client_heats_the_weapon_each_cue_names() {
+    let mut stage = Stage::client(vec![warming("rifle", RIFLE), warming("smg", RIFLE)]);
+    let swapped = [("back", MODEL, "rifle"), ("hand", MODEL, "smg")];
+    let [pawn, turreted] = [(); 2].map(|()| remote_holder(&mut stage, &swapped));
+    let fired = |holder, weapon| cue(holder, WeaponCueKind::Activate, Some(weapon));
     observe(
         &mut stage,
         &[
-            fired(pawn),
-            fired(pawn),
-            fired(guard),
-            fired(squad),
-            cue(pawn, WeaponCueKind::Impact),
+            // Put away since: the rifle fired, though the smg is in hand.
+            fired(pawn, "rifle"),
+            fired(pawn, "rifle"),
+            fired(turreted, "rifle"),
+            fired(turreted, "smg"),
+            cue(pawn, WeaponCueKind::Impact, Some("rifle")),
         ],
     );
     near(stage.mount(pawn, 0), 0.25);
-    near(stage.mount(guard, 0), 0.125);
-    near(stage.mount(squad, 0), 0.0);
-    near(stage.mount(squad, 1), 0.125);
+    near(stage.mount(pawn, 1), 0.0);
+    near(stage.mount(turreted, 0), 0.125);
+    near(stage.mount(turreted, 1), 0.125);
     stage.frames(120);
     near(stage.mount(pawn, 0), 0.0);
 }
 
-// The cue does not say which weapon fired, so where two could have, none heats.
 #[test]
-fn a_client_heats_nothing_when_the_shot_may_be_another_weapons() {
-    let hand = |item: &str| mount(item, Some(MODEL), None);
-    let mut stage = Stage::client(vec![
-        warming("rifle", RIFLE),
-        warming("smg", RIFLE),
-        gunner(
-            "turreted",
-            &["rifle", "smg"],
-            vec![hand("rifle"), mount("smg", None, None)],
-        ),
-        gunner(
-            "juggler",
-            &["rifle", "smg"],
-            vec![hand("rifle"), hand("smg")],
-        ),
-    ]);
-    let turreted = stage.display_copy(1, "descriptor:turreted");
-    let juggler = stage.display_copy(2, "descriptor:juggler");
-    let bolt = stage.registry.spawn(Default::default());
-    for holder in [turreted, juggler] {
-        draw(&mut stage, holder, &[("hand", MODEL, "rifle")]);
-    }
-    let fired = |holder| cue(holder, WeaponCueKind::Activate);
-    observe(&mut stage, &[fired(turreted), fired(juggler), fired(bolt)]);
-    near(stage.mount(turreted, 0), 0.0);
-    near(stage.mount(juggler, 0), 0.0);
+fn a_cue_that_names_no_weapon_heats_none() {
+    let mut stage = Stage::client(vec![warming("rifle", RIFLE)]);
+    let pawn = remote_holder(&mut stage, &[("hand", MODEL, "rifle")]);
+    observe(
+        &mut stage,
+        &[
+            cue(pawn, WeaponCueKind::Activate, None),
+            cue(pawn, WeaponCueKind::Activate, Some("unknown")),
+        ],
+    );
+    near(stage.mount(pawn, 0), 0.0);
     assert_eq!(stage.glow.heats.len(), 0);
 }

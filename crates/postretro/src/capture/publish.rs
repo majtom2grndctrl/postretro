@@ -2,7 +2,6 @@
 // sibling temporary files, the PNG write and the staged measurement report.
 // See: context/lib/rendering_pipeline.md §7.8
 
-use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -199,7 +198,7 @@ pub(crate) fn publish_capture(
 }
 
 /// Fails, naming the content, where `renderer` had to leave some out.
-pub(super) fn require_whole_level(renderer: &Renderer) -> Result<()> {
+pub(crate) fn require_whole_level(renderer: &Renderer) -> Result<()> {
     refuse_incomplete(&renderer.withheld_content())
 }
 
@@ -268,6 +267,16 @@ fn write_capture_png(
     height: u32,
     adapter: &CaptureAdapterIdentity,
 ) -> Result<()> {
+    stage_capture_png(output, rgba, [width, height], adapter)?.publish(output)
+}
+
+/// The complete PNG for `output`, beside it and not yet under its name.
+pub(crate) fn stage_capture_png(
+    output: &Path,
+    rgba: &[u8],
+    [width, height]: [u32; 2],
+    adapter: &CaptureAdapterIdentity,
+) -> Result<CaptureTempFile> {
     let mut temporary = create_capture_temp_file(output)?;
     let temporary_path = temporary.path().to_owned();
     {
@@ -282,11 +291,7 @@ fn write_capture_png(
         })?;
     }
     temporary.close();
-
-    fs::rename(temporary.path(), output)
-        .with_context(|| format!("failed to finalize capture PNG `{}`", output.display()))?;
-    temporary.persist();
-    Ok(())
+    Ok(temporary)
 }
 
 /// Serialize the completed report beside its final path but keep it unnamed
@@ -343,13 +348,30 @@ pub(super) fn publish_staged_measurement_report(
 
 /// A newly-created capture file that removes itself unless it is renamed into
 /// place successfully.
-pub(super) struct CaptureTempFile {
+pub(crate) struct CaptureTempFile {
     path: Option<PathBuf>,
     file: Option<File>,
 }
 
 impl CaptureTempFile {
-    fn path(&self) -> &Path {
+    /// An empty file beside `output`, closed, for another program to fill.
+    #[cfg(feature = "observability")]
+    pub(crate) fn beside(output: &Path) -> Result<Self> {
+        let mut file = create_capture_temp_file(output)?;
+        file.close();
+        Ok(file)
+    }
+
+    /// Puts the finished file at `output`, over what was there.
+    pub(crate) fn publish(mut self, output: &Path) -> Result<()> {
+        self.close();
+        fs::rename(self.path(), output)
+            .with_context(|| format!("failed to finalize `{}`", output.display()))?;
+        self.persist();
+        Ok(())
+    }
+
+    pub(crate) fn path(&self) -> &Path {
         self.path
             .as_deref()
             .expect("temporary capture file path exists until persisted")
@@ -365,7 +387,8 @@ impl CaptureTempFile {
         drop(self.file.take());
     }
 
-    fn persist(mut self) {
+    /// Leaves the file to whoever holds its path now.
+    pub(crate) fn persist(mut self) {
         self.path = None;
     }
 }
@@ -383,26 +406,19 @@ fn create_capture_temp_file(output: &Path) -> Result<CaptureTempFile> {
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let mut label = OsString::from("capture-");
-    label.push(
-        output
-            .file_name()
-            .unwrap_or_else(|| std::ffi::OsStr::new("capture")),
-    );
-    create_unique_sibling_file(parent, &label).with_context(|| {
+    // Not the output's name: with one near the longest a file may have, this one
+    // would be too long. The preflight makes files with longer labels.
+    create_unique_sibling_file(parent, "output").with_context(|| {
         format!(
-            "failed to create temporary capture PNG beside `{}`",
+            "failed to create a temporary capture file beside `{}`",
             output.display()
         )
     })
 }
 
-fn create_unique_sibling_file(
-    parent: &Path,
-    label: impl AsRef<std::ffi::OsStr>,
-) -> Result<CaptureTempFile> {
+fn create_unique_sibling_file(parent: &Path, label: &str) -> Result<CaptureTempFile> {
     for _ in 0..MAX_UNIQUE_FILE_ATTEMPTS {
-        let path = unique_sibling_path(parent, label.as_ref());
+        let path = unique_sibling_path(parent, label);
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => {
                 return Ok(CaptureTempFile {
@@ -419,19 +435,16 @@ fn create_unique_sibling_file(
     bail!("could not create a unique file in `{}`", parent.display())
 }
 
-fn unique_sibling_path(parent: &Path, label: &std::ffi::OsStr) -> PathBuf {
+fn unique_sibling_path(parent: &Path, label: &str) -> PathBuf {
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
     let sequence = NEXT_UNIQUE_FILE_ID.fetch_add(1, Ordering::Relaxed);
-    let mut name = OsString::from(".postretro-capture-");
-    name.push(label);
-    name.push(format!(
-        "-{}-{timestamp:032x}-{sequence:016x}.tmp",
+    parent.join(format!(
+        ".postretro-capture-{label}-{}-{timestamp:032x}-{sequence:016x}.tmp",
         std::process::id()
-    ));
-    parent.join(name)
+    ))
 }
 
 #[cfg(test)]
@@ -606,6 +619,16 @@ mod tests {
         );
     }
 
+    // Regression: the temporary name held the output's own and grew too long.
+    #[test]
+    fn an_output_with_the_longest_name_a_file_may_have_is_written() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let output = directory.path().join("a".repeat(251) + ".png");
+        preflight_output_path(&output).expect("the name is legal");
+        write_capture_png(&output, &[1, 2, 3, 4], 1, 1, &adapter()).expect("write capture");
+        assert!(output.is_file());
+    }
+
     // An adapter name is the driver's own text, so it need not be Latin-1.
     #[test]
     fn capture_png_names_the_adapter_that_drew_it() {
@@ -660,14 +683,11 @@ mod tests {
             renderer.register_smoke_collection(
                 "sprite",
                 "sprite.png",
-                directory.path(),
+                &[directory.path().to_path_buf()],
                 directory.path(),
                 crate::render::SpriteCollectionRegistration {
-                    baked_sidecar_eligible: false,
                     spec_intensity: 0.0,
                     spec_exponent: 16.0,
-                    lifetime: 1.0,
-                    emissive: 0.0,
                 },
             );
             let output = directory.path().join(format!("{width}.png"));

@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 
 use glam::{Quat, Vec3};
+use postretro_entities::components::light::{FalloffKind, LightComponent, LightKind};
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::sprite_visual::SpriteVisual;
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
@@ -15,10 +16,12 @@ use postretro_level_loader::{CellData, CellLocatorChild, CellLocatorNodeData, Le
 use postretro_render_cpu::flash_clamp::INTENSITY_RATE_PER_SECOND;
 use postretro_render_cpu::flash_limiter::{LimiterFrameInput, pack_limiter_frame};
 use postretro_render_cpu::ghost_instance::{GHOST_SPRITE_INSTANCE_SIZE, GhostInstanceLook};
+use postretro_sim::particle_pool::ParticlePool;
 use postretro_visibility::VisibleCells;
 
 use super::*;
 use crate::ghost_links::{GhostCategory, GhostLook};
+use crate::scripting_systems::light_bridge::LightBridge;
 
 const REAL_CELL: u32 = 0;
 const MAPPED_CELL: u32 = 1;
@@ -130,11 +133,11 @@ fn member(entity: EntityId, membership: f32, frozen: bool) -> GhostMember {
     }
 }
 
-/// One decoded ghost sprite: position, age, size, rotation, look.
+/// One decoded ghost sprite: position, frame, size, rotation, look.
 #[derive(Debug, PartialEq)]
 struct Decoded {
     position: Vec3,
-    age: f32,
+    frame: u32,
     size: f32,
     rotation: f32,
     look: GhostInstanceLook,
@@ -151,7 +154,7 @@ fn decode(bytes: &[u8]) -> Vec<Decoded> {
             let float = |i: usize| f32::from_bits(word(i));
             Decoded {
                 position: Vec3::new(float(0), float(1), float(2)),
-                age: float(3),
+                frame: word(3),
                 size: float(4),
                 rotation: float(5),
                 look: GhostInstanceLook::unpack([word(6), word(7)]),
@@ -247,7 +250,7 @@ fn billboard_ghost_draws_when_its_mapped_cell_is_visible_whatever_the_real_cell(
 }
 
 // The ghost sprite sits at the mapped position with the body's size, rotation
-// and age, its presented opacity the link's opacity times membership times the
+// and frame, its presented opacity the link's opacity times membership times the
 // sprite's own, and the link's tint and saturation.
 #[test]
 fn billboard_ghost_packs_the_mapped_position_and_the_presented_look() {
@@ -260,7 +263,7 @@ fn billboard_ghost_packs_the_mapped_position_and_the_presented_look() {
     assert_eq!(drawn.len(), 1);
     let drawn = &drawn[0];
     assert!(drawn.position.abs_diff_eq(ghost.mapped.position, 1e-5));
-    assert_eq!((drawn.size, drawn.rotation, drawn.age), (0.75, 0.3, 0.0));
+    assert_eq!((drawn.size, drawn.rotation, drawn.frame), (0.75, 0.3, 0));
     let opacity = STYLE.opacity * 0.5 * sprite().opacity;
     assert!(
         (drawn.look.opacity - opacity).abs() < 1e-4,
@@ -406,6 +409,71 @@ fn a_billboard_body_presents_at_its_current_transform_and_other_members_interpol
         mesh.position
             .abs_diff_eq(previous.lerp(SOURCE, alpha), 1e-5)
     );
+}
+
+// Play above the tick rate draws frames between two ticks with no copy of the
+// world to move, and there a sprite projectile holds its tick pose as one.
+#[test]
+fn a_sprite_projectile_its_light_and_its_ghost_hold_the_tick_pose_at_any_alpha() {
+    let mut registry = EntityRegistry::new();
+    let shot = spawn_projectile_copy(&mut registry, Vec3::new(10.0, 1.0, 2.0));
+    registry
+        .set_component(
+            shot,
+            LightComponent {
+                origin: [0.0; 3],
+                light_type: LightKind::Point,
+                intensity: 1.0,
+                color: [1.0; 3],
+                falloff_model: FalloffKind::InverseSquared,
+                falloff_range: 4.0,
+                cone_angle_inner: None,
+                cone_angle_outer: None,
+                cone_direction: None,
+                is_dynamic: true,
+                animated_slot: None,
+                follow_transform: true,
+                carrier: None,
+                animation: None,
+                follow_glow: false,
+            },
+        )
+        .unwrap();
+    registry.snapshot_transforms();
+    let tick_pose = Transform {
+        position: SOURCE,
+        ..Default::default()
+    };
+    registry.set_component(shot, tick_pose).unwrap();
+
+    let packed_position = |bytes: &[u8]| {
+        Vec3::from_array(
+            [0, 4, 8].map(|at| f32::from_ne_bytes(bytes[at..at + 4].try_into().unwrap())),
+        )
+    };
+    for alpha in [0.25, 0.5, 0.75] {
+        let blended = registry.interpolated_transform(shot, alpha).unwrap();
+        assert_ne!(blended.position, SOURCE, "the alpha must matter");
+
+        let mut sprites = ParticleRenderCollector::new();
+        sprites.register_sprite(COLLECTION);
+        sprites.collect(
+            &registry,
+            &ParticlePool::new(),
+            None,
+            &VisibleCells::DrawAll,
+        );
+        let (_, body) = sprites.iter_collections().next().unwrap();
+        assert_eq!(packed_position(body), SOURCE);
+
+        let mut lights = LightBridge::new();
+        lights.populate_from_level(&[], &mut registry, 0);
+        let light = lights.update(&mut registry, 0.0, alpha).unwrap();
+        assert_eq!(packed_position(light.lights_bytes), SOURCE);
+
+        let ghosted = ghost_presented_transform(&registry, shot, alpha).unwrap();
+        assert_eq!(ghosted.position, SOURCE);
+    }
 }
 
 // AC 16 (coop--remote-presentation-timeline): an undrawn member has no

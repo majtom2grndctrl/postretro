@@ -1,10 +1,13 @@
 //! A composed SH pool's texels, read back for the tests that compare them.
 //! See: context/lib/testing_guide.md
 
+use super::AtlasShapeGpu;
 use crate::render::gpu_create::GpuCreate;
 use crate::{GpuDevice, UploadQueue};
+use postretro_level_format::cluster_sh_payloads::CLUSTER_SH_LOGICAL_TILE_DIMENSION;
+use postretro_level_format::sh_pool_size::{AtlasShape, PHYSICAL_TILE_DIMENSION};
 
-/// Every layer of an Rgba16Float pool, de-padded.
+/// Every layer of a pool, or of a volume, of eight-byte texels, de-padded.
 pub(in crate::render::sh_streaming) fn read_pool(
     device: &GpuDevice,
     queue: &UploadQueue,
@@ -51,4 +54,25 @@ pub(in crate::render::sh_streaming) fn read_pool(
         .collect();
     buffer.unmap();
     bytes
+}
+
+/// The irradiance texels of `slot`'s tile in [`read_pool`]'s bytes of a pool
+/// of `shape`.
+pub(in crate::render::sh_streaming) fn tile_texels(
+    pool: &[u8],
+    shape: AtlasShape,
+    slot: u32,
+) -> Vec<u8> {
+    let extent = shape.extent();
+    let within = slot % shape.tiles_per_layer;
+    let x = within % shape.tiles_per_row * PHYSICAL_TILE_DIMENSION;
+    let y = within / shape.tiles_per_row * PHYSICAL_TILE_DIMENSION;
+    let top = slot / shape.tiles_per_layer * extent.height + y;
+    (top..top + CLUSTER_SH_LOGICAL_TILE_DIMENSION)
+        .flat_map(|line| {
+            let from = ((line * extent.width + x) * 8) as usize;
+            &pool[from..from + (CLUSTER_SH_LOGICAL_TILE_DIMENSION * 8) as usize]
+        })
+        .copied()
+        .collect()
 }

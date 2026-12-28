@@ -66,7 +66,7 @@ Usually after step 2 — a grounded question is short and a hypothetical one was
 
 State the observable evidence, split into automated and manual — visual, playtest, audio, network, runtime diagnostics. Name edges, not steady state: start, stop, reverse, zero iterations, two on one tick, a timer across a reset. Pin both sides of every predicate — the case it must refuse and the case it must permit; a guard tested only where it refuses passes while over-tight. Run each row against the Problem: if it could pass with the defect still present, it measures something adjacent.
 
-For resource-bound work, read `context/lib/testing_guide.md` §Resource bounds. Carry its proof and measurement requirements into the handoff. Capacity work proves itself on a stress fixture at the target scale.
+A manual or measured proof names its hypothesis (`context/lib/development_guide.md` §6.3). For resource-bound work, read `context/lib/testing_guide.md` §Resource bounds. Carry its proof and measurement requirements into the handoff. Capacity work proves itself on a stress fixture at the target scale.
 
 ### 6. Choose the route
 

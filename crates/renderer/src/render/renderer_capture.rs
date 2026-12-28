@@ -1,6 +1,8 @@
 // Renderer-owned offscreen capture recording and RGBA8 readback.
 // See: context/lib/rendering_pipeline.md §7.8
 
+use std::time::Instant;
+
 use super::*;
 
 impl Renderer {
@@ -66,7 +68,7 @@ impl Renderer {
         camera_cell: Option<u32>,
         view_proj: Mat4,
         camera_position: Vec3,
-        particle_collections: &[(&str, &[u8])],
+        particle_collections: &[SpriteCollectionDraw<'_>],
         capture_promotion_weights: &[CapturePromotionPin],
         animation_time_seconds: f32,
         clear_color: ClearColor,
@@ -181,7 +183,7 @@ impl Renderer {
         camera_cell: Option<u32>,
         view_proj: Mat4,
         camera_position: Vec3,
-        particle_collections: &[(&str, &[u8])],
+        particle_collections: &[SpriteCollectionDraw<'_>],
         capture_promotion_weights: &[CapturePromotionPin],
         animation_time_seconds: f32,
         clear_color: ClearColor,
@@ -191,6 +193,7 @@ impl Renderer {
         // The PNG frame is never folded into a CPU window; beginning one keeps
         // a prior sample's stages from reading as its.
         self.begin_cpu_frame();
+        let begun = Instant::now();
         self.commit_native_capture_extents();
         let frame = (|| -> Result<(Vec<u8>, bool)> {
             self.write_mover_depth_tiles()?;
@@ -234,6 +237,14 @@ impl Renderer {
             );
             self.queue.submit(std::iter::once(encoder.finish()));
             self.queue.assert_empty("PNG capture scene submit");
+            let timed = log::log_enabled!(log::Level::Trace);
+            if timed {
+                // The readback below would wait for the scene as well.
+                self.device
+                    .poll(wgpu::PollType::wait_indefinitely())
+                    .context("waiting for the captured scene failed")?;
+            }
+            let drawn = begun.elapsed();
             let readback_encoder =
                 self.device
                     .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -241,6 +252,13 @@ impl Renderer {
                     });
             let pixels =
                 self.read_texture_rgba8(&capture_color, width, height, readback_encoder)?;
+            if timed {
+                log::trace!(
+                    "[Capture] drew for {:.3} ms, read back for {:.3} ms",
+                    drawn.as_secs_f64() * 1000.0,
+                    (begun.elapsed() - drawn).as_secs_f64() * 1000.0
+                );
+            }
             Ok((pixels, compose_succeeded))
         })();
         // The readback helper owns submission. A successful return therefore

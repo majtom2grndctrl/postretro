@@ -57,7 +57,7 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
         // A `test-seams` fault for the app's failure tests: one deliberately
         // invalid build write (past a buffer's end) through the upload
         // thread's writer, compiled only with that feature.
-        ("render/level_build.rs", "", "write_past_buffer_end")
+        ("render/level_build/builder.rs", "", "write_past_buffer_end")
             if site.receiver == Receiver::Named(QUEUE_WRITES.into())
                 && site.method == "write_buffer" =>
         {
@@ -76,8 +76,8 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
         ("render/sh_atlas.rs", "", "upload_depth_moment_texture") => Some("load"),
         ("render/sh_depth_tiles.rs", "ShDepthTiles", "new") => Some("load"),
         ("render/sdf_atlas.rs", "SdfAtlasResources", "new") => Some("load"),
-        ("render/smoke.rs", "", "create_sprite_placeholder_array") => Some("load"),
-        ("render/smoke.rs", "SmokePass", "upload_sprite_asset") => Some("install"),
+        ("render/smoke/pass.rs", "", "create_sprite_placeholder_array") => Some("load"),
+        ("render/smoke/asset.rs", "SmokePass", "upload_sprite_asset") => Some("install"),
         ("render/ui/mod.rs", "", "upload_ui_texture") => Some("load"),
         ("render/mesh_pass/frame_upload.rs", "MeshPass", "upload_identity_palette") => {
             Some("install")

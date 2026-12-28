@@ -33,6 +33,7 @@ impl App {
         self.level_timings.close_group("commit_frame");
         // The level every later event names.
         postretro_telemetry::set_level(level);
+        self.report_level_surfaces();
         let report = run.report();
         let uncounted = report.uncounted_creations();
         if uncounted.total() > 0 {

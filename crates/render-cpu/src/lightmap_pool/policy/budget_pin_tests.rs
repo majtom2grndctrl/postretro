@@ -152,7 +152,7 @@ fn a_cut_pair_is_no_jam_and_gets_the_chain_before_growth() {
     }
     assert!(h.model.level_held(), "the chain holds the level");
     let chain = h.model.take_plan_request().expect("a chain is asked for");
-    assert_eq!(chain.pairs, vec![4]);
+    assert_eq!(chain.chain().0, vec![4]);
 }
 
 // AC 20 (P38): a waiter that finds no room alone joins the first try on a
@@ -170,7 +170,7 @@ fn a_waiter_without_room_joins_the_try_and_the_chain_and_is_never_cut() {
     assert!(plan.cut.is_empty() && plan.band_cut.is_empty(), "{plan:?}");
     assert!(plan.deferred.contains(&4), "the waiter waits for the chain");
     let chain = h.model.take_plan_request().expect("a chain is asked for");
-    assert!(chain.pairs.contains(&4));
+    assert!(chain.chain().0.contains(&4));
     assert_eq!(
         h.model.drain_steps().budget_units[LightmapBudgetStep::Waiters as usize],
         2,
@@ -200,7 +200,8 @@ fn a_pool_check_the_clock_stops_reads_its_pool_as_short() {
         h.model
             .take_plan_request()
             .expect("a chain is asked for")
-            .short
+            .chain()
+            .1
     };
     let other = other_pool();
     let lifted = chain_short(false);

@@ -9,6 +9,8 @@
 //! them.
 
 mod advance;
+#[cfg(all(feature = "capture", feature = "observability"))]
+mod between_ticks;
 mod collect;
 mod judge_ghosts;
 mod scene_draws;
@@ -23,7 +25,9 @@ use postretro_entities::ScriptCtx;
 use postretro_level_loader::LevelWorld;
 use postretro_stage_timing::{StageFrame, TimingGate};
 
-pub(crate) use advance::{FrameStep, GlowInputs, advance};
+pub(crate) use advance::{FrameStep, GlowInputs, StepSpan, advance};
+#[cfg(all(feature = "capture", feature = "observability"))]
+pub(crate) use between_ticks::{KeptTick, NextTick};
 pub(crate) use collect::{BeforeDraws, CollectInputs, collect};
 #[cfg(all(test, feature = "capture", feature = "observability"))]
 pub(crate) use scene_draws::{SceneInputs, collect_mesh_instances};
@@ -32,6 +36,8 @@ pub(crate) use view::{prepare_mirror, prepare_view, seal_blocked_portals};
 #[cfg(test)]
 pub(crate) use view::{prepare_planar_mirror, rebuild_blocked_portals};
 
+use crate::collision::CollisionWorld;
+use crate::collision::moving::MoverCollider;
 use crate::cpu_timing::{EmissiveStage, ParticleStage};
 use crate::frame_eye::FrameEye;
 use crate::netcode::NetEndpoint;
@@ -44,6 +50,10 @@ use crate::scripting_systems::mesh_anim::MeshClipTables;
 pub(crate) struct PresentationWorld<'a> {
     pub(crate) script_ctx: &'a ScriptCtx,
     pub(crate) level: Option<&'a LevelWorld>,
+    /// The level's static geometry, which debris lands on.
+    pub(crate) collision: &'a CollisionWorld,
+    /// Its movers, which end the debris that meets them.
+    pub(crate) movers: &'a [MoverCollider],
     pub(crate) mesh_clip_tables: &'a MeshClipTables,
     pub(crate) hit_zone_store: &'a HitZoneStore,
     pub(crate) environment_volumes: &'a EnvironmentVolumes,

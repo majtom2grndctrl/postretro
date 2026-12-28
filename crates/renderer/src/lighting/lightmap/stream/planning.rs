@@ -3,6 +3,7 @@
 
 use postretro_render_cpu::lightmap_pool::{PerPool, PlanCounts, PlannedChain, PoolKind};
 
+use super::growth::{NextSize, SizeChange};
 use super::plan_worker::WorkerGone;
 use super::{LightmapDrainWork, LightmapStreamState};
 use crate::render::{GpuDevice, UploadSubmitter};
@@ -169,10 +170,10 @@ impl LightmapStreamState {
         self.waiting_chain.is_some() || growth_reported
     }
 
-    /// Once nothing can fail the drain: drop each generation a reset let go
+    /// Once nothing can fail the drain: drop each generation the model let go
     /// of before its swap, and ask the upload thread for each one the drain
-    /// asked for. Each request carries the stream's memory claim, which its
-    /// jobs read in, retries included.
+    /// asked for, a shrink's block table with it. Each request carries the
+    /// stream's memory claim, which its jobs read in, retries included.
     pub(super) fn hand_out_growth(
         &mut self,
         device: &GpuDevice,
@@ -180,16 +181,22 @@ impl LightmapStreamState {
     ) {
         for kind in PoolKind::ALL {
             let pool = &self.model.plan().pools[kind];
-            let (dropped, request) = (pool.growth_dropped, pool.growth_request);
+            let dropped = pool.growth_dropped || pool.shrink_dropped;
+            let grows = pool.growth_request.map(SizeChange::Grow);
+            let change = grows.or(pool.shrink_request.map(SizeChange::Shrink));
             if dropped {
                 self.stream.drop_growth(kind);
                 self.growth.drop_growth(kind, &mut self.counters);
             }
-            if let Some(growth) = request {
+            if let Some(change) = change {
+                let shrinks = matches!(change, SizeChange::Shrink(_));
                 self.growth.request(
                     kind,
-                    growth,
-                    self.format,
+                    NextSize {
+                        change,
+                        format: self.format,
+                        blank_table: shrinks.then(|| self.blank_table.clone()),
+                    },
                     self.table.claim(),
                     device,
                     queue.raw(),
@@ -205,9 +212,14 @@ impl LightmapStreamState {
         self.drain_work = LightmapDrainWork {
             landed: self.drain_work.landed,
             budgeted: self.model.budgeted_time(),
+            // A shrink's copies cost what a repack's do, and share their count.
             repack_copies: PoolKind::ALL
                 .into_iter()
-                .map(|kind| plan.pools[kind].copies.len())
+                .map(|kind| {
+                    let pool = &plan.pools[kind];
+                    let shrink = pool.shrink_slice.as_ref();
+                    pool.copies.len() + shrink.map_or(0, |slice| slice.copies.len())
+                })
                 .sum(),
             growth_layers: PerPool::from_fn(|kind| {
                 let copied = plan.pools[kind].growth_slice.map_or(0, |slice| slice.count);

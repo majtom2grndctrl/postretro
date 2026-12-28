@@ -292,6 +292,8 @@ pub struct Renderer {
     /// raised SH budget by what they left of the one ceiling
     /// (`sh_streaming/waiting_budget.rs`).
     pub(super) streaming_spend: super::streaming_spend::StreamingSpend,
+    /// Which size change of two levels' pools may start (`fit_guard.rs`).
+    pub(super) fit_guard: super::fit_guard::FitGuard,
     /// This frame's CPU stage values. Shared so a scope can span `&mut self`
     /// helper calls; cleared at each frame's first recording step.
     pub(super) cpu_frame:
@@ -342,6 +344,11 @@ pub struct Renderer {
     /// copy. Offscreen capture sets it only from its scene: pixel, the
     /// default.
     pub(super) specular_style: postretro_render_cpu::frame_uniforms::SpecularStyle,
+
+    /// The mod's sprite pixels to a metre (`render.particles`). Boot state, like
+    /// the specular style, so a full-renderer rebuild keeps it: each frame
+    /// uploads it to the sprite pass where it changed.
+    pub(super) sprite_pixels_per_meter: f32,
 
     /// The player's fluid reflection tier. Boot state, like Surface Depth, so
     /// a change before full init or with no level holds until the next full

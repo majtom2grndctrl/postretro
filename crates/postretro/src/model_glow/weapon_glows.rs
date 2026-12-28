@@ -8,14 +8,12 @@ use std::sync::Arc;
 use postretro_entities::DataRegistry;
 use postretro_foundation::{UnchargedGlow, WeaponGlowDescriptor};
 
-use super::shots::HandFirers;
-
 /// A weapon or socket name, unique and stable within a level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct NameId(pub(super) u32);
 
 /// Names seen this level. A name seen before costs a lookup, no allocation.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Names(HashMap<String, NameId>);
 
 impl Names {
@@ -32,12 +30,11 @@ impl Names {
 /// Every weapon's `glow`, from this machine's own descriptors. Read by name
 /// rather than off a component: a mount and a remote weapon have no component
 /// here.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct WeaponGlows {
     pub(super) names: Names,
     glows: HashMap<String, (NameId, Arc<WeaponGlowDescriptor>)>,
     any_overheated: bool,
-    pub(super) hand_firers: HandFirers,
     /// The descriptor snapshot all but `names` was read from.
     generation: Option<u64>,
 }
@@ -69,7 +66,6 @@ impl WeaponGlows {
                 .or_insert_with(|| (id, Arc::new(glow.clone())));
         }
         self.any_overheated = self.glows.values().any(|(_, glow)| plays_overheated(glow));
-        self.hand_firers = HandFirers::of(content);
     }
 
     pub(super) fn get(&self, weapon: &str) -> Option<(NameId, Arc<WeaponGlowDescriptor>)> {

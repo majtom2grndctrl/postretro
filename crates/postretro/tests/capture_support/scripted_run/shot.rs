@@ -5,7 +5,7 @@ use std::path::Path;
 
 use image::RgbaImage;
 
-use super::runspec::{Eye, Frame, View};
+use super::runspec::{Frame, View};
 use super::{MapPoint, map_axes};
 use crate::support::load_capture_rgba;
 
@@ -67,7 +67,7 @@ impl Shot {
                 map_axes(eye.position),
                 eye.yaw_deg,
                 eye.pitch_deg,
-                Eye::FOV_DEG,
+                eye.fov_deg,
             ),
             View::Player | View::PlayerWithWeapon => {
                 panic!("say where the player stood, with `seen_from`")
@@ -120,17 +120,23 @@ impl Shot {
 
 /// How many pixels differ by more than `slack` in some channel, out of 255.
 pub(crate) fn differing_pixels(one: &Shot, other: &Shot, slack: u8) -> usize {
+    pixels_apart(one, other, slack).len()
+}
+
+/// Which pixels differ by more than `slack` in some channel, out of 255.
+pub(crate) fn pixels_apart(one: &Shot, other: &Shot, slack: u8) -> Vec<[u32; 2]> {
     assert_eq!(one.image.dimensions(), other.image.dimensions());
     one.image
-        .pixels()
+        .enumerate_pixels()
         .zip(other.image.pixels())
-        .filter(|(one, other)| {
+        .filter(|((_, _, one), other)| {
             let channels = one.0.iter().zip(other.0);
             channels
                 .into_iter()
                 .any(|(one, other)| one.abs_diff(other) > slack)
         })
-        .count()
+        .map(|((x, y, _), _)| [x, y])
+        .collect()
 }
 
 /// Mean position of `pixels`.

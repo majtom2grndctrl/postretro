@@ -314,7 +314,7 @@ fn a_failed_try_chains_every_pair_the_clock_did_not_cut() {
     assert!(plan.installed.is_empty() && plan.uploads.is_empty());
     assert!(h.model.level_held(), "the chain holds the level");
     let chain = h.model.take_plan_request().expect("a chain is asked for");
-    assert_eq!(sorted(&chain.pairs), vec![4, 6, 7]);
+    assert_eq!(sorted(chain.chain().0), vec![4, 6, 7]);
 }
 
 // The order switch: with nothing the room-holding step and the first try

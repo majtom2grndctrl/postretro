@@ -1,10 +1,15 @@
 // Entity/component registry: the scripting surface that scripts address.
 // See: context/lib/scripting.md
 
+mod impact_intake;
 #[cfg(test)]
 mod impact_particle_tests;
 mod inventory_ownership;
 mod map_groups;
+mod named_throws;
+#[cfg(test)]
+mod named_throws_tests;
+mod names;
 mod presentation_surface;
 pub use map_groups::{MapGroup, MapGroups};
 use presentation_surface::EmergenceOffset;
@@ -12,7 +17,6 @@ pub use presentation_surface::PresentationSurface;
 
 use std::collections::HashMap;
 use std::fmt;
-use std::time::{Duration, Instant};
 
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
@@ -50,10 +54,7 @@ use crate::components::weapon::WeaponComponent;
 use crate::components::weapon_speed::WeaponSpeedComponent;
 use crate::presentation_correction::PoseCorrection;
 use crate::provenance::DescriptorProvenance;
-use postretro_foundation::{
-    ImpactParticleRequest, MAX_PENDING_IMPACT_PARTICLE_REQUESTS, MAX_PENDING_PRESENTATION_SPAWNS,
-    PresentationSpawn, Seat,
-};
+use postretro_foundation::{MAX_PENDING_PRESENTATION_SPAWNS, PresentationSpawn, Seat};
 
 /// Packed entity identifier: `index: 16 | generation: 16`.
 ///
@@ -266,6 +267,17 @@ pub struct Transform {
     pub position: Vec3,
     pub rotation: Quat,
     pub scale: Vec3,
+}
+
+impl Transform {
+    /// `alpha` of the way to `end`, turning the short way.
+    pub fn blend(&self, end: &Self, alpha: f32) -> Self {
+        Self {
+            position: self.position.lerp(end.position, alpha),
+            rotation: self.rotation.slerp(end.rotation, alpha),
+            scale: self.scale.lerp(end.scale, alpha),
+        }
+    }
 }
 
 impl Default for Transform {
@@ -926,7 +938,7 @@ pub enum RegistryError {
 /// Internal per-slot metadata. `generation` matches the generation a live
 /// `EntityId` must present; `retired` flags a slot permanently removed from
 /// circulation after a generation wrap (see [`EntityRegistry::despawn`]).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Slot {
     generation: u16,
     live: bool,
@@ -954,6 +966,7 @@ struct PresentationCorrectionEntry {
     pinned: bool,
 }
 
+#[derive(Clone)]
 pub struct EntityRegistry {
     slots: Vec<Slot>,
     free_list: Vec<u16>,
@@ -1069,10 +1082,8 @@ pub struct EntityRegistry {
     /// frame-time presentation pool; it owns no presentation lifetime or GPU
     /// state.
     presentation_spawns: Vec<PresentationSpawn>,
-    /// Local impact intake; never visited by presentation transport routing.
-    impact_particle_requests: Vec<ImpactParticleRequest>,
-    dropped_impact_particle_requests: usize,
-    last_impact_particle_warning: Option<Instant>,
+    impacts: impact_intake::ImpactIntake,
+    named_throws: named_throws::NamedThrows,
     /// Prefix already offered to transport, retained until local frame intake.
     routed_presentation_spawns: usize,
     /// Sparse worklist for entities with non-empty deferred-effect queues.
@@ -1124,9 +1135,8 @@ impl EntityRegistry {
             defense_parameters: None,
             weapon_speeds: None,
             presentation_spawns: Vec::with_capacity(MAX_PENDING_PRESENTATION_SPAWNS),
-            impact_particle_requests: Vec::with_capacity(MAX_PENDING_IMPACT_PARTICLE_REQUESTS),
-            dropped_impact_particle_requests: 0,
-            last_impact_particle_warning: None,
+            impacts: Default::default(),
+            named_throws: Default::default(),
             routed_presentation_spawns: 0,
             active_deferred_effects: Vec::new(),
             end_of_frame_removals: Vec::new(),
@@ -1499,6 +1509,7 @@ impl EntityRegistry {
         self.statuses.clear_entity(index, id);
         self.npc_lifecycle.remove(id);
         self.npc_equipment.remove(id);
+        self.impacts.forget_body(id);
         if had_light {
             self.light_membership_generation = self.light_membership_generation.wrapping_add(1);
         }
@@ -1760,44 +1771,6 @@ impl EntityRegistry {
         std::mem::take(&mut self.impact_dispatches)
     }
 
-    /// Queue one local cosmetic impact burst, preserving raise order across ticks.
-    /// Overflow drops the newest request; producers never access the frame pool.
-    pub fn push_impact_particle_request(&mut self, request: ImpactParticleRequest) {
-        if self.impact_particle_requests.len() < MAX_PENDING_IMPACT_PARTICLE_REQUESTS {
-            self.impact_particle_requests.push(request);
-        } else {
-            self.dropped_impact_particle_requests =
-                self.dropped_impact_particle_requests.saturating_add(1);
-        }
-    }
-
-    /// Move local impact requests into retained frame scratch. Overflow diagnostics
-    /// run here, once per frame, rather than on the fixed-tick producer path.
-    pub fn drain_impact_particle_requests_into(&mut self, out: &mut Vec<ImpactParticleRequest>) {
-        self.drain_impact_particle_requests_at(out, Instant::now());
-    }
-
-    fn drain_impact_particle_requests_at(
-        &mut self,
-        out: &mut Vec<ImpactParticleRequest>,
-        now: Instant,
-    ) {
-        out.clear();
-        out.append(&mut self.impact_particle_requests);
-        if self.dropped_impact_particle_requests != 0
-            && self
-                .last_impact_particle_warning
-                .is_none_or(|last| now.saturating_duration_since(last) >= Duration::from_secs(1))
-        {
-            log::warn!(
-                "[Particles] impact particle request queue full; dropped {} bursts",
-                self.dropped_impact_particle_requests
-            );
-            self.last_impact_particle_warning = Some(now);
-            self.dropped_impact_particle_requests = 0;
-        }
-    }
-
     /// Publish one transient presentation spawn for the app-side frame pool.
     /// Producers deliberately provide facts and an anchor, but no spawn time:
     /// the pool stamps its own frame-time clock when it drains this queue.
@@ -1962,9 +1935,8 @@ impl EntityRegistry {
         self.impact_dispatches.clear();
         self.statuses.clear();
         self.clear_presentation_spawns();
-        self.impact_particle_requests.clear();
-        self.dropped_impact_particle_requests = 0;
-        self.last_impact_particle_warning = None;
+        self.impacts.clear_level();
+        self.named_throws.clear_level();
         self.active_deferred_effects.clear();
         self.end_of_frame_removals.clear();
         self.attack_pool_requests.clear();
@@ -2205,6 +2177,12 @@ impl EntityRegistry {
         Ok(())
     }
 
+    /// The pose `id` began the tick at, or the one a teleport put in its place.
+    /// `None` for a stale id or an entity with no `Transform`.
+    pub fn previous_transform(&self, id: EntityId) -> Option<Transform> {
+        self.previous_transforms[self.validate(id).ok()?]
+    }
+
     /// Render-stage accessor: the entity's visual transform blended between its
     /// previous-tick and current transforms by `alpha` (0 = previous, 1 =
     /// current), then carried by any render-only presentation correction in
@@ -2229,11 +2207,7 @@ impl EntityRegistry {
         // live entity with a Transform always has one. Fall back to current if
         // it is somehow absent rather than failing the render read.
         let previous = self.previous_transforms[index].as_ref().unwrap_or(current);
-        let blended = Transform {
-            position: previous.position.lerp(current.position, alpha),
-            rotation: previous.rotation.slerp(current.rotation, alpha),
-            scale: previous.scale.lerp(current.scale, alpha),
-        };
+        let blended = previous.blend(current, alpha);
         if self.presentation_corrections.is_empty() {
             return Ok(blended);
         }
@@ -2397,7 +2371,7 @@ mod tests {
     use postretro_foundation::{PresentationFade, PresentationMotion};
 
     use super::*;
-    use crate::components::billboard_emitter::{BillboardEmitterComponent, SpinAnimation};
+    use crate::components::billboard_emitter::BillboardEmitterComponent;
     use crate::components::sprite_visual::SpriteVisual;
     use crate::data_descriptors::{
         AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor, SlopeParams,
@@ -2931,22 +2905,8 @@ mod tests {
         let mut reg = EntityRegistry::new();
         let id = reg.spawn(Transform::default());
         let value = BillboardEmitterComponent {
-            rate: 6.0,
-            burst: Some(3),
-            spread: 0.4,
-            lifetime: 3.0,
-            velocity: [0.0, 1.5, 0.0],
-            buoyancy: 0.2,
-            drag: 0.5,
-            size_over_lifetime: [0.3, 1.0, 0.5].into(),
-            opacity_over_lifetime: [0.0, 0.8, 0.0].into(),
-            color: [1.0, 0.6, 0.2],
-            sprite: "smoke".into(),
-            spin_rate: 1.2,
-            spin_animation: Some(SpinAnimation {
-                duration: 2.0,
-                rate_curve: vec![0.0, 3.5, 0.0],
-            }),
+            particles: "ventSmoke".into(),
+            rate_scale: 0.5,
         };
         reg.set_component(id, value.clone()).unwrap();
         let back = reg.get_component::<BillboardEmitterComponent>(id).unwrap();

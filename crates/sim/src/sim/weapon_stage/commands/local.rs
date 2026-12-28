@@ -480,10 +480,27 @@ fn run_local_weapon_command_inner(
         .resolved_shot
         .as_ref()
         .map(|shot| shot.activation.shot_id);
+    let damage_type = events.resolved_shot.as_ref().and_then(|shot| {
+        let index = registry.damage_type_index(shot.damage_type.as_deref());
+        registry.dealt_damage_type_name(index)
+    });
+    // Every contact presents and is named before any damage or policy runs:
+    // either may remove a body a later pellet struck.
+    let mut contacts = events.impact_contacts();
+    let shot_origin = events.activate.as_ref().map(|activate| activate.origin);
+    freeze_contacts(&mut registry, &mut contacts, shot_origin);
+    weapon::spawn_impact_effects_for_contacts(
+        &mut registry,
+        &contacts,
+        &weapon::BurstSource {
+            weapon: weapon_name.as_deref(),
+            damage_type: damage_type.as_ref(),
+            world: Some(collision_world),
+            ..Default::default()
+        },
+    );
     let mut shot_damaged_pawns = Vec::new();
     for impact in &events.impacts {
-        weapon::spawn_impact_effect_at(&mut registry, impact.point, impact.normal);
-
         if let Some(target) = impact.target {
             // Match the host's per-record target check. A policy run for an
             // earlier pellet may have removed the shooter or committed the
@@ -518,7 +535,7 @@ fn run_local_weapon_command_inner(
         reload_deliveries: machine.deliveries,
         reload_emissions,
         weapon_events: {
-            weapon_events.extend(events.emissions(&shooter, weapon_name));
+            weapon_events.extend(events.emissions(&shooter, weapon_name, damage_type, contacts));
             weapon_events
         },
         fluid_splashes: events.fluid_splashes,

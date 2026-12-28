@@ -33,6 +33,7 @@ fn lightmap_sections_split_bytes_by_section_and_show_misses_and_each_pools_work(
         resident_shadowmask_bytes: 2 * 1024 * 1024,
         drawn_outside_baked_set: 3,
         drawn_not_resident: 5,
+        mirror_misses: 6,
         last_frame_drawn_not_resident: 1,
         miss_buckets: crate::render::LightmapMissBuckets {
             outside_reach: 1,
@@ -52,6 +53,10 @@ fn lightmap_sections_split_bytes_by_section_and_show_misses_and_each_pools_work(
         hold_deferrals: 11,
         longest_hold_frames: 30,
         holds_past_ceiling: 1,
+        resize_holds_past_ceiling: 5,
+        growth_waits: 6,
+        longest_growth_wait_frames: 7,
+        growth_waits_past_ceiling: 8,
         pool_layers: PerPool {
             lightmap: 7,
             mask: 3,
@@ -96,6 +101,10 @@ fn lightmap_sections_split_bytes_by_section_and_show_misses_and_each_pools_work(
         "3 / 5 (last frame 0 / 1)"
     );
     assert_eq!(
+        value("Residency", "Optional mirror's misses, block-frames"),
+        "6"
+    );
+    assert_eq!(
         value(
             "Residency",
             "Not resident, block-frames: reach / in flight / permit / in-hand cap"
@@ -113,9 +122,16 @@ fn lightmap_sections_split_bytes_by_section_and_show_misses_and_each_pools_work(
     assert_eq!(
         value(
             "Residency",
-            "Level holds (pairs waited, longest frames, past ceiling)"
+            "Level holds (pairs waited, longest frames, past ceiling, resizes past it)"
         ),
-        "2 (11, 30, 1)"
+        "2 (11, 30, 1, 5)"
+    );
+    assert_eq!(
+        value(
+            "Residency",
+            "Growths made to wait (longest frames, past ceiling)"
+        ),
+        "6 (7, 8)"
     );
     assert_eq!(value("Pool", "Layers (peak)"), "7 (9)");
     assert_eq!(value("Pool", "Mask layers (peak)"), "3 (4)");
@@ -132,6 +148,7 @@ fn sections_group_gauges_io_installs_growth_and_compose() {
             waiting_on_stream: 7,
             ..Default::default()
         },
+        mirror_misses: 9,
         reads_issued: 8,
         coalesced_reads: 2,
         active_capacity_bytes: 4 * 1024 * 1024,
@@ -205,6 +222,7 @@ fn sections_group_gauges_io_installs_growth_and_compose() {
         ),
         "0 / 7 / 0 / 0 / 5 / 0"
     );
+    assert_eq!(value("Installs", "Optional mirror's miss episodes"), "9");
     assert_eq!(value("I/O", "Coalesced reads"), "2 (25% of reads)");
     assert_eq!(
         value("Installs", "Install CPU last/max drain"),

@@ -204,6 +204,7 @@ class SampleSummaryTests(unittest.TestCase):
         self.assertEqual(sh, {
             "windows": 3, "partial_windows": 1,
             "misses": 14 + 4 + 3,
+            "mirror_misses": 0,
             "miss_reach": 6 + 1,
             "miss_pressure": 2,
             # An episode moved into the wait's bucket in each later window:
@@ -227,6 +228,7 @@ class SampleSummaryTests(unittest.TestCase):
             "windows": 2, "partial_windows": 1,
             "missed_outside_baked_set": 3,
             "missed_not_resident": 7 + 2,
+            "mirror_misses": 0,
             "miss_reach": 0,
             "miss_in_flight": 4 + 2,
             "miss_permit": 0,

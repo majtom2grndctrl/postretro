@@ -82,6 +82,7 @@ pub(super) fn weapon(resolution: ResolutionMode) -> WeaponDescriptor {
         viewmodel_motion: None,
         clips: None,
         glow: None,
+        impact: None,
         muzzle_offset: Some([0.1, -0.1, -0.5]),
         resource: None,
         lower_ms: 0,

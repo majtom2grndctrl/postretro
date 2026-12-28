@@ -156,6 +156,7 @@ fn view_preload_reads_visible_blocks_and_keeps_forced_misses_unread() {
         camera_cell: 0,
         path: PORTAL,
         visible_cells: &postretro_visibility::VisibleCells::Culled(vec![0, 1, 5]),
+        main_view_cells: None,
     });
 
     let (batch, reads) = rig.controller.preload_batch(&[1]).unwrap();
@@ -194,6 +195,7 @@ fn capture_view_on_a_step_limit_path_preloads_every_drawn_block() {
             accepted: 3,
         },
         visible_cells: &postretro_visibility::VisibleCells::Culled(vec![0, 5, 6]),
+        main_view_cells: None,
     });
     for block in [5, 6] {
         assert_eq!(

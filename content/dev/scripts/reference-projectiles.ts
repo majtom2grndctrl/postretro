@@ -1,5 +1,6 @@
 import { activation, defineEntity, defineWeaponPlacement, glow } from "postretro";
 import { explosive, plasma } from "./damage-types";
+import { rocketBlast, rocketSmoke } from "./rocket-effects";
 
 const PLASMA_RIFLE_MODEL = "models/cyberpunk_weapons/rpg/model.gltf";
 const ROCKET_MODEL = "models/projectiles/rocket/model.gltf";
@@ -30,7 +31,7 @@ const rocketExhaust = glow.curve({
 // Reference projectile weapons use their matching Cyberpunk Guns models for
 // pickups and stay in the default dev loadout so every map can exercise both
 // body variants.
-// Their body and trail values are presentation only; collision and damage use
+// Their body and trail are presentation only; collision and damage use
 // the descriptor's speed, radius, lifetime, and range.
 export const referencePlasmaBoltEntity = defineEntity({
   canonicalName: "reference_plasma_bolt",
@@ -158,21 +159,7 @@ export const referenceRocketEntity = defineEntity({
             radius: 30.0,
             fadeMs: 340.0,
           },
-          trail: {
-            sprite: "smoke_puff/smoke_puff_00.png",
-            rate: 60.0,
-            lifetime: 1.75,
-            spread: 1.75,
-            velocity: [0.8, 0.4, 0.2],
-            buoyancy: 0.03,
-            drag: 1.0,
-            // Small as it leaves the rocket, most of the way to full size a
-            // quarter of a second later, then a slow swell as it fades.
-            sizeOverLifetime: [0.33, 1.6, 2.0, 2.2, 2.3, 2.4, 2.45, 2.5],
-            opacityOverLifetime: [0.9, 0.3, 0.0],
-            color: [0.9, 0.9, 0.9],
-            spinRate: -1.5,
-          },
+          trail: rocketSmoke,
         },
       },
       // A five-metre blast reaches the clustered targets in
@@ -190,6 +177,8 @@ export const referenceRocketEntity = defineEntity({
           selfScale: 1.0,
         },
       },
+      // Beside whatever the wall or body it strikes throws of its own.
+      impact: { particles: { add: rocketBlast } },
       creditSource: "player.reference-rocket:primary",
     },
     mesh: { model: ROCKET_LAUNCHER_MODEL },

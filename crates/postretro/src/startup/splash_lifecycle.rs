@@ -498,6 +498,18 @@ impl App {
                 // shared extractor also used by the headless observability path, so
                 // the two cannot drift. See: context/lib/boot_sequence.md §3.
                 session.scripting.drain_manifest_registrations();
+                crate::startup::effect_sprites::warn_missing_effect_sprites(
+                    &session
+                        .scripting
+                        .script_ctx
+                        .data_registry
+                        .borrow()
+                        .particles,
+                    &crate::startup::effect_sprites::sprite_texture_roots(
+                        &self.content_root,
+                        &self.core_root,
+                    ),
+                );
                 committed_presentation_templates = session.scripting.presentation_templates();
                 // `frontend` is session-owned now; the `manifest` borrow below
                 // aliases `session.scripting.script_runtime`, so lift the committed frontend
@@ -579,6 +591,7 @@ impl App {
         self.apply_mod_reflection_profile(committed_render_profile);
         self.apply_mod_specular_style(committed_render_profile);
         self.apply_mod_ghost_transparency(committed_render_profile);
+        self.apply_mod_particle_profile(committed_render_profile);
         self.apply_mod_audio_profile(committed_audio_profile);
         self.install_presentation_templates(committed_presentation_templates);
         self.switching = committed_switching;

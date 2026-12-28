@@ -7,9 +7,10 @@
 
 use postretro_entities::reactions::system_commands::SystemReactionKind;
 use postretro_entities::{
-    FireOrigin, FireSubject, MachineSource, NamedReaction, NumericRange, PrimitiveDescriptor,
-    ReactionDescriptor, ScriptCtx, SequenceStep, SequenceTarget, SlotOwnership, SlotRecord,
-    SlotSchema, SlotTable, SlotType, SlotValue, SystemCommandFireContext,
+    Emitter, FireOrigin, FireSubject, MachineSource, NamedReaction, NumericRange,
+    PrimitiveDescriptor, ReactionDescriptor, ScriptCtx, SequenceStep, SequenceTarget,
+    SlotOwnership, SlotRecord, SlotSchema, SlotTable, SlotType, SlotValue,
+    SystemCommandFireContext,
 };
 use postretro_foundation::Seat;
 use postretro_scripting_core::reaction_dispatch::{
@@ -36,6 +37,10 @@ fn sample_args(kind: SystemReactionKind) -> serde_json::Value {
         FlashScreen => json!({ "color": [1, 0, 0, 1], "durationMs": 50 }),
         Vignette => json!({ "strength": 0.5, "durationMs": 100 }),
         ScreenShake => json!({ "amplitude": 4, "durationMs": 100 }),
+        SpawnParticles => json!({
+            "effect": { "kind": "particles", "name": "robotHit", "layers": [] },
+            "at": "@emitter",
+        }),
         ShowDialog => json!({ "tree": "dialog" }),
         OpenMenu => json!({ "tree": "menu" }),
         CloseDialog | RestartLevel | ReturnToFrontend | LeaveSession | EndSession | HostSession
@@ -158,11 +163,11 @@ impl Fixture {
             &self.reaction_registry,
             &self.system_registry,
             &self.ctx,
-            origin.map(|origin| NamedEventDispatchContext {
-                origin,
+            Some(NamedEventDispatchContext {
+                origin: origin.unwrap_or_default(),
                 source: format!("named:{name}"),
                 values: &[],
-                emitter: None,
+                emitter: emitter(),
             }),
         );
         self.commands()
@@ -206,6 +211,7 @@ impl Fixture {
             .replace_fire_context(SystemCommandFireContext {
                 source: "residual".into(),
                 origin,
+                emitter: emitter(),
                 ..Default::default()
             });
         let _ = fire_prepartitioned_reactions_with_sequences(
@@ -238,6 +244,14 @@ impl Fixture {
             })
             .collect()
     }
+}
+
+/// Where every source here happens, for the kind that needs a place.
+fn emitter() -> Option<Emitter> {
+    Some(Emitter::Entity {
+        id: postretro_entities::EntityId::from_raw(9),
+        origin: glam::Vec3::Y,
+    })
 }
 
 fn trigger_origin() -> FireOrigin {
@@ -337,18 +351,19 @@ fn machine_local_predicate_client_filter_and_player_event_rule_agree_on_every_ki
             }
             for role in [MachineRole::Host, MachineRole::Client] {
                 use SystemReactionKind::*;
-                let expected = match kind {
-                    PlaySound | Rumble | FlashScreen | Vignette | ScreenShake => true,
-                    ShowDialog | OpenMenu | CloseDialog | CellWrite | AppendText
-                    | BackspaceText | ClearText | HostSession | JoinSession | ContinueRun
-                    | NewRun | DeleteRun | SelectCharacter | CreateCharacter | DeleteCharacter => {
-                        true
-                    }
-                    SetState => !replicated,
-                    ReturnToFrontend | LeaveSession | Checkpoint => role == MachineRole::Client,
-                    LoadLevel | RestartLevel | EndSession | SetSentiment | AdjustSentiment
-                    | SetFriendlyFire | SetGhostAudio | SetSkyControl | PlaySkyControl => false,
-                };
+                let expected =
+                    match kind {
+                        PlaySound | Rumble | FlashScreen | Vignette | ScreenShake
+                        | SpawnParticles => true,
+                        ShowDialog | OpenMenu | CloseDialog | CellWrite | AppendText
+                        | BackspaceText | ClearText | HostSession | JoinSession | ContinueRun
+                        | NewRun | DeleteRun | SelectCharacter | CreateCharacter
+                        | DeleteCharacter => true,
+                        SetState => !replicated,
+                        ReturnToFrontend | LeaveSession | Checkpoint => role == MachineRole::Client,
+                        LoadLevel | RestartLevel | EndSession | SetSentiment | AdjustSentiment
+                        | SetFriendlyFire | SetGhostAudio | SetSkyControl | PlaySkyControl => false,
+                    };
                 let label = format!("`{}` {slot_name} on {role:?}", kind.primitive_name());
                 assert_eq!(
                     system_reaction_is_machine_local(kind, &args, &slot_table, role),
@@ -357,7 +372,7 @@ fn machine_local_predicate_client_filter_and_player_event_rule_agree_on_every_ki
                 );
                 let presentation = matches!(
                     kind,
-                    PlaySound | Rumble | FlashScreen | Vignette | ScreenShake
+                    PlaySound | Rumble | FlashScreen | Vignette | ScreenShake | SpawnParticles
                 );
                 if role == MachineRole::Client {
                     assert_eq!(

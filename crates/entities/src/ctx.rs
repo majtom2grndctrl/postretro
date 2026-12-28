@@ -56,9 +56,8 @@ pub struct ScriptCtx {
     /// `self.script_ctx.gravity.set(...)`, mutated by the `worldSetGravity`
     /// primitive through the captured `ScriptCtx` clone, and read each frame
     /// by `App` (`script_ctx.gravity.get()`) as the particle pool environment resolver
-    /// default outside authored gravity volumes
-    /// for buoyancy integration. The `Cell` lets the primitive closures mutate
-    /// without a `&mut ScriptCtx` borrow.
+    /// default outside authored gravity volumes. The `Cell` lets the primitive
+    /// closures mutate without a `&mut ScriptCtx` borrow.
     pub gravity: Rc<Cell<f32>>,
     /// Whether this process owns authoritative per-seat state mutations.
     /// Connected clients still compose reaction descriptors so they can render
@@ -111,7 +110,7 @@ impl ScriptCtx {
             // without going through the level-install startup lifecycle
             // surfaces immediately. That lifecycle seeds from
             // the EnvironmentVolumes header gravity before the first frame. NaN
-            // propagates through `particle_sim::tick` and is visually
+            // propagates through `particle_sim::tick_in` and is visually
             // obvious. The `worldSetGravity` primitive rejects non-finite
             // writes, so scripts cannot reintroduce this sentinel.
             gravity: Rc::new(Cell::new(f32::NAN)),

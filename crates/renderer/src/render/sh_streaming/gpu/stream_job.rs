@@ -113,6 +113,14 @@ pub(in crate::render::sh_streaming) enum ShStreamJob {
         /// The landing bound: no record it copies is larger, but one alone.
         record_cap: SliceBound,
     },
+    /// A shrink's moves in one drain: whole live records copied below the
+    /// pool's new size in the live generation, then the words naming them.
+    Move {
+        request: super::MoveRequest,
+        targets: Arc<super::MoveTargets>,
+        /// The landing bound: no record it copies is larger, but one alone.
+        record_cap: SliceBound,
+    },
     /// A batch a test packed with its targets' handles: staged, recorded and
     /// finished here; its byte vector goes back to the frame.
     #[cfg(test)]
@@ -166,6 +174,20 @@ impl StreamJob for ShStreamJob {
                 let mut uploads = StagedUploads::from_scratch(scratch, 0);
                 uploads.set_record_cap(record_cap);
                 super::growth::write_growth_slice(&mut uploads, &request, &targets)
+                    .map_err(|error| error.to_string())?;
+                Ok(BuiltBatch {
+                    uploads,
+                    return_scratch: false,
+                })
+            }
+            Self::Move {
+                request,
+                targets,
+                record_cap,
+            } => {
+                let mut uploads = StagedUploads::from_scratch(scratch, 0);
+                uploads.set_record_cap(record_cap);
+                super::growth::write_moves(&mut uploads, &request, &targets)
                     .map_err(|error| error.to_string())?;
                 Ok(BuiltBatch {
                     uploads,
@@ -267,6 +289,18 @@ pub(super) fn write_word_request(
         &targets.compose_indirection,
         packed.compose.iter().filter(|span| !filled(span)),
     )?;
+    write_moments(uploads, targets, &packed.moments)
+}
+
+/// Stage the compose words, then the moment texels, that repoint moved nodes:
+/// a copy a span.
+pub(super) fn write_moved_words(
+    uploads: &mut StagedUploads,
+    request: &WordRequest,
+    targets: &ShStreamTargets,
+) -> Result<(), ShResidencyDrainError> {
+    let packed = pack_word_request(request, targets.grid)?;
+    write_word_copies(uploads, &targets.compose_indirection, packed.compose.iter())?;
     write_moments(uploads, targets, &packed.moments)
 }
 

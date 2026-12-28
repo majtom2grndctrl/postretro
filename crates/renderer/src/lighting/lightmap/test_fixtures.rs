@@ -4,9 +4,11 @@
 // See: context/lib/testing_guide.md §4
 
 use postretro_level_format::lightmap::{
-    IRRADIANCE_FORMAT_RGBA16F, LightmapBlock, LightmapBlockIndex, LightmapBlockPayload,
-    LightmapMode, LightmapSection, f32_to_f16_bits,
+    IRRADIANCE_FORMAT_RGBA16F, LIGHTMAP_POOL_LAYER_EDGE, LightmapBlock, LightmapBlockIndex,
+    LightmapBlockPayload, LightmapHeader, LightmapMode, LightmapSection, f32_to_f16_bits,
 };
+use postretro_level_format::lightmap_pool::{PoolDemand, pool_layer_bytes};
+use postretro_level_format::pool_window_cost::WindowedLightmapPools;
 use postretro_level_format::shadowmask_atlas::{ShadowmaskAtlasSection, ShadowmaskBlockIndex};
 
 use crate::render::gpu_test_harness::wgsl_function;
@@ -130,6 +132,16 @@ pub(crate) fn constant_bc5_plane(
         }
     }
     plane
+}
+
+/// What sizes a pool of `demand` to a compiled bound.
+pub(crate) fn pool_sizing(header: &LightmapHeader, demand: &PoolDemand) -> WindowedLightmapPools {
+    WindowedLightmapPools {
+        all_resident: demand
+            .all_resident(LIGHTMAP_POOL_LAYER_EDGE)
+            .expect("fixture blocks fit a layer"),
+        layer_bytes: pool_layer_bytes(header).expect("fixtures store a pool's format"),
+    }
 }
 
 /// Rgba16Float cell blocks of `extents` with `scale`-texel direction, built

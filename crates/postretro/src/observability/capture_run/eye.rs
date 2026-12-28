@@ -8,7 +8,7 @@ use thiserror::Error;
 
 use super::section::{CaptureFrame, CapturePose};
 use crate::camera::{HFOV, RenderCamera};
-use crate::capture::{capture_camera, capture_camera_at};
+use crate::capture::{CameraPose, capture_camera, capture_camera_at};
 use crate::frame_eye::FrameEye;
 use crate::local_eye::settled_local_view;
 
@@ -24,13 +24,15 @@ pub(super) fn capture_eye(
     aim_pitch: f32,
 ) -> Result<FrameEye, NoLocalPawn> {
     match &frame.pose {
-        CapturePose::Override(pose) => {
-            let [width, height] = frame.resolution;
-            let camera = capture_camera(pose, width, height);
-            Ok(steady_eye(camera, pose.yaw_deg.to_radians()))
-        }
+        CapturePose::Override(pose) => Ok(placed_eye(pose, frame.resolution)),
         CapturePose::PlayerView { .. } => player_eye(registry, aim_pitch, frame.resolution),
     }
+}
+
+/// The eye of a camera at `pose`, which nobody holds.
+pub(super) fn placed_eye(pose: &CameraPose, [width, height]: [u32; 2]) -> FrameEye {
+    let camera = capture_camera(pose, width, height);
+    steady_eye(camera, pose.yaw_deg.to_radians())
 }
 
 /// The player's own view. `aim_pitch` is the pitch of the last aim a tick

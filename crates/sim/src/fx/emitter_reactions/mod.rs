@@ -3,7 +3,6 @@
 // See: context/lib/scripting.md §10.1
 
 pub(crate) mod set_emitter_rate;
-pub(crate) mod set_spin_rate;
 
 use postretro_scripting_core::reaction_registry::{ReactionError, ReactionPrimitiveRegistry};
 
@@ -14,10 +13,6 @@ pub(crate) fn register_emitter_reaction_primitives(registry: &mut ReactionPrimit
                 reason: format!("setEmitterRate: failed to deserialize args: {e}"),
             })?;
         set_emitter_rate::dispatch(reg, targets, &parsed)
-    });
-    registry.register("setSpinRate", |reg, targets, args| {
-        let parsed = set_spin_rate::SetSpinRateArgs::from_json(args)?;
-        set_spin_rate::dispatch(reg, targets, &parsed)
     });
 }
 
@@ -30,7 +25,6 @@ mod tests {
         let mut r = ReactionPrimitiveRegistry::new();
         register_emitter_reaction_primitives(&mut r);
         assert!(r.contains("setEmitterRate"));
-        assert!(r.contains("setSpinRate"));
         assert!(!r.contains("setAnimationState"));
         assert!(!r.contains("applyDamage"));
     }

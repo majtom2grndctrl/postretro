@@ -15,8 +15,10 @@ use postretro_level_format::cluster_directory::{
     ClusterResourceDomain, ClusterResourceRecord, ShMandatoryBoundEntry, ShMandatoryBoundFamily,
     WHOLE_MAP_WORST_CELL,
 };
+use postretro_level_format::direct_sh_volume::DirectShVolumeSection;
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_RGBA16F;
 use postretro_level_format::sh_pool_cost::ShDenseSlotTextures;
+use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 use postretro_test_log_capture::LogCapture;
 
 use super::*;
@@ -487,4 +489,197 @@ fn an_atlas_format_the_pool_cannot_allocate_fails_by_name() {
         .to_string();
 
     assert!(error.contains("atlas formats"), "{error}");
+}
+
+fn seam_window(seam: &[u32], window: &[u32]) -> SeamWindowCells {
+    SeamWindowCells {
+        seam_index: 0,
+        seam: seam.to_vec(),
+        region: seam.to_vec(),
+        window: window.to_vec(),
+    }
+}
+
+/// Cell 0 stores cluster 0 at the default lead and cluster 2 at the maximum;
+/// cell 1 stores cluster 1; cell 2 stores cluster 2; cell 3 stores nothing.
+fn window_residency() -> CellResidencySetSection {
+    residency(
+        FAR,
+        &[&[(0, 0), (2, FAR)], &[(1, DEFAULT_LEAD)], &[(2, 0)], &[]],
+    )
+}
+
+fn window_bounds(
+    pinned: &[u32],
+    residency: Option<&CellResidencySetSection>,
+    windows: &[SeamWindowCells],
+) -> Vec<Vec<ShMandatoryBoundEntry>> {
+    seam_window_bounds(
+        &directory(4, pinned),
+        &open_cells(4),
+        residency,
+        &four_cluster_demand(),
+        windows,
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_window_bound_is_the_worst_cell_inside_it_and_ignores_a_worse_one_outside() {
+    let residency = window_residency();
+    let bounds = window_bounds(
+        &[],
+        Some(&residency),
+        &[seam_window(&[0], &[0, 3]), seam_window(&[0], &[0, 2, 3])],
+    );
+    // Without cell 2's 80 slots, cell 0's 10 + 20 stand at the default lead.
+    assert_eq!(
+        bounds[0],
+        [
+            ShMandatoryBoundEntry {
+                lead: DEFAULT_LEAD,
+                worst_dense_slots: 30,
+                worst_cell: 0,
+                families: family(1, 3),
+            },
+            ShMandatoryBoundEntry {
+                lead: FAR,
+                worst_dense_slots: 110,
+                worst_cell: 0,
+                families: family(1, 3),
+            },
+        ]
+    );
+    assert_eq!(bounds[1][0].worst_dense_slots, 80);
+    assert_eq!(bounds[1][0].worst_cell, 2);
+}
+
+#[test]
+fn a_window_bound_holds_its_seams_cells_together_where_no_one_cell_needs_as_much() {
+    let residency = window_residency();
+    let bounds = window_bounds(
+        &[],
+        Some(&residency),
+        &[
+            seam_window(&[0, 1], &[0, 1, 3]),
+            seam_window(&[0], &[0, 1, 3]),
+        ],
+    );
+    // Cells 0 and 1 store nodes 0, 1, 2 between them: 70, node 1 once, and
+    // rows 0 and 1. The worst single cell is cell 1 at 20 + 40.
+    assert_eq!(bounds[0][0].worst_dense_slots, 70);
+    assert_eq!(bounds[0][0].worst_cell, 1, "still the worst single cell");
+    assert_eq!(bounds[0][0].families, family(3, 8));
+    // The maximum lead adds cell 0's far cluster: every node.
+    assert_eq!(bounds[0][1].worst_dense_slots, 150);
+    // A seam of cell 0 alone needs no more than the window's worst cell.
+    assert_eq!(bounds[1][0].worst_dense_slots, 60);
+}
+
+#[test]
+fn a_window_bound_counts_pins_once() {
+    let residency = window_residency();
+    // Cluster 3 is node 0 and row 2.
+    let bounds = window_bounds(
+        &[3],
+        Some(&residency),
+        &[seam_window(&[3], &[3]), seam_window(&[0, 1], &[0, 1])],
+    );
+    assert_eq!(bounds[0][0].worst_dense_slots, 10);
+    assert_eq!(bounds[0][0].families, family(4, 7));
+    // Cell 0 stores the pin's node 0 already.
+    assert_eq!(bounds[1][0].worst_dense_slots, 70);
+    assert_eq!(bounds[1][0].families, family(7, 15));
+}
+
+#[test]
+fn a_window_over_every_cell_of_a_one_cell_seam_bounds_what_the_level_does() {
+    let residency = window_residency();
+    let level = sh_mandatory_bound(
+        &directory(4, &[3]),
+        &open_cells(4),
+        Some(&residency),
+        &four_cluster_demand(),
+    )
+    .unwrap();
+    let bounds = window_bounds(&[3], Some(&residency), &[seam_window(&[0], &[0, 1, 2, 3])]);
+    assert_eq!(bounds, [level]);
+}
+
+#[test]
+fn a_level_that_bounds_the_whole_map_bounds_each_window_by_it_too() {
+    let windows = [seam_window(&[0], &[0]), seam_window(&[1], &[1])];
+    let bounds = window_bounds(&[], None, &windows);
+    assert_eq!(bounds.len(), 2);
+    for bound in bounds {
+        assert_eq!(bound[0].worst_dense_slots, 150);
+        assert_eq!(bound[0].worst_cell, WHOLE_MAP_WORST_CELL);
+    }
+}
+
+#[test]
+fn a_level_with_no_probes_gives_each_window_an_empty_bound() {
+    let mut directory = directory(4, &[]);
+    directory.resources.clear();
+    let bounds = seam_window_bounds(
+        &directory,
+        &open_cells(4),
+        Some(&window_residency()),
+        &four_cluster_demand(),
+        &[seam_window(&[0], &[0])],
+    )
+    .unwrap();
+    assert_eq!(bounds, [vec![]]);
+}
+
+fn mover_record(namespace: MoverLightNamespace, carries_own_tile: bool) -> MoverDirectRecord {
+    MoverDirectRecord {
+        namespace,
+        carries_own_tile,
+        light_index: 0,
+        probe_mask: 1,
+    }
+}
+
+// The runtime composes direct SH for these records with neither id 41 nor id
+// 45 present, and for no others.
+#[test]
+fn only_a_mover_record_that_owns_a_static_term_gates_static_direct_light() {
+    use MoverLightNamespace::{AnimatedBaked, BakeOnlyStaticLight, StaticLight};
+    for own in [StaticLight, BakeOnlyStaticLight] {
+        let records = [mover_record(AnimatedBaked, true), mover_record(own, true)];
+        assert!(movers_gate_static_direct(&records), "{own:?}");
+    }
+    assert!(!movers_gate_static_direct(&[]));
+    assert!(!movers_gate_static_direct(&[
+        mover_record(StaticLight, false),
+        mover_record(AnimatedBaked, true),
+    ]));
+}
+
+#[test]
+fn a_slot_pays_for_direct_compose_when_a_mover_gates_a_level_with_only_static_direct_light() {
+    let octahedral = OctahedralShVolumeSection::placeholder();
+    let direct = DirectShVolumeSection::placeholder();
+    let gate = [mover_record(MoverLightNamespace::StaticLight, true)];
+    let composes = |direct: Option<&DirectShVolumeSection>, records: &[MoverDirectRecord]| {
+        let emission = FinalizedShEmissionView::new(
+            &octahedral,
+            direct,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let textures = dense_slot_textures(emission, records);
+        assert!(!textures.animated_direct_compose);
+        textures.direct_compose
+    };
+    assert!(composes(Some(&direct), &gate));
+    assert!(!composes(Some(&direct), &[]), "nothing to compose");
+    assert!(!composes(None, &gate), "no direct light to compose");
 }

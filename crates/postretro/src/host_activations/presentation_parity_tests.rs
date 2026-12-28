@@ -595,7 +595,7 @@ fn p13_frozen_script_clock_holds_the_sample() {
         );
         sample(&mut app, 0.25);
         for _ in 0..5 {
-            sample_delta(&mut app, 0.25, DT as f32);
+            sample(&mut app, 0.25);
             approx(kind.shown(&app).value, 0.25, "frozen");
         }
         sample(&mut app, 0.5);

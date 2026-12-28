@@ -1,4 +1,4 @@
-//! A growth's swap: the drain that lands its last slice moves the arrived
+//! A size change's swap: the drain that lands its last slice moves the arrived
 //! generation in, family by family, and retires the displaced one until the
 //! submissions that write or read it complete. Moves and rebinds only.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
@@ -121,12 +121,14 @@ impl StreamingGpuPools {
                 .as_ref()
                 .map_or(0, StreamingDirectCompose::active_capacity_bytes),
         )?;
-        self.growth.record(
-            families,
-            previous_active_capacity,
-            self.active_capacity_bytes,
-            started.elapsed(),
-        );
+        if self.active_capacity_bytes > previous_active_capacity {
+            self.growth.record(
+                families,
+                previous_active_capacity,
+                self.active_capacity_bytes,
+                started.elapsed(),
+            );
+        }
         Ok(Some(complete))
     }
 
@@ -188,7 +190,7 @@ impl StreamingGpuPools {
         });
     }
 
-    /// Whether a family `plan` grows still holds a retired generation: its
+    /// Whether a family `plan` changes still holds a retired generation: its
     /// next one is created only once that one is gone, so no family holds
     /// more than two.
     pub(in crate::render::sh_streaming) fn plan_family_retiring(&self, plan: &GrowthPlan) -> bool {

@@ -16,8 +16,9 @@
 - **Crate dependency graph / blast radius / what depends on X** → `crate-graph.md` (generated); live queries via `cargo run -p xtask -- crate-graph --rdeps <crate>`
 - **Context file writing / updates** → `context_style_guide.md`
 - **Testing** → `testing_guide.md`
+- **Planning a performance run, capture, playtest or repro / hypothesis first / spread between runs** → `development_guide.md` §6.3 (Hypothesis before run)
 - **Asserting on log output / log capture in tests** → `testing_guide.md` §3 · entry point `crates/test-log-capture`
-- **Running `prl-build` or `scripts-build` from a test without recompiling it** → entry point `crates/test-built-binary` (dev-dependency only)
+- **Running `prl-build`, `scripts-build` or the stand-in video encoder from a test without recompiling it** → entry point `crates/test-built-binary` (dev-dependency only)
 - **Rendering pipeline / lighting** → `rendering_pipeline.md`
 - **SH probe streaming / cluster residency / id-51 reach and lead L / cell-demand stage / read scheduling / streaming diagnostics and miss buckets / bounded SH pool / SH mandatory bound / whole-load SH bodies / `--whole-load-sh`** → `rendering_pipeline.md` §Cluster SH residency · ids 49/50/51, whole-load bodies: `build_pipeline.md` §PRL section IDs
 - **Probe depth visibility / Chebyshev weight and its floor / direction-aware probe visibility / probe depth tiles (id 59) / moment-texel tile reference / runtime tile-reference rewrite / probe-weight IP rules (Square Enix '372)** → `rendering_pipeline.md` §4 (Probe depth moments, Direction-aware probe visibility) · format, bake and selection: `build_pipeline.md` §PRL section IDs · IP: `context/research/gi-rtx-lite/ip-check.md` §Piece 2

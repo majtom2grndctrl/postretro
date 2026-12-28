@@ -5,11 +5,15 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use glam::Vec3;
 use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{ComponentKind, EntityId, EntityTypeDescriptor, Transform};
+use postretro_foundation::{
+    DrawRange, ParticleBlend, ParticleEffect, ParticleEffectRegistry, ParticleLayer,
+};
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_level_format::environment_volumes::EnvironmentBrush;
 use postretro_level_format::ghost_links::{GhostLinkRecord, GhostMembers};
@@ -32,33 +36,20 @@ pub(super) const GRUNT: &str = "stage_grunt";
 pub(super) const LAMP: &str = "stage_lamp";
 pub(super) const RAIDER: &str = "stage_raider";
 pub(super) const WAVE: &str = "stage_wave";
-pub(super) const LAMP_SPRITE: &str = "stage_lamp_smoke";
-pub(super) const RAIDER_SPRITE: &str = "stage_raider_smoke";
-pub(super) const PUFF_SPRITE: &str = "stage_puff_smoke";
-/// The placed lamp's authored emitter rate.
+/// Three of the dev mod's collections. Each names the effect that draws it.
+pub(super) const LAMP_SPRITE: &str = "smoke_puff";
+pub(super) const RAIDER_SPRITE: &str = "smoke_puff_isotropic";
+pub(super) const PUFF_SPRITE: &str = "plasma_bolt";
+/// The placed lamp's authored emitter rate scale.
 pub(super) const LAMP_RATE: f32 = 3.0;
 
-fn emitter(sprite: &str) -> BillboardEmitterComponent {
-    BillboardEmitterComponent {
-        rate: 1.0,
-        burst: None,
-        spread: 0.0,
-        lifetime: 0.5,
-        velocity: [0.0; 3],
-        buoyancy: 0.0,
-        drag: 0.0,
-        size_over_lifetime: vec![1.0].into(),
-        opacity_over_lifetime: vec![1.0].into(),
-        color: [1.0; 3],
-        sprite: sprite.to_string(),
-        spin_rate: 0.0,
-        spin_animation: None,
+fn effect(sprite: &str) -> ParticleEffect {
+    let mut layer = ParticleLayer::new(ParticleBlend::Additive, sprite, DrawRange::fixed(500.0));
+    layer.rate = 1.0;
+    ParticleEffect {
+        name: sprite.to_string(),
+        layers: Arc::new([layer]),
     }
-}
-
-/// The collection id an emitter of `sprite` draws from.
-pub(super) fn collection_id(sprite: &str) -> String {
-    crate::sprite_collection::derive_collection_id(sprite, Some(0.5), None, 0.0, None, None)
 }
 
 fn enemy(classname: &str) -> EntityTypeDescriptor {
@@ -76,9 +67,9 @@ fn stage_descriptors() -> Vec<EntityTypeDescriptor> {
         zone_multipliers: Default::default(),
         ..Default::default()
     });
-    lamp.emitter = Some(emitter(LAMP_SPRITE));
+    lamp.emitter = Some(BillboardEmitterComponent::new(LAMP_SPRITE));
     let mut raider = enemy(RAIDER);
-    raider.emitter = Some(emitter(RAIDER_SPRITE));
+    raider.emitter = Some(BillboardEmitterComponent::new(RAIDER_SPRITE));
     raider.light = Some(LightDescriptor {
         color: [1.0, 0.5, 0.2],
         intensity: 2.0,
@@ -146,7 +137,7 @@ pub(super) fn furnish(world: &mut LevelWorld) {
     world.map_entities.extend([
         placement("player_spawn", 0.0, &[], &[]),
         placement(GRUNT, 4.0, &[], &[]),
-        placement(LAMP, 6.0, &["lamp"], &[("initial_rate", &rate)]),
+        placement(LAMP, 6.0, &["lamp"], &[("initial_rate_scale", &rate)]),
         placement(
             entity_spawner::CLASSNAME,
             20.0,
@@ -175,6 +166,8 @@ pub(super) fn prepare_host(app: &mut App) {
     let ctx = script_ctx(app);
     let mut data = ctx.data_registry.borrow_mut();
     data.entities = stage_descriptors();
+    let effects = [LAMP_SPRITE, RAIDER_SPRITE, PUFF_SPRITE].map(effect);
+    data.replace_particles(ParticleEffectRegistry::new(effects.into()));
     data.replace_global_trigger_events(vec![TriggerEventDescriptor {
         tag: "gate".to_string(),
         event: "enter".to_string(),
@@ -193,7 +186,9 @@ pub(super) fn prepare_host(app: &mut App) {
     );
     reactions.register_tagged("stagePuff", |registry, _tag, _targets, _args| {
         let puff = registry.spawn(Transform::default());
-        registry.set_component(puff, emitter(PUFF_SPRITE)).unwrap();
+        registry
+            .set_component(puff, BillboardEmitterComponent::new(PUFF_SPRITE))
+            .unwrap();
         Ok(())
     });
     session.seat_table = Some(crate::netcode::SeatTable::local_only());

@@ -18,7 +18,7 @@ struct Known {
 
 /// By holder and weapon name, as the lookup answers. Kept while the holder
 /// exists, so a weapon put away and drawn again resumes from what was known.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct KnownReadings(HashMap<(EntityId, NameId), Known>);
 
 impl KnownReadings {

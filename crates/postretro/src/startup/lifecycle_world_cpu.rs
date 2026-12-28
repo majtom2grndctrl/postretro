@@ -25,7 +25,6 @@ pub(crate) fn start_installed_presentation_animations(
     lights: &mut crate::scripting_systems::light_bridge::LightBridge,
     fog: &mut crate::scripting_systems::fog_volume_bridge::FogVolumeBridge,
     emissive: &mut crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge,
-    emitters: &mut crate::scripting_systems::emitter_bridge::EmitterBridge,
 ) {
     use postretro_entities::{ComponentKind, ComponentValue};
 
@@ -44,7 +43,6 @@ pub(crate) fn start_installed_presentation_animations(
         }
     }
     emissive.start_installed_animations(registry);
-    emitters.start_installed_animations(registry);
 }
 
 /// What the world stages hand one another and leave the tick loop. Owned, so it

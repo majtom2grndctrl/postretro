@@ -43,6 +43,7 @@ fn lightmap_streaming_counters_serialize_every_measured_field() {
         shadowmask_bytes_read: 14,
         drawn_outside_baked_set: 15,
         drawn_not_resident: 16,
+        mirror_misses: 51,
         miss_buckets: postretro_renderer::LightmapMissBuckets {
             outside_reach: 31,
             read_in_flight: 32,
@@ -65,6 +66,10 @@ fn lightmap_streaming_counters_serialize_every_measured_field() {
         hold_deferrals: 42,
         longest_hold_frames: 43,
         holds_past_ceiling: 44,
+        resize_holds_past_ceiling: 47,
+        growth_waits: 48,
+        longest_growth_wait_frames: 49,
+        growth_waits_past_ceiling: 50,
         ..Default::default()
     };
     let json = serde_json::to_value(LightmapStreamingReportJson::from(
@@ -110,6 +115,7 @@ fn lightmap_streaming_counters_serialize_every_measured_field() {
     let misses = serde_json::json!({
         "visible_misses_outside_baked_set": 15,
         "visible_misses_not_resident": 16,
+        "mirror_misses": 51,
         "miss_unit": "block-frames",
         "miss_outside_reach": 31,
         "miss_read_in_flight": 32,
@@ -131,6 +137,10 @@ fn lightmap_streaming_counters_serialize_every_measured_field() {
         "hold_deferrals": 42,
         "longest_hold_frames": 43,
         "holds_past_ceiling": 44,
+        "resize_holds_past_ceiling": 47,
+        "growth_waits": 48,
+        "longest_growth_wait_frames": 49,
+        "growth_waits_past_ceiling": 50,
     });
     let serde_json::Value::Object(misses) = misses else {
         unreachable!("an object literal")

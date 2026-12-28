@@ -114,6 +114,30 @@ fn gpu_with_features_or_skip(test: &str, required_features: wgpu::Features) -> O
     None
 }
 
+/// Bytes `device` holds in live resources labelled one of `labels`, of
+/// `lifetime` alone when one is given.
+pub(crate) fn live_label_bytes(
+    device: &GpuDevice,
+    lifetime: Option<postretro_memory::Lifetime>,
+    labels: &[&str],
+) -> u64 {
+    device
+        .ledger()
+        .snapshot()
+        .rows
+        .iter()
+        .filter(|row| row.state == postretro_memory::RowState::Live)
+        .map(|row| &row.row)
+        .filter(|row| lifetime.is_none_or(|lifetime| row.lifetime == lifetime))
+        .filter(|row| {
+            row.label
+                .as_deref()
+                .is_some_and(|label| labels.contains(&label))
+        })
+        .map(|row| row.bytes)
+        .sum()
+}
+
 fn gpu_required() -> bool {
     std::env::var("POSTRETRO_REQUIRE_GPU").is_ok_and(|value| !value.is_empty() && value != "0")
 }

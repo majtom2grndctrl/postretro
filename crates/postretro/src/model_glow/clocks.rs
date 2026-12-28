@@ -30,7 +30,7 @@ struct StateRun {
 }
 
 /// Start times, each held while its subject is read every frame.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct GlowClocks {
     now: f64,
     instances: HashMap<GlowInstance, Start>,

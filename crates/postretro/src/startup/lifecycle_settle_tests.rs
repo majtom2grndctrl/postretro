@@ -235,6 +235,31 @@ fn a_cancel_on_any_held_frame_or_after_the_decision_commits_nothing() {
     }
 }
 
+// Regression: frames pass faster than real ones here, so a client whose load
+// was slow ran out its connect attempts to a host that never answers, left the
+// session and dropped the load it was waiting for.
+#[test]
+fn a_following_clients_load_outlasts_any_number_of_frames() {
+    let test = "a_following_clients_load_outlasts_any_number_of_frames";
+    let case = sh_case();
+    let Some(mut app) = catalog_app(test, &case) else {
+        return;
+    };
+    let exit = TestExit::default();
+    let capture = LogCapture::start();
+    follow_the_host(&mut app, &exit);
+    let gate = block_dispatch(&mut app);
+    // Two minutes of frames: twice what the client's connect attempts last.
+    for _ in 0..120 * 60 {
+        frame(&mut app, &exit);
+    }
+    gate.release();
+    capture.assert_not_logged(log::Level::Error, "could not connect to host");
+    run_to_undecided_hold(&mut app, &exit, "the slow load");
+    app.cancel_active_level_load();
+    retire_all(&mut app);
+}
+
 // P25 in the loading-screen order: a commit frame that acquires no surface
 // leaves the first compose owed, and the frame that does draw composes first.
 #[test]

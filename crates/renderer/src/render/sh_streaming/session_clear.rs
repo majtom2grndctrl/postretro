@@ -401,26 +401,28 @@ impl ShResidencyState {
         self.direct_compose_epoch = 0;
     }
 
-    /// Undo every growth of the pools, so the next session finds each family at
-    /// the size the level's load created it with. The mirrors empty with them:
-    /// what they address is gone. The grid's words stand, as the GPU holds
-    /// them, for the clear the next session opens with. Changes nothing where
-    /// no pool has grown.
+    /// Undo every growth and planned resize of the pools, one under way
+    /// included, so the next session finds each family at the size the level's
+    /// load created it with, and nothing asked. The mirrors empty with what
+    /// they address. The grid's words stand, as the GPU holds them, for the
+    /// clear the next session opens with. Pools still at their first size keep
+    /// what they hold: records a shrink moved stay where it moved them.
     pub(in crate::render) fn restore_first_generation(
         &mut self,
         device: &GpuDevice,
         sh: &crate::render::sh_volume::ShVolumeResources,
         selection_weights: &wgpu::Buffer,
     ) -> Result<(), ShResidencyDrainError> {
+        self.forget_growth();
         let Some(pools) = self.gpu.as_mut() else {
             return Ok(());
         };
-        let grown = pools.past_first_generation();
-        if grown.is_empty() {
+        let resized = pools.past_first_generation();
+        if resized.is_empty() {
             return Ok(());
         }
         pools.restore_first_generation(
-            &grown,
+            &resized,
             device,
             &self.base_metadata,
             sh,

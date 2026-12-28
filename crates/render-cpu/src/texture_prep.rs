@@ -7,12 +7,13 @@ use std::time::{Duration, Instant};
 use postretro_level_format::prm::{
     PrmFile, PrmFormat, PrmHeader, PrmReadError, PrmSlot, cache_filename_for_key,
 };
+use postretro_level_format::prm_key::parse_blake3_key;
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_render_data::material::TextureMaterial;
 
 use crate::emissive_flash::EmissiveFlashSource;
 use crate::loaded_texture::{TextureSlotPlan, TextureSlotPolicy, slot_levels, texture_slot_plan};
-use crate::material_plan::{SubmeshMaterialPlan, parse_blake3_key, plan_submesh_materials};
+use crate::material_plan::{SubmeshMaterialPlan, plan_submesh_materials};
 use crate::model_glow_source::model_glow_source;
 use crate::surface_depth::{
     CutoutHoles, SURFACE_MAP_RG_BYTES_PER_TEXEL, SURFACE_MAP_RGBA_BYTES_PER_TEXEL,

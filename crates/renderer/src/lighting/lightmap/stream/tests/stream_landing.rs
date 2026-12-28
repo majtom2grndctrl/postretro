@@ -388,7 +388,7 @@ fn a_decline_and_an_unload_drop_the_batches_out() {
     stream.drain(stream.delta(vec![], vec![], stream.pairs(&[1, 2])));
     stream.drain(stream.delta(vec![], vec![], stream.pairs(&[3])));
     let submits = stream.queue.counts().submits;
-    stream.state.drop_batches();
+    let _ = stream.state.drop_batches();
     assert!(!stream.state.stream_out());
     assert!(
         stream.state.stream_payload_bytes() > 0,

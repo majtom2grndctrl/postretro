@@ -3509,6 +3509,7 @@ fn lethal_ready_remote_hit_quiesces_brain_before_same_tick_ai_outcomes() {
                     zone: None,
                     producer: DamageProducer::InTick,
                     point: None,
+                    facing: Default::default(),
                     attacker_life: None,
                     status: None,
                     damage_scale: 1.0,
@@ -7514,6 +7515,7 @@ fn time_since_damage_fact_ages_from_each_damage_chokepoint_and_clamps() {
         &crate::weapon::WeaponImpact {
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            direction: Vec3::ZERO,
             target: Some(enemy),
             zone: None,
             outcome: crate::weapon::ActivationOutcome::Hit(DamagePayload {
@@ -11499,6 +11501,7 @@ fn projectile_weapon_descriptor(
             viewmodel_motion: None,
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -12064,14 +12067,7 @@ fn live_projectile_attack_refreshes_reloaded_weapon_and_disables_invalid_replace
         .expect("reloaded projectile materializes its refreshed visual");
     assert_eq!(
         visual.collection,
-        derive_collection_id(
-            "sprites/projectiles/test-bolt.png",
-            None,
-            Some(50.0),
-            3.0,
-            None,
-            None,
-        )
+        derive_collection_id("sprites/projectiles/test-bolt.png", Some(50.0), 3.0)
     );
     assert!((visual.size - 0.5).abs() <= EPS);
     assert!((visual.opacity - 0.75).abs() <= EPS);

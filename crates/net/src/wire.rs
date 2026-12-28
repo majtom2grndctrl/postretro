@@ -63,8 +63,7 @@ pub use components::{
     COMPONENT_KIND_WEAPON, COMPONENT_KIND_WEAPON_SPEED, ComponentPayload, MAX_WIRE_CURVE_KEYS,
     RawComponentPayload, WireEmitterState, WireFogAnimation, WireFogState, WireGroundRef,
     WireKinematicMoverState, WireLightAnimation, WireLightState, WireMeshAnimationState,
-    WireMovementState, WirePlayerMovementState, WireSpinAnimation, WireStatusPresence,
-    WireTransform,
+    WireMovementState, WirePlayerMovementState, WireStatusPresence, WireTransform,
 };
 pub use emissive::{WireEmissiveAnimation, WireEmissiveState};
 pub use ghost::{
@@ -225,6 +224,14 @@ pub enum PresentationCommand {
         duration_ms: f32,
         frequency: Option<f32>,
     },
+    /// Throw a named particle effect at a point. A zero `normal` or `direction`
+    /// means none.
+    SpawnParticles {
+        effect: String,
+        point: [f32; 3],
+        normal: [f32; 3],
+        direction: [f32; 3],
+    },
 }
 
 /// Frozen scalar facts for a descriptor-backed observer projectile. Assets stay local.
@@ -283,6 +290,11 @@ pub const MAX_WEAPON_CUE_DAMAGED_PAWNS: usize = 9;
 /// `projectile` names an impact's projectile presentation, so a client retires
 /// that projectile at the drawn contact; `damaged_pawns` lists the player pawns
 /// the contact or blast damaged. Both are empty on activate cues.
+///
+/// `weapon` and `damage_type` are the shot's own, frozen at the shot: the
+/// weapon's canonical name and the resolved type, the mod's default included.
+/// `origin` is a point each contact was approached from, so contact minus origin
+/// is the way that pellet flew; activate cues carry none. `None` means unknown.
 /// See: context/lib/networking.md §Presentation events vs. replicated state.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct WeaponCue {
@@ -295,15 +307,20 @@ pub struct WeaponCue {
     pub tick: u32,
     pub projectile: Option<NetworkId>,
     pub damaged_pawns: Vec<NetworkId>,
+    pub weapon: Option<String>,
+    pub damage_type: Option<String>,
+    pub origin: Option<[f32; 3]>,
+}
+
+/// Whether `name` may ride a presentation message: not blank, and within
+/// [`MAX_WEAPON_CUE_NAME_BYTES`].
+pub fn presentation_name_fits(name: &str) -> bool {
+    !name.trim().is_empty() && name.len() <= MAX_WEAPON_CUE_NAME_BYTES
 }
 
 impl WeaponCue {
     pub fn is_valid(&self) -> bool {
-        let name = |value: &Option<String>| {
-            value.as_ref().is_none_or(|value| {
-                !value.trim().is_empty() && value.len() <= MAX_WEAPON_CUE_NAME_BYTES
-            })
-        };
+        let name = |value: &Option<String>| value.as_deref().is_none_or(presentation_name_fits);
         let builtin = match self.kind {
             WeaponCueKind::Activate => "activate",
             WeaponCueKind::Impact => "impact",
@@ -312,10 +329,17 @@ impl WeaponCue {
             && name(&self.sound)
             && name(&self.additional_sound)
             && name(&self.alias)
+            && name(&self.weapon)
+            && name(&self.damage_type)
             && self.alias.as_deref() != Some(builtin)
             && self.damaged_pawns.len() <= MAX_WEAPON_CUE_DAMAGED_PAWNS
             && (self.kind == WeaponCueKind::Impact
-                || (self.projectile.is_none() && self.damaged_pawns.is_empty()))
+                || (self.projectile.is_none()
+                    && self.damaged_pawns.is_empty()
+                    && self.origin.is_none()))
+            && self
+                .origin
+                .is_none_or(|origin| origin.iter().all(|v| v.is_finite()))
             && match &self.anchor {
                 WeaponCueAnchor::Entity { origin, .. } => origin.iter().all(|v| v.is_finite()),
                 WeaponCueAnchor::Contacts(contacts) => {
@@ -432,7 +456,8 @@ impl WeaponCuesMessage {
 /// Bumped to 33 for the weapon action on entity records and the rate scale on
 /// the mesh-animation payload.
 /// Bumped to 34 for the envelope's level-scoped sky-control record.
-pub const SNAPSHOT_VERSION: u16 = 34;
+/// Bumped to 35 for the emitter state's rate scale.
+pub const SNAPSHOT_VERSION: u16 = 35;
 
 /// The highest [`WirePresentationBinding::kind`] byte a binding may carry.
 pub const MAX_PRESENTATION_BINDING_KIND: u8 = 3;
@@ -2297,6 +2322,12 @@ mod tests {
                 duration_ms: 250.0,
                 frequency: Some(18.0),
             },
+            PresentationCommand::SpawnParticles {
+                effect: "robotHit".to_string(),
+                point: [1.0, 2.0, 3.0],
+                normal: [0.0, 1.0, 0.0],
+                direction: [0.0; 3],
+            },
         ];
         for command in commands {
             let message = ServerPresentationMessage {
@@ -4001,6 +4032,9 @@ mod tests {
             tick: 0x0001_0203,
             projectile: Some(NetworkId(12)),
             damaged_pawns: vec![NetworkId(7), NetworkId(3)],
+            weapon: Some("shotgun".into()),
+            damage_type: Some("kinetic".into()),
+            origin: Some([4.0, 5.0, 6.0]),
         }
     }
 
@@ -4031,7 +4065,26 @@ mod tests {
         cue.projectile = None;
         assert!(!cue.is_valid());
         cue.damaged_pawns.clear();
+        assert!(!cue.is_valid(), "nor a shot origin");
+        cue.origin = None;
         assert!(cue.is_valid());
+    }
+
+    #[test]
+    fn weapon_cue_shot_facts_round_trip_and_an_absent_one_stays_absent() {
+        let mut bare = weapon_cue();
+        bare.weapon = None;
+        bare.damage_type = None;
+        bare.origin = None;
+        for cue in [weapon_cue(), bare] {
+            assert!(cue.is_valid());
+            assert_eq!(decode::<WeaponCue>(&encode(&cue)).unwrap(), cue);
+        }
+        for origin in [[f32::NAN, 0.0, 0.0], [0.0, f32::INFINITY, 0.0]] {
+            let mut cue = weapon_cue();
+            cue.origin = Some(origin);
+            assert!(!cue.is_valid());
+        }
     }
 
     #[test]
@@ -4058,7 +4111,13 @@ mod tests {
             cue.sound = Some(value.clone());
             assert!(!cue.is_valid());
             let mut cue = weapon_cue();
-            cue.alias = Some(value);
+            cue.alias = Some(value.clone());
+            assert!(!cue.is_valid());
+            let mut cue = weapon_cue();
+            cue.weapon = Some(value.clone());
+            assert!(!cue.is_valid());
+            let mut cue = weapon_cue();
+            cue.damage_type = Some(value);
             assert!(!cue.is_valid());
         }
         let mut cue = weapon_cue();
@@ -4206,12 +4265,7 @@ mod tests {
 
     #[test]
     fn presentation_binding_and_script_clock_roundtrip_and_reject_invalid_shapes() {
-        let state = ComponentPayload::EmitterState(WireEmitterState {
-            rate: 3.0,
-            spin_rate: 2.0,
-            spin_animation: None,
-            anim_start: Some(4.25),
-        });
+        let state = ComponentPayload::EmitterState(WireEmitterState { rate_scale: 3.0 });
         let mut record = raw_record(
             RECORD_KIND_FULL_BASELINE,
             7,

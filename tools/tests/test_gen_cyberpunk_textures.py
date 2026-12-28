@@ -47,17 +47,30 @@ SURFACES = {
     "glass_sign_marks": (128, 64, "", "e"),
     "metal_status_panel": (32, 32, "", "eh"),
     "metal_lamp_caged": (32, 32, "", "e"),
+    "glass_sign_lightbox": (64, 32, "", "e"),
+    "glass_sign_tall": (32, 128, "", "e"),
+    "concrete_paving_quay": (128, 128, "uv", "h"),
+    "concrete_paving_quay_wet": (128, 128, "uv", "h"),
+    "concrete_canal_wall": (64, 128, "u", "h"),
+    "metal_shutter_rolled": (128, 128, "", "h"),
+    "wood_shopfront_boards": (64, 64, "uv", "h"),
+    "cloth_awning_patched": (64, 64, "uv", ""),
+    "metal_ac_unit": (64, 64, "", "h"),
+    "concrete_posters_pasted": (128, 64, "u", "h"),
 }
 # Every face wearing one of these takes a reflection probe. Name: the least and
 # greatest share of its texels that may be glossy enough to reflect.
 REFLECTING = {
     "concrete_roof_membrane_wet": (0.08, 0.3),   # puddles
+    "concrete_paving_quay_wet": (0.08, 0.3),     # puddles
     "concrete_floor_corridor": (0.08, 0.45),     # puddles and surviving wax
     "concrete_tile_glazed": (0.4, 0.9),          # glaze, not grout or grime
    "glass_sign_marks": (0.6, 0.95),             # the pane
+    "glass_sign_lightbox": (0.6, 0.95),          # the panel
+    "glass_sign_tall": (0.5, 0.95),              # the panels between their frames
 }
 FLOORS = ("concrete_roof_membrane", "concrete_roof_membrane_wet", "concrete_floor_corridor",
-          "grate_walkway")
+          "concrete_paving_quay", "concrete_paving_quay_wet", "grate_walkway")
 GREY_SLOTS = ("s", "h", "p", "t")
 ALWAYS = ("n", "s", "p", "t")
 # Where a drawn joint or frame edge sits on the wrap itself, so the step there is
@@ -210,7 +223,7 @@ class CyberpunkTextures(unittest.TestCase):
                         self.assertEqual((lean < 0) - (lean > 0), sign, (name, x, y, channel))
 
     def test_height_is_mid_grey_on_the_true_surface_and_scaled_by_prefix(self):
-        depth = {"concrete": 6, "metal": 2, "grate": 3}
+        depth = {"concrete": 6, "metal": 2, "grate": 3, "wood": 2}
         for name, (_, _, _, extra) in SURFACES.items():
             if "h" not in extra:
                 continue
@@ -233,7 +246,8 @@ class CyberpunkTextures(unittest.TestCase):
 
     def test_standing_water_is_the_smoothest_thing_on_a_floor_and_lies_flat(self):
         water = GENERATOR.cyberpunk_textures.stuff.WATER
-        for name in ("concrete_roof_membrane_wet", "concrete_floor_corridor"):
+        for name in ("concrete_roof_membrane_wet", "concrete_paving_quay_wet",
+                     "concrete_floor_corridor"):
             with self.subTest(name):
                 stuff, smooth = self.surfaces[name].stuff, self.bytes_of(name, "p")
                 dry = max(p for p, s in zip(smooth, stuff) if s is not water)
@@ -264,7 +278,7 @@ class CyberpunkTextures(unittest.TestCase):
     def test_paint_rust_and_stone_glint_less_and_wider_than_clean_metal(self):
         kinds = GENERATOR.cyberpunk_textures.stuff
         dull = (kinds.STONE, kinds.MEMBRANE, kinds.BRICKWORK, kinds.CLOTH, kinds.RUSTED,
-                kinds.RUBBER, kinds.FADED, kinds.PAINT)
+                kinds.RUBBER, kinds.FADED, kinds.PAINT, kinds.PAPER, kinds.TIMBER)
         for metal in (kinds.GALVANISED, kinds.WORN, kinds.FOIL):
             for other in dull:
                 self.assertGreater(metal.spec, other.spec)

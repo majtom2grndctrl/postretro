@@ -287,7 +287,7 @@ fn actual_movement_ai_mover_and_death_producers_select_frame_origins() {
     .into_iter()
     .map(|edge| {
         let emitter = edge.reaction_emitter();
-        (edge.address.unwrap(), emitter)
+        (edge.address.unwrap(), emitter, None)
     })
     .collect();
     assert_eq!(movers.len(), 1);
@@ -313,6 +313,7 @@ fn actual_movement_ai_mover_and_death_producers_select_frame_origins() {
             weapon: &[],
             movers: &movers,
             deaths: &deaths,
+            moments: &EventMoments::default(),
         },
         &session.scripting,
         &ctx,
@@ -357,6 +358,7 @@ fn actual_movement_ai_mover_and_death_producers_select_frame_origins() {
                 weapon: &[],
                 movers: if row == 2 { &movers } else { &[] },
                 deaths: if row == 3 { &deaths } else { &[] },
+                moments: &EventMoments::default(),
             },
             &session.scripting,
             &ctx,
@@ -423,9 +425,13 @@ fn observer_delivery_and_weapon_aliases_remain_every_machine_through_followups()
             tick: 0,
             projectile: None,
             damaged_pawns: Vec::new(),
+            weapon: None,
+            damage_type: None,
+            origin: None,
         },
         &netcode::ClientReplication::default(),
-        &ctx.registry.borrow(),
+        &mut ctx.registry.borrow_mut(),
+        &[],
     )
     .unwrap();
     let mut action = postretro_foundation::data_descriptors::WeaponActivationDescriptor::single(
@@ -447,6 +453,8 @@ fn observer_delivery_and_weapon_aliases_remain_every_machine_through_followups()
             None,
         )]),
         weapon: None,
+        damage_type: None,
+        origin: None,
     };
     // AI's committed shot cue uses the same frozen action alias as a local shot.
     let graph:postretro_entities::BehaviorGraphDescriptor=serde_json::from_value(json!({"initial":"idle","activities":{"idle":{"motion":"hold"}},"transitions":{},"moveSpeed":0.0})).unwrap();
@@ -469,6 +477,8 @@ fn observer_delivery_and_weapon_aliases_remain_every_machine_through_followups()
             graph: std::sync::Arc::new(graph),
             attack: "shot".into(),
         },
+        weapon: None,
+        damage_type: None,
     };
     let mut reactions = Vec::new();
     for name in ["impact", "observer.alias", "activate", "weapon.alias"] {
@@ -509,6 +519,7 @@ fn observer_delivery_and_weapon_aliases_remain_every_machine_through_followups()
             weapon: &[weapon],
             movers: &[],
             deaths: &[],
+            moments: &EventMoments::default(),
         },
         &session.scripting,
         &ctx,

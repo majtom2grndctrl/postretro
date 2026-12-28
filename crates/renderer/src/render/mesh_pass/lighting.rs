@@ -80,7 +80,7 @@ pub(super) fn build_light_params_bytes(params: MeshLightParams) -> Vec<u8> {
 ///     b6 comparison sampler (`spot_shadow_compare`, FRAGMENT),
 ///     b7 light-space matrices UNIFORM (`light_space_matrices`, FRAGMENT) — a
 ///        uniform, NOT storage, so it adds NOTHING to the fragment storage-buffer
-///        count (still 4); same `array<mat4x4<f32>, SHADOW_POOL_SIZE>` budget the
+///        count (still 4); same `array<mat4x4<f32>, MAX_SPOT_SHADOW_SLOTS>` budget the
 ///        forward shader uses (well under the 16 KiB uniform cap),
 ///     b8 cube-array depth (`point_shadow_cube`, `texture_depth_cube_array`,
 ///        FRAGMENT) — present ONLY when `cube_array_supported`. A `CubeArray` BGL

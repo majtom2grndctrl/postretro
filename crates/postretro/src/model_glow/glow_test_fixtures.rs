@@ -154,7 +154,7 @@ impl Stage {
         );
         GlowStage {
             endpoint: self.endpoint.as_ref(),
-            ai: &self.ai,
+            npc_weapons: self.ai.weapons(),
             suppressed: None,
             shots,
             anim_time: self.time,

@@ -6,10 +6,11 @@ use super::*;
 use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
 use postretro_level_format::lightmap::RUNTIME_MAX_TEXTURE_ARRAY_LAYERS as REQUIRED_MAX_TEXTURE_ARRAY_LAYERS;
+use postretro_level_format::sh_pool_size::ShPoolLimits;
 
 /// Storage-binding bytes a hardware adapter must grant. Streamed sparse pools
 /// grow to whatever the device grants, so this is headroom for large levels.
-const HARDWARE_STORAGE_BINDING_BYTES: u64 = 2 * 1024 * 1024 * 1024 - 8;
+const HARDWARE_STORAGE_BINDING_BYTES: u64 = ShPoolLimits::ENGINE.max_storage_buffer_binding_size;
 
 /// Storage-binding bytes a software adapter must grant: the WebGPU spec floor,
 /// which is all Mesa's lavapipe offers.
@@ -125,17 +126,14 @@ pub(crate) fn request_renderer_device(
         required_sampled_textures <= FORWARD_SAMPLED_TEXTURE_BUDGET,
         "forward sampled-texture inventory exceeds the fixed 16-texture floor",
     );
-    // Billboard SH, direct scatter, dynamic diffuse, and isotropic static
-    // specular run in `vs_main`; shimmer static specular runs in `fs_main`.
-    // The group-6 instance storage buffer is VERTEX-read (see §7.4). wgpu
-    // charges `max_storage_buffers_per_shader_stage` against the BGL entry set
-    // per stage — every VERTEX-visible storage entry across the Billboard
-    // Pipeline Layout's groups counts, read or not. The downlevel/WebGPU default
-    // ceiling (we do not raise it — broad hardware compat for a modder-friendly
-    // retro FPS) is 8. Six are genuinely vertex-read; if a shared BGL re-widens
-    // an unused storage entry to VERTEX the count hits 9 and pipeline creation
-    // fails on real GPUs (headless CI never triggers it). debug-only for the same
-    // reason as the texture budget above.
+    // Billboard lighting runs in the vertex stage (see §7.4). wgpu charges
+    // `max_storage_buffers_per_shader_stage` against the BGL entry set per stage —
+    // every VERTEX-visible storage entry across the Billboard Pipeline Layout's
+    // groups counts, read or not. The downlevel/WebGPU default ceiling (we do not
+    // raise it — broad hardware compat for a modder-friendly retro FPS) is 8, and
+    // the vertex stage reads 8. If a shared BGL widens another storage entry to
+    // VERTEX, pipeline creation fails on real GPUs (headless CI never triggers it).
+    // debug-only for the same reason as the texture budget above.
     // Gated as a block: both the helper and the budget const are debug-only,
     // so neither is referenced in release (where the helper does not exist).
     #[cfg(debug_assertions)]
@@ -145,7 +143,7 @@ pub(crate) fn request_renderer_device(
             billboard_pipeline_vertex_storage_buffer_count() <= MAX_VERTEX_STORAGE_BUFFERS,
             "billboard pipeline VERTEX-visible storage-buffer count ({}) exceeds the \
                  downlevel-default max_storage_buffers_per_shader_stage ({}); trim VERTEX \
-                 visibility from storage entries vs_main does not read, or consolidate \
+                 visibility from storage entries the vertex stage does not read, or consolidate \
                  buffers — do NOT raise the device limit (it breaks modest-spec adapters)",
             billboard_pipeline_vertex_storage_buffer_count(),
             MAX_VERTEX_STORAGE_BUFFERS
@@ -162,11 +160,12 @@ pub(crate) fn request_renderer_device(
             MAX_VERTEX_SAMPLED_TEXTURES,
         );
     }
-    // Shimmer's static-light loop is fragment-stage, so its five group-2
-    // light/chunk storage entries combine with group 3's three shared
-    // animation/scripted-light entries at the WebGPU downlevel limit of eight.
-    // Keep this layout-derived debug guard alongside the vertex counterpart;
-    // headless unit coverage pins the exact per-group inventory.
+    // The billboard fragment stage reads no storage buffer, but is charged for
+    // the shared layouts' fragment-visible ones: group 2's five light/chunk
+    // entries and group 3's three animation/scripted-light entries, at the WebGPU
+    // downlevel limit of eight. Keep this layout-derived debug guard alongside
+    // the vertex counterpart; headless unit coverage pins the exact per-group
+    // inventory.
     #[cfg(debug_assertions)]
     {
         const MAX_FRAGMENT_STORAGE_BUFFERS: u32 = 8;
@@ -203,7 +202,7 @@ pub(crate) fn request_renderer_device(
     // here and refusing under-spec adapters in the pre-check below. wgpu's
     // default for this field is already 8192; setting it explicitly
     // formalizes the dependency.
-    const REQUIRED_MAX_TEXTURE_DIMENSION_2D: u32 = 8192;
+    const REQUIRED_MAX_TEXTURE_DIMENSION_2D: u32 = ShPoolLimits::ENGINE.max_texture_dimension_2d;
     // Single-buffer ceiling. wgpu defaults to 256 MiB; the dev-tools SH
     // irradiance readback (full-atlas Rgba16Float copy) overruns it on large
     // maps (~327 MiB on stress-warren-crates). 2 GiB clears that with headroom
@@ -211,7 +210,7 @@ pub(crate) fn request_renderer_device(
     // silently. It also sits within reach of real adapters: the dev Apple-Silicon
     // device caps below 3 GiB, so a higher floor (e.g. 4 GiB) rejects it.
     // Revisit against a known target-hardware floor once shipping maps exist.
-    const REQUIRED_MAX_BUFFER_SIZE: u64 = 2 * 1024 * 1024 * 1024 - 8;
+    const REQUIRED_MAX_BUFFER_SIZE: u64 = ShPoolLimits::ENGINE.max_buffer_size;
     let adapter_limits = adapter.limits();
     let storage_binding_size = storage_binding_request(
         adapter.get_info().device_type,
@@ -356,7 +355,8 @@ pub(crate) fn build_shadow_vs_resources(
     let shadow_vs_stride = min_ubo_align;
     let shadow_vs_uniform_buffer = device.new_buffer(&wgpu::BufferDescriptor {
         label: Some("Spot Shadow VS Uniforms"),
-        size: (shadow_vs_stride as u64) * (crate::lighting::spot_shadow::SHADOW_POOL_SIZE as u64),
+        size: (shadow_vs_stride as u64)
+            * (crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS as u64),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
@@ -506,6 +506,7 @@ fn timing_pass_labels() -> Vec<&'static str> {
     pass_labels[TIMING_PAIR_UI] = "ui";
     pass_labels[TIMING_PAIR_UI_SHADOW_MASKS] = "ui_shadow_masks";
     pass_labels[TIMING_PAIR_SKY] = "sky";
+    pass_labels[TIMING_PAIR_CUTOUT_SPRITES] = "cutout_sprites";
     pass_labels
 }
 

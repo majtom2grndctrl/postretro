@@ -12,26 +12,22 @@ mod support;
 use serde_json::Value;
 
 use scripted_run::{
-    Camera, Eye, FixtureMod, Frame, Hue, Input, Run, Variant, View, assert_same_pngs, centroid,
-    of_player,
+    Aim, Camera, Eye, FixtureMod, Frame, Hue, Input, Run, Variant, View, assert_same_pngs,
+    centroid, of_player,
 };
 
 const MAP: &str = "scripted-run-player";
-/// Straight along map +x, level.
-const AHEAD: [f32; 3] = [0.0, 0.0, -1.0];
-/// Off both axes. Its yaw and its pitch survive the turn to degrees and back,
-/// and the yaw survives the player's rotation; 45 degrees, say, does not.
-const ASKEW: [f32; 3] = [-3.0, -1.0, -4.0];
-/// The pitch of [`ASKEW`], and of an aim along +x that dips by one in five.
-fn askew_pitch() -> f32 {
-    (-1.0_f32).atan2(5.0)
-}
+/// Off both axes. Its angles survive the turn to radians and back, and the yaw
+/// survives the player's rotation; 45 degrees, say, does not.
+const ASKEW: Aim = Aim::new(36.0, -11.0);
+/// Along map +x, dipping as [`ASKEW`] does.
+const DIPPING: Aim = Aim::new(0.0, ASKEW.pitch_deg);
 /// The player spawns facing this way.
 const SPAWN_YAW_DEG: f32 = 60.0;
 /// The teleporter's destination faces this way.
 const ARRIVAL_YAW_DEG: f32 = 120.0;
 
-fn walk(aim: [f32; 3]) -> Input {
+fn walk(aim: Aim) -> Input {
     Input {
         aim: Some(aim),
         forward: true,
@@ -39,11 +35,17 @@ fn walk(aim: [f32; 3]) -> Input {
     }
 }
 
-fn look(aim: [f32; 3]) -> Input {
+fn look(aim: Aim) -> Input {
     Input {
         aim: Some(aim),
         ..Input::default()
     }
+}
+
+/// What the dump says of the way the player faces, apart from their body.
+fn dumped_facing_deg(document: &Value) -> f32 {
+    let yaw = document["player"]["facing_yaw"].as_f64();
+    (yaw.expect("a facing") as f32).to_degrees()
 }
 
 fn magazine(document: &Value) -> u64 {
@@ -60,13 +62,23 @@ fn player_pose_equals_the_dumped_eye_override() {
     let fixture = FixtureMod::bake(MAP);
     let aimed = walk(ASKEW);
     let unaimed = Input { aim: None, ..aimed };
-    for (what, input, pitch, yaw_deg) in [
-        ("aimed", aimed, askew_pitch(), 36.869896),
-        ("with no aim command", unaimed, 0.0, 0.0),
+    let installed = fixture.batch(&Run::new(0));
+    assert_eq!(dumped_facing_deg(&installed).round(), SPAWN_YAW_DEG);
+    let spawned = Eye::of_player(&installed, 0.0);
+    assert_eq!(spawned.yaw_deg.round(), SPAWN_YAW_DEG);
+    for (what, input, pitch_deg, yaw_deg) in [
+        ("aimed", aimed, ASKEW.pitch_deg, ASKEW.yaw_deg),
+        ("with no aim command", unaimed, 0.0, spawned.yaw_deg),
     ] {
         let run = Run::new(TICKS).input(0, input);
-        let eye = Eye::of_player(&fixture.batch(&run), pitch);
-        assert_eq!(eye.yaw_deg, yaw_deg, "{what}: the player faces its aim");
+        let document = fixture.batch(&run);
+        let eye = Eye::of_player(&document, pitch_deg.to_radians());
+        assert_eq!(eye.yaw_deg, yaw_deg, "{what}: the way the player faces");
+        let facing = dumped_facing_deg(&document);
+        assert!(
+            (facing - yaw_deg).abs() < 1e-3,
+            "{what}: the dump faces {facing}, not {yaw_deg}"
+        );
         let run = run.frames([
             Frame::large(TICKS, View::Player),
             Frame::large(TICKS, eye),
@@ -97,7 +109,7 @@ fn player_pose_ignores_the_ticks_own_aim() {
     const N: u32 = 10;
     let aimed_from = |tick: u32| {
         Run::new(N + 1)
-            .input(0, look(AHEAD))
+            .input(0, look(Aim::AHEAD))
             .input(tick, look(ASKEW))
             .frames([N, N + 1].map(|tick| Frame::new(tick, View::Player)))
     };
@@ -132,13 +144,13 @@ fn player_pose_ignores_the_ticks_own_aim() {
 
     // The player walks into the teleporter on this tick.
     const K: u32 = 82;
-    let run = Run::new(K + 1).input(0, walk([0.0, -1.0, -5.0]));
-    let before = Run::new(K).input(0, walk([0.0, -1.0, -5.0]));
+    let run = Run::new(K + 1).input(0, walk(DIPPING));
+    let before = Run::new(K).input(0, walk(DIPPING));
     let generation = |run: &Run| {
         of_player(&fixture.batch(run), "player_movement")["teleport"]["generation"].clone()
     };
     assert_eq!([generation(&before), generation(&run)], [0, 1]);
-    let arrived = Eye::of_player(&fixture.batch(&run), askew_pitch());
+    let arrived = Eye::of_player(&fixture.batch(&run), DIPPING.pitch_deg.to_radians());
     assert_eq!(arrived.yaw_deg.round(), ARRIVAL_YAW_DEG);
     let unturned = Eye {
         yaw_deg: 0.0,
@@ -158,6 +170,50 @@ fn player_pose_ignores_the_ticks_own_aim() {
         run.shots[0].png != run.shots[2].png,
         "the turn must show from where the player arrives"
     );
+}
+
+#[test]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_view -- --ignored`"]
+fn facing_keeps_a_teleporters_turn_in_view_until_the_next_aim() {
+    // The player walks into the teleporter on this tick and stops.
+    const K: u32 = 82;
+    const NEXT_AIM: u32 = K + 30;
+    let fixture = FixtureMod::bake(MAP);
+    let run = |ticks: u32| {
+        Run::new(ticks)
+            .input(0, walk(DIPPING))
+            .input(K + 1, Input::default())
+            .input(NEXT_AIM, look(ASKEW))
+    };
+    let expected = [
+        (K + 1, ARRIVAL_YAW_DEG, DIPPING),
+        (NEXT_AIM, ARRIVAL_YAW_DEG, DIPPING),
+        (NEXT_AIM + 1, ASKEW.yaw_deg, ASKEW),
+    ];
+    let eyes = expected.map(|(tick, yaw_deg, aim)| {
+        let document = fixture.batch(&run(tick));
+        let facing = dumped_facing_deg(&document);
+        assert!(
+            (facing - yaw_deg).abs() < 1e-3,
+            "tick {tick}: the dump faces {facing}"
+        );
+        let eye = Eye::of_player(&document, aim.pitch_deg.to_radians());
+        assert!((eye.yaw_deg - yaw_deg).abs() < 1e-3, "tick {tick}: {eye:?}");
+        (tick, eye)
+    });
+    let run = run(NEXT_AIM + 1).frames(
+        eyes.iter()
+            .flat_map(|&(tick, eye)| [Frame::new(tick, View::Player), Frame::new(tick, eye)]),
+    );
+    let Some(run) = fixture.capture(&run) else {
+        return;
+    };
+    for (tick, eye) in eyes {
+        assert!(
+            run.at(tick, View::Player).png == run.at(tick, eye).png,
+            "tick {tick}: the view does not face {eye:?}"
+        );
+    }
 }
 
 #[test]
@@ -203,7 +259,7 @@ fn same_tick_same_pose_captures_match() {
         View::PlayerWithWeapon,
         stage.into(),
     ];
-    let base = Run::new(TICK).input(0, walk(AHEAD));
+    let base = Run::new(TICK).input(0, walk(Aim::AHEAD));
     let run = base
         .clone()
         .frames(views.map(|view| Frame::new(TICK, view)));
@@ -235,7 +291,7 @@ fn viewmodel_flag_draws_only_an_equipped_weapon() {
     const TICKS: [u32; 2] = [0, 20];
     let fixture = FixtureMod::bake(MAP);
     let run = Run::new(20)
-        .input(0, look(AHEAD))
+        .input(0, look(Aim::AHEAD))
         .frames(TICKS.map(|tick| Frame::new(tick, View::Player)))
         .frames(TICKS.map(|tick| Frame::new(tick, View::PlayerWithWeapon)));
     let Some(armed) = fixture.capture(&run) else {
@@ -274,21 +330,20 @@ fn viewmodel_shows_weapon_actions_and_no_view_feel() {
     const MID: u32 = RELOAD + 30;
     let fire = |aim| Input {
         fire: true,
-        muzzle: [140.0, 128.0, 64.0],
         ..look(aim)
     };
     let run = Run::new(MID)
-        .input(0, look(AHEAD))
-        .input(5, fire(AHEAD))
-        .input(6, look(AHEAD))
+        .input(0, look(Aim::AHEAD))
+        .input(5, fire(Aim::AHEAD))
+        .input(6, look(Aim::AHEAD))
         .input(
             RELOAD,
             Input {
                 reload: true,
-                ..look(AHEAD)
+                ..look(Aim::AHEAD)
             },
         )
-        .input(RELOAD + 1, look(AHEAD))
+        .input(RELOAD + 1, look(Aim::AHEAD))
         .frames([RELOAD, MID].map(|tick| Frame::new(tick, View::PlayerWithWeapon)));
     let Some(run) = fixture.capture(&run) else {
         return;
@@ -306,7 +361,7 @@ fn viewmodel_shows_weapon_actions_and_no_view_feel() {
     const K: u32 = 45;
     let run = |ticks: u32| {
         Run::new(ticks)
-            .input(0, walk(AHEAD))
+            .input(0, walk(Aim::AHEAD))
             .input(
                 K,
                 Input {
@@ -346,24 +401,23 @@ fn viewmodel_draws_the_reload_clip_and_the_arms_at_its_tick() {
         ..Variant::default()
     });
     let run = Run::new(MID)
-        .input(0, look(AHEAD))
+        .input(0, look(Aim::AHEAD))
         .input(
             5,
             Input {
                 fire: true,
-                muzzle: [140.0, 128.0, 64.0],
-                ..look(AHEAD)
+                ..look(Aim::AHEAD)
             },
         )
-        .input(6, look(AHEAD))
+        .input(6, look(Aim::AHEAD))
         .input(
             RELOAD,
             Input {
                 reload: true,
-                ..look(AHEAD)
+                ..look(Aim::AHEAD)
             },
         )
-        .input(RELOAD + 1, look(AHEAD))
+        .input(RELOAD + 1, look(Aim::AHEAD))
         .frames([RELOAD, EARLY, MID].map(|tick| Frame::new(tick, View::Player)))
         .frames([RELOAD, EARLY, MID].map(|tick| Frame::new(tick, View::PlayerWithWeapon)));
     // Alone or after others, a capture shows the clip where its tick has it.

@@ -17,7 +17,8 @@ use postretro_render_cpu::surface_depth::{
 
 use crate::App;
 use crate::options::{
-    FogQuality, ReflectionQuality, RenderResolution, ShadowQuality, SurfaceDepthQuality,
+    FogQuality, ParticleQuality, ReflectionQuality, RenderResolution, ShadowQuality,
+    SurfaceDepthQuality,
 };
 use crate::render::{BloomRenderProfile, BloomResolution};
 
@@ -81,6 +82,18 @@ pub(crate) const fn renderer_reflection_quality(
         ReflectionQuality::High => FluidReflectionQuality::High,
         ReflectionQuality::VeryHigh => FluidReflectionQuality::VeryHigh,
         ReflectionQuality::Ultra => FluidReflectionQuality::Ultra,
+    }
+}
+
+/// The collision casts particles may make in one rendered frame at the player's
+/// tier. The particle step reads it, not the renderer. The `match` is
+/// exhaustive with no `_` arm: a new tier must fail to compile here rather than
+/// silently pick a limit.
+pub(crate) const fn particle_collision_casts(quality: ParticleQuality) -> usize {
+    match quality {
+        ParticleQuality::Low => 200,
+        ParticleQuality::Medium => 400,
+        ParticleQuality::High => 750,
     }
 }
 
@@ -270,6 +283,23 @@ impl App {
     pub(crate) fn apply_mod_ghost_transparency(&mut self, profile: ModRenderProfile) {
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.set_ghost_transparency(renderer_ghost_transparency(profile.ghosts));
+        }
+    }
+
+    /// Commit a mod's sprite pixels to a metre (`render.particles`) to the
+    /// renderer, which draws the grid, and to the particle collector, which
+    /// sizes art and culls by it. Called beside the other style commits; a
+    /// committed reload with no start script restores the default.
+    ///
+    /// The collector always takes it. A `None` renderer does not, for the
+    /// bloom profile's reason: resume replays splash frame one.
+    pub(crate) fn apply_mod_particle_profile(&mut self, profile: ModRenderProfile) {
+        let pixels_per_meter = profile.particles.pixels_per_meter;
+        self.presentation
+            .particle_render
+            .set_pixels_per_meter(pixels_per_meter);
+        if let Some(renderer) = self.renderer.as_mut() {
+            renderer.set_sprite_pixels_per_meter(pixels_per_meter);
         }
     }
 }

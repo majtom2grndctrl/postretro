@@ -4,6 +4,7 @@
 
 use serde_json::{Map, Value};
 
+use crate::data_descriptors::types::particles::effect_handle_name;
 use crate::defense::{HandleRef, validate_defense_name};
 
 /// Most statuses one mod may declare: presence replicates as one `u64`.
@@ -43,11 +44,12 @@ pub enum StatusStacking {
     Stack,
 }
 
-/// What a status draws on each afflicted entity. The emitter stays the
-/// SDK builder's JSON here; the presentation layer resolves it.
+/// What a status shows on each afflicted entity.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct StatusPresentation {
-    pub emitter: Option<Value>,
+    /// The effect it throws from the body, by name. The presentation layer
+    /// resolves it.
+    pub particles: Option<String>,
     pub tick_sound: Option<String>,
 }
 
@@ -268,26 +270,29 @@ fn parse_presentation(path: &str, value: Option<&Value>) -> Result<StatusPresent
         Some(Value::Object(object)) => object,
         Some(_) => return Err(format!("`{path}` must be an object")),
     };
+    if object.contains_key("emitter") {
+        return Err(format!(
+            "`{path}.emitter` has moved; author `{path}.particles`, a `defineParticles` effect, instead"
+        ));
+    }
     if let Some(key) = object
         .keys()
-        .find(|key| !matches!(key.as_str(), "emitter" | "tickSound"))
+        .find(|key| !matches!(key.as_str(), "particles" | "tickSound"))
     {
         return Err(format!(
             "`{path}.{key}`: a status presentation takes no key `{key}`"
         ));
     }
-    let emitter = match object.get("emitter") {
+    let particles = match object.get("particles") {
         None | Some(Value::Null) => None,
-        Some(Value::Object(emitter))
-            if emitter.get("kind").and_then(Value::as_str) == Some("billboard_emitter") =>
-        {
-            Some(Value::Object(emitter.clone()))
-        }
-        Some(_) => {
-            return Err(format!(
-                "`{path}.emitter` must be built with the SDK `emitter()` builder"
-            ));
-        }
+        Some(handle) => match effect_handle_name(handle) {
+            Some(name) => Some(name.to_owned()),
+            None => {
+                return Err(format!(
+                    "`{path}.particles` must be a `defineParticles` effect"
+                ));
+            }
+        },
     };
     let tick_sound = match object.get("tickSound") {
         None | Some(Value::Null) => None,
@@ -295,7 +300,7 @@ fn parse_presentation(path: &str, value: Option<&Value>) -> Result<StatusPresent
         Some(_) => return Err(format!("`{path}.tickSound` must be a non-empty sound key")),
     };
     Ok(StatusPresentation {
-        emitter,
+        particles,
         tick_sound,
     })
 }
@@ -336,7 +341,7 @@ mod tests {
             "type": { "kind": "damageType", "name": "fire" },
             "durationMs": 3000, "stacking": "stack", "maxStacks": 3,
             "presentation": {
-                "emitter": { "kind": "billboard_emitter", "sprite": "ember" },
+                "particles": { "kind": "particles", "name": "embers" },
                 "tickSound": "burn_tick",
             },
         }))]))
@@ -349,6 +354,7 @@ mod tests {
         );
         assert_eq!(burning.stacking, StatusStacking::Stack);
         assert_eq!(burning.max_stacks, 3);
+        assert_eq!(burning.presentation.particles.as_deref(), Some("embers"));
         assert_eq!(
             burning.presentation.tick_sound.as_deref(),
             Some("burn_tick")
@@ -385,6 +391,14 @@ mod tests {
             (
                 json!({ "presentation": { "glow": true } }),
                 "statuses[0].presentation.glow",
+            ),
+            (
+                json!({ "presentation": { "particles": "embers" } }),
+                "statuses[0].presentation.particles",
+            ),
+            (
+                json!({ "presentation": { "emitter": { "kind": "particles", "name": "embers" } } }),
+                "statuses[0].presentation.emitter` has moved",
             ),
         ];
         for (fields, path) in cases {

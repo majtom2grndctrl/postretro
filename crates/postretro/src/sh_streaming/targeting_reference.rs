@@ -39,7 +39,7 @@ impl ShResidencyController {
             Self::merge_directive(
                 &mut classes,
                 cluster_id,
-                TargetDirective::new(self.drawn_class(), 0),
+                TargetDirective::new(self.drawn_class(cluster_id), 0),
             );
         }
         for &cluster_id in &self.topology.hints.pinned {

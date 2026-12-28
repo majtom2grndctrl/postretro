@@ -98,7 +98,8 @@ pub(crate) fn manifest_pool_model(manifest: &LightmapStreamManifest) -> Lightmap
         .expect("fixture blocks fit a pool layer")
 }
 
-fn sections() -> Vec<SectionBlob> {
+/// Every section a level that streams its lightmap loads with.
+pub(crate) fn sections() -> Vec<SectionBlob> {
     let blob = |section_id: SectionId, version, data| SectionBlob {
         section_id: section_id as u32,
         version,

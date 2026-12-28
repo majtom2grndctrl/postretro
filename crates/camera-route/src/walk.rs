@@ -50,6 +50,18 @@ impl Walk {
     }
 
     pub fn build_seeded(world: &LevelWorld, kind: WalkKind, steps: usize, seed: u64) -> Self {
+        Self::build_at_speed(world, kind, steps, seed, RUN_SPEED)
+    }
+
+    /// The walk crossing its cells at `speed` metres per second. Only each
+    /// step's dwell depends on it: the cells and headings are the same.
+    pub fn build_at_speed(
+        world: &LevelWorld,
+        kind: WalkKind,
+        steps: usize,
+        seed: u64,
+        speed: f32,
+    ) -> Self {
         let (camera_cells, adjacency) = camera_graph(world);
         let (path, _) = walk_path(kind, &adjacency, steps, seed);
         let teleport = (0..path.len())
@@ -76,8 +88,7 @@ impl Walk {
                 continue;
             };
             let delta = centre(next) - centre(cells[i]);
-            let frames = (delta.length() / (RUN_SPEED * FRAME_SECONDS as f32)).ceil() as u32;
-            dwell.push(frames.clamp(1, MAX_DWELL_FRAMES));
+            dwell.push(dwell_frames(delta.length(), speed));
             if delta.x != 0.0 || delta.z != 0.0 {
                 yaw = (-delta.x).atan2(-delta.z);
             }
@@ -102,6 +113,13 @@ impl Walk {
     }
 }
 
+/// Frames to cover `metres` at `speed` metres per second, one at least and
+/// [`MAX_DWELL_FRAMES`] at most.
+fn dwell_frames(metres: f32, speed: f32) -> u32 {
+    let frames = (metres / (speed * FRAME_SECONDS as f32)).ceil() as u32;
+    frames.clamp(1, MAX_DWELL_FRAMES)
+}
+
 /// A seeded eye point inside `cell` (10–90% of its AABB per axis, off the
 /// bake's sampling lattice), accepted only where the locator agrees; the
 /// AABB centre after `EYE_TRIES` misses. Each try draws x, y, z in that
@@ -117,4 +135,17 @@ pub fn eye_point(world: &LevelWorld, cell: u32, rng: &mut SplitMix64) -> Vec3 {
         }
     }
     (data.bounds_min + data.bounds_max) * 0.5
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_faster_walk_dwells_for_fewer_frames_between_the_same_limits() {
+        assert_eq!(dwell_frames(4.0, RUN_SPEED), 30);
+        assert_eq!(dwell_frames(4.0, 2.0 * RUN_SPEED), 15);
+        assert_eq!(dwell_frames(0.0, RUN_SPEED), 1);
+        assert_eq!(dwell_frames(1000.0, RUN_SPEED), MAX_DWELL_FRAMES);
+    }
 }

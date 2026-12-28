@@ -123,6 +123,8 @@ fn model_plan(
         room_returned,
         pool,
         held: model.level_held(),
+        held_for_resize: model.held_for_resize(),
+        growth_waits: model.growth_waits(),
         cut,
         band_cut,
         target_units_applied: steps.target_units as usize,
@@ -199,6 +201,8 @@ impl LateLandings {
         outcome.placed = std::mem::replace(&mut outcome.installed, landed.installed);
         outcome.evicted = landed.evicted;
         outcome.held = self.model.level_held();
+        outcome.held_for_resize = self.model.held_for_resize();
+        outcome.growth_waits = self.model.growth_waits();
         outcome
     }
 }

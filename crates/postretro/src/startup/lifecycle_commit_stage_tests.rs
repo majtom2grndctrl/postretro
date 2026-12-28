@@ -42,13 +42,13 @@ const PINNED_STAGES: &str = "
     h progress_already_met     -
     h level_load_models        level_load_event
       level_load_registration  level_load_registration
-      level_load_sprites       level_load_sprites
     h link_bindings            -
       respawn_placements       -
       teleporters              -
       mover_navigation         -
       ghost_links              -
       sky_controls             -
+      surfaces                 -
       accessibility_entry      -
       carried_lights           -
       tick_state               -
@@ -147,7 +147,7 @@ fn stages_run_after_what_they_read() {
         (
             "sprite_collections",
             "level_load",
-            "placements' sprites are too",
+            "so is every sprite it can throw",
         ),
         (
             "level_load_models",

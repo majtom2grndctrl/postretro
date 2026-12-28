@@ -230,7 +230,7 @@ impl StoreReconcilePlan {
 ///
 /// This table intentionally has no clear or teardown API. It lives on
 /// `ScriptCtx` for the process lifetime.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct SlotTable {
     slots: HashMap<String, SlotRecord>,
     namespaces: HashSet<String>,
@@ -915,6 +915,7 @@ mod tests {
             "options.fogQuality",
             "options.surfaceDepthQuality",
             "options.reflectionQuality",
+            "options.particleQuality",
             "options.renderResolution",
         ] {
             let slot = table.get(name).expect("engine option slot exists");

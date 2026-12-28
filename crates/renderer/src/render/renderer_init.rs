@@ -168,6 +168,7 @@ impl Renderer {
             last_acquire_nanos: None,
             sh_withdrawn: Vec::new(),
             streaming_spend: super::streaming_spend::StreamingSpend::default(),
+            fit_guard: super::fit_guard::FitGuard::default(),
             cpu_frame: std::rc::Rc::default(),
             drain_cpu: std::rc::Rc::default(),
             has_multi_draw_indirect,
@@ -178,6 +179,7 @@ impl Renderer {
             fluid_reflection_style: Default::default(),
             ghost_transparency: Default::default(),
             specular_style: Default::default(),
+            sprite_pixels_per_meter: postretro_render_cpu::smoke::DEFAULT_PIXELS_PER_METER,
             // High until the app applies the player's option, which it does
             // before full init.
             reflection_quality: Default::default(),
@@ -308,6 +310,7 @@ impl Renderer {
             last_acquire_nanos: None,
             sh_withdrawn: Vec::new(),
             streaming_spend: super::streaming_spend::StreamingSpend::default(),
+            fit_guard: super::fit_guard::FitGuard::default(),
             cpu_frame: std::rc::Rc::default(),
             drain_cpu: std::rc::Rc::default(),
             has_multi_draw_indirect,
@@ -322,6 +325,7 @@ impl Renderer {
             // Capture loads no manifest: pixel-style highlights until its
             // scene's `specular_style` says otherwise.
             specular_style: Default::default(),
+            sprite_pixels_per_meter: postretro_render_cpu::smoke::DEFAULT_PIXELS_PER_METER,
             // Capture has no player: the default tier, high, which the fluid
             // pass was built at.
             reflection_quality: Default::default(),

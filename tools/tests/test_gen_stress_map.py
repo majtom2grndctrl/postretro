@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import io
 import math
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -242,7 +243,6 @@ def generate_env(seed=1, volumes=0, emitters=4, enemies=6, grid=(3, 3, 2)):
         nx, ny, nz, seed, 0.15, 0.5, "none", 1, 0, 1.0, 0.5, 4, True,
         0, enemies, 0, 0, "touch", 0, 0, 0.0,
         n_env_volumes=volumes, n_emitters=emitters,
-        emitter_rate=50.0, emitter_lifetime=5.0,
     )
     return result[0], result[1], result[3]
 
@@ -397,8 +397,7 @@ def generate_zoned(volumes=1000, seed=1, animated_frac=1.0):
     result = GENERATOR.generate(
         8, 6, 3, seed, 0.3, 1.0, "static", 1, 0, 1.0, 0.5, 4, True,
         1, 64, 8, 6, "use", 2, 3, animated_frac,
-        n_env_volumes=volumes, n_emitters=40, emitter_rate=50.0,
-        emitter_lifetime=5.0, zoned=True,
+        n_env_volumes=volumes, n_emitters=40, zoned=True,
     )
     return result[3], result[12]
 
@@ -778,29 +777,36 @@ class ZoneGuaranteeTests(unittest.TestCase):
 
 
 class ParticleEmitterTests(unittest.TestCase):
-    def test_emitters_hold_the_requested_steady_state_under_the_cap(self):
+    def test_emitters_alternate_the_dev_mods_two_effects(self):
         _, _, entities = generate_env(volumes=0, emitters=9)
         emitters = [e for e in entities if e[1] == '"classname" "billboard_emitter"']
-        self.assertEqual(len(emitters), 9)
-        for emitter in emitters:
-            live = float(kvp(emitter, "rate")) * float(kvp(emitter, "lifetime"))
-            self.assertLessEqual(live, GENERATOR.stress_environment.MAX_SPRITES_PER_EMITTER)
-        buoyancy = {float(kvp(e, "buoyancy")) for e in emitters}
-        self.assertTrue(any(b > 0 for b in buoyancy) and any(b < 0 for b in buoyancy))
+        thrown = [kvp(e, "particles") for e in emitters]
+        environment = GENERATOR.stress_environment
+        self.assertEqual(thrown.count(environment.EMITTER_RISING_EFFECT), 5)
+        self.assertEqual(thrown.count(environment.EMITTER_SINKING_EFFECT), 4)
 
-    def test_rate_over_the_per_emitter_cap_is_rejected(self):
+    def test_the_live_count_is_the_one_the_dev_mods_effects_hold(self):
+        # The maps name effects declared in TypeScript, so the count the cap
+        # check and the printout use must follow them.
+        source = (Path(__file__).parents[2] / "content/dev/scripts/particles.ts").read_text(encoding="utf-8")
+        environment = GENERATOR.stress_environment
+        for effect in (environment.EMITTER_RISING_EFFECT, environment.EMITTER_SINKING_EFFECT):
+            layer = source.split(f'defineParticles("{effect}"', 1)[1].split("}])", 1)[0]
+            rate = float(re.search(r"\brate: ([\d.]+)", layer)[1])
+            lifetime_ms = float(re.search(r"\blifetimeMs: ([\d.]+)", layer)[1])
+            self.assertEqual(rate * lifetime_ms / 1000, environment.EMITTER_LIVE_PARTICLES)
+
+    def test_rate_scale_over_the_per_emitter_cap_is_rejected(self):
         with self.assertRaises(ValueError):
             GENERATOR.stress_environment.emitter_entities(
-                1, 1, [(0, 512, 0, 1024, 0, 1024)], 1000.0, 5.0)
+                1, 1, [(0, 512, 0, 1024, 0, 1024)], 20.0)
 
-    def test_negative_and_non_finite_emitter_args_are_rejected(self):
-        for flag, value in (("--emitter-rate", "-10"), ("--emitter-rate", "nan"),
-                            ("--emitter-rate", "inf"), ("--emitter-lifetime", "-1"),
-                            ("--emitter-lifetime", "nan"), ("--emitter-lifetime", "inf")):
+    def test_negative_and_non_finite_rate_scales_are_rejected(self):
+        for value in ("-10", "nan", "inf"):
             with tempfile.TemporaryDirectory() as tmp, \
                     contextlib.redirect_stderr(io.StringIO()), \
                     self.assertRaises(SystemExit):
-                GENERATOR.main(["--emitters", "1", flag, value,
+                GENERATOR.main(["--emitters", "1", "--emitter-rate-scale", value,
                                 "-o", str(Path(tmp) / "e.map")])
 
 

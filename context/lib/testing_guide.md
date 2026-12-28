@@ -68,7 +68,9 @@ A test guarding two representations against divergence — a Rust enum vs. its g
 
 ### Paths in assertions
 
-A test that compares a path against a literal compares the path's components joined by `/`, never the host's path string. The host string uses `\` on Windows and `/` elsewhere, so a test that compares it passes on one host and fails on the other. This covers a source-tree scan, such as a grep gate or a single-caller check, and a path made relative to a root, such as a directory walk's result. A path compared with another path the same host produced needs no conversion.
+A test that compares a path against a literal compares the path's components joined by `/`, never the host's path string. The host string uses `\` on Windows and `/` elsewhere, so a test that compares it passes on one host and fails on the other. This covers a source-tree scan, such as a grep gate or a single-caller check, and a path made relative to a root, such as a directory walk's result. For a file name alone, take `Path::file_name`; splitting the string at `/` returns the whole path on Windows.
+
+A path compared with another path the same host produced needs no conversion when both are compared as paths. Compared as printed text, such as a tool's `--json` output, the expected path is joined one part at a time: `join("maps").join("a.map")`, never `join("maps/a.map")`. Windows keeps the `/` inside a joined part, so the text differs from what a directory walk prints.
 
 ### Log assertions
 
@@ -204,6 +206,8 @@ Some suites are expensive and must not be run reflexively:
 A repeated setup costs more than most assertions. Tests that need the same expensive, immutable input make it once per process and share it: a cold reference bake, baked textures, an evaluated mod manifest. Each test still gets its own mutable state. A test whose subject is that setup makes its own.
 
 A test that runs `prl-build` or `scripts-build` from another crate asks `postretro-test-built-binary` for it. A plain nested `cargo run` or `cargo build` selects other features and compiles about a hundred crates again.
+
+The same crate finds the stand-in encoder, which takes `ffmpeg`'s place and saves the frames it is sent. A test that reads a video's frames uses it, because an encoded file varies with the `ffmpeg` version.
 
 A blanket `--ignored` also selects manual measurements and historical comparisons.
 Read their ignore reasons and provide their inputs, or exclude them explicitly with

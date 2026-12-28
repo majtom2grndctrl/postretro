@@ -14,6 +14,7 @@ use postretro_level_format::{SectionDescriptor, SectionId, write_prl_header_and_
 use same_file::Handle as FileIdentity;
 
 use super::lightmap_pool_bound::LightmapPoolReport;
+use super::seam_share::SeamShareReport;
 use super::sh_mandatory_bound::ShMandatoryReport;
 use tempfile::{Builder as TempFileBuilder, NamedTempFile};
 
@@ -52,6 +53,8 @@ pub(crate) struct PrlFootprint {
     pub(crate) sh_mandatory: ShMandatoryReport,
     /// The Build Summary's view of id 58 and the pools it sizes.
     pub(crate) lightmap_pool: LightmapPoolReport,
+    /// The Build Summary's view of id 63's windows.
+    pub(crate) seam_share: SeamShareReport,
     /// How the id-50 chunk memo served this build's chunks: the Packing
     /// stage's cached and fresh units.
     pub(crate) chunk_memo: super::ChunkMemoCounts,
@@ -62,6 +65,7 @@ pub(crate) struct PrlFootprint {
 pub(super) struct BoundReports {
     pub(super) sh_mandatory: ShMandatoryReport,
     pub(super) lightmap_pool: LightmapPoolReport,
+    pub(super) seam_share: SeamShareReport,
 }
 
 impl PrlFootprint {
@@ -95,6 +99,7 @@ pub(super) fn report_section_footprint(
         payload_bytes,
         sh_mandatory: reports.sh_mandatory,
         lightmap_pool: reports.lightmap_pool,
+        seam_share: reports.seam_share,
         chunk_memo: super::ChunkMemoCounts::default(),
     }
 }

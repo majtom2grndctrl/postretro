@@ -108,6 +108,7 @@ pub(crate) struct GlowFrame<'a> {
 }
 
 /// A model some instance declares a glow on, by path.
+#[derive(Clone)]
 struct GlowingModel {
     handle: ModelHandle,
     /// Reported as declaring a glow its materials cannot show.
@@ -116,7 +117,7 @@ struct GlowingModel {
 
 /// The frame's glows, limited. An instance absent here declares none and draws
 /// as authored.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ModelGlow {
     weapons: WeaponGlows,
     clocks: GlowClocks,
@@ -378,19 +379,13 @@ impl ModelGlow {
     /// not.
     fn warm_fired_weapons(&mut self, frame: &GlowFrame<'_>) {
         let Self { weapons, heats, .. } = self;
-        frame.shots.each(
-            frame.registry,
-            frame.content,
-            &weapons.hand_firers,
-            frame.replication,
-            |holder, name| {
-                if let Some((weapon, glow)) = weapons.get(name)
-                    && let UnchargedGlow::ByVisualHeat { visual_heat, .. } = &glow.uncharged
-                {
-                    heats.fire((holder, weapon), *visual_heat, frame.anim_time);
-                }
-            },
-        );
+        frame.shots.each(|holder, name| {
+            if let Some((weapon, glow)) = weapons.get(name)
+                && let UnchargedGlow::ByVisualHeat { visual_heat, .. } = &glow.uncharged
+            {
+                heats.fire((holder, weapon), *visual_heat, frame.anim_time);
+            }
+        });
     }
 
     /// Follow the overheat latch of every weapon a pawn or NPC carries, so one

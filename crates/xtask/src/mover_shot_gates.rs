@@ -502,7 +502,14 @@ fn client_shot_paths_read_the_predicted_mover_table_never_a_presented_pose() {
         for start in at {
             // The aim may be the presented one; the movers the shot casts
             // against may not.
-            let arguments = call_arguments(&text, start + call.len());
+            let mut arguments = call_arguments(&text, start + call.len());
+            // It may be built once above the call, for the pull's bursts too.
+            if arguments.contains("&collision_world") {
+                let built = text[..start]
+                    .rfind("let collision_world =")
+                    .unwrap_or(start);
+                arguments = &text[built..start];
+            }
             let world_at = arguments
                 .find("CombinedCollisionWorld::new(")
                 .unwrap_or_else(|| {

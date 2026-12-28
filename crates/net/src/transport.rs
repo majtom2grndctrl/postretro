@@ -3096,6 +3096,9 @@ mod tests {
             tick: 20,
             projectile: None,
             damaged_pawns: Vec::new(),
+            weapon: None,
+            damage_type: None,
+            origin: None,
         }
     }
 
@@ -3433,15 +3436,16 @@ mod tests {
     // wire-47 peer the NPC equipment record, a wire-48 peer the friendly-fire
     // overlay record, a wire-49 peer the space an entity takes up, a
     // wire-50 peer the switch declaration's durations, a wire-51 peer the weapon
-    // action, and a wire-52 peer the sky-control record.
+    // action, a wire-52 peer the sky-control record, and a wire-53 peer a cue's
+    // shot facts and the particle throw command.
     // The admission gate refuses each declaration with a typed cause, logging
-    // the protocol mismatch, and admits a PRLH / 53 one; a PRLG peer predates
+    // the protocol mismatch, and admits a PRLH / 54 one; a PRLG peer predates
     // the selection acknowledgement.
     #[test]
-    fn admission_refuses_prlb_to_prlg_or_wire_32_to_52_and_admits_prlh_53() {
+    fn admission_refuses_prlb_to_prlg_or_wire_32_to_53_and_admits_prlh_54() {
         let current = wire::ProtocolVersion {
             app_protocol_id: 0x_5052_4C48,
-            wire_version: 53,
+            wire_version: 54,
         };
         assert_eq!(protocol_version(), current);
         let cases = [
@@ -3630,6 +3634,13 @@ mod tests {
             (
                 wire::ProtocolVersion {
                     wire_version: 52,
+                    ..current
+                },
+                false,
+            ),
+            (
+                wire::ProtocolVersion {
+                    wire_version: 53,
                     ..current
                 },
                 false,

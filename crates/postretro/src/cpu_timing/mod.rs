@@ -176,12 +176,13 @@ impl StageSet for StreamingStage {
 
 /// The CPU particle path inside the render-prep stage: the emitter bridge's
 /// spawning, integrate/expire and collection roots sit under `render_prep`.
-/// Point environment resolution nests in simulation; live count is per frame.
+/// Point environment resolution nests in simulation; the live and cast counts
+/// are per frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ParticleStage {
     /// Emitter bridge: bursts, rate emission and particle spawns.
     Emit,
-    /// `particle_sim::tick` over every live particle. Runs once per rendered
+    /// `particle_sim::tick_in` over every live particle. Runs once per rendered
     /// frame on frame time, not per fixed tick.
     Sim,
     /// The particle render collector: per-sprite cell cull and instance
@@ -191,6 +192,9 @@ pub(crate) enum ParticleStage {
     Environment,
     /// Live particles after this rendered frame's step, including zero.
     Live,
+    /// Collision casts the step made, of those the player's particle quality
+    /// allows a frame.
+    Casts,
 }
 
 impl StageSet for ParticleStage {
@@ -200,6 +204,7 @@ impl StageSet for ParticleStage {
         Self::Collect,
         Self::Environment,
         Self::Live,
+        Self::Casts,
     ];
 
     fn index(self) -> usize {
@@ -213,6 +218,7 @@ impl StageSet for ParticleStage {
             Self::Collect => "particle_collect",
             Self::Environment => "particle_environment",
             Self::Live => "particle_live",
+            Self::Casts => "particle_casts",
         }
     }
     fn parent(self) -> Option<Self> {
@@ -220,7 +226,7 @@ impl StageSet for ParticleStage {
     }
 
     fn kind(self) -> postretro_stage_timing::StageKind {
-        if self == Self::Live {
+        if matches!(self, Self::Live | Self::Casts) {
             postretro_stage_timing::StageKind::Count
         } else {
             postretro_stage_timing::StageKind::Time

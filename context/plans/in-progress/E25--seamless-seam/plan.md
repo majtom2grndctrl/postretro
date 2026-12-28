@@ -189,7 +189,7 @@ Tasks 1 and 2 may run together, and Tasks 10 and 11 beside Task 9, with one Carg
 | CPU | 50.7 | 28.3 |
 
 - **Shadows are not a cause on these pairs.** The `no-shadows` runs overlap the plain ones. An offline walk from the pose finds no light in either B near enough to cast: the nearest falls 5 m short on the stress pair and 11 m on the horde pair.
-- **"Copies" is not a cause as first read.** The only copies the commit queues are sprite sheets, about 250 KB, and the wait is about as long on both pairs. Part of the gain appears on frames with no commit too: a GPU left idle through a long commit starts the draw slowly. B's lighting textures, cleared on first use, are another candidate.
+- **"Copies" is not a cause as first read.** The only copies the commit queues are sprite sheets, about 250 KB, and the wait is about as long on both pairs. Part of the gain appears on frames with no commit too: a GPU left idle through a long commit starts the draw slowly.
 - **Compose fits.** With that wait and no shadows, the stress commit is about 5 ms over a frame whose CPU ran as long, for 582 rows. That bounds compose. `first_compose_cost` alone gives 10.7 ms for 381 rows there and 7.2 ms for 261 on the horde pair, yet 2.3 ms for all 649. Its two frames are not alike at a seam, so its seam figure is not used.
 - **One commit a run is noisy.** Equal runs differ by up to 13 ms, so nothing here rests on one run. Reflections, meshes and fog are inside that noise.
 - **CPU by stage, horde:** spawning 25 to 29 ms, sprite sheets about 9, releasing A 4 to 5. Releasing A takes 11 to 18 ms in the stress pair, by the level's size.
@@ -202,12 +202,13 @@ Written before the runs, per `testing_guide.md` §Runs that answer a question. A
 
 | Hypothesis | Run | Confirmed if | Refuted if | What it changes |
 |---|---|---|---|---|
-| H1. A GPU left idle through the long commit starts the draw slowly | An empty submit and wait, no copies in it | Most of the 7 ms goes | It stays in the plain spread | Confirmed: build the stepper, which ends the idle, and add no other fix. Refuted: H2 |
-| H2. B's lighting textures are cleared on first use, in that frame | Their first use moved to a held frame | It falls below the plain spread | It stays inside | Confirmed: Task 3 moves the clear to a held frame |
-| H3. No shadow map is filled on that frame | The count, printed on the H1 runs | 0 | Any | Refuted: shadows come back as a suspect |
+| H1. A submit right after the commit, with no wait, brings the draw down as far as a submit and wait did | Plain, then `submit-early`, one process each, 8 crossings by turns, the 4 into B read | The middle of its crossings into B is at most 17.8 ms, the most a submit and wait gave | It stays in the plain spread | Confirmed: the swap verb submits early, and Task 3's GPU part closes. Refuted: the cause is found before the stepper is built |
+| H3. No shadow map is filled on that frame | The count, printed on H1's runs | 0 | Any | Refuted: shadows come back as a suspect |
 | H4 (Task 3b). The Windows overshoot follows a failed pool job | `seam_pools` in parallel on the PC without the fix, until one peak failure | An out-of-memory job failure is logged before it | A peak failure with none logged | Refuted: the diagnosis is wrong, and the fix is not the whole answer |
 
-H1 runs first, with one pilot. H2 runs only if H1 leaves more than about 3 ms unexplained. The run without sprite uploads is made only if both fail.
+H2, that B's lighting textures are cleared on first use, is refuted from source without a run: every pool and atlas of B's is zeroed on the upload thread when it is made, which leaves at most 354 KB of buffers.
+
+An idle GPU is not the whole cause either, by data in hand. A `LateDraw` frame idles as long as the commit and runs only about 3 ms over a steady one. Runs that would name the cause without changing the next step are not made; Task 8 measures the finished swap.
 
 ## Overlap with open work
 Read on 2026-12-27; recheck at each merge of `main`.

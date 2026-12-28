@@ -52,6 +52,8 @@ impl Rig {
                 nth => format!("stepper frame {nth}"),
             };
             // The stepper runs ahead of the load's poll, the swap in the verb.
+            // In play a swap runs earlier, in the request drain; the order of
+            // what a frame does is otherwise the same.
             println!(
                 "  {what}: commit work {:.2} ms, cpu {:.2} ms, gpu {:.2} ms",
                 frame.verb + frame.poll,
@@ -59,5 +61,6 @@ impl Rig {
                 frame.gpu,
             );
         }
+        self.print_worst_of_the_swap(test);
     }
 }

@@ -16,9 +16,10 @@ const NOT_A_WINDOWED_FRAME: &str = "\
   left out: the surface request, the present, the resolve to the display, the UI layers and
     debug overlays; the redraw's window, preference and reload polls; drawing particles and
     other billboards, the first-person weapon and the pose an interrupted animation fades
-    from; playing a sound; the network
+    from; sound, a commit's level sounds included; the network
   added: a held level's walk and its part of the streaming step, which no windowed frame
-    runs; the player healed, and pinned where a run names a place; CPU stage timing, on
+    runs; the player healed, and pinned where a run names a place; CPU stage timing, on;
+    one fixed tick a frame, whatever the last one took
   differs: a frame waits for its own GPU work, so none overlaps the next on the GPU";
 
 pub(super) const STAGES: usize = <FrameStage as StageSet>::ALL.len();
@@ -106,6 +107,8 @@ pub(super) struct FrameCost {
     pub(super) cpu: f64,
     /// From its submit until the GPU finished it.
     pub(super) gpu: f64,
+    /// What it drew at.
+    pub(super) extent: (u32, u32),
     /// SH rows its compose covered: indirect, static direct, animated direct.
     pub(super) rows: [u64; 3],
     /// Skinned meshes collected for its draw.
@@ -178,6 +181,43 @@ impl Rig {
         let frames = self.filed_under(crossing);
         let frames = frames.filter(|frame| frame.phase == phase);
         at(&mut frames.map(|frame| frame.gpu).collect::<Vec<_>>(), 0.5)
+    }
+
+    /// The most a frame of the swap may take, CPU and GPU each: one at 60 Hz.
+    const LIMIT_MS: f64 = 16.7;
+
+    /// The current crossing's worst CPU and GPU time over the swap frame and
+    /// every stepper frame, and how many of those frames passed the limit.
+    pub(super) fn print_worst_of_the_swap(&self, test: &str) {
+        let frames: Vec<&FrameCost> = self
+            .filed()
+            .filter(|frame| matches!(frame.phase, Phase::Commit | Phase::Stepper))
+            .collect();
+        let gpu_with_copies = |frame: &FrameCost| {
+            let copies = self.first_use.waits_for_copies().then_some(frame.apart[0]);
+            frame.gpu + copies.unwrap_or(0.0)
+        };
+        // A wait for the copies is the GPU's time, not the frame's CPU work.
+        let cpu = |frame: &FrameCost| frame.cpu + frame.gpu - gpu_with_copies(frame);
+        let reads: [(&str, &dyn Fn(&FrameCost) -> f64); 2] =
+            [("CPU", &cpu), ("GPU", &gpu_with_copies)];
+        for (what, read) in reads {
+            let mut values: Vec<f64> = frames.iter().map(|frame| read(frame)).collect();
+            let over = values.iter().filter(|&&ms| ms > Self::LIMIT_MS).count();
+            println!(
+                "{test} crossing {}: worst {what} {:.2} ms over the swap frame and {} stepper \
+                 frame(s), {over} past {} ms",
+                self.crossing,
+                at(&mut values, 1.0),
+                frames.len() - 1,
+                Self::LIMIT_MS,
+            );
+        }
+        if !self.first_use.waits_for_copies() {
+            println!(
+                "  the GPU figure leaves out what the early submit finished before the draw's"
+            );
+        }
     }
 
     /// How far `phase`'s GPU time stands over `base`'s, middle to middle, and

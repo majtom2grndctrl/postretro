@@ -59,6 +59,24 @@ impl OffscreenFrame {
         Self::open_on(app, clock)
     }
 
+    /// [`Self::open`] on a clock one fixed tick past the last frame's, however
+    /// long that one took: a slow frame owes the next no second tick.
+    pub(crate) fn next_tick(app: &mut App) -> Self {
+        let started = Instant::now();
+        app.cpu_timer.begin_frame(started);
+        let tick = app.frame_timing.tick_duration;
+        let frame_result = app
+            .frame_timing
+            .begin_frame(app.frame_timing.last_frame + tick);
+        assert_eq!(frame_result.ticks, 1);
+        let clock = RedrawClock {
+            now: started,
+            frame_result,
+            tick_dt: app.frame_timing.tick_dt(),
+        };
+        Self::open_on(app, clock)
+    }
+
     /// [`Self::open`] on a clock that owes `ticks` fixed ticks, whatever the time.
     pub(crate) fn owing(app: &mut App, ticks: u32) -> Self {
         let last = Instant::now();

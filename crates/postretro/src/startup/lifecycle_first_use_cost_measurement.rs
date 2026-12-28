@@ -166,6 +166,11 @@ impl FirstUse {
         self.no_shadows.then_some(NOWHERE)
     }
 
+    /// Whether a commit frame waits for its writes and times them apart.
+    pub(super) fn waits_for_copies(self) -> bool {
+        self.copies_before
+    }
+
     /// What `phase`'s frames do apart from their draw, for a printed line.
     pub(super) fn apart_in(self, phase: Phase) -> Option<&'static str> {
         if !matches!(phase, Phase::Commit | Phase::LateDraw) {

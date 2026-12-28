@@ -14,10 +14,13 @@
 //! - drawing the UI's layers and the debug overlays, whose content is built;
 //! - drawing particles and other billboards, which are simulated and collected,
 //!   the first-person weapon, and the pose an interrupted animation fades from;
-//! - playing a sound, there being no audio device, and the network;
+//! - sound, there being no audio device: a commit's level sounds included, which
+//!   neither leave nor register; and the network;
 //! - the overlap of two frames on the GPU: a frame waits for its own GPU work.
 //!
-//! It adds three things. A level held beside the running one is walked and
+//! It adds four things. Each frame owes one fixed tick, however long the last
+//! one took: a rig's frame waits for its GPU work, so on real time a slow GPU
+//! would add ticks to the CPU figure. A level held beside the running one is walked and
 //! streamed for each frame, which no windowed frame does. The player is healed
 //! before each frame, pinned where a run names a place, and leads to no level
 //! change. CPU stage timing is on.
@@ -36,7 +39,10 @@
 //! through that seam at its window's size; without it the second level loads
 //! whole and is entered where play enters it. With a seam named,
 //! `POSTRETRO_FRAME_COST_COMMIT=swap` commits by the swap and its stepper
-//! (`lifecycle_swap_cost_measurement.rs`). Run one at a time, in release, on a
+//! (`lifecycle_swap_cost_measurement.rs`). A swap submits its commit's writes
+//! early, and a frame's GPU time runs from its own submit, so what the GPU did of
+//! them before it is in no figure: `POSTRETRO_FRAME_COST_FIRST_USE=copies-before`
+//! waits for them and adds their time to the frame's GPU figure. Run one at a time, in release, on a
 //! quiet machine:
 //!
 //! ```text
@@ -274,7 +280,7 @@ impl Rig {
         self.started = start;
 
         let app = &mut self.app;
-        let mut frame = OffscreenFrame::open(app);
+        let mut frame = OffscreenFrame::next_tick(app);
         assert_eq!(app.boot_state, BootState::Running);
         let step = app.poll_beside_level_load(&self.exit);
         let polled = Instant::now();
@@ -387,6 +393,7 @@ impl Rig {
             draw: ms(drawn.submitted - draw_from),
             cpu: ms(drawn.submitted - ready.start),
             gpu: ms(drawn.gpu_done - drawn.submitted),
+            extent: extent(),
             rows: composed_rows(app.renderer.as_ref().unwrap(), set),
             meshes,
             lights_promoted: shadows.lights_promoted,
@@ -518,7 +525,7 @@ impl Rig {
         if let Some(seam) = swaps_through {
             self.swap(test, &seam);
             self.frames(Phase::After, AFTER_FRAMES);
-            self.print_gpu_over(Phase::Commit, Phase::After);
+            self.print_gpu_over(Phase::Commit, Phase::Held);
             self.print_shadows(Phase::Commit);
             self.report(test, &format!("{from} to {to}"));
             return;

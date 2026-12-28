@@ -313,11 +313,14 @@ SH needs nothing like `settle_lightmap_plan` for a failed growth job. Capture gr
 ## Next runs
 Written before the run, per `development_guide.md` §6.3.
 
+The GTX 1660 Super runs H12, H13 and H14 first. The Mac runs all four, and its figures decide the gate.
+
 | Hypothesis | Run | Confirmed if | Refuted if | What it changes |
 |---|---|---|---|---|
 | H11. With shared graphs, 32 first runs a tick cost little enough to hide | The rig after Task 7c, the horde pair, first crossings | No tick that carries 32 first runs takes over 2 ms more than a steady one | One does | Confirmed: the cap stands, and may rise. Refuted: lower it until it holds |
 | H12. The swap frame misses the limit at 1920 × 1080 before sprite sheets move off it, on CPU by about what they cost (7 to 9 ms) and on GPU on some first crossings | The rig after Task 7c, the horde pair, 5 processes each way, one crossing each | The swap frame's CPU is over 16.7 ms on most crossings and `sprite_collections` is the largest stage; any GPU miss is on the swap frame alone | The CPU fits with the sheets still in it, or a stepper frame misses on GPU | It is the "before" of Task 3's second half. Confirmed: build that, then gate. A stepper frame over on GPU is a cause not yet named, so trace it first |
 | H13. The early submit's own GPU work is small | The same, 2 processes each way with the copies waited for before the frame | The waited time is under 2 ms | It is more | Refuted: add it to the swap frame's GPU figure in the gate |
+| H14. Sprite sheets that load with the level leave the swap frame, and nothing takes their place | H12's run on the build with the change, by turns with H12's | `sprite_collections` is under 0.5 ms, and the swap frame's median CPU falls by at least 80% of what the stage cost before | The stage stays, or its cost shows up in another stage or in a frame before the swap | Confirmed: the gate judges this build. Refuted: find where the work went before gating |
 
 ## Overlap with open work
 Read on 2026-12-27; recheck at each merge of `main`.

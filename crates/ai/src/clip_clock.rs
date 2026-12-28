@@ -26,8 +26,8 @@ use moments::reached;
 use moments::timed_owner;
 pub(crate) use moments::{Moment, attack_to_come, seconds_to_moment, settle};
 pub(crate) use release::{
-    awaits_moment, is_release, moment_spent, rewind_release, strike_limit, turn_is_spent,
-    whiffed_release,
+    awaits_moment, is_release, moment_spent, rewind_release, spend_entry, strike_limit,
+    turn_is_spent, whiffed_release,
 };
 pub(crate) use span::moment_span_ms;
 pub(crate) use warnings::{clips_bound, warn_unclipped_moments};

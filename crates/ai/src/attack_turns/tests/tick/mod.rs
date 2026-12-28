@@ -131,6 +131,8 @@ fn ready_swing(attack: &str) -> PendingAttack {
                 carried: None,
                 clip_moment: false,
                 moments: vec![crate::weapon_controller::SwingMoment::NOW],
+                several_moments: false,
+                cooldown_pass: None,
                 speed_thousandths: 1000,
                 later_moment: false,
                 shot_line_clear: true,

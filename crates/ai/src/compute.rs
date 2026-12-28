@@ -447,9 +447,9 @@ pub(super) fn evaluate(
             })
         });
 
-        // A clip-timed attack proposes only on its moment's tick, its one
-        // chance per entry: a gate failing there is a whiff. A moment a flinch
-        // closed is spent for the entry.
+        // A clip-timed attack proposes only on a run that reaches one of its
+        // moments, each a chance of its own: a gate failing there is a whiff.
+        // The moments a flinch closed are spent for the entry.
         // A shot line blocked where sight is clear fails no gate: the attack
         // is proposed as due, and apply holds it where it would have started.
         let entry_depth = brain.take_entry_pending();

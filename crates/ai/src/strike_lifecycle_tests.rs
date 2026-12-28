@@ -138,3 +138,41 @@ fn a_reseat_and_a_level_change_close_an_open_window() {
         assert_eq!(health(&scene, late), expected, "{close:?}");
     }
 }
+
+// A blow already landing lands on whoever stands there, though the body flies
+// off and its clip has given way to the airborne one. The launch ends only the
+// moments to come.
+#[test]
+fn a_launch_leaves_an_open_window_open() {
+    let strike = claw(json!({ "window": { "startMs": 0, "endMs": 400 } }));
+    let mut graph = jab_graph(hit_jab(), vec![]);
+    graph
+        .attacks
+        .insert(JAB.to_string(), swinging(9000.0, strike));
+    let mut scene = Scene::new(vec![
+        one_shot("attack_jab", 1.0, &[("hit", 0.5)]),
+        looping("jump_loop", 1.0, &[]),
+    ]);
+    let enemy = scene.spawn(0, &graph, "jab");
+    let pawn = scene.pawn;
+    stand(&mut scene, enemy);
+    stand(&mut scene, pawn);
+    let late = second_player(&mut scene, AWAY);
+    // The window is open from tick 30 to 54.
+    for tick in 0..60 {
+        match tick {
+            34 => scene.set_agent(enemy, |agent| {
+                agent.knockback_velocity = Vec3::new(0.0, 2.0, 0.0);
+                agent.ground = postretro_foundation::GroundRef::Airborne;
+            }),
+            50 => {
+                assert_eq!(mesh_state(&scene, enemy), "jump_loop", "fixture");
+                place(&mut scene, late, Vec3::new(1.4, 0.0, -0.9));
+            }
+            _ => {}
+        }
+        scene.tick();
+    }
+    assert_eq!(health(&scene, pawn), 100.0 - DAMAGE);
+    assert_eq!(health(&scene, late), 100.0 - DAMAGE);
+}

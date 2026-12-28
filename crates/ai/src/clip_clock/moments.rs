@@ -15,7 +15,7 @@ use super::{CLIP_TIME_SLACK, ClipSource, awaits_clips, read_clip, sync_drawn_sta
 use crate::launch;
 
 /// Whether the active path's attack may form a proposal this tick.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Moment {
     /// No clip-timed attack on the path, or one its drawn clip cannot time
     /// (the clip did not resolve or has none of its events) while this entry's
@@ -30,13 +30,15 @@ pub(crate) enum Moment {
 }
 
 /// One of an attack's moments, on the run that reached it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ReachedMoment {
     /// Its place in the attack's `at`.
     pub(crate) event: usize,
     /// Ticks before this one it fell on: a run over several ticks may pass
     /// some moments before its last.
     pub(crate) ago_ticks: u32,
+    /// Clip seconds between the event and that tick, which starts its swing.
+    pub(crate) late: f64,
     /// The pass of the clip it belongs to, counted from the entry.
     pub(crate) pass: u32,
 }
@@ -242,9 +244,11 @@ fn reach(
             break;
         }
         if clock.moments_done & bit(event) == 0 {
+            let ago_ticks = (((close - time) / a_tick) as u32).min(span.max(1) - 1);
             reached.push(ReachedMoment {
                 event,
-                ago_ticks: (((close - time) / a_tick) as u32).min(span.max(1) - 1),
+                ago_ticks,
+                late: clock.time - time - f64::from(ago_ticks) * a_tick,
                 pass: clock.passes_done,
             });
         }

@@ -352,6 +352,9 @@ fn a_target_gone_after_the_first_hit_leaves_the_passes_left_swinging_under_no_ne
     );
 }
 
+/// A melee weapon an attack swings.
+const BLADE: &str = "enemy.blade";
+
 /// An enemy seated in a three-pass release of `attack` as `action` on `spec`, ticked
 /// once so its clips bind and are checked.
 fn bind_repeating_release(spec: ClipSpec, action: ActionVerb, attack: AttackParams) {
@@ -361,6 +364,9 @@ fn bind_repeating_release(spec: ClipSpec, action: ActionVerb, attack: AttackPara
         ..combo()
     };
     let mut scene = Scene::new(vec![spec]);
+    let mut blade = projectile_weapon_descriptor(BLADE, 2.0, 8.0, 0.0);
+    blade.weapon = combo().attack.built_in_weapon();
+    scene.descriptors = vec![blade];
     let enemy = scene.spawn(0, &strike.graph(), RELEASE);
     toughen(&mut scene, enemy);
     scene.tick();
@@ -375,10 +381,22 @@ fn a_repeating_release_its_clip_cannot_time_warns_that_it_strikes_once() {
     let untimed =
         "`brute` attack `slam`: its release repeats 3 passes on state `jab_quick`, but clip";
     let capture = LogCapture::start();
-    for action in [timed(SLAM, "hit"), defaulted_hit()] {
+    let two = ActionVerb::Attack {
+        name: SLAM.to_string(),
+        at: Some(["hit", "hit_2"].into()),
+        at_default: false,
+    };
+    for (action, events) in [
+        (timed(SLAM, "hit"), "`hit`"),
+        (defaulted_hit(), "`hit`"),
+        (two, "`hit`, `hit_2`"),
+    ] {
         bind_repeating_release(looping(JAB_QUICK, JAB_PASS, &[]), action, combo().attack);
         capture.assert_logged_once(Level::Warn, untimed);
-        capture.assert_logged_once(Level::Warn, "strikes once, not once per pass");
+        capture.assert_logged_once(
+            Level::Warn,
+            &format!("cannot time {events}, and the release strikes once, not once per pass"),
+        );
         capture.clear();
     }
     bind_repeating_release(jab_loop(), timed(SLAM, "hit"), combo().attack);
@@ -401,7 +419,10 @@ fn a_repeating_gun_release_with_a_pass_shorter_than_a_tick_warns() {
         "`brute` attack `slam`: its release repeats 3 passes",
     );
     capture.clear();
-    bind_repeating_release(blink(), timed(SLAM, "hit"), combo().attack);
+    // Its own strike, or a blade it carries.
+    for swings in [combo().attack, crate::weapon_attack(BLADE)] {
+        bind_repeating_release(blink(), timed(SLAM, "hit"), swings);
+    }
     bind_repeating_release(jab_loop(), timed(SLAM, "hit"), gun());
     capture.assert_not_logged(Level::Warn, short);
 }

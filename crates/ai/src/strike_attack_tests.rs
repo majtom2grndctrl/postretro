@@ -169,6 +169,18 @@ fn tick_as(scene: &mut Scene, run: AiRun) {
     tick_on(scene, &CollisionWorld::new(), run, 0);
 }
 
+/// Ticks 0 to `last`, the brains running dormant on every `every`th.
+fn run_every(scene: &mut Scene, every: usize, last: usize) {
+    for tick in 0..=last {
+        let run = if tick % every == 0 {
+            AiRun::RunDormant { decide: true }
+        } else {
+            AiRun::Skip
+        };
+        tick_as(scene, run);
+    }
+}
+
 /// [`tick_as`] in `world`, on the descriptors of `generation`.
 fn tick_on(scene: &mut Scene, world: &CollisionWorld, run: AiRun, generation: u64) {
     let schedule = |_| run;

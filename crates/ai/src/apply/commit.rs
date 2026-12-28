@@ -4,8 +4,8 @@
 
 use postretro_entities::components::brain::BrainComponent;
 
-use crate::attack_turns;
 use crate::weapon_controller::{SkippedShot, WithheldStart};
+use crate::{attack_turns, clip_clock};
 
 /// What a shot or a swing does to its attack's cooldown.
 pub(crate) struct AttackCooldown {
@@ -15,15 +15,24 @@ pub(crate) struct AttackCooldown {
     pub(crate) starts: bool,
     /// The pass of the clip a swing at a clip moment belongs to.
     pub(crate) pass: Option<u32>,
+    /// No clip timed it, so it was the one strike of its entry.
+    pub(crate) spends_entry: bool,
 }
 
 impl AttackCooldown {
-    pub(crate) fn restart(recovery_ms: f32) -> Self {
+    /// A gun's shot, which always starts it.
+    pub(crate) fn restart(recovery_ms: f32, spends_entry: bool) -> Self {
         Self {
             recovery_ms,
             starts: true,
             pass: None,
+            spends_entry,
         }
+    }
+
+    /// The pass whose cooldown it starts.
+    pub(crate) fn pass_started(&self) -> Option<u32> {
+        self.pass.filter(|_| self.starts)
     }
 }
 
@@ -48,9 +57,12 @@ pub(super) fn commit_attack_fire(
         brain
             .attack_cooldown_remaining_ms
             .insert(attack_name, cooldown.recovery_ms);
-        brain.clip_clock.cooldown_pass = cooldown.pass.or(brain.clip_clock.cooldown_pass);
     }
+    brain.clip_clock.cooldown_pass = cooldown.pass_started().or(brain.clip_clock.cooldown_pass);
     if the_paths_attack {
+        if cooldown.spends_entry {
+            clip_clock::spend_entry(&mut brain);
+        }
         brain.record_successful_attack_fire();
     } else {
         brain.record_attack_fire_above_leaf();

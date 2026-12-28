@@ -4225,9 +4225,9 @@ a target afresh.
   winding up in an activity of its own stands down at once. So does one firing a
   gun.
 - While it finishes, it starts no other attack and takes no other target.
-- Death, a [flinch](#flinches), a [staggered activity](#staggered-activities), a
-  knockback launch and your own rows still end a swing at once, except that a hit
-  window already open lasts through a row of yours.
+- Death, a [flinch](#flinches) and a [staggered activity](#staggered-activities)
+  still end a swing at once. A knockback launch or a row of your own ends the hits
+  to come, but one already landing hits until its window closes.
 
 ### Layers, verbs, and animation
 
@@ -4387,13 +4387,15 @@ In Luau the attack is `local jab = defineAttack("jab", { ... })`, the action
 is `action = { attack = jab, at = "hit" }`, and the exit
 reads `brain.animationDone`.
 
-- **One chance per entry.** The attack fires on the tick the activity's clip
+- **One chance per event.** The attack fires on the tick the activity's clip
   reaches the event. A shot needs every usual gate on that tick: range, sight,
   facing, cooldown, the attack turn, and nothing holding the shot (see
   `attacksHeldInActivity`). A strike needs only its cooldown, its turn and no
   glass in the way: the enemy is seen to swing, so it hits whoever stands
-  there, even if its target has gone. A gate that fails is a miss, and nothing
-  fires later in that entry. Leaving before the moment fires nothing. A stance release's `repeat` gives one chance per pass.
+  there, even if its target has gone. A gate that fails is a miss, and that event
+  fires nothing later in the entry. Leaving before the moment fires nothing.
+  [Each event of a list](#several-hits-in-one-clip) is a chance of its own, and
+  so is each pass of a stance release's `repeat`.
 - **The clip is the animation the activity plays.** Activities that share an
   animation state share its clip, so a second activity entered partway through
   meets the moment where the clip already is. Entering a non-looping clip that
@@ -4408,7 +4410,9 @@ reads `brain.animationDone`.
   attack budget is asked before the swing plays. An explicit `attackTurn` for
   the same attack is allowed; one for another attack fails load.
 - **A missing event warns.** If the clip lacks the event, or the state's clip
-  did not resolve, the engine warns once and the attack fires as without `at`.
+  did not resolve, the engine warns once and the attack fires as without `at`,
+  once in that entry. A stance's release gets [one try](#whiffs) instead, on its
+  first tick.
 
 Load rejects `at` on a selector row's action, since a row plays no animation of
 its own. An event name starts with a letter or underscore and holds only
@@ -4416,8 +4420,9 @@ letters, digits and underscores; any other `at` fails load.
 
 #### Several hits in one clip
 
-Give `at` a list, and the attack fires at each event in it. Here an arm sweeps
-across the body and hurts on the right, in front and on the left:
+Give `at` a list, and the attack fires at each event in it. Here a claw strikes
+three times as the arm sweeps across the body. Every strike covers the whole
+`arc` ahead, wherever the arm is by then:
 
 ```typescript
 const rake = defineStrike({ arc: 90, reach: 1.8, damage: 2 });
@@ -4437,14 +4442,16 @@ In Luau, `at = { "hit_right", "hit_front", "hit_left" }`. A stance's
   who steps in for the second takes 4.
 - **They fire in the clip's order,** whatever order the list has. Two on one tick
   both hit.
-- **One turn, one target and one cooldown cover them all.** The cooldown runs
-  from the first event, so keep `cooldownMs` below the time from one attack's
-  first event to the next one's.
+- **A later event ends the window of the one before,** so a strike whose own
+  `window` opens only after the next event never hits there, and the engine warns.
+- **One turn, one target and one cooldown cover them all.** A strike's cooldown
+  runs from the first event it swings at, so keep `cooldownMs` below the time from
+  one attack's first event to the next one's. A gun's runs from its last shot.
 - **A release lasts until its last event,** and `repeat` plays every event on
   each pass.
 - **A gun fires at each event** it can, as it does on each pass of a `repeat`.
-- **An event the clip lacks** warns once, and the others still fire. With none of
-  them, the attack fires as without `at`.
+- **An event the clip lacks** warns once, and the others still fire. A clip with
+  none of them is [a missing event](#firing-at-a-clip-event), as above.
 
 Load rejects an empty list, a name listed twice, `false` in a list, and more
 than 16 events.
@@ -4979,7 +4986,9 @@ between you, and the same swing hits nothing. If someone else stands there, it
 hits them. With no moment, as with `at: false`, it waits for a target in reach,
 and leaves without swinging if none comes.
 
-A release whiffs, firing nothing that entry, when at its moment:
+With a list of events, each is a chance of its own: a release that misses one can
+still fire at the next, and whiffs only if it fires at none. A release fires
+nothing at its moment when:
 
 - **the attack is held:** glass stands between the enemy and a target it sees,
   or cover stands at the gun (see `brain.attacksHeldInActivity`);

@@ -325,12 +325,12 @@ pub struct BrainComponent {
     #[serde(default = "default_aggro_armed")]
     pub aggro_armed: bool,
     /// The aggro gate closed and this brain has yet to stand down for it. Set
-    /// by [`Self::set_aggro_armed`]`(false)` and cleared by the AI at the
-    /// brain's next run, which stands it down (target, combat slot and turns
-    /// dropped, path reseated to `initial`) even when the gate has reopened by
-    /// then. A swing already begun is committed: the brain finishes it first,
-    /// starting nothing else, and stands down on the run after it. Until then a
-    /// hit is still judged against the target it holds. Old serialized brains
+    /// as [`Self::set_aggro_armed`] closes an open gate. The brain's next run
+    /// stands it down (target, combat slot and turns dropped, path reseated to
+    /// `initial`) and clears this, even when the gate has reopened by then. A
+    /// swing already begun is committed: the brain finishes it first, starting
+    /// nothing else, and the first run after it stands down instead. Until then
+    /// a hit is still judged against the target it holds. Old serialized brains
     /// carry no pending close.
     #[serde(default)]
     pub stand_down_due: bool,
@@ -842,7 +842,9 @@ impl BrainComponent {
     pub fn set_aggro_armed(&mut self, armed: bool) {
         if !armed {
             self.awareness.empty();
-            self.stand_down_due = true;
+            // Closed again before it opened, a brain that has stood down stays
+            // down: it has no swing to finish.
+            self.stand_down_due |= self.aggro_armed;
         }
         self.aggro_armed = armed;
     }

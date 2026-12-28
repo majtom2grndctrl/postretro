@@ -96,8 +96,9 @@ export const shadowHunterEntity = defineEntity({
         idle: { animation: "idle", motion: "hold" },
         alert: { animation: "snarl", motion: "hold" },
         chase: { animation: "run", motion: "chaseTarget" },
-        // The arm crosses the body from about 215 to 340 ms, and hurts on the
-        // right, in front and on the left: 6 in all to whoever stands through it.
+        // The arm crosses the body from about 215 to 340 ms and strikes three
+        // times on the way, each over the whole arc ahead: 6 in all to whoever
+        // stands through it.
         claw: {
           animation: "attack_claw",
           motion: "hold",

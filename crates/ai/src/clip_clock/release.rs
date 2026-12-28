@@ -17,19 +17,31 @@ pub(crate) fn strike_limit(brain: &BrainComponent, moment: &Moment) -> u32 {
     if !moment.is_clip_moment() {
         return 1;
     }
-    let repeats = release_gate(brain).is_some_and(|depth| release_passes(brain, depth) > 1);
-    if repeats || moment_count(brain) > 1 {
-        u32::MAX
-    } else {
-        1
-    }
+    if several_moments(brain) { u32::MAX } else { 1 }
 }
 
-/// How many moments a pass of the path's clip-timed attack names.
-fn moment_count(brain: &BrainComponent) -> u32 {
-    timed_owner(brain)
-        .and_then(|depth| moments_at(brain, depth))
-        .map_or(1, |at| at.count() as u32)
+/// Whether one entry of the path's attack covers more than one clip moment: a
+/// repeating stance release, or a list of events.
+fn several_moments(brain: &BrainComponent) -> bool {
+    release_gate(brain).is_some_and(|depth| release_passes(brain, depth) > 1)
+        || timed_owner(brain)
+            .and_then(|depth| moments_at(brain, depth))
+            .is_some_and(|at| at.count() > 1)
+}
+
+/// The path's attack struck with no clip to time it, which is all this entry
+/// had: a clip drawn later that can time its moments strikes at none of them. An
+/// attack with one moment needs no more than its count ([`strike_limit`]).
+pub(crate) fn spend_entry(brain: &mut BrainComponent) {
+    if !several_moments(brain) {
+        return;
+    }
+    let passes = release_gate(brain).map_or(1, |depth| release_passes(brain, depth));
+    let clock = &mut brain.clip_clock;
+    clock.moment_timed = true;
+    clock.moment_open = false;
+    // A repeating release still lasts its passes of the clip.
+    clock.passes_done = passes;
 }
 
 /// The leaf's stance release resolved without striking and neither a flinch
@@ -53,18 +65,17 @@ pub(crate) fn whiffed_release(brain: &BrainComponent) -> Option<(usize, u16)> {
     Some((depth, attack_index(&brain.graph, name)?))
 }
 
-/// The leaf's attack has struck, and one turn covers more of it: a repeating
-/// stance release, or an attack with a later moment ahead. Once it loses that
-/// turn (a reload that changes its draws) it requests no other, and the moments
-/// left whiff on the hard gate.
+/// The leaf's attack has struck, and one turn covers all of its moments. Once it
+/// loses that turn (a reload that changes its draws) it requests no other for
+/// this entry, and the moments left whiff on the hard gate: the last one too,
+/// which the clock has already spent on the run that swings it.
 pub(crate) fn turn_is_spent(brain: &BrainComponent) -> bool {
     let struck = brain
         .active_depth()
         .checked_sub(1)
         .and_then(|leaf| brain.activity_attack_count(leaf))
         .is_some_and(|strikes| strikes > 0);
-    let repeats = || release_gate(brain).is_some_and(|depth| release_passes(brain, depth) > 1);
-    struck && (repeats() || (moment_count(brain) > 1 && awaits_moment(brain)))
+    struck && several_moments(brain)
 }
 
 /// The pass count (`passes`) of the release at `depth`: 1 unless it repeats.

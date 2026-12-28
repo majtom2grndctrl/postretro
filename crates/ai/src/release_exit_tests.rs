@@ -472,7 +472,10 @@ fn an_untimed_named_moment_resolves_on_the_entry_tick_and_warns() {
             assert_eq!(first_in(&log, RECOVER), Some(leaves), "{label} {ms:?}");
             capture.assert_logged_once(
                 Level::Warn,
-                &format!("`brute` animation state `{STRIKE}`: clip `{STRIKE}_clip` {problem}"),
+                &format!(
+                    "`brute` animation state `{STRIKE}`: clip `{STRIKE}_clip` {problem}, so \
+                     attack event `hit` cannot time it; the release tries once, on its first tick"
+                ),
             );
             capture.clear();
         }

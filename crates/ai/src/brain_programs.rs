@@ -208,8 +208,10 @@ impl BrainPrograms {
                 continue;
             }
             entry.clips_checked = true;
+            let strikes = &entry.strike_attacks;
             crate::clip_clock::warn_unclipped_moments(
                 &entry.graph,
+                &|attack| strikes.get(attack).is_some(),
                 registry,
                 clips,
                 entity,

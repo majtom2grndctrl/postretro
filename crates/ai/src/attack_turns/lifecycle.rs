@@ -175,7 +175,12 @@ pub(crate) fn arbitrate_attack_turns(
             }
             if finishing {
                 turn.pool = pool;
-                return underway.is_some_and(|underway| underway.keeps_turn_of(turn.attack));
+                // A gun's moment ahead is no swing.
+                let swings = programs_entry
+                    .zip(attack_name(graph, turn.attack))
+                    .is_some_and(|(entry, name)| entry.strike_attacks().get(name).is_some());
+                return swings
+                    && underway.is_some_and(|underway| underway.keeps_turn_of(turn.attack));
             }
             // Switching to another target ends a turn; an enemy mid-attack
             // makes no switch (`kept_target`). No target this tick (it is

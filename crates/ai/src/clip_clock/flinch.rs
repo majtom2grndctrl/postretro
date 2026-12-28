@@ -97,8 +97,8 @@ fn cap_reached(clock: &ClipClock) -> bool {
 
 /// Whether this tick's apply ends the flinch in a redraw, read once the tick's
 /// rows have run. The end keeps its own time, on a decide or between two and
-/// behind a closed aggro gate. Only an activity that routes its flinch holds
-/// it for the decide that takes the route.
+/// once the brain has stood down for a closed aggro gate. Only an activity that
+/// routes its flinch holds it for the decide that takes the route.
 pub(crate) fn flinch_ends_in_redraw(brain: &BrainComponent, decide: bool) -> bool {
     flinch_due(&brain.clip_clock) && (decide || !brain.acts() || !routes_flinches(brain))
 }

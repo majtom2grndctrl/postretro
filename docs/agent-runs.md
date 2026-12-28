@@ -223,7 +223,7 @@ A clip can decide when a strike hits, so an edit to a clip changes your game's b
 | `step` | The strike's place in the action, from 0. For an enemy attack that hits at several clip events, one row for each, counted in the clip's order. |
 | `strike` | The strike's name. |
 | `length_ms` | How long the swing lasts. |
-| `window_ms` | `[start, end]`: when it hits. |
+| `window_ms` | `[start, end]`: when it hits. An enemy attack's next clip event ends both this and the swing. |
 | `chain_ms` | `[start, end]`: when a press goes on to the next strike. `null` on an action's last strike. |
 | `clip` | The clip that times the strike, or that its `view` names. `null` when there is none, or when the weapon has no `viewmodel`. |
 | `source` | What timed it, below. |
@@ -235,7 +235,7 @@ A clip can decide when a strike hits, so an edit to a clip changes your game's b
 | `ms_clip_lacks_hit` | The numbers in your script, because the view clip has no `hit` span. With no numbers, the clip's own length, hitting as it starts. |
 | `ms_clip_missing` | The numbers in your script, because the viewmodel has no clip of that name, or no skin for one to move. |
 
-An enemy attack reads `ms` when its event in the clip is a point or missing, and also when the level loads no model for that enemy. To see its clip's timing, run a level the enemy is in. Every mod has the SDK's `fists`, so its row is always there. See [What times a swing](scripting-reference.md#what-times-a-swing).
+An enemy attack reads `ms` at an event that is a point in the clip. An event the clip lacks has no row. An attack has a single `ms` row when its clip has none of its events, or when the level loads no model for that enemy. To see its clip's timing, run a level the enemy is in. Every mod has the SDK's `fists`, so its row is always there. See [What times a swing](scripting-reference.md#what-times-a-swing).
 
 The document carries no schema name or version field.
 

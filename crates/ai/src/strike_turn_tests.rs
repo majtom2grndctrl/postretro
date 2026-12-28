@@ -219,7 +219,7 @@ fn a_closed_aggro_gate_ends_no_turn_before_the_window_closes() {
 // Nor does an enemy due to stand down start another swing: seated in its strike
 // afresh once the window closes, it asks for a turn once the old one ends.
 #[test]
-fn a_turn_left_by_a_closed_gate_starts_no_other_swing() {
+fn an_enemy_due_to_stand_down_starts_no_other_swing() {
     let strike = claw(json!({ "window": { "startMs": 0, "endMs": 400 } }));
     let mut jab = act("idle", Some(untimed(JAB)));
     jab.attack_turn = Some(JAB.to_string());

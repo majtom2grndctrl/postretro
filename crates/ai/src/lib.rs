@@ -496,18 +496,20 @@ where
 ///    advance the clip clock at the previous tick's playback rate.
 /// 2. Evaluate outer-to-inner transition rows, `"*"` before source-keyed rows,
 ///    declaration order, first true wins. Every guard is evaluated every armed
-///    tick; a closed aggro gate is the sole exception, standing the brain down
-///    to `initial` and skipping evaluation entirely.
+///    tick; a closed aggro gate is the sole exception. Once a committed swing
+///    has ended, it stands the brain down to `initial` and skips evaluation
+///    entirely.
 /// 3. On entry, reset the entered path suffix. Raise its leaf `onEnter` unless
 ///    this is the fresh spawn's initial seating.
 /// 4. Latch-fire an active leaf's action on its first dwell tick that passes its
-///    cooldown, range, live-target, LOS, and post-slew-facing gates. A swing at
-///    its clip moment waits on none of them but its cooldown
-///    (`compute/swing.rs`). An unmarked attack ready to fire requests an attack
-///    turn; the hard gate drops any drawn attack whose enemy holds no turn for
-///    it. An action fired `at` a clip event instead proposes only on the tick its
-///    clip reaches the event, once per entry; a launch closes the moment, and a
-///    changed drawn state restarts the clip clock first.
+///    cooldown, range, live-target, LOS, and post-slew-facing gates. Of these a
+///    swing at its clip moment reads its cooldown alone, and at a later moment
+///    of one entry none (`compute/swing.rs`). An unmarked attack ready to fire
+///    requests an attack turn; the hard gate drops any drawn attack whose enemy
+///    holds no turn for it. An action fired `at` clip events instead proposes only on a run that
+///    reaches one, at each of them once per entry, or per pass of a repeating
+///    release; a launch closes those to come, and a changed drawn state restarts
+///    the clip clock first.
 /// 5. On an activity change, locomotion stop/resume, or an airborne launch's
 ///    `jump_loop` starting or ending, request the one animation state resolved
 ///    from the active nested path, or `jump_loop` while it plays. A switch

@@ -130,9 +130,7 @@ fn a_closed_gate_waits_for_every_moment_of_a_playing_swing() {
 #[test]
 fn a_closed_gate_waits_for_a_swing_no_clip_times() {
     let strike = claw(json!({ "window": { "startMs": 100, "endMs": 400 } }));
-    let mut jab = act("attack_jab", Some(untimed(JAB)));
-    jab.attack_turn = Some(JAB.to_string());
-    for (reopens, late_hits) in [(None, 1.0), (Some(9), 1.0)] {
+    for reopens in [None, Some(9)] {
         let (mut scene, enemy) = fighter(
             untimed(JAB),
             swinging(9000.0, strike.clone()),
@@ -154,7 +152,7 @@ fn a_closed_gate_waits_for_a_swing_no_clip_times() {
             let expected = if tick <= 24 { "jab" } else { "rest" };
             assert_eq!(scene.state(enemy), expected, "tick {tick}, {reopens:?}");
         }
-        assert_eq!(health(&scene, late), 100.0 - late_hits * DAMAGE);
+        assert_eq!(health(&scene, late), 100.0 - DAMAGE);
     }
 }
 
@@ -181,7 +179,106 @@ fn what_is_no_swing_stands_down_at_once() {
         set_gate(&mut scene, enemy, false);
         scene.tick();
         assert_eq!(scene.state(enemy), "rest", "{label}");
-        assert_eq!(scene.hits(60), [0; 0], "{label}");
+        place(&mut scene, pawn, player_spot());
+        for _ in 0..60 {
+            let result = scene.tick();
+            assert!(!attacked(&result), "{label}: it attacks no more");
+        }
+    }
+}
+
+/// Make `attack` on `enemy` draw no token, so that it needs no turn.
+fn draw_nothing(scene: &mut Scene, enemy: EntityId, attack: &str) {
+    draw_token_zero(scene, enemy, attack);
+    let index = attack_index(&scene.brain(enemy).graph, attack).unwrap();
+    let nothing = ResolvedDraws::from_slice(&[]).unwrap();
+    let programs = &mut scene.runtime.programs;
+    programs.set_attack_draws_for_test(enemy, index, nothing);
+}
+
+// The gun's activity was entered before the close, inside a strike's window that
+// outlasts it: the enemy waits for the window, and its gun for nothing.
+#[test]
+fn a_gun_due_while_a_swing_finishes_neither_fires_nor_keeps_its_turn() {
+    const GUN: &str = "enemy.gun";
+    // Two turns of one enemy share no token, so one of the two draws nothing.
+    for (closes, undrawn) in [
+        (None, "swipe"),
+        (Some(10), "swipe"),
+        (None, JAB),
+        (Some(10), JAB),
+    ] {
+        let long = claw(json!({ "window": { "startMs": 0, "endMs": 900 } }));
+        let mut swipe = act("idle", Some(untimed("swipe")));
+        swipe.attack_turn = Some("swipe".to_string());
+        let graph = clip_graph(
+            "rest",
+            vec![
+                (
+                    "rest",
+                    authored_state("walk", MotionVerb::ChaseTarget, None),
+                ),
+                ("swipe", swipe),
+                ("jab", act("attack_jab", Some(hit_jab()))),
+            ],
+            vec![("swipe", vec![edge("jab", after_ms(50.0))])],
+            vec![
+                ("swipe", swinging(9000.0, long)),
+                (JAB, crate::weapon_attack(GUN)),
+            ],
+        );
+        let mut scene = Scene::new(vec![one_shot("attack_jab", 1.0, &[("hit", 0.5)])]);
+        scene.descriptors = vec![burst_weapon(GUN, 1, 0.0)];
+        let enemy = scene.spawn(0, &graph, "swipe");
+        let pawn = scene.pawn;
+        stand(&mut scene, enemy);
+        stand(&mut scene, pawn);
+        draw_nothing(&mut scene, enemy, undrawn);
+        let gun = attack_index(&graph, JAB).unwrap();
+        let mut shots = 0;
+        for tick in 0..50 {
+            if Some(tick) == closes {
+                assert!(scene.brain(enemy).attack_turns.holds_attack(gun), "fixture");
+                set_gate(&mut scene, enemy, false);
+            }
+            shots += scene.tick().projectile_spawns.len();
+            assert_eq!(scene.state(enemy), if tick < 3 { "swipe" } else { "jab" });
+            if closes.is_some_and(|closes| tick >= closes) {
+                let brain = scene.brain(enemy);
+                assert!(!brain.attack_turns.holds_attack(gun), "tick {tick}");
+            }
+        }
+        let expected = usize::from(closes.is_none());
+        assert_eq!(shots, expected, "closes {closes:?}, `{undrawn}` undrawn");
+    }
+}
+
+// The activity it stands down in may be a strike of its own that draws nothing.
+#[test]
+fn an_enemy_stood_down_never_swings_from_its_initial_activity() {
+    for closes_again in [None, Some(20)] {
+        let graph = clip_graph(
+            "jab",
+            vec![
+                ("jab", act("attack_jab", Some(hit_jab()))),
+                ("rest", act("idle", None)),
+            ],
+            vec![],
+            vec![(JAB, swinging(0.0, claw(json!({}))))],
+        );
+        let mut scene = Scene::new(vec![one_shot("attack_jab", 1.0, &[("hit", 0.5)])]);
+        let enemy = scene.spawn(0, &graph, "rest");
+        let pawn = scene.pawn;
+        stand(&mut scene, enemy);
+        stand(&mut scene, pawn);
+        draw_nothing(&mut scene, enemy, JAB);
+        let started = swings(&mut scene, 120, |scene, tick| {
+            if tick == 5 || Some(tick) == closes_again {
+                set_gate(scene, enemy, false);
+            }
+        });
+        assert_eq!(scene.state(enemy), "jab", "fixture: it stands down there");
+        assert_eq!(started, [0; 0], "closes again {closes_again:?}");
     }
 }
 

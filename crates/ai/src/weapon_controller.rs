@@ -26,10 +26,11 @@ use crate::weapon::execution::{
 use crate::weapon::{FireButtonState, ProjectileLaunch, freeze_weapon_shot};
 
 mod lifecycle;
+mod swing;
 mod swings;
 mod switching;
 
-pub(crate) use swings::{SwingMoment, SwingRequest};
+pub(crate) use swing::{SwingMoment, SwingRequest};
 
 /// Where a shot starts and which way it flies. Compute's is the eye's; the
 /// launch may replace it with the fired weapon's muzzle aim.
@@ -96,6 +97,8 @@ pub(crate) struct CommittedWeaponFire {
     pub projectile_class: String,
     pub attack_name: String,
     pub recovery_ms: f32,
+    /// The attack's first shot, started with no clip moment.
+    pub untimed_start: bool,
 }
 
 /// What starting an attack on one weapon would do this tick.
@@ -119,7 +122,7 @@ struct AiWeapon {
     /// ticks came first.
     first_shot_due: bool,
     /// What a melee weapon keeps of the swing it runs.
-    swing: swings::Swing,
+    swing: swing::Swing,
     incarnation: u64,
 }
 
@@ -134,7 +137,7 @@ impl AiWeapon {
             attack_name: None,
             clip_moment: false,
             first_shot_due: false,
-            swing: swings::Swing::default(),
+            swing: swing::Swing::default(),
             incarnation,
         }
     }
@@ -214,6 +217,8 @@ impl ActorWeapons {
 pub struct AiWeaponControllers {
     actors: HashMap<EntityId, ActorWeapons>,
     tick: u32,
+    /// How long that tick lasts.
+    tick_ms: f32,
     live_order: Vec<EntityId>,
     descriptors: HashMap<String, Arc<WeaponDescriptor>>,
     descriptor_generation: Option<u64>,
@@ -347,7 +352,7 @@ impl AiWeaponControllers {
                 .state
                 .activation_cursor()
                 .and_then(|cursor| {
-                    swings::full_charge_release(&weapon.component, cursor, self.tick)
+                    swing::full_charge_release(&weapon.component, cursor, self.tick)
                 });
             let checkpoint = WeaponActivationCheckpoint::capture(&weapon.component);
             weapon.component.tick_bloom(dt_ms.max(0.0));
@@ -461,6 +466,7 @@ impl AiWeaponControllers {
                         projectile_class,
                         attack_name,
                         recovery_ms: shot.activation.recovery_ms,
+                        untimed_start: first_shot && !weapon.clip_moment,
                     });
                 } else {
                     // Nothing launched: the same shot is retried, still first

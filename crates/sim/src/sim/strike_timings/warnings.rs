@@ -1,7 +1,10 @@
-// What a strike's view clip gets wrong. None of it fails load.
+// What a strike's clip gets wrong. None of it fails load.
 // See: context/lib/entity_model.md §Components (Weapon activations)
 
-use postretro_foundation::{ActivationAction, StrikeTimingRow, StrikeTimingSource, StrikeTimings};
+use postretro_foundation::{
+    ActivationAction, AttackMoment, StrikeDescriptor, StrikeTimingRow, StrikeTimingSource,
+    StrikeTimings,
+};
 
 use crate::scripting_systems::hit_zones::HitZoneStore;
 
@@ -25,9 +28,44 @@ pub(super) fn warn_clip_problems(table: &StrikeTimings, models: &HitZoneStore) {
             "`{}`{mode} {action} strike {} (`{}`), clip `{clip}`: {problem}",
             row.owner, row.step, row.strike
         );
-        if models.mark_strike_timing_warning(&message) {
-            log::warn!("[Strikes] {message}");
-        }
+        warn_once(models, &message);
+    }
+}
+
+/// Warn about each moment of attack `owner` whose window would open only once
+/// the next one has begun, which ends it: `strike` never hits there. A span
+/// opens its window at once.
+pub(super) fn warn_windows_cut(
+    owner: &str,
+    strike: Option<&StrikeDescriptor>,
+    moments: &[AttackMoment<'_>],
+    models: &HitZoneStore,
+) {
+    let opens = strike
+        .and_then(|strike| strike.window)
+        .map_or(0, |window| window.start_ms);
+    if opens == 0 {
+        return;
+    }
+    for moment in moments.iter().filter(|moment| moment.span_ms.is_none()) {
+        let Some(next) = moment.next_ms.filter(|next| *next <= opens) else {
+            continue;
+        };
+        let AttackMoment { event, clip, .. } = moment;
+        warn_once(
+            models,
+            &format!(
+                "`{owner}`, clip `{clip}`: the strike's `window` opens {opens} ms after event \
+                 `{event}`, but the attack's next event follows it by {next} ms and starts the \
+                 strike anew, so `{event}` never hits"
+            ),
+        );
+    }
+}
+
+fn warn_once(models: &HitZoneStore, message: &str) {
+    if models.mark_strike_timing_warning(message) {
+        log::warn!("[Strikes] {message}");
     }
 }
 

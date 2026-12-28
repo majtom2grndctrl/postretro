@@ -5,15 +5,10 @@
 use postretro_entities::EntityTypeDescriptor;
 use postretro_entities::data_descriptors::MeshDescriptor;
 use postretro_foundation::{
-    ActionVerb, BehaviorGraphEnvelope, BehaviorLayerDescriptor, ClipMoments, whole_ms,
+    ActionVerb, AttackMoment, BehaviorGraphEnvelope, BehaviorLayerDescriptor, ClipMoments, whole_ms,
 };
 
 use crate::scripting_systems::hit_zones::HitZoneStore;
-
-/// One of an attack's moments: where its event is a span, the clip it is in and
-/// how long it holds the window open at the rate its state plays. `None` for an
-/// event with no length.
-type Span<'a> = Option<(&'a str, u32)>;
 
 /// The moments `attack` swings at, in the order its clip plays them: those of
 /// the first activity that fires it at a span, else of the first that fires it
@@ -21,8 +16,8 @@ type Span<'a> = Option<(&'a str, u32)>;
 pub(super) fn moments_of_attack<'a>(
     descriptor: &'a EntityTypeDescriptor,
     attack: &str,
-    models: &HitZoneStore,
-) -> Vec<Span<'a>> {
+    models: &'a HitZoneStore,
+) -> Vec<AttackMoment<'a>> {
     let (Some(graph), Some(mesh)) = (&descriptor.behavior, &descriptor.mesh) else {
         return Vec::new();
     };
@@ -32,7 +27,7 @@ pub(super) fn moments_of_attack<'a>(
     });
     let spanning = found
         .iter()
-        .position(|moments| moments.iter().any(Option::is_some));
+        .position(|moments| moments.iter().any(|moment| moment.span_ms.is_some()));
     let first = spanning.or_else(|| found.iter().position(|moments| !moments.is_empty()));
     first.map_or_else(Vec::new, |first| found.swap_remove(first))
 }
@@ -64,8 +59,8 @@ fn moments_of_state<'a>(
     mesh: &'a MeshDescriptor,
     state: &str,
     at: &ClipMoments,
-    models: &HitZoneStore,
-) -> Vec<Span<'a>> {
+    models: &'a HitZoneStore,
+) -> Vec<AttackMoment<'a>> {
     let Some(state) = mesh.animations.get(state) else {
         return Vec::new();
     };
@@ -81,12 +76,20 @@ fn moments_of_state<'a>(
         .collect();
     // Stable, so events at one time keep the order `at` lists, as they fire.
     marked.sort_by(|a, b| a.time.total_cmp(&b.time));
-    let span = |time: f32, end: f32| {
-        let length = f64::from(end) - f64::from(time);
-        whole_ms(length / f64::from(state.playback_rate()))
+    let length = |from: f32, to: f32| {
+        let seconds = f64::from(to) - f64::from(from);
+        whole_ms(seconds / f64::from(state.playback_rate()))
     };
     marked
         .iter()
-        .map(|event| Some((state.clip.as_str(), span(event.time, event.end?))))
+        .enumerate()
+        .map(|(index, event)| AttackMoment {
+            event: &event.name,
+            clip: &state.clip,
+            span_ms: event.end.map(|end| length(event.time, end)),
+            next_ms: marked
+                .get(index + 1)
+                .map(|next| length(event.time, next.time)),
+        })
         .collect()
 }

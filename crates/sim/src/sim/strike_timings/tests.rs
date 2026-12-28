@@ -8,7 +8,7 @@ use postretro_foundation::StrikeTimingRow;
 use postretro_test_log_capture::LogCapture;
 use serde_json::{Value, json};
 
-use super::test_models::{add_marked_model, add_model};
+use super::test_models::{Mark, add_marked_model, add_model};
 use super::*;
 use crate::scripting::builtins::data_archetype_test_fixtures::{
     behavior_enemy_descriptor, mesh_descriptor,
@@ -361,4 +361,65 @@ fn an_attack_of_several_moments_has_a_row_for_each() {
     assert!(rows.iter().all(|row| &*row.owner == "brute:claw"));
     let steps: Vec<_> = rows.iter().map(|row| row.step).collect();
     assert_eq!(steps, [0, 1, 2]);
+}
+
+/// A brute clawing with `window` at every event of its clip, played at twice its
+/// rate.
+fn raking(window: Value, events: Vec<Mark<'static>>) -> (ScriptCtx, HitZoneStore) {
+    let at: Vec<_> = events.iter().map(|&(name, ..)| name).collect();
+    let at = json!({ "at": at });
+    let mut models = HitZoneStore::new();
+    let clips = [("attack_clip", 1.0, events)];
+    add_marked_model(&mut models, "decraniated", 1, &clips);
+    let mut brute = behavior_enemy_descriptor("brute");
+    let numbers = json!({
+        "name": "rake", "arc": 90, "reach": 2, "damage": 8, "window": window,
+    });
+    brute.behavior = Some(clawing(numbers, &at));
+    let mesh = brute.mesh.as_mut().unwrap();
+    mesh.animations.get_mut("attack").unwrap().playback_rate = Some(2.0);
+    (declaring(vec![brute]), models)
+}
+
+#[test]
+fn a_later_moment_ends_the_window_of_the_one_before_and_warns_only_if_it_never_opened() {
+    let events = || vec![("a", 0.1, Some(0.5)), ("b", 0.3, None), ("c", 0.4, None)];
+    let clip = || Some("attack_clip".to_string());
+    // Moments 100 ms and then 50 ms apart as it plays.
+    for (window, expected, warns) in [
+        (
+            json!({ "startMs": 40, "endMs": 90 }),
+            [
+                (100, (0, 100), clip(), "clip"),
+                (50, (40, 50), None, "ms"),
+                (90, (40, 90), None, "ms"),
+            ],
+            false,
+        ),
+        (
+            json!({ "startMs": 50, "endMs": 90 }),
+            [
+                (100, (0, 100), clip(), "clip"),
+                (50, (50, 50), None, "ms"),
+                (90, (50, 90), None, "ms"),
+            ],
+            true,
+        ),
+    ] {
+        let capture = LogCapture::start();
+        let (ctx, models) = raking(window.clone(), events());
+        // The second is a reload.
+        for _ in 0..2 {
+            install_strike_timings(&ctx, Some(&models));
+        }
+        assert_eq!(read(&ctx), expected, "{window}");
+        let warned = warnings(&capture);
+        assert_eq!(warned.len(), usize::from(warns), "{window}: {warned:?}");
+        for warning in warned {
+            assert!(
+                warning.contains("`brute:claw`") && warning.contains("`b` never hits"),
+                "{warning}"
+            );
+        }
+    }
 }

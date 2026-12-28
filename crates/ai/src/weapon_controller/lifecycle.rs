@@ -171,6 +171,7 @@ impl AiWeaponControllers {
         mut quiescent: impl FnMut(&EntityRegistry, EntityId) -> bool,
     ) {
         self.tick = self.tick.wrapping_add(1);
+        self.tick_ms = dt_ms.max(0.0);
         for index in 0..self.live_order.len() {
             let id = self.live_order[index];
             if !self.actors.contains_key(&id) {

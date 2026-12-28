@@ -34,7 +34,8 @@ pub(super) struct Inputs<'a> {
 /// inside its effective range, and it must still be alive. The LOS and facing
 /// gates read this tick's shared debounced perception and post-slew heading
 /// respectively. A swing at its clip moment is the exception: of these gates it
-/// waits on its cooldown alone ([`swing::propose`]).
+/// reads its cooldown alone ([`swing::propose`]), and at a later moment of its
+/// entry none.
 ///
 /// The range gate lets a graph declare the action without firing from across
 /// the room. An unresolved action name configures no range and no damage, so it
@@ -63,8 +64,9 @@ pub(super) fn propose(
     if !moment.allows_proposal() || clip_clock::holds_attacks(brain, registry, id) {
         return None;
     }
-    // An enemy due to stand down finishes the swing it is in, moment by moment.
-    if brain.stand_down_due && !moment.is_clip_moment() {
+    // Behind a closed gate no attack begins. An enemy due to stand down only
+    // finishes the swing it is in, moment by moment.
+    if !brain.acts() || (brain.stand_down_due && !moment.is_clip_moment()) {
         return None;
     }
     // An entry strikes at every one of its moments, on every pass, under one
@@ -91,12 +93,20 @@ pub(super) fn propose(
                 if cooling && !later_moment {
                     return None;
                 }
-                swing::propose(registry, brain, name, strike, later_moment, &inputs)
+                swing::propose(
+                    registry,
+                    brain,
+                    name,
+                    strike,
+                    strike_limit,
+                    later_moment,
+                    &inputs,
+                )
             })
         })
         .flatten()
         .flatten();
-    if swing.is_some() {
+    if swing.is_some() || brain.stand_down_due {
         return swing;
     }
     let clip_moment = moment.is_clip_moment();

@@ -34,6 +34,17 @@ pub struct StrikeTimingRow {
     pub source: StrikeTimingSource,
 }
 
+/// One clip moment an NPC's attack swings at, at the rate its state plays.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AttackMoment<'a> {
+    pub event: &'a str,
+    pub clip: &'a str,
+    /// How long its event holds the window open; `None` for one with no length.
+    pub span_ms: Option<u32>,
+    /// How long after it the attack's next moment falls, which ends its window.
+    pub next_ms: Option<u32>,
+}
+
 /// Every resolved row: weapons in the order added, and in each its own actions,
 /// then its modes'.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -62,25 +73,30 @@ impl StrikeTimings {
 
     /// List the strike of an NPC's attack, whose built-in weapon is `weapon`: a
     /// row for each of `moments`, the clip moments it swings at in clip order,
-    /// or one with none. Each is the release clip whose span times that swing,
-    /// and how long the span holds the window open from the swing's start;
-    /// `None` for a moment with no length.
+    /// or one with none. A moment's span times its swing, and the next moment
+    /// cuts it.
     pub fn add_attack(
         &mut self,
         owner: &str,
         weapon: &WeaponDescriptor,
-        moments: &[Option<(&str, u32)>],
+        moments: &[AttackMoment<'_>],
     ) {
         let owner = owner.into();
-        for (step, span) in (0..).zip(if moments.is_empty() { &[None] } else { moments }) {
+        if moments.is_empty() {
+            self.add_actions(&owner, None, [Some(&weapon.primary), None], None);
+        }
+        for (step, moment) in (0..).zip(moments) {
             let first = self.rows.len();
             self.add_actions(&owner, None, [Some(&weapon.primary), None], None);
             for row in &mut self.rows[first..] {
                 row.step = step;
-                if let Some((clip, span_ms)) = *span {
+                if let Some(span_ms) = moment.span_ms {
                     row.timing = StrikeTiming::open_for(span_ms);
-                    row.clip = Some(clip.into());
+                    row.clip = Some(moment.clip.into());
                     row.source = StrikeTimingSource::Clip;
+                }
+                if let Some(next_ms) = moment.next_ms {
+                    row.timing = row.timing.cut_at(next_ms);
                 }
             }
         }

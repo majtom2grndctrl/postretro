@@ -78,11 +78,12 @@ pub(super) fn take_rows(
     } = inputs;
     if !brain.acts() {
         // THE AGGRO GATE, and the only thing that suppresses evaluation. Its
-        // v1 disengage policy is hold: a closed brain consults neither target
-        // selection nor its guards, and standing down clears steering outright
-        // rather than deferring to the resting state's motion verb. Clearing
-        // the destination sends the agent through steering's destination-less
-        // idle-settle path, which has no separation push.
+        // v1 disengage policy is hold: a brain that has stood down for it
+        // consults neither target selection nor its guards, where one still
+        // finishing a swing (`acts`) takes its rows. Standing down clears
+        // steering outright rather than deferring to the resting state's motion
+        // verb. Clearing the destination sends the agent through steering's
+        // destination-less idle-settle path, which has no separation push.
         let transitioned = !brain.is_seated_at_initial() && brain.reseat_to_initial();
         clip_clock::settle_entry(brain, clip_source);
         return Rows {

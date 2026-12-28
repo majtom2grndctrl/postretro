@@ -1876,9 +1876,10 @@ export type Stance = { kind: "stance", name: string } & StanceOptions
 --- moment, `speed` capping its pace; the spot is ground the enemy's own
 --- `slopes` climb, and with no route to it the enemy stands; it never re-aims,
 --- so a target that moves off the spot is missed, and it needs a moment, so
---- not `at = false`, a list of events or a `["repeat"]` above 1), and `["repeat"]` (a Luau
---- keyword, so the key is quoted): how many passes of its clip it plays back
---- to back, striking at `at` on each, a whole number from 1 to 8 (default 1).
+--- not `at = false`, a list of more than one event or a `["repeat"]` above 1),
+--- and `["repeat"]` (a Luau keyword, so the key is quoted): how many passes of
+--- its clip it plays back to back, striking at `at` on each, a whole number from
+--- 1 to 8 (default 1).
 --- A repeating release plays a looping state, stands still, never fires on
 --- entry, and needs a `recover` with its own animation; one turn and one
 --- cooldown cover every pass.

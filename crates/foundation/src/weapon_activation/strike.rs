@@ -53,6 +53,16 @@ impl StrikeTiming {
         }
     }
 
+    /// The swing as another that starts `next_ms` after it leaves it.
+    pub(super) fn cut_at(self, next_ms: u32) -> Self {
+        let (start, end) = self.window_ms;
+        Self {
+            swing_ms: self.swing_ms.min(next_ms),
+            window_ms: (start.min(next_ms), end.min(next_ms)),
+            ..self
+        }
+    }
+
     /// The ticks a swing at this speed runs on. Tick `k` spans
     /// `[k, k + 1)` tick lengths, and a span is open on every tick it touches.
     /// `continues`: a later strike follows in the action; without one the chain

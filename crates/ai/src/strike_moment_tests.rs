@@ -172,6 +172,26 @@ fn a_target_gone_between_moments_leaves_the_rest_swinging_on_one_turn() {
     assert_eq!(held.last(), Some(&LAST));
 }
 
+// The turn goes between the first hit and the last, or on the last's own tick.
+#[test]
+fn a_turn_lost_after_the_first_moment_is_never_asked_for_again() {
+    for lost in [31, STARTS[1], STARTS[2]] {
+        let (mut scene, [enemy]) = sharing_a_token([vec![]]);
+        let started = swings(&mut scene, 60, |scene, tick| {
+            if tick == lost {
+                let mut brain = scene.brain(enemy);
+                brain.attack_turns.clear();
+                scene.reg.set_component(enemy, brain).unwrap();
+            }
+            if tick > lost {
+                assert!(!holds_turn(scene, enemy), "lost on {lost}, tick {tick}");
+            }
+        });
+        let swung: Vec<_> = STARTS.into_iter().filter(|&start| start < lost).collect();
+        assert_eq!(started, swung, "lost on {lost}");
+    }
+}
+
 #[test]
 fn every_pass_plays_every_moment() {
     let clip = ClipSpec {
@@ -209,6 +229,20 @@ fn a_carried_weapon_swings_at_every_moment_on_one_recovery() {
         (left - cooldown(&scene, enemy, JAB)).abs() < 1.0,
         "{left} ms left on the weapon"
     );
+}
+
+// A dormant enemy's cooldown runs from the tick its moment fell on.
+#[test]
+fn the_cooldown_runs_from_the_first_moment_however_long_the_run() {
+    for every in [1, 10, 20, 30] {
+        let (mut scene, enemy) = three_spans(1000.0);
+        run_every(&mut scene, every, 60);
+        let left = cooldown(&scene, enemy, JAB);
+        assert!(
+            (left - 500.0).abs() < 1.0,
+            "a run every {every} ticks: {left} ms left"
+        );
+    }
 }
 
 // A gun starts firing at each, as on each pass of a repeating release.
@@ -263,6 +297,76 @@ fn an_event_the_clip_lacks_warns_and_the_rest_fire() {
             Level::Warn,
             &format!("attack event `{event}` cannot time it; the attack fires as without `at`"),
         );
+    }
+}
+
+/// The one strike an untimed entry has, whatever its clip can time later: the
+/// ticks of 90 on which a gun shoots or a claw swings.
+fn starts_through(
+    gun: bool,
+    clips: Vec<ClipSpec>,
+    mut before: impl FnMut(&mut Scene, EntityId, usize),
+) -> Vec<usize> {
+    const RIFLE: &str = "enemy.rifle";
+    let mut graph = jab_graph(at_all_three(), vec![]);
+    let attack = if gun {
+        crate::weapon_attack(RIFLE)
+    } else {
+        swinging(0.0, claw(json!({})))
+    };
+    graph.attacks.insert(JAB.to_string(), attack);
+    graph.envelope.activities.get_mut("jab").unwrap().facing = Some(FacingPolicy::Target);
+    let mut scene = Scene::new(clips);
+    scene.descriptors = vec![burst_weapon(RIFLE, 1, 0.0)];
+    let enemy = scene.spawn(0, &graph, "jab");
+    let pawn = scene.pawn;
+    stand(&mut scene, enemy);
+    stand(&mut scene, pawn);
+    swings(&mut scene, 90, |scene, tick| before(scene, enemy, tick))
+}
+
+/// A clip with moments at 0.2, 0.5 and 0.8 s.
+fn spread() -> ClipSpec {
+    one_shot(
+        "attack_jab",
+        1.0,
+        &[("hit", 0.2), ("hit_2", 0.5), ("hit_3", 0.8)],
+    )
+}
+
+// It swings untimed on a sidestep whose clip has none of the events, and then
+// its own clip plays.
+#[test]
+fn a_strike_on_a_variant_without_the_events_is_the_entrys_only_one() {
+    for gun in [false, true] {
+        for enters_on_it in [true, false] {
+            let sidestep = if enters_on_it { 0..10 } else { 5..15 };
+            let clips = vec![spread(), one_shot("attack_jab_right", 1.0, &[])];
+            let started = starts_through(gun, clips, |scene, enemy, tick| {
+                let along = if sidestep.contains(&tick) { 2.0 } else { 0.0 };
+                scene.set_agent(enemy, |agent| agent.velocity = Vec3::new(0.0, 0.0, along));
+                if tick == sidestep.start + 2 {
+                    assert_eq!(mesh_state(scene, enemy), "attack_jab_right", "fixture");
+                }
+            });
+            assert_eq!(started, [sidestep.start], "a gun {gun}");
+        }
+    }
+}
+
+#[test]
+fn a_strike_before_the_model_loads_is_the_entrys_only_one() {
+    for gun in [false, true] {
+        let mut loading = None;
+        let started = starts_through(gun, vec![spread()], |scene, _, tick| match tick {
+            0 => {
+                let clips = std::mem::replace(&mut scene.clips, HitZoneStore::new());
+                loading = Some(clips);
+            }
+            10 => scene.clips = loading.take().unwrap(),
+            _ => {}
+        });
+        assert_eq!(started, [0], "a gun {gun}");
     }
 }
 
@@ -382,14 +486,7 @@ fn a_dormant_run_neither_loses_nor_doubles_a_moment() {
                 vec![],
             );
             let pawn = scene.pawn;
-            for tick in 0..120 {
-                let run = if tick == 0 || tick % every == 0 {
-                    AiRun::RunDormant { decide: true }
-                } else {
-                    AiRun::Skip
-                };
-                tick_as(&mut scene, run);
-            }
+            run_every(&mut scene, every, 119);
             assert_eq!(
                 health(&scene, pawn),
                 100.0 - 3.0 * DAMAGE,

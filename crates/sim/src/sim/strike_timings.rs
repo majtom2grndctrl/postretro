@@ -35,7 +35,11 @@ pub fn install_strike_timings(ctx: &ScriptCtx, models: Option<&HitZoneStore>) {
                 let moments = models.map_or_else(Vec::new, |models| {
                     release::moments_of_attack(descriptor, attack_name, models)
                 });
-                table.add_attack(&built_in_weapon_name(name, attack_name), &weapon, &moments);
+                let owner = built_in_weapon_name(name, attack_name);
+                if let Some(models) = models {
+                    warnings::warn_windows_cut(&owner, attack.strike.as_deref(), &moments, models);
+                }
+                table.add_attack(&owner, &weapon, &moments);
             }
         }
     }

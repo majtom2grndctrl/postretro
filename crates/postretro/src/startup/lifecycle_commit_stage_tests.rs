@@ -40,6 +40,7 @@ const PINNED_STAGES: &str = "
     h progress_membership      progress_membership      stepper
       host_registration        host_registration        stepper
       sprite_collections       sprite_collections       frame+stepper
+      level_tick               -                        arming
     h level_load               -                        arming
     h progress_already_met     -                        arming
     h level_load_models        level_load_event         arming
@@ -267,6 +268,7 @@ fn a_swaps_parts_keep_every_stage_behind_what_it_reads() {
         ("link_bindings", "tick_bindings", "and the links'"),
         ("host_registration", "level_name", "peers hear once all are"),
         ("level_name", "level_load", "and before the level acts"),
+        ("level_tick", "level_load", "its waits count from tick 0"),
         ("level_load", "installed_animations", "what it spawned"),
     ] {
         assert!(last(before) < last(after), "{before}, {after}: {why}");
@@ -282,6 +284,7 @@ fn nothing_of_a_swapped_level_acts_before_the_last_frame() {
     for stage in [
         "level_name",
         "trigger_pools",
+        "level_tick",
         "level_load",
         "progress_already_met",
         "teleporters",

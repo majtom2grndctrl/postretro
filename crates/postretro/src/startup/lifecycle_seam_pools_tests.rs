@@ -20,6 +20,7 @@ use postretro_level_format::{SectionBlob, SectionId};
 use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::fit_guard::ChangeCause;
 
+use super::super::super::lifecycle_swap_test_fixtures::pace;
 use super::*;
 use crate::level_load::PrepKind;
 use crate::lightmap_streaming::controller::BlockPhase;
@@ -249,7 +250,8 @@ fn a_pair_that_only_fits_at_window_size_loads_swaps_and_regrows_without_a_warnin
     pair.frames(4);
 
     // Swapped, the level entered stays at its window's size in its region.
-    commit_held(&mut pair.app);
+    pace(&mut pair.app, |_| Duration::ZERO);
+    assert!(pair.app.swap_through_seam(SEAM));
     assert_eq!(pair.running(), beside);
     pair.sizes.clear();
     pair.until("the level left is gone", |pair| {
@@ -261,6 +263,7 @@ fn a_pair_that_only_fits_at_window_size_loads_swaps_and_regrows_without_a_warnin
     pair.until("its whole map's size", |pair| pair.layers() == WHOLE);
     pair.frames(4);
     assert!(!pair.app.seam_pools.at_window_size());
+    assert!(pair.app.swap_under_way().is_none());
     assert_eq!(pair.need_growths(), 0);
     assert_eq!(warnings(&capture), [""; 0]);
 }

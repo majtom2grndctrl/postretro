@@ -234,6 +234,7 @@ pub(crate) fn test_app() -> App {
         settle_summary: None,
         published_level_identity: None,
         committing_set: None,
+        level_swap: None,
         pending_splash_override: None,
         host_spawn_points: Vec::new(),
         level_spawn_points: Vec::new(),
@@ -660,6 +661,7 @@ pub(crate) fn install_capture_world(
     });
     start_installed_presentation_animations(
         &ctx.registry.borrow(),
+        0.0,
         &mut app.presentation.light_bridge,
         &mut app.presentation.fog_volume_bridge,
         &mut app.presentation.emissive_volume_bridge,
@@ -890,6 +892,7 @@ pub(crate) fn lifecycle_events(
                 Kind::LoadPhases
                     | Kind::Unload
                     | Kind::GeometryInstall
+                    | Kind::TransitionSwap
                     | Kind::ShStreamingWindow
                     | Kind::LightmapStreamingWindow
             )

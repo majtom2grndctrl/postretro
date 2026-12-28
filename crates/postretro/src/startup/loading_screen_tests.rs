@@ -846,7 +846,7 @@ fn every_loading_screen_end_path_goes_through_the_releasing_end() {
         (
             "commit_edge.rs",
             include_str!("commit_edge.rs"),
-            "enter_running",
+            "end_entry_screen",
         ),
         (
             "lifecycle.rs",
@@ -856,7 +856,7 @@ fn every_loading_screen_end_path_goes_through_the_releasing_end() {
         (
             "lifecycle_net.rs",
             include_str!("lifecycle_net.rs"),
-            "unload_level_crossing",
+            "release_level",
         ),
         (
             "lifecycle_boot_state.rs",

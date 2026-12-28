@@ -361,12 +361,14 @@ impl App {
         progress
     }
 
-    /// Enroll descriptor lights and start install-time animations at clock zero.
-    /// The commit frame draws them at that origin.
+    /// Enroll descriptor lights and start install-time animations at the script
+    /// clock of this frame, which draws them at their beginning: zero behind a
+    /// loading screen, the running clock on a swap.
     pub(super) fn start_level_animations(&mut self) {
         let script_ctx = self.level_script_ctx();
         start_installed_presentation_animations(
             &script_ctx.registry.borrow(),
+            script_ctx.presentation_script_time.get(),
             &mut self.presentation.light_bridge,
             &mut self.presentation.fog_volume_bridge,
             &mut self.presentation.emissive_volume_bridge,

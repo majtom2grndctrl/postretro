@@ -6,6 +6,7 @@
 mod lightmap_shadow;
 mod lights;
 mod publish;
+mod retired;
 mod sh_family;
 mod shadow_pools;
 mod world_geometry;
@@ -13,6 +14,7 @@ mod world_geometry;
 pub use lightmap_shadow::lightmap_family_inputs;
 pub(in crate::render) use lights::LevelLightBuffers;
 pub(in crate::render) use publish::rebuild_level_extent_groups;
+pub use retired::RetiredLevelSet;
 
 use super::gpu_create::in_family;
 use super::level_build::LevelBuildContext;
@@ -91,14 +93,19 @@ impl Renderer {
     /// object; the renderer-wide floor keeps the dropped set's lightmap
     /// generations.
     pub fn release_level_resources(&mut self) {
-        if let Some(id) = self.active_level_set() {
-            self.release_level_set(id);
-        }
+        drop(self.take_level_resources());
+    }
+
+    /// [`Self::release_level_resources`], handing the active set back for the
+    /// caller to drop when and where it likes.
+    pub fn take_level_resources(&mut self) -> Option<RetiredLevelSet> {
+        let retired = self.retire_active_level_set();
         let full = self.full_mut();
         full.pending_textures = None;
         full.pending_models = Default::default();
         full.pending_smoke = Default::default();
         full.pending_samplers = Default::default();
+        retired
     }
 
     /// Build one level's renderer resources into a fresh set and publish it
@@ -569,10 +576,16 @@ impl FullRenderer {
     /// Drop a level set the renderer no longer draws, folding its lightmap
     /// generations into the renderer-wide floor first. Creates nothing.
     pub(in crate::render) fn retire_level_set(&mut self, level: LevelResourceSet) {
+        self.keep_lightmap_generations(&level);
+        drop(level);
+    }
+
+    /// Fold `level`'s lightmap generations into the renderer-wide floor before
+    /// it goes.
+    fn keep_lightmap_generations(&mut self, level: &LevelResourceSet) {
         self.lightmap_generation_floor = self
             .lightmap_generation_floor
             .max(level.lightmap_resources.generation_high_water());
-        drop(level);
     }
 }
 

@@ -3142,6 +3142,7 @@ mod tests {
         let _ = bridge.update(&mut registry, 3.0, 0.0);
         crate::startup::lifecycle::start_installed_presentation_animations(
             &registry,
+            0.0,
             &mut bridge,
             &mut Default::default(),
             &mut crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new(),
@@ -3150,6 +3151,41 @@ mod tests {
         let _ = bridge.update(&mut registry, 3.5, 0.0);
         let light = registry.get_component::<LightComponent>(id).unwrap();
         assert!(light.animation.is_some(), "it has half its time left");
+    }
+
+    // A swap keeps the script clock, so what its level starts begins at the
+    // clock of the frame that starts it, not a run already over.
+    #[test]
+    fn an_install_on_a_running_clock_starts_a_light_animation_at_its_first_sample() {
+        let mut registry = EntityRegistry::new();
+        let mut bridge = LightBridge::new();
+        bridge.populate_from_level(&[sample_dynamic_point_light()], &mut registry, 0);
+        let id = bridge.entity_for_map_index(0).unwrap();
+        let light = registry.get_component::<LightComponent>(id).unwrap();
+        let mut light = light.clone();
+        light.animation = Some(LightAnimation {
+            period_ms: 1000.0,
+            phase: None,
+            play_count: Some(1),
+            start_active: None,
+            brightness: None,
+            color: None,
+            direction: None,
+            radius: Some(vec![3.0, 18.0]),
+        });
+        registry.set_component(id, light).unwrap();
+        crate::startup::lifecycle::start_installed_presentation_animations(
+            &registry,
+            12.5,
+            &mut bridge,
+            &mut Default::default(),
+            &mut crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new(),
+            &mut Default::default(),
+        );
+        let first = bridge.update(&mut registry, 12.5, 0.0).unwrap();
+        assert_packed_radius_in_lockstep(&first, 3.0);
+        let last = bridge.update(&mut registry, 13.51, 0.0).unwrap();
+        assert_packed_radius_in_lockstep(&last, 18.0);
     }
 
     #[test]

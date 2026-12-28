@@ -8,6 +8,7 @@ use postretro_entities::{EntityId, EntityRegistry, ReservedSlot};
 use postretro_foundation::NavAgentParams;
 use postretro_scripting_core::data_descriptors::EntityTypeDescriptor;
 use postretro_sim::blocked_placement::{stands_inside_volume, warn_inside_volume};
+use postretro_visibility::VisibleCells;
 
 use super::lifecycle_commit_stages::StageShare;
 use super::lifecycle_commit_units::StageProgress;
@@ -50,8 +51,12 @@ struct Placement {
     stage: Option<SpawnStage>,
     /// Its stage has not come to it yet.
     pending: bool,
+    /// The cell it stands in, if any; asked only on a swap.
+    cell: Option<u32>,
     /// It stands in a cell the swap frame places.
     first: bool,
+    /// A frame drew its cell before it spawned.
+    late: bool,
     /// The slot its entity takes; `None` when the registry had no room for it.
     slot: Option<ReservedSlot>,
     /// A connected client leaves it to the host's snapshots.
@@ -68,6 +73,11 @@ impl Placement {
     /// `stage` still spawns it in this `share` of its work.
     fn is_due(&self, stage: SpawnStage, share: StageShare) -> bool {
         self.awaits(stage) && (self.first || share != StageShare::SwapFrame)
+    }
+
+    /// Its entity is still to come.
+    fn is_missing(&self) -> bool {
+        self.pending && self.stage.is_some()
     }
 }
 
@@ -128,7 +138,9 @@ impl LevelPlacements {
                     entity,
                     stage,
                     pending: true,
+                    cell: None,
                     first: false,
+                    late: false,
                     slot: None,
                     suppressed,
                     stuck: None,
@@ -149,9 +161,9 @@ impl LevelPlacements {
                 .placements
                 .iter_mut()
                 .map(|placement| {
-                    let cell = cell_of(&placement.entity);
-                    placement.first = cells.hold(cell);
-                    cells.meters_to(cell)
+                    placement.cell = cell_of(&placement.entity);
+                    placement.first = cells.hold(placement.cell);
+                    cells.meters_to(placement.cell)
                 })
                 .collect(),
             #[cfg(test)]
@@ -163,6 +175,30 @@ impl LevelPlacements {
         };
         // Stable, so map order breaks a tie.
         self.order.sort_by(|&a, &b| ranks[a].total_cmp(&ranks[b]));
+    }
+
+    /// A frame drew `cells`: how many placements it was the first to draw the
+    /// cell of and not the entity. One in no cell is drawn by none.
+    pub(super) fn count_late(&mut self, cells: &VisibleCells) -> usize {
+        let drawn = |cell: u32| match cells {
+            VisibleCells::Culled(cells) => cells.binary_search(&cell).is_ok(),
+            VisibleCells::DrawAll => true,
+        };
+        let mut late = 0;
+        for placement in &mut self.placements {
+            if placement.is_missing() && !placement.late && placement.cell.is_some_and(drawn) {
+                placement.late = true;
+                late += 1;
+            }
+        }
+        late
+    }
+
+    /// `cell` still lacks an entity the level places there.
+    pub(super) fn lacks_one_in(&self, cell: u32) -> bool {
+        self.placements
+            .iter()
+            .any(|placement| placement.is_missing() && placement.cell == Some(cell))
     }
 
     /// Spawn the next placement a built-in handler claims, and admit it to the

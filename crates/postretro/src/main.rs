@@ -1347,6 +1347,10 @@ pub(crate) struct App {
     /// one endpoint never reconnects, so nothing resets it.
     last_relevel: Option<(String, u64)>,
 
+    /// The swap whose level is not whole yet, from its first frame to its last.
+    /// A level's release drops it, so it never outlives that level.
+    level_swap: Option<Box<startup::lifecycle::LevelSwap>>,
+
     /// Every stage still winding down: cancelled or ended loads' stages and
     /// the upload threads of renderers torn down at suspend. One list, polled
     /// at the top of every redraw in every boot state and joined only once
@@ -1730,6 +1734,9 @@ impl App {
             self.boot_phase()
         );
         self.window_state = None;
+        // While the level's renderer and its players' bindings exist. The rest
+        // of the suspend then finds no level installed.
+        self.unload_swap_under_way_for_suspend();
         // Cancel the level load in flight while its renderer still exists:
         // a set it already received is released, every builder clone drops,
         // and its stages join through the retirement list, polled on later
@@ -2246,6 +2253,7 @@ impl App {
         // peers learn now rather than at their keepalive timeout, and the
         // saves below run as single-player.
         self.leave_end_and_save_for_exit();
+        self.abandon_level_swap("exit");
 
         // Release the level's sound registry at teardown too, mirroring the
         // runtime level-unload path. Audio is session-owned.

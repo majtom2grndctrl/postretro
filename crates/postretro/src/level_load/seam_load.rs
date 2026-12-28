@@ -54,7 +54,6 @@ impl WindowedLoad {
         }
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn arrival(&self) -> &ArrivalCells {
         &self.arrival
     }
@@ -62,6 +61,30 @@ impl WindowedLoad {
     /// Whether the price misses a model the load could not read.
     pub(crate) fn is_lower_bound(&self) -> bool {
         self.own.is_lower_bound()
+    }
+}
+
+#[cfg(test)]
+impl SeamLoad {
+    /// A load of `world` that prices nothing, through a seam in the cells
+    /// `seam`.
+    pub(crate) fn arriving_in(world: &LevelWorld, seam: &[u32]) -> Self {
+        let cells = postretro_render_cpu::seam_window::SeamWindowCells {
+            seam: seam.to_vec(),
+            ..Default::default()
+        };
+        Self::Windowed(Box::new(WindowedLoad {
+            arrival: ArrivalCells::at_seam(world, &cells),
+            window: SeamWindow {
+                cells,
+                pools: Default::default(),
+            },
+            own: LevelLoadCost::default(),
+            first_pools: WindowRoleBytes::default(),
+            streams_lightmap: false,
+            fog_pixel_scale: 1,
+            draws_fluid: false,
+        }))
     }
 }
 

@@ -412,6 +412,50 @@ fn seam_spawn_set_serves_until_a_later_checkpoint_or_level_start() {
     assert_eq!(app.session.as_ref().unwrap().saves.spawn_checkpoint(), None);
 }
 
+// P89 and P61: a swap's settle, its host's start and a respawn on any frame
+// after it all choose among the seam's own starts, whatever checkpoint was
+// active in the level left behind.
+#[test]
+fn a_swap_starts_and_respawns_players_at_the_seams_own_set() {
+    use super::lifecycle_swap_test_fixtures::{hold_beyond, pace, redraw};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = run_in_source(dir.path());
+    checkpoint(&mut app, "c1");
+    let capture = LogCapture::start();
+    place(&app, local_pawn(&app), OUTSIDE, 0.0, Vec3::ZERO);
+    let points = keyed_points(&[Some("c1"), None, Some(DOOR), Some(DOOR)]);
+    hold_beyond(&mut app, destination_world(&points), &[0]);
+    let settled = app.bundle_presented_pose(app.held_level().unwrap());
+    pace(&mut app, |_| std::time::Duration::from_millis(5));
+
+    assert!(app.swap_through_seam(DOOR));
+    assert_host_on_start(&app, &points, 2, "the swap frame");
+    assert!(!app.presented_pose().differs_from(settled));
+    let respawns = |app: &App| {
+        let ctx = script_ctx(app);
+        let placements = ctx.respawn_placements.borrow();
+        let order = placements.map_order.iter();
+        order
+            .map(|placement| placement.foot_anchor)
+            .collect::<Vec<_>>()
+    };
+    while app.swap_under_way().is_some() {
+        assert_eq!(active_keys(&app), [Some(DOOR.into()), Some(DOOR.into())]);
+        assert_eq!(respawns(&app), [points[2].origin, points[3].origin]);
+        redraw(&mut app);
+    }
+    assert_eq!(respawns(&app), [points[2].origin, points[3].origin]);
+    assert!(
+        app.session
+            .as_ref()
+            .unwrap()
+            .saves
+            .spawn_checkpoint_is_seam()
+    );
+    capture.assert_not_logged(log::Level::Warn, "settled toward");
+    capture.assert_not_logged(log::Level::Warn, "names no player_spawn");
+}
+
 // P25: a crossing outside a run, and one whose store cannot save, still makes
 // the seam's set the active set, silently when none is keyed, and writes no
 // run file.

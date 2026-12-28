@@ -1,5 +1,5 @@
-// Per-frame renderer plumbing: surface acquire, per-frame uniform updates, and
-// debug-line clearing.
+// Per-frame renderer plumbing: surface acquire, per-frame uniform updates, the
+// early submit, and debug-line clearing.
 // See: context/lib/rendering_pipeline.md §1
 
 use super::*;
@@ -346,6 +346,17 @@ impl Renderer {
 }
 
 impl Renderer {
+    /// Submit every write queued so far, staged and direct, ahead of the
+    /// frame's own submit, and wait for nothing. A frame that follows much new
+    /// work (a swap's commit) hands it to the GPU here, so the frame's draw does
+    /// not queue behind it.
+    ///
+    /// It encodes nothing: wgpu sends the writes it holds with any submit, one
+    /// of no command buffers included.
+    pub fn submit_queued_writes(&self) {
+        self.queue.submit(std::iter::empty());
+    }
+
     #[cfg(feature = "dev-tools")]
     pub fn clear_debug_lines(&mut self) {
         self.full_mut().debug_lines.clear();

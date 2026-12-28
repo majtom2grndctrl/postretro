@@ -3,16 +3,16 @@
 //! may run on a later frame.
 //! See: context/lib/boot_sequence.md §3
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use super::lifecycle_commit_stages::{
-    COMMIT_STAGES, InstallReach, StageBody, StageShare, SwapPart,
-};
+use super::lifecycle_commit_stages::{COMMIT_STAGES, InstallReach, StageBody, SwapPart};
 use super::lifecycle_commit_units::StageProgress;
+use super::lifecycle_commit_watch::{CommitWatch, StageTime};
 use super::lifecycle_install_presentation::{LevelFogMasks, LevelSounds};
 use super::lifecycle_install_world::WorldInstallRole;
 use super::lifecycle_model_sweep::{LevelModels, PreparedModelSweep};
 use super::lifecycle_world_cpu::WorldInstallState;
+use super::lifecycle_world_placements::LevelPlacements;
 use super::*;
 use crate::app::held_bundle_view::BundleView;
 use crate::level_load::{
@@ -86,7 +86,9 @@ pub(super) struct StageRun {
     /// The stage at `next` ran a unit and has more.
     part_way: bool,
     state: CommitState,
-    times: Vec<(&'static str, Duration)>,
+    times: Vec<StageTime>,
+    /// What the frame under way spent.
+    watch: CommitWatch,
 }
 
 impl StageRun {
@@ -116,6 +118,11 @@ impl StageRun {
             InstallReach::Presented
         } else {
             InstallReach::Level
+        };
+        #[cfg(test)]
+        let reach = match app.level_loads.test.world_without_a_renderer {
+            true => reach.max(InstallReach::World),
+            false => reach,
         };
         Self::new(
             reach,
@@ -149,13 +156,12 @@ impl StageRun {
             part_way: false,
             state,
             times: Vec::with_capacity(COMMIT_STAGES.len()),
+            watch: CommitWatch::by_real_time(),
         }
     }
 
     /// Commit in a swap's three parts. The placements in `cells` go up with the
     /// first, and the others follow nearest first. Set before any stage ran.
-    // Only tests call it: no swap commits a level in play.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn swapping_in(mut self, cells: ArrivalCells) -> Self {
         debug_assert!(self.times.is_empty(), "a swap is one from its first stage");
         self.part = Some(SwapPart::Frame);
@@ -163,8 +169,21 @@ impl StageRun {
         self
     }
 
+    /// Go on with a watch that timed what the frame did before the first stage.
+    pub(super) fn timed_by(mut self, watch: CommitWatch) -> Self {
+        self.watch = watch;
+        self
+    }
+
+    pub(super) fn watch(&mut self) -> &mut CommitWatch {
+        &mut self.watch
+    }
+
+    pub(super) fn placements(&mut self) -> &mut LevelPlacements {
+        &mut self.state.installed.placements
+    }
+
     /// Run all of the swap frame's part, in this frame.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn run_swap_frame(&mut self, app: &mut App) {
         while self.upcoming_part() == Some(SwapPart::Frame) {
             self.run_unit(app);
@@ -174,7 +193,6 @@ impl StageRun {
     /// The part the next unit belongs to: once it is [`SwapPart::Arming`], all
     /// that is left runs in one frame. `None` once every stage ran, and
     /// throughout a commit in one part.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn upcoming_part(&self) -> Option<SwapPart> {
         self.upcoming()?.0
     }
@@ -192,7 +210,7 @@ impl StageRun {
             .unwrap_or_default();
         self.state.installed.share = share;
         let created_before = gpu_creation_counts();
-        let started = Instant::now();
+        self.watch.begin_work();
         let state = &mut self.state;
         let progress = match stage.body {
             StageBody::World(run) => {
@@ -222,12 +240,14 @@ impl StageRun {
             }
             StageBody::AppUnits(run) => run(app, state),
         };
-        self.add_time(stage.name, started.elapsed());
+        let took = self.watch.end_work(stage.name);
+        self.add_time(stage.name, took);
         self.part_way = progress == StageProgress::More;
         if progress == StageProgress::Done {
             self.next += 1;
-            // A stage in two shares closes its mark with the second.
-            if share != StageShare::SwapFrame
+            // Line C is a loading screen's. A swap's own line reads the stage
+            // times, for another load may take line C's marks over meanwhile.
+            if self.part.is_none()
                 && let Some(mark) = stage.mark
             {
                 app.level_timings.record(mark);
@@ -266,7 +286,7 @@ impl StageRun {
     }
 
     /// Each stage begun so far with its own time on this thread, in order.
-    pub(super) fn stage_times(&self) -> &[(&'static str, Duration)] {
+    pub(super) fn stage_times(&self) -> &[StageTime] {
         &self.times
     }
 

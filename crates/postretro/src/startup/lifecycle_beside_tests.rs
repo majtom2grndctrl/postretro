@@ -1455,6 +1455,8 @@ fn beside_path_has_no_blocking_wait() {
     let net = include_str!("lifecycle_net.rs");
     let publish = include_str!("../../../renderer/src/render/renderer_resources/publish.rs");
     let resources = include_str!("../../../renderer/src/render/renderer_resources.rs");
+    let retired = include_str!("../../../renderer/src/render/renderer_resources/retired.rs");
+    let retirement = include_str!("../app/level_retirement.rs");
     let mut checked: Vec<(String, String)> = Vec::new();
     for name in [
         "begin_level_load_beside",
@@ -1467,12 +1469,22 @@ fn beside_path_has_no_blocking_wait() {
         checked.push((name.to_string(), function_source(beside, name).to_string()));
     }
     checked.push((
-        "unload_level (the release)".to_string(),
-        function_source(net, "unload_level").to_string(),
+        "release_level".to_string(),
+        function_source(net, "release_level").to_string(),
+    ));
+    for name in ["free_on", "try_finish"] {
+        checked.push((
+            format!("LevelRetirement::{name}"),
+            function_source(retirement, name).to_string(),
+        ));
+    }
+    checked.push((
+        "Renderer::take_level_resources".to_string(),
+        function_source(resources, "take_level_resources").to_string(),
     ));
     checked.push((
-        "Renderer::release_level_resources".to_string(),
-        function_source(resources, "release_level_resources").to_string(),
+        "Renderer::retire_active_level_set".to_string(),
+        function_source(retired, "retire_active_level_set").to_string(),
     ));
     checked.push((
         "Renderer::release_level_set".to_string(),

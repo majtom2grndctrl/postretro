@@ -153,6 +153,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     let visible_render = &game.visible;
     // Handed over to `Render` when a renderer draws the frame.
     let mut prep_scope = Some(cpu_stages.scope(cpu_timing::FrameStage::RenderPrep));
+    app.count_what_a_swap_drew_missing(&visible_render.visible_cells);
     app.step_seam_pools(visible_render.stats.camera_cell);
     if app.renderer.is_some() {
         let view = FrameView {
@@ -340,6 +341,29 @@ fn run_game(
     })
 }
 
+impl App {
+    /// The dev-tools clock freeze is on.
+    fn clocks_frozen(&self) -> bool {
+        #[cfg(feature = "dev-tools")]
+        {
+            self.renderer
+                .as_ref()
+                .is_some_and(|renderer| renderer.freeze_time())
+        }
+        #[cfg(not(feature = "dev-tools"))]
+        {
+            false
+        }
+    }
+
+    /// How far a frame of `frame_dt` moves the script clock, and what it then
+    /// reads.
+    fn frame_script_clock(&self, frame_dt: f32) -> (f32, f64) {
+        let delta = if self.clocks_frozen() { 0.0 } else { frame_dt };
+        (delta, self.presentation.script_time + f64::from(delta))
+    }
+}
+
 /// Reads the freeze switch, computes the clocks this frame shares, and opens
 /// the frame's presentation overrides on them.
 fn begin_frame_clocks(
@@ -353,13 +377,7 @@ fn begin_frame_clocks(
     // game-side hit-zone pose resolution and render collection. It is
     // computed before game logic so same-tick animation switches hit
     // with the exact stamp the visible frame will resolve.
-    #[cfg(feature = "dev-tools")]
-    let frozen = app
-        .renderer
-        .as_ref()
-        .is_some_and(|renderer| renderer.freeze_time());
-    #[cfg(not(feature = "dev-tools"))]
-    let frozen = false;
+    let frozen = app.clocks_frozen();
     let frame_anim_time = App::frame_anim_time(
         app.presentation.anim_time,
         frame_dt as f64,
@@ -368,8 +386,7 @@ fn begin_frame_clocks(
     );
     // Clear the dispatch baseline before Input can fire a UI reaction. Capture,
     // serialization and bridge sampling share this advanced, unclamped clock.
-    let frame_script_delta = if frozen { 0.0 } else { frame_dt };
-    let frame_script_time = app.presentation.script_time + f64::from(frame_script_delta);
+    let (frame_script_delta, frame_script_time) = app.frame_script_clock(frame_dt);
     if let Some(session) = app.session.as_ref() {
         let ctx = &session.scripting.script_ctx;
         ctx.presentation_overrides.borrow_mut().begin_frame();

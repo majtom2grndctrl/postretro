@@ -66,6 +66,8 @@ mod lifecycle_commit_tests;
 mod lifecycle_commit_unit_tests;
 #[path = "lifecycle_commit_units.rs"]
 mod lifecycle_commit_units;
+#[path = "lifecycle_commit_watch.rs"]
+mod lifecycle_commit_watch;
 #[cfg(test)]
 #[path = "lifecycle_environment_install_tests.rs"]
 pub(crate) mod lifecycle_environment_install_tests;
@@ -124,6 +126,19 @@ mod lifecycle_sprite_collections;
 #[cfg(test)]
 #[path = "lifecycle_streaming_window_tests.rs"]
 mod lifecycle_streaming_window_tests;
+#[path = "lifecycle_swap.rs"]
+mod lifecycle_swap;
+#[cfg(test)]
+#[path = "lifecycle_swap_edge_tests.rs"]
+mod lifecycle_swap_edge_tests;
+#[path = "lifecycle_swap_report.rs"]
+mod lifecycle_swap_report;
+#[cfg(test)]
+#[path = "lifecycle_swap_test_fixtures.rs"]
+mod lifecycle_swap_test_fixtures;
+#[cfg(test)]
+#[path = "lifecycle_swap_tests.rs"]
+mod lifecycle_swap_tests;
 #[cfg(test)]
 #[path = "lifecycle_test_fixtures.rs"]
 pub(in crate::startup) mod lifecycle_test_fixtures;
@@ -198,6 +213,8 @@ mod spawn_pose_stand_in_fixtures;
 #[path = "spawn_pose_stand_in_tests.rs"]
 mod spawn_pose_stand_in_tests;
 
+#[cfg(test)]
+pub(crate) use lifecycle_commit_watch::StageClock;
 #[cfg(all(feature = "capture", feature = "observability"))]
 pub(crate) use lifecycle_install::install_level_into_renderer;
 #[cfg(feature = "observability")]
@@ -222,6 +239,9 @@ use lifecycle_reaction_rebuild::{
 #[cfg(test)]
 pub(crate) use lifecycle_spawners::resolve_spawners_for_level;
 pub(crate) use lifecycle_spawners::resolved_spawner_mesh_models;
+pub(crate) use lifecycle_swap::LevelSwap;
+#[cfg(test)]
+pub(crate) use lifecycle_swap_report::SwapReport;
 #[cfg(any(test, feature = "observability"))]
 pub(crate) use lifecycle_world_cpu::install_world_cpu;
 pub(crate) use lifecycle_world_cpu::{

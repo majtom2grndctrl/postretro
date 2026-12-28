@@ -34,12 +34,7 @@ impl App {
         // The level every later event names.
         postretro_telemetry::set_level(level);
         let report = run.report();
-        let uncounted = report.uncounted_creations();
-        if uncounted.total() > 0 {
-            log::warn!(
-                "[Loader] the level commit created GPU objects outside its counted fallbacks: {uncounted:?}"
-            );
-        }
+        report.warn_of_uncounted_creations();
         Some(report)
     }
 
@@ -60,6 +55,12 @@ impl App {
             }
             self.level_timings.record("running_release");
         }
+        self.take_held_commit()
+    }
+
+    /// End the active load, which holds its bundle, and start its commit's run:
+    /// no level is installed any more. `None` with no load.
+    pub(super) fn take_held_commit(&mut self) -> Option<StageRun> {
         let active = self.level_loads.take_active()?;
         let ActivePhase::Ready(held) = active.phase else {
             unreachable!("a load holding its bundle keeps it until it commits");
@@ -78,7 +79,7 @@ impl App {
     }
 
     /// Emit the geometry install of the set the active load is about to commit.
-    fn report_geometry_install(&self) {
+    pub(super) fn report_geometry_install(&self) {
         let Some(active) = self
             .level_loads
             .active()

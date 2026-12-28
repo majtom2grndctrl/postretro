@@ -157,6 +157,7 @@ impl CaptureRun {
         mount_weapons(local_pawn.as_slice(), world);
         start_installed_presentation_animations(
             &script_ctx.registry.borrow(),
+            0.0,
             &mut presentation.light_bridge,
             &mut presentation.fog_volume_bridge,
             &mut presentation.emissive_volume_bridge,

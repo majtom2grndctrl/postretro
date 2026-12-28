@@ -112,6 +112,13 @@ pub(super) fn seam_world(
 ) -> postretro_level_loader::LevelWorld {
     let mut world = level_world("seam", 1);
     world.map_entities = points.iter().map(record_of).collect();
+    place_seams(&mut world, seams);
+    world
+}
+
+/// Give `world` the seams `seams`, in map order, each with its id-29 companion
+/// after the entities it places.
+pub(super) fn place_seams(world: &mut postretro_level_loader::LevelWorld, seams: Vec<SeamRecord>) {
     world.seams = SeamsSection {
         seams: seams
             .into_iter()
@@ -132,24 +139,28 @@ pub(super) fn seam_world(
             })
             .collect(),
     };
-    world
 }
 
 /// A single-player App whose catalog holds the three seam levels and whose
 /// mod registers the `player` and `scout` classes, standing at its frontend.
 pub(super) fn seam_app() -> App {
     let mut app = test_app();
-    let ctx = script_ctx(&app);
-    ctx.data_registry.borrow_mut().entities = descriptors();
+    script_ctx(&app).data_registry.borrow_mut().entities = descriptors();
+    list_seam_levels(&app);
+    let session = app.session.as_mut().unwrap();
+    session.seat_table = Some(crate::netcode::SeatTable::local_only());
+    app.boot_state = BootState::Frontend;
+    app
+}
+
+/// The mod's catalog is the three seam levels.
+pub(super) fn list_seam_levels(app: &App) {
+    let ctx = script_ctx(app);
     ctx.data_registry.borrow_mut().replace_maps(vec![
         catalog_map(SOURCE, "maps/seam-source.prl", "Source", &[]),
         catalog_map(DESTINATION, "maps/seam-destination.prl", "Destination", &[]),
         catalog_map(THIRD, "maps/seam-third.prl", "Third", &[]),
     ]);
-    let session = app.session.as_mut().unwrap();
-    session.seat_table = Some(crate::netcode::SeatTable::local_only());
-    app.boot_state = BootState::Frontend;
-    app
 }
 
 pub(crate) fn load_entry(catalog_id: &str) -> InFlightLevelLoad {

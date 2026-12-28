@@ -43,10 +43,23 @@ impl App {
         }
     }
 
-    /// The tail every installed level ends with, on the main-thread install
-    /// and a level load's commit alike, once its streaming sessions run: the
-    /// host's own pawn, the load's end, and the commit edge.
+    /// The tail every level installed behind its loading screen ends with, on
+    /// the main-thread install and a level load's commit alike, once its
+    /// streaming sessions run: the host's own pawn, the load's end, and the
+    /// commit edge.
     pub(super) fn finish_level_entry(&mut self, hold: SettleHold) {
+        self.end_committed_load();
+        self.enter_running(hold, std::time::Instant::now());
+        self.request_redraw();
+    }
+
+    /// The tail of a swap's commit: its level has run since the swap frame.
+    pub(super) fn finish_swapped_level(&mut self) {
+        self.end_committed_load();
+        self.finish_seam_entry(std::time::Instant::now());
+    }
+
+    fn end_committed_load(&mut self) {
         // Register the listen host's own boot pawn for outbound replication
         // once the install has spawned and marked it the local player.
         // Reload-safe and a no-op off the host / on a map without a
@@ -54,7 +67,5 @@ impl App {
         self.host_register_own_pawn_after_install();
         self.level_load = None;
         self.boot_load = false;
-        self.enter_running(hold, std::time::Instant::now());
-        self.request_redraw();
     }
 }

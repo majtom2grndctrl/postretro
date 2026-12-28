@@ -34,9 +34,9 @@ use crate::level_load::cell_row_test_fixture::cells_in_a_row;
 /// the solid cell, and no path leads past it.
 const EDGES: [f32; 8] = [-10.0, 10.0, 30.0, 61.0, 64.0, 67.0, 68.5, 80.0];
 const SOLID: usize = 5;
-const ARRIVAL: u32 = 3;
+pub(super) const ARRIVAL: u32 = 3;
 
-fn crowd_in_cells(script: &DataScriptSection) -> LevelWorld {
+pub(super) fn crowd_in_cells(script: &DataScriptSection) -> LevelWorld {
     let mut world = crowded_world(script);
     cells_in_a_row(&mut world, &EDGES, &[SOLID]);
     world

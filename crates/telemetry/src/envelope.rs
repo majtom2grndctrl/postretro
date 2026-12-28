@@ -48,10 +48,11 @@ pub enum Kind {
     BakeSummary,
     PlaybackWindow,
     PlaybackMemoryWindow,
+    TransitionSwap,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 17] = [
+    pub const ALL: [Kind; 18] = [
         Kind::RunStart,
         Kind::ProducerState,
         Kind::RunEnd,
@@ -69,6 +70,7 @@ impl Kind {
         Kind::BakeSummary,
         Kind::PlaybackWindow,
         Kind::PlaybackMemoryWindow,
+        Kind::TransitionSwap,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -90,6 +92,7 @@ impl Kind {
             Kind::BakeSummary => "bake_summary",
             Kind::PlaybackWindow => "playback_window",
             Kind::PlaybackMemoryWindow => "playback_memory_window",
+            Kind::TransitionSwap => "transition_swap",
         }
     }
 
@@ -97,8 +100,8 @@ impl Kind {
         Kind::ALL.into_iter().find(|kind| kind.as_str() == name)
     }
 
-    /// The load family: the latest of each stays pinned in the live ring so
-    /// a late client still reads the latest load.
+    /// The load family, a swap to a level among it: the latest of each stays
+    /// pinned in the live ring so a late client still reads the latest load.
     pub fn is_load_family(self) -> bool {
         matches!(
             self,
@@ -107,6 +110,7 @@ impl Kind {
                 | Kind::LoadPhases
                 | Kind::Unload
                 | Kind::GeometryInstall
+                | Kind::TransitionSwap
         )
     }
 }
@@ -231,6 +235,7 @@ mod tests {
             Kind::BakeSummary => 14,
             Kind::PlaybackWindow => 15,
             Kind::PlaybackMemoryWindow => 16,
+            Kind::TransitionSwap => 17,
         }
     }
 

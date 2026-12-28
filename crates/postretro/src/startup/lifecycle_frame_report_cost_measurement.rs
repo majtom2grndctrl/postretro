@@ -42,6 +42,8 @@ pub(super) enum Phase {
     ShResize,
     /// The one frame that commits and first draws it.
     Commit,
+    /// A swap's frames after it, up to the one that finishes the commit.
+    Stepper,
     /// From there to the first frame that ticks, which runs every NPC whole.
     FirstTick,
     /// The frames after those.

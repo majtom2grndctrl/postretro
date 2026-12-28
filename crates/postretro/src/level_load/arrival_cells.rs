@@ -32,8 +32,6 @@ impl ArrivalCells {
 
     /// Place what stands in `cells` on the swap frame too: what a player who
     /// arrives elsewhere sees. The order stays the seam's.
-    // Only tests call it: no swap commits a level in play.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn also_placing(mut self, cells: &[u32]) -> Self {
         self.first.extend(cells);
         self.first.sort_unstable();

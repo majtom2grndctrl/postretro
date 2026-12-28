@@ -13,6 +13,7 @@ use super::{
     lifecycle_world_entities as entities, lifecycle_world_level_load as level_load,
     lifecycle_world_models as models,
 };
+use crate::startup::commit_edge::LevelEntry;
 
 /// One stage. A call runs it whole, or one unit of it, and leaves nothing
 /// borrowed.
@@ -234,8 +235,8 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
             app.install_level_collision(collision);
         }
     }),
-    world("presentation_context", None, Frame, |handles, _| {
-        entities::reset_presentation_context(handles);
+    world("presentation_context", None, Frame, |handles, state| {
+        entities::reset_presentation_context(handles, state.entry);
     }),
     world("volumes_and_links", None, Frame, |handles, _| {
         entities::spawn_volumes_and_links(handles);
@@ -346,6 +347,12 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
             ));
         },
     ),
+    // A wait `levelLoad` enrolls counts from here: a swapped level has ticked
+    // since its first frame, one behind a loading screen never.
+    app("level_tick", None, World, Arming, |app, _| {
+        let session = app.level_session_mut();
+        session.scripting.scheduler.restart_level_clock();
+    }),
     world("level_load", None, Arming, |handles, _| {
         level_load::fire_level_load(handles);
     }),
@@ -479,11 +486,11 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
             }
         },
     ),
-    app("level_clocks", None, World, Frame, |app, _| {
-        app.presentation.script_time = 0.0;
-        // Level-relative like `script_time`. The scale is engine config, not
-        // level state, so it stays.
-        app.presentation.anim_time = 0.0;
+    // What the players watch across a swap goes on at its own time.
+    app("level_clocks", None, World, Frame, |app, state| {
+        if state.installed.entry.restarts_clocks() {
+            app.restart_presentation_clocks();
+        }
     }),
     // After the model install: an entry only a released level held stays
     // hittable until the miss fallback ran.
@@ -514,8 +521,12 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         Level,
         Arming,
         |app, state| {
-            if let Some(hold) = state.hold.take() {
-                app.finish_level_entry(hold);
+            let Some(hold) = state.hold.take() else {
+                return;
+            };
+            match state.installed.entry {
+                LevelEntry::LoadingScreen => app.finish_level_entry(hold),
+                LevelEntry::SeamSwap => app.finish_swapped_level(),
             }
         },
     ),

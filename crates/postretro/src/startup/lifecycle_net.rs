@@ -3,9 +3,11 @@
 use glam::Vec3;
 
 use crate::App;
+use crate::app::level_retirement::RetiredLevel;
 use crate::camera::Camera;
 use crate::frame_timing::InterpolableState;
 use crate::session::level_streaming::LevelStreaming;
+use crate::startup::commit_edge::LevelEntry;
 use crate::startup::{BootState, LevelSource};
 use crate::trigger_bindings::TriggerBindingTable;
 use crate::trigger_pools::TriggerPoolInstallReport;
@@ -192,6 +194,13 @@ impl App {
     /// Unload, harvesting seam arrivals first when `seam` names the crossing
     /// a seam load carries (`boot_sequence.md` §4).
     pub(crate) fn unload_level_crossing(&mut self, seam: Option<&str>) {
+        self.release_level(seam, LevelEntry::LoadingScreen);
+    }
+
+    /// The one unload. `next` is how the players enter what follows it: a swap
+    /// keeps the clocks, and leaves what the level only held to be freed off
+    /// its frame. All the level did stops here either way.
+    pub(super) fn release_level(&mut self, seam: Option<&str>, next: LevelEntry) {
         let unload_started = std::time::Instant::now();
         // A frontend backdrop's pawn is never harvested: seat 0 carries the
         // selected character outside play, not the backdrop's pawn.
@@ -199,6 +208,8 @@ impl App {
         // Before the net reset replaces the command queues and before any
         // pawn despawns: the crossing reads poses, motion and facing.
         self.harvest_seam_crossing(seam, harvest);
+        // A level part-way through its swap goes as a whole one does.
+        self.abandon_level_swap("unload");
         self.cpu_timer.level_changed();
         self.clear_net_level_parity();
         // `net_endpoint` and `audio` are session-owned; reset/release them through
@@ -219,9 +230,10 @@ impl App {
             }
         }
 
-        if let Some(renderer) = self.renderer.as_mut() {
-            renderer.release_level_resources();
-        }
+        let set = self
+            .renderer
+            .as_mut()
+            .and_then(|renderer| renderer.take_level_resources());
         // The level's streaming load ends with it: its sessions, manifests and
         // retained file go now, not at the next install. A load beside it, and
         // the threads both read through, stay.
@@ -256,14 +268,19 @@ impl App {
                 .clear();
         }
 
-        self.level = None;
-        self.level_data_row = None;
+        let retired = RetiredLevel {
+            set,
+            world: self.level.take(),
+            world_row: self.level_data_row.take(),
+            collision: std::mem::take(&mut self.collision_world),
+            mover_colliders: std::mem::take(&mut self.kinematic_mover_colliders),
+            navigation: self.nav_graph.take(),
+        };
         self.pending_teleport_sounds.clear();
         // `setGhostAudio` fields are level-scoped: the bus returns to the
         // manifest profile with the level.
         self.drop_script_ghost_audio();
         self.clear_surface_lifetime_level_state();
-        self.nav_graph = None;
         self.npc_scheduler = None;
         // No volume of this level may resolve after it unloads; the next install
         // supplies its own set.
@@ -291,11 +308,6 @@ impl App {
                 .presentation_overrides
                 .borrow_mut()
                 .clear();
-            session
-                .scripting
-                .script_ctx
-                .presentation_script_time
-                .set(0.0);
             session.mesh_clip_tables.clear();
             session.hit_zone_store.clear();
             session.progress_tracker.clear();
@@ -363,9 +375,14 @@ impl App {
         self.camera = Camera::new(Vec3::ZERO, 0.0, 0.0);
         self.frame_timing
             .push_state(InterpolableState::new(Vec3::ZERO));
-        self.presentation.script_time = 0.0;
-        self.presentation.anim_time = 0.0;
+        if next.restarts_clocks() {
+            self.restart_presentation_clocks();
+        }
         self.boot_state = BootState::Frontend;
+        match next {
+            LevelEntry::LoadingScreen => drop(retired),
+            LevelEntry::SeamSwap => self.stage_retirements.push_level(retired),
+        }
         // Unload runs before `begin_level_load` resets `level_timings`, so
         // line C never carries it; this line and its `unload` event are its
         // only record.

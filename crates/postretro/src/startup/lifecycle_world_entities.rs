@@ -12,19 +12,23 @@ use crate::scripting::builtins::{
     PLAYER_START_CLASSNAME, suppressed_client_host_replicated_mesh_models,
 };
 use crate::scripting::map_entity::MapEntity;
+use crate::startup::commit_edge::LevelEntry;
 use postretro_level_format::assemblies::AssemblyTable;
 use postretro_level_loader::LevelWorld;
 
-pub(super) fn reset_presentation_context(handles: &WorldInstallHandles<'_>) {
+pub(super) fn reset_presentation_context(handles: &WorldInstallHandles<'_>, entry: LevelEntry) {
     let script_ctx = handles.script_ctx;
     // Before anything is placed: the map's enemies are checked against these.
     handles
         .spawn_context
         .set_npc_volumes(handles.npc_volumes.clone());
     // Install has not reset App's old clock yet. No previous-level baseline
-    // or timing may reach levelLoad or already-met progress reactions.
+    // may reach levelLoad or already-met progress reactions, nor its timing
+    // where the clock starts over.
     script_ctx.presentation_overrides.borrow_mut().clear();
-    script_ctx.presentation_script_time.set(0.0);
+    if entry.restarts_clocks() {
+        script_ctx.presentation_script_time.set(0.0);
+    }
     script_ctx
         .presentation_networked_predicate
         .set(Some(crate::netcode::is_host_replicated_descriptor_entity));

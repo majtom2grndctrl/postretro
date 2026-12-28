@@ -338,4 +338,10 @@ pub(crate) struct LoadTestSeams {
     pub(crate) edit_bundle: Option<EditBundle>,
     /// Bundles the commit's checks ran on, counted.
     pub(crate) commit_checks: usize,
+    /// A bundle with no set installs all that needs no renderer.
+    pub(crate) world_without_a_renderer: bool,
+    /// Times the next swap's commit.
+    pub(crate) swap_clock: Option<crate::startup::lifecycle::StageClock>,
+    /// The last swap whose commit ended, whole or not.
+    pub(crate) ended_swap: Option<crate::startup::lifecycle::SwapReport>,
 }

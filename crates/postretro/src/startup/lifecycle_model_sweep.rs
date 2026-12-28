@@ -369,7 +369,10 @@ impl PreparedModelSweep {
                 missed = self.fallback.misses(),
             );
         }
-        timings.record("model_install");
+        // Line C is a loading screen's alone.
+        if share == StageShare::Whole {
+            timings.record("model_install");
+        }
     }
 }
 

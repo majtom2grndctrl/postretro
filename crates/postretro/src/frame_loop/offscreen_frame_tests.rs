@@ -52,7 +52,8 @@ pub(crate) struct OffscreenFrame {
 
 impl OffscreenFrame {
     /// The clock, and what a Running redraw does with no window ahead of its
-    /// beside poll: the retirement poll, streaming's clock, the request drain.
+    /// beside poll: the retirement poll, streaming's clock, the request drain,
+    /// the stepper.
     pub(crate) fn open(app: &mut App) -> Self {
         let clock = begin_frame_clock(app);
         let stages = app.cpu_timer.stages();
@@ -63,7 +64,10 @@ impl OffscreenFrame {
                 let frame_dt = clock.frame_result.frame_dt;
                 session.streaming.advance_clock(frame_dt);
             }
+            app.bring_script_time_to_frame(clock.frame_result.frame_dt);
+            let swap_under_way = app.swap_under_way();
             app.drain_level_requests();
+            app.step_level_swap(swap_under_way);
             if let Some(session) = app.session.as_ref() {
                 session.scripting.scheduler.begin_frame();
             }
@@ -106,6 +110,7 @@ impl OffscreenFrame {
     /// The seam policy and the fit guard's weighing; how long they took.
     pub(crate) fn size_pools(&self, app: &mut App) -> Duration {
         let _scope = self.stages.scope(FrameStage::RenderPrep);
+        app.count_what_a_swap_drew_missing(&self.game().visible.visible_cells);
         let started = Instant::now();
         app.step_seam_pools(self.game().visible.stats.camera_cell);
         started.elapsed()

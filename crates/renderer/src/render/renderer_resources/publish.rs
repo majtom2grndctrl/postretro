@@ -202,16 +202,12 @@ impl Renderer {
     /// empty scene) and clears the per-frame inputs that indexed it; every
     /// other set stays bound and drawable. Returns whether a set was dropped.
     pub fn release_level_set(&mut self, id: LevelSetId) -> bool {
-        self.queue.assert_empty("level unload");
-        let full = self.full_mut();
-        if full.level.as_ref().is_some_and(|level| level.id == id) {
-            let level = full.level.take().expect("checked above");
-            full.retire_level_set(level);
-            reset_level_frame_state(full);
-            full.mesh_pass.release_level_resources();
-            full.fluid_surface.release_level_targets();
+        if self.active_level_set() == Some(id) {
+            drop(self.retire_active_level_set());
             return true;
         }
+        self.queue.assert_empty("level unload");
+        let full = self.full_mut();
         let Some(index) = full.resident_levels.iter().position(|level| level.id == id) else {
             return false;
         };

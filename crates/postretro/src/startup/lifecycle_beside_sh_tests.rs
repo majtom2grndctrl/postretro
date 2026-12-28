@@ -35,32 +35,39 @@ fn cell_0() -> VisibleCells {
     VisibleCells::Culled(vec![0])
 }
 
-/// A level of [`sh_case`] running, another settled beside it with no frame
-/// having composed it, then committed: the published set.
-fn settled_beside_then_committed(test: &str) -> Option<(App, TestExit, LevelSetId)> {
-    let (mut app, exit) = running_level(test, &sh_case())?;
-    let beside = sh_case();
-    begin_beside(&mut app, &beside, |_| {});
-    run_running_until(&mut app, &exit, "the held bundle", held, |_, _| {});
-    let set = held_set(&app);
+/// Load `beside`, one cluster in one cell, and settle it there with no frame
+/// having composed it: its set.
+pub(super) fn settle_beside(app: &mut App, exit: &TestExit, beside: &CommitCase) -> LevelSetId {
+    begin_beside(app, beside, |_| {});
+    run_running_until(app, exit, "the held bundle", held, |_, _| {});
+    let set = held_set(app);
     let started = Instant::now();
     let settled = |app: &App| {
         let session = app.session.as_ref().unwrap();
         let load = session.streaming.load(set).expect("the level streams");
         load.settle_report()[StreamResource::Sh] == ResourceSettle::Settled
     };
-    running_frame_beside(&mut app, &exit, Some(&cell_0())).expect("Running");
-    while !settled(&app) {
+    running_frame_beside(app, exit, Some(&cell_0())).expect("Running");
+    while !settled(app) {
         assert!(
             started.elapsed() < SETTLE_TIMEOUT / 2,
             "its SH never settled: {:?}",
-            sh_state(&app, set)
+            sh_state(app, set)
         );
-        running_frame_beside(&mut app, &exit, Some(&cell_0())).expect("Running");
+        running_frame_beside(app, exit, Some(&cell_0())).expect("Running");
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(sh_state(&app, set).sampleable_clusters, 1);
-    assert_eq!(rows_composed(&app, set), 0, "no frame composed it");
+    assert_eq!(sh_state(app, set).sampleable_clusters, 1);
+    assert_eq!(rows_composed(app, set), 0, "no frame composed it");
+    set
+}
+
+/// A level of [`sh_case`] running, another settled beside it, then committed:
+/// the published set.
+fn settled_beside_then_committed(test: &str) -> Option<(App, TestExit, LevelSetId)> {
+    let (mut app, exit) = running_level(test, &sh_case())?;
+    let beside = sh_case();
+    let set = settle_beside(&mut app, &exit, &beside);
     commit_held(&mut app);
     Some((app, exit, set))
 }

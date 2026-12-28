@@ -1,11 +1,7 @@
-// Test seam: a submit ahead of a frame's own, and what a drawn frame did for shadows.
+// Test seam: what a drawn frame did for shadows.
 // See: context/lib/rendering_pipeline.md §7.8, §12
 
-use std::time::{Duration, Instant};
-
-use super::gpu_create::{GpuCreate, in_family};
 use super::*;
-use postretro_memory::Family;
 
 /// The shadow maps one drawn frame filled, a map being a spot light's or one
 /// face of a cube light's.
@@ -24,43 +20,7 @@ pub struct ShadowWork {
     pub world_walks: u32,
 }
 
-/// A command buffer's worth of nothing: one small buffer to clear.
-pub struct TinyWork(GpuBuffer);
-
-impl TinyWork {
-    fn on(device: &GpuDevice) -> Self {
-        Self(in_family(Family::Debug, || {
-            device.new_buffer(&wgpu::BufferDescriptor {
-                label: Some("Tiny Work Buffer"),
-                size: 256,
-                usage: wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        }))
-    }
-
-    fn send(&self, device: &GpuDevice, queue: &UploadQueue) {
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("Tiny Work Encoder"),
-        });
-        encoder.clear_buffer(&self.0, 0, None);
-        queue.submit(std::iter::once(encoder.finish()));
-    }
-}
-
 impl Renderer {
-    pub fn tiny_work(&self) -> TinyWork {
-        TinyWork::on(&self.device)
-    }
-
-    /// Submit `work` on the renderer's own queue, behind every write queued so
-    /// far, and do not wait. How long the submit took.
-    pub fn submit_early(&self, work: &TinyWork) -> Duration {
-        let started = Instant::now();
-        work.send(&self.device, &self.queue);
-        started.elapsed()
-    }
-
     /// What the last frame drawn did for shadows.
     pub fn shadow_work(&self) -> ShadowWork {
         const FACES: u32 = 6;

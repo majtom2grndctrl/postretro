@@ -37,8 +37,6 @@ impl CheckedLevelBundle {
     /// Where a swap through the seam the level was loaded for places its
     /// players: the seam's own cells, by the list a settle lights. `None`
     /// without a window there, which only a loading screen can commit.
-    // Only tests call it: no swap commits a level in play.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn arrival_cells(&self) -> Option<&ArrivalCells> {
         match self.seam.as_deref()? {
             SeamLoad::NoWindow => None,
@@ -103,6 +101,16 @@ impl LevelCommitReport {
             publish,
             add_creation_counts(self.model_miss_created, self.sprite_created),
         ))
+    }
+
+    /// Say so when the commit, all of it run, broke that contract.
+    pub(crate) fn warn_of_uncounted_creations(&self) {
+        let uncounted = self.uncounted_creations();
+        if uncounted.total() > 0 {
+            log::warn!(
+                "[Loader] the level commit created GPU objects outside its counted fallbacks: {uncounted:?}"
+            );
+        }
     }
 }
 

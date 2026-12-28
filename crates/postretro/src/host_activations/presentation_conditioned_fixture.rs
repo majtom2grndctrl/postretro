@@ -474,6 +474,7 @@ fn installed_with_reactions(
     );
     crate::startup::lifecycle::start_installed_presentation_animations(
         &ctx.registry.borrow(),
+        0.0,
         &mut app.presentation.light_bridge,
         &mut app.presentation.fog_volume_bridge,
         &mut app.presentation.emissive_volume_bridge,

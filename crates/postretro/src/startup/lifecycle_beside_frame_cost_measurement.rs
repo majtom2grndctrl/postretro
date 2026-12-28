@@ -34,8 +34,10 @@
 //! `POSTRETRO_FRAME_COST_SEAM=horde_seam@0,0.81,0,-90,0` stands the player
 //! there, in `--start-pose`'s form, in both levels, and loads the second
 //! through that seam at its window's size; without it the second level loads
-//! whole and is entered where play enters it. Run one at a time, in release, on
-//! a quiet machine:
+//! whole and is entered where play enters it. With a seam named,
+//! `POSTRETRO_FRAME_COST_COMMIT=swap` commits by the swap and its stepper
+//! (`lifecycle_swap_cost_measurement.rs`). Run one at a time, in release, on a
+//! quiet machine:
 //!
 //! ```text
 //! POSTRETRO_REQUIRE_GPU=1 POSTRETRO_FRAME_COST_MAPS=campaign-test,stress-warren-mini-glossy \
@@ -63,7 +65,7 @@ use crate::render::Renderer;
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::startup::presented_pose::PresentedPose;
 use crate::startup::start_pose::{StartPose, parse_start_pose, place_local_pawn};
-use first_use::{After, Apart, FirstUse};
+use first_use::{After, FirstUse};
 use report::{FrameCost, Phase, STAGES, ms, print_commit_stages};
 
 #[path = "lifecycle_compose_cost_measurement.rs"]
@@ -74,6 +76,8 @@ mod first_use;
 mod report;
 #[path = "lifecycle_seam_cost_measurement_tests.rs"]
 mod seam_cost;
+#[path = "lifecycle_swap_cost_measurement.rs"]
+mod swap;
 
 /// The default window's scene extent at a scale factor of 2.
 const EXTENT: (u32, u32) = (1280, 720);
@@ -137,7 +141,6 @@ struct Rig {
     /// Where the held level is seen from, if not where it would be entered.
     beside_at: Option<PresentedPose>,
     first_use: FirstUse,
-    apart: Apart,
     /// Which commit of the run frames are filed and reported under, from 1; 0
     /// in a run that counts none.
     crossing: u32,
@@ -185,7 +188,7 @@ impl Rig {
             crate::scripting::builtins::ClassnameDispatch::new();
         crate::coop_fixture_tests::initialize_dev_mod(&mut app, &primitives);
         app.cpu_timer = CpuFrameTimer::new(TimingGate::ON);
-        let apart = first_use.set_up(&mut app);
+        first_use.set_up(&mut app);
         Some(Self {
             app,
             exit: TestExit::default(),
@@ -194,7 +197,6 @@ impl Rig {
             stand: None,
             beside_at: None,
             first_use,
-            apart,
             crossing: 0,
             drew: None,
             dropped_requests: 0,
@@ -279,14 +281,17 @@ impl Rig {
         verb(app);
         let verbed = Instant::now();
         let first_use = self.first_use;
-        let after_verb = self.apart.submit(first_use, app, phase, After::Verb);
+        let after_verb = first_use.submit_apart(app, phase, After::Verb);
         let draws = active_set(app);
         if draws != self.drew {
             // The commit put the player where the level is entered.
             if let Some(pose) = self.stand {
                 stand_at(app, pose);
             }
-            frame.follow_commit(app);
+            // A swap's frame goes on by its own clock.
+            if app.swap_under_way().is_none() {
+                frame.follow_commit(app);
+            }
             self.drew = draws;
         }
         frame.play(app, &self.exit);
@@ -299,7 +304,7 @@ impl Rig {
         frame.prepare(&mut self.app, walked);
         let app = &mut self.app;
         first_use.leave_out(app);
-        let after_prep = self.apart.submit(first_use, app, phase, After::Prep);
+        let after_prep = first_use.submit_apart(app, phase, After::Prep);
         ReadyFrame {
             frame,
             held,
@@ -480,6 +485,7 @@ impl Rig {
         self.run_until_still();
         self.frames(Phase::Alone, STEADY_FRAMES);
 
+        let swaps_through = seam.clone().filter(|_| swap::commits_by_swap());
         let set_build = seam.map_or(SetBuild::AtOnce, SetBuild::ThroughSeam);
         self.frame(Phase::Stages, |app| {
             begin_beside_building(app, into, set_build, |_| {});
@@ -509,6 +515,14 @@ impl Rig {
             ms(ready.elapsed()),
         );
         self.frames(Phase::Held, STEADY_FRAMES);
+        if let Some(seam) = swaps_through {
+            self.swap(test, &seam);
+            self.frames(Phase::After, AFTER_FRAMES);
+            self.print_gpu_over(Phase::Commit, Phase::After);
+            self.print_shadows(Phase::Commit);
+            self.report(test, &format!("{from} to {to}"));
+            return;
+        }
         let FirstUse {
             drawn_before,
             no_sprites,

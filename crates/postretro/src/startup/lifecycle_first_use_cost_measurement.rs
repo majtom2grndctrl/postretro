@@ -47,8 +47,8 @@
 //!   ordinary frame's own copies leave the draw as well. The late draws wait at
 //!   the same two places, so read the commit over them and not over the frames
 //!   after it. The next frame owes the waits as game time and may tick more.
-//! - `submit-early` submits right after the commit on the renderer's own queue
-//!   and does not wait: what a fix would do. The commit's copies start there and
+//! - `submit-early` submits right after the commit and does not wait, as a swap
+//!   always does (`submit_queued_writes`). The commit's copies start there and
 //!   run while the CPU prepares the draw, so a gain may be theirs or the wake's.
 //!   Copies unfinished when the draw is submitted still count in its GPU time.
 //! - `no-sprites` commits without its sprite stages, so it copies no sheet. The
@@ -72,7 +72,7 @@
 //! See: context/lib/rendering_pipeline.md §4, §7
 
 use glam::Vec3;
-use postretro_renderer::{PreviousLevelSet, TinyWork};
+use postretro_renderer::PreviousLevelSet;
 
 use super::*;
 use crate::frame_loop::offscreen_frame::CLEAR;
@@ -107,12 +107,6 @@ pub(super) enum After {
     Prep,
 }
 
-/// What a run needs on the GPU to submit apart from its draws.
-#[derive(Default)]
-pub(super) struct Apart {
-    early: Option<TinyWork>,
-}
-
 impl FirstUse {
     pub(super) fn from_env() -> Self {
         let mut causes = Self::default();
@@ -140,7 +134,7 @@ impl FirstUse {
     }
 
     /// Before any level loads.
-    pub(super) fn set_up(self, app: &mut App) -> Apart {
+    pub(super) fn set_up(self, app: &mut App) {
         if self.no_reflections {
             // The tier a load is dispatched at and one its install applies again.
             let off = crate::options::ReflectionQuality::Off;
@@ -150,10 +144,6 @@ impl FirstUse {
                 .player_options
                 .reflection_quality = off;
             app.apply_player_reflection_quality(off);
-        }
-        let renderer = app.renderer.as_ref().expect("the rig has a renderer");
-        Apart {
-            early: self.submit_early.then(|| renderer.tiny_work()),
         }
     }
 
@@ -188,31 +178,24 @@ impl FirstUse {
         .into_iter()
         .find_map(|(named, what)| named.then_some(what))
     }
-}
 
-impl Apart {
-    /// Do what `causes` names at this place in a frame of `phase`; how long it
-    /// held the CPU.
-    pub(super) fn submit(
-        &self,
-        causes: FirstUse,
-        app: &mut App,
-        phase: Phase,
-        after: After,
-    ) -> Duration {
-        if causes.apart_in(phase).is_none() {
+    /// Submit what the run names at this place in a frame of `phase`; how long
+    /// it held the CPU.
+    pub(super) fn submit_apart(self, app: &mut App, phase: Phase, after: After) -> Duration {
+        if self.apart_in(phase).is_none() {
             return Duration::ZERO;
         }
         let renderer = app.renderer.as_mut().expect("a Running frame draws");
-        if causes.copies_before {
+        if self.copies_before {
             return renderer
                 .finish_queued_writes()
                 .expect("the GPU finishes the queued writes");
         }
-        match &self.early {
-            Some(work) if after == After::Verb => renderer.submit_early(work),
-            _ => Duration::ZERO,
+        let from = Instant::now();
+        if after == After::Verb {
+            renderer.submit_queued_writes();
         }
+        from.elapsed()
     }
 }
 

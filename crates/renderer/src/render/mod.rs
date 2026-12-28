@@ -367,7 +367,7 @@ use postretro_render_data::influence::LightInfluence;
 use postretro_render_data::material::Material;
 use postretro_render_data::material::TextureMaterial;
 use postretro_visibility::{CameraCullVisibility, VisibleCells};
-pub use renderer_resources::{LevelInstallError, lightmap_family_inputs};
+pub use renderer_resources::{LevelInstallError, RetiredLevelSet, lightmap_family_inputs};
 pub(crate) use upload_thread::{UploadContext, UploadSubmitter, UploadThread};
 pub use upload_thread::{UploadError, UploadRetirement};
 pub(crate) use upload_writes::STAGING_BLOCK_BYTES as UPLOAD_STAGING_BLOCK_BYTES;
@@ -434,7 +434,7 @@ pub use reflection_probe_streaming::{
     ReflectionProbeLanded, ReflectionProbeStreamFailed,
 };
 #[cfg(feature = "test-seams")]
-pub use renderer_first_use::{ShadowWork, TinyWork};
+pub use renderer_first_use::ShadowWork;
 #[cfg(feature = "dev-tools")]
 pub use renderer_playback::{
     PlaybackDrainCounters, PlaybackPoolCounters, PlaybackStepCounters, PlaybackStreamWait,

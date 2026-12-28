@@ -1,0 +1,325 @@
+//! The swap: leave the running level through a seam for the one held beside it,
+//! with no loading screen between them. One frame unloads the first and commits
+//! what it draws of the second; the frames after it, the stepper, commit the
+//! rest a little at a time.
+//! See: context/lib/boot_sequence.md §3 (Swap in parts, The stepper)
+
+use std::time::Duration;
+
+use postretro_entities::{ComponentKind, EntityId, Transform};
+use postretro_visibility::VisibleCells;
+
+use super::lifecycle_commit_run::StageRun;
+use super::lifecycle_commit_stages::SwapPart;
+use super::lifecycle_commit_watch::CommitWatch;
+use super::lifecycle_swap_report::SwapReport;
+use super::*;
+use crate::app::world_less_frame::HeldLevelView;
+use crate::level_load::ArrivalCells;
+use crate::session::role_state::SessionRole;
+use crate::session::store_saves::send_character_loadouts;
+use crate::startup::commit_edge::LevelEntry;
+use crate::startup::level_loads::{LoadOrder, SetBuild};
+
+/// The CPU time of a stepper frame past which it starts no more commit work: it
+/// overruns by one unit at most. Provisional. A frame's streaming has as much of
+/// its own (`STREAMING_DRAINS_CPU_CEILING`).
+pub(super) const STEPPER_CPU_CAP: Duration = Duration::from_millis(4);
+
+/// A swap whose level is not whole yet: the rest of its commit, and what it did
+/// so far. The App holds it from the swap frame to the stepper's last frame.
+/// Whatever ends the level drops it first, which gives back the entity slots no
+/// placement filled.
+pub(crate) struct LevelSwap {
+    run: StageRun,
+    report: SwapReport,
+    /// The cell each player stood in on the last frame that drew.
+    stood_in: Vec<(EntityId, u32)>,
+}
+
+impl LevelSwap {
+    /// One frame's commit work. True once every stage ran.
+    ///
+    /// The part that arms the level runs whole, on a frame that has time left
+    /// when it comes up.
+    fn step(&mut self, app: &mut App) -> bool {
+        self.run.watch().begin_frame();
+        loop {
+            match self.run.upcoming_part() {
+                None => return true,
+                Some(_) if self.run.watch().spent() >= STEPPER_CPU_CAP => return false,
+                Some(SwapPart::Arming) => while self.run.run_unit(app).is_some() {},
+                Some(SwapPart::Frame | SwapPart::Stepper) => {
+                    self.run.run_unit(app);
+                }
+            }
+        }
+    }
+}
+
+impl App {
+    /// Swap to the level held beside the running one, whose load is through
+    /// `seam`: for the frame's request drain, so that the frame goes on in the
+    /// new level with its own ticks and draw. The caller has seen the held level
+    /// settle; this neither asks nor checks its bundle again.
+    ///
+    /// Everything of the level left behind stops here. Its players arrive by the
+    /// seam, or at the new level's starts if they stood outside it.
+    ///
+    /// False, changing nothing, unless a level runs whole, this machine places
+    /// its players, and the held level's load has a window at `seam`.
+    // Only tests call it: nothing in play activates a seamless seam yet.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn swap_through_seam(&mut self, seam: &str) -> bool {
+        let Some(cells) = self.arrival_cells_through(seam) else {
+            log::warn!("[Loader] no level is held to swap to through seam `{seam}`");
+            return false;
+        };
+        let mut watch = self.new_swap_watch();
+        let report = self.new_swap_report(seam);
+        let level = postretro_telemetry::active()
+            .then(|| self.level_loads.active())
+            .flatten()
+            .map(|active| {
+                crate::startup::timing_events::committed_level(active.generation, &active.map_path)
+            });
+
+        let aspect = self.camera.aspect();
+        self.report_geometry_install();
+        self.release_level(Some(seam), LevelEntry::SeamSwap);
+        self.start_level_at_seam(seam);
+        watch.end_work("unload");
+        watch.begin_work();
+        let cells = self.with_what_the_first_player_sees(cells, aspect);
+        watch.end_work("arrival_view");
+
+        let mut run = self
+            .take_held_commit()
+            .expect("an unload ends no load beside its level")
+            .swapping_in(cells)
+            .timed_by(watch);
+        run.run_swap_frame(self);
+        // The level every later event names.
+        postretro_telemetry::set_level(level);
+        run.watch().begin_work();
+        // The GPU starts on what the commit wrote while this frame ticks, and
+        // the frame's own submit carries that much less.
+        if let Some(renderer) = self.renderer.as_ref() {
+            renderer.submit_queued_writes();
+        }
+        run.watch().end_work("early_submit");
+        self.enter_running_through_a_seam(run.watch().now());
+
+        let mut swap = LevelSwap {
+            run,
+            report,
+            stood_in: Vec::new(),
+        };
+        swap.report.count_swap_frame(swap.run.watch());
+        self.level_swap = Some(Box::new(swap));
+        true
+    }
+
+    /// Where the level held beside the running one takes players through
+    /// `seam`; `None` when no swap can go there now.
+    fn arrival_cells_through(&self, seam: &str) -> Option<ArrivalCells> {
+        let whole = self.boot_state == BootState::Running && self.level_swap.is_none();
+        if !whole || self.session_role() == SessionRole::Client {
+            return None;
+        }
+        let active = self.level_loads.active()?;
+        let through = matches!(&active.set_build, SetBuild::ThroughSeam(name) if **name == *seam);
+        if !through || !active.is_beside() {
+            return None;
+        }
+        self.level_loads.held_bundle()?.arrival_cells().cloned()
+    }
+
+    /// The level left behind went, and every pawn's state with it. As at any
+    /// level start through a seam, the level entered spawns at the seam's own
+    /// starts and each guest gets back what it carries. Made before the commit:
+    /// its spawns, respawns and hints all choose within that set.
+    fn start_level_at_seam(&mut self, seam: &str) {
+        if let Some(session) = self.session.as_mut() {
+            session.saves.set_seam_spawn_checkpoint(seam.to_string());
+            send_character_loadouts(session);
+        }
+    }
+
+    /// `cells`, and what the first player sees where they arrive, unless that is
+    /// in them. The commit presents this pose, which its settle hold keeps.
+    fn with_what_the_first_player_sees(
+        &mut self,
+        cells: ArrivalCells,
+        aspect: f32,
+    ) -> ArrivalCells {
+        let Some((pose, cell)) = self.held_level().map(|level| {
+            let pose = self.bundle_presented_pose(level);
+            (pose, level.world.locate_cell(pose.position) as u32)
+        }) else {
+            return cells;
+        };
+        if let Some(hold) = self.level_loads.settle_hold_mut() {
+            hold.pose = Some(pose);
+        }
+        if cells.hold(Some(cell)) {
+            return cells;
+        }
+        let seen = self.held_cells_seen_from(&pose.held_view(aspect));
+        cells.also_placing(&seen)
+    }
+
+    /// Every cell of the held level `view` draws, those its mirror does
+    /// included.
+    fn held_cells_seen_from(&mut self, view: &HeldLevelView) -> Vec<u32> {
+        let preset = self
+            .renderer
+            .as_ref()
+            .and_then(|renderer| renderer.planar_reflection_preset());
+        // Out of the App for the walk, which reads the bundle's level beside it.
+        let Some(bundle) = self.level_loads.held_bundle_mut() else {
+            return Vec::new();
+        };
+        let mut held_view = std::mem::take(&mut bundle.view);
+        let seen = self.held_level().map(|level| {
+            let visible = self.held_bundle_visibility(level, &mut held_view, view, preset);
+            let seen = match held_view.planar().drawn_cells(&visible.visible_cells) {
+                VisibleCells::Culled(cells) => cells.clone(),
+                VisibleCells::DrawAll => (0..level.world.cell_count() as u32).collect(),
+            };
+            held_view.recycle(visible);
+            seen
+        });
+        if let Some(bundle) = self.level_loads.held_bundle_mut() {
+            bundle.view = held_view;
+        }
+        seen.unwrap_or_default()
+    }
+
+    fn new_swap_report(&self, seam: &str) -> SwapReport {
+        let from = self.active_level_source.as_ref();
+        let active = self.level_loads.active();
+        let to = active.and_then(|active| match &active.order {
+            LoadOrder::Beside(load) => Some(load),
+            LoadOrder::LoadingScreen => None,
+        });
+        SwapReport {
+            seam: seam.to_string(),
+            from: from
+                .map(|source| level_identity(source, &self.content_root))
+                .unwrap_or_default(),
+            to: to
+                .map(|load| {
+                    level_identity(
+                        &level_source_for_load_entry(&load.entry),
+                        &load.content_root,
+                    )
+                })
+                .unwrap_or_default(),
+            generation: active.map_or(0, |active| active.generation),
+            swap_frame: Duration::ZERO,
+            swap_frame_stages: Vec::new(),
+            stepper_frames: 0,
+            slowest_frame: Duration::ZERO,
+            slowest_stage: None,
+            late_spawns: 0,
+            incomplete_entries: 0,
+            stopped_by: None,
+        }
+    }
+
+    fn new_swap_watch(&mut self) -> CommitWatch {
+        #[cfg(test)]
+        if let Some(clock) = self.level_loads.test.swap_clock.take() {
+            return CommitWatch::new(clock);
+        }
+        CommitWatch::by_real_time()
+    }
+
+    /// The load whose level is entered and not whole yet. Until it is, its
+    /// players tick and nothing the map placed may act: `levelLoad` has not
+    /// fired, and some placements have not spawned.
+    pub(crate) fn swap_under_way(&self) -> Option<u64> {
+        self.level_swap.as_ref().map(|swap| swap.report.generation)
+    }
+
+    /// One frame of the swap under way: at the redraw boundary, once the frame's
+    /// requests drained and before anything ticks. So a request ends the level
+    /// before another stage runs, and the level's first whole tick is the one
+    /// after `levelLoad`, on the same frame. `before_drain` is what
+    /// [`Self::swap_under_way`] answered before that drain: a swap it made has
+    /// done its work for this frame.
+    pub(crate) fn step_level_swap(&mut self, before_drain: Option<u64>) {
+        if before_drain.is_none() || self.swap_under_way() != before_drain {
+            return;
+        }
+        let Some(mut swap) = self.level_swap.take() else {
+            return;
+        };
+        let finished = swap.step(self);
+        let LevelSwap { run, report, .. } = &mut *swap;
+        report.count_stepper_frame(run.watch());
+        if finished {
+            run.report().warn_of_uncounted_creations();
+            report.log_line(run.stage_times());
+            self.end_level_swap(*swap);
+        } else {
+            self.level_swap = Some(swap);
+        }
+    }
+
+    /// `by` ends the level before the swap to it is whole: its commit stops where
+    /// it is, and what it installed goes with the level.
+    pub(crate) fn abandon_level_swap(&mut self, by: &'static str) {
+        if let Some(mut swap) = self.level_swap.take() {
+            swap.report.stopped_by = Some(by);
+            self.end_level_swap(*swap);
+        }
+    }
+
+    fn end_level_swap(&mut self, swap: LevelSwap) {
+        swap.report.emit();
+        #[cfg(test)]
+        {
+            self.level_loads.test.ended_swap = Some(swap.report);
+        }
+    }
+
+    /// A frame drew `main` of the running level. While a swap is under way,
+    /// count what that showed missing: a placement in a drawn cell, and a player
+    /// who stepped into a cell one was to stand in.
+    pub(crate) fn count_what_a_swap_drew_missing(&mut self, main: &VisibleCells) {
+        let App {
+            level_swap,
+            level,
+            presentation,
+            session,
+            ..
+        } = self;
+        let (Some(swap), Some(world), Some(session)) =
+            (level_swap.as_deref_mut(), level.as_ref(), session.as_ref())
+        else {
+            return;
+        };
+        let LevelSwap {
+            run,
+            report,
+            stood_in,
+        } = swap;
+        let placements = run.placements();
+        report.late_spawns += placements.count_late(presentation.planar_render.drawn_cells(main));
+        let registry = session.scripting.script_ctx.registry.borrow();
+        let mut stand_in = Vec::with_capacity(stood_in.len());
+        for (player, _) in registry.iter_with_kind(ComponentKind::PlayerMovement) {
+            let Ok(at) = registry.get_component::<Transform>(player) else {
+                continue;
+            };
+            let stands = (player, world.locate_cell(at.position) as u32);
+            if !stood_in.contains(&stands) && placements.lacks_one_in(stands.1) {
+                report.incomplete_entries += 1;
+            }
+            stand_in.push(stands);
+        }
+        *stood_in = stand_in;
+    }
+}

@@ -17,14 +17,14 @@ pub(in crate::startup::lifecycle) struct RunningFrame {
 }
 
 /// One Running frame's load-relevant part, in `redraw`'s order: the
-/// retirement poll (every boot state), the request drain, the beside poll
-/// the Running path runs before its input, then the frame itself: its
-/// clocks advance (the simulation's time), its extent commits, its pools are
-/// sized for the drawn cell and the fit guard weighs, its level streaming step
-/// and SH drain run in play (not settling), and it draws through the offscreen
-/// capture. `None` once the frame is not a Running frame. (The windowed
-/// `redraw` itself needs an event loop and a surface; this is its offscreen
-/// stand-in.)
+/// retirement poll (every boot state), the request drain, the stepper of a
+/// swap under way, the beside poll the Running path runs before its input,
+/// then the frame itself: its clocks advance (the simulation's time), its
+/// extent commits, its pools are sized for the drawn cell and the fit guard
+/// weighs, its level streaming step and SH drain run in play (not settling),
+/// and it draws through the offscreen capture. `None` once the frame is not a
+/// Running frame. (The windowed `redraw` itself needs an event loop and a
+/// surface; this is its offscreen stand-in.)
 pub(in crate::startup::lifecycle) fn running_frame(
     app: &mut App,
     exit: &TestExit,
@@ -64,7 +64,9 @@ pub(super) fn running_frame_mirrored(
 ) -> Option<RunningFrame> {
     app.poll_stage_retirements();
     if super::super::lifecycle_boot_state::boot_state_drains_level_requests(&app.boot_state) {
+        let swap_under_way = app.swap_under_way();
         app.drain_level_requests();
+        app.step_level_swap(swap_under_way);
     }
     if app.boot_state != BootState::Running {
         return None;
@@ -77,6 +79,7 @@ pub(super) fn running_frame_mirrored(
         session.scripting.scheduler.begin_frame();
     }
     app.commit_render_extents();
+    app.count_what_a_swap_drew_missing(drawn);
     app.step_seam_pools(match cells {
         VisibleCells::Culled(cells) => cells.first().copied().unwrap_or(0),
         VisibleCells::DrawAll => 0,

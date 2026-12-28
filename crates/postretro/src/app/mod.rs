@@ -16,6 +16,7 @@ mod held_bundle_view_tests;
 #[cfg(test)]
 mod input_surface_fixture_tests;
 pub(crate) mod keyboard_input;
+pub(crate) mod level_retirement;
 pub(crate) mod options_menu;
 pub(crate) mod render_extents;
 #[cfg(test)]

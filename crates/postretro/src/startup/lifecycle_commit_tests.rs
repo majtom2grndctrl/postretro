@@ -1181,8 +1181,7 @@ fn commit_runs_no_check_and_builds_nothing_the_set_holds() {
             .unwrap_or_else(|| panic!("the commit reaches `{needle}`"))
     };
     assert!(at("self.report_geometry_install()") < at("self.unload_level()"));
-    assert!(at("self.unload_level()") < at("self.level_loads.take_active()"));
-    assert!(at("self.level_loads.take_active()") < at("StageRun::of_bundle("));
+    assert!(at("self.unload_level()") < at("self.take_held_commit()"));
     let stages = commit_stage_source();
     for forbidden in [
         "apply_player_",

@@ -70,6 +70,19 @@ impl App {
         }
     }
 
+    /// A suspend leaves an installed level where it stands, to be replaced on
+    /// resume. One part-way through its swap has no frame left to finish it:
+    /// it unloads as at a return to the frontend, which saves as one does.
+    pub(crate) fn unload_swap_under_way_for_suspend(&mut self) {
+        if self.swap_under_way().is_none() {
+            return;
+        }
+        let played = self.played_level_present();
+        self.abandon_level_swap("suspend");
+        self.unload_level();
+        self.save_on_frontend_entry(played);
+    }
+
     pub(crate) fn drive_boot_state_for_redraw(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -86,6 +99,7 @@ impl App {
         // queued cancels the load, one whose settle the previous frame decided
         // included: this frame would have committed it.
         if boot_state_drains_level_requests(&self.boot_state) {
+            let swap_under_way = self.swap_under_way();
             self.drain_level_requests();
             // A request that ended a camera route stops the frame here.
             #[cfg(feature = "dev-tools")]
@@ -96,6 +110,7 @@ impl App {
             // has drained and any ended host's close is done. Splash and the
             // first-launch hold drain nothing, so nothing resumes there.
             self.resume_pending_entry();
+            self.step_level_swap(swap_under_way);
         }
 
         // A commit frame still drops here: input pressed while the level was

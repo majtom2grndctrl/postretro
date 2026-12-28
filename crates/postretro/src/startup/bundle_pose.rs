@@ -21,6 +21,7 @@ use crate::scripting::builtins::player_spawn::{
 use crate::scripting::map_entity::MapEntity;
 use crate::seam_crossing::{SeamCrossing, SeamSpawnArrival, local_arrival};
 use crate::spawn_pose::{ResolvedSpawn, SpawnPlacements};
+use crate::startup::level_loads::SetBuild;
 
 /// The first player as the commit will place it, before `--start-pose`.
 struct BundleFirstPlayer {
@@ -81,11 +82,16 @@ impl App {
     }
 
     /// The set the commit's spawns, respawns and joiners will choose within.
+    /// A load through a seam ends at the seam's own set, whatever checkpoint is
+    /// active in the level still running.
     fn bundle_spawn_points(&self, bundle: BundleLevel<'_>) -> Vec<MapEntity> {
-        let checkpoint = self
-            .session
-            .as_ref()
-            .and_then(|session| session.saves.spawn_checkpoint());
+        let checkpoint = match self.level_loads.active().map(|active| &active.set_build) {
+            Some(SetBuild::ThroughSeam(seam)) => Some(&**seam),
+            _ => self
+                .session
+                .as_ref()
+                .and_then(|session| session.saves.spawn_checkpoint()),
+        };
         active_spawn_set(&bundle.entry.spawn_points, checkpoint)
     }
 

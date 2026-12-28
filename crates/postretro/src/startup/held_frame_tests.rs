@@ -79,8 +79,9 @@ fn settling_is_no_boot_state() {
         !body.contains("Settl") && !body.contains("Reveal"),
         "{body}"
     );
-    let enters = "boot_state = BootState::Running;";
-    assert_eq!(include_str!("commit_edge.rs").matches(enters).count(), 1);
+    // One row of the edge, for a loading screen and for a swap.
+    let enters = "boot_state = BootState::Running";
+    assert_eq!(include_str!("commit_edge.rs").matches(enters).count(), 2);
     for source in [
         include_str!("held_frame.rs"),
         include_str!("settle_hold.rs"),

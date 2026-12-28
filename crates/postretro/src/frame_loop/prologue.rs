@@ -114,6 +114,8 @@ pub(super) fn run_boot_dispatch(
         app.drain_script_reload_requests();
     }
 
+    app.bring_script_time_to_frame(frame_dt);
+
     // A load commits only here, so a Loading redraw that ends Running is its
     // level's first frame.
     let was_loading = app.boot_state == BootState::Loading;
@@ -129,6 +131,21 @@ pub(super) fn run_boot_dispatch(
             clock
         },
         commit_frame,
+    }
+}
+
+impl App {
+    /// What a swap's commit starts in a Running frame's boot dispatch starts on
+    /// that frame's clock, the one its ticks and its draw read. A loading-screen
+    /// commit starts the clock over.
+    pub(super) fn bring_script_time_to_frame(&self, frame_dt: f32) {
+        if self.boot_state == BootState::Running
+            && let Some(session) = self.session.as_ref()
+        {
+            let (_, script_time) = self.frame_script_clock(frame_dt);
+            let ctx = &session.scripting.script_ctx;
+            ctx.presentation_script_time.set(script_time);
+        }
     }
 }
 

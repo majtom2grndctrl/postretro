@@ -15,6 +15,7 @@ use super::lifecycle_spawners::SpawnerResolution;
 use super::lifecycle_world_placements::LevelPlacements;
 use super::*;
 use crate::level_load::ArrivalCells;
+use crate::startup::commit_edge::LevelEntry;
 use std::collections::HashSet;
 
 /// Region companions carry tags and keys for other stages; they are never
@@ -27,11 +28,13 @@ pub(crate) fn is_region_companion(classname: &str) -> bool {
 }
 
 /// Finish windowed CPU presentation install after reactions and attachment setup.
-/// The commit frame ticks nothing and advances no clock, and it must sample
-/// install-time animations from zero, matching their captured wire start.
-/// Again later, it starts what came since and leaves what already runs.
+/// `start` is the script clock of the frame that installs, zero on a commit
+/// frame, which ticks nothing and advances no clock: that frame samples
+/// install-time animations from their beginning, matching their captured wire
+/// start. Again later, it starts what came since and leaves what already runs.
 pub(crate) fn start_installed_presentation_animations(
     registry: &postretro_entities::EntityRegistry,
+    start: f64,
     lights: &mut crate::scripting_systems::light_bridge::LightBridge,
     fog: &mut crate::scripting_systems::fog_volume_bridge::FogVolumeBridge,
     emissive: &mut crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge,
@@ -45,15 +48,17 @@ pub(crate) fn start_installed_presentation_animations(
             animation.play_count.is_some_and(|count| count > 0)
                 && animation.start_active.unwrap_or(true)) && !lights.runs_animation(id, light))
         {
-            lights.seed_replicated_state(registry, id, Some(0.0));
+            lights.seed_replicated_state(registry, id, Some(start));
         }
     }
     for (id, component) in registry.iter_with_kind(ComponentKind::FogVolume) {
-        if matches!(component, ComponentValue::FogVolume(fog) if fog.animation.is_some()) {
-            fog.seed_replicated_state(registry, id, Some(0.0));
+        if matches!(component, ComponentValue::FogVolume(volume)
+            if volume.animation.is_some() && !fog.runs_animation(id, volume))
+        {
+            fog.seed_replicated_state(registry, id, Some(start));
         }
     }
-    emissive.start_installed_animations(registry);
+    emissive.start_installed_animations(registry, start);
     emitters.start_installed_animations(registry);
 }
 
@@ -75,6 +80,8 @@ pub(crate) struct WorldInstallState {
     pub(crate) spawn_points: Vec<crate::scripting::map_entity::MapEntity>,
     /// Every other placement, each with its reserved slot.
     pub(super) placements: LevelPlacements,
+    /// How the players enter the level.
+    pub(super) entry: LevelEntry,
     /// How much of the running stage its part of the commit takes.
     pub(super) share: StageShare,
     /// What the level's data script may see, kept on a swap until it ran.
@@ -120,6 +127,7 @@ pub(crate) struct WorldInstallState {
 impl WorldInstallState {
     /// The level swaps in with its players in `cells`.
     pub(super) fn arrive_in(&mut self, cells: ArrivalCells) {
+        self.entry = LevelEntry::SeamSwap;
         self.placements.arrive_in(cells);
         self.script_view = Some(ScriptView::default());
     }

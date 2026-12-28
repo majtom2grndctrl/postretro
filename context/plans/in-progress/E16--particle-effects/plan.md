@@ -141,6 +141,7 @@ Rows 64 to 68 were filmed on 2026-12-28 on the Windows machine: offscreen captur
 - **Chips** (same ruling). Grey chips were lost against grey stone, so the engine's default is paler. The dev mod declares a `wood` surface that throws brown ones. The engine's own wood surface still throws the default chips: a fifth engine effect would change a Decision.
 - **Filmed again** with both fixes: the rocket from the side and head on, one fired at a dummy across the walkway, and the shotgun on each panel.
 - **Gate after both fixes, with main merged through PR 811:** fmt and clippy clean; `cargo test --workspace --no-fail-fast` with `POSTRETRO_REQUIRE_GPU=1` passed 25,441, failed 0, ignored 225.
+- **The gallery's place** (owner, 2026-12-28: "redesign this map using the textures from the cyberpunk gallery"). It is now a shut market on a canal under the rooftop sky, with ten new cyberpunk textures. The stations, their effects and their coordinates are as they were. The court's `light_sun` is now a moon in the east, where that sky shows one, so row 64's sunny read is made there.
 
 ## AC-to-proof
 Rows are numbered in the brief's order. Kinds:

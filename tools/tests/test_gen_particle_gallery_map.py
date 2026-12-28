@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools/tests"))
 
 import gen_particle_gallery_map as gallery  # noqa: E402
+import particle_gallery_quay as quay  # noqa: E402
 import particle_gallery_signs as signs  # noqa: E402
 from test_gen_impact_sprites import texels  # noqa: E402
 from test_gen_see_through_maps import (  # noqa: E402
@@ -59,6 +60,8 @@ class ParticleGalleryTests(unittest.TestCase):
         for bay in range(len(gallery.STATIONS)):
             before_it = (bay * gallery.PITCH + 192, 224, 0)
             self.assertIn(before_it, reached, gallery.STATIONS[bay][0])
+        # By steps alone, so out of the canal as well as in.
+        self.assertIn((192, -112, quay.BED), reached)
 
     def test_every_sign_reads_unmirrored_and_whole(self):
         size = {name: size for name, (size, _) in gallery.sign_textures().items()}

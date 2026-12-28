@@ -1,4 +1,4 @@
-"""The glowing pieces: tube strip, sign, status panel and lamp face.
+"""The glowing pieces: tube strip, signs, lightbox, status panel and lamp face.
 
 Every lit texel is placed by hand here. No noise, hash or random choice decides
 what glows or how brightly.
@@ -6,8 +6,8 @@ what glows or how brightly.
 
 from .canvas import Canvas
 from .palette import (ENAMEL, GLOW_CORAL, GLOW_CORAL_HOT, GLOW_GREEN, GLOW_ORANGE,
-                      GLOW_TEAL, GLOW_TEAL_HOT, HAZARD, JADE, NICOTINE, PALE, RUST, STEEL, TAR,
-                      VERMILION)
+                      GLOW_TEAL, GLOW_TEAL_HOT, GLOW_TUNGSTEN, HAZARD, IVORY, JADE, NICOTINE, PALE,
+                      RUST, STEEL, TAR, VERMILION)
 from .stuff import FADED, GALVANISED, GLAZE, PAINT, PANE, RUBBER, VOID, WORN
 
 DARK = (0, 0, 0)
@@ -199,4 +199,131 @@ def lamp_fixture():
     for x in (3, 27):
         c.bevel(x, 13, 2, 6, ramp=STEEL, step=4, rise=3, stuff=GALVANISED)
     c.bleed(3, 30, 2, ramp=RUST)
+    return c
+
+
+# How much of a tube's light reaches the panel, by texels from it.
+FALLOFF = (1.0, 1.0, 0.86, 0.74, 0.64, 0.56, 0.5, 0.45, 0.4, 0.36, 0.32, 0.28, 0.25, 0.22)
+
+
+def _backlit(c, x, y, share):
+    """One texel of yellowed panel, lit from behind by `share` of full."""
+    level = 4 if share >= 0.95 else 3 if share >= 0.7 else 2 if share >= 0.5 else \
+        1 if share >= 0.3 else 0
+    glow = GLOW_TUNGSTEN[level] if share >= 0.16 else _scale(GLOW_TUNGSTEN[0], share * 4)
+    c.set(x, y, ramp=IVORY, step=max(1, level), stuff=PANE, glow=glow)
+
+
+def _painted(c, x, y, rows, scale=1):
+    """A mark painted on the panel: the light behind it does not come through."""
+    c.stamp(x, y, rows, scale=scale, ramp=TAR, step=1, stuff=PANE, glow=DARK)
+
+
+# Things a stall might sell, drawn plainly. None is a character of any script.
+BOWL = ["......##......##......##......", ".....##......##......##.......",
+        ".....##......##......##.......", "......##......##......##......",
+        ".......##......##......##.....", ".......##......##......##.....",
+        "......##......##......##......", "..............................",
+        "##############################", "##############################",
+        "..............................", ".############################.",
+        "..##########################..", "..##########################..",
+        "...########################...", ".....####################.....",
+        "........##############........", ".........############.........",
+        ".........############........."]
+LANTERN = ["....#....", "..#####..", ".#.....#.", "#..#.#..#", "#..#.#..#", "#..#.#..#",
+           "#..#.#..#", ".#.....#.", "..#####..", "....#....", "...#.#...", "...#.#..."]
+CUP = [".#.#.#...", ".#.#.#...", ".........", "#######..", "#.....##.", "#.....#.#",
+       "#.....##.", "#######..", ".#####...", ".........", "########."]
+UMBRELLA = ["....#....", "..#####..", ".#######.", "#########", "#.#.#.#.#", "....#....",
+            "....#....", "....#....", "....#..#.", "....#..#.", ".....##.."]
+
+
+def lightbox():
+    """A stall's lightbox: two tubes behind a yellowed panel, the lower one failing."""
+    c = Canvas("glass_sign_lightbox", 64, 32, TAR, 1, tiles="", stuff=PANE, reflects=True,
+               glows=True, depth=False)
+    # The lower tube, by the first column of each stretch: it dims toward its right
+    # end, where only the heater at the cap still shows.
+    failing = ((3, 0.72), (6, 1.0), (30, 0.86), (36, 0.62), (41, 0.42), (46, 0.26), (52, 0.18),
+               (57, 0.34))
+    for y in range(3, 29):
+        for x in range(3, 61):
+            whole = 0.72 if x < 5 or x > 58 else 1.0
+            weak = [share for start, share in failing if start <= x][-1]
+            _backlit(c, x, y, max(whole * FALLOFF[min(abs(y - 9), 13)],
+                                  weak * FALLOFF[min(abs(y - 22), 13)]))
+    _painted(c, 5, 6, BOWL)
+    _painted(c, 40, 6, ["#########", "#.......#", "#.#.#.#.#", "#.......#", "#########"], scale=2)
+    for x, width in ((39, 6), (47, 3), (52, 7)):
+        c.rect(x, 20, width, 2, ramp=TAR, step=1, glow=DARK)
+    c.rect(39, 24, 13, 1, ramp=TAR, step=1, glow=DARK)
+    # Flies in the bottom of the box, and a crack across one corner.
+    for x in (12, 14, 19, 33, 34, 49):
+        c.set(x, 28, ramp=IVORY, step=0, glow=DARK)
+    c.path([(61, 5), (56, 3)], ramp=TAR, step=2, glow=DARK)
+    # The case, painted over more than once.
+    for x, y, w, h in ((0, 0, 64, 3), (0, 29, 64, 3), (0, 0, 3, 32), (61, 0, 3, 32)):
+        c.rect(x, y, w, h, ramp=ENAMEL, step=2, rise=1, stuff=FADED, glow=DARK)
+    c.rect(0, 0, 64, 1, shade=2)
+    c.rect(0, 0, 1, 32, shade=1)
+    c.rect(0, 31, 64, 1, shade=-2)
+    c.rect(63, 1, 1, 31, shade=-1)
+    c.rect(2, 2, 60, 1, ramp=TAR, step=0, rise=0, stuff=VOID)
+    c.rect(2, 2, 1, 28, ramp=TAR, step=0, rise=0, stuff=VOID)
+    for x in (7, 31, 55):
+        c.set(x, 1, ramp=STEEL, step=6, rise=1.5, stuff=WORN)
+        c.set(x, 30, ramp=STEEL, step=5, rise=1.5, stuff=WORN)
+        c.set(x + 1, 30, ramp=RUST, step=2, stuff=RUBBER)
+        c.set(x + 1, 31, ramp=RUST, step=1, stuff=RUBBER)
+    return c
+
+
+def tall_sign():
+    """A hanging sign of four stacked boxes: ivory, coral, amber, and one gone dark."""
+    c = Canvas("glass_sign_tall", 32, 128, TAR, 1, tiles="", stuff=FADED, glows=True,
+               reflects=True, depth=False)
+    c.bevel(0, 0, 32, 128, ramp=ENAMEL, step=2, rise=1, stuff=FADED, light=2, dark=-2)
+    # A hanger bar and its two straps.
+    c.rect(1, 1, 30, 4, ramp=STEEL, step=2, rise=1, stuff=GALVANISED)
+    for x in (5, 23):
+        c.bevel(x, 0, 4, 6, ramp=STEEL, step=4, rise=2, stuff=WORN)
+        c.bleed(x + 2, 6, 2, ramp=RUST)
+
+    def well(top, height):
+        c.rect(3, top - 1, 27, 1, ramp=TAR, step=0, rise=0, stuff=VOID)
+        c.rect(2, top - 1, 1, height + 1, ramp=TAR, step=0, rise=0, stuff=VOID)
+
+    # Ivory, a tube upright behind it; amber, the same on its last legs.
+    for top, height, strength, mark in ((8, 30, 1.0, LANTERN), (68, 28, 0.66, CUP)):
+        well(top, height)
+        for y in range(top, top + height):
+            end = 0.7 if y < top + 2 or y > top + height - 3 else 1.0
+            for x in range(3, 29):
+                _backlit(c, x, y, strength * end * FALLOFF[min(int(abs(x + 0.5 - 16)), 13) // 2])
+        _painted(c, 7, top + (height - len(mark) * 2) // 2, mark, scale=2)
+    # Coral: a disc of tubing round one drop.
+    well(41, 24)
+    c.rect(3, 41, 26, 24, ramp=NICOTINE, step=1, rise=-1, stuff=PANE)
+    ring = [(x, y) for y in range(41, 65) for x in range(3, 29)
+            if 72 <= (x + 0.5 - 16) ** 2 + (y + 0.5 - 53) ** 2 < 112 and not 14 <= x < 18]
+    drop = [(16 + dx, 48 + row) for row, half in enumerate((1, 1, 2, 3, 4, 4, 4, 3))
+            for dx in range(-half, half)]
+    _tube(c, ring, GLOW_CORAL, GLOW_CORAL_HOT, VERMILION)
+    _tube(c, drop, GLOW_CORAL, GLOW_CORAL, VERMILION)
+    # Dead: browned from within, its mark still legible, a corner knocked out.
+    well(99, 25)
+    for y in range(99, 124):
+        for x in range(3, 29):
+            c.set(x, y, ramp=IVORY, step=1, stuff=PANE)
+    for x, y, v in c.clumps(151, 8):
+        if 3 <= x < 29 and 99 <= y < 124 and v * 30 > 134 - y:
+            c.set(x, y, step=0)
+    c.stamp(7, 101, UMBRELLA, scale=2, ramp=TAR, step=2, stuff=PANE)
+    c.stamp(22, 117, ["....###", "...####", ".######", ".######", "#######", "#######", "#######"],
+            ramp=TAR, step=0, rise=-1, stuff=VOID)
+    c.path([(21, 117), (15, 109), (16, 103)], ramp=IVORY, step=3, stuff=PANE)
+    for y in (39, 66, 97, 125):
+        c.set(5, y, ramp=STEEL, step=6, rise=1.5, stuff=WORN)
+        c.set(26, y, ramp=STEEL, step=6, rise=1.5, stuff=WORN)
+        c.bleed(27, y, 2, ramp=RUST)
     return c

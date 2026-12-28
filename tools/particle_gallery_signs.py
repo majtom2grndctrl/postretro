@@ -12,9 +12,10 @@ DIRT = f"{FOLDER}/dirt_packed"
 SIGN = (128, 32)
 LABEL = (64, 16)
 
-PLATE = (22, 25, 32, 255)
-EDGE = (58, 66, 80, 255)
-LETTER = (255, 196, 96, 255)
+# Lit ivory letters in a jade enamel plate: texels of cyberpunk_textures/palette.py.
+PLATE = (16, 30, 26, 255)
+EDGE = (108, 126, 113, 255)
+LETTER = (255, 214, 156, 255)
 DARK = (0, 0, 0, 255)
 
 # 5 x 7 capitals and digits, one row of five texels per group.

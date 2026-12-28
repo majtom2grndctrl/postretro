@@ -6,9 +6,10 @@ the signs that name its stations and the dirt of one panel. Its effects are
 `content/dev/scripts/particle-gallery-effects.ts`, its level script
 `particle-gallery.ts`, and `particle-gallery.README.md` says where to stand.
 
-A walkway runs east along the south side. Eleven bays open off it to the north,
-then a sunny court, and concrete closes the walkway at both ends to fire rockets
-at. Every sign faces south, the way a texture reads unmirrored.
+A walkway runs east beside a canal. Eleven bays open off it to the north, then a
+moonlit court, and concrete closes the walkway at both ends to fire rockets at.
+The place itself is `particle_gallery_quay.py`; the stations are here. Every sign
+faces south, the way a texture reads unmirrored.
 
 Positions are map units, Z up, +X east. Every brush is a box. Standard library
 only, no randomness: the same bytes on every run.
@@ -18,36 +19,21 @@ import argparse
 import sys
 from pathlib import Path
 
+import particle_gallery_quay as quay
 import particle_gallery_signs as signs
 from gen_see_through_maps import map_text
-from see_through_brushes import CEILING, GLASS, METAL, box, entity, light, see_through
+from particle_gallery_quay import BAYS, CEILING_Z, COURT_WEST, LINTEL, NORTH, PITCH, WALKWAY, WALL
+from see_through_brushes import GLASS, box, entity, light, see_through
 
 DEFAULT_OUT = Path(__file__).resolve().parent.parent / "content/dev"
 
-PITCH = 384
-WALL = 16
-WALKWAY = 192
-NORTH = 576
-CEILING_Z = 192
-SKY_Z = 384
-BAYS = 11
-COURT_WEST = BAYS * PITCH
-EAST = COURT_WEST + 2 * PITCH
-# How far down the lintel over each bay's mouth hangs, for its sign.
-LINTEL = 160
 # The middle of a station, and a light's reach that ends short of the next one's.
 STATION_Y = 416
 REACH = 288
-
-SKY = "sky/rooftop"
-CONCRETE = "50-free-textures/concrete_stone_021"
-FLOOR = "50-free-textures/concrete_pavement_036"
-CLADDING = "cyberpunk/metal_cladding_dark"
-WOOD = "50-free-textures/wood_bark_046"
-UNCLAIMED = "DebugTextures/debug_wall_grey"
-MIRROR = "test/metal_mirror_tinted"
-WATER = "fluids/water_128"
-
+# Near white, so a station's colours read as authored.
+PLAIN = "255 240 220"
+# The brushes of a volume: never drawn.
+UNSEEN = "DebugTextures/debug_wall_grey"
 # West to east. The last two stand in the court.
 STATIONS = (
     ("light_behind", "1 LIGHT", "BEHIND"),
@@ -61,22 +47,22 @@ STATIONS = (
     ("glossy", "9 GLOSSY", "FLOOR"),
     ("water", "10 WATER", "AND GLASS"),
     ("crowd", "11 CROWD", "CAST LIMIT"),
-    ("sunny", "12 SUNNY", "COURT"),
+    ("moonlit", "12 MOONLIT", "COURT"),
     ("rocket", "13 ROCKET", "FIRE EAST"),
 )
 LABELS = (
     "METAL", "STONE", "WOOD", "DIRT", "PLAIN", "ON", "OFF", "STREAK", "STILL",
     "DIE", "STICK", "BOUNCE", "ADD", "CUTOUT", "START", "STOP", "AMMO",
 )  # fmt: skip
-# What each panel of the surfaces bay wears, west to east, by its label.
+# What each panel of the surfaces bay wears, west to east, by its label. Cloth is
+# the plain one: no surface claims it.
 PANELS = (
-    ("METAL", METAL),
-    ("STONE", CONCRETE),
-    ("WOOD", WOOD),
+    ("METAL", quay.CLADDING),
+    ("STONE", quay.PARAPET),
+    ("WOOD", quay.WOOD),
     ("DIRT", signs.DIRT),
-    ("PLAIN", UNCLAIMED),
+    ("PLAIN", quay.CLOTH),
 )
-
 # The bay with a pool, and the pool: (x0, x1, y0, y1) from the bay's west edge.
 POOL_BAY = 9
 POOL = (48, 176, 288, 512)
@@ -99,7 +85,7 @@ def plate(name, x, y, z, size, texture):
     `z` only on multiples of its own width and height."""
     width, height = size
     assert x % width == 0 and z % height == 0, (name, x, z)
-    return box(name, (x, x + width, y, y + 4, z, z + height), CLADDING, sides={"s": texture})
+    return box(name, (x, x + width, y, y + 4, z, z + height), quay.CLADDING, sides={"s": texture})
 
 
 def label(word, x, y, z):
@@ -110,101 +96,32 @@ def emitter(effect, x, y, z, **keys):
     return entity("billboard_emitter", origin=f"{x} {y} {z}", particles=effect, **keys)
 
 
-def shell():
+def station_signs():
+    """Over each bay's mouth, then on the court's parapet."""
     brushes = [
-        box("walkway floor", (0, EAST, 0, WALKWAY, -WALL, 0), FLOOR),
-        box("hall south wall", (0, COURT_WEST, -WALL, 0, 0, CEILING_Z), CONCRETE),
-        box("hall north wall", (0, COURT_WEST, NORTH, NORTH + WALL, 0, CEILING_Z), CONCRETE),
-        # Concrete across the whole walkway: the dark end to fire a rocket at.
-        box("west wall", (-WALL, 0, -WALL, NORTH + WALL, -WALL, CEILING_Z), CONCRETE),
-        box(
-            "hall ceiling",
-            (-WALL, COURT_WEST, -WALL, NORTH + WALL, CEILING_Z, CEILING_Z + WALL),
-            CEILING,
-        ),
+        plate(f"sign {name}", bay * PITCH + 128, WALKWAY - 4, LINTEL, signs.SIGN, sign_texture(name))
+        for bay, (name, *_) in enumerate(STATIONS[:BAYS])
     ]
-    for bay in range(BAYS + 1):
-        x = bay * PITCH
-        brushes.append(
-            box(f"partition {bay}", (x, x + WALL, WALKWAY, NORTH, 0, CEILING_Z), CONCRETE)
-        )
-    for bay in range(BAYS):
-        x = bay * PITCH
-        brushes.append(
-            box(
-                f"lintel {bay + 1}",
-                (x + WALL, x + PITCH, WALKWAY, WALKWAY + 8, LINTEL, CEILING_Z),
-                CONCRETE,
-            )
-        )
-        name = STATIONS[bay][0]
-        brushes.append(
-            plate(f"sign {name}", x + 128, WALKWAY - 4, LINTEL, signs.SIGN, sign_texture(name))
-        )
-        if bay != POOL_BAY:
-            texture, scale = (MIRROR, 2) if STATIONS[bay][0] == "glossy" else (FLOOR, 1)
-            brushes.append(
-                box(f"floor {bay + 1}", (x, x + PITCH, WALKWAY, NORTH, -WALL, 0), texture, scale)
-            )
+    for (name, *_), x in zip(STATIONS[BAYS:], (COURT_WEST + 128, COURT_WEST + PITCH + 128)):
+        brushes.append(plate(f"sign {name}", x, NORTH - WALL - 4, 64, signs.SIGN, sign_texture(name)))
     return brushes
 
 
-def court():
-    """The open end: sky on every side the sun or the eye can reach past concrete."""
-    x0, x1, y0, y1 = COURT_WEST, EAST, 0, NORTH
-    outside = {side: CLADDING for side in "wesn"}
-    brushes = [
-        box("court floor", (x0, x1, WALKWAY, y1, -WALL, 0), FLOOR),
-        box("sky, south", (x0, x1, y0 - WALL, y0, -WALL, SKY_Z), CLADDING, sides={"n": SKY}),
-        box("sky, north", (x0, x1, y1, y1 + WALL, -WALL, SKY_Z), CLADDING, sides={"s": SKY}),
-        box(
-            "sky, east",
-            (x1, x1 + WALL, y0 - WALL, y1 + WALL, -WALL, SKY_Z),
-            CLADDING,
-            sides={"w": SKY},
-        ),
-        box(
-            "sky, over the hall",
-            (x0 - WALL, x0, y0 - WALL, y1 + WALL, CEILING_Z + WALL, SKY_Z),
-            CLADDING,
-            sides={"e": SKY},
-        ),
-        box(
-            "sky, overhead",
-            (x0 - WALL, x1 + WALL, y0 - WALL, y1 + WALL, SKY_Z, SKY_Z + WALL),
-            SKY,
-            top=CLADDING,
-            sides=outside,
-        ),
-        box("court south parapet", (x0, x1 - WALL, y0, y0 + WALL, 0, 96), CONCRETE),
-        box("court north parapet", (x0 + WALL, x1 - WALL, y1 - WALL, y1, 0, 96), CONCRETE),
-        box("rocket backstop", (x1 - WALL, x1, y0, y1, 0, 192), CONCRETE),
-    ]
-    for (name, *_), x in zip(STATIONS[BAYS:], (x0 + 128, x0 + PITCH + 128)):
-        brushes.append(plate(f"sign {name}", x, y1 - WALL - 4, 64, signs.SIGN, sign_texture(name)))
-    middle = x0 + 192
-    entities = [
-        # In over the hall's roof and down to the east, on the backstop's face.
-        entity(
-            "light_sun",
-            origin=f"{x0 + PITCH} {NORTH // 2} 320",
-            angles="-40 20 0",
-            light=300,
-            _color="255 236 204",
-        ),
+def moonlit():
+    middle = COURT_WEST + 192
+    return [
         emitter("gallery_smoke", middle - 64, STATION_Y, 16),
         emitter("gallery_soot", middle + 64, STATION_Y, 16),
         emitter("gallery_bounce", middle + 224, STATION_Y, 16),
         emitter("gallery_gore", middle + 320, STATION_Y, 16),
     ]
-    return brushes, entities
 
 
 def light_behind(x):
     """The lamp stands past the smoke, seen from the walkway."""
     return [], [
         emitter("gallery_smoke", x + 192, STATION_Y, 16),
-        light((x + 192, 536, 88), 260, REACH, "255 214 160"),
+        light((x + 192, 536, 88), 260, REACH, quay.TUNGSTEN),
     ]
 
 
@@ -212,7 +129,7 @@ def light_in_front(x):
     """The lamp hangs at the bay's mouth, behind the head of whoever looks in."""
     return [], [
         emitter("gallery_smoke", x + 192, STATION_Y + 32, 16),
-        light((x + 192, 216, 144), 260, REACH, "255 214 160"),
+        light((x + 192, 216, 144), 260, REACH, quay.TUNGSTEN),
     ]
 
 
@@ -224,7 +141,7 @@ def surfaces(x):
             box(f"panel {word}", (x0, x0 + 64, NORTH - 8, NORTH, 0, 128), texture),
             label(word, x0, NORTH - 4, 128),
         ]
-    brushes.append(box("ammo console", (x + 48, x + 144, 248, 264, 0, 56), CLADDING))
+    brushes.append(box("ammo console", (x + 48, x + 144, 248, 264, 0, 56), quay.HVAC))
     refill = button("AMMO", x + 64, "ammo_refill", "particleGallery.refillAmmo")
     return brushes, [lamp(x, 400), refill]
 
@@ -245,8 +162,8 @@ def bodies(x):
 
 
 def lamp(x, y):
-    """The plain light of a bay, under its ceiling."""
-    return light((x + 192, y, 168), 260, REACH)
+    """The plain light of a bay, under its ceiling, as far as its back wall."""
+    return light((x + 192, y, 168), 600, 312, PLAIN)
 
 
 def pair(x, words, effects, z=16):
@@ -272,7 +189,7 @@ def streaks(x):
 
 def collide(x):
     """Each falls on a step and off its edge to the floor."""
-    brushes = [box("collide step", (x + 32, x + 368, 448, 512, 0, 32), CONCRETE)]
+    brushes = [box("collide step", (x + 32, x + 368, 448, 512, 0, 32), quay.PARAPET)]
     entities = [lamp(x, 304)]
     for word, dx in (("DIE", 64), ("STICK", 128), ("BOUNCE", 256)):
         brushes.append(label(word, x + dx, NORTH - 4, 128))
@@ -288,14 +205,14 @@ def blends(x, y):
 
 def fog(x):
     brushes, entities = blends(x, STATION_Y)
-    haze = box("haze", (x + 24, x + 376, 232, 568, 0, 176), UNCLAIMED)
+    haze = box("haze", (x + 24, x + 376, 232, 568, 0, 176), UNSEEN)
     keys = dict(density=0.6, glow=0.5, falloff=1, scatter_bias=40)
     return brushes, [*entities, entity("fog_volume", [haze], **keys)]
 
 
 def glossy(x):
     brushes, entities = blends(x, STATION_Y)
-    probe = box("probe", (x + WALL, x + PITCH, WALKWAY, NORTH, 0, CEILING_Z), UNCLAIMED)
+    probe = box("probe", (x + WALL, x + PITCH, WALKWAY, NORTH, 0, CEILING_Z), UNSEEN)
     return brushes, [*entities, entity("reflection_volume", [probe])]
 
 
@@ -305,14 +222,14 @@ def water(x):
     px0, px1, py0, py1 = (edge + base for edge, base in zip(POOL, (x, x, 0, 0)))
     low = -POOL_DEPTH
     brushes = [
-        box("pool south bank", (x, x + PITCH, WALKWAY, py0, low, 0), FLOOR),
-        box("pool north bank", (x, x + PITCH, py1, NORTH, low, 0), FLOOR),
-        box("pool west bank", (x, px0, py0, py1, low, 0), FLOOR),
-        box("pool east bank", (px1, x + PITCH, py0, py1, low, 0), FLOOR),
-        box("pool bottom", (px0, px1, py0, py1, low, low + POOL_FLOOR), CONCRETE),
+        box("pool south bank", (x, x + PITCH, WALKWAY, py0, low, 0), quay.PAVING),
+        box("pool north bank", (x, x + PITCH, py1, NORTH, low, 0), quay.PAVING),
+        box("pool west bank", (x, px0, py0, py1, low, 0), quay.PAVING),
+        box("pool east bank", (px1, x + PITCH, py0, py1, low, 0), quay.PAVING),
+        box("pool bottom", (px0, px1, py0, py1, low, low + POOL_FLOOR), quay.PARAPET),
         see_through("pane", (x + 216, x + 360, 400, 404, 0, 128), GLASS),
     ]
-    pool = box("pool water", (px0, px1, py0, py1, low + POOL_FLOOR, 0), WATER)
+    pool = box("pool water", (px0, px1, py0, py1, low + POOL_FLOOR, 0), quay.WATER)
     middle = (px0 + px1) // 2
     entities = [
         lamp(x, 304),
@@ -329,7 +246,7 @@ def water(x):
 
 def crowd(x):
     """Four emitters that START and STOP turn on and off."""
-    brushes = [box("console", (x + 48, x + 208, 248, 264, 0, 56), CLADDING)]
+    brushes = [box("console", (x + 48, x + 208, 248, 264, 0, 56), quay.HVAC)]
     entities = [lamp(x, 304)]
     for word, x0 in (("START", x + 64), ("STOP", x + 128)):
         reaction = f"particleGallery.crowd{word.capitalize()}"
@@ -351,18 +268,20 @@ BUILDERS = (
 def scene():
     """(brushes, entities) of the whole gallery."""
     assert [build.__name__ for build in BUILDERS] == [name for name, *_ in STATIONS[:BAYS]]
-    brushes, entities = shell(), [
-        entity("player_spawn", origin="96 96 24", angles="0 0 0"),
-        # Dim, and short of every station, so each keeps its own light.
-        *(light((bay * PITCH + 192, 48, 168), 90, 224) for bay in range(BAYS)),
-    ]
+    dry = [bay != POOL_BAY for bay in range(BAYS)]
+    brushes, entities = quay.setting([name for name, *_ in STATIONS[:BAYS]], dry)
+    brushes += station_signs()
+    entities = [entity("player_spawn", origin="96 96 24", angles="0 0 0"), *entities, *moonlit()]
     for bay, build in enumerate(BUILDERS):
         more_brushes, more_entities = build(bay * PITCH)
         brushes += more_brushes
         entities += more_entities
-    more_brushes, more_entities = court()
-    return brushes + more_brushes, entities + more_entities
-
+        for item in more_entities:
+            # A lamp near the ceiling hangs from it in a cage.
+            if item["classname"] == "light" and int(item["keys"]["origin"].split()[2]) >= 144:
+                x, y, _ = (int(value) for value in item["keys"]["origin"].split())
+                brushes.append(quay.fixture(x, y))
+    return brushes, entities
 
 def outputs():
     """Every file: path under the dev mod to bytes."""

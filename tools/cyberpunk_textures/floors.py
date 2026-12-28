@@ -1,4 +1,4 @@
-"""Floors: the roof membrane, dry and wet, the corridor floor and the walkway."""
+"""Floors: roof membrane and quay paving, each dry and wet, corridor and walkway."""
 
 from .canvas import Canvas, lattice
 from .palette import CONCRETE, DAMP, JADE, NICOTINE, RUST, STEEL, TAR
@@ -11,6 +11,8 @@ ROOF_PUDDLES = (
     (112, 22, 15, 9), (8, 112, 14, 7), (70, 10, 13, 5),
 )
 CORRIDOR_PUDDLES = ((28, 88, 22, 12), (52, 98, 20, 8), (104, 28, 17, 13), (92, 44, 12, 9))
+QUAY_PUDDLES = ((36, 40, 24, 12), (56, 52, 17, 8), (108, 74, 19, 13), (92, 16, 14, 7),
+                (12, 86, 13, 6))
 
 
 def _depth_field(c, puddles, seed):
@@ -132,6 +134,109 @@ def corridor():
         c.path(points, shade=-1, dirt=1)
     _flood(c, _depth_field(c, CORRIDOR_PUDDLES, 166), DAMP, 2)
     return c
+
+
+# Quay stones: the length of each along its course, and where the course begins.
+QUAY_COURSES = (
+    (0, (34, 27, 38, 29)), (17, (29, 24, 31, 44)), (6, (40, 26, 33, 29)), (24, (27, 38, 25, 38)),
+    (11, (36, 30, 23, 39)), (29, (25, 41, 32, 30)), (3, (31, 35, 37, 25)),
+)
+QUAY_TOP = 6      # the first course's joint, so that no joint lies on the wrap
+DRAIN_TOP = QUAY_TOP + 113
+
+
+def _paving(name, wet):
+    """Worn quay stones in seven courses, then a covered drain down the joint.
+
+    Nothing stands above the true surface, where feet and props rest.
+    """
+    c = Canvas(name, 128, 128, TAR, 2, stuff=VOID, reflects=wet)
+    c.rect(0, 0, 128, 128, rise=-2)
+    top = QUAY_TOP
+    for row, (start, lengths) in enumerate(QUAY_COURSES):
+        height = 17 if row % 3 else 15
+        left = start
+        for n, length in enumerate(lengths):
+            pick = lattice(211, row, n)
+            ramp = NICOTINE if pick > 0.88 else DAMP if pick > 0.36 else CONCRETE
+            step = 2 + (lattice(212, row, n) > 0.5)
+            c.rect(left + 1, top + 1, length - 1, height - 1, ramp=ramp, step=step, rise=0,
+                   stuff=STONE)
+            # The arris is rubbed round: lit above, dark below, and gone at the corners.
+            for x in range(left + 2, left + length - 1):
+                c.set(x, top + 1, shade=1)
+                c.set(x, top + height - 1, shade=-1)
+            for x in (left + 1, left + length - 1):
+                for y in (top + 1, top + height - 1):
+                    c.set(x, y, ramp=TAR, step=2, rise=-1)
+            # Tooled strokes that feet have not yet worn away.
+            for t in range(3):
+                if lattice(213, row * 4 + n, t) < 0.5:
+                    x = left + 5 + int(lattice(214, row * 4 + n, t) * (length - 14))
+                    c.path([(x, top + 5 + t * 4), (x + 4, top + 4 + t * 4)], shade=-1)
+            left += length
+        top += height
+    stones = (CONCRETE, DAMP, NICOTINE)
+    for x, y, v in c.clumps(215, 16):
+        if c.is_on(x, y, stones):
+            if v < 0.36:
+                c.set(x, y, shade=-1, dirt=1)
+            elif v > 0.74:
+                c.set(x, y, shade=1)
+        elif v > 0.52 and lattice(216, x, y) < 0.7:   # moss where nobody treads
+            c.set(x, y, ramp=JADE, step=1 if v < 0.62 else 2)
+    for ramp in stones:
+        c.specks(217, 0.07, -1, only=ramp)
+        c.specks(218, 0.05, 1, only=ramp)
+    # Broken corners, one split stone, and one mended with mortar.
+    for x, y, rows in ((60, 21, ["#####", "####.", "##...", "#...."]),
+                       (28, 84, ["....#", "..###", "#####"]), (104, 53, ["###.", "####", ".###"])):
+        c.stamp(x, y, rows, ramp=CONCRETE, step=2, rise=-1, stuff=STONE)
+    c.path([(86, 86), (90, 90), (89, 95), (93, 101)], shade=-2, rise=-1)
+    c.stamp(70, 72, ["..#######..", ".##########", "###########", ".########.."], ramp=CONCRETE,
+            step=3, rise=0, stuff=STONE)
+    # The drain: cast covers in a steel angle, slotted, a lifting eye in each.
+    c.rect(0, DRAIN_TOP, 128, 14, ramp=TAR, step=0, rise=-2, stuff=VOID)
+    c.rect(0, DRAIN_TOP + 1, 128, 12, ramp=STEEL, step=2, rise=0, stuff=RUSTED)
+    c.rect(0, DRAIN_TOP + 1, 128, 1, step=4, stuff=GALVANISED)
+    c.rect(0, DRAIN_TOP + 12, 128, 1, step=1)
+    for cover in range(4):
+        left = cover * 32 + 9
+        c.rect(left, DRAIN_TOP + 2, 1, 10, ramp=TAR, step=0, rise=-1, stuff=VOID)
+        c.rect(left + 1, DRAIN_TOP + 2, 1, 10, step=3)
+        for slot in range(5):
+            x = left + 4 + slot * 5
+            if (cover, slot) == (2, 3):           # silted shut
+                c.rect(x, DRAIN_TOP + 4, 2, 6, ramp=NICOTINE, step=2, rise=-0.5, stuff=STONE)
+                continue
+            c.rect(x, DRAIN_TOP + 4, 2, 6, ramp=TAR, step=0, rise=-3, stuff=VOID)
+            c.rect(x, DRAIN_TOP + 10, 2, 1, step=4)
+        c.rect(left + 28, DRAIN_TOP + 6, 2, 2, ramp=TAR, step=0, rise=-1, stuff=VOID)
+    for x, y, v in c.clumps(219, 8):
+        if c.is_on(x, y, (STEEL,)):
+            if v < 0.3:
+                c.set(x, y, ramp=RUST, step=0 if v < 0.24 else 1, stuff=RUSTED)
+            elif v > 0.68:
+                c.set(x, y, shade=1, stuff=WORN if v > 0.76 else None)
+    field = _depth_field(c, QUAY_PUDDLES, 222)
+    if wet:
+        _flood(c, field, DAMP, 2)
+        return c
+    for i, depth in enumerate(field):
+        x, y = i % 128, i // 128
+        if c.is_on(x, y, stones) and depth > 0.0:
+            edge = depth <= 1.5 and c._noise(223, x, y, 8) > 0.4
+            c.set(x, y, ramp=NICOTINE if edge else None, shade=0 if edge else -1, dirt=1)
+    return c
+
+
+def quay():
+    return _paving("concrete_paving_quay", wet=False)
+
+
+def quay_wet():
+    """The same paving after rain. Only the water is glossy enough to reflect."""
+    return _paving("concrete_paving_quay_wet", wet=True)
 
 
 def walkway():

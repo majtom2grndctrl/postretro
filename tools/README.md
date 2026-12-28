@@ -73,10 +73,10 @@ Run with `python3 tools/gen_fluid_textures.py --out content/dev/textures/fluids`
 ### `gen_cyberpunk_textures.py`
 
 Generates the dev mod's cyberpunk level surfaces (`content/dev/textures/cyberpunk/`): pixel art on a shared
-palette, for a night rooftop and the way up to it. Each is a full material. All have `_n` (from the drawn height,
-not from colour), `_s`, `_p` and `_t`, which is above 0 on bare metal, glass and water alone; relief pieces have
-`_h`; the lit pieces have `_e`, with strength set in the dev mod's `materials.toml`. Level surfaces only: no sky
-image, no order map, and no building facade with lit or unlit windows.
+palette, for a night rooftop, the way up to it and a canal-side market below. Each is a full material. All have
+`_n` (from the drawn height, not from colour), `_s`, `_p` and `_t`, which is above 0 on bare metal, glass and water
+alone; relief pieces have `_h`; the lit pieces have `_e`, with strength set in the dev mod's `materials.toml`. Level
+surfaces only: no sky image, no order map, and no building facade with lit or unlit windows.
 
 | Texture | Size | Repeats |
 | --- | --- | --- |
@@ -98,6 +98,17 @@ image, no order map, and no building facade with lit or unlit windows.
 | `metal_door_bulkhead` | 64×128 | single face |
 | `glass_sign_marks` (reflects) | 128×64 | single face |
 | `metal_status_panel`, `metal_lamp_caged` | 32×32 | single face |
+| `concrete_paving_quay`, `concrete_paving_quay_wet` (reflects) | 128×128 | both ways; the two share a layout |
+| `concrete_canal_wall` | 64×128 | along U |
+| `concrete_posters_pasted` | 128×64 | along U |
+| `wood_shopfront_boards`, `cloth_awning_patched` | 64×64 | both ways |
+| `metal_shutter_rolled` | 128×128 | single face |
+| `metal_ac_unit` | 64×64 | single face |
+| `glass_sign_lightbox` (reflects) | 64×32 | single face |
+| `glass_sign_tall` (reflects) | 32×128 | single face |
+
+`cloth` is no engine prefix and no surface claims it, so the awning shades as the default material, has no `_h`, and
+throws the default dust when shot. The engine warns once per load that it does not know the prefix.
 
 Every face wearing a surface marked "reflects" takes a reflection probe, so use those where the reflection will be
 seen; the generator holds every other `_p` below the threshold. `stuff.py` gives each drawn material its `_s`, `_p`
@@ -165,7 +176,8 @@ Standard library only, no randomness. Run with `python3 tools/gen_dev_particle_s
 ### `gen_particle_gallery_map.py`
 
 Generates `particle-gallery.map`, the dev level where particle effects are judged, with the sign and dirt textures it
-wears in `content/dev/textures/gallery/`. `particle_gallery_signs.py` draws those. Standard library only, no randomness.
+wears in `content/dev/textures/gallery/`. `particle_gallery_signs.py` draws those; `particle_gallery_quay.py` holds the
+canal and market round the stations. Standard library only, no randomness.
 Run with `python3 tools/gen_particle_gallery_map.py`; its tests run with
 `python3 -m unittest discover -s tools/tests -p test_gen_particle_gallery_map.py`.
 

@@ -139,13 +139,14 @@ In order, one commit or more each, this file updated in the same commit. Every b
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | **Where the GPU time goes.** The rig first learns to run what a Running frame runs from the poll to the submit: ticks, the posed frame with its meshes, sounds and the script drain. Then today's uncapped commit on the seam and campaign pairs, which exist: CPU by stage; GPU a frame; compose alone, by `first_compose_cost`'s comparison, for the seam's own cells; and each other first-time cost, found by removing it. Also `main`'s pictures, for Task 17. **Gate:** a seam-sized compose that is past the limit beside a steady frame is a Decision, so work stops for the owner. The horde pair is measured as Task 2 lands | builder, then measurement agent | — | |
-| 2 | **Horde pair**, from the map generator: an open seam, at least 256 map-placed NPCs in B, sized to fit the memory target in a window beside its twin. B spreads them near and far from the seam. A speed bump on the approach | builder | — | written: `--preset horde-seam`, 270 NPCs in B and none in A; the generator's 42 seam tests pass. Bakes wait for the Mac. The plain sightline test finds 8 m of the hallway blind; the engine's own walk is Task 10's |
-| 3 | **Cut the swap frame's other first-time GPU work,** by what Task 1 found, inside the brief's Decisions. Before and after figures on the same pairs | builder | 1, 2 | |
+| 1 | **Where the GPU time goes.** The rig first learns to run what a Running frame runs from the poll to the submit: ticks, the posed frame with its meshes, sounds and the script drain. Then today's uncapped commit on the seam and campaign pairs, which exist: CPU by stage; GPU a frame; compose alone, by `first_compose_cost`'s comparison, for the seam's own cells; and each other first-time cost, found by removing it. Also `main`'s pictures, for Task 17. **Gate:** a seam-sized compose that is past the limit beside a steady frame is a Decision, so work stops for the owner. The horde pair is measured as Task 2 lands | builder, then measurement agent | — | done, but for `main`'s pictures, which Task 17 takes. **Gate passed:** compose is at most about 5 ms (*Measured*) |
+| 2 | **Horde pair**, from the map generator: an open seam, at least 256 map-placed NPCs in B, sized to fit the memory target in a window beside its twin. B spreads them near and far from the seam. A speed bump on the approach | builder | — | written: `--preset horde-seam`, 270 NPCs in B and none in A; the generator's 42 seam tests pass. Both baked: shares of at least 112 and 141 MiB, no share, leak or budget warning. The plain sightline test finds 8 m of the hallway blind; the engine's own walk is Task 10's |
+| 3 | **Cut the swap frame's other first-time GPU work,** by what Task 1 found, inside the brief's Decisions. Two causes: the copies the commit queues, and shadow maps drawn for the first time. Both move ahead of the swap frame, while B is held. So do sprite sheets: `sprite_collections` reads and uploads for about 9 ms in one stage. `E16--particle-effects` edits that stage, so agree its shape with that branch first. Before and after figures on the same pairs, five runs each at least | builder | 1, 2 | |
+| 3b | **A pool change can hold more than the guard projected.** On the GTX 1660 Super, `seam_pools` tests run in parallel fail now and then at `lifecycle_seam_pair_test_fixture.rs`'s peak check, 78 to 145 MB past the projection, and pass one at a time. The bytes come from each test's own ledger, so tests do not count each other's. Candidate cause: a busy GPU keeps upload buffers in flight longer than the projection allows. Find the family that grew, then price it or bound it. Two one-off failures came with it: an SH cluster that waited 25 drains against a ceiling of 24, and a running level that did not commit | builder | — | |
 | 4 | **Stages that pause.** A cursor inside each stage that grows with entity count, and reserved slots. A loading-screen commit runs the same list whole and gives the same registry | builder | 3 | |
 | 5 | **Swap frame against stepper.** Which stages and placements go on the swap frame, by the seam-cell list; the nearest-first order from the load's worker, with the portal-distance metric moved to a crate the runtime can use; the model sweep that runs twice | builder | 4 | |
-| 6 | **The swap verb and its stepper.** Release through the seam-carrying unload, arrival and latch, the seam's spawn-set mark made at the release, the commit-edge column, the run held between frames, the cap, the swap line with its counts, the over-limit warning, unload mid-stepper. The clock rules land here, since the edge writes them | builder | 5 | |
-| 7 | **The hold.** Every step of the tick answered, the damage chokepoint, spawns and commands that wait, arming and `arrive` on the last frame | builder | 6 | |
+| 6 | **The swap verb and its stepper.** Release through the seam-carrying unload, whose freeing of A's data leaves the swap frame (11 to 18 ms on the stress pair), arrival and latch, the seam's spawn-set mark made at the release, the commit-edge column, the run held between frames, the cap, the swap line with its counts, the over-limit warning, unload mid-stepper. The clock rules land here, since the edge writes them | builder | 5 | |
+| 7 | **The hold.** Every step of the tick answered, the damage chokepoint, spawns and commands that wait, arming and `arrive` on the last frame. Arming must not run every NPC's AI at once (*Measured*): an unseen NPC's first run falls on its own dormant phase, and a perceived one runs at once. That holds for every level entry, since a loading-screen entry has the same burst | builder | 6 | |
 | 8 | **Gate: does the swap fit?** At least 10 crossings of the horde pair at 1920 × 1080 on the Mac 5300M, in the offscreen rig as Task 1 extended it, since nothing starts a swap in a window until Task 12; the GTX 1660 Super too when the Windows machine has a slot. The figures name what the rig still leaves out, the display resolve and the surface. Then a review of Tasks 3 to 7 alone, sized by its diff. The cap is set here. **Past the limit, stop:** the owner gets the CPU figures by stage, the GPU figure a frame and the options | measurement agent, then executor | 7 | |
 | 9 | **Loading ahead.** The hub's target table each tick, the dispatch at the redraw boundary, B's matching seam checked at bundle-ready, the settle set from the seam-cell list plus player-start views, the settle beside A on Running frames, failure memory, supersede, cancel, the shadow-tier restart, the Surface Depth rewrite, P52's mark and the diagnostics. Two commits: dispatch and settle, then failure, supersede and restart. Trace the 28 to 30 ms GPU frame before B is ready, which players would now meet | builder | 8 | |
 | 10 | **Blind check.** The six-face walk, A's side from live movers and B's from map data with the stricter rule, the solid and capped cases, the two compiler warnings, and its cost on the street stress map. A mover that spins between two waypoints is a test case | builder | 8 | |
@@ -164,11 +165,30 @@ In order, one commit or more each, this file updated in the same commit. Every b
 Tasks 1 and 2 may run together, and Tasks 10 and 11 beside Task 9, with one Cargo job at a time on the Mac and none during a measurement.
 
 ## Risks
-- **The swap frame's GPU may not fit.** It is past the limit on both pairs measured, at 720p. Those figures compose a whole spawn view, and a seam's own cells are fewer. At about 4 µs a row, a budget of 5 ms composes some 1,250 rows. Task 1 answers it before any swap code is written.
+- **The swap frame's GPU fits with little to spare.** With copies and shadows taken off, it is 14 to 18 ms at 720p against 16.7 (*Measured*). Task 8's gate is at 1920 × 1080, where a steady frame costs more. The stepper should win back a further 1 to 3 ms, since the GPU no longer idles through a long commit and slows its clock.
 - **The hold reaches many systems.** A new tick stage added elsewhere would tick held entities. A source test fails on a step of the tick with no answer in Task 7's list.
 - **A flat-water mirror could show past the seam.** The six-face walk follows straight sightlines only. The bent-hallway playtest looks for it; an author's remedy is no mirror in the seam.
-- **The stress pair may not cross in a window at 1080p.** Its computed total, 2,077 MiB, is past the target. PR #809 takes 192 MiB off it; until that lands and a window is tried, this stands. The horde pair is sized without relying on that.
+- **The stress pair may not cross in a window at 1080p.** Its computed total, 2,077 MiB, is past the target. PR #809, merged here, takes 192 MiB off it: the levels now share 413 MiB and each side has 817.5. Until a window is tried, this stands. The horde pair is sized without relying on that.
 - **Size.** One branch carries what two would have. The review at Task 8 and merging `main` before Tasks 4, 9 and 17 keep it checkable.
+
+## Measured
+2026-12-27, Mac 5300M, 1280 × 720, offscreen, with PR #809 merged. Both pairs crossed through their seam with the player in its blind stretch, B at its window's size. Raw runs are in `target/swap-gate/`.
+
+| Commit frame, median (range) | Horde pair | Stress pair |
+|---|---|---|
+| GPU | 24.2 (20.8 to 30.5), 7 runs | 22.1 (18.4 to 31.4), 5 runs |
+| GPU, copies sent ahead | 16.5 (16.1 to 17.8), 5 runs | 19.2, 1 run |
+| GPU, copies ahead and no shadows | 15.3 (14.4 to 18.5), 3 runs | 14.5 (13.5 to 17.9), 3 runs |
+| GPU, all five causes off | 15.8 (13.7 to 15.8), 3 runs | not run |
+| Steady GPU after it | about 7.2 | about 6.0 |
+| CPU | 50.7 | 28.3 |
+
+- **Compose fits.** With copies and shadows off, the stress commit is about 5 ms over a frame whose CPU ran as long, for 582 rows. That bounds compose. `first_compose_cost` alone gives 10.7 ms for 381 rows there and 7.2 ms for 261 on the horde pair, yet 2.3 ms for all 649. Its two frames are not alike at a seam, so its seam figure is not used.
+- **One commit a run is noisy.** Equal runs differ by up to 13 ms, so nothing here rests on one run. Reflections, meshes and fog are inside that noise.
+- **CPU by stage, horde:** spawning 25 to 29 ms, sprite sheets about 9, releasing A 4 to 5. Releasing A takes 11 to 18 ms in the stress pair, by the level's size.
+- **The first tick after the commit takes 34 to 46 ms** in the horde pair, since every NPC runs its AI in full once. A steady one takes about 4. The stepper does not spread it by itself: NPCs arm together on its last frame.
+- The release build of the engine's tests fails 22, all of them staged script reloads, which only debug builds have.
+- `campaign-test` did not load, so its pair was not measured. Rebake it before Task 17's pictures.
 
 ## Overlap with open work
 Read on 2026-12-27; recheck at each merge of `main`.
@@ -177,7 +197,6 @@ Read on 2026-12-27; recheck at each merge of `main`.
 |---|---|
 | `E16--particle-effects` (branch) | The biggest overlap: fixed ticks, script drains, unload, the commit, sprite collections and the particle pool. Whichever lands second adds its commit stage and unload entries to the lists here, puts its device bytes in `SHARED_DEVICE_BYTES` and checks its emitters under the hold |
 | `E20--sdk-agent-surfaces` (draft) | The live channel's client verb and its docs. It passes dumps through unread, so the new section needs nothing from it |
-| PR #809, 48 shadow slots | `SHARED_SHADOW_BYTES` and `SHARED_DEVICE_BYTES`; its rerun of the stress crossing passes with the order of changes unchanged, at 1,597.4 MiB with shared costs |
 | `movement--eye-easing` (ready) | The eased eye joins the view carry. Whichever lands second checks the swap on screen |
 | `portal-area-cut-retirement` | Regions and windows change: rebake the pairs after it lands |
 

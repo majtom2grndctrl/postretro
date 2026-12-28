@@ -220,14 +220,29 @@ Horde pair through its seam, 8 crossings by turns in one process for each case, 
 - **H2 refuted from source.** The upload thread zeroes every pool and atlas of B's as it is made, which leaves at most 354 KB of buffers to clear on first use.
 - **Why it works is not separated.** The submit both starts the commit's copies and wakes the GPU. Telling them apart changes no next step.
 
+The swap by its verb (Task 6), same pair, machine and size, 8 crossings by turns, 4 each way. Milliseconds, median (range).
+
+| | Into the horde level | Back out |
+|---|---|---|
+| Swap frame, commit work | 12.7 (10.2 to 18.0) | 13.3 (12.9 to 13.9) |
+| Swap frame, whole CPU | 18.3 (13.8 to 23.7) | 30.3 (29.9 to 31.4) |
+| Swap frame, GPU | 13.3 (11.2 to 19.2) | 12.1 (11.9 to 22.2) |
+| Stepper frames | 6 to 8 | 1 |
+| Stepper frame, commit work, longest | 4.6 | 5.7 |
+
+- **H5 refuted.** The swap frame's whole CPU is past 16.7 ms both ways. The commit work alone fits but for one crossing. Two things carry the rest:
+  - `sprite_collections` takes 7.2 to 9.3 ms, two thirds of the commit work. Task 3 cuts it.
+  - The first tick after leaving the horde level takes 12.8 to 13.6 ms, once, in a level with no NPC. A whole commit's first tick took as long (13.7 to 14.5), so it is older than the swap. Cause unknown: H7.
+- **H6 confirmed.** Every stepper frame ended within 8 ms. `navigation` needs no cut on this pair.
+- Stepper frames into the horde level spend a further 3 to 11 ms ticking NPCs, which Task 7's hold ends.
+
 ## Next runs
 Written before the run, per `development_guide.md` §6.3.
 
 | Hypothesis | Run | Confirmed if | Refuted if | What it changes |
 |---|---|---|---|---|
 | H4 (Task 3b). The Windows overshoot follows a failed pool job | `seam_pools` in parallel on the PC without the fix, until one peak failure | An out-of-memory job failure is logged before it | A peak failure with none logged | Refuted: the diagnosis is wrong, and the fix is not the whole answer |
-| H5 (Task 6). With A freed off the frame and the rest stepped, the swap frame into the horde level costs the CPU at most 16.7 ms | The rig's `swap` commit, 720p, release, 4 crossings each way on the Mac | Median and slowest crossing at or under 16.7 ms | Either over | Refuted: cut the stages that take longest before Task 8's gate |
-| H6 (Task 6). `navigation` is the only stepper unit over the 4 ms cap | The same run's stepper frames | Every other stepper frame ends within 8 ms, the cap and one unit | One runs longer | Refuted: cut the unit it names. Either way it says whether `navigation` must be cut |
+| H7. The 13 ms first tick after the horde level is work on the entities left behind, not on the level entered | The rig's `swap` commit in a build with symbols, sampled at 1 ms over 12 crossings, once Task 7 is in | Most samples under the swap frame's ticks sit in code that walks despawned or stale entities | They sit in code that reads the level entered | Confirmed: that state goes with the retired level, off the frame. Refuted: the stack names what to spread or build in the load |
 
 ## Overlap with open work
 Read on 2026-12-27; recheck at each merge of `main`.

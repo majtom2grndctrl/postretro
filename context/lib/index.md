@@ -16,7 +16,7 @@
 - **Crate dependency graph / blast radius / what depends on X** → `crate-graph.md` (generated); live queries via `cargo run -p xtask -- crate-graph --rdeps <crate>`
 - **Context file writing / updates** → `context_style_guide.md`
 - **Testing** → `testing_guide.md`
-- **Planning a performance run, capture, playtest or repro / hypothesis first / fewest runs / spread between runs** → `development_guide.md` §6.3 (Hypothesis before run)
+- **Planning a performance run, capture, playtest or repro / hypothesis first / spread between runs** → `development_guide.md` §6.3 (Hypothesis before run)
 - **Asserting on log output / log capture in tests** → `testing_guide.md` §3 · entry point `crates/test-log-capture`
 - **Running `prl-build`, `scripts-build` or the stand-in video encoder from a test without recompiling it** → entry point `crates/test-built-binary` (dev-dependency only)
 - **Rendering pipeline / lighting** → `rendering_pipeline.md`

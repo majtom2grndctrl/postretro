@@ -445,17 +445,17 @@ When you find a misleading, stale, or code-restating comment in a file you're al
 - **Confirm with a cheap experiment before fixing.** Devise a discriminating test that pins or bypasses the suspect stage. Implement the fix only once the experiment has narrowed it down.
 - **Prefer live, reusable debug toggles** (debug-UI checkboxes, env flags) over throwaway instrumentation.
 
-**Hypothesis before run** (owner). Every run made to learn something starts from a written hypothesis: experiments, performance runs, captures, playtests, repros. A suite a change must pass is exempt: its assertions are its hypotheses.
+**Hypothesis before run** (owner). Covers every run made to learn something: experiment, performance run, capture, playtest, repro. Test suites are exempt; their assertions are the hypotheses.
 
-- **Write first:** the hypothesis, the result that confirms it, the result that refutes it, and what each changes next. If no result changes the next step, do not run.
-- **Try data in hand.** Source, arithmetic or an earlier run may already answer it.
-- **Make the fewest runs that separate the outcomes,** then stop. A grid of settings is not a hypothesis.
-- **Pilot first.** One run of the hardest configuration shows the data is the right data.
-- **Measure the spread.** Repeat the unchanged case. A difference inside its spread is no result.
-- **Confirm a suspect is present before removing it.** Check in source, or count. A change after removing what was never there is spread.
-- **Report the verdict:** confirmed, refuted or not separated.
+- **Write it first.** State what confirms it, what refutes it, and what each result changes next. If neither changes anything, skip the run.
+- **Check data in hand.** Source, arithmetic or an earlier run may already answer it.
+- **Make the fewest runs that separate the outcomes.** A grid of settings tests no hypothesis.
+- **Pilot first.** One run of the hardest configuration validates the data before a batch.
+- **Repeat the unchanged case.** A difference inside its spread is no result.
+- **Confirm a suspect is present before removing it.** Read source or count it, or spread passes for a cause.
+- **Report a verdict:** confirmed, refuted or not separated.
 
-What a stress or performance run pins: `testing_guide.md` §Resource bounds. What skews a frame timing: `rendering_pipeline.md` §12.
+Stress and performance runs also follow `testing_guide.md` §Resource bounds. Frame timing confounders: `rendering_pipeline.md` §12.
 
 ### 6.4 Diagnostic gating
 

@@ -72,20 +72,21 @@ fn a_swap_lets_go_of_no_input() {
     assert_eq!(input.snapshot().button(Action::Jump), ButtonState::Held);
 }
 
-// The commit's length is owed to no tick, and the tick under way goes on.
+// Regression: a swap dropped its commit's time from the clock, so motion fell
+// behind the picture by it and a host's ticks slipped against its clients'.
 #[test]
-fn a_swaps_length_causes_no_catch_up_tick() {
+fn a_swap_leaves_the_tick_clock_alone() {
     let mut app = door_app();
-    let tick = Duration::from_secs_f32(app.frame_timing.tick_dt());
+    let tick = app.frame_timing.tick_duration;
     let begun = app.frame_timing.last_frame;
     app.frame_timing.accumulator = tick / 4;
     pace(&mut app, |_| Duration::from_millis(30));
     assert!(app.swap_through_seam(DOOR));
-    let done = app.frame_timing.last_frame;
-    assert!(done > begun + 10 * tick, "a slow commit");
+    assert_eq!(app.frame_timing.last_frame, begun, "no time is left out");
+    assert_eq!(app.frame_timing.accumulator, tick / 4, "nor the tick begun");
+    let next = begun + tick * 2;
+    assert_eq!(app.frame_timing.begin_frame(next).ticks, 2);
     assert_eq!(app.frame_timing.accumulator, tick / 4);
-    assert_eq!(app.frame_timing.begin_frame(done + tick / 2).ticks, 0);
-    assert_eq!(app.frame_timing.begin_frame(done + tick).ticks, 1);
 }
 
 // No loading screen between the two levels' frames, on any of them.

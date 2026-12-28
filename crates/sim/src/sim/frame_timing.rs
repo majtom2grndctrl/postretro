@@ -276,14 +276,6 @@ impl FrameTiming {
         self.last_frame = now;
     }
 
-    /// Restart the wall clock at `now` and keep the tick the last frame had
-    /// begun: the time since that frame's start is owed to no frame. A swap calls
-    /// it once its commit's work is done, so motion goes on where it was and the
-    /// commit's length causes no catch-up tick.
-    pub fn leave_out_until(&mut self, now: Instant) {
-        self.last_frame = now;
-    }
-
     /// Swap current state into previous, write new current state.
     /// Called once per tick from the game logic.
     pub fn push_state(&mut self, new_state: InterpolableState) {
@@ -879,23 +871,6 @@ mod tests {
         timing.rearm(reveal);
         let first = timing.begin_frame(reveal + TICK_DURATION);
         assert_eq!(first.ticks, 1, "only the frame since the rearm is owed");
-    }
-
-    // A swap's commit is owed to no frame, and the tick under way goes on.
-    #[test]
-    fn time_left_out_owes_no_tick_and_keeps_the_one_under_way() {
-        let start = Instant::now();
-        let mut timing = ticking_timing();
-        timing.last_frame = start;
-        let part = TICK_DURATION / 4;
-        assert_eq!(timing.begin_frame(start + part).ticks, 0);
-        let alpha = timing.alpha();
-
-        let done = start + Duration::from_millis(300);
-        timing.leave_out_until(done);
-        assert_eq!(timing.alpha(), alpha, "motion goes on where it was");
-        assert_eq!(timing.begin_frame(done + part).ticks, 0);
-        assert_eq!(timing.begin_frame(done + TICK_DURATION).ticks, 1);
     }
 
     // -- FrameTiming: time scale --

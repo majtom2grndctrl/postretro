@@ -90,11 +90,12 @@ const COMMIT_EDGE: &[EdgeRow] = &[
         loading_screen: |app, _| app.restart_client_time_scale(),
         seam_swap: Nothing,
     },
-    // Neither owes the commit's length as ticks. A swap keeps the part of a tick
-    // it had begun: its players are moving.
+    // A loading screen's players owe no tick for the load behind it. A swap's
+    // are playing, so its frame is timed as any other: the next one's ticks
+    // cover what the commit took, and game time never slips behind real time.
     EdgeRow {
         loading_screen: |app, now| app.frame_timing.rearm(now),
-        seam_swap: Frame(|app, now| app.frame_timing.leave_out_until(now)),
+        seam_swap: Nothing,
     },
     EdgeRow {
         loading_screen: |app, _| app.boot_state = BootState::Running,

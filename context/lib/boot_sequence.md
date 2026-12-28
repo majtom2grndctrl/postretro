@@ -76,7 +76,7 @@ The deciding frame paints the bar at 1.0 and commits nothing. The next redraw, a
 | | Loading screen | Seam swap |
 |---|---|---|
 | Input | What arrived since the last held frame is suspended, and the commit frame applies no look, so it presents the committed pose | Held input and look carry; no key is pressed again |
-| Fixed-step accumulator | Re-arms after the commit's work, and the redraw's clock is read again there: the commit frame runs zero ticks with no elapsed time, and the next owes only the time since | Leaves out the commit's work and keeps the rest: the swap frame runs the ticks it owed, and the next owes only the time since |
+| Fixed-step accumulator | Re-arms after the commit's work, and the redraw's clock is read again there: the commit frame runs zero ticks with no elapsed time, and the next owes only the time since | Untouched: a swap frame is timed as any other. It runs the ticks it owed, and the next frame's ticks cover what the commit took, so motion and the host's tick clock keep to real time |
 | Interpolation endpoints | At the settled pose | At the arrival eye |
 | Loading screen, splash | End | Were not up |
 | `script_time`, `anim_time` | Start over at 0 | Carry. Install-time animations start at the clock of the frame that starts them |

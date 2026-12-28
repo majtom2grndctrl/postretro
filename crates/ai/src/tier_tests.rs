@@ -11,8 +11,7 @@ use postretro_sim::agent_steering::AgentStep;
 use postretro_sim::npc_perception::test_support::{Row, centre, spawn_at, three_arenas};
 use postretro_sim::npc_perception::{GhostLinkCells, NpcPerception, resolve_ai_lead};
 use postretro_sim::npc_tiers::{
-    DECIDE_INTERVAL_TICKS, DORMANT_INTERVAL_TICKS, MOVE_DOWN_HOLD_TICKS, NpcScheduler, NpcTier,
-    TierInputs,
+    DECIDE_INTERVAL_TICKS, DORMANT_INTERVAL_TICKS, NpcScheduler, NpcTier, TierInputs,
 };
 
 const DT: f32 = 1.0 / 60.0;
@@ -188,12 +187,9 @@ fn move_up_credits_timers_once_and_steps_once() {
     for into_interval in [1, 7, 16, 29] {
         let mut tiered = Tiered::new();
         let seen = tiered.npc(5, 1, &graph);
-        // In view for one tick, so both clocks start on it; then out of it
-        // through the hold, dormant runs and skips.
-        let unseen = tiered.npc(6, 2, &graph);
-        tiered.tick();
-        tiered.place(unseen, 25);
-        for _ in 0..MOVE_DOWN_HOLD_TICKS + 2 * DORMANT_INTERVAL_TICKS + into_interval {
+        let unseen = tiered.npc(25, 2, &graph);
+        // Spawn tick, then dormant runs and skips.
+        for _ in 0..2 * DORMANT_INTERVAL_TICKS + into_interval {
             tiered.tick();
         }
         assert_eq!(tiered.tier(unseen), Some(NpcTier::Dormant));
@@ -223,28 +219,13 @@ fn move_up_credits_timers_once_and_steps_once() {
     }
 }
 
-// P4: a dormant NPC decides on its first run, then on every fourth dormant run
-// and on no other tick.
+// P4: a dormant NPC decides on every fourth dormant run and on no other tick.
 #[test]
-fn a_dormant_npc_decides_on_its_first_run_then_every_fourth() {
+fn a_dormant_npc_decides_on_every_fourth_dormant_run_only() {
     let graph = super::decide::toggling_graph();
     let mut tiered = Tiered::new();
     let npc = tiered.npc(25, 3, &graph);
-    let mut waited = 0;
-    loop {
-        tiered.tick();
-        if tiered.scheduler.tiers.ai_run(npc) != crate::ai_host::AiRun::Skip {
-            break;
-        }
-        assert_eq!(tiered.brain(npc).active_path_names(), ["rest"]);
-        waited += 1;
-        assert!(waited < DORMANT_INTERVAL_TICKS, "no first run in its phase");
-    }
-    assert_eq!(
-        tiered.brain(npc).active_path_names(),
-        ["due"],
-        "the first run decides"
-    );
+    tiered.tick();
     let mut previous = tiered.brain(npc).active_activity_path;
     let mut decides = 0;
     for _ in 0..8 * DORMANT_INTERVAL_TICKS {

@@ -137,7 +137,7 @@ Only what checkpoints 1 and 2 left open. Rows count within their heading. "App" 
 | Reading 4 | Each transition writes its events beside its log lines; `dump` names a wait's holders while it is open; the reducer joins one crossing | App tests per kind, a live-channel test, a reducer test on a recorded file | 6, 9, 12, 13, 13b | achievable |
 | Hub AC 10, 14, 18, 20 | The target table, D7's tables and clock, the timeout, tier changes | one table-driven test per table; every pinned ordering of U3's has a named test | 9, 12, 13 | achievable |
 | Hub AC 11 | No loading state between the two levels' frames; a seam blind on an early tick and not on the last does not swap; the rest by Swap 1 and Blind 7 | App test over the frames of a swap; App test of several ticks | 6, 12 | achievable |
-| Hub AC 12, rest | Held movement with no re-press; no catch-up tick for the commit's length; a zero-tick swap frame draws at the arrival eye | App test with scripted instants, at zero, one and several ticks; tick count and presented pose read | 6 | achievable |
+| Hub AC 12, rest | Held movement with no re-press; the tick clock left alone, no time dropped; a zero-tick swap frame draws at the arrival eye | App test with scripted instants, at zero, one and several ticks; tick count and presented pose read | 6 | achievable |
 | Hub AC 13 | The first frame draws settled light, turning on that frame included | Entry 10's and Blind 7's tests, with a turn on the swap frame | 6, 12 | achievable |
 | Hub AC 15 | An open door waits and a docked one swaps; a bent hallway swaps from its blind cells only; B's door spawning open never swaps | App tests on a door fixture and a bent fixture | 10, 12 | achievable |
 | Hub AC 16, 17 | A tripped walk never swaps; the two compiler warnings | Blind 1's and Blind 2's tests | 10 | achievable |
@@ -162,9 +162,9 @@ In order, one commit or more each, this file updated in the same commit. Every b
 | 4 | **Stages that pause.** A cursor inside each stage that grows with entity count, and reserved slots. A loading-screen commit runs the same list whole and gives the same registry | builder | 3 | done. `StageRun::run_unit` runs one unit; seven stages are cut per entity. Its order tests fail with slots taken in visiting order |
 | 5 | **Swap frame against stepper.** Which stages and placements go on the swap frame, by the seam-cell list; the nearest-first order from the load's worker, with the portal-distance metric moved to a crate the runtime can use; the model sweep that runs twice | builder | 4 | done. Each stage names its part (`OnSwap`); `StageRun::swapping_in` runs the three. Placement cells are the seam's own; Task 9 adds player-start views through `ArrivalCells::also_placing`. `seam-pair-a` and `-b` bake to the same bytes as before. The tests catch entities left visible to the script, the whole map on the swap frame, and models released early. No test reads the swap frame's pixels: Task 8's rig and Manual 1 do |
 | 6 | **The swap verb and its stepper.** Release through the seam-carrying unload, whose freeing of A's data leaves the swap frame (11 to 18 ms on the stress pair), arrival and latch, the seam's spawn-set mark made at the release, the commit-edge column, the run held between frames, the cap, the swap line with its counts, the over-limit warning, unload mid-stepper, and a submit with no wait right after the commit work (H1). The clock rules land here, since the edge writes them | builder | 5 | done: `App::swap_through_seam`, which only tests and the rig call; `App::swap_under_way` answers Task 7. The stepper runs after the request drain and before the ticks (P59, P73, P84). The cap is `STEPPER_CPU_CAP`, 4 ms until Task 8. A's world, collision, navigation and renderer set are freed on the load pool once the GPU finished its last frame. The edge is one table with a column for each entry (`commit_edge.rs`). Seven of seven planted bugs caught |
-| 7 | **The hold.** Every step of the tick answered, the damage chokepoint, spawns and commands that wait, arming and `arrive` on the last frame. Arming must not run every NPC's AI at once (*Measured*): an unseen NPC's first run falls on its own dormant phase, and a perceived one runs at once. That holds for every level entry, since a loading-screen entry has the same burst | builder | 6 | done: the registry holds the level (`level_hold.rs`) and names what goes on, so an unmarked entity stands still. Each step of the tick and of the host's frame has its answer in one table (`sim/hold.rs`, `frame_loop/held_steps.rs`), and a test fails on a call in no row. Commands to a held level wait in `HeldCommands`. The mod's own set composes on the swap frame, the level's on the last. Eight of eight planted bugs caught, one after its test was fixed. Its commit left one AI test failing, since the AI crate's suite was not run: a dormant NPC's first run now falls on its own phase, and the test expected it on the spawn tick. 7b fixes the test |
-| 7b | **NPCs of one archetype share their behavior graph** (H7's cause). The descriptor owns the graph behind an `Arc`, a spawn takes it without a copy, and `BrainPrograms` binds each graph's guards once for every NPC that holds it | builder | 7 | built, untimed: H9 waits for the Mac. Three per-NPC walks of the graph remain at spawn, reported and unchanged: `RateScaledStatesMemo::of`, `ZeroPhaseStates::of` and `validate_brain_animation_states`. `EquipmentSnapshot::bind` still runs twice for each new NPC |
-| 7c | **Fix what the review of Tasks 3 to 7b found** (*Review of Tasks 3 to 7b*), the measuring rig first | executor, builders | 7b | |
+| 7 | **The hold.** Every step of the tick answered, the damage chokepoint, spawns and commands that wait, arming and `arrive` on the last frame. Arming must not run every NPC's AI at once (*Measured*): unseen NPCs take their first runs a capped number a tick (owner, 2026-12-28), and a perceived one runs at once. That holds for every level entry, since a loading-screen entry has the same burst | builder | 6 | done: the registry holds the level (`level_hold.rs`) and names what goes on, so an unmarked entity stands still. Each step of the tick and of the host's frame has its answer in one table (`sim/hold.rs`, `frame_loop/held_steps.rs`), and a test fails on a call in no row. Commands to a held level wait in `HeldCommands`. The mod's own set composes on the swap frame, the level's on the last. Eight of eight planted bugs caught, one after its test was fixed. Its commit left one AI test failing, since the AI crate's suite was not run. 7c brings back the first run on the spawn tick, and that test with it |
+| 7b | **NPCs of one archetype share their behavior graph** (H7's cause). The descriptor owns the graph behind an `Arc`, a spawn takes it without a copy, and `BrainPrograms` binds each graph's guards once for every NPC that holds it | builder | 7 | done: H9 confirmed (*Measured*). Three per-NPC walks of the graph remain at spawn, reported and unchanged: `RateScaledStatesMemo::of`, `ZeroPhaseStates::of` and `validate_brain_animation_states`. `EquipmentSnapshot::bind` still runs twice for each new NPC |
+| 7c | **Fix what the review of Tasks 3 to 7b found**, in the eight groups listed there, the measuring rig first. Each fix gets a test that fails without it | executor, builders | 7b | under way: the owner's two answers built |
 | 8 | **Gate: does the swap fit?** At least 10 crossings of the horde pair at 1920 × 1080 on the Mac 5300M, in the offscreen rig as Task 1 extended it, since nothing starts a swap in a window until Task 12; the GTX 1660 Super too when the Windows machine has a slot. The figures name what the rig still leaves out, the display resolve and the surface. Judged on every frame from the swap frame to the stepper's last, on first crossings from several processes, with the GPU work of the early submit counted and the CPU at one tick a frame. The cap is set here. **Past the limit, stop:** the owner gets the CPU figures by stage, the GPU figure a frame and the options | measurement agent, then executor | 7c | |
 | 9 | **Loading ahead.** The hub's target table each tick, the dispatch at the redraw boundary, B's matching seam checked at bundle-ready, the settle set from the seam-cell list plus player-start views, the settle beside A on Running frames, failure memory, supersede, cancel, the shadow-tier restart, the Surface Depth rewrite, P52's mark and the diagnostics. Two commits: dispatch and settle, then failure, supersede and restart. Trace the 28 to 30 ms GPU frame before B is ready, which players would now meet | builder | 8 | |
 | 10 | **Blind check.** The six-face walk, A's side from live movers and B's from map data with the stricter rule, the solid and capped cases, the two compiler warnings, and its cost on the street stress map. A mover that spins between two waypoints is a test case | builder | 8 | |
@@ -243,9 +243,24 @@ The swap by its verb (Task 6), same pair, machine and size, 8 crossings by turns
 - **H7's timings do not count.** Frames alone in each level ran 3.5 to 4.8 times slower on the GPU than in H5's run. They read 1.6 to 2.4 times slower on the CPU, but most of that is the rig: it waits for the GPU inside the frame, so a slow GPU makes each frame owe more ticks. Shares of a profile stand; milliseconds do not.
 - **H8 refuted: still slow** 10 minutes later. Frames alone took 1.9 and 11.0 ms on the CPU, 21.1 and 31.8 ms on the GPU. The GPU read over 90% busy for most of the run while its memory clock moved between 228 and 932 MHz, its core clock fell as low as 415 MHz and it drew 12 to 22 W at 74 to 81 °C. macOS reported no CPU limit. The Mac had been up 13 days. No older rig binary was left to run beside this one, so Task 7 is not cleared by a control yet: H10. No timing from this Mac counts until then.
 - Stepper frames into the horde level spend a further 3 to 11 ms ticking NPCs, which Task 7's hold ends.
+- **H10 confirmed.** After a restart the rig H7 used read 6.2 and 7.4 ms of GPU alone, and 1.2 and 6.5 ms of CPU. The GPU slowdown was the Mac's state. Task 7 is cleared.
+- **H9 confirmed,** 8 crossings each, same quiet Mac:
+
+| Median (range), ms | One graph per NPC | Shared graphs |
+|---|---|---|
+| Last stepper frame's tick, into the horde level | 30.2 (29.8 to 31.8) | 11.2 (11.1 to 12.8) |
+| The same, back out | 14.3 (13.8 to 14.6) | 0.9 (0.8 to 1.0) |
+| Stepper frames, into | 5 to 7 | 2 or 3 |
+| Swap frame, whole CPU, into | 16.0 (14.0 to 20.5) | 17.0 (12.0 to 20.6) |
+| Swap frame, whole CPU, out | 16.2 (15.5 to 17.8) | 16.2 (14.5 to 16.5) |
+| Swap frame, GPU, into | 20.1 (13.1 to 28.6) | 16.2 (12.9 to 27.7) |
+| Swap frame, GPU, out | 20.2 (16.7 to 23.4) | 24.9 (14.9 to 33.6) |
+| Stepper frame, longest CPU, into | 38.8 | 19.6 |
+
+- **What that leaves for the gate.** The swap frame's CPU sits at the limit, two thirds of it sprite sheets into the horde level. Its GPU passes the limit on 5 of 8 crossings and varies by 20 ms between equal ones, more than in H5's run. No stepper frame passed the GPU limit in either run. The last stepper frame's tick is the one CPU frame over the limit after the swap frame.
 
 ## Review of Tasks 3 to 7b
-2026-12-28, at ef5db3684: 12 read-only reviewers over about 16,600 changed Rust lines, before the gate instead of after it, since reading needs no quiet Mac. No breach of R1 to R4. Every row of these tasks is met in code. A loading-screen entry installs what `main` does, in the same order. Its one difference in play is the NPC first run, below.
+2026-12-28, at ef5db3684: 12 read-only reviewers over about 16,600 changed Rust lines, before the gate instead of after it, since reading needs no quiet Mac. No breach of R1 to R4. Every row of these tasks is met in code. A loading-screen entry installs what `main` does, in the same order. Its one difference in play was the NPC first run, below.
 
 **The rig, before any figure counts**
 - Print the worst CPU and GPU over the swap frame and every stepper frame, for each crossing, with ticks beside every CPU figure.
@@ -276,22 +291,33 @@ The swap by its verb (Task 6), same pair, machine and size, 8 crossings by turns
 
 **Docs:** `boot_sequence.md` §9 calls the hold unbuilt, and `rendering_pipeline.md` §4 the swap. Smaller comment fixes go with the code they sit in.
 
+**How Task 7c splits them.** Groups 2 and 3 share the swap's file, and 3 and 5 the commit stages, so those run one after another.
+1. The rig, first.
+2. Release and retirement: A's collision, its queue rank and lanes, the retry while hidden, a swap ended early.
+3. What a held level shows: emitters and meshes until they are bound, arrivals counted as entering a cell, and whether a light or fog animation started by a stepper-placed entity stops the last frame's pass.
+4. Scripts in the hold: what the mod's set is checked against, `onComplete`, occupancy, the step numbers in warnings, and docs.
+5. Load order: placement order and the portal walk on the load's worker, for loads beside a level only.
+6. The hold and NPCs: a guest's carried health, body splash damage, map-placed descriptors with movement.
+7. The missing proofs above.
+8. Docs and comments.
+
+One check is open: whether the SH side needs what `settle_lightmap_plan` does for a failed growth job.
+
 **For later tasks**
 - Task 12: whoever sets `swap_queued` clears it on a finished and an abandoned swap. The swap runs from the request drain only.
 - Task 14: `viewmodel/motion` keys on the pawn's and weapon's ids.
 - Task 15: the host sends no level-tick reading while its level is held, or a client admitted then keeps a join tick from the old clock.
 
-**With the owner**
-- The brief's commit-edge table says a swap re-arms the accumulator. The code leaves out the commit's time and keeps the part of a tick already begun, so motion does not hitch. The proposal is to amend the row.
-- An NPC no player perceives waits up to 29 ticks for its first AI run. That holds for one spawned or revived in play too, not only at a level entry. The proposal is to keep it.
+**Answered by the owner, 2026-12-28**
+- **The tick clock at a swap: left alone.** Asked for the answer that serves the engine longest. The brief re-armed the clock and the code left the commit's time out; both drop real time. The next frame then shows less motion than its time, and a host's ticks slip against its clients' at every swap. Dropping it guarded against commits of tens of milliseconds, which the frame limit now rules out. So a swap frame is timed as any other: `leave_out_until` is gone, and the brief's row and the hub's table, AC 12, AC 23 and client commit say so.
+- **An NPC's first run: at once.** The owner does not want enemies to wait half a second on purpose. A spawned or revived NPC runs on that tick again, as on `main`. Only a crowd waits: past `FIRST_RUNS_PER_TICK` (32) on one tick, those no player perceives run on the next ticks, so 270 are done in 9, or 0.15 s. H11 checks the cap. This also ends the one fault above where a first run spanned one tick in the AI and up to 29 in steering.
 
 ## Next runs
 Written before the run, per `development_guide.md` §6.3.
 
 | Hypothesis | Run | Confirmed if | Refuted if | What it changes |
 |---|---|---|---|---|
-| H10. The slowness is the Mac's state, not Task 7 | The rig H7 used, 2 crossings, after the Mac restarts | Frames alone in each level read within 15% of H5's: 6.1 and 6.9 ms GPU, and 1.4 and 5.7 ms CPU at one tick a frame | They stay slow | Confirmed: H9, then Task 8. Refuted: build `d90c9b7d3` and run it beside this one |
-| H9. NPCs of one archetype sharing one behavior graph and one set of bound programs ends most of the first tick's excess and shortens the archetype sweep | The rig's `swap` commit, 8 crossings, after the change, on a Mac that passes H10 | The last stepper frame's ticks take under half of what the same rig took before the change, both ways, and stepper frames into the horde level fall by at least 2 | Either stays | Confirmed: Task 8 runs on it. Refuted: profile that frame again, one direction at a time |
+| H11. With shared graphs, 32 first runs a tick cost little enough to hide | The rig after Task 7c, the horde pair, first crossings | No tick that carries 32 first runs takes over 2 ms more than a steady one | One does | Confirmed: the cap stands, and may rise. Refuted: lower it until it holds |
 
 ## Overlap with open work
 Read on 2026-12-27; recheck at each merge of `main`.

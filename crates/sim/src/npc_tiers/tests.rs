@@ -150,39 +150,64 @@ fn unseen_npcs_start_dormant_and_seen_ones_idle() {
     assert_eq!(h.scheduler.tiers.agent_step(seen), AgentStep::Ticks(1));
 }
 
-// The first tick of a level ran every NPC's AI at once, whatever stood in sight.
+// The first tick of a level ran every NPC's AI at once, whatever stood in
+// sight. Then each waited for its dormant phase, up to half a second.
 #[test]
-fn a_crowd_out_of_sight_spreads_its_first_runs_and_one_in_sight_runs_at_once() {
-    const CROWD: u64 = 300;
+fn a_crowd_out_of_sight_takes_its_first_runs_a_cap_at_a_time() {
+    const CROWD: usize = 4 * FIRST_RUNS_PER_TICK + 1;
     let mut h = Harness::new();
-    let seen = h.npc(5, CROWD);
-    let unseen: Vec<EntityId> = (0..CROWD)
-        .map(|identity| h.npc(20 + identity as usize % 10, identity))
+    let unseen: Vec<EntityId> = (0..CROWD).map(|n| h.npc(20 + n % 10, n as u64)).collect();
+    // Last in the registry, and past the cap: one in sight waits for nobody.
+    let seen: Vec<EntityId> = (0..FIRST_RUNS_PER_TICK + 1)
+        .map(|n| h.npc(5, (CROWD + n) as u64))
         .collect();
-    let mut ran: std::collections::HashSet<EntityId> = Default::default();
+    let mut waiting = unseen;
     let mut first_runs = Vec::new();
-    for tick in 1..=DORMANT_INTERVAL_TICKS {
+    while !waiting.is_empty() {
         h.choose();
-        if tick == 1 {
-            assert_eq!(h.scheduler.tiers.ai_run(seen), AiRun::Run);
+        let tiers = &h.scheduler.tiers;
+        for &npc in &seen {
+            assert_eq!(tiers.ai_run(npc), AiRun::Run);
         }
-        let mut now = 0;
-        for (&npc, identity) in unseen.iter().zip(0..) {
-            if tick == 1 {
-                let settles = h.scheduler.tiers.agent_step(npc);
-                assert_eq!(settles, AgentStep::Ticks(1), "on what it stands on");
-            }
-            if h.scheduler.tiers.ai_run(npc) != AiRun::Skip {
-                assert!(dormant_runs_on(tick, identity), "on its own phase");
-                now += usize::from(ran.insert(npc));
-            }
-        }
-        first_runs.push(now);
+        let before = waiting.len();
+        waiting.retain(|&npc| {
+            let ran = tiers.ai_run(npc) == AiRun::Run;
+            let stands = if first_runs.is_empty() || ran {
+                AgentStep::Ticks(1)
+            } else {
+                AgentStep::CarryOnly
+            };
+            assert_eq!(tiers.agent_step(npc), stands, "never a catch-up step");
+            assert!(
+                ran || tiers.ai_run(npc) == AiRun::Skip,
+                "no dormant run first"
+            );
+            !ran
+        });
+        first_runs.push(before - waiting.len());
     }
-    assert_eq!(ran.len(), unseen.len(), "each ran within one interval");
-    // Ten a tick would be even; hashed phases come within a few of it.
-    let most = first_runs.iter().max().copied().unwrap_or_default();
-    assert!(most <= 12, "first runs by tick: {first_runs:?}");
+    assert_eq!(first_runs, [vec![FIRST_RUNS_PER_TICK; 4], vec![1]].concat());
+}
+
+// One spawned or revived in play has no crowd to wait behind.
+#[test]
+fn an_npc_that_joins_out_of_sight_runs_that_tick_and_then_on_its_phase() {
+    for identity in 0..DORMANT_INTERVAL_TICKS {
+        let mut h = Harness::new();
+        for _ in 0..7 {
+            h.choose();
+        }
+        let npc = h.npc(25, identity);
+        h.choose();
+        assert_eq!(h.tier(npc), Some(NpcTier::Dormant));
+        assert_eq!(h.scheduler.tiers.ai_run(npc), AiRun::Run);
+        assert_eq!(h.scheduler.tiers.agent_step(npc), AgentStep::Ticks(1));
+        let joined = h.tick();
+        h.until_dormant_run(npc);
+        assert!(dormant_runs_on(h.tick(), identity));
+        let since = AgentStep::Ticks((h.tick() - joined) as u32);
+        assert_eq!(h.scheduler.tiers.agent_step(npc), since);
+    }
 }
 
 #[test]
@@ -393,14 +418,18 @@ fn kill_and_revive(h: &mut Harness, npc: EntityId) {
 // Regression: a revived NPC's damage clock still read its lethal hit (a
 // quiescent brain is never aged), so it rejoined held idle for the whole 2 s.
 #[test]
-fn a_revived_npc_unseen_is_dormant_at_once_whatever_its_lethal_hit() {
+fn a_revived_npc_unseen_goes_dormant_after_its_first_run_whatever_its_lethal_hit() {
     let mut h = Harness::new();
     let npc = h.npc(25, 18);
     h.registry.set_component(npc, alive()).unwrap();
     h.choose();
     kill_and_revive(&mut h, npc);
 
-    // Revived out of sight: it runs on its phase, as any NPC joining does.
+    // Revived out of sight: its first tick runs, as any NPC joining does.
+    h.choose();
+    assert_eq!(h.scheduler.tiers.ai_run(npc), AiRun::Run);
+    assert_eq!(h.scheduler.tiers.agent_step(npc), AgentStep::Ticks(1));
+    assert_eq!(h.tier(npc), Some(NpcTier::Dormant));
     for _ in 0..DORMANT_INTERVAL_TICKS {
         h.choose();
         assert_eq!(
@@ -452,7 +481,7 @@ fn an_npc_hit_on_its_join_tick_holds_idle_for_the_hold() {
 }
 
 // An NPC acquiring on any run ranks engaged for this tick's replans: a fresh
-// spawn on its first, dormant run and an idle NPC alike. Only a dormant run's step is
+// spawn on its first run and an idle NPC alike. Only a dormant run's step is
 // rewritten to one ordinary tick.
 #[test]
 fn any_run_that_acquires_a_target_ranks_engaged_on_that_tick() {
@@ -462,8 +491,12 @@ fn any_run_that_acquires_a_target_ranks_engaged_on_that_tick() {
     assert_eq!(h.tier(seen), Some(NpcTier::Idle));
     let spawned = h.npc(25, 20);
     h.choose();
-    h.until_dormant_run(spawned);
     assert_eq!(h.tier(spawned), Some(NpcTier::Dormant));
+    assert_eq!(
+        h.scheduler.tiers.ai_run(spawned),
+        AiRun::Run,
+        "its first run"
+    );
     assert_eq!(h.scheduler.tiers.replan_rank(seen), 1);
     assert_eq!(h.scheduler.tiers.replan_rank(spawned), 0);
 

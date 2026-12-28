@@ -27,7 +27,7 @@ Terms: A is the running level, B the next one loading or held beside it. A settl
   | Effect | Loading-screen commit | Seam swap |
   |---|---|---|
   | Input | Suspended; neutral look | Held input and look carry |
-  | Accumulator | Re-arms after the commit | Re-arms after the commit |
+  | Accumulator | Re-arms after the commit | Untouched: the swap frame is timed as any other, and the next frame's ticks cover the commit (owner, 2026-12-28) |
   | Interpolation endpoints | Held at the presented pose | Held at the arrival eye |
   | Loading screen, splash | End | Nothing to end |
   | Install-queued `levelLoad` commands, level audio | Dispatch on the commit frame | Dispatch on the stepper's last frame |

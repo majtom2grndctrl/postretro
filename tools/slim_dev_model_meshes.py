@@ -23,11 +23,12 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "art-source" / "models"
 MODELS = ROOT / "content" / "dev" / "models"
 
+SKIN_AND_ARMOUR = ("Body_MAT", "Exo_MAT")
 # Model -> groups of (materials collapsed together, triangle target). A target
 # of None keeps those materials as they are.
 TARGETS = {
     "exo_red": [
-        (("Body_MAT", "Exo_MAT"), 6400),
+        (SKIN_AND_ARMOUR, 7600),
         (("Eye_Spec_MAT", "Eye_MAT"), 360),
         (("Brows_MAT",), None),
     ],
@@ -37,10 +38,22 @@ TARGETS = {
 CANNON_SOURCE, CANNON = "mutant", "mutant_arm_cannon"
 # Corner normals closer than this (cosine, about 45 degrees) are one smooth surface.
 HARD_EDGE = 0.7
-# Joints whose skin keeps more of its triangles, and how strongly.
-PROTECTED = ("mixamorig:Head",)
-PROTECT = 0.012
-PROTECT_HEADS = ("exo_red",)
+# exo_red is seen in close-up, so its head and chest resist the collapse: how
+# strongly overall, and the share of that each joint's vertices get.
+RESIST = 0.03
+HEAD = {"mixamorig:Head": 0.9, "mixamorig:Neck": 0.9}
+CHEST = {"mixamorig:Spine1": 0.1, "mixamorig:Spine2": 0.1,
+         "mixamorig:LeftShoulder": 0.1, "mixamorig:RightShoulder": 0.1}
+# Joints whose buried triangles go before the collapse. The mouth cavity wastes
+# the budget, and the skin under the chest plate pokes out through it. Both move
+# with what covers them.
+BURIED = ("mixamorig:Head", "mixamorig:Spine1", "mixamorig:Spine2")
+# A triangle is buried when at most this many of RAYS directions reach open air.
+RAYS, BURIED_RAYS = 200, 8
+# Faces meeting more sharply than this (cosine, 60 degrees) make a fold.
+FOLD = 0.5
+# A detached piece of at most this many triangles is a bolt or the like.
+SMALL = 50
 
 FLOAT, UBYTE, USHORT, UINT = 5126, 5121, 5123, 5125
 DTYPES = {5120: np.int8, UBYTE: np.uint8, 5122: np.int16, USHORT: np.uint16,
@@ -104,11 +117,109 @@ def nearest_facing(tree, point, facing):
     return hit, index
 
 
-def collapse(parts, target, joint_count, protect=frozenset()):
+def position_ids(data):
+    """One id per distinct position, shared by the vertices split at a seam."""
+    return np.unique(data["POSITION"], axis=0, return_inverse=True)[1].reshape(-1)
+
+
+def held(data, joints):
+    """Which vertices are mostly skinned to `joints`."""
+    return (data["WEIGHTS_0"] * np.isin(data["JOINTS_0"], list(joints))).sum(1) > 0.5
+
+
+def rims(part):
+    """Which vertices lie on a UV seam or an open edge."""
+    ids, tris = position_ids(part["data"]), part["tris"]
+    # An edge is whole when two triangles share it with the same UVs.
+    corner = np.unique(np.column_stack([ids, part["data"]["TEXCOORD_0"].round(5)]),
+                       axis=0, return_inverse=True)[1].reshape(-1)
+    edges = np.sort(corner[tris[:, [0, 1, 1, 2, 2, 0]]].reshape(-1, 2), axis=1)
+    pairs, uses = np.unique(edges, axis=0, return_counts=True)
+    return np.isin(ids, ids[np.isin(corner, pairs[uses == 1])])
+
+
+def folds(part):
+    """Which vertices lie on a sharp fold, such as a lip or a nostril."""
+    points, tris = part["data"]["POSITION"], part["tris"]
+    ids = position_ids(part["data"])
+    a, b, c = points[tris].transpose(1, 0, 2)
+    normals = np.cross(b - a, c - a)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1), 1e-12)[:, None]
+    sides, found = {}, set()
+    for tri, normal in zip(ids[tris], normals):
+        for edge in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])):
+            if normal @ sides.setdefault(tuple(sorted(edge)), normal) < FOLD:
+                found.update(edge)
+    return np.isin(ids, list(found))
+
+
+def small_pieces(part):
+    """Which vertices belong to a detached piece of a few triangles, such as a bolt."""
+    ids = position_ids(part["data"])
+    faces, piece = ids[part["tris"]], np.arange(ids.max() + 1)
+    while True:
+        lowest = piece.copy()
+        np.minimum.at(lowest, faces, piece[faces].min(1)[:, None])
+        if (lowest == piece).all():
+            return (np.bincount(piece[faces[:, 0]], minlength=len(piece)) <= SMALL)[piece[ids]]
+        piece = lowest
+
+
+def drop_buried(parts, joints):
+    """Drop the triangles on `joints` that cannot be seen from outside `parts`."""
+    points = np.concatenate([p["data"]["POSITION"] for p in parts])
+    starts = np.cumsum([0] + [len(p["data"]["POSITION"]) for p in parts])
+    faces = np.concatenate([p["tris"] + s for p, s in zip(parts, starts)])
+    tree = BVHTree.FromPolygons(points.tolist(), faces.tolist())
+    rays = np.random.default_rng(0).normal(size=(RAYS, 3))
+    rays /= np.linalg.norm(rays, axis=1)[:, None]
+
+    def seen(tri):
+        clear = 0
+        a, b, c = points[tri]
+        normal = Vector(np.cross(b - a, c - a)).normalized()
+        centre = Vector((a + b + c) / 3)
+        for ray in map(Vector, rays):
+            side = ray.dot(normal)
+            # Both sides count: the material is double-sided.
+            if abs(side) > 0.02:
+                start = centre + normal * (1e-4 if side > 0 else -1e-4)
+                clear += tree.ray_cast(start, ray)[0] is None
+        return clear > BURIED_RAYS
+
+    out = []
+    for part, start in zip(parts, starts):
+        tris, ids = part["tris"], position_ids(part["data"])
+        shown = ~held(part["data"], joints)[tris].all(1)
+        shown[~shown] = [seen(tri + start) for tri in tris[~shown]]
+        # Keep one hidden ring as well, so no cut edge shows through a gap.
+        edge = np.isin(ids[tris], ids[tris[shown]]).any(1)
+        out.append(dict(part, tris=tris[edge]))
+    return out
+
+
+def pinned(part, head, chest):
+    """Which vertices the collapse must leave alone.
+
+    It ignores UV borders and does not know which layer lies on top. Without
+    this the skin shows through the edge of the forehead patch, the neck picks
+    up specks of another UV island, the lips tear and the nostrils close, gaps
+    open between the chest pads and the plate, and the bolts crumple.
+    """
+    rim, tris = rims(part), part["tris"]
+    around = np.zeros(len(rim), bool)
+    around[tris[(rim | folds(part))[tris].any(1)]] = True
+    return (around & held(part["data"], head)
+            | (rim | small_pieces(part)) & held(part["data"], chest))
+
+
+def collapse(parts, target, joint_count, head=None, chest=None):
     """Collapse `parts` as one surface; return each part's new arrays.
 
-    Vertices mostly skinned to a `protect` joint resist the collapse.
+    `head` and `chest` map the joints whose skin resists the collapse to how much.
     """
+    resist = {**(head or {}), **(chest or {})}
+    locked = set()
     # Weld the vertices the exporter split at UV and normal seams, so the
     # collapse cannot open them.
     welded, points, weights, faces, corners = {}, [], [], [], []
@@ -131,6 +242,8 @@ def collapse(parts, target, joint_count, protect=frozenset()):
             if len(set(face)) == 3:
                 faces.append(face)
                 corners.append((slot, tri))
+        if resist:
+            locked.update(lookup[i] for i in np.flatnonzero(pinned(part, head, chest)))
 
     mesh = bpy.data.meshes.new("m")
     mesh.from_pydata([tuple(p) for p in points], [], faces)
@@ -154,14 +267,17 @@ def collapse(parts, target, joint_count, protect=frozenset()):
         modifier = obj.modifiers.new("d", "DECIMATE")
         modifier.ratio = target / len(faces)
         modifier.use_collapse_triangulate = True
-        if protect:
+        if resist:
             kept = obj.vertex_groups.new(name="keep")
             for index, influence in enumerate(weights):
-                if sum(w for j, w in influence.items() if j in protect) > 0.5:
-                    kept.add([index], 0.9, "REPLACE")
+                joint = max(influence, key=influence.get)
+                # Full weight at both ends is what stops an edge from collapsing.
+                share = 1.0 if index in locked else resist.get(joint, 0.0)
+                if share:
+                    kept.add([index], share, "REPLACE")
             modifier.vertex_group = kept.name
             modifier.invert_vertex_group = True
-            modifier.vertex_group_factor = PROTECT
+            modifier.vertex_group_factor = RESIST
     result = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
 
     # Normals are the authored ones, sampled from the nearest source triangle
@@ -289,16 +405,19 @@ def slim(name):
     doc, blob = read(SOURCE / name)
     parts = primitives(doc, blob)
     joint_count = len(doc["skins"][0]["joints"])
+    index = {n: i for i, n in enumerate(joint_names(doc))}
     done = {}
     for materials, target in TARGETS[name]:
         group = [p for p in parts if p["material"] in materials]
         if target is None:
             done.update((p["material"], p) for p in group)
         else:
-            protect = frozenset(i for i, n in enumerate(joint_names(doc)) if n in PROTECTED
-                                and name in PROTECT_HEADS)
+            head = chest = None
+            if materials == SKIN_AND_ARMOUR:
+                group = drop_buried(group, [index[n] for n in BURIED])
+                head, chest = ({index[n]: w for n, w in t.items()} for t in (HEAD, CHEST))
             done.update((p["material"], p)
-                        for p in collapse(group, target, joint_count, protect))
+                        for p in collapse(group, target, joint_count, head, chest))
     assert len(done) == len(parts)
     result = [done[p["material"]] for p in parts]
     write(MODELS / name, doc, blob, result)

@@ -28,6 +28,11 @@ use crate::streaming::request::StreamResource;
 
 const DT: f32 = 1.0 / 60.0;
 
+/// The transport's clock stands still. A frame here takes about a millisecond,
+/// not a sixtieth of a second, so at `DT` a client whose host never answers
+/// would give up, and drop its load, within seconds of a slow one.
+const TRANSPORT_DT: f32 = 0.0;
+
 /// The test's stand-in for the event loop: records an exit request.
 #[derive(Default)]
 pub(super) struct TestExit(Cell<bool>);
@@ -145,7 +150,7 @@ pub(super) fn frame(app: &mut App, exit: &TestExit) -> Option<LoadingFrame> {
     if app.boot_state != BootState::Loading {
         return None;
     }
-    let step = app.step_loading_frame(exit, DT);
+    let step = app.step_loading_frame(exit, TRANSPORT_DT);
     if step == LoadingFrame::Paint {
         match app.renderer.as_mut() {
             Some(renderer) if app.level_loads.held_bundle().is_some() => {
@@ -198,7 +203,12 @@ pub(super) fn run_to_hold(app: &mut App, exit: &TestExit, what: &str) {
 pub(super) fn run_to_undecided_hold(app: &mut App, exit: &TestExit, what: &str) {
     let deadline = Instant::now() + APP_LOAD_TIMEOUT;
     while app.level_loads.held_bundle().is_none() {
-        assert!(Instant::now() < deadline, "{what}: never held");
+        assert!(
+            Instant::now() < deadline,
+            "{what}: never held; state {:?}, load {:?}",
+            app.boot_state,
+            app.level_loads
+        );
         app.level_loads.test.on_transport_poll = Some(Box::new(|app| {
             app.level_requests.push_back(LevelRequest::Unload);
         }));

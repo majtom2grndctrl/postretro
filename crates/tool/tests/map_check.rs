@@ -292,8 +292,11 @@ fn dev_map_errors_are_the_listed_faults() {
         .iter()
         .filter(|(_, finding)| finding["severity"] == "error")
         .map(|(rule, finding)| {
-            let file = finding["file"].as_str().expect("a file");
-            let name = file.rsplit(['/', '\\']).next().expect("a name");
+            let file = Path::new(finding["file"].as_str().expect("a file"));
+            let name = file
+                .file_name()
+                .and_then(|name| name.to_str())
+                .expect("a name");
             (name, *rule, finding["count"].as_u64().expect("a count"))
         })
         .collect();

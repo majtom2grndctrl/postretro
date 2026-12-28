@@ -39,8 +39,10 @@ impl Project {
         project
     }
 
+    /// Map `name`, joined one part at a time: the spelling a directory walk
+    /// reports, so a test can compare it with a printed path on any host.
     pub fn map(&self, name: &str) -> PathBuf {
-        self.root.path().join(format!("maps/{name}.map"))
+        self.root.path().join("maps").join(format!("{name}.map"))
     }
 
     /// `postretro map <verb> <maps/name.map> <rest>…`.

@@ -307,6 +307,7 @@ Run on `907b5d8e`, on Linux: the brief with `main` (`5e85878f`, particle effects
   - `hallway_tiles_darken_…` was stopped after an hour of baking its map. It has no result.
   - `forced_missing_lightmap_block_…` and `kinematic_receiver_behind_the_static_door_…` are in the seamless-seam plan's list of known failures.
   - `k1_closet_closed_…` misses its darkness bar on `main` (`1553e38b`) too, with the same readings. It is not this brief's.
+- **On a GTX 1660 Super (Vulkan), as the Windows agent reports:** its eight effects and rocket tests pass at `907b5d8e`. `k1_closet_closed_…` fails there and on `main` (`5e85878f`) with identical readings, so the software driver is not the cause.
 - **SDK bundle:** `sdk-check` passes. From a bundle built before the merge, a project made by the docs loads the reference's blade, and moving its `slash` clip's `hit` start from 0.12 s to 0.18 s changes only that window in `strikes`, from 120 ms to 180 ms. This prepares row 86; the docs gained no new command lines.
 - **Merge review:** one solo reviewer read the hand-made parts of the particle-effects merge. It found that an enemy swing's start cue named no weapon or damage type; fixed, with a test.
 - **Slow tests, at the owner's word, committed apart from the brief:** the mover frame tests bake through the stage cache, with readings unchanged to the digit, and the renderer's tests share setups. The renderer suite (2,332 pass, 35 on demand) and the engine's 105 level-load tests pass with it. An exhaustive pass is left for another session.

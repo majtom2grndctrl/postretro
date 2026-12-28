@@ -47,7 +47,7 @@ pub(super) fn read_descriptors(handles: &WorldInstallHandles<'_>, state: &mut Wo
     // Projectile meshes materialize only when a weapon fires, after the registry
     // sweep. Enroll every descriptor-owned body model in this install-time upload
     // so gameplay never reaches across the renderer boundary.
-    (state.projectile_presentation_models, _) = projectile_presentation_assets(descriptors);
+    state.projectile_presentation_models = projectile_presentation_assets(descriptors).models;
     // A loadout-only touchable wieldable loses its own MeshComponent when held,
     // but drop restores that descriptor mesh during gameplay. Preload the world
     // holder and attachments now; model upload remains renderer-owned.

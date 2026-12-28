@@ -5,9 +5,8 @@
 
 use std::collections::HashSet;
 
-use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
 use postretro_entities::components::light::LightComponent;
-use postretro_entities::{Component, ComponentKind, ComponentValue, EntityId, EntityRegistry};
+use postretro_entities::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
 
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
@@ -20,10 +19,9 @@ pub(super) struct ScriptView {
     /// What was alive before the level spawned anything.
     carried: HashSet<EntityId>,
     members: HashSet<EntityId>,
-    /// Each member's light and emitter as they were placed: a frame that draws
-    /// one writes it back, its burst fired or its light carried along. While the
-    /// script runs, the live ones.
-    placed: Vec<(EntityId, ComponentValue)>,
+    /// Each member's light as it was placed: a frame that draws one writes it
+    /// back, carried along. While the script runs, the live ones.
+    placed: Vec<(EntityId, LightComponent)>,
 }
 
 impl ScriptView {
@@ -40,13 +38,8 @@ impl ScriptView {
     /// Admit an entity as it is now, before a frame draws it.
     pub(super) fn admit(&mut self, registry: &EntityRegistry, id: EntityId) {
         self.members.insert(id);
-        self.keep_placed::<LightComponent>(registry, id);
-        self.keep_placed::<BillboardEmitterComponent>(registry, id);
-    }
-
-    fn keep_placed<T: Component + Clone>(&mut self, registry: &EntityRegistry, id: EntityId) {
-        if let Ok(component) = registry.get_component::<T>(id) {
-            self.placed.push((id, component.clone().into_value()));
+        if let Ok(light) = registry.get_component::<LightComponent>(id) {
+            self.placed.push((id, light.clone()));
         }
     }
 
@@ -73,12 +66,13 @@ impl ScriptView {
         answer
     }
 
-    /// Swap each kept component with the one in the registry. Twice is not at
-    /// all.
+    /// Swap each kept light with the one in the registry. Twice is not at all.
     fn exchange_placed(&mut self, registry: &mut EntityRegistry) {
         for (id, placed) in &mut self.placed {
-            if let Ok(value) = registry.get_component_value_mut(*id, placed.kind()) {
-                std::mem::swap(value, placed);
+            if let Ok(ComponentValue::Light(light)) =
+                registry.get_component_value_mut(*id, ComponentKind::Light)
+            {
+                std::mem::swap(light, placed);
             }
         }
     }

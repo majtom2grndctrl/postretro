@@ -206,7 +206,8 @@ pub(crate) const TIMING_PAIR_GLOSSY_MOVER_GUARD: usize = 26;
 pub(crate) const TIMING_PAIR_UI: usize = 27;
 pub(crate) const TIMING_PAIR_UI_SHADOW_MASKS: usize = 28;
 pub(crate) const TIMING_PAIR_SKY: usize = 29;
-pub(crate) const TIMING_PAIR_COUNT: usize = 30;
+pub(crate) const TIMING_PAIR_CUTOUT_SPRITES: usize = 30;
+pub(crate) const TIMING_PAIR_COUNT: usize = 31;
 
 // Must match `Uniforms` in forward.wgsl and wireframe.wgsl (both bind the same buffer).
 // std140: vec3<f32> aligns to 16 bytes; camera_position and ambient_floor share a slot.
@@ -365,10 +366,9 @@ pub(crate) fn material_bind_group_layout_entries() -> [wgpu::BindGroupLayoutEntr
 //          3=ChunkGridInfo, 4=chunk offsets, 5=chunk indices. All buffers, no
 // textures.
 pub(crate) fn lighting_bind_group_layout_entries() -> [wgpu::BindGroupLayoutEntry; 6] {
-    // Billboard evaluates isotropic static specular and dynamic direct in the
-    // vertex stage, while shimmer static specular reads the same records in the
-    // fragment stage. Group 2 therefore needs both visibilities. The forward
-    // pipeline also reads it in FRAGMENT; mesh reuses only groups 0 and 1.
+    // Billboards read group 2 in the vertex stage, for runtime direct light and
+    // the direction of their baked light. The forward and fluid pipelines read it
+    // in FRAGMENT, so it carries both. Mesh reuses only groups 0 and 1.
     let storage_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
@@ -442,9 +442,8 @@ pub(crate) fn vertex_storage_buffers(entries: &[wgpu::BindGroupLayoutEntry]) -> 
 }
 
 /// Count BGL entries charged against `max_storage_buffers_per_shader_stage` in
-/// the FRAGMENT stage. Billboard shimmer moves its static-light loop into
-/// `fs_main`, so this layout-derived inventory guards the same downlevel limit
-/// as the existing vertex counter without widening any shared BGL visibility.
+/// the FRAGMENT stage: the same downlevel limit [`vertex_storage_buffers`]
+/// guards, read or not.
 #[cfg(debug_assertions)]
 pub(crate) fn fragment_storage_buffers(entries: &[wgpu::BindGroupLayoutEntry]) -> u32 {
     entries
@@ -483,16 +482,12 @@ pub(crate) fn vertex_sampled_textures(entries: &[wgpu::BindGroupLayoutEntry]) ->
 /// group order: 0 camera, 1 sheet, 2 lighting, 3 SH volume, 6 instance). GPU-free,
 /// so it runs in unit tests and `Renderer::new` without a device.
 ///
-/// Billboard SH, direct scatter, dynamic diffuse, and isotropic static specular
-/// run in `vs_main`; shimmer static specular runs in `fs_main`. The group-6
-/// instance storage buffer is VERTEX-read. The vertex-read buffers are group
-/// 2's five (`lights`, `light_influence`, `spec_lights`, `chunk_offsets`,
-/// `chunk_indices`) and group 6's one (`sprites`) — six total. The three group-3
-/// anim/scripted-light storage buffers are read only in the fragment/compute
-/// stages, so they must NOT carry VERTEX visibility (see
-/// `sh_bind_group_layout_entries`); if they did, this would report 9 and
-/// pipeline creation would fail on real GPUs with the downlevel-default limit
-/// of 8.
+/// Billboard lighting runs in the vertex stage, which reads all eight: group 2's
+/// five (`lights`, `light_influence`, `spec_lights`, `chunk_offsets`,
+/// `chunk_indices`), group 3's animation descriptors and samples, and group 6's
+/// one (`sprites`). That is the downlevel-default limit, so group 3's
+/// scripted-light buffer must NOT carry VERTEX visibility (see
+/// `sh_bind_group_layout_entries`): pipeline creation would fail on real GPUs.
 #[cfg(debug_assertions)]
 pub(crate) fn billboard_pipeline_vertex_storage_buffer_count() -> u32 {
     vertex_storage_buffers(&uniform_bind_group_layout_entries())
@@ -503,11 +498,10 @@ pub(crate) fn billboard_pipeline_vertex_storage_buffer_count() -> u32 {
 }
 
 /// Single source of truth for the billboard pipeline's FRAGMENT-stage
-/// storage-buffer budget. Shimmer's per-texel static-specular loop reads the
-/// five group-2 light/chunk buffers; group 3's three animated/scripted-light
-/// buffers remain fragment-visible as part of the shared layout even though
-/// the billboard shader does not read them. Together they reach the WebGPU
-/// downlevel ceiling of eight, so their visibility must not grow.
+/// storage-buffer budget. Its fragment stage reads none, but the shared layouts
+/// forward and fluid need fragment-visible charge it for group 2's five
+/// light/chunk buffers and group 3's three animated/scripted-light ones. Together
+/// they reach the WebGPU downlevel ceiling of eight.
 #[cfg(debug_assertions)]
 pub(crate) fn billboard_pipeline_fragment_storage_buffer_count() -> u32 {
     fragment_storage_buffers(&uniform_bind_group_layout_entries())

@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
+use postretro_entities::components::light::LightComponent;
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::spawner::SpawnerComponent;
 use postretro_entities::{ComponentKind, EntityId, Transform};
@@ -23,7 +23,7 @@ use super::lifecycle_commit_run::StageRun;
 use super::lifecycle_commit_run_fixtures::*;
 use super::lifecycle_commit_stages::SwapPart;
 use super::lifecycle_commit_units::StageProgress;
-use super::lifecycle_test_fixtures::{level_world, script_ctx};
+use super::lifecycle_test_fixtures::{level_world, map_light, script_ctx};
 use super::*;
 use crate::level_load::ArrivalCells;
 use crate::level_load::cell_row_test_fixture::cells_in_a_row;
@@ -356,9 +356,11 @@ fn listening_script() -> DataScriptSection {
     )
 }
 
-/// The crowd, with a glow and a raider more in the arrival cell, grouped.
+/// The crowd, with a map light, and a glow and a raider more in the arrival
+/// cell, grouped.
 fn listened_world() -> LevelWorld {
     let mut world = crowd_in_cells(&listening_script());
+    world.lights = vec![map_light("lamp", [62.0, 2.0, 0.0])];
     let first = world.map_entities.len() as u32;
     world.map_entities.extend([
         placement(
@@ -417,15 +419,23 @@ fn marked(app: &App, mark: &str) -> EntityId {
         .0
 }
 
-fn emitter_rate(app: &App, id: EntityId) -> f32 {
+/// The one light the level's own sections hold.
+fn map_light_id(app: &App) -> EntityId {
+    let bridge = &app.presentation.light_bridge;
+    bridge.entity_for_map_index(0).expect("a map light")
+}
+
+fn light_intensity(app: &App, id: EntityId) -> f32 {
     let ctx = script_ctx(app);
     let registry = ctx.registry.borrow();
-    let emitter = registry.get_component::<BillboardEmitterComponent>(id);
-    emitter.unwrap().rate
+    registry
+        .get_component::<LightComponent>(id)
+        .unwrap()
+        .intensity
 }
 
 // The archetypes the swap frame spawned, a carried player's shot and the flash
-// it leaves are in no answer, and a drawn emitter answers as it was placed.
+// it leaves are in no answer, and a drawn light answers as it was placed.
 #[test]
 fn the_data_script_is_told_what_a_loading_screen_tells_it() {
     let mut app = crowded_app();
@@ -439,7 +449,7 @@ fn the_data_script_is_told_what_a_loading_screen_tells_it() {
             .len()
     };
     assert_eq!(answer("emitter"), 4, "the glows, and no archetype's");
-    assert_eq!(answer("light"), 0, "the raider's comes later");
+    assert_eq!(answer("light"), 1, "the map's; the raider's comes later");
     assert_eq!(answer("den"), 1);
 
     for carries in [false, true] {
@@ -448,16 +458,16 @@ fn the_data_script_is_told_what_a_loading_screen_tells_it() {
         let mut run = swap_run(&app, listened_world(), &[ARRIVAL]);
         run.run_swap_frame(&mut app);
         marked(&app, "near raider");
-        let glow = marked(&app, "near glow");
+        let lamp = map_light_id(&app);
         let flash = carries.then(|| spawn_a_shot(&app));
-        // As a frame that draws the emitter writes it.
+        // As a frame that draws the light writes it.
         {
             let ctx = script_ctx(&app);
             let mut registry = ctx.registry.borrow_mut();
-            let emitter = registry.get_component::<BillboardEmitterComponent>(glow);
-            let mut drawn = emitter.unwrap().clone();
-            drawn.rate = 77.0;
-            registry.set_component(glow, drawn).unwrap();
+            let light = registry.get_component::<LightComponent>(lamp);
+            let mut drawn = light.unwrap().clone();
+            drawn.intensity = 77.0;
+            registry.set_component(lamp, drawn).unwrap();
         }
         // Its set is composed once the level is about to act.
         run.run_to(&mut app, "trigger_pools");
@@ -466,7 +476,7 @@ fn the_data_script_is_told_what_a_loading_screen_tells_it() {
         } else {
             assert_eq!(heard(&app), loaded);
         }
-        assert_eq!(emitter_rate(&app, glow), 77.0, "what was drawn draws on");
+        assert_eq!(light_intensity(&app, lamp), 77.0, "what was drawn draws on");
         let ctx = script_ctx(&app);
         let registry = ctx.registry.borrow();
         for id in shot.into_iter().chain(flash) {

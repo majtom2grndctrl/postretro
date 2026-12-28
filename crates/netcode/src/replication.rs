@@ -271,8 +271,8 @@ pub fn keep_placement_overrides(
         (
             ComponentKind::BillboardEmitter,
             [
-                DescriptorMapOverride::EmitterInitialRate,
-                DescriptorMapOverride::EmitterInitialSpinRate,
+                DescriptorMapOverride::EmitterInitialParticles,
+                DescriptorMapOverride::EmitterInitialRateScale,
             ],
         ),
     ] {

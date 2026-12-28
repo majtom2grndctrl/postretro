@@ -28,9 +28,9 @@ use crate::scripting_systems::mesh_anim::MeshClipTables;
 use crate::sky::SkyControls;
 use crate::startup::StartupTimings;
 use crate::startup::lifecycle::{
-    LevelSpriteInputs, LevelSpritePass, ParsedSweepModel, install_level_ghost_links,
-    install_level_into_renderer, install_level_sprites, start_installed_presentation_animations,
-    upload_level_fog_masks, upload_parsed_models,
+    LevelSpriteInputs, ParsedSweepModel, install_level_ghost_links, install_level_into_renderer,
+    install_level_sprites, start_installed_presentation_animations, upload_level_fog_masks,
+    upload_parsed_models,
 };
 use crate::startup::worker::resolve_prm_root;
 
@@ -77,7 +77,12 @@ impl CaptureRun {
         note_software_adapter(renderer.capture_adapter_identity());
         hold_gpu_errors(&renderer);
         crate::telemetry::settle_gpu_timing(renderer.gpu_timing_support());
-        render_options::apply(&mut renderer, inputs.capture, inputs.render_profile);
+        render_options::apply(
+            &mut renderer,
+            &mut presentation.particle_render,
+            inputs.capture,
+            inputs.render_profile,
+        );
         install_planar_candidates(inputs, world, presentation, &mut renderer);
 
         let prm_cache_root = resolve_prm_root(inputs.content_root, inputs.baked_root);
@@ -133,6 +138,7 @@ impl CaptureRun {
     pub(crate) fn install_presentation(
         &mut self,
         content_root: &Path,
+        core_root: &postretro_ui::CoreRoot,
         presentation: &mut PresentationState,
         level: &LevelWorld,
         world: PresentationWorld<'_>,
@@ -161,21 +167,17 @@ impl CaptureRun {
             &mut presentation.light_bridge,
             &mut presentation.fog_volume_bridge,
             &mut presentation.emissive_volume_bridge,
-            &mut presentation.emitter_bridge,
         );
         upload_level_fog_masks(&mut self.renderer, level);
-        // `levelLoad` has fired, so one pass finds everything play's two do.
         install_level_sprites(
             &mut self.renderer,
             &mut presentation.particle_render,
             LevelSpriteInputs {
-                map_entities: &level.map_entities,
                 script_ctx,
                 content_root,
+                core_root,
                 prm_cache_root: &self.prm_cache_root,
-                suppress: false,
             },
-            LevelSpritePass::Install,
         );
     }
 }

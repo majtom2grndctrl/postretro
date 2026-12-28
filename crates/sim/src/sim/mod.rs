@@ -1077,6 +1077,7 @@ mod tests {
             viewmodel_motion: None,
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1123,6 +1124,7 @@ mod tests {
             viewmodel_motion: None,
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "bullets.light".to_string(),
@@ -3331,6 +3333,7 @@ mod tests {
         let impact = weapon::WeaponImpact {
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            direction: Vec3::ZERO,
             target: Some(target),
             zone: None,
             outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {

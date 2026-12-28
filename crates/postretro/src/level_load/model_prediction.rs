@@ -136,7 +136,7 @@ pub(crate) fn predict_level_models(
 
     predicted.extend(movement_descriptor_mesh_models(descriptors));
     predicted.extend(weapon_presentation_models(descriptors));
-    predicted.extend(projectile_presentation_assets(descriptors).0);
+    predicted.extend(projectile_presentation_assets(descriptors).models);
     predicted.extend(touchable_wieldable_world_models(descriptors));
     predicted.ordered
 }

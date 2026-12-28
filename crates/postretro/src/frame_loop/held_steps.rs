@@ -30,6 +30,10 @@ postretro_sim::hold_steps! {
         ],
         /// Nothing held acts, so what spawns in the tick is the players'.
         PlayersSpawns: Runs ["script_ctx.registry.set_players_spawn"],
+        /// The age a hit's particles are drawn at. A player's shot lands as ever.
+        HitAge: Runs ["script_ctx.registry.set_hit_age_secs"],
+        /// Dates what the tick raised.
+        EventMoments: Runs ["outcome.end_tick", "self.moments.end_tick"],
         /// The queue keeps what the placements entered as they spawned.
         NpcLifeStates: Skipped ["session.scripting.dispatch_npc_life_state_entries"],
         /// Nothing held takes the damage a policy answers.

@@ -135,7 +135,9 @@ pub fn restore_carried_layers(
 /// epoch the movement descriptor gains `slopes`, always resolved, in place of
 /// `ground.max_slope`, and `spacing_radius` moves out of `capsule` to sit beside
 /// it: an epoch-22 client would refuse the payload for its missing `max_slope`.
-pub const TUNING_PAYLOAD_EPOCH: u32 = 23;
+/// 24: a projectile's trail is the name of a particle effect; an epoch-23
+/// client would refuse the payload for a trail that is not an emitter block.
+pub const TUNING_PAYLOAD_EPOCH: u32 = 24;
 
 /// Host-resolved values for one occupied wieldable slot.
 ///
@@ -172,8 +174,8 @@ pub struct WieldableTuningPayload {
     pub block_during_reload: Option<bool>,
     /// The alt-fire selection route in place of `secondary`.
     pub secondary_route: Option<AttackModeRoute>,
-    /// The listed attack modes, in list order, as the host resolved them. Hits
-    /// are the host's, so no mode names a damage type here.
+    /// The listed attack modes, in list order, as the host resolved them. No
+    /// mode names a damage type here: each peer reads its own.
     pub modes: Vec<AttackModeDescriptor>,
     /// Each listed mode's host-interned number, parallel to `modes`: the number
     /// a client's selection press sends and the host's conditions compare.
@@ -209,7 +211,7 @@ impl WieldableTuningPayload {
         }
     }
     /// The modes `weapon` lists, in list order, with their interned numbers.
-    /// Hits are the host's, so each mode's damage type stays behind.
+    /// Each mode's damage type stays behind: a client reads its own.
     pub fn modes_from_weapon(
         weapon: &postretro_entities::components::weapon::WeaponComponent,
     ) -> (Vec<AttackModeDescriptor>, Vec<u32>) {
@@ -280,6 +282,7 @@ impl WieldableTuningPayload {
             viewmodel_motion: None,
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: self.muzzle_offset,
             block_during_reload: self.block_during_reload,
             damage_type: None,
@@ -292,7 +295,8 @@ impl WieldableTuningPayload {
     /// Clear the fields each peer resolves from its own descriptors: sound keys,
     /// and the projectile's `ghost` opt-in, glow and `followGlow`. None is
     /// predicted simulation tuning, so a host change to one never resends tuning
-    /// or rebuilds a client's pawn. The weapon's own glow has no field here.
+    /// or rebuilds a client's pawn. The weapon's own glow and `impact` have no
+    /// field here.
     pub fn strip_local_presentation(&mut self) {
         self.primary.sounds = None;
         if let Some(secondary) = &mut self.secondary {

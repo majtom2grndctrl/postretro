@@ -204,18 +204,16 @@ impl FirstUse {
     }
 }
 
-/// Every commit stage left in `run` but those that register sprite collections;
-/// the CPU is held for the first of them. What stood in, and how long it took.
+/// Every commit stage left in `run` but the one that registers sprite
+/// collections; the CPU is held in its place. What stood in, and how long it took.
 pub(super) fn run_without_sprites(run: &mut StageRun, app: &mut App) -> (&'static str, Duration) {
     run.run_to(app, "sprite_collections");
     run.skip_next();
     let from = Instant::now();
     spin(SPRITE_STAGE);
     let stood_in = from.elapsed();
-    run.run_to(app, "level_load_sprites");
-    run.skip_next();
     run.run_all(app);
-    ("nothing, in the sprite stages' place", stood_in)
+    ("nothing, in the sprite stage's place", stood_in)
 }
 
 fn spin(length: Duration) {

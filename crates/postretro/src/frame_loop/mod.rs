@@ -4,6 +4,7 @@
 mod client_tick;
 #[cfg(feature = "dev-tools")]
 mod dev_panels;
+pub(crate) mod event_moments;
 mod eye;
 mod fixed_ticks;
 mod frame_end;

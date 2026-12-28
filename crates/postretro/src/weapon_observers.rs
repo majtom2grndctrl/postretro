@@ -38,10 +38,16 @@ impl App {
         if released.is_empty() {
             return;
         }
-        let registry = registry.borrow();
+        let mut registry = registry.borrow_mut();
+        let data_registry = session.scripting.script_ctx.data_registry.borrow();
         self.observer_weapon_cues
             .extend(released.into_iter().filter_map(|cue| {
-                netcode::weapon_cues::materialize_observer_weapon_cue(cue, replication, &registry)
+                netcode::weapon_cues::materialize_observer_weapon_cue(
+                    cue,
+                    replication,
+                    &mut registry,
+                    &data_registry.entities,
+                )
             }));
         for cue in &self.observer_weapon_cues {
             if let Some(pawn) = crate::pawn_weapons::observed_shooter(cue) {
@@ -54,15 +60,29 @@ impl App {
     /// connected client receives cues; the host and single player burst from
     /// their own simulation and HIT ingestion, so this route never doubles them.
     pub(crate) fn spawn_observer_impact_bursts(
-        &self,
+        &mut self,
         registry: &mut postretro_entities::EntityRegistry,
+        tick_dt: f32,
     ) {
-        if self.is_connected_client() {
-            netcode::weapon_cues::spawn_observer_impact_bursts(
-                registry,
-                &self.observer_weapon_cues,
-            );
-        }
+        let Some(netcode::NetEndpoint::Client { replication, .. }) = self
+            .session
+            .as_mut()
+            .and_then(|session| session.net_endpoint.as_mut())
+        else {
+            return;
+        };
+        netcode::weapon_cues::spawn_observer_impact_bursts(
+            registry,
+            &self.observer_weapon_cues,
+            replication,
+            &netcode::weapon_cues::ObserverScene {
+                level: &self.collision_world,
+                movers: &self.kinematic_mover_colliders,
+                poses: &self.kinematic_mover_tick_states,
+                render_server_tick: self.remote_player_presentation.render_server_tick,
+                tick_dt,
+            },
+        );
     }
 
     /// Publish this fixed tick's observer cues before producer ownership or

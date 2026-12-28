@@ -1,18 +1,22 @@
-// Mirror billboards: the planar mirror's own sprite instance store, drawn through the billboard pipeline.
+// Mirror billboards: the planar mirror's own sprite instance store, drawn through the billboard pipelines.
 // See: context/lib/rendering_pipeline.md §7.3a, §7.4
 
 use crate::render::gpu_create::GpuCreate;
 use crate::render::smoke::{
-    SmokeLevelCollections, SmokePass, align_up_to_dynamic_offset, build_instance_bind_group,
+    SmokeLevelCollections, SmokePass, SpriteCollectionDraw, align_up_to_dynamic_offset,
+    build_instance_bind_group,
 };
 use crate::render::{GpuBuffer, GpuDevice};
+use postretro_foundation::ParticleBlend;
 use postretro_render_cpu::smoke::SPRITE_INSTANCE_SIZE;
 
-/// One collection's mirror sprites this frame: a region of the store.
-#[derive(Debug, Default)]
+/// One collection's mirror sprites of one blend this frame: a region of the
+/// store.
+#[derive(Debug)]
 struct SpriteBatch {
     /// Collection id; the string's capacity is reused frame to frame.
     collection: String,
+    blend: ParticleBlend,
     /// Dynamic offset of the region, a multiple of the storage alignment.
     offset: u32,
     live_count: u32,
@@ -21,8 +25,8 @@ struct SpriteBatch {
 /// The mirror's billboards and particles, collected over the mirror's cells
 /// and frustum, in a buffer of their own: the billboard pass writes its
 /// instance buffer from offset 0 each frame, so the mirror cannot share it.
-/// Regions are laid out per collection at storage-aligned offsets and drawn
-/// by dynamic offset through the billboard pipeline's group-6 layout; the
+/// Regions are laid out per draw at storage-aligned offsets and drawn by
+/// dynamic offset through the billboard pipelines' group-6 layout; the
 /// buffer and the bound window grow on demand, never per frame once warm.
 pub(super) struct MirrorSprites {
     instance_buffer: GpuBuffer,
@@ -49,7 +53,7 @@ fn create_instance_buffer(device: &GpuDevice, capacity: usize) -> GpuBuffer {
 }
 
 impl MirrorSprites {
-    /// `layout` is the billboard pipeline's group-6 sprite-instance layout.
+    /// `layout` is the billboard pipelines' group-6 sprite-instance layout.
     pub fn new(device: &GpuDevice, layout: &wgpu::BindGroupLayout) -> Self {
         let instance_window = align_up_to_dynamic_offset(1) as u64;
         let instance_buffer_capacity = 4 * instance_window as usize;
@@ -67,35 +71,41 @@ impl MirrorSprites {
         }
     }
 
-    /// Replace this frame's mirror sprites, one `(collection, packed bytes)`
-    /// region per collection, and write them where any are live.
+    /// Replace this frame's mirror sprites, one region per draw, and write them
+    /// where any are live.
     pub fn upload<'a>(
         &mut self,
         device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         layout: &wgpu::BindGroupLayout,
-        collections: impl IntoIterator<Item = (&'a str, &'a [u8])>,
+        draws: impl IntoIterator<Item = SpriteCollectionDraw<'a>>,
     ) {
         self.staging.clear();
         self.batch_count = 0;
         let mut largest_region = 0usize;
-        for (collection, bytes) in collections {
-            let live_count = bytes.len() / SPRITE_INSTANCE_SIZE;
+        for draw in draws {
+            let live_count = draw.instances.len() / SPRITE_INSTANCE_SIZE;
             if live_count == 0 {
                 continue;
             }
             let offset = self.staging.len();
             self.staging
-                .extend_from_slice(&bytes[..live_count * SPRITE_INSTANCE_SIZE]);
+                .extend_from_slice(&draw.instances[..live_count * SPRITE_INSTANCE_SIZE]);
             let padded = align_up_to_dynamic_offset(self.staging.len());
             self.staging.resize(padded, 0);
             largest_region = largest_region.max(padded - offset);
             if self.batches.len() == self.batch_count {
-                self.batches.push(SpriteBatch::default());
+                self.batches.push(SpriteBatch {
+                    collection: String::new(),
+                    blend: draw.blend,
+                    offset: 0,
+                    live_count: 0,
+                });
             }
             let batch = &mut self.batches[self.batch_count];
             batch.collection.clear();
-            batch.collection.push_str(collection);
+            batch.collection.push_str(draw.collection);
+            batch.blend = draw.blend;
             batch.offset = offset as u32;
             batch.live_count = live_count as u32;
             self.batch_count += 1;
@@ -136,28 +146,34 @@ impl MirrorSprites {
         self.batch_count > 0
     }
 
-    /// Record one billboard draw per collection with mirror sprites, through
-    /// the billboard pipeline. Groups 0 (the mirror's camera), 2 (lighting)
-    /// and 3 (SH) must be set by the caller; group 0 carries the mirror's
-    /// raster view-projection and eye, so every quad faces the mirror camera.
-    /// A collection with no registered sheet this level draws nothing.
+    /// Record the mirror's sprites, one draw per region: the cutout ones, which
+    /// write the mirror's depth, then the additive ones, which test it. Groups 0
+    /// (the mirror's camera), 2 (lighting) and 3 (SH) must be set by the
+    /// caller; group 0 carries the mirror's raster view-projection and eye, so
+    /// every quad faces the mirror camera and clips at the water plane. A
+    /// collection with no registered sheet this level draws nothing.
     pub fn record_draws(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         smoke: &SmokePass,
         collections: &SmokeLevelCollections,
     ) {
-        if self.batch_count == 0 {
-            return;
-        }
-        pass.set_pipeline(smoke.pipeline());
-        for batch in &self.batches[..self.batch_count] {
-            let Some(sheet) = collections.sheet_bind_group(&batch.collection) else {
-                continue;
-            };
-            pass.set_bind_group(1, sheet, &[]);
-            pass.set_bind_group(6, &self.instance_bind_group, &[batch.offset]);
-            pass.draw(0..batch.live_count * 6, 0..1);
+        for blend in [ParticleBlend::Cutout, ParticleBlend::Additive] {
+            let mut batches = self.batches[..self.batch_count]
+                .iter()
+                .filter(|batch| batch.blend == blend)
+                .peekable();
+            if batches.peek().is_some() {
+                pass.set_pipeline(smoke.mirror_pipeline(blend));
+            }
+            for batch in batches {
+                let Some(sheet) = collections.sheet_bind_group(&batch.collection) else {
+                    continue;
+                };
+                pass.set_bind_group(1, sheet, &[]);
+                pass.set_bind_group(6, &self.instance_bind_group, &[batch.offset]);
+                pass.draw(0..batch.live_count * 6, 0..1);
+            }
         }
     }
 }

@@ -499,6 +499,8 @@ fn charge_wait_dry_and_silent_shots_play_no_fire() {
             origin: Default::default(),
         },
         weapon: Some("rifle".to_owned()),
+        damage_type: None,
+        origin: None,
     };
     let silent = client_pull_effects(ClientPullPresentation::Silent, false, true).addresses;
     let dry = client_pull_effects(ClientPullPresentation::DryFire, false, true).addresses;

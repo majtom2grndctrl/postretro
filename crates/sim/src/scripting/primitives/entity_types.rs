@@ -22,7 +22,7 @@ pub(super) fn register_entitytypecomponents(registry: &mut PrimitiveRegistry) {
         .register_type("EntityCommonComponents")
         .doc("The component presets any descriptor may carry, whatever it is. Each key is optional and independent; present values are validated when the mod manifest loads.")
         .field("light?", "Option<LightDescriptor>", "Dynamic-light preset materialized on each spawned instance.")
-        .field("emitter?", "Option<BillboardEmitterComponent>", "Billboard-particle emitter preset materialized on each spawned instance.")
+        .field("emitter?", "Option<EmitterDescriptor>", "Emitter preset materialized on each spawned instance: the effect it throws, and a scale over its rates.")
         .field("lifeStates?", "Option<DescriptorLifeStates>", "Author-named life states. Players use capability profiles and may define rejoin policy. Brain-bearing NPCs use body profiles.")
         .field("inventory?", "Option<InventoryDescriptor>", "Pawn-owned ordered wieldable loadout. Input cursor and dwell state are never stored here.")
         .field("weapon?", "Option<WeaponDescriptor>", "Weapon tuning preset. Weapon archetypes are instantiated as wieldable entities when named by `components.inventory.loadout`.")

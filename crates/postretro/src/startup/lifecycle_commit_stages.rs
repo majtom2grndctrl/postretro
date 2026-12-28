@@ -5,7 +5,6 @@
 
 use super::lifecycle_commit_run::CommitState;
 use super::lifecycle_commit_units::StageProgress;
-use super::lifecycle_install_presentation::LevelSpritePass;
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
 use super::{
@@ -353,17 +352,10 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         "sprite_collections",
         Some("sprite_collections"),
         Presented,
-        FrameThenStepper,
+        Frame,
         |app, state| {
-            let pass = match state.installed.share {
-                StageShare::Rest => LevelSpritePass::Later,
-                StageShare::Whole | StageShare::SwapFrame => LevelSpritePass::Install,
-            };
-            state.count_sprites(app.install_level_sprite_collections(
-                &state.prm_cache_root,
-                state.role.suppress,
-                pass,
-            ));
+            state.report.sprite_created =
+                app.install_level_sprite_collections(&state.prm_cache_root);
         },
     ),
     // A wait `levelLoad` enrolls counts from here: a swapped level has ticked
@@ -392,26 +384,13 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         Arming,
         |handles, _| level_load::bind_level_load_spawned_models(handles),
     ),
-    // The same two registrations, for what `levelLoad` spawned.
+    // The same registration, for what `levelLoad` spawned.
     app(
         "level_load_registration",
         Some("level_load_registration"),
         World,
         Arming,
         |app, _| app.host_register_level(),
-    ),
-    app(
-        "level_load_sprites",
-        Some("level_load_sprites"),
-        Presented,
-        Arming,
-        |app, state| {
-            state.count_sprites(app.install_level_sprite_collections(
-                &state.prm_cache_root,
-                state.role.suppress,
-                LevelSpritePass::Later,
-            ));
-        },
     ),
     world("link_bindings", None, Arming, |handles, state| {
         level_load::build_link_bindings(handles, state);
@@ -432,6 +411,9 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     }),
     app("sky_controls", None, World, Frame, |app, _| {
         app.install_level_sky_controls();
+    }),
+    app("surfaces", None, Level, Frame, |app, _| {
+        app.install_level_surfaces();
     }),
     // The level's trees joined the tree set.
     app("accessibility_entry", None, World, Arming, |app, _| {

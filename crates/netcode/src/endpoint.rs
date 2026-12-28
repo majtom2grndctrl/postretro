@@ -1112,6 +1112,9 @@ mod tests {
             tick: 0,
             projectile: None,
             damaged_pawns: Vec::new(),
+            weapon: None,
+            damage_type: None,
+            origin: None,
         };
         let NetEndpoint::Client { time_sync, .. } = &mut endpoint else {
             unreachable!();

@@ -5,8 +5,8 @@
 use postretro_entities::slot_table::{SlotTable, SlotValue};
 
 use super::super::{
-    CrouchMode, FogQuality, PlayerOptions, ReflectionQuality, RenderResolution, ShadowQuality,
-    SprintMode, SurfaceDepthQuality, keys,
+    CrouchMode, FogQuality, ParticleQuality, PlayerOptions, ReflectionQuality, RenderResolution,
+    ShadowQuality, SprintMode, SurfaceDepthQuality, keys,
 };
 use super::{OptionsApplyEffects, changed_value, seed_slot};
 use crate::input::InputSystem;
@@ -19,6 +19,7 @@ pub(crate) const SHADOW_QUALITY_SLOT: &str = "options.shadowQuality";
 pub(crate) const FOG_QUALITY_SLOT: &str = "options.fogQuality";
 pub(crate) const SURFACE_DEPTH_QUALITY_SLOT: &str = "options.surfaceDepthQuality";
 pub(crate) const REFLECTION_QUALITY_SLOT: &str = "options.reflectionQuality";
+pub(crate) const PARTICLE_QUALITY_SLOT: &str = "options.particleQuality";
 pub(crate) const RENDER_RESOLUTION_SLOT: &str = "options.renderResolution";
 pub(crate) const SPRINT_MODE_SLOT: &str = "options.sprintMode";
 pub(crate) const GAMEPAD_LOOK_SENSITIVITY_SLOT: &str = "options.gamepadLookSensitivity";
@@ -35,6 +36,7 @@ struct ObservedGenerations {
     fog_quality: u64,
     surface_depth_quality: u64,
     reflection_quality: u64,
+    particle_quality: u64,
     render_resolution: u64,
     window_mode: u64,
     sprint_mode: u64,
@@ -96,6 +98,11 @@ impl TopLevelSync {
             table,
             REFLECTION_QUALITY_SLOT,
             SlotValue::Enum(options.reflection_quality.slot_value().to_string()),
+        );
+        self.observed.particle_quality = seed_slot(
+            table,
+            PARTICLE_QUALITY_SLOT,
+            SlotValue::Enum(options.particle_quality.slot_value().to_string()),
         );
         self.observed.render_resolution = seed_slot(
             table,
@@ -245,6 +252,21 @@ impl TopLevelSync {
                 }
             }
             self.observed.reflection_quality = generation;
+        }
+
+        if let Some((generation, SlotValue::Enum(value))) = changed_value(
+            table,
+            PARTICLE_QUALITY_SLOT,
+            &mut self.observed.particle_quality,
+        ) {
+            if let Some(quality) = ParticleQuality::from_slot_value(value) {
+                options.mark_written(keys::PARTICLE_QUALITY);
+                if options.particle_quality != quality {
+                    options.particle_quality = quality;
+                    changed = true;
+                }
+            }
+            self.observed.particle_quality = generation;
         }
 
         if let Some((generation, SlotValue::Enum(value))) = changed_value(

@@ -321,6 +321,9 @@ impl<'a> TickLoop<'a> {
             });
         }
 
+        // No stage here runs script commands, so a long run would only pile
+        // them up.
+        script_ctx.system_commands.discard_all();
         // In play the frame that draws this tick stamps the states it entered,
         // at the tick's own clock. Without the stamp a clip never leaves its
         // first frame, and the hit zones posed from it never move.
@@ -335,6 +338,12 @@ impl<'a> TickLoop<'a> {
     #[cfg(feature = "capture")]
     pub(super) fn ai_runtime(&self) -> &postretro_ai::AiRuntime {
         &self.ai_runtime
+    }
+
+    /// Where the last tick left each mover, or the install before any.
+    #[cfg(feature = "capture")]
+    pub(super) fn mover_tick_states(&self) -> &MoverTickStateTable {
+        &*self.mover_tick_states
     }
 
     /// `tick` as the frame that draws it reads it, once [`Self::run_tick`] has

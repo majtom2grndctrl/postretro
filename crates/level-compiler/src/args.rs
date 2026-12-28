@@ -60,6 +60,9 @@ pub(crate) struct Args {
     /// `Cargo.toml` ancestor walk. The engine takes the same flag naming the
     /// same directory — see `resolve_prm_root`.
     pub(crate) baked_root: Option<PathBuf>,
+    /// The engine's `core/` folder, whose `textures/` holds its own sprites.
+    /// `None` is `core/` under the working directory, the engine's own default.
+    pub(crate) core_root: Option<PathBuf>,
     /// Size budget for the stage cache, in bytes. The build-start prune spares
     /// every live map's use record (its last successful build's entries plus
     /// any later build's; a record retires a day after its map file goes
@@ -241,6 +244,7 @@ pub(crate) fn help_text() -> String {
          --sdf-voxel-size <METERS>  SDF occluder-atlas voxel edge length in meters, > 0 (default: {voxel})\n    \
          --cache-dir <PATH>         Override the stage-cache directory (default: <workspace>/.build-caches/prl-cache)\n    \
          --baked-root <DIR>         Directory that CONTAINS materials/; .prm sidecars are written to <DIR>/materials/. Pass the engine the same directory. (default: <workspace>/baked)\n    \
+         --core-root <DIR>          The engine's core folder, whose textures/ holds its own sprites; they bake beside the mod's. Pass the engine the same directory. (default: core)\n    \
          --cache-max-size <SIZE>    Stage-cache budget: the build-start prune keeps every map's last-build entries and evicts the rest, oldest first, down to this, then, if still over, the oldest referenced ray-record chunks (that map re-bakes SH in full); accepts e.g. 2GiB, 512MiB, or a byte count (default: {cache_max})\n    \
          --reflection-probe-cache-max-size <SIZE> Reflection-probe cache budget, apart from --cache-max-size: each probe's entry, face summary and ray records; the build-start sweep evicts records first, then entries and summaries, least recently used first; same size syntax (default: {probe_cache_max})\n    \
          --sh-delta-max-size <SIZE> Aggregate raw payload cap for ids 27, 41, and 45 after the compiler delta policy; accepts e.g. 256MiB or a byte count (default: {delta_max})\n    \
@@ -345,6 +349,7 @@ where
     let mut voxel_size = sdf_bake::DEFAULT_VOXEL_SIZE_METERS;
     let mut cache_dir: Option<PathBuf> = None;
     let mut baked_root: Option<PathBuf> = None;
+    let mut core_root: Option<PathBuf> = None;
     let mut cache_max_bytes = cache::DEFAULT_MAX_BYTES;
     let mut delta_section_config = delta_sections::DeltaSectionConfig::default();
     let mut working_set_max_bytes = working_set::DEFAULT_MAX_BYTES;
@@ -489,6 +494,13 @@ where
                     anyhow::bail!("--baked-root requires the directory that contains materials/");
                 }
                 baked_root = Some(PathBuf::from(path));
+            }
+            "--core-root" => {
+                let path = flag_value(&mut args, "--core-root")?;
+                if path.is_empty() {
+                    anyhow::bail!("--core-root requires the engine's core folder");
+                }
+                core_root = Some(PathBuf::from(path));
             }
             "--cache-max-size" => {
                 let size_str = flag_value(&mut args, "--cache-max-size")?;
@@ -682,7 +694,7 @@ where
             "usage: prl-build <input.map> [-o <output.prl>] [-v|--verbose] \
              [--format <FORMAT>] [--sh-probe-spacing <METERS>] [--lightmap-density <METERS>] \
              [--sh-density-fidelity <MULTIPLIER>] \
-             [--soft-shadow-samples <N>] [--sdf-voxel-size <METERS>] [--cache-dir <PATH>] [--baked-root <DIR>] [--cache-max-size <SIZE>] [--sh-delta-max-size <SIZE>] [--mover-payload-max-size <SIZE>] [--working-set-max-size <SIZE>] [--no-cache] [--release] [--bake-fidelity <low|high>]\n\
+             [--soft-shadow-samples <N>] [--sdf-voxel-size <METERS>] [--cache-dir <PATH>] [--baked-root <DIR>] [--core-root <DIR>] [--cache-max-size <SIZE>] [--sh-delta-max-size <SIZE>] [--mover-payload-max-size <SIZE>] [--working-set-max-size <SIZE>] [--no-cache] [--release] [--bake-fidelity <low|high>]\n\
              (run `prl-build --help` for the full flag list)"
         )
     })?;
@@ -718,6 +730,7 @@ where
         voxel_size,
         cache_dir,
         baked_root,
+        core_root,
         cache_max_bytes,
         delta_section_config,
         working_set_max_bytes,

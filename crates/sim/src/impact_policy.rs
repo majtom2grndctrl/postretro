@@ -14,7 +14,7 @@ use postretro_foundation::ir::{
     BakedIr, BindingScope, BoundProgram, CURRENT_IR_VERSION, IrNode, IrType, IrValue,
     ResolvedInput, ResolvedOutput, bind, eval_value,
 };
-use postretro_foundation::{ImpactEventDescriptor, validate_ascii_identifier};
+use postretro_foundation::{ImpactEventDescriptor, effect_handle_name, validate_ascii_identifier};
 use postretro_scripting_core::data_descriptors::{
     DamagedEnemiesOverlay, PresentationOverlay, PresentationOverlaySource, PresentationTemplate,
     PresentationWorldAnchor, first_presentation_overlay_per_kind,
@@ -52,6 +52,9 @@ mod source_life_state_ordering_tests;
 mod source_life_state_tests;
 #[cfg(test)]
 mod target_grant_tests;
+mod throws;
+#[cfg(test)]
+mod throws_tests;
 
 /// The single consumer of the health chokepoint's impact-dispatch queue.
 ///
@@ -451,6 +454,10 @@ impl ImpactPolicyRuntime {
                 PlannedEffect::Command { recipients, effect } => {
                     if let ImpactEffect::Present { template, value } = effect {
                         self.apply_presentation_spawn(registry, dispatch, &template, value);
+                        continue;
+                    }
+                    if let ImpactEffect::SpawnParticles { effect } = effect {
+                        self.throw_at_hit(registry, dispatch, effect);
                         continue;
                     }
                     match (recipients, effect) {

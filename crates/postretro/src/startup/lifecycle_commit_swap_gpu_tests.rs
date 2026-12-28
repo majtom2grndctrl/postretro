@@ -12,7 +12,6 @@ use super::lifecycle_commit_run_fixtures::*;
 use super::lifecycle_commit_run_tests::{
     checked_run, spawning_level_load, sprite_registered, stage_case,
 };
-use super::lifecycle_commit_stages::SwapPart;
 use super::lifecycle_commit_tests::{CommitCase, MODEL, dev_content_root, gpu_app};
 use super::lifecycle_test_fixtures::script_ctx;
 use super::*;
@@ -145,12 +144,12 @@ fn a_first_shots_sounds_are_there_on_the_swap_frame() {
     retire_app_load(stages, &mut app);
 }
 
-// Each part registers the sprites of what it spawned, once each; what
+// The swap frame registers every sprite the mod's effects draw, once each; what
 // `levelLoad` spawned draws, is lit and reaches peers on the frame it ran; and
 // the level is the one a loading screen installs.
 #[test]
-fn each_part_registers_the_sprites_and_lights_of_what_it_spawned() {
-    let test = "each_part_registers_the_sprites_and_lights_of_what_it_spawned";
+fn a_swaps_sprites_are_there_on_its_frame_and_each_part_lights_what_it_spawned() {
+    let test = "a_swaps_sprites_are_there_on_its_frame_and_each_part_lights_what_it_spawned";
     let case = stage_case(spawning_level_load);
     let Some(mut app) = gpu_app(test, &case.content_root) else {
         return;
@@ -163,7 +162,7 @@ fn each_part_registers_the_sprites_and_lights_of_what_it_spawned() {
     drop(app);
 
     // The lamp stands in the last cell.
-    for (cell, lamp_first) in [(4, true), (0, false)] {
+    for cell in [4, 0] {
         let mut app = gpu_app(test, &case.content_root).expect("one came before");
         prepare_host(&mut app);
         let log = LogCapture::start();
@@ -171,23 +170,12 @@ fn each_part_registers_the_sprites_and_lights_of_what_it_spawned() {
         let mut run = run.swapping_in(arriving_in(&case, cell));
 
         run.run_swap_frame(&mut app);
-        assert_eq!(sprite_registered(&app, LAMP_SPRITE), lamp_first, "{cell}");
-        let sprites = &app.presentation.particle_render;
-        assert!(
-            sprites.is_registered(crate::weapon::impact_collection_id()),
-            "a first shot draws its impact"
-        );
-
-        while run.upcoming_part() == Some(SwapPart::Stepper) {
-            run.run_unit(&mut app);
+        for sprite in [LAMP_SPRITE, RAIDER_SPRITE, PUFF_SPRITE] {
+            assert!(sprite_registered(&app, sprite), "{cell} {sprite}");
         }
-        assert!(sprite_registered(&app, LAMP_SPRITE), "{cell}");
-        assert!(sprite_registered(&app, RAIDER_SPRITE), "a spawner's");
-        assert!(!sprite_registered(&app, PUFF_SPRITE), "nothing named it");
 
         run.run_all(&mut app);
         retire_app_load(stages, &mut app);
-        assert!(sprite_registered(&app, PUFF_SPRITE), "{cell}");
         log.assert_not_logged(log::Level::Warn, "duplicate collection id");
         assert_eq!((registry_dump(&app), registered(&app)), loaded, "{cell}");
         let ctx = script_ctx(&app);

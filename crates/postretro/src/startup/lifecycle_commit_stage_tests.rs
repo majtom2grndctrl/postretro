@@ -43,7 +43,7 @@ const PINNED_STAGES: &str = "
     h progress_membership      -                        stepper
     h progress_subscriptions   progress_membership      arming
       host_registration        host_registration        stepper
-      sprite_collections       sprite_collections       frame+stepper
+      sprite_collections       sprite_collections       frame
       level_tick               -                        arming
     h free_slots               -                        arming
     h level_load               -                        arming
@@ -51,13 +51,13 @@ const PINNED_STAGES: &str = "
     h held_commands            -                        arming
     h level_load_models        level_load_event         arming
       level_load_registration  level_load_registration  arming
-      level_load_sprites       level_load_sprites       arming
     h link_bindings            -                        arming
       respawn_placements       -                        frame
       teleporters              -                        arming
       mover_navigation         -                        arming
       ghost_links              -                        frame
       sky_controls             -                        frame
+      surfaces                 -                        frame
       accessibility_entry      -                        arming
       carried_lights           -                        frame
       tick_state               -                        frame
@@ -166,7 +166,7 @@ fn stages_run_after_what_they_read() {
         (
             "sprite_collections",
             "level_load",
-            "placements' sprites are too",
+            "so is every sprite it can throw",
         ),
         (
             "level_load_models",

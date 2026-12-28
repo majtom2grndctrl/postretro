@@ -47,6 +47,7 @@ mod cast;
 mod drawn;
 mod host_seat;
 mod owner;
+mod throws;
 mod watcher;
 
 mod bandwidth_measurement;
@@ -62,8 +63,13 @@ mod owner_clock_tests;
 mod owner_cut_tests;
 mod owner_lifecycle_tests;
 mod owner_tests;
+mod shot_source_tests;
 mod shot_tests;
+mod struck_body_tests;
 mod switch_tests;
+mod throw_direction_tests;
+mod thrown_effect_tests;
+mod trail_tests;
 
 /// Ticks a watcher draws behind the host unless its test says otherwise.
 const BEHIND: f64 = 8.0;

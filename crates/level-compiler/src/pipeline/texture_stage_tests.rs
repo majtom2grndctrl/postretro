@@ -310,8 +310,10 @@ fn only_the_qualified_name_resolves_its_bundle_and_materials_toml_strength() {
         1.0,
     )
     .unwrap();
+    let map = root.path().join("maps/bar.map");
+    let args = crate::parse_args_from([map.to_string_lossy().into_owned()].into_iter()).unwrap();
     let (emissive, _) = bake_remaining_textures(
-        &root.path().join("maps/bar.map"),
+        &args,
         &names,
         &[],
         &textures,

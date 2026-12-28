@@ -16,6 +16,8 @@ pub(in crate::render) use lights::LevelLightBuffers;
 pub(in crate::render) use publish::rebuild_level_extent_groups;
 pub use retired::RetiredLevelSet;
 
+use std::path::PathBuf;
+
 use super::gpu_create::in_family;
 use super::level_build::LevelBuildContext;
 use super::level_resource_set::{LevelSetId, PreviousLevelSet};
@@ -41,22 +43,19 @@ fn clear_kinematic_mover_frame_state(
 
 impl Renderer {
     /// Upload one draw contract per collection into the active level set (or,
-    /// with none, stage it for the next build). Level installation resolves
-    /// every emitter and projectile consumer's frame count before this
-    /// boundary; the smoke pass owns its baked-sidecar attempt and PNG-decode
-    /// fallback. The baked-sidecar eligibility is an asset-level flag
-    /// established by map-authored billboard emitters, so collections using
-    /// the same asset share its cache decision. Duplicate calls for an id are
-    /// reported and rejected rather than silently overriding an accepted
-    /// descriptor's cadence or emissive strength.
+    /// with none, stage it for the next build). `asset` is found in the first
+    /// of `texture_roots` that has it, and its baked file read from
+    /// `prm_cache_root`. Duplicate calls for an id are reported and rejected
+    /// rather than silently overriding an accepted one. `None` when nothing was
+    /// registered, which is logged: that collection draws nothing.
     pub fn register_smoke_collection(
         &mut self,
         collection_id: &str,
         asset: &str,
-        texture_root: &Path,
+        texture_roots: &[PathBuf],
         prm_cache_root: &Path,
         registration: SpriteCollectionRegistration,
-    ) {
+    ) -> Option<LoadedSpriteArt> {
         let Self {
             device,
             queue,
@@ -79,11 +78,11 @@ impl Renderer {
             collection_id,
             SpriteCollectionAssetSource {
                 asset,
-                texture_root,
+                texture_roots,
                 prm_cache_root,
             },
             registration,
-        );
+        )
     }
 
     /// Release the active level's renderer resources while keeping the

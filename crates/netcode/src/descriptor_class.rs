@@ -160,21 +160,7 @@ mod tests {
             range: 8.0,
             is_dynamic: true,
         };
-        let emitter = BillboardEmitterComponent {
-            rate: 1.0,
-            burst: None,
-            spread: 0.0,
-            lifetime: 1.0,
-            velocity: [0.0; 3],
-            buoyancy: 0.0,
-            drag: 0.0,
-            size_over_lifetime: [1.0].into(),
-            opacity_over_lifetime: [1.0].into(),
-            color: [1.0; 3],
-            sprite: "smoke".into(),
-            spin_rate: 0.0,
-            spin_animation: None,
-        };
+        let emitter = BillboardEmitterComponent::new("smoke");
         let mut world_item = mesh_descriptor("world_item", false);
         world_item.touchable = Some(TouchableDescriptor {
             mode: TouchMode::Auto,

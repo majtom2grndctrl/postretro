@@ -47,6 +47,8 @@ KNOWN_KINDS = frozenset({
     "bake_stage", "bake_summary", "playback_window",
     # Read by `playback_trace_reduce.py`'s memory mode; this summary skips it.
     "playback_memory_window",
+    # What each texture throws when hit; this summary skips it.
+    "texture_surfaces",
 })
 
 # `playback_window` counts, summed across windows.

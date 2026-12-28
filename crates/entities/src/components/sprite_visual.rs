@@ -5,9 +5,8 @@
 use serde::{Deserialize, Serialize};
 
 /// Per-frame visual state of a sprite entity, authored by projectile presentation
-/// and consumed by the billboard render integration. `tint` is
-/// CPU-side only at this stage — the GPU `SpriteInstance` layout has no color
-/// channel yet (documented as a non-goal in the plan).
+/// and consumed by the billboard render integration. `tint` is stored but not
+/// drawn.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpriteVisual {
     /// Render collection id, derived from an asset reference and draw contract.
@@ -26,7 +25,8 @@ mod tests {
     #[test]
     fn sprite_visual_serde_round_trip() {
         let value = SpriteVisual {
-            collection: "smoke|sprite-collection-v1|lifetime=none|frame_duration_ms=none|emissive=bits:00000000|spec_intensity=none|spec_exponent=none".into(),
+            collection: "smoke|sprite-collection-v1|frame_duration_ms=none|emissive=bits:00000000"
+                .into(),
             size: 1.25,
             opacity: 0.5,
             rotation: 0.75,

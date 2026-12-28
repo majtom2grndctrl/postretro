@@ -26,6 +26,14 @@ emissive = 2.5
 ["cyberpunk/metal_status_panel"]
 emissive = 2.0
 
+# The market's warm signs. A lit panel is all glow, so past about 3 it clips from
+# lamplight to white.
+["cyberpunk/glass_sign_lightbox"]
+emissive = 2.4
+
+["cyberpunk/glass_sign_tall"]
+emissive = 2.4
+
 # see-through-cutouts' tank, and the glass of the see-through-playtest, -perf and
 # -units maps. Its diffuse is one tint under half alpha, which would read as a hole
 # without the key; so would the three below.

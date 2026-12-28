@@ -3146,7 +3146,6 @@ mod tests {
             &mut bridge,
             &mut Default::default(),
             &mut crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new(),
-            &mut Default::default(),
         );
         let _ = bridge.update(&mut registry, 3.5, 0.0);
         let light = registry.get_component::<LightComponent>(id).unwrap();
@@ -3180,7 +3179,6 @@ mod tests {
             &mut bridge,
             &mut Default::default(),
             &mut crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new(),
-            &mut Default::default(),
         );
         let first = bridge.update(&mut registry, 12.5, 0.0).unwrap();
         assert_packed_radius_in_lockstep(&first, 3.0);
@@ -3215,7 +3213,6 @@ mod tests {
                 bridge,
                 &mut Default::default(),
                 &mut crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new(),
-                &mut Default::default(),
             );
         };
         registry.set_component(id, light.clone()).unwrap();

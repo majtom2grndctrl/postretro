@@ -25,12 +25,6 @@ pub(super) fn spawning_level_load(world: &mut LevelWorld) {
     world.data_script = Some(data_script(serde_json::json!([spawn_the_wave(), puff()])));
 }
 
-/// A level that names no sprite until `levelLoad` spawns the puff.
-fn puff_only(world: &mut LevelWorld) {
-    add_model_and_entities(world);
-    world.data_script = Some(data_script(serde_json::json!([puff()])));
-}
-
 fn puff() -> serde_json::Value {
     serde_json::json!({ "name": "levelLoad", "primitive": "stagePuff", "tag": "gate" })
 }
@@ -172,7 +166,7 @@ fn stage_by_stage_equals_one_whole_run() {
     assert!(
         whole.0.iter().any(|(_, value)| matches!(
             value,
-            ComponentValue::BillboardEmitter(emitter) if emitter.sprite == PUFF_SPRITE
+            ComponentValue::BillboardEmitter(emitter) if emitter.particles == PUFF_SPRITE
         )),
         "levelLoad ran"
     );
@@ -195,15 +189,16 @@ fn stage_by_stage_equals_one_whole_run() {
 pub(super) fn sprite_registered(app: &App, sprite: &str) -> bool {
     app.presentation
         .particle_render
-        .is_registered(&collection_id(sprite))
+        .find_collection(sprite)
+        .is_some()
 }
 
-// At `levelLoad` every placement's sprite is registered; what `levelLoad`
-// spawned has its sprite, light and network id by the commit's end, and no
-// collection registers twice.
+// At `levelLoad` every effect's sprite is registered, whatever will throw it;
+// what `levelLoad` spawned has its light and network id by the commit's end,
+// and no collection registers twice.
 #[test]
-fn sprites_and_lights_cover_placements_before_level_load_and_its_spawns_after() {
-    let test = "sprites_and_lights_cover_placements_before_level_load_and_its_spawns_after";
+fn sprites_are_registered_before_level_load_and_its_spawns_after() {
+    let test = "sprites_are_registered_before_level_load_and_its_spawns_after";
     let case = stage_case(spawning_level_load);
     let Some(mut app) = gpu_app(test, &case.content_root) else {
         return;
@@ -212,14 +207,16 @@ fn sprites_and_lights_cover_placements_before_level_load_and_its_spawns_after() 
     let log = postretro_test_log_capture::LogCapture::start();
     let (stages, mut run) = checked_run(&mut app, &case);
     run.run_to(&mut app, "level_load");
-    assert!(sprite_registered(&app, LAMP_SPRITE));
-    assert!(!sprite_registered(&app, PUFF_SPRITE));
-    run.run_all(&mut app);
-    retire_app_load(stages, &mut app);
     for sprite in [LAMP_SPRITE, RAIDER_SPRITE, PUFF_SPRITE] {
         assert!(sprite_registered(&app, sprite), "{sprite}");
     }
+    run.run_all(&mut app);
+    retire_app_load(stages, &mut app);
     log.assert_not_logged(log::Level::Warn, "duplicate collection id");
+    let sprites = &mut app.presentation.particle_render;
+    assert_eq!(sprites.resolve_sprite("no_such_sprite"), None);
+    assert_eq!(sprites.resolve_sprite("No_Such_Sprite"), None);
+    log.assert_logged_once(log::Level::Warn, "'no_such_sprite' was not loaded");
     assert_eq!(
         registered(&app)
             .values()
@@ -244,39 +241,6 @@ fn sprites_and_lights_cover_placements_before_level_load_and_its_spawns_after() 
     assert_eq!(spawned, 2, "each raider carries its light");
     // The bridge counts the lights it holds, the map's included.
     assert_eq!(app.presentation.light_bridge.light_count(), lights.len());
-}
-
-// An unregistered id draws from the level's first discovered collection. That
-// stays the case when only `levelLoad` named one, after the impact collection
-// registered.
-#[test]
-fn the_fallback_sprite_collection_is_the_first_one_the_level_names() {
-    let test = "the_fallback_sprite_collection_is_the_first_one_the_level_names";
-    for (edit, first) in [
-        (spawning_level_load as fn(&mut LevelWorld), LAMP_SPRITE),
-        (puff_only, PUFF_SPRITE),
-        (add_model_and_entities, ""),
-    ] {
-        let case = stage_case(edit);
-        let Some(mut app) = gpu_app(test, &case.content_root) else {
-            return;
-        };
-        prepare_host(&mut app);
-        let (stages, mut run) = checked_run(&mut app, &case);
-        run.run_all(&mut app);
-        retire_app_load(stages, &mut app);
-        let sprites = &mut app.presentation.particle_render;
-        let fallback = sprites.resolve_collection("no such sprite").unwrap();
-        let expected = if first.is_empty() {
-            crate::weapon::impact_collection_id().to_string()
-        } else {
-            collection_id(first)
-        };
-        assert_eq!(
-            sprites.registered_collection_name(fallback),
-            Some(expected.as_str())
-        );
-    }
 }
 
 fn assert_nothing_left(app: &App, dropped_at: &str) {

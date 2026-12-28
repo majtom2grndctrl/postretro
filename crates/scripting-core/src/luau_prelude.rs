@@ -82,10 +82,6 @@ const GRAVITY_LUAU_SRC: &str = include_str!("../../../sdk/lib/gravity.luau");
 /// (`timeline`, `sequence`) are destructured into globals.
 const KEYFRAMES_LUAU_SRC: &str = include_str!("../../../sdk/lib/util/keyframes.luau");
 
-/// SDK library prelude — `entities/emitters.luau` returns a table whose fields
-/// are destructured into globals so authors can call them by bare name.
-const EMITTERS_LUAU_SRC: &str = include_str!("../../../sdk/lib/entities/emitters.luau");
-
 /// SDK library prelude — `data_script.luau` returns a table of public
 /// descriptor builders that are destructured into globals so data-script authors
 /// call them by bare name.
@@ -126,6 +122,11 @@ const DATA_SCRIPT_PART_SOURCES: &[(&str, &str, &str)] = &[
         "attacks",
         include_str!("../../../sdk/lib/data_script/attacks.luau"),
         "data_script/attacks.luau",
+    ),
+    (
+        "particles",
+        include_str!("../../../sdk/lib/data_script/particles.luau"),
+        "data_script/particles.luau",
     ),
     (
         "playerEvents",
@@ -244,10 +245,6 @@ const GRAVITY_FIELDS: &[&str] = &["getGravity", "setGravity"];
 /// `util/keyframes.luau`.
 const KEYFRAMES_LUAU_FIELDS: &[&str] = &["timeline", "sequence"];
 
-/// Emitter SDK fields lifted to globals after evaluating
-/// `entities/emitters.luau`.
-const EMITTERS_LUAU_FIELDS: &[&str] = &["emitter", "smokeEmitter", "sparkEmitter", "dustEmitter"];
-
 /// Data-script SDK fields lifted to globals after evaluating
 /// `data_script.luau`.
 /// No lifted name may shadow a Luau builtin
@@ -272,6 +269,10 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "configureCommand",
     "defineFluid",
     "defineGhostStyle",
+    "defineParticles",
+    "defineSurface",
+    "defaultParticles",
+    "spawnParticles",
     "defineMapCatalog",
     "defineWeaponPlacement",
     "defineViewmodelMotion",
@@ -540,6 +541,10 @@ pub const POSTRETRO_ROOT_MODULE_EXPORTS: &[&str] = &[
     "configureCommand",
     "defineFluid",
     "defineGhostStyle",
+    "defineParticles",
+    "defineSurface",
+    "defaultParticles",
+    "spawnParticles",
     "defineMapCatalog",
     "defineWeaponPlacement",
     "defineViewmodelMotion",
@@ -572,10 +577,6 @@ pub const POSTRETRO_ROOT_MODULE_EXPORTS: &[&str] = &[
     "attackTurnFree",
     "carries",
     "wields",
-    "emitter",
-    "smokeEmitter",
-    "sparkEmitter",
-    "dustEmitter",
 ];
 
 /// Evaluate the Luau SDK prelude in `lua` and promote the return values to
@@ -684,29 +685,6 @@ pub fn evaluate_prelude(
             })?;
     }
 
-    // Step 5: evaluate `entities/emitters.luau` and lift its fields to globals.
-    let emitters_sdk: Table = lua
-        .load(EMITTERS_LUAU_SRC)
-        .set_name("postretro/sdk/entities/emitters.luau")
-        .eval()
-        .map_err(|e| ScriptError::ScriptThrew {
-            msg: format!("failed to evaluate SDK prelude `entities/emitters.luau`: {e}"),
-            source_name: "sdk/lib/entities/emitters.luau".to_string(),
-        })?;
-    for field in EMITTERS_LUAU_FIELDS {
-        let value: mlua::Value =
-            emitters_sdk
-                .get(*field)
-                .map_err(|e| ScriptError::InvalidArgument {
-                    reason: format!("entities/emitters.luau missing `{field}`: {e}"),
-                })?;
-        globals
-            .set(*field, value)
-            .map_err(|e| ScriptError::InvalidArgument {
-                reason: format!("failed to install global `{field}`: {e}"),
-            })?;
-    }
-
     // Share the private fluent-ref identity map between data and activation
     // builders. Each captures the functions before the bridge is hidden.
     let expression_refs: Table = lua
@@ -723,7 +701,7 @@ pub fn evaluate_prelude(
             reason: format!("failed to install temporary expression-ref bridge: {e}"),
         })?;
 
-    // Step 6: evaluate `data_script.luau` and lift its fields to globals. The
+    // Step 5: evaluate `data_script.luau` and lift its fields to globals. The
     // private array metatable lets pure builders distinguish empty descriptor
     // arrays from empty descriptor maps when the result crosses through serde.
     globals
@@ -765,7 +743,7 @@ pub fn evaluate_prelude(
             reason: format!("failed to install global `activation`: {e}"),
         })?;
 
-    // Step 6b: evaluate `ui/reactions.luau` for the `postretro/ui` virtual
+    // Step 5b: evaluate `ui/reactions.luau` for the `postretro/ui` virtual
     // module. Do not lift its fields to globals: the UI SDK exposes no
     // author-visible Luau UI bare globals. `onStateCrossing` captures the
     // expression-ref bridge to lower fluent predicates, so the bridge is
@@ -880,7 +858,7 @@ pub fn evaluate_prelude(
     let sky_sdk = eval_sdk_table(lua, SKY_LUAU_SRC, "sky.luau")?;
     let combat_sdk = eval_sdk_table(lua, COMBAT_LUAU_SRC, "combat.luau")?;
 
-    // Step 7: evaluate `runtime.luau` and promote its table to global `runtime`.
+    // Step 6: evaluate `runtime.luau` and promote its table to global `runtime`.
     // The builders are pure (no primitive dependency), so ordering relative to
     // the other steps is irrelevant.
     let runtime: mlua::Value = lua
@@ -897,7 +875,7 @@ pub fn evaluate_prelude(
             reason: format!("failed to install global `runtime`: {e}"),
         })?;
 
-    // Step 8: evaluate `brain.luau` and lift its behavior-graph guard-input
+    // Step 7: evaluate `brain.luau` and lift its behavior-graph guard-input
     // sugar to globals. Pure data assembly like `runtime.luau`; the ordering is
     // free.
     let brain_sdk: Table = lua
@@ -935,7 +913,6 @@ pub fn evaluate_prelude(
                 game_state_sdk,
                 brain_sdk,
                 keyframes_sdk,
-                emitters_sdk,
                 data_sdk,
                 ui_reactions_sdk,
                 ui_widgets_sdk,
@@ -963,7 +940,6 @@ struct LuauSdkExportInventory {
     game_state_sdk: Table,
     brain_sdk: Table,
     keyframes_sdk: Table,
-    emitters_sdk: Table,
     data_sdk: Table,
     ui_reactions_sdk: Table,
     ui_widgets_sdk: Table,
@@ -1127,12 +1103,6 @@ fn populate_virtual_modules(
         &inventory.data_sdk,
         DATA_SCRIPT_FIELDS,
         "data_script.luau",
-    )?;
-    copy_fields_to_table(
-        &root_module,
-        &inventory.emitters_sdk,
-        EMITTERS_LUAU_FIELDS,
-        "entities/emitters.luau",
     )?;
     set_global(&root_module, "glow", inventory.glow)?;
     virtual_modules.register_from_table(lua, "postretro", root_module)?;
@@ -1338,8 +1308,7 @@ mod tests {
             .chain(GAME_STATE_FIELDS.iter().copied())
             .chain(BRAIN_LUAU_FIELDS.iter().copied())
             .chain(KEYFRAMES_LUAU_FIELDS.iter().copied())
-            .chain(DATA_SCRIPT_FIELDS.iter().copied())
-            .chain(EMITTERS_LUAU_FIELDS.iter().copied());
+            .chain(DATA_SCRIPT_FIELDS.iter().copied());
         for name in lifted {
             let existing: mlua::Value = builtins.get(name).expect("global lookup");
             assert!(
@@ -1417,7 +1386,6 @@ mod tests {
             .chain(BRAIN_LUAU_FIELDS.iter().copied())
             .chain(KEYFRAMES_LUAU_FIELDS.iter().copied())
             .chain(DATA_SCRIPT_FIELDS.iter().copied())
-            .chain(EMITTERS_LUAU_FIELDS.iter().copied())
             .collect::<BTreeSet<_>>();
         let actual = POSTRETRO_ROOT_MODULE_EXPORTS
             .iter()

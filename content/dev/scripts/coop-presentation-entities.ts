@@ -1,6 +1,6 @@
 // Co-op fixture descriptors. Registered by the dev mod; map data scripts
 // cannot declare entities. All models and sprites are already shipped in dev.
-import { activation, defineEntity, defineImpactEvent, glow } from "postretro";
+import { activation, defineEntity, defineImpactEvent, defineParticles, glow } from "postretro";
 import { ballistic } from "./damage-types";
 import { combatDummyLifecycle } from "./combat-lifecycle";
 
@@ -54,16 +54,19 @@ export const coopHeatTestEntity = defineEntity({ canonicalName: "coop_heat_test"
   },
 } });
 
+export const coopPropSmoke = defineParticles("coop_prop_smoke", [{
+  blend: "additive", sprite: "smoke_puff",
+  rate: 14, lifetimeMs: 4000,
+  spreadDegrees: 11.5, speed: 0.8, gravityScale: -0.5, drag: 0.5, spinDegreesPerSecond: 29,
+  size: 1, opacityOverLifetime: [1, 0],
+}]);
+
 export const coopPresentationEntities = [
   defineEntity({ canonicalName: "coop_light_only", components: { light } }),
   defineEntity({ canonicalName: "coop_lit_prop", components: { light, mesh: animatedMesh } }),
   defineEntity({ canonicalName: "coop_mesh_prop", components: { mesh: animatedMesh } }),
   defineEntity({ canonicalName: "coop_emitter_only", components: {
-    emitter: {
-      rate: 14, spread: 0.2, lifetime: 4, velocity: { x: 0, y: 0.8, z: 0 }, buoyancy: 0.5, drag: 0.5,
-      size_over_lifetime: [1], opacity_over_lifetime: [1, 0], color: { x: 1, y: 1, z: 1 },
-      sprite: "smoke_puff", spin_rate: 0.5,
-    },
+    emitter: { particles: coopPropSmoke },
   } }),
   defineEntity({ canonicalName: "coop_target_dummy", components: {
     mesh: animatedMesh,

@@ -11,6 +11,7 @@ use postretro_sim::trigger_bindings::TriggerResidualHandle;
 use postretro_sim::trigger_system::PlayerId;
 use postretro_stage_timing::StageFrame;
 
+use super::event_moments::{EventCounts, EventMoments};
 use super::held_steps::HostStep;
 use super::{FrameTimes, client_tick, host_tick};
 use crate::input::{Action, ActionSnapshot, ButtonState};
@@ -45,7 +46,22 @@ pub(super) struct TickOutcome {
     /// post-tick batch in the script drain, so a `progress` reaction naming a sequence
     /// resolves.
     pub(super) death_events: Vec<String>,
+    /// When each event above that has an emitter happened.
+    pub(super) moments: EventMoments,
     pub(super) host_snapshot_due: bool,
+}
+
+impl TickOutcome {
+    /// Date what the tick just run raised.
+    fn end_tick(&mut self, script_ctx: &ScriptCtx) {
+        let raised = EventCounts {
+            movement: self.movement_events.len(),
+            ai: self.ai_events.len(),
+            weapon: self.weapon_script_events.len(),
+            movers: self.mover_events.len(),
+        };
+        self.moments.end_tick(&script_ctx.registry.borrow(), raised);
+    }
 }
 
 /// One fixed tick's command, before the client or host path runs it.
@@ -66,7 +82,12 @@ pub(super) fn run(
     times: &FrameTimes,
     cpu_stages: &StageFrame<cpu_timing::FrameStage>,
 ) -> TickOutcome {
-    let FrameTimes { tick_dt, ticks, .. } = *times;
+    let FrameTimes {
+        tick_dt,
+        ticks,
+        frame_dt,
+        ..
+    } = *times;
     // Per-tick stage values, summed over this frame's ticks.
     let sim_cpu =
         postretro_stage_timing::StageFrame::<postretro_sim::sim::cpu_stages::SimStage>::new(
@@ -108,6 +129,12 @@ pub(super) fn run(
             // Where this tick's eye push presents within the frame: a detach
             // hands off the glide the deck draws there (`local_eye`).
             app.frame_timing.enter_tick(tick_index);
+            // A hit of this tick is drawn from that same instant.
+            let boundary_secs = app.frame_timing.running_tick_boundary_secs();
+            script_ctx
+                .registry
+                .borrow_mut()
+                .set_hit_age_secs(-boundary_secs.unwrap_or(frame_dt));
             let tick = build_tick_command(app, script_ctx, snapshot, held, tick_index, tick_dt);
 
             // Connected-client prediction (M15 Phase 3 Task 3): send one
@@ -119,13 +146,15 @@ pub(super) fn run(
             // adds reconciliation/smoothing on top of this seam.
             if app.is_connected_client() {
                 client_tick::run(app, script_ctx, tick, &prediction_cpu, times, &mut outcome);
-                continue;
+            } else {
+                host_tick::run(app, script_ctx, tick, &sim_cpu, times, &mut outcome);
             }
-
-            host_tick::run(app, script_ctx, tick, &sim_cpu, times, &mut outcome);
+            outcome.end_tick(script_ctx);
         }
     }
     app.frame_timing.leave_ticks();
+    // What lands after the ticks lands as this frame is drawn.
+    script_ctx.registry.borrow_mut().set_hit_age_secs(-frame_dt);
     // After the frame's ticks, before any mover presents: the end of an
     // unacked participation entry's first frame rebases the client's
     // predicted-tick clock past the frame's own commands and lands movers

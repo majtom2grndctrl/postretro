@@ -6,7 +6,9 @@ use std::time::Duration;
 
 use postretro_entities::SystemReactionCommand;
 use postretro_entities::reactions::system_commands::SystemCommandQueue;
-use postretro_entities::{Audience, EntityId, FireOrigin, FireSubject, SystemCommandFireContext};
+use postretro_entities::{
+    Audience, ContactHit, EntityId, FireOrigin, FireSubject, SystemCommandFireContext,
+};
 use postretro_foundation::Seat;
 use postretro_net::transport::{NetClient, NetServer};
 use postretro_net::wire::PresentationCommand;
@@ -35,6 +37,24 @@ fn sound(name: &str) -> SystemReactionCommand {
         bus: None,
         at: None,
     }
+}
+
+fn throw(effect: &str, at: ThrowSite) -> SystemReactionCommand {
+    SystemReactionCommand::SpawnParticles {
+        audience: None,
+        effect: effect.to_string(),
+        at,
+    }
+}
+
+/// A throw with all three facts, as a policy's and as every received one is.
+fn thrown_at_a_point(effect: &str) -> SystemReactionCommand {
+    let at = ThrowSite::Point {
+        point: Vec3::new(1.0, 2.0, 3.0),
+        normal: Vec3::Y,
+        direction: Vec3::NEG_Y,
+    };
+    throw(effect, at)
 }
 
 struct Session {
@@ -352,6 +372,122 @@ fn a_non_finite_forwarded_sound_position_presents_nothing() {
 }
 
 #[test]
+fn a_forwarded_particle_effect_with_a_bad_name_or_number_drops_with_one_warning() {
+    let queue = SystemCommandQueue::new();
+    let effect = |name: &str, normal: [f32; 3]| PresentationCommand::SpawnParticles {
+        effect: name.to_string(),
+        point: [1.0, 2.0, 3.0],
+        normal,
+        direction: [0.0; 3],
+    };
+    let too_long = "x".repeat(postretro_net::wire::MAX_WEAPON_CUE_NAME_BYTES + 1);
+    let arrived = ThrowSite::Point {
+        point: Vec3::new(1.0, 2.0, 3.0),
+        normal: Vec3::ZERO,
+        direction: Vec3::ZERO,
+    };
+    for (command, warnings) in [
+        (effect("robotHit", [0.0; 3]), 0),
+        (effect("robotHit", [0.0, f32::NAN, 0.0]), 1),
+        (effect(&too_long, [0.0; 3]), 1),
+    ] {
+        let capture = LogCapture::start();
+        ingest_presentation_commands(vec![command], &queue);
+        let warned = capture
+            .records()
+            .iter()
+            .filter(|record| record.level == log::Level::Warn)
+            .count();
+        assert_eq!(warned, warnings);
+    }
+    assert_eq!(queue.take(), [throw("robotHit", arrived)]);
+}
+
+/// A policy presents on the host as it throws, so only the peers' copy is
+/// queued: it reaches each client once, and with no server it goes nowhere.
+#[test]
+fn a_policys_throw_reaches_every_client_once_and_the_host_never_again() {
+    let mut session = Session::new();
+    let queue = SystemCommandQueue::new();
+    let hit = thrown_at_a_point("robotHit");
+    queue.push_to_peers(hit.clone());
+    route_player_presentation(&queue, Some(&mut session.server), Some(&session.seats));
+    assert!(queue.is_empty(), "the host has thrown it already");
+    session.relay_to_clients();
+    assert_eq!(
+        session.client_frames(),
+        [(CLIENT_A, vec![hit.clone()]), (CLIENT_B, vec![hit.clone()])]
+    );
+    session.relay_to_clients();
+    assert!(
+        session
+            .client_frames()
+            .iter()
+            .all(|(_, commands)| commands.is_empty()),
+        "and it never repeats"
+    );
+
+    queue.push_to_peers(hit);
+    route_player_presentation(&queue, None, None);
+    assert!(queue.is_empty());
+}
+
+#[test]
+fn a_throw_at_an_entity_is_sent_as_a_point_and_one_at_contacts_is_not_sent() {
+    let origin = Vec3::new(4.0, 0.5, -2.0);
+    let fired = |emitter| {
+        let moment = None;
+        throw("robotHit", ThrowSite::Event { emitter, moment })
+    };
+    let entity = fired(Emitter::Entity {
+        id: EntityId::from_raw(7),
+        origin,
+    });
+    assert_eq!(
+        presentation_command_to_wire(&entity),
+        Some(PresentationCommand::SpawnParticles {
+            effect: "robotHit".to_string(),
+            point: origin.to_array(),
+            normal: [0.0; 3],
+            direction: [0.0; 3],
+        })
+    );
+    let contacts = fired(Emitter::Contacts(vec![ImpactContact::new(
+        origin,
+        Vec3::Y,
+        None,
+    )]));
+    assert_eq!(presentation_command_to_wire(&contacts), None);
+}
+
+#[test]
+fn an_effect_name_the_wire_refuses_still_throws_on_the_host_and_warns_once() {
+    let mut session = Session::new();
+    let queue = SystemCommandQueue::new();
+    let capture = LogCapture::start();
+    // Its own name, so no other test has warned of it.
+    let long = "effect-name-".repeat(postretro_net::wire::MAX_WEAPON_CUE_NAME_BYTES);
+    let thrown = thrown_at_a_point(&long);
+    for _ in 0..2 {
+        fire_origin(
+            &queue,
+            FireOrigin::HostOnly(FireSubject::None),
+            thrown.clone(),
+        );
+        route_player_presentation(&queue, Some(&mut session.server), Some(&session.seats));
+        assert_eq!(queue.take(), std::slice::from_ref(&thrown));
+    }
+    session.relay_to_clients();
+    assert!(
+        session
+            .client_frames()
+            .iter()
+            .all(|(_, commands)| commands.is_empty())
+    );
+    capture.assert_logged_once(log::Level::Warn, "leave out a particle effect name");
+}
+
+#[test]
 fn a_demoted_client_and_a_level_transition_present_nothing() {
     let mut session = Session::new();
     let host_queue = SystemCommandQueue::new();
@@ -413,6 +549,7 @@ fn a_forwarded_command_is_the_same_local_command_a_local_reaction_enqueues() {
             bus: Some("ui".to_string()),
             at: None,
         },
+        thrown_at_a_point("robotHit"),
     ];
     for command in local {
         let wire = presentation_command_to_wire(&command).expect("presentation converts");
@@ -444,6 +581,7 @@ fn with_audience(
 ) -> SystemReactionCommand {
     match &mut command {
         SystemReactionCommand::PlaySound { audience, .. }
+        | SystemReactionCommand::SpawnParticles { audience, .. }
         | SystemReactionCommand::Rumble { audience, .. }
         | SystemReactionCommand::FlashScreen { audience, .. }
         | SystemReactionCommand::Vignette { audience, .. }
@@ -453,9 +591,11 @@ fn with_audience(
     command
 }
 
-fn five_commands() -> Vec<SystemReactionCommand> {
+/// One of each presentation kind, the two that happen in the world first.
+fn every_command() -> Vec<SystemReactionCommand> {
     vec![
         sound("alarm"),
+        thrown_at_a_point("robotHit"),
         flash(),
         SystemReactionCommand::Rumble {
             audience: None,
@@ -497,14 +637,15 @@ fn trigger_origin(player: Option<Seat>, occupants: Vec<Seat>) -> FireOrigin {
 }
 
 #[test]
-fn every_legal_audience_row_routes_all_five_kinds_over_the_real_relay() {
+fn every_legal_audience_row_routes_every_kind_over_the_real_relay() {
     let mut session = Session::new();
     let a = session.seat(CLIENT_A);
     let b = session.seat(CLIENT_B);
     let trigger = trigger_origin(Some(a), vec![Seat(0), b]);
     let player = FireOrigin::HostOnly(FireSubject::PlayerEvent { player: Some(a) });
     let no_subject = FireOrigin::HostOnly(FireSubject::None);
-    // Expected machines (host, A, B), separately for sounds and the four effects.
+    // Expected machines (host, A, B), separately for what happens in the world (a
+    // sound, a throw) and for the four on a player's own screen and hands.
     let local = [true, false, false];
     let everyone = [true, true, true];
     let only_a = [false, true, false];
@@ -605,9 +746,9 @@ fn every_legal_audience_row_routes_all_five_kinds_over_the_real_relay() {
             nowhere,
         ),
     ];
-    for (name, origin, audience, sounds, effects) in cases {
+    for (name, origin, audience, in_world, on_screen) in cases {
         let queue = SystemCommandQueue::new();
-        let commands = five_commands();
+        let commands = every_command();
         for command in &commands {
             fire_origin(
                 &queue,
@@ -628,10 +769,10 @@ fn every_legal_audience_row_routes_all_five_kinds_over_the_real_relay() {
                 .iter()
                 .enumerate()
                 .filter_map(|(kind, command)| {
-                    (if kind == 0 {
-                        sounds[machine]
+                    (if kind < 2 {
+                        in_world[machine]
                     } else {
-                        effects[machine]
+                        on_screen[machine]
                     })
                     .then_some(command.clone())
                 })
@@ -769,7 +910,7 @@ fn illegal_audience_tokens_skip_with_one_warning_per_source_and_primitive() {
     let capture = LogCapture::start();
     let queue = SystemCommandQueue::new();
     for _ in 0..2 {
-        for command in five_commands() {
+        for command in every_command() {
             fire_origin(
                 &queue,
                 FireOrigin::EveryMachine(postretro_entities::MachineSource::HostMirrored),
@@ -786,9 +927,10 @@ fn illegal_audience_tokens_skip_with_one_warning_per_source_and_primitive() {
             record.level == log::Level::Warn && record.message.contains("does not publish audience")
         })
         .collect();
-    assert_eq!(warnings.len(), 5);
+    assert_eq!(warnings.len(), 6);
     for primitive in [
         "playSound",
+        "spawnParticles",
         "rumble",
         "flashScreen",
         "screenShake",

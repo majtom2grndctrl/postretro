@@ -95,6 +95,12 @@ pub(super) fn materialize_remote_entities(
             descriptor_class::decode_replicated_descriptor_class(&remote.entity_class);
         let entity_class = representation.canonical_name();
         replication.cache_remote_entity_class(remote.network_id, &remote.entity_class);
+        if !matches!(
+            representation,
+            descriptor_class::ReplicatedDescriptorClass::Projectile(_)
+        ) {
+            registry.set_replicated_body_name(remote.entity_id, entity_class);
+        }
         let descriptor = descriptors
             .iter()
             .find(|descriptor| descriptor.canonical_name.as_deref() == Some(entity_class));
@@ -417,21 +423,7 @@ mod tests {
                 range: 8.0,
                 is_dynamic: true,
             });
-            descriptor.emitter = Some(BillboardEmitterComponent {
-                rate: 3.0,
-                burst: None,
-                spread: 0.0,
-                lifetime: 1.0,
-                velocity: [0.0; 3],
-                buoyancy: 0.0,
-                drag: 0.0,
-                size_over_lifetime: [1.0].into(),
-                opacity_over_lifetime: [1.0].into(),
-                color: [1.0; 3],
-                sprite: "smoke".into(),
-                spin_rate: 0.0,
-                spin_animation: None,
-            });
+            descriptor.emitter = Some(BillboardEmitterComponent::new("smoke"));
             let descriptors = [descriptor];
             let placements = [placement("moving_health_target", &[])];
             assert!(

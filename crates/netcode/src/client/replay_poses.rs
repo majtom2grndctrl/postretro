@@ -5,7 +5,7 @@ use postretro_entities::{KinematicMoverComponent, Transform};
 
 use super::mover_history::{oldest_index, seed_index};
 use super::{MoverHistoryBuffer, tick_le, ticks_between};
-use crate::collision::moving::{MoverPose, MoverTranslationLeg};
+use crate::collision::moving::{MoverPose, MoverPoseSource, MoverTranslationLeg};
 use crate::kinematic_mover::advance_mover_phase_one_tick_reusing_legs;
 
 /// Scratch owned by [`MoverHistoryBuffer`]. Resolution is eager per replayed
@@ -151,6 +151,21 @@ impl MoverHistoryBuffer {
             .binary_search_by_key(&mover_id, |entry| entry.mover_id)
             .ok()
             .and_then(|index| entries[index].resolved)
+    }
+}
+
+/// The poses of the tick last resolved, where history has the mover, and the
+/// live ones where it does not.
+pub(crate) struct MoverPosesAtTick<'a> {
+    pub(super) history: &'a MoverHistoryBuffer,
+    pub(super) live: &'a dyn MoverPoseSource,
+}
+
+impl MoverPoseSource for MoverPosesAtTick<'_> {
+    fn pose(&self, mover_id: u32) -> Option<MoverPose> {
+        self.history
+            .replay_pose(mover_id)
+            .or_else(|| self.live.pose(mover_id))
     }
 }
 

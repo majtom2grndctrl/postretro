@@ -635,6 +635,7 @@ fn particle_stages_sit_under_render_prep_in_the_log_line() {
             ParticleStage::Collect => "particle_collect",
             ParticleStage::Environment => "particle_environment",
             ParticleStage::Live => "particle_live",
+            ParticleStage::Casts => "particle_casts",
         };
         assert_eq!(stage.label(), expected);
         assert_eq!(
@@ -647,7 +648,7 @@ fn particle_stages_sit_under_render_prep_in_the_log_line() {
         );
         assert_eq!(
             stage.kind(),
-            if stage == ParticleStage::Live {
+            if matches!(stage, ParticleStage::Live | ParticleStage::Casts) {
                 StageKind::Count
             } else {
                 StageKind::Time

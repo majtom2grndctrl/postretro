@@ -12,10 +12,10 @@ pub(crate) struct SetEmissiveBrightnessArgs {
     pub(crate) brightness: f32,
 }
 
-/// Write the clamped brightness and clear the animation on every target, as
-/// `setSpinRate` does: a running curve or fade stops
-/// and never settles over the written value. Within one body, writes apply in
-/// order, so the later of a brightness write and an animation install wins.
+/// Write the clamped brightness and clear the animation on every target: a
+/// running curve or fade stops and never settles over the written value. Within
+/// one body, writes apply in order, so the later of a brightness write and an
+/// animation install wins.
 pub(crate) fn dispatch(
     registry: &mut EntityRegistry,
     targets: &[EntityId],

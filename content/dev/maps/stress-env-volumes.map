@@ -44074,481 +44074,241 @@
 {
 "classname" "billboard_emitter"
 "origin" "-807 -4041 1392"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1416
 {
 "classname" "billboard_emitter"
 "origin" "-880 -4063 1760"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1417
 {
 "classname" "billboard_emitter"
 "origin" "-800 -4247 1392"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1418
 {
 "classname" "billboard_emitter"
 "origin" "-908 -4091 1760"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1419
 {
 "classname" "billboard_emitter"
 "origin" "2439 -4183 112"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1420
 {
 "classname" "billboard_emitter"
 "origin" "5825 4177 1120"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1421
 {
 "classname" "billboard_emitter"
 "origin" "5854 -899 752"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1422
 {
 "classname" "billboard_emitter"
 "origin" "-4059 2624 480"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1423
 {
 "classname" "billboard_emitter"
 "origin" "4211 901 752"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1424
 {
 "classname" "billboard_emitter"
 "origin" "4103 -2526 1120"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1425
 {
 "classname" "billboard_emitter"
 "origin" "4033 -4274 112"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1426
 {
 "classname" "billboard_emitter"
 "origin" "-5704 -855 1760"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1427
 {
 "classname" "billboard_emitter"
 "origin" "-2600 872 1392"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1428
 {
 "classname" "billboard_emitter"
 "origin" "5832 2457 1120"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1429
 {
 "classname" "billboard_emitter"
 "origin" "4276 2516 1392"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1430
 {
 "classname" "billboard_emitter"
 "origin" "2536 2561 480"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1431
 {
 "classname" "billboard_emitter"
 "origin" "5751 2623 1392"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1432
 {
 "classname" "billboard_emitter"
 "origin" "5814 4101 1760"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1433
 {
 "classname" "billboard_emitter"
 "origin" "786 2556 1392"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1434
 {
 "classname" "billboard_emitter"
 "origin" "741 2600 1120"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1435
 {
 "classname" "billboard_emitter"
 "origin" "927 4088 112"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1436
 {
 "classname" "billboard_emitter"
 "origin" "-2496 -2402 480"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1437
 {
 "classname" "billboard_emitter"
 "origin" "-2527 4214 1392"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1438
 {
 "classname" "billboard_emitter"
 "origin" "-4105 -819 1120"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1439
 {
 "classname" "billboard_emitter"
 "origin" "-5720 2516 112"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1440
 {
 "classname" "billboard_emitter"
 "origin" "5815 -4195 480"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1441
 {
 "classname" "billboard_emitter"
 "origin" "920 787 752"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1442
 {
 "classname" "billboard_emitter"
 "origin" "-4136 -809 480"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1443
 {
 "classname" "billboard_emitter"
 "origin" "5891 -2405 1392"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1444
 {
 "classname" "billboard_emitter"
 "origin" "-2538 -4152 480"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1445
 {
 "classname" "billboard_emitter"
 "origin" "-886 -718 1392"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1446
 {
 "classname" "billboard_emitter"
 "origin" "5740 -4055 1120"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1447
 {
 "classname" "billboard_emitter"
 "origin" "706 -4245 752"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1448
 {
 "classname" "billboard_emitter"
 "origin" "5865 783 1120"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1449
 {
 "classname" "billboard_emitter"
 "origin" "-910 2386 752"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1450
 {
 "classname" "billboard_emitter"
 "origin" "823 -899 1120"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1451
 {
 "classname" "billboard_emitter"
 "origin" "-889 -4052 112"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1452
 {
 "classname" "billboard_emitter"
 "origin" "-4175 718 480"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1453
 {
 "classname" "billboard_emitter"
 "origin" "5773 -2566 752"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.8"
+"particles" "stress_smoke_rising"
 }
 // entity 1454
 {
 "classname" "billboard_emitter"
 "origin" "-5857 792 1120"
-"sprite" "smoke_puff"
-"rate" "50"
-"lifetime" "5"
-"spread" "0.6"
-"buoyancy" "-0.15"
-"drag" "0.8"
-"initial_velocity_y" "0.0"
+"particles" "stress_smoke_sinking"
 }
 // entity 1455
 {

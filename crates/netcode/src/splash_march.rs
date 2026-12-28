@@ -8,11 +8,14 @@ use glam::Vec3;
 use postretro_combat_model::AuthorizedShot;
 use postretro_net::wire;
 
+use postretro_entities::reactions::emitter::{ContactHit, ImpactContact};
+
 use crate::collision::StopRule;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::{
     cast_sphere_exact_combined, contact_is_sky, mover_enclosing_point,
 };
+use crate::declared_contact::{contact_radius, contacts_origin, declared_contact, shot_flight};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::sim::allegiance::{AllegianceStamp, ShotAllegiance};
 use postretro_entities::{EntityId, EntityRegistry, LiveFriendlyFire};
@@ -603,6 +606,7 @@ pub fn host_step_splash_marches(
         accepted_any_hit |= crate::finish_hit_declaration(
             server,
             registry,
+            world,
             allocator,
             released.client_id,
             released.shot_id,
@@ -721,6 +725,8 @@ fn release(
             .source_weapon
             .clone()
             .or_else(|| crate::emission::descriptor_name(registry, shot.weapon)),
+        damage_type: registry.dealt_damage_type_name(shot.damage_type),
+        origin: None,
         deferred: false,
         damaged_pawns: Vec::new(),
     };
@@ -730,6 +736,7 @@ fn release(
     let hit = |point: Vec3, normal: Vec3, target, zone| WeaponImpact {
         point,
         normal,
+        direction: shot_flight(shot, point),
         target,
         zone,
         outcome: ActivationOutcome::Hit(DamagePayload {
@@ -741,37 +748,48 @@ fn release(
     // The shot's own stamp, never its pawn's live faction: a march may
     // release after the pawn left.
     let stamp = AllegianceStamp::frozen(shot.pawn, shot.pawn_faction);
-    let impact = match outcome {
+    // The contact names its body before the blast can remove it.
+    let (impact, contact) = match outcome {
         MarchOutcome::Wait | MarchOutcome::Refused => return refused,
         // A body an orphaned march struck is the impact target, as a host
         // rocket's is, so the weapon's direct push composes with splash.
         MarchOutcome::HostContact(contact) => {
-            hit(contact.point, contact.normal, contact.target, contact.zone)
+            let struck = ImpactContact {
+                body: contact.target.and_then(|target| registry.body_name(target)),
+                direction: shot_flight(shot, contact.point),
+                radius: contact_radius(shot),
+                ..ImpactContact::new(contact.point, contact.normal, contact.target)
+            };
+            (
+                hit(contact.point, contact.normal, contact.target, contact.zone),
+                struck,
+            )
         }
         MarchOutcome::Declared(record) => {
             // Keep the declared target only if it remains shot-eligible and the
             // shot lands on it under the live table, as a direct projectile's
             // declaration does: a body it passes or reduces to nothing is
-            // dropped, and the blast keeps the declared point and normal.
-            let target = (record.target != crate::PRESENTATION_CONTACT_TARGET)
-                .then(|| {
-                    allocator.entity_for_network_id(postretro_net::wire::NetworkId(record.target))
-                })
-                .flatten()
-                .filter(|target| {
-                    declared_target_live(registry, *target)
-                        && crate::shot_lands_on(registry, friendly_fire, shot, *target)
-                });
+            // dropped, and the blast keeps the declared point and normal. One
+            // already dead or removed takes nothing, and the contact names it.
+            let mut contact = declared_contact(registry, allocator, shot, &record);
+            let target = match contact.hit {
+                ContactHit::Entity(target)
+                    if crate::shot_lands_on(registry, friendly_fire, shot, target) =>
+                {
+                    declared_target_live(registry, target).then_some(target)
+                }
+                ContactHit::Entity(_) => {
+                    contact.hit = ContactHit::World;
+                    contact.body = None;
+                    None
+                }
+                ContactHit::AbsentBody(_) | ContactHit::World => None,
+            };
             let zone = target.and(record.zone.clone());
-            hit(
-                Vec3::from_array(record.point),
-                crate::declared_normal(&record),
-                target,
-                zone,
-            )
+            (hit(contact.point, contact.normal, target, zone), contact)
         }
     };
-    let on_sky = impact.target.is_none()
+    let on_sky = contact.hit == ContactHit::World
         && contact_is_sky(
             world.static_world,
             impact.point,
@@ -841,15 +859,8 @@ fn release(
         damaged_pawns,
         projectile_contact: Some(impact.point),
         on_sky,
-        contacts: if on_sky {
-            Vec::new()
-        } else {
-            vec![crate::emission::ImpactContact::new(
-                impact.point,
-                impact.normal,
-                impact.target,
-            )]
-        },
+        origin: contacts_origin(shot, std::slice::from_ref(&contact)),
+        contacts: if on_sky { Vec::new() } else { vec![contact] },
         ..refused
     }
 }

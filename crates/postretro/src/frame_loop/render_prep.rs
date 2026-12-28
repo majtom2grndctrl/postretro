@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §1
 
 use postretro_entities::ScriptCtx;
+use postretro_sim::particle_pool::{CollisionBudget, Viewpoint};
 use postretro_stage_timing::{StageFrame, StageScope, StageSet};
 
 use super::streaming_step::StreamingStepInputs;
@@ -16,6 +17,7 @@ use crate::scene_presentation::{
     self, CollectInputs, FrameStep, FrameView, GlowInputs, PresentationCpu, PresentationWorld,
     StepSpan,
 };
+use crate::startup::render_profile::particle_collision_casts;
 
 /// The walk of a level held beside the running one: its view, and what that saw.
 pub(super) type HeldWalk<'a> = (&'a BundleView, &'a VisibleRenderPreparation);
@@ -48,6 +50,8 @@ pub(super) fn run<'stages>(
     let world = PresentationWorld {
         script_ctx,
         level: app.level.as_ref(),
+        collision: &app.collision_world,
+        movers: &app.kinematic_mover_colliders,
         mesh_clip_tables: &session.mesh_clip_tables,
         hit_zone_store: &session.hit_zone_store,
         environment_volumes: &app.environment_volumes,
@@ -63,9 +67,16 @@ pub(super) fn run<'stages>(
         FrameStep {
             span: StepSpan::Whole,
             frame_dt: times.frame_dt,
-            script_delta: times.frame_script_delta,
             alpha: times.alpha,
             presentation_tick,
+            mover_poses: &app.presented_mover_poses,
+            collision_budget: CollisionBudget {
+                casts: particle_collision_casts(session.player_options.particle_quality),
+                viewpoint: Some(Viewpoint {
+                    position: view.eye.camera.eye_position,
+                    view_projection: view.eye.camera.view_projection,
+                }),
+            },
         },
         GlowInputs {
             npc_weapons: app.ai_runtime.weapons(),

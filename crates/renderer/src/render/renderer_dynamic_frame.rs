@@ -157,7 +157,9 @@ impl Renderer {
 }
 
 /// A colour attachment that keeps what earlier passes wrote.
-fn load_and_store(view: Option<&wgpu::TextureView>) -> Option<wgpu::RenderPassColorAttachment<'_>> {
+pub(super) fn load_and_store(
+    view: Option<&wgpu::TextureView>,
+) -> Option<wgpu::RenderPassColorAttachment<'_>> {
     view.map(|view| wgpu::RenderPassColorAttachment {
         view,
         depth_slice: None,

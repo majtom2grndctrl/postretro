@@ -254,6 +254,7 @@ impl EntityRegistry {
         self.statuses.clear_entity(index, id);
         self.npc_lifecycle.remove(id);
         self.npc_equipment.remove(id);
+        self.impacts.forget_body(id);
         if had_light {
             self.light_membership_generation = self.light_membership_generation.wrapping_add(1);
         }

@@ -114,7 +114,6 @@ pub(crate) struct PresentationBindingsMut<'a> {
     pub(crate) lights: &'a mut LightBridge,
     pub(crate) fog: &'a mut FogVolumeBridge,
     pub(crate) emissive: &'a mut EmissiveVolumeBridge,
-    pub(crate) emitters: &'a mut super::emitter_bridge::EmitterBridge,
     pub(crate) map_entities: &'a [MapEntityRecord],
 }
 impl PresentationBindingResolver for PresentationBindingsMut<'_> {
@@ -157,14 +156,6 @@ impl PresentationBindingResolver for PresentationBindingsMut<'_> {
         start: Option<f64>,
     ) -> bool {
         self.emissive.seed_replicated_state(registry, id, start)
-    }
-    fn seed_emitter(
-        &mut self,
-        registry: &EntityRegistry,
-        id: EntityId,
-        elapsed: Option<f64>,
-    ) -> bool {
-        self.emitters.seed_replicated_state(registry, id, elapsed)
     }
 }
 

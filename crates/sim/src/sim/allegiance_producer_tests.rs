@@ -447,6 +447,7 @@ fn unaligned_victim_and_attacker_take_full_hits() {
             let impact = WeaponImpact {
                 point: Vec3::new(0.0, 0.0, -4.5),
                 normal: Vec3::Z,
+                direction: Vec3::ZERO,
                 target: Some(prop),
                 zone: None,
                 outcome: ActivationOutcome::Hit(DamagePayload {

@@ -269,6 +269,7 @@ fn stateless_npc_recovers_on_a_later_pellet_after_splash_in_the_same_tick() {
             &WeaponImpact {
                 point: pellet.point,
                 normal: pellet.normal,
+                direction: Vec3::ZERO,
                 zone: pellet.zone,
                 target: Some(pellet.target),
                 outcome: ActivationOutcome::Hit(DamagePayload {

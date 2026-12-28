@@ -64,7 +64,8 @@ struct GhostSprite {
     rotation: f32,
     /// The body's own sprite opacity, judged with the ghost's look.
     opacity: f32,
-    age: f32,
+    /// Array layer of the collection's art.
+    frame: u32,
     /// Still a ghost this frame; sprites of departed ghosts are dropped.
     seen: bool,
 }
@@ -165,7 +166,7 @@ impl BillboardGhostRenderCollector {
             }
             pack_ghost_sprite_instance(
                 ghost.position,
-                sprite.age,
+                sprite.frame,
                 sprite.size,
                 sprite.rotation,
                 ghost.look,
@@ -227,7 +228,7 @@ impl BillboardGhostRenderCollector {
                 size: visual.size,
                 rotation: visual.rotation,
                 opacity: visual.opacity,
-                age,
+                frame: particles.body_frame(collection, age),
                 seen,
             },
         );

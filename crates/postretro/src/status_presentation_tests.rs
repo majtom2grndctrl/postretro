@@ -15,12 +15,14 @@ use postretro_entities::components::statuses::{StatusApplier, StatusPresenceComp
 use postretro_entities::{ComponentKind, EntityId, EntityRegistry, Transform};
 use postretro_foundation::defense::DefenseVocabulary;
 use postretro_foundation::status::parse_statuses;
+use postretro_foundation::{
+    DrawRange, ParticleBlend, ParticleEffect, ParticleEffectRegistry, ParticleLayer,
+};
 use postretro_sim::particle_pool::ParticlePool;
 
 use super::StatusPresentation;
-use crate::scripting_systems::emitter_bridge::EmitterBridge;
+use crate::scripting_systems::emitter_bridge::{EmitterBridge, EmitterFrame};
 use crate::scripting_systems::particle_render::ParticleRenderCollector;
-use crate::sprite_collection::derive_collection_id;
 
 /// Frame length most tests advance by, in milliseconds.
 const FRAME_MS: f32 = 100.0;
@@ -32,10 +34,7 @@ fn vocabulary() -> Arc<DefenseVocabulary> {
                 { "kind": "status", "name": "wet", "damage": 0, "tickMs": 500 },
                 { "kind": "status", "name": "burning", "damage": 4, "tickMs": 500,
                   "presentation": {
-                    "emitter": { "kind": "billboard_emitter", "rate": 24.0, "spread": 0.2,
-                      "lifetime": 0.6, "velocity": [0.0, 1.5, 0.0], "buoyancy": 0.5, "drag": 0.5,
-                      "size_over_lifetime": [1.0], "opacity_over_lifetime": [1.0, 0.0],
-                      "color": [1.0, 1.0, 1.0], "sprite": "ember", "spin_rate": 0.0 },
+                    "particles": { "kind": "particles", "name": "embers" },
                     "tickSound": "burn_tick" } },
                 { "kind": "status", "name": "zapped", "damage": 0, "tickMs": 17,
                   "presentation": { "tickSound": "zap_tick" } },
@@ -153,7 +152,7 @@ fn status_presentation_follows_presence_on_the_host() {
     );
     let attached: Vec<EntityId> = presentation.attached().iter().map(|a| a.entity).collect();
     assert_eq!(attached, [enemy], "one emitter, none on the own pawn");
-    assert!(presentation.emitters()[1].is_some());
+    assert_eq!(presentation.particles(1), Some("embers"));
     assert!(
         !registry
             .has_component_kind(enemy, ComponentKind::BillboardEmitter)
@@ -339,6 +338,57 @@ fn status_emitter_sits_at_a_pawns_centre_on_host_and_client() {
     assert_eq!(super::body_centre(&client, copy), position);
 }
 
+/// The bridge, and the pool and sprites it throws with.
+struct Emitters {
+    effects: ParticleEffectRegistry,
+    bridge: EmitterBridge,
+    pool: ParticlePool,
+    collector: ParticleRenderCollector,
+}
+
+impl Emitters {
+    /// `embers` throws two at once and then ten a second.
+    fn new() -> Self {
+        let mut layer =
+            ParticleLayer::new(ParticleBlend::Additive, "ember", DrawRange::fixed(60_000.0));
+        layer.burst = [2, 2];
+        layer.rate = 10.0;
+        let mut collector = ParticleRenderCollector::new();
+        collector.register_sprite("ember");
+        Self {
+            effects: ParticleEffectRegistry::new(vec![ParticleEffect {
+                name: "embers".to_owned(),
+                layers: [layer].into(),
+            }]),
+            bridge: EmitterBridge::new(),
+            pool: ParticlePool::new(),
+            collector,
+        }
+    }
+
+    /// Throw one frame of [`FRAME_MS`].
+    fn frame(&mut self, registry: &EntityRegistry, presentation: &StatusPresentation) {
+        self.bridge.update_statuses(
+            registry,
+            presentation,
+            &mut EmitterFrame {
+                effects: &self.effects,
+                delta: FRAME_MS / 1000.0,
+                pool: &mut self.pool,
+                collector: &mut self.collector,
+            },
+        );
+    }
+
+    /// How many were thrown at `x`.
+    fn thrown_at(&self, x: f32) -> usize {
+        let particles = self.pool.iter();
+        particles
+            .filter(|particle| (particle.position.x - x).abs() < 1.0e-4)
+            .count()
+    }
+}
+
 // Regression: an entity despawned by the frame-end pass, after presentation
 // built this frame's attached list, still emitted its status particles that
 // frame.
@@ -354,65 +404,17 @@ fn status_emitter_spawns_nothing_for_an_entity_despawned_before_render() {
     assert_eq!(presentation.attached().len(), 2);
 
     registry.despawn(despawned).unwrap();
-    let mut collector = ParticleRenderCollector::new();
-    collector.register_sprite(&derive_collection_id(
-        "ember",
-        Some(0.6),
-        None,
-        0.0,
-        None,
-        None,
-    ));
-    let mut pool = ParticlePool::new();
-    let mut bridge = EmitterBridge::new();
-    bridge.update_attached(
-        &registry,
-        &presentation,
-        FRAME_MS / 1000.0,
-        0.0,
-        &mut pool,
-        &mut collector,
-    );
-    assert_eq!(pool.live_count(despawned), 0);
-    assert!(pool.live_count(kept) > 0, "a live entity still emits");
+    let mut emitters = Emitters::new();
+    emitters.frame(&registry, &presentation);
+    assert_eq!(emitters.thrown_at(0.0), 0);
+    assert!(emitters.thrown_at(5.0) > 0, "a live entity still emits");
 }
 
-// Regression: a status emitter that attached before a swap registered its sheet
-// drew the default one.
+// An undrawn afflicted entity attaches no status emitter, so none of its
+// particles are thrown, while its track and tick sounds run on. Shown again the
+// emitter goes on: a burst it held is thrown, one it had thrown is not.
 #[test]
-fn status_emitter_waits_while_a_held_level_lacks_its_sheet() {
-    let mut registry = EntityRegistry::new();
-    registry.set_defense_vocabulary(vocabulary());
-    let burning = spawn(&mut registry, 0.0);
-    ignite(&mut registry, &[burning], 1);
-    registry.hold_level();
-    let mut presentation = StatusPresentation::default();
-    frames(&mut presentation, &registry, None, 1);
-    assert_eq!(presentation.attached().len(), 1);
-
-    let mut collector = ParticleRenderCollector::new();
-    collector.register_sprite("another sheet");
-    let mut pool = ParticlePool::new();
-    let mut bridge = EmitterBridge::new();
-    let mut emit = |collector: &mut ParticleRenderCollector, pool: &mut ParticlePool| {
-        let delta = FRAME_MS / 1000.0;
-        bridge.update_attached(&registry, &presentation, delta, 0.0, pool, collector);
-    };
-    emit(&mut collector, &mut pool);
-    assert_eq!(pool.live_count(burning), 0);
-
-    let sheet = derive_collection_id("ember", Some(0.6), None, 0.0, None, None);
-    let sheet = collector.register_sprite(&sheet);
-    emit(&mut collector, &mut pool);
-    assert!(pool.live_count(burning) > 0);
-    assert!(pool.iter().all(|one| one.collection == sheet));
-}
-
-// AC 16 (coop--remote-presentation-timeline): an undrawn afflicted entity
-// attaches no status emitter, so the bridge spawns none of its particles, while
-// its track and tick sounds run on; shown again its emitter attaches.
-#[test]
-fn status_presentation_attaches_no_emitter_for_undrawn_entity_and_keeps_its_ticks() {
+fn a_hidden_entitys_status_throws_nothing_and_goes_on_when_shown() {
     let mut registry = EntityRegistry::new();
     registry.set_defense_vocabulary(vocabulary());
     let hidden = spawn(&mut registry, 0.0);
@@ -420,6 +422,7 @@ fn status_presentation_attaches_no_emitter_for_undrawn_entity_and_keeps_its_tick
     ignite(&mut registry, &[hidden, shown], 1);
     registry.set_drawn(hidden, false).unwrap();
     let mut presentation = StatusPresentation::default();
+    let mut emitters = Emitters::new();
 
     let sounds = frames(&mut presentation, &registry, None, 6);
     let attached: Vec<EntityId> = presentation.attached().iter().map(|a| a.entity).collect();
@@ -433,38 +436,57 @@ fn status_presentation_attaches_no_emitter_for_undrawn_entity_and_keeps_its_tick
         ],
         "tick sounds are not a draw path: the hidden entity's still play"
     );
+    emitters.frame(&registry, &presentation);
+    let on_first_show = emitters.thrown_at(5.0);
+    assert!(on_first_show > 2, "its burst and its rate");
+    assert_eq!(emitters.thrown_at(0.0), 0);
 
-    let mut collector = ParticleRenderCollector::new();
-    collector.register_sprite(&derive_collection_id(
-        "ember",
-        Some(0.6),
-        None,
-        0.0,
-        None,
-        None,
-    ));
-    let mut pool = ParticlePool::new();
-    let mut bridge = EmitterBridge::new();
-    bridge.update_attached(
-        &registry,
-        &presentation,
-        FRAME_MS / 1000.0,
-        0.0,
-        &mut pool,
-        &mut collector,
-    );
-    assert_eq!(
-        pool.live_count(hidden),
-        0,
-        "no status particle while hidden"
-    );
-    assert!(pool.live_count(shown) > 0);
+    for (hides, shows) in [(shown, hidden), (hidden, shown)] {
+        registry.set_drawn(hides, false).unwrap();
+        registry.set_drawn(shows, true).unwrap();
+        frames(&mut presentation, &registry, None, 1);
+        emitters.frame(&registry, &presentation);
+    }
+    assert_eq!(emitters.thrown_at(0.0), on_first_show, "the held burst");
+    let since = emitters.thrown_at(5.0) - on_first_show;
+    assert_eq!(since, 1, "a tenth of a second at its rate, and no burst");
+}
 
-    registry.set_drawn(hidden, true).unwrap();
-    frames(&mut presentation, &registry, None, 1);
-    assert_eq!(
-        presentation.attached().len(),
-        2,
-        "shown, its emitter attaches"
-    );
+// A reload that moves the status in its table goes on with the same emitter. A
+// status that ends and comes back is a new one, and an emitter that ended is
+// forgotten.
+#[test]
+fn a_status_throws_its_burst_once_for_as_long_as_it_lasts() {
+    let mut registry = EntityRegistry::new();
+    registry.set_defense_vocabulary(vocabulary());
+    let enemy = spawn(&mut registry, 0.0);
+    registry.set_presence_status_names(&["burning".to_string()]);
+    let burning = StatusPresenceComponent { bits: 1 };
+    registry.set_component(enemy, burning).unwrap();
+    let mut presentation = StatusPresentation::default();
+    let mut emitters = Emitters::new();
+    let mut thrown_by_a_frame = |registry: &EntityRegistry| {
+        let before = emitters.pool.len();
+        frames(&mut presentation, registry, None, 1);
+        emitters.frame(registry, &presentation);
+        (
+            emitters.pool.len() - before,
+            emitters.bridge.tracked_count(),
+        )
+    };
+    let (first, _) = thrown_by_a_frame(&registry);
+    assert!(first > 2, "its burst and its rate");
+
+    let mut reloaded = vocabulary();
+    Arc::make_mut(&mut reloaded).statuses.rotate_left(1);
+    registry.set_defense_vocabulary(reloaded);
+    registry.set_presence_status_names(&["burning".to_string()]);
+    assert_eq!(thrown_by_a_frame(&registry), (1, 1), "its rate alone");
+
+    registry
+        .remove_component::<StatusPresenceComponent>(enemy)
+        .unwrap();
+    assert_eq!(thrown_by_a_frame(&registry), (0, 0));
+    registry.set_component(enemy, burning).unwrap();
+    assert_eq!(thrown_by_a_frame(&registry), (first, 1));
 }

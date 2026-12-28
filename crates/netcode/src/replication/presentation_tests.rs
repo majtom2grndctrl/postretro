@@ -2,7 +2,7 @@ use super::tests::{spawn_static_descriptor_prop, spawn_world_item};
 use super::*;
 use glam::Vec3;
 use postretro_entities::FogVolumeComponent;
-use postretro_entities::components::billboard_emitter::{BillboardEmitterComponent, SpinAnimation};
+use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
 use postretro_entities::components::fog_volume::FogAnimation;
 use postretro_entities::components::light::{
     FalloffKind, LightAnimation, LightComponent, LightKind,
@@ -102,22 +102,8 @@ fn fog() -> FogVolumeComponent {
 }
 fn emitter() -> BillboardEmitterComponent {
     BillboardEmitterComponent {
-        rate: 5.0,
-        burst: Some(4),
-        spread: 0.3,
-        lifetime: 3.0,
-        velocity: [0.0, 1.0, 0.0],
-        buoyancy: 0.2,
-        drag: 0.1,
-        size_over_lifetime: [0.5, 1.0].into(),
-        opacity_over_lifetime: [1.0, 0.0].into(),
-        color: [1.0, 0.5, 0.0],
-        sprite: "smoke".into(),
-        spin_rate: 2.0,
-        spin_animation: Some(SpinAnimation {
-            duration: 5.0,
-            rate_curve: vec![0.0, 2.0],
-        }),
+        rate_scale: 0.25,
+        ..BillboardEmitterComponent::new("steam")
     }
 }
 
@@ -216,7 +202,7 @@ fn presentation_pawn_host_only_capture_keeps_player_start_and_network_slot_recor
                         kind: None,
                         tag: Some("lit_player".into()),
                         on_complete: None,
-                        args: serde_json::json!({"rate": 0.0}),
+                        args: serde_json::json!({"scale": 0.0}),
                     }),
                 }],
                 Vec::new(),
@@ -275,7 +261,7 @@ fn presentation_pawn_host_only_capture_keeps_player_start_and_network_slot_recor
                             .borrow()
                             .get_component::<BillboardEmitterComponent>(pawn)
                             .unwrap()
-                            .rate,
+                            .rate_scale,
                         0.0
                     );
                     assert!(
@@ -778,7 +764,7 @@ fn presentation_descriptor_kvps_and_held_overrides_survive_drop() {
         .clone();
     provenance.map_overrides.extend([
         DescriptorMapOverride::LightInitialColor,
-        DescriptorMapOverride::EmitterInitialRate,
+        DescriptorMapOverride::EmitterInitialRateScale,
     ]);
     registry.set_component(item, provenance).unwrap();
     let mut allocator = NetworkIdAllocator::new();

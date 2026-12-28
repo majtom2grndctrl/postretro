@@ -28,7 +28,9 @@ pub(super) fn weapon_descriptor_from_js<'js>(
         weapon.remove(WEAPON_CLIPS_KEY);
         weapon.remove(GLOW_KEY);
     }
+    let impact = take_weapon_impact(&mut json)?;
     lower_weapon_attack_modes(&mut json)?;
+    lower_projectile_trails(&mut json)?;
     // A `null` opt-in reads as omitted, as Luau `nil` does; serde's default
     // covers only a missing key.
     if let Some(projectile) = json.get_mut("projectile").and_then(|p| p.as_object_mut())
@@ -48,6 +50,7 @@ pub(super) fn weapon_descriptor_from_js<'js>(
         })?;
     descriptor.viewmodel_motion = viewmodel_motion;
     descriptor.clips = clips;
+    descriptor.impact = impact;
     glows.apply(&mut descriptor)?;
     descriptor.validate()
 }
@@ -124,19 +127,10 @@ fn validate_optional_projectile_shapes_js<'js>(
     else {
         return Ok(());
     };
-    let Some(trail) = optional_object_field_js(
+    optional_object_field_js(
         &visual,
         "trail",
         "components.weapon.projectile.visual.trail",
-        true,
-    )?
-    else {
-        return Ok(());
-    };
-    optional_object_field_js(
-        &trail,
-        "spinAnimation",
-        "components.weapon.projectile.visual.trail.spinAnimation",
         true,
     )?;
     Ok(())

@@ -372,7 +372,6 @@ impl App {
             &mut self.presentation.light_bridge,
             &mut self.presentation.fog_volume_bridge,
             &mut self.presentation.emissive_volume_bridge,
-            &mut self.presentation.emitter_bridge,
         );
     }
 

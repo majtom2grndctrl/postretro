@@ -95,15 +95,9 @@ impl Fixture {
         let mut registry = self.ctx.registry.borrow_mut();
         let id = registry.spawn(Transform::default());
         registry.set_tags(id, vec![tag.into()]).unwrap();
-        let component: BillboardEmitterComponent = serde_json::from_value(json!({
-            "rate": 1.0, "burst": null, "spread": 0.0, "lifetime": 5.0,
-            "velocity": [0.0,1.0,0.0], "buoyancy": 0.0, "drag": 0.0,
-            "size_over_lifetime": [1.0], "opacity_over_lifetime": [1.0],
-            "color": [1.0,1.0,1.0], "sprite": "smoke", "spin_rate": 0.0,
-            "spin_animation": null,
-        }))
-        .unwrap();
-        registry.set_component(id, component).unwrap();
+        registry
+            .set_component(id, BillboardEmitterComponent::new("puff"))
+            .unwrap();
         if networked_npc {
             let graph = postretro_foundation::BehaviorGraphDescriptor {
                 ai: Default::default(),
@@ -216,6 +210,15 @@ fn primitive(name: &str, tag: &str, verb: &str, args: Value) -> NamedReaction {
         }),
     }
 }
+fn lamp() -> LightComponent {
+    serde_json::from_value(json!({
+        "origin": [0.0, 0.0, 0.0], "lightType": "Point", "intensity": 1.0,
+        "color": [1.0, 1.0, 1.0], "falloffModel": "InverseSquared", "falloffRange": 10.0,
+        "coneAngleInner": null, "coneAngleOuter": null, "coneDirection": null,
+        "isDynamic": true,
+    }))
+    .unwrap()
+}
 fn sequence(name: &str, id: EntityId, verb: &str, args: Value) -> NamedReaction {
     NamedReaction {
         name: name.into(),
@@ -283,13 +286,13 @@ fn primitive_tag_and_npc_group_capture_only_networked_every_machine_writes() {
     let mut fixture = Fixture::new();
     let local = fixture.spawn_emitter("smoke", false);
     let enemy = fixture.spawn_emitter("smoke", true);
-    let mut group = primitive("group", "smoke", "setEmitterRate", json!({"rate": 9.0}));
+    let mut group = primitive("group", "smoke", "setEmitterRate", json!({"scale": 9.0}));
     let ReactionDescriptor::Primitive(p) = &mut group.descriptor else {
         unreachable!()
     };
     p.kind = Some(GroupKind::Npc);
     fixture.install(vec![
-        primitive("tag", "smoke", "setEmitterRate", json!({"rate": 4.0})),
+        primitive("tag", "smoke", "setEmitterRate", json!({"scale": 4.0})),
         group,
     ]);
     fixture.frame(2.0);
@@ -319,7 +322,7 @@ fn primitive_tag_and_npc_group_capture_only_networked_every_machine_writes() {
     else {
         panic!("emitter")
     };
-    assert_eq!(c.rate, 4.0);
+    assert_eq!(c.rate_scale, 4.0);
     fixture.fire(
         "group",
         FireOrigin::EveryMachine(postretro_entities::MachineSource::HostMirrored),
@@ -330,7 +333,7 @@ fn primitive_tag_and_npc_group_capture_only_networked_every_machine_writes() {
     else {
         panic!("emitter")
     };
-    assert_eq!(c.rate, 9.0);
+    assert_eq!(c.rate_scale, 9.0);
     assert_eq!(
         fixture
             .ctx
@@ -338,7 +341,7 @@ fn primitive_tag_and_npc_group_capture_only_networked_every_machine_writes() {
             .borrow()
             .get_component::<BillboardEmitterComponent>(local)
             .unwrap()
-            .rate,
+            .rate_scale,
         4.0
     );
     fixture.fire("tag", host());
@@ -553,12 +556,12 @@ fn emissive_reinstall_on_a_finished_runs_frame_captures_the_restart() {
 fn prepartitioned_host_followup_and_real_wait_landing_capture_without_subject() {
     let mut fixture = Fixture::new();
     let id = fixture.spawn_emitter("mist", false);
-    let mut first = primitive("first", "mist", "setEmitterRate", json!({"rate":2.0}));
+    let mut first = primitive("first", "mist", "setEmitterRate", json!({"scale": 2.0}));
     let ReactionDescriptor::Primitive(p) = &mut first.descriptor else {
         unreachable!()
     };
     p.on_complete = Some("follow".into());
-    let follow = primitive("follow", "mist", "setEmitterRate", json!({"rate":3.0}));
+    let follow = primitive("follow", "mist", "setEmitterRate", json!({"scale": 3.0}));
     let delayed = NamedReaction {
         name: "delayed".into(),
         unnamed: false,
@@ -574,7 +577,7 @@ fn prepartitioned_host_followup_and_real_wait_landing_capture_without_subject() 
                     tag: Some("unmatched".into()),
                 }),
                 primitive: "setEmitterRate".into(),
-                args: json!({"rate":99.0}),
+                args: json!({"scale": 99.0}),
             },
             // Member emitter steps are not registered sequenced; use a real `fire`
             // control landing to reach the production tag handler.
@@ -621,7 +624,7 @@ fn prepartitioned_host_followup_and_real_wait_landing_capture_without_subject() 
     else {
         panic!("emitter")
     };
-    assert_eq!(c.rate, 3.0);
+    assert_eq!(c.rate_scale, 3.0);
     fixture.fire("delayed", host());
     fixture
         .ctx
@@ -883,18 +886,13 @@ fn actual_cpu_install_starts_level_load_and_already_met_progress_at_zero_clock()
     use postretro_entities::data_descriptors::HealthDescriptor;
     let mut app = test_app();
     let ctx = script_ctx(&app);
-    let emitter: BillboardEmitterComponent = serde_json::from_value(json!({
-        "rate":1.0,"burst":null,"spread":0.0,"lifetime":5.0,"velocity":[0.0,1.0,0.0],
-        "buoyancy":0.0,"drag":0.0,"size_over_lifetime":[1.0],"opacity_over_lifetime":[1.0],
-        "color":[1.0,1.0,1.0],"sprite":"smoke","spin_rate":0.0,"spin_animation":null,
-    }))
-    .unwrap();
+    let light = lamp();
     let mut ids = Vec::new();
     for tag in ["install-load", "install-progress"] {
         let mut registry = ctx.registry.borrow_mut();
         let id = registry.spawn(Transform::default());
         registry.set_tags(id, vec![tag.into()]).unwrap();
-        registry.set_component(id, emitter.clone()).unwrap();
+        registry.set_component(id, light.clone()).unwrap();
         registry
             .set_component(
                 id,
@@ -919,12 +917,17 @@ fn actual_cpu_install_starts_level_load_and_already_met_progress_at_zero_clock()
             .unwrap();
         ids.push(id);
     }
-    let spin = json!({"animation":{"duration":5.0,"rate_curve":[0.0,1.0]}});
+    let pulse = json!({"periodMs":5000.0,"playCount":1,"brightness":[0.0,1.0]});
     ctx.data_registry
         .borrow_mut()
         .replace_global_reactions(vec![
             postretro_entities::ScopedReaction {
-                reaction: primitive("levelLoad", "install-load", "setSpinRate", spin.clone()),
+                reaction: primitive(
+                    "levelLoad",
+                    "install-load",
+                    "setLightAnimation",
+                    pulse.clone(),
+                ),
                 levels: vec![],
             },
             postretro_entities::ScopedReaction {
@@ -935,18 +938,23 @@ fn actual_cpu_install_starts_level_load_and_already_met_progress_at_zero_clock()
                         postretro_entities::ProgressDescriptor {
                             tag: "install-progress".into(),
                             at: 0.0,
-                            fire: "progress-spin".into(),
+                            fire: "progress-pulse".into(),
                         },
                     ),
                 },
                 levels: vec![],
             },
             postretro_entities::ScopedReaction {
-                reaction: primitive("progress-spin", "install-progress", "setSpinRate", spin),
+                reaction: primitive(
+                    "progress-pulse",
+                    "install-progress",
+                    "setLightAnimation",
+                    pulse,
+                ),
                 levels: vec![],
             },
         ]);
-    register_emitter_reaction_primitives(
+    postretro_lighting::script_primitives::register_light_reaction_primitives(
         &mut app.session.as_mut().unwrap().scripting.reaction_registry,
     );
     app.presentation.script_time = 17.0;
@@ -961,99 +969,17 @@ fn actual_cpu_install_starts_level_load_and_already_met_progress_at_zero_clock()
     assert!(ctx.presentation_overrides.borrow().warned_writes.is_empty());
     for &id in &ids {
         let table = ctx.presentation_overrides.borrow();
-        let record = &table.records[&(id, ComponentKind::BillboardEmitter)];
+        let record = &table.records[&(id, ComponentKind::Light)];
         assert_eq!(record.anim_start, Some(0.0));
-        let PresentationComponent::Emitter(component) = &record.component else {
-            panic!("emitter")
+        let PresentationComponent::Light(component) = &record.component else {
+            panic!("light")
         };
-        assert!(component.spin_animation.is_some());
-    }
-    // Regression: first observation treated an install-time tween as a running-frame
-    // write and skipped this delta, although its immutable start was already zero.
-    assert_eq!(
-        app.presentation.particle_pool.len(),
-        0,
-        "install primes clocks without emitting particles",
-    );
-    app.presentation.emitter_bridge.update(
-        &mut ctx.registry.borrow_mut(),
-        0.5,
-        0.5,
-        0.5,
-        &mut app.presentation.particle_pool,
-        &mut app.presentation.particle_render,
-    );
-    for id in ids {
-        assert!(
-            (ctx.registry
-                .borrow()
-                .get_component::<BillboardEmitterComponent>(id)
-                .unwrap()
-                .spin_rate
-                - 0.1)
-                .abs()
-                < 1e-5
-        );
-        assert_eq!(
-            ctx.presentation_overrides.borrow().records[&(id, ComponentKind::BillboardEmitter)]
-                .anim_start,
-            Some(0.0)
-        );
+        assert!(component.animation.is_some());
     }
 }
 
 #[test]
-fn emitter_rate_and_identical_tween_keep_start_and_bridge_samples_do_not_mutate_capture() {
-    let mut fixture = Fixture::new();
-    let id = fixture.spawn_emitter("tween", false);
-    fixture.install(vec![
-        primitive(
-            "spin",
-            "tween",
-            "setSpinRate",
-            json!({"animation":{"duration":5.0,"rate_curve":[0.0,1.0]}}),
-        ),
-        primitive("rate", "tween", "setEmitterRate", json!({"rate":0.0})),
-    ]);
-    fixture.frame(1.0);
-    fixture.fire("spin", host());
-    fixture.frame(3.0);
-    fixture.fire("rate", host());
-    fixture.fire("spin", host());
-    let immutable = fixture.record(id, ComponentKind::BillboardEmitter);
-    assert_eq!(immutable.anim_start, Some(1.0));
-    let mut bridge = super::emitter_bridge::EmitterBridge::new();
-    let mut particle_pool = postretro_sim::particle_pool::ParticlePool::new();
-    let mut particle_render = super::particle_render::ParticleRenderCollector::new();
-    assert!(bridge.seed_replicated_state(&fixture.ctx.registry.borrow(), id, Some(2.0)));
-    bridge.update(
-        &mut fixture.ctx.registry.borrow_mut(),
-        0.1,
-        0.1,
-        3.0,
-        &mut particle_pool,
-        &mut particle_render,
-    );
-    assert_eq!(
-        fixture.record(id, ComponentKind::BillboardEmitter),
-        immutable
-    );
-    assert!(
-        (fixture
-            .ctx
-            .registry
-            .borrow()
-            .get_component::<BillboardEmitterComponent>(id)
-            .unwrap()
-            .spin_rate
-            - 0.4)
-            .abs()
-            < 1e-5
-    );
-}
-
-#[test]
-fn all_twelve_replicated_primitives_apply_and_capture_through_shipping_dispatch() {
+fn every_replicated_primitive_applies_and_captures_through_shipping_dispatch() {
     use postretro_scripting_core::reaction_dispatch::presentation_capture::REPLICATED_PRESENTATION_PRIMITIVES;
     let rows = [
         (
@@ -1090,12 +1016,7 @@ fn all_twelve_replicated_primitives_apply_and_capture_through_shipping_dispatch(
         (
             "setEmitterRate",
             ComponentKind::BillboardEmitter,
-            json!({"rate":8.0}),
-        ),
-        (
-            "setSpinRate",
-            ComponentKind::BillboardEmitter,
-            json!({"animation":{"duration":5.0,"rate_curve":[0.0,1.0]}}),
+            json!({"scale": 8.0}),
         ),
         (
             "setEmissiveBrightness",
@@ -1114,7 +1035,7 @@ fn all_twelve_replicated_primitives_apply_and_capture_through_shipping_dispatch(
         ),
     ];
     let expected: std::collections::BTreeSet<_> = rows.iter().map(|(name, _, _)| *name).collect();
-    assert_eq!(expected.len(), 12);
+    assert_eq!(expected.len(), rows.len());
     assert_eq!(
         expected,
         REPLICATED_PRESENTATION_PRIMITIVES.into_iter().collect()
@@ -1199,16 +1120,11 @@ fn all_twelve_replicated_primitives_apply_and_capture_through_shipping_dispatch(
                         .registry
                         .borrow_mut()
                         .spawn(Transform::default());
-                    let component: LightComponent = serde_json::from_value(json!({
-                        "origin":[0.0,0.0,0.0],"lightType":"Point","intensity":1.0,"color":[1.0,1.0,1.0],
-                        "falloffModel":"InverseSquared","falloffRange":10.0,"coneAngleInner":null,
-                        "coneAngleOuter":null,"coneDirection":null,"isDynamic":true,
-                    })).unwrap();
                     fixture
                         .ctx
                         .registry
                         .borrow_mut()
-                        .set_component(id, component)
+                        .set_component(id, lamp())
                         .unwrap();
                     fixture
                         .ctx

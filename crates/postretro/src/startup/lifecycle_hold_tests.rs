@@ -730,7 +730,7 @@ fn what_a_peer_is_sent_of_an_emitter_is_what_the_map_placed() {
     let script = data_script(serde_json::json!([]));
     let rate = LAMP_RATE.to_string();
     let world = crowd_past_the_door(&script, |world| {
-        let keys = [("mark", "near lamp"), ("initial_rate", rate.as_str())];
+        let keys = [("mark", "near lamp"), ("initial_rate_scale", rate.as_str())];
         world.map_entities.push(placement(LAMP, 62.0, &[], &keys));
     });
     let mut hold = Hold::before(world, ModSet::default());
@@ -743,7 +743,7 @@ fn what_a_peer_is_sent_of_an_emitter_is_what_the_map_placed() {
             .get_component::<BillboardEmitterComponent>(lamp)
             .unwrap()
             .clone();
-        drawn.rate = 77.0;
+        drawn.rate_scale = 77.0;
         registry.set_component(lamp, drawn).unwrap();
     }
     hold.finish(1);
@@ -753,5 +753,5 @@ fn what_a_peer_is_sent_of_an_emitter_is_what_the_map_placed() {
     else {
         panic!("an emitter");
     };
-    assert_eq!(placed.rate, LAMP_RATE);
+    assert_eq!(placed.rate_scale, LAMP_RATE);
 }

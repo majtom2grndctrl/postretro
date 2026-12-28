@@ -62,8 +62,8 @@ pub use postretro_foundation::{
 };
 pub use provenance::*;
 pub use reactions::emitter::{
-    AiCue, AiEmission, ContactHit, EMITTER_AT_TOKEN, Emitter, ImpactContact, MovementEmission,
-    WeaponEmission,
+    AiCue, AiEmission, ContactHit, EMITTER_AT_TOKEN, Emitter, EventMoment, ImpactContact,
+    MovementEmission, ThrowSite, WeaponEmission, freeze_contacts, shot_direction,
 };
 pub use reactions::machine_local::{
     ClientLanding, LandingScope, MachineRole, primitive_is_machine_local,

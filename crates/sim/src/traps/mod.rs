@@ -258,6 +258,7 @@ fn launch_trap_shot(registry: &mut EntityRegistry, due: DueShot, output: &mut Tr
             projectile: spawned,
             descriptor_class: projectile_class,
         });
+    let damage_type = registry.damage_type_index(shot.damage_type.as_deref());
     output.emissions.push(WeaponEmission {
         sounds: Some(shot.sounds.clone()),
         action: Some(Arc::clone(shot.action())),
@@ -268,6 +269,8 @@ fn launch_trap_shot(registry: &mut EntityRegistry, due: DueShot, output: &mut Tr
             origin: pose.position,
         },
         weapon: Some(canonical_weapon),
+        damage_type: registry.dealt_damage_type_name(damage_type),
+        origin: None,
     });
 }
 

@@ -49,6 +49,7 @@ pub enum Kind {
     PlaybackWindow,
     PlaybackMemoryWindow,
     TransitionSwap,
+    TextureSurfaces,
 }
 
 impl Kind {
@@ -71,6 +72,7 @@ impl Kind {
         Kind::PlaybackWindow,
         Kind::PlaybackMemoryWindow,
         Kind::TransitionSwap,
+        Kind::TextureSurfaces,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -93,6 +95,7 @@ impl Kind {
             Kind::PlaybackWindow => "playback_window",
             Kind::PlaybackMemoryWindow => "playback_memory_window",
             Kind::TransitionSwap => "transition_swap",
+            Kind::TextureSurfaces => "texture_surfaces",
         }
     }
 
@@ -111,6 +114,7 @@ impl Kind {
                 | Kind::Unload
                 | Kind::GeometryInstall
                 | Kind::TransitionSwap
+                | Kind::TextureSurfaces
         )
     }
 }
@@ -236,6 +240,7 @@ mod tests {
             Kind::PlaybackWindow => 15,
             Kind::PlaybackMemoryWindow => 16,
             Kind::TransitionSwap => 17,
+            Kind::TextureSurfaces => 18,
         }
     }
 

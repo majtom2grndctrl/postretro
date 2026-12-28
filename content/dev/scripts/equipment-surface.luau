@@ -23,7 +23,7 @@ M.equipmentSurfaceRifle = P.defineEntity({
       primary = { trigger = "press", recoveryMs = 750, steps = { P.activation.shot() } },
       projectile = {
         speed = 20, radius = 0.15, lifetimeMs = 2000,
-        visual = { body = { kind = "sprite", sprite = "projectiles/plasma_blue_diamond.png", size = 0.55, emissive = 2.5 } },
+        visual = { body = { kind = "sprite", sprite = "projectiles/plasma_blue_diamond", size = 0.55, emissive = 2.5 } },
       },
       modes = { M.equipmentBurst, M.equipmentLong }, defaultMode = M.equipmentBurst,
     },
@@ -37,7 +37,7 @@ M.equipmentSurfacePlasma = P.defineEntity({
       primary = { trigger = "press", recoveryMs = 500, steps = { P.activation.shot() } },
       projectile = {
         speed = 25, radius = 0.15, lifetimeMs = 2000,
-        visual = { body = { kind = "sprite", sprite = "projectiles/plasma_blue_diamond.png", size = 0.75, emissive = 3 } },
+        visual = { body = { kind = "sprite", sprite = "projectiles/plasma_blue_diamond", size = 0.75, emissive = 3 } },
       },
     },
   },

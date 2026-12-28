@@ -16,7 +16,7 @@ use super::{
     SKIN_DISTANCE, StopRule, cast_ray_parry, inclusive_query_limit, within_limit,
 };
 use postretro_entities::Transform;
-use postretro_level_format::kinematic_geometry::KinematicFaceMeta;
+use postretro_level_format::kinematic_geometry::{KinematicFaceMeta, face_index_ranges};
 use postretro_level_format::surface_class::TextureSurface;
 
 const HIT_TOI_TIE_EPSILON: f32 = 1.0e-5;
@@ -47,6 +47,8 @@ pub struct CombinedCastHit {
     /// a mover contact as a world contact and never branch on it.
     pub(crate) source: CollisionSource,
     pub(crate) mover_id: Option<u32>,
+    /// The mover triangle a ray met; `None` for a swept shape.
+    pub(super) mover_triangle: Option<u32>,
     pub(crate) mover_linear_velocity: Vec3,
     pub(crate) mover_tick_delta: Vec3,
     pub(crate) mover_tick_dt: f32,
@@ -198,6 +200,10 @@ pub struct MoverCollider {
     /// What shots and sight pass. Movement reads none of it: every triangle
     /// stops a body.
     pub(super) passes: TrianglePasses,
+    /// The texture each triangle wears, as an index into the level's names.
+    /// Presentation alone reads it. Shorter than the mesh where no face wears
+    /// the rest.
+    triangle_textures: Vec<Option<u16>>,
 }
 
 impl MoverCollider {
@@ -234,13 +240,14 @@ impl MoverCollider {
             bound_center,
             bound_radius,
             passes: TrianglePasses::default(),
+            triangle_textures: Vec::new(),
         })
     }
 
-    /// Give each triangle the shot and sight rules of the texture its face
-    /// wears; `surface_of` looks one up by index. `faces` are the mover's, in
-    /// the order of its triangle fans. Without this every triangle stops every
-    /// query.
+    /// Give each triangle the texture its face wears, with that texture's shot
+    /// and sight rules; `surface_of` looks one up by index. `faces` are the
+    /// mover's, in the order of its triangle fans. Without this every triangle
+    /// is untextured and stops every query.
     pub fn with_face_surfaces(
         self,
         faces: &[KinematicFaceMeta],
@@ -249,7 +256,45 @@ impl MoverCollider {
         let indices = self.local_mesh.indices().as_flattened();
         let passes =
             TrianglePasses::of_mover(indices, faces, |face| surface_of(face.texture_index));
-        Self { passes, ..self }
+        let mut triangle_textures = Vec::with_capacity(indices.len() / 3);
+        for (face, range) in face_index_ranges(indices, faces) {
+            let texture = u16::try_from(face.texture_index)
+                .ok()
+                .filter(|_| surface_of(face.texture_index) != TextureSurface::Sky);
+            triangle_textures.resize(range.end / 3, texture);
+        }
+        Self {
+            passes,
+            triangle_textures,
+            ..self
+        }
+    }
+
+    /// The texture `triangle` wears, as an index into the level's names. `None`
+    /// on the sky, which is no surface.
+    pub(super) fn texture_of(&self, triangle: u32) -> Option<u16> {
+        self.triangle_textures
+            .get(triangle as usize)
+            .copied()
+            .flatten()
+    }
+
+    /// The first triangle `rule` stops `ray` at, with the mover at `pose`: the
+    /// hit's `subshape`.
+    pub(super) fn cast_ray(
+        &self,
+        pose: &Pose,
+        ray: &Ray,
+        max_toi: f32,
+        rule: StopRule,
+    ) -> Option<RayIntersection> {
+        let mesh = &self.local_mesh;
+        let limit = inclusive_query_limit(max_toi);
+        let hit = match self.passes.stopping_mesh(mesh, rule) {
+            Some(stopping) => stopping.cast_ray(pose, ray, limit),
+            None => mesh.cast_ray_and_get_normal(pose, ray, limit, true),
+        };
+        hit.filter(|hit| within_limit(hit.time_of_impact, max_toi))
     }
 
     /// Whether every side of the brush `triangle` bounds stops shots.
@@ -386,7 +431,7 @@ pub(super) fn cast_ray_against_movers(
     cast_ray_movers_with::<true>(movers, poses, origin, dir, max_toi, StopRule::EveryClass)
 }
 
-fn cast_ray_movers_with<const BROAD_PHASE: bool>(
+pub(super) fn cast_ray_movers_with<const BROAD_PHASE: bool>(
     movers: &[MoverCollider],
     poses: &(impl MoverPoseSource + ?Sized),
     origin: Vec3,
@@ -408,14 +453,8 @@ fn cast_ray_movers_with<const BROAD_PHASE: bool>(
         {
             continue;
         }
-        let mesh = &mover.local_mesh;
-        let limit = inclusive_query_limit(max_toi);
-        let hit = match mover.passes.stopping_mesh(mesh, rule) {
-            Some(stopping) => stopping.cast_ray(&mover_pose, &ray, limit),
-            None => mesh.cast_ray_and_get_normal(&mover_pose, &ray, limit, true),
-        };
-        let hit = hit
-            .filter(|hit| within_limit(hit.time_of_impact, max_toi))
+        let hit = mover
+            .cast_ray(&mover_pose, &ray, max_toi, rule)
             .map(|hit| mover_ray_hit(hit, mover.mover_id, pose));
         choose_nearest(&mut nearest, hit);
     }
@@ -996,12 +1035,15 @@ pub(super) fn static_ray_hit(hit: RayIntersection, source: CollisionSource) -> C
 }
 
 fn mover_ray_hit(hit: RayIntersection, mover_id: u32, pose: MoverPose) -> CombinedCastHit {
-    hit_from_parts(
-        hit.time_of_impact,
-        hit.normal,
-        CollisionSource::Mover(mover_id),
-        Some(pose),
-    )
+    CombinedCastHit {
+        mover_triangle: Some(hit.subshape),
+        ..hit_from_parts(
+            hit.time_of_impact,
+            hit.normal,
+            CollisionSource::Mover(mover_id),
+            Some(pose),
+        )
+    }
 }
 
 fn hit_from_parts(
@@ -1019,6 +1061,7 @@ fn hit_from_parts(
         normal,
         source,
         mover_id,
+        mover_triangle: None,
         mover_linear_velocity: pose.map_or(Vec3::ZERO, |pose| pose.linear_velocity),
         mover_tick_delta: pose.map_or(Vec3::ZERO, |pose| pose.tick_delta),
         mover_tick_dt: pose.map_or(0.0, |pose| pose.tick_dt),

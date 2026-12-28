@@ -154,6 +154,40 @@ impl ReflectionQuality {
     }
 }
 
+/// Particle collision tier: low / medium / high, how many collision casts
+/// particles may make in one rendered frame. Applies live.
+///
+/// The one tier that is not a pure cost lever: at a crowded moment a lower one
+/// lets more debris pass through walls. Particles are cosmetic, and peers may
+/// differ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParticleQuality {
+    Low,
+    Medium,
+    #[default]
+    High,
+}
+
+impl ParticleQuality {
+    pub(super) fn slot_value(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+
+    pub(super) fn from_slot_value(value: &str) -> Option<Self> {
+        match value {
+            "low" => Some(Self::Low),
+            "medium" => Some(Self::Medium),
+            "high" => Some(Self::High),
+            _ => None,
+        }
+    }
+}
+
 /// Scene render resolution: an integer divisor of the surface, or Auto. Applies
 /// live and persists; never a per-map key. The render-profile chokepoint
 /// translates it, Auto's row cap included, into renderer vocabulary.
@@ -268,6 +302,37 @@ mod tests {
         for variant in variants {
             match variant {
                 SurfaceDepthQuality::Off | SurfaceDepthQuality::On => {}
+            }
+            assert!(
+                values.contains(&variant.slot_value()),
+                "variant {variant:?} (`{}`) missing from the catalog's allowed values",
+                variant.slot_value()
+            );
+        }
+        assert_eq!(values.len(), variants.len(), "catalog has extra values");
+    }
+
+    // The same drift guard for the particle tier.
+    #[test]
+    fn particle_quality_catalog_values_round_trip_through_slot_parser() {
+        let values = catalog_enum_values("options.particleQuality");
+        for value in &values {
+            assert_eq!(
+                ParticleQuality::from_slot_value(value).map(ParticleQuality::slot_value),
+                Some(*value),
+                "catalog value `{value}` must parse and round-trip"
+            );
+        }
+        // Exhaustive match (no `_`): adding a variant fails to compile here
+        // until it is also checked against the catalog list.
+        let variants = [
+            ParticleQuality::Low,
+            ParticleQuality::Medium,
+            ParticleQuality::High,
+        ];
+        for variant in variants {
+            match variant {
+                ParticleQuality::Low | ParticleQuality::Medium | ParticleQuality::High => {}
             }
             assert!(
                 values.contains(&variant.slot_value()),

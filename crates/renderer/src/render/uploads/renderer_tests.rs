@@ -431,14 +431,11 @@ fn mover_and_billboard_ghosts_record_through_their_pipelines_in_both_modes() {
     renderer.register_smoke_collection(
         "ghost-proof",
         "smoke_puff",
-        &root.join("textures"),
+        &[root.join("textures")],
         &root.join("cache"),
         crate::render::SpriteCollectionRegistration {
-            baked_sidecar_eligible: false,
             spec_intensity: 0.0,
             spec_exponent: 16.0,
-            lifetime: 1.0,
-            emissive: 0.0,
         },
     );
     let real = [crate::render::KinematicMoverInstance {
@@ -456,7 +453,7 @@ fn mover_and_billboard_ghosts_record_through_their_pipelines_in_both_modes() {
         look,
     });
     let mut sprites = Vec::new();
-    pack_ghost_sprite_instance(Vec3::new(0.0, 0.0, -3.0), 0.0, 1.0, 0.2, look, &mut sprites);
+    pack_ghost_sprite_instance(Vec3::new(0.0, 0.0, -3.0), 0, 1.0, 0.2, look, &mut sprites);
     let mut font = postretro_ui::text::build_font_system();
     for mode in GhostTransparency::ALL {
         renderer.set_ghost_transparency(mode);

@@ -14,6 +14,7 @@ macro_rules! files {
 const FILES: &[(&str, &str)] = files![
     "client_tick.rs",
     "dev_panels.rs",
+    "event_moments.rs",
     "eye.rs",
     "fixed_ticks.rs",
     "frame_end.rs",

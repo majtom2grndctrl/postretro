@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use postretro_entities::reactions::system_commands::{SystemReactionClass, SystemReactionKind};
 use postretro_entities::{
     ComponentKind, EntityId, ScriptCtx, TriggerFireMode, TriggerVolumeComponent,
 };
@@ -45,9 +46,10 @@ fn wait_is_interruptible(args: &serde_json::Value) -> bool {
         .unwrap_or(false)
 }
 
-/// Whether a primitive's args read the emitter token: `playSound`'s
-/// `at: on.emitter` (`scripting.md` §12). Like the trigger sentinels, the token
-/// is fire context: no `wait` survives it and a `fire` step cannot supply it.
+/// Whether a primitive's args read the emitter token, `at: on.emitter`, as
+/// `playSound`'s and `spawnParticles`'s do (`scripting.md` §12). Like the
+/// trigger sentinels, the token is fire context: no `wait` survives it and a
+/// `fire` step cannot supply it.
 fn args_read_emitter(args: &serde_json::Value) -> bool {
     args.get("at").and_then(serde_json::Value::as_str) == Some(postretro_entities::EMITTER_AT_TOKEN)
 }
@@ -74,18 +76,20 @@ fn invalid_at_value(args: &serde_json::Value) -> Option<&str> {
         .filter(|at| *at != postretro_entities::EMITTER_AT_TOKEN)
 }
 
-/// The audience is accepted only by the five presentation builders. A present
+/// A `spawnParticles` whose `at` is missing or no string: a throw has no place
+/// but its event's, so it never installs without one. An `at` that is another
+/// string is [`invalid_at_value`]'s.
+fn throws_nowhere(primitive: &str, args: &serde_json::Value) -> bool {
+    primitive == SystemReactionKind::SpawnParticles.primitive_name()
+        && args.get("at").is_none_or(|at| !at.is_string())
+}
+
+/// The audience is accepted only by the presentation builders. A present
 /// null, number or object is malformed as well as an unknown string.
 fn invalid_audience(primitive: &str, args: &serde_json::Value) -> Option<String> {
     let value = args.get("audience")?;
-    let presentation =
-        postretro_entities::reactions::system_commands::SystemReactionKind::from_primitive_name(
-            primitive,
-        )
-        .is_some_and(|kind| {
-            kind.class()
-                == postretro_entities::reactions::system_commands::SystemReactionClass::Presentation
-        });
+    let presentation = SystemReactionKind::from_primitive_name(primitive)
+        .is_some_and(|kind| kind.class() == SystemReactionClass::Presentation);
     if presentation
         && matches!(
             value.as_str(),
@@ -163,7 +167,23 @@ pub(crate) fn validate_reaction_bodies_pass_a(script_ctx: &ScriptCtx) {
         if let Some((primitive, at)) = at_violation {
             let name = &data_registry.reactions[index].name;
             log::error!(
-                "[Scripting] reaction `{name}`: `{primitive}` plays `at: {at}`; `at` accepts only the emitter token (`on.emitter`). Dropping the reaction"
+                "[Scripting] reaction `{name}`: `{primitive}` has `at: {at}`; `at` accepts only the emitter token (`on.emitter`). Dropping the reaction"
+            );
+            data_registry.reactions[index].descriptor = ReactionDescriptor::Sequence(Vec::new());
+            continue;
+        }
+
+        let thrown_nowhere = match &data_registry.reactions[index].descriptor {
+            ReactionDescriptor::Primitive(p) => throws_nowhere(&p.primitive, &p.args),
+            ReactionDescriptor::Sequence(steps) => steps
+                .iter()
+                .any(|step| throws_nowhere(&step.primitive, &step.args)),
+            ReactionDescriptor::Progress(_) => false,
+        };
+        if thrown_nowhere {
+            let name = &data_registry.reactions[index].name;
+            log::error!(
+                "[Scripting] reaction `{name}`: `spawnParticles` needs `at: on.emitter`. Dropping the reaction"
             );
             data_registry.reactions[index].descriptor = ReactionDescriptor::Sequence(Vec::new());
             continue;
@@ -1071,11 +1091,11 @@ mod tests {
         validate_reaction_bodies_pass_a(&ctx);
         capture.assert_logged_once(
             log::Level::Error,
-            "reaction `invalidToken`: `playSound` plays `at: @invalid`",
+            "reaction `invalidToken`: `playSound` has `at: @invalid`",
         );
         capture.assert_logged_once(
             log::Level::Error,
-            "reaction `otherSentinel`: `playSound` plays `at: @activators`",
+            "reaction `otherSentinel`: `playSound` has `at: @activators`",
         );
         for dropped in ["invalidToken", "otherSentinel"] {
             assert!(is_dropped(&ctx, dropped), "{dropped} is dropped");
@@ -1083,6 +1103,44 @@ mod tests {
         for kept in ["anchored", "unanchored"] {
             assert!(!is_dropped(&ctx, kept), "{kept} installs");
         }
+    }
+
+    // A throw has no place but its event's: without `at` it never installs, as
+    // a body or as a step.
+    #[test]
+    fn a_throw_with_no_at_is_refused_at_install() {
+        let throw = |at: Option<serde_json::Value>| {
+            let mut args = json!({ "effect": { "kind": "particles", "name": "robotHit" } });
+            if let Some(at) = at {
+                args["at"] = at;
+            }
+            SequenceStep {
+                id: SequenceTarget::System,
+                primitive: "spawnParticles".to_string(),
+                args,
+            }
+        };
+        let mut body = play_sound("missingBody", None, false);
+        if let ReactionDescriptor::Primitive(primitive) = &mut body.descriptor {
+            primitive.primitive = "spawnParticles".to_string();
+        }
+        let ctx = ctx_with_reactions(vec![
+            body,
+            sequence("missing", vec![throw(None)]),
+            sequence("null", vec![throw(Some(json!(null)))]),
+            sequence("point", vec![throw(Some(json!([1.0, 2.0, 3.0])))]),
+            sequence("placed", vec![throw(Some(json!("@emitter")))]),
+        ]);
+        let capture = LogCapture::start();
+        validate_reaction_bodies_pass_a(&ctx);
+        for dropped in ["missingBody", "missing", "null", "point"] {
+            assert!(is_dropped(&ctx, dropped), "{dropped} is dropped");
+            capture.assert_logged_once(
+                log::Level::Error,
+                &format!("reaction `{dropped}`: `spawnParticles` needs `at: on.emitter`"),
+            );
+        }
+        assert!(!is_dropped(&ctx, "placed"));
     }
 
     // `at: on.emitter` plays positioned, and positioned sounds play only on SFX.
@@ -2099,16 +2157,17 @@ mod tests {
         );
     }
     #[test]
-    fn audience_pass_a_accepts_only_four_spellings_on_five_presentation_builders() {
+    fn audience_pass_a_accepts_only_four_spellings_on_presentation_builders() {
         for primitive in [
             "playSound",
             "rumble",
             "flashScreen",
             "vignette",
             "screenShake",
+            "spawnParticles",
         ] {
             for audience in ["@activators", "@trigger", "@player", "everyone"] {
-                let mut reaction = play_sound("legal", None, false);
+                let mut reaction = play_sound("legal", None, true);
                 if let ReactionDescriptor::Primitive(p) = &mut reaction.descriptor {
                     p.primitive = primitive.into();
                     p.args["audience"] = json!(audience);
@@ -2126,7 +2185,7 @@ mod tests {
                 json!({}),
                 json!([]),
             ] {
-                let mut reaction = play_sound("bad", None, false);
+                let mut reaction = play_sound("bad", None, true);
                 if let ReactionDescriptor::Primitive(p) = &mut reaction.descriptor {
                     p.primitive = primitive.into();
                     p.args["audience"] = audience.clone();

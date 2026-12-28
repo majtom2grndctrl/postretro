@@ -45,23 +45,6 @@ const CLIENT_B: u64 = 8;
 const MODEL: &str = "models/decraniated_low_poly_retro_pixel/scene.gltf";
 const ANIMATED_MODEL: &str = "models/mutant/model.gltf";
 
-fn emitter() -> BillboardEmitterComponent {
-    BillboardEmitterComponent {
-        rate: 0.0,
-        burst: None,
-        spread: 0.0,
-        lifetime: 1.0,
-        velocity: [0.0; 3],
-        buoyancy: 0.0,
-        drag: 0.0,
-        size_over_lifetime: [1.0, 1.0].into(),
-        opacity_over_lifetime: [1.0, 0.0].into(),
-        color: [1.0; 3],
-        sprite: "fixture.png".into(),
-        spin_rate: 0.0,
-        spin_animation: None,
-    }
-}
 fn descriptors() -> Vec<EntityTypeDescriptor> {
     use crate::scripting::builtins::data_archetype_test_fixtures::mesh_descriptor;
     let mut mesh = mesh_descriptor("mesh_prop", true);
@@ -77,7 +60,7 @@ fn descriptors() -> Vec<EntityTypeDescriptor> {
         range: 8.0,
         is_dynamic: true,
     });
-    lit.emitter = Some(emitter());
+    lit.emitter = Some(BillboardEmitterComponent::new("puff"));
     let mut light = lit.clone();
     light.canonical_name = Some("light_only".into());
     light.mesh = None;
@@ -85,7 +68,7 @@ fn descriptors() -> Vec<EntityTypeDescriptor> {
     let mut particles = light.clone();
     particles.canonical_name = Some("emitter_only".into());
     particles.light = None;
-    particles.emitter = Some(emitter());
+    particles.emitter = Some(BillboardEmitterComponent::new("puff"));
     let mut dummy = mesh.clone();
     dummy.canonical_name = Some("target_dummy".into());
     dummy.mesh.as_mut().unwrap().model = MODEL.into();
@@ -263,7 +246,6 @@ impl Peer {
             lights: &mut self.app.presentation.light_bridge,
             fog: &mut self.app.presentation.fog_volume_bridge,
             emissive: &mut self.app.presentation.emissive_volume_bridge,
-            emitters: &mut self.app.presentation.emitter_bridge,
             map_entities: &world.map_entities,
         };
         let factions = postretro_entities::FactionRegistry::default();
@@ -478,7 +460,6 @@ fn installed_with_reactions(
         &mut app.presentation.light_bridge,
         &mut app.presentation.fog_volume_bridge,
         &mut app.presentation.emissive_volume_bridge,
-        &mut app.presentation.emitter_bridge,
     );
     app.presentation.script_time = 0.0;
     app
@@ -521,13 +502,8 @@ fn land_client_tails(app: &mut App, clock: f64, host_level_tick: Option<f64>) {
         &ctx,
     );
 }
+/// Sample every animated presentation at `clock`. Returns the lights' brightness.
 fn sample(app: &mut App, clock: f64) -> Vec<f32> {
-    sample_delta(app, clock, DT as f32)
-}
-fn sample_delta(app: &mut App, clock: f64, delta: f32) -> Vec<f32> {
-    sample_deltas(app, clock, delta, delta)
-}
-fn sample_deltas(app: &mut App, clock: f64, delta: f32, spin_delta: f32) -> Vec<f32> {
     let ctx = script_ctx(app);
     let mut registry = ctx.registry.borrow_mut();
     let brightness = app
@@ -542,14 +518,6 @@ fn sample_deltas(app: &mut App, clock: f64, delta: f32, spin_delta: f32) -> Vec<
     app.presentation
         .emissive_volume_bridge
         .update(&mut registry, clock, None);
-    app.presentation.emitter_bridge.update(
-        &mut registry,
-        delta,
-        spin_delta,
-        clock as f32,
-        &mut app.presentation.particle_pool,
-        &mut app.presentation.particle_render,
-    );
     brightness
 }
 struct Harness {

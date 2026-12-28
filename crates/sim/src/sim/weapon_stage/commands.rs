@@ -16,7 +16,9 @@ use glam::{Quat, Vec3};
 
 use crate::collision::CollisionWorld;
 use crate::collision::moving::CombinedCollisionWorld;
-use crate::emission::{WeaponEmission, descriptor_name, entity_emitter, reload_emission};
+use crate::emission::{
+    WeaponEmission, descriptor_name, entity_emitter, freeze_contacts, reload_emission,
+};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::sprite_collection::derive_collection_id;
 use crate::weapon::{self, FireButtonState, WeaponFireAuthorization, WeaponFireCommand};
@@ -24,7 +26,7 @@ use postretro_collision::EnvironmentView;
 use postretro_combat_model::{
     AuthorizedShot, MAX_OPEN_SHOT_AGE_TICKS, OpenAuthorizedShot, projectile_timeout_budget_ticks,
 };
-use postretro_entities::components::billboard_emitter::{BillboardEmitterComponent, LifetimeCurve};
+use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::light::LightComponent;
 #[cfg(test)]
@@ -219,14 +221,7 @@ pub fn spawn_projectile(
             let _ = registry.set_component(
                 projectile_id,
                 SpriteVisual {
-                    collection: derive_collection_id(
-                        &sprite,
-                        None,
-                        frame_duration_ms,
-                        emissive,
-                        None,
-                        None,
-                    ),
+                    collection: derive_collection_id(&sprite, frame_duration_ms, emissive),
                     size,
                     opacity,
                     rotation,
@@ -242,29 +237,7 @@ pub fn spawn_projectile(
         }
     }
     if let Some(trail) = launch.descriptor.visual.trail {
-        let _ = registry.set_component(
-            projectile_id,
-            BillboardEmitterComponent {
-                rate: trail.rate,
-                burst: trail.burst,
-                spread: trail.spread,
-                lifetime: trail.lifetime,
-                velocity: trail.velocity,
-                buoyancy: trail.buoyancy,
-                drag: trail.drag,
-                size_over_lifetime: LifetimeCurve::from(trail.size_over_lifetime),
-                opacity_over_lifetime: LifetimeCurve::from(trail.opacity_over_lifetime),
-                color: trail.color,
-                sprite: trail.sprite,
-                spin_rate: trail.spin_rate,
-                spin_animation: trail.spin_animation.map(|animation| {
-                    postretro_entities::components::billboard_emitter::SpinAnimation {
-                        duration: animation.duration,
-                        rate_curve: animation.rate_curve,
-                    }
-                }),
-            },
-        );
+        let _ = registry.set_component(projectile_id, BillboardEmitterComponent::new(trail));
     }
 
     Some(projectile_id)
@@ -422,8 +395,7 @@ mod projectile_spawn_tests {
     use super::*;
     use postretro_foundation::{
         GlowDescriptor, GlowLevel, ProjectileBodyVisual, ProjectileDescriptor,
-        ProjectileImpactLight, ProjectileLight, ProjectileTrailSpinAnimation,
-        ProjectileTrailVisual, ProjectileVisual, SplashDescriptor,
+        ProjectileImpactLight, ProjectileLight, ProjectileVisual, SplashDescriptor,
     };
 
     fn launch(visual: ProjectileVisual) -> weapon::ProjectileLaunch {
@@ -469,24 +441,7 @@ mod projectile_spawn_tests {
                 emissive: 0.0,
                 frame_duration_ms: None,
             },
-            trail: Some(ProjectileTrailVisual {
-                sprite: "sprites/trail.png".to_string(),
-                rate: 60.0,
-                lifetime: 0.5,
-                burst: None,
-                spread: 0.1,
-                velocity: [0.0, 0.0, 0.0],
-                buoyancy: 0.0,
-                drag: 0.0,
-                size_over_lifetime: vec![0.2, 0.0],
-                opacity_over_lifetime: vec![1.0, 0.0],
-                color: [1.0, 1.0, 1.0],
-                spin_rate: 0.0,
-                spin_animation: Some(ProjectileTrailSpinAnimation {
-                    duration: 0.75,
-                    rate_curve: vec![0.0, 2.0, -1.0],
-                }),
-            }),
+            trail: Some("plasmaTrail".to_string()),
             light: None,
             impact_light: None,
         };
@@ -510,18 +465,14 @@ mod projectile_spawn_tests {
                 .get_component::<SpriteVisual>(projectile)
                 .expect("sprite body attaches")
                 .collection,
-            derive_collection_id("sprites/plasma.png", None, None, 0.0, None, None)
+            derive_collection_id("sprites/plasma.png", None, 0.0)
         );
-        let trail = registry
-            .get_component::<BillboardEmitterComponent>(projectile)
-            .expect("trail emitter attaches");
-        assert_eq!(trail.sprite, "sprites/trail.png");
-        let animation = trail
-            .spin_animation
-            .as_ref()
-            .expect("trail spin animation materializes locally");
-        assert!((animation.duration - 0.75).abs() <= f32::EPSILON);
-        assert_eq!(animation.rate_curve, [0.0, 2.0, -1.0]);
+        assert_eq!(
+            registry
+                .get_component::<BillboardEmitterComponent>(projectile)
+                .expect("trail emitter attaches"),
+            &BillboardEmitterComponent::new("plasmaTrail".to_string())
+        );
     }
 
     #[test]

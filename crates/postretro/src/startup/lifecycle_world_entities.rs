@@ -154,6 +154,10 @@ pub(super) fn partition_placements(
         classname != PLAYER_START_CLASSNAME && !is_region_companion(classname)
     });
     let script_ctx = handles.script_ctx;
+    crate::scripting::builtins::warn_unknown_effects(
+        &entities,
+        &script_ctx.data_registry.borrow().particles,
+    );
     state.descriptors = script_ctx.data_registry.borrow().entities.clone();
     if handles.suppress_host_replicated {
         state.suppressed_host_replicated_models =

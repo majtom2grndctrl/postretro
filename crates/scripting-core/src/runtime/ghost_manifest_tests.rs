@@ -116,6 +116,7 @@ fn a_malformed_render_ghosts_warns_uses_blend_and_keeps_bloom_and_reflections() 
         },
         specular: Default::default(),
         ghosts: ModGhostTransparency::Blend,
+        particles: Default::default(),
     };
     for (js_ghosts, luau_ghosts) in [
         ("'stipple'", "'stipple'"),

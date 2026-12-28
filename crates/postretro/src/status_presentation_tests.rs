@@ -377,6 +377,37 @@ fn status_emitter_spawns_nothing_for_an_entity_despawned_before_render() {
     assert!(pool.live_count(kept) > 0, "a live entity still emits");
 }
 
+// Regression: a status emitter that attached before a swap registered its sheet
+// drew the default one.
+#[test]
+fn status_emitter_waits_while_a_held_level_lacks_its_sheet() {
+    let mut registry = EntityRegistry::new();
+    registry.set_defense_vocabulary(vocabulary());
+    let burning = spawn(&mut registry, 0.0);
+    ignite(&mut registry, &[burning], 1);
+    registry.hold_level();
+    let mut presentation = StatusPresentation::default();
+    frames(&mut presentation, &registry, None, 1);
+    assert_eq!(presentation.attached().len(), 1);
+
+    let mut collector = ParticleRenderCollector::new();
+    collector.register_sprite("another sheet");
+    let mut pool = ParticlePool::new();
+    let mut bridge = EmitterBridge::new();
+    let mut emit = |collector: &mut ParticleRenderCollector, pool: &mut ParticlePool| {
+        let delta = FRAME_MS / 1000.0;
+        bridge.update_attached(&registry, &presentation, delta, 0.0, pool, collector);
+    };
+    emit(&mut collector, &mut pool);
+    assert_eq!(pool.live_count(burning), 0);
+
+    let sheet = derive_collection_id("ember", Some(0.6), None, 0.0, None, None);
+    let sheet = collector.register_sprite(&sheet);
+    emit(&mut collector, &mut pool);
+    assert!(pool.live_count(burning) > 0);
+    assert!(pool.iter().all(|one| one.collection == sheet));
+}
+
 // AC 16 (coop--remote-presentation-timeline): an undrawn afflicted entity
 // attaches no status emitter, so the bridge spawns none of its particles, while
 // its track and tick sounds run on; shown again its emitter attaches.

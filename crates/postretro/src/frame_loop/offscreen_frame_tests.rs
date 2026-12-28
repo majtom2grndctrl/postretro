@@ -103,7 +103,6 @@ impl OffscreenFrame {
                 let frame_dt = clock.frame_result.frame_dt;
                 session.streaming.advance_clock(frame_dt);
             }
-            app.bring_script_time_to_frame(clock.frame_result.frame_dt);
             let swap_under_way = app.swap_under_way();
             app.drain_level_requests();
             app.step_level_swap(swap_under_way);

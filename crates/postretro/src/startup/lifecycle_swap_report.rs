@@ -35,7 +35,7 @@ pub(crate) struct SwapReport {
     pub(crate) slowest_frame: Duration,
     /// The longest any of them spent on one stage.
     pub(crate) slowest_stage: Option<StageTime>,
-    /// Placements whose cell a frame drew before they spawned.
+    /// Placements whose cell a frame drew before it could draw them.
     pub(crate) late_spawns: usize,
     /// Times a player entered a cell still without something placed there.
     pub(crate) incomplete_entries: usize,

@@ -129,7 +129,8 @@ use crate::weapon;
 use crate::weapon::FireButtonState;
 pub use descriptor_health::install_descriptor_player_health_range;
 pub use mesh_bindings::{
-    mesh_entities_to_bind, resolve_mesh_entity_bindings, resolve_mesh_entity_bindings_for_entities,
+    is_mesh_entity_to_bind, mesh_entities_to_bind, resolve_mesh_entity_bindings,
+    resolve_mesh_entity_bindings_for_entities,
 };
 pub use mover_blast::blast_sightline_origin;
 pub use player_locomotion::{

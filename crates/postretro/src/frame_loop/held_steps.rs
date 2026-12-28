@@ -77,7 +77,7 @@ postretro_sim::hold_steps! {
         NpcMounts: Skipped [
             "postretro_sim::scripting::builtins::npc_mounts::drain_equipment_changes",
         ],
-        /// A placement's light shines from the frame it stands in.
+        /// A placement's light shines from the frame that first draws it.
         Lights: Runs ["absorb_dynamic_lights"],
         SessionCounts: Runs ["session.session_players.publish_tick"],
         /// No volume of a held level says who is in it, so a family reads what

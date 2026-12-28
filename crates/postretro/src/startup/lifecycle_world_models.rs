@@ -81,9 +81,10 @@ pub(super) fn install_sweep_models(
 }
 
 /// Resolve the next mesh entity's clips and attachments, still before
-/// `levelLoad`. The mount check comes before the first and the zone-multiplier
-/// cross-check after the last, each over every model of the level: a swap
-/// frame's share does neither, and the rest leaves what it bound alone.
+/// `levelLoad`, and show the entity if it was hidden for them. The mount check
+/// comes before the first and the zone-multiplier cross-check after the last,
+/// each over every model of the level: a swap frame's share does neither, and
+/// the rest leaves what it bound alone.
 pub(super) fn bind_models(
     handles: &mut WorldInstallHandles<'_>,
     state: &mut WorldInstallState,
@@ -115,6 +116,9 @@ pub(super) fn bind_models(
         handles.hit_zone_store,
         mesh_entity,
     );
+    if let Some(bound) = mesh_entity {
+        state.placements.show_bound(bound, &mut registry);
+    }
     if progress == StageProgress::Done && !on_swap_frame {
         crate::warn_unknown_zone_multipliers(
             &script_ctx.data_registry.borrow().entities,

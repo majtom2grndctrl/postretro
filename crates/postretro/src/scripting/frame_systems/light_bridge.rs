@@ -3188,6 +3188,53 @@ mod tests {
         assert_packed_radius_in_lockstep(&last, 18.0);
     }
 
+    // One that ended is over: a later pass starts nothing, and takes the same
+    // animation, asked for again, for a new run.
+    #[test]
+    fn an_install_start_takes_an_ended_light_animation_for_no_running_one() {
+        let mut registry = EntityRegistry::new();
+        let mut bridge = LightBridge::new();
+        bridge.populate_from_level(&[sample_dynamic_point_light()], &mut registry, 0);
+        let id = bridge.entity_for_map_index(0).unwrap();
+        let light = registry.get_component::<LightComponent>(id).unwrap();
+        let mut light = light.clone();
+        light.animation = Some(LightAnimation {
+            period_ms: 1000.0,
+            phase: None,
+            play_count: Some(1),
+            start_active: None,
+            brightness: None,
+            color: None,
+            direction: None,
+            radius: Some(vec![3.0, 18.0]),
+        });
+        let pass = |registry: &EntityRegistry, bridge: &mut LightBridge, start: f64| {
+            crate::startup::lifecycle::start_installed_presentation_animations(
+                registry,
+                start,
+                bridge,
+                &mut Default::default(),
+                &mut crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new(),
+                &mut Default::default(),
+            );
+        };
+        registry.set_component(id, light.clone()).unwrap();
+        let _ = bridge.update(&mut registry, 3.0, 0.0);
+        let _ = bridge.update(&mut registry, 4.5, 0.0);
+        pass(&registry, &mut bridge, 5.0);
+        let _ = bridge.update(&mut registry, 5.0, 0.0);
+        let ended = registry.get_component::<LightComponent>(id).unwrap();
+        assert!(ended.animation.is_none());
+        assert_eq!(ended.falloff_range, 18.0);
+
+        registry.set_component(id, light).unwrap();
+        pass(&registry, &mut bridge, 6.0);
+        let first = bridge.update(&mut registry, 6.0, 0.0).unwrap();
+        assert_packed_radius_in_lockstep(&first, 3.0);
+        let last = bridge.update(&mut registry, 7.01, 0.0).unwrap();
+        assert_packed_radius_in_lockstep(&last, 18.0);
+    }
+
     #[test]
     fn mutating_intensity_in_registry_produces_repacked_upload_within_one_frame() {
         let mut registry = EntityRegistry::new();

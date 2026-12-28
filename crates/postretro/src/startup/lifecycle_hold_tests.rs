@@ -297,6 +297,26 @@ fn beat() -> NamedReaction {
     paused("beat", "before", false, saying("after"))
 }
 
+// Regression: with no swap under way, a frame's request drain read the script
+// time its ticks were still to set.
+#[test]
+fn only_a_swaps_frames_open_on_their_own_script_time() {
+    let script = data_script(serde_json::json!([]));
+    let mut hold = Hold::before(crowd_past_the_door(&script, |_| {}), ModSet::default());
+    let read = |hold: &Hold| script_ctx(&hold.app).presentation_script_time.get();
+    hold.play(1);
+    let last = read(&hold);
+    let (opened, _) = hold.play_seeing(2, read);
+    assert_eq!(opened, last);
+    assert_ne!(read(&hold), last);
+
+    hold.swap(1);
+    let last = read(&hold);
+    let (opened, _) = hold.play_seeing(2, read);
+    assert_ne!(opened, last);
+    assert_eq!(opened, read(&hold));
+}
+
 // Production change this catches: a wait that outlives the level
 // it began in, or a level clock's restart that drops the ones begun since.
 #[test]

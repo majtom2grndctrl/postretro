@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use postretro_entities::{ComponentKind, HeldCommand};
+use postretro_entities::{ComponentKind, HeldCommand, Transform};
 use postretro_telemetry::Kind;
 use postretro_test_log_capture::LogCapture;
 use postretro_visibility::VisibleCells;
@@ -484,6 +484,64 @@ fn what_a_frame_showed_missing_is_counted() {
     let swap = ended_swap(&app);
     assert_eq!(swap.late_spawns, 2);
     assert_eq!(swap.incomplete_entries, 2);
+}
+
+// Regression: one that had spawned counted as there, though its mesh was not
+// bound yet and no frame drew it.
+#[test]
+fn a_placement_whose_cell_is_drawn_before_it_is_bound_is_late() {
+    let (mut app, ran) = part_way(0);
+    ran.borrow_mut().clear();
+    let sweeps = || {
+        let ran = ran.borrow();
+        ran.iter().filter(|it| **it == "archetype_sweep").count()
+    };
+    // Two of the pack stood where the players arrive.
+    while sweeps() < ARCHETYPES - 2 {
+        redraw(&mut app);
+    }
+    assert!(!ran.borrow().contains(&"model_bindings"));
+    // The first cell's grunt and lamp.
+    app.count_what_a_swap_drew_missing(&VisibleCells::Culled(vec![0, ARRIVAL]));
+    step_to_the_end(&mut app, &ran);
+    assert_eq!(ended_swap(&app).late_spawns, 2);
+}
+
+/// End the swap under way: how many entries it counted.
+fn entries_counted(app: &mut App) -> usize {
+    app.abandon_level_swap("exit");
+    ended_swap(app).incomplete_entries
+}
+
+// Regression: the swap frame kept no player's cell, so an arrival could not be
+// told from a step.
+#[test]
+fn a_step_out_of_the_arrival_cell_on_the_first_frame_is_counted() {
+    let (mut app, _) = part_way(0);
+    stand_at(&app, 65.5);
+    app.count_what_a_swap_drew_missing(&VisibleCells::Culled(vec![ARRIVAL]));
+    assert_eq!(entries_counted(&mut app), 1);
+}
+
+// Regression: a pawn new to the level counted as stepping into the cell it
+// spawned in.
+#[test]
+fn a_player_who_arrives_in_an_unfinished_cell_steps_into_none() {
+    let (mut app, _) = part_way(0);
+    let body = movement(&app, local_pawn(&app));
+    {
+        let ctx = script_ctx(&app);
+        let mut registry = ctx.registry.borrow_mut();
+        let guest = registry.spawn(Transform {
+            position: Vec3::new(65.5, 1.2, 1.0),
+            ..Default::default()
+        });
+        registry.set_component(guest, body).unwrap();
+    }
+    for _ in 0..2 {
+        app.count_what_a_swap_drew_missing(&VisibleCells::Culled(vec![ARRIVAL]));
+    }
+    assert_eq!(entries_counted(&mut app), 0);
 }
 
 #[test]

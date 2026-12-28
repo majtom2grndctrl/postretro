@@ -139,6 +139,10 @@ impl EmitterBridge {
             let Some(Some(component)) = components.get(usize::from(emitter.status)) else {
                 continue;
             };
+            let sheet = sheet_of(component);
+            if awaits_sheet(registry, collector, &sheet) {
+                continue;
+            }
             let mut first = false;
             let state = self
                 .attached
@@ -149,16 +153,7 @@ impl EmitterBridge {
                 });
             state.step = state.step.wrapping_add(1);
             state.rand_state ^= state.step;
-            let collection = collector
-                .resolve_collection(&derive_collection_id(
-                    &component.sprite,
-                    Some(component.lifetime),
-                    None,
-                    0.0,
-                    None,
-                    None,
-                ))
-                .unwrap_or(usize::MAX);
+            let collection = collector.resolve_collection(&sheet).unwrap_or(usize::MAX);
             let parameters = ParticleParameters {
                 lifetime: component.lifetime,
                 buoyancy: component.buoyancy,
@@ -254,9 +249,9 @@ impl EmitterBridge {
         self.attached.clear();
     }
 
-    /// Install reactions run at clock zero, before any running-frame delta.
-    /// Cache their tweens without emitting particles or consuming that first delta.
-    /// An emitter already spinning by its tween runs on.
+    /// Cache the tweens an install left on emitters, so each starts at the next
+    /// update and that update's delta takes nothing off it. Emits nothing. An
+    /// emitter already spinning by its tween runs on.
     pub(crate) fn start_installed_animations(&mut self, registry: &EntityRegistry) {
         for (id, value) in registry.iter_with_kind(ComponentKind::BillboardEmitter) {
             let ComponentValue::BillboardEmitter(component) = value else {
@@ -289,6 +284,7 @@ impl EmitterBridge {
 
     /// Walk every drawn entity with a `BillboardEmitterComponent`, fire bursts +
     /// rate-based emission + spin animation, and spawn anonymous pool particles.
+    /// One whose sheet a held level has not registered yet is left as it is.
     ///
     /// `delta` advances emission; `spin_delta` is this frame's script-clock
     /// advance. Developer animation freeze holds tweens while particles keep running.
@@ -356,6 +352,10 @@ impl EmitterBridge {
                 origin,
                 mut live_count,
             } = plan;
+            let sheet = sheet_of(&component);
+            if awaits_sheet(registry, collector, &sheet) {
+                continue;
+            }
 
             // First-seen: seed the LCG from emitter position. XOR with
             // entity raw id so two emitters at the same authored origin do
@@ -372,16 +372,7 @@ impl EmitterBridge {
             let mut component_changed = false;
             // Resolve once per emitter frame, never per particle. The immutable
             // block is minted lazily by the pool only if a spawn succeeds.
-            let collection = collector
-                .resolve_collection(&derive_collection_id(
-                    &component.sprite,
-                    Some(component.lifetime),
-                    None,
-                    0.0,
-                    None,
-                    None,
-                ))
-                .unwrap_or(usize::MAX);
+            let collection = collector.resolve_collection(&sheet).unwrap_or(usize::MAX);
             let parameters = ParticleParameters {
                 lifetime: component.lifetime,
                 buoyancy: component.buoyancy,
@@ -514,6 +505,29 @@ impl Default for EmitterBridge {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// The collection the emitter's particles draw from.
+fn sheet_of(component: &BillboardEmitterComponent) -> String {
+    derive_collection_id(
+        &component.sprite,
+        Some(component.lifetime),
+        None,
+        0.0,
+        None,
+        None,
+    )
+}
+
+/// A held level registers its sheets while frames draw it. Until `sheet` is
+/// there its emitters wait: a particle keeps the collection it spawned with, and
+/// a burst fires once.
+fn awaits_sheet(
+    registry: &EntityRegistry,
+    collector: &ParticleRenderCollector,
+    sheet: &str,
+) -> bool {
+    registry.is_level_held() && !collector.is_registered(sheet)
 }
 
 /// Spawn one anonymous particle for `parent`. Direction is randomized

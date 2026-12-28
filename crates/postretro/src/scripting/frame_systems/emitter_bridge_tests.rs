@@ -615,3 +615,49 @@ fn emitter_bridge_emits_at_the_raw_pose_plus_the_emergence_offset() {
         "particles spawn at the raw pose plus the current offset"
     );
 }
+
+// Regression: an emitter drawn before a swap registered its sheet spent its
+// burst, and every particle drew the default sheet for its whole life.
+#[test]
+fn a_held_levels_emitter_waits_for_its_sheet_and_loses_nothing() {
+    let mut harness = FrameHarness::new(5.0);
+    harness.registry.hold_level();
+    let mut emitter = component(5.0);
+    emitter.sprite = "lamp".into();
+    emitter.rate = 10.0;
+    emitter.burst = Some(3);
+    let id = harness.spawn(emitter);
+
+    for frame in 0..5 {
+        harness.update(0.5, frame as f32 * 0.5);
+    }
+    assert_eq!(harness.pool.live_count(id), 0);
+
+    let sheet = harness.collector.register_sprite(&derive_collection_id(
+        "lamp",
+        Some(5.0),
+        None,
+        0.0,
+        None,
+        None,
+    ));
+    harness.update(0.1, 3.0);
+    assert_eq!(
+        harness.pool.live_count(id),
+        4,
+        "the burst, and one frame of rate"
+    );
+    assert!(harness.pool.iter().all(|one| one.collection == sheet));
+}
+
+// A level that runs has every sheet it will have, so one it lacks falls back.
+#[test]
+fn an_emitter_whose_sheet_a_running_level_lacks_draws_the_default() {
+    let mut harness = FrameHarness::new(5.0);
+    let mut emitter = component(5.0);
+    emitter.sprite = "missing".into();
+    emitter.burst = Some(3);
+    let id = harness.spawn(emitter);
+    harness.update(0.1, 0.0);
+    assert_eq!(harness.pool.live_count(id), 3);
+}

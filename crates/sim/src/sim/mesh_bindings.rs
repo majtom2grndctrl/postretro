@@ -31,14 +31,21 @@ pub fn mesh_entities_to_bind(registry: &EntityRegistry) -> Vec<EntityId> {
     registry
         .iter_with_kind(ComponentKind::Mesh)
         .filter_map(|(id, value)| match value {
-            ComponentValue::Mesh(mesh)
-                if mesh.animation.is_some() || !mesh.attachments.is_empty() =>
-            {
-                Some(id)
-            }
+            ComponentValue::Mesh(mesh) if has_bindings(mesh) => Some(id),
             _ => None,
         })
         .collect()
+}
+
+/// Whether `id` is one of [`mesh_entities_to_bind`].
+pub fn is_mesh_entity_to_bind(registry: &EntityRegistry, id: EntityId) -> bool {
+    registry
+        .get_component::<MeshComponent>(id)
+        .is_ok_and(has_bindings)
+}
+
+fn has_bindings(mesh: &MeshComponent) -> bool {
+    mesh.animation.is_some() || !mesh.attachments.is_empty()
 }
 
 /// Resolve clip indices and attachment bindings for a known set of newly

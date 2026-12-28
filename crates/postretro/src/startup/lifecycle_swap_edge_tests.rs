@@ -168,6 +168,28 @@ fn a_swap_keeps_the_presentation_clocks() {
     assert_eq!(read(&app), (0.0, 0.0, 0.0));
 }
 
+// What a swap's commit starts begins on the clock its frame ticks and draws by,
+// not on the last frame's.
+#[test]
+fn a_swaps_commit_reads_the_script_time_of_its_own_frame() {
+    let mut app = door_app();
+    let read = |app: &App| script_ctx(app).presentation_script_time.get();
+    let begin = |app: &mut App, ms: u64| {
+        let now = app.frame_timing.last_frame + Duration::from_millis(ms);
+        f64::from(app.frame_timing.begin_frame(now).frame_dt)
+    };
+    app.presentation.script_time = 12.5;
+    let swap_frame = 12.5 + begin(&mut app, 10);
+    assert!(app.swap_through_seam(DOOR));
+    assert_eq!(read(&app), swap_frame);
+    assert_eq!(app.presentation.script_time, 12.5, "its draw moves it");
+
+    app.presentation.script_time = swap_frame;
+    let stepped = swap_frame + begin(&mut app, 30);
+    redraw(&mut app);
+    assert_eq!(read(&app), stepped);
+}
+
 // Level tick 0 is where `levelLoad` fires: the ticks the players had before it
 // are none of the level's.
 #[test]

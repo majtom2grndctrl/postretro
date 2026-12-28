@@ -8,6 +8,7 @@ use postretro_entities::{EntityId, EntityRegistry, ReservedSlot};
 use postretro_foundation::NavAgentParams;
 use postretro_scripting_core::data_descriptors::EntityTypeDescriptor;
 use postretro_sim::blocked_placement::{stands_inside_volume, warn_inside_volume};
+use postretro_sim::sim::is_mesh_entity_to_bind;
 use postretro_visibility::VisibleCells;
 
 use super::lifecycle_commit_stages::StageShare;
@@ -55,7 +56,7 @@ struct Placement {
     cell: Option<u32>,
     /// It stands in a cell the swap frame places.
     first: bool,
-    /// A frame drew its cell before it spawned.
+    /// A frame drew its cell before it could be drawn there.
     late: bool,
     /// The slot its entity takes; `None` when the registry had no room for it.
     slot: Option<ReservedSlot>,
@@ -63,6 +64,8 @@ struct Placement {
     suppressed: bool,
     /// Its entity, when that stands in a volume it cannot leave.
     stuck: Option<EntityId>,
+    /// Its entity, hidden until its clips and attachments are bound.
+    unbound: Option<EntityId>,
 }
 
 impl Placement {
@@ -144,6 +147,7 @@ impl LevelPlacements {
                     slot: None,
                     suppressed,
                     stuck: None,
+                    unbound: None,
                 }
             })
             .collect();
@@ -178,7 +182,8 @@ impl LevelPlacements {
     }
 
     /// A frame drew `cells`: how many placements it was the first to draw the
-    /// cell of and not the entity. One in no cell is drawn by none.
+    /// cell of and not the entity, which had not spawned or was not bound yet.
+    /// One in no cell is drawn by none.
     pub(super) fn count_late(&mut self, cells: &VisibleCells) -> usize {
         let drawn = |cell: u32| match cells {
             VisibleCells::Culled(cells) => cells.binary_search(&cell).is_ok(),
@@ -186,7 +191,8 @@ impl LevelPlacements {
         };
         let mut late = 0;
         for placement in &mut self.placements {
-            if placement.is_missing() && !placement.late && placement.cell.is_some_and(drawn) {
+            let undrawn = placement.is_missing() || placement.unbound.is_some();
+            if undrawn && !placement.late && placement.cell.is_some_and(drawn) {
                 placement.late = true;
                 late += 1;
             }
@@ -199,6 +205,16 @@ impl LevelPlacements {
         self.placements
             .iter()
             .any(|placement| placement.is_missing() && placement.cell == Some(cell))
+    }
+
+    /// The clips and attachments of `entity` are bound: show it, if it was hidden
+    /// for them.
+    pub(super) fn show_bound(&mut self, entity: EntityId, registry: &mut EntityRegistry) {
+        let mut placements = self.placements.iter_mut();
+        if let Some(placement) = placements.find(|one| one.unbound == Some(entity)) {
+            placement.unbound = None;
+            let _ = registry.set_drawn(entity, true);
+        }
     }
 
     /// Spawn the next placement a built-in handler claims, and admit it to the
@@ -238,6 +254,10 @@ impl LevelPlacements {
 
     /// Spawn the next placement a descriptor archetype claims. `placed` meets its
     /// entity as it spawned.
+    ///
+    /// On a swap, frames draw the level before its models are bound. A mesh with
+    /// clips or attachments would stand in its bind pose with empty hands, so its
+    /// entity is hidden until [`Self::show_bound`].
     pub(super) fn sweep_next(
         &mut self,
         share: StageShare,
@@ -251,6 +271,7 @@ impl LevelPlacements {
             self.log_suppressed();
             ArchetypeSweep::new(descriptors)
         });
+        let drawn_first = matches!(self.visiting, VisitOrder::Arrival(_));
         let progress = self.visit_next(SpawnStage::Archetype, share, |placement| {
             // A connected client must not spawn local copies of
             // host-authoritative map entities, nor say anything of them.
@@ -268,6 +289,10 @@ impl LevelPlacements {
             let spawned = sweep.spawn(entity, descriptor, slot, registry, agent_params);
             if let Some(spawned) = spawned {
                 placed(registry, spawned);
+                if drawn_first && is_mesh_entity_to_bind(registry, spawned) {
+                    let _ = registry.set_drawn(spawned, false);
+                    placement.unbound = Some(spawned);
+                }
             }
             placement.stuck = spawned.filter(|id| stands_inside_volume(volumes, registry, *id));
         });

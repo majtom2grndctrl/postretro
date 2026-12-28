@@ -363,6 +363,17 @@ impl App {
         let delta = if self.clocks_frozen() { 0.0 } else { frame_dt };
         (delta, self.presentation.script_time + f64::from(delta))
     }
+
+    /// Scripts read the frame begun last, before its ticks set their clock. For
+    /// a swap's commit: what it starts starts on the clock this frame ticks and
+    /// draws by.
+    pub(crate) fn bring_script_time_to_frame(&self) {
+        if let Some(session) = self.session.as_ref() {
+            let (_, script_time) = self.frame_script_clock(self.frame_timing.frame_dt());
+            let ctx = &session.scripting.script_ctx;
+            ctx.presentation_script_time.set(script_time);
+        }
+    }
 }
 
 /// Reads the freeze switch, computes the clocks this frame shares, and opens

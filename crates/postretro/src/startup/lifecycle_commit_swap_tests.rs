@@ -7,6 +7,7 @@ use std::collections::HashSet;
 
 use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
 use postretro_entities::components::light::{FalloffKind, LightComponent};
+use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::spawner::SpawnerComponent;
 use postretro_entities::{ComponentKind, EntityId, Transform};
 use postretro_foundation::ProjectileLight;
@@ -235,6 +236,62 @@ fn the_stepper_binds_no_mesh_the_swap_frame_bound() {
     let left = held(&app, ComponentKind::Mesh).len() - bound_on_frame;
     assert_eq!(left, 3, "the grunt, the lamp and the last of the pack");
     assert_eq!(units, [bound_on_frame, left]);
+}
+
+fn undrawn_meshes(app: &App) -> HashSet<EntityId> {
+    let mut meshes = held(app, ComponentKind::Mesh);
+    let ctx = script_ctx(app);
+    let registry = ctx.registry.borrow();
+    let surface = registry.presentation();
+    meshes.retain(|id| !surface.draws(*id));
+    meshes
+}
+
+// Regression: frames drew what the stepper had placed and not bound yet, in its
+// bind pose with empty hands.
+#[test]
+fn a_placed_mesh_is_drawn_from_the_unit_that_binds_it() {
+    let mut app = crowded_app();
+    let world = crowd_in_cells(&reporting_script());
+    let mut run = swap_run(&app, world, &[ARRIVAL]);
+    run.run_swap_frame(&mut app);
+    assert!(undrawn_meshes(&app).is_empty(), "it bound all it placed");
+
+    let mut most = 0;
+    while run.upcoming_part() == Some(SwapPart::Stepper) {
+        let meshes = held(&app, ComponentKind::Mesh).len();
+        let undrawn = undrawn_meshes(&app).len();
+        let (stage, _) = run.run_unit(&mut app).unwrap();
+        let placed = held(&app, ComponentKind::Mesh).len() - meshes;
+        let bound = usize::from(stage == "model_bindings");
+        let left = undrawn_meshes(&app).len();
+        assert_eq!(left + bound, undrawn + placed, "`{stage}`");
+        most = most.max(left);
+    }
+    assert_eq!(most, 3, "the grunt, the lamp and the last of the pack");
+    assert!(undrawn_meshes(&app).is_empty());
+}
+
+// A shot that netcode hid at its contact stays hidden, bound or not.
+#[test]
+fn a_swap_shows_only_what_it_hid() {
+    let mut app = crowded_app();
+    let world = crowd_in_cells(&reporting_script());
+    let mut run = swap_run(&app, world, &[ARRIVAL]);
+    run.run_swap_frame(&mut app);
+    let raider = marked(&app, "pack 0");
+    let shot = {
+        let ctx = script_ctx(&app);
+        let mut registry = ctx.registry.borrow_mut();
+        let mesh = registry.get_component::<MeshComponent>(raider);
+        let mesh = mesh.unwrap().clone();
+        let shot = registry.spawn(Transform::default());
+        registry.set_component(shot, mesh).unwrap();
+        registry.set_drawn(shot, false).unwrap();
+        shot
+    };
+    run.run_all(&mut app);
+    assert_eq!(undrawn_meshes(&app), HashSet::from([shot]));
 }
 
 // Through the stepper nothing is named to peers, no trigger is bound, no

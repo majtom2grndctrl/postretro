@@ -6,7 +6,8 @@
 
 use std::time::Duration;
 
-use postretro_entities::{ComponentKind, EntityId, Transform};
+use postretro_entities::{ComponentKind, EntityId, EntityRegistry, Transform};
+use postretro_level_loader::LevelWorld;
 use postretro_scripting_core::state_crossings::CrossingDetector;
 use postretro_sim::player_events::PlayerEventTable;
 use postretro_visibility::VisibleCells;
@@ -32,12 +33,12 @@ const _: () = assert!(!STEPPER_CPU_CAP.is_zero());
 
 /// A swap whose level is not whole yet: the rest of its commit, and what it did
 /// so far. The App holds it from the swap frame to the stepper's last frame.
-/// Whatever ends the level drops it first, which gives back the entity slots no
-/// placement filled.
+/// Whatever ends the level drops it first. The entity slots no placement filled
+/// stay reserved until that unload clears the registry.
 pub(crate) struct LevelSwap {
     run: StageRun,
     report: SwapReport,
-    /// The cell each player stood in on the last frame that drew.
+    /// The cell each player stood in on the last frame that drew, or arrived in.
     stood_in: Vec<(EntityId, u32)>,
 }
 
@@ -93,6 +94,7 @@ impl App {
                 return false;
             }
         };
+        self.bring_script_time_to_frame();
         let mut watch = self.new_swap_watch();
         let report = self.new_swap_report(seam);
         let level = postretro_telemetry::active()
@@ -134,7 +136,7 @@ impl App {
         let mut swap = LevelSwap {
             run,
             report,
-            stood_in: Vec::new(),
+            stood_in: self.cells_arrived_in(),
         };
         swap.report.count_swap_frame(swap.run.watch());
         self.level_swap = Some(Box::new(swap));
@@ -326,6 +328,7 @@ impl App {
         let Some(mut swap) = self.level_swap.take() else {
             return;
         };
+        self.bring_script_time_to_frame();
         let finished = swap.step(self);
         let LevelSwap { run, report, .. } = &mut *swap;
         report.count_stepper_frame(run.watch());
@@ -365,7 +368,8 @@ impl App {
 
     /// A frame drew `main` of the running level. While a swap is under way,
     /// count what that showed missing: a placement in a drawn cell, and a player
-    /// who stepped into a cell one was to stand in.
+    /// who stepped into a cell one was to stand in. A player new to the level
+    /// arrived in their cell, and stepped into none.
     pub(crate) fn count_what_a_swap_drew_missing(&mut self, main: &VisibleCells) {
         let App {
             level_swap,
@@ -387,17 +391,33 @@ impl App {
         let placements = run.placements();
         report.late_spawns += placements.count_late(presentation.planar_render.drawn_cells(main));
         let registry = session.scripting.script_ctx.registry.borrow();
-        let mut stand_in = Vec::with_capacity(stood_in.len());
-        for (player, _) in registry.iter_with_kind(ComponentKind::PlayerMovement) {
-            let Ok(at) = registry.get_component::<Transform>(player) else {
-                continue;
-            };
-            let stands = (player, world.locate_cell(at.position) as u32);
-            if !stood_in.contains(&stands) && placements.lacks_one_in(stands.1) {
+        let stand_in = cells_players_stand_in(&registry, world);
+        for &(player, cell) in &stand_in {
+            let mut before = stood_in.iter().filter(|(stood, _)| *stood == player);
+            let stepped_in = before.any(|&(_, left)| left != cell);
+            if stepped_in && placements.lacks_one_in(cell) {
                 report.incomplete_entries += 1;
             }
-            stand_in.push(stands);
         }
         *stood_in = stand_in;
     }
+
+    fn cells_arrived_in(&self) -> Vec<(EntityId, u32)> {
+        let (Some(world), Some(session)) = (self.level.as_ref(), self.session.as_ref()) else {
+            return Vec::new();
+        };
+        let registry = session.scripting.script_ctx.registry.borrow();
+        cells_players_stand_in(&registry, world)
+    }
+}
+
+/// Each player, and the cell they stand in.
+fn cells_players_stand_in(registry: &EntityRegistry, world: &LevelWorld) -> Vec<(EntityId, u32)> {
+    registry
+        .iter_with_kind(ComponentKind::PlayerMovement)
+        .filter_map(|(player, _)| {
+            let at = registry.get_component::<Transform>(player).ok()?;
+            Some((player, world.locate_cell(at.position) as u32))
+        })
+        .collect()
 }

@@ -173,8 +173,12 @@ impl App {
         }
     }
 
-    /// The script and animation clocks start over with the level. The scale is
-    /// engine config, not level state, so it stays.
+    /// The script and animation clocks start over with the level.
+    /// `App::anim_time_scale` is engine config, not level state, and stays.
+    ///
+    /// An unload calls it, for the frames that draw no level. A commit does
+    /// too, so the level starts at zero whatever ran before it. An install has
+    /// zeroed scripts' own copy by then: its reactions run ahead of that stage.
     pub(super) fn restart_presentation_clocks(&mut self) {
         if let Some(session) = self.session.as_ref() {
             let script_ctx = &session.scripting.script_ctx;

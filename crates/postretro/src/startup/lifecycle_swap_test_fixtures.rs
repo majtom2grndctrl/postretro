@@ -11,9 +11,8 @@ use postretro_entities::SystemReactionCommand;
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_level_loader::{LevelLoadProgress, LevelWorld};
 
+use super::lifecycle_commit_crowd_fixtures::{ARRIVAL, crowd_in_cells, crowded_app};
 use super::lifecycle_commit_run_fixtures::{data_script, spawn_the_wave};
-use super::lifecycle_commit_swap_tests::{ARRIVAL, crowd_in_cells};
-use super::lifecycle_commit_unit_tests::crowded_app;
 use super::lifecycle_swap_report::SwapReport;
 use super::lifecycle_test_fixtures::script_ctx;
 use super::seam_test_fixtures::*;

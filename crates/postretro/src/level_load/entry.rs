@@ -12,7 +12,7 @@ use crate::startup::InFlightLevelLoad;
 
 /// A level's spawns, seams and baked agent, as its install will read them.
 #[derive(Debug)]
-pub(crate) struct LevelEntry {
+pub(crate) struct EntryPoints {
     /// Every `player_spawn`, in map order: the active set is chosen from it
     /// when a pose resolves, since a checkpoint may still change.
     pub(crate) spawn_points: Vec<MapEntity>,
@@ -23,7 +23,7 @@ pub(crate) struct LevelEntry {
     pub(crate) agent_params: Option<NavAgentParams>,
 }
 
-impl LevelEntry {
+impl EntryPoints {
     pub(crate) fn of_level(world: &LevelWorld) -> Self {
         Self {
             spawn_points: crate::startup::lifecycle::level_spawn_points(world),
@@ -38,7 +38,7 @@ impl LevelEntry {
 pub(crate) struct BundleLevel<'a> {
     pub(crate) world: &'a LevelWorld,
     pub(crate) collision: &'a LevelCollision,
-    pub(crate) entry: &'a LevelEntry,
+    pub(crate) entry: &'a EntryPoints,
     pub(crate) load: &'a InFlightLevelLoad,
 }
 

@@ -10,7 +10,7 @@ use super::lifecycle_test_fixtures::{
 };
 use super::spawn_pose_handoff_fixtures::{LEVEL, Relay, descriptors};
 use super::*;
-use crate::level_load::LevelEntry;
+use crate::level_load::EntryPoints;
 use crate::scripting::builtins::player_spawn::first_spawn_pose;
 use crate::startup::presented_pose::PresentedPose;
 use crate::startup::settle_test_fixtures::{SETTLED, hold_level};
@@ -224,7 +224,7 @@ impl ClientView {
         drop_in_flight_load(&mut self.app);
         let world = world_with_starts(&self.points);
         self.first_spawn = first_spawn_pose(
-            &LevelEntry::of_level(&world).spawn_points,
+            &EntryPoints::of_level(&world).spawn_points,
             None,
             &descriptors(),
             None,

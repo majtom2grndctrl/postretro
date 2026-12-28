@@ -3,120 +3,20 @@
 //! one dropped part-way unloads clean.
 //! See: context/lib/boot_sequence.md §3
 
-use glam::Vec3;
-use postretro_entities::{
-    ComponentKind, ComponentValue, EntityId, EntityRegistry, ReactionDescriptor, SequenceTarget,
-    Transform,
-};
-use postretro_level_format::blocking_volumes::BlockedBodies;
+use postretro_entities::{ComponentKind, EntityId, Transform};
 use postretro_level_format::data_script::DataScriptSection;
-use postretro_level_loader::LevelWorld;
-use postretro_physics::collision::test_volumes::volume_box;
 use postretro_test_log_capture::LogCapture;
 
+use super::lifecycle_commit_crowd_fixtures::*;
 use super::lifecycle_commit_run::StageRun;
-use super::lifecycle_commit_run_fixtures::*;
-use super::lifecycle_commit_tests::{host_level_change, trigger_record};
+use super::lifecycle_commit_tests::host_level_change;
 use super::lifecycle_commit_units::StageProgress;
-use super::lifecycle_test_fixtures::{level_world, script_ctx, test_app};
+use super::lifecycle_test_fixtures::script_ctx;
 use super::*;
-use crate::scripting::builtins::entity_spawner;
 use crate::scripting::map_entity::MapEntity;
-
-/// Placements a built-in handler spawns and a descriptor spawns, `furnish`'s
-/// included.
-pub(super) const BUILT_INS: usize = 8;
-pub(super) const ARCHETYPES: usize = 5;
-
-/// `furnish`'s level with placements of both stages in between one another, each
-/// with a name, and something for every install warning to say.
-fn crowd(world: &mut LevelWorld) {
-    furnish(world);
-    let mut x = 59.0;
-    let mut place = |classname: &str, tag: &str, mark: &str, keys: &[(&str, &str)]| {
-        x += 1.0;
-        let keys = [&[("mark", mark)][..], keys].concat();
-        world
-            .map_entities
-            .push(placement(classname, x, &[tag], &keys));
-    };
-    let den = |archetype| [("archetype", archetype), ("count", "1")];
-    place("billboard_emitter", "glow", "glow 0", &[]);
-    place(GRUNT, "pack", "pack 0", &[]);
-    place(entity_spawner::CLASSNAME, "den", "den 0", &den(RAIDER));
-    place(GRUNT, "pack", "pack 1", &[]);
-    place("billboard_emitter", "glow", "glow 1", &[]);
-    place("stage_nobody", "", "nobody", &[]);
-    place(
-        "projectile_trap",
-        "trap",
-        "trap",
-        &[("weapon", "stage_nothing")],
-    );
-    place(GRUNT, "pack", "pack 2", &[]);
-    place(
-        entity_spawner::CLASSNAME,
-        "den",
-        "den 1",
-        &den("stage_nobody"),
-    );
-    place("ai_attack_pool", "pool", "pool", &[("member_tag", "pack")]);
-    place("billboard_emitter", "glow", "glow 2", &[]);
-    // Nothing the lamp is starts.
-    world.trigger_volumes = (0..2)
-        .map(|index| {
-            let mut trigger = trigger_record("gate", index);
-            trigger.target_tag = "lamp".to_string();
-            trigger
-        })
-        .collect();
-    // The first two of the pack stand in it.
-    world.blocking_volumes = vec![volume_box(
-        BlockedBodies::NPCS,
-        Vec3::new(60.0, -2.0, -2.0),
-        Vec3::new(64.0, 4.0, 2.0),
-    )];
-}
-
-/// Fires the wave from `levelLoad`, counts the pack's kills, and keeps what
-/// `getMapEntities` lowers to answered it.
-pub(super) fn reporting_script() -> DataScriptSection {
-    data_script_of(&format!(
-        r#"
-        const found = (component, tag) => worldQuery({{ component, tag }}).map((member) =>
-            ({{ id: member.id, primitive: "armTrigger", args: {{}} }}));
-        return {{ reactions: [
-            {wave},
-            {{ name: "count", progress: {{ tag: "pack", at: 1.0, fire: "cleared" }} }},
-            {{ name: "seen", sequence: found("emitter", "glow").concat(found("spawner", "den")) }},
-        ] }};
-        "#,
-        wave = spawn_the_wave(),
-    ))
-}
-
-pub(super) fn crowded_world(script: &DataScriptSection) -> LevelWorld {
-    let mut world = level_world("commit_units", 1);
-    crowd(&mut world);
-    world.data_script = Some(script.clone());
-    world
-}
 
 fn crowded_run(app: &App, script: &DataScriptSection) -> StageRun {
     StageRun::without_renderer(app, crowded_world(script))
-}
-
-pub(super) fn crowded_app() -> App {
-    let mut app = test_app();
-    prepare_host(&mut app);
-    // The step that carries what the script was answered; it never runs.
-    let steps = &mut app.session.as_mut().unwrap().scripting.sequence_registry;
-    steps.register("armTrigger", |_, _| Ok(()));
-    app
-}
-
-pub(super) fn mark_of(registry: &EntityRegistry, id: EntityId) -> Option<String> {
-    registry.get_map_kvp(id, "mark").unwrap()
 }
 
 /// The named placements in the registry, in slot order.
@@ -141,75 +41,6 @@ fn queried(app: &App, kind: ComponentKind, tag: &str) -> Vec<String> {
         .query_by_component_and_tag(kind, Some(tag))
         .filter_map(|(id, _)| mark_of(&registry, id))
         .collect()
-}
-
-/// What the level's data script was answered, by name.
-pub(super) fn answered(app: &App) -> Vec<String> {
-    let ctx = script_ctx(app);
-    let data = ctx.data_registry.borrow();
-    let registry = ctx.registry.borrow();
-    let seen = data
-        .reactions
-        .iter()
-        .find(|reaction| reaction.name == "seen")
-        .expect("the data script ran");
-    let ReactionDescriptor::Sequence(steps) = &seen.descriptor else {
-        panic!("a sequence");
-    };
-    steps
-        .iter()
-        .map(|step| match step.id {
-            SequenceTarget::Entity(id) => mark_of(&registry, id).expect("a named placement"),
-            _ => panic!("a member"),
-        })
-        .collect()
-}
-
-/// Everything a finished run left, and said.
-#[derive(Debug, PartialEq)]
-pub(super) struct Installed {
-    components: Vec<(EntityId, ComponentValue)>,
-    tags: Vec<Vec<String>>,
-    network_ids: Vec<(u32, String)>,
-    answered: Vec<String>,
-}
-
-impl Installed {
-    pub(super) fn of(app: &App) -> Self {
-        let ctx = script_ctx(app);
-        let registry = ctx.registry.borrow();
-        let tags = registry
-            .iter_with_kind(ComponentKind::Transform)
-            .map(|(id, _)| registry.get_tags(id).unwrap().to_vec())
-            .collect();
-        Self {
-            components: registry_dump(app),
-            tags,
-            network_ids: registered(app).into_iter().collect(),
-            answered: answered(app),
-        }
-    }
-}
-
-/// What the run said, but for how long things took and the seed each install
-/// draws.
-pub(super) fn said(log: &LogCapture) -> Vec<(log::Level, String)> {
-    let varies = |line: &str| line.contains(" ms") || line.starts_with("[TriggerPools] seed=");
-    log.records()
-        .into_iter()
-        .filter(|record| record.level <= log::Level::Info && !varies(&record.message))
-        .map(|record| (record.level, record.message))
-        .collect()
-}
-
-/// Take and drop every borrow a frame between two units may.
-pub(super) fn borrow_everything(app: &mut App) {
-    let ctx = script_ctx(app);
-    drop(ctx.registry.borrow_mut());
-    drop(ctx.data_registry.borrow_mut());
-    drop(ctx.slot_table.borrow_mut());
-    drop(ctx.presentation_overrides.borrow_mut());
-    assert!(app.session.as_mut().is_some());
 }
 
 /// The units a stage about to run takes: one an entity it visits, and one at

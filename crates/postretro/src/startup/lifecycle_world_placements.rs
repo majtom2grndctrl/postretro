@@ -32,8 +32,8 @@ pub(super) type PlacementRank = Box<dyn Fn(&MapEntity) -> f32>;
 enum VisitOrder {
     #[default]
     Map,
-    /// A swap's: nearest first by the cell each stands in, those in no cell
-    /// last. The swap frame's stages take only the placements in its cells.
+    /// A swap's: the order its load found, nearest the seam first. The swap
+    /// frame's stages take only the placements in its cells.
     Arrival(ArrivalCells),
     #[cfg(test)]
     By(PlacementRank),
@@ -52,7 +52,7 @@ struct Placement {
     stage: Option<SpawnStage>,
     /// Its stage has not come to it yet.
     pending: bool,
-    /// The cell it stands in, if any; asked only on a swap.
+    /// The cell it stands in, if any; known only on a swap.
     cell: Option<u32>,
     /// It stands in a cell the swap frame places.
     first: bool,
@@ -115,14 +115,12 @@ impl LevelPlacements {
     /// them spawns. Slots follow the order whole stages spawn in, the built-in
     /// placements' then the archetypes', each in map order: queries, groups and
     /// `npcs` list entities by slot, so no visiting order shows to a script.
-    /// `cell_of` is asked only on a swap.
     pub(super) fn lay_out(
         &mut self,
         entities: Vec<MapEntity>,
         dispatch: &ClassnameDispatch,
         descriptors: &[EntityTypeDescriptor],
         suppress_host_replicated: bool,
-        cell_of: impl Fn(&MapEntity) -> Option<u32>,
         registry: &mut EntityRegistry,
     ) {
         self.placements = entities
@@ -158,27 +156,35 @@ impl LevelPlacements {
                 }
             }
         }
-        self.order = (0..self.placements.len()).collect();
-        let ranks: Vec<f64> = match &self.visiting {
-            VisitOrder::Map => return,
-            VisitOrder::Arrival(cells) => self
-                .placements
-                .iter_mut()
-                .map(|placement| {
-                    placement.cell = cell_of(&placement.entity);
+        self.order = match &self.visiting {
+            VisitOrder::Map => (0..self.placements.len()).collect(),
+            VisitOrder::Arrival(cells) => {
+                let nearest_first = cells.nearest_first();
+                let mut by_ordinal = vec![None; nearest_first.len()];
+                for (index, placement) in self.placements.iter_mut().enumerate() {
+                    let ordinal = placement.entity.map_ordinal;
+                    let ordinal = ordinal.expect("a level's placement has its map ordinal");
+                    placement.cell = cells.cell_of(ordinal);
                     placement.first = cells.hold(placement.cell);
-                    cells.meters_to(placement.cell)
-                })
-                .collect(),
+                    by_ordinal[ordinal as usize] = Some(index);
+                }
+                nearest_first
+                    .iter()
+                    .filter_map(|&ordinal| by_ordinal[ordinal as usize])
+                    .collect()
+            }
             #[cfg(test)]
-            VisitOrder::By(rank) => self
-                .placements
-                .iter()
-                .map(|placement| f64::from(rank(&placement.entity)))
-                .collect(),
+            VisitOrder::By(rank) => {
+                let ranks: Vec<f32> = self
+                    .placements
+                    .iter()
+                    .map(|placement| rank(&placement.entity))
+                    .collect();
+                let mut order: Vec<usize> = (0..ranks.len()).collect();
+                order.sort_by(|&a, &b| ranks[a].total_cmp(&ranks[b]));
+                order
+            }
         };
-        // Stable, so map order breaks a tie.
-        self.order.sort_by(|&a, &b| ranks[a].total_cmp(&ranks[b]));
     }
 
     /// A frame drew `cells`: how many placements it was the first to draw the

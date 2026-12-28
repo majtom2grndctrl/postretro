@@ -10,11 +10,10 @@ use postretro_telemetry::Kind;
 use postretro_test_log_capture::LogCapture;
 use postretro_visibility::VisibleCells;
 
+use super::lifecycle_commit_crowd_fixtures::{ARCHETYPES, ARRIVAL};
 use super::lifecycle_commit_run::StageRun;
 use super::lifecycle_commit_run_fixtures::{RAIDER, registered, registry_dump};
 use super::lifecycle_commit_stages::{COMMIT_STAGES, InstallReach, SwapPart};
-use super::lifecycle_commit_swap_tests::ARRIVAL;
-use super::lifecycle_commit_unit_tests::ARCHETYPES;
 use super::lifecycle_commit_watch::CommitWatch;
 use super::lifecycle_swap::STEPPER_CPU_CAP;
 use super::lifecycle_swap_test_fixtures::*;

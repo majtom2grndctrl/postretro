@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use postretro_level_loader::{LevelLoadProgress, LevelWorld, LoadPhase};
 
 use super::collision::LevelCollision;
-use super::entry::LevelEntry;
+use super::entry::EntryPoints;
 use super::upload::{UploadBuilder, level_build_snapshot};
 use super::{
     LevelLoadFailure, LevelPrep, LevelPrepInputs, LevelTiers, PrepTimings, PreparedGpuLevel,
@@ -53,7 +53,7 @@ pub(crate) struct LevelBundle {
     pub(crate) prm_cache_root: PathBuf,
     pub(crate) set: BundleSet,
     /// What the level's entry resolves its presented pose from.
-    pub(crate) entry: LevelEntry,
+    pub(crate) entry: EntryPoints,
     /// What a load through a seam told of itself; `None` for any other.
     pub(crate) seam: Option<Arc<SeamLoad>>,
     /// What the bundle's held view keeps between the frames that walk it.
@@ -484,7 +484,7 @@ impl LevelLoadStages {
         };
         self.ended = true;
         Ok(LevelBundle {
-            entry: LevelEntry::of_level(&world),
+            entry: EntryPoints::of_level(&world),
             seam: self.seam_load(),
             view: BundleView::default(),
             world,

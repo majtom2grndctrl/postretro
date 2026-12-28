@@ -2,7 +2,7 @@
 // spawn as a map's placements do.
 // See: context/lib/entity_model.md §7c
 
-use postretro_entities::components::brain::BrainComponent;
+use postretro_entities::components::brain::{BrainComponent, attach_brain_graph};
 use postretro_sim::scripting::builtins::data_archetype::apply_data_archetype_dispatch;
 use postretro_sim::scripting::builtins::data_archetype_test_fixtures::{
     behavior_enemy_descriptor, placement,
@@ -77,6 +77,27 @@ fn a_graphs_programs_last_until_the_last_npc_holding_it_is_gone() {
     programs.sync(&registry, &descriptors, 1, &mut warned);
     assert!(bound.upgrade().is_none());
     assert_eq!(programs.graphs.len(), 0);
+}
+
+// Production change this catches: a graph dropped only with the NPC that held it.
+#[test]
+fn a_graph_the_last_npc_left_for_another_takes_its_programs_with_it() {
+    let descriptors = [behavior_enemy_descriptor("grunt")];
+    let (mut registry, npcs) = level(&descriptors, &["grunt", "grunt"]);
+    let mut programs = BrainPrograms::new();
+    let mut warned = HashSet::new();
+    programs.sync(&registry, &descriptors, 1, &mut warned);
+    let left = Arc::downgrade(&programs.get(npcs[0]).unwrap().programs);
+
+    // One of its own for each in turn, reading as the shared one does.
+    for npc in npcs {
+        assert!(left.upgrade().is_some(), "an NPC still holds it");
+        let graph = Arc::new(BehaviorGraphDescriptor::clone(graph_of(&registry, npc)));
+        attach_brain_graph(&mut registry, npc, graph).unwrap();
+        programs.sync(&registry, &descriptors, 1, &mut warned);
+        assert_eq!(programs.graphs.len(), 2, "and no graph more than are held");
+    }
+    assert!(left.upgrade().is_none());
 }
 
 #[test]

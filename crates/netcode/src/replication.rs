@@ -763,6 +763,34 @@ mod tests {
         assert!(tracked.contains(&enemy));
     }
 
+    // Production change this catches: a sweep that registers a held level's
+    // placements, out of the order their install gives them.
+    #[test]
+    fn a_held_placement_registers_once_the_level_is_let_go() {
+        let mut registry = EntityRegistry::new();
+        let carried = spawn_ai_map_enemy(&mut registry, "guard");
+        registry.hold_level();
+        registry.carry_through_hold(carried);
+        let placed = spawn_ai_map_enemy(&mut registry, "grunt");
+
+        let mut allocator = NetworkIdAllocator::new();
+        let mut set = ReplicableSet::new();
+        let mut tracked = HashSet::new();
+        let mut sweep = |registry: &EntityRegistry| {
+            host_register_descriptor_entities(
+                registry,
+                &mut allocator,
+                &mut set,
+                &mut tracked,
+                &mut PresentationOverrides::default(),
+            );
+            [carried, placed].map(|id| set.contains(id))
+        };
+        assert_eq!(sweep(&registry), [true, false]);
+        registry.release_level_hold();
+        assert_eq!(sweep(&registry), [true, true]);
+    }
+
     // Mesh/Health props participate without an AI brain.
     #[test]
     fn host_registers_static_descriptor_prop() {

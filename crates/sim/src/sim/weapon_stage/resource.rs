@@ -178,6 +178,33 @@ mod tests {
         (heat.heat, heat.overheated)
     }
 
+    /// Production change this catches: a held weapon that cools or recharges
+    /// before its level is let go.
+    #[test]
+    fn a_held_weapon_keeps_its_heat_until_the_level_is_let_go() {
+        let mut hot = weapon("semi", heat(40.0, 8.0, 0.0));
+        hot.heat.as_mut().unwrap().heat = 50.0;
+        let mut registry = EntityRegistry::new();
+        registry.hold_level();
+        let placed = registry.spawn(Transform::default());
+        registry.set_component(placed, hot.clone()).unwrap();
+        registry.set_players_spawn(true);
+        let carried = registry.spawn(Transform::default());
+        registry.set_component(carried, hot).unwrap();
+        let tick = |registry: &mut EntityRegistry| {
+            super::tick_weapon_resources(registry, DT);
+            [placed, carried].map(|id| {
+                let weapon = registry.get_component::<WeaponComponent>(id).unwrap();
+                weapon.heat.as_ref().unwrap().heat
+            })
+        };
+
+        // 8/s at 125 ms is 1 heat a tick.
+        assert_eq!(tick(&mut registry), [50.0, 49.0]);
+        registry.release_level_hold();
+        assert_eq!(tick(&mut registry), [49.0, 48.0]);
+    }
+
     #[test]
     fn heat_crossing_shot_fires_then_latches_and_emits_overheat_once() {
         let loadout = Loadout::new(vec![weapon("auto", heat(40.0, 40.0, 250.0))]);

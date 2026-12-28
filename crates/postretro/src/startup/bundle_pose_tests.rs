@@ -17,7 +17,7 @@ use super::seam_test_fixtures::*;
 use super::spawn_pose_handoff_fixtures::{Relay, standing_on};
 use super::spawn_pose_stand_in_fixtures::{ClientView, hint_pose};
 use super::*;
-use crate::level_load::{BundleLevel, LevelCollision, LevelEntry};
+use crate::level_load::{BundleLevel, EntryPoints, LevelCollision};
 use crate::seam_crossing::SeamCrossing;
 use crate::session::saves::ContinueSeamPose;
 use crate::session::saves::test_fixtures::present_frontend;
@@ -43,7 +43,7 @@ fn bundle_pose(
     world: &postretro_level_loader::LevelWorld,
 ) -> PresentedPose {
     let collision = LevelCollision::from_level(world).expect("fixture collision is valid");
-    let entry = LevelEntry::of_level(world);
+    let entry = EntryPoints::of_level(world);
     let bundle = BundleLevel {
         world,
         collision: &collision,

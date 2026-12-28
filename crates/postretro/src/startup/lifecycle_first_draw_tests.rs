@@ -154,6 +154,11 @@ fn a_swap_composes_its_settled_light_then_what_its_level_load_changed() {
     pace(&mut app, |_| Duration::from_millis(5));
     assert!(app.swap_through_seam("gate"));
     assert_eq!(active_set(&app), Some(set));
+    let renderer = app.renderer.as_ref().unwrap();
+    assert!(
+        renderer.next_promotions_start_whole(),
+        "no crossfade from the lights of the level left"
+    );
     assert_eq!(sh_state(&app, set).sampleable_clusters, 1, "as it settled");
     let has_left = |app: &App| app.renderer.as_ref().unwrap().level_set_has_left(left);
     assert!(!has_left(&app), "a frame that draws it is still to finish");

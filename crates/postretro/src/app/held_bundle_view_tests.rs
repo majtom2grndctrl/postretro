@@ -12,7 +12,7 @@ use crate::app::held_bundle_view::BundleView;
 use crate::app::world_less_frame::HeldLevelView;
 use crate::level_load::test_support::{inputs_for, test_pool, write_textured_level};
 use crate::level_load::{
-    BundleLevel, LevelBundle, LevelCollision, LevelEntry, start_level_load_stages,
+    BundleLevel, EntryPoints, LevelBundle, LevelCollision, start_level_load_stages,
 };
 use crate::lightmap_streaming::controller::BlockPhase;
 use crate::lightmap_streaming::test_fixtures::{Rig, headroom};
@@ -58,7 +58,7 @@ fn sealing(mut world: LevelWorld, portal: u32) -> LevelWorld {
 struct Held {
     world: LevelWorld,
     collision: LevelCollision,
-    entry: LevelEntry,
+    entry: EntryPoints,
     view: BundleView,
 }
 
@@ -66,7 +66,7 @@ impl Held {
     fn new(world: LevelWorld) -> Self {
         Self {
             collision: LevelCollision::from_level(&world).unwrap(),
-            entry: LevelEntry::of_level(&world),
+            entry: EntryPoints::of_level(&world),
             view: BundleView::default(),
             world,
         }

@@ -19,11 +19,11 @@ use postretro_level_format::map_entity::MapEntityRecord;
 use postretro_level_format::teleporters::{TeleportMode, TeleporterRecord};
 use postretro_level_loader::LevelWorld;
 use postretro_scripting_core::data_descriptors::{
-    HealthDescriptor, LightDescriptor, TriggerEventDescriptor,
+    HealthDescriptor, InventoryDescriptor, LightDescriptor, TriggerEventDescriptor,
 };
 
 use super::lifecycle_commit_tests::{MODEL, host_level_change};
-use super::lifecycle_test_fixtures::script_ctx;
+use super::lifecycle_test_fixtures::{descriptor, script_ctx};
 use super::*;
 use crate::netcode::NetEndpoint;
 use crate::scripting::builtins::data_archetype_test_fixtures::behavior_enemy_descriptor;
@@ -37,6 +37,11 @@ pub(super) const WAVE: &str = "stage_wave";
 pub(super) const LAMP_SPRITE: &str = "stage_lamp_smoke";
 pub(super) const RAIDER_SPRITE: &str = "stage_raider_smoke";
 pub(super) const PUFF_SPRITE: &str = "stage_puff_smoke";
+/// The gun [`arm_players`] hands out, how fast it shoots, and what it sounds
+/// like.
+const GUN: &str = "stage_gun";
+pub(super) const SHOT_SPEED: f32 = 60.0;
+pub(super) const SHOT_SOUND: &str = "fixtures/jump";
 /// The placed lamp's authored emitter rate.
 pub(super) const LAMP_RATE: f32 = 3.0;
 
@@ -214,6 +219,37 @@ pub(super) fn prepare_host(app: &mut App) {
     });
     session.seat_table = Some(crate::netcode::SeatTable::local_only());
     host_level_change(app, Path::new("content/dev/maps/e2m1.prl"));
+}
+
+/// The mod's players spawn with a gun that shoots projectiles.
+pub(super) fn arm_players(app: &App) {
+    let weapon = serde_json::json!({
+        "damage": 5.0,
+        "range": 100.0,
+        "resolution": "projectile",
+        "primary": { "trigger": "press", "recoveryMs": 100.0, "steps": [{ "kind": "shot" }] },
+        "projectile": {
+            "speed": SHOT_SPEED,
+            "radius": 0.1,
+            "lifetimeMs": 10000.0,
+            "visual": {
+                "body": { "kind": "sprite", "sprite": "sprites/projectiles/plasma.png", "size": 0.2 },
+            },
+        },
+        "sounds": { "fire": SHOT_SOUND, "impact": SHOT_SOUND },
+    });
+    let mut gun = descriptor(GUN);
+    gun.weapon = Some(serde_json::from_value(weapon).unwrap());
+    let ctx = script_ctx(app);
+    let mut data = ctx.data_registry.borrow_mut();
+    for player in &mut data.entities {
+        if player.movement.is_some() {
+            player.inventory = Some(InventoryDescriptor {
+                loadout: vec![GUN.to_string()],
+            });
+        }
+    }
+    data.entities.push(gun);
 }
 
 /// A `levelLoad` that fires the spawner.

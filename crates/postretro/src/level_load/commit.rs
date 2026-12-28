@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use postretro_level_loader::LevelWorld;
 
-use super::{ArrivalCells, LevelCollision, LevelEntry, LevelTiers, PreparedPresentation, SeamLoad};
+use super::{
+    ArrivalCells, EntryPoints, LevelCollision, LevelTiers, PreparedPresentation, SeamLoad,
+};
 use crate::app::held_bundle_view::BundleView;
 use crate::render::{LevelSetId, ModelCacheCommit};
 use postretro_renderer::GpuCreationCounts;
@@ -26,7 +28,7 @@ pub(crate) struct CheckedLevelBundle {
     /// renderer-less commit.
     pub(crate) set: Option<LevelSetId>,
     /// What the level's entry resolves its presented pose from.
-    pub(crate) entry: LevelEntry,
+    pub(crate) entry: EntryPoints,
     /// What a load through a seam told of itself; `None` for any other.
     pub(crate) seam: Option<Arc<SeamLoad>>,
     /// What the bundle's held view kept: the commit takes its planar mirror.

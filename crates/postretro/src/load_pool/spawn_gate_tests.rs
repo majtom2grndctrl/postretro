@@ -1,9 +1,12 @@
 // Grep gate: load stages start no threads of their own; the load pool is the
 // one load-stage module that may.
 
-/// Every load-stage source file, relative to `src/`. Later stages add theirs.
+/// Every source file of the load and commit stages, relative to `src/`. A
+/// stage's file cannot stay off it: see
+/// [`every_load_and_commit_stage_file_is_listed`].
 const LOAD_STAGE_MODULES: &[&str] = &[
     LOAD_POOL_MODULE,
+    "app/level_retirement.rs",
     "level_load/arrival_cells.rs",
     "level_load/arrival_cells_tests.rs",
     "level_load/cell_row_test_fixture.rs",
@@ -45,6 +48,7 @@ const LOAD_STAGE_MODULES: &[&str] = &[
     "startup/lifecycle_bundle_ready.rs",
     "startup/lifecycle_bundle_ready_tests.rs",
     "startup/lifecycle_commit.rs",
+    "startup/lifecycle_commit_crowd_fixtures.rs",
     "startup/lifecycle_commit_registration_tests.rs",
     "startup/lifecycle_commit_run.rs",
     "startup/lifecycle_commit_run_fixtures.rs",
@@ -52,6 +56,7 @@ const LOAD_STAGE_MODULES: &[&str] = &[
     "startup/lifecycle_commit_stage_tests.rs",
     "startup/lifecycle_commit_stages.rs",
     "startup/lifecycle_commit_tests.rs",
+    "startup/lifecycle_commit_units.rs",
     "startup/lifecycle_commit_watch.rs",
     "startup/lifecycle_finish.rs",
     "startup/lifecycle_first_draw_tests.rs",
@@ -60,12 +65,17 @@ const LOAD_STAGE_MODULES: &[&str] = &[
     "startup/lifecycle_install.rs",
     "startup/lifecycle_install_presentation.rs",
     "startup/lifecycle_install_world.rs",
+    "startup/lifecycle_level_data.rs",
     "startup/lifecycle_level_name.rs",
     "startup/lifecycle_level_name_tests.rs",
     "startup/lifecycle_load.rs",
     "startup/lifecycle_net.rs",
+    "startup/lifecycle_reaction_rebuild.rs",
+    "startup/lifecycle_script_view.rs",
+    "startup/lifecycle_seam_stress_pair_report.rs",
     "startup/lifecycle_settle_tests.rs",
     "startup/lifecycle_spawn_residency.rs",
+    "startup/lifecycle_spawners.rs",
     "startup/lifecycle_sprite_collections.rs",
     "startup/lifecycle_swap.rs",
     "startup/lifecycle_swap_edge_tests.rs",
@@ -76,8 +86,10 @@ const LOAD_STAGE_MODULES: &[&str] = &[
     "startup/lifecycle_world_cpu.rs",
     "startup/lifecycle_world_data_script.rs",
     "startup/lifecycle_world_entities.rs",
+    "startup/lifecycle_world_handles.rs",
     "startup/lifecycle_world_level_load.rs",
     "startup/lifecycle_world_models.rs",
+    "startup/lifecycle_world_placements.rs",
     "startup/loading_screen.rs",
     "startup/loading_screen_images.rs",
     "startup/loading_screen_tests.rs",
@@ -182,23 +194,48 @@ fn load_stage_production_halves_spawn_no_threads() {
     );
 }
 
-// Every file under `level_load/` is a load-stage module, so a new stage file
-// cannot escape the gate by being left off the list.
+/// Every Rust file under `src/`, relative to it, its parts joined by `/`.
+fn source_files() -> Vec<String> {
+    fn collect(dir: &std::path::Path, module: &str, files: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).expect("src/ is readable").flatten() {
+            let module = format!("{module}{}", entry.file_name().to_string_lossy());
+            if entry.path().is_dir() {
+                collect(&entry.path(), &format!("{module}/"), files);
+            } else if module.ends_with(".rs") {
+                files.push(module);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    collect(&src, "", &mut files);
+    files
+}
+
+/// Whether `module` holds a stage: a file of `level_load/`, a level lifecycle
+/// file that ships, or one that gives the load pool work.
+fn holds_a_stage(module: &str) -> bool {
+    if module.starts_with("level_load/") {
+        return true;
+    }
+    let tests = ["_test", "_fixture", "_measurement", "/tests.rs"];
+    if tests.iter().any(|mark| module.contains(mark)) {
+        return false;
+    }
+    module.starts_with("startup/lifecycle") || read_module(module).contains("TaskGroup")
+}
+
+// The list alone would let a new stage file escape the gate.
 #[test]
-fn every_level_load_file_is_a_load_stage_module() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/level_load");
-    let unlisted: Vec<String> = std::fs::read_dir(&dir)
-        .expect("level_load/ is readable")
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            name.ends_with(".rs").then(|| format!("level_load/{name}"))
-        })
+fn every_load_and_commit_stage_file_is_listed() {
+    let unlisted: Vec<String> = source_files()
+        .into_iter()
+        .filter(|module| holds_a_stage(module))
         .filter(|module| !LOAD_STAGE_MODULES.contains(&module.as_str()))
         .collect();
     assert!(
         unlisted.is_empty(),
-        "level_load/ files missing from LOAD_STAGE_MODULES: {unlisted:?}"
+        "stage files missing from LOAD_STAGE_MODULES: {unlisted:?}"
     );
 }
 

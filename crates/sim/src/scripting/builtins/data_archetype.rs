@@ -641,6 +641,13 @@ pub fn player_spawn_entity_class(entity: &MapEntity) -> &str {
         .unwrap_or("player")
 }
 
+/// One materialized player pawn and the index of the `player_spawn` it took.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayerSpawned {
+    pub pawn: EntityId,
+    pub placement: usize,
+}
+
 /// Materialize the first player at one `player_spawn`. A spawn point is a place
 /// a player can be put, never a pawn by itself: single player and a co-op host
 /// get exactly one pawn here, and the host gives each joiner a free spawn later
@@ -654,17 +661,10 @@ pub fn player_spawn_entity_class(entity: &MapEntity) -> &str {
 /// same descriptor materialization helper as the data-archetype sweep, and
 /// `components.inventory.loadout` spawns sibling wieldable instances. The
 /// placement's KVP bag is forwarded with `entity_class` stripped, and its tags
-/// pass directly to `try_spawn`.
+/// are the pawn's.
 ///
 /// Returns the first player's pawn and the spawn it took; `None` when no spawn
 /// resolved or the registry is exhausted.
-/// One materialized player pawn and the index of the `player_spawn` it took.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PlayerSpawned {
-    pub pawn: EntityId,
-    pub placement: usize,
-}
-
 pub fn spawn_from_player_starts(
     spawn_points: &[MapEntity],
     descriptors: &[EntityTypeDescriptor],

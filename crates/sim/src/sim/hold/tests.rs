@@ -13,7 +13,7 @@ use crate::traps::install::resolve_traps_for_level;
 use crate::traps::trap_test_fixtures::{bolt, entity};
 
 /// Production change this catches: a step added to the tick with no answer for
-/// a held level, or a skipped one that runs without asking.
+/// a held level, or a skipped one called where nothing asks.
 #[test]
 fn every_step_of_the_tick_says_what_it_does_while_the_level_is_held() {
     let start = include_str!("../tick_start.rs");
@@ -26,8 +26,12 @@ fn every_step_of_the_tick_says_what_it_does_while_the_level_is_held() {
         "TickStep",
         &TickStep::rows(),
         &source,
-        &["registry", "ctx", "script_ctx"],
-        &["HeldTick::of"],
+        &["registry", "registry.", "ctx", "script_ctx"],
+        &[
+            "HeldTick::of",
+            "registry.get_component",
+            "registry.local_player_movement_pawn",
+        ],
     );
 }
 

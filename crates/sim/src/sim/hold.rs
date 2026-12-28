@@ -88,9 +88,15 @@ macro_rules! hold_steps {
 hold_steps! {
     /// The steps of the tick start and the simulated tick.
     pub enum TickStep {
+        /// What stands still reads the same as it did a tick ago.
+        Snapshot: Runs ["registry.snapshot_transforms", "registry.advance_host_tick"],
         /// Changes no teleporter of a held level: a command to one waits.
         TeleporterArms: Runs ["crate::teleporter_commands::apply_pending_teleporter_mutations"],
-        Respawns: Runs ["super::respawn::drain", "collision.teleporters.latches"],
+        Respawns: Runs [
+            "super::respawn::drain",
+            "collision.teleporters.latches",
+            "registry.set_component",
+        ],
         NpcEquipment: Skipped ["super::npc_equipment::apply_requests"],
         DeferredEffects: Carried ["crate::impact_effects::tick_deferred_effects"],
         /// The movers stand at their spawn poses, and players collide with them
@@ -117,7 +123,7 @@ hold_steps! {
         TeleportEvents: Skipped ["bindings.execute_evaluating_impacts"],
         Presence: Runs ["player_life::TriggerStageCapabilities::capture"],
         Triggers: Skipped [
-            "run_authoritative_tick_with_capabilities",
+            "trigger_context.system.run_authoritative_tick_with_capabilities",
             "trigger_context.bindings.execute_evaluating_impacts",
             "trigger_context.bindings.execute",
         ],
@@ -149,7 +155,11 @@ hold_steps! {
             "weapon_stage::run_local_weapon_command_with_content",
         ],
         /// A held entity accepts none, so none is due on one.
-        Statuses: Runs ["super::status_stage::run_status_stage"],
+        Statuses: Runs [
+            "registry.apply_latched_statuses",
+            "registry.set_status_applications_immediate",
+            "super::status_stage::run_status_stage",
+        ],
         Deaths: Carried ["run_death_sweep_with_progress"],
         /// Players assist players.
         Assist: Runs ["assist_state.run_host_pass"],

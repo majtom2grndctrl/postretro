@@ -6,7 +6,6 @@
 use super::lifecycle_commit_units::StageProgress;
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
-use crate::level_load::placement_cell;
 use crate::scripting::builtins::player_spawn::{active_spawn_set, warn_spawn_set_fallback};
 use crate::scripting::builtins::{
     PLAYER_START_CLASSNAME, suppressed_client_host_replicated_mesh_models,
@@ -169,7 +168,6 @@ pub(super) fn partition_placements(
         handles.classname_dispatch,
         &state.descriptors,
         handles.suppress_host_replicated,
-        |placement| placement_cell(handles.world, placement),
         &mut registry,
     );
 }

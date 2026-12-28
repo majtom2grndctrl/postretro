@@ -6,42 +6,27 @@
 use std::collections::HashSet;
 
 use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
-use postretro_entities::components::light::{FalloffKind, LightComponent};
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::spawner::SpawnerComponent;
 use postretro_entities::{ComponentKind, EntityId, Transform};
-use postretro_foundation::ProjectileLight;
 use postretro_level_format::assemblies::{
     AssembliesSection, AssemblyMember, AssemblyRecord, AssemblyTable,
 };
 use postretro_level_format::data_script::DataScriptSection;
-use postretro_level_format::navmesh::{NAVMESH_VERSION, NavMeshSection};
+use postretro_level_format::navmesh::NavMeshSection;
 use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::seam_window::SeamWindowCells;
 use postretro_test_log_capture::LogCapture;
 
+use super::lifecycle_commit_crowd_fixtures::*;
 use super::lifecycle_commit_run::StageRun;
 use super::lifecycle_commit_run_fixtures::*;
 use super::lifecycle_commit_stages::SwapPart;
-use super::lifecycle_commit_unit_tests::*;
 use super::lifecycle_commit_units::StageProgress;
 use super::lifecycle_test_fixtures::{level_world, script_ctx};
 use super::*;
 use crate::level_load::ArrivalCells;
 use crate::level_load::cell_row_test_fixture::cells_in_a_row;
-
-/// The crowd's cells. The first pack member stands on the plane the arrival
-/// cell begins at and an emitter on the one it ends at; two placements stand in
-/// the solid cell, and no path leads past it.
-const EDGES: [f32; 8] = [-10.0, 10.0, 30.0, 61.0, 64.0, 67.0, 68.5, 80.0];
-const SOLID: usize = 5;
-pub(super) const ARRIVAL: u32 = 3;
-
-pub(super) fn crowd_in_cells(script: &DataScriptSection) -> LevelWorld {
-    let mut world = crowded_world(script);
-    cells_in_a_row(&mut world, &EDGES, &[SOLID]);
-    world
-}
 
 fn arrival_at(world: &LevelWorld, seam: &[u32]) -> ArrivalCells {
     let window = SeamWindowCells {
@@ -208,6 +193,23 @@ fn the_stepper_places_the_nearest_first_and_the_unreached_last() {
             "{stage}"
         );
     }
+}
+
+// The load found each placement's cell and the order. A level that would answer
+// otherwise by now, one cell over everything, is not asked.
+#[test]
+fn a_swap_takes_the_placements_cells_and_order_from_its_load() {
+    let mut app = crowded_app();
+    let mut world = crowd_in_cells(&reporting_script());
+    let cells = arrival_at(&world, &[ARRIVAL]);
+    cells_in_a_row(&mut world, &[-10.0, 80.0], &[]);
+    let mut run = StageRun::without_renderer(&app, world).swapping_in(cells);
+    let mut spawned = |part| spawned_by(&mut run, &mut app, part, "classname_dispatch");
+    assert_eq!(spawned(SwapPart::Frame), [62.0]);
+    assert_eq!(
+        spawned(SwapPart::Stepper),
+        [64.0, 66.0, 60.0, 20.0, 68.0, 69.0, 70.0]
+    );
 }
 
 // The stepper's binding pass visits the meshes the swap frame did not, one a
@@ -406,24 +408,6 @@ fn without_ids(
     heard
 }
 
-/// A lit entity with a trail, as a shot in flight or an impact's flash is.
-pub(super) fn spawn_a_shot(app: &App) -> EntityId {
-    let ctx = script_ctx(app);
-    let mut registry = ctx.registry.borrow_mut();
-    let id = registry.spawn(Transform::default());
-    let light = ProjectileLight {
-        color: [1.0; 3],
-        intensity: 1.0,
-        falloff_range: 4.0,
-        falloff_model: FalloffKind::Linear,
-        follow_glow: false,
-    };
-    let light = LightComponent::for_projectile([0.0; 3], &light);
-    registry.set_component(id, light).unwrap();
-    registry.set_component(id, trail()).unwrap();
-    id
-}
-
 fn marked(app: &App, mark: &str) -> EntityId {
     let ctx = script_ctx(app);
     let registry = ctx.registry.borrow();
@@ -493,24 +477,6 @@ fn the_data_script_is_told_what_a_loading_screen_tells_it() {
             );
             assert!(!registry.is_hidden_from_scripts(id), "hidden no longer");
         }
-    }
-}
-
-fn baked_for_a_tall_agent() -> NavMeshSection {
-    NavMeshSection {
-        version: NAVMESH_VERSION,
-        origin: [0.0; 3],
-        cell_size: 1.0,
-        dim_x: 8,
-        dim_z: 8,
-        agent_radius: 0.7,
-        agent_height: 3.0,
-        step_height: 0.4,
-        max_slope_deg: 45.0,
-        regions: Vec::new(),
-        portals: Vec::new(),
-        gates: Vec::new(),
-        links: Vec::new(),
     }
 }
 

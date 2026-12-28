@@ -10,21 +10,25 @@ use postretro_entities::components::health::{
 use postretro_entities::presentation_overrides::PresentationComponent;
 use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, GroupKind, NamedReaction, ReactionDescriptor,
-    SequenceStep, SequenceTarget, SlotValue,
+    SequenceStep, SequenceTarget, SlotValue, Transform,
 };
 use postretro_foundation::DamagePayload;
 use postretro_level_loader::LevelWorld;
 use postretro_test_log_capture::LogCapture;
+use winit::event::MouseButton;
+use winit::keyboard::KeyCode;
 
+use super::lifecycle_commit_crowd_fixtures::{
+    answered, baked_for_a_tall_agent, mark_of, spawn_a_shot,
+};
 use super::lifecycle_commit_run_fixtures::*;
-use super::lifecycle_commit_swap_tests::spawn_a_shot;
 use super::lifecycle_commit_tests::trigger_record;
-use super::lifecycle_commit_unit_tests::{answered, mark_of};
 use super::lifecycle_hold_test_fixtures::*;
 use super::lifecycle_swap_test_fixtures::redraw;
 use super::lifecycle_test_fixtures::script_ctx;
 use super::seam_test_fixtures::*;
 use super::*;
+use crate::input::PhysicalInput;
 use crate::scripting::builtins::entity_spawner;
 use crate::startup::LevelRequest;
 
@@ -34,8 +38,10 @@ const PAST_THE_DOOR: Vec3 = Vec3::new(63.5, 1.2, 40.0);
 /// In the arrival cell's open air, clear of the mat.
 const OFF_THE_MAT: Vec3 = Vec3::new(63.5, 1.2, 56.0);
 
+const TICK: f32 = 1.0 / 60.0;
+
 /// A level whose door says `arrived`, with a touch trigger under it that says
-/// `stepped`.
+/// `stepped`, and a mover that sets off by itself.
 fn announcing_level() -> LevelWorld {
     let script = data_script(serde_json::json!([
         level_note("levelLoad"),
@@ -44,6 +50,7 @@ fn announcing_level() -> LevelWorld {
     ]));
     crowd_past_the_door(&script, |world| {
         world.seams.seams[0].on_arrive = "arrived".to_string();
+        world.kinematic_geometry.movers[0].start_on_spawn = true;
         let mut mat = trigger_record("mat", 0);
         mat.aabb_min = [58.0, 0.0, -4.0];
         mat.aabb_max = [67.0, 4.0, 50.0];
@@ -60,6 +67,14 @@ fn held_things(hold: &Hold) -> Vec<(EntityId, ComponentValue)> {
     let mut things = registry_dump(&hold.app);
     things.retain(|(id, value)| registry.is_held(*id) && !matches!(value, ComponentValue::Mesh(_)));
     things
+}
+
+fn mover_position(hold: &Hold) -> Vec3 {
+    let ctx = script_ctx(&hold.app);
+    let registry = ctx.registry.borrow();
+    let mut movers = registry.iter_with_kind(ComponentKind::KinematicMover);
+    let (id, _) = movers.next().expect("the level's mover");
+    registry.get_component::<Transform>(id).unwrap().position
 }
 
 // Production change this catches: a tick step that runs what
@@ -82,6 +97,7 @@ fn nothing_of_a_level_acts_until_the_tick_after_its_level_load() {
         assert!(hold.app.seam_stage.is_latched(host, 0));
 
         let acted = ["stepped", "arrived"];
+        let parked = mover_position(&hold);
         let last = hold.finish(ticks_on_the_last_frame);
         if ticks_on_the_last_frame == 0 {
             assert_eq!(last, ["levelLoad"]);
@@ -89,6 +105,7 @@ fn nothing_of_a_level_acts_until_the_tick_after_its_level_load() {
         } else {
             assert_eq!(last, ["levelLoad", "stepped", "arrived"]);
         }
+        assert!(mover_position(&hold).distance(parked) > 1.0, "it set off");
         assert!(hold.play(3).is_empty(), "each once");
         let host = local_pawn(&hold.app);
         assert!(hold.app.seam_stage.is_latched(host, 0), "it never left");
@@ -226,13 +243,124 @@ fn the_mods_reactions_answer_a_players_death_while_the_level_is_held() {
     };
     let mut hold = Hold::before(crowd_past_the_door(&script, |_| {}), mod_set);
     assert!(hold.swap(1).is_empty());
-    hold.set_player_health(10.0);
+    assert!(strike(&hold, local_pawn(&hold.app)));
     assert_eq!(hold.play(1), ["event", "crossing"]);
     for _ in 0..5 {
         assert!(hold.play(1).is_empty());
     }
     assert_eq!(hold.finish(1), ["levelLoad", "ofTheLevel"]);
     assert!(hold.play(1).is_empty());
+}
+
+// Production change this catches: player starts that are published after the
+// swap frame, a respawn that waits for the level or ends the hold, or one that
+// measures the player by the size its nav was baked for.
+#[test]
+fn a_player_who_dies_while_the_level_is_held_respawns_at_its_start() {
+    let script = data_script(serde_json::json!([level_note("levelLoad")]));
+    let world = || {
+        crowd_past_the_door(&script, |world| {
+            world.navmesh = Some(baked_for_a_tall_agent());
+        })
+    };
+    let loaded = Hold::loaded(world(), ModSet::default());
+    let start = transform(&loaded.app, local_pawn(&loaded.app)).position;
+
+    let mod_set = ModSet {
+        reactions: vec![respawn_players("again")],
+        player_events: vec![when_health_is_low(&["again"])],
+        ..Default::default()
+    };
+    let mut hold = Hold::before(world(), mod_set);
+    hold.swap(1);
+    let host = local_pawn(&hold.app);
+    assert!(transform(&hold.app, host).position.distance(start) > 10.0);
+    assert!(strike(&hold, host));
+    // One tick sees the death, and the next begins with the respawn.
+    assert!(hold.play(1).is_empty());
+    assert!(hold.play(1).is_empty());
+
+    assert_eq!(local_pawn(&hold.app), host);
+    let stands = transform(&hold.app, host).position;
+    // The tick after the respawn has pulled it down a little.
+    assert!(stands.distance(start) < 0.05, "{stands} is not {start}");
+    {
+        let ctx = script_ctx(&hold.app);
+        let registry = ctx.registry.borrow();
+        let health = registry.get_component::<HealthComponent>(host).unwrap();
+        assert_eq!(health.current, 100.0);
+    }
+    assert!(hold.held());
+    assert!(hold.play(1).is_empty());
+    assert_eq!(hold.finish(1), ["levelLoad"]);
+    assert!(hold.play(1).is_empty());
+}
+
+// Production change this catches: a held level whose players stand still, or a
+// swap that makes them press a held key again.
+#[test]
+fn a_player_moves_by_the_key_it_holds_through_every_frame_of_a_swap() {
+    let script = data_script(serde_json::json!([]));
+    let mut hold = Hold::before(crowd_past_the_door(&script, |_| {}), ModSet::default());
+    // It crosses moving along -z, so the key alone turns it round.
+    hold.hold_facing_z(PhysicalInput::Key(KeyCode::KeyW));
+    hold.swap(1);
+    let host = local_pawn(&hold.app);
+    for _ in 0..8 {
+        let position = transform(&hold.app, host).position;
+        let speed = movement(&hold.app, host).velocity.z;
+        hold.play(1);
+        assert!(hold.held());
+        assert!(transform(&hold.app, host).position.distance(position) > 1e-3);
+        assert!(movement(&hold.app, host).velocity.z > speed);
+    }
+}
+
+/// The one projectile in flight, and where it is.
+fn shot_in_flight(hold: &Hold) -> Option<(EntityId, Vec3)> {
+    let ctx = script_ctx(&hold.app);
+    let registry = ctx.registry.borrow();
+    let mut shots = registry.iter_with_kind(ComponentKind::Projectile);
+    let (shot, _) = shots.next()?;
+    assert!(shots.next().is_none(), "one press, one shot");
+    let transform = registry.get_component::<Transform>(shot).unwrap();
+    Some((shot, transform.position))
+}
+
+// Production change this catches: a gun that waits for the level, or a shot of
+// a player's that is held with it.
+#[test]
+fn a_shot_fired_on_the_swap_frame_flies_and_lands_while_the_level_is_held() {
+    let script = data_script(serde_json::json!([level_note("levelLoad")]));
+    let wall = Vec3::new(63.5, 1.7, 5.0);
+    let world = wall_at(crowd_past_the_door(&script, |_| {}), wall);
+    let mod_set = ModSet {
+        reactions: vec![note("activate"), note("impact")],
+        ..Default::default()
+    };
+    let mut hold = Hold::armed_before(world, mod_set);
+    hold.hold_facing_z(PhysicalInput::MouseButton(MouseButton::Left));
+    assert_eq!(hold.swap(1), ["activate"]);
+
+    let mut flown = 0;
+    let landed = loop {
+        let (shot, from) = shot_in_flight(&hold).expect("it flies");
+        assert!(!script_ctx(&hold.app).registry.borrow().is_held(shot));
+        let heard = hold.play(1);
+        assert!(hold.held());
+        if !heard.is_empty() {
+            break heard;
+        }
+        let (_, to) = shot_in_flight(&hold).expect("it has not landed");
+        let step = Vec3::Z * SHOT_SPEED * TICK;
+        assert!((to - from).distance(step) < 1e-3, "{from} to {to}");
+        flown += 1;
+        assert!(flown < 8, "it flew past the wall");
+    };
+    assert_eq!(landed, ["impact"]);
+    assert!(flown > 1);
+    assert!(shot_in_flight(&hold).is_none());
+    assert_eq!(hold.finish(0), ["levelLoad"]);
 }
 
 fn alarm_set() -> ModSet {

@@ -97,7 +97,8 @@ pub(crate) struct PreparedPresentation {
 /// Every predicted model, prepared, in predicted order and keyed by handle.
 #[derive(Debug, Default)]
 pub(crate) struct PreparedModels {
-    models: Vec<PreparedModel>,
+    /// `None` once taken, so no index in `by_handle` moves.
+    models: Vec<Option<PreparedModel>>,
     by_handle: HashMap<String, usize>,
 }
 
@@ -110,7 +111,7 @@ impl PreparedModels {
                 prepared
                     .by_handle
                     .insert(model.handle.clone(), prepared.models.len());
-                prepared.models.push(model);
+                prepared.models.push(Some(model));
             }
         }
         prepared
@@ -118,41 +119,41 @@ impl PreparedModels {
 
     /// Take `handle`'s model out, for the commit's sweep that lists it.
     pub(crate) fn take(&mut self, handle: &str) -> Option<PreparedModel> {
-        let taken = self.by_handle.remove(handle)?;
-        for index in self.by_handle.values_mut() {
-            if *index > taken {
-                *index -= 1;
-            }
-        }
-        Some(self.models.remove(taken))
+        let index = self.by_handle.remove(handle)?;
+        self.models[index].take()
+    }
+
+    /// Those not taken yet, in predicted order.
+    fn left(&self) -> impl Iterator<Item = &PreparedModel> {
+        self.models.iter().flatten()
     }
 
     // Test-only readers: the commit takes the models one by one (`take`).
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
-        self.models.is_empty()
+        self.by_handle.is_empty()
     }
 
     /// The predicted handles, in predicted order.
     #[cfg(test)]
     pub(crate) fn handles(&self) -> impl Iterator<Item = &str> {
-        self.models.iter().map(|model| model.handle.as_str())
+        self.left().map(|model| model.handle.as_str())
     }
 
     #[cfg(test)]
     pub(crate) fn iter(&self) -> impl Iterator<Item = &PreparedModel> {
-        self.models.iter()
+        self.left()
     }
 
     #[cfg(test)]
     pub(crate) fn get(&self, handle: &str) -> Option<&PreparedModel> {
-        self.by_handle.get(handle).map(|&index| &self.models[index])
+        self.models[*self.by_handle.get(handle)?].as_ref()
     }
 
     /// The models, in predicted order.
     #[cfg(test)]
     pub(crate) fn into_models(self) -> Vec<PreparedModel> {
-        self.models
+        self.models.into_iter().flatten().collect()
     }
 
     /// The prediction misses: handles the real sweep holds that prep did not
@@ -174,8 +175,7 @@ impl PreparedModels {
     /// store already reports it.
     pub(crate) fn over_predictions(&self, real_sweep: &[String]) -> Vec<&str> {
         let real: std::collections::HashSet<&str> = real_sweep.iter().map(String::as_str).collect();
-        self.models
-            .iter()
+        self.left()
             .filter(|model| model.parsed.is_ok())
             .map(|model| model.handle.as_str())
             .filter(|handle| !real.contains(handle))

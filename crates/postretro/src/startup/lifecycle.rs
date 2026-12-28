@@ -37,6 +37,9 @@ mod lifecycle_client_assist_tests;
 #[path = "lifecycle_commit.rs"]
 mod lifecycle_commit;
 #[cfg(test)]
+#[path = "lifecycle_commit_crowd_fixtures.rs"]
+mod lifecycle_commit_crowd_fixtures;
+#[cfg(test)]
 #[path = "lifecycle_commit_registration_tests.rs"]
 mod lifecycle_commit_registration_tests;
 #[path = "lifecycle_commit_run.rs"]

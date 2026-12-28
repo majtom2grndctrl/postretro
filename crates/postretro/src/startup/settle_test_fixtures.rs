@@ -10,7 +10,7 @@ use postretro_level_loader::{LevelWorld, LoadPhase};
 use postretro_scripting_core::store_bridge::read_store_slot;
 
 use crate::App;
-use crate::level_load::{CheckedLevelBundle, LevelCollision, LevelEntry, SeamLoad};
+use crate::level_load::{CheckedLevelBundle, EntryPoints, LevelCollision, SeamLoad};
 use crate::session::level_streaming::settle::{ResourceSettle, SettleReport, SettleSetSize};
 use crate::startup::level_loads::ActivePhase;
 use crate::startup::lifecycle::tests::test_app;
@@ -101,7 +101,7 @@ pub(crate) fn hold_level(
 pub(crate) fn checked_bundle(world: LevelWorld, seam: Option<Arc<SeamLoad>>) -> CheckedLevelBundle {
     CheckedLevelBundle {
         collision: LevelCollision::from_level(&world).expect("fixture collision is valid"),
-        entry: LevelEntry::of_level(&world),
+        entry: EntryPoints::of_level(&world),
         seam,
         world,
         presentation: Default::default(),

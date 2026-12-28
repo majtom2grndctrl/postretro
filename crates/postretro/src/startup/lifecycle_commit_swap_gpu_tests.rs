@@ -20,6 +20,7 @@ use crate::level_load::ArrivalCells;
 use crate::level_load::model_tests::{record, write_level_with_entities};
 use crate::level_load::test_support::retire_app_load;
 use crate::render::ModelEntryIdentity;
+use crate::sound_events::DescriptorSoundTable;
 
 /// Drawn by a prop far from where the players arrive.
 const FAR: &str = "models/ar_4/limitator.gltf";
@@ -111,6 +112,37 @@ fn two_sweeps_install_each_prepared_model_once_and_release_the_rest_last() {
         log::Level::Info,
         "installed 2 distinct mesh model(s) for this level, 0 missed",
     );
+}
+
+// Production change this catches: a swap whose sounds register after its
+// players can fire.
+#[test]
+fn a_first_shots_sounds_are_there_on_the_swap_frame() {
+    let test = "a_first_shots_sounds_are_there_on_the_swap_frame";
+    let case = stage_case(spawning_level_load);
+    let Some(mut app) = gpu_app(test, &case.content_root) else {
+        return;
+    };
+    prepare_host(&mut app);
+    arm_players(&app);
+    // A machine with no audio device checks the weapon's keys alone.
+    app.session.as_mut().unwrap().audio = postretro_audio::Audio::new().ok();
+    let log = LogCapture::start();
+    let (stages, run) = checked_run(&mut app, &case);
+    let mut run = run.swapping_in(arriving_in(&case, 0));
+
+    run.run_swap_frame(&mut app);
+    let keys = DescriptorSoundTable::build(&script_ctx(&app).data_registry.borrow().entities);
+    assert_ne!(keys, DescriptorSoundTable::default());
+    let session = app.session.as_ref().unwrap();
+    assert_eq!(session.scripting.descriptor_sounds, keys);
+    if let Some(audio) = &session.audio {
+        assert!(audio.has_sound(SHOT_SOUND));
+        log.assert_not_logged(log::Level::Warn, SHOT_SOUND);
+    }
+
+    run.run_all(&mut app);
+    retire_app_load(stages, &mut app);
 }
 
 // Each part registers the sprites of what it spawned, once each; what

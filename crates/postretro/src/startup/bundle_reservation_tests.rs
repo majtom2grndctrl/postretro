@@ -16,7 +16,7 @@ use super::lifecycle_test_fixtures::{descriptor, script_ctx};
 use super::seam_test_fixtures::*;
 use super::spawn_pose_handoff_fixtures::{Relay, hint_pose_of, pose, standing_on};
 use super::*;
-use crate::level_load::{BundleLevel, LevelCollision, LevelEntry};
+use crate::level_load::{BundleLevel, EntryPoints, LevelCollision};
 use crate::seam_crossing::SeamCrossing;
 use crate::spawn_pose::ResolvedSpawn;
 
@@ -49,7 +49,7 @@ fn reserve(
     world: &postretro_level_loader::LevelWorld,
 ) -> BTreeMap<u64, ResolvedSpawn> {
     let collision = LevelCollision::from_level(world).unwrap();
-    let entry = LevelEntry::of_level(world);
+    let entry = EntryPoints::of_level(world);
     let load = load_entry(DESTINATION);
     let reserved = relay.app.reserve_bundle_spawn_poses(BundleLevel {
         world,

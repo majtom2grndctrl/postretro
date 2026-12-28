@@ -8,6 +8,7 @@ use super::lifecycle_test_fixtures::script_ctx;
 use super::seam_test_fixtures::*;
 use super::*;
 use crate::startup::LevelRequest;
+use crate::startup::level_loads::SetBuild;
 use postretro_combat_model::CarriedState;
 use postretro_entities::components::health::HealthComponent;
 use postretro_entities::reactions::system_commands::{FireOrigin, MachineSource};
@@ -399,6 +400,18 @@ fn seam_load_failure_cancel_or_supersede_leaves_no_arrival() {
         );
         capture.assert_not_logged(log::Level::Warn, "seam `door`");
     }
+}
+
+// Only a load through a seam beside a running level orders its placements from
+// there, which walks the level's portal graph. A loading screen's names none.
+#[test]
+fn seam_crossed_behind_a_loading_screen_loads_as_any_level_does() {
+    let mut app = in_source(vec![source_door()]);
+    request_seam(&mut app, DESTINATION, DOOR);
+    app.drain_level_requests();
+    let load = app.level_loads.active().expect("it loads");
+    assert!(!load.is_beside());
+    assert_eq!(load.set_build, SetBuild::AtOnce);
 }
 
 // Carry 5 / P6 (a) and (b): a suspend before the seam's load drains drops the

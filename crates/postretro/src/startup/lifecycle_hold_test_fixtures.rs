@@ -6,7 +6,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use postretro_entities::components::health::HealthComponent;
 use postretro_entities::data_descriptors::HealthDescriptor;
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{
@@ -23,16 +22,17 @@ use postretro_scripting_core::data_descriptors::{
     PlayerEventTrigger,
 };
 use postretro_scripting_core::group_resolution::resolve_group;
+use postretro_sim::respawn_commands::register_respawn_reaction_primitives;
 
-use super::lifecycle_commit_run_fixtures::GRUNT;
-use super::lifecycle_commit_swap_tests::{ARRIVAL, crowd_in_cells};
-use super::lifecycle_commit_unit_tests::crowded_app;
+use super::lifecycle_commit_crowd_fixtures::{ARRIVAL, crowd_in_cells, crowded_app};
+use super::lifecycle_commit_run_fixtures::{GRUNT, arm_players};
 use super::lifecycle_swap::STEPPER_CPU_CAP;
 use super::lifecycle_swap_test_fixtures::*;
 use super::lifecycle_test_fixtures::script_ctx;
 use super::seam_test_fixtures::*;
 use super::*;
 use crate::frame_loop::offscreen_frame::OffscreenFrame;
+use crate::input::PhysicalInput;
 use crate::scripting_systems::reaction_scheduler::{
     SchedulerRole, register_reaction_control_primitives,
 };
@@ -98,6 +98,11 @@ pub(super) fn tell(name: &str, kind: GroupKind, tag: Option<&str>) -> NamedReact
 /// A reaction that fires the spawners holding `tag`.
 pub(super) fn spawn_from(name: &str, tag: &str) -> NamedReaction {
     primitive(name, "spawnFromSpawner", (None, Some(tag)))
+}
+
+/// A reaction that respawns every player.
+pub(super) fn respawn_players(name: &str) -> NamedReaction {
+    primitive(name, "respawn", (Some(GroupKind::Player), None))
 }
 
 /// `reaction`, and then the one named `event`.
@@ -225,18 +230,27 @@ pub(super) struct Hold {
 impl Hold {
     /// `mod_set` is live from the first level on, and one frame of it has run.
     pub(super) fn before(world: LevelWorld, mod_set: ModSet) -> Self {
-        let mut hold = Self::in_source(mod_set);
-        hold_beyond(&mut hold.app, world, &[ARRIVAL]);
-        hold
+        Self::in_source(mod_set, |_| ()).with_beyond(world)
     }
 
-    fn in_source(mod_set: ModSet) -> Self {
+    /// [`Self::before`], and the player holds a gun.
+    pub(super) fn armed_before(world: LevelWorld, mod_set: ModSet) -> Self {
+        Self::in_source(mod_set, arm_players).with_beyond(world)
+    }
+
+    fn with_beyond(mut self, world: LevelWorld) -> Self {
+        hold_beyond(&mut self.app, world, &[ARRIVAL]);
+        self
+    }
+
+    fn in_source(mod_set: ModSet, edit_mod: impl FnOnce(&App)) -> Self {
         let mut app = crowded_app();
         list_seam_levels(&app);
         let heard = Heard::default();
         let unit_cost = Rc::new(Cell::new(STEPPER_CPU_CAP));
         register_what_reactions_say(&mut app, &heard);
         declare(&mut app, mod_set);
+        edit_mod(&app);
         run_source(&mut app);
         // A tick in the doorway would ask for the next level by a loading screen.
         let host = local_pawn(&app);
@@ -253,7 +267,7 @@ impl Hold {
 
     /// [`Self::before`], and `world` then entered behind a loading screen.
     pub(super) fn loaded(world: LevelWorld, mod_set: ModSet) -> Self {
-        let mut hold = Self::in_source(mod_set);
+        let mut hold = Self::in_source(mod_set, |_| ());
         hold.load(world);
         hold
     }
@@ -341,16 +355,15 @@ impl Hold {
         heard
     }
 
-    pub(super) fn set_player_health(&self, current: f32) {
-        let ctx = script_ctx(&self.app);
-        let mut registry = ctx.registry.borrow_mut();
-        let pawn = registry.local_player_pawn().unwrap();
-        let mut health = registry
-            .get_component::<HealthComponent>(pawn)
-            .unwrap()
-            .clone();
-        health.current = current;
-        registry.set_component(pawn, health).unwrap();
+    /// The player looks along +z and holds `input` from the next frame on.
+    pub(super) fn hold_facing_z(&mut self, input: PhysicalInput) {
+        (self.app.camera.yaw, self.app.camera.pitch) = (std::f32::consts::PI, 0.0);
+        let system = &mut self.app.session.as_mut().unwrap().input_system;
+        match input {
+            PhysicalInput::Key(key) => system.handle_keyboard_event(key, true),
+            PhysicalInput::MouseButton(button) => system.handle_mouse_button(button, true),
+            _ => panic!("a key or a mouse button"),
+        }
     }
 
     /// Where along x the NPCs `npcs({ tag })` lists stand, in its order.
@@ -399,6 +412,8 @@ fn register_what_reactions_say(app: &mut App, heard: &Heard) {
             told.note(format!("{} {}", what(args), targets.len()));
             Ok(())
         });
+    let ctx = scripting.script_ctx.clone();
+    register_respawn_reaction_primitives(&mut scripting.reaction_registry, ctx);
     let scheduler = scripting.scheduler.clone();
     // Without a role it parks no wait.
     scheduler.set_role(SchedulerRole::Host);

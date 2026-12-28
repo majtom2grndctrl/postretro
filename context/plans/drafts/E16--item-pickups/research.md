@@ -106,7 +106,7 @@ Least new vocabulary. The engine cannot tell whether a reaction would help, so t
 | Once per run | `keep_taken`, or `itemSpawns.keepTaken` |
 
 ## Dropped weapons
-Take a returning weapon, drop it, wait, repeat: each round leaves one more weapon in the level. Nothing removes them today, and the only bound is the entity registry's 65,535. The rule that an owned weapon stays does not help, because the player has just dropped theirs. Rivals: a lifetime, which removes a weapon a player left on purpose even when the floor is nearly empty; refusing the drop, which breaks trading. Oldest first can still remove a weapon someone meant to return for, after 64 later drops.
+Take a returning weapon, drop it, wait, repeat: each round leaves one more weapon in the level. Nothing removes them today, and the only bound is the entity registry's 65,535. The rule that an owned weapon stays does not help, because the player has just dropped theirs. Rivals for the default bound: a lifetime, which removes a weapon a player left on purpose even when the floor is nearly empty (an author can still set one, `despawnMs`); refusing the drop, which breaks trading. Oldest first can still remove a weapon someone meant to return for, after 64 later drops.
 
 **What becomes of one is the author's** (owner). Games differ: an arena restocks and sweeps the floor, a campaign leaves a weapon where it fell, a looter gives each player their own. The point already says whether its weapon returns; `droppedWieldables` says the rest, for the weapon itself.
 
@@ -115,6 +115,8 @@ Take a returning weapon, drop it, wait, repeat: each round leaves one more weapo
 | A mod-wide block, overridden on the weapon (chosen) | One line gives a game its rule; a rare weapon can break it | Two places to look |
 | Keys on the `item_spawn` | Beside the other return rules | A weapon from a loadout or a shop has no point, and a dropped one has left its own |
 | A named policy, `"arena"` or `"loot"` | Shortest | Fixes the combinations; a game wants one that is not listed |
+
+**Names, rivals.** `persist` for `keep`, since `"run"` means there what it means on a slot; but a slot has no `"level"`, and `keepTaken` sits beside it. `owner` for `"dropper"`; but a bought or given weapon may have an owner who never dropped it. `lifetimeMs` for `despawnMs`; but the clock starts at the drop, not when the weapon appears.
 
 `keep: "run"` belongs with `keepTaken`. Alone, a player who drops a weapon and restarts the level finds it on the floor beside a full point, again and again up to the limit. The docs pair the two.
 
@@ -273,20 +275,20 @@ Sections to change at promotion, marked "decided, not yet built":
 | `scripting.md` §11, Adopters | `max`, `refill`, `health.max`, `inventory.slots` and amounts, under the rules a layer's capacity follows |
 | `scripting.md` §12 | The new player events, `itemSpawn` members and `transact` in the tables. A button's reaction leaves the class whose steps the host may land: it presents, changes its own machine, runs game-flow, session and save verbs, or asks |
 | `ui.md` §3, §4, §6 | Expressions in conditions and values; what `onPress` takes; a button asks and the host decides. §6 says event-time writes go through `setState`; for a shared slot in a level that ends |
-| `entity_model.md` §2 | Weapon resources without `cell`, charge on the carrier, what a level change keeps, the slot limit, items |
+| `entity_model.md` §2 | Weapon resources without `cell`, charge on the carrier, what a level change keeps, the slot limit, items, what becomes of a dropped weapon |
 | `networking.md` | §What gates: partial tuning updates, meters without `cell`. §Presentation events: menus travel reliably. §Session-state ledger: the takes and drops section. §Combat authority: the cell readings |
 | `input.md` §2, `audio.md` §4, `index.md` | The action key; dry fire from the count; routes |
-| `entity_model.md` §7e | A seam closes the menus an event opened, and only those |
+| `entity_model.md` §7e | A seam closes the menus an event opened, with what was opened on top, and a level script's own; a player's pause menu stays |
 | `combat-events.md` §2 | The line is what a count is for: carried and spent is a resource, progress and world facts are slots |
 
-Roadmap entries to add: loot drops from enemies; crossings and movement events that change the game.
+Roadmap entries to add: loot drops from enemies; crossings and movement events that change the game. "Party ownership and co-op presentation" gains a line: items record takers, and a bot can be one.
 
 ## Orderings
 | Id | Scenario | Ordering | Expected outcome |
 |---|---|---|---|
 | P1 | Trade for the oldest dropped weapon while the floor is at its limit | The take is counted before the drop | The player holds that weapon, the one given up is on the floor, nothing is removed |
 | P2 | `use`, `trade_wieldable` or `drop` pressed by one player on one tick | Each acts on the items present when the tick began | At most one weapon is taken by trading, and a weapon given up on a tick is not taken back on it |
-| P3 | `respawn_ms` 0 at a point, with and without a mod default | Take, then any later tick | The timer is off for that point; the item returns only by a fire or a fresh start of the level, which Continue is not |
+| P3 | `respawn_ms` 0 at a point, with and without a mod default | Take, then any later tick | The timer is off for that point; a fire or a fresh start of the level returns the item, and Continue only one it does not remember |
 | P4 | Take, fire during the wait, take again before the first wait would have ended | The fire cancels the first wait | The item returns one full delay after the second take |
 | P5 | A per-player item returns to a taker while its removal is unacked, or after a late ack of its earlier baseline | Removal, late ack or return, in either order | The return sends a full baseline, no later removal hides it, and the client draws it |
 | P6 | Take from a `per_player` point, disconnect, rejoin as the same character | The seat hold expires before the rejoin | The character may not take again; a different one may |
@@ -319,12 +321,13 @@ Roadmap entries to add: loot drops from enemies; crossings and movement events t
 | P33 | A hot reload reorders, adds and removes resources, and lowers a `max`, in a running level | Commit, then the next tick | Every count follows its name; a lowered limit takes nothing away; an added refilling resource starts full; a removed one is gone |
 | P34 | A hot reload removes or reorders transactions while an ask waits, or while the loaded level's trigger names one | Names resolve when the sale is judged | A surviving name sells what it now says; a removed one sells nothing and warns, naming it; no ask buys a different transaction |
 | P35 | A guest presses to buy and leaves before the next tick | Once a player's final character is sent, their waiting asks are dropped | The sale is in the character they leave with, or it did not happen |
-| P36 | Cash is taken from an ordinary point, a checkpoint saves, and the game ends by a quit or a crash, once or twice in a row | The save records the emptied point with the cash; Continue restores it before its own level-start save | The cash is held once and the point is empty, until a timer, a `fire` or a fresh start fills it |
+| P36 | Cash is taken from an ordinary point, a checkpoint saves, and the game ends by a quit or a crash, once or twice in a row | The save records the emptied point with the cash; Continue's level-start save, made before the level exists, writes the loaded record back, and the point is emptied from it at install | The cash is held once and the point is empty, until a timer, a `fire` or a fresh start fills it |
 | P37 | A take's reaction waits, and the level ends or the player quits during the wait | Steps before the `wait` land on the take's tick, a `fire` target's by the end of that frame, and both before any save; the rest are dropped with the level | The take and the steps before the `wait` are kept or lost as one; the later ones never land |
-| P38 | A player takes cash, quits to the menu, then exits, joins another game and returns, or exits while Continue's level is loading | One save with the level, then others with no level of this run under way | Only a level start of the run itself clears its emptied points. A backdrop or a host's level neither clears nor adds to them, and a later save writes the level, checkpoint and points it already had |
+| P38 | A player takes cash, quits to the menu, then exits, joins another game and returns, or exits while Continue's level is loading | One save with the level, then others with no level of this run under way | Only a level start of the run itself clears its emptied points and dropped weapons. A backdrop or a host's level neither clears nor adds to them, and a later save writes the level, checkpoint, points and weapons it already had |
 | P39 | A button asks, or the pawn overlaps an item, while a level runs behind the frontend menu | That level ticks, but no level of a session is under way | Nothing is sold or taken, no player event fires for it, and nothing is recorded; the ask warns as it does with no level |
 | P40 | One reaction opens a menu and another changes the level on one tick, in either order; the new level then opens one itself | The old level's menus close as it ends, not as the change is asked for; then the new level's events run | Nothing the old level opened is up in the new one, and what the new level opens is |
 | P41 | The run file cannot be written as a player quits under `"keep"`, or the process dies between the two writes | Run first, then the character, as at a checkpoint | A failed run write leaves the character as it was; no take is held twice |
 | P42 | A player-event reaction sells and then changes level, saves or ends the session | The sale's event runs in the same pass, before the level request or the save is acted on | The payment and what `transacted` does are saved together |
-| P43 | A weapon is taken from a point, dropped, and the game saved, then Continue, once or twice in a row | The save records the emptied point and the weapon on the floor together; both are restored before Continue's own level-start save | One weapon exists: on the floor, not at its point or in hand |
+| P43 | A weapon is taken from a point, dropped, and the game saved, then Continue, once or twice in a row | The save records the emptied point and the weapon on the floor together; read as gear is read, before an unload or at a mid-level save. Continue's level-start save, made before the level exists, writes the loaded record back, and both are placed from it at install | One weapon exists: on the floor, not at its point or in hand |
 | P44 | A dropped weapon is taken on the tick its `despawnMs` ends | Takes settle before the timer | The taker has it |
+| P45 | A level loads with a dropped `auto` weapon where a player arrives | Restore the weapon, place the player, then the first touch pass | Whoever arrives on it counts as already there, and must leave before it is taken |

@@ -1,6 +1,6 @@
 //! Compiled strikes and the fixed ticks one swing of each runs on.
 //! See: context/lib/entity_model.md §Components (Weapon activations)
-use super::ActivationLane;
+use super::{ACTIVATION_TICKS_PER_SECOND, ActivationLane};
 use crate::{DescriptorError, KnockbackDescriptor, StrikeDescriptor, composed_duration_ms};
 use std::sync::Arc;
 
@@ -75,8 +75,7 @@ impl StrikeTiming {
     ) -> StrikeTicks {
         let speed = f32::from(speed_thousandths) / f32::from(UNIT_SPEED_THOUSANDTHS);
         let compose = |ms| composed_duration_ms(ms, speed, u32::MAX);
-        let tick_of =
-            |ms: u32| (u64::from(ms) * u64::from(ticks_per_second) / 1000).min(1 << 30) as u32;
+        let tick_of = |ms| tick_of(ms, ticks_per_second);
         let window_ms = (compose(self.window_ms.0), compose(self.window_ms.1));
         let window_first = tick_of(window_ms.0);
         let window_last = tick_of(window_ms.1);
@@ -112,6 +111,23 @@ impl StrikeTiming {
             }
         }
     }
+}
+
+/// The tick of a swing that `ms` falls on, the one it starts on being 0.
+fn tick_of(ms: u32, ticks_per_second: u32) -> u32 {
+    (u64::from(ms) * u64::from(ticks_per_second) / 1000).min(1 << 30) as u32
+}
+
+/// Whether a swing whose window opens `opens_ms` after it starts is sure to be
+/// ended first by one starting `next` seconds after it. Both start on whole
+/// ticks, so by the longest that gap can come to; and a window that opens on its
+/// swing's own tick always hits.
+pub fn never_opens_before(opens_ms: u32, next: f64) -> bool {
+    /// Clip times are inexact: a whole tick stays one.
+    const SLACK_TICKS: f64 = 1.0e-3;
+    let opens = tick_of(opens_ms, ACTIVATION_TICKS_PER_SECOND);
+    let gap = (next * f64::from(ACTIVATION_TICKS_PER_SECOND) - SLACK_TICKS).ceil();
+    opens > 0 && gap <= f64::from(opens)
 }
 
 /// One installed strike. An omitted value inherits the weapon's.

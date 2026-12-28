@@ -2,8 +2,8 @@
 // See: context/lib/entity_model.md §Components (Weapon activations)
 
 use postretro_foundation::{
-    ActivationAction, AttackMoment, StrikeDescriptor, StrikeTimingRow, StrikeTimingSource,
-    StrikeTimings,
+    ActivationAction, AttackMoment, ResolvedMeleeMode, StrikeTimingRow, StrikeTimingSource,
+    StrikeTimings, never_opens_before, whole_ms,
 };
 
 use crate::scripting_systems::hit_zones::HitZoneStore;
@@ -33,31 +33,40 @@ pub(super) fn warn_clip_problems(table: &StrikeTimings, models: &HitZoneStore) {
 }
 
 /// Warn about each moment of attack `owner` whose window would open only once
-/// the next one has begun, which ends it: `strike` never hits there. A span
-/// opens its window at once.
+/// the next one has begun, which ends it: `swing` never hits there, or on its
+/// last pass alone. A span opens its window at once, and a charge puts its swing
+/// off past the moment.
 pub(super) fn warn_windows_cut(
     owner: &str,
-    strike: Option<&StrikeDescriptor>,
+    swing: &ResolvedMeleeMode<'_>,
     moments: &[AttackMoment<'_>],
     models: &HitZoneStore,
 ) {
-    let opens = strike
-        .and_then(|strike| strike.window)
-        .map_or(0, |window| window.start_ms);
-    if opens == 0 {
+    let opens = swing.strike.window_or_start().start_ms;
+    if swing.charges {
         return;
     }
     for moment in moments.iter().filter(|moment| moment.span_ms.is_none()) {
-        let Some(next) = moment.next_ms.filter(|next| *next <= opens) else {
-            continue;
-        };
         let AttackMoment { event, clip, .. } = moment;
+        let (next, follows, hits) = match (moment.next, moment.next_pass) {
+            (Some(next), _) => (next, "the attack's next event", "never hits"),
+            (None, Some(next)) => (
+                next,
+                "the next pass's first event",
+                "hits only on the last pass",
+            ),
+            (None, None) => continue,
+        };
+        if !never_opens_before(opens, next) {
+            continue;
+        }
         warn_once(
             models,
             &format!(
                 "`{owner}`, clip `{clip}`: the strike's `window` opens {opens} ms after event \
-                 `{event}`, but the attack's next event follows it by {next} ms and starts the \
-                 strike anew, so `{event}` never hits"
+                 `{event}`, but {follows} comes {next} ms after it and starts the strike anew, so \
+                 `{event}` {hits}",
+                next = whole_ms(next),
             ),
         );
     }

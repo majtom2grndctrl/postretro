@@ -4442,8 +4442,9 @@ In Luau, `at = { "hit_right", "hit_front", "hit_left" }`. A stance's
   who steps in for the second takes 4.
 - **They fire in the clip's order,** whatever order the list has. Two on one tick
   both hit.
-- **A later event ends the window of the one before,** so a strike whose own
-  `window` opens only after the next event never hits there, and the engine warns.
+- **A later event ends the window of the one before,** and so does the next pass
+  of a `repeat`. A strike whose own `window` opens only after the next event never
+  hits there, and the engine warns.
 - **One turn, one target and one cooldown cover them all.** A strike's cooldown
   runs from the first event it swings at, so keep `cooldownMs` below the time from
   one attack's first event to the next one's. A gun's runs from its last shot.

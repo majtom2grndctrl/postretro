@@ -85,6 +85,7 @@ pub(super) fn take_rows(
         // verb. Clearing the destination sends the agent through steering's
         // destination-less idle-settle path, which has no separation push.
         let transitioned = !brain.is_seated_at_initial() && brain.reseat_to_initial();
+        brain.clip_clock.stood_down = true;
         clip_clock::settle_entry(brain, clip_source);
         return Rows {
             transitioned,

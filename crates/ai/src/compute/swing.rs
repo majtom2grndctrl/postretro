@@ -50,6 +50,7 @@ pub(super) fn propose(
                     StrikeWeapon::Carried { canonical, mode } => Some((canonical.clone(), *mode)),
                 },
                 clip_moment,
+                entry: brain.clip_clock.entry,
                 moments: swing_moments(brain, inputs),
                 several_moments: strike_limit > 1,
                 later_moment,

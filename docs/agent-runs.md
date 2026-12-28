@@ -223,7 +223,7 @@ A clip can decide when a strike hits, so an edit to a clip changes your game's b
 | `step` | The strike's place in the action, from 0. For an enemy attack that hits at several clip events, one row for each, counted in the clip's order. |
 | `strike` | The strike's name. |
 | `length_ms` | How long the swing lasts. |
-| `window_ms` | `[start, end]`: when it hits. An enemy attack's next clip event ends both this and the swing. |
+| `window_ms` | `[start, end]`: when it hits. An enemy attack's next clip event ends both this and the swing. For a release with a `repeat`, these are the last pass's numbers: on an earlier pass, the next pass's first event ends the last event's window too. |
 | `chain_ms` | `[start, end]`: when a press goes on to the next strike. `null` on an action's last strike. |
 | `clip` | The clip that times the strike, or that its `view` names. `null` when there is none, or when the weapon has no `viewmodel`. |
 | `source` | What timed it, below. |

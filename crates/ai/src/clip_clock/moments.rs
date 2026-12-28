@@ -236,9 +236,10 @@ fn reach(
     crossings.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
 
     let in_clip = present(events).fold(0, |bits, (event, _)| bits | bit(event));
-    // A restart's window is all slack, which is no tick.
-    let a_tick =
-        ((clock.time - clock.previous_time) / f64::from(span.max(1))).max(10.0 * CLIP_TIME_SLACK);
+    // A restart's window is all slack, which is no tick, and opens below 0,
+    // which is no part of one.
+    let run = clock.time - clock.previous_time.max(0.0);
+    let a_tick = (run / f64::from(span.max(1))).max(10.0 * CLIP_TIME_SLACK);
     for (time, event) in crossings {
         if !clock.moment_open {
             break;

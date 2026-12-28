@@ -11,6 +11,14 @@ const MAUL: &str = "enemy.maul";
 const CHARGE: usize = 12;
 const RECOVERY_MS: f32 = 800.0;
 
+fn full_charge() -> ActivationCharge {
+    ActivationCharge {
+        min_ms: 0.0,
+        full_ms: 200.0,
+        interrupted_by: None,
+    }
+}
+
 /// A maul charging for [`CHARGE`] ticks and doubling its damage, its window
 /// open for `window_ms` from the release.
 fn maul(window_ms: u32) -> EntityTypeDescriptor {
@@ -18,11 +26,7 @@ fn maul(window_ms: u32) -> EntityTypeDescriptor {
         "window": { "startMs": 0, "endMs": window_ms }, "scale": { "damage": 2 },
     }));
     let mut weapon = swinging(RECOVERY_MS, strike).built_in_weapon().unwrap();
-    weapon.primary.charge = Some(ActivationCharge {
-        min_ms: 0.0,
-        full_ms: 200.0,
-        interrupted_by: None,
-    });
+    weapon.primary.charge = Some(full_charge());
     let mut maul = projectile_weapon_descriptor(MAUL, 2.0, DAMAGE, 0.0);
     maul.weapon = Some(weapon);
     maul
@@ -126,6 +130,152 @@ fn a_moment_refused_mid_charge_drops_no_later_one() {
         assert_eq!(health(&scene, pawn), 100.0 - 4.0 * DAMAGE, "{label}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// A charge that outlives its entry
+// ---------------------------------------------------------------------------
+
+/// The tick a slam is left on, mid-charge.
+const LEFT: usize = 9;
+
+/// A slam with [`MAUL`], pressed on tick 0 with no `at` or on tick 6 at its
+/// clip's `hit`, left on tick [`LEFT`] for `next`. That is `jab`, a strike of
+/// its own that needs no turn, or `again`, a second slam. Either has moments on
+/// ticks 21 and 36.
+fn leaves_mid_charge(
+    maul: EntityTypeDescriptor,
+    timed_press: bool,
+    next: &str,
+) -> (Scene, EntityId) {
+    let at_two = |attack: &str| ActionVerb::Attack {
+        name: attack.to_string(),
+        at: Some(["hit", "hit_2"].into()),
+        at_default: false,
+    };
+    let press = if timed_press {
+        timed("slam", "hit")
+    } else {
+        untimed("slam")
+    };
+    let graph = clip_graph(
+        "slam",
+        vec![
+            ("slam", act("attack_slam", Some(press))),
+            ("again", act("attack_again", Some(at_two("slam")))),
+            ("jab", act("attack_jab", Some(at_two(JAB)))),
+        ],
+        vec![("slam", vec![edge(next, after_ms(140.0))])],
+        vec![
+            ("slam", crate::weapon_attack(MAUL)),
+            (JAB, swinging(9000.0, claw(json!({})))),
+        ],
+    );
+    let two = [("hit", 0.2), ("hit_2", 0.45)];
+    let mut scene = Scene::new(vec![
+        one_shot("attack_slam", 1.0, &[("hit", 0.1)]),
+        one_shot("attack_again", 1.0, &two),
+        one_shot("attack_jab", 1.0, &two),
+    ]);
+    scene.descriptors = vec![maul];
+    let enemy = scene.spawn(0, &graph, "slam");
+    let pawn = scene.pawn;
+    stand(&mut scene, enemy);
+    stand(&mut scene, pawn);
+    draw_nothing(&mut scene, enemy, JAB);
+    (scene, enemy)
+}
+
+/// Ticks 0 to 69 of `scene`, whose `enemy` enters `next` on [`LEFT`], running
+/// every tick or from there on every 30th. The ticks it struck or shot on.
+fn play_out(scene: &mut Scene, enemy: EntityId, next: &str, long: bool) -> Vec<usize> {
+    let mut struck = Vec::new();
+    for tick in 0..70 {
+        let runs = !long || tick <= LEFT || (tick - LEFT) % 30 == 0;
+        let run = if runs {
+            AiRun::RunDormant { decide: true }
+        } else {
+            AiRun::Skip
+        };
+        if attacked(&tick_as(scene, run)) {
+            struck.push(tick);
+        }
+        let expected = if tick < LEFT { "slam" } else { next };
+        assert_eq!(scene.state(enemy), expected, "fixture, tick {tick}");
+    }
+    struck
+}
+
+fn maul_recovering_for(recovery_ms: f32) -> EntityTypeDescriptor {
+    let mut maul = maul(0);
+    maul.weapon.as_mut().unwrap().primary.recovery_ms = recovery_ms;
+    maul
+}
+
+// The slam's own pass is numbered as the jab's is, and starts no cooldown of it.
+#[test]
+fn a_charged_blow_landing_in_another_attacks_entry_leaves_that_entry_alone() {
+    for (timed_press, blow) in [(false, CHARGE), (true, 6 + CHARGE)] {
+        for long in [false, true] {
+            let label = format!("timed {timed_press}, long {long}");
+            let (mut scene, enemy) =
+                leaves_mid_charge(maul_recovering_for(2000.0), timed_press, "jab");
+            let pawn = scene.pawn;
+            let struck = play_out(&mut scene, enemy, "jab", long);
+            if !long {
+                assert_eq!(struck, [blow, 21, 36], "{label}");
+            }
+            assert_eq!(health(&scene, pawn), 100.0 - 4.0 * DAMAGE, "{label}");
+            let jabs = scene.brain(enemy).activity_attack_count(0);
+            assert_eq!(jabs, Some(2), "{label}");
+            for (attack, full, from) in [("slam", 2000.0, blow), (JAB, 9000.0, 21)] {
+                let left = cooldown(&scene, enemy, attack);
+                let expected = full - (69 - from) as f32 * 1000.0 * DT;
+                assert!((left - expected).abs() < 1.0, "{label}, {attack}: {left}");
+            }
+        }
+    }
+}
+
+// The new entry strikes at both its moments, or at the second alone while the
+// weapon recovers from the old blow at the first.
+#[test]
+fn a_charged_blow_landing_in_a_new_entry_of_its_attack_leaves_it_every_moment() {
+    for (timed_press, blow) in [(false, CHARGE), (true, 6 + CHARGE)] {
+        for (recovery_ms, blows) in [(0.0, vec![33, 48]), (200.0, vec![48])] {
+            for long in [false, true] {
+                let label = format!("timed {timed_press}, {recovery_ms} ms, long {long}");
+                let maul = maul_recovering_for(recovery_ms);
+                let (mut scene, enemy) = leaves_mid_charge(maul, timed_press, "again");
+                let pawn = scene.pawn;
+                let struck = play_out(&mut scene, enemy, "again", long);
+                if !long {
+                    assert_eq!(struck, [vec![blow], blows.clone()].concat(), "{label}");
+                }
+                let landed = 1 + blows.len();
+                let lost = 2.0 * DAMAGE * landed as f32;
+                assert_eq!(health(&scene, pawn), 100.0 - lost, "{label}");
+                let slams = scene.brain(enemy).activity_attack_count(0);
+                assert_eq!(slams, Some(blows.len() as u32), "{label}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_charged_shot_landing_in_a_new_entry_of_its_attack_leaves_it_every_moment() {
+    for (timed_press, shot) in [(false, CHARGE), (true, 6 + CHARGE)] {
+        let mut gun = projectile_weapon_descriptor(MAUL, 4.0, 1.0, 0.0);
+        gun.weapon.as_mut().unwrap().primary.charge = Some(full_charge());
+        let (mut scene, enemy) = leaves_mid_charge(gun, timed_press, "again");
+        let shots = play_out(&mut scene, enemy, "again", false);
+        assert_eq!(shots, [shot, 33, 48], "timed {timed_press}");
+        assert_eq!(scene.brain(enemy).activity_attack_count(0), Some(2));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Targets and turns
+// ---------------------------------------------------------------------------
 
 // A swing under way needs no target: it hits whoever stands in it.
 #[test]

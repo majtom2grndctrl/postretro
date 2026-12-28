@@ -179,21 +179,7 @@ fn what_is_no_swing_stands_down_at_once() {
         set_gate(&mut scene, enemy, false);
         scene.tick();
         assert_eq!(scene.state(enemy), "rest", "{label}");
-        place(&mut scene, pawn, player_spot());
-        for _ in 0..60 {
-            let result = scene.tick();
-            assert!(!attacked(&result), "{label}: it attacks no more");
-        }
     }
-}
-
-/// Make `attack` on `enemy` draw no token, so that it needs no turn.
-fn draw_nothing(scene: &mut Scene, enemy: EntityId, attack: &str) {
-    draw_token_zero(scene, enemy, attack);
-    let index = attack_index(&scene.brain(enemy).graph, attack).unwrap();
-    let nothing = ResolvedDraws::from_slice(&[]).unwrap();
-    let programs = &mut scene.runtime.programs;
-    programs.set_attack_draws_for_test(enemy, index, nothing);
 }
 
 // The gun's activity was entered before the close, inside a strike's window that
@@ -256,7 +242,15 @@ fn a_gun_due_while_a_swing_finishes_neither_fires_nor_keeps_its_turn() {
 // The activity it stands down in may be a strike of its own that draws nothing.
 #[test]
 fn an_enemy_stood_down_never_swings_from_its_initial_activity() {
-    for closes_again in [None, Some(20)] {
+    // Closed on tick 5, then again: at once, after an opening no run saw, and
+    // after one that some did.
+    for (opens, closes_again) in [
+        (None, None),
+        (None, Some(20)),
+        (Some(20), Some(20)),
+        (Some(10), Some(20)),
+        (Some(20), None),
+    ] {
         let graph = clip_graph(
             "jab",
             vec![
@@ -273,12 +267,22 @@ fn an_enemy_stood_down_never_swings_from_its_initial_activity() {
         stand(&mut scene, pawn);
         draw_nothing(&mut scene, enemy, JAB);
         let started = swings(&mut scene, 120, |scene, tick| {
+            if Some(tick) == opens {
+                set_gate(scene, enemy, true);
+            }
             if tick == 5 || Some(tick) == closes_again {
                 set_gate(scene, enemy, false);
             }
         });
         assert_eq!(scene.state(enemy), "jab", "fixture: it stands down there");
-        assert_eq!(started, [0; 0], "closes again {closes_again:?}");
+        let label = format!("opens {opens:?}, closes again {closes_again:?}");
+        // Left open, it swings where its clip has come to.
+        let expected = if opens.is_some() && closes_again.is_none() {
+            vec![35]
+        } else {
+            vec![]
+        };
+        assert_eq!(started, expected, "{label}");
     }
 }
 

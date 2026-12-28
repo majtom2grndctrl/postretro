@@ -363,9 +363,9 @@ fn an_attack_of_several_moments_has_a_row_for_each() {
     assert_eq!(steps, [0, 1, 2]);
 }
 
-/// A brute clawing with `window` at every event of its clip, played at twice its
-/// rate.
-fn raking(window: Value, events: Vec<Mark<'static>>) -> (ScriptCtx, HitZoneStore) {
+/// A brute clawing with `window` at every event of its one-second clip, played
+/// at twice its rate, `passes` times over.
+fn raking(window: Value, events: Vec<Mark<'static>>, passes: u32) -> (ScriptCtx, HitZoneStore) {
     let at: Vec<_> = events.iter().map(|&(name, ..)| name).collect();
     let at = json!({ "at": at });
     let mut models = HitZoneStore::new();
@@ -375,51 +375,112 @@ fn raking(window: Value, events: Vec<Mark<'static>>) -> (ScriptCtx, HitZoneStore
     let numbers = json!({
         "name": "rake", "arc": 90, "reach": 2, "damage": 8, "window": window,
     });
-    brute.behavior = Some(clawing(numbers, &at));
+    let mut graph = clawing(numbers, &at);
+    let release = graph.envelope.activities.get_mut("claw_release").unwrap();
+    release.passes = (passes > 1).then_some(passes);
+    brute.behavior = Some(graph);
     let mesh = brute.mesh.as_mut().unwrap();
     mesh.animations.get_mut("attack").unwrap().playback_rate = Some(2.0);
     (declaring(vec![brute]), models)
 }
 
+fn opening_at(start_ms: u32) -> Value {
+    json!({ "startMs": start_ms, "endMs": 120 })
+}
+
 #[test]
-fn a_later_moment_ends_the_window_of_the_one_before_and_warns_only_if_it_never_opened() {
-    let events = || vec![("a", 0.1, Some(0.5)), ("b", 0.3, None), ("c", 0.4, None)];
+fn a_later_moment_ends_the_window_of_the_one_before() {
+    let events = vec![("a", 0.1, Some(0.5)), ("b", 0.3, None), ("c", 0.4, None)];
     let clip = || Some("attack_clip".to_string());
-    // Moments 100 ms and then 50 ms apart as it plays.
-    for (window, expected, warns) in [
-        (
-            json!({ "startMs": 40, "endMs": 90 }),
+    // Moments 100 ms and then 50 ms apart as it plays. The rows of a repeating
+    // release are its last pass's.
+    for passes in [1, 2] {
+        let (ctx, models) = raking(opening_at(40), events.clone(), passes);
+        install_strike_timings(&ctx, Some(&models));
+        assert_eq!(
+            read(&ctx),
             [
                 (100, (0, 100), clip(), "clip"),
                 (50, (40, 50), None, "ms"),
-                (90, (40, 90), None, "ms"),
+                (120, (40, 120), None, "ms"),
             ],
-            false,
+        );
+    }
+}
+
+// The same brute, clawing with its own strike or with a blade it carries.
+#[test]
+fn a_moment_whose_window_opens_after_the_next_warns_once() {
+    let never = Some("`b` never hits");
+    let last_pass = Some("`b` hits only on the last pass");
+    // Clip seconds at twice the rate, so a tick is a thirtieth of one.
+    let at = |b: f32, c: f32| vec![("a", 0.0, Some(0.01)), ("b", b, None), ("c", c, None)];
+    let two = |b: f32| vec![("a", 0.1, Some(0.11)), ("b", b, None)];
+    for (label, events, passes, opens, warns) in [
+        ("50 ms, on ticks 3 and 3", at(0.3, 0.4), 1, 50, never),
+        ("on ticks 3 and 2", at(0.3, 0.4), 1, 49, None),
+        ("40 ms is up to 3 ticks, and 2", at(0.3, 0.38), 1, 40, None),
+        (
+            "both on one tick, which it opens on",
+            at(0.3, 0.3),
+            1,
+            10,
+            None,
         ),
         (
-            json!({ "startMs": 50, "endMs": 90 }),
-            [
-                (100, (0, 100), clip(), "clip"),
-                (50, (50, 50), None, "ms"),
-                (90, (50, 90), None, "ms"),
-            ],
-            true,
+            "both on one tick, opening on the next",
+            at(0.3, 0.3),
+            1,
+            20,
+            never,
+        ),
+        ("a pass ends 100 ms after", two(0.9), 1, 100, None),
+        (
+            "the next pass's first, 100 ms on",
+            two(0.9),
+            2,
+            100,
+            last_pass,
+        ),
+        (
+            "the next pass's first, with a tick left",
+            two(0.9),
+            2,
+            90,
+            None,
         ),
     ] {
-        let capture = LogCapture::start();
-        let (ctx, models) = raking(window.clone(), events());
-        // The second is a reload.
-        for _ in 0..2 {
-            install_strike_timings(&ctx, Some(&models));
-        }
-        assert_eq!(read(&ctx), expected, "{window}");
-        let warned = warnings(&capture);
-        assert_eq!(warned.len(), usize::from(warns), "{window}: {warned:?}");
-        for warning in warned {
-            assert!(
-                warning.contains("`brute:claw`") && warning.contains("`b` never hits"),
-                "{warning}"
-            );
+        let rake = || raking(opening_at(opens), events.clone(), passes);
+        let (ctx, _) = rake();
+        let mut carrying = ctx.data_registry.borrow().entities.clone();
+        let graph = carrying[0].behavior.as_mut().unwrap();
+        let claw = graph.attacks.get_mut("claw").unwrap();
+        (claw.strike, claw.weapon) = (None, Some("blade".to_string()));
+        let mut unnamed = strike("slash", json!({ "window": opening_at(opens) }));
+        unnamed.as_object_mut().unwrap().remove("view");
+        carrying.push(blade(vec![unnamed]));
+        let mut charging = carrying.clone();
+        let charge = json!({ "minMs": 0, "fullMs": 200 });
+        let primary = &mut charging[1].weapon.as_mut().unwrap().primary;
+        primary.charge = Some(serde_json::from_value(charge).unwrap());
+        for (swings, ctx, warns) in [
+            ("its own", ctx, warns),
+            ("a blade", declaring(carrying), warns),
+            ("a charged blade", declaring(charging), None),
+        ] {
+            let capture = LogCapture::start();
+            let (_, models) = rake();
+            // The second is a reload.
+            for _ in 0..2 {
+                install_strike_timings(&ctx, Some(&models));
+            }
+            let warned = warnings(&capture);
+            let expected = usize::from(warns.is_some());
+            assert_eq!(warned.len(), expected, "{label}, {swings}: {warned:?}");
+            for (warning, says) in warned.iter().zip(warns) {
+                let named = warning.contains("`brute:claw`") && warning.contains(says);
+                assert!(named, "{label}, {swings}: {warning}");
+            }
         }
     }
 }

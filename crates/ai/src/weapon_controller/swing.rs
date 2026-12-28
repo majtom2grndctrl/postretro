@@ -22,6 +22,8 @@ pub(crate) struct SwingRequest {
     /// Proposed on its clip moment, where only the turn, the cooldown and the
     /// surface hold gate it.
     pub clip_moment: bool,
+    /// The entry of the activity it swings in (`ClipClock::entry`).
+    pub entry: u32,
     /// The swings it starts, in order: one for each clip moment the run reached,
     /// each closing the window of the one before. Never empty.
     pub moments: Vec<SwingMoment>,
@@ -88,6 +90,8 @@ struct Press {
     pass: Option<u32>,
     /// It starts the attack's recovery; a later moment of one pass does not.
     starts_cooldown: bool,
+    /// The entry that pressed it, which may be left before the blow lands.
+    entry: u32,
 }
 
 /// What a weapon keeps of the swing it runs.
@@ -153,8 +157,10 @@ impl AiWeapon {
 
     /// Start every swing of `request` by `run`, each on the tick its moment fell
     /// on, closing the window the one before left open. A window closed inside
-    /// this run is still swept once. Each moment meets the weapon as a run on
-    /// its own tick would, so a long run starts what a run every tick does.
+    /// this run is still swept once. Each moment meets the weapon as the blows
+    /// before it leave it, so a long run starts what a run every tick does,
+    /// except where a recovery from an earlier run ends inside this one: that is
+    /// judged as of the run.
     pub(super) fn start_swings(
         &mut self,
         request: &SwingRequest,
@@ -166,13 +172,21 @@ impl AiWeapon {
         let mut cooldown_pass = request.cooldown_pass;
         let mut same_tick = 0;
         let mut previous = None;
+        // What this run leaves of the recovery an earlier entry's blow began in
+        // it, which a moment sooner after that blow meets more of.
+        let mut recovering_ms = f32::NEG_INFINITY;
         for moment in &request.moments {
             let start = run.tick.wrapping_sub(moment.ago_ticks);
             // Windows and charges run up to the tick before this one's.
             if let Some(blow) = self.run_swing(start.wrapping_sub(1), run) {
-                let own = blow.attack_name == request.attack_name;
+                let own =
+                    blow.attack_name == request.attack_name && blow.cooldown.entry == request.entry;
                 let last = blow.cooldown.spends_entry || !request.several_moments;
-                cooldown_pass = blow.cooldown.pass_started().or(cooldown_pass);
+                if own {
+                    cooldown_pass = blow.cooldown.pass_started().or(cooldown_pass);
+                } else if blow.cooldown.starts {
+                    recovering_ms = blow.cooldown.recovery_ms;
+                }
                 started.push(blow);
                 if own && last {
                     // That blow was the entry's one strike.
@@ -180,7 +194,8 @@ impl AiWeapon {
                 }
                 later_moment |= own;
             }
-            if !self.takes(request, later_moment) {
+            let recovering = recovering_ms + moment.ago_ticks as f32 * run.tick_ms > 0.0;
+            if (recovering && !later_moment) || !self.takes(request, later_moment) {
                 continue;
             }
             // Shots that start on one tick are told apart by their ordinals.
@@ -195,6 +210,7 @@ impl AiWeapon {
             let press = Press {
                 pass: moment.pass,
                 starts_cooldown: moment.pass.is_none() || cooldown_pass != moment.pass,
+                entry: request.entry,
             };
             let Some(swing) = self.start_swing(request, *moment, press, start, ordinal, run) else {
                 continue;
@@ -304,6 +320,7 @@ impl AiWeapon {
         let Press {
             pass,
             starts_cooldown,
+            entry,
         } = self.swing.press;
         self.component.cooldown_remaining_ms = if starts_cooldown {
             (self.component.cooldown_remaining_ms - since_ms).max(0.0)
@@ -317,10 +334,11 @@ impl AiWeapon {
             action: Arc::clone(shot.action()),
             shot_id: shot.activation.shot_id,
             cooldown: AttackCooldown {
-                recovery_ms: (shot.activation.recovery_ms - since_ms).max(0.0),
+                recovery_ms: shot.activation.recovery_ms - since_ms,
                 starts: starts_cooldown,
                 pass,
                 spends_entry: pass.is_none(),
+                entry,
             },
         }
     }

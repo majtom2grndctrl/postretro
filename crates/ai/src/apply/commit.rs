@@ -3,12 +3,14 @@
 // See: context/lib/entity_model.md §7c
 
 use postretro_entities::components::brain::BrainComponent;
+use postretro_foundation::{ActionVerb, BehaviorActivityDescriptor, BehaviorLayerDescriptor};
 
 use crate::weapon_controller::{SkippedShot, WithheldStart};
 use crate::{attack_turns, clip_clock};
 
 /// What a shot or a swing does to its attack's cooldown.
 pub(crate) struct AttackCooldown {
+    /// What this run leaves of it, below 0 for one that ran out inside it.
     pub(crate) recovery_ms: f32,
     /// `false` leaves the one running: an earlier moment of the same pass of the
     /// clip started it.
@@ -17,16 +19,20 @@ pub(crate) struct AttackCooldown {
     pub(crate) pass: Option<u32>,
     /// No clip timed it, so it was the one strike of its entry.
     pub(crate) spends_entry: bool,
+    /// The entry that pressed it (`ClipClock::entry`), the only one it answers
+    /// to.
+    pub(crate) entry: u32,
 }
 
 impl AttackCooldown {
     /// A gun's shot, which always starts it.
-    pub(crate) fn restart(recovery_ms: f32, spends_entry: bool) -> Self {
+    pub(crate) fn restart(recovery_ms: f32, spends_entry: bool, entry: u32) -> Self {
         Self {
             recovery_ms,
             starts: true,
             pass: None,
             spends_entry,
+            entry,
         }
     }
 
@@ -36,10 +42,36 @@ impl AttackCooldown {
     }
 }
 
-/// Commit a fired attack's cooldown and fire counts. A burst shot of an
-/// attack the active path no longer fires counts for the attack that started
-/// it: it restarts that attack's cooldown but leaves the active leaf's fire
-/// count, so the leaf's own attack still fires (E16, research O8).
+/// Whether a shot or a blow of `attack`, pressed in entry `entry`, counts at the
+/// active leaf: as the attack of the entry under way, or at a leaf that has none
+/// of its own to use up.
+fn counts_at_leaf(
+    brain: &BrainComponent,
+    attack: &str,
+    entry: u32,
+    path_attack: Option<u16>,
+) -> bool {
+    if brain.clip_clock.entry == entry {
+        return path_attack
+            .is_none_or(|path| attack_turns::attack_name(&brain.graph, path) == Some(attack));
+    }
+    let attacks = |activity: &BehaviorActivityDescriptor| {
+        matches!(activity.action, Some(ActionVerb::Attack { .. }))
+            || matches!(
+                activity.layers.get("offense"),
+                Some(BehaviorLayerDescriptor::Selector(_))
+            )
+    };
+    !(0..brain.active_depth())
+        .filter_map(|depth| brain.activity_at_depth(depth))
+        .any(|(_, activity)| attacks(activity))
+}
+
+/// Commit a fired attack's cooldown and fire counts. A burst shot or a charged
+/// blow that lands in a later entry, or once the path fires another attack,
+/// counts for the attack that started it: it restarts that attack's cooldown but
+/// leaves the active leaf's fire count and moments, so the leaf's own attack
+/// still fires (E16, research O8).
 pub(super) fn commit_attack_fire(
     registry: &mut postretro_entities::EntityRegistry,
     actor: postretro_entities::EntityId,
@@ -50,18 +82,19 @@ pub(super) fn commit_attack_fire(
     let Ok(mut brain) = registry.get_component::<BrainComponent>(actor).cloned() else {
         return false;
     };
-    let the_paths_attack = path_attack.is_none_or(|attack| {
-        attack_turns::attack_name(&brain.graph, attack) == Some(attack_name.as_str())
-    });
+    let counts = counts_at_leaf(&brain, &attack_name, cooldown.entry, path_attack);
     if cooldown.starts {
         brain
             .attack_cooldown_remaining_ms
-            .insert(attack_name, cooldown.recovery_ms);
+            .insert(attack_name, cooldown.recovery_ms.max(0.0));
     }
-    brain.clip_clock.cooldown_pass = cooldown.pass_started().or(brain.clip_clock.cooldown_pass);
-    if the_paths_attack {
-        if cooldown.spends_entry {
-            clip_clock::spend_entry(&mut brain);
+    if counts {
+        if brain.clip_clock.entry == cooldown.entry {
+            let started = cooldown.pass_started();
+            brain.clip_clock.cooldown_pass = started.or(brain.clip_clock.cooldown_pass);
+            if cooldown.spends_entry {
+                clip_clock::spend_entry(&mut brain);
+            }
         }
         brain.record_successful_attack_fire();
     } else {
@@ -91,8 +124,9 @@ pub(super) fn end_held_hold(
 /// A skipped burst shot restarts its attack's cooldown as a fired one does,
 /// adding nothing to `attacksFiredInActivity`; one the near-path test held
 /// counts in `attacksHeldInActivity` at every depth on the path now, except
-/// that a held shot of an attack the active path no longer fires leaves the
-/// leaf's count, as `commit_attack_fire` does for a fired one (E16, O8).
+/// that a held shot of an earlier entry, or of an attack the active path no
+/// longer fires, leaves the leaf's count, as `commit_attack_fire` does for a
+/// fired one (E16, O8).
 pub(super) fn commit_skipped_shot(
     registry: &mut postretro_entities::EntityRegistry,
     actor: postretro_entities::EntityId,
@@ -102,15 +136,13 @@ pub(super) fn commit_skipped_shot(
     let Ok(mut brain) = registry.get_component::<BrainComponent>(actor).cloned() else {
         return;
     };
-    let the_paths_attack = path_attack.is_none_or(|attack| {
-        attack_turns::attack_name(&brain.graph, attack) == Some(skipped.attack_name.as_str())
-    });
+    let counts = counts_at_leaf(&brain, &skipped.attack_name, skipped.entry, path_attack);
     let held = skipped.held;
     brain
         .attack_cooldown_remaining_ms
         .insert(skipped.attack_name, skipped.recovery_ms);
     if held {
-        if the_paths_attack {
+        if counts {
             brain.record_held_shot();
         } else {
             brain.record_held_shot_above_leaf();

@@ -711,6 +711,7 @@ fn deciding_a_held_start_allocates_nothing_and_asks_at_the_shots_radius() {
         attack_name: VOLLEY.to_string(),
         mode: None,
         clip_moment: false,
+        entry: 0,
         shot_line_clear: false,
     };
     let aim = WeaponAim {

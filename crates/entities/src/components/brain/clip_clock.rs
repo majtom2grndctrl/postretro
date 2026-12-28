@@ -72,6 +72,16 @@ pub struct ClipClock {
     /// request: the flinch ends in a redraw of its own.
     #[serde(default)]
     pub redraw: bool,
+    /// Which entry of an activity this is, counted up by each. A charge or a
+    /// burst outlives the entry that pressed it, and its blow counts for that
+    /// one alone.
+    #[serde(default)]
+    pub entry: u32,
+    /// The enemy stood down behind a closed aggro gate in this entry, so its
+    /// clip plays no committed swing, even once the gate has opened. Cleared by
+    /// every entry.
+    #[serde(default)]
+    pub stood_down: bool,
     /// Clip time advanced since the active path's last entry, summed across
     /// the restarts a travel-variant switch makes, never game time: a slowed
     /// stride counts slower. A stance release's one pass of its clip reads it.
@@ -155,6 +165,8 @@ pub struct ClipFacts {
 impl ClipClock {
     /// Forget what the entered activity's moments and passes had come to.
     pub(super) fn begin_entry(&mut self) {
+        self.entry = self.entry.wrapping_add(1);
+        self.stood_down = false;
         self.release_elapsed = 0.0;
         self.release_resolved = false;
         self.passes_done = 0;
@@ -187,6 +199,8 @@ impl PartialEq for ClipClock {
             && self.late_restart == other.late_restart
             && self.mesh_switches == other.mesh_switches
             && self.redraw == other.redraw
+            && self.entry == other.entry
+            && self.stood_down == other.stood_down
             && self.release_elapsed == other.release_elapsed
             && self.release_resolved == other.release_resolved
             && self.passes_done == other.passes_done
@@ -325,6 +339,8 @@ mod tests {
     #[test]
     fn clip_clock_serializes_its_clock_latch_gate_and_switch_count_but_not_its_clip_cache() {
         let clock = ClipClock {
+            entry: 7,
+            stood_down: true,
             state: Some(Arc::from("walk_left")),
             time: 1.25,
             previous_time: 1.25 - 1.0 / 60.0,

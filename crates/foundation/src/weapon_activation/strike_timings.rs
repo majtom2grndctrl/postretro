@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::{
     ActivationLane, CompiledActivation, StrikeClip, StrikeTiming, StrikeTimingSource,
-    WeaponActivationPrograms,
+    WeaponActivationPrograms, whole_ms,
 };
 use crate::{
     ActivationStepDescriptor, AttackModeDescriptor, StrikeSpanMs, WeaponActivationDescriptor,
@@ -41,8 +41,12 @@ pub struct AttackMoment<'a> {
     pub clip: &'a str,
     /// How long its event holds the window open; `None` for one with no length.
     pub span_ms: Option<u32>,
-    /// How long after it the attack's next moment falls, which ends its window.
-    pub next_ms: Option<u32>,
+    /// Seconds from it to the attack's next moment in one pass of the clip,
+    /// which ends its window.
+    pub next: Option<f64>,
+    /// Seconds from the last moment to the first of the next pass, which ends it
+    /// too. `None` for any other moment, or a clip that plays one pass.
+    pub next_pass: Option<f64>,
 }
 
 /// Every resolved row: weapons in the order added, and in each its own actions,
@@ -74,7 +78,7 @@ impl StrikeTimings {
     /// List the strike of an NPC's attack, whose built-in weapon is `weapon`: a
     /// row for each of `moments`, the clip moments it swings at in clip order,
     /// or one with none. A moment's span times its swing, and the next moment
-    /// cuts it.
+    /// cuts it. A repeating attack's rows are its last pass's.
     pub fn add_attack(
         &mut self,
         owner: &str,
@@ -95,8 +99,8 @@ impl StrikeTimings {
                     row.clip = Some(moment.clip.into());
                     row.source = StrikeTimingSource::Clip;
                 }
-                if let Some(next_ms) = moment.next_ms {
-                    row.timing = row.timing.cut_at(next_ms);
+                if let Some(next) = moment.next {
+                    row.timing = row.timing.cut_at(whole_ms(next));
                 }
             }
         }

@@ -22,7 +22,9 @@ use crate::scripting_systems::hit_zones::{HitZoneStore, ModelHitZones};
 /// is cut.
 pub fn install_strike_timings(ctx: &ScriptCtx, models: Option<&HitZoneStore>) {
     let mut table = StrikeTimings::default();
-    for descriptor in &ctx.data_registry.borrow().entities {
+    let registry = ctx.data_registry.borrow();
+    let entities = &registry.entities;
+    for descriptor in entities {
         let Some(name) = &descriptor.canonical_name else {
             continue;
         };
@@ -31,15 +33,28 @@ pub fn install_strike_timings(ctx: &ScriptCtx, models: Option<&HitZoneStore>) {
             table.add_weapon(name, weapon, &|clip| strike_clip(viewmodel?, clip));
         }
         for (attack_name, attack) in descriptor.behavior.iter().flat_map(|graph| &graph.attacks) {
-            if let Some(weapon) = attack.built_in_weapon() {
-                let moments = models.map_or_else(Vec::new, |models| {
-                    release::moments_of_attack(descriptor, attack_name, models)
-                });
-                let owner = built_in_weapon_name(name, attack_name);
-                if let Some(models) = models {
-                    warnings::warn_windows_cut(&owner, attack.strike.as_deref(), &moments, models);
-                }
-                table.add_attack(&owner, &weapon, &moments);
+            let own = attack.built_in_weapon();
+            // A weapon it carries has its rows under its own name.
+            let carried = attack.weapon.as_deref().and_then(|carried| {
+                let declared = entities
+                    .iter()
+                    .find(|entity| entity.canonical_name.as_deref() == Some(carried));
+                declared?.weapon.as_ref()
+            });
+            let Some(swung) = own.as_ref().or(carried) else {
+                continue;
+            };
+            let moments = models.map_or_else(Vec::new, |models| {
+                release::moments_of_attack(descriptor, attack_name, models)
+            });
+            let owner = built_in_weapon_name(name, attack_name);
+            if let Some(models) = models
+                && let Some(swing) = swung.resolve_melee_attack_mode(attack.mode.as_deref())
+            {
+                warnings::warn_windows_cut(&owner, &swing, &moments, models);
+            }
+            if let Some(weapon) = &own {
+                table.add_attack(&owner, weapon, &moments);
             }
         }
     }

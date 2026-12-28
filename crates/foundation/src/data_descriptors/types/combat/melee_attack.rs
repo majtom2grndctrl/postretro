@@ -13,6 +13,8 @@ pub struct ResolvedMeleeMode<'a> {
     /// How far the strike lands at full charge, the only charge an NPC swings at.
     pub reach: f32,
     pub recovery_ms: f32,
+    /// The action charges first, so its press is not yet its swing.
+    pub charges: bool,
 }
 
 impl WeaponDescriptor {
@@ -46,6 +48,7 @@ impl WeaponDescriptor {
             strike,
             reach: base * scales.evaluate(1.0).ok()?.range,
             recovery_ms: action.recovery_ms,
+            charges: action.charge.is_some(),
         })
     }
 

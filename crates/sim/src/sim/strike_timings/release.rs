@@ -5,7 +5,8 @@
 use postretro_entities::EntityTypeDescriptor;
 use postretro_entities::data_descriptors::MeshDescriptor;
 use postretro_foundation::{
-    ActionVerb, AttackMoment, BehaviorGraphEnvelope, BehaviorLayerDescriptor, ClipMoments, whole_ms,
+    ActionVerb, AttackMoment, BehaviorActivityDescriptor, BehaviorGraphEnvelope,
+    BehaviorLayerDescriptor, ClipMoments, whole_ms,
 };
 
 use crate::scripting_systems::hit_zones::HitZoneStore;
@@ -22,8 +23,9 @@ pub(super) fn moments_of_attack<'a>(
         return Vec::new();
     };
     let mut found = Vec::new();
-    in_envelope(&graph.envelope, None, attack, &mut |state, at| {
-        found.push(moments_of_state(mesh, state, at, models));
+    in_envelope(&graph.envelope, None, attack, &mut |activity, state, at| {
+        let repeats = activity.passes.is_some_and(|passes| passes > 1);
+        found.push(moments_of_state(mesh, state, at, repeats, models));
     });
     let spanning = found
         .iter()
@@ -32,20 +34,20 @@ pub(super) fn moments_of_attack<'a>(
     first.map_or_else(Vec::new, |first| found.swap_remove(first))
 }
 
-/// Visit the state and events of every activity that fires `attack`.
+/// Visit every activity that fires `attack`, with its state and events.
 /// `inherited`: the state an activity without its own draws.
 fn in_envelope<'a>(
     envelope: &'a BehaviorGraphEnvelope,
     inherited: Option<&'a str>,
     attack: &str,
-    visit: &mut dyn FnMut(&'a str, &'a ClipMoments),
+    visit: &mut dyn FnMut(&'a BehaviorActivityDescriptor, &'a str, &'a ClipMoments),
 ) {
     for activity in envelope.activities.values() {
         let state = activity.animation.as_deref().or(inherited);
         if let (Some(ActionVerb::Attack { name, at, .. }), Some(state)) = (&activity.action, state)
             && let Some(at) = at.as_ref().filter(|_| name == attack)
         {
-            visit(state, at);
+            visit(activity, state, at);
         }
         for layer in activity.layers.values() {
             if let BehaviorLayerDescriptor::Graph(nested) = layer {
@@ -59,6 +61,7 @@ fn moments_of_state<'a>(
     mesh: &'a MeshDescriptor,
     state: &str,
     at: &ClipMoments,
+    repeats: bool,
     models: &'a HitZoneStore,
 ) -> Vec<AttackMoment<'a>> {
     let Some(state) = mesh.animations.get(state) else {
@@ -76,20 +79,23 @@ fn moments_of_state<'a>(
         .collect();
     // Stable, so events at one time keep the order `at` lists, as they fire.
     marked.sort_by(|a, b| a.time.total_cmp(&b.time));
-    let length = |from: f32, to: f32| {
-        let seconds = f64::from(to) - f64::from(from);
-        whole_ms(seconds / f64::from(state.playback_rate()))
-    };
+    let between =
+        |from: f32, to: f32| (f64::from(to) - f64::from(from)) / f64::from(state.playback_rate());
+    let first = marked.first().filter(|_| repeats).map(|first| first.time);
     marked
         .iter()
         .enumerate()
-        .map(|(index, event)| AttackMoment {
-            event: &event.name,
-            clip: &state.clip,
-            span_ms: event.end.map(|end| length(event.time, end)),
-            next_ms: marked
-                .get(index + 1)
-                .map(|next| length(event.time, next.time)),
+        .map(|(index, event)| {
+            let next = marked.get(index + 1);
+            AttackMoment {
+                event: &event.name,
+                clip: &state.clip,
+                span_ms: event.end.map(|end| whole_ms(between(event.time, end))),
+                next: next.map(|next| between(event.time, next.time)),
+                next_pass: first
+                    .filter(|_| next.is_none())
+                    .map(|first| between(event.time, clip.duration) + between(0.0, first)),
+            }
         })
         .collect()
 }

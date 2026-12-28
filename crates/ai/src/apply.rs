@@ -284,7 +284,7 @@ where
                 registry,
                 outcome.id,
                 fire.attack_name.clone(),
-                AttackCooldown::restart(fire.recovery_ms, fire.untimed_start),
+                AttackCooldown::restart(fire.recovery_ms, fire.untimed_start, fire.entry),
                 outcome.path_attack,
             )
         {

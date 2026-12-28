@@ -48,6 +48,8 @@ pub(crate) struct WeaponAttackRequest {
     pub mode: Option<u8>,
     /// Proposed on its clip moment: a held first shot whiffs that moment.
     pub clip_moment: bool,
+    /// The entry of the activity it attacks in (`ClipClock::entry`).
+    pub entry: u32,
     /// Shots pass along the eye's line. Otherwise the attack is held on the
     /// tick its weapon would have started.
     pub shot_line_clear: bool,
@@ -61,6 +63,8 @@ pub(crate) struct SkippedShot {
     pub recovery_ms: f32,
     /// The near-path test held it; `false` when the enemy was not aiming.
     pub held: bool,
+    /// The entry that started the attack.
+    pub entry: u32,
 }
 
 /// An attack whose first shot could not launch, so its activation did not
@@ -99,6 +103,8 @@ pub(crate) struct CommittedWeaponFire {
     pub recovery_ms: f32,
     /// The attack's first shot, started with no clip moment.
     pub untimed_start: bool,
+    /// The entry that started the attack.
+    pub entry: u32,
 }
 
 /// What starting an attack on one weapon would do this tick.
@@ -117,6 +123,8 @@ struct AiWeapon {
     attack_name: Option<String>,
     /// The running activation started on its attack's clip moment.
     clip_moment: bool,
+    /// The entry that started the running burst.
+    entry: u32,
     /// The running activation has yet to reach its first shot: one that
     /// cannot launch then leaves the attack unstarted, however many charge
     /// ticks came first.
@@ -136,6 +144,7 @@ impl AiWeapon {
             descriptor,
             attack_name: None,
             clip_moment: false,
+            entry: 0,
             first_shot_due: false,
             swing: swing::Swing::default(),
             incarnation,
@@ -374,6 +383,7 @@ impl AiWeaponControllers {
                 actor_weapons.active = Some(canonical.clone());
                 weapon.first_shot_due = true;
                 weapon.clip_moment = starts.is_some_and(|request| request.clip_moment);
+                weapon.entry = starts.map_or(0, |request| request.entry);
             }
             if let Some(attempt) = advanced.shot {
                 let shot = freeze_weapon_shot(&weapon.component, attempt);
@@ -407,6 +417,7 @@ impl AiWeaponControllers {
                                 attack_name,
                                 recovery_ms: shot.activation.recovery_ms,
                                 held,
+                                entry: weapon.entry,
                             });
                         }
                         if weapon.component.state.activation_cursor().is_none() {
@@ -467,6 +478,7 @@ impl AiWeaponControllers {
                         attack_name,
                         recovery_ms: shot.activation.recovery_ms,
                         untimed_start: first_shot && !weapon.clip_moment,
+                        entry: weapon.entry,
                     });
                 } else {
                     // Nothing launched: the same shot is retried, still first

@@ -143,6 +143,15 @@ fn cooldown(scene: &Scene, enemy: EntityId, attack: &str) -> f32 {
         .unwrap_or(0.0)
 }
 
+/// Make `attack` on `enemy` draw no token, so that it needs no turn.
+fn draw_nothing(scene: &mut Scene, enemy: EntityId, attack: &str) {
+    draw_token_zero(scene, enemy, attack);
+    let index = attack_index(&scene.brain(enemy).graph, attack).unwrap();
+    let nothing = ResolvedDraws::from_slice(&[]).unwrap();
+    let programs = &mut scene.runtime.programs;
+    programs.set_attack_draws_for_test(enemy, index, nothing);
+}
+
 /// The ticks of `ticks` on which `result` raised the attack event.
 fn swings(
     scene: &mut Scene,
@@ -165,8 +174,8 @@ fn attacked(result: &AiTickResult) -> bool {
 }
 
 /// One tick under `run` for every brain.
-fn tick_as(scene: &mut Scene, run: AiRun) {
-    tick_on(scene, &CollisionWorld::new(), run, 0);
+fn tick_as(scene: &mut Scene, run: AiRun) -> AiTickResult {
+    tick_on(scene, &CollisionWorld::new(), run, 0)
 }
 
 /// Ticks 0 to `last`, the brains running dormant on every `every`th.
@@ -182,7 +191,7 @@ fn run_every(scene: &mut Scene, every: usize, last: usize) {
 }
 
 /// [`tick_as`] in `world`, on the descriptors of `generation`.
-fn tick_on(scene: &mut Scene, world: &CollisionWorld, run: AiRun, generation: u64) {
+fn tick_on(scene: &mut Scene, world: &CollisionWorld, run: AiRun, generation: u64) -> AiTickResult {
     let schedule = |_| run;
     run_ai_tick_with_navigation_and_impact(
         &mut scene.reg,
@@ -201,7 +210,7 @@ fn tick_on(scene: &mut Scene, world: &CollisionWorld, run: AiRun, generation: u6
             cpu: None,
         },
         |_| {},
-    );
+    )
 }
 
 // ---------------------------------------------------------------------------

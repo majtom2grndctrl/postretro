@@ -150,6 +150,7 @@ pub(super) fn propose(
                             attack_name: name.clone(),
                             mode: resolved.mode(),
                             clip_moment,
+                            entry: brain.clip_clock.entry,
                             shot_line_clear,
                         },
                     },

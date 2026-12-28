@@ -254,7 +254,7 @@ Which of those points to remember:
 |---|---|---|
 | Which takes, priced ones included, and which drops a save remembers | engine | Read from what the item lists. Going by what the taker had room for would forget a stack that paid only a teammate, and an author could not predict it |
 | A key alone comes back with its level | engine | The same reading; an author does nothing |
-| A living enemy is no dropped weapon | engine | No game wants one deleted by a cleanup timer |
+| An enemy follows no item rule | engine | No game wants one deleted by a cleanup timer, copied by a respawn timer, or hidden from a player it is attacking |
 | A step after a `wait` that a quit can drop | load warning | Always true of that step, and no author means it |
 | A pickup or sale that changes its level in a way Continue undoes | docs | An intended undo looks the same as a mistake. A warning would also fire on a door meant to sell again, and the test for the cure is a guess: any mod that gives XP on pickup writes a saved slot |
 | A key that also gives cash, has a price or `keep_taken` | docs | Harmless where the key is optional |
@@ -308,7 +308,7 @@ Roadmap entries to add: loot drops from enemies; crossings and movement events t
 | P3 | `respawn_ms` 0 at a point, with and without a mod default | Take, then any later tick | The timer is off for that point; a fire or a fresh start of the level returns the item, and Continue only one it does not remember |
 | P4 | Take, fire during the wait, take again before the first wait would have ended | The fire cancels the first wait | The item returns one full delay after the second take |
 | P5 | A per-player item returns to a taker while its removal is unacked, or after a late ack of its earlier baseline | Removal, late ack or return, in either order | The return sends a full baseline, no later removal hides it, and the client draws it |
-| P6 | Take from a `per_player` point, disconnect, rejoin as the same character | The seat hold expires before the rejoin | The character may not take again; a different one may |
+| P6 | Take from a `per_player` point, disconnect, rejoin as the same character | The seat hold expires before the rejoin | The character may not take again, but for an item that lists only per-player slots with no `persist`; a different one may |
 | P7 | A joiner or a restored save holds a count or health above the default limit and within its own upgraded one | The player's own slot values are read before either is checked | Both are kept, with no warning |
 | P8 | The switch speed changes and is held back, a pickup is sent during the wait, and the speed then stays put | Row update before the speed's turn | The client's installed speed equals the host's, with the pickup or when the wait ends |
 | P9 | An enemy asks to fire on many ticks with its line blocked, or its shot fails to launch | Start, debit, restore | Its count is unchanged and its refill delay is not restarted |
@@ -348,4 +348,4 @@ Roadmap entries to add: loot drops from enemies; crossings and movement events t
 | P43 | A weapon is taken from a point, dropped, and the game saved, then Continue, once or twice in a row | The save records the emptied point and the weapon on the floor together; read as gear is read, before an unload or at a mid-level save. Continue's level-start save, made before the level exists, writes the loaded record back, and both are placed from it at install | One weapon exists: on the floor, not at its point or in hand |
 | P44 | A dropped weapon is taken on the tick its `despawnMs` ends | Takes settle before the timer | The taker has it |
 | P45 | A level loads with a dropped `auto` weapon where a player arrives | Restore the weapon, place the player, then the first touch pass | Whoever arrives on it counts as already there, and must leave before it is taken |
-| P46 | A living enemy is in hand at a save, then Continue, then put down, then saved and Continued again; or it is put down in a level it was carried into | Its place is recorded as emptied only while a save finds it in hand | In its own level it stands once where the map put it; in another level it is gone, as at any leaving |
+| P46 | An enemy is in hand at a save, then Continue, then put down, then saved and Continued again; or it is put down in a level it was carried into | Its place is recorded as emptied only while a save finds it in hand | In its own level it stands once where the map put it; in another level it is gone, as at any leaving |

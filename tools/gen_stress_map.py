@@ -2240,7 +2240,7 @@ def main(argv):
                     default=None,
                     help="add lights per room. 'dynamic' = light_dynamic "
                          "(runtime, no bake; stresses the per-frame forward "
-                         "light loop + the 96-slot spot / 6-slot cube shadow "
+                         "light loop + the 48-slot spot / 6-slot cube shadow "
                          "pools). 'static' = light (baked; stresses the lightmap "
                          "+ SH bake -- much slower compile). 'mixed' = a per-room "
                          "blend of both (see --static-frac), stressing the bake "

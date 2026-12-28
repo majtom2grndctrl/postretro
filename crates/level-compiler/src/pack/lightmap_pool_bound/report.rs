@@ -11,10 +11,12 @@ use super::WorstDemand;
 use super::demand::{LayerPrices, PoolLayers};
 use crate::pack::bound_report::{CellPlace, MIB, metres, mib};
 
-/// What the other pools leave of the 2 GB target: 2048 MiB minus SH's 512 MiB,
-/// the shadow pools (about 427 MiB) and everything else (about 693 MiB) is
-/// about 416 MiB, rounded down to a multiple of 64 MiB. Recompute from those
-/// figures when any of them moves. Fixed, not an author key.
+/// What a level's lightmap pools may take of the 2 GB target: 2048 MiB minus
+/// SH's 512 MiB, shadow pools of 427 MiB and everything else (about 693 MiB) is
+/// about 416 MiB, rounded down to a multiple of 64 MiB. The shadow pools have
+/// since shrunk by 192 MiB, which stays free for the second level a seam holds.
+/// Recompute from those figures when another of them moves. Fixed, not an
+/// author key.
 const LIGHTMAP_POOL_WARN_BYTES: u64 = 384 * MIB;
 
 /// How much of the level the pools hold at once.

@@ -100,6 +100,7 @@ struct KinematicLightParams {
 @group(2) @binding(5) var spot_shadow_depth: texture_depth_2d_array;
 @group(2) @binding(6) var spot_shadow_compare: sampler_comparison;
 struct LightSpaceMatrices {
+    // MAX_SPOT_SHADOW_SLOTS; the pool may hold fewer.
     m: array<mat4x4<f32>, 96>,
 };
 @group(2) @binding(7) var<uniform> light_space_matrices: LightSpaceMatrices;

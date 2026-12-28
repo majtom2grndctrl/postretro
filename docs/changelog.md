@@ -308,6 +308,10 @@ someone holding the previous version's bundle takes.
   colour through it, light stopped at it, and a `stream_split_volume` across
   one failed the build. Compile a map again to pick this up. The same goes for
   a small gap at a closed door, which now draws the room behind it.
+- At most 48 dynamic spot lights cast shadows at once, down from 96, which frees
+  192 MiB of video memory at the default shadow quality. The lights that matter
+  most from where the player stands keep their shadows. One past the limit still
+  lights surfaces, but shines through walls and shows no beam in fog.
 
 ### Fixed
 

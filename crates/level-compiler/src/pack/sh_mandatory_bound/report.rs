@@ -12,11 +12,12 @@ use postretro_level_format::sh_pool_cost::{
 
 use crate::pack::bound_report::{CellPlace, MIB, metres, mib};
 
-/// What the other pools leave of the 2 GB target: 2048 MiB minus the lightmap
-/// pool (about 490 MiB), the shadow pools (about 427 MiB) and everything else
-/// (about 650 MiB) is about 480 MiB, rounded to 512 MiB. Recompute from those
-/// figures when any of them moves. Fixed, not an author key, like occluder
-/// classification.
+/// What a level's SH may take of the 2 GB target: 2048 MiB minus the lightmap
+/// pool (about 490 MiB), shadow pools of 427 MiB and everything else (about
+/// 650 MiB) is about 480 MiB, rounded to 512 MiB. The shadow pools have since
+/// shrunk by 192 MiB, which stays free for the second level a seam holds.
+/// Recompute from those figures when another of them moves. Fixed, not an
+/// author key, like occluder classification.
 const SH_MANDATORY_WARN_BYTES: u64 = 512 * MIB;
 
 /// One stored lead, in the units an author reads.

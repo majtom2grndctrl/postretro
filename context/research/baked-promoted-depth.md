@@ -96,7 +96,6 @@ ever presents as a stutter, this note is the starting point, and the
 per-frame arithmetic above is unchanged by anything the entity-only-depth
 plan ships.
 
-Related: the pool itself allocates `SHADOW_POOL_SIZE` = 96 slots at 1024²
-`Depth32Float` eagerly, 384 MiB, against a ceiling near 19 occupied slots on
-`campaign-test`. That is allocation, not per-frame traffic, and is unclaimed
-by any spec.
+Related: the pool itself allocates its slots eagerly, `DEFAULT_SPOT_SHADOW_SLOTS`
+= 48 at 1024² `Depth32Float`, 192 MiB (96 slots and 384 MiB when this note was
+written). That is allocation, not per-frame traffic.

@@ -74,6 +74,8 @@ pub(super) enum Phase {
 /// One frame's costs in milliseconds, and what it did.
 #[derive(Debug, Clone, Copy, Serialize)]
 pub(super) struct FrameCost {
+    /// Which of the run's commits it belongs to: 0 in a run that counts none.
+    pub(super) crossing: u32,
     pub(super) phase: Phase,
     /// From the previous frame's start: over a frame's length, the frame before
     /// ran past its slot.
@@ -86,9 +88,9 @@ pub(super) struct FrameCost {
     pub(super) held_walk: f64,
     /// The seam policy's step, the fit guard's weighing in it.
     pub(super) seam: f64,
-    /// Waiting for the GPU to finish the queued writes, where a frame does so
-    /// apart from its draw: those of its commit, then those since.
-    pub(super) copies: [f64; 2],
+    /// What the run submits apart from the draw, and any wait for it: right
+    /// after the verb, then after render prep.
+    pub(super) apart: [f64; 2],
     /// That weighing alone, done once more after the frame where it can change
     /// nothing.
     pub(super) weigh: Option<f64>,
@@ -106,6 +108,12 @@ pub(super) struct FrameCost {
     pub(super) rows: [u64; 3],
     /// Skinned meshes collected for its draw.
     pub(super) meshes: usize,
+    /// What its draw did for shadows ([`postretro_renderer::ShadowWork`]).
+    pub(super) lights_promoted: u32,
+    pub(super) static_shadow_maps: u32,
+    pub(super) dynamic_shadow_maps: u32,
+    pub(super) live_shadow_maps: u32,
+    pub(super) shadow_world_walks: u32,
     /// Clusters and blocks the running level drew without their data.
     pub(super) sh_misses: u32,
     pub(super) lightmap_misses: u32,
@@ -144,13 +152,30 @@ pub(super) fn print_commit_stages(times: &[(&'static str, Duration)]) {
 type Column<'a> = (&'a str, &'a dyn Fn(&FrameCost) -> f64);
 
 impl Rig {
+    /// The current crossing's frames, all of them in a run that counts none.
+    fn filed(&self) -> impl Iterator<Item = &FrameCost> {
+        self.filed_under(self.crossing)
+    }
+
+    fn filed_under(&self, crossing: u32) -> impl Iterator<Item = &FrameCost> {
+        let frames = self.frames.iter();
+        frames.filter(move |frame| frame.crossing == crossing)
+    }
+
     fn of(&self, phase: Phase) -> impl Iterator<Item = &FrameCost> {
-        self.frames.iter().filter(move |frame| frame.phase == phase)
+        self.filed().filter(move |frame| frame.phase == phase)
     }
 
     /// The middle of `phase`'s frames.
     fn middle(&self, phase: Phase, read: impl Fn(&FrameCost) -> f64) -> f64 {
         at(&mut self.of(phase).map(read).collect::<Vec<_>>(), 0.5)
+    }
+
+    /// The middle of `phase`'s GPU times on one crossing.
+    fn middle_gpu(&self, crossing: u32, phase: Phase) -> f64 {
+        let frames = self.filed_under(crossing);
+        let frames = frames.filter(|frame| frame.phase == phase);
+        at(&mut frames.map(|frame| frame.gpu).collect::<Vec<_>>(), 0.5)
     }
 
     /// How far `phase`'s GPU time stands over `base`'s, middle to middle, and
@@ -170,14 +195,67 @@ impl Rig {
         );
     }
 
-    /// What `phase`'s frames waited for the writes they finished apart.
-    pub(super) fn print_copies(&self, phase: Phase) {
+    /// What `phase`'s frames did apart from their draw, and how long it took.
+    pub(super) fn print_apart(&self, phase: Phase, what: &str) {
         println!(
-            "  {phase:?}: queued writes finished apart, {:.2} ms for the commit's and {:.2} ms \
-             for the streaming step's and render prep's; in its CPU time, not its GPU time",
-            self.middle(phase, |frame| frame.copies[0]),
-            self.middle(phase, |frame| frame.copies[1]),
+            "  {phase:?}: {what}, {:.2} ms right after the commit and {:.2} ms after render \
+             prep; in its CPU time, not its GPU time",
+            self.middle(phase, |frame| frame.apart[0]),
+            self.middle(phase, |frame| frame.apart[1]),
         );
+    }
+
+    /// What `phase`'s draw did for shadows, zeros included.
+    pub(super) fn print_shadows(&self, phase: Phase) {
+        let middle =
+            |read: fn(&FrameCost) -> u32| self.middle(phase, |frame| f64::from(read(frame)));
+        println!(
+            "  {phase:?}: {} lights promoted; cached shadow maps filled with static geometry, {} \
+             of promoted lights and {} of dynamic ones; {} maps in use, {} walked for static \
+             geometry",
+            middle(|frame| frame.lights_promoted),
+            middle(|frame| frame.static_shadow_maps),
+            middle(|frame| frame.dynamic_shadow_maps),
+            middle(|frame| frame.live_shadow_maps),
+            middle(|frame| frame.shadow_world_walks),
+        );
+    }
+
+    /// Every crossing's commit frame against its own late draws and the frames
+    /// after it, by direction, the first crossing each way apart.
+    pub(super) fn print_crossings(&self, test: &str, [there, back]: [&str; 2]) {
+        println!("{test}: the commit frame's GPU ms on each crossing");
+        for (first, [from, to]) in [(1, [there, back]), (2, [back, there])] {
+            println!("  {from} to {to}:");
+            let (mut over_after, mut over_late) = (Vec::new(), Vec::new());
+            for crossing in (first..=self.crossing).step_by(2) {
+                let gpu = |phase| self.middle_gpu(crossing, phase);
+                let (commit, after, late) =
+                    (gpu(Phase::Commit), gpu(Phase::After), gpu(Phase::LateDraw));
+                println!(
+                    "    crossing {crossing}: {commit:.2}; {:.2} over the frames after, {:.2} \
+                     over the late draws",
+                    commit - after,
+                    commit - late,
+                );
+                if crossing != first {
+                    over_after.push(commit - after);
+                    over_late.push(commit - late);
+                }
+            }
+            for (over, base) in [
+                (&mut over_after, "the frames after"),
+                (&mut over_late, "the late draws"),
+            ] {
+                if !over.is_empty() {
+                    let [least, middle, most] = [0.0, 0.5, 1.0].map(|share| at(over, share));
+                    println!(
+                        "    past the first, x{}: {middle:.2} over {base}, {least:.2} to {most:.2}",
+                        over.len(),
+                    );
+                }
+            }
+        }
     }
 
     pub(super) fn report(&self, test: &str, maps: &str) {
@@ -188,7 +266,7 @@ impl Rig {
             println!("  {dropped} frames asked for a level change, which was dropped");
         }
         let mut phases: Vec<Phase> = Vec::new();
-        for frame in &self.frames {
+        for frame in self.filed() {
             if !phases.contains(&frame.phase) {
                 phases.push(frame.phase);
             }
@@ -200,20 +278,31 @@ impl Rig {
                     [0.5, 0.95, 0.99, 1.0].map(|share| at(&mut values, share));
                 (max > 0.0).then(|| format!("{name} {p50:.2}/{p95:.2}/{p99:.2}/{max:.2}"))
             };
-            let columns: [Column<'_>; 15] = [
+            let columns: [Column<'_>; 20] = [
                 ("cpu", &|frame| frame.cpu),
                 ("gpu", &|frame| frame.gpu),
                 ("verb", &|frame| frame.verb),
                 ("poll", &|frame| frame.poll),
                 ("held walk", &|frame| frame.held_walk),
                 ("seam", &|frame| frame.seam),
-                ("commit copies", &|frame| frame.copies[0]),
-                ("frame copies", &|frame| frame.copies[1]),
+                ("apart after verb", &|frame| frame.apart[0]),
+                ("apart after prep", &|frame| frame.apart[1]),
                 ("streaming", &|frame| frame.streaming),
                 ("beside begin", &|frame| frame.beside_begin),
                 ("draw", &|frame| frame.draw),
                 ("rows", &|frame| frame.rows.iter().sum::<u64>() as f64),
                 ("meshes", &|frame| frame.meshes as f64),
+                ("lights promoted", &|frame| f64::from(frame.lights_promoted)),
+                ("static shadow maps", &|frame| {
+                    f64::from(frame.static_shadow_maps)
+                }),
+                ("dynamic shadow maps", &|frame| {
+                    f64::from(frame.dynamic_shadow_maps)
+                }),
+                ("live shadow maps", &|frame| {
+                    f64::from(frame.live_shadow_maps)
+                }),
+                ("shadow walks", &|frame| f64::from(frame.shadow_world_walks)),
                 ("sh misses", &|frame| f64::from(frame.sh_misses)),
                 ("lightmap misses", &|frame| f64::from(frame.lightmap_misses)),
             ];
@@ -239,7 +328,7 @@ impl Rig {
                 .append(true)
                 .open(path)
                 .expect("the output opens");
-            for frame in &self.frames {
+            for frame in self.filed() {
                 let line = serde_json::to_string(frame).expect("a frame serializes");
                 writeln!(out, "{line}").expect("the output takes a line");
             }

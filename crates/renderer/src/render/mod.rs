@@ -262,6 +262,8 @@ mod renderer_diagnostics;
 mod renderer_dynamic_frame;
 mod renderer_dynamic_shadow_passes;
 mod renderer_extent;
+#[cfg(any(test, feature = "test-seams"))]
+mod renderer_first_use;
 mod renderer_fluid_frame;
 mod renderer_forward_frame;
 mod renderer_frame;
@@ -431,6 +433,8 @@ pub use reflection_probe_streaming::{
     ReflectionProbeDrainOutcome, ReflectionProbeDrainReport, ReflectionProbeInstall,
     ReflectionProbeLanded, ReflectionProbeStreamFailed,
 };
+#[cfg(feature = "test-seams")]
+pub use renderer_first_use::{ShadowWork, TinyWork};
 #[cfg(feature = "dev-tools")]
 pub use renderer_playback::{
     PlaybackDrainCounters, PlaybackPoolCounters, PlaybackStepCounters, PlaybackStreamWait,

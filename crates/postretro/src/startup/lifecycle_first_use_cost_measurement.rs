@@ -47,9 +47,23 @@
 //!   ordinary frame's own copies leave the draw as well. The late draws wait at
 //!   the same two places, so read the commit over them and not over the frames
 //!   after it. The next frame owes the waits as game time and may tick more.
+//! - `submit-early` submits right after the commit on the renderer's own queue
+//!   and does not wait: what a fix would do. The commit's copies start there and
+//!   run while the CPU prepares the draw, so a gain may be theirs or the wake's.
+//!   Copies unfinished when the draw is submitted still count in its GPU time.
+//! - `no-sprites` commits without its sprite stages, so it copies no sheet. The
+//!   CPU spins for [`SPRITE_STAGE`] instead, its own line among the commit's
+//!   stages, so the GPU sits idle as long. That length is the horde and stress
+//!   pairs'; another pair's must be read from a run without the switch. The
+//!   level then has no sprite collection, so its particles are simulated and not
+//!   collected, which takes a little CPU off its later frames.
 //! - `entered-before` enters the held map on a loading screen before the running
 //!   one, so its pipelines and shader variants have all been used. It also
 //!   leaves the allocator, the OS's file cache and any kept model warm.
+//!
+//! `copies-before` and `submit-early` go one at a time. Each acts on the late
+//! draws as on the commit frame. With `no-sprites` neither has a copy to send,
+//! so it only wakes the GPU.
 //!
 //! The first compose cannot be left out: a row that has never composed must
 //! compose on the frame that first may sample it. `first_compose_cost` prices
@@ -58,13 +72,17 @@
 //! See: context/lib/rendering_pipeline.md §4, §7
 
 use glam::Vec3;
-use postretro_renderer::PreviousLevelSet;
+use postretro_renderer::{PreviousLevelSet, TinyWork};
 
 use super::*;
 use crate::frame_loop::offscreen_frame::CLEAR;
+use crate::startup::lifecycle::lifecycle_commit_run::StageRun;
 
 /// A box no light reaches: with it for every reachable cell, none may cast.
 const NOWHERE: &[(Vec3, Vec3)] = &[(Vec3::splat(-2.0e6), Vec3::splat(-1.0e6))];
+
+/// What the horde and stress pairs' sprite stages take of a commit's CPU.
+const SPRITE_STAGE: Duration = Duration::from_millis(9);
 
 /// The causes a run takes off its commit frame.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -76,6 +94,23 @@ pub(super) struct FirstUse {
     pub(super) drawn_before: bool,
     pub(super) entered_before: bool,
     copies_before: bool,
+    submit_early: bool,
+    pub(super) no_sprites: bool,
+}
+
+/// Where a frame may submit apart from its draw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum After {
+    /// The commit, or whatever else the frame ran there.
+    Verb,
+    /// Render prep, ahead of the draw.
+    Prep,
+}
+
+/// What a run needs on the GPU to submit apart from its draws.
+#[derive(Default)]
+pub(super) struct Apart {
+    early: Option<TinyWork>,
 }
 
 impl FirstUse {
@@ -91,15 +126,21 @@ impl FirstUse {
                 "drawn-before" => &mut causes.drawn_before,
                 "entered-before" => &mut causes.entered_before,
                 "copies-before" => &mut causes.copies_before,
+                "submit-early" => &mut causes.submit_early,
+                "no-sprites" => &mut causes.no_sprites,
                 other => panic!("POSTRETRO_FRAME_COST_FIRST_USE: {other:?} is no cause"),
             };
             *named = true;
         }
+        assert!(
+            !(causes.copies_before && causes.submit_early),
+            "POSTRETRO_FRAME_COST_FIRST_USE: {named:?} submits apart in two ways"
+        );
         causes
     }
 
     /// Before any level loads.
-    pub(super) fn set_up(self, app: &mut App) {
+    pub(super) fn set_up(self, app: &mut App) -> Apart {
         if self.no_reflections {
             // The tier a load is dispatched at and one its install applies again.
             let off = crate::options::ReflectionQuality::Off;
@@ -109,6 +150,10 @@ impl FirstUse {
                 .player_options
                 .reflection_quality = off;
             app.apply_player_reflection_quality(off);
+        }
+        let renderer = app.renderer.as_ref().expect("the rig has a renderer");
+        Apart {
+            early: self.submit_early.then(|| renderer.tiny_work()),
         }
     }
 
@@ -131,18 +176,65 @@ impl FirstUse {
         self.no_shadows.then_some(NOWHERE)
     }
 
-    /// Whether `phase`'s frames finish their queued writes apart from the draw.
-    pub(super) fn finishes_copies(self, phase: Phase) -> bool {
-        self.copies_before && matches!(phase, Phase::Commit | Phase::LateDraw)
+    /// What `phase`'s frames do apart from their draw, for a printed line.
+    pub(super) fn apart_in(self, phase: Phase) -> Option<&'static str> {
+        if !matches!(phase, Phase::Commit | Phase::LateDraw) {
+            return None;
+        }
+        [
+            (self.copies_before, "waited for the queued writes"),
+            (self.submit_early, "submitted early, no wait"),
+        ]
+        .into_iter()
+        .find_map(|(named, what)| named.then_some(what))
     }
 }
 
-/// Finish every write queued so far; how long the wait took.
-pub(super) fn finish_copies(app: &mut App) -> Duration {
-    let renderer = app.renderer.as_mut().expect("a Running frame draws");
-    renderer
-        .finish_queued_writes()
-        .expect("the GPU finishes the queued writes")
+impl Apart {
+    /// Do what `causes` names at this place in a frame of `phase`; how long it
+    /// held the CPU.
+    pub(super) fn submit(
+        &self,
+        causes: FirstUse,
+        app: &mut App,
+        phase: Phase,
+        after: After,
+    ) -> Duration {
+        if causes.apart_in(phase).is_none() {
+            return Duration::ZERO;
+        }
+        let renderer = app.renderer.as_mut().expect("a Running frame draws");
+        if causes.copies_before {
+            return renderer
+                .finish_queued_writes()
+                .expect("the GPU finishes the queued writes");
+        }
+        match &self.early {
+            Some(work) if after == After::Verb => renderer.submit_early(work),
+            _ => Duration::ZERO,
+        }
+    }
+}
+
+/// Every commit stage left in `run` but those that register sprite collections;
+/// the CPU is held for the first of them. What stood in, and how long it took.
+pub(super) fn run_without_sprites(run: &mut StageRun, app: &mut App) -> (&'static str, Duration) {
+    run.run_to(app, "sprite_collections");
+    run.skip_next();
+    let from = Instant::now();
+    spin(SPRITE_STAGE);
+    let stood_in = from.elapsed();
+    run.run_to(app, "level_load_sprites");
+    run.skip_next();
+    run.run_all(app);
+    ("nothing, in the sprite stages' place", stood_in)
+}
+
+fn spin(length: Duration) {
+    let from = Instant::now();
+    while from.elapsed() < length {
+        std::hint::spin_loop();
+    }
 }
 
 impl Rig {
@@ -206,12 +298,7 @@ impl Rig {
     /// its draw.
     pub(super) fn late_draws(&mut self, idle: Duration) {
         for _ in 0..LATE_DRAWS {
-            self.frame(Phase::LateDraw, |_| {
-                let from = Instant::now();
-                while from.elapsed() < idle {
-                    std::hint::spin_loop();
-                }
-            });
+            self.frame(Phase::LateDraw, |_| spin(idle));
             self.frames(Phase::CatchUp, RECOMPOSE_GAP);
         }
     }

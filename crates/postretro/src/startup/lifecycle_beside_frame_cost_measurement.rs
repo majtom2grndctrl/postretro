@@ -26,11 +26,16 @@
 //! `POSTRETRO_FRAME_COST_OUT` set it also appends every frame, one JSON object a
 //! line. `POSTRETRO_FRAME_COST_EXTENT=1920x1080` draws at that extent instead.
 //! `POSTRETRO_FRAME_COST_FIRST_USE` takes first-time GPU work off the commit
-//! frame (`lifecycle_first_use_cost_measurement.rs`). Any baked dev maps
-//! may be named. `POSTRETRO_FRAME_COST_SEAM=horde_seam@0,0.81,0,-90,0` stands
-//! the player there, in `--start-pose`'s form, in both levels, and loads the
-//! second through that seam at its window's size; without it the second level
-//! loads whole and is entered where play enters it. Run one at a time, in release, on a quiet machine:
+//! frame (`lifecycle_first_use_cost_measurement.rs`).
+//! `POSTRETRO_FRAME_COST_CROSSINGS=6` commits six times in one run, from the
+//! first map to the second and back by turns, and reports each crossing, then
+//! each direction; [`Rig::cross`] says what a later crossing finds changed. Any
+//! baked dev maps may be named.
+//! `POSTRETRO_FRAME_COST_SEAM=horde_seam@0,0.81,0,-90,0` stands the player
+//! there, in `--start-pose`'s form, in both levels, and loads the second
+//! through that seam at its window's size; without it the second level loads
+//! whole and is entered where play enters it. Run one at a time, in release, on
+//! a quiet machine:
 //!
 //! ```text
 //! POSTRETRO_REQUIRE_GPU=1 POSTRETRO_FRAME_COST_MAPS=campaign-test,stress-warren-mini-glossy \
@@ -58,7 +63,7 @@ use crate::render::Renderer;
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::startup::presented_pose::PresentedPose;
 use crate::startup::start_pose::{StartPose, parse_start_pose, place_local_pawn};
-use first_use::FirstUse;
+use first_use::{After, Apart, FirstUse};
 use report::{FrameCost, Phase, STAGES, ms, print_commit_stages};
 
 #[path = "lifecycle_compose_cost_measurement.rs"]
@@ -97,6 +102,15 @@ fn seam_place() -> Option<(Arc<str>, StartPose)> {
     }))
 }
 
+/// `POSTRETRO_FRAME_COST_CROSSINGS`, or one.
+fn crossings() -> u32 {
+    let Ok(named) = std::env::var("POSTRETRO_FRAME_COST_CROSSINGS") else {
+        return 1;
+    };
+    let count = named.parse().ok().filter(|&count: &u32| count > 0);
+    count.unwrap_or_else(|| panic!("POSTRETRO_FRAME_COST_CROSSINGS: {named:?} is no count"))
+}
+
 /// One frame at 60 Hz.
 const FRAME: Duration = Duration::from_nanos(16_666_667);
 /// Frames the running level's streaming must stay still for.
@@ -123,6 +137,10 @@ struct Rig {
     /// Where the held level is seen from, if not where it would be entered.
     beside_at: Option<PresentedPose>,
     first_use: FirstUse,
+    apart: Apart,
+    /// Which commit of the run frames are filed and reported under, from 1; 0
+    /// in a run that counts none.
+    crossing: u32,
     /// The level the last frame drew.
     drew: Option<LevelSetId>,
     /// Frames whose player asked for another level.
@@ -141,8 +159,8 @@ struct ReadyFrame {
     verbed: Instant,
     held_walk: Duration,
     seam: Duration,
-    /// Waiting for the writes queued by the verb, then by the rest of the frame.
-    copies: [Duration; 2],
+    /// Submitting apart from the draw, after the verb and after render prep.
+    apart: [Duration; 2],
 }
 
 impl Rig {
@@ -167,7 +185,7 @@ impl Rig {
             crate::scripting::builtins::ClassnameDispatch::new();
         crate::coop_fixture_tests::initialize_dev_mod(&mut app, &primitives);
         app.cpu_timer = CpuFrameTimer::new(TimingGate::ON);
-        first_use.set_up(&mut app);
+        let apart = first_use.set_up(&mut app);
         Some(Self {
             app,
             exit: TestExit::default(),
@@ -176,6 +194,8 @@ impl Rig {
             stand: None,
             beside_at: None,
             first_use,
+            apart,
+            crossing: 0,
             drew: None,
             dropped_requests: 0,
             frames: Vec::with_capacity(4096),
@@ -237,9 +257,9 @@ impl Rig {
     /// A Running frame up to its draw, a frame's length after the last one
     /// started or at once when that one ran over. `verb` runs after the poll.
     /// The wait spins: a timed sleep overshoots by a share of what is measured
-    /// here. `finishes_copies` waits for the queued writes twice, after `verb`
+    /// here. What the run submits apart in a frame of `phase` goes after `verb`
     /// and again ahead of the draw.
-    fn run_to_draw(&mut self, finishes_copies: bool, verb: impl FnOnce(&mut App)) -> ReadyFrame {
+    fn run_to_draw(&mut self, phase: Phase, verb: impl FnOnce(&mut App)) -> ReadyFrame {
         heal_player(&mut self.app);
         if let Some(pose) = self.stand {
             stand_at(&mut self.app, pose);
@@ -258,14 +278,8 @@ impl Rig {
         let polled = Instant::now();
         verb(app);
         let verbed = Instant::now();
-        let finish = |app: &mut App| {
-            if finishes_copies {
-                first_use::finish_copies(app)
-            } else {
-                Duration::ZERO
-            }
-        };
-        let verb_copies = finish(app);
+        let first_use = self.first_use;
+        let after_verb = self.apart.submit(first_use, app, phase, After::Verb);
         let draws = active_set(app);
         if draws != self.drew {
             // The commit put the player where the level is entered.
@@ -283,8 +297,9 @@ impl Rig {
         let seam = frame.size_pools(&mut self.app);
         let walked = held.as_ref().map(|(_, view, seen)| (view, seen));
         frame.prepare(&mut self.app, walked);
-        self.first_use.leave_out(&mut self.app);
-        let copies = [verb_copies, finish(&mut self.app)];
+        let app = &mut self.app;
+        first_use.leave_out(app);
+        let after_prep = self.apart.submit(first_use, app, phase, After::Prep);
         ReadyFrame {
             frame,
             held,
@@ -295,7 +310,7 @@ impl Rig {
             verbed,
             held_walk,
             seam,
-            copies,
+            apart: [after_verb, after_prep],
         }
     }
 
@@ -329,7 +344,7 @@ impl Rig {
         instead: DrawInstead<'_>,
         verb: impl FnOnce(&mut App),
     ) -> BesideLoadStep {
-        let ready = self.run_to_draw(self.first_use.finishes_copies(phase), verb);
+        let ready = self.run_to_draw(phase, verb);
         let app = &mut self.app;
         // The running level's SH drain, all the render stage holds so far.
         let sh_drain = ready.frame.stage(FrameStage::Render);
@@ -350,15 +365,17 @@ impl Rig {
         );
 
         let set = active_set(app).expect("a Running level");
+        let shadows = app.renderer.as_ref().unwrap().shadow_work();
         let running = app.session.as_ref().unwrap().streaming.running();
         let cost = FrameCost {
+            crossing: self.crossing,
             phase,
             interval: ms(ready.interval),
             verb: ms(ready.verbed - ready.polled),
             poll: ms(ready.polled - ready.start),
             held_walk: ms(ready.held_walk),
             seam: ms(ready.seam),
-            copies: ready.copies.map(ms),
+            apart: ready.apart.map(ms),
             weigh: None,
             streaming: ms(streaming),
             beside_begin: ms(beside_begin),
@@ -367,6 +384,11 @@ impl Rig {
             gpu: ms(drawn.gpu_done - drawn.submitted),
             rows: composed_rows(app.renderer.as_ref().unwrap(), set),
             meshes,
+            lights_promoted: shadows.lights_promoted,
+            static_shadow_maps: shadows.static_maps,
+            dynamic_shadow_maps: shadows.dynamic_maps,
+            live_shadow_maps: shadows.live_maps,
+            shadow_world_walks: shadows.world_walks,
             sh_misses: running
                 .and_then(LevelStreaming::last_frame_sh_misses)
                 .unwrap_or(0),
@@ -382,7 +404,7 @@ impl Rig {
 
     /// One frame that draws nothing, filed nowhere.
     fn skipped_frame(&mut self) {
-        let ready = self.run_to_draw(false, |_| {});
+        let ready = self.run_to_draw(Phase::CatchUp, |_| {});
         ready.frame.skip_draw(&mut self.app);
         self.end(ready.frame, ready.held);
     }
@@ -406,10 +428,11 @@ impl Rig {
         panic!("the committed level never ticked");
     }
 
-    /// Frames until the running level is settled and has installed nothing for
-    /// [`STILL_FRAMES`], recorded nowhere.
+    /// Frames until the running level is settled, the one before it has left and
+    /// nothing was installed for [`STILL_FRAMES`], recorded nowhere.
     fn run_until_still(&mut self) {
         let deadline = Instant::now() + APP_LOAD_TIMEOUT;
+        let filed = self.frames.len();
         let (mut last, mut still) = (None, 0);
         while still < STILL_FRAMES {
             assert!(Instant::now() < deadline, "the level never went still");
@@ -425,14 +448,98 @@ impl Rig {
                     .map_or(0, |lightmap| lightmap.installs),
             );
             let settled = self.app.settle_answer(Some(set)).0.settled();
-            still = if settled && last == Some(installed) {
+            let left = self.app.stage_retirements.is_empty() && resident_sets(&self.app).is_empty();
+            still = if settled && left && last == Some(installed) {
                 still + 1
             } else {
                 0
             };
             last = Some(installed);
         }
-        self.frames.clear();
+        self.frames.truncate(filed);
+    }
+
+    /// Load `into` beside the running level, settle it, commit it and report,
+    /// every frame filed under [`Self::crossing`].
+    ///
+    /// The commit frame does the same work on every crossing one way: a new set
+    /// is built, streamed and published, its sprite sheets copied again, both
+    /// levels standing at their window's size where a seam joins them. What a
+    /// later crossing finds changed is what `entered-before` changes: every
+    /// pipeline and shader variant of either level has been used, and the
+    /// allocator and the OS's file cache are warm. So read the first apart. The
+    /// two levels differ, so one way's commit prices nothing of the other's.
+    fn cross(
+        &mut self,
+        test: &str,
+        [from, to]: [&str; 2],
+        into: &CommitCase,
+        seam: Option<Arc<str>>,
+    ) {
+        let crossing = self.crossing;
+        self.run_until_still();
+        self.frames(Phase::Alone, STEADY_FRAMES);
+
+        let set_build = seam.map_or(SetBuild::AtOnce, SetBuild::ThroughSeam);
+        self.frame(Phase::Stages, |app| {
+            begin_beside_building(app, into, set_build, |_| {});
+        });
+        let begun = self.started;
+        let deadline = Instant::now() + APP_LOAD_TIMEOUT;
+        while self.frame(Phase::Stages, |_| {}) != BesideLoadStep::Held {
+            assert!(
+                Instant::now() < deadline,
+                "never ready: {:?}",
+                self.app.level_loads
+            );
+        }
+        self.frames.last_mut().unwrap().phase = Phase::Ready;
+        let ready = self.started;
+        let set = held_set(&self.app);
+        let mut settling = 1;
+        while !self.app.settle_answer(Some(set)).0.settled() {
+            assert!(Instant::now() < deadline, "never settled");
+            self.frame(Phase::Settling, |_| {});
+            settling += 1;
+        }
+        println!(
+            "{test} crossing {crossing}, {from} to {to}: stages {:.1} ms, settled {:.1} ms after \
+             ready in {settling} frames",
+            ms(ready - begun),
+            ms(ready.elapsed()),
+        );
+        self.frames(Phase::Held, STEADY_FRAMES);
+        let FirstUse {
+            drawn_before,
+            no_sprites,
+            ..
+        } = self.first_use;
+        if drawn_before {
+            self.draw_held_once();
+            self.frames(Phase::CatchUp, STILL_FRAMES);
+        }
+        let mut times = Vec::new();
+        let commit = |app: &mut App| times = commit_by_stage(app, !no_sprites);
+        if drawn_before {
+            self.recompose_with(Phase::Commit, commit);
+        } else {
+            self.frame(Phase::Commit, commit);
+        }
+        print_commit_stages(&times);
+        println!("{}", self.app.level_timings.summary());
+        self.frames_to_first_tick();
+        self.frames(Phase::After, AFTER_FRAMES);
+        self.late_draws(times.iter().map(|(_, time)| *time).sum());
+        self.print_gpu_over(Phase::Commit, Phase::After);
+        self.print_gpu_over(Phase::LateDraw, Phase::After);
+        self.print_gpu_over(Phase::Commit, Phase::LateDraw);
+        self.print_shadows(Phase::Commit);
+        for phase in [Phase::Commit, Phase::LateDraw] {
+            if let Some(what) = self.first_use.apart_in(phase) {
+                self.print_apart(phase, what);
+            }
+        }
+        self.report(test, &format!("{from} to {to}"));
     }
 }
 
@@ -493,15 +600,21 @@ fn stand_at(app: &mut App, pose: PresentedPose) {
 }
 
 /// [`commit_held`], timed: the running level's release, then every commit
-/// stage by the time its run keeps.
-fn commit_by_stage(app: &mut App) -> Vec<(&'static str, Duration)> {
+/// stage by the time its run keeps, last what stood in for one left out.
+fn commit_by_stage(app: &mut App, sprites: bool) -> Vec<(&'static str, Duration)> {
     let from = Instant::now();
     let mut run = app.begin_held_commit().expect("the held bundle commits");
     let mut times = vec![("the running level's release", from.elapsed())];
     app.level_timings.open_group();
-    run.run_all(app);
+    let stood_in = if sprites {
+        run.run_all(app);
+        None
+    } else {
+        Some(first_use::run_without_sprites(&mut run, app))
+    };
     app.level_timings.close_group("commit_frame");
     times.extend_from_slice(run.stage_times());
+    times.extend(stood_in);
     times
 }
 
@@ -548,68 +661,24 @@ fn frame_cost_beside_a_load() {
         rig.run_until_still();
     }
     rig.enter(&running);
-    let set_build = match seam_place() {
-        Some((seam, place)) => {
-            println!("{test}: through {seam:?}, standing at {place:?}");
-            rig.stand_body_at(place);
-            SetBuild::ThroughSeam(seam)
-        }
-        None => SetBuild::AtOnce,
-    };
-    rig.run_until_still();
-    rig.frames(Phase::Alone, STEADY_FRAMES);
-
-    rig.frame(Phase::Stages, |app| {
-        begin_beside_building(app, &beside, set_build, |_| {});
+    let seam = seam_place().map(|(seam, place)| {
+        println!("{test}: through {seam:?}, standing at {place:?}");
+        rig.stand_body_at(place);
+        seam
     });
-    let begun = rig.started;
-    let deadline = Instant::now() + APP_LOAD_TIMEOUT;
-    while rig.frame(Phase::Stages, |_| {}) != BesideLoadStep::Held {
-        assert!(
-            Instant::now() < deadline,
-            "never ready: {:?}",
-            rig.app.level_loads
-        );
+    let names: Vec<&str> = names.split(',').collect();
+    let crossings = crossings();
+    for crossing in 1..=crossings {
+        let there = crossing % 2 == 1;
+        let (into, from_to) = if there {
+            (&beside, [names[0], names[1]])
+        } else {
+            (&running, [names[1], names[0]])
+        };
+        rig.crossing = crossing;
+        rig.cross(test, from_to, into, seam.clone());
     }
-    rig.frames.last_mut().unwrap().phase = Phase::Ready;
-    let ready = rig.started;
-    let set = held_set(&rig.app);
-    let mut settling = 1;
-    while !rig.app.settle_answer(Some(set)).0.settled() {
-        assert!(Instant::now() < deadline, "never settled");
-        rig.frame(Phase::Settling, |_| {});
-        settling += 1;
+    if crossings > 1 {
+        rig.print_crossings(test, [names[0], names[1]]);
     }
-    println!(
-        "{test} {names}: stages {:.1} ms, settled {:.1} ms after ready in {settling} frames",
-        ms(ready - begun),
-        ms(ready.elapsed()),
-    );
-    rig.frames(Phase::Held, STEADY_FRAMES);
-    let drawn_before = rig.first_use.drawn_before;
-    if drawn_before {
-        rig.draw_held_once();
-        rig.frames(Phase::CatchUp, STILL_FRAMES);
-    }
-    let mut times = Vec::new();
-    let commit = |app: &mut App| times = commit_by_stage(app);
-    if drawn_before {
-        rig.recompose_with(Phase::Commit, commit);
-    } else {
-        rig.frame(Phase::Commit, commit);
-    }
-    print_commit_stages(&times);
-    println!("{}", rig.app.level_timings.summary());
-    rig.frames_to_first_tick();
-    rig.frames(Phase::After, AFTER_FRAMES);
-    rig.late_draws(times.iter().map(|(_, time)| *time).sum());
-    rig.print_gpu_over(Phase::Commit, Phase::After);
-    rig.print_gpu_over(Phase::LateDraw, Phase::After);
-    rig.print_gpu_over(Phase::Commit, Phase::LateDraw);
-    for phase in [Phase::Commit, Phase::LateDraw] {
-        if rig.first_use.finishes_copies(phase) {
-            rig.print_copies(phase);
-        }
-    }
-    rig.report(test, &names);
 }

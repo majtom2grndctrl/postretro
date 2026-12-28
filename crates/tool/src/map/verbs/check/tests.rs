@@ -4,6 +4,9 @@
 //!
 //! See: context/lib/testing_guide.md
 
+use std::ffi::OsStr;
+use std::path::Path;
+
 use glam::DVec3;
 use postretro_level_format::fog_volumes::MAX_FOG_VOLUMES;
 
@@ -423,10 +426,10 @@ fn check_exits_by_its_worst_finding() {
     bench.write("maps/trap.map", &trap);
     let checked = bench.check(&(vec![], sealed));
     assert_eq!(checked.code(), 1);
-    let files: Vec<&str> = checked
+    let files: Vec<&OsStr> = checked
         .rows
         .iter()
-        .map(|row| row.file.rsplit('/').next().expect("a name"))
+        .map(|row| Path::new(&row.file).file_name().expect("a name"))
         .collect();
     assert_eq!(files, ["map.map", "trap.map"]);
 

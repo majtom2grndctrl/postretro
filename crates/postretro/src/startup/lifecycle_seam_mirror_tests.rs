@@ -112,8 +112,12 @@ fn a_mirror_past_the_windows_size_never_stops_the_shrink_and_what_is_missing_is_
     pair.until_with_main_resident("its window's size", |pair| pair.layers() == EXIT);
     pair.until_with_main_resident("the held bundle", |pair| held(&pair.app));
     assert_eq!(pair.targets(), WINDOW_DEMAND);
-    pair.until_with_main_resident("the mirror's blocks refused", |pair| {
-        ROOMS.map(|room| pair.phases()[room as usize]) == [BlockPhase::Refused; 2]
+    // The band's block is read once too, after the mirror's: its turn is over
+    // only when it is refused as well.
+    pair.until_with_main_resident("the mirror's and the band's blocks refused", |pair| {
+        let phases = pair.phases();
+        let optional = [ROOMS[0], ROOMS[1], BAND];
+        optional.map(|block| phases[block as usize]) == [BlockPhase::Refused; 3]
     });
 
     let refused = pair.counters();

@@ -3,7 +3,7 @@ use crate::alloc_probe::AllocSnapshot;
 use crate::brain_programs::BrainPrograms;
 use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::data_descriptors::{MeshDescriptor, MountDescriptor};
-use postretro_entities::provenance::DescriptorSpawnPath;
+use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_entities::{NpcEquipmentItems, NpcEquipmentSpawn, Transform};
 use postretro_foundation::{BindingScope, IrType, IrValue};
 use serde_json::json;

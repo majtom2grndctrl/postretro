@@ -49,7 +49,7 @@ fn npcs_of_one_archetype_share_a_graph_and_its_programs_and_other_archetypes_do_
 
     let mut programs = BrainPrograms::new();
     programs.sync(&registry, &descriptors, 1, &mut HashSet::new());
-    let shared = |npc: EntityId| &programs.get(npc).unwrap().programs;
+    let shared = |npc: EntityId| &programs.get(npc).unwrap().tables.programs;
     assert!(Arc::ptr_eq(shared(npcs[0]), shared(npcs[1])));
     assert!(!Arc::ptr_eq(shared(npcs[0]), shared(npcs[2])));
     assert_eq!(programs.graphs.len(), 2, "one set for each archetype");
@@ -62,12 +62,12 @@ fn a_graphs_programs_last_until_the_last_npc_holding_it_is_gone() {
     let mut programs = BrainPrograms::new();
     let mut warned = HashSet::new();
     programs.sync(&registry, &descriptors, 1, &mut warned);
-    let bound = Arc::downgrade(&programs.get(npcs[0]).unwrap().programs);
+    let bound = Arc::downgrade(&programs.get(npcs[0]).unwrap().tables.programs);
 
     registry.despawn(npcs[0]).unwrap();
     programs.sync(&registry, &descriptors, 1, &mut warned);
     assert!(programs.get(npcs[0]).is_none());
-    let survivor = &programs.get(npcs[1]).unwrap().programs;
+    let survivor = &programs.get(npcs[1]).unwrap().tables.programs;
     assert!(
         std::ptr::eq(bound.as_ptr(), Arc::as_ptr(survivor)),
         "the survivor keeps the programs it had"
@@ -87,7 +87,7 @@ fn a_graph_the_last_npc_left_for_another_takes_its_programs_with_it() {
     let mut programs = BrainPrograms::new();
     let mut warned = HashSet::new();
     programs.sync(&registry, &descriptors, 1, &mut warned);
-    let left = Arc::downgrade(&programs.get(npcs[0]).unwrap().programs);
+    let left = Arc::downgrade(&programs.get(npcs[0]).unwrap().tables.programs);
 
     // One of its own for each in turn, reading as the shared one does.
     for npc in npcs {
@@ -114,11 +114,62 @@ fn a_brain_restored_from_its_serialized_form_binds_its_own_programs() {
     programs.sync(&registry, &descriptors, 1, &mut HashSet::new());
     let entry = |npc: EntityId| programs.get(npc).unwrap();
     assert!(!Arc::ptr_eq(
-        &entry(npcs[0]).programs,
-        &entry(npcs[1]).programs
+        &entry(npcs[0]).tables.programs,
+        &entry(npcs[1]).tables.programs
     ));
     assert!(Arc::ptr_eq(
         entry(npcs[1]).graph(),
         graph_of(&registry, npcs[1])
     ));
+}
+
+// Production change this catches: every NPC of a crowd resolving its own copy of
+// its archetype's tables on the tick the crowd binds.
+#[test]
+fn an_archetype_resolves_its_tables_once_for_each_content() {
+    let descriptors = [
+        behavior_enemy_descriptor("grunt"),
+        behavior_enemy_descriptor("brute"),
+    ];
+    let (mut registry, npcs) = level(&descriptors, &["grunt", "grunt", "brute"]);
+    let mut programs = BrainPrograms::new();
+    let mut warned = HashSet::new();
+    let tables =
+        |programs: &BrainPrograms, npc: EntityId| Arc::clone(&programs.get(npc).unwrap().tables);
+    programs.sync(&registry, &descriptors, 1, &mut warned);
+    let first = tables(&programs, npcs[0]);
+    assert!(Arc::ptr_eq(&first, &tables(&programs, npcs[1])));
+    assert!(!Arc::ptr_eq(&first, &tables(&programs, npcs[2])));
+    assert_eq!(programs.archetypes.len(), 2);
+
+    // A reload and a new token vocabulary each resolve them again, once.
+    programs.sync(&registry, &descriptors, 2, &mut warned);
+    let reloaded = tables(&programs, npcs[0]);
+    assert!(!Arc::ptr_eq(&first, &reloaded));
+    assert!(Arc::ptr_eq(&reloaded, &tables(&programs, npcs[1])));
+    let budgets = AttackBudgetVocabulary::clone(registry.attack_budgets());
+    registry.set_attack_budgets(Arc::new(budgets));
+    programs.sync(&registry, &descriptors, 2, &mut warned);
+    let redrawn = tables(&programs, npcs[0]);
+    assert!(!Arc::ptr_eq(&reloaded, &redrawn));
+    assert!(Arc::ptr_eq(&redrawn, &tables(&programs, npcs[1])));
+    assert_eq!(programs.archetypes.len(), 2, "what nobody holds is gone");
+}
+
+// Two archetypes may hold one graph, and still each has its own live descriptor.
+#[test]
+fn archetypes_that_hold_one_graph_keep_their_own_tables() {
+    let mut brute = behavior_enemy_descriptor("brute");
+    let grunt = behavior_enemy_descriptor("grunt");
+    brute.behavior = grunt.behavior.clone();
+    let descriptors = [grunt, brute];
+    let (registry, npcs) = level(&descriptors, &["grunt", "brute"]);
+    let mut programs = BrainPrograms::new();
+    programs.sync(&registry, &descriptors, 1, &mut HashSet::new());
+    let entry = |npc: EntityId| programs.get(npc).unwrap();
+    assert!(Arc::ptr_eq(
+        &entry(npcs[0]).tables.programs,
+        &entry(npcs[1]).tables.programs
+    ));
+    assert!(!Arc::ptr_eq(&entry(npcs[0]).tables, &entry(npcs[1]).tables));
 }

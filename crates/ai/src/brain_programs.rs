@@ -3,12 +3,14 @@
 // The retained descriptor is recursive; this side table is not. Every
 // envelope receives one stable vector index during `sync`, so the tick walks
 // only existing slices and fixed brain-path entries. NPCs that hold one graph
-// share its programs (`graph_programs`); all else here is one entity's own.
+// share its programs (`graph_programs`), and those of one archetype what its
+// descriptors resolve to (`archetype_tables`); all else is one entity's own.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use postretro_entities::components::brain::ResolvedDraws;
+use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, EntityTypeDescriptor,
 };
@@ -16,43 +18,48 @@ use postretro_foundation::attack_budget::AttackBudgetVocabulary;
 use postretro_foundation::{AwarenessDescriptor, BehaviorGraphDescriptor, BoundProgram};
 use postretro_physics::movement::body_spacing::{BodySize, min_body_distance};
 
-use super::attack_turns::{
-    ATTACK_DRAW_WARNING, live_behavior, live_descriptor, resolve_graph_draws,
-};
+use super::attack_turns::{ATTACK_DRAW_WARNING, live_descriptor};
 use super::brain_scope::BrainScope;
 use super::candidate_scope::CandidateScope;
 
+mod archetype_tables;
 mod attack_rows;
 pub(crate) mod equipment;
 mod graph_programs;
 mod projectile_attacks;
+use archetype_tables::ArchetypeTableList;
+pub(crate) use archetype_tables::{ArchetypeTables, LiveContent};
 pub(crate) use attack_rows::RowLead;
+use equipment::EquipmentSnapshot;
 use graph_programs::GraphProgramTable;
-pub(crate) use graph_programs::{BoundEnvelope, BoundLayer, GraphPrograms};
+#[cfg(test)]
+pub(crate) use graph_programs::GraphPrograms;
+pub(crate) use graph_programs::{BoundEnvelope, BoundLayer};
 pub(crate) use projectile_attacks::ResolvedProjectileAttack;
-use projectile_attacks::resolve_projectile_attacks;
 
 /// One NPC's side-table entry.
 pub(crate) struct BrainEntityPrograms {
-    /// Its graph and what binds from the graph alone, shared with every NPC
-    /// that holds the same graph.
-    programs: Arc<GraphPrograms>,
-    equipment: equipment::EquipmentSnapshot,
+    /// Its graph, and what that and its archetype resolve to, shared with every
+    /// NPC of the archetype.
+    tables: Arc<ArchetypeTables>,
+    equipment: EquipmentSnapshot,
     descriptor_generation: u64,
-    resolved_projectile_attacks: HashMap<String, ResolvedProjectileAttack>,
-    /// Each attack's resolved draws, in the graph's attack-name order.
-    attack_draws: Vec<ResolvedDraws>,
     /// The entity's clip-timed attacks were checked against its bound clips.
     clips_checked: bool,
-    /// Its tactical line in metres, from the live descriptor.
-    tactical_range_m: f32,
-    /// Its awareness rates, from the live descriptor.
-    awareness: AwarenessDescriptor,
 }
 
 impl BrainEntityPrograms {
+    pub(crate) fn new(tables: Arc<ArchetypeTables>, descriptor_generation: u64) -> Self {
+        Self {
+            equipment: EquipmentSnapshot::new(Arc::clone(&tables.weapon_names)),
+            tables,
+            descriptor_generation,
+            clips_checked: false,
+        }
+    }
+
     fn graph(&self) -> &Arc<BehaviorGraphDescriptor> {
-        self.programs.graph()
+        self.tables.programs.graph()
     }
 
     pub(crate) fn installation(&self) -> (&Arc<BehaviorGraphDescriptor>, u64) {
@@ -60,11 +67,11 @@ impl BrainEntityPrograms {
     }
 
     pub(crate) fn envelope(&self, index: usize) -> Option<&BoundEnvelope> {
-        self.programs.envelope(index)
+        self.tables.programs.envelope(index)
     }
 
     pub(crate) fn candidate_filter(&self) -> Option<&BoundProgram<CandidateScope>> {
-        self.programs.candidate_filter()
+        self.tables.programs.candidate_filter()
     }
 
     /// Lookup is by the graph's authored attack name, so the fire evaluator
@@ -73,24 +80,24 @@ impl BrainEntityPrograms {
         &self,
         attack_name: &str,
     ) -> Option<&ResolvedProjectileAttack> {
-        self.resolved_projectile_attacks.get(attack_name)
+        self.tables.resolved_projectile_attacks.get(attack_name)
     }
 
     /// The tactical line in metres: the live archetype's `tacticalRange`
     /// raised to its largest attack standoff plus the margin.
     pub(crate) fn tactical_range_m(&self) -> f32 {
-        self.tactical_range_m
+        self.tables.tactical_range_m
     }
 
     /// The live archetype's awareness rates: a reload keeps every meter's
     /// value and applies its rates from the next check.
     pub(crate) fn awareness(&self) -> AwarenessDescriptor {
-        self.awareness
+        self.tables.awareness
     }
 
     /// What the attack at `attack` (its index in the graph's attacks) draws.
     pub(crate) fn attack_draws(&self, attack: u16) -> Option<ResolvedDraws> {
-        self.attack_draws.get(attack as usize).copied()
+        self.tables.attack_draws.get(attack as usize).copied()
     }
 }
 
@@ -102,6 +109,7 @@ pub(crate) struct BrainPrograms {
     scope: BrainScope,
     candidate_scope: CandidateScope,
     graphs: GraphProgramTable,
+    archetypes: ArchetypeTableList,
     entries: HashMap<EntityId, BrainEntityPrograms>,
     /// Graph replacement always restarts at the new root initial descent. An
     /// old numeric state would smuggle forbidden flat history into statecharts.
@@ -116,6 +124,7 @@ impl BrainPrograms {
             scope: BrainScope::for_validation(),
             candidate_scope: CandidateScope::for_validation(),
             graphs: GraphProgramTable::default(),
+            archetypes: ArchetypeTableList::default(),
             entries: HashMap::new(),
             pending_reseats: HashSet::new(),
             live: HashSet::new(),
@@ -154,7 +163,7 @@ impl BrainPrograms {
         draws: ResolvedDraws,
     ) {
         let entry = self.entries.get_mut(&entity).expect("the entity is bound");
-        entry.attack_draws[attack as usize] = draws;
+        Arc::make_mut(&mut entry.tables).attack_draws[attack as usize] = draws;
     }
 
     pub(crate) fn take_reseat(&mut self, entity: EntityId) -> bool {
@@ -223,67 +232,43 @@ impl BrainPrograms {
             // drawing it, though an earlier vocabulary already warned.
             warned.retain(|key| !key.starts_with(ATTACK_DRAW_WARNING));
         }
+        self.archetypes
+            .follow(descriptor_generation, budgets_changed);
         self.live.clear();
         for (entity, value) in registry.iter_with_kind(ComponentKind::Brain) {
             let ComponentValue::Brain(brain) = value else {
                 continue;
             };
             self.live.insert(entity);
-            let graph_unchanged = self
-                .entries
-                .get(&entity)
-                .is_some_and(|entry| Arc::ptr_eq(entry.graph(), &brain.graph));
-            if !graph_unchanged {
-                if self.entries.contains_key(&entity) {
-                    self.pending_reseats.insert(entity);
+            let (graph_changed, stale) = match self.entries.get(&entity) {
+                Some(entry) if Arc::ptr_eq(entry.graph(), &brain.graph) => {
+                    (false, entry.descriptor_generation != descriptor_generation)
                 }
-                let programs = self.graphs.get_or_bind(
-                    &self.scope,
-                    &self.candidate_scope,
-                    &brain.graph,
-                    warned,
-                );
-                self.entries.insert(
-                    entity,
-                    bind_entity(
-                        programs,
-                        live_behavior(registry, entity, descriptors),
-                        descriptors,
-                        descriptor_generation,
-                        &self.attack_budgets,
-                        warned,
-                    ),
-                );
-                if let Some(entry) = self.entries.get_mut(&entity) {
-                    entry.configure_equipment(registry, entity, descriptors);
-                    warn_unreachable_contact_attacks(
-                        registry,
-                        entity,
-                        &brain.graph,
-                        descriptors,
-                        descriptor_generation,
-                        warned,
-                    );
-                    entry.tactical_range_m = tactical_range_m(
-                        registry,
-                        entity,
-                        &brain.graph,
-                        descriptors,
-                        descriptor_generation,
-                        warned,
-                    );
-                    entry.awareness = live_behavior(registry, entity, descriptors)
-                        .unwrap_or(&brain.graph)
-                        .awareness();
+                bound => {
+                    if bound.is_some() {
+                        self.pending_reseats.insert(entity);
+                    }
+                    (true, true)
                 }
+            };
+            if !stale && !budgets_changed {
                 continue;
             }
-            let Some(entry) = self.entries.get_mut(&entity) else {
-                continue;
+            let programs =
+                self.graphs
+                    .get_or_bind(&self.scope, &self.candidate_scope, &brain.graph, warned);
+            let live = live_descriptor(registry, entity, descriptors);
+            let content = LiveContent {
+                descriptors,
+                descriptor_generation,
+                attack_budgets: &self.attack_budgets,
             };
-            let generation_changed = entry.descriptor_generation != descriptor_generation;
-            if generation_changed {
-                entry.configure_equipment(registry, entity, descriptors);
+            let archetype = archetype_name(registry, entity);
+            let tables = self
+                .archetypes
+                .get_or_resolve(&programs, archetype, live, content, warned);
+            if stale {
+                // Its own capsule is in the distance this checks.
                 warn_unreachable_contact_attacks(
                     registry,
                     entity,
@@ -292,65 +277,52 @@ impl BrainPrograms {
                     descriptor_generation,
                     warned,
                 );
-                entry.tactical_range_m = tactical_range_m(
-                    registry,
-                    entity,
-                    &brain.graph,
-                    descriptors,
-                    descriptor_generation,
-                    warned,
-                );
-                entry.awareness = live_behavior(registry, entity, descriptors)
-                    .unwrap_or(&brain.graph)
-                    .awareness();
-                entry.resolved_projectile_attacks = resolve_projectile_attacks(
-                    &brain.graph,
-                    live_behavior(registry, entity, descriptors),
-                    descriptors,
-                    warned,
-                );
-                entry.descriptor_generation = descriptor_generation;
             }
-            if generation_changed || budgets_changed {
-                entry.attack_draws = resolve_graph_draws(
-                    &brain.graph,
-                    live_behavior(registry, entity, descriptors),
-                    &self.attack_budgets,
-                    warned,
-                );
+            match self.entries.get_mut(&entity) {
+                Some(entry) if !graph_changed => {
+                    if stale {
+                        entry.equipment = EquipmentSnapshot::new(Arc::clone(&tables.weapon_names));
+                        entry.descriptor_generation = descriptor_generation;
+                    }
+                    entry.tables = tables;
+                }
+                _ => {
+                    let entry = BrainEntityPrograms::new(tables, descriptor_generation);
+                    self.entries.insert(entity, entry);
+                }
             }
         }
         self.refresh_equipment_state(registry);
         self.entries.retain(|entity, _| self.live.contains(entity));
+        // Tables hold their graph's programs, so they go first.
+        self.archetypes.drop_unheld();
         self.graphs.drop_unheld();
         self.pending_reseats
             .retain(|entity| self.live.contains(entity));
     }
 }
 
-/// One NPC's entry over its graph's shared `programs`.
-pub(super) fn bind_entity(
-    programs: Arc<GraphPrograms>,
-    live: Option<&BehaviorGraphDescriptor>,
-    descriptors: &[EntityTypeDescriptor],
-    descriptor_generation: u64,
-    attack_budgets: &AttackBudgetVocabulary,
+/// An entry for a graph that no descriptor backs.
+#[cfg(test)]
+pub(super) fn bind_alone(
+    programs: GraphPrograms,
     warned: &mut HashSet<String>,
 ) -> BrainEntityPrograms {
-    let graph = programs.graph();
-    let resolved_projectile_attacks = resolve_projectile_attacks(graph, live, descriptors, warned);
-    let attack_draws = resolve_graph_draws(graph, live, attack_budgets, warned);
-    let equipment = equipment::EquipmentSnapshot::bind(graph, descriptors, None);
-    BrainEntityPrograms {
-        programs,
-        equipment,
-        descriptor_generation,
-        resolved_projectile_attacks,
-        attack_draws,
-        clips_checked: false,
-        tactical_range_m: BehaviorGraphDescriptor::DEFAULT_TACTICAL_RANGE_M,
-        awareness: AwarenessDescriptor::default(),
-    }
+    let content = LiveContent {
+        descriptors: &[],
+        descriptor_generation: 0,
+        attack_budgets: &AttackBudgetVocabulary::default(),
+    };
+    let tables = ArchetypeTables::resolve(Arc::new(programs), None, None, content, warned);
+    BrainEntityPrograms::new(Arc::new(tables), 0)
+}
+
+/// The canonical name `entity` was materialized from.
+fn archetype_name(registry: &EntityRegistry, entity: EntityId) -> Option<&str> {
+    registry
+        .get_component::<DescriptorProvenance>(entity)
+        .ok()
+        .map(|provenance| provenance.canonical_name.as_str())
 }
 
 /// Prefix of the warn-once keys for a tactical range raised to its floor:
@@ -358,23 +330,17 @@ pub(super) fn bind_entity(
 /// committed reload warns again.
 pub(crate) const TACTICAL_RANGE_WARNING: &str = "tactical-range:";
 
-/// The entity's tactical line, from the live descriptor it was materialized
-/// from (else its spawn-time graph). A range raised to its attacks' floor
-/// warns once per archetype and generation.
+/// `behavior`'s tactical line. A range raised to its attacks' floor warns once
+/// per archetype and generation.
 fn tactical_range_m(
-    registry: &EntityRegistry,
-    entity: postretro_entities::EntityId,
-    graph: &BehaviorGraphDescriptor,
-    descriptors: &[EntityTypeDescriptor],
+    archetype: Option<&str>,
+    behavior: &BehaviorGraphDescriptor,
     descriptor_generation: u64,
     warned: &mut HashSet<String>,
 ) -> f32 {
-    let behavior = live_behavior(registry, entity, descriptors).unwrap_or(graph);
     let line = behavior.tactical_line();
     if line.raised() {
-        let archetype = registry
-            .get_component::<postretro_entities::provenance::DescriptorProvenance>(entity)
-            .map_or("<unnamed>", |provenance| provenance.canonical_name.as_str());
+        let archetype = archetype.unwrap_or("<unnamed>");
         if warned.insert(format!(
             "{TACTICAL_RANGE_WARNING}{archetype}:{descriptor_generation}"
         )) {
@@ -429,9 +395,7 @@ fn warn_unreachable_contact_attacks(
         let Some(reach) = attack.max_range.filter(|reach| *reach <= distance) else {
             continue;
         };
-        let archetype = registry
-            .get_component::<postretro_entities::provenance::DescriptorProvenance>(entity)
-            .map_or("<unnamed>", |provenance| provenance.canonical_name.as_str());
+        let archetype = archetype_name(registry, entity).unwrap_or("<unnamed>");
         if warned.insert(format!(
             "{SPACING_REACH_WARNING}{archetype}:{name}:{descriptor_generation}"
         )) {
@@ -970,7 +934,7 @@ mod tests {
         assert!(
             programs
                 .get(enemy)
-                .is_some_and(|entry| entry.resolved_projectile_attacks.len() == 2)
+                .is_some_and(|entry| entry.tables.resolved_projectile_attacks.len() == 2)
         );
         programs.sync(&registry, &[hitscan.clone()], 2, &mut warned);
         programs.sync(&registry, &[hitscan], 3, &mut warned);

@@ -521,8 +521,7 @@ pub(super) fn update_pose_inputs(
             (default_aim_pitch, default_aim_yaw, heading_yaw)
         };
 
-        // Single borrow serves both the change check and the clone source, so a
-        // stationary/idle crowd whose inputs haven't moved skips the write
+        // A stationary/idle crowd whose inputs haven't moved skips the write
         // entirely — mirrors the discipline in
         // `update_brain_animation_playback_rates` above.
         let Ok(current) = registry.get_component::<MeshComponent>(id) else {
@@ -541,9 +540,13 @@ pub(super) fn update_pose_inputs(
         if current.pose_inputs == Some(new_pose_inputs) {
             continue;
         }
-        let mut mesh = current.clone();
-        mesh.pose_inputs = Some(new_pose_inputs);
-        let _ = registry.set_component(id, mesh);
+        // In place: a crowd that starts to act turns all at once, and a clone
+        // would allocate each body's model name and animation states.
+        if let Ok(ComponentValue::Mesh(mesh)) =
+            registry.get_component_value_mut(id, ComponentKind::Mesh)
+        {
+            mesh.pose_inputs = Some(new_pose_inputs);
+        }
     }
 }
 

@@ -14,7 +14,7 @@ use postretro_foundation::{
 
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
-use crate::brain_programs::{GraphPrograms, bind_entity};
+use crate::brain_programs::{GraphPrograms, bind_alone};
 use crate::candidate_scope::CandidateScope;
 
 fn activity(
@@ -246,14 +246,7 @@ fn bound(graph: &BehaviorGraphDescriptor) -> (BrainEntityPrograms, BrainScope) {
         Arc::new(graph.clone()),
         &mut warned,
     );
-    let programs = bind_entity(
-        Arc::new(shared),
-        None,
-        &[],
-        0,
-        &postretro_foundation::attack_budget::AttackBudgetVocabulary::default(),
-        &mut warned,
-    );
+    let programs = bind_alone(shared, &mut warned);
     (programs, scope)
 }
 

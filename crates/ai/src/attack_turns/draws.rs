@@ -29,18 +29,6 @@ pub(crate) fn live_descriptor<'a>(
     )
 }
 
-/// The behavior of `entity`'s [`live_descriptor`]. `None` also when that
-/// descriptor no longer declares a behavior.
-pub(crate) fn live_behavior<'a>(
-    registry: &'a EntityRegistry,
-    entity: EntityId,
-    descriptors: &'a [EntityTypeDescriptor],
-) -> Option<&'a BehaviorGraphDescriptor> {
-    live_descriptor(registry, entity, descriptors)?
-        .behavior
-        .as_deref()
-}
-
 /// Prefix of the warn-once keys for draws naming no registered token. A newly
 /// committed vocabulary drops them, so each reload warns afresh.
 pub(crate) const ATTACK_DRAW_WARNING: &str = "attack-draw:";

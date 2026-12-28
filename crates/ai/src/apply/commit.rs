@@ -19,8 +19,8 @@ pub(crate) struct AttackCooldown {
     pub(crate) pass: Option<u32>,
     /// No clip timed it, so it was the one strike of its entry.
     pub(crate) spends_entry: bool,
-    /// The entry that pressed it (`ClipClock::entry`), the only one it answers
-    /// to.
+    /// The entry that pressed it (`ClipClock::entry`). A later one counts it only
+    /// at a leaf with no attack of its own (`counts_at_leaf`).
     pub(crate) entry: u32,
 }
 
@@ -70,8 +70,8 @@ fn counts_at_leaf(
 /// Commit a fired attack's cooldown and fire counts. A burst shot or a charged
 /// blow that lands in a later entry, or once the path fires another attack,
 /// counts for the attack that started it: it restarts that attack's cooldown but
-/// leaves the active leaf's fire count and moments, so the leaf's own attack
-/// still fires (E16, research O8).
+/// leaves the active leaf's moments, so the leaf's own attack still fires, and
+/// its fire count, unless the leaf has no attack (E16, research O8).
 pub(super) fn commit_attack_fire(
     registry: &mut postretro_entities::EntityRegistry,
     actor: postretro_entities::EntityId,
@@ -94,6 +94,11 @@ pub(super) fn commit_attack_fire(
             brain.clip_clock.cooldown_pass = started.or(brain.clip_clock.cooldown_pass);
             if cooldown.spends_entry {
                 clip_clock::spend_entry(&mut brain);
+            }
+            // A swing begun under an open gate is committed, though the enemy
+            // stood down earlier in this entry.
+            if brain.acts() {
+                brain.clip_clock.stood_down = false;
             }
         }
         brain.record_successful_attack_fire();
@@ -125,8 +130,8 @@ pub(super) fn end_held_hold(
 /// adding nothing to `attacksFiredInActivity`; one the near-path test held
 /// counts in `attacksHeldInActivity` at every depth on the path now, except
 /// that a held shot of an earlier entry, or of an attack the active path no
-/// longer fires, leaves the leaf's count, as `commit_attack_fire` does for a
-/// fired one (E16, O8).
+/// longer fires, leaves the leaf's count unless the leaf has no attack, as
+/// `commit_attack_fire` does for a fired one (E16, O8).
 pub(super) fn commit_skipped_shot(
     registry: &mut postretro_entities::EntityRegistry,
     actor: postretro_entities::EntityId,

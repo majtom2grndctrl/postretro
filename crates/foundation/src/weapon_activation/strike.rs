@@ -121,7 +121,8 @@ fn tick_of(ms: u32, ticks_per_second: u32) -> u32 {
 /// Whether a swing whose window opens `opens_ms` after it starts is sure to be
 /// ended first by one starting `next` seconds after it. Both start on whole
 /// ticks, so by the longest that gap can come to; and a window that opens on its
-/// swing's own tick always hits.
+/// swing's own tick always hits. By attack speed 1: a faster swing may open
+/// sooner by a tick.
 pub fn never_opens_before(opens_ms: u32, next: f64) -> bool {
     /// Clip times are inexact: a whole tick stays one.
     const SLACK_TICKS: f64 = 1.0e-3;

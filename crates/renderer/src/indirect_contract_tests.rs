@@ -41,7 +41,8 @@ fn is_renderer_instance_owner(site: &Site) -> bool {
         || is_test_instance_owner(site)
 }
 
-/// Its instance alone may drop a flag, and only shader debug info.
+/// Its instance alone may drop a flag, and only `DEBUG`: shader debug info, and
+/// on Vulkan the driver layers' messages.
 fn is_test_instance_owner(site: &Site) -> bool {
     is_owner(site, INIT, "", "test_instance_from_env")
 }

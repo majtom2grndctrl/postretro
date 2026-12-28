@@ -216,13 +216,14 @@ local socket access before diagnosing gameplay or transport behavior.
 
 Some suites are expensive and must not be run reflexively:
 
-- `postretro-level-compiler` is about four fifths of a full run: 16 of 20 minutes on four cores (Linux, 2026-12). A bare `cargo test -p postretro-level-compiler` is not cheap. Name the target or filter the change touches.
+- `postretro-level-compiler` is the longest suite: 16 minutes on four cores (Linux, 2026-12). A bare `cargo test -p postretro-level-compiler` is not cheap. Name the target or filter the change touches.
 - Its **bin** target (`--bin prl-build`) is half of that. Mover-bounce, mover-window and runtime-cell tests bake small maps in-process and take most of its time.
 - Its `tests/` suites are the other half: they run `prl-build` for whole bakes. The mover set-piece suites, warm-against-cold suites and mover goldens lead.
 - Only its heaviest bakes are `#[ignore]`-gated. Select one on demand, for example `cargo test -p postretro-level-compiler --test animated_weight_maps_fixtures -- --ignored`.
 - `postretro-renderer` takes 12 minutes on four cores with software Vulkan (Linux, 2026-12). Its GPU tests crash when they run in parallel inside one process, and a process that runs hundreds of them grows to 4 GB. Run them in short processes, one per core:
 
   ```bash
+  export POSTRETRO_REQUIRE_GPU=1 CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off
   bin=$(cargo test -p postretro-renderer --lib --no-run --message-format=json | jq -r 'select(.executable).executable')
   "$bin" --list | sed -n 's/: test$//p' | xargs -P 4 -n 24 "$bin" --exact --test-threads=1
   ```

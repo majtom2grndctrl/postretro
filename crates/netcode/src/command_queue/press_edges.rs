@@ -557,6 +557,26 @@ mod tests {
         assert_eq!(presses, (1, 0));
     }
 
+    // Commands arrive in order, so only the newest one's cancel is a cut.
+    #[test]
+    fn a_cancel_in_a_command_older_than_the_newest_cuts_nothing() {
+        for (cancels, cut) in [(3, None), (5, Some(5))] {
+            let mut queues = HostCommandQueues::new();
+            let mut started = command(2);
+            start(&mut started);
+            queues.ingest(CLIENT, &started);
+            for tick in 3..5 {
+                queues.ingest(CLIENT, &command(tick));
+            }
+            let mut cancel = command(cancels);
+            cancel.activation.cancel = started.activation.initiation;
+            queues.ingest(CLIENT, &cancel);
+            let noted =
+                queues.first_cut_after(CLIENT, postretro_foundation::ActivatedWeapon::InHand, 2);
+            assert_eq!(noted, cut, "cancel on {cancels}");
+        }
+    }
+
     #[test]
     fn press_waits_for_its_own_tick_to_resolve() {
         let mut queues = HostCommandQueues::new();

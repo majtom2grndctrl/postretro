@@ -8,6 +8,7 @@ use super::Renderer;
 use super::cutout_frame_test_fixtures::{colour_gap, pixel_at, scene_texels, upright};
 use super::fluid_reflection_frame_test_fixtures::{FRAME, view_from};
 use super::glossy_overlay_frame_test_fixtures::FixtureFace;
+use super::gpu_test_harness::{NamedCase, named_cases};
 use super::see_through_frame_test::glass_renderer;
 use super::see_through_frame_test_fixtures::{
     GREEN, RED, Unit, YELLOW, assert_stack, dump, install_scene, show, stacked,
@@ -38,7 +39,7 @@ fn panes_and_water_blend_in_order_from_the_eye() {
     let Some(mut renderer) = glass_renderer() else {
         return;
     };
-    let cases: [fn(&mut Renderer); 9] = [
+    let cases: [NamedCase<Renderer>; 9] = named_cases![
         panes_in_line_blend_far_then_near_from_either_side,
         a_pane_and_water_blend_far_then_near_from_either_side,
         water_flush_behind_a_pane_shows_through_it,
@@ -49,7 +50,8 @@ fn panes_and_water_blend_in_order_from_the_eye() {
         panes_that_cut_through_each_other_keep_one_order_under_a_still_eye,
         a_ring_of_panes_keeps_one_order_under_a_still_eye,
     ];
-    for case in cases {
+    for (name, case) in cases {
+        eprintln!("case: {name}");
         case(&mut renderer);
         renderer.release_level_resources();
     }

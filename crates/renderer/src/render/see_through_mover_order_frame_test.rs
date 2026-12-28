@@ -7,6 +7,7 @@ use glam::{Mat4, Vec3};
 use super::Renderer;
 use super::cutout_frame_test_fixtures::{colour_gap, pixel_at, scene_texels, upright};
 use super::fluid_reflection_frame_test_fixtures::{FRAME, view_from};
+use super::gpu_test_harness::{NamedCase, named_cases};
 use super::see_through_frame_test::glass_renderer;
 use super::see_through_frame_test_fixtures::{
     GREEN, RED, Unit, YELLOW, assert_stack, install_scene, show, units,
@@ -28,7 +29,7 @@ fn a_glass_mover_blends_in_order_from_the_eye() {
     let Some(mut renderer) = glass_renderer() else {
         return;
     };
-    let cases: [fn(&mut Renderer); 6] = [
+    let cases: [NamedCase<Renderer>; 6] = named_cases![
         a_glass_door_and_a_pane_blend_far_then_near_docked_and_mid_travel,
         a_glass_door_and_water_blend_far_then_near_docked_and_mid_travel,
         a_glass_door_between_two_panes_and_over_water_draws_in_its_turn,
@@ -36,7 +37,8 @@ fn a_glass_mover_blends_in_order_from_the_eye() {
         after_a_restart_a_glass_door_sorts_where_it_docks,
         a_level_without_the_glass_door_queues_none_of_its_units,
     ];
-    for case in cases {
+    for (name, case) in cases {
+        eprintln!("case: {name}");
         case(&mut renderer);
         renderer.release_level_resources();
     }

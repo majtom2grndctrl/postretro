@@ -1,4 +1,5 @@
-// Shared headless GPU harness (device, skip policy, RGBA8 readback) and WGSL text extractors.
+// Shared headless GPU harness (device, skip policy, kept pipelines, named cases,
+// RGBA8 readback) and WGSL text extractors.
 // See: context/lib/testing_guide.md §3, §4
 
 use std::cell::RefCell;
@@ -46,6 +47,18 @@ impl PipelineCtx {
     }
 }
 
+/// A case of one test, on the setup it shares, beside its name.
+pub(crate) type NamedCase<T> = (&'static str, fn(&mut T));
+
+/// [`NamedCase`]s from functions. One that fails hides those after it, so the
+/// test prints each name before it runs.
+macro_rules! named_cases {
+    ($($case:ident),+ $(,)?) => {
+        [$((stringify!($case), $case)),+]
+    };
+}
+pub(crate) use named_cases;
+
 impl std::ops::Deref for PipelineCtx {
     type Target = GpuCtx;
 
@@ -78,7 +91,9 @@ pub(crate) fn try_init_gpu_with(
 ) -> Option<GpuCtx> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::PRIMARY,
-        // No test reads shader debug info, and it is slow to write.
+        // Shader debug info is slow to write, and no test reads it. On Vulkan the
+        // flag also routes the driver layers' messages to the log; wgpu's own
+        // validation stays on.
         flags: wgpu::InstanceFlags::from_build_config() - wgpu::InstanceFlags::DEBUG,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });

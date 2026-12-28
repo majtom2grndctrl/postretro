@@ -10,6 +10,7 @@ use super::Renderer;
 use super::cutout_frame_test_fixtures::{Worn, install, plain};
 use super::cutout_sprite_frame_test::{frame_with_sprites, register_art};
 use super::fluid_reflection_frame_test_fixtures::{FRAME, View, view_from};
+use super::gpu_test_harness::{NamedCase, named_cases};
 use super::see_through_frame_test::glass_renderer;
 use super::see_through_frame_test_fixtures::room;
 
@@ -128,13 +129,14 @@ impl Stage {
     }
 }
 
-/// Every case, on one stage: a case changes nothing but the sprite it draws.
+/// Every case, on one stage: a case changes only the sprite it draws and how
+/// many pixels a metre holds.
 #[test]
 fn pixel_look_keeps_a_sprite_on_its_grid() {
     let Some(mut stage) = Stage::new() else {
         return;
     };
-    let cases: [fn(&mut Stage); 6] = [
+    let cases: [NamedCase<Stage>; 6] = named_cases![
         pixel_look_sprite_gains_whole_grid_pixels_of_one_size_as_it_grows,
         sprite_off_the_grid_scales_and_turns_smoothly_and_only_a_cutout_one_loses_pixels,
         pixel_look_sprite_turns_by_sixteenths_and_moves_freely,
@@ -142,7 +144,11 @@ fn pixel_look_keeps_a_sprite_on_its_grid() {
         fading_pixel_look_sprite_only_loses_whole_pixels_and_keeps_the_rest_at_full_strength,
         sprite_too_far_to_show_its_grid_dims_where_additive_and_thins_where_cutout,
     ];
-    for case in cases {
+    for (name, case) in cases {
+        eprintln!("case: {name}");
+        stage
+            .renderer
+            .set_sprite_pixels_per_meter(DEFAULT_PIXELS_PER_METER);
         case(&mut stage);
     }
     stage.renderer.release_level_resources();

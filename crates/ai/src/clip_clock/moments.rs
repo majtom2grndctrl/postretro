@@ -509,6 +509,23 @@ mod tests {
         }
     }
 
+    // A clip starts a slack below 0, which is no part of a tick: the first run
+    // counts its ticks from 0.
+    #[test]
+    fn a_long_first_run_dates_its_moment_from_the_clips_start() {
+        let once = ClipFacts {
+            duration: 1.0,
+            looping: false,
+            zero_phase: false,
+        };
+        let times = events([0.1]);
+        let mut clock = started();
+        assert!(clock.previous_time < 0.0, "fixture");
+        clock.time = DT * 30.0;
+        let reached = reach(&mut clock, &times, once, 1, 30);
+        assert_eq!(reached[0].ago_ticks, 24);
+    }
+
     // A clip drawn afresh between two moments repeats the ones already reached
     // without firing them, and reaches the rest.
     #[test]

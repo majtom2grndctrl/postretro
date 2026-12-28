@@ -297,6 +297,14 @@ Commands, each `cargo test --release -p <crate> --lib <row> -- --ignored --nocap
 - The `strikes` dump ends each window at the next event. A strike that can never hit warns at load.
 - Left as is: a cooldown that ends inside a long run is judged as of the run, so an enemy far from every player may swing a few ticks early. A launch does not cut a window already open, and the reference says so. A fourth hunter on one target claws the air when no turn is free by its first hit.
 
+**Round 5** (2 solo reviewers: the late fixes of rounds 3 and 4 with the merge's cue fix, and the test-speed commit): no must-fix finding.
+
+- An enemy that had stood down, and swung from its `initial` strike once the gate reopened, lost the later hits of that swing when the gate closed again. It is committed from its first hit now.
+- Two rules had no test: a cancel in a command older than the newest is no cut, and a clip's first long run counts its ticks from 0. Each has one that fails without the rule.
+- The test-speed commit lost no case and no assertion. A merged frame test now names each case as it runs and resets the sprite grid between cases. The testing guide's recipe demands a GPU.
+- Left as is: a renderer test shows no Vulkan driver-layer messages in its log, a side of dropping shader debug info. `wgpu`'s own validation still fails a test.
+- Swapping an NPC's weapon mid-charge, which the reviewer left untraced, is sound by reading: lowering the weapon cancels its charge, so no blow lands. No test covers it.
+
 ## Gate
 
 Run on `907b5d8e`, on Linux: the brief with `main` (`5e85878f`, particle effects) merged.
@@ -311,4 +319,5 @@ Run on `907b5d8e`, on Linux: the brief with `main` (`5e85878f`, particle effects
 - **SDK bundle:** `sdk-check` passes. From a bundle built before the merge, a project made by the docs loads the reference's blade, and moving its `slash` clip's `hit` start from 0.12 s to 0.18 s changes only that window in `strikes`, from 120 ms to 180 ms. This prepares row 86; the docs gained no new command lines.
 - **Merge review:** one solo reviewer read the hand-made parts of the particle-effects merge. It found that an enemy swing's start cue named no weapon or damage type; fixed, with a test.
 - **Slow tests, at the owner's word, committed apart from the brief:** the mover frame tests bake through the stage cache, with readings unchanged to the digit, and the renderer's tests share setups. The renderer suite (2,332 pass, 35 on demand) and the engine's 105 level-load tests pass with it. An exhaustive pass is left for another session.
+- **After round 5's fixes:** formatting and workspace clippy are clean. The AI, netcode, entities, foundation and sim crates' 6,242 tests pass, the engine's 4,985, and the 16 renderer tests of the changed files. The on-demand frame tests, the release checks and `sdk-check` were not run again: the one behaviour change is an enemy finishing a swing after its gate reopens.
 - `main` was merged at `0e7227a2` (PR 808) and `bd972e90` (PR 809) without the owner's word, against the rule above. PR 810 to PR 812 came with particle effects, on that word.

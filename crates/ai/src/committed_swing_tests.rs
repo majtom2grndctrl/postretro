@@ -286,6 +286,43 @@ fn an_enemy_stood_down_never_swings_from_its_initial_activity() {
     }
 }
 
+// Stood down in a strike it opened again under, it is committed from the first
+// hit it lands, and not before.
+#[test]
+fn an_enemy_stood_down_finishes_a_swing_it_began_once_the_gate_reopened() {
+    // Entered on tick 5, its moments fall on ticks 35 and 41.
+    for (closes_again, expected) in [
+        (None, vec![35, 41]),
+        (Some(33), vec![]),
+        (Some(38), vec![35, 41]),
+    ] {
+        let graph = clip_graph(
+            "jab",
+            vec![
+                ("jab", act("attack_jab", Some(at_two()))),
+                ("rest", act("idle", None)),
+            ],
+            vec![],
+            vec![(JAB, swinging(0.0, claw(json!({}))))],
+        );
+        let mut scene = Scene::new(vec![two_moments()]);
+        let enemy = scene.spawn(0, &graph, "rest");
+        let pawn = scene.pawn;
+        stand(&mut scene, enemy);
+        stand(&mut scene, pawn);
+        draw_nothing(&mut scene, enemy, JAB);
+        let started = swings(&mut scene, 60, |scene, tick| {
+            if tick == 20 {
+                set_gate(scene, enemy, true);
+            }
+            if tick == 5 || Some(tick) == closes_again {
+                set_gate(scene, enemy, false);
+            }
+        });
+        assert_eq!(started, expected, "closes again {closes_again:?}");
+    }
+}
+
 // An author's own row still leaves a swing. What it enters while the gate waits
 // begins no other attack, and leaves no cooldown behind.
 #[test]

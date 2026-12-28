@@ -457,7 +457,9 @@ fn offscreen_instance_from_env() -> Result<wgpu::Instance> {
 
 /// [`offscreen_instance_from_env`] without shader debug info, which no test
 /// reads. Writing it counts each shader statement's line from the top of its
-/// source, about a third of the time a debug build takes to make a renderer.
+/// source, about a third of the time a debug build takes to make a renderer. On
+/// Vulkan the flag also routes the driver layers' messages to the log; wgpu's own
+/// validation stays on.
 #[cfg(any(test, feature = "test-seams"))]
 fn test_instance_from_env() -> Result<wgpu::Instance> {
     Ok(wgpu::Instance::new(wgpu::InstanceDescriptor {

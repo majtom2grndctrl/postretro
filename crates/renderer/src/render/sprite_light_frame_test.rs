@@ -13,6 +13,7 @@ use super::cutout_sprite_frame_test::{CHIP_SIZE, frame_with_sprites};
 use super::fluid_baked_frame_test_fixtures::dynamic_directional;
 use super::fluid_reflection_frame_test_fixtures::{FRAME, View, view_from};
 use super::glossy_overlay_frame_test_fixtures::renderer;
+use super::gpu_test_harness::{NamedCase, named_cases};
 use super::sprite_light_frame_test_fixtures::{BakedLight, DIRECT, Sheet, install};
 
 /// Metres from the eye to the sprite, and from the sprite to a light.
@@ -103,7 +104,7 @@ fn direct_light_shapes_a_sprites_glow_and_glint() {
     let Some(mut stage) = Stage::new() else {
         return;
     };
-    let cases: [fn(&mut Stage); 7] = [
+    let cases: [NamedCase<Stage>; 7] = named_cases![
         additive_sprite_glows_between_the_eye_and_a_light_baked_or_runtime,
         directional_glow_follows_the_light_direction_wherever_its_entity_stands,
         sprite_the_bake_leaves_dark_neither_glows_nor_glints,
@@ -112,7 +113,8 @@ fn direct_light_shapes_a_sprites_glow_and_glint() {
         cutout_glint_follows_the_eye_and_needs_a_normal_map,
         sprite_color_tints_its_glow_and_glint_and_emissive_adds_to_them,
     ];
-    for case in cases {
+    for (name, case) in cases {
+        eprintln!("case: {name}");
         case(&mut stage);
         stage.renderer.release_level_resources();
     }

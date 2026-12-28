@@ -78,8 +78,8 @@ pub struct ClipClock {
     #[serde(default)]
     pub entry: u32,
     /// The enemy stood down behind a closed aggro gate in this entry, so its
-    /// clip plays no committed swing, even once the gate has opened. Cleared by
-    /// every entry.
+    /// clip plays no committed swing until it swings under an opened gate.
+    /// Cleared by that and by every entry.
     #[serde(default)]
     pub stood_down: bool,
     /// Clip time advanced since the active path's last entry, summed across

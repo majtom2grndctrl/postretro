@@ -34,7 +34,7 @@ pub(super) fn warn_clip_problems(table: &StrikeTimings, models: &HitZoneStore) {
 
 /// Warn about each moment of attack `owner` whose window would open only once
 /// the next one has begun, which ends it: `swing` never hits there, or on its
-/// last pass alone. A span opens its window at once, and a charge puts its swing
+/// last pass alone, at attack speed 1. A span opens its window at once, and a charge puts its swing
 /// off past the moment.
 pub(super) fn warn_windows_cut(
     owner: &str,

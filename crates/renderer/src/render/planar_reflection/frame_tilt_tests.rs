@@ -6,6 +6,7 @@ use crate::render::fluid_reflection_frame_test_fixtures::{
     self as fixture, FRAME, TargetReadback, View, WorldQuad, pixels,
 };
 use crate::render::fluid_surface_frame_test::look_draw;
+use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
 use crate::render::{ClearColor, FirstPersonPass, FrameScene, Renderer, ShSampleRegionSets};
 use glam::{IVec2, Vec2, Vec3, Vec4};
 use postretro_render_cpu::fluid_surface::motion::displayed_offset;
@@ -75,14 +76,7 @@ fn striped_world() -> Vec<WorldQuad> {
 
 /// A renderer capturing at `frame`², or `None` without an adapter.
 fn renderer_at(frame: u32) -> Option<Renderer> {
-    match Renderer::new_offscreen(frame, frame) {
-        Ok(renderer) => Some(renderer),
-        Err(error) if error.to_string().contains("requires a GPU adapter") => {
-            eprintln!("[PlanarTilt] skipped: no adapter ({error:#})");
-            None
-        }
-        Err(error) => panic!("adapter present but renderer initialization failed: {error:#}"),
-    }
+    offscreen_renderer_or_skip("planar tilt", frame, frame)
 }
 
 /// The base pool before `world` in pixel style at `quality`, the planar

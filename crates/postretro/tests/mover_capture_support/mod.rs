@@ -1,7 +1,7 @@
 // Plumbing for the mover probe channel's capture proofs: capture scenes with
 // forced mover travel, PRL section rewrites (strip id 57, or only its depth
-// block), generated map variants (a mover made static at a waypoint, an added
-// entity), and the screen-space measures the rows read.
+// block, or one map entity), generated map variants (a mover made static at a
+// waypoint, an added entity), and the screen-space measures the rows read.
 // See: context/lib/rendering_pipeline.md §7.8 · §4 (Mover state lighting)
 
 use std::fs;
@@ -10,12 +10,28 @@ use std::path::Path;
 use image::RgbaImage;
 use postretro_level_format as prl_format;
 use postretro_level_format::SectionId;
+use postretro_level_format::map_entity::MapEntitySection;
 use postretro_level_format::mover_probe_channel::MoverProbeChannelSection;
 
-use super::capture_support::{capture_command, load_capture_rgba, workspace_root};
+use super::capture_support::{
+    capture_command, compile_dev_map_with, load_capture_rgba, workspace_root,
+};
 
 /// TrenchBroom unit in metres.
 pub const UNIT: f32 = 0.0254;
+
+/// Bakes a dev map at the fidelity that ships, plus `flags`. Mover rows judge
+/// that lighting; `--release` would bake the same bytes without the stage
+/// cache these near-identical maps share.
+/// See: context/lib/build_pipeline.md §Build Cache (Bake fidelity)
+pub fn compile_ship_fidelity(
+    workspace: &Path,
+    map_name: &str,
+    flags: &[&str],
+) -> tempfile::TempPath {
+    let flags = [&["--bake-fidelity", "high"], flags].concat();
+    compile_dev_map_with(workspace, map_name, &flags)
+}
 
 /// A capture pose in map units, yaw and pitch in degrees.
 #[derive(Clone, Copy)]
@@ -289,9 +305,44 @@ pub fn without_channel(
             })
         })
         .collect();
+    write_variant(workspace, label, &blobs)
+}
+
+/// `prl` rewritten beside the fixtures without its one `classname` entity.
+/// For an entity no baked section depends on, this is the map compiled
+/// without it.
+pub fn without_entity(
+    workspace: &Path,
+    prl: &Path,
+    label: &str,
+    classname: &str,
+) -> tempfile::TempPath {
+    let mut blobs = read_sections(prl);
+    let blob = blobs
+        .iter_mut()
+        .find(|blob| blob.section_id == SectionId::MapEntity as u32)
+        .unwrap_or_else(|| panic!("{label}: the fixture ships map entities"));
+    let mut section = MapEntitySection::from_bytes(&blob.data).expect("map entities decode");
+    let before = section.entries.len();
+    section.entries.retain(|entry| entry.classname != classname);
+    assert_eq!(
+        before - section.entries.len(),
+        1,
+        "{label}: one `{classname}` to remove"
+    );
+    blob.data = section.to_bytes();
+    write_variant(workspace, label, &blobs)
+}
+
+/// `blobs` written as a PRL beside the fixtures.
+fn write_variant(
+    workspace: &Path,
+    label: &str,
+    blobs: &[prl_format::SectionBlob],
+) -> tempfile::TempPath {
     let path = sibling_prl(workspace, label);
     let mut file = fs::File::create(&path).expect("create variant PRL");
-    prl_format::write_prl(&mut file, &blobs).expect("write variant PRL");
+    prl_format::write_prl(&mut file, blobs).expect("write variant PRL");
     path
 }
 

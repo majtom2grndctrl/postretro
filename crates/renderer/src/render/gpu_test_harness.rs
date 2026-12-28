@@ -1,6 +1,9 @@
 // Shared headless GPU harness (device, skip policy, RGBA8 readback) and WGSL text extractors.
 // See: context/lib/testing_guide.md §3, §4
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use super::uploads::UploadQueue;
 use crate::render::GpuDevice;
 
@@ -9,6 +12,46 @@ use crate::render::GpuDevice;
 pub(crate) struct GpuCtx {
     pub device: GpuDevice,
     pub queue: wgpu::Queue,
+}
+
+/// A [`GpuCtx`] that keeps the pipelines it builds, by shader source.
+/// Compiling one outweighs the draws it serves, so a harness that draws many
+/// cases through one shader builds its pipeline once a test.
+pub(crate) struct PipelineCtx {
+    gpu: GpuCtx,
+    pipelines: RefCell<HashMap<String, wgpu::RenderPipeline>>,
+}
+
+impl PipelineCtx {
+    /// [`gpu_or_skip`], keeping pipelines.
+    pub fn or_skip(test: &str) -> Option<Self> {
+        Some(Self {
+            gpu: gpu_or_skip(test)?,
+            pipelines: RefCell::default(),
+        })
+    }
+
+    /// `source`'s pipeline, from `build` when first asked for. Everything
+    /// else `build` sets must be the same for every use of `source`.
+    pub fn pipeline(
+        &self,
+        source: &str,
+        build: impl FnOnce() -> wgpu::RenderPipeline,
+    ) -> wgpu::RenderPipeline {
+        let mut built = self.pipelines.borrow_mut();
+        if let Some(pipeline) = built.get(source) {
+            return pipeline.clone();
+        }
+        built.entry(source.to_owned()).or_insert(build()).clone()
+    }
+}
+
+impl std::ops::Deref for PipelineCtx {
+    type Target = GpuCtx;
+
+    fn deref(&self) -> &GpuCtx {
+        &self.gpu
+    }
 }
 
 /// Build a headless device, or `None` when no adapter is available (the
@@ -35,6 +78,8 @@ pub(crate) fn try_init_gpu_with(
 ) -> Option<GpuCtx> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::PRIMARY,
+        // No test reads shader debug info, and it is slow to write.
+        flags: wgpu::InstanceFlags::from_build_config() - wgpu::InstanceFlags::DEBUG,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let adapter = match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -150,7 +195,7 @@ pub(crate) fn offscreen_renderer_or_skip(
     width: u32,
     height: u32,
 ) -> Option<super::Renderer> {
-    renderer_or_skip(test, super::Renderer::new_offscreen(width, height))
+    renderer_or_skip(test, super::Renderer::new_offscreen_for_test(width, height))
 }
 
 /// [`offscreen_renderer_or_skip`] whose install-pipeline build waits on the

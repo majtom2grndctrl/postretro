@@ -206,8 +206,14 @@ impl Renderer {
         )
     }
 
-    /// `new_offscreen` whose install-pipeline build waits, on the upload
-    /// thread, until the returned handle is released or dropped. Tests hold
+    /// `new_offscreen` on [`test_instance_from_env`].
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn new_offscreen_for_test(capture_width: u32, capture_height: u32) -> Result<Self> {
+        Self::new_offscreen_on(&test_instance_from_env()?, capture_width, capture_height)
+    }
+
+    /// `new_offscreen_for_test` whose install-pipeline build waits, on the
+    /// upload thread, until the returned handle is released or dropped. Tests hold
     /// it to observe the renderer while the build is in flight.
     #[cfg(any(test, feature = "test-seams"))]
     pub fn new_offscreen_holding_pipeline_build(
@@ -217,7 +223,7 @@ impl Renderer {
         let gate = super::install_pipelines::PipelineBuildGate::default();
         let release = gate.release_handle();
         let renderer = Self::new_offscreen_with_gate(
-            &offscreen_instance_from_env()?,
+            &test_instance_from_env()?,
             capture_width,
             capture_height,
             Some(gate),
@@ -445,6 +451,18 @@ fn offscreen_instance_from_env() -> Result<wgpu::Instance> {
     Ok(wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends,
         flags: renderer_instance_flags_from_env(),
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    }))
+}
+
+/// [`offscreen_instance_from_env`] without shader debug info, which no test
+/// reads. Writing it counts each shader statement's line from the top of its
+/// source, about a third of the time a debug build takes to make a renderer.
+#[cfg(any(test, feature = "test-seams"))]
+fn test_instance_from_env() -> Result<wgpu::Instance> {
+    Ok(wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: renderer_backends_from_env()?,
+        flags: renderer_instance_flags_from_env() - wgpu::InstanceFlags::DEBUG,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     }))
 }

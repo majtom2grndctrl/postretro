@@ -631,7 +631,7 @@ pub(crate) fn offscreen_renderer_sized_or_skip(
 ) -> Option<crate::render::Renderer> {
     renderer_or_skip(
         test,
-        crate::render::Renderer::new_offscreen(width, height),
+        crate::render::Renderer::new_offscreen_for_test(width, height),
         gpu_required(),
     )
 }

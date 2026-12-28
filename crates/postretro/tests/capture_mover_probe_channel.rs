@@ -19,30 +19,29 @@ use postretro_level_format::mover_probe_channel::{
 use postretro_level_format::sh_body::pre_flag::upgrade_pre_flag_prl;
 use postretro_level_format::{SectionId, read_container, read_section_data};
 
-// Shared by every capture target; the mover rows compile through
-// `compile_dev_map_with` and `compile_dev_map_using` alone.
+// Shared by every capture target; the mover rows use part of it.
 #[allow(dead_code)]
 mod capture_support;
 // Shared by two targets, each using part of it.
 #[allow(dead_code)]
 mod mover_capture_support;
 
-use capture_support::{compile_dev_map_using, compile_dev_map_with};
+use capture_support::compile_dev_map_using;
 use mover_capture_support::{
-    Pose, Run, Scene, ScreenBox, frame_mean, luma, masked_mean, max_channel_delta, read_map,
-    sibling_map, staticize, with_entity, without_channel,
+    Pose, Run, Scene, ScreenBox, compile_ship_fidelity, frame_mean, luma, masked_mean,
+    max_channel_delta, read_map, sibling_map, staticize, with_entity, without_channel,
+    without_entity,
 };
 
-/// Mover rows judge `--release` builds: the cold, `high`-fidelity bake that
-/// ships.
-fn compile_release(workspace: &Path, map_name: &str) -> tempfile::TempPath {
-    compile_dev_map_with(workspace, map_name, &["--release"])
+/// Bakes a row's map at the fidelity that ships.
+fn compile(workspace: &Path, map_name: &str) -> tempfile::TempPath {
+    compile_ship_fidelity(workspace, map_name, &[])
 }
 
-/// [`compile_release`] with `--whole-load-sh`, for a row that also captures
-/// under `POSTRETRO_SH_STREAMING=off`, which loads the whole-load SH bodies.
-fn compile_release_whole_load_sh(workspace: &Path, map_name: &str) -> tempfile::TempPath {
-    compile_dev_map_with(workspace, map_name, &["--release", "--whole-load-sh"])
+/// [`compile`] with `--whole-load-sh`, for a row that also captures under
+/// `POSTRETRO_SH_STREAMING=off`, which loads the whole-load SH bodies.
+fn compile_whole_load_sh(workspace: &Path, map_name: &str) -> tempfile::TempPath {
+    compile_ship_fidelity(workspace, map_name, &["--whole-load-sh"])
 }
 
 /// Names the baseline compiler C10's frame row judges against: a `prl-build`
@@ -79,7 +78,7 @@ fn baseline_compiler() -> PathBuf {
 /// current epoch shares.
 const BASELINE_EPOCH: u8 = 5;
 
-/// [`compile_release`] through the baseline compiler, id 57's epoch byte
+/// [`compile`] through the baseline compiler, id 57's epoch byte
 /// relabelled from [`BASELINE_EPOCH`] to the current epoch, then its SH
 /// sections upgraded ([`upgrade_pre_flag_prl`]). Fails unless every mover
 /// record stores two poses, the one case the relabel preserves
@@ -253,8 +252,8 @@ fn closet_pool_pixels(pose: Pose) -> impl Fn(u32, u32) -> bool {
 fn k1_closet_closed_reads_as_dark_as_the_static_door_and_open_reads_as_stripped() {
     let run = Run::new();
     // Both modes run on each map, and `off` loads the whole-load SH bodies.
-    let closet = compile_release_whole_load_sh(&run.workspace, "mover-closet");
-    let reference = compile_release_whole_load_sh(&run.workspace, "mover-closet-static-door");
+    let closet = compile_whole_load_sh(&run.workspace, "mover-closet");
+    let reference = compile_whole_load_sh(&run.workspace, "mover-closet-static-door");
     let stripped = without_channel(&run.workspace, &closet, "mover-closet-no-id57", false);
     let mut misses = Vec::new();
 
@@ -370,10 +369,13 @@ impl Setpiece {
                 .expect("generated map stem")
                 .to_owned()
         };
+        let receiver = compile(workspace, &stem(&receiver_map));
         Self {
-            receiver: compile_release(workspace, &stem(&receiver_map)),
-            reference: compile_release(workspace, &stem(&reference_map)),
-            backdrop: compile_release(workspace, "mover-setpiece"),
+            // The held mesh joins no bake, so the backdrop is the receiver's
+            // own PRL without it.
+            backdrop: without_entity(workspace, &receiver, "mover-setpiece-backdrop", "prop_mesh"),
+            reference: compile(workspace, &stem(&reference_map)),
+            receiver,
             _sources: [receiver_map, reference_map],
         }
     }
@@ -486,8 +488,8 @@ fn c10_streaming_off_and_sync_proof_compose_the_same_channel_output() {
     let run = Run::new();
     let compiler = baseline_compiler();
     // The `off` captures load the whole-load SH bodies.
-    let closet = compile_release_whole_load_sh(&run.workspace, "mover-closet");
-    let setpiece = compile_release_whole_load_sh(&run.workspace, "mover-setpiece");
+    let closet = compile_whole_load_sh(&run.workspace, "mover-closet");
+    let setpiece = compile_whole_load_sh(&run.workspace, "mover-setpiece");
     let closet_base = compile_release_using(&compiler, &run.workspace, "mover-closet");
     let setpiece_base = compile_release_using(&compiler, &run.workspace, "mover-setpiece");
     let both = vec![(SETPIECE_WALL, 0.5), (SETPIECE_ROOM, 0.5)];
@@ -610,7 +612,7 @@ fn c10_streaming_off_and_sync_proof_compose_the_same_channel_output() {
 #[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_mover_probe_channel -- --ignored`"]
 fn d2_no_section_is_byte_identical_and_no_state_is_within_two_levels_of_no_depth() {
     let run = Run::new();
-    let closet = compile_release(&run.workspace, "mover-closet");
+    let closet = compile(&run.workspace, "mover-closet");
     let stripped = without_channel(&run.workspace, &closet, "mover-closet-no-id57", false);
     let no_depth = without_channel(&run.workspace, &closet, "mover-closet-no-depth", true);
     let plain = scene(Vec::new());

@@ -7,8 +7,6 @@ use postretro_level_format::environment_volumes::{
 use postretro_render_cpu::fluid_surface::FluidGridLattice;
 use postretro_render_cpu::fluid_surface::grid::choose_grid_planes;
 
-use crate::render::Renderer;
-
 use super::load_fixture;
 
 fn pool() -> EnvironmentVolumeRecord {
@@ -40,13 +38,10 @@ fn pool() -> EnvironmentVolumeRecord {
 // cut on the manifest base (origin 0.5 here), never the placeholder.
 #[test]
 fn a_streamed_level_cuts_its_fluid_on_the_manifest_base_lattice() {
-    let mut renderer = match Renderer::new_offscreen(16, 16) {
-        Ok(renderer) => renderer,
-        Err(error) if error.to_string().contains("requires a GPU adapter") => {
-            eprintln!("[FluidLattice] skipped: no adapter ({error:#})");
-            return;
-        }
-        Err(error) => panic!("adapter present but renderer initialization failed: {error:#}"),
+    let Some(mut renderer) =
+        crate::render::gpu_test_harness::offscreen_renderer_or_skip("fluid lattice", 16, 16)
+    else {
+        return;
     };
     let (_temp, path) = load_fixture::write_nine_cluster_prl();
     let mut world = postretro_level_loader::load_prl(path.to_str().unwrap()).unwrap();

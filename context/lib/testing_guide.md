@@ -189,7 +189,7 @@ A repeated setup costs more than most assertions. Before a test makes an artifac
 - **Baked maps.** Bake through the stage cache, `prl-build`'s default. `--release` and `--no-cache` bypass it; use them only where the bake itself is under test, as in a warm-against-cold comparison. A test that needs ship lighting passes `--bake-fidelity high`: the same bytes as `--release`, cached (`build_pipeline.md` §Build Cache). A `.prl` left by an earlier build may be stale; rebake it through the cache.
 - **Built binaries.** A test that runs `prl-build` or `scripts-build` from another crate asks `postretro-test-built-binary` for it. A plain nested `cargo run` or `cargo build` selects other features and compiles many crates again.
 - **Encoded video.** The same crate finds the stand-in encoder, which takes `ffmpeg`'s place and saves the frames it is sent. A test that reads a video's frames uses it, because an encoded file varies with the `ffmpeg` version.
-- **Renderers.** A test of one pass builds a device and that pass, not a whole renderer. Cases that differ only in what they draw run through one renderer in one test.
+- **Renderers and pipelines.** Shader compilation is most of a GPU test's time. A test of one pass builds a device and that pass, not a whole renderer. A harness that draws many cases through one shader builds its pipeline once. Cases that differ only in what they draw run through one renderer in one test.
 
 **No overlapping artifacts.** Never make a near-copy map, or bake a second time, for a difference the test could derive or set at run time. Give one map every subject its tests need, unless one changes another's result. Frame captures vary the rest in the scene file: camera, mover travel, light terms.
 
@@ -203,6 +203,11 @@ The session-start hook installs Mesa's lavapipe, so frame captures and GPU tests
 
 Never set `LP_NATIVE_VECTOR_WIDTH`. Mesa's shader cache is not keyed on it (seen in 25.2.8), so runs at two widths corrupt each other: a crash, or a wrong picture from a run that exits 0. If it was ever set, delete `~/.cache/mesa_shader_cache` before trusting a capture.
 
+Size each job to the container (4 cores, 15 GB, 2026-12):
+
+- Compile the engine crate's tests alone. That build peaks above 9 GB; a second compile or heavy suite beside it runs out of memory.
+- Give each background command one suite. A session kills a command at its time cap, and every suite queued in it is lost.
+
 Network integration tests need permission to bind ephemeral localhost sockets.
 `Operation not permitted` at the bind is an environment restriction; rerun with
 local socket access before diagnosing gameplay or transport behavior.
@@ -215,6 +220,12 @@ Some suites are expensive and must not be run reflexively:
 - Its **bin** target (`--bin prl-build`) is half of that. Mover-bounce, mover-window and runtime-cell tests bake small maps in-process and take most of its time.
 - Its `tests/` suites are the other half: they run `prl-build` for whole bakes. The mover set-piece suites, warm-against-cold suites and mover goldens lead.
 - Only its heaviest bakes are `#[ignore]`-gated. Select one on demand, for example `cargo test -p postretro-level-compiler --test animated_weight_maps_fixtures -- --ignored`.
+- `postretro-renderer` takes 12 minutes on four cores with software Vulkan (Linux, 2026-12). Its GPU tests crash when they run in parallel inside one process, and a process that runs hundreds of them grows to 4 GB. Run them in short processes, one per core:
+
+  ```bash
+  bin=$(cargo test -p postretro-renderer --lib --no-run --message-format=json | jq -r 'select(.executable).executable')
+  "$bin" --list | sed -n 's/: test$//p' | xargs -P 4 -n 24 "$bin" --exact --test-threads=1
+  ```
 - Compiling the large maps (`stress-warren*`, `campaign-test`) is slow. Routine, non-`#[ignore]` tests use only small, focused fixtures — synthetic in-memory structures or tiny purpose-built fixture maps. Heavy-map harnesses are `#[ignore]`-gated, on-demand only.
 
 A blanket `--ignored` also selects manual measurements and historical comparisons.

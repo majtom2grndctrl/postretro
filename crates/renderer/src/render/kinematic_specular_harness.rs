@@ -17,7 +17,7 @@
 // `POSTRETRO_REQUIRE_GPU` to any non-empty value other than `0` to make a
 // missing adapter fail instead.
 
-use super::gpu_test_harness::{GpuCtx, wgsl_const_line, wgsl_function, wgsl_item};
+use super::gpu_test_harness::{PipelineCtx, wgsl_const_line, wgsl_function, wgsl_item};
 use wgpu::util::DeviceExt;
 
 use super::specular_slot_fixtures::{MaterialTextures, SlotFormat, white_material};
@@ -678,7 +678,7 @@ fn descriptor_bytes(active: bool) -> Vec<u8> {
 /// Render the magnified floor under `case` with `lights`; one RGBA per pixel,
 /// row-major, holding what `observe` asks for.
 pub(super) fn render(
-    ctx: &GpuCtx,
+    ctx: &PipelineCtx,
     lights: &[MoverLight],
     case: MoverCase,
     observe: Observe,
@@ -689,17 +689,13 @@ pub(super) fn render(
 
 /// [`render`] over `material`'s albedo and specular slot.
 pub(super) fn render_material(
-    ctx: &GpuCtx,
+    ctx: &PipelineCtx,
     lights: &[MoverLight],
     case: MoverCase,
     observe: Observe,
     material: &MaterialTextures,
 ) -> Vec<[f32; 4]> {
     let device = &ctx.device;
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("kinematic_specular_test shader"),
-        source: wgpu::ShaderSource::Wgsl(shader_source().into()),
-    });
     let storage = |label: &str, contents: &[u8]| {
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(label),
@@ -748,33 +744,40 @@ pub(super) fn render_material(
     let material_uniform = uniform("material", &case.material_bytes());
     let harness = uniform("harness", &case.harness_bytes(observe));
 
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("kinematic_specular_test pipeline"),
-        layout: None,
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba32Float,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleStrip,
-            ..Default::default()
-        },
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
+    let source = shader_source();
+    let pipeline = ctx.pipeline(&source, || {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("kinematic_specular_test shader"),
+            source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
+        });
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("kinematic_specular_test pipeline"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba32Float,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        })
     });
     let mut entries: Vec<wgpu::BindGroupEntry> = buffers
         .iter()
@@ -903,7 +906,7 @@ pub(super) fn render_material(
 
 /// The height checker as the bake stores it: `Rg8Unorm`, R intensity, G the
 /// inverted height byte; under a white albedo.
-fn height_material(ctx: &GpuCtx) -> MaterialTextures {
+fn height_material(ctx: &PipelineCtx) -> MaterialTextures {
     white_material(ctx, LATTICE, SlotFormat::Rg8, &|tx, ty| {
         [255, checker_height_byte(tx, ty), 0, 255]
     })

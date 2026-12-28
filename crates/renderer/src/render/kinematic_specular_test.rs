@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use super::gpu_test_harness::gpu_or_skip;
+use super::gpu_test_harness::PipelineCtx;
 use super::kinematic_specular_harness::{
     DEPTH_SCALE_M, LATTICE, MoverCase, MoverLight, Observe, Output, PIXELS_PER_TEXEL, RAISED, SUNK,
     Style, TARGET, fragment_shadow, fragment_world, render, texel_height,
@@ -115,7 +115,7 @@ fn assert_constant_per_texel_face(shade: &[[f32; 4]], texels: &[[f32; 4]], what:
 }
 
 fn render_with_texels(
-    ctx: &super::gpu_test_harness::GpuCtx,
+    ctx: &super::gpu_test_harness::PipelineCtx,
     lights: &[MoverLight],
     case: MoverCase,
 ) -> (Vec<[f32; 4]>, Vec<[f32; 4]>) {
@@ -150,7 +150,9 @@ fn reached_per_pixel(light: MoverLight, normal: [f32; 3], x: u32, y: u32) -> boo
 
 #[test]
 fn mover_pixel_specular_is_constant_inside_a_magnified_texel() {
-    let Some(ctx) = gpu_or_skip("mover_pixel_specular_is_constant_inside_a_magnified_texel") else {
+    let Some(ctx) =
+        PipelineCtx::or_skip("mover_pixel_specular_is_constant_inside_a_magnified_texel")
+    else {
         return;
     };
     let up = [0.0, 1.0, 0.0];
@@ -247,7 +249,7 @@ fn mover_pixel_specular_is_constant_inside_a_magnified_texel() {
 
 #[test]
 fn mover_pixel_specular_ignores_per_pixel_gates() {
-    let Some(ctx) = gpu_or_skip("mover_pixel_specular_ignores_per_pixel_gates") else {
+    let Some(ctx) = PipelineCtx::or_skip("mover_pixel_specular_ignores_per_pixel_gates") else {
         return;
     };
     // Outside a fragment's influence sphere, and past its diffuse terminator,
@@ -343,7 +345,7 @@ fn mover_pixel_specular_ignores_per_pixel_gates() {
 
 #[test]
 fn mover_texel_top_and_side_faces_share_one_point() {
-    let Some(ctx) = gpu_or_skip("mover_texel_top_and_side_faces_share_one_point") else {
+    let Some(ctx) = PipelineCtx::or_skip("mover_texel_top_and_side_faces_share_one_point") else {
         return;
     };
     let lights = [flank_light()];
@@ -421,7 +423,8 @@ fn mover_texel_top_and_side_faces_share_one_point() {
 
 #[test]
 fn mover_point_height_is_the_hit_height_on_every_top_hit() {
-    let Some(ctx) = gpu_or_skip("mover_point_height_is_the_hit_height_on_every_top_hit") else {
+    let Some(ctx) = PipelineCtx::or_skip("mover_point_height_is_the_hit_height_on_every_top_hit")
+    else {
         return;
     };
     // The far eye leaves every ray starting at the band's peak; the low eye
@@ -597,7 +600,7 @@ fn assert_matches_oracle(style: Style, current: &[[f32; 4]], oracle: &[[f32; 4]]
 }
 
 fn render_both(
-    ctx: &super::gpu_test_harness::GpuCtx,
+    ctx: &super::gpu_test_harness::PipelineCtx,
     lights: &[MoverLight],
     case: MoverCase,
     material: &MaterialTextures,
@@ -621,7 +624,8 @@ fn render_both(
 #[test]
 fn sharpness_decode_matches_the_cpu_reference() {
     use postretro_render_cpu::specular_texel::texel_exponent;
-    let Some(ctx) = gpu_or_skip("kinematic sharpness_decode_matches_the_cpu_reference") else {
+    let Some(ctx) = PipelineCtx::or_skip("kinematic sharpness_decode_matches_the_cpu_reference")
+    else {
         return;
     };
     let material = white_material(&ctx, LATTICE, SlotFormat::Rgba8, &|tx, ty| {
@@ -690,7 +694,7 @@ fn assert_rgb_close(actual: [f32; 4], expected: [f32; 3], what: &str) {
 #[test]
 fn tint_mix_matches_the_cpu_reference() {
     use postretro_render_cpu::specular_texel::{tint_amount, tint_color};
-    let Some(ctx) = gpu_or_skip("kinematic tint_mix_matches_the_cpu_reference") else {
+    let Some(ctx) = PipelineCtx::or_skip("kinematic tint_mix_matches_the_cpu_reference") else {
         return;
     };
     let material = material_textures(
@@ -779,9 +783,9 @@ fn untinted_slot(format: SlotFormat) -> impl Fn(u32, u32) -> [u8; 4] {
 // is `smooth_shade_matches_the_frozen_pre_change_loop_within_reassociation`.
 #[test]
 fn untinted_pixel_specular_matches_the_frozen_pre_change_function() {
-    let Some(ctx) =
-        gpu_or_skip("kinematic untinted_pixel_specular_matches_the_frozen_pre_change_function")
-    else {
+    let Some(ctx) = PipelineCtx::or_skip(
+        "kinematic untinted_pixel_specular_matches_the_frozen_pre_change_function",
+    ) else {
         return;
     };
     let lights = whole_loop_lights();
@@ -820,7 +824,7 @@ fn untinted_pixel_specular_matches_the_frozen_pre_change_function() {
 
 /// The four-channel checker the whole-loop cases shade over: full intensity,
 /// the height checker, no `_p` and no `_t`, under a varied albedo.
-fn whole_loop_material(ctx: &super::gpu_test_harness::GpuCtx) -> MaterialTextures {
+fn whole_loop_material(ctx: &super::gpu_test_harness::PipelineCtx) -> MaterialTextures {
     material_textures(
         ctx,
         LATTICE,
@@ -838,7 +842,7 @@ fn whole_loop_material(ctx: &super::gpu_test_harness::GpuCtx) -> MaterialTexture
 // tint rows'. Every case but specular-off proves the bound hides no highlight.
 #[test]
 fn smooth_shade_matches_the_frozen_pre_change_loop_within_reassociation() {
-    let Some(ctx) = gpu_or_skip(
+    let Some(ctx) = PipelineCtx::or_skip(
         "kinematic smooth_shade_matches_the_frozen_pre_change_loop_within_reassociation",
     ) else {
         return;
@@ -947,7 +951,8 @@ fn smooth_shade_matches_the_frozen_pre_change_loop_within_reassociation() {
 
 #[test]
 fn diffuse_is_identical_with_and_without_tint() {
-    let Some(ctx) = gpu_or_skip("kinematic diffuse_is_identical_with_and_without_tint") else {
+    let Some(ctx) = PipelineCtx::or_skip("kinematic diffuse_is_identical_with_and_without_tint")
+    else {
         return;
     };
     let lights = whole_loop_lights();
@@ -991,7 +996,8 @@ const FOOTPRINTS: [(&str, u32, [f32; 2]); 3] = [
 
 #[test]
 fn marker_slots_keep_their_meaning_through_filtering() {
-    let Some(ctx) = gpu_or_skip("kinematic marker_slots_keep_their_meaning_through_filtering")
+    let Some(ctx) =
+        PipelineCtx::or_skip("kinematic marker_slots_keep_their_meaning_through_filtering")
     else {
         return;
     };
@@ -1033,7 +1039,8 @@ fn marker_slots_keep_their_meaning_through_filtering() {
 
 #[test]
 fn narrow_specular_slots_shade_in_raw_albedo() {
-    let Some(ctx) = gpu_or_skip("kinematic narrow_specular_slots_shade_in_raw_albedo") else {
+    let Some(ctx) = PipelineCtx::or_skip("kinematic narrow_specular_slots_shade_in_raw_albedo")
+    else {
         return;
     };
     let lights = material_lights();
@@ -1084,7 +1091,7 @@ fn sharpness_and_tint_hold_through_surface_depth_off_and_on() {
     use postretro_render_cpu::surface_depth::SurfaceDepthQuality::{Off, On};
     use postretro_render_data::material::Material;
     let Some(ctx) =
-        gpu_or_skip("kinematic sharpness_and_tint_hold_through_surface_depth_off_and_on")
+        PipelineCtx::or_skip("kinematic sharpness_and_tint_hold_through_surface_depth_off_and_on")
     else {
         return;
     };
@@ -1192,7 +1199,9 @@ fn sharpness_and_tint_hold_through_surface_depth_off_and_on() {
 fn tint_only_bundles_shade_at_each_prefix_exponent() {
     use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
     use postretro_render_data::material::Material;
-    let Some(ctx) = gpu_or_skip("kinematic tint_only_bundles_shade_at_each_prefix_exponent") else {
+    let Some(ctx) =
+        PipelineCtx::or_skip("kinematic tint_only_bundles_shade_at_each_prefix_exponent")
+    else {
         return;
     };
     let slot = |tx: u32, _: u32| [255, 127, 0, TINT_BYTES[tx as usize].min(254)];

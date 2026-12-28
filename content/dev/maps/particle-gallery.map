@@ -540,6 +540,15 @@
 ( 0 0 128 ) ( 1 0 128 ) ( 0 1 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 ( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
+// ammo console
+{
+( 816 0 0 ) ( 816 1 0 ) ( 816 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 912 0 0 ) ( 912 0 1 ) ( 912 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 248 0 ) ( 0 248 1 ) ( 1 248 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 264 0 ) ( 1 264 0 ) ( 0 264 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 56 ) ( 0 1 56 ) ( 1 0 56 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
 // label ON at 1600
 {
 ( 1600 0 0 ) ( 1600 1 0 ) ( 1600 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
@@ -943,27 +952,46 @@
 }
 // entity 18
 {
+"classname" "switch"
+"name" "ammo_refill"
+"on_fire" "particleGallery.refillAmmo"
+"use_reach" "48"
+"fire_mode" "multiple"
+"rearm_ms" "500"
+"enabled_on_spawn" "1"
+// switch AMMO
+{
+( 832 0 0 ) ( 832 1 0 ) ( 832 0 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 896 0 0 ) ( 896 0 1 ) ( 896 1 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 244 0 ) ( 0 244 1 ) ( 1 244 0 ) gallery/metal_sign_label_ammo 0 0 0 1 1
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 32 ) ( 1 0 32 ) ( 0 1 32 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 0 0 48 ) ( 0 1 48 ) ( 1 0 48 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+}
+}
+// entity 19
+{
 "classname" "light"
 "origin" "1344 288 168"
 "light" "260"
 "_color" "255 255 255"
 "_falloff_range" "288"
 }
-// entity 19
+// entity 20
 {
 "classname" "target_dummy"
 "origin" "1280 416 16"
 "angles" "0 270 0"
 "_tags" "dummy"
 }
-// entity 20
+// entity 21
 {
 "classname" "target_dummy"
 "origin" "1408 416 16"
 "angles" "0 270 0"
 "_tags" "dummy"
 }
-// entity 21
+// entity 22
 {
 "classname" "light"
 "origin" "1728 304 168"
@@ -971,31 +999,31 @@
 "_color" "255 255 255"
 "_falloff_range" "288"
 }
-// entity 22
+// entity 23
 {
 "classname" "billboard_emitter"
 "origin" "1632 480 16"
 "particles" "gallery_smoke"
 }
-// entity 23
+// entity 24
 {
 "classname" "billboard_emitter"
 "origin" "1632 384 16"
 "particles" "gallery_scrap"
 }
-// entity 24
+// entity 25
 {
 "classname" "billboard_emitter"
 "origin" "1824 480 16"
 "particles" "gallery_smoke_smooth"
 }
-// entity 25
+// entity 26
 {
 "classname" "billboard_emitter"
 "origin" "1824 384 16"
 "particles" "gallery_scrap_smooth"
 }
-// entity 26
+// entity 27
 {
 "classname" "light"
 "origin" "2112 304 168"
@@ -1003,19 +1031,19 @@
 "_color" "255 255 255"
 "_falloff_range" "288"
 }
-// entity 27
+// entity 28
 {
 "classname" "billboard_emitter"
 "origin" "2016 416 16"
 "particles" "gallery_sparks"
 }
-// entity 28
+// entity 29
 {
 "classname" "billboard_emitter"
 "origin" "2208 416 16"
 "particles" "gallery_sparks_still"
 }
-// entity 29
+// entity 30
 {
 "classname" "light"
 "origin" "2496 304 168"
@@ -1023,25 +1051,25 @@
 "_color" "255 255 255"
 "_falloff_range" "288"
 }
-// entity 30
+// entity 31
 {
 "classname" "billboard_emitter"
 "origin" "2400 464 40"
 "particles" "gallery_die"
 }
-// entity 31
+// entity 32
 {
 "classname" "billboard_emitter"
 "origin" "2464 464 40"
 "particles" "gallery_stick"
 }
-// entity 32
+// entity 33
 {
 "classname" "billboard_emitter"
 "origin" "2592 464 40"
 "particles" "gallery_bounce"
 }
-// entity 33
+// entity 34
 {
 "classname" "light"
 "origin" "2880 304 168"
@@ -1049,25 +1077,25 @@
 "_color" "255 255 255"
 "_falloff_range" "288"
 }
-// entity 34
+// entity 35
 {
 "classname" "billboard_emitter"
 "origin" "2784 416 16"
 "particles" "gallery_smoke"
 }
-// entity 35
+// entity 36
 {
 "classname" "billboard_emitter"
 "origin" "2976 416 16"
 "particles" "gallery_soot"
 }
-// entity 36
+// entity 37
 {
 "classname" "billboard_emitter"
 "origin" "2976 368 16"
 "particles" "gallery_gore"
 }
-// entity 37
+// entity 38
 {
 "classname" "fog_volume"
 "density" "0.6"
@@ -1084,7 +1112,7 @@
 ( 0 0 176 ) ( 0 1 176 ) ( 1 0 176 ) DebugTextures/debug_wall_grey 0 0 0 1 1
 }
 }
-// entity 38
+// entity 39
 {
 "classname" "light"
 "origin" "3264 304 168"
@@ -1092,25 +1120,25 @@
 "_color" "255 255 255"
 "_falloff_range" "288"
 }
-// entity 39
+// entity 40
 {
 "classname" "billboard_emitter"
 "origin" "3168 416 16"
 "particles" "gallery_smoke"
 }
-// entity 40
+// entity 41
 {
 "classname" "billboard_emitter"
 "origin" "3360 416 16"
 "particles" "gallery_soot"
 }
-// entity 41
+// entity 42
 {
 "classname" "billboard_emitter"
 "origin" "3360 368 16"
 "particles" "gallery_gore"
 }
-// entity 42
+// entity 43
 {
 "classname" "reflection_volume"
 // probe
@@ -1123,7 +1151,7 @@
 ( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
 }
 }
-// entity 43
+// entity 44
 {
 "classname" "light"
 "origin" "3648 304 168"
@@ -1131,7 +1159,7 @@
 "_color" "255 255 255"
 "_falloff_range" "288"
 }
-// entity 44
+// entity 45
 {
 "classname" "fluid_volume"
 "fluid" "water"
@@ -1145,43 +1173,43 @@
 ( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) fluids/water_128 0 0 0 1 1
 }
 }
-// entity 45
+// entity 46
 {
 "classname" "billboard_emitter"
 "origin" "3568 352 104"
 "particles" "gallery_gore_fall"
 }
-// entity 46
+// entity 47
 {
 "classname" "billboard_emitter"
 "origin" "3568 456 8"
 "particles" "gallery_smoke"
 }
-// entity 47
+// entity 48
 {
 "classname" "billboard_emitter"
 "origin" "3568 400 -24"
 "particles" "gallery_gore_drift"
 }
-// entity 48
+// entity 49
 {
 "classname" "billboard_emitter"
 "origin" "3712 352 16"
 "particles" "gallery_gore"
 }
-// entity 49
+// entity 50
 {
 "classname" "billboard_emitter"
 "origin" "3776 456 16"
 "particles" "gallery_gore"
 }
-// entity 50
+// entity 51
 {
 "classname" "billboard_emitter"
 "origin" "3712 488 16"
 "particles" "gallery_smoke"
 }
-// entity 51
+// entity 52
 {
 "classname" "light"
 "origin" "4032 304 168"
@@ -1189,7 +1217,7 @@
 "_color" "255 255 255"
 "_falloff_range" "288"
 }
-// entity 52
+// entity 53
 {
 "classname" "switch"
 "name" "crowd_start"
@@ -1208,7 +1236,7 @@
 ( 0 0 48 ) ( 0 1 48 ) ( 1 0 48 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 }
-// entity 53
+// entity 54
 {
 "classname" "switch"
 "name" "crowd_stop"
@@ -1227,7 +1255,7 @@
 ( 0 0 48 ) ( 0 1 48 ) ( 1 0 48 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 }
-// entity 54
+// entity 55
 {
 "classname" "billboard_emitter"
 "origin" "3968 384 96"
@@ -1235,7 +1263,7 @@
 "rate_scale" "0"
 "_tags" "gallery_crowd"
 }
-// entity 55
+// entity 56
 {
 "classname" "billboard_emitter"
 "origin" "3968 480 96"
@@ -1243,7 +1271,7 @@
 "rate_scale" "0"
 "_tags" "gallery_crowd"
 }
-// entity 56
+// entity 57
 {
 "classname" "billboard_emitter"
 "origin" "4096 384 96"
@@ -1251,7 +1279,7 @@
 "rate_scale" "0"
 "_tags" "gallery_crowd"
 }
-// entity 57
+// entity 58
 {
 "classname" "billboard_emitter"
 "origin" "4096 480 96"
@@ -1259,7 +1287,7 @@
 "rate_scale" "0"
 "_tags" "gallery_crowd"
 }
-// entity 58
+// entity 59
 {
 "classname" "light_sun"
 "origin" "4608 288 320"
@@ -1267,25 +1295,25 @@
 "light" "300"
 "_color" "255 236 204"
 }
-// entity 59
+// entity 60
 {
 "classname" "billboard_emitter"
 "origin" "4352 416 16"
 "particles" "gallery_smoke"
 }
-// entity 60
+// entity 61
 {
 "classname" "billboard_emitter"
 "origin" "4480 416 16"
 "particles" "gallery_soot"
 }
-// entity 61
+// entity 62
 {
 "classname" "billboard_emitter"
 "origin" "4640 416 16"
 "particles" "gallery_bounce"
 }
-// entity 62
+// entity 63
 {
 "classname" "billboard_emitter"
 "origin" "4736 416 16"

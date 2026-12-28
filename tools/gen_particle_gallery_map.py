@@ -66,7 +66,7 @@ STATIONS = (
 )
 LABELS = (
     "METAL", "STONE", "WOOD", "DIRT", "PLAIN", "ON", "OFF", "STREAK", "STILL",
-    "DIE", "STICK", "BOUNCE", "ADD", "CUTOUT", "START", "STOP",
+    "DIE", "STICK", "BOUNCE", "ADD", "CUTOUT", "START", "STOP", "AMMO",
 )  # fmt: skip
 # What each panel of the surfaces bay wears, west to east, by its label.
 PANELS = (
@@ -224,7 +224,16 @@ def surfaces(x):
             box(f"panel {word}", (x0, x0 + 64, NORTH - 8, NORTH, 0, 128), texture),
             label(word, x0, NORTH - 4, 128),
         ]
-    return brushes, [lamp(x, 400)]
+    brushes.append(box("ammo console", (x + 48, x + 144, 248, 264, 0, 56), CLADDING))
+    refill = button("AMMO", x + 64, "ammo_refill", "particleGallery.refillAmmo")
+    return brushes, [lamp(x, 400), refill]
+
+
+def button(word, x, name, reaction):
+    """A labelled switch on the south face of a console at a bay's mouth."""
+    face = plate(f"switch {word}", x, 244, 32, signs.LABEL, sign_texture(f"label_{word}"))
+    keys = dict(use_reach=48, fire_mode="multiple", rearm_ms=500, enabled_on_spawn=1)
+    return entity("switch", [face], name=name, on_fire=reaction, **keys)
 
 
 def bodies(x):
@@ -323,20 +332,8 @@ def crowd(x):
     brushes = [box("console", (x + 48, x + 208, 248, 264, 0, 56), CLADDING)]
     entities = [lamp(x, 304)]
     for word, x0 in (("START", x + 64), ("STOP", x + 128)):
-        size = signs.LABEL
-        face = plate(f"switch {word}", x0, 244, 32, size, sign_texture(f"label_{word}"))
-        entities.append(
-            entity(
-                "switch",
-                [face],
-                name=f"crowd_{word.lower()}",
-                on_fire=f"particleGallery.crowd{word.capitalize()}",
-                use_reach=48,
-                fire_mode="multiple",
-                rearm_ms=500,
-                enabled_on_spawn=1,
-            )
-        )
+        reaction = f"particleGallery.crowd{word.capitalize()}"
+        entities.append(button(word, x0, f"crowd_{word.lower()}", reaction))
     entities += [
         emitter("gallery_crowd", x + dx, y, 96, rate_scale=0, _tags="gallery_crowd")
         for dx in (128, 256)

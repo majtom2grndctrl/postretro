@@ -26,7 +26,7 @@ Positions are map units. A bay is 384 wide: bay 1 is x 0 to 384, bay 2 x 384 to 
 |---|---|---|
 | 1 | LIGHT BEHIND | Additive smoke, its lamp against the far wall behind it. |
 | 2 | LIGHT IN FRONT | The same smoke, its lamp over the bay's mouth. |
-| 3 | SURFACES | Panels of metal, stone, wood, dirt and a texture no surface claims, to shoot. |
+| 3 | SURFACES | Panels of metal, stone, wood, dirt and a texture no surface claims, to shoot. AMMO, on the console at its mouth, adds 500 rounds to the reserve of every weapon that has one; reload to use them. |
 | 4 | BODIES | Two target dummies, which get up again. |
 | 5 | PIXEL LOOK | Smoke and scrap with `pixelLook` on to the left and off to the right. |
 | 6 | STREAKS | One fountain of sparks with `stretchMs` to the left, without it to the right. |

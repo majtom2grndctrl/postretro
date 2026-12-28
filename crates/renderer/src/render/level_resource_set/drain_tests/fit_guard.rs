@@ -12,6 +12,7 @@ use super::*;
 use crate::render::fit_guard::{BesideRelease, GuardedChange, GuardedPools, WeighedChange};
 
 mod awaited;
+mod failed_jobs;
 mod loads;
 mod needs;
 mod stream_order;
@@ -29,6 +30,8 @@ struct Play {
     /// Sets whose SH pool a sizing holds: they take no cluster.
     sh_held: Vec<LevelSetId>,
     swap_queued: bool,
+    /// Frames run and none ends: nothing dropped leaves the ledger.
+    drops_held: bool,
     ended: Vec<WeighedChange>,
     releases: Vec<BesideRelease>,
 }
@@ -50,6 +53,7 @@ impl Play {
             sh_victims: Vec::new(),
             sh_held: Vec::new(),
             swap_queued: false,
+            drops_held: false,
             ended: Vec::new(),
             releases: Vec::new(),
         };
@@ -101,8 +105,25 @@ impl Play {
             self.drain(set);
         }
         self.sets.renderer.advance_awaited_resize().unwrap();
-        self.sets.settled_ledger();
+        if self.drops_held {
+            self.run_jobs();
+        } else {
+            self.sets.settled_ledger();
+        }
         self.assert_one_change();
+    }
+
+    /// Wait for every job out and what it submitted, and end no frame.
+    fn run_jobs(&self) {
+        let full = self.sets.renderer.full();
+        full.stream_thread.wait_idle();
+        self.sets.renderer.queue.flush_skipped_frame();
+        let last = full.upload_thread.submit(|_| Ok(()));
+        crate::render::upload_thread::tests::wait_for(last).expect("the upload thread is free");
+        let device = &self.sets.renderer.device;
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
     }
 
     fn drain(&mut self, set: LevelSetId) {
@@ -119,7 +140,9 @@ impl Play {
             self.lightmap_wants
                 .retain(|(of, block)| *of != set || !landed.contains(block));
         }
-        self.sets.renderer.settle_lightmap_plan(set).unwrap();
+        if !self.drops_held {
+            self.sets.renderer.settle_lightmap_plan(set).unwrap();
+        }
         let wants: Vec<_> = self
             .sh_wants
             .iter()

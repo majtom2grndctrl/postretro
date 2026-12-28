@@ -364,7 +364,7 @@ pub(super) fn flush_upload_thread(thread: &UploadThread) {
 }
 
 /// The lightmap pool's generation events, in order.
-fn lightmap_events(
+pub(super) fn lightmap_events(
     ledger: &std::sync::Mutex<super::super::growth::GrowthLedger>,
 ) -> Vec<GenerationEvent> {
     let ledger = ledger.lock().unwrap();
@@ -376,10 +376,10 @@ fn lightmap_events(
         .collect()
 }
 
-const CREATED: GenerationEvent = GenerationEvent::Created {
+pub(super) const CREATED: GenerationEvent = GenerationEvent::Created {
     on_upload_thread: true,
 };
-const DROPPED: GenerationEvent = GenerationEvent::Dropped {
+pub(super) const DROPPED: GenerationEvent = GenerationEvent::Dropped {
     on_upload_thread: true,
 };
 

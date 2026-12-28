@@ -160,9 +160,20 @@ impl Renderer {
     /// Wait for `set`'s lightmap repack chain, if one is out on its planning
     /// worker, so the next drain may land it, and for any pool growth job out
     /// on the upload thread. Only the synchronous preload and test harnesses
-    /// call this: no frame waits on either. Returns whether anything came in.
+    /// call this: no frame waits on either. A failed job's retry waits for a
+    /// frame's end, which a preload has none of: this ends one in its place.
+    /// Returns whether anything came in.
     pub fn settle_lightmap_plan(&mut self, set: LevelSetId) -> Result<bool, LevelSetMiss> {
-        Ok(self.streamed_lightmap(set)?.settle_stream_plan())
+        let lightmap = self.streamed_lightmap(set)?;
+        let settled = lightmap.settle_stream_plan();
+        if lightmap.stream_waits_on_failed_job() {
+            self.queue.flush_skipped_frame();
+            self.queue.complete_frame();
+            if let Err(error) = self.device.poll(wgpu::PollType::wait_indefinitely()) {
+                log::warn!("[Renderer] waiting out a failed lightmap growth job: {error}");
+            }
+        }
+        Ok(settled)
     }
 
     /// Counters of `set`'s streamed lightmap pool.

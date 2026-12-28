@@ -327,6 +327,13 @@ impl LightmapResources {
             .is_some_and(LightmapStreamState::settle_plan)
     }
 
+    /// See [`LightmapStreamState::waits_on_failed_job`].
+    pub(crate) fn stream_waits_on_failed_job(&self) -> bool {
+        self.stream
+            .as_ref()
+            .is_some_and(LightmapStreamState::waits_on_failed_job)
+    }
+
     pub(crate) fn streams(&self) -> bool {
         self.stream.is_some()
     }

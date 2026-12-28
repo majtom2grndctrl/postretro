@@ -257,6 +257,12 @@ impl ShResidencyState {
         }
     }
 
+    /// The creation jobs still to fail with their generation made.
+    #[cfg(test)]
+    pub(in crate::render) fn built_creations_to_fail(&mut self) -> &mut u32 {
+        &mut self.growth.lane.fail_built_creations
+    }
+
     /// How the last planned resize ended, once.
     pub(in crate::render) fn take_pool_resize_end(&mut self) -> Option<ShPoolResizeEnd> {
         self.growth.resize.ended.take()

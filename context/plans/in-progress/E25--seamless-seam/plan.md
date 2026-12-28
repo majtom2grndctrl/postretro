@@ -268,13 +268,25 @@ The swap by its verb (Task 6), same pair, machine and size, 8 crossings by turns
 | Last stepper frame, GPU | 18.4 (13.7 to 30.0) | 10.0 (7.3 to 12.7) |
 | Steady frame of the level left, GPU | 11.8 | 13.5 |
 
-- **H14: sprite sheets are off the swap frame,** 0.03 ms against 7 to 9. `placements` now takes 10 to 17 ms into the horde level, against 4 to 8 on first crossings before the merge. Whether the merge or this change raised it waits on the 1660 Super's before and after runs.
+- **H14: sprite sheets are off the swap frame,** 0.03 ms against 7 to 9. `placements` now takes 10 to 17 ms into the horde level, against 4 to 8 on first crossings before the merge. This change did not raise it: on the 1660 Super it takes 8.3 (7.9 to 9.2) before and 8.6 (8.4 to 10.5) after.
 - **`placements` is the entity registry growing.** Each new slot adds a cell to all 22 component columns. It is a first arrival's cost only: the second in a process takes 0.3 ms, and the whole swap frame then takes 6 to 8 ms of CPU.
 - **The last stepper frame's tick is the crowd's first.** It takes 11.2 to 14.9 ms against a later tick's 4.3, on every arrival. Of its 47 samples in a profile, 26 place feet, 12 are AI and 7 steering. `update_foot_ground_probes` poses every legged body on every tick, seen or not, and is about two fifths of a steady tick as well.
 - **H11 half right.** The 8 ticks after that one also carry 32 first runs each and take 5.1, under 1 ms more than later ones. The first one breaks the bound, by the crowd and not by the first runs. The cap stands.
 - **H13 refuted, narrowly.** Waiting for the early submit's work took 0.3, 0.4, 0.4 and 2.3 ms. The gate adds it.
 - **The GPU follows the CPU part of the way.** Where the swap frame's CPU was 6 to 8 ms, its GPU into the horde level was 18.0 to 18.8 on 4 of 4 crossings, with no spike. That leaves about 6.5 ms over a steady frame, cause not separated, and 1 to 2 past the limit before a window's own work.
 - One process of 7 out of the horde level ran every stage slowly for some 40 frames, 157 ms at worst. All stages slowed together, so it reads as other work on the Mac. Its swap frame counts above.
+
+**GTX 1660 Super**, same maps and size, Balanced power plan, before (`0a0a80038`) and after (`6a701c258`) by turns, 5 processes each way:
+
+| | Into, before | Into, after | Out, before | Out, after |
+|---|---|---|---|---|
+| Swap frame, CPU | 35.3 (34.2 to 35.8) | 14.4 (13.8 to 16.8) | 26.3 (25.8 to 28.0) | 5.8 (5.7 to 6.0) |
+| Swap frame, GPU | 10.8 (10.6 to 11.5) | 10.6 (10.5 to 11.4) | 10.7 (10.5 to 11.0) | 10.7 (10.5 to 11.1) |
+| Slowest stepper frame, CPU | 16.7 (16.4 to 17.0) | 17.2 (16.4 to 19.6) | 5.5 (5.1 to 17.3) | 7.5 (7.0 to 18.1) |
+
+- **H12 and H14 confirmed there.** Sprite sheets took 19.8 to 21.0 ms and now take under 0.04. The swap frame's median CPU fell by as much both ways.
+- **Its GPU fits,** by 5 ms at worst. The GPU question is the Mac's alone.
+- **Its CPU is at the limit into the horde level,** by the same two causes. That power plan slows a CPU coming out of idle, so its misses may read high.
 
 ## Review of Tasks 3 to 7b
 2026-12-28, at ef5db3684: 12 read-only reviewers over about 16,600 changed Rust lines, before the gate instead of after it, since reading needs no quiet Mac. No breach of R1 to R4. Every row of these tasks is met in code. A loading-screen entry installs what `main` does, in the same order. Its one difference in play was the NPC first run, below.

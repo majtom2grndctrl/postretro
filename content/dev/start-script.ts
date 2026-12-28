@@ -47,6 +47,7 @@ import {
   referenceRocketEntity,
 } from "./scripts/reference-projectiles";
 import { rocketBlast, rocketSmoke } from "./scripts/rocket-effects";
+import { wood, woodChips } from "./scripts/surfaces";
 import {
   wieldableFixtureAutoEntity,
   wieldableFixturePressEntity,
@@ -314,8 +315,9 @@ export default defineMod({
   // those of one descriptor each.
   particles: [
     ...mapParticles, ...particleGallery,
-    burningEmbers, coopPropSmoke, enemyRifleTrail, rocketSmoke, rocketBlast,
+    burningEmbers, coopPropSmoke, enemyRifleTrail, rocketSmoke, rocketBlast, woodChips,
   ],
+  surfaces: [wood],
   // Attack tokens: three melee draws, two rifle bursts and one heavy attack
   // per target at once (scripts/attack-tokens.ts). An `ai_attack_pool` whose
   // `budget_profile` is `arena` gives its members one melee and one ranged

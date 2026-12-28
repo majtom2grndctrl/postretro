@@ -84,7 +84,7 @@ export const defaultParticles: DefaultParticles = (() => {
     direction: "reflect", spreadDegrees: 45, speed: [2, 5], gravityScale: 1, drag: 0.2,
     collide: { bounce: 0.3 },
     rotationDegrees: [0, 360], spinDegreesPerSecond: [-540, 540], frames: "random",
-    color: [[0.45, 0.43, 0.4], [0.75, 0.73, 0.7]],
+    color: [[0.7, 0.68, 0.63], [1.2, 1.16, 1.08]],
   };
 
   const drops: ParticleLayer = {

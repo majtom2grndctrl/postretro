@@ -134,6 +134,14 @@ The Intel Mac, same build and map, 2560×1440 window, scene at half resolution (
 - **The vertex stage has no storage buffer to spare.** Sprites follow an animated light's live brightness, which takes two more. The sprite, forward, fluid and glass layouts now hold 8 of the downlevel 8; movers hold 3.
 - **The dev rocket's trail sets `scatterBias: 0`.** The shooter looks down the whole trail at the blast, and every puff passed its light on, so the screen flashed orange. Seen while filming, compared at 60, 30 and 0. Row 65 is the owner's look at it.
 
+## Filmed for the owner's rows
+Rows 64 to 68 were filmed on 2026-12-28 on the Windows machine: offscreen captures of the gallery, the old engine beside the new for row 65, and two co-op sessions on that one machine for row 67, with 45 to 105 ms of lag each way and 5% loss. The rows stay the owner's to call, and row 67 still wants two machines.
+
+- **Rocket smoke** (owner, 2026-12-28: "Fix smoke and chips"). Its additive layers faded by `opacityOverLifetime`, so they thinned to a pattern of dots, large up close. They now fade by `colorOverLifetime` to black and dim evenly, as before the brief. The dark smoke is cutout and cannot dim, so it shrinks away. No setting was added.
+- **Chips** (same ruling). Grey chips were lost against grey stone, so the engine's default is paler. The dev mod declares a `wood` surface that throws brown ones. The engine's own wood surface still throws the default chips: a fifth engine effect would change a Decision.
+- **Filmed again** with both fixes: the rocket from the side and head on, one fired at a dummy across the walkway, and the shotgun on each panel.
+- **Gate after both fixes, with main merged through PR 811:** fmt and clippy clean; `cargo test --workspace --no-fail-fast` with `POSTRETRO_REQUIRE_GPU=1` passed 25,441, failed 0, ignored 225.
+
 ## AC-to-proof
 Rows are numbered in the brief's order. Kinds:
 - **unit**: a `#[test]` in the owning crate.

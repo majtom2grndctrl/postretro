@@ -75,7 +75,7 @@ fn puff() -> ParticleLayer {
     }
 }
 
-/// Bits of the wall, which fall and settle.
+/// Bits of the wall, which fall and settle. Paler than most stone, to show against it.
 fn chips() -> ParticleLayer {
     ParticleLayer {
         burst: [4, 7],
@@ -88,7 +88,7 @@ fn chips() -> ParticleLayer {
         rotation_degrees: DrawRange::new(0.0, 360.0),
         spin_degrees_per_second: DrawRange::new(-540.0, 540.0),
         frames: ParticleFrames::Random,
-        color: [[0.45, 0.43, 0.4], [0.75, 0.73, 0.7]],
+        color: [[0.7, 0.68, 0.63], [1.2, 1.16, 1.08]],
         ..ParticleLayer::new(
             ParticleBlend::Cutout,
             "impact/chip",

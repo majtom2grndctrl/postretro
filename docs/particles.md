@@ -138,8 +138,12 @@ it is skipped with a warning.
 
 - Fire: additive, short lives, high `drag`, `emissive` 3 or more falling to 0, and a
   `colorOverLifetime` from white to a dull red.
-- Dark smoke: cutout, a short `delayMs`, a slightly negative `gravityScale`,
-  `sizeOverLifetime` growing while `opacityOverLifetime` falls.
+- Pale smoke: additive, `sizeOverLifetime` growing, `colorOverLifetime` ending at black.
+  Black adds no light, so the layer dims evenly. `opacityOverLifetime` thins it to
+  scattered pixels instead.
+- Dark smoke: cutout, a short `delayMs` and a slightly negative `gravityScale`. It
+  cannot dim away: end `sizeOverLifetime` at 0 to shrink it, or
+  `opacityOverLifetime` at 0 to break it up.
 - Debris: cutout, `gravityScale: 1`, `frames: "random"`, a spin and a `collide`.
 - Sparks: additive, a 4 × 4 sprite, and `stretchMs` around 30.
 

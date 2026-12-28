@@ -554,14 +554,14 @@ fn skinned_mesh_wgsl_declares_group2_light_bindings() {
         src.contains("// CUBE_SHADOW_BINDING"),
         "skinned_mesh.wgsl b8 cube binding must carry the // CUBE_SHADOW_BINDING tag",
     );
-    // The b7 light-space matrices array length must match SHADOW_POOL_SIZE so
+    // The b7 light-space matrices array length must match MAX_SPOT_SHADOW_SLOTS so
     // the mesh declaration agrees with the pool's `matrices_buffer`.
     assert!(
         src.contains(&format!(
             "array<mat4x4<f32>, {}>",
-            crate::lighting::spot_shadow::SHADOW_POOL_SIZE
+            crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS
         )),
-        "skinned_mesh.wgsl b7 must size light_space_matrices to SHADOW_POOL_SIZE",
+        "skinned_mesh.wgsl b7 must size light_space_matrices to MAX_SPOT_SHADOW_SLOTS",
     );
 }
 

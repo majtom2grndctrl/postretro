@@ -52,7 +52,7 @@ The handoff's verified facts are the floor, not the ceiling. Use subagents only 
 
 Findings that inform but don't decide go to a sibling `research.md`. Lifecycle diagrams go there too; keep one in the brief only when it is the clearest statement of a decision.
 
-For resource-bound work, read `context/lib/development_guide.md` §1.4 and `context/lib/testing_guide.md` §Resource bounds. Put detailed accounting in `research.md`. Pin only the resulting bound and proof in the brief.
+For resource-bound work, read `context/lib/development_guide.md` §1.4 and `context/lib/testing_guide.md` §Resource bounds and §Runs that answer a question. Put detailed accounting in `research.md`. Pin only the resulting bound and proof in the brief.
 
 ### 3. Write the brief
 
@@ -110,7 +110,7 @@ Non-binding. Research distilled to what would change the executor's plan.
 - <question> — **delegated**: the executor decides and reports it in the plan of record
 ```
 
-External stress and performance rows follow `context/lib/testing_guide.md` §Resource bounds.
+External stress and performance rows follow `context/lib/testing_guide.md` §Runs that answer a question: each names its hypothesis.
 
 **Decisions vs Path.** For each sentence: if the executor deviates from it, is that a defect or a note in the plan of record? Defect → Decisions. Note → Path. "Descriptor surface follows `dash`/`crouch` exactly" is a Decision; where the entry branch sits inside `normal_intent` is Path.
 

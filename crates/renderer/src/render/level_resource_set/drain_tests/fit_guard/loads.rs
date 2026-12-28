@@ -155,6 +155,12 @@ impl Play {
         ledger.lifetime_bytes(set.lifetime())
     }
 
+    /// The part of [`Self::set_bytes`] no price counts.
+    fn sprite_bytes(&self, set: LevelSetId) -> u64 {
+        let ledger = self.sets.renderer.device.ledger();
+        ledger.bytes_of(Family::Particles, set.lifetime())
+    }
+
     /// What the parked load is weighed at: a target of it lets it start.
     fn weighed(&self) -> u64 {
         let projected = self.sets.renderer.projected_first_allocation();
@@ -245,9 +251,9 @@ fn a_loads_pools_wait_for_their_price_and_for_the_last_byte_of_room() {
     play.sets.renderer.price_load_beside(load.set, bytes);
     load.run_priced(&mut play);
     let exact = play.weighed();
-    // All of the load, the part it has made counted as held, and the shared
-    // staging once.
-    let made = play.set_bytes(load.set);
+    // All of the load, the part of its price it has made counted as held, and
+    // the shared staging once.
+    let made = play.set_bytes(load.set) - play.sprite_bytes(load.set);
     assert!(made > 0 && play.staging_to_come() > 0);
     assert_eq!(exact, play.settled() + bytes.total - made);
     play.target(exact - 1);
@@ -483,8 +489,9 @@ fn a_loads_sprites_are_weighed_beside_its_price() {
 
     load.builder.smoke(smoke_request("proof", "smoke_puff"));
     load.run_queued(&play);
-    let sprites = play.set_bytes(load.set);
+    let sprites = play.sprite_bytes(load.set);
     assert!(sprites > 0);
+    assert_eq!(play.set_bytes(load.set), sprites, "the rest is parked");
     assert_eq!(play.weighed(), play.settled() + bytes.total);
     assert!(play.weighed() >= unmade + sprites);
 }

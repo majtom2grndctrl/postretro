@@ -13,7 +13,7 @@ use postretro_visibility::{CameraCullVisibility, VisibleCells};
 
 #[cfg(feature = "dev-tools")]
 use super::dev_panels;
-use super::prologue::{RedrawClock, begin_frame_clock, commit_frame_clock};
+use super::prologue::{RedrawClock, commit_frame_clock};
 use super::render_prep::HeldWalk;
 use super::{FrameView, GameFrame, frame_tail, render_prep, run_game, submit};
 use crate::App;
@@ -51,14 +51,6 @@ pub(crate) struct OffscreenFrame {
 }
 
 impl OffscreenFrame {
-    /// The clock, and what a Running redraw does with no window ahead of its
-    /// beside poll: the retirement poll, streaming's clock, the request drain,
-    /// the stepper.
-    pub(crate) fn open(app: &mut App) -> Self {
-        let clock = begin_frame_clock(app);
-        Self::open_on(app, clock)
-    }
-
     /// [`Self::open`] on a clock one fixed tick past the last frame's, however
     /// long that one took: a slow frame owes the next no second tick.
     pub(crate) fn next_tick(app: &mut App) -> Self {
@@ -74,7 +66,7 @@ impl OffscreenFrame {
             frame_result,
             tick_dt: app.frame_timing.tick_dt(),
         };
-        Self::open_on(app, clock)
+        Self::open(app, clock)
     }
 
     /// [`Self::open`] on a clock that owes `ticks` fixed ticks, whatever the time.
@@ -91,10 +83,12 @@ impl OffscreenFrame {
             frame_result,
             tick_dt,
         };
-        Self::open_on(app, clock)
+        Self::open(app, clock)
     }
 
-    fn open_on(app: &mut App, clock: RedrawClock) -> Self {
+    /// What a Running redraw does with no window ahead of its beside poll: the
+    /// retirement poll, streaming's clock, the request drain, the stepper.
+    fn open(app: &mut App, clock: RedrawClock) -> Self {
         let stages = app.cpu_timer.stages();
         {
             let _scope = stages.scope(FrameStage::Housekeeping);

@@ -223,7 +223,8 @@ pub fn pawn_with_health(registry: &EntityRegistry) -> Option<(EntityId, HealthCo
 /// skips the contributor ledger, damage perception and impact dispatch.
 /// Returns whether the hit landed: it drained at a positive scale, or
 /// published a dispatch-only hit. Non-positive/non-finite raw amounts, stale
-/// entities, and entities without `Health` are no-ops.
+/// entities, entities without `Health`, and held ones
+/// ([`EntityRegistry::is_held`]) are no-ops.
 ///
 /// Damage arrives only as a [`DamagePayload`] (never a bare scalar); spatial
 /// info rides beside the payload, never inside it.
@@ -242,6 +243,9 @@ pub fn apply_damage_with_context(
     }
     let drains = context.damage_scale > 0.0;
     if !drains && !context.registers {
+        return false;
+    }
+    if registry.is_held(id) {
         return false;
     }
     let Ok(health) = registry.get_component::<HealthComponent>(id) else {
@@ -335,15 +339,18 @@ pub fn apply_damage_with_context(
 
 /// Absolute-health chokepoint for impact effects.
 ///
-/// Like damage, a stale id or entity without `HealthComponent` is a no-op. The
-/// write is immediate and clamps to `[0, max]`; it deliberately does not
-/// publish a damage impact. A finite, positive stored result re-arms the death
+/// Like damage, a stale id, an entity without `HealthComponent` or a held one is
+/// a no-op. The write is immediate and clamps to `[0, max]`; it deliberately does
+/// not publish a damage impact. A finite, positive stored result re-arms the death
 /// latch and discards all credit from a recovered player or non-corpse NPC. A
 /// corpse keeps its latch and credit at positive health; its NPC state change
 /// governs leaving corpse status. Zero, negative, or NaN preserves the latch.
 /// Raising a depleted entity restarts its brain's damage clock as if never hit,
 /// and hands a brain it brings back its mesh.
 pub fn set_health_absolute(registry: &mut EntityRegistry, id: EntityId, value: f32) {
+    if registry.is_held(id) {
+        return;
+    }
     let Ok(health) = registry.get_component::<HealthComponent>(id) else {
         return;
     };

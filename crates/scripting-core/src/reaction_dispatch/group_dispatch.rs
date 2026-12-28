@@ -2,6 +2,8 @@
 // resolution, and handoff to the entity-targeted primitive handler.
 // See: context/lib/scripting.md §12 (Entity addressing)
 
+use postretro_entities::CommandTarget;
+
 use crate::ctx::ScriptCtx;
 use crate::data_descriptors::GroupTarget;
 use crate::group_resolution::{group_commands_apply_here, resolve_group};
@@ -30,6 +32,10 @@ pub(super) fn dispatch_group(
         return;
     }
 
+    let whom = || CommandTarget::Group(target.clone());
+    if super::held::keeps(primitive, whom, args, script_ctx) {
+        return;
+    }
     let targets = resolve_group(&script_ctx.registry.borrow(), target);
 
     if primitive == "addSlot" {

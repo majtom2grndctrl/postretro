@@ -1,10 +1,14 @@
 // Installs and evaluates active state-crossing watchers, producing
 // direction-bearing reaction dispatch records. See: context/lib/scripting.md §§10–12.
 
+mod recompose;
+
 use super::ctx::ScriptCtx;
 use super::data_descriptors::{CrossingCondition, CrossingDescriptor};
 use super::data_registry::DataRegistry;
-use super::ir::{BakedIr, BoundProgram, CURRENT_IR_VERSION, IrType, IrValue, bind, eval_value};
+use super::ir::{
+    BakedIr, BoundProgram, CURRENT_IR_VERSION, IrNode, IrType, IrValue, bind, eval_value,
+};
 use super::ir_scopes::StoreScope;
 use super::slot_table::{ReplicationScope, SlotTable, SlotValue};
 use postretro_entities::MachineSource;
@@ -32,6 +36,9 @@ enum Watcher {
     /// any VM-coupled state through the entities descriptor boundary.
     Predicate {
         source_id: usize,
+        /// What the program was bound from: the content key its edge memory is
+        /// kept by.
+        root: IrNode,
         program: BoundProgram<StoreScope>,
         scope: Box<StoreScope>,
         // Boxed: the debug-only context would otherwise dwarf the threshold
@@ -144,6 +151,7 @@ impl CrossingDetector {
                     let previous = matches!(eval_value(&program, &scope), IrValue::Bool(true));
                     self.watchers.push(Watcher::Predicate {
                         source_id,
+                        root: root.clone(),
                         program,
                         scope: Box::new(scope),
                         #[cfg(debug_assertions)]
@@ -208,6 +216,7 @@ impl CrossingDetector {
                 }
                 Watcher::Predicate {
                     source_id,
+                    root: _,
                     program,
                     scope,
                     #[cfg(debug_assertions)]
@@ -423,7 +432,7 @@ fn read_number(slot_table: &SlotTable, name: &str) -> Option<f32> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::data_descriptors::{CrossingCondition, CrossingDescriptor};
     use crate::ir::IrNode;
@@ -454,7 +463,7 @@ mod tests {
         record
     }
 
-    fn table_with(slot: &str, value: Option<f32>) -> SlotTable {
+    pub(super) fn table_with(slot: &str, value: Option<f32>) -> SlotTable {
         let mut table = SlotTable::new();
         table
             .insert(slot.to_string(), number_slot(value))
@@ -462,11 +471,11 @@ mod tests {
         table
     }
 
-    fn set(table: &mut SlotTable, slot: &str, value: f32) {
+    pub(super) fn set(table: &mut SlotTable, slot: &str, value: f32) {
         table.get_mut(slot).unwrap().value = Some(SlotValue::Number(value));
     }
 
-    fn below_crossing(
+    pub(super) fn below_crossing(
         slot: &str,
         raw_threshold: f32,
         max: f32,

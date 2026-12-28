@@ -141,6 +141,7 @@ pub fn ai_stage(
 /// materialized enemy projectiles that require presentation, in commit order;
 /// failed spawn attempts appear in neither collection. Once returned, the host
 /// has completed all synchronous damage and impact work for those outcomes.
+#[derive(Default)]
 pub struct AiTickResult {
     /// Every enemy event this tick, each on its enemy with the descriptor
     /// identity its sounds resolve from.

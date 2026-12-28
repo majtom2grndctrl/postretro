@@ -73,6 +73,12 @@ mod lifecycle_commit_watch;
 pub(crate) mod lifecycle_environment_install_tests;
 #[path = "lifecycle_finish.rs"]
 mod lifecycle_finish;
+#[cfg(test)]
+#[path = "lifecycle_hold_test_fixtures.rs"]
+mod lifecycle_hold_test_fixtures;
+#[cfg(test)]
+#[path = "lifecycle_hold_tests.rs"]
+mod lifecycle_hold_tests;
 #[path = "lifecycle_install.rs"]
 mod lifecycle_install;
 #[path = "lifecycle_install_presentation.rs"]

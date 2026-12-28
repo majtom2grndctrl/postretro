@@ -4,6 +4,7 @@
 #[cfg(test)]
 mod impact_particle_tests;
 mod inventory_ownership;
+mod level_hold;
 mod map_groups;
 mod presentation_surface;
 mod script_visibility;
@@ -1027,6 +1028,8 @@ pub struct EntityRegistry {
     /// Live entities the script reads answer as if they were not there; see
     /// [`EntityRegistry::hide_from_scripts`].
     hidden_from_scripts: HashSet<EntityId>,
+    /// Set while the level is not whole yet; see [`EntityRegistry::hold_level`].
+    level_hold: Option<level_hold::LevelHold>,
     /// Engine-internal selection for the one local player pawn driven by the
     /// Phase 0 sim command. Not script-visible and not a tag/KVP, so it cannot
     /// affect world queries or authored entity properties.
@@ -1120,6 +1123,7 @@ impl EntityRegistry {
             kvp_table: HashMap::new(),
             map_groups: MapGroups::default(),
             hidden_from_scripts: HashSet::new(),
+            level_hold: None,
             local_player_pawn: None,
             pawn_seats: HashMap::new(),
             inventory_owners: HashMap::new(),
@@ -1160,6 +1164,7 @@ impl EntityRegistry {
     pub fn mark_local_player_pawn(&mut self, id: EntityId) -> Result<(), RegistryError> {
         let _ = self.validate(id)?;
         self.local_player_pawn = Some(id);
+        self.carry(id);
         Ok(())
     }
 
@@ -1171,6 +1176,7 @@ impl EntityRegistry {
     pub fn bind_pawn_seat(&mut self, pawn: EntityId, seat: Seat) {
         self.pawn_seats.retain(|_, owner| *owner != seat);
         self.pawn_seats.insert(pawn, seat);
+        self.carry(pawn);
         // Layer capacities that read the seat's per-owner values evaluate now.
         crate::components::defense_layers::settle_layers_on_seat_bind(self, pawn);
         // So do weapon speeds that read them.
@@ -1349,6 +1355,22 @@ impl EntityRegistry {
             // idx as u16 is valid: slots.len() is bounded to u16::MAX by spawn.
             visit(EntityId::new(idx as u16, slot.generation), cell);
         }
+    }
+
+    /// [`Self::for_each_with_kind_mut`] over the entities no hold stops.
+    pub fn for_each_acting_with_kind_mut(
+        &mut self,
+        kind: ComponentKind,
+        mut visit: impl FnMut(EntityId, &mut ComponentValue),
+    ) {
+        // Out of the registry for the walk, which borrows it whole.
+        let hold = self.level_hold.take();
+        self.for_each_with_kind_mut(kind, |id, value| {
+            if !hold.as_ref().is_some_and(|hold| hold.holds(id)) {
+                visit(id, value);
+            }
+        });
+        self.level_hold = hold;
     }
 
     /// Visits every live entity carrying `kind` mutably, beside its `read`
@@ -1793,26 +1815,15 @@ impl EntityRegistry {
         for id in live_ids {
             let _ = self.despawn(id);
         }
-        self.release_reserved_slots();
-        // Every non-retired slot is free now. Rebuild the free list so `pop()`
-        // yields the lowest index first: the next level then allocates slots in
-        // ascending order, and slot-order walks (`worldQuery`, group
-        // resolution) visit entities in spawn order, as they did on the first
+        // Every slot but a retired one is free now, and goes out again lowest
+        // first: slot-order walks (`worldQuery`, group resolution) then visit
+        // the next level's entities in spawn order, as they did on the first
         // load. Sorting by `EntityId` does not recover that order: its `Ord`
-        // compares generation first, and generations differ per slot. Only
-        // reuse order changes; each slot keeps the generation `despawn` bumped,
-        // and retired slots stay out of circulation.
-        self.free_list.clear();
-        self.free_list.extend(
-            self.slots
-                .iter()
-                .enumerate()
-                .rev()
-                .filter(|(_, slot)| !slot.retired)
-                .map(|(idx, _)| idx as u16),
-        );
+        // compares generation first, and generations differ per slot.
+        self.free_slots_in_order();
         self.map_groups = MapGroups::default();
         self.hidden_from_scripts.clear();
+        self.level_hold = None;
         self.impact_dispatches.clear();
         self.statuses.clear();
         self.clear_presentation_spawns();

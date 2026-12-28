@@ -191,11 +191,10 @@ impl NpcTiers {
             let identity = schedule_identity(brain, id);
             (entry.ai, entry.step) = match entry.tier {
                 // A move up runs at once: the AI credits the ticks it has not
-                // run (its span), and steering moves one ordinary tick. An NPC
-                // joining the tiers (spawned, revived) runs its first tick
-                // whatever its tier, so its clocks start there.
-                _ if fresh => (AiRun::Run, AgentStep::Ticks(1)),
+                // run (its span), and steering moves one ordinary tick.
                 NpcTier::Engaged | NpcTier::Idle => (AiRun::Run, AgentStep::Ticks(1)),
+                // Its first run too, so a level that starts with a crowd out of
+                // sight spreads their first runs as it does every later one.
                 NpcTier::Dormant if dormant_runs_on(tick, identity) => (
                     AiRun::RunDormant {
                         decide: dormant_decides_on(tick, identity),
@@ -205,6 +204,9 @@ impl NpcTiers {
                             .map_or(MAX_STEP_TICKS, |ticks| ticks.min(MAX_STEP_TICKS)),
                     ),
                 ),
+                // One ordinary step settles it on what it stands on, so a mover
+                // under it carries it until its first run.
+                NpcTier::Dormant if fresh => (AiRun::Skip, AgentStep::Ticks(1)),
                 NpcTier::Dormant => (AiRun::Skip, AgentStep::CarryOnly),
             };
             if matches!(entry.step, AgentStep::Ticks(_)) {
@@ -215,11 +217,11 @@ impl NpcTiers {
         self.entries.retain(|_, entry| entry.seen == tick);
     }
 
-    /// After the AI stage: an NPC that acquired a target on this tick's run (a
-    /// fresh spawn's first run, an idle or a dormant run) is engaged from now,
-    /// so this tick's replans rank it engaged. A dormant run's step becomes one
-    /// ordinary tick; its timers were credited by that run, never again. A
-    /// skipped NPC ran nothing, so it acquired nothing.
+    /// After the AI stage: an NPC that acquired a target on this tick's run,
+    /// idle or dormant, is engaged from now, so this tick's replans rank it
+    /// engaged. A dormant run's step becomes one ordinary tick; its timers were
+    /// credited by that run, never again. A skipped NPC ran nothing, so it
+    /// acquired nothing.
     pub fn settle_after_ai(&mut self, registry: &EntityRegistry) {
         let tick = self.tick;
         for (id, entry) in &mut self.entries {

@@ -94,6 +94,8 @@ pub(crate) struct WorldInstallState {
     pub(super) pass: EntityPass,
     /// What the spawner stage resolved so far.
     pub(super) spawners: SpawnerResolution,
+    /// What the level's data script declared, until the level's set composes.
+    pub(super) manifest: postretro_scripting_core::data_descriptors::LevelManifest,
     /// Trigger reactions partitioned from the final composed active set.
     pub(crate) trigger_bindings: TriggerBindingTable,
     pub(crate) teleporter_bindings: postretro_sim::teleporter_system::TeleporterBindingTable,

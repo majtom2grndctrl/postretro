@@ -76,7 +76,7 @@ pub fn finish_tick_start(
             arrival.position,
             yaw_delta,
             postretro_foundation::NO_TELEPORTER,
-            |index| collision.teleporters.armed(registry, index),
+            |index| collision.teleporters.latches(registry, index),
         );
         let _ = registry.set_component(arrival.pawn, movement);
         turns.push(RespawnTurn {

@@ -6,10 +6,12 @@ use std::collections::HashMap;
 
 use glam::Vec3;
 use postretro_entities::{EntityId, ScriptCtx};
+use postretro_sim::sim::hold::HeldTick;
 use postretro_sim::trigger_bindings::TriggerResidualHandle;
 use postretro_sim::trigger_system::PlayerId;
 use postretro_stage_timing::StageFrame;
 
+use super::held_steps::HostStep;
 use super::{FrameTimes, client_tick, host_tick};
 use crate::input::{Action, ActionSnapshot, ButtonState};
 use crate::sim_intents::SimIntents;
@@ -93,7 +95,9 @@ pub(super) fn run(
     // Unconditional so it runs even on zero-tick / no-gameplay-snapshot frames —
     // serialization never ingests a delayed pose. A no-op off the host path.
     app.host_restore_client_pawn_authoritative_poses();
-    if let Some(session) = app.session.as_ref() {
+    if let Some(session) = app.session.as_ref()
+        && HeldTick::of(&script_ctx.registry.borrow()).runs(HostStep::NpcLifeStates)
+    {
         session.scripting.dispatch_npc_life_state_entries();
     }
 

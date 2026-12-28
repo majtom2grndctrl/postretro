@@ -406,7 +406,7 @@ pub use replication::{
     ReplicableSet, host_forget_stale_descriptor_entities, host_register_descriptor_entities,
     host_register_descriptor_entity, host_register_loaded_ghost_links, host_register_loaded_movers,
     host_register_loaded_teleporters, host_register_presentation_overrides,
-    log_registered_descriptor_entities,
+    keep_placement_overrides, log_registered_descriptor_entities,
 };
 pub use seat::{HOLD_WINDOW, SeatTable, SessionIdSource, finish_host_poll};
 pub(crate) use wire_convert::sim_command_to_input;

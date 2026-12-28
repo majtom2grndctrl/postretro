@@ -236,7 +236,8 @@ impl LevelPlacements {
         progress
     }
 
-    /// Spawn the next placement a descriptor archetype claims.
+    /// Spawn the next placement a descriptor archetype claims. `placed` meets its
+    /// entity as it spawned.
     pub(super) fn sweep_next(
         &mut self,
         share: StageShare,
@@ -244,6 +245,7 @@ impl LevelPlacements {
         agent_params: Option<NavAgentParams>,
         volumes: &NpcVolumes,
         registry: &mut EntityRegistry,
+        mut placed: impl FnMut(&EntityRegistry, EntityId),
     ) -> StageProgress {
         let mut sweep = self.sweep.take().unwrap_or_else(|| {
             self.log_suppressed();
@@ -264,6 +266,9 @@ impl LevelPlacements {
             };
             let slot = placement.slot.take();
             let spawned = sweep.spawn(entity, descriptor, slot, registry, agent_params);
+            if let Some(spawned) = spawned {
+                placed(registry, spawned);
+            }
             placement.stuck = spawned.filter(|id| stands_inside_volume(volumes, registry, *id));
         });
         // One sweep covers both shares, and says what it did at the end of the

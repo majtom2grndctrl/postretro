@@ -141,3 +141,26 @@ fn a_full_registry_reserves_nothing() {
     registry.spawn_reserved(held, at(2.0), &[]);
     assert_eq!(registry.iter_with_kind(ComponentKind::Transform).count(), 2);
 }
+
+// Shots that came and went during a swap leave their slots in the order they
+// ended, and a placement that failed to spawn leaves a gap.
+#[test]
+fn free_slots_go_out_lowest_first_whatever_came_and_went() {
+    let mut registry = EntityRegistry::new();
+    let mut placed: Vec<ReservedSlot> = (0..3).map(|_| registry.reserve_slot().unwrap()).collect();
+    let shots: Vec<EntityId> = (0..3).map(|n| registry.spawn(at(n as f32))).collect();
+    for shot in [shots[0], shots[2], shots[1]] {
+        registry.despawn(shot).unwrap();
+    }
+    let unfilled = placed.remove(1);
+    for slot in placed {
+        registry.spawn_reserved(slot, at(0.0), &[]);
+    }
+
+    registry.free_slots_in_order();
+
+    let next: Vec<u16> = (0..5).map(|_| registry.spawn(at(0.0)).index()).collect();
+    assert_eq!(next, [1, 3, 4, 5, 6]);
+    let gap = unfilled.entity();
+    assert!(!registry.exists(gap), "its generation moved on");
+}

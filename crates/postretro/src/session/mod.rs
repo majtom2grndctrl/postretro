@@ -1336,6 +1336,9 @@ pub(crate) fn focus_rects_for<'a>(
 }
 
 #[cfg(test)]
+mod held_command_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::tempdir;

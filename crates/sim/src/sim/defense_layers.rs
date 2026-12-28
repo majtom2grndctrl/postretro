@@ -16,14 +16,17 @@ thread_local! {
 
 /// Run at tick start, after the respawn drain and before any hit, on the host
 /// and in single player only: a connected client recharges nothing. Visits
-/// only entities carrying layers and allocates nothing. Every entity's
-/// parameters evaluate and its layers clamp; only one above zero health
-/// recharges.
+/// only entities carrying layers, none that is held, and allocates nothing.
+/// Every visited entity's parameters evaluate and its layers clamp; only one
+/// above zero health recharges.
 pub fn recharge_defense_layers(registry: &mut EntityRegistry) {
     let tick = registry.host_tick();
     let dt = postretro_foundation::TICK_DURATION.as_secs_f32();
     let source = registry.defense_parameters().cloned();
     registry.for_each_defense_layers_lent(|registry, id, component| {
+        if registry.is_held(id) {
+            return;
+        }
         #[cfg(test)]
         VISITED.with(|count| count.set(count.get() + 1));
         // A hot reload's pending refill reads the capacity in force before

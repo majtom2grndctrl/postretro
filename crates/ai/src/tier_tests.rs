@@ -11,7 +11,8 @@ use postretro_sim::agent_steering::AgentStep;
 use postretro_sim::npc_perception::test_support::{Row, centre, spawn_at, three_arenas};
 use postretro_sim::npc_perception::{GhostLinkCells, NpcPerception, resolve_ai_lead};
 use postretro_sim::npc_tiers::{
-    DECIDE_INTERVAL_TICKS, DORMANT_INTERVAL_TICKS, NpcScheduler, NpcTier, TierInputs,
+    DECIDE_INTERVAL_TICKS, DORMANT_INTERVAL_TICKS, MOVE_DOWN_HOLD_TICKS, NpcScheduler, NpcTier,
+    TierInputs,
 };
 
 const DT: f32 = 1.0 / 60.0;
@@ -187,9 +188,12 @@ fn move_up_credits_timers_once_and_steps_once() {
     for into_interval in [1, 7, 16, 29] {
         let mut tiered = Tiered::new();
         let seen = tiered.npc(5, 1, &graph);
-        let unseen = tiered.npc(25, 2, &graph);
-        // Spawn tick, then dormant runs and skips.
-        for _ in 0..2 * DORMANT_INTERVAL_TICKS + into_interval {
+        // In view for one tick, so both clocks start on it; then out of it
+        // through the hold, dormant runs and skips.
+        let unseen = tiered.npc(6, 2, &graph);
+        tiered.tick();
+        tiered.place(unseen, 25);
+        for _ in 0..MOVE_DOWN_HOLD_TICKS + 2 * DORMANT_INTERVAL_TICKS + into_interval {
             tiered.tick();
         }
         assert_eq!(tiered.tier(unseen), Some(NpcTier::Dormant));

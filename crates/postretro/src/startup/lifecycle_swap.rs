@@ -7,6 +7,8 @@
 use std::time::Duration;
 
 use postretro_entities::{ComponentKind, EntityId, Transform};
+use postretro_scripting_core::state_crossings::CrossingDetector;
+use postretro_sim::player_events::PlayerEventTable;
 use postretro_visibility::VisibleCells;
 
 use super::lifecycle_commit_run::StageRun;
@@ -35,6 +37,12 @@ pub(crate) struct LevelSwap {
     report: SwapReport,
     /// The cell each player stood in on the last frame that drew.
     stood_in: Vec<(EntityId, u32)>,
+}
+
+/// What reactions observed of the level a swap leaves.
+struct Observed {
+    crossings: CrossingDetector,
+    player_events: PlayerEventTable,
 }
 
 impl LevelSwap {
@@ -86,7 +94,9 @@ impl App {
 
         let aspect = self.camera.aspect();
         self.report_geometry_install();
+        let observed = self.take_what_reactions_observed();
         self.release_level(Some(seam), LevelEntry::SeamSwap);
+        self.keep_what_reactions_observed(observed);
         self.start_level_at_seam(seam);
         watch.end_work("unload");
         watch.begin_work();
@@ -109,6 +119,7 @@ impl App {
         }
         run.watch().end_work("early_submit");
         self.enter_running_through_a_seam(run.watch().now());
+        self.hold_swapped_level();
 
         let mut swap = LevelSwap {
             run,
@@ -133,6 +144,44 @@ impl App {
             return None;
         }
         self.level_loads.held_bundle()?.arrival_cells().cloned()
+    }
+
+    /// What the active crossings and player events last saw. The unload forgets
+    /// it with the level's own; the mod's go on from it, so a condition met
+    /// before the swap fires nothing after it.
+    fn take_what_reactions_observed(&mut self) -> Observed {
+        Observed {
+            crossings: self
+                .session
+                .as_mut()
+                .map(|session| std::mem::take(&mut session.crossing_detector))
+                .unwrap_or_default(),
+            player_events: std::mem::take(&mut self.player_events),
+        }
+    }
+
+    /// For the stages that compose the mod's set to take over.
+    fn keep_what_reactions_observed(&mut self, observed: Observed) {
+        if let Some(session) = self.session.as_mut() {
+            session.crossing_detector = observed.crossings;
+        }
+        self.player_events = observed.player_events;
+    }
+
+    /// Until the `level_let_go` stage nothing of the level acts but its players.
+    fn hold_swapped_level(&mut self) {
+        if let Some(session) = self.session.as_ref() {
+            let registry = &session.scripting.script_ctx.registry;
+            registry.borrow_mut().hold_level();
+        }
+    }
+
+    /// The level acts from here on. One behind a loading screen was never held.
+    pub(super) fn let_swapped_level_go(&mut self) {
+        if let Some(session) = self.session.as_ref() {
+            let registry = &session.scripting.script_ctx.registry;
+            registry.borrow_mut().release_level_hold();
+        }
     }
 
     /// The level left behind went, and every pawn's state with it. As at any
@@ -269,9 +318,13 @@ impl App {
     }
 
     /// `by` ends the level before the swap to it is whole: its commit stops where
-    /// it is, and what it installed goes with the level.
+    /// it is, and what it installed goes with the level. So do the commands that
+    /// waited for it.
     pub(crate) fn abandon_level_swap(&mut self, by: &'static str) {
         if let Some(mut swap) = self.level_swap.take() {
+            if let Some(session) = self.session.as_ref() {
+                drop(session.scripting.script_ctx.held_commands.take());
+            }
             swap.report.stopped_by = Some(by);
             self.end_level_swap(*swap);
         }

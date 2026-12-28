@@ -203,7 +203,7 @@ fn scheduled_tick_moves_a_hit_dormant_npc_up_by_the_stage_it_lands_in() {
     let early = host.npc(25, 5);
     let late = host.npc(27, 20);
 
-    // Each joins with one ordinary run, then steps only on its dormant phase.
+    // Each settles with one ordinary step, then steps only on its dormant phase.
     // Nothing holds them up in this empty world, so a step is a fall.
     for tick in 1..=7_u64 {
         let before = [host.height(early), host.height(late)];

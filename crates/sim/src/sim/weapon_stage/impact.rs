@@ -146,13 +146,13 @@ pub(crate) fn apply_authorized_splash_impact_damage(
 }
 
 /// Land one direct weapon hit whose allegiance `verdict` the caller already read.
-/// A hit its row reduces to nothing is a non-event: no push, no
-/// chokepoint, no impact dispatch. Any other hit pushes by the row's knockback
-/// scale and reaches the chokepoint with the row's damage scale, whether it
-/// registers, and `stamp` for the statuses it applies. Returns whether the
-/// chokepoint took the hit as damage, which a dispatch-only hit is not. A
-/// declared remote hit reads its verdict first, so it refuses a hit reduced
-/// to nothing before landing it.
+/// A hit its row reduces to nothing, or on a held target, is a non-event: no
+/// push, no chokepoint, no impact dispatch. Any other hit pushes by the row's
+/// knockback scale and reaches the chokepoint with the row's damage scale,
+/// whether it registers, and `stamp` for the statuses it applies. Returns
+/// whether the chokepoint took the hit as damage, which a dispatch-only hit is
+/// not. A declared remote hit reads its verdict first, so it refuses a hit
+/// reduced to nothing before landing it.
 #[allow(clippy::too_many_arguments)] // each hit fact the chokepoint context carries.
 pub fn apply_gated_weapon_impact(
     registry: &mut EntityRegistry,
@@ -170,7 +170,10 @@ pub fn apply_gated_weapon_impact(
     else {
         return false;
     };
-    if verdict.is_reduced_to_nothing() || registry.is_inventory_owned(target) {
+    if verdict.is_reduced_to_nothing()
+        || registry.is_inventory_owned(target)
+        || registry.is_held(target)
+    {
         return false;
     }
     // Capture liveness before lethal damage. Push-only effects never enter the

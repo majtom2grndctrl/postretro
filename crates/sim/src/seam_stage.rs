@@ -197,6 +197,10 @@ impl SeamStage {
     /// Evaluate every seam for this tick's players: clear latches whose
     /// capsule left, record activations, and return each seam with a counted
     /// pawn inside, armed or not, for the occupancy families.
+    ///
+    /// While the level is held it clears latches and does no more: no seam goes
+    /// off, counts anyone, or remembers who stood inside. So whoever stands in
+    /// one unlatched when the hold ends has just entered it.
     pub fn run_tick(
         &mut self,
         registry: &EntityRegistry,
@@ -226,6 +230,10 @@ impl SeamStage {
                 })
                 .collect();
         self.latches.retain(|(pawn, _)| registry.exists(*pawn));
+        if registry.is_level_held() {
+            self.clear_left_latches(&capsules);
+            return Vec::new();
+        }
         let mut occupied = Vec::new();
         for slot in 0..self.records.len() {
             let Ok(index) = u16::try_from(slot) else {
@@ -273,6 +281,18 @@ impl SeamStage {
             }
         }
         occupied
+    }
+
+    /// Clear each latch whose capsule left its seam.
+    fn clear_left_latches(&mut self, capsules: &BTreeMap<PlayerId, (EntityId, SeamCapsule)>) {
+        let mut latches = std::mem::take(&mut self.latches);
+        latches.retain(|(pawn, index)| {
+            capsules
+                .values()
+                .find(|(latched, _)| latched == pawn)
+                .is_none_or(|(_, capsule)| self.contains(*index, *capsule))
+        });
+        self.latches = latches;
     }
 }
 

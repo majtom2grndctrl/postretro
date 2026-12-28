@@ -1,0 +1,482 @@
+//! What holds between a swap's first frame and its last, by whole frames with
+//! real ticks: nothing of the level acts, the mod's reactions do, and what they
+//! ask of the level waits for it.
+//! See: context/lib/boot_sequence.md §3 (The hold)
+
+use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
+use postretro_entities::components::health::{
+    DamageContext, DamageProducer, HealthComponent, apply_damage_with_context,
+};
+use postretro_entities::presentation_overrides::PresentationComponent;
+use postretro_entities::{
+    ComponentKind, ComponentValue, EntityId, GroupKind, NamedReaction, ReactionDescriptor,
+    SequenceStep, SequenceTarget,
+};
+use postretro_foundation::DamagePayload;
+use postretro_level_loader::LevelWorld;
+use postretro_test_log_capture::LogCapture;
+
+use super::lifecycle_commit_run_fixtures::*;
+use super::lifecycle_commit_swap_tests::spawn_a_shot;
+use super::lifecycle_commit_tests::trigger_record;
+use super::lifecycle_commit_unit_tests::{answered, mark_of};
+use super::lifecycle_hold_test_fixtures::*;
+use super::lifecycle_swap_test_fixtures::redraw;
+use super::lifecycle_test_fixtures::script_ctx;
+use super::seam_test_fixtures::*;
+use super::*;
+use crate::scripting::builtins::entity_spawner;
+use crate::startup::LevelRequest;
+
+/// Out of the arrival door's box, in its cell's open air.
+const PAST_THE_DOOR: Vec3 = Vec3::new(63.5, 1.2, 40.0);
+
+/// A level whose door says `arrived`, with a touch trigger under it that says
+/// `stepped`.
+fn announcing_level() -> LevelWorld {
+    let script = data_script(serde_json::json!([
+        level_note("levelLoad"),
+        level_note("arrived"),
+        level_note("stepped"),
+    ]));
+    crowd_past_the_door(&script, |world| {
+        world.seams.seams[0].on_arrive = "arrived".to_string();
+        let mut mat = trigger_record("mat", 0);
+        mat.aabb_min = [58.0, 0.0, -4.0];
+        mat.aabb_max = [67.0, 4.0, 50.0];
+        mat.on_fire = "stepped".to_string();
+        world.trigger_volumes.push(mat);
+    })
+}
+
+/// Every component of what the level holds still but its drawn meshes, whose
+/// poses run on.
+fn held_things(hold: &Hold) -> Vec<(EntityId, ComponentValue)> {
+    let ctx = script_ctx(&hold.app);
+    let registry = ctx.registry.borrow();
+    let mut things = registry_dump(&hold.app);
+    things.retain(|(id, value)| registry.is_held(*id) && !matches!(value, ComponentValue::Mesh(_)));
+    things
+}
+
+// Production change this catches: a tick step that runs what
+// the map placed, a seam or trigger that arms before the last frame, stages that
+// finish after the frame's ticks, or an `arrive` that fires each tick or never.
+#[test]
+fn nothing_of_a_level_acts_until_the_tick_after_its_level_load() {
+    for ticks_on_the_last_frame in [0, 1, 3] {
+        let mut hold = Hold::before(announcing_level(), ModSet::default());
+        assert!(hold.swap(1).is_empty());
+        for _ in 0..8 {
+            // After the frame's own stage, and after its tick.
+            let (before, heard) = hold.play_seeing(1, held_things);
+            assert!(before.len() > 10, "the level is there");
+            assert!(heard.is_empty());
+            assert_eq!(held_things(&hold), before);
+            assert!(hold.held());
+        }
+        let host = local_pawn(&hold.app);
+        assert!(hold.app.seam_stage.is_latched(host, 0));
+
+        let acted = ["stepped", "arrived"];
+        let last = hold.finish(ticks_on_the_last_frame);
+        if ticks_on_the_last_frame == 0 {
+            assert_eq!(last, ["levelLoad"]);
+            assert_eq!(hold.play(1), acted);
+        } else {
+            assert_eq!(last, ["levelLoad", "stepped", "arrived"]);
+        }
+        assert!(hold.play(3).is_empty(), "each once");
+        let host = local_pawn(&hold.app);
+        assert!(hold.app.seam_stage.is_latched(host, 0), "it never left");
+        assert!(hold.app.level_requests.is_empty());
+    }
+}
+
+// A level small enough to finish on the frame after the swap frame.
+#[test]
+fn a_level_whole_on_the_next_frame_acts_on_that_frames_ticks() {
+    let mut hold = Hold::before(announcing_level(), ModSet::default());
+    assert!(hold.swap(3).is_empty());
+    assert_eq!(hold.finish(1), ["levelLoad", "stepped", "arrived"]);
+}
+
+// Production change this catches: a seam stage that does not
+// follow the players through a hold, or a last frame that latches them anew.
+#[test]
+fn leaving_the_door_unlatches_it_and_coming_back_goes_through() {
+    enum Then {
+        Stays,
+        Leaves,
+        ComesBack,
+    }
+    for then in [Then::Stays, Then::Leaves, Then::ComesBack] {
+        let mut hold = Hold::before(announcing_level(), ModSet::default());
+        hold.swap(1);
+        let host = local_pawn(&hold.app);
+        let arrival = transform(&hold.app, host).position;
+        if !matches!(then, Then::Stays) {
+            place(&hold.app, host, PAST_THE_DOOR, 0.0, Vec3::ZERO);
+            assert!(hold.play(1).is_empty());
+            assert!(!hold.app.seam_stage.is_latched(host, 0));
+        }
+        if matches!(then, Then::ComesBack) {
+            place(&hold.app, host, arrival, 0.0, Vec3::ZERO);
+            assert!(hold.play(1).is_empty());
+            assert!(hold.app.level_requests.is_empty(), "nothing is armed yet");
+        }
+        assert_eq!(hold.finish(1), ["levelLoad", "stepped", "arrived"]);
+        let back = hold.app.level_requests.front();
+        if matches!(then, Then::ComesBack) {
+            assert!(matches!(
+                back,
+                Some(LevelRequest::Seam { catalog_id, seam })
+                    if catalog_id == SOURCE && seam == DOOR
+            ));
+        } else {
+            assert!(back.is_none());
+        }
+    }
+}
+
+/// Damage past any health here, on `id`. Whether it landed.
+fn strike(hold: &Hold, id: EntityId) -> bool {
+    let ctx = script_ctx(&hold.app);
+    let blow = DamagePayload {
+        amount: 1000.0,
+        impulse: Vec3::new(4.0, 0.0, 0.0),
+        damage_type: None,
+    };
+    let from = DamageContext::new("script", DamageProducer::InTick);
+    apply_damage_with_context(&mut ctx.registry.borrow_mut(), id, &blow, from)
+}
+
+fn marked(hold: &Hold, mark: &str) -> EntityId {
+    let ctx = script_ctx(&hold.app);
+    let registry = ctx.registry.borrow();
+    let mut placed = registry.iter_with_kind(ComponentKind::MapOrdinal);
+    placed
+        .find(|(id, _)| mark_of(&registry, *id).as_deref() == Some(mark))
+        .unwrap_or_else(|| panic!("`{mark}` has spawned"))
+        .0
+}
+
+// Production change this catches: a chokepoint that asks nothing of the
+// hold, or a kill the level's progress counts before it is whole.
+#[test]
+fn an_early_placement_takes_no_harm_and_its_later_death_counts_once() {
+    let script = data_script(serde_json::json!([
+        { "name": "count", "progress": { "tag": "pack", "at": 1.0, "fire": "cleared" } },
+        level_note("cleared"),
+    ]));
+    let world = crowd_past_the_door(&script, |_| {});
+    let mut hold = Hold::before(world, ModSet::default());
+    hold.swap(1);
+    let early = marked(&hold, "pack 1");
+    assert!(!strike(&hold, early));
+    assert!(hold.play(1).is_empty());
+    {
+        let ctx = script_ctx(&hold.app);
+        let registry = ctx.registry.borrow();
+        let health = registry.get_component::<HealthComponent>(early).unwrap();
+        assert_eq!(health.current, 100.0);
+    }
+
+    assert!(hold.finish(0).is_empty());
+    for later in ["pack 0", "pack 2"] {
+        assert!(strike(&hold, marked(&hold, later)));
+    }
+    assert!(hold.play(1).is_empty(), "the early one lives, and counts");
+    assert!(strike(&hold, early));
+    let mut heard = hold.play(1);
+    heard.extend(hold.play(1));
+    assert_eq!(heard, ["cleared"]);
+}
+
+// Production change this catches: a swap that leaves the mod's set
+// unbound until the last frame, one that binds the level's with it, or a last
+// frame that binds the mod's again as new.
+#[test]
+fn the_mods_reactions_answer_a_players_death_while_the_level_is_held() {
+    // Seen on its first tick by a player who is hurt already.
+    let script = data_script_of(
+        r#"return {
+            reactions: [
+                { name: "levelLoad", primitive: "note", args: { what: "levelLoad" } },
+                { name: "ofTheLevel", primitive: "note", args: { what: "ofTheLevel" } },
+            ],
+            playerEvents: [{
+                edge: "becomes",
+                condition: {
+                    op: "lt",
+                    a: { op: "input", name: "player.health" },
+                    b: { op: "const", value: 30 },
+                },
+                fire: ["ofTheLevel"],
+            }],
+        };"#,
+    );
+    let mod_set = ModSet {
+        reactions: vec![note("event"), note("crossing")],
+        crossings: vec![crossing_low_health(&["crossing"])],
+        player_events: vec![when_health_is_low(&["event"])],
+    };
+    let mut hold = Hold::before(crowd_past_the_door(&script, |_| {}), mod_set);
+    assert!(hold.swap(1).is_empty());
+    hold.set_player_health(10.0);
+    assert_eq!(hold.play(1), ["event", "crossing"]);
+    for _ in 0..5 {
+        assert!(hold.play(1).is_empty());
+    }
+    assert_eq!(hold.finish(1), ["levelLoad", "ofTheLevel"]);
+    assert!(hold.play(1).is_empty());
+}
+
+fn alarm_set() -> ModSet {
+    ModSet {
+        reactions: vec![note("event"), note("crossing")],
+        crossings: vec![crossing_the_alarm(&["crossing"])],
+        player_events: vec![when_the_alarm_goes(&["event"])],
+    }
+}
+
+// Production change this catches: a swap that forgets what a condition
+// last was, or a loading screen that starts to remember it.
+#[test]
+fn a_condition_met_before_the_swap_fires_nothing_until_it_is_met_anew() {
+    let script = data_script(serde_json::json!([level_note("levelLoad")]));
+    let world = || crowd_past_the_door(&script, |_| {});
+    let mut hold = Hold::before(world(), alarm_set());
+    hold.alarm(true);
+    assert_eq!(hold.play(1), ["event", "crossing"]);
+    assert!(hold.swap(1).is_empty());
+    assert!(hold.play(1).is_empty());
+    assert_eq!(hold.finish(1), ["levelLoad"]);
+    assert!(hold.play(1).is_empty());
+    assert!(hold.alarm_anew().is_empty());
+    assert_eq!(hold.play(1), ["event", "crossing"]);
+
+    // Every player starts unobserved behind a loading screen, and a crossing
+    // arms on the value as it is.
+    hold.load(world());
+    assert_eq!(hold.play(1), ["levelLoad", "event"]);
+}
+
+/// Says `before`, waits a tenth of a second, says `after`.
+fn beat() -> NamedReaction {
+    let step = |id, primitive: &str, args| SequenceStep {
+        id,
+        primitive: primitive.to_string(),
+        args,
+    };
+    let wait = serde_json::json!({ "durationMs": 100.0, "interruptible": false });
+    NamedReaction {
+        name: "beat".to_string(),
+        unnamed: false,
+        descriptor: ReactionDescriptor::Sequence(vec![
+            step(
+                SequenceTarget::System,
+                "note",
+                serde_json::json!({ "what": "before" }),
+            ),
+            step(SequenceTarget::Wait, "wait", wait),
+            step(
+                SequenceTarget::System,
+                "note",
+                serde_json::json!({ "what": "after" }),
+            ),
+        ]),
+    }
+}
+
+// Production change this catches: a wait that outlives the level
+// it began in, or a level clock's restart that drops the ones begun since.
+#[test]
+fn a_wait_ends_with_the_level_it_began_in() {
+    let script = data_script(serde_json::json!([level_note("levelLoad")]));
+    let mod_set = ModSet {
+        reactions: vec![beat()],
+        crossings: vec![crossing_the_alarm(&["beat"])],
+        ..Default::default()
+    };
+    let mut hold = Hold::before(crowd_past_the_door(&script, |_| {}), mod_set);
+    hold.alarm(true);
+    assert_eq!(hold.play(1), ["before"]);
+    let log = LogCapture::start();
+    assert!(hold.swap(1).is_empty());
+    log.assert_logged_once(log::Level::Warn, "[Scheduler] dropping 1 pending");
+    assert!(hold.play(8).is_empty(), "the rest of the first is gone");
+
+    assert!(hold.alarm_anew().is_empty());
+    assert_eq!(hold.play(1), ["before"]);
+    assert_eq!(hold.finish(1), ["levelLoad"]);
+    assert_eq!(hold.play(8), ["after"]);
+    log.assert_logged_once(log::Level::Warn, "[Scheduler] dropping");
+}
+
+// Production change this catches: a tick's command that runs over a
+// held level, one that is lost, or one that runs twice.
+#[test]
+fn a_spawner_fired_while_the_level_is_held_spawns_once_it_is_whole() {
+    let script = data_script(serde_json::json!([level_note("levelLoad")]));
+    let mod_set = ModSet {
+        reactions: vec![spawn_from("raid", WAVE)],
+        player_events: vec![when_the_alarm_goes(&["raid"])],
+        ..Default::default()
+    };
+    let mut hold = Hold::before(crowd_past_the_door(&script, |_| {}), mod_set);
+    hold.alarm(true);
+    hold.swap(1);
+    assert_eq!(hold.count(RAIDER), 0);
+    assert_eq!(waiting(&hold), 1, "on the swap frame's first tick");
+    hold.alarm_anew();
+    hold.play(1);
+    assert_eq!(hold.count(RAIDER), 0);
+    assert_eq!(waiting(&hold), 2);
+
+    assert_eq!(hold.finish(0), ["levelLoad"]);
+    assert_eq!(hold.count(RAIDER), 4, "two waves of two");
+    assert_eq!(waiting(&hold), 0);
+    hold.play(2);
+    assert_eq!(hold.count(RAIDER), 4);
+}
+
+fn waiting(hold: &Hold) -> usize {
+    script_ctx(&hold.app).held_commands.len()
+}
+
+// Production change this catches: a group resolved when the command was
+// issued, commands that run ahead of `levelLoad` or out of order, a step on the
+// players that waits, or a list the level's end leaves behind.
+#[test]
+fn a_command_to_the_levels_npcs_waits_and_reaches_all_of_them() {
+    let script = data_script(serde_json::json!([level_note("levelLoad")]));
+    let mod_set = || ModSet {
+        reactions: vec![
+            tell("pack", GroupKind::Npc, Some("pack")),
+            tell("wave", GroupKind::Npc, Some("nobody")),
+            tell("players", GroupKind::Player, None),
+            note("chime"),
+        ],
+        player_events: vec![when_the_alarm_goes(&["pack", "wave", "players", "chime"])],
+        ..Default::default()
+    };
+    let twice = || {
+        let world = crowd_past_the_door(&script, |_| {});
+        let mut hold = Hold::before(world, mod_set());
+        hold.swap(1);
+        hold.alarm(true);
+        assert_eq!(hold.play(1), ["players 1", "chime"]);
+        assert!(hold.alarm_anew().is_empty());
+        assert_eq!(hold.play(1), ["players 1", "chime"]);
+        assert_eq!(waiting(&hold), 4);
+        hold
+    };
+    let mut hold = twice();
+    let once_each = ["levelLoad", "pack 3", "pack 3"];
+    assert_eq!(hold.finish(1), once_each, "and no NPC is `nobody`");
+    assert!(hold.play(1).is_empty());
+
+    let mut left = twice();
+    left.app.enqueue_level_request(LevelRequest::Unload);
+    redraw(&mut left.app);
+    assert!(left.app.level.is_none());
+    assert_eq!(waiting(&left), 0);
+}
+
+/// `levelLoad` spawns three more of the pack, and the script keeps which
+/// emitters it was told of.
+fn reinforced_level() -> LevelWorld {
+    let script = data_script_of(
+        r#"
+        const emitters = worldQuery({ component: "emitter" }).map((member) =>
+            ({ id: member.id, primitive: "armTrigger", args: {} }));
+        return { reactions: [
+            { name: "levelLoad", primitive: "spawnFromSpawner", tag: "reserve" },
+            { name: "seen", sequence: emitters },
+        ] };
+        "#,
+    );
+    crowd_past_the_door(&script, |world| {
+        let keys = [
+            ("mark", "reserve"),
+            ("archetype", GRUNT),
+            ("count", "3"),
+            ("spawned_tags", "pack"),
+        ];
+        let reserve = placement(entity_spawner::CLASSNAME, 75.0, &["reserve"], &keys);
+        world.map_entities.push(reserve);
+    })
+}
+
+/// A shot a player fired: it lights its way and trails smoke.
+fn carried_shot(hold: &Hold) -> EntityId {
+    let ctx = script_ctx(&hold.app);
+    ctx.registry.borrow_mut().set_players_spawn(true);
+    let shot = spawn_a_shot(&hold.app);
+    ctx.registry.borrow_mut().set_players_spawn(false);
+    shot
+}
+
+// Production change this catches: reserved slots given back in
+// another order or after `levelLoad`, a shot that takes one, or a query that
+// lists a player's shot.
+#[test]
+fn a_swap_lists_its_npcs_and_emitters_as_a_loading_screen_does() {
+    let mut loaded = Hold::loaded(reinforced_level(), ModSet::default());
+    let pack = loaded.npcs("pack");
+    assert_eq!(pack.len(), 6);
+    let told = answered(&loaded.app);
+    assert_eq!(told, ["glow 0", "glow 1", "glow 2"]);
+    loaded.play(1);
+
+    let mut hold = Hold::before(reinforced_level(), ModSet::default());
+    hold.swap(1);
+    // Two shots leave their slots in the order that would hand them out backward.
+    let gone = [carried_shot(&hold), carried_shot(&hold)];
+    let flying = carried_shot(&hold);
+    hold.play(1);
+    for shot in gone {
+        let ctx = script_ctx(&hold.app);
+        ctx.registry.borrow_mut().despawn(shot).unwrap();
+    }
+    hold.play(1);
+    hold.finish(0);
+    assert_eq!(hold.npcs("pack"), pack);
+    assert_eq!(answered(&hold.app), told);
+    let ctx = script_ctx(&hold.app);
+    assert!(ctx.registry.borrow().exists(flying));
+}
+
+// Production change this catches: a joining peer sent an emitter as frames drew
+// it before the host registered it.
+#[test]
+fn what_a_peer_is_sent_of_an_emitter_is_what_the_map_placed() {
+    let script = data_script(serde_json::json!([]));
+    let rate = LAMP_RATE.to_string();
+    let world = crowd_past_the_door(&script, |world| {
+        let keys = [("mark", "near lamp"), ("initial_rate", rate.as_str())];
+        world.map_entities.push(placement(LAMP, 62.0, &[], &keys));
+    });
+    let mut hold = Hold::before(world, ModSet::default());
+    hold.swap(1);
+    let lamp = marked(&hold, "near lamp");
+    let ctx = script_ctx(&hold.app);
+    {
+        let mut registry = ctx.registry.borrow_mut();
+        let mut drawn = registry
+            .get_component::<BillboardEmitterComponent>(lamp)
+            .unwrap()
+            .clone();
+        drawn.rate = 77.0;
+        registry.set_component(lamp, drawn).unwrap();
+    }
+    hold.finish(1);
+    let kept = ctx.presentation_overrides.borrow();
+    let PresentationComponent::Emitter(placed) =
+        &kept.records[&(lamp, ComponentKind::BillboardEmitter)].component
+    else {
+        panic!("an emitter");
+    };
+    assert_eq!(placed.rate, LAMP_RATE);
+}

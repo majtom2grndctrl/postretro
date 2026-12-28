@@ -671,21 +671,23 @@ impl crate::registry::EntityRegistry {
         self.statuses.restore_pending_buffer(pending);
     }
 
-    /// What an off-tick application needs at the call: a live target with
-    /// health and a registered kind. Its health may change before the tick
+    /// What an off-tick application needs at the call: a live target, not held,
+    /// with health and a registered kind. Its health may change before the tick
     /// start that applies it.
     fn status_target_latches(&self, target: EntityId, status: u16) -> bool {
         self.exists(target)
+            && !self.is_held(target)
             && usize::from(status) < self.defense_vocabulary().statuses.len()
             && self
                 .get_component::<crate::components::health::HealthComponent>(target)
                 .is_ok()
     }
 
-    /// What an application counting on this tick needs: a live target with
-    /// health above zero and a registered kind.
+    /// What an application counting on this tick needs: a live target, not held,
+    /// with health above zero and a registered kind.
     fn status_target_accepts(&self, target: EntityId, status: u16) -> bool {
         self.exists(target)
+            && !self.is_held(target)
             && usize::from(status) < self.defense_vocabulary().statuses.len()
             && self
                 .get_component::<crate::components::health::HealthComponent>(target)

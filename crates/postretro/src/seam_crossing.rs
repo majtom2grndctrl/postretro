@@ -274,7 +274,7 @@ pub(crate) fn apply_spawn_arrival(
         collision,
         &arrival.motion,
         arrival.landmark,
-        |index| collision.static_world.teleporters.armed(registry, index),
+        |index| collision.static_world.teleporters.latches(registry, index),
     )
     .map_err(|_| ArrivalFallback::Blocked)?;
     let mut transform = registry

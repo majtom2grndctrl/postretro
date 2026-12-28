@@ -63,6 +63,7 @@ mod drop_placement;
 #[cfg(test)]
 mod drop_placement_tests;
 pub mod frame_timing;
+pub mod hold;
 mod mesh_bindings;
 mod npc_equipment;
 pub mod player_life;

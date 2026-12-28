@@ -12,6 +12,7 @@ use crate::scripting::builtins::{
     movement_descriptor_mesh_models, spawn_from_player_starts_with_carried_loadout,
     touchable_wieldable_world_models, weapon_presentation_models,
 };
+use crate::startup::commit_edge::LevelEntry;
 use postretro_sim::traps::install::resolve_trap;
 use postretro_sim::trigger_direct_commands::{triggers_to_check, warn_unaccepted_trigger_command};
 
@@ -55,16 +56,31 @@ pub(super) fn read_descriptors(handles: &WorldInstallHandles<'_>, state: &mut Wo
 
 /// Materialize the next map placement a descriptor claims and the built-in
 /// dispatch did not handle.
+///
+/// On a swap, frames draw it before the host registers it, and a draw writes a
+/// light's and an emitter's components: what a joining peer is sent of them is
+/// kept here, as placed.
 pub(super) fn sweep_archetypes(
     handles: &WorldInstallHandles<'_>,
     state: &mut WorldInstallState,
 ) -> StageProgress {
+    let script_ctx = handles.script_ctx;
+    let drawn_first = state.entry == LevelEntry::SeamSwap;
     state.placements.sweep_next(
         state.share,
         &state.descriptors,
         state.agent_params,
         &handles.npc_volumes,
-        &mut handles.script_ctx.registry.borrow_mut(),
+        &mut script_ctx.registry.borrow_mut(),
+        |registry, placed| {
+            if drawn_first {
+                crate::netcode::keep_placement_overrides(
+                    registry,
+                    placed,
+                    &mut script_ctx.presentation_overrides.borrow_mut(),
+                );
+            }
+        },
     )
 }
 

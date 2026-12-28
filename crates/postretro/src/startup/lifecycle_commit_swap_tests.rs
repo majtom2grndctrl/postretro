@@ -350,7 +350,7 @@ fn without_ids(
 }
 
 /// A lit entity with a trail, as a shot in flight or an impact's flash is.
-fn spawn_a_shot(app: &App) -> EntityId {
+pub(super) fn spawn_a_shot(app: &App) -> EntityId {
     let ctx = script_ctx(app);
     let mut registry = ctx.registry.borrow_mut();
     let id = registry.spawn(Transform::default());
@@ -418,7 +418,8 @@ fn the_data_script_is_told_what_a_loading_screen_tells_it() {
             drawn.rate = 77.0;
             registry.set_component(glow, drawn).unwrap();
         }
-        run.run_to(&mut app, "spawners");
+        // Its set is composed once the level is about to act.
+        run.run_to(&mut app, "trigger_pools");
         if carries {
             assert_eq!(without_ids(heard(&app)), without_ids(loaded.clone()));
         } else {

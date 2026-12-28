@@ -261,13 +261,21 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     world("map_groups", None, Stepper, |handles, state| {
         entities::install_groups(handles, state);
     }),
+    // Across a swap the mod's own reactions go on: composed alone here, and with
+    // the level's when that acts.
+    world("mod_set", None, Frame, |handles, state| {
+        data_script::compose_mod_set(handles, state);
+    }),
     world("data_script", None, Stepper, |handles, state| {
         data_script::run_level_data_script(handles, state);
+    }),
+    world("level_set", None, Arming, |handles, state| {
+        data_script::compose_level_set(handles, state);
     }),
     world(
         "trigger_bindings",
         Some("data_script"),
-        Stepper,
+        Arming,
         |handles, state| data_script::bind_level_triggers(handles, state),
     ),
     world("descriptors", None, Frame, |handles, state| {
@@ -287,6 +295,11 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     }),
     world_units("traps", None, Stepper, |handles, state| {
         archetypes::resolve_traps(handles, state)
+    }),
+    // A swapped level is held from its swap frame to here. The stages before
+    // this one touch no entity of it.
+    app("level_let_go", None, Level, Arming, |app, _| {
+        app.let_swapped_level_go();
     }),
     world("trigger_pools", None, Arming, archetypes::arm_trigger_pools),
     world(
@@ -318,9 +331,15 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     }),
     world_units(
         "progress_membership",
-        Some("progress_membership"),
+        None,
         Stepper,
         level_load::capture_progress,
+    ),
+    world(
+        "progress_subscriptions",
+        Some("progress_membership"),
+        Arming,
+        level_load::subscribe_progress,
     ),
     // Every placement is registered before `levelLoad` can address it.
     app_units(
@@ -353,11 +372,19 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         let session = app.level_session_mut();
         session.scripting.scheduler.restart_level_clock();
     }),
+    // What `levelLoad` spawns stands in slot order after the placements.
+    world("free_slots", None, Arming, |handles, _| {
+        level_load::free_slots(handles);
+    }),
     world("level_load", None, Arming, |handles, _| {
         level_load::fire_level_load(handles);
     }),
     world("progress_already_met", None, Arming, |handles, state| {
         level_load::fire_progress_already_met(handles, state);
+    }),
+    // Before the stages that dress what `levelLoad` spawned: these may too.
+    world("held_commands", None, Arming, |handles, _| {
+        level_load::run_commands_that_waited(handles);
     }),
     world(
         "level_load_models",
@@ -428,10 +455,15 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     app("fluid_drift", None, Level, Frame, |app, _| {
         app.resolve_fluid_surface_drift();
     }),
-    // Every player starts unobserved: no edge memory carries from the previous
-    // level.
-    app("player_events", None, World, Arming, |app, _| {
-        app.rebuild_player_events(false);
+    app("mod_player_events", None, World, Frame, |app, state| {
+        if state.installed.entry == LevelEntry::SeamSwap {
+            app.rebuild_player_events(true);
+        }
+    }),
+    // Behind a loading screen every player starts unobserved: no edge memory
+    // carries from the previous level.
+    app("player_events", None, World, Arming, |app, state| {
+        app.rebuild_player_events(state.installed.entry == LevelEntry::SeamSwap);
     }),
     app(
         "weapon_attachment",

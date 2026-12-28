@@ -174,6 +174,9 @@ pub(crate) fn kinematic_mover_state_to_wire(
 /// Synchronize the host's descriptor-world membership with live components and
 /// canonical inventory ownership. Leaving the world forgets the old mapping, so
 /// a later drop receives a fresh session-monotonic NetworkId.
+///
+/// While the level is held this registers only what its players brought or
+/// spawned: the install registers the placements, in slot order.
 pub fn host_register_descriptor_entities(
     registry: &EntityRegistry,
     allocator: &mut NetworkIdAllocator,
@@ -184,6 +187,9 @@ pub fn host_register_descriptor_entities(
     host_forget_stale_descriptor_entities(registry, allocator, replicable, tracked);
     let mut count = 0;
     for (id, _) in registry.iter_with_kind(ComponentKind::DescriptorProvenance) {
+        if registry.is_held(id) {
+            continue;
+        }
         if host_register_descriptor_entity(registry, allocator, replicable, tracked, overrides, id)
         {
             count += 1;
@@ -235,7 +241,7 @@ pub fn host_register_descriptor_entity(
     allocator.stamp(id);
     replicable.register(id);
     if tracked.insert(id) {
-        capture_placement_overrides(registry, id, overrides);
+        keep_placement_overrides(registry, id, overrides);
         true
     } else {
         false
@@ -243,8 +249,10 @@ pub fn host_register_descriptor_entity(
 }
 
 /// Capture placement KVPs once, preserving authored snapshots across bridge sampling
-/// and pickup/drop. Other map fields remain descriptor-local presentation.
-fn capture_placement_overrides(
+/// and pickup/drop. Other map fields remain descriptor-local presentation. The
+/// first capture counts: an entity drawn before it is registered has it at its
+/// spawn.
+pub fn keep_placement_overrides(
     registry: &EntityRegistry,
     id: EntityId,
     overrides: &mut PresentationOverrides,

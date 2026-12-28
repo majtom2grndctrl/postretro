@@ -4,14 +4,14 @@
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::registry::{ComponentKind, ComponentValue, EntityRegistry};
 
-/// Advance every heat and cell instance by one fixed tick: wielded, holstered
-/// and unowned alike, so swapping away to cool a gun is a real tactic. Runs on
-/// the authoritative path only, once per tick, before any fire gate; connected
-/// clients read the replicated values instead. `cooldown_remaining_ms` is not
-/// touched here — inactive instances keep freezing it.
+/// Advance every heat and cell instance by one fixed tick, but a held one's:
+/// wielded, holstered and unowned alike, so swapping away to cool a gun is a real
+/// tactic. Runs on the authoritative path only, once per tick, before any fire
+/// gate; connected clients read the replicated values instead.
+/// `cooldown_remaining_ms` is not touched here — inactive instances keep freezing it.
 pub(in crate::sim) fn tick_weapon_resources(registry: &mut EntityRegistry, tick_dt: f32) {
     let dt_ms = tick_dt.max(0.0) * 1000.0;
-    registry.for_each_with_kind_mut(ComponentKind::Weapon, |_, value| {
+    registry.for_each_acting_with_kind_mut(ComponentKind::Weapon, |_, value| {
         if let ComponentValue::Weapon(weapon) = value {
             advance_weapon_resource(weapon, dt_ms);
         }

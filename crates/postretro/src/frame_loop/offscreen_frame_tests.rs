@@ -56,6 +56,27 @@ impl OffscreenFrame {
     /// the stepper.
     pub(crate) fn open(app: &mut App) -> Self {
         let clock = begin_frame_clock(app);
+        Self::open_on(app, clock)
+    }
+
+    /// [`Self::open`] on a clock that owes `ticks` fixed ticks, whatever the time.
+    pub(crate) fn owing(app: &mut App, ticks: u32) -> Self {
+        let last = Instant::now();
+        app.frame_timing.rearm(last);
+        let tick_dt = app.frame_timing.tick_dt();
+        let now = last + Duration::from_secs_f32((ticks as f32 + 0.5) * tick_dt);
+        app.cpu_timer.begin_frame(now);
+        let frame_result = app.frame_timing.begin_frame(now);
+        assert_eq!(frame_result.ticks, ticks);
+        let clock = RedrawClock {
+            now,
+            frame_result,
+            tick_dt,
+        };
+        Self::open_on(app, clock)
+    }
+
+    fn open_on(app: &mut App, clock: RedrawClock) -> Self {
         let stages = app.cpu_timer.stages();
         {
             let _scope = stages.scope(FrameStage::Housekeeping);

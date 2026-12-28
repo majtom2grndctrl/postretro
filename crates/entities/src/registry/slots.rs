@@ -25,7 +25,7 @@ pub(super) struct Slot {
 /// A slot taken out of circulation for one entity to come
 /// ([`EntityRegistry::reserve_slot`]). It names no live entity until
 /// [`EntityRegistry::spawn_reserved`] takes it by value, so it fills once. One
-/// dropped unfilled stays reserved until the level unloads.
+/// dropped unfilled stays reserved until [`EntityRegistry::free_slots_in_order`].
 #[derive(Debug, PartialEq, Eq)]
 pub struct ReservedSlot {
     index: u16,
@@ -83,8 +83,8 @@ impl EntityRegistry {
     ///
     /// # Panics
     ///
-    /// When the level the slot was reserved for has unloaded: its placement
-    /// would land in another level.
+    /// When the slot went back to the free ones: its placement would land in
+    /// another's place, or in another level.
     pub fn spawn_reserved(
         &mut self,
         reserved: ReservedSlot,
@@ -95,7 +95,7 @@ impl EntityRegistry {
         let slot = &mut self.slots[index as usize];
         assert!(
             slot.reserved && slot.generation == generation,
-            "entity slot {index} is no longer reserved: its level unloaded"
+            "entity slot {index} is no longer reserved: it went back to the free slots"
         );
         slot.reserved = false;
         let id = self.occupy(index, transform);
@@ -103,14 +103,20 @@ impl EntityRegistry {
         id
     }
 
-    /// Take back every slot reserved and never filled. Its generation moves on,
-    /// so a [`ReservedSlot`] that outlives this cannot fill it.
-    pub(super) fn release_reserved_slots(&mut self) {
+    /// Take back every slot reserved and never filled, and hand out the free ones
+    /// lowest first from here: the next spawns then stand in slot order, so in
+    /// query order, whatever came and went before them.
+    ///
+    /// A slot given back moves its generation on, so a [`ReservedSlot`] that
+    /// outlives this cannot fill it.
+    pub fn free_slots_in_order(&mut self) {
         for index in 0..self.slots.len() {
             if std::mem::take(&mut self.slots[index].reserved) {
                 self.recycle(index as u16);
             }
         }
+        // `allocate_slot` pops from the end.
+        self.free_list.sort_unstable_by(|a, b| b.cmp(a));
     }
 
     fn is_full(&self) -> bool {
@@ -170,6 +176,7 @@ impl EntityRegistry {
         // its first interpolated transform blends from its own spawn pose.
         self.previous_transforms[index as usize] = Some(transform);
         self.emergence_offsets[index as usize] = EmergenceOffset::ZERO;
+        self.note_spawn_in_hold(id);
         id
     }
 
@@ -269,6 +276,7 @@ impl EntityRegistry {
             self.local_player_pawn = None;
         }
         slot.live = false;
+        self.forget_in_hold(id);
         self.recycle(id.index());
         Ok(())
     }

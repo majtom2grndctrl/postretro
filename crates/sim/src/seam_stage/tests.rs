@@ -489,3 +489,29 @@ fn seam_activations_record_each_seam_once_in_activation_order() {
     assert_eq!(stage.take_activations(), vec![1, 0]);
     assert!(stage.take_activations().is_empty());
 }
+
+/// Production change this catches: a seam that goes off, counts a player or
+/// keeps a left latch in a hold, and one that takes a player who came back
+/// meanwhile for one who stood there all along.
+#[test]
+fn seam_in_a_held_level_clears_latches_and_goes_off_for_those_who_came_back() {
+    for leaves in [true, false] {
+        let mut rig = rig(SeamActivation::Touch, true);
+        let pawn = spawn_player(&mut rig.registry, IN_HALL);
+        rig.stage.latch_spawned_in(&rig.registry, pawn);
+        rig.registry.hold_level();
+        assert_eq!(tick(&mut rig, &[pawn], &[]), (false, vec![]));
+        assert!(rig.stage.is_latched(pawn, 0));
+        if leaves {
+            move_to(&mut rig.registry, pawn, OUTSIDE);
+            assert_eq!(tick(&mut rig, &[pawn], &[]), (false, vec![]));
+            assert!(!rig.stage.is_latched(pawn, 0), "left it");
+            move_to(&mut rig.registry, pawn, IN_HALL);
+            assert_eq!(tick(&mut rig, &[pawn], &[]), (false, vec![]));
+        }
+
+        rig.registry.release_level_hold();
+        assert_eq!(tick(&mut rig, &[pawn], &[]), (leaves, vec![pawn]));
+        assert!(!tick(&mut rig, &[pawn], &[]).0, "once");
+    }
+}

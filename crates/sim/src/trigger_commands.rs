@@ -1,6 +1,7 @@
 //! Bound trigger commands and their fixed-tick execution.
 //! Governing context: `context/lib/development_guide.md` §4.3; `context/lib/scripting.md` §12.
 
+mod held;
 mod npc_commands;
 
 use postretro_entities::components::projectile_trap::TrapRequest;
@@ -289,6 +290,10 @@ impl BoundTriggerCommand {
                 "[Trigger] group command on kind '{}' is host-only; skipped on this client",
                 group.kind.as_wire()
             );
+            return;
+        }
+        if self.waits(registry) {
+            self.keep(script_ctx, command_diagnostics, spawn_context, fire_context);
             return;
         }
         match self {
@@ -603,9 +608,9 @@ impl BoundTriggerCommand {
         }
     }
 
-    /// The group this command addresses, if any. Store writes carry no target.
-    fn group_target(&self) -> Option<&GroupTarget> {
-        let target = match self {
+    /// Whom this command addresses. Store writes carry no target.
+    fn target(&self) -> Option<&BoundTarget> {
+        match self {
             Self::SetLifeState { target, .. }
             | Self::Respawn { target, .. }
             | Self::Mover { target, .. }
@@ -626,10 +631,14 @@ impl BoundTriggerCommand {
             | Self::NpcEquipment { target, .. }
             | Self::Spawn { target }
             | Self::Trap { target, .. }
-            | Self::AttackPool { target, .. } => target,
-            Self::StoreSlot { .. } => return None,
-        };
-        match target {
+            | Self::AttackPool { target, .. } => Some(target),
+            Self::StoreSlot { .. } => None,
+        }
+    }
+
+    /// The group this command addresses, if any.
+    fn group_target(&self) -> Option<&GroupTarget> {
+        match self.target()? {
             BoundTarget::Group(group) => Some(group),
             _ => None,
         }

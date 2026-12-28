@@ -24,25 +24,31 @@ const PINNED_STAGES: &str = "
     h placements               -                        frame
     h classname_dispatch       classname_dispatch       frame+stepper
     h map_groups               -                        stepper
+    h mod_set                  -                        frame
     h data_script              -                        stepper
-    h trigger_bindings         data_script              stepper
+    h level_set                -                        arming
+    h trigger_bindings         data_script              arming
     h descriptors              -                        frame
     h archetype_sweep          -                        frame+stepper
     h boot_pawn                -                        frame
     h spawners                 -                        stepper
     h traps                    -                        stepper
+      level_let_go             -                        arming
     h trigger_pools            -                        arming
     h spawner_models           archetype_sweep          stepper
     h model_tables             -                        frame
     h model_install            -                        frame+stepper
     h model_bindings           model_bindings           frame+stepper
     h first_player_bind        -                        frame
-    h progress_membership      progress_membership      stepper
+    h progress_membership      -                        stepper
+    h progress_subscriptions   progress_membership      arming
       host_registration        host_registration        stepper
       sprite_collections       sprite_collections       frame+stepper
       level_tick               -                        arming
+    h free_slots               -                        arming
     h level_load               -                        arming
     h progress_already_met     -                        arming
+    h held_commands            -                        arming
     h level_load_models        level_load_event         arming
       level_load_registration  level_load_registration  arming
       level_load_sprites       level_load_sprites       arming
@@ -58,6 +64,7 @@ const PINNED_STAGES: &str = "
       tick_bindings            -                        arming
       install_warnings         -                        arming
       fluid_drift              -                        frame
+      mod_player_events        -                        frame
       player_events            -                        arming
       weapon_attachment        post_load_bindings       frame
       installed_animations     -                        frame+arming
@@ -270,6 +277,15 @@ fn a_swaps_parts_keep_every_stage_behind_what_it_reads() {
         ("level_name", "level_load", "and before the level acts"),
         ("level_tick", "level_load", "its waits count from tick 0"),
         ("level_load", "installed_animations", "what it spawned"),
+        ("data_script", "level_set", "its reactions join the mod's"),
+        ("level_set", "trigger_bindings", "they bind the whole set"),
+        ("level_set", "progress_subscriptions", "and subscribe to it"),
+        ("progress_membership", "progress_subscriptions", "over them"),
+        ("level_let_go", "trigger_pools", "a held trigger arms late"),
+        ("level_let_go", "level_load", "it acts on the level at once"),
+        ("free_slots", "level_load", "what it spawns is in order"),
+        ("level_load", "held_commands", "they follow it"),
+        ("held_commands", "level_load_models", "what they spawned"),
     ] {
         assert!(last(before) < last(after), "{before}, {after}: {why}");
     }
@@ -283,10 +299,13 @@ fn nothing_of_a_swapped_level_acts_before_the_last_frame() {
     let order = swap_order();
     for stage in [
         "level_name",
+        "level_set",
+        "level_let_go",
         "trigger_pools",
         "level_tick",
         "level_load",
         "progress_already_met",
+        "held_commands",
         "teleporters",
         "tick_bindings",
         "spawn_pose_hints",

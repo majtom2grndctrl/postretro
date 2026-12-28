@@ -299,6 +299,12 @@ fn tick_deferred_effects_inner(registry: &mut EntityRegistry, tick_dt: f32) {
 
     for index in 0..active.len() {
         let target = active[index];
+        // A held entity's effects wait at the delay they have.
+        if registry.is_held(target) {
+            active[retained] = target;
+            retained += 1;
+            continue;
+        }
         let Ok(component) = registry.deferred_effect_mut(target) else {
             continue;
         };

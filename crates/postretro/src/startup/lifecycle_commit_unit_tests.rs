@@ -144,7 +144,7 @@ fn queried(app: &App, kind: ComponentKind, tag: &str) -> Vec<String> {
 }
 
 /// What the level's data script was answered, by name.
-fn answered(app: &App) -> Vec<String> {
+pub(super) fn answered(app: &App) -> Vec<String> {
     let ctx = script_ctx(app);
     let data = ctx.data_registry.borrow();
     let registry = ctx.registry.borrow();

@@ -47,6 +47,7 @@ impl EntityRegistry {
                 self.inventory_owners.insert(item, (holder, slot));
             }
         }
+        self.note_owned_in_hold(holder, inventory);
         Ok(())
     }
 

@@ -129,17 +129,21 @@ impl App {
 pub(super) enum SubscriberRebuild {
     LevelInstall,
     Recompose,
+    /// A swap goes from one level's set to the mod's own, then to the next
+    /// level's. Nothing is captured yet, and a crossing already observed goes on
+    /// from what it saw.
+    Swap,
 }
 
 /// Rebuild the level's reaction subscribers from the current data registry and
 /// slot table. At level install this only drops the previous level's
 /// kill-progress state: the commit's `progress_membership` stage captures
 /// membership later, once the map placements it counts exist. A recompose keeps
-/// that membership, its kill record and its fired latches, and
-/// only re-reads the subscriptions. The state-crossing detector reinitializes on
-/// both. Returns progress events a recompose's subscriptions already meet (a
-/// lowered `at`); install returns none. Free function so both [`App`]'s method
-/// and segment B drive it without an `App`.
+/// that membership, its kill record and its fired latches, and only re-reads the
+/// subscriptions. The state-crossing detector reinitializes on both; on a swap it
+/// keeps what it observed. Returns progress events a recompose's subscriptions
+/// already meet (a lowered `at`); install returns none. Free function so both
+/// [`App`]'s method and segment B drive it without an `App`.
 pub(super) fn rebuild_reaction_subscribers(
     progress_tracker: &mut postretro_scripting_core::reaction_dispatch::ProgressTracker,
     crossing_detector: &mut postretro_scripting_core::state_crossings::CrossingDetector,
@@ -267,13 +271,16 @@ pub(super) fn rebuild_reaction_subscribers(
         SubscriberRebuild::Recompose => {
             progress_tracker.recompose(&script_ctx.data_registry.borrow())
         }
+        SubscriberRebuild::Swap => Vec::new(),
     };
-    crossing_detector.clear();
-    crossing_detector.initialize(
-        &script_ctx.data_registry.borrow(),
-        &script_ctx.slot_table.borrow(),
-        script_ctx,
-    );
+    let data_registry = script_ctx.data_registry.borrow();
+    let slot_table = script_ctx.slot_table.borrow();
+    if rebuild == SubscriberRebuild::Swap {
+        crossing_detector.recompose(&data_registry, &slot_table, script_ctx);
+    } else {
+        crossing_detector.clear();
+        crossing_detector.initialize(&data_registry, &slot_table, script_ctx);
+    }
     progress_events
 }
 

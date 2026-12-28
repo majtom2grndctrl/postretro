@@ -359,7 +359,7 @@ fn a_swap_logs_one_line_and_emits_one_event_as_its_commit_ends() {
 #[test]
 fn a_stage_past_a_frames_length_warns_once_naming_itself() {
     for (slow, next) in [
-        ("data_script", Some("trigger_bindings")),
+        ("data_script", Some("archetype_sweep")),
         ("level_load", None),
     ] {
         let log = LogCapture::start();

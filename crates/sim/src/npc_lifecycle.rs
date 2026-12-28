@@ -16,6 +16,10 @@ pub(crate) fn sweep(
     progress: &mut ProgressTracker,
     mut schedule: Option<ScheduleInput<'_>>,
 ) -> Vec<String> {
+    // Every NPC is the level's, and none dies while it is held.
+    if registry.is_level_held() {
+        return Vec::new();
+    }
     let current = registry.take_npc_death_order();
     let mut corpses = registry.take_counted_corpses();
     corpses.retain(|&id| takes_slot(registry, id));

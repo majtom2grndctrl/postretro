@@ -55,21 +55,22 @@ impl ScriptView {
     }
 
     /// Run `script` over the members alone, as they were placed.
-    pub(super) fn show(
+    pub(super) fn show<T>(
         &mut self,
         registry: &std::cell::RefCell<EntityRegistry>,
-        script: impl FnOnce(),
-    ) {
+        script: impl FnOnce() -> T,
+    ) -> T {
         {
             let mut registry = registry.borrow_mut();
             let hidden = live(&registry).filter(|id| !self.holds(*id)).collect();
             registry.hide_from_scripts(hidden);
             self.exchange_placed(&mut registry);
         }
-        script();
+        let answer = script();
         let mut registry = registry.borrow_mut();
         self.exchange_placed(&mut registry);
         registry.hide_from_scripts(HashSet::new());
+        answer
     }
 
     /// Swap each kept component with the one in the registry. Twice is not at

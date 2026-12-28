@@ -1,9 +1,10 @@
 //! World-install stages that run the level's data script, compose its set with
-//! the mod's, and bind its triggers.
+//! the mod's, and bind its triggers. On a swap the mod's set comes first, alone.
 //! See: context/lib/boot_sequence.md §3
 
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
+use crate::startup::commit_edge::LevelEntry;
 use postretro_scripting_core::data_descriptors::LevelManifest;
 use postretro_scripting_core::occupancy_references::FamilyReferences;
 
@@ -14,17 +15,16 @@ pub(super) fn run_level_data_script(
     state: &mut WorldInstallState,
 ) {
     let script_ctx = handles.script_ctx;
-    match state.script_view.take() {
-        Some(mut view) => view.show(&script_ctx.registry, || compose_level_script(handles)),
-        None => compose_level_script(handles),
-    }
+    state.manifest = match state.script_view.take() {
+        Some(mut view) => view.show(&script_ctx.registry, || read_level_script(handles)),
+        None => read_level_script(handles),
+    };
 }
 
 /// Data script runs once at level open. Errors surface as an empty manifest so
-/// the level still loads; even levels without one compose against mod-global
-/// reactions/crossings. Composed before progress/crossing subscriber rebuild;
-/// progress membership itself is captured after the placement sweeps.
-fn compose_level_script(handles: &mut WorldInstallHandles<'_>) {
+/// the level still loads. The families it reads and the trees it draws join the
+/// session's here; its reactions wait in the manifest for [`compose_level_set`].
+fn read_level_script(handles: &mut WorldInstallHandles<'_>) -> LevelManifest {
     let script_ctx = handles.script_ctx;
     let world = handles.world;
     let mut manifest = if let Some(data_script) = &world.data_script {
@@ -68,6 +68,37 @@ fn compose_level_script(handles: &mut WorldInstallHandles<'_>) {
             postretro_ui::modal_stack::ScopeTier::Level,
         );
     }
+    manifest
+}
+
+/// On a swap, compose the mod's own reactions with none of the level's, so that
+/// they go on from the swap frame's first tick. What they already observed stays
+/// observed.
+pub(super) fn compose_mod_set(handles: &mut WorldInstallHandles<'_>, state: &WorldInstallState) {
+    if state.entry == LevelEntry::SeamSwap {
+        compose_set(handles, LevelManifest::default(), SubscriberRebuild::Swap);
+    }
+}
+
+/// Compose the level's reactions with the mod's. Even a level with no script
+/// has the mod's. Runs before what binds or subscribes to the set.
+pub(super) fn compose_level_set(
+    handles: &mut WorldInstallHandles<'_>,
+    state: &mut WorldInstallState,
+) {
+    let rebuild = match state.entry {
+        LevelEntry::LoadingScreen => SubscriberRebuild::LevelInstall,
+        LevelEntry::SeamSwap => SubscriberRebuild::Swap,
+    };
+    compose_set(handles, std::mem::take(&mut state.manifest), rebuild);
+}
+
+fn compose_set(
+    handles: &mut WorldInstallHandles<'_>,
+    mut manifest: LevelManifest,
+    rebuild: SubscriberRebuild,
+) {
+    let script_ctx = handles.script_ctx;
     handles.impact_policy_runtime.replace_level_events(
         std::mem::take(&mut manifest.events),
         handles.active_level_tags,
@@ -119,13 +150,13 @@ fn compose_level_script(handles: &mut WorldInstallHandles<'_>) {
     // applied. A late join then observes the host's persistent state as one real
     // crossing instead of silently arming at the already-replicated value.
     // Network baseline application begins only after world install returns.
-    // At install this drops the previous level's progress state only; see
-    // `capture_progress` before the `levelLoad` fire.
+    // Progress membership is captured and subscribed after this; see
+    // `capture_progress`.
     rebuild_reaction_subscribers(
         handles.progress_tracker,
         handles.crossing_detector,
         script_ctx,
-        SubscriberRebuild::LevelInstall,
+        rebuild,
     );
     handles.slot_accumulator_bindings.rebuild(script_ctx);
 }

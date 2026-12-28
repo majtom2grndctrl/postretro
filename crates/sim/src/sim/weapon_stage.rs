@@ -15,8 +15,7 @@ pub use switching::{
 #[cfg(any(test, feature = "test-support"))]
 pub(super) use commands::run_local_weapon_command;
 pub(super) use commands::{
-    LocalWeaponCommandResult, apply_local_selection_before_drop,
-    apply_remote_selection_before_drop, normalize_all_inventory_liveness,
+    LocalWeaponCommandResult, apply_selections_before_drop, normalize_all_inventory_liveness,
     normalize_inventory_liveness, refuse_local_switch, run_client_weapon_equip,
     run_local_weapon_command_with_content, run_remote_weapon_commands, weapon_fire_command,
 };

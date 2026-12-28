@@ -615,9 +615,9 @@ fn pipeline_install_matches_main_thread_oracle_on_dev_maps() {
 
 // Off the main thread 2: on a fixture with a baked texture, a model and a
 // non-default fog pixel scale, the commit frame creates no GPU object on
-// the main thread beyond its counted fallbacks: no model missed, no extent
-// or reflection tier moved, so only sprite registration (a named exception)
-// may create anything. The commit parses nothing a prediction covered.
+// the main thread beyond its counted fallbacks: no model or sprite missed, no
+// extent or reflection tier moved, so nothing creates anything. The commit
+// parses nothing a prediction covered.
 #[test]
 fn pipeline_commit_creates_no_gpu_objects() {
     let test = "pipeline_commit_creates_no_gpu_objects";
@@ -648,11 +648,7 @@ fn pipeline_commit_creates_no_gpu_objects() {
         0,
         "the commit created outside its counted fallbacks: {report:?}"
     );
-    assert_eq!(
-        created.total(),
-        report.sprite_created.total(),
-        "only sprite registration creates: {report:?}"
-    );
+    assert_eq!(created.total(), 0, "the commit creates nothing: {report:?}");
     let summary = app
         .renderer
         .as_ref()

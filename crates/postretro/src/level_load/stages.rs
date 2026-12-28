@@ -49,7 +49,7 @@ pub(crate) struct LevelBundle {
     /// The tiers the load was dispatched at, which every stage built at.
     pub(crate) tiers: LevelTiers,
     /// Where the level's `.prm` sidecars live, as resolved at dispatch: the
-    /// commit's sprite registration and model-miss fallback read it.
+    /// commit's sprite and model-miss fallbacks read it.
     pub(crate) prm_cache_root: PathBuf,
     pub(crate) set: BundleSet,
     /// What the level's entry resolves its presented pose from.

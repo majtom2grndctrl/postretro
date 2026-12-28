@@ -668,6 +668,16 @@ fn load_progress_rises_through_upload() {
     let (level, prm_root) = write_textured_level();
     let pool = test_pool();
     let mut inputs = inputs_for(level.path(), prm_root.path());
+    inputs.sprites = vec![crate::render::SmokeCollectionRequest {
+        collection_id: "absent".to_owned(),
+        asset: "absent".to_owned(),
+        texture_roots: Vec::new(),
+        prm_cache_root: prm_root.path().to_path_buf(),
+        registration: crate::render::SpriteCollectionRegistration {
+            spec_intensity: 1.0,
+            spec_exponent: 1.0,
+        },
+    }];
     let progress = Arc::new(LevelLoadProgress::new());
     let at_hold = Arc::new(Mutex::new(None));
     {
@@ -678,10 +688,10 @@ fn load_progress_rises_through_upload() {
                 return;
             }
             if probe.wait_for(|probe| {
+                let parts = probe.upload_parts_done();
                 probe.state().finished.contains(&PrepKind::ModelPrediction)
-                    && probe
-                        .upload_parts_done()
-                        .contains(&LevelBuildPart::Textures)
+                    && parts.contains(&LevelBuildPart::Textures)
+                    && parts.contains(&LevelBuildPart::Smoke)
             }) {
                 *at_hold.lock().unwrap() = Some((
                     progress.phase(LoadPhase::Upload).counts(),
@@ -713,13 +723,13 @@ fn load_progress_rises_through_upload() {
         .lock()
         .unwrap()
         .expect("the hold before the verdict sampled progress");
-    // Textures, geometry and `finish`; no model predicted.
-    assert_eq!(planned, 3);
-    assert_eq!(done, 1, "the textures part, before the verdict");
+    // Textures, geometry, `finish` and a sprite with no art; no model predicted.
+    assert_eq!(planned, 4);
+    assert_eq!(done, 2, "the textures and the sprite, before the verdict");
     assert!(held_fraction < 1.0);
     let upload = progress.phase(LoadPhase::Upload);
     assert!(upload.is_finished());
-    assert_eq!(upload.counts(), (3, 3));
+    assert_eq!(upload.counts(), (4, 4));
     let expected = (postretro_level_loader::LOAD_PHASE_WEIGHT_PARSE
         + postretro_level_loader::LOAD_PHASE_WEIGHT_PREP
         + postretro_level_loader::LOAD_PHASE_WEIGHT_UPLOAD) as f32;

@@ -37,7 +37,7 @@ use crate::render::level_resource_set::{LevelResourceSet, PreviousLevelSet};
 use crate::render::level_resource_set_tests::{capture, hash, spot_light};
 use crate::render::queue_writes::QueueWrites;
 use crate::render::renderer_textures::tests::{chain, with_one_triangle, write_prm};
-use crate::render::smoke::SpriteCollectionRegistration;
+use crate::render::smoke::{SpriteCollectionLoad, SpriteCollectionRegistration};
 use crate::render::upload_thread::tests::wait_for;
 use crate::render::upload_thread::{UploadContext, UploadThread};
 use crate::render::upload_writes::UPLOAD_SUBMIT_CHUNK_BYTES;
@@ -83,6 +83,18 @@ pub(in crate::render) fn smoke_registration() -> SpriteCollectionRegistration {
     SpriteCollectionRegistration {
         spec_intensity: 0.0,
         spec_exponent: 16.0,
+    }
+}
+
+/// A sprite of the dev mod's, drawn as `collection_id`.
+pub(in crate::render) fn smoke_request(collection_id: &str, asset: &str) -> SmokeCollectionRequest {
+    let root = dev_root();
+    SmokeCollectionRequest {
+        collection_id: collection_id.to_owned(),
+        asset: asset.to_owned(),
+        texture_roots: vec![root.join("textures")],
+        prm_cache_root: root.join("cache"),
+        registration: smoke_registration(),
     }
 }
 
@@ -195,13 +207,7 @@ impl LegacyFixture {
             let model = parsed_model();
             let materials = prepare_model_materials(&model.submeshes, &root.join("cache"));
             builder.model(MODEL, model, materials);
-            builder.smoke(vec![SmokeCollectionRequest {
-                collection_id: "proof".into(),
-                asset: "smoke_puff".into(),
-                texture_roots: vec![root.join("textures")],
-                prm_cache_root: root.join("cache"),
-                registration: smoke_registration(),
-            }]);
+            builder.smoke(smoke_request("proof", "smoke_puff"));
         }
     }
 
@@ -225,6 +231,35 @@ impl LegacyFixture {
         builder.finish();
         take(renderer, &mut pending).expect("the off-main build succeeds")
     }
+}
+
+// The commit asks a published set what it holds of each sprite: the art, that
+// there is none, or that nothing asked for it.
+#[test]
+fn a_set_says_what_it_was_built_with_of_each_sprite() {
+    let test = "a_set_says_what_it_was_built_with_of_each_sprite";
+    let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
+        return;
+    };
+    let tiers = tiers_now(&renderer);
+    let (builder, mut pending) = renderer.begin_level_set_build(tiers);
+    legacy_fixture(0x5A).queue(&builder, false);
+    builder.smoke(smoke_request("one look", "smoke_puff"));
+    builder.smoke(smoke_request("another look", "smoke_puff"));
+    builder.smoke(smoke_request("absent", "no_such_sprite"));
+    builder.finish();
+    let id = take(&mut renderer, &mut pending).expect("a sprite with no art fails nothing");
+    publish_retire(&mut renderer, id);
+
+    let one = renderer.sprite_collection_load("one look");
+    assert!(
+        matches!(one, SpriteCollectionLoad::Loaded(art) if art.frame_count > 0 && art.width > 0),
+        "{one:?}"
+    );
+    assert_eq!(renderer.sprite_collection_load("another look"), one);
+    let of = |id| renderer.sprite_collection_load(id);
+    assert_eq!(of("absent"), SpriteCollectionLoad::Missing);
+    assert_eq!(of("unasked"), SpriteCollectionLoad::Untried);
 }
 
 /// The fluid pool level: two opaque quads, the base pool bound to the green

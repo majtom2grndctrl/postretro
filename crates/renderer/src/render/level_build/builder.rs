@@ -360,26 +360,31 @@ impl LevelSetBuilder {
         });
     }
 
-    /// Sprite collections into the set's smoke part, as
-    /// `register_smoke_collection` registers them.
-    pub fn smoke(&self, collections: Vec<SmokeCollectionRequest>) {
+    /// One sprite collection into the set's smoke part, as
+    /// `register_smoke_collection` registers it. Collections of one asset share
+    /// its upload.
+    pub fn smoke(&self, collection: SmokeCollectionRequest) {
         self.queue_part(Some(LevelBuildPart::Smoke), move |shared, upload| {
+            let mut level = {
+                let mut state = shared.state();
+                if state.ended() {
+                    return Ok(PartDone::Skipped);
+                }
+                std::mem::take(&mut state.smoke)
+            };
             let _particles = postretro_memory::family(Family::Particles);
-            let mut level = std::mem::take(&mut shared.state().smoke);
-            for collection in &collections {
-                shared.context.smoke.register_collection(
-                    &mut level,
-                    &upload.device,
-                    &upload.writes,
-                    &collection.collection_id,
-                    SpriteCollectionAssetSource {
-                        asset: &collection.asset,
-                        texture_roots: &collection.texture_roots,
-                        prm_cache_root: &collection.prm_cache_root,
-                    },
-                    collection.registration,
-                );
-            }
+            shared.context.smoke.register_collection(
+                &mut level,
+                &upload.device,
+                &upload.writes,
+                &collection.collection_id,
+                SpriteCollectionAssetSource {
+                    asset: &collection.asset,
+                    texture_roots: &collection.texture_roots,
+                    prm_cache_root: &collection.prm_cache_root,
+                },
+                collection.registration,
+            );
             let mut state = shared.state();
             if state.ended() {
                 return Ok(PartDone::Skipped);

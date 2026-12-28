@@ -396,8 +396,10 @@ impl PrepShared {
                 self.spawn(state, PrepKind::ModelPrediction, move |shared| {
                     let handles = tasks::predict_models(&map_entities, &shared.inputs.models);
                     // The upload's part count is known now, before any model
-                    // part goes out.
-                    shared.upload.plan(handles.len());
+                    // or sprite part goes out.
+                    let sprites = &shared.inputs.sprites;
+                    shared.upload.plan(handles.len(), sprites.len());
+                    shared.upload.sprites(sprites);
                     Ok(Product::ModelsPredicted(handles))
                 });
                 if self.inputs.audio_enabled {
@@ -599,8 +601,8 @@ impl PrepShared {
         });
     }
 
-    /// `finish`, once every part that will go out has: textures and every
-    /// model (each submitted from its own task before its product was
+    /// `finish`, once every part that will go out has: textures, sprites and
+    /// every model (each submitted from its own task before its product was
     /// stored) and geometry. Never after a failure: a settled load stopped
     /// the slot.
     fn submit_finish(&self, state: &mut PrepState) {

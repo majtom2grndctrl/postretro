@@ -251,6 +251,7 @@ use lifecycle_reaction_rebuild::{
 #[cfg(test)]
 pub(crate) use lifecycle_spawners::resolve_spawners_for_level;
 pub(crate) use lifecycle_spawners::resolved_spawner_mesh_models;
+pub(crate) use lifecycle_sprite_collections::{SpriteSources, level_sprite_requests};
 pub(crate) use lifecycle_swap::LevelSwap;
 #[cfg(test)]
 pub(crate) use lifecycle_swap_report::SwapReport;

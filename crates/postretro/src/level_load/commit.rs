@@ -77,7 +77,7 @@ pub(crate) struct LevelCommitReport {
     /// nothing); the commit's one sweep below frees its entry once nothing
     /// else references it.
     pub(crate) model_over_predictions: usize,
-    /// Sprite-collection registration: a named exception the commit keeps.
+    /// Sprites the load did not predict, each loaded synchronously.
     pub(crate) sprite_created: GpuCreationCounts,
     /// The model cache step: the set's offers entered after the publish
     /// (`inserted`), then one sweep after the model install (`freed`, every

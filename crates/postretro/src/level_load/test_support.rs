@@ -257,8 +257,8 @@ pub(crate) fn default_tiers() -> LevelTiers {
     }
 }
 
-/// Prep inputs for `map` with test limits and default tiers, audio on, and
-/// no descriptors to predict models from.
+/// Prep inputs for `map` with test limits and default tiers, audio on, no
+/// descriptors to predict models from, and no sprites.
 pub(crate) fn inputs_for(map: &Path, prm_cache_root: &Path) -> LevelPrepInputs {
     LevelPrepInputs {
         map_path: map.to_path_buf(),
@@ -270,6 +270,7 @@ pub(crate) fn inputs_for(map: &Path, prm_cache_root: &Path) -> LevelPrepInputs {
         tiers: default_tiers(),
         audio_enabled: true,
         models: prediction_inputs(&[], false),
+        sprites: Vec::new(),
         upload: None,
         through_seam: None,
         lightmap_first_generation: Default::default(),

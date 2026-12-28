@@ -14,7 +14,7 @@ use super::*;
 use crate::render::fit_guard::{GuardedPools, LoadBytes, LoadPrice};
 use crate::render::gpu_create::{GpuCreate, metered};
 use crate::render::level_build::tests::{
-    LegacyFixture, MODEL, dev_root, legacy_fixture, parsed_model,
+    LegacyFixture, MODEL, dev_root, legacy_fixture, parsed_model, smoke_request,
 };
 use crate::render::level_load_price_tests::{UNPLACED_MODEL, legacy_price, legacy_price_with};
 use crate::render::{LevelSetBuilder, ModelCacheOffer, ModelContentKey, PendingLevelSet};
@@ -462,6 +462,31 @@ fn a_models_bytes_count_as_made_from_its_first_buffer() {
         });
     assert_eq!(made.load(Ordering::Acquire), 16 + 32 + 64);
     drop(buffers);
+}
+
+// Sprites are never parked and in no price. Counted as made, they would hide as
+// many bytes of the textures and models still to come.
+#[test]
+fn a_loads_sprites_are_weighed_beside_its_price() {
+    let test = "a_loads_sprites_are_weighed_beside_its_price";
+    let Some(mut play) = regrown_alone(test) else {
+        return;
+    };
+    play.target(0);
+    let load = Load::begin(&mut play);
+    let own = load.queue_with_unplaced();
+    load.builder.finish();
+    let bytes = load.price_at(&mut play, &own);
+    load.run_queued(&play);
+    let unmade = play.weighed();
+    assert_eq!(unmade, play.settled() + bytes.total);
+
+    load.builder.smoke(smoke_request("proof", "smoke_puff"));
+    load.run_queued(&play);
+    let sprites = play.set_bytes(load.set);
+    assert!(sprites > 0);
+    assert_eq!(play.weighed(), play.settled() + bytes.total);
+    assert!(play.weighed() >= unmade + sprites);
 }
 
 // Only its own models are a load's: neither those of the load it replaces,

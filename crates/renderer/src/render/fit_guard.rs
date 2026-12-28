@@ -8,7 +8,7 @@
 //! level alone is never weighed: its pools grow as they need.
 
 use postretro_level_format::memory_target::GPU_MEMORY_TARGET_BYTES;
-use postretro_memory::{Lifetime, StepPeak};
+use postretro_memory::{Family, Lifetime, StepPeak};
 use postretro_render_cpu::fit_guard::{
     ChangeCause, FitDecision, FitFacts, FitWait, PassedOver, WaitingChange, decide,
 };
@@ -393,14 +393,19 @@ impl Renderer {
         Some(held + owed + first.transient_bytes)
     }
 
-    /// What a load still building has made: its own rows, and the models it
-    /// offers the cache, which are the device's.
+    /// What a load still building has made of what its price holds back: its own
+    /// rows, and the models it offers the cache, which are the device's. Its
+    /// sprites are in no price and are never parked, so they are left out.
     fn parked_bytes_made(&self, first: &FirstAllocation) -> u64 {
         let models = self
             .level_build(first.set)
             .and_then(LevelSetBuilderProbe::device_model_bytes)
             .unwrap_or(0);
-        models + self.device.ledger().lifetime_bytes(first.set.lifetime())
+        let ledger = self.device.ledger();
+        let set = first.set.lifetime();
+        // In this order, a sprite made between the reads counts as still to come.
+        let own = ledger.lifetime_bytes(set);
+        models + own.saturating_sub(ledger.bytes_of(Family::Particles, set))
     }
 
     /// What is held, and what may yet be allocated that no change's own bytes

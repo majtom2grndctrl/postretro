@@ -378,16 +378,6 @@ fn beside_load_runs_to_bundle_ready_while_level_runs() {
     );
 }
 
-/// A set summary without its sprite collections, which the commit's sprite
-/// registration (a named exception) adds.
-fn without_smoke(summary: &str) -> String {
-    summary
-        .split(" smoke=")
-        .next()
-        .unwrap_or(summary)
-        .to_string()
-}
-
 /// Commit the held bundle, the report and the set it published.
 fn commit_held(app: &mut App) -> (LevelCommitReport, LevelSetId) {
     let id = held_set(app);
@@ -452,7 +442,7 @@ fn release_then_commit_frees_nothing_the_bundle_holds() {
             cache.iter().all(|use_| *use_ == ModelCacheUse::Hit),
             "{label}: {cache:?}"
         );
-        let built = without_smoke(&set_summary(&app, held_set(&app)));
+        let built = set_summary(&app, held_set(&app));
         let before = gpu_creation_counts();
         let (report, id) = commit_held(&mut app);
         assert_eq!(
@@ -487,8 +477,7 @@ fn release_then_commit_frees_nothing_the_bundle_holds() {
             .active_level_resource_summary()
             .unwrap();
         assert_eq!(
-            without_smoke(&published),
-            built,
+            published, built,
             "{label}: the published set is the one built, fog target and extent groups intact"
         );
         assert_eq!(installed_path(&app).as_deref(), Some(beside.map.as_path()));

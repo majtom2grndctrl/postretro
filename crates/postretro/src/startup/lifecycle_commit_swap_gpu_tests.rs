@@ -173,6 +173,8 @@ fn a_swaps_sprites_are_there_on_its_frame_and_each_part_lights_what_it_spawned()
         for sprite in [LAMP_SPRITE, RAIDER_SPRITE, PUFF_SPRITE] {
             assert!(sprite_registered(&app, sprite), "{cell} {sprite}");
         }
+        let created = run.report().sprite_created.total();
+        assert_eq!(created, 0, "{cell}: the load made them");
 
         run.run_all(&mut app);
         retire_app_load(stages, &mut app);

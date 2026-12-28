@@ -16,15 +16,14 @@ use super::model_cache::ModelPart;
 use crate::render::LevelBuildPart;
 use crate::render::{
     LevelBuildEvent, LevelBuildSnapshotInputs, LevelGeometryParts, LevelSetBuilder,
-    ModelCacheHandle,
+    ModelCacheHandle, SmokeCollectionRequest,
 };
 use crate::startup::render_profile::{
     renderer_reflection_quality, renderer_spot_shadow_map_resolution, renderer_surface_depth_tier,
 };
 
-/// The parts every set build submits beside its models: textures, geometry
-/// and `finish`. Sprite collections stay at commit (a named, counted
-/// exception), so no smoke part is planned.
+/// The parts every set build submits beside its models and sprites: textures,
+/// geometry and `finish`.
 const FIXED_UPLOAD_PARTS: u64 = 3;
 
 /// The renderer tiers a load builds its set at, from the dispatch snapshot:
@@ -171,11 +170,21 @@ impl UploadSlot {
         self.submit(LevelSetBuilder::finish);
     }
 
-    /// Plan the upload phase: the fixed parts plus one per predicted model.
-    pub(super) fn plan(&self, predicted_models: usize) {
+    /// Plan the upload phase: the fixed parts plus one per predicted model and
+    /// one per sprite.
+    pub(super) fn plan(&self, predicted_models: usize, sprites: usize) {
         if self.active {
-            self.tracker
-                .plan(FIXED_UPLOAD_PARTS + predicted_models as u64);
+            let predicted = predicted_models + sprites;
+            self.tracker.plan(FIXED_UPLOAD_PARTS + predicted as u64);
+        }
+    }
+
+    /// Each sprite's part of its own, so the upload thread can do a running
+    /// level's work between two. Never parked for a seam's price: the price
+    /// leaves sprites out, and the ledger holds each from its upload.
+    pub(super) fn sprites(&self, sprites: &[SmokeCollectionRequest]) {
+        for sprite in sprites {
+            self.submit(|builder| builder.smoke(sprite.clone()));
         }
     }
 

@@ -481,7 +481,7 @@ pub use sh_streaming::{
 use sh_volume::{ShVolumeResources, ShVolumeSections};
 use smoke::SmokePass;
 pub use smoke::{
-    LoadedSpriteArt, SpriteCollectionDraw, SpriteCollectionRegistration,
+    LoadedSpriteArt, SpriteCollectionDraw, SpriteCollectionLoad, SpriteCollectionRegistration,
     sprite_specular_exponent_is_valid,
 };
 #[cfg(feature = "dev-tools")]

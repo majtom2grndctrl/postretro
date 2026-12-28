@@ -40,10 +40,10 @@ pub use postretro_renderer::{
     ReflectionProbeResidencyReport, Renderer, ResidencyAllocation, ResidencyAllocationShape,
     ResidencyAllocationState, ResidencySource, SPLASH_CLEAR_COLOR, SdfShadowMode,
     ShResidencyReport, ShSampleRegion, ShSampleRegionSets, ShStreamingLifecycleSummary,
-    SpatialCellSetDiagnostics, SpatialDiagnostics, SpriteCollectionDraw,
-    SpriteCollectionRegistration, StreamingReachLever, WorldWireframeMode, level_world_to_geometry,
-    lightmap_family_inputs, sprite_specular_exponent_is_valid, validate_level_geometry_ranges,
-    windowed_level_pools,
+    SmokeCollectionRequest, SpatialCellSetDiagnostics, SpatialDiagnostics, SpriteCollectionDraw,
+    SpriteCollectionLoad, SpriteCollectionRegistration, StreamingReachLever, WorldWireframeMode,
+    level_world_to_geometry, lightmap_family_inputs, sprite_specular_exponent_is_valid,
+    validate_level_geometry_ranges, windowed_level_pools,
 };
 
 #[allow(unused_imports)]

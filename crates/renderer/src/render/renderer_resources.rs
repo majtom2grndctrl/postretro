@@ -85,6 +85,16 @@ impl Renderer {
         )
     }
 
+    /// What the active level set, or the staging for the next build, holds of
+    /// `collection_id`.
+    pub fn sprite_collection_load(&self, collection_id: &str) -> SpriteCollectionLoad {
+        let full = self.full();
+        let collections = full.level.as_ref().map(|level| &level.smoke);
+        collections
+            .unwrap_or(&full.pending_smoke)
+            .load_of(collection_id)
+    }
+
     /// Release the active level's renderer resources while keeping the
     /// device, queue, surface, UI, and window-facing state alive for the
     /// no-level Frontend: releases the active set (and drops anything staged

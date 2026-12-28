@@ -2,9 +2,9 @@
 // uploaded asset arrays beneath them, and their re-tag when a set carries them.
 // See: context/lib/rendering_pipeline.md §7.4 · §12 (Memory Accounting)
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use super::{PrmSlots, SpriteAssetCache, SpriteAssetResources};
+use super::{PrmSlots, SpriteAssetCache, SpriteAssetResources, SpriteCollectionLoad};
 use crate::render::GpuBuffer;
 
 /// One collection-id-specific draw binding. The bind group and uniform remain
@@ -31,6 +31,8 @@ pub(crate) struct SmokeLevelCollections {
     /// ids may bind the same asset views while retaining distinct group-1 draw
     /// bindings and `SpriteDrawParams` uniforms.
     pub(super) sprite_assets: SpriteAssetCache<SpriteAssetResources>,
+    /// Collections with nothing to draw, so none is looked for twice.
+    pub(super) missing: HashSet<String>,
 }
 
 impl Default for SmokeLevelCollections {
@@ -38,6 +40,7 @@ impl Default for SmokeLevelCollections {
         Self {
             sheets: HashMap::new(),
             sprite_assets: SpriteAssetCache::new(),
+            missing: HashSet::new(),
         }
     }
 }
@@ -49,6 +52,16 @@ impl SmokeLevelCollections {
         let mut ids: Vec<String> = self.sheets.keys().cloned().collect();
         ids.sort();
         ids
+    }
+
+    /// A collection found nowhere once and registered since is loaded.
+    pub(in crate::render) fn load_of(&self, collection: &str) -> SpriteCollectionLoad {
+        let asset = self.sprite_assets.collection_assets.get(collection);
+        match asset.and_then(|asset| self.sprite_assets.resource(asset)) {
+            Some(resource) => SpriteCollectionLoad::Loaded(resource.art()),
+            None if self.missing.contains(collection) => SpriteCollectionLoad::Missing,
+            None => SpriteCollectionLoad::Untried,
+        }
     }
 
     /// Whether any collection is registered. The renderer skips the sprite
@@ -79,6 +92,7 @@ impl SmokeLevelCollections {
         for (collection, sheet) in other.sheets {
             self.sheets.entry(collection).or_insert(sheet);
         }
+        self.missing.extend(other.missing);
     }
 
     /// Re-tag every uploaded sprite array and draw-params uniform to

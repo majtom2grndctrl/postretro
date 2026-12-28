@@ -272,7 +272,6 @@ The swap by its verb (Task 6), same pair, machine and size, 8 crossings by turns
 **Faults, all through the swap only**
 - An emitter the stepper places fires before its sprite sheet is bound, and its particles keep the wrong sheet.
 - A mesh the stepper places is drawn before its clips and attachments are bound.
-- A's collision and mover colliders are cleared on the swap frame before `RetiredLevel` takes them.
 - A's freeing queues behind a next load's long tasks, and its lanes keep the running level's rank.
 - The mod's own set is validated against a level that is not there yet: valid steps are cut for the length of the hold, with false warnings.
 - `onComplete` runs when its command is queued. It moves to when the command runs. A `wait` still counts from issue; document it.
@@ -284,8 +283,10 @@ The swap by its verb (Task 6), same pair, machine and size, 8 crossings by turns
 **Faults a classic entry or ordinary play meets**
 - Every seam load walks the portal graph, which only a load beside a running level needs.
 - Two sequence-step warnings lost the step's number.
-- A frame with no surface closes no memory epoch, so a failed growth's retry waits while the window is hidden.
+- A hidden frame that submits nothing never learns what the GPU finished, so on a loading screen a failed growth's retry waits while the window is hidden.
 - An NPC's first dormant run spans one tick in the AI and up to 29 in steering.
+
+**Read again and found false:** that A's collision is freed on the swap frame. `release_level` moves it into `RetiredLevel` before it clears the fields.
 
 **Proof missing for rows marked done:** a carried player and a real projectile advance on each stepper frame; the first shot on the swap frame (P81); a respawn mid-stepper (P61, P81); no pickup in the hold (P70), and each other per-entity gate; full-weight light on a swap; the source-reading tests, which miss a second ungated call.
 
@@ -293,7 +294,7 @@ The swap by its verb (Task 6), same pair, machine and size, 8 crossings by turns
 
 **How Task 7c splits them.** Groups 2 and 3 share the swap's file, and 3 and 5 the commit stages, so those run one after another.
 1. The rig, first.
-2. Release and retirement: A's collision, its queue rank and lanes, the retry while hidden, a swap ended early.
+2. Release and retirement: A's queue rank and lanes, the retry while hidden, a swap ended early.
 3. What a held level shows: emitters and meshes until they are bound, arrivals counted as entering a cell, and whether a light or fog animation started by a stepper-placed entity stops the last frame's pass.
 4. Scripts in the hold: what the mod's set is checked against, `onComplete`, occupancy, the step numbers in warnings, and docs.
 5. Load order: placement order and the portal walk on the load's worker, for loads beside a level only.

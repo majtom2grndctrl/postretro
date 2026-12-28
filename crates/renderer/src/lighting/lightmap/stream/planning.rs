@@ -243,6 +243,11 @@ impl LightmapStreamState {
         self.growth.attach(uploads);
     }
 
+    /// The level is left for good: no growth still queued is built.
+    pub(crate) fn leave_growths(&self) {
+        self.growth.leave();
+    }
+
     /// Whether a chain is out, offered, or waiting to land.
     #[cfg(test)]
     pub(crate) fn plan_out(&self) -> bool {

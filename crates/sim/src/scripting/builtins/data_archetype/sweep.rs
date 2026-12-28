@@ -140,7 +140,7 @@ impl ArchetypeSweep {
 /// # Returns
 ///
 /// The set of classnames for which at least one descriptor-spawned entity was
-/// successfully materialized (i.e. `registry.try_spawn` returned `Some`).
+/// successfully materialized (i.e. the registry had a slot left for it).
 /// Classnames that were skipped because they appear in `handled_by_builtin`
 /// are excluded — even if no entity actually landed via the built-in path
 /// (registry exhausted), the classname is still considered owned by built-in

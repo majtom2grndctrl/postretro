@@ -359,9 +359,10 @@ pub struct BrainComponent {
     /// The brain's authored behavior state graph — the ONE brain representation.
     ///
     /// Retained on the component because the bound guard programs derived from
-    /// it are NOT: they live in the evaluator's side-table and are rebuilt from
-    /// this graph whenever the entity is (re)seen — at spawn and after a
-    /// deserialize.
+    /// it are NOT: they live in the evaluator's side-table, bound once per graph
+    /// and shared by every NPC that holds it. A graph binds when the first of
+    /// them is seen, and its programs go when the last one does. A deserialized
+    /// brain holds a graph of its own, which binds anew.
     ///
     /// Behind an [`Arc`] for two reasons. Every NPC spawned from one
     /// descriptor holds that descriptor's own graph, so a spawn copies nothing;
@@ -1459,7 +1460,9 @@ const fn default_patrol_direction() -> i8 {
 }
 
 /// Public spawn seam for an authored `components.behavior` graph. The brain
-/// holds `graph` itself, so every NPC of one archetype shares one.
+/// holds `graph` itself, so every NPC of one archetype shares one. For an entity
+/// just spawned: the evaluator knows a new brain on a live NPC only by its
+/// holding another graph, so one attached again over the same graph goes unseen.
 pub fn attach_brain_graph(
     registry: &mut EntityRegistry,
     entity: EntityId,

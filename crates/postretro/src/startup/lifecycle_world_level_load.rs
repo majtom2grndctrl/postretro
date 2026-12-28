@@ -131,8 +131,10 @@ pub(super) fn run_commands_that_waited(handles: &WorldInstallHandles<'_>) {
     let commands = handles.script_ctx.held_commands.take();
     postretro_scripting_core::reaction_dispatch::run_held_commands(
         commands,
+        &handles.script_ctx.data_registry.borrow(),
         handles.sequence_registry,
         handles.reaction_registry,
+        handles.system_registry,
         handles.script_ctx,
     );
 }

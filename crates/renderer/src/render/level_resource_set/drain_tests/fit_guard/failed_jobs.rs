@@ -7,7 +7,7 @@ use super::*;
 
 impl Play {
     /// The creations of `change`'s pools still to fail once made.
-    fn creations_to_fail(&mut self, change: GuardedChange) -> &mut u32 {
+    pub(super) fn creations_to_fail(&mut self, change: GuardedChange) -> &mut u32 {
         let level = self.sets.renderer.level_set_mut(change.set).unwrap();
         match change.pools {
             GuardedPools::Lightmap => {
@@ -22,7 +22,7 @@ impl Play {
         }
     }
 
-    fn pool_bytes(&self, change: GuardedChange) -> u64 {
+    pub(super) fn pool_bytes(&self, change: GuardedChange) -> u64 {
         let family = match change.pools {
             GuardedPools::Sh => Family::Sh,
             _ => Family::Lightmap,

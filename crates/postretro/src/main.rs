@@ -1709,6 +1709,10 @@ fn update_debug_chase_agent_destination(
     let Some(agent) = debug_chase_agent else {
         return;
     };
+    // An agent is the level's, and stands still while the level is held.
+    if registry.is_held(agent) {
+        return;
+    }
     let target = followed_player_pawn(registry)
         .and_then(|id| registry.get_component::<Transform>(id).ok())
         .map(|t| t.position)
@@ -6580,6 +6584,32 @@ mod tests {
             [1, 1, 0],
             "gameplay and held frames drain SH, which applies the renderer's outcome"
         );
+    }
+
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn the_debug_chase_agent_is_sent_nowhere_until_the_level_is_let_go() {
+        use postretro_entities::components::agent::{AgentComponent, attach_agent};
+        use postretro_entities::{EntityRegistry, Transform};
+
+        let mut registry = EntityRegistry::new();
+        let agent = registry.spawn(Transform::default());
+        let params = postretro_foundation::NavAgentParams {
+            radius: 0.35,
+            height: 1.8,
+            step_height: 0.4,
+            max_slope_deg: 45.0,
+        };
+        attach_agent(&mut registry, agent, &params, 4.0).unwrap();
+        let sent_to = |registry: &mut EntityRegistry| {
+            update_debug_chase_agent_destination(registry, Some(agent), Vec3::X);
+            let agent = registry.get_component::<AgentComponent>(agent).unwrap();
+            agent.destination
+        };
+        registry.hold_level();
+        assert_eq!(sent_to(&mut registry), None);
+        registry.release_level_hold();
+        assert_eq!(sent_to(&mut registry), Some(Vec3::X));
     }
 
     #[test]

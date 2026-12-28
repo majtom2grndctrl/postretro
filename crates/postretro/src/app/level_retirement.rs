@@ -64,6 +64,9 @@ impl LevelRetirement {
 
     /// Hand the level to `pool` once the GPU is done with it, or whatever it
     /// still draws with `device_gone`. A pool that cannot start frees it here.
+    ///
+    /// It goes ahead of a load's queued tasks: until it is freed its bytes stay
+    /// counted, and no streamed pool may change size beside another load.
     pub(super) fn free_on(&mut self, pool: &mut EngineLoadPool, device_gone: bool) {
         let Step::Drawn(level) = &self.0 else {
             return;
@@ -76,7 +79,7 @@ impl LevelRetirement {
         };
         if let Ok(pool) = pool.get_or_build() {
             let group = pool.group();
-            let freed = group.spawn(Priority::Load, move |_| drop(level));
+            let freed = group.spawn(Priority::Ui, move |_| drop(level));
             self.0 = Step::Freeing {
                 _group: group,
                 freed,
@@ -90,5 +93,40 @@ impl LevelRetirement {
             Step::Freeing { freed, .. } => freed.try_take().is_some(),
             Step::Gone => true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+
+    // Regression: a level left behind was freed only once every task the next
+    // load had queued was done.
+    #[test]
+    fn a_retired_level_is_freed_ahead_of_a_loads_queued_tasks() {
+        let mut pool = EngineLoadPool::with_width(1);
+        let tasks = pool.get_or_build().unwrap().group();
+        // Each task says it started, then holds the one worker until let go.
+        let hold = |priority| {
+            let (started, has_started) = mpsc::channel();
+            let (release, released) = mpsc::channel::<()>();
+            let task = tasks.spawn(priority, move |_| {
+                started.send(()).unwrap();
+                let _ = released.recv();
+            });
+            (task, has_started, release)
+        };
+        let (_running, has_started, release_running) = hold(Priority::Load);
+        has_started.recv().unwrap();
+        let (_queued, load_goes_on, _release_queued) = hold(Priority::Load);
+
+        let mut retired = LevelRetirement::new(RetiredLevel::default());
+        retired.free_on(&mut pool, false);
+        assert!(!retired.try_finish(), "the worker is busy");
+        drop(release_running);
+        load_goes_on.recv().unwrap();
+        assert!(retired.try_finish());
     }
 }

@@ -1164,7 +1164,7 @@ impl EntityRegistry {
     pub fn mark_local_player_pawn(&mut self, id: EntityId) -> Result<(), RegistryError> {
         let _ = self.validate(id)?;
         self.local_player_pawn = Some(id);
-        self.carry(id);
+        self.carry_through_hold(id);
         Ok(())
     }
 
@@ -1176,7 +1176,7 @@ impl EntityRegistry {
     pub fn bind_pawn_seat(&mut self, pawn: EntityId, seat: Seat) {
         self.pawn_seats.retain(|_, owner| *owner != seat);
         self.pawn_seats.insert(pawn, seat);
-        self.carry(pawn);
+        self.carry_through_hold(pawn);
         // Layer capacities that read the seat's per-owner values evaluate now.
         crate::components::defense_layers::settle_layers_on_seat_bind(self, pawn);
         // So do weapon speeds that read them.
@@ -2279,7 +2279,7 @@ mod tests {
         }
     }
 
-    fn test_movement_component() -> PlayerMovementComponent {
+    pub(super) fn test_movement_component() -> PlayerMovementComponent {
         PlayerMovementComponent::from_descriptor(&PlayerMovementDescriptor {
             sounds: None,
             shared: SlopeParams::footing_only(45.0).into(),

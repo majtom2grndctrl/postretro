@@ -59,6 +59,7 @@ pub(crate) fn splash_damage_eligible(registry: &EntityRegistry, entity: EntityId
         return !registry.is_leaving_frame(entity)
             && !registry.npc_splash_pass(entity)
             && !registry.is_inventory_owned(entity)
+            && !registry.is_held(entity)
             && registry.get_component::<HealthComponent>(entity).is_ok();
     }
     is_damage_target_eligible(registry, entity)
@@ -444,6 +445,25 @@ mod tests {
         );
         registry.remove_component::<Inventory>(holder).unwrap();
         assert!(is_damage_target_eligible(&registry, item));
+    }
+
+    // Production change this catches: a death sweep that settles what a level
+    // holds still.
+    #[test]
+    fn a_held_entity_at_zero_health_dies_once_the_level_is_let_go() {
+        let mut registry = EntityRegistry::new();
+        let placed = spawn_health_entity(&mut registry, 100.0, 0.0, &[]);
+        let settled = |registry: &EntityRegistry| {
+            let health = registry.get_component::<HealthComponent>(placed).unwrap();
+            health.death_handled && health.pending_kill_credit.is_some()
+        };
+        registry.hold_level();
+        sweep_deaths(&mut registry);
+        assert!(!settled(&registry));
+
+        registry.release_level_hold();
+        sweep_deaths(&mut registry);
+        assert!(settled(&registry));
     }
 
     #[test]

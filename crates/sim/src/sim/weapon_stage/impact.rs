@@ -393,6 +393,51 @@ mod tests {
                 < 1.0e-5
         );
     }
+
+    // Production change this catches: a direct hit that pushes or hurts what a
+    // level holds still.
+    #[test]
+    fn a_hit_on_a_held_target_is_a_non_event_until_the_level_is_let_go() {
+        let mut registry = EntityRegistry::new();
+        registry.hold_level();
+        let weapon = registry.spawn(Transform::default());
+        let target = target(&mut registry);
+        let impact = weapon::WeaponImpact {
+            point: Vec3::ZERO,
+            normal: Vec3::Y,
+            target: Some(target),
+            zone: None,
+            outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {
+                amount: 10.0,
+                impulse: Vec3::X * 8.0,
+                damage_type: None,
+            }),
+        };
+        for held in [true, false] {
+            if !held {
+                registry.release_level_hold();
+            }
+            let took = apply_authorized_weapon_impact_damage(
+                &mut registry,
+                LiveFriendlyFire::engine_defaults(),
+                weapon,
+                None,
+                &impact,
+                "test.hold".into(),
+                10.0,
+            );
+            assert_eq!(took, !held);
+            assert_eq!(registry.take_impact_dispatches().is_empty(), held);
+            let health = registry.get_component::<HealthComponent>(target).unwrap();
+            let movement = registry
+                .get_component::<PlayerMovementComponent>(target)
+                .unwrap();
+            let (left, push) = if held { (100.0, 0.0) } else { (90.0, 8.0) };
+            assert!((health.current - left).abs() < 1.0e-5);
+            assert!((movement.velocity.x - push).abs() < 1.0e-5);
+        }
+    }
+
     #[test]
     fn held_world_participation_rechecks_queued_direct_hit_but_allows_held_firing_weapon() {
         let mut registry = EntityRegistry::new();

@@ -9,7 +9,7 @@ use crate::render::stream_thread::StreamLane;
 use crate::render::uploads::{SliceBound, StagingPool};
 
 /// A lane at `set`'s rank with nothing to build.
-fn idle_lane(play: &Play, set: LevelSetId) -> StreamLane {
+pub(super) fn idle_lane(play: &Play, set: LevelSetId) -> StreamLane {
     let renderer = &play.sets.renderer;
     renderer.full().stream_thread.open_lane(
         StagingPool::new(&renderer.device),
@@ -25,7 +25,7 @@ fn idle_lane(play: &Play, set: LevelSetId) -> StreamLane {
 
 /// Queue work on `lane` that says when it is reached, then holds the thread
 /// until the sender drops.
-fn gate(lane: &StreamLane) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+pub(super) fn gate(lane: &StreamLane) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
     let (reached, at_gate) = mpsc::channel();
     let (open, opened) = mpsc::channel::<()>();
     lane.run(Box::new(move || {
@@ -36,13 +36,13 @@ fn gate(lane: &StreamLane) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
     (at_gate, open)
 }
 
-fn wait_at(gate: &mpsc::Receiver<()>) {
+pub(super) fn wait_at(gate: &mpsc::Receiver<()>) {
     gate.recv_timeout(Duration::from_secs(60))
         .expect("the thread reaches the gate");
 }
 
 /// Weigh and drain both levels, with nothing that waits on the stream thread.
-fn frame_with_the_thread_held(play: &mut Play) {
+pub(super) fn frame_with_the_thread_held(play: &mut Play) {
     let renderer = &mut play.sets.renderer;
     renderer.begin_streaming_drains();
     renderer.weigh_residency_changes(false);

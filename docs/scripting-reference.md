@@ -5694,7 +5694,9 @@ needed; put the effect in the body.
 
 ### Steps after a `wait`
 
-A `wait` changes when a step happens, never who sees or hears it.
+A `wait` changes when a step happens, never who sees or hears it. It counts
+from when it is issued, even if a command before it in the body still waits for
+the level past a seam to finish arriving.
 
 - A step after a `wait` presents to the audience the same step reaches before
   the wait. A step routed to a player who has left presents nowhere. A

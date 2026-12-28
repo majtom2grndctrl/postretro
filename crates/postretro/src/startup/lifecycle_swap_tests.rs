@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use postretro_entities::ComponentKind;
+use postretro_entities::{ComponentKind, HeldCommand};
 use postretro_telemetry::Kind;
 use postretro_test_log_capture::LogCapture;
 use postretro_visibility::VisibleCells;
@@ -29,6 +29,7 @@ use crate::startup::level_loads::SetBuild;
 const MS: Duration = Duration::from_millis(1);
 const SWAP_LINE: &str = "[Swap] ";
 const WARNING: &str = "a frame spent";
+const DROPPED_COMMANDS: &str = "that waited for the level";
 
 /// The stages `part` runs any of when no renderer presents the level.
 fn stages_of(part: SwapPart) -> Vec<&'static str> {
@@ -63,29 +64,37 @@ fn part_way(frames: usize) -> (App, Ran) {
 // was loaded for, on the machine that places the players. Else nothing moves.
 #[test]
 fn a_swap_with_nowhere_to_go_changes_nothing() {
-    type Case = (&'static str, fn(&mut App), &'static str);
+    type Case = (&'static str, fn(&mut App), &'static str, &'static str);
     let cases: [Case; 5] = [
-        ("another seam", |_| {}, "hatch"),
+        ("another seam", |_| {}, "hatch", "not loaded through it"),
         (
             "no level held",
             |app| {
                 app.level_loads.take_active();
             },
             DOOR,
+            "no level is loaded beside",
         ),
         (
             "loaded through no seam",
             |app| app.level_loads.active_mut().unwrap().set_build = SetBuild::AtOnce,
             DOOR,
+            "not loaded through it",
         ),
-        ("a client", connect_test_app_as_client, DOOR),
+        (
+            "a client",
+            connect_test_app_as_client,
+            DOOR,
+            "where its host does",
+        ),
         (
             "no level running",
             |app| app.boot_state = BootState::Loading,
             DOOR,
+            "no level is running",
         ),
     ];
-    for (label, set, seam) in cases {
+    for (label, set, seam, why) in cases {
         let mut app = door_app();
         set(&mut app);
         let log = LogCapture::start();
@@ -97,13 +106,16 @@ fn a_swap_with_nowhere_to_go_changes_nothing() {
         assert_eq!(registry_dump(&app), before, "{label}");
         assert_eq!(format!("{:?}", app.boot_state), state, "{label}");
         assert_eq!(app.level_loads.held_bundle().is_some(), held, "{label}");
-        log.assert_logged_once(log::Level::Warn, "no level is held to swap to");
+        log.assert_logged_once(log::Level::Warn, "no swap through seam");
+        log.assert_logged_once(log::Level::Warn, why);
     }
 
     let (mut app, _) = part_way(1);
     let before = registry_dump(&app);
     hold_beyond(&mut app, level_world("next", 1), &[0]);
+    let log = LogCapture::start();
     assert!(!app.swap_through_seam(DOOR), "one swap at a time");
+    log.assert_logged_once(log::Level::Warn, "the last swap is not whole yet");
     assert_eq!(registry_dump(&app), before);
     assert!(app.swap_under_way().is_some());
 }
@@ -230,6 +242,10 @@ fn assert_nothing_left(app: &mut App, route: &str) {
     assert_eq!(intros(app), 0, "{route}: `levelLoad` never fired");
     assert_eq!(host_revealed(app), None, "{route}");
     assert!(app.published_level_identity.is_none(), "{route}");
+    // Regression: the dead load stayed, for a host's relevel to adopt.
+    let load = app.level_load.as_ref();
+    let named = load.and_then(|load| load.entry.catalog_id.as_deref());
+    assert_ne!(named, Some(DESTINATION), "{route}");
 }
 
 // Whatever ends the level part-way unloads it as an installed one: at any point
@@ -275,6 +291,22 @@ fn an_exit_ends_a_swap_with_its_event_alone() {
     assert!(app.swap_under_way().is_none());
     assert_eq!(ended_swap(&app).stopped_by, Some("exit"));
     log.assert_not_logged(log::Level::Info, SWAP_LINE);
+    log.assert_not_logged(log::Level::Debug, DROPPED_COMMANDS);
+}
+
+// What waited for the level goes with it, and one line says how much.
+#[test]
+fn a_swap_ended_early_logs_the_commands_it_drops() {
+    let log = LogCapture::start();
+    let (mut app, _) = part_way(2);
+    for _ in 0..3 {
+        let command = HeldCommand::Bound(Box::new(|_| {}));
+        script_ctx(&app).held_commands.push(command);
+    }
+    app.abandon_level_swap("unload");
+    assert!(script_ctx(&app).held_commands.take().is_empty());
+    log.assert_logged_once(log::Level::Debug, DROPPED_COMMANDS);
+    log.assert_logged_once(log::Level::Debug, "dropped 3 command(s)");
 }
 
 // A load beside the running level may start while the stepper runs, and takes

@@ -134,7 +134,8 @@ hold_steps! {
             "tiers.choose",
             "schedule.scheduler.tiers.settle_after_ai",
         ],
-        /// Attack-pool requests keep until it runs.
+        /// Attack-pool requests keep until it runs. An NPC that goes on, as one
+        /// the players' tick spawned would, stands idle until then too.
         Ai: Skipped ["crate::attack_pools::apply_attack_pool_requests", "run_ai"],
         /// A `start_on_spawn` keeps on its trap until it runs.
         Traps: Skipped ["crate::traps::run_trap_stage"],

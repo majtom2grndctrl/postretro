@@ -36,6 +36,7 @@ use crate::frame_loop::offscreen_frame::OffscreenFrame;
 use crate::scripting_systems::reaction_scheduler::{
     SchedulerRole, register_reaction_control_primitives,
 };
+use crate::session::occupancy_families::mod_scope_references;
 use crate::startup::LoopExit;
 
 /// A slot of the mod's: neither level touches it, and a swap keeps it.
@@ -99,6 +100,15 @@ pub(super) fn spawn_from(name: &str, tag: &str) -> NamedReaction {
     primitive(name, "spawnFromSpawner", (None, Some(tag)))
 }
 
+/// `reaction`, and then the one named `event`.
+pub(super) fn then(mut reaction: NamedReaction, event: &str) -> NamedReaction {
+    let ReactionDescriptor::Primitive(body) = &mut reaction.descriptor else {
+        panic!("only a one-verb body carries an `onComplete`");
+    };
+    body.on_complete = Some(event.to_string());
+    reaction
+}
+
 fn below(slot: &str, value: f32) -> IrNode {
     IrNode::Lt {
         a: Box::new(IrNode::Input {
@@ -156,6 +166,29 @@ pub(super) fn crossing_the_alarm(fire: &[&str]) -> CrossingDescriptor {
     }
 }
 
+/// Someone stands on what carries `tag`, or no one does any more.
+pub(super) fn crossing_onto(tag: &str, fire: &str) -> CrossingDescriptor {
+    crossing_occupants(tag, CrossingCondition::Above { threshold: 0.5 }, fire)
+}
+
+pub(super) fn crossing_off(tag: &str, fire: &str) -> CrossingDescriptor {
+    crossing_occupants(tag, CrossingCondition::Below { threshold: 0.5 }, fire)
+}
+
+fn crossing_occupants(tag: &str, condition: CrossingCondition, fire: &str) -> CrossingDescriptor {
+    CrossingDescriptor {
+        slot: Some(occupants_slot(tag)),
+        condition,
+        max: 1.0,
+        edge: None,
+        fire: vec![fire.to_string()],
+    }
+}
+
+fn occupants_slot(tag: &str) -> String {
+    format!("occupancy.{tag}.occupants")
+}
+
 /// A reaction of a level script, which says its own name.
 pub(super) fn level_note(name: &str) -> serde_json::Value {
     serde_json::json!({ "name": name, "primitive": "note", "args": { "what": name } })
@@ -203,7 +236,7 @@ impl Hold {
         let heard = Heard::default();
         let unit_cost = Rc::new(Cell::new(STEPPER_CPU_CAP));
         register_what_reactions_say(&mut app, &heard);
-        declare(&app, mod_set);
+        declare(&mut app, mod_set);
         run_source(&mut app);
         // A tick in the doorway would ask for the next level by a loading screen.
         let host = local_pawn(&app);
@@ -284,6 +317,22 @@ impl Hold {
         slots.get_mut(ALARM).unwrap().write_value(Some(value));
     }
 
+    /// How many players stand on what carries `tag`, as scripts read it.
+    pub(super) fn occupants(&self, tag: &str) -> SlotValue {
+        let ctx = script_ctx(&self.app);
+        let slots = ctx.slot_table.borrow();
+        let slot = slots.get(&occupants_slot(tag)).unwrap();
+        slot.value.clone().unwrap()
+    }
+
+    /// `count` players stand on it, until a tick counts them itself.
+    pub(super) fn occupy(&self, tag: &str, count: f32) {
+        let ctx = script_ctx(&self.app);
+        let mut slots = ctx.slot_table.borrow_mut();
+        let slot = slots.get_mut(&occupants_slot(tag)).unwrap();
+        slot.write_value(Some(SlotValue::Number(count)));
+    }
+
     /// Off, a frame, and on again: a new going-off for the next tick to see.
     pub(super) fn alarm_anew(&mut self) -> Vec<String> {
         self.alarm(false);
@@ -357,7 +406,7 @@ fn register_what_reactions_say(app: &mut App, heard: &Heard) {
 }
 
 /// The mod: `mod_set`, a slot of its own, and health for a player and a grunt.
-fn declare(app: &App, mod_set: ModSet) {
+fn declare(app: &mut App, mod_set: ModSet) {
     let ctx = script_ctx(app);
     let mut data = ctx.data_registry.borrow_mut();
     data.replace_global_reactions(
@@ -389,6 +438,7 @@ fn declare(app: &App, mod_set: ModSet) {
             });
         }
     }
+    drop(data);
     let schema = SlotSchema {
         slot_type: SlotType::Number,
         default: Some(SlotValue::Number(1.0)),
@@ -404,4 +454,8 @@ fn declare(app: &App, mod_set: ModSet) {
     slots
         .insert(ALARM.to_string(), SlotRecord::new(schema))
         .unwrap();
+    drop(slots);
+    let references = mod_scope_references(&ctx, []);
+    let families = &mut app.session.as_mut().unwrap().occupancy_families;
+    families.commit_mod(&references, &mut ctx.slot_table.borrow_mut());
 }

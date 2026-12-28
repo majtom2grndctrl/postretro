@@ -27,6 +27,8 @@ use crate::startup::level_loads::{LoadOrder, SetBuild};
 /// overruns by one unit at most. Provisional. A frame's streaming has as much of
 /// its own (`STREAMING_DRAINS_CPU_CEILING`).
 pub(super) const STEPPER_CPU_CAP: Duration = Duration::from_millis(4);
+// With none, no frame would start any work, and no swap would end.
+const _: () = assert!(!STEPPER_CPU_CAP.is_zero());
 
 /// A swap whose level is not whole yet: the rest of its commit, and what it did
 /// so far. The App holds it from the swap frame to the stepper's last frame.
@@ -67,21 +69,29 @@ impl LevelSwap {
 
 impl App {
     /// Swap to the level held beside the running one, whose load is through
-    /// `seam`: for the frame's request drain, so that the frame goes on in the
-    /// new level with its own ticks and draw. The caller has seen the held level
-    /// settle; this neither asks nor checks its bundle again.
+    /// `seam`. The caller has seen the held level settle; this neither asks nor
+    /// checks its bundle again.
+    ///
+    /// Call it from the frame's request drain and nowhere else. That runs before
+    /// the frame ticks and before it gathers what it draws, so the frame goes on
+    /// in the new level whole. Any later, what it holds of the level left behind
+    /// (entity ids, visible cells) would be read against the new one.
     ///
     /// Everything of the level left behind stops here. Its players arrive by the
     /// seam, or at the new level's starts if they stood outside it.
     ///
     /// False, changing nothing, unless a level runs whole, this machine places
-    /// its players, and the held level's load has a window at `seam`.
+    /// its players, and the held level's load has a window at `seam`: a warning
+    /// says which it was.
     // Only tests call it: nothing in play activates a seamless seam yet.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn swap_through_seam(&mut self, seam: &str) -> bool {
-        let Some(cells) = self.arrival_cells_through(seam) else {
-            log::warn!("[Loader] no level is held to swap to through seam `{seam}`");
-            return false;
+        let cells = match self.arrival_cells_through(seam) {
+            Ok(cells) => cells,
+            Err(why) => {
+                log::warn!("[Loader] no swap through seam `{seam}`: {why}");
+                return false;
+            }
         };
         let mut watch = self.new_swap_watch();
         let report = self.new_swap_report(seam);
@@ -132,18 +142,29 @@ impl App {
     }
 
     /// Where the level held beside the running one takes players through
-    /// `seam`; `None` when no swap can go there now.
-    fn arrival_cells_through(&self, seam: &str) -> Option<ArrivalCells> {
-        let whole = self.boot_state == BootState::Running && self.level_swap.is_none();
-        if !whole || self.session_role() == SessionRole::Client {
-            return None;
+    /// `seam`, or why no swap can go there now.
+    fn arrival_cells_through(&self, seam: &str) -> Result<ArrivalCells, &'static str> {
+        if self.boot_state != BootState::Running {
+            return Err("no level is running");
         }
-        let active = self.level_loads.active()?;
-        let through = matches!(&active.set_build, SetBuild::ThroughSeam(name) if **name == *seam);
-        if !through || !active.is_beside() {
-            return None;
+        if self.level_swap.is_some() {
+            return Err("the last swap is not whole yet");
         }
-        self.level_loads.held_bundle()?.arrival_cells().cloned()
+        if self.session_role() == SessionRole::Client {
+            return Err("a client goes where its host does");
+        }
+        let active = self.level_loads.active().filter(|load| load.is_beside());
+        let Some(active) = active else {
+            return Err("no level is loaded beside the running one");
+        };
+        if !matches!(&active.set_build, SetBuild::ThroughSeam(name) if **name == *seam) {
+            return Err("the level beside was not loaded through it");
+        }
+        let Some(held) = self.level_loads.held_bundle() else {
+            return Err("the level beside is still loading");
+        };
+        let cells = held.arrival_cells().cloned();
+        cells.ok_or("the level beside has no window at it")
     }
 
     /// What the active crossings and player events last saw. The unload forgets
@@ -319,12 +340,16 @@ impl App {
 
     /// `by` ends the level before the swap to it is whole: its commit stops where
     /// it is, and what it installed goes with the level. So do the commands that
-    /// waited for it.
+    /// waited for it, and the load it came from, which nothing may name again.
     pub(crate) fn abandon_level_swap(&mut self, by: &'static str) {
         if let Some(mut swap) = self.level_swap.take() {
             if let Some(session) = self.session.as_ref() {
-                drop(session.scripting.script_ctx.held_commands.take());
+                let dropped = session.scripting.script_ctx.held_commands.take().len();
+                if dropped > 0 {
+                    log::debug!("[Swap] dropped {dropped} command(s) that waited for the level");
+                }
             }
+            self.level_load = None;
             swap.report.stopped_by = Some(by);
             self.end_level_swap(*swap);
         }

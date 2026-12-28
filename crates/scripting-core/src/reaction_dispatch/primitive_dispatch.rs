@@ -23,22 +23,24 @@ use super::group_dispatch::dispatch_group;
 ///   `ScriptCtx::system_commands` for the app's per-frame drain.
 ///
 /// All arms share the one named-event vocabulary.
+///
+/// True when the command waits for a held level: none of it ran, and what
+/// follows it waits too.
 pub(super) fn dispatch_primitive(
     descriptor: &PrimitiveDescriptor,
     reaction_registry: &ReactionPrimitiveRegistry,
     system_registry: &SystemReactionRegistry,
     script_ctx: &ScriptCtx,
-) {
+) -> bool {
     // A `kind` makes this a group command: resolved by kind, host-only.
     if let Some(group) = descriptor.group_target() {
-        dispatch_group(
+        return dispatch_group(
             &descriptor.primitive,
             &group,
             &descriptor.args,
             reaction_registry,
             script_ctx,
         );
-        return;
     }
 
     // Connected clients compose the same descriptor graph for presentation
@@ -49,13 +51,13 @@ pub(super) fn dispatch_primitive(
         "addSlot" | "equipNpc" | "wieldNpc"
     ) && !script_ctx.owner_slot_writes_enabled.get()
     {
-        return;
+        return false;
     }
 
     let Some(tag) = descriptor.tag.as_deref() else {
         if descriptor.primitive == "addSlot" {
             log::warn!("[Scripting] addSlot requires a target tag; reaction had no effect");
-            return;
+            return false;
         }
         dispatch_system_reaction(
             &descriptor.primitive,
@@ -63,12 +65,18 @@ pub(super) fn dispatch_primitive(
             system_registry,
             script_ctx,
         );
-        return;
+        return false;
     };
 
     let whom = || CommandTarget::Tag(tag.to_string());
-    if super::held::keeps(&descriptor.primitive, whom, &descriptor.args, script_ctx) {
-        return;
+    if super::held::keeps(
+        &descriptor.primitive,
+        whom,
+        &descriptor.args,
+        None,
+        script_ctx,
+    ) {
+        return true;
     }
     dispatch_tag(
         &descriptor.primitive,
@@ -77,6 +85,7 @@ pub(super) fn dispatch_primitive(
         reaction_registry,
         script_ctx,
     );
+    false
 }
 
 /// The tag arm: run `primitive` over every entity that carries `tag` now.

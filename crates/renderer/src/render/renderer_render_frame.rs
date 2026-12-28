@@ -111,6 +111,10 @@ impl Renderer {
                     false,
                 )?;
                 self.queue.flush_skipped_frame();
+                // This frame may submit nothing, and only a submit or a poll
+                // reports finished work: dropped memory leaves the ledger by
+                // it, and a failed growth's retry waits for that.
+                let _ = self.device.poll(wgpu::PollType::Poll);
                 return Ok(None);
             };
             let view = handle.surface_view();

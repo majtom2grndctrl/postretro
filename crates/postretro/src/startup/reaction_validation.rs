@@ -275,13 +275,18 @@ pub(crate) fn validate_reaction_bodies_pass_a(script_ctx: &ScriptCtx) {
 
         // V6: a `fire` step naming a reaction absent from the registry drops just
         // that step and keeps the reaction (mirrors the unknown-event `warn!` in
-        // `dispatch_deferred_named_events_with_sequences`).
+        // `dispatch_deferred_named_events_with_sequences`). Over the mod's set
+        // alone the name may be the level's, so the step stays.
         let mut retained: Vec<SequenceStep> = Vec::with_capacity(steps.len());
         let mut dropped_any = false;
         for (step_index, step) in steps.iter().enumerate() {
             if matches!(step.id, SequenceTarget::Fire) {
                 match step.args.get("event").and_then(serde_json::Value::as_str) {
-                    Some(event) if known_reactions.contains(event) => retained.push(step.clone()),
+                    Some(event)
+                        if data_registry.awaits_level_set || known_reactions.contains(event) =>
+                    {
+                        retained.push(step.clone());
+                    }
                     Some(event) => {
                         log::warn!(
                             "[Scripting] reaction `{name}` step {step_index}: `fire` names unknown reaction `{event}`; dropping the step and keeping the reaction (V6)"
@@ -543,9 +548,9 @@ pub(crate) fn validate_trigger_coupled_pass_b(
             }
 
             // V3: no trigger-Enter binding at all — the interruptible flag has no
-            // cancel source.
+            // cancel source. The level's triggers bind with its own set.
             let has_enter = enter.is_some_and(|triggers| !triggers.is_empty());
-            if !has_enter {
+            if !has_enter && !data_registry.awaits_level_set {
                 log::error!(
                     "[Scripting] reaction `{name}` step {wait_index}: interruptible `wait` has no trigger-Enter binding and therefore no cancel source; dropping the reaction (V3)"
                 );

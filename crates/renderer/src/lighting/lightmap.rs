@@ -352,6 +352,14 @@ impl LightmapResources {
         }
     }
 
+    /// The level is left for good: the streamed pools build no growth still
+    /// queued.
+    pub(crate) fn leave_stream_growths(&self) {
+        if let Some(stream) = self.stream.as_ref() {
+            stream.leave_growths();
+        }
+    }
+
     /// Build the streamed pools' batches on the renderer's stream thread.
     pub(crate) fn attach_stream(
         &mut self,

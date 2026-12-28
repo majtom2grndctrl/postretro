@@ -27,15 +27,22 @@ impl BoundTarget {
 }
 
 impl BoundTriggerCommand {
-    /// Whether this command waits for the level to be let go. A store write
-    /// reaches the store or a player's own slots, never what a level holds.
+    /// Whether this command waits for the level to be let go.
     pub(super) fn waits(&self, registry: &EntityRegistry) -> bool {
-        if !registry.is_level_held() || matches!(self, Self::AddOwnerSlot { .. }) {
-            return false;
+        registry.is_level_held()
+            && self
+                .may_wait_for()
+                .is_some_and(|target| target.waits(registry))
+    }
+
+    /// The target that decides whether this command waits. A store write has
+    /// none: it reaches the store or a player's own slots, never what a level
+    /// holds.
+    pub(crate) fn may_wait_for(&self) -> Option<CommandTarget> {
+        if matches!(self, Self::AddOwnerSlot { .. }) {
+            return None;
         }
-        self.target()
-            .and_then(BoundTarget::command_target)
-            .is_some_and(|target| target.waits(registry))
+        self.target().and_then(BoundTarget::command_target)
     }
 
     pub(super) fn keep(

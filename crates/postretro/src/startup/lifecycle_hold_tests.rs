@@ -10,7 +10,7 @@ use postretro_entities::components::health::{
 use postretro_entities::presentation_overrides::PresentationComponent;
 use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, GroupKind, NamedReaction, ReactionDescriptor,
-    SequenceStep, SequenceTarget,
+    SequenceStep, SequenceTarget, SlotValue,
 };
 use postretro_foundation::DamagePayload;
 use postretro_level_loader::LevelWorld;
@@ -30,6 +30,9 @@ use crate::startup::LevelRequest;
 
 /// Out of the arrival door's box, in its cell's open air.
 const PAST_THE_DOOR: Vec3 = Vec3::new(63.5, 1.2, 40.0);
+
+/// In the arrival cell's open air, clear of the mat.
+const OFF_THE_MAT: Vec3 = Vec3::new(63.5, 1.2, 56.0);
 
 /// A level whose door says `arrived`, with a touch trigger under it that says
 /// `stepped`.
@@ -262,31 +265,36 @@ fn a_condition_met_before_the_swap_fires_nothing_until_it_is_met_anew() {
     assert_eq!(hold.play(1), ["levelLoad", "event"]);
 }
 
-/// Says `before`, waits a tenth of a second, says `after`.
-fn beat() -> NamedReaction {
-    let step = |id, primitive: &str, args| SequenceStep {
+fn step(id: SequenceTarget, primitive: &str, args: serde_json::Value) -> SequenceStep {
+    SequenceStep {
         id,
         primitive: primitive.to_string(),
         args,
-    };
-    let wait = serde_json::json!({ "durationMs": 100.0, "interruptible": false });
+    }
+}
+
+fn saying(what: &str) -> SequenceStep {
+    let args = serde_json::json!({ "what": what });
+    step(SequenceTarget::System, "note", args)
+}
+
+/// Says `before`, waits a tenth of a second, does `last`.
+fn paused(name: &str, before: &str, interruptible: bool, last: SequenceStep) -> NamedReaction {
+    let wait = serde_json::json!({ "durationMs": 100.0, "interruptible": interruptible });
     NamedReaction {
-        name: "beat".to_string(),
+        name: name.to_string(),
         unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![
-            step(
-                SequenceTarget::System,
-                "note",
-                serde_json::json!({ "what": "before" }),
-            ),
+            saying(before),
             step(SequenceTarget::Wait, "wait", wait),
-            step(
-                SequenceTarget::System,
-                "note",
-                serde_json::json!({ "what": "after" }),
-            ),
+            last,
         ]),
     }
+}
+
+/// Says `before`, waits, says `after`.
+fn beat() -> NamedReaction {
+    paused("beat", "before", false, saying("after"))
 }
 
 // Production change this catches: a wait that outlives the level
@@ -312,6 +320,85 @@ fn a_wait_ends_with_the_level_it_began_in() {
     assert_eq!(hold.finish(1), ["levelLoad"]);
     assert_eq!(hold.play(8), ["after"]);
     log.assert_logged_once(log::Level::Warn, "[Scheduler] dropping");
+}
+
+// Production change this catches: a check of the mod's set that takes a name or
+// a trigger of the level's for a mistake before the level's set is there, or one
+// that no longer finds a real mistake once it is.
+#[test]
+fn the_mods_reactions_name_what_the_level_has_yet_to_bring() {
+    let script = data_script(serde_json::json!([
+        level_note("levelLoad"),
+        level_note("ofTheLevel"),
+    ]));
+    let world = crowd_past_the_door(&script, |world| {
+        let mut far = trigger_record("far", 0);
+        far.fire_mode = 1;
+        far.on_fire = "guarded".to_string();
+        world.trigger_volumes.push(far);
+    });
+    let of_the_level = serde_json::json!({ "event": "ofTheLevel" });
+    let fire = step(SequenceTarget::Fire, "fire", of_the_level);
+    let mod_set = ModSet {
+        reactions: vec![
+            paused("calling", "calls", false, fire),
+            paused("guarded", "guards", true, saying("unbroken")),
+        ],
+        crossings: vec![crossing_the_alarm(&["calling", "guarded"])],
+        player_events: vec![when_health_is_low(&["ofTheLevel", "ofNoLevel"])],
+    };
+    let mut hold = Hold::before(world, mod_set);
+    let log = LogCapture::start();
+    hold.swap(1);
+    hold.alarm(true);
+    assert_eq!(hold.play(1), ["calls", "guards"]);
+    for level in [log::Level::Warn, log::Level::Error] {
+        for mistake in ["(V3)", "(V6)", "matches no active reaction"] {
+            log.assert_not_logged(level, mistake);
+        }
+    }
+
+    assert_eq!(hold.finish(1), ["levelLoad"]);
+    assert_eq!(hold.play(8), ["ofTheLevel", "unbroken"]);
+    log.assert_not_logged(log::Level::Error, "(V3)");
+    log.assert_not_logged(log::Level::Warn, "(V6)");
+    log.assert_not_logged(log::Level::Warn, "`ofTheLevel` matches no active");
+    log.assert_logged_once(log::Level::Warn, "`ofNoLevel` matches no active");
+}
+
+// Production change this catches: a family that reads zero through the hold, so
+// that a condition on it ends and is met again, or one that no tick writes after.
+#[test]
+fn who_stands_on_a_tag_reads_the_same_until_the_levels_first_tick() {
+    let stood = || {
+        let mod_set = ModSet {
+            reactions: vec![note("on"), note("off")],
+            crossings: vec![crossing_onto("mat", "on"), crossing_off("mat", "off")],
+            ..Default::default()
+        };
+        let mut hold = Hold::before(announcing_level(), mod_set);
+        hold.occupy("mat", 1.0);
+        assert_eq!(hold.play(0), ["on"]);
+        assert!(hold.swap(1).is_empty());
+        for ticks in [0, 1, 3] {
+            assert!(hold.play(ticks).is_empty());
+            assert_eq!(hold.occupants("mat"), SlotValue::Number(1.0));
+        }
+        hold
+    };
+    // The next level's mat is under the door.
+    let mut stays = stood();
+    assert_eq!(stays.finish(0), ["levelLoad"]);
+    assert_eq!(stays.play(1), ["stepped", "arrived"]);
+    assert_eq!(stays.occupants("mat"), SlotValue::Number(1.0));
+
+    let mut leaves = stood();
+    let host = local_pawn(&leaves.app);
+    place(&leaves.app, host, OFF_THE_MAT, 0.0, Vec3::ZERO);
+    assert_eq!(leaves.finish(0), ["levelLoad"]);
+    let heard = leaves.play(1);
+    assert!(heard.contains(&"off".to_string()), "{heard:?}");
+    assert_eq!(leaves.occupants("mat"), SlotValue::Number(0.0));
 }
 
 // Production change this catches: a tick's command that runs over a
@@ -382,6 +469,46 @@ fn a_command_to_the_levels_npcs_waits_and_reaches_all_of_them() {
     redraw(&mut left.app);
     assert!(left.app.level.is_none());
     assert_eq!(waiting(&left), 0);
+}
+
+// Production change this catches: an `onComplete` that runs as its command is
+// kept, one lost with it kept, one that runs ahead of it, or one that outlives
+// the level.
+#[test]
+fn what_follows_a_command_that_waits_runs_after_it() {
+    let script = data_script(serde_json::json!([level_note("levelLoad")]));
+    let mod_set = || ModSet {
+        reactions: vec![
+            then(spawn_from("raid", WAVE), "raided"),
+            then(tell("players", GroupKind::Player, None), "told"),
+            then(tell("pack", GroupKind::Npc, Some("pack")), "packed"),
+            note("raided"),
+            note("told"),
+            note("packed"),
+        ],
+        // One bound to the tick, the other fired by name.
+        player_events: vec![when_the_alarm_goes(&["raid", "players"])],
+        crossings: vec![crossing_the_alarm(&["pack"])],
+    };
+    let told = || {
+        let world = crowd_past_the_door(&script, |_| {});
+        let mut hold = Hold::before(world, mod_set());
+        hold.swap(1);
+        hold.alarm(true);
+        assert_eq!(hold.play(1), ["players 1", "told"]);
+        assert_eq!(waiting(&hold), 4, "two commands and what follows each");
+        hold
+    };
+    let mut hold = told();
+    let in_order = ["levelLoad", "raided", "pack 3", "packed"];
+    assert_eq!(hold.finish(0), in_order);
+    assert_eq!(hold.count(RAIDER), 2);
+    assert!(hold.play(2).is_empty());
+
+    let mut left = told();
+    left.app.enqueue_level_request(LevelRequest::Unload);
+    redraw(&mut left.app);
+    assert_eq!(waiting(&left), 0, "they end with the level");
 }
 
 /// `levelLoad` spawns three more of the pack, and the script keeps which

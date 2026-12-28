@@ -360,8 +360,9 @@ pub struct AiRuntime {
     /// ever blocked. `run_ai_tick_with_navigation_and_impact` prunes it against
     /// the live brains each tick.
     blocked_warned: HashSet<EntityId>,
-    /// Per-entity bound transition guards. Derived data, rebuilt from each
-    /// brain's retained graph whenever the entity is (re)seen.
+    /// Transition guards, bound once per graph and shared by the NPCs that hold
+    /// it, and what each NPC resolves for itself. Derived data, synced to the
+    /// live brains each tick.
     programs: BrainPrograms,
     /// Host-only LOS and shot-line loss grace, keyed by enemy and pruned with
     /// live brains. It stays out of components and replication because clients

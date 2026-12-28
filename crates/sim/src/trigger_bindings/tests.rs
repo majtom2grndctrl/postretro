@@ -3,7 +3,7 @@ use crate::trigger_commands::{BoundStoreValue, BoundTarget};
 use postretro_entities::components::ammo_reserve::AmmoReserve;
 use postretro_entities::components::brain::{BrainComponent, attach_brain_graph};
 use postretro_entities::components::health::HealthComponent;
-use postretro_entities::{MoverCommand, TriggerCommand, TriggerVolumeComponent};
+use postretro_entities::{CommandTarget, MoverCommand, TriggerCommand, TriggerVolumeComponent};
 use postretro_entities::{
     NumericRange, ReplicationScope, SlotOwnership, SlotRecord, SlotSchema, SlotType, SlotValue,
     Transform, TriggerActivation, TriggerFireMode,
@@ -1600,7 +1600,8 @@ fn bind_defers_consequential_on_complete_as_later_residual_hop() {
         .unwrap();
     assert!(matches!(
         residual.steps(),
-        [PrepartitionedReactionStep::DeferredEvent(event_name)] if event_name == "after_open"
+        [PrepartitionedReactionStep::OnComplete { event, target: CommandTarget::Tag(tag) }]
+            if event == "after_open" && tag == "door"
     ));
 }
 

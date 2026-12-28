@@ -198,7 +198,10 @@ pub fn reachable_machine_local_reactions_from_residual(
                 }
                 pending.extend(context_free_routes(descriptor));
             }
-            PrepartitionedReactionStep::DeferredEvent(address) => pending.push(address.clone()),
+            PrepartitionedReactionStep::DeferredEvent(address)
+            | PrepartitionedReactionStep::OnComplete { event: address, .. } => {
+                pending.push(address.clone());
+            }
         }
     }
     walk_machine_local_routes(pending, reached, data_registry)

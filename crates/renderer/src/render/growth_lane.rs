@@ -423,8 +423,8 @@ impl<K: Copy + Eq + Send + 'static, S: GrowthSpec> GrowthLane<K, S> {
         let (zeroed, created) = match reply {
             Reply::Created { result, .. } => (
                 result.map(|created| {
-                    // `None` only for a cancel, and only a dropped
-                    // generation is cancelled.
+                    // `None` only for a cancel, of a dropped generation or
+                    // of a level left, whose lane nothing advances.
                     let Some(created) = created else {
                         return 0;
                     };
@@ -568,10 +568,24 @@ impl<K: Copy + Eq + Send + 'static, S: GrowthSpec> GrowthLane<K, S> {
         }
     }
 
+    /// The level is left for good, its lane kept until it is freed: a job of
+    /// its growths still queued builds and writes nothing, and one creating a
+    /// generation now drops it.
+    pub(crate) fn leave(&self) {
+        for (_, growing) in &self.growing {
+            growing.cancel.store(true, Ordering::Release);
+        }
+    }
+
     /// A reset, a give-up or a session's end dropped `key`'s generation
     /// before its swap: drop it off the frame thread, in the job still
     /// building it or when it comes back. While its creation is out, the
     /// key's next creation waits for that reply.
+    ///
+    /// The wait on what a failed job made goes with the growth, so one asked
+    /// for before that has left could hold the key's third generation. Only a
+    /// mid-level reset drops a growth that still waits, and no play path makes
+    /// one.
     pub(crate) fn drop_growth(&mut self, key: K, dropped: impl FnOnce() + Send + 'static) {
         let Some(growing) = self.remove(key) else {
             return;

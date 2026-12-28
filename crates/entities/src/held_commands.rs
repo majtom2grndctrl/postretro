@@ -5,7 +5,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::{
-    EntityId, EntityRegistry, GroupKind, GroupTarget, ScriptCtx, SystemCommandFireContext,
+    EntityId, EntityRegistry, FireOrigin, GroupKind, GroupTarget, ScriptCtx,
+    SystemCommandFireContext,
 };
 
 /// Whom a command addresses, before it is resolved to entities.
@@ -20,7 +21,7 @@ pub enum CommandTarget {
 impl CommandTarget {
     /// Whether a command to this waits for the level to be let go. A tag may
     /// name placements still to spawn, and so may the NPC group; the players are
-    /// whole.
+    /// whole. An entity that is gone is nothing to wait for.
     pub fn waits(&self, registry: &EntityRegistry) -> bool {
         registry.is_level_held()
             && match self {
@@ -29,7 +30,7 @@ impl CommandTarget {
                     GroupKind::Npc => true,
                     GroupKind::Player => false,
                 },
-                Self::Entity(id) => registry.is_held(*id),
+                Self::Entity(id) => registry.exists(*id) && registry.is_held(*id),
             }
     }
 }
@@ -42,9 +43,14 @@ pub enum HeldCommand {
         target: CommandTarget,
         args: serde_json::Value,
         context: SystemCommandFireContext,
+        /// Its place in its sequence, for a step on one entity: what it logs
+        /// names it.
+        index: Option<usize>,
     },
     /// A fixed tick's command, bound to all it needs.
     Bound(Box<dyn FnOnce(&ScriptCtx)>),
+    /// The `onComplete` of a command issued before it, which runs once that did.
+    FollowUp { event: String, origin: FireOrigin },
 }
 
 /// Commands to a held level's own things, in the order they were issued.
@@ -64,10 +70,12 @@ impl HeldCommands {
         std::mem::take(&mut self.issued.borrow_mut())
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn len(&self) -> usize {
         self.issued.borrow().len()
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn is_empty(&self) -> bool {
         self.issued.borrow().is_empty()
     }
@@ -104,6 +112,8 @@ mod tests {
         let placed = registry.spawn(Transform::default());
         let pawn = registry.spawn(Transform::default());
         registry.mark_local_player_pawn(pawn).unwrap();
+        let gone = registry.spawn(Transform::default());
+        registry.despawn(gone).unwrap();
         let group = |kind| CommandTarget::Group(GroupTarget { kind, tag: None });
         let cases = [
             (CommandTarget::Tag("door".into()), true),
@@ -111,6 +121,7 @@ mod tests {
             (group(GroupKind::Player), false),
             (CommandTarget::Entity(placed), true),
             (CommandTarget::Entity(pawn), false),
+            (CommandTarget::Entity(gone), false),
         ];
         assert!(cases.iter().all(|(target, _)| !target.waits(&registry)));
 

@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 use super::commands::Command;
 
@@ -11,15 +11,31 @@ use super::commands::Command;
 /// set, a load's beside it. The thread reads it each time it picks its next
 /// command, so a commit ranks up what is already queued.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct LaneRank(Arc<AtomicBool>);
+pub(crate) struct LaneRank(Arc<AtomicU8>);
 
 impl LaneRank {
+    /// The default.
+    const BESIDE: u8 = 0;
+    const RUNNING: u8 = 1;
+    const LEFT: u8 = 2;
+
     pub(crate) fn set_running(&self, running: bool) {
-        self.0.store(running, Ordering::Release);
+        let rank = if running { Self::RUNNING } else { Self::BESIDE };
+        self.0.store(rank, Ordering::Release);
+    }
+
+    /// The level is left for good: the thread drops its queued builds unbuilt,
+    /// and runs what else it sent behind the running level's work.
+    pub(crate) fn leave(&self) {
+        self.0.store(Self::LEFT, Ordering::Release);
     }
 
     fn is_running(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.0.load(Ordering::Acquire) == Self::RUNNING
+    }
+
+    pub(super) fn is_left(&self) -> bool {
+        self.0.load(Ordering::Acquire) == Self::LEFT
     }
 }
 

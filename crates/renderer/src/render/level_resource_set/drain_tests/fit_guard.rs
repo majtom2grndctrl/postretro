@@ -13,6 +13,7 @@ use crate::render::fit_guard::{BesideRelease, GuardedChange, GuardedPools, Weigh
 
 mod awaited;
 mod failed_jobs;
+mod left_level;
 mod loads;
 mod needs;
 mod stream_order;

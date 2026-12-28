@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use super::{ComponentKind, EntityId, EntityRegistry, Inventory};
+use crate::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 
 /// The entities that go on while the level around them holds still.
 ///
@@ -33,12 +34,20 @@ impl EntityRegistry {
         let mut pawns: Vec<EntityId> = self
             .iter_with_kind(ComponentKind::PlayerMovement)
             .map(|(id, _)| id)
+            .filter(|id| !self.is_map_placed(*id))
             .collect();
         pawns.extend(self.pawn_seats.keys());
         pawns.extend(self.local_player_pawn());
         for pawn in pawns {
-            self.carry(pawn);
+            self.carry_through_hold(pawn);
         }
+    }
+
+    /// Whether `id` is a descriptor the map placed. One with movement moves as
+    /// a player does, and is the level's all the same.
+    fn is_map_placed(&self, id: EntityId) -> bool {
+        self.get_component::<DescriptorProvenance>(id)
+            .is_ok_and(|from| from.spawn_path == DescriptorSpawnPath::MapPlacement)
     }
 
     /// Let the level go: all of it acts from the next tick on.
@@ -67,8 +76,10 @@ impl EntityRegistry {
     }
 
     /// `id` is a player, or a player's: it goes on through a hold, and so does
-    /// all it owns.
-    pub(super) fn carry(&mut self, id: EntityId) {
+    /// all it owns. Marking a pawn the local player's or a seat's does this too;
+    /// a pawn that is given its state before either needs it first, since a held
+    /// one takes no health. Without a hold it does nothing.
+    pub fn carry_through_hold(&mut self, id: EntityId) {
         if self.level_hold.is_none() {
             return;
         }
@@ -154,6 +165,37 @@ mod tests {
         for carried in [pawn, guest, gun] {
             assert!(!registry.is_held(carried));
         }
+
+        registry.release_level_hold();
+        assert!(!registry.is_held(placed));
+    }
+
+    /// Production change this catches: a hold that takes whatever moves as a
+    /// player does for a player.
+    #[test]
+    fn a_hold_takes_what_the_map_placed_though_it_moves_as_a_player_does() {
+        let mut registry = EntityRegistry::new();
+        let mut mover = |spawn_path| {
+            let id = registry.spawn(Transform::default());
+            let movement = crate::registry::tests::test_movement_component();
+            registry.set_component(id, movement).unwrap();
+            let provenance = DescriptorProvenance {
+                canonical_name: "player".into(),
+                owned_components: Default::default(),
+                map_overrides: Default::default(),
+                spawn_path,
+            };
+            registry.set_component(id, provenance).unwrap();
+            id
+        };
+        let placed = mover(DescriptorSpawnPath::MapPlacement);
+        let started = mover(DescriptorSpawnPath::PlayerSpawn);
+        let guest = mover(DescriptorSpawnPath::NetworkSlot);
+
+        registry.hold_level();
+        assert!(registry.is_held(placed));
+        assert!(!registry.is_held(started));
+        assert!(!registry.is_held(guest));
 
         registry.release_level_hold();
         assert!(!registry.is_held(placed));

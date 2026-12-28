@@ -11,6 +11,7 @@ mod sequence_dispatch;
 #[cfg(test)]
 mod tests;
 
+use postretro_entities::CommandTarget;
 use postretro_entities::reactions::system_commands::FireOrigin;
 use std::collections::VecDeque;
 
@@ -19,7 +20,7 @@ use super::data_descriptors::{EntityTypeDescriptor, ReactionDescriptor};
 use super::data_registry::DataRegistry;
 use super::reaction_registry::{ReactionPrimitiveRegistry, SystemReactionRegistry};
 use super::sequence::SequencedPrimitiveRegistry;
-pub use held::{OWNER_STATE_PRIMITIVES, run_held_commands};
+pub use held::run_held_commands;
 use postretro_foundation::ir::IrValue;
 use primitive_dispatch::dispatch_primitive;
 pub use progress::ProgressTracker;
@@ -114,10 +115,8 @@ pub fn fire_named_event_with_sequences(
                     body_ordinal += 1;
                     continue;
                 }
-                dispatch_primitive(p, reaction_registry, system_registry, script_ctx);
-                if let Some(on_complete) = &p.on_complete {
-                    chained.push(on_complete.clone());
-                }
+                let waits = dispatch_primitive(p, reaction_registry, system_registry, script_ctx);
+                follow_with(p.on_complete.as_deref(), waits, &mut chained, script_ctx);
             }
             ReactionDescriptor::Sequence(steps) => {
                 chained.extend(dispatch_sequence(
@@ -140,6 +139,21 @@ pub fn fire_named_event_with_sequences(
         .into_iter()
         .map(|name| (name, origin.follow_up()))
         .collect()
+}
+
+/// Chain the `onComplete` of a command, or keep it to run after one that `waits`
+/// for a held level.
+fn follow_with(
+    on_complete: Option<&str>,
+    waits: bool,
+    chained: &mut Vec<String>,
+    script_ctx: &ScriptCtx,
+) {
+    match on_complete {
+        Some(event) if waits => held::keep_follow_up(event, script_ctx),
+        Some(event) => chained.push(event.to_string()),
+        None => {}
+    }
 }
 
 /// Explicit fire origin and optional dispatch inputs for a named event.
@@ -168,6 +182,12 @@ pub enum PrepartitionedReactionStep {
     /// not split); only the `Sequence` arm feeds it to `dispatch_sequence`.
     Descriptor(String, usize, ReactionDescriptor),
     DeferredEvent(String),
+    /// The `onComplete` of a command the fixed tick ran on `target`. If that
+    /// command waits for a held level, so does this.
+    OnComplete {
+        event: String,
+        target: CommandTarget,
+    },
 }
 
 /// Who is draining a prepartitioned residual. The two debug-only guards in
@@ -208,6 +228,11 @@ pub fn fire_prepartitioned_reactions_with_sequences(
             PrepartitionedReactionStep::DeferredEvent(event_name) => {
                 chained.push(event_name.clone());
             }
+            PrepartitionedReactionStep::OnComplete { event, target } => {
+                // A level let go since the tick has run the command already.
+                let waits = target.waits(&script_ctx.registry.borrow());
+                follow_with(Some(event), waits, &mut chained, script_ctx);
+            }
             PrepartitionedReactionStep::Descriptor(_, _, ReactionDescriptor::Progress(_)) => {
                 // Tracked independently via ProgressTracker; no-op here prevents double-fire.
                 // The tracker owns the completion target and fires it once `killed/total >= at`.
@@ -230,19 +255,25 @@ pub fn fire_prepartitioned_reactions_with_sequences(
                     "trigger residual contains consequential primitive `{}`; binding must execute it in the fixed tick",
                     primitive.primitive,
                 );
-                if !clip_mark::skips_body(address, primitive, script_ctx)
+                let waits = !clip_mark::skips_body(address, primitive, script_ctx)
                     && !client_landing_drops(
                         address,
                         &primitive.primitive,
                         &primitive.args,
                         script_ctx,
                     )
-                {
-                    dispatch_primitive(primitive, reaction_registry, system_registry, script_ctx);
-                }
-                if let Some(on_complete) = &primitive.on_complete {
-                    chained.push(on_complete.clone());
-                }
+                    && dispatch_primitive(
+                        primitive,
+                        reaction_registry,
+                        system_registry,
+                        script_ctx,
+                    );
+                follow_with(
+                    primitive.on_complete.as_deref(),
+                    waits,
+                    &mut chained,
+                    script_ctx,
+                );
             }
             PrepartitionedReactionStep::Descriptor(
                 address,
@@ -339,6 +370,13 @@ fn dispatch_deferred_named_events_with_sequences_up_to(
             .iter()
             .any(|reaction| reaction.name == event_name)
         {
+            // It may be the level's: the whole set answers for every name.
+            if data_registry.awaits_level_set {
+                log::debug!(
+                    "[Scripting] deferred reaction event `{event_name}` is none of the mod's; the level's do not act yet"
+                );
+                continue;
+            }
             log::warn!(
                 "[Scripting] deferred reaction event `{event_name}` does not match an active composed reaction; skipping"
             );

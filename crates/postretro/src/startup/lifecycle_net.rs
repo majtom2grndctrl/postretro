@@ -180,7 +180,7 @@ impl App {
     /// | level sounds (world-anchored voices fade out), sprite collections, `emitter_bridge`, `mesh_render`, `fade_poses`, `weapon_actions`, `model_glow`, `mesh_clip_tables`, `hit_zone_store`, seat pawn bindings | entity-type registry (`data_registry.entities`), mod map catalog (`data_registry.maps`), carried per-seat health and inventory |
     /// | `data_registry` reactions + crossings, accumulator bindings, presentation cells | persisted-state save path |
     /// | level-scope UI trees (`modal_stack` `ScopeTier::Level`) | |
-    /// | session player counts and rows (read 0 / absent), the host's recorded seat statuses, the level's `occupancy` references (every remaining family reads 0) | the mod's `occupancy` references |
+    /// | session player counts and rows (read 0 / absent), the host's recorded seat statuses, the level's `occupancy` references (every remaining family reads 0) | the mod's `occupancy` references, and on a swap what they read |
     /// | progress tracker, death-event carryover, world presentation intake/pool/fact tracking, active wieldable, client weapon prediction state, camera pose | |
     /// | the level's streaming load: its SH, lightmap and probe sessions, routes and manifests | the streaming threads (read issuer, decode pool) and the play drain cap override; a load beside the level |
     /// | level parity, published level identity, this peer's reveal | |
@@ -318,11 +318,16 @@ impl App {
                 session.seat_table.as_mut(),
                 &mut session.scripting.script_ctx.slot_table.borrow_mut(),
             );
-            // The level's `occupancy` references go with it; the mod's stay,
-            // reading 0 until the next install's first tick writes them.
-            session
-                .occupancy_families
-                .unload_level(&mut session.scripting.script_ctx.slot_table.borrow_mut());
+            // The level's `occupancy` references go with it; the mod's stay
+            // until the next install's first tick writes them, reading 0 or, on
+            // a swap, what they read.
+            {
+                let slots = &mut session.scripting.script_ctx.slot_table.borrow_mut();
+                match next {
+                    LevelEntry::LoadingScreen => session.occupancy_families.unload_level(slots),
+                    LevelEntry::SeamSwap => session.occupancy_families.swap_level_out(slots),
+                }
+            }
             session
                 .scripting
                 .script_ctx

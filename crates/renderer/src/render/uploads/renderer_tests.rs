@@ -552,6 +552,62 @@ fn devtools_probe_setter_between_uniforms_and_submit_stages_and_reaches_gpu() {
     eprintln!("[UploadProof] devtools immediate probe setter: 1 adapter case ran");
 }
 
+/// A frame of `scene` with no surface to draw to, as a hidden window's.
+fn skip_frame(
+    renderer: &mut Renderer,
+    font: &mut postretro_ui::text::FontSystem,
+    scene: FrameScene<'_>,
+) {
+    renderer.inject_acquire_failure_for_test();
+    let result = renderer.render_frame_indirect(
+        font,
+        camera(),
+        &[],
+        &[],
+        &[],
+        regions(),
+        None,
+        Mat4::IDENTITY,
+        &[],
+        1.0,
+        CLEAR,
+        scene,
+    );
+    assert!(result.frame.unwrap().is_none());
+}
+
+// Regression: a hidden loading screen submits nothing, so no dropped memory
+// left the ledger, and a failed growth that waits for it never tried again.
+#[test]
+fn dropped_memory_leaves_over_skipped_frames_that_submit_nothing() {
+    use crate::render::gpu_create::GpuCreate;
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let mut font = postretro_ui::text::build_font_system();
+    // The GPU has nothing left to do, so the drop waits on no work.
+    skip_frame(&mut renderer, &mut font, FrameScene::Empty);
+    let wait = wgpu::PollType::wait_indefinitely();
+    renderer.device.poll(wait).unwrap();
+
+    let submits = renderer.queue.counts().submits;
+    let ledger = std::sync::Arc::clone(renderer.device.ledger());
+    let epoch = ledger.current_epoch();
+    drop(renderer.device.new_buffer(&wgpu::BufferDescriptor {
+        label: Some("dropped while hidden"),
+        size: 64,
+        usage: wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    }));
+    assert!(ledger.is_pending_through(epoch));
+    // The first closes the epoch, the next sees that its work is done.
+    for _ in 0..2 {
+        skip_frame(&mut renderer, &mut font, FrameScene::Empty);
+    }
+    assert_eq!(renderer.queue.counts().submits, submits);
+    assert!(!ledger.is_pending_through(epoch));
+}
+
 #[test]
 fn acquire_failures_flush_each_frame_and_preserve_a_real_diff_gated_setter() {
     let Some(mut renderer) = renderer() else {
@@ -562,22 +618,11 @@ fn acquire_failures_flush_each_frame_and_preserve_a_real_diff_gated_setter() {
         let before = renderer.queue.counts();
         renderer.update_per_frame_uniforms(Mat4::IDENTITY, Vec3::ZERO, 1.0);
         renderer.set_probe_occlusion_enabled(enabled);
-        renderer.inject_acquire_failure_for_test();
-        let result = renderer.render_frame_indirect(
+        skip_frame(
+            &mut renderer,
             &mut font,
-            camera(),
-            &[],
-            &[],
-            &[],
-            regions(),
-            None,
-            Mat4::IDENTITY,
-            &[],
-            1.0,
-            CLEAR,
             FrameScene::World(&Default::default()),
         );
-        assert!(result.frame.unwrap().is_none());
         assert_submit(&renderer, before, 1);
     }
     let before = renderer.queue.counts();

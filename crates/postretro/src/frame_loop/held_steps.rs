@@ -79,11 +79,10 @@ postretro_sim::hold_steps! {
         ],
         /// A placement's light shines from the frame it stands in.
         Lights: Runs ["absorb_dynamic_lights"],
-        /// Players are counted; no volume of a held level is occupied.
-        SessionCounts: Runs [
-            "session.session_players.publish_tick",
-            "session.occupancy_families.publish_tick",
-        ],
+        SessionCounts: Runs ["session.session_players.publish_tick"],
+        /// No volume of a held level says who is in it, so a family reads what
+        /// it last did.
+        Occupancy: Skipped ["session.occupancy_families.publish_tick"],
         Accumulators: Runs ["evaluate_slot_accumulators"],
         WeaponAuthority: Runs [
             "app.host_settle_switches",

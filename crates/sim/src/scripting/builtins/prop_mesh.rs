@@ -82,7 +82,7 @@ pub(crate) fn handle(
     // `set_component` only fails on a stale id — this one just spawned.
     let _ = registry.set_component(id, MeshComponent::stateless(model));
     // Tags are attached at spawn; per-placement KVP mirroring is
-    // performed uniformly by `apply_classname_dispatch` after this handler
+    // performed uniformly by `dispatch_placement` after this handler
     // returns. Built-in handlers need not call `set_tags` or `set_map_kvps`
     // themselves.
     id

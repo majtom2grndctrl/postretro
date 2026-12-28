@@ -303,10 +303,19 @@ struct LaneState {
     label: &'static str,
     out: mpsc::Sender<LaneMessage>,
     cancel: Arc<AtomicU64>,
+    rank: LaneRank,
     scratch: Vec<u8>,
     /// The kept scratch's capacity, on the lane owner's host row.
     scratch_row: postretro_memory::HostRow,
     clock: BuildClock,
+}
+
+impl LaneState {
+    /// Whether nothing waits for `ticket`'s slices any more: a reset or close
+    /// came after it was sent, or its level was left.
+    fn is_cancelled(&self, ticket: u64) -> bool {
+        ticket < self.cancel.load(Ordering::Acquire) || self.rank.is_left()
+    }
 }
 
 fn run(
@@ -337,7 +346,7 @@ fn run(
                     raised,
                 }) => {
                     scratch_row.set_reserved(0);
-                    queued.open(lane, rank, raised);
+                    queued.open(lane, rank.clone(), raised);
                     lanes.insert(
                         lane,
                         LaneState {
@@ -346,6 +355,7 @@ fn run(
                             label,
                             out,
                             cancel,
+                            rank,
                             scratch: Vec::new(),
                             scratch_row,
                             clock,
@@ -383,7 +393,7 @@ fn run(
         match command {
             Command::Open { .. } => unreachable!("a lane opens as it is taken in"),
             Command::Job { lane, ticket, job } => match lanes.get_mut(&lane) {
-                Some(state) if ticket >= state.cancel.load(Ordering::Acquire) => {
+                Some(state) if !state.is_cancelled(ticket) => {
                     build(&device, state, ticket, job);
                 }
                 _ => drop(job),
@@ -490,8 +500,8 @@ fn build(device: &GpuDevice, state: &mut LaneState, ticket: u64, job: Box<dyn St
     if let Some(last) = slices.last_mut() {
         last.build_nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
     }
-    // A reset or close that came while it built: drop it here.
-    if ticket < state.cancel.load(Ordering::Acquire) {
+    // Cancelled while it built: drop it here.
+    if state.is_cancelled(ticket) {
         return;
     }
     for slice in slices {

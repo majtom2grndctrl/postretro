@@ -16,15 +16,17 @@ pub(super) fn run_level_data_script(
 ) {
     let script_ctx = handles.script_ctx;
     state.manifest = match state.script_view.take() {
-        Some(mut view) => view.show(&script_ctx.registry, || read_level_script(handles)),
-        None => read_level_script(handles),
+        Some(mut view) => view.show(&script_ctx.registry, || {
+            read_level_script(handles, state.entry)
+        }),
+        None => read_level_script(handles, state.entry),
     };
 }
 
 /// Data script runs once at level open. Errors surface as an empty manifest so
 /// the level still loads. The families it reads and the trees it draws join the
 /// session's here; its reactions wait in the manifest for [`compose_level_set`].
-fn read_level_script(handles: &mut WorldInstallHandles<'_>) -> LevelManifest {
+fn read_level_script(handles: &mut WorldInstallHandles<'_>, entry: LevelEntry) -> LevelManifest {
     let script_ctx = handles.script_ctx;
     let world = handles.world;
     let mut manifest = if let Some(data_script) = &world.data_script {
@@ -50,12 +52,17 @@ fn read_level_script(handles: &mut WorldInstallHandles<'_>) -> LevelManifest {
     }
     // The level's `occupancy` references join the mod's before anything
     // binds them: the UI bind warning, crossings and accumulators below.
-    // Every family reads 0 until the first authoritative tick writes it.
-    handles.occupancy_families.install_level(
-        &level_references,
-        &occupancy_volume_tags(&script_ctx.registry.borrow()),
-        &mut script_ctx.slot_table.borrow_mut(),
-    );
+    // The first authoritative tick writes them; what they read until then is
+    // the entry's.
+    {
+        let tags = occupancy_volume_tags(&script_ctx.registry.borrow());
+        let slots = &mut script_ctx.slot_table.borrow_mut();
+        let families = &mut *handles.occupancy_families;
+        match entry {
+            LevelEntry::LoadingScreen => families.install_level(&level_references, &tags, slots),
+            LevelEntry::SeamSwap => families.swap_level_in(&level_references, &tags, slots),
+        }
+    }
     if world.data_script.is_some() {
         // Register level-scope UI trees before the data-script VM context drops
         // and before the manifest is consumed by the data registry.
@@ -76,6 +83,8 @@ fn read_level_script(handles: &mut WorldInstallHandles<'_>) -> LevelManifest {
 /// observed.
 pub(super) fn compose_mod_set(handles: &mut WorldInstallHandles<'_>, state: &WorldInstallState) {
     if state.entry == LevelEntry::SeamSwap {
+        let data_registry = &handles.script_ctx.data_registry;
+        data_registry.borrow_mut().awaits_level_set = true;
         compose_set(handles, LevelManifest::default(), SubscriberRebuild::Swap);
     }
 }
@@ -90,6 +99,8 @@ pub(super) fn compose_level_set(
         LevelEntry::LoadingScreen => SubscriberRebuild::LevelInstall,
         LevelEntry::SeamSwap => SubscriberRebuild::Swap,
     };
+    let data_registry = &handles.script_ctx.data_registry;
+    data_registry.borrow_mut().awaits_level_set = false;
     compose_set(handles, std::mem::take(&mut state.manifest), rebuild);
 }
 

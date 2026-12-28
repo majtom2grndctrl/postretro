@@ -215,17 +215,14 @@
 }
 // entity 7
 // Static red billboard-lighting station. The player starts on the light-facing
-// side with a clear path through x 80..120 to the paired lit emitters. The
-// smoke_puff collection has baked NORMAL and SPECULAR companions, so it is the
-// shimmer receiver. smoke_puff_isotropic deliberately ships only diffuse and
-// is its nearby non-shimmer control. Strafe across the pair while facing them:
-// the static spotlight and camera motion sweep the shimmer highlight across
-// smoke_puff, while the control keeps its uniform center-evaluated glint.
-// A second diffuse-only smoke probe sits behind brush 10. Its baked direct
-// scatter must be dark by occlusion; stepping sideways around the wall also
-// exposes the cone edge. This is separate from the front shimmer comparison
-// because shimmer static specular has no static-light shadowmask binding. Keep
-// both stations separate from the alarm below, which stays script-animated.
+// side with a clear path through x 80..120 to the paired lit emitters. Their
+// smoke is additive, so it brightens as the camera looks toward the spotlight
+// through it. The two sheets differ only in the NORMAL and SPECULAR companions
+// of smoke_puff, which additive sprites ignore, so both plumes light alike.
+// A second smoke probe sits behind brush 10. Its baked direct scatter must be
+// dark by occlusion; stepping sideways around the wall also exposes the cone
+// edge. Keep both stations separate from the alarm below, which stays
+// script-animated.
 {
 "classname" "light_spot"
 "origin" "80 128 96"
@@ -250,9 +247,7 @@
 "particles" "smoke_wisp_isotropic"
 }
 // entity 10
-// A diffuse-only collection is required for the comparison: it has no NORMAL
-// companion, so the renderer must retain the isotropic per-vertex path rather
-// than merely receiving a false authoring flag.
+// The probe behind brush 10.
 {
 "classname" "billboard_emitter"
 "origin" "120 152 32"

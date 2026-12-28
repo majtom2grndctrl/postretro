@@ -1,7 +1,7 @@
 # E16--particle-effects — plan of record
 
 mode: resumable
-status: approved
+status: landed 2026-12-28 as a first iteration (owner); owner rows 64 to 68 not called one by one, row 67 still wants two machines
 read at: d011958ed
 
 ## Resume state
@@ -142,6 +142,7 @@ Rows 64 to 68 were filmed on 2026-12-28 on the Windows machine: offscreen captur
 - **Filmed again** with both fixes: the rocket from the side and head on, one fired at a dummy across the walkway, and the shotgun on each panel.
 - **Gate after both fixes, with main merged through PR 811:** fmt and clippy clean; `cargo test --workspace --no-fail-fast` with `POSTRETRO_REQUIRE_GPU=1` passed 25,441, failed 0, ignored 225.
 - **The gallery's place** (owner, 2026-12-28: "redesign this map using the textures from the cyberpunk gallery"). It is now a shut market on a canal under the rooftop sky, with ten new cyberpunk textures. The stations, their effects and their coordinates are as they were. The court's `light_sun` is now a moon in the east, where that sky shows one, so row 64's sunny read is made there.
+- **Landing checks.** After that gate only dev content and docs changed: the gallery map, its script and textures. The generators' tests pass (gallery 6, cyberpunk textures 16), the map bakes without a leak, and every station was captured. `xtask sdk-check` passed all 8 steps before the smoke fix. The ignored capture and scripted-run tests (37 files) ran before the smoke fix: 7 failed, in 6 files. Three want a baseline or a baked map this machine lacks: `sampled_row_gate_capture…`, `c10_…`, `one_fluid_volume…`. `encoded_file_holds_the_take` finds no colour primaries in this ffmpeg's output. `forced_missing_lightmap_block…`, `k1_closet_closed…` and `kinematic_receiver_behind_the_static_door…` match failures on record from before this branch. None was rerun on main.
 
 ## AC-to-proof
 Rows are numbered in the brief's order. Kinds:
@@ -219,11 +220,11 @@ Every row not marked otherwise is achievable as stated.
 | 61 | unit and peers: every source's way out, first trail particle | 12, 15 | achievable as stated | pass: `an_observer_sees_a_trail_leave_by_the_back_of_the_flight_from_its_first_particle`, `trails` (5), `each_direction_resolves_and_falls_back_to_the_way_out`; the turned emitter is a unit test |
 | 62 | app: dev rocket's effects, art, single throw, expiry | 14 | achievable as stated | pass: `dev_rocket_tests` (3) |
 | 63 | peers: throw and despawn in both orders, script damage | 13 | achievable as stated; clarified above | pass: `a_policys_throw_shows_once_on_every_machine_whichever_side_of_its_despawn`, `a_policy_that_throws_and_despawns_throws_at_the_hit_whichever_it_lists_first` |
-| 64 | owner, in-engine, a sunny map included | 14 | manual | outstanding, owner |
-| 65 | owner, in-engine, beside the baseline engine | 14 | manual | outstanding, owner |
-| 66 | owner, in-engine | 14 | manual | outstanding, owner |
-| 67 | owner, two machines | 12, 15 | manual | outstanding, owner |
-| 68 | owner, in-engine | 14 | manual | outstanding, owner |
+| 64 | owner, in-engine, a sunny map included | 14 | manual | filmed and shown; not called by the owner on its own |
+| 65 | owner, in-engine, beside the baseline engine | 14 | manual | filmed and shown; not called by the owner on its own |
+| 66 | owner, in-engine | 14 | manual | filmed and shown; not called by the owner on its own |
+| 67 | owner, two machines | 12, 15 | manual | outstanding: filmed on one machine with lag and loss, wants two |
+| 68 | owner, in-engine | 14 | manual | filmed and shown; not called by the owner on its own |
 | 69 | measured on both machines, beside the baseline; the Mac's GPU time at half resolution, not native | 0, 16 | manual, measure and report; clarified above | measured on both, *Final measurements* |
 
 ## Tasks

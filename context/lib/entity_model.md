@@ -572,7 +572,6 @@ Particles are anonymous presentation in a pool outside the registry. A particle 
 - **Draws belong to the throw.** They repeat on every run and at every frame rate. A particle's age counts from the moment it was thrown, not from the frame that first draws it.
 - **A throw outlives its source.** It keeps its point, direction and layers until it ends or the level unloads. An emitter throws nothing once it is gone, and its time stops while it is hidden, a status's included.
 - **Collision is optional.** A layer's particles die, stick or bounce, or pass through. Paths are traced in stages against the world and the movers, under a cast limit per rendered frame that a player option sets (`player_options.md` §4). Past it the least noticeable particles pass through walls; none is removed. Nothing sticks to a mover.
-- **The budget splits by blend** (`rendering_pipeline.md` §7.4). At the cutout share, the longest-settled piece leaves for each new one. No other live particle is evicted.
 
 ---
 

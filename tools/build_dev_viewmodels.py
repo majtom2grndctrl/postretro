@@ -20,6 +20,8 @@ from mathutils import Euler, Matrix, Quaternion, Vector
 MODELS = Path(__file__).resolve().parents[1] / "content/dev/models"
 RIFLE = MODELS / "cyberpunk_weapons/rifle"
 EXO = MODELS / "exo_red"
+# The arms are cut from the full-detail body; the runtime body is decimated.
+EXO_SOURCE = Path(__file__).resolve().parents[1] / "art-source/models/exo_red"
 FPS = 60
 ZERO = (0, 0, 0)
 
@@ -221,7 +223,7 @@ THUMB_L = ((-0.04, 0.99, -0.13), (-0.66, 0.75, -0.06), (-0.82, 0.27, -0.51))
 
 
 def arms():
-    mesh = load(EXO)
+    mesh = load(EXO_SOURCE)
     old = mesh.parent
     mesh.parent = None
     mesh.modifiers.clear()

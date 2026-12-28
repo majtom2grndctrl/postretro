@@ -38,10 +38,14 @@ const STEADY: usize = 600;
 const REACH_METRES: f32 = 8.0;
 const PLACES: usize = 200;
 
-/// The poses the pair's generator prints. B is A turned half round the seam.
+/// The dev player's eye over its body's centre.
+const EYE_HEIGHT: Vec3 = Vec3::new(0.0, 0.5, 0.0);
+
+/// The eye of a player at a pose the pair's generator prints, which places the
+/// body's centre. B is A turned half round the seam.
 fn standing_at(position: [f32; 3], yaw_degrees: f32) -> PresentedPose {
     PresentedPose {
-        position: Vec3::from_array(position),
+        position: Vec3::from_array(position) + EYE_HEIGHT,
         yaw: yaw_degrees.to_radians(),
         pitch: 0.0,
     }
@@ -384,7 +388,7 @@ fn stress_pair(test: &str) -> Option<(Watched, CommitCase)> {
     let (a, b) = (dev_map("stress-seam-a")?, dev_map("stress-seam-b")?);
     let mut rig = Rig::new(test)?;
     rig.enter(&a);
-    rig.app.hold_camera_at(seam_mouth());
+    rig.stand = Some(seam_mouth());
     rig.beside_at = Some(turned(seam_mouth()));
     rig.run_until_still();
     Some((Watched::new(rig), b))
@@ -407,15 +411,16 @@ fn what_a_seam_crossing_costs_a_frame() {
     let level_a = watched.running();
     watched.frame(Phase::Commit, |app| {
         commit_held(app);
-        app.hold_camera_at(turned(seam_mouth()));
+        stand_at(app, turned(seam_mouth()));
     });
+    watched.rig.stand = Some(turned(seam_mouth()));
     assert_eq!(watched.running(), level_b);
     watched.until("A left", Phase::After, |watched| {
         let gone = !resident_sets(&watched.rig.app).contains(&level_a);
         gone && !watched.renderer().guards_residency()
     });
     let window = watched.layers(level_b);
-    watched.rig.app.hold_camera_at(turned(hall()));
+    watched.rig.stand = Some(turned(hall()));
     watched.until("B whole again", Phase::After, |watched| {
         let stands = watched.layers(level_b).lightmap > window.lightmap;
         let whole = watched.renderer().lightmap_whole_map_layers(level_b);
@@ -482,7 +487,7 @@ fn how_long_a_resize_holds_a_dense_lightmap() {
              that shrinks {pools_shrunk}, {:?} layers of {whole:?}",
             pools.layers_at(bound)
         );
-        watched.rig.app.hold_camera_at(PresentedPose {
+        watched.rig.stand = Some(PresentedPose {
             position: middle,
             yaw: 0.0,
             pitch: 0.0,

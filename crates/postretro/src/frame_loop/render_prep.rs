@@ -5,30 +5,42 @@
 use postretro_entities::ScriptCtx;
 use postretro_stage_timing::{StageFrame, StageScope, StageSet};
 
-use super::fixed_ticks::TickOutcome;
 use super::streaming_step::StreamingStepInputs;
-use super::{FrameTimes, net_view, streaming_step};
+use super::{FrameTimes, GameFrame, net_view, streaming_step};
 use crate::App;
+use crate::app::held_bundle_view::BundleView;
 use crate::cpu_timing::FrameStage;
 use crate::model_glow::FrameShots;
+use crate::render_preparation::VisibleRenderPreparation;
 use crate::scene_presentation::{
     self, CollectInputs, FrameStep, FrameView, GlowInputs, PresentationCpu, PresentationWorld,
     StepSpan,
 };
 
-/// Moves the frame's scene presentation on and collects what `view` draws, with
+/// The walk of a level held beside the running one: its view, and what that saw.
+pub(super) type HeldWalk<'a> = (&'a BundleView, &'a VisibleRenderPreparation);
+
+/// Moves the frame's scene presentation on and collects what its eye sees, with
 /// the level streaming step between its billboards and its scene draws. That
 /// step closes `prep_scope`, the frame's open render-prep stage, around its SH
-/// drain. The caller has checked that the renderer and session are installed.
+/// drain, and streams for the held level too where the frame walked it, which
+/// no windowed frame does. The caller has checked that the renderer and session
+/// are installed.
 pub(super) fn run<'stages>(
     app: &mut App,
-    script_ctx: &ScriptCtx,
-    view: FrameView<'_>,
-    outcome: &TickOutcome,
-    times: &FrameTimes,
+    game: &GameFrame,
+    held: Option<HeldWalk<'_>>,
     cpu_stages: &'stages StageFrame<FrameStage>,
     prep_scope: &mut Option<StageScope<'stages, FrameStage>>,
 ) -> anyhow::Result<()> {
+    let GameFrame {
+        script_ctx,
+        times,
+        outcome,
+        eye,
+        visible,
+    } = game;
+    let view = FrameView { eye, visible };
     advance_presentation_pool(app, script_ctx, view, times);
 
     let renderer = app.renderer.as_mut().expect("render prep has a renderer");
@@ -91,6 +103,9 @@ pub(super) fn run<'stages>(
             streaming_step::run_streaming_step(StreamingStepInputs {
                 streaming: &mut session.streaming,
                 level: world.level,
+                held: held
+                    .zip(app.level_loads.held_bundle())
+                    .and_then(|((view, visible), bundle)| bundle.held_level_frame(view, visible)),
                 mirror_is_optional: app.seam_pools.at_window_size(),
                 renderer,
                 scene,

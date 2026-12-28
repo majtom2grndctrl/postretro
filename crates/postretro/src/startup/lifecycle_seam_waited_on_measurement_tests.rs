@@ -106,8 +106,9 @@ fn how_much_later_data_lands_behind_a_waited_on_resize() {
             swap_queued: true,
         });
         app.renderer.as_mut().unwrap().set_fit_guard_target(0);
-        app.hold_camera_at(hall());
+        stand_at(app, hall());
     });
+    watched.rig.stand = Some(hall());
     while still < LANDED_FRAMES {
         assert!(from.elapsed() < APP_LOAD_TIMEOUT, "it never went still");
         let now = watched.landed();

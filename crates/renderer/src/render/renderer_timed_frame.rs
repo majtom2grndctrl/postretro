@@ -1,7 +1,7 @@
 // Test seam: an offscreen frame that reads nothing back and times its submit and its GPU completion.
 // See: context/lib/rendering_pipeline.md §7.8, §12
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use postretro_model::fade_store::FadePoseStore;
 
@@ -18,6 +18,20 @@ pub struct TimedFrame {
 }
 
 impl Renderer {
+    /// Submit the writes queued so far, staged and direct, and wait until the
+    /// GPU has finished them and every earlier submission. How long both took.
+    pub fn finish_queued_writes(&mut self) -> Result<Duration> {
+        let started = Instant::now();
+        let submission = self.queue.submit(std::iter::empty());
+        self.device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
+            .context("waiting for the queued writes failed")?;
+        Ok(started.elapsed())
+    }
+
     /// Record, submit and wait for one offscreen world frame, as
     /// [`Self::capture_measurement_frame_indirect`] does, and answer when it was
     /// submitted and when it finished. It copies no pixels, resolves to no

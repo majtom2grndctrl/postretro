@@ -10,9 +10,11 @@ use anyhow::Context;
 use postretro_visibility::{VisibilityPath, VisibleCells};
 
 use crate::App;
+use crate::app::held_bundle_view::BundleView;
 use crate::app::world_less_frame::HeldLevelView;
 use crate::cpu_timing::StreamingStage;
-use crate::level_load::BundleLevel;
+use crate::level_load::{BundleLevel, CheckedLevelBundle};
+use crate::render_preparation::VisibleRenderPreparation;
 use crate::session::level_streaming::{LevelFrame, StreamingFrame, StreamingView};
 use crate::startup::LoopExit;
 use crate::startup::level_loads::LoadOrder;
@@ -25,6 +27,24 @@ struct HeldWalkSeen {
     /// The lightmap blocks only the mirror demands, past the camera cell's
     /// baked set.
     mirror_only_blocks: Option<usize>,
+}
+
+impl CheckedLevelBundle {
+    /// This held level's part of a streaming step, from the last walk of its
+    /// `view`; `None` without a set to stream into. Nothing draws it yet, so
+    /// what it installs lands settled.
+    pub(crate) fn held_level_frame<'a>(
+        &'a self,
+        view: &'a BundleView,
+        visible: &'a VisibleRenderPreparation,
+    ) -> Option<LevelFrame<'a>> {
+        Some(LevelFrame {
+            set: self.set?,
+            level: &self.world,
+            view: StreamingView::of(view.planar(), visible),
+            settling: true,
+        })
+    }
 }
 
 impl App {
@@ -126,12 +146,7 @@ impl App {
             let step = session.streaming.run_level_streaming_step(
                 renderer,
                 frame,
-                &[LevelFrame {
-                    set,
-                    level: &bundle.world,
-                    view: StreamingView::of(planar, &visible),
-                    settling: true,
-                }],
+                bundle.held_level_frame(&held_view, &visible).as_slice(),
             )?;
             session.streaming.drain_sh_streaming(renderer, step.sh)?;
             session

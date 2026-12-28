@@ -16,6 +16,8 @@ use crate::session::level_streaming::{
 pub(super) struct StreamingStepInputs<'a, 'stages> {
     pub(super) streaming: &'a mut SessionStreaming,
     pub(super) level: Option<&'a LevelWorld>,
+    /// The part of a level held beside this one.
+    pub(super) held: Option<LevelFrame<'a>>,
     /// The cells only the mirror shows are an optional demand
     /// (`SeamPools::at_window_size`).
     pub(super) mirror_is_optional: bool,
@@ -36,6 +38,7 @@ pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_, '_>) -> Result<
     let StreamingStepInputs {
         streaming,
         level,
+        held,
         mirror_is_optional,
         renderer,
         scene,
@@ -62,7 +65,15 @@ pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_, '_>) -> Result<
         }),
         None => None,
     };
-    let step = streaming.run_level_streaming_step(renderer, frame, running.as_slice())?;
+    let both;
+    let levels = match (&running, held) {
+        (Some(running), Some(held)) => {
+            both = [*running, held];
+            &both[..]
+        }
+        (running, _) => running.as_slice(),
+    };
+    let step = streaming.run_level_streaming_step(renderer, frame, levels)?;
     // A route frame that streamed and drained writes a row even when it
     // then presents nothing (a no-draw row), carrying what it admitted.
     #[cfg(feature = "dev-tools")]

@@ -223,7 +223,7 @@ Quitting to the menu, joining another game and a clean exit save the character a
 | The run saves at quit too (`"keep"`) | Nothing above. Run state raised mid-level survives a quit |
 | Neither saves at quit (`"revert"`) | Nothing above. The player loses what they did since the last save, which is the point |
 
-The last two are both sound and suit different games, so the author picks. A crash or a killed process always reverts, so a game that must not allow it calls `saveRun()` when something matters.
+The last two are both sound and suit different games, so the author picks. Either also needs the points emptied since the level began, kept or not: Continue loads the level afresh, so without that list an ordinary point is full again beside the cash it gave. A checkpoint has the same gap. A crash or a killed process always reverts, so a game that must not allow it calls `saveRun()` when something matters.
 
 A purchase can be split where its two halves are saved apart: a price from a world slot under `"revert"`, or a guest's cash on their own machine against the host's run slot. No rule here mends that without giving up one of the saves.
 
@@ -237,7 +237,7 @@ The state docs and this brief agree on ownership: the engine owns nouns, an auth
 
 | State | Home | Changed by | Seen by | Saved with |
 |---|---|---|---|---|
-| Anything the engine simulates or limits: health, layers, resources, weapons | the engine, on the pawn or enemy | the host, by an engine verb, never above its limit | its own player | the character; an enemy's not at all |
+| Anything the engine simulates, and any count a player carries and spends: health, layers, weapons, resources | the engine, on the pawn or enemy | the host, by an engine verb, never above its limit | its own player | the character; an enemy's not at all |
 | A player's progress: XP, upgrades, skill levels | per-player store slot | the host | its own player, when `network: "ownerPrivate"` | the character, when `persist: true` |
 | A fact about the world everyone shares: a door paid for, a wave count | store slot, `network: "shared"` | the host | everyone | the run or the world, by `persist` |
 | One machine's own: a menu page, a filter | store slot with no `network` | that machine | that machine | the world file, when `persist: true` |
@@ -246,7 +246,7 @@ Sections to change at promotion, marked "decided, not yet built":
 
 | Doc | Change |
 |---|---|
-| `scripting.md` §5 | The table above. The resource pair, `weaponSlots`, `ammoReserveMax` and `inside` join the per-player readings; the prompts and `weaponFeed` join the local ones; `weaponResource` and the cell pair go. `.amount` on a ref. In Saves: `onQuit`, optional counts, `saveRun()`, the kept takes section, and that quitting can now save the run |
+| `scripting.md` §5 | The table above. The resource pair, `weaponSlots`, `ammoReserveMax` and `inside` join the per-player readings; the prompts and `weaponFeed` join the local ones; `weaponResource` and the cell pair go. `.amount` on a ref. In Saves: `onQuit`, optional counts, `saveRun()`, the kept takes section, the emptied points of the level under way, and that quitting can now save the run |
 | `scripting.md` §10.4, §10.8 | `saveRun()`; `openMenu` and `showDialog` for a player; grants and takes of a resource, refused at the limit |
 | `scripting.md` §11, Adopters | `max`, `refill`, `health.max`, `inventory.slots` and amounts, under the rules a layer's capacity follows |
 | `scripting.md` §12 | The new player events, `itemSpawn` members and `transact` in the tables. A button's reaction leaves the class whose steps the host may land: it presents, changes its own machine, or asks |
@@ -254,7 +254,10 @@ Sections to change at promotion, marked "decided, not yet built":
 | `entity_model.md` §2 | Weapon resources without `cell`, charge on the carrier, what a level change keeps, the slot limit, items |
 | `networking.md` | §What gates: partial tuning updates, meters without `cell`. §Presentation events: menus travel reliably. §Session-state ledger: the kept takes section. §Combat authority: the cell readings |
 | `input.md` §2, `audio.md` §4, `index.md` | The action key; dry fire from the count; routes |
-| `combat-events.md` §2 | The line is the limit, not whether the engine knows the word |
+| `entity_model.md` §7e | A seam closes the menus an event opened, and only those |
+| `combat-events.md` §2 | The line is what a count is for: carried and spent is a resource, progress and world facts are slots |
+
+Roadmap entries to add: loot drops from enemies; crossings and movement events that change the game.
 
 ## Orderings
 | Id | Scenario | Ordering | Expected outcome |
@@ -277,7 +280,7 @@ Sections to change at promotion, marked "decided, not yet built":
 | P16 | An ask is sent as its player leaves the shop, or as the level changes | The host reads `when` as it handles the ask; one from an earlier level is dropped on arrival | Nothing is sold |
 | P17 | A maximum rises past what it was at level start, and the player heals past the old one | The reading's range is set at install, the maximum moves later | Health reads true on the host and that client, with no clamp and no refused state |
 | P18 | A guest presses twice at the counter within one round trip | Both presses reach the host before the first menu opens | One menu; closing it once clears the screen |
-| P19 | The level changes with a menu open on a guest's screen, or on its way there | Open then change, or change then arrive | The guest enters the next level with no menu open |
+| P19 | The level changes with a menu open on a guest's screen, or on its way there | Open then change, or change then arrive | The guest enters the next level without that menu; at a seam, a pause menu of their own stays |
 | P20 | Two subscriptions to one request have opposite conditions, and the first changes what both read | Every condition is read before any reaction runs | Exactly one runs |
 | P21 | Two players are on a paid door's plate on one tick, each able to pay | The first fire settles whole before the second is judged | One pays; the second changes nothing |
 | P22 | A `transacted` reaction buys again, or a `refused` reaction retries | The second sale's event waits for the next tick's pass | One run per tick, and the tick ends |
@@ -294,3 +297,5 @@ Sections to change at promotion, marked "decided, not yet built":
 | P33 | A hot reload reorders, adds and removes resources, and lowers a `max`, in a running level | Commit, then the next tick | Every count follows its name; a lowered limit takes nothing away; an added refilling resource starts full; a removed one is gone |
 | P34 | A hot reload removes or reorders transactions while an ask waits, or while the loaded level's trigger names one | Names resolve when the sale is judged | A surviving name sells what it now says; a removed one sells nothing and warns, naming it; no ask buys a different transaction |
 | P35 | A guest presses to buy and leaves before the next tick | Once a player's final character is sent, their waiting asks are dropped | The sale is in the character they leave with, or it did not happen |
+| P36 | Cash is taken from an ordinary point, a checkpoint saves, and the game ends by a quit or a crash, once or twice in a row | The save records the emptied point with the cash; Continue restores it before its own level-start save | The cash is held once and the point is empty, until a timer, a `fire` or a fresh start fills it |
+| P37 | A take's reaction waits, and the level ends or the player quits during the wait | Steps before the `wait` land on the take's tick; the rest are dropped with the level | The take and the steps before the `wait` are kept or lost as one; the later ones never land |

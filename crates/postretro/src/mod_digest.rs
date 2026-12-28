@@ -675,7 +675,7 @@ pub(crate) mod tests {
         });
 
         let mut behavior = entity_descriptor();
-        behavior.behavior = Some(behavior_descriptor());
+        behavior.behavior = Some(std::sync::Arc::new(behavior_descriptor()));
 
         let kit = EquipmentEntryDescriptor {
             set: EquipmentSetDescriptor {
@@ -1213,7 +1213,7 @@ pub(crate) mod tests {
 
         let mut baseline = manifest();
         let mut npc = entity_descriptor();
-        npc.behavior = Some(behavior_descriptor());
+        npc.behavior = Some(std::sync::Arc::new(behavior_descriptor()));
         baseline.entities = vec![npc];
         let life_states = LifeStatesDescriptor {
             initial: "alive".into(),
@@ -1354,10 +1354,10 @@ pub(crate) mod tests {
                 serde_json::json!({ "token": melee, "cost": 2 }),
             )])),
         );
-        behaved.behavior = Some(behavior.clone());
+        behaved.behavior = Some(std::sync::Arc::new(behavior.clone()));
         let mut undrawn = entity_descriptor();
         behavior.attacks.insert("slam".to_string(), slam(None));
-        undrawn.behavior = Some(behavior);
+        undrawn.behavior = Some(std::sync::Arc::new(behavior));
         drawing.entities = vec![behaved];
         let mut plain = manifest();
         plain.entities = vec![undrawn];

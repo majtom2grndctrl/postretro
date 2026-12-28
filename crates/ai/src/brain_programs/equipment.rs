@@ -46,7 +46,7 @@ impl EquipmentSnapshot {
             .filter(|mount| mount.muzzle_socket.is_some() && mount.attachments.is_none())
             .map(|mount| mount.item.clone())
             .collect();
-        let live = rig.and_then(|rig| rig.behavior.as_ref());
+        let live = rig.and_then(|rig| rig.behavior.as_deref());
         let implicit: Vec<String> = graph
             .attacks
             .keys()
@@ -187,7 +187,7 @@ impl super::BrainEntityPrograms {
                     &source.canonical_name,
                 )
             });
-        self.equipment = EquipmentSnapshot::bind(&self.graph, descriptors, rig);
+        self.equipment = EquipmentSnapshot::bind(self.graph(), descriptors, rig);
         self.equipment.refresh(registry, entity);
     }
 }

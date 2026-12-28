@@ -1208,7 +1208,7 @@ fn fill_ms_reload_keeps_value_and_takes_new_rate() {
         fill_ms: 1_000.0,
         drain_ms: 2_000.0,
     });
-    descriptor.behavior = Some(graph.clone());
+    descriptor.behavior = Some(std::sync::Arc::new(graph.clone()));
     let mut watch = Watch::new();
     let player = watch.player(in_view(10.0));
     let npc = watch.npc(&graph);
@@ -1252,7 +1252,9 @@ fn fill_ms_reload_keeps_value_and_takes_new_rate() {
         tick(&mut watch, std::slice::from_ref(&descriptor), 1);
     }
     assert_near(watch.value(npc, player), 0.4, "0.4 at 1000 ms");
-    descriptor.behavior.as_mut().unwrap().ai.awareness = Some(AwarenessDescriptor {
+    std::sync::Arc::make_mut(descriptor.behavior.as_mut().unwrap())
+        .ai
+        .awareness = Some(AwarenessDescriptor {
         fill_ms: 500.0,
         drain_ms: 2_000.0,
     });

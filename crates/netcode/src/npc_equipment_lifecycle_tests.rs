@@ -637,9 +637,7 @@ fn npc_equipment_builtin_only_fires_cannon_with_empty_hand_on_wire_and_client_dr
         },
     );
     // The graph's one attack fires the built-in cannon.
-    d.behavior
-        .as_mut()
-        .unwrap()
+    Arc::make_mut(d.behavior.as_mut().unwrap())
         .attacks
         .get_mut("rifleShot")
         .unwrap()

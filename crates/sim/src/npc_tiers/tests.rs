@@ -528,7 +528,9 @@ fn moved_npcs_reclassify_next_tick_and_inherit_nothing() {
 #[test]
 fn always_active_archetype_keeps_unseen_npcs_idle_and_placement_wins() {
     let mut h = Harness::new();
-    h.descriptors[0].behavior.as_mut().unwrap().ai.always_active = true;
+    std::sync::Arc::make_mut(h.descriptors[0].behavior.as_mut().unwrap())
+        .ai
+        .always_active = true;
     let archetype = h.npc(25, 13);
     let forced_off = h.npc(26, 14);
     h.brain(forced_off, |brain| brain.always_active = AlwaysActive::Off);
@@ -557,7 +559,9 @@ fn always_active_reload_moves_up_at_once_and_down_after_the_hold() {
     assert_eq!(h.tier(npc), Some(NpcTier::Dormant));
 
     // A reload commits `alwaysActive: true`: the next tier choice moves it up.
-    h.descriptors[0].behavior.as_mut().unwrap().ai.always_active = true;
+    std::sync::Arc::make_mut(h.descriptors[0].behavior.as_mut().unwrap())
+        .ai
+        .always_active = true;
     h.generation += 1;
     h.choose();
     assert_eq!(h.tier(npc), Some(NpcTier::Idle));
@@ -569,7 +573,9 @@ fn always_active_reload_moves_up_at_once_and_down_after_the_hold() {
     );
 
     // Set false again: it moves down only after the hold.
-    h.descriptors[0].behavior.as_mut().unwrap().ai.always_active = false;
+    std::sync::Arc::make_mut(h.descriptors[0].behavior.as_mut().unwrap())
+        .ai
+        .always_active = false;
     h.generation += 1;
     for _ in 0..MOVE_DOWN_HOLD_TICKS - 1 {
         h.choose();

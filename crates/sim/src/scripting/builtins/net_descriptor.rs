@@ -1028,7 +1028,7 @@ mod tests {
             spin_rate: 0.0,
             spin_animation: None,
         });
-        descriptor.behavior = Some(BehaviorGraphDescriptor {
+        descriptor.behavior = Some(std::sync::Arc::new(BehaviorGraphDescriptor {
             ai: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
@@ -1060,7 +1060,7 @@ mod tests {
             attacks: Default::default(),
             engagement_radius: None,
             move_speed: 3.5,
-        });
+        }));
         descriptor.weapon = weapon_descriptor("unused").weapon;
         descriptor.movement = player_with_movement("unused").movement;
         descriptor.touchable = Some(TouchableDescriptor {
@@ -1338,7 +1338,7 @@ mod tests {
     #[test]
     fn remote_enemy_presentation_offsets_ai_mesh_from_capsule_center_to_feet() {
         let mut descriptor = enemy_mesh_descriptor("decraniated_mob", true);
-        descriptor.behavior = Some(BehaviorGraphDescriptor {
+        descriptor.behavior = Some(std::sync::Arc::new(BehaviorGraphDescriptor {
             ai: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
@@ -1370,7 +1370,7 @@ mod tests {
             attacks: Default::default(),
             engagement_radius: None,
             move_speed: 3.5,
-        });
+        }));
         let descriptors = vec![descriptor];
         let mut reg = EntityRegistry::new();
         let id = spawn_transform_only(&mut reg);

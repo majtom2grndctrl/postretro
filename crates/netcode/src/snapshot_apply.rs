@@ -635,7 +635,7 @@ mod tests {
             .into_iter()
             .map(|name| (name.to_string(), state(name)))
             .collect();
-        descriptor.behavior = Some(graph.clone());
+        descriptor.behavior = Some(std::sync::Arc::new(graph.clone()));
 
         let reference = remote_enemy_stride_reference(&descriptor, &HitZoneStore::new())
             .expect("the mesh declares scaled states");

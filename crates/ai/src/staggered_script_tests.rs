@@ -26,7 +26,7 @@ impl Authored {
     fn behavior(&self) -> &BehaviorGraphDescriptor {
         self.manifest.entities[0]
             .behavior
-            .as_ref()
+            .as_deref()
             .expect("the champion carries a behavior")
     }
 

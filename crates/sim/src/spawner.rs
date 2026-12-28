@@ -1050,10 +1050,12 @@ mod tests {
             },
         );
         let mut descriptor = behavior_enemy_descriptor("cultist");
-        let behavior = descriptor
-            .behavior
-            .as_mut()
-            .expect("behavior enemy fixture declares a graph");
+        let behavior = Arc::make_mut(
+            descriptor
+                .behavior
+                .as_mut()
+                .expect("behavior enemy fixture declares a graph"),
+        );
         behavior.attacks.insert(
             "slam".to_string(),
             AttackParams {

@@ -1,6 +1,8 @@
 // Data-context descriptors: JS entity-descriptor converters.
 // See: context/lib/scripting.md
 
+use std::sync::Arc;
+
 use super::super::*;
 use super::equipment::equipment_from_js;
 use super::glow::glow_from_js;
@@ -164,7 +166,7 @@ pub fn entity_descriptor_from_js<'js>(
                         .map_err(|e| DescriptorError::InvalidShape {
                             reason: format!("`components.behavior` invalid: {e}"),
                         })?;
-                    behavior = Some(descriptor.validate()?);
+                    behavior = Some(Arc::new(descriptor.validate()?));
                 }
             }
             if components_obj.contains_key("equipment").map_err(js_err)? {

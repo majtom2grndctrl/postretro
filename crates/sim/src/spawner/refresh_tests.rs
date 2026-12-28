@@ -24,7 +24,10 @@ fn guard(weapon: &str, gear: &str, capacity: u32, recharge: u32) -> EntityTypeDe
         }]))
         .unwrap(),
     );
-    for attack in descriptor.behavior.as_mut().unwrap().attacks.values_mut() {
+    for attack in std::sync::Arc::make_mut(descriptor.behavior.as_mut().unwrap())
+        .attacks
+        .values_mut()
+    {
         attack.weapon = Some(weapon.into());
     }
     descriptor

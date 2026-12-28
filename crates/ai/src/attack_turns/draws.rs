@@ -38,7 +38,7 @@ pub(crate) fn live_behavior<'a>(
 ) -> Option<&'a BehaviorGraphDescriptor> {
     live_descriptor(registry, entity, descriptors)?
         .behavior
-        .as_ref()
+        .as_deref()
 }
 
 /// Prefix of the warn-once keys for draws naming no registered token. A newly
@@ -47,7 +47,7 @@ pub(crate) const ATTACK_DRAW_WARNING: &str = "attack-draw:";
 
 /// Each attack's draws, in `graph`'s attack-name order: the turn identity.
 /// An attack the live behavior still declares resolves from it; otherwise
-/// from `graph`, the brain's spawn-time copy.
+/// from `graph`, the one the brain spawned with.
 pub(crate) fn resolve_graph_draws(
     graph: &BehaviorGraphDescriptor,
     live: Option<&BehaviorGraphDescriptor>,

@@ -2,6 +2,7 @@
 // See: context/lib/scripting.md
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -457,7 +458,9 @@ pub struct EntityTypeDescriptor {
     pub touchable: Option<TouchableDescriptor>,
     pub mesh: Option<MeshDescriptor>,
     pub health: Option<HealthDescriptor>,
-    pub behavior: Option<BehaviorGraphDescriptor>,
+    /// The enemy brain's graph. Every NPC spawned from this descriptor holds
+    /// this same allocation, so it is never edited once an NPC may hold it.
+    pub behavior: Option<Arc<BehaviorGraphDescriptor>>,
     /// `None` carries the attacks' weapons instead; `Some` is never empty, and
     /// a placement's `equipment` key may name a set in place of the draw.
     pub equipment: Option<Vec<super::equipment::EquipmentEntryDescriptor>>,

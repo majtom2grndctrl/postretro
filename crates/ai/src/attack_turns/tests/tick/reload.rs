@@ -173,7 +173,7 @@ fn brute(graph: &BehaviorGraphDescriptor) -> EntityTypeDescriptor {
         touchable: None,
         mesh: None,
         health: None,
-        behavior: Some(graph.clone()),
+        behavior: Some(Arc::new(graph.clone())),
         equipment: None,
         arms: None,
     }

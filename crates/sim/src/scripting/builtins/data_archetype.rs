@@ -3193,7 +3193,7 @@ mod tests {
             .next()
             .expect("behavior descriptor materializes a Brain");
         let brain = reg.get_component::<BrainComponent>(id).unwrap();
-        assert_eq!(*brain.graph, authored, "the authored graph is retained");
+        assert_eq!(brain.graph, authored, "the authored graph is retained");
         assert_eq!(brain.state_name(), Some(authored.envelope.initial.as_str()));
         assert_eq!(
             brain.home_anchor,
@@ -3685,7 +3685,7 @@ mod tests {
     #[test]
     fn descriptor_mesh_starts_a_repeating_releases_loop_at_phase_zero() {
         let mut descriptor = mesh_descriptor("brute", true);
-        descriptor.behavior = Some(repeating_release_graph("attack"));
+        descriptor.behavior = Some(std::sync::Arc::new(repeating_release_graph("attack")));
         let mesh = descriptor_mesh_component(&descriptor, None).expect("the mesh materializes");
         let animation = mesh.animation.expect("animated");
         for state in ["attack", "attack_left", "attack_backward"] {

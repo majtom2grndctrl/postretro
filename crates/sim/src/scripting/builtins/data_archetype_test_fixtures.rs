@@ -211,7 +211,7 @@ fn sample_behavior_graph() -> BehaviorGraphDescriptor {
 /// materializes `Brain` and `Agent`.
 pub fn behavior_enemy_descriptor(classname: &str) -> EntityTypeDescriptor {
     let mut descriptor = mesh_descriptor(classname, true);
-    descriptor.behavior = Some(sample_behavior_graph());
+    descriptor.behavior = Some(std::sync::Arc::new(sample_behavior_graph()));
     descriptor
 }
 

@@ -223,13 +223,28 @@ fn move_up_credits_timers_once_and_steps_once() {
     }
 }
 
-// P4: a dormant NPC decides on every fourth dormant run and on no other tick.
+// P4: a dormant NPC decides on its first run, then on every fourth dormant run
+// and on no other tick.
 #[test]
-fn a_dormant_npc_decides_on_every_fourth_dormant_run_only() {
+fn a_dormant_npc_decides_on_its_first_run_then_every_fourth() {
     let graph = super::decide::toggling_graph();
     let mut tiered = Tiered::new();
     let npc = tiered.npc(25, 3, &graph);
-    tiered.tick();
+    let mut waited = 0;
+    loop {
+        tiered.tick();
+        if tiered.scheduler.tiers.ai_run(npc) != crate::ai_host::AiRun::Skip {
+            break;
+        }
+        assert_eq!(tiered.brain(npc).active_path_names(), ["rest"]);
+        waited += 1;
+        assert!(waited < DORMANT_INTERVAL_TICKS, "no first run in its phase");
+    }
+    assert_eq!(
+        tiered.brain(npc).active_path_names(),
+        ["due"],
+        "the first run decides"
+    );
     let mut previous = tiered.brain(npc).active_activity_path;
     let mut decides = 0;
     for _ in 0..8 * DORMANT_INTERVAL_TICKS {

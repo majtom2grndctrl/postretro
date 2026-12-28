@@ -2,7 +2,8 @@
 //
 // The retained descriptor is recursive; this side table is not. Every
 // envelope receives one stable vector index during `sync`, so the tick walks
-// only existing slices and fixed brain-path entries.
+// only existing slices and fixed brain-path entries. NPCs that hold one graph
+// share its programs (`graph_programs`); all else here is one entity's own.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -12,11 +13,7 @@ use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, EntityTypeDescriptor,
 };
 use postretro_foundation::attack_budget::AttackBudgetVocabulary;
-use postretro_foundation::{
-    AwarenessDescriptor, BakedIr, BehaviorActivityDescriptor, BehaviorGraphDescriptor,
-    BehaviorGraphEnvelope, BehaviorLayerDescriptor, BehaviorSelectorEntry, BoundProgram,
-    CURRENT_IR_VERSION, GuardedRow, IrType, bind,
-};
+use postretro_foundation::{AwarenessDescriptor, BehaviorGraphDescriptor, BoundProgram};
 use postretro_physics::movement::body_spacing::{BodySize, min_body_distance};
 
 use super::attack_turns::{
@@ -27,42 +24,21 @@ use super::candidate_scope::CandidateScope;
 
 mod attack_rows;
 pub(crate) mod equipment;
+mod graph_programs;
 mod projectile_attacks;
 pub(crate) use attack_rows::RowLead;
-use attack_rows::row_leads;
+use graph_programs::GraphProgramTable;
+pub(crate) use graph_programs::{BoundEnvelope, BoundLayer, GraphPrograms};
 pub(crate) use projectile_attacks::ResolvedProjectileAttack;
 use projectile_attacks::resolve_projectile_attacks;
 
-/// Guards for one descriptor envelope. `wildcard` and every activity's `rows`
-/// remain in their authored declaration order. `None` is a disabled edge. Each
-/// list's `leads` say, row for row, what a flinch holds.
-pub(crate) struct BoundEnvelope {
-    pub(crate) wildcard: Vec<Option<BoundProgram<BrainScope>>>,
-    pub(crate) wildcard_leads: Vec<RowLead>,
-    pub(crate) activities: Vec<BoundActivity>,
-}
-
-pub(crate) struct BoundActivity {
-    pub(crate) rows: Vec<Option<BoundProgram<BrainScope>>>,
-    pub(crate) leads: Vec<RowLead>,
-    /// Parallel to the descriptor activity's `layers` BTreeMap. Selector guards
-    /// bind here for the AI-owned `move`/`offense` names; other selectors keep
-    /// `None` slots for alignment. A nested graph stores its flattened
-    /// child-envelope index.
-    pub(crate) layers: Vec<BoundLayer>,
-}
-
-pub(crate) enum BoundLayer {
-    Selector(Vec<Option<BoundProgram<BrainScope>>>),
-    Graph(usize),
-}
-
+/// One NPC's side-table entry.
 pub(crate) struct BrainEntityPrograms {
-    graph: Arc<BehaviorGraphDescriptor>,
+    /// Its graph and what binds from the graph alone, shared with every NPC
+    /// that holds the same graph.
+    programs: Arc<GraphPrograms>,
     equipment: equipment::EquipmentSnapshot,
     descriptor_generation: u64,
-    envelopes: Vec<BoundEnvelope>,
-    candidate_filter: Option<BoundProgram<CandidateScope>>,
     resolved_projectile_attacks: HashMap<String, ResolvedProjectileAttack>,
     /// Each attack's resolved draws, in the graph's attack-name order.
     attack_draws: Vec<ResolvedDraws>,
@@ -75,16 +51,20 @@ pub(crate) struct BrainEntityPrograms {
 }
 
 impl BrainEntityPrograms {
+    fn graph(&self) -> &Arc<BehaviorGraphDescriptor> {
+        self.programs.graph()
+    }
+
     pub(crate) fn installation(&self) -> (&Arc<BehaviorGraphDescriptor>, u64) {
-        (&self.graph, self.descriptor_generation)
+        (self.graph(), self.descriptor_generation)
     }
 
     pub(crate) fn envelope(&self, index: usize) -> Option<&BoundEnvelope> {
-        self.envelopes.get(index)
+        self.programs.envelope(index)
     }
 
     pub(crate) fn candidate_filter(&self) -> Option<&BoundProgram<CandidateScope>> {
-        self.candidate_filter.as_ref()
+        self.programs.candidate_filter()
     }
 
     /// Lookup is by the graph's authored attack name, so the fire evaluator
@@ -121,6 +101,7 @@ pub(crate) struct BrainPrograms {
     attack_budgets: Arc<AttackBudgetVocabulary>,
     scope: BrainScope,
     candidate_scope: CandidateScope,
+    graphs: GraphProgramTable,
     entries: HashMap<EntityId, BrainEntityPrograms>,
     /// Graph replacement always restarts at the new root initial descent. An
     /// old numeric state would smuggle forbidden flat history into statecharts.
@@ -134,6 +115,7 @@ impl BrainPrograms {
             attack_budgets: AttackBudgetVocabulary::shared_default(),
             scope: BrainScope::for_validation(),
             candidate_scope: CandidateScope::for_validation(),
+            graphs: GraphProgramTable::default(),
             entries: HashMap::new(),
             pending_reseats: HashSet::new(),
             live: HashSet::new(),
@@ -208,7 +190,7 @@ impl BrainPrograms {
             }
             entry.clips_checked = true;
             crate::clip_clock::warn_unclipped_moments(
-                &entry.graph,
+                entry.graph(),
                 registry,
                 clips,
                 entity,
@@ -219,8 +201,9 @@ impl BrainPrograms {
     }
 
     /// Bind changed graphs, refresh descriptor-derived attacks, and release
-    /// dead entries. All growth happens here, outside the hot evaluator and
-    /// its zero-allocation probe window.
+    /// dead entries and the programs of graphs no NPC holds. All growth
+    /// happens here, outside the hot evaluator and its zero-allocation probe
+    /// window.
     ///
     /// A reload reseats no live brain, so its `graph` keeps the spawn-time
     /// attacks. Draws therefore resolve from the live descriptor the entity
@@ -249,17 +232,21 @@ impl BrainPrograms {
             let graph_unchanged = self
                 .entries
                 .get(&entity)
-                .is_some_and(|entry| Arc::ptr_eq(&entry.graph, &brain.graph));
+                .is_some_and(|entry| Arc::ptr_eq(entry.graph(), &brain.graph));
             if !graph_unchanged {
                 if self.entries.contains_key(&entity) {
                     self.pending_reseats.insert(entity);
                 }
+                let programs = self.graphs.get_or_bind(
+                    &self.scope,
+                    &self.candidate_scope,
+                    &brain.graph,
+                    warned,
+                );
                 self.entries.insert(
                     entity,
-                    bind_graph(
-                        &self.scope,
-                        &self.candidate_scope,
-                        Arc::clone(&brain.graph),
+                    bind_entity(
+                        programs,
                         live_behavior(registry, entity, descriptors),
                         descriptors,
                         descriptor_generation,
@@ -335,44 +322,29 @@ impl BrainPrograms {
         }
         self.refresh_equipment_state(registry);
         self.entries.retain(|entity, _| self.live.contains(entity));
+        self.graphs.drop_unheld();
         self.pending_reseats
             .retain(|entity| self.live.contains(entity));
     }
 }
 
-#[allow(clippy::too_many_arguments)] // each derived table names its own source.
-pub(super) fn bind_graph(
-    scope: &BrainScope,
-    candidate_scope: &CandidateScope,
-    graph: Arc<BehaviorGraphDescriptor>,
+/// One NPC's entry over its graph's shared `programs`.
+pub(super) fn bind_entity(
+    programs: Arc<GraphPrograms>,
     live: Option<&BehaviorGraphDescriptor>,
     descriptors: &[EntityTypeDescriptor],
     descriptor_generation: u64,
     attack_budgets: &AttackBudgetVocabulary,
     warned: &mut HashSet<String>,
 ) -> BrainEntityPrograms {
-    let mut envelopes = Vec::new();
-    bind_envelope(
-        scope,
-        &graph,
-        &graph.envelope,
-        &mut Vec::new(),
-        &mut envelopes,
-        warned,
-    );
-    let candidate_filter = graph
-        .candidate_filter
-        .as_ref()
-        .and_then(|filter| bind_candidate_filter(scope, candidate_scope, filter, warned));
-    let resolved_projectile_attacks = resolve_projectile_attacks(&graph, live, descriptors, warned);
-    let attack_draws = resolve_graph_draws(&graph, live, attack_budgets, warned);
-    let equipment = equipment::EquipmentSnapshot::bind(&graph, descriptors, None);
+    let graph = programs.graph();
+    let resolved_projectile_attacks = resolve_projectile_attacks(graph, live, descriptors, warned);
+    let attack_draws = resolve_graph_draws(graph, live, attack_budgets, warned);
+    let equipment = equipment::EquipmentSnapshot::bind(graph, descriptors, None);
     BrainEntityPrograms {
+        programs,
         equipment,
-        graph,
         descriptor_generation,
-        envelopes,
-        candidate_filter,
         resolved_projectile_attacks,
         attack_draws,
         clips_checked: false,
@@ -445,7 +417,7 @@ fn warn_unreachable_contact_attacks(
         return;
     };
     let behavior = descriptor
-        .and_then(|descriptor| descriptor.behavior.as_ref())
+        .and_then(|descriptor| descriptor.behavior.as_deref())
         .unwrap_or(graph);
     let size = registry
         .get_component::<postretro_entities::components::agent::AgentComponent>(entity)
@@ -471,151 +443,8 @@ fn warn_unreachable_contact_attacks(
     }
 }
 
-/// Bind `envelope` and everything nested in it. `enclosing` is every activity
-/// around it, root first.
-fn bind_envelope<'g>(
-    scope: &BrainScope,
-    graph: &BehaviorGraphDescriptor,
-    envelope: &'g BehaviorGraphEnvelope,
-    enclosing: &mut Vec<&'g BehaviorActivityDescriptor>,
-    envelopes: &mut Vec<BoundEnvelope>,
-    warned: &mut HashSet<String>,
-) -> usize {
-    let index = envelopes.len();
-    let wildcard = envelope
-        .transitions
-        .get("*")
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    envelopes.push(BoundEnvelope {
-        wildcard: bind_rows(scope, wildcard, warned),
-        wildcard_leads: row_leads(graph, enclosing, envelope, wildcard),
-        activities: Vec::new(),
-    });
-
-    let mut activities = Vec::with_capacity(envelope.activities.len());
-    for (name, activity) in &envelope.activities {
-        let local = envelope
-            .transitions
-            .get(name)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        let rows = bind_rows(scope, local, warned);
-        let leads = row_leads(graph, enclosing, envelope, local);
-        let mut layers = Vec::with_capacity(activity.layers.len());
-        for (layer_name, layer) in &activity.layers {
-            match layer {
-                BehaviorLayerDescriptor::Selector(entries) => {
-                    let programs = if matches!(layer_name.as_str(), "move" | "offense") {
-                        entries
-                            .iter()
-                            .map(|entry| match entry {
-                                BehaviorSelectorEntry::Row(row) => row
-                                    .when
-                                    .as_ref()
-                                    .and_then(|when| bind_guard(scope, when, warned)),
-                                BehaviorSelectorEntry::Motion(_) => None,
-                            })
-                            .collect()
-                    } else {
-                        let mut programs = Vec::with_capacity(entries.len());
-                        programs.resize_with(entries.len(), || None);
-                        programs
-                    };
-                    layers.push(BoundLayer::Selector(programs));
-                }
-                BehaviorLayerDescriptor::Graph(child) => {
-                    enclosing.push(activity);
-                    layers.push(BoundLayer::Graph(bind_envelope(
-                        scope, graph, child, enclosing, envelopes, warned,
-                    )));
-                    enclosing.pop();
-                }
-            }
-        }
-        activities.push(BoundActivity {
-            rows,
-            leads,
-            layers,
-        });
-    }
-    envelopes[index].activities = activities;
-    index
-}
-
-fn bind_rows(
-    scope: &BrainScope,
-    rows: &[GuardedRow],
-    warned: &mut HashSet<String>,
-) -> Vec<Option<BoundProgram<BrainScope>>> {
-    rows.iter()
-        .map(|row| bind_guard(scope, &row.when, warned))
-        .collect()
-}
-
-fn bind_guard(
-    scope: &BrainScope,
-    node: &postretro_foundation::IrNode,
-    warned: &mut HashSet<String>,
-) -> Option<BoundProgram<BrainScope>> {
-    let baked = BakedIr {
-        version: CURRENT_IR_VERSION,
-        output: None,
-        root: node.clone(),
-    };
-    match bind(&baked, scope) {
-        Ok(program) if program.root_type == IrType::Bool => Some(program),
-        Ok(program) => {
-            let reason = format!("guard root is {:?}, not boolean", program.root_type);
-            if warned.insert(format!("brain-guard:{reason}")) {
-                log::warn!("[AI] behavior {reason}; the affected edge is disabled");
-            }
-            None
-        }
-        Err(error) => {
-            let reason = error.to_string();
-            if warned.insert(format!("brain-guard:{reason}")) {
-                log::warn!(
-                    "[AI] behavior guard could not be bound ({reason}); the affected edge is disabled"
-                );
-            }
-            None
-        }
-    }
-}
-
-fn bind_candidate_filter(
-    _brain_scope: &BrainScope,
-    scope: &CandidateScope,
-    filter: &postretro_foundation::IrNode,
-    warned: &mut HashSet<String>,
-) -> Option<BoundProgram<CandidateScope>> {
-    let baked = BakedIr {
-        version: CURRENT_IR_VERSION,
-        output: None,
-        root: filter.clone(),
-    };
-    match bind(&baked, scope) {
-        Ok(program) if program.root_type == IrType::Bool => Some(program),
-        Ok(program) => {
-            let reason = format!(
-                "candidate filter root is {:?}, not boolean",
-                program.root_type
-            );
-            if warned.insert(format!("candidate-filter:{reason}")) {
-                log::warn!("[AI] behavior {reason}; candidate filtering is disabled");
-            }
-            None
-        }
-        Err(error) => {
-            let reason = error.to_string();
-            if warned.insert(format!("candidate-filter:{reason}")) {
-                log::warn!("[AI] candidate filter could not be bound ({reason}); it is disabled");
-            }
-            None
-        }
-    }
-}
+#[cfg(test)]
+mod shared_graph_tests;
 
 #[cfg(test)]
 mod tests {
@@ -817,7 +646,7 @@ mod tests {
 
         // One 2.5 m attack.
         let mut descriptor = behavior_enemy_descriptor("jabber");
-        descriptor.behavior = Some(repeating_release_graph("jab"));
+        descriptor.behavior = Some(Arc::new(repeating_release_graph("jab")));
         let mut count = |radius: Option<f32>, generations: &[u64]| {
             let mut movement = postretro_foundation::NpcMovementDescriptor::default();
             movement.shared.spacing_radius = radius;
@@ -859,7 +688,7 @@ mod tests {
         use postretro_sim::scripting::builtins::data_archetype_test_fixtures::behavior_enemy_descriptor;
 
         let mut descriptor = behavior_enemy_descriptor("tactician");
-        let behavior = descriptor.behavior.as_mut().unwrap();
+        let behavior = Arc::make_mut(descriptor.behavior.as_mut().unwrap());
         behavior.ai.tactical_range = Some(0.5);
         let floor = behavior
             .tactical_line()
@@ -888,7 +717,9 @@ mod tests {
         );
 
         // A reload that moves the line moves it for the live NPC.
-        descriptor.behavior.as_mut().unwrap().ai.tactical_range = Some(floor + 40.0);
+        Arc::make_mut(descriptor.behavior.as_mut().unwrap())
+            .ai
+            .tactical_range = Some(floor + 40.0);
         programs.sync(&registry, std::slice::from_ref(&descriptor), 3, &mut warned);
         assert_float_eq(
             programs.get(enemy).unwrap().tactical_range_m(),
@@ -904,7 +735,7 @@ mod tests {
         use postretro_sim::scripting::builtins::data_archetype_test_fixtures::behavior_enemy_descriptor;
 
         let mut descriptor = behavior_enemy_descriptor("sniper");
-        let behavior = descriptor.behavior.as_mut().unwrap();
+        let behavior = Arc::make_mut(descriptor.behavior.as_mut().unwrap());
         behavior.ai.tactical_range = None;
         for attack in behavior.attacks.values_mut() {
             attack.standoff_distance = Some(120.0);
@@ -1072,13 +903,16 @@ mod tests {
         let mut warned = HashSet::new();
 
         programs.sync(&registry, &[first], 1, &mut warned);
-        let bound_graph = Arc::clone(&programs.get(enemy).expect("brain is bound").graph);
+        let bound_graph = Arc::clone(programs.get(enemy).expect("brain is bound").graph());
 
         programs.sync(&registry, &[next], 2, &mut warned);
 
         assert!(
             Arc::ptr_eq(
-                &programs.get(enemy).expect("live brain remains bound").graph,
+                programs
+                    .get(enemy)
+                    .expect("live brain remains bound")
+                    .graph(),
                 &bound_graph,
             ),
             "descriptor refresh keeps the existing bound graph lifecycle"

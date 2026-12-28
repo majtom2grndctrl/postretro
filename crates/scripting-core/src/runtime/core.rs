@@ -621,7 +621,8 @@ mod tests {
         committed_descriptor.tolerance = Some(8.0);
         let graph: BehaviorGraphDescriptor = committed_descriptor
             .behavior
-            .clone()
+            .as_deref()
+            .cloned()
             .expect("fixture descriptor carries a brain graph");
         let committed_factions = crate::data_registry::FactionRegistry::from_descriptors(vec![
             crate::data_registry::FactionDescriptor {

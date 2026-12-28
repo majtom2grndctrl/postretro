@@ -92,7 +92,7 @@ fn spawn_brain(registry: &mut EntityRegistry, tag: &str) -> EntityId {
         engagement_radius: None,
         move_speed: 3.5,
     };
-    attach_brain_graph(registry, entity, &graph).unwrap();
+    attach_brain_graph(registry, entity, std::sync::Arc::new(graph)).unwrap();
     entity
 }
 

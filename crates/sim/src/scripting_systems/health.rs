@@ -301,7 +301,7 @@ mod tests {
             engagement_radius: None,
             move_speed: 3.5,
         };
-        attach_brain_graph(registry, id, &graph).unwrap();
+        attach_brain_graph(registry, id, std::sync::Arc::new(graph)).unwrap();
     }
 
     fn health(max: f32) -> HealthDescriptor {

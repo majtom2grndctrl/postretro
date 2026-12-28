@@ -388,7 +388,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
             glow: None,
         }),
         health: None,
-        behavior: Some(enemy_behavior_graph()),
+        behavior: Some(std::sync::Arc::new(enemy_behavior_graph())),
         equipment: None,
         arms: None,
     }

@@ -56,7 +56,7 @@ fn setup(
             "contact":{"damage":2,"maxRange":2}}}))
         .unwrap();
     let mut rig = descriptor("guard");
-    rig.behavior = Some(graph.clone());
+    rig.behavior = Some(std::sync::Arc::new(graph.clone()));
     rig.mesh = Some(MeshDescriptor {
         model: "guard.gltf".into(),
         shadow_only: false,

@@ -1,0 +1,2306 @@
+{
+	"asset": {
+		"generator": "Khronos glTF Blender I/O v5.2.39",
+		"version": "2.0"
+	},
+	"extensionsUsed": [
+		"KHR_materials_specular"
+	],
+	"scene": 0,
+	"scenes": [
+		{
+			"name": "Scene",
+			"nodes": [
+				67
+			]
+		}
+	],
+	"nodes": [
+		{
+			"name": "mixamorig:LeftToe_End",
+			"rotation": [
+				4.738103953627615e-08,
+				2.1274900063872337e-08,
+				-3.785498847719282e-08,
+				1
+			],
+			"scale": [
+				1,
+				0.9999999403953552,
+				1
+			],
+			"translation": [
+				-2.2427229851018637e-08,
+				0.10464946925640106,
+				1.7462298274040222e-10
+			],
+			"extras": {
+				"poseMask": "lowerBody"
+			}
+		},
+		{
+			"children": [
+				0
+			],
+			"name": "mixamorig:LeftToeBase",
+			"rotation": [
+				0.46971961855888367,
+				3.537364889893979e-08,
+				9.89011539331841e-09,
+				0.8828156590461731
+			],
+			"translation": [
+				1.325736320723081e-08,
+				0.1474376767873764,
+				-2.444357960484922e-08
+			],
+			"extras": {
+				"poseMask": "lowerBody"
+			}
+		},
+		{
+			"children": [
+				1
+			],
+			"name": "mixamorig:LeftFoot",
+			"rotation": [
+				0.31827279925346375,
+				0.04548626020550728,
+				0.005958257243037224,
+				0.9468885660171509
+			],
+			"scale": [
+				1,
+				1.0000001192092896,
+				1.0000001192092896
+			],
+			"translation": [
+				-7.23011908121407e-08,
+				0.392823189496994,
+				4.784669727087021e-08
+			],
+			"extras": {
+				"poseMask": [
+					"lowerBody",
+					"legL",
+					"footL"
+				]
+			}
+		},
+		{
+			"children": [
+				2
+			],
+			"name": "mixamorig:LeftLeg",
+			"rotation": [
+				-0.01956864260137081,
+				-5.286760824674275e-07,
+				-1.9732535605498924e-08,
+				0.9998085498809814
+			],
+			"scale": [
+				1,
+				1,
+				0.9999999403953552
+			],
+			"translation": [
+				-5.2532413974404335e-09,
+				0.41679856181144714,
+				-1.0477378964424133e-09
+			],
+			"extras": {
+				"poseMask": [
+					"lowerBody",
+					"legL"
+				]
+			}
+		},
+		{
+			"children": [
+				3
+			],
+			"name": "mixamorig:LeftUpLeg",
+			"rotation": [
+				-0.005846605636179447,
+				0.006276808679103851,
+				-0.9999631643295288,
+				0.00021847554307896644
+			],
+			"scale": [
+				1.0000001192092896,
+				0.9999995231628418,
+				0.9999999403953552
+			],
+			"translation": [
+				0.0963379368185997,
+				-0.032733023166656494,
+				4.694469701860271e-09
+			],
+			"extras": {
+				"poseMask": [
+					"lowerBody",
+					"legL"
+				]
+			}
+		},
+		{
+			"name": "mixamorig:RightToe_End",
+			"rotation": [
+				4.94765117764473e-09,
+				-1.3373210094869137e-08,
+				6.112350092735142e-08,
+				1
+			],
+			"scale": [
+				1,
+				0.9999999403953552,
+				1
+			],
+			"translation": [
+				7.958078640513122e-09,
+				0.10464976727962494,
+				-1.1714291758835316e-08
+			],
+			"extras": {
+				"poseMask": "lowerBody"
+			}
+		},
+		{
+			"children": [
+				5
+			],
+			"name": "mixamorig:RightToeBase",
+			"rotation": [
+				0.47019827365875244,
+				-0.023347878828644753,
+				0.04420420899987221,
+				0.8811438083648682
+			],
+			"scale": [
+				1,
+				1.0000001192092896,
+				1
+			],
+			"translation": [
+				-0.008277791552245617,
+				0.14720509946346283,
+				1.3392693290370516e-05
+			],
+			"extras": {
+				"poseMask": "lowerBody"
+			}
+		},
+		{
+			"children": [
+				6
+			],
+			"name": "mixamorig:RightFoot",
+			"rotation": [
+				0.31825363636016846,
+				0.0026852141600102186,
+				-0.019404016435146332,
+				0.9478031992912292
+			],
+			"translation": [
+				6.19402271695435e-08,
+				0.39282259345054626,
+				-4.249159246683121e-08
+			],
+			"extras": {
+				"poseMask": [
+					"lowerBody",
+					"legR",
+					"footR"
+				]
+			}
+		},
+		{
+			"children": [
+				7
+			],
+			"name": "mixamorig:RightLeg",
+			"rotation": [
+				-0.01956864446401596,
+				9.653317647462245e-07,
+				3.0299247555376496e-08,
+				0.9998085498809814
+			],
+			"translation": [
+				2.6921043172478676e-10,
+				0.41679897904396057,
+				-8.149072527885437e-10
+			],
+			"extras": {
+				"poseMask": [
+					"lowerBody",
+					"legR"
+				]
+			}
+		},
+		{
+			"children": [
+				8
+			],
+			"name": "mixamorig:RightUpLeg",
+			"rotation": [
+				-0.005846641957759857,
+				-0.006276809144765139,
+				0.9999632239341736,
+				0.00021847551397513598
+			],
+			"scale": [
+				1.0000001192092896,
+				0.9999998211860657,
+				0.9999999403953552
+			],
+			"translation": [
+				-0.0963379442691803,
+				-0.032733023166656494,
+				4.218223992324965e-09
+			],
+			"extras": {
+				"poseMask": [
+					"lowerBody",
+					"legR"
+				]
+			}
+		},
+		{
+			"name": "mixamorig:LeftHandIndex4",
+			"rotation": [
+				-1.7635579598090012e-15,
+				9.376095684359917e-16,
+				-6.292336252045061e-08,
+				1
+			],
+			"translation": [
+				1.1243770359214977e-09,
+				0.029601793736219406,
+				-1.0292906527098467e-09
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				10
+			],
+			"name": "mixamorig:LeftHandIndex3",
+			"rotation": [
+				1.878509224597356e-15,
+				0,
+				6.292336252045061e-08,
+				1
+			],
+			"translation": [
+				1.8475958540875581e-09,
+				0.03426067531108856,
+				-1.029286877951563e-09
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				11
+			],
+			"name": "mixamorig:LeftHandIndex2",
+			"rotation": [
+				-5.858008034816814e-14,
+				7.8841037930998145e-16,
+				-5.2910635872649436e-08,
+				1
+			],
+			"translation": [
+				4.721712798527733e-09,
+				0.04486165568232536,
+				-1.029393237317322e-09
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				12
+			],
+			"name": "mixamorig:LeftHandIndex1",
+			"rotation": [
+				-7.564004218980902e-18,
+				-6.317017137109698e-15,
+				-2.0131821692548693e-15,
+				1
+			],
+			"translation": [
+				-0.02245931699872017,
+				0.12214760482311249,
+				0.0026164045557379723
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"name": "mixamorig:LeftHandMiddle4",
+			"rotation": [
+				1.7263412379307785e-15,
+				0,
+				5.3348959028198806e-08,
+				1
+			],
+			"translation": [
+				-2.227039885838167e-09,
+				0.03491435945034027,
+				-1.749201228307129e-09
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				14
+			],
+			"name": "mixamorig:LeftHandMiddle3",
+			"rotation": [
+				-9.723832355360961e-18,
+				0,
+				-2.3768485653784515e-16,
+				1
+			],
+			"translation": [
+				-2.227039885838167e-09,
+				0.03397320210933685,
+				-1.749201228307129e-09
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				15
+			],
+			"name": "mixamorig:LeftHandMiddle2",
+			"rotation": [
+				-5.858394281840762e-14,
+				3.3436625592863506e-19,
+				-2.253154607334551e-11,
+				1
+			],
+			"translation": [
+				-2.186050451769006e-09,
+				0.04746250808238983,
+				-1.749307809717493e-09
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				16
+			],
+			"name": "mixamorig:LeftHandMiddle1",
+			"rotation": [
+				-7.56420439668914e-18,
+				-6.3170201017250134e-15,
+				-5.2888104562498484e-08,
+				1
+			],
+			"translation": [
+				0.00018914748216047883,
+				0.12190750986337662,
+				0.00030278984922915697
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"name": "mixamorig:LeftHandPinky4",
+			"rotation": [
+				-3.874122871734987e-15,
+				5.413689956664403e-15,
+				-1.2489084610933787e-07,
+				1
+			],
+			"translation": [
+				-3.994699682152714e-09,
+				0.029828332364559174,
+				-3.15368375858327e-09
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				18
+			],
+			"name": "mixamorig:LeftHandPinky3",
+			"rotation": [
+				-4.204641109923805e-17,
+				-1.4860621312337303e-15,
+				-1.380296410502524e-08,
+				1
+			],
+			"translation": [
+				-1.0501963743081433e-09,
+				0.02685978077352047,
+				-3.1536844247170848e-09
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				19
+			],
+			"name": "mixamorig:LeftHandPinky2",
+			"rotation": [
+				-5.4019905681903374e-14,
+				-1.0685291830492792e-14,
+				1.4051633456801937e-07,
+				1
+			],
+			"scale": [
+				1,
+				0.9999998807907104,
+				1
+			],
+			"translation": [
+				-1.2603114996068143e-08,
+				0.03403132036328316,
+				-1.2236306190516189e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				20
+			],
+			"name": "mixamorig:LeftHandPinky1",
+			"rotation": [
+				-7.563954588144149e-18,
+				-6.3170201017250134e-15,
+				-5.4733170884446736e-08,
+				1
+			],
+			"scale": [
+				1,
+				0.9999998807907104,
+				1
+			],
+			"translation": [
+				0.04437384009361267,
+				0.1152024045586586,
+				0.0024001565761864185
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"name": "mixamorig:LeftHandRing4",
+			"rotation": [
+				-9.724785267426622e-18,
+				-3.552713678800501e-15,
+				6.513564779772954e-16,
+				1
+			],
+			"translation": [
+				5.293074423207145e-09,
+				0.035554755479097366,
+				-1.2169407170858904e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				22
+			],
+			"name": "mixamorig:LeftHandRing3",
+			"rotation": [
+				-9.720754416301651e-18,
+				-3.552713678800501e-15,
+				7.756788070743034e-15,
+				1
+			],
+			"translation": [
+				5.293061100530849e-09,
+				0.029742108657956123,
+				-1.2169407170858904e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				23
+			],
+			"name": "mixamorig:LeftHandRing2",
+			"rotation": [
+				-5.85681541242708e-14,
+				1.399596690340656e-15,
+				-9.392759636739356e-08,
+				1
+			],
+			"scale": [
+				1,
+				0.9999998807907104,
+				1
+			],
+			"translation": [
+				-3.5006877396881464e-09,
+				0.045411501079797745,
+				-2.4848925139764333e-09
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				24
+			],
+			"name": "mixamorig:LeftHandRing1",
+			"rotation": [
+				-7.564533614572936e-18,
+				-6.31701501952733e-15,
+				4.1016967600171483e-08,
+				1
+			],
+			"translation": [
+				0.02333064377307892,
+				0.11940739303827286,
+				0.0007631753687746823
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"name": "mixamorig:LeftHandThumb4",
+			"rotation": [
+				1.1175870007207322e-08,
+				6.705522537231445e-08,
+				0,
+				1
+			],
+			"scale": [
+				1,
+				1,
+				1.0000001192092896
+			],
+			"translation": [
+				5.21540641784668e-08,
+				0.03691873326897621,
+				4.470348358154297e-08
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				26
+			],
+			"name": "mixamorig:LeftHandThumb3",
+			"rotation": [
+				7.189810276031494e-07,
+				-8.530914783477783e-07,
+				-5.21540641784668e-08,
+				1
+			],
+			"translation": [
+				-6.146728992462158e-08,
+				0.05125976353883743,
+				3.166496753692627e-08
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				27
+			],
+			"name": "mixamorig:LeftHandThumb2",
+			"rotation": [
+				-5.364418029785156e-07,
+				5.848705768585205e-07,
+				-3.3527612686157227e-08,
+				1
+			],
+			"scale": [
+				0.9999999403953552,
+				1,
+				1
+			],
+			"translation": [
+				1.5832483768463135e-08,
+				0.054186172783374786,
+				-8.638016879558563e-08
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				28
+			],
+			"name": "mixamorig:LeftHandThumb1",
+			"rotation": [
+				0.05723654106259346,
+				0.48237308859825134,
+				0.3389570415019989,
+				0.8056974411010742
+			],
+			"translation": [
+				-0.02373380772769451,
+				0.0242106132209301,
+				0.014257549308240414
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				13,
+				17,
+				21,
+				25,
+				29
+			],
+			"name": "mixamorig:LeftHand",
+			"rotation": [
+				-6.415017423933023e-07,
+				-4.545539411537902e-08,
+				6.134509789035292e-09,
+				1
+			],
+			"translation": [
+				-6.455664447457821e-09,
+				0.27874258160591125,
+				7.184969064155666e-09
+			],
+			"extras": {
+				"poseMask": "upperBody",
+				"socket": "hand_l"
+			}
+		},
+		{
+			"children": [
+				30
+			],
+			"name": "mixamorig:LeftForeArm",
+			"rotation": [
+				2.57865258390666e-06,
+				4.446327039886455e-08,
+				5.8883113496221995e-08,
+				1
+			],
+			"translation": [
+				-3.1278366563469717e-09,
+				0.276749849319458,
+				-1.789888015579777e-09
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				31
+			],
+			"name": "mixamorig:LeftArm",
+			"rotation": [
+				-0.042480699717998505,
+				0.013446366414427757,
+				0.0717848613858223,
+				0.9964243769645691
+			],
+			"scale": [
+				1,
+				1.0000001192092896,
+				1.000000238418579
+			],
+			"translation": [
+				3.4924596548080444e-09,
+				0.12504655122756958,
+				8.591450750827789e-08
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				32
+			],
+			"name": "mixamorig:LeftShoulder",
+			"rotation": [
+				0.5381368398666382,
+				0.5841123461723328,
+				-0.4805333912372589,
+				0.37189966440200806
+			],
+			"scale": [
+				1,
+				1.0000001192092896,
+				0.9999999403953552
+			],
+			"translation": [
+				0.061441972851753235,
+				0.10782402008771896,
+				-0.005883069708943367
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"name": "mixamorig:HeadTop_End",
+			"rotation": [
+				-1.5832483768463135e-08,
+				-6.9123309506813335e-15,
+				1.651109804434725e-14,
+				1
+			],
+			"translation": [
+				-6.675215935558754e-15,
+				0.21748803555965424,
+				1.3038508051010922e-08
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				34
+			],
+			"name": "mixamorig:Head",
+			"rotation": [
+				-0.09235910326242447,
+				1.2548492911435005e-08,
+				1.4212023780046934e-09,
+				0.9957258105278015
+			],
+			"scale": [
+				1,
+				0.9999999403953552,
+				1
+			],
+			"translation": [
+				1.836752971939859e-11,
+				0.08519092202186584,
+				0.0006560217589139938
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"name": "mixamorig:Throat",
+			"rotation": [
+				-0.10950382053852081,
+				1.5109685946868012e-08,
+				1.4004768456032934e-09,
+				0.9939864277839661
+			],
+			"translation": [
+				2.3099242518753726e-09,
+				0.012331478297710419,
+				0.08257167786359787
+			]
+		},
+		{
+			"children": [
+				35,
+				36
+			],
+			"name": "mixamorig:Neck",
+			"rotation": [
+				0.24846205115318298,
+				-3.945016047168792e-08,
+				3.1646194553758278e-09,
+				0.9686416387557983
+			],
+			"translation": [
+				3.1530333899354446e-14,
+				0.144926518201828,
+				-3.3155083656311035e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"name": "mixamorig:RightHandIndex4",
+			"rotation": [
+				-1.3093476591513153e-15,
+				-7.398461687956298e-16,
+				2.4193976900024894e-13,
+				1
+			],
+			"translation": [
+				-3.296293016319396e-09,
+				0.029602067545056343,
+				-1.2023858175780333e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				38
+			],
+			"name": "mixamorig:RightHandIndex3",
+			"rotation": [
+				-1.0969603944952855e-15,
+				-1.12235041884747e-15,
+				1.7112974148858484e-08,
+				1
+			],
+			"translation": [
+				-1.9927597350033466e-09,
+				0.03426094353199005,
+				-1.2023858175780333e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				39
+			],
+			"name": "mixamorig:RightHandIndex2",
+			"rotation": [
+				-1.3000801657962876e-15,
+				-7.234037769817661e-16,
+				-1.784858838504988e-08,
+				1
+			],
+			"translation": [
+				-3.134132953164226e-09,
+				0.04486097767949104,
+				-1.2023858175780333e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				40
+			],
+			"name": "mixamorig:RightHandIndex1",
+			"rotation": [
+				-1.0447983056583528e-15,
+				5.9179977033500895e-15,
+				2.07601864588014e-08,
+				1
+			],
+			"translation": [
+				0.022459303960204124,
+				0.1221480518579483,
+				0.0026199808344244957
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"name": "mixamorig:RightHandMiddle4",
+			"rotation": [
+				-9.787712403869328e-16,
+				-1.1678809808612304e-15,
+				1.7443820910303942e-13,
+				1
+			],
+			"translation": [
+				2.4147936983354157e-09,
+				0.03491511568427086,
+				-1.2095848944682075e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				42
+			],
+			"name": "mixamorig:RightHandMiddle3",
+			"rotation": [
+				7.49652322165552e-16,
+				1.237362008263537e-16,
+				-5.7786049723063115e-08,
+				1
+			],
+			"translation": [
+				3.4332998666286585e-09,
+				0.03397294878959656,
+				-1.2095848944682075e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				43
+			],
+			"name": "mixamorig:RightHandMiddle2",
+			"rotation": [
+				-2.5523220283140205e-15,
+				-4.2966530416695085e-17,
+				7.458197615051176e-09,
+				1
+			],
+			"translation": [
+				1.0410730055809836e-09,
+				0.04746195673942566,
+				-1.2095848944682075e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				44
+			],
+			"name": "mixamorig:RightHandMiddle1",
+			"rotation": [
+				-1.0447983056583528e-15,
+				5.917997279833616e-15,
+				5.1202459161459046e-08,
+				1
+			],
+			"translation": [
+				-0.00018909730715677142,
+				0.1219080314040184,
+				0.00029980961699038744
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"name": "mixamorig:RightHandPinky4",
+			"rotation": [
+				3.268190229620098e-15,
+				6.3442780454841304e-15,
+				-1.24892636677032e-07,
+				1
+			],
+			"translation": [
+				7.28012139461498e-09,
+				0.029827876016497612,
+				-1.223629766400336e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				46
+			],
+			"name": "mixamorig:RightHandPinky3",
+			"rotation": [
+				-4.801772603260689e-15,
+				-7.105427357601002e-15,
+				1.2489260825532256e-07,
+				1
+			],
+			"translation": [
+				9.361230013382738e-09,
+				0.026860076934099197,
+				-1.223629766400336e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				47
+			],
+			"name": "mixamorig:RightHandPinky2",
+			"rotation": [
+				2.992856240884457e-15,
+				7.141356801157635e-15,
+				-1.6055334128850518e-07,
+				1
+			],
+			"translation": [
+				1.1855433967866702e-08,
+				0.03403192013502121,
+				-1.223629766400336e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				48
+			],
+			"name": "mixamorig:RightHandPinky1",
+			"rotation": [
+				-1.0447981997792344e-15,
+				5.917997279833616e-15,
+				5.473221520446714e-08,
+				1
+			],
+			"translation": [
+				-0.044373802840709686,
+				0.11520204693078995,
+				0.002399918157607317
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"name": "mixamorig:RightHandRing4",
+			"rotation": [
+				-4.565292015815603e-15,
+				2.3419186206995787e-15,
+				1.0477505441031099e-07,
+				1
+			],
+			"translation": [
+				-3.1197373573377263e-09,
+				0.0355549193918705,
+				-1.2169408591944375e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				50
+			],
+			"name": "mixamorig:RightHandRing3",
+			"rotation": [
+				-1.4045664444004339e-16,
+				2.799620497044965e-15,
+				-2.0477258999562764e-08,
+				1
+			],
+			"translation": [
+				-2.0882851003989344e-09,
+				0.029742037877440453,
+				-1.2169408591944375e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				51
+			],
+			"name": "mixamorig:RightHandRing2",
+			"rotation": [
+				-1.1256124486064647e-15,
+				-1.6458260976130474e-15,
+				3.99402324546827e-08,
+				1
+			],
+			"scale": [
+				1,
+				0.9999998807907104,
+				1
+			],
+			"translation": [
+				1.2093437362636905e-10,
+				0.045411914587020874,
+				-1.2169408591944375e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				52
+			],
+			"name": "mixamorig:RightHandRing1",
+			"rotation": [
+				-1.0447983056583528e-15,
+				5.917998126866563e-15,
+				-2.0508316822542838e-08,
+				1
+			],
+			"translation": [
+				-0.023330604657530785,
+				0.11940708756446838,
+				0.0007699702982790768
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"name": "mixamorig:RightHandThumb4",
+			"rotation": [
+				8.195638656616211e-08,
+				2.6077035641947077e-08,
+				4.0978193283081055e-08,
+				1
+			],
+			"scale": [
+				1,
+				1,
+				0.9999998807907104
+			],
+			"translation": [
+				-6.399117410182953e-06,
+				0.03691583126783371,
+				-4.08664345741272e-06
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				54
+			],
+			"name": "mixamorig:RightHandThumb3",
+			"rotation": [
+				5.513430210157821e-07,
+				-1.4901161193847656e-07,
+				-2.041459083557129e-06,
+				1
+			],
+			"scale": [
+				1,
+				0.9999999403953552,
+				0.9999999403953552
+			],
+			"translation": [
+				2.5099143385887146e-07,
+				0.05125952512025833,
+				-1.1175870895385742e-08
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				55
+			],
+			"name": "mixamorig:RightHandThumb2",
+			"rotation": [
+				-1.341104507446289e-07,
+				5.252659320831299e-07,
+				1.5310943126678467e-06,
+				1
+			],
+			"scale": [
+				1,
+				1,
+				1.0000001192092896
+			],
+			"translation": [
+				2.300599589943886e-06,
+				0.054187409579753876,
+				1.7797574400901794e-06
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				56
+			],
+			"name": "mixamorig:RightHandThumb1",
+			"rotation": [
+				0.05723627656698227,
+				-0.48237305879592896,
+				-0.3389572203159332,
+				0.8056973814964294
+			],
+			"scale": [
+				0.9999999403953552,
+				0.9999998807907104,
+				1
+			],
+			"translation": [
+				0.023733871057629585,
+				0.024210527539253235,
+				0.014259337447583675
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				41,
+				45,
+				49,
+				53,
+				57
+			],
+			"name": "mixamorig:RightHand",
+			"rotation": [
+				-2.138336725465706e-07,
+				-2.4584895896850867e-08,
+				-1.0957452722948346e-09,
+				1
+			],
+			"translation": [
+				4.418296839503455e-09,
+				0.2787429690361023,
+				-8.259794270770726e-08
+			],
+			"extras": {
+				"poseMask": "upperBody",
+				"socket": "hand_r"
+			}
+		},
+		{
+			"children": [
+				58
+			],
+			"name": "mixamorig:RightForeArm",
+			"rotation": [
+				2.1383365833571588e-07,
+				2.1851699116837153e-08,
+				2.181729286121481e-08,
+				1
+			],
+			"translation": [
+				3.042345042558736e-09,
+				0.276749849319458,
+				-1.2125227044634812e-07
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				59
+			],
+			"name": "mixamorig:RightArm",
+			"rotation": [
+				-0.04247886687517166,
+				-0.013446570374071598,
+				-0.07178488373756409,
+				0.9964244365692139
+			],
+			"scale": [
+				1,
+				0.9999999403953552,
+				1
+			],
+			"translation": [
+				-1.9441358745098114e-07,
+				0.1250462532043457,
+				2.1150335669517517e-06
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				60
+			],
+			"name": "mixamorig:RightShoulder",
+			"rotation": [
+				0.5381368398666382,
+				-0.5841122269630432,
+				0.4805334508419037,
+				0.3718996047973633
+			],
+			"scale": [
+				1.0000001192092896,
+				1.000000238418579,
+				1
+			],
+			"translation": [
+				-0.06144201010465622,
+				0.10782866179943085,
+				-0.005881613120436668
+			],
+			"extras": {
+				"poseMask": "upperBody"
+			}
+		},
+		{
+			"children": [
+				33,
+				37,
+				61
+			],
+			"name": "mixamorig:Spine2",
+			"rotation": [
+				-0.09867583960294724,
+				1.8610419871833983e-08,
+				-3.4302101159511267e-09,
+				0.9951196312904358
+			],
+			"scale": [
+				1,
+				0.9999999403953552,
+				0.9999999403953552
+			],
+			"translation": [
+				3.677613769070831e-16,
+				0.13756133615970612,
+				-3.031163942068815e-07
+			],
+			"extras": {
+				"aimBendWeight": 1.0,
+				"poseMask": [
+					"upperBody",
+					"aimSpine"
+				]
+			}
+		},
+		{
+			"children": [
+				62
+			],
+			"name": "mixamorig:Spine1",
+			"rotation": [
+				-0.04640072211623192,
+				7.410345670422203e-09,
+				-4.0101205689424546e-10,
+				0.9989229440689087
+			],
+			"scale": [
+				1,
+				1,
+				0.9999999403953552
+			],
+			"translation": [
+				5.401928904191777e-15,
+				0.16262565553188324,
+				5.997717380523682e-07
+			],
+			"extras": {
+				"aimBendWeight": 0.7,
+				"poseMask": [
+					"upperBody",
+					"aimSpine"
+				]
+			}
+		},
+		{
+			"children": [
+				63
+			],
+			"name": "mixamorig:Spine",
+			"rotation": [
+				-0.004036718048155308,
+				6.119848516838999e-10,
+				-2.4594796685373232e-12,
+				0.9999918341636658
+			],
+			"translation": [
+				4.4154049305689114e-08,
+				0.09226346015930176,
+				0.01577099598944187
+			],
+			"extras": {
+				"aimBendWeight": 0.4,
+				"poseMask": [
+					"upperBody",
+					"aimSpine"
+				]
+			}
+		},
+		{
+			"children": [
+				4,
+				9,
+				64
+			],
+			"name": "mixamorig:Hips",
+			"rotation": [
+				0,
+				0,
+				0,
+				1
+			],
+			"translation": [
+				-3.3533256171836e-09,
+				0.9637560844421387,
+				0.0003548167587723583
+			],
+			"extras": {
+				"poseMask": "lowerBody"
+			}
+		},
+		{
+			"mesh": 0,
+			"name": "EXO_Body",
+			"skin": 0
+		},
+		{
+			"children": [
+				66,
+				65
+			],
+			"name": "Armature"
+		}
+	],
+	"materials": [
+		{
+			"doubleSided": true,
+			"extensions": {
+				"KHR_materials_specular": {
+					"specularTexture": {
+						"index": 0
+					}
+				}
+			},
+			"name": "Body_MAT",
+			"normalTexture": {
+				"index": 1
+			},
+			"pbrMetallicRoughness": {
+				"baseColorTexture": {
+					"index": 2
+				},
+				"metallicFactor": 0,
+				"roughnessFactor": 0.5527864098548889
+			}
+		},
+		{
+			"alphaMode": "BLEND",
+			"doubleSided": true,
+			"extensions": {
+				"KHR_materials_specular": {
+					"specularColorFactor": [
+						2.0,
+						2.0,
+						2.0
+					]
+				}
+			},
+			"name": "Eye_Spec_MAT",
+			"pbrMetallicRoughness": {
+				"baseColorTexture": {
+					"index": 3
+				},
+				"metallicFactor": 0,
+				"roughnessFactor": 0.5527864098548889
+			}
+		},
+		{
+			"alphaMode": "BLEND",
+			"doubleSided": true,
+			"extensions": {
+				"KHR_materials_specular": {
+					"specularTexture": {
+						"index": 4
+					}
+				}
+			},
+			"name": "Brows_MAT",
+			"normalTexture": {
+				"index": 5
+			},
+			"pbrMetallicRoughness": {
+				"baseColorTexture": {
+					"index": 6
+				},
+				"metallicFactor": 0,
+				"roughnessFactor": 0.5527864098548889
+			}
+		},
+		{
+			"doubleSided": true,
+			"extensions": {
+				"KHR_materials_specular": {
+					"specularColorFactor": [
+						2.0,
+						2.0,
+						2.0
+					]
+				}
+			},
+			"name": "Eye_MAT",
+			"pbrMetallicRoughness": {
+				"baseColorTexture": {
+					"index": 7
+				},
+				"metallicFactor": 0,
+				"roughnessFactor": 0.5527864098548889
+			}
+		},
+		{
+			"doubleSided": true,
+			"extensions": {
+				"KHR_materials_specular": {
+					"specularTexture": {
+						"index": 8
+					}
+				}
+			},
+			"name": "Exo_MAT",
+			"normalTexture": {
+				"index": 9
+			},
+			"pbrMetallicRoughness": {
+				"baseColorTexture": {
+					"index": 10
+				},
+				"metallicFactor": 0,
+				"roughnessFactor": 0.5527864098548889
+			}
+		}
+	],
+	"meshes": [
+		{
+			"name": "EXO_Body",
+			"primitives": [
+				{
+					"attributes": {
+						"POSITION": 0,
+						"NORMAL": 1,
+						"TEXCOORD_0": 2,
+						"TEXCOORD_1": 3,
+						"JOINTS_0": 4,
+						"WEIGHTS_0": 5
+					},
+					"indices": 6,
+					"material": 0
+				},
+				{
+					"attributes": {
+						"POSITION": 7,
+						"NORMAL": 8,
+						"TEXCOORD_0": 9,
+						"TEXCOORD_1": 10,
+						"JOINTS_0": 11,
+						"WEIGHTS_0": 12
+					},
+					"indices": 13,
+					"material": 1
+				},
+				{
+					"attributes": {
+						"POSITION": 14,
+						"NORMAL": 15,
+						"TEXCOORD_0": 16,
+						"TEXCOORD_1": 17,
+						"JOINTS_0": 18,
+						"WEIGHTS_0": 19
+					},
+					"indices": 20,
+					"material": 2
+				},
+				{
+					"attributes": {
+						"POSITION": 21,
+						"NORMAL": 22,
+						"TEXCOORD_0": 23,
+						"TEXCOORD_1": 24,
+						"JOINTS_0": 25,
+						"WEIGHTS_0": 26
+					},
+					"indices": 27,
+					"material": 3
+				},
+				{
+					"attributes": {
+						"POSITION": 28,
+						"NORMAL": 29,
+						"TEXCOORD_0": 30,
+						"TEXCOORD_1": 31,
+						"JOINTS_0": 32,
+						"WEIGHTS_0": 33
+					},
+					"indices": 34,
+					"material": 4
+				}
+			]
+		}
+	],
+	"textures": [
+		{
+			"sampler": 0,
+			"source": 0
+		},
+		{
+			"sampler": 0,
+			"source": 1
+		},
+		{
+			"sampler": 0,
+			"source": 2
+		},
+		{
+			"sampler": 0,
+			"source": 3
+		},
+		{
+			"sampler": 0,
+			"source": 0
+		},
+		{
+			"sampler": 0,
+			"source": 1
+		},
+		{
+			"sampler": 0,
+			"source": 3
+		},
+		{
+			"sampler": 0,
+			"source": 2
+		},
+		{
+			"sampler": 0,
+			"source": 4
+		},
+		{
+			"sampler": 0,
+			"source": 5
+		},
+		{
+			"sampler": 0,
+			"source": 6
+		}
+	],
+	"images": [
+		{
+			"mimeType": "image/png",
+			"name": "BODY_specular",
+			"uri": "BODY_specular.png"
+		},
+		{
+			"mimeType": "image/png",
+			"name": "BODY_normal",
+			"uri": "BODY_normal.png"
+		},
+		{
+			"mimeType": "image/png",
+			"name": "BODY_diffuse",
+			"uri": "BODY_diffuse.png"
+		},
+		{
+			"mimeType": "image/png",
+			"name": "BROW_diffuse",
+			"uri": "BROW_diffuse.png"
+		},
+		{
+			"mimeType": "image/png",
+			"name": "EXO_specular",
+			"uri": "EXO_specular.png"
+		},
+		{
+			"mimeType": "image/png",
+			"name": "EXO_normal",
+			"uri": "EXO_normal.png"
+		},
+		{
+			"mimeType": "image/png",
+			"name": "EXO_diffuse",
+			"uri": "EXO_diffuse.png"
+		}
+	],
+	"skins": [
+		{
+			"inverseBindMatrices": 35,
+			"joints": [
+				65,
+				4,
+				3,
+				2,
+				1,
+				0,
+				9,
+				8,
+				7,
+				6,
+				5,
+				64,
+				63,
+				62,
+				33,
+				32,
+				31,
+				30,
+				13,
+				12,
+				11,
+				10,
+				17,
+				16,
+				15,
+				14,
+				21,
+				20,
+				19,
+				18,
+				25,
+				24,
+				23,
+				22,
+				29,
+				28,
+				27,
+				26,
+				37,
+				35,
+				34,
+				36,
+				61,
+				60,
+				59,
+				58,
+				41,
+				40,
+				39,
+				38,
+				45,
+				44,
+				43,
+				42,
+				49,
+				48,
+				47,
+				46,
+				53,
+				52,
+				51,
+				50,
+				57,
+				56,
+				55,
+				54
+			],
+			"name": "Armature",
+			"skeleton": 65
+		}
+	],
+	"accessors": [
+		{
+			"bufferView": 0,
+			"componentType": 5126,
+			"count": 7986,
+			"max": [
+				0.9786369204521179,
+				1.792614459991455,
+				0.14475291967391968
+			],
+			"min": [
+				-0.9787086248397827,
+				-0.003496826160699129,
+				-0.18053478002548218
+			],
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 1,
+			"componentType": 5126,
+			"count": 7986,
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 2,
+			"componentType": 5126,
+			"count": 7986,
+			"type": "VEC2"
+		},
+		{
+			"bufferView": 3,
+			"componentType": 5126,
+			"count": 7986,
+			"type": "VEC2"
+		},
+		{
+			"bufferView": 4,
+			"componentType": 5121,
+			"count": 7986,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 5,
+			"componentType": 5126,
+			"count": 7986,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 6,
+			"componentType": 5123,
+			"count": 41364,
+			"type": "SCALAR"
+		},
+		{
+			"bufferView": 7,
+			"componentType": 5126,
+			"count": 544,
+			"max": [
+				0.04581105709075928,
+				1.6884968280792236,
+				-0.07159137725830078
+			],
+			"min": [
+				-0.045811135321855545,
+				1.65885329246521,
+				-0.09184052050113678
+			],
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 8,
+			"componentType": 5126,
+			"count": 544,
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 9,
+			"componentType": 5126,
+			"count": 544,
+			"type": "VEC2"
+		},
+		{
+			"bufferView": 10,
+			"componentType": 5126,
+			"count": 544,
+			"type": "VEC2"
+		},
+		{
+			"bufferView": 11,
+			"componentType": 5121,
+			"count": 544,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 12,
+			"componentType": 5126,
+			"count": 544,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 13,
+			"componentType": 5123,
+			"count": 2760,
+			"type": "SCALAR"
+		},
+		{
+			"bufferView": 14,
+			"componentType": 5126,
+			"count": 28,
+			"max": [
+				0.047276582568883896,
+				1.678415060043335,
+				-0.09495417028665543
+			],
+			"min": [
+				-0.04727661982178688,
+				1.6698124408721924,
+				-0.11414757370948792
+			],
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 15,
+			"componentType": 5126,
+			"count": 28,
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 16,
+			"componentType": 5126,
+			"count": 28,
+			"type": "VEC2"
+		},
+		{
+			"bufferView": 17,
+			"componentType": 5126,
+			"count": 28,
+			"type": "VEC2"
+		},
+		{
+			"bufferView": 18,
+			"componentType": 5121,
+			"count": 28,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 19,
+			"componentType": 5126,
+			"count": 28,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 20,
+			"componentType": 5123,
+			"count": 72,
+			"type": "SCALAR"
+		},
+		{
+			"bufferView": 21,
+			"componentType": 5126,
+			"count": 764,
+			"max": [
+				0.04565385356545448,
+				1.6883397102355957,
+				-0.0735112875699997
+			],
+			"min": [
+				-0.04565393924713135,
+				1.659010410308838,
+				-0.10183340311050415
+			],
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 22,
+			"componentType": 5126,
+			"count": 764,
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 23,
+			"componentType": 5126,
+			"count": 764,
+			"type": "VEC2"
+		},
+		{
+			"bufferView": 24,
+			"componentType": 5126,
+			"count": 764,
+			"type": "VEC2"
+		},
+		{
+			"bufferView": 25,
+			"componentType": 5121,
+			"count": 764,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 26,
+			"componentType": 5126,
+			"count": 764,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 27,
+			"componentType": 5123,
+			"count": 4560,
+			"type": "SCALAR"
+		},
+		{
+			"bufferView": 28,
+			"componentType": 5126,
+			"count": 9352,
+			"max": [
+				0.8665825128555298,
+				1.5352543592453003,
+				0.16354893147945404
+			],
+			"min": [
+				-0.8667399287223816,
+				-0.005453072022646666,
+				-0.19436338543891907
+			],
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 29,
+			"componentType": 5126,
+			"count": 9352,
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 30,
+			"componentType": 5126,
+			"count": 9352,
+			"type": "VEC2"
+		},
+		{
+			"bufferView": 31,
+			"componentType": 5126,
+			"count": 9352,
+			"type": "VEC2"
+		},
+		{
+			"bufferView": 32,
+			"componentType": 5121,
+			"count": 9352,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 33,
+			"componentType": 5126,
+			"count": 9352,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 34,
+			"componentType": 5123,
+			"count": 46332,
+			"type": "SCALAR"
+		},
+		{
+			"bufferView": 35,
+			"componentType": 5126,
+			"count": 66,
+			"type": "MAT4"
+		}
+	],
+	"bufferViews": [
+		{
+			"buffer": 0,
+			"byteLength": 95832,
+			"byteOffset": 0,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 95832,
+			"byteOffset": 95832,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 63888,
+			"byteOffset": 191664,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 63888,
+			"byteOffset": 255552,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 31944,
+			"byteOffset": 319440,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 127776,
+			"byteOffset": 351384,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 82728,
+			"byteOffset": 479160,
+			"target": 34963
+		},
+		{
+			"buffer": 0,
+			"byteLength": 6528,
+			"byteOffset": 561888,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 6528,
+			"byteOffset": 568416,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 4352,
+			"byteOffset": 574944,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 4352,
+			"byteOffset": 579296,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 2176,
+			"byteOffset": 583648,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 8704,
+			"byteOffset": 585824,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 5520,
+			"byteOffset": 594528,
+			"target": 34963
+		},
+		{
+			"buffer": 0,
+			"byteLength": 336,
+			"byteOffset": 600048,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 336,
+			"byteOffset": 600384,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 224,
+			"byteOffset": 600720,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 224,
+			"byteOffset": 600944,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 112,
+			"byteOffset": 601168,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 448,
+			"byteOffset": 601280,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 144,
+			"byteOffset": 601728,
+			"target": 34963
+		},
+		{
+			"buffer": 0,
+			"byteLength": 9168,
+			"byteOffset": 601872,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 9168,
+			"byteOffset": 611040,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 6112,
+			"byteOffset": 620208,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 6112,
+			"byteOffset": 626320,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 3056,
+			"byteOffset": 632432,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 12224,
+			"byteOffset": 635488,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 9120,
+			"byteOffset": 647712,
+			"target": 34963
+		},
+		{
+			"buffer": 0,
+			"byteLength": 112224,
+			"byteOffset": 656832,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 112224,
+			"byteOffset": 769056,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 74816,
+			"byteOffset": 881280,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 74816,
+			"byteOffset": 956096,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 37408,
+			"byteOffset": 1030912,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 149632,
+			"byteOffset": 1068320,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 92664,
+			"byteOffset": 1217952,
+			"target": 34963
+		},
+		{
+			"buffer": 0,
+			"byteLength": 4224,
+			"byteOffset": 1310616
+		}
+	],
+	"samplers": [
+		{
+			"magFilter": 9729,
+			"minFilter": 9987
+		}
+	],
+	"buffers": [
+		{
+			"byteLength": 1314840,
+			"uri": "model.bin"
+		}
+	],
+	"extras": {
+		"clipLibrary": "../clip_libraries/mixamo_rifle/library.gltf"
+	}
+}

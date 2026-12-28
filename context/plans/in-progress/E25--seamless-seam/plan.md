@@ -236,6 +236,8 @@ The swap by its verb (Task 6), same pair, machine and size, 8 crossings by turns
   - The first tick after leaving the horde level takes 12.8 to 13.6 ms, once, in a level with no NPC. A whole commit's first tick took as long (13.7 to 14.5), so it is older than the swap. Cause unknown: H7.
 - **H6 confirmed.** Every stepper frame ended within 8 ms. `navigation` needs no cut on this pair.
 - **H4 confirmed,** on the GTX 1660 Super with `main`'s code. The one peak failure in 10 runs came 8 ms after the same test logged a failed growth job and gave the resize up. The logged cause is an invalid pool texture; that an allocation failed behind it is inferred. Another of the 10 runs failed on a level upload that raised the same error, which the fix does not touch: 87 GPU tests run at once on that card. The fix's own 15 runs are 5 in, all clean.
+- **H7 half right.** 12 crossings sampled with Task 7 in. The first tick now falls in the last stepper frame, and the samples of both directions share one call site. Of its 84 samples, 48 bind behavior graphs and equipment for the NPCs entered (`BrainPrograms::sync`), and about 12 free the tables of the NPCs left behind. One cause feeds both: `BrainComponent::from_graph` deep-copies the archetype's graph for every NPC. Those copies are also 24 of the 54 samples in the stepper's own units.
+- **H7's timings do not count.** Frames alone in each level ran 1.6 to 2.4 times slower on the CPU than in H5's run, and 3.5 to 4.8 times slower on the GPU. Shares of a profile stand; milliseconds do not. See H8.
 - Stepper frames into the horde level spend a further 3 to 11 ms ticking NPCs, which Task 7's hold ends.
 
 ## Next runs
@@ -243,7 +245,8 @@ Written before the run, per `development_guide.md` §6.3.
 
 | Hypothesis | Run | Confirmed if | Refuted if | What it changes |
 |---|---|---|---|---|
-| H7. The 13 ms first tick after the horde level is work on the entities left behind, not on the level entered | The rig's `swap` commit in a build with symbols, sampled at 1 ms over 12 crossings, once Task 7 is in | Most samples under the swap frame's ticks sit in code that walks despawned or stale entities | They sit in code that reads the level entered | Confirmed: that state goes with the retired level, off the frame. Refuted: the stack names what to spread or build in the load |
+| H8. The Mac was in a slow state during H7's runs, and Task 7 did not slow the frame | The same binary again, 2 crossings, with the GPU's clocks and temperature read every second | Frames alone in each level read within 15% of H5's: 1.4 and 5.7 ms CPU, 6.1 and 6.9 ms GPU | They stay near 2.2 and 13.6 ms CPU, 21 and 33 ms GPU | Confirmed: time again. Refuted: no timing counts until the state clears, and a build of `d90c9b7d3` beside this one tells the machine from Task 7 |
+| H9. NPCs of one archetype sharing one behavior graph and one set of bound programs ends most of the first tick's excess and shortens the archetype sweep | The rig's `swap` commit, 8 crossings, after the change, on a Mac that passes H8 | The last stepper frame's ticks take under half of what the same rig took before the change, both ways, and stepper frames into the horde level fall by at least 2 | Either stays | Confirmed: Task 8 runs on it. Refuted: profile that frame again, one direction at a time |
 
 ## Overlap with open work
 Read on 2026-12-27; recheck at each merge of `main`.

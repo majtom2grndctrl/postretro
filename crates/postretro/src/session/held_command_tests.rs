@@ -59,7 +59,6 @@ const BY_TAG: &[(&str, Answer)] = &[
     ("setFogParams", ByTarget),
     ("setLifeState", ByTarget),
     ("setLightAnimation", ByTarget),
-    ("setSpinRate", ByTarget),
     ("spawnFromSpawner", ByTarget),
     ("updateNpcState", ByTarget),
     ("wieldNpc", ByTarget),
@@ -78,6 +77,7 @@ fn system(kind: SystemReactionKind) -> Answer {
     use SystemReactionKind as S;
     match kind {
         S::PlaySound
+        | S::SpawnParticles
         | S::Rumble
         | S::FlashScreen
         | S::Vignette

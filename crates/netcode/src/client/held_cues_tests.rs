@@ -25,6 +25,9 @@ fn activate(shot_id: WireShotId, tick: u32) -> WeaponCue {
         tick,
         projectile: None,
         damaged_pawns: Vec::new(),
+        weapon: None,
+        damage_type: None,
+        origin: None,
     }
 }
 

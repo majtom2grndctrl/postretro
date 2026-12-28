@@ -2,6 +2,7 @@
 // forward pass, mesh/smoke/fog passes, and submission.
 // See: context/lib/rendering_pipeline.md §1
 
+use postretro_foundation::ParticleBlend;
 use postretro_model::fade_store::FadePoseStore;
 
 use super::cpu_stages::RenderStage;
@@ -81,7 +82,7 @@ impl Renderer {
         sh_sample_regions: ShSampleRegionSets<'_>,
         camera_cell: Option<u32>,
         view_proj: Mat4,
-        particle_collections: &[(&str, &[u8])],
+        particle_collections: &[SpriteCollectionDraw<'_>],
         now_seconds: f64,
         clear_color: ClearColor,
         scene: FrameScene<'_>,
@@ -179,7 +180,7 @@ impl Renderer {
         sh_sample_regions: ShSampleRegionSets<'_>,
         camera_cell: Option<u32>,
         view_proj: Mat4,
-        particle_collections: &[(&str, &[u8])],
+        particle_collections: &[SpriteCollectionDraw<'_>],
         capture_promotion_weights: &[CapturePromotionPin],
         now_seconds: f64,
         clear_color: ClearColor,
@@ -533,8 +534,12 @@ impl Renderer {
             floor_layer,
         );
 
-        // The glossy overlay: after every opaque pass, so a mover or character
-        // over a glossy face fails its Equal test, and before the Ghost Pass
+        // Cutout sprites close the opaque scene; the additive ones draw late.
+        let sprites = self.upload_sprites(render_world, particle_collections);
+        self.record_cutout_sprite_pass(encoder, &scene_color, &sprites, floor_layer);
+
+        // The glossy overlay: after every opaque pass, so a mover, character or
+        // cutout sprite over a glossy face fails its Equal test, and before the Ghost Pass
         // and every translucent pass, which draw over its result undimmed.
         self.record_glossy_overlay_pass(
             encoder,
@@ -655,7 +660,10 @@ impl Renderer {
         }
 
         // After opaque forward, before wireframe. Alpha additive; depth test on, write off.
-        if render_world && self.level().smoke.has_any_sheet() && !particle_collections.is_empty() {
+        if sprites
+            .iter()
+            .any(|sprites| sprites.blend == ParticleBlend::Additive)
+        {
             let _smoke_scope = cpu.scope(RenderStage::Smoke);
             let smoke_ts = self
                 .full()
@@ -687,32 +695,11 @@ impl Renderer {
             smoke_pass_enc.set_bind_group(0, &self.full().uniform_bind_group, &[]);
             smoke_pass_enc.set_bind_group(2, &self.level().lighting_bind_group, &[]);
             smoke_pass_enc.set_bind_group(3, self.level().sh_bind_group(), &[]);
-            // One shared instance buffer, drawn per collection from its own
-            // 256-byte-aligned dynamic offset.
-            {
-                let Self {
-                    device,
-                    queue,
-                    full,
-                    ..
-                } = self;
-                let full = full
-                    .as_mut()
-                    .expect("renderer full-init must complete before full-ready paths run");
-                let level = full
-                    .level
-                    .as_ref()
-                    .expect("a level-gated renderer path requires an active level set");
-                // Its instance buffer grows here, with no other scope open.
-                let _particles = postretro_memory::family(postretro_memory::Family::Particles);
-                full.smoke_pass.record_draws(
-                    &level.smoke,
-                    device,
-                    queue,
-                    &mut smoke_pass_enc,
-                    particle_collections,
-                );
-            }
+            self.full().smoke_pass.record_additive(
+                &self.level().smoke,
+                &mut smoke_pass_enc,
+                &sprites,
+            );
         }
 
         // Projectile billboard ghosts: after the billboards they ghost, unlit

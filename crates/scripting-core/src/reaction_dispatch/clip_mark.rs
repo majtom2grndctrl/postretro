@@ -72,7 +72,7 @@ mod tests {
 
     /// The commands the docs promise a clip event, out of every kind there is.
     #[test]
-    fn a_clip_mark_runs_the_five_presentation_commands_and_control_steps() {
+    fn a_clip_mark_runs_the_presentation_commands_and_control_steps() {
         let step = |id, primitive: &str| SequenceStep {
             id,
             primitive: primitive.to_owned(),
@@ -90,7 +90,8 @@ mod tests {
                 "rumble",
                 "flashScreen",
                 "vignette",
-                "screenShake"
+                "screenShake",
+                "spawnParticles"
             ]
         );
         assert!(step_presents(&step(SequenceTarget::Wait, "wait")));

@@ -683,14 +683,11 @@ mod tests {
             renderer.register_smoke_collection(
                 "sprite",
                 "sprite.png",
-                directory.path(),
+                &[directory.path().to_path_buf()],
                 directory.path(),
                 crate::render::SpriteCollectionRegistration {
-                    baked_sidecar_eligible: false,
                     spec_intensity: 0.0,
                     spec_exponent: 16.0,
-                    lifetime: 1.0,
-                    emissive: 0.0,
                 },
             );
             let output = directory.path().join(format!("{width}.png"));

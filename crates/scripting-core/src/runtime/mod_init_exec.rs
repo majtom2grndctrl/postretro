@@ -7,15 +7,15 @@ use std::path::Path;
 use rquickjs::{Array as JsArray, Context as JsContext, Object as JsObject, Value as JsValue};
 
 use crate::data_descriptors::{
-    EntityTypeDescriptor, PlayerEventSite, drain_attack_budgets_js, drain_attack_budgets_lua,
-    drain_audio_profile_js, drain_audio_profile_lua, drain_default_viewmodel_motion_js,
-    drain_default_viewmodel_motion_lua, drain_default_weapon_placement_js,
-    drain_default_weapon_placement_lua, drain_defense_vocabulary_js, drain_defense_vocabulary_lua,
-    drain_faction_sentiment_decay_js, drain_faction_sentiment_decay_lua,
-    drain_faction_sentiments_js, drain_faction_sentiments_lua, drain_factions_js,
-    drain_factions_lua, drain_fluids_js, drain_fluids_lua, drain_fonts_js, drain_fonts_lua,
-    drain_friendly_fire_js, drain_friendly_fire_lua, drain_frontend_js, drain_frontend_lua,
-    drain_ghost_styles_js, drain_ghost_styles_lua, drain_global_crossings_js,
+    EntityTypeDescriptor, HitDeclarations, PlayerEventSite, drain_attack_budgets_js,
+    drain_attack_budgets_lua, drain_audio_profile_js, drain_audio_profile_lua,
+    drain_default_viewmodel_motion_js, drain_default_viewmodel_motion_lua,
+    drain_default_weapon_placement_js, drain_default_weapon_placement_lua,
+    drain_defense_vocabulary_js, drain_defense_vocabulary_lua, drain_faction_sentiment_decay_js,
+    drain_faction_sentiment_decay_lua, drain_faction_sentiments_js, drain_faction_sentiments_lua,
+    drain_factions_js, drain_factions_lua, drain_fluids_js, drain_fluids_lua, drain_fonts_js,
+    drain_fonts_lua, drain_friendly_fire_js, drain_friendly_fire_lua, drain_frontend_js,
+    drain_frontend_lua, drain_ghost_styles_js, drain_ghost_styles_lua, drain_global_crossings_js,
     drain_global_crossings_lua, drain_global_reactions_js, drain_global_reactions_lua,
     drain_impact_events_js, drain_impact_events_lua, drain_input_block_js, drain_input_block_lua,
     drain_loading_js, drain_loading_lua, drain_maps_js, drain_maps_lua,
@@ -276,7 +276,7 @@ pub(super) fn run_mod_init_quickjs(
         // Optional `entities` array. Missing key → empty Vec. Present-but-not-
         // array → InvalidArgument. Each element parses via the shared
         // descriptor reader (`entity_descriptor_from_js`).
-        let (entities, entity_faction_names): (Vec<EntityTypeDescriptor>, Vec<Option<String>>) =
+        let (mut entities, entity_faction_names): (Vec<EntityTypeDescriptor>, Vec<Option<String>>) =
             match obj.contains_key("entities") {
             Ok(false) => (Vec::new(), Vec::new()),
             Ok(true) => match obj.get::<_, JsArray>("entities") {
@@ -584,6 +584,25 @@ pub(super) fn run_mod_init_quickjs(
                 return;
             }
         };
+        let HitDeclarations {
+            particles,
+            surfaces,
+            impact_defaults,
+        } = match HitDeclarations::drain_js(
+            &ctx,
+            &obj,
+            "default mod manifest export",
+            &defense,
+            &mut entities,
+        ) {
+            Ok(declarations) => declarations,
+            Err(e) => {
+                out = Err(ScriptError::InvalidArgument {
+                    reason: format!("mod-init: `{source_path}` default mod manifest export `particles`, `surfaces` or `impact` invalid: {e}"),
+                });
+                return;
+            }
+        };
         let reactions = match drain_global_reactions_js(&ctx, &obj, "default mod manifest export") {
             Ok(r) => r,
             Err(e) => {
@@ -676,6 +695,9 @@ pub(super) fn run_mod_init_quickjs(
             maps,
             fluids,
             ghost_styles,
+            particles,
+            surfaces,
+            impact_defaults,
             reactions,
             crossings,
             events,
@@ -818,7 +840,7 @@ pub(super) fn run_mod_init_luau(
     // Optional `entities` array. Missing key → empty Vec. Present-but-not-table
     // → InvalidArgument. Each element parses via the shared descriptor reader
     // (`entity_descriptor_from_lua`).
-    let (entities, entity_faction_names): (Vec<EntityTypeDescriptor>, Vec<Option<String>>) =
+    let (mut entities, entity_faction_names): (Vec<EntityTypeDescriptor>, Vec<Option<String>>) =
         if table
             .contains_key("entities")
             .map_err(|e| ScriptError::InvalidArgument {
@@ -1036,6 +1058,16 @@ pub(super) fn run_mod_init_luau(
             ),
         }
     })?;
+    let HitDeclarations {
+        particles,
+        surfaces,
+        impact_defaults,
+    } = HitDeclarations::drain_lua(&table, "returned mod manifest", &defense, &mut entities)
+        .map_err(|e| ScriptError::InvalidArgument {
+            reason: format!(
+                "mod-init: `{source_path}` returned mod manifest `particles`, `surfaces` or `impact` invalid: {e}"
+            ),
+        })?;
     let reactions = drain_global_reactions_lua(&table, "returned mod manifest").map_err(|e| {
         ScriptError::InvalidArgument {
             reason: format!(
@@ -1112,6 +1144,9 @@ pub(super) fn run_mod_init_luau(
         maps,
         fluids,
         ghost_styles,
+        particles,
+        surfaces,
+        impact_defaults,
         reactions,
         crossings,
         events,
@@ -1135,6 +1170,10 @@ mod specular_profile_tests;
 #[cfg(test)]
 #[path = "ghost_manifest_tests.rs"]
 mod ghost_manifest_tests;
+
+#[cfg(test)]
+#[path = "particle_manifest_tests.rs"]
+mod particle_manifest_tests;
 
 #[cfg(test)]
 #[path = "ghost_descriptor_tests.rs"]

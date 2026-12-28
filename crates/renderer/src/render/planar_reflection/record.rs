@@ -444,17 +444,14 @@ fn record_planar_passes(
             .record_mirror_draws(&mut skinned, &level.models, &level.mesh_lights, plan);
     }
     if pass.sprites.has_draws() && level.smoke.has_any_sheet() {
-        // After the opaque mirror, as the billboard pass follows the opaque
-        // scene: depth-tested, never written, additive. The mirror's group 0
-        // turns every quad to the mirror camera.
+        // After the rest of the opaque mirror. Nothing here stands between the
+        // cutout sprites and the additive ones, as water does in the main view,
+        // so one pass draws both. The mirror's group 0 turns every quad to the
+        // mirror camera.
         let mut sprites = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Planar Billboards"),
             color_attachments: &[Some(color_attachment(&targets.color, wgpu::LoadOp::Load))],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &targets.depth,
-                depth_ops: None,
-                stencil_ops: None,
-            }),
+            depth_stencil_attachment: Some(depth_attachment(&targets.depth, wgpu::LoadOp::Load)),
             ..Default::default()
         });
         sprites.set_bind_group(0, &pass.uniform_bind_group, &[]);

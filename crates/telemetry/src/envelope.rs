@@ -48,10 +48,11 @@ pub enum Kind {
     BakeSummary,
     PlaybackWindow,
     PlaybackMemoryWindow,
+    TextureSurfaces,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 17] = [
+    pub const ALL: [Kind; 18] = [
         Kind::RunStart,
         Kind::ProducerState,
         Kind::RunEnd,
@@ -69,6 +70,7 @@ impl Kind {
         Kind::BakeSummary,
         Kind::PlaybackWindow,
         Kind::PlaybackMemoryWindow,
+        Kind::TextureSurfaces,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -90,6 +92,7 @@ impl Kind {
             Kind::BakeSummary => "bake_summary",
             Kind::PlaybackWindow => "playback_window",
             Kind::PlaybackMemoryWindow => "playback_memory_window",
+            Kind::TextureSurfaces => "texture_surfaces",
         }
     }
 
@@ -107,6 +110,7 @@ impl Kind {
                 | Kind::LoadPhases
                 | Kind::Unload
                 | Kind::GeometryInstall
+                | Kind::TextureSurfaces
         )
     }
 }
@@ -231,6 +235,7 @@ mod tests {
             Kind::BakeSummary => 14,
             Kind::PlaybackWindow => 15,
             Kind::PlaybackMemoryWindow => 16,
+            Kind::TextureSurfaces => 17,
         }
     }
 

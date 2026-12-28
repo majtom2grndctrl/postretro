@@ -33,12 +33,12 @@ use crate::render::upload_thread::{self, UploadContext, UploadError};
 use crate::render::{GpuDevice, queue_writes::QueueWrites};
 
 /// One sprite collection to register into the set, owned for the upload
-/// thread. The asset's sidecar read and decode run there.
+/// thread. The asset's baked file is read there.
 #[derive(Clone, Debug)]
 pub struct SmokeCollectionRequest {
     pub collection_id: String,
     pub asset: String,
-    pub texture_root: PathBuf,
+    pub texture_roots: Vec<PathBuf>,
     pub prm_cache_root: PathBuf,
     pub registration: SpriteCollectionRegistration,
 }
@@ -374,7 +374,7 @@ impl LevelSetBuilder {
                     &collection.collection_id,
                     SpriteCollectionAssetSource {
                         asset: &collection.asset,
-                        texture_root: &collection.texture_root,
+                        texture_roots: &collection.texture_roots,
                         prm_cache_root: &collection.prm_cache_root,
                     },
                     collection.registration,

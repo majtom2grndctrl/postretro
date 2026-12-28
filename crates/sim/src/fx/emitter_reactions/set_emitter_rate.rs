@@ -1,26 +1,28 @@
-// `setEmitterRate` reaction primitive: zero or modulate emission rate on
-// every entity matching the reaction's tag.
+// `setEmitterRate` reaction primitive: scale the authored rates of every
+// emitter matching the reaction's tag.
 // See: context/lib/scripting.md §10.1 (Emitter and Particles)
 
 use serde::{Deserialize, Serialize};
 
-use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
+use postretro_entities::components::billboard_emitter::{
+    BillboardEmitterComponent, clamp_rate_scale, is_rate_scale,
+};
 use postretro_entities::{EntityId, EntityRegistry};
 
 use postretro_scripting_core::reaction_registry::ReactionError;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SetEmitterRateArgs {
-    pub(crate) rate: f32,
+    pub(crate) scale: f32,
 }
 
-/// Apply `args.rate` to every target's `BillboardEmitterComponent.rate`.
+/// Write `args.scale` to every target's `BillboardEmitterComponent.rate_scale`.
 ///
 /// Per-target behavior:
 /// - Missing component → `log::warn!`, skip (tag matched a non-emitter — most
 ///   likely a tag typo).
-/// - `rate < 0.0` → `log::warn!` once and clamp to `0.0`. Continues for the
-///   remaining targets.
+/// - `scale` out of range → `log::warn!` once and clamp to the nearer end.
+///   Continues for the remaining targets.
 /// - Empty target set → no-op, debug log.
 pub(crate) fn dispatch(
     registry: &mut EntityRegistry,
@@ -32,15 +34,13 @@ pub(crate) fn dispatch(
         return Ok(());
     }
 
-    let rate = if args.rate.is_finite() && args.rate >= 0.0 {
-        args.rate
-    } else {
+    let rate_scale = clamp_rate_scale(args.scale);
+    if !is_rate_scale(args.scale) {
         log::warn!(
-            "[Scripting] setEmitterRate: rate {} is negative or non-finite; clamping to 0.0",
-            args.rate
+            "[Scripting] setEmitterRate: scale {} is out of range; clamping to {rate_scale:?}",
+            args.scale
         );
-        0.0
-    };
+    }
 
     for &id in targets {
         let current = match registry.get_component::<BillboardEmitterComponent>(id) {
@@ -53,7 +53,7 @@ pub(crate) fn dispatch(
             }
         };
         let mut next = current;
-        next.rate = rate;
+        next.rate_scale = rate_scale;
         if let Err(e) = registry.set_component(id, next) {
             log::warn!("[Scripting] setEmitterRate: failed to write component on {id}: {e:?}");
         }
@@ -67,27 +67,10 @@ mod tests {
     use super::*;
     use postretro_entities::Transform;
 
-    fn sample_emitter() -> BillboardEmitterComponent {
-        BillboardEmitterComponent {
-            rate: 5.0,
-            burst: None,
-            spread: 0.1,
-            lifetime: 1.0,
-            velocity: [0.0, 1.0, 0.0],
-            buoyancy: 0.0,
-            drag: 0.0,
-            size_over_lifetime: [1.0].into(),
-            opacity_over_lifetime: [1.0].into(),
-            color: [1.0, 1.0, 1.0],
-            sprite: "smoke".into(),
-            spin_rate: 0.0,
-            spin_animation: None,
-        }
-    }
-
     fn spawn_emitter(reg: &mut EntityRegistry, tags: &[&str]) -> EntityId {
         let id = reg.spawn(Transform::default());
-        reg.set_component(id, sample_emitter()).unwrap();
+        reg.set_component(id, BillboardEmitterComponent::new("ventSmoke"))
+            .unwrap();
         if !tags.is_empty() {
             reg.set_tags(id, tags.iter().map(|t| t.to_string()).collect())
                 .unwrap();
@@ -96,50 +79,70 @@ mod tests {
     }
 
     #[test]
-    fn zeroes_rate_on_each_target() {
+    fn zeroes_the_scale_on_each_target() {
         let mut reg = EntityRegistry::new();
         let a = spawn_emitter(&mut reg, &["campfires"]);
         let b = spawn_emitter(&mut reg, &["campfires"]);
-        dispatch(&mut reg, &[a, b], &SetEmitterRateArgs { rate: 0.0 }).unwrap();
+        dispatch(&mut reg, &[a, b], &SetEmitterRateArgs { scale: 0.0 }).unwrap();
         assert_eq!(
             reg.get_component::<BillboardEmitterComponent>(a)
                 .unwrap()
-                .rate,
+                .rate_scale,
             0.0
         );
         assert_eq!(
             reg.get_component::<BillboardEmitterComponent>(b)
                 .unwrap()
-                .rate,
+                .rate_scale,
             0.0
         );
     }
 
     #[test]
-    fn updates_rate_to_positive_value() {
+    fn updates_the_scale_to_a_positive_value() {
         let mut reg = EntityRegistry::new();
         let id = spawn_emitter(&mut reg, &[]);
-        dispatch(&mut reg, &[id], &SetEmitterRateArgs { rate: 20.0 }).unwrap();
+        dispatch(&mut reg, &[id], &SetEmitterRateArgs { scale: 20.0 }).unwrap();
         let after = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        assert_eq!(after.rate, 20.0);
+        assert_eq!(after.rate_scale, 20.0);
     }
 
     #[test]
-    fn negative_rate_clamps_to_zero() {
-        let mut reg = EntityRegistry::new();
-        let id = spawn_emitter(&mut reg, &[]);
-        dispatch(&mut reg, &[id], &SetEmitterRateArgs { rate: -7.5 }).unwrap();
-        let after = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        assert_eq!(after.rate, 0.0);
+    fn a_scale_out_of_range_clamps_to_the_nearer_end() {
+        for (scale, expected) in [
+            (-7.5, 0.0),
+            (f32::NAN, 0.0),
+            (1.0e30, 1_000.0),
+            (f32::INFINITY, 1_000.0),
+        ] {
+            let mut reg = EntityRegistry::new();
+            let id = spawn_emitter(&mut reg, &[]);
+            dispatch(&mut reg, &[id], &SetEmitterRateArgs { scale }).unwrap();
+            let after = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
+            assert_eq!(after.rate_scale, expected, "{scale}");
+        }
+    }
+
+    // A rate is a layer's to author, so a step that names one must not pass in
+    // silence.
+    #[test]
+    fn args_need_a_scale() {
+        let parse = |args| serde_json::from_value::<SetEmitterRateArgs>(args);
+        assert_eq!(
+            parse(serde_json::json!({ "scale": 0.5 })).unwrap(),
+            SetEmitterRateArgs { scale: 0.5 }
+        );
+        let error = parse(serde_json::json!({ "rate": 5.0 })).unwrap_err();
+        assert!(error.to_string().contains("`scale`"), "{error}");
     }
 
     #[test]
     fn empty_target_set_is_a_noop() {
         let mut reg = EntityRegistry::new();
         let id = spawn_emitter(&mut reg, &[]);
-        dispatch(&mut reg, &[], &SetEmitterRateArgs { rate: 99.0 }).unwrap();
+        dispatch(&mut reg, &[], &SetEmitterRateArgs { scale: 99.0 }).unwrap();
         let after = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        assert_eq!(after.rate, 5.0);
+        assert_eq!(after.rate_scale, 1.0);
     }
 
     #[test]
@@ -153,7 +156,7 @@ mod tests {
             dispatch(
                 &mut reg,
                 &[bare, emitter],
-                &SetEmitterRateArgs { rate: 0.0 },
+                &SetEmitterRateArgs { scale: 0.0 },
             )
             .unwrap();
         });
@@ -161,7 +164,7 @@ mod tests {
         assert_eq!(
             reg.get_component::<BillboardEmitterComponent>(emitter)
                 .unwrap()
-                .rate,
+                .rate_scale,
             0.0
         );
         assert!(
@@ -172,11 +175,11 @@ mod tests {
     }
 
     #[test]
-    fn negative_rate_emits_warn() {
+    fn a_negative_scale_warns() {
         let mut reg = EntityRegistry::new();
         let id = spawn_emitter(&mut reg, &[]);
         let captured = crate::scripting::reactions::log_capture::capture(|| {
-            dispatch(&mut reg, &[id], &SetEmitterRateArgs { rate: -1.0 }).unwrap();
+            dispatch(&mut reg, &[id], &SetEmitterRateArgs { scale: -1.0 }).unwrap();
         });
         assert!(
             captured

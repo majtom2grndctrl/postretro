@@ -513,7 +513,7 @@ fn carried_models_and_sprites_report_under_the_new_set() {
     renderer.register_smoke_collection(
         "proof",
         "smoke_puff",
-        &dev.join("textures"),
+        &[dev.join("textures")],
         &dev.join("cache"),
         smoke_registration(),
     );

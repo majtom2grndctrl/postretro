@@ -66,7 +66,10 @@ use thiserror::Error;
 /// 4: mips encode sRGB through libm, so every OS bakes the same bytes; a
 /// sidecar baked before that is regenerated, never reused
 /// (development_guide.md §3.7).
-pub const STAGE_VERSION: u8 = 4;
+///
+/// 5: a sprite sheet's diffuse mips hold their cut coverage and their light
+/// ([`crate::sprite_mips`]).
+pub const STAGE_VERSION: u8 = 5;
 
 /// Portable WebGPU/wgpu baseline for `max_texture_array_layers`.
 ///
@@ -992,8 +995,8 @@ mod tests {
     }
 
     #[test]
-    fn stage_version_is_4() {
-        assert_eq!(STAGE_VERSION, 4);
+    fn stage_version_is_5() {
+        assert_eq!(STAGE_VERSION, 5);
     }
 
     #[test]
@@ -1062,7 +1065,7 @@ mod tests {
 
         let bytes = file.to_bytes().expect("single-layer bundle serializes");
         assert_eq!(&bytes[0..4], b"PRM\x02");
-        assert_eq!(bytes[4], 4, "golden exercises the v4 header");
+        assert_eq!(bytes[4], 5, "golden exercises the v5 header");
         assert_eq!(&bytes[43..45], &1u16.to_le_bytes());
 
         // Strip the file header before comparing the committed legacy payload
@@ -1232,7 +1235,10 @@ mod tests {
         assert_eq!(bytes[4], STAGE_VERSION);
 
         let (header, slots) = PrmFile::from_bytes_partial(&bytes);
-        assert_eq!(header.expect("legacy header parses").stage_version, 4);
+        assert_eq!(
+            header.expect("legacy header parses").stage_version,
+            STAGE_VERSION
+        );
         assert_eq!(
             slots[1].as_ref().expect("legacy specular parses"),
             &specular

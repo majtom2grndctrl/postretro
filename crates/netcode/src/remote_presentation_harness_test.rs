@@ -434,6 +434,9 @@ fn horde_run(horde: usize, frames: u64) -> HordeRun {
                     tick: tick + 2,
                     projectile: None,
                     damaged_pawns: Vec::new(),
+                    weapon: None,
+                    damage_type: None,
+                    origin: None,
                 };
                 h.server.send_weapon_cues(CLIENT_ID, vec![fire]);
             }
@@ -474,6 +477,9 @@ fn horde_run(horde: usize, frames: u64) -> HordeRun {
                     tick: tick + 2,
                     projectile: Some(*network_id),
                     damaged_pawns: Vec::new(),
+                    weapon: None,
+                    damage_type: None,
+                    origin: None,
                 };
                 h.server.send_weapon_cues(CLIENT_ID, vec![impact]);
             }
@@ -623,6 +629,9 @@ fn wall_run(link: postretro_net::harness::LinkConfig, tombstone_after_ticks: u32
                 tick: super::observer_cue_tick(tick),
                 projectile: Some(network_id),
                 damaged_pawns: Vec::new(),
+                weapon: None,
+                damage_type: None,
+                origin: None,
             };
             h.server.send_weapon_cues(CLIENT_ID, vec![cue]);
         }

@@ -1,33 +1,40 @@
-// Bounded presentation particles, immutable spawn parameters and live emitter spin.
+// Bounded presentation particles: their storage, who is admitted, and the view
+// the collector reads.
 // See: context/lib/entity_model.md §8.
 
-use std::collections::HashMap;
-use std::sync::Arc;
-
 use glam::Vec3;
-use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
-use postretro_entities::{EntityId, EntityRegistry};
+use postretro_foundation::{ParticleBlend, ParticleFrames, ParticleLayer};
 
-use crate::scripting_systems::eval_curve;
-
+mod birth;
+mod block;
+mod budget;
+mod clock;
+mod draws;
+mod flight;
+mod landing;
+mod ranking;
+mod run;
+mod source;
 mod step;
+mod throw;
 
-pub const MAX_LIVE_PARTICLES: usize = 65_536;
-pub const IMPACT_PARTICLE_COUNT: usize = 9;
-const OVERFLOW_WARNING_INTERVAL: f64 = 1.0;
+use birth::{Birth, Motion, Shade};
+use block::{Blocks, ParameterBlock};
+use budget::{Budget, Limit, SettledOrder};
+use flight::{Flight, Stretch};
+use ranking::Asking;
+use throw::ThrownLayers;
 
-/// Immutable values sampled at a successful spawn. Spin is deliberately absent:
-/// it follows the live emitter, while all these values belong to the particle.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ParticleParameters {
-    pub lifetime: f32,
-    pub buoyancy: f32,
-    pub drag: f32,
-    pub size_curve: Arc<[f32]>,
-    pub opacity_curve: Arc<[f32]>,
-    pub collection: usize,
-    pub tint: [f32; 3],
-}
+pub use block::BlockRef;
+pub use budget::{
+    MAX_ADDITIVE_PARTICLES, MAX_CUTOUT_PARTICLES, MAX_EMITTER_PARTICLES, MAX_LIVE_PARTICLES,
+};
+pub use flight::ParticleWorld;
+pub use landing::{Landing, MAX_LANDINGS};
+pub use ranking::{CollisionBudget, Viewpoint};
+pub use run::{EffectRun, RunStep};
+pub use source::EffectSource;
+pub use throw::{EffectThrow, MAX_UNFINISHED_LAYERS};
 
 /// Read-only rendering snapshot. Pool order is unspecified after expiry.
 #[derive(Clone, Copy, Debug)]
@@ -36,50 +43,69 @@ pub struct ParticleView {
     pub velocity: Vec3,
     pub age: f32,
     pub lifetime: f32,
-    pub size: f32,
+    /// Metres across at birth. `None` keeps the art's own size, which only the
+    /// collection's art can say.
+    pub size: Option<f32>,
+    /// Multiplies the size now.
+    pub growth: f32,
+    /// Share of the sprite drawn now.
     pub opacity: f32,
+    /// Radians.
     pub rotation: f32,
+    /// Colour now, its curve included.
+    pub color: [f32; 3],
+    /// Emissive strength now, its curve included.
+    pub emissive: f32,
+    pub frames: ParticleFrames,
+    /// Picks the frame under [`ParticleFrames::Random`], in `[0, 1)`.
+    pub frame_draw: f32,
+    /// Seconds of travel the particle is drawn long; 0 draws no streak.
+    pub stretch: f32,
+    pub scatter_bias: f32,
+    pub pixel_look: bool,
     pub collection: usize,
-    pub tint: [f32; 3],
-    pub emitter: Option<EntityId>,
+    pub blend: ParticleBlend,
 }
 
-#[derive(Clone)]
-struct ParameterBlock {
-    parameters: ParticleParameters,
-    live: usize,
-    spin_slot: Option<usize>,
+impl ParticleView {
+    /// Metres across now, for art `art_size` metres across.
+    pub fn across(&self, art_size: f32) -> f32 {
+        self.size.unwrap_or(art_size) * self.growth
+    }
 }
 
-#[derive(Clone)]
-struct SpinSlot {
-    emitter: EntityId,
-    rate: f32,
-    live: usize,
-    current_block: Option<usize>,
-    active_index: usize,
+/// How far through its life a particle is, from 0 to 1.
+fn life_share(age: f32, lifetime: f32) -> f32 {
+    (age / lifetime.max(f32::MIN_POSITIVE)).clamp(0.0, 1.0)
 }
 
 /// Game-layer-owned SoA storage. Reserving the bound once keeps admission and
-/// swap-removal allocation-free, even at a new emitter/block high-water mark.
-/// Only a newly minted block clones curve handles; particles hold compact indices.
+/// swap-removal allocation-free, even at a new block high-water mark. Only a
+/// newly minted block clones curve handles; particles hold compact indices.
 #[derive(Clone)]
 pub struct ParticlePool {
     positions: Vec<Vec3>,
     velocities: Vec<Vec3>,
     ages: Vec<f32>,
-    sizes: Vec<f32>,
-    opacities: Vec<f32>,
+    /// Radians before the particle's own spin, which its age gives.
     rotations: Vec<f32>,
+    motions: Vec<Motion>,
+    shades: Vec<Shade>,
+    flights: Vec<Flight>,
+    /// Read only while a particle is colliding.
+    stretches: Vec<Stretch>,
     block_indices: Vec<u32>,
-    blocks: Vec<Option<ParameterBlock>>,
-    free_blocks: Vec<usize>,
-    spins: Vec<Option<SpinSlot>>,
-    free_spins: Vec<usize>,
-    active_spins: Vec<usize>,
-    emitter_spins: HashMap<EntityId, usize>,
-    current_time: f64,
-    last_overflow_warning: Option<f64>,
+    /// Particles ever held, which numbers the next.
+    born: u64,
+    /// Who waits for a cast; empty between steps.
+    asking: Vec<Asking>,
+    /// Casts the latest step made, and what landed in it.
+    casts: usize,
+    landings: Vec<Landing>,
+    settled: SettledOrder,
+    blocks: Blocks,
+    budget: Budget,
+    thrown: ThrownLayers,
 }
 
 impl Default for ParticlePool {
@@ -90,70 +116,30 @@ impl Default for ParticlePool {
 
 impl ParticlePool {
     pub fn new() -> Self {
-        let mut blocks = Vec::with_capacity(MAX_LIVE_PARTICLES + IMPACT_PARTICLE_COUNT);
-        let size_curve: Arc<[f32]> = Arc::from([0.18, 0.12, 0.0]);
-        let opacity_curve: Arc<[f32]> = Arc::from([1.0, 0.7, 0.0]);
-        for index in 0..IMPACT_PARTICLE_COUNT {
-            blocks.push(Some(ParameterBlock {
-                parameters: ParticleParameters {
-                    lifetime: 0.18 * (0.8 + index as f32 * 0.025),
-                    buoyancy: 0.0,
-                    drag: 4.0,
-                    size_curve: Arc::clone(&size_curve),
-                    opacity_curve: Arc::clone(&opacity_curve),
-                    collection: 0,
-                    tint: [1.0, 0.88, 0.45],
-                },
-                live: 0,
-                spin_slot: None,
-            }));
-        }
         Self {
             positions: Vec::with_capacity(MAX_LIVE_PARTICLES),
             velocities: Vec::with_capacity(MAX_LIVE_PARTICLES),
             ages: Vec::with_capacity(MAX_LIVE_PARTICLES),
-            sizes: Vec::with_capacity(MAX_LIVE_PARTICLES),
-            opacities: Vec::with_capacity(MAX_LIVE_PARTICLES),
             rotations: Vec::with_capacity(MAX_LIVE_PARTICLES),
+            motions: Vec::with_capacity(MAX_LIVE_PARTICLES),
+            shades: Vec::with_capacity(MAX_LIVE_PARTICLES),
+            flights: Vec::with_capacity(MAX_LIVE_PARTICLES),
+            stretches: Vec::with_capacity(MAX_LIVE_PARTICLES),
             block_indices: Vec::with_capacity(MAX_LIVE_PARTICLES),
-            blocks,
-            free_blocks: Vec::with_capacity(MAX_LIVE_PARTICLES),
-            spins: Vec::with_capacity(MAX_LIVE_PARTICLES),
-            free_spins: Vec::with_capacity(MAX_LIVE_PARTICLES),
-            active_spins: Vec::with_capacity(MAX_LIVE_PARTICLES),
-            emitter_spins: HashMap::with_capacity(MAX_LIVE_PARTICLES),
-            current_time: 0.0,
-            last_overflow_warning: None,
-        }
-    }
-
-    /// Level setup supplies the resolved collection before any particle exists.
-    pub fn configure_impact_collection(&mut self, collection: usize) {
-        if self.blocks[0]
-            .as_ref()
-            .expect("static impact block")
-            .parameters
-            .collection
-            == collection
-        {
-            return;
-        }
-        assert!(
-            self.is_empty(),
-            "impact collection changes require an empty pool"
-        );
-        for block in &mut self.blocks[..IMPACT_PARTICLE_COUNT] {
-            block
-                .as_mut()
-                .expect("static impact block")
-                .parameters
-                .collection = collection;
+            born: 0,
+            asking: Vec::with_capacity(MAX_LIVE_PARTICLES),
+            casts: 0,
+            landings: Vec::with_capacity(MAX_LANDINGS),
+            settled: SettledOrder::with_capacity(MAX_LIVE_PARTICLES),
+            blocks: Blocks::with_capacity(MAX_LIVE_PARTICLES),
+            budget: Budget::default(),
+            thrown: ThrownLayers::new(),
         }
     }
 
     /// Clock injection keeps overflow throttling deterministic and off wall time.
     pub fn set_current_time(&mut self, current_time: f64) {
-        self.current_time = current_time;
+        self.budget.set_time(current_time);
     }
 
     pub fn len(&self) -> usize {
@@ -164,235 +150,151 @@ impl ParticlePool {
         self.positions.is_empty()
     }
 
-    pub fn live_count(&self, emitter: EntityId) -> usize {
-        self.emitter_spins.get(&emitter).map_or(0, |&slot| {
-            self.spins[slot].as_ref().expect("live spin slot").live
-        })
-    }
-
-    /// Includes the permanent impact blocks, even when no impacts are live.
+    /// Layers with particles alive, one thrown twice counting twice.
     pub fn parameter_block_count(&self) -> usize {
-        self.blocks.len() - self.free_blocks.len()
-    }
-
-    pub fn spin_slot_count(&self) -> usize {
-        self.active_spins.len()
+        self.blocks.count()
     }
 
     pub fn iter(&self) -> impl ExactSizeIterator<Item = ParticleView> + '_ {
         (0..self.len()).map(|index| {
-            let block = self.blocks[self.block_indices[index] as usize]
-                .as_ref()
-                .expect("live block");
-            let parameters = &block.parameters;
+            let block = self.blocks.get(self.block_indices[index] as usize);
+            let motion = &self.motions[index];
+            let shade = &self.shades[index];
+            let age = self.ages[index];
+            let life = life_share(age, motion.lifetime);
+            let color = block.color_curve.at(life);
             ParticleView {
                 position: self.positions[index],
                 velocity: self.velocities[index],
-                age: self.ages[index],
-                lifetime: parameters.lifetime,
-                size: self.sizes[index],
-                opacity: self.opacities[index],
-                rotation: self.rotations[index],
-                collection: parameters.collection,
-                tint: parameters.tint,
-                emitter: block
-                    .spin_slot
-                    .map(|slot| self.spins[slot].as_ref().expect("live spin slot").emitter),
+                age,
+                lifetime: motion.lifetime,
+                size: shade.size,
+                growth: block.size_curve.at(life),
+                opacity: block.opacity_curve.at(life),
+                rotation: self.rotations[index] + motion.spin * age,
+                color: std::array::from_fn(|c| shade.color[c] * color[c]),
+                emissive: shade.emissive * block.emissive_curve.at(life),
+                frames: block.frames,
+                frame_draw: shade.frame,
+                stretch: block.stretch,
+                scatter_bias: block.scatter_bias,
+                pixel_look: block.pixel_look,
+                collection: block.collection,
+                blend: block.blend,
             }
         })
     }
 
-    /// Drops the newest spawn at the global budget; existing particles survive.
-    /// Producers enforce their per-emitter headroom using `live_count` first.
-    pub fn spawn_emitter(
-        &mut self,
-        emitter: EntityId,
-        parameters: &ParticleParameters,
-        position: Vec3,
-        velocity: Vec3,
-        spin: f32,
-    ) -> bool {
-        if !self.admit() {
-            return false;
-        }
-        let slot = self.emitter_slot(emitter, spin);
-        let current = self.spins[slot]
-            .as_ref()
-            .expect("emitter slot")
-            .current_block;
-        let block = match current {
-            Some(index)
-                if self.blocks[index]
-                    .as_ref()
-                    .expect("current block")
-                    .parameters
-                    == *parameters =>
-            {
-                index
-            }
-            _ => self.mint_block(slot, parameters),
-        };
-        self.push(block, position, velocity, 0.0);
-        true
-    }
-
-    /// Impacts use permanent blocks and therefore never mint or clone curves.
-    pub fn spawn_impact(&mut self, position: Vec3, velocity: Vec3, index: usize) -> bool {
-        assert!(
-            index < IMPACT_PARTICLE_COUNT,
-            "impact particle index out of range"
-        );
-        if !self.admit() {
-            return false;
-        }
-        self.push(index, position, velocity, index as f32 * 0.73);
-        true
-    }
-
-    fn admit(&mut self) -> bool {
-        if self.len() < MAX_LIVE_PARTICLES {
+    /// Make room for one more particle of `blend`. A full cutout budget gives
+    /// up the piece longest at rest; otherwise the newcomer is turned away.
+    fn admit(&mut self, blend: ParticleBlend) -> bool {
+        if self.budget.has_room(blend) {
             return true;
         }
-        if self
-            .last_overflow_warning
-            .is_none_or(|last| self.current_time - last >= OVERFLOW_WARNING_INTERVAL)
-        {
-            log::warn!(
-                "[Particles] live budget {MAX_LIVE_PARTICLES} reached; dropping newest particles"
-            );
-            self.last_overflow_warning = Some(self.current_time);
-        }
+        let limit = match blend {
+            ParticleBlend::Additive => Limit::Additive,
+            ParticleBlend::Cutout => {
+                if let Some(oldest) = self.settled.oldest() {
+                    self.remove(oldest);
+                    return true;
+                }
+                Limit::Cutout
+            }
+        };
+        self.budget.warn(limit);
         false
     }
 
-    fn emitter_slot(&mut self, emitter: EntityId, rate: f32) -> usize {
-        if let Some(&index) = self.emitter_spins.get(&emitter) {
-            self.spins[index].as_mut().expect("live spin slot").rate = rate;
-            return index;
+    /// The block for one more of a layer's particles: the `held` one while any
+    /// of it lives, else a new one. Ask only once the particle is admitted.
+    fn block_for(
+        &mut self,
+        held: &mut Option<BlockRef>,
+        layer: &ParticleLayer,
+        collection: usize,
+    ) -> usize {
+        if let Some(block) = held.filter(|&block| self.blocks.live_in(block) > 0) {
+            return block.index;
         }
-        let slot = SpinSlot {
-            emitter,
-            rate,
-            live: 0,
-            current_block: None,
-            active_index: self.active_spins.len(),
-        };
-        let index = if let Some(index) = self.free_spins.pop() {
-            self.spins[index] = Some(slot);
-            index
-        } else {
-            self.spins.push(Some(slot));
-            self.spins.len() - 1
-        };
-        self.active_spins.push(index);
-        self.emitter_spins.insert(emitter, index);
-        index
+        let minted = self.blocks.mint(ParameterBlock::of(layer, collection));
+        *held = Some(minted);
+        minted.index
     }
 
-    fn mint_block(&mut self, slot: usize, parameters: &ParticleParameters) -> usize {
-        let block = ParameterBlock {
-            parameters: parameters.clone(),
-            live: 0,
-            spin_slot: Some(slot),
-        };
-        let index = if let Some(index) = self.free_blocks.pop() {
-            self.blocks[index] = Some(block);
-            index
-        } else {
-            self.blocks.push(Some(block));
-            self.blocks.len() - 1
-        };
-        self.spins[slot]
-            .as_mut()
-            .expect("live spin slot")
-            .current_block = Some(index);
-        index
-    }
-
-    fn push(&mut self, block: usize, position: Vec3, velocity: Vec3, rotation: f32) {
-        let block_data = self.blocks[block].as_mut().expect("spawn block");
-        block_data.live += 1;
-        if let Some(slot) = block_data.spin_slot {
-            self.spins[slot].as_mut().expect("live spin slot").live += 1;
-        }
-        self.positions.push(position);
-        self.velocities.push(velocity);
-        self.ages.push(0.0);
-        self.sizes
-            .push(eval_curve(&block_data.parameters.size_curve, 0.0));
-        self.opacities
-            .push(eval_curve(&block_data.parameters.opacity_curve, 0.0));
-        self.rotations.push(rotation);
-        self.block_indices.push(block as u32);
+    /// Add a particle that [`Self::admit`] has made room for.
+    fn push(&mut self, block_index: usize, birth: Birth) {
+        let block = self.blocks.get_mut(block_index);
+        block.live += 1;
+        self.budget.enter(block.blend);
+        self.flights.push(match block.collide {
+            Some(_) => Flight::Launched,
+            None => Flight::New,
+        });
+        self.born += 1;
+        self.stretches.push(Stretch::launched(&birth, self.born));
+        self.positions.push(birth.position);
+        self.velocities.push(birth.velocity);
+        self.ages.push(birth.age);
+        self.rotations.push(birth.rotation);
+        self.motions.push(birth.motion);
+        self.shades.push(birth.shade);
+        self.block_indices.push(block_index as u32);
+        self.settled.push();
     }
 
     fn remove(&mut self, index: usize) {
-        let block_index = self.block_indices.swap_remove(index) as usize;
         self.positions.swap_remove(index);
         self.velocities.swap_remove(index);
         self.ages.swap_remove(index);
-        self.sizes.swap_remove(index);
-        self.opacities.swap_remove(index);
         self.rotations.swap_remove(index);
-        let block = self.blocks[block_index]
-            .as_mut()
-            .expect("removed particle block");
+        self.motions.swap_remove(index);
+        self.shades.swap_remove(index);
+        self.flights.swap_remove(index);
+        self.stretches.swap_remove(index);
+        self.settled.swap_remove(index);
+        let block_index = self.block_indices.swap_remove(index) as usize;
+        let block = self.blocks.get_mut(block_index);
         block.live -= 1;
-        let slot_index = block.spin_slot;
-        let free_block = block.live == 0 && block_index >= IMPACT_PARTICLE_COUNT;
-        if let Some(slot_index) = slot_index {
-            let slot = self.spins[slot_index]
-                .as_mut()
-                .expect("removed particle spin slot");
-            slot.live -= 1;
-            // Invalidate before recycling: the previous emitter must never
-            // treat a subsequent tenant of this block as its own parameters.
-            if free_block && slot.current_block == Some(block_index) {
-                slot.current_block = None;
-            }
-            if slot.live == 0 {
-                let slot = self.spins[slot_index].take().expect("empty spin slot");
-                self.emitter_spins.remove(&slot.emitter);
-                self.active_spins.swap_remove(slot.active_index);
-                if let Some(&moved) = self.active_spins.get(slot.active_index) {
-                    self.spins[moved]
-                        .as_mut()
-                        .expect("moved spin slot")
-                        .active_index = slot.active_index;
-                }
-                self.free_spins.push(slot_index);
-            }
-        }
-        if free_block {
-            self.blocks[block_index] = None;
-            self.free_blocks.push(block_index);
+        self.budget.leave(block.blend);
+        if block.live == 0 {
+            self.blocks.retire(block_index);
         }
     }
 
-    /// Retains all reserved storage and permanent impact blocks across levels.
+    /// Drop every particle and every thrown layer still to run. Retains all
+    /// reserved storage across levels.
     pub fn clear(&mut self) {
         self.positions.clear();
         self.velocities.clear();
         self.ages.clear();
-        self.sizes.clear();
-        self.opacities.clear();
         self.rotations.clear();
+        self.motions.clear();
+        self.shades.clear();
+        self.flights.clear();
+        self.stretches.clear();
         self.block_indices.clear();
-        self.blocks.truncate(IMPACT_PARTICLE_COUNT);
-        for block in &mut self.blocks {
-            block.as_mut().expect("static impact block").live = 0;
-        }
-        self.free_blocks.clear();
-        self.spins.clear();
-        self.free_spins.clear();
-        self.active_spins.clear();
-        self.emitter_spins.clear();
-        self.current_time = 0.0;
-        self.last_overflow_warning = None;
+        self.casts = 0;
+        self.landings.clear();
+        self.settled.clear();
+        self.blocks.clear();
+        self.budget = Budget::default();
+        self.thrown.clear();
     }
 }
 
 #[cfg(test)]
+mod budget_tests;
+#[cfg(test)]
 mod environment_tests;
 #[cfg(test)]
+mod flight_tests;
+#[cfg(test)]
+mod landing_tests;
+#[cfg(test)]
+mod ranking_tests;
+#[cfg(test)]
+mod run_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod throw_tests;

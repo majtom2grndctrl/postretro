@@ -107,42 +107,20 @@ pub enum DescriptorMapOverride {
     LightInitialRange,
     LightInitialIsDynamic,
     LightInitialColor,
-    EmitterInitialRate,
-    EmitterInitialSpread,
-    EmitterInitialLifetime,
-    EmitterInitialBuoyancy,
-    EmitterInitialDrag,
-    EmitterInitialSpinRate,
-    EmitterInitialBurst,
-    EmitterInitialSprite,
-    EmitterInitialColor,
-    EmitterInitialVelocity,
+    EmitterInitialParticles,
+    EmitterInitialRateScale,
 }
 
 impl DescriptorMapOverride {
     /// Returns the map-property key string for this override field.
-    ///
-    /// `LightInitialColor` and `EmitterInitialColor` intentionally return the same
-    /// string (`"initial_color"`). The collision is safe because callers always
-    /// filter by component kind first — `overrides_for(component)` in
-    /// `DescriptorProvenance` partitions the override set by component before
-    /// `key()` is used — so the two variants are never in the same lookup space.
     pub fn key(self) -> &'static str {
         match self {
             Self::LightInitialIntensity => "initial_intensity",
             Self::LightInitialRange => "initial_range",
             Self::LightInitialIsDynamic => "initial_is_dynamic",
             Self::LightInitialColor => "initial_color",
-            Self::EmitterInitialRate => "initial_rate",
-            Self::EmitterInitialSpread => "initial_spread",
-            Self::EmitterInitialLifetime => "initial_lifetime",
-            Self::EmitterInitialBuoyancy => "initial_buoyancy",
-            Self::EmitterInitialDrag => "initial_drag",
-            Self::EmitterInitialSpinRate => "initial_spin_rate",
-            Self::EmitterInitialBurst => "initial_burst",
-            Self::EmitterInitialSprite => "initial_sprite",
-            Self::EmitterInitialColor => "initial_color",
-            Self::EmitterInitialVelocity => "initial_velocity",
+            Self::EmitterInitialParticles => "initial_particles",
+            Self::EmitterInitialRateScale => "initial_rate_scale",
         }
     }
 
@@ -152,16 +130,9 @@ impl DescriptorMapOverride {
             | Self::LightInitialRange
             | Self::LightInitialIsDynamic
             | Self::LightInitialColor => DescriptorComponentKind::Light,
-            Self::EmitterInitialRate
-            | Self::EmitterInitialSpread
-            | Self::EmitterInitialLifetime
-            | Self::EmitterInitialBuoyancy
-            | Self::EmitterInitialDrag
-            | Self::EmitterInitialSpinRate
-            | Self::EmitterInitialBurst
-            | Self::EmitterInitialSprite
-            | Self::EmitterInitialColor
-            | Self::EmitterInitialVelocity => DescriptorComponentKind::Emitter,
+            Self::EmitterInitialParticles | Self::EmitterInitialRateScale => {
+                DescriptorComponentKind::Emitter
+            }
         }
     }
 }

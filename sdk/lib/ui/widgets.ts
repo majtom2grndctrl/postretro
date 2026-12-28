@@ -1,8 +1,8 @@
 // UI widget factories: capitalized constructors for the nine non-container
 // widget kinds — Text, Panel, Image, Button, Slider, Bar, Ring, Spacer, Announce,
 // Glyph.
-// (Containers — VStack/HStack/Grid — live in `./layout`.) Each mirrors the
-// `emitter()` precedent: a `Props` object validated synchronously, throwing a
+// (Containers — VStack/HStack/Grid — live in `./layout`.) Each takes a
+// `Props` object validated synchronously, throwing a
 // field-named `Error`, returning a plain descriptor object whose keys are the
 // camelCase wire form of the matching `postretro-ui` descriptor `Widget` variant.
 //

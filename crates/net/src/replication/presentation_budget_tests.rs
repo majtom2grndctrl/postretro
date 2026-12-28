@@ -10,8 +10,7 @@ use crate::transport::{Channel, connection_config};
 use crate::wire::{
     MAX_WIRE_CURVE_KEYS, ParticipationFrame, RECORD_KIND_DELTA, RECORD_KIND_DESPAWN,
     RECORD_KIND_FULL_BASELINE, WireEmissiveAnimation, WireEmissiveState, WireEmitterState,
-    WireFogAnimation, WireFogState, WireLightAnimation, WireLightState, WireSpinAnimation,
-    WireTransform,
+    WireFogAnimation, WireFogState, WireLightAnimation, WireLightState, WireTransform,
 };
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -73,13 +72,7 @@ fn stress_roster() -> Vec<EntitySnapshot> {
                 (0, index, ComponentPayload::LightState(state))
             } else if index < LIGHTS + EMITTERS {
                 let state = WireEmitterState {
-                    rate: 80.0 + (index - LIGHTS) as f32,
-                    spin_rate: 0.5,
-                    spin_animation: Some(WireSpinAnimation {
-                        duration: 5.0,
-                        rate_curve: scalar_curve(0.5, 3.0),
-                    }),
-                    anim_start: Some(2.0),
+                    rate_scale: 80.0 + (index - LIGHTS) as f32,
                 };
                 state.validate().unwrap();
                 (2, index - LIGHTS, ComponentPayload::EmitterState(state))

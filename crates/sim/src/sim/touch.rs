@@ -762,6 +762,7 @@ mod tests {
             viewmodel_motion: None,
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "cells".to_string(),
@@ -911,6 +912,7 @@ mod tests {
                 viewmodel_motion: None,
                 clips: None,
                 glow: None,
+                impact: None,
                 muzzle_offset: None,
                 resource: Some(WeaponResource::Ammo(AmmoResource {
                     ammo_type: "cells".to_string(),

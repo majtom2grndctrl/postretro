@@ -894,7 +894,7 @@ fn fluid_pipeline_blends_over_the_scene_two_sided_without_writing_depth() {
     assert_eq!(depth.depth_write_enabled, Some(false));
     // The billboard pass's compare, so the two translucent passes agree.
     assert_eq!(depth.depth_compare, Some(wgpu::CompareFunction::Less));
-    let smoke = include_str!("smoke.rs");
+    let smoke = include_str!("smoke/pass.rs");
     assert!(smoke.contains("depth_compare: Some(wgpu::CompareFunction::Less)"));
 
     assert_eq!(fluid_primitive_state().cull_mode, None);

@@ -3,11 +3,14 @@
 // See: context/lib/audio.md §4
 
 use glam::Vec3;
+use postretro_entities::components::health::HealthComponent;
+use postretro_entities::components::hit_volume::HitVolumeComponent;
 use postretro_entities::provenance::DescriptorProvenance;
-use postretro_entities::{EntityId, EntityRegistry, Transform};
+use postretro_entities::{ComponentKind, EntityId, EntityRegistry, Transform};
 
 pub use postretro_entities::{
     AiCue, AiEmission, ContactHit, Emitter, ImpactContact, MovementEmission, WeaponEmission,
+    freeze_contacts, shot_direction,
 };
 
 /// Emitter for an entity at its current transform. An entity without one
@@ -17,6 +20,34 @@ pub fn entity_emitter(registry: &EntityRegistry, id: EntityId) -> Emitter {
         .get_component::<Transform>(id)
         .map_or(Vec3::ZERO, |transform| transform.position);
     Emitter::Entity { id, origin }
+}
+
+/// An entity's body centre, by one rule every machine shares. A player pawn's
+/// transform is its capsule centre: the host's holds movement, a client's copy
+/// of it a hit volume marked `on_pawn`. Anything else centres on its authored
+/// hitbox: the host holds it on `Health`, a connected client's display copy on
+/// `HitVolume` with the same offset, since neither `Health` nor `Agent` reaches
+/// a client. Without a hitbox it is the transform, which for an AI body is
+/// already its agent capsule's centre.
+pub fn body_centre(registry: &EntityRegistry, entity: EntityId) -> Vec3 {
+    let position = registry
+        .get_component::<Transform>(entity)
+        .map(|transform| transform.position)
+        .unwrap_or(Vec3::ZERO);
+    let volume = registry.get_component::<HitVolumeComponent>(entity).ok();
+    if registry
+        .has_component_kind(entity, ComponentKind::PlayerMovement)
+        .unwrap_or(false)
+        || volume.is_some_and(|volume| volume.on_pawn)
+    {
+        return position;
+    }
+    let hitbox = registry
+        .get_component::<HealthComponent>(entity)
+        .ok()
+        .and_then(|health| health.hitbox)
+        .or_else(|| volume.map(|volume| volume.hitbox));
+    position + hitbox.map_or(Vec3::ZERO, |hitbox| hitbox.offset)
 }
 
 /// Append one movement tick's emissions on its pawn, in dispatch order. Each
@@ -67,6 +98,8 @@ pub(crate) fn reload_emission(
         address: delivery.outcome.event_name(),
         emitter: entity_emitter(registry, delivery.pawn()),
         weapon: descriptor_name(registry, delivery.weapon()),
+        damage_type: None,
+        origin: None,
     }
 }
 

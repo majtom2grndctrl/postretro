@@ -8,6 +8,7 @@ use postretro_combat_model::ShotId;
 use postretro_entities::{EntityId, EntityRegistry, Transform};
 use postretro_net::wire::NetworkId;
 
+use crate::collision::moving::CombinedCollisionWorld;
 use crate::emission::{Emitter, WeaponEmission};
 use crate::weapon;
 
@@ -175,9 +176,11 @@ impl HostProjectilePresentations {
     /// held one whose flight arrived (or is gone) bursts on the host and
     /// rejoins `impacts`, for its sound and named events. Every other impact
     /// (hitscan, marched, a flight already at its contact) passes through.
+    /// `world` is this tick's, movers included, for what each contact struck.
     pub fn present_impacts_on_arrival(
         &mut self,
         registry: &mut EntityRegistry,
+        world: &CombinedCollisionWorld<'_>,
         impacts: &mut Vec<WeaponEmission>,
     ) {
         if self.arrival_impacts.is_empty() {
@@ -205,7 +208,16 @@ impl HostProjectilePresentations {
                 continue;
             };
             if let Emitter::Contacts(contacts) = &emission.emitter {
-                weapon::spawn_impact_effects_for_contacts(registry, contacts);
+                weapon::spawn_impact_effects_for_contacts(
+                    registry,
+                    contacts,
+                    &weapon::BurstSource {
+                        weapon: emission.weapon.as_deref(),
+                        damage_type: emission.damage_type.as_ref(),
+                        world: Some(world),
+                        late_secs: 0.0,
+                    },
+                );
             }
             impacts.push(emission);
         }

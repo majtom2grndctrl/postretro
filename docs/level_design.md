@@ -76,6 +76,7 @@ bin/prl-build <content-root>/maps/input.map \
 |------|---------|-------------|
 | `-o <PATH>` | same as input, `.prl` extension | Where to write the compiled file |
 | `--baked-root <DIR>` | derived from the map's location | The directory that **contains** `materials/` — where the compiled texture sidecars go. Point it at your project's `baked/`. See below. |
+| `--core-root <DIR>` | `core` | The engine's own `core/` folder, whose sprites bake beside your mod's. The default is right when you build from the SDK bundle's root; elsewhere, point it at your install's `core/`. |
 | `--cache-dir <DIR>` | `.build-caches/prl-cache` beside the map | Disposable compiler scratch. Name it, or it lands among your `.map` sources. |
 | `--lightmap-density <METERS>` | `0.025` | Lightmap pixel size. Higher values = chunkier shadows, faster compile. Try `0.1` for drafts. The worldspawn key `_lightmap_density` (meters per texel, smaller = finer) sets the same thing per map; the flag overrides it. |
 | `--sh-probe-spacing <METERS>` | `1.0` | How dense the indirect lighting probes are. `2.0` is fine for large open areas. |
@@ -527,6 +528,29 @@ Bad keys never stop the compile; each warns, naming the key. A negative value re
 Scripts own brightness and colour; the map owns the range. `getMapEntities("emissive", { tag })` returns each volume, whose `pulse`, `fade` and `flicker` animate brightness in `0`–`1`, unlike lights and fog, whose methods take absolute values. `setEmissiveBrightness` holds a brightness and stops any running animation; `setEmissiveColor` recolours without touching brightness or its animation. No script can push a face past `emissive_max` or tint it brighter than white. See [Emissive primitives](scripting-reference.md#emissive-primitives).
 
 Reflections capture each volume's unscripted look: its faces at `emissive_max` in `emissive_color`. A script that dims a sign does not dim its reflection.
+
+---
+
+## Particle Emitters
+
+A `billboard_emitter` throws a particle effect your mod's scripts declare with
+`defineParticles`: smoke from a vent, sparks from a broken cable, embers over a fire.
+The effect holds the look, the rate and the motion. The map says which effect, where,
+which way up and how much.
+
+| Key | Type | Default | What it does |
+|-----|------|---------|--------------|
+| `particles` | string | `""` | The effect's name, as `defineParticles` gives it. Empty draws nothing. |
+| `rate_scale` | float | `1` | Multiplies the effect's rates, up to 1000 times. `0` is stopped until a script starts it. |
+| `angles` | angles | `0 0 0` | Turns the emitter. Particles leave by the entity's top, so roll it 90 to blow sideways. |
+| `_tags` | string | `""` | Space-delimited tags, for a reaction's `setEmitterRate`. |
+
+At level load the log warns of an emitter that names no effect, or one no script
+declares, with its place in the map. It also names each key left from before effects,
+such as `rate` or `sprite`, and none of them does anything.
+
+The effect's name is not checked when the map compiles, and changing an effect needs
+no rebuild. [Particle effects](particles.md) shows how to write one.
 
 ---
 

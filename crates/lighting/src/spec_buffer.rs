@@ -1,6 +1,6 @@
 // Static light buffer: one entry per static light, uploaded once at level load.
-// Consumed by forward's Blinn-Phong/SDF loops, billboard's isotropic and shimmer
-// static-specular loops, and the SDF visibility K-selection helper.
+// Consumed by forward's Blinn-Phong/SDF loops, billboard's baked-light direction,
+// and the SDF visibility K-selection helper.
 // See: context/lib/rendering_pipeline.md
 
 use crate::falloff_model_code;
@@ -20,20 +20,22 @@ use postretro_level_loader::{LightType, MapLight, ShadowType};
 ///   44..48  light_type         (f32) — SPEC_LIGHT_TYPE_* discriminant
 ///   48..52  cos(inner_angle)   (f32) — cone full-bright cutoff, 1.0 for non-spot
 ///   52..56  cos(outer_angle)   (f32) — cone zero cutoff, -1.0 for non-spot
-///   56..60  unused             (f32) — 0.0. Face owners, not the light, name
-///           the mask channel world specular reads (id 42).
+///   56..60  animated slot + 1  (f32) — the light's descriptor slot plus one,
+///           0.0 when nothing animates it. Billboards alone read it, for the
+///           light's live brightness. Face owners, not the light, name the mask
+///           channel world specular reads (id 42).
 ///   60..64  falloff_model      (f32) — 0 Linear, 1 InverseDistance, 2 InverseSquared
 ///
 /// Cone direction/angles are packed here (rather than recomputed in-shader) so
-/// the static specular loops can apply cone falloff to spot lights — without
+/// the static light loops can apply cone falloff to spot lights — without
 /// these fields a spot reads as a point light and over-lights off-axis.
 pub const SPEC_LIGHT_SIZE: usize = 64;
 
 /// `cone_dir_and_type.w` discriminant. Point and directional lights are
 /// cone-less (full-bright `cos_inner`/`cos_outer` sentinels). Owner world
-/// specular reads a directional light's aim as its light direction; every
-/// other loop, SDF specular included, treats a directional light as cone-less
-/// at its origin.
+/// specular and billboards read a directional light's aim as its light
+/// direction; every other loop, SDF specular included, treats a directional
+/// light as cone-less at its origin.
 pub const SPEC_LIGHT_TYPE_POINT: f32 = 0.0;
 pub const SPEC_LIGHT_TYPE_SPOT: f32 = 1.0;
 pub const SPEC_LIGHT_TYPE_DIRECTIONAL: f32 = 2.0;
@@ -118,7 +120,8 @@ pub fn pack_spec_lights(lights: &[MapLight]) -> Vec<u8> {
 
         bytes.extend_from_slice(&cos_inner.to_le_bytes());
         bytes.extend_from_slice(&cos_outer.to_le_bytes());
-        bytes.extend_from_slice(&0.0f32.to_le_bytes());
+        let slot_plus_one = l.animated_slot.map_or(0.0, |slot| (slot + 1) as f32);
+        bytes.extend_from_slice(&slot_plus_one.to_le_bytes());
         bytes.extend_from_slice(&(falloff_model_code(l.falloff_model) as f32).to_le_bytes());
     }
     bytes
@@ -225,18 +228,22 @@ mod tests {
         assert_eq!(bytes.len(), 2 * SPEC_LIGHT_SIZE);
     }
 
-    // No record carries a shadowmask channel: channels belong to faces, by
-    // owner position.
+    // Slot 0 is a real slot, so a light nothing animates cannot share its value.
     #[test]
-    fn cone_cos_z_is_unused_for_every_light_type() {
-        let mut spot = sample();
-        spot.light_type = LightType::Spot;
-        let mut sun = sample();
-        sun.light_type = LightType::Directional;
-        let bytes = pack_spec_lights(&[sample(), spot, sun]);
-        for record in 0..3 {
-            assert_eq!(read_f32(&bytes, record * SPEC_LIGHT_SIZE + 56), 0.0);
-        }
+    fn animated_lights_name_their_descriptor_slot_and_others_name_none() {
+        let slotted = |light_type, animated_slot| MapLight {
+            light_type,
+            animated_slot,
+            ..sample()
+        };
+        let bytes = pack_spec_lights(&[
+            slotted(LightType::Point, None),
+            slotted(LightType::Point, Some(0)),
+            slotted(LightType::Spot, Some(4)),
+            slotted(LightType::Directional, None),
+        ]);
+        let lanes = [0, 1, 2, 3].map(|record| read_f32(&bytes, record * SPEC_LIGHT_SIZE + 56));
+        assert_eq!(lanes, [0.0, 1.0, 5.0, 0.0]);
     }
 
     /// A directional light packs the direction it shines, normalized,

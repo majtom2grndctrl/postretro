@@ -282,6 +282,7 @@ impl Session {
             &WeaponImpact {
                 point: hit.point,
                 normal: hit.normal,
+                direction: Vec3::ZERO,
                 target: Some(hit.target),
                 zone: hit.zone,
                 outcome: ActivationOutcome::Hit(DamagePayload {

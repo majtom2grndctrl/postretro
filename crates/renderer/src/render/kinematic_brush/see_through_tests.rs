@@ -332,8 +332,10 @@ fn see_through_mover_bindings_stay_within_device_limits() {
             stage_counts(&colour, fragment),
             [if cube { 12 } else { 10 }, 3, 6, 7]
         );
-        // SH 5 textures and its sampler; the camera and SH grid; the instances.
-        assert_eq!(stage_counts(&colour, vertex), [5, 1, 2, 1]);
+        // SH 5 textures and its sampler; the camera and SH grid; the instances,
+        // and the 2 animated-light buffers sprites read through the shared SH
+        // layout.
+        assert_eq!(stage_counts(&colour, vertex), [5, 1, 2, 3]);
     }
 }
 

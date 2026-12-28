@@ -6,10 +6,6 @@ pub(crate) use postretro_sim::scripting_systems::{
     weapon_mounts,
 };
 
-pub(crate) fn eval_curve(curve: &[f32], t: f32) -> f32 {
-    postretro_sim::scripting_systems::eval_curve(curve, t)
-}
-
 #[path = "scripting/frame_systems/action_layer.rs"]
 mod action_layer;
 #[path = "scripting/frame_systems/attachments.rs"]

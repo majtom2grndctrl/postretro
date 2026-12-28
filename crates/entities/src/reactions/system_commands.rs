@@ -3,13 +3,13 @@
 
 use crate::EntityId;
 use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::{Rc, Weak};
 
 use postretro_foundation::{Seat, ir::IrValue};
 
-use super::emitter::Emitter;
+use super::emitter::{Emitter, EventMoment, ThrowSite};
 
 /// A single deferred system-reaction effect. Variants carry their full args so
 /// the drain seam is typed end to end.
@@ -46,6 +46,13 @@ pub enum SystemReactionCommand {
         amplitude: f32,
         duration_ms: f32,
         frequency: Option<f32>,
+    },
+    /// Throw a declared particle effect. Each machine that runs it looks
+    /// `effect` up in its own mod.
+    SpawnParticles {
+        audience: Option<Audience>,
+        effect: String,
+        at: ThrowSite,
     },
     PushTree {
         tree: String,
@@ -336,6 +343,8 @@ pub enum Recipients {
     Local,
     Seats(Vec<Seat>),
     Everyone,
+    /// Every other machine: the host has already presented its own.
+    Peers,
     Skip,
 }
 
@@ -376,6 +385,8 @@ pub trait StateWriteSink {
 pub struct SystemCommandQueue {
     commands: Rc<RefCell<Vec<(Recipients, SystemReactionCommand)>>>,
     fire_context: Rc<RefCell<SystemCommandFireContext>>,
+    /// When the event firing now happened, where its source knows.
+    event_moment: Rc<Cell<Option<EventMoment>>>,
     warned_audiences: Rc<RefCell<HashSet<(String, &'static str)>>>,
     /// Where `setState` and text edits write at dispatch. Absent, they queue
     /// for the frame-end drain.
@@ -388,6 +399,7 @@ pub struct SystemCommandQueue {
 pub struct WeakSystemCommandQueue {
     commands: Weak<RefCell<Vec<(Recipients, SystemReactionCommand)>>>,
     fire_context: Weak<RefCell<SystemCommandFireContext>>,
+    event_moment: Weak<Cell<Option<EventMoment>>>,
     warned_audiences: Weak<RefCell<HashSet<(String, &'static str)>>>,
     state_sink: Weak<RefCell<Option<Rc<dyn StateWriteSink>>>>,
 }
@@ -398,6 +410,7 @@ impl WeakSystemCommandQueue {
         Some(SystemCommandQueue {
             commands: self.commands.upgrade()?,
             fire_context: self.fire_context.upgrade()?,
+            event_moment: self.event_moment.upgrade()?,
             warned_audiences: self.warned_audiences.upgrade()?,
             state_sink: self.state_sink.upgrade()?,
         })
@@ -423,7 +436,7 @@ impl SystemCommandQueue {
             resolve_recipients(
                 &context.origin,
                 command.audience(),
-                matches!(command, SystemReactionCommand::PlaySound { .. }),
+                command.is_in_the_world(),
             )
         } else {
             Recipients::Local
@@ -443,6 +456,14 @@ impl SystemCommandQueue {
             return;
         }
         self.commands.borrow_mut().push((recipients, command));
+    }
+
+    /// Queue the peers' copy of a command this machine has already presented.
+    /// It asks no fire context: a host's own systems call it, not a reaction.
+    pub fn push_to_peers(&self, command: SystemReactionCommand) {
+        self.commands
+            .borrow_mut()
+            .push((Recipients::Peers, command));
     }
 
     /// Drain the whole queue for ordered delivery at the app boundary.
@@ -466,6 +487,18 @@ impl SystemCommandQueue {
     ) -> SystemCommandFireContext {
         std::mem::replace(&mut *self.fire_context.borrow_mut(), context)
     }
+
+    /// State when the event about to fire happened; the last answer returns.
+    pub fn replace_event_moment(&self, moment: Option<EventMoment>) -> Option<EventMoment> {
+        self.event_moment.replace(moment)
+    }
+
+    /// When the event firing now happened. `None` where its source does not
+    /// know, which reads as now.
+    pub fn event_moment(&self) -> Option<EventMoment> {
+        self.event_moment.get()
+    }
+
     /// Install (or clear) the dispatch-time store sink.
     pub fn set_state_sink(&self, sink: Option<Rc<dyn StateWriteSink>>) {
         *self.state_sink.borrow_mut() = sink;
@@ -512,6 +545,7 @@ impl SystemCommandQueue {
         WeakSystemCommandQueue {
             commands: Rc::downgrade(&self.commands),
             fire_context: Rc::downgrade(&self.fire_context),
+            event_moment: Rc::downgrade(&self.event_moment),
             warned_audiences: Rc::downgrade(&self.warned_audiences),
             state_sink: Rc::downgrade(&self.state_sink),
         }
@@ -558,7 +592,13 @@ impl std::fmt::Debug for SystemCommandQueue {
     }
 }
 
-fn resolve_recipients(origin: &FireOrigin, audience: Option<Audience>, sound: bool) -> Recipients {
+/// `in_the_world` is [`SystemReactionCommand::is_in_the_world`]: what happens
+/// at a place goes to everyone by default, where a flash is one player's.
+fn resolve_recipients(
+    origin: &FireOrigin,
+    audience: Option<Audience>,
+    in_the_world: bool,
+) -> Recipients {
     use Audience::*;
     use FireOrigin::*;
     match (origin, audience) {
@@ -585,7 +625,7 @@ fn resolve_recipients(origin: &FireOrigin, audience: Option<Audience>, sound: bo
                 | FireSubject::None,
             ),
             Option::None,
-        ) if sound => Recipients::Everyone,
+        ) if in_the_world => Recipients::Everyone,
         (
             HostOnly(FireSubject::Teleport { player, .. } | FireSubject::Seam { player, .. }),
             Option::None,
@@ -597,7 +637,7 @@ fn resolve_recipients(origin: &FireOrigin, audience: Option<Audience>, sound: bo
             player.map_or(Recipients::Local, |seat| Recipients::Seats(vec![seat]))
         }
         (HostOnly(FireSubject::Departed { sounds_everywhere }), Option::None) => {
-            if sound && *sounds_everywhere {
+            if in_the_world && *sounds_everywhere {
                 Recipients::Everyone
             } else {
                 Recipients::Seats(Vec::new())
@@ -637,6 +677,7 @@ pub enum SystemReactionKind {
     FlashScreen,
     Vignette,
     ScreenShake,
+    SpawnParticles,
     ShowDialog,
     OpenMenu,
     CloseDialog,
@@ -677,6 +718,7 @@ impl SystemReactionKind {
         Self::FlashScreen,
         Self::Vignette,
         Self::ScreenShake,
+        Self::SpawnParticles,
         Self::ShowDialog,
         Self::OpenMenu,
         Self::CloseDialog,
@@ -714,6 +756,7 @@ impl SystemReactionKind {
             Self::FlashScreen => "flashScreen",
             Self::Vignette => "vignette",
             Self::ScreenShake => "screenShake",
+            Self::SpawnParticles => "spawnParticles",
             Self::ShowDialog => "showDialog",
             Self::OpenMenu => "openMenu",
             Self::CloseDialog => "closeDialog",
@@ -758,7 +801,8 @@ impl SystemReactionKind {
             | Self::Rumble
             | Self::FlashScreen
             | Self::Vignette
-            | Self::ScreenShake => SystemReactionClass::Presentation,
+            | Self::ScreenShake
+            | Self::SpawnParticles => SystemReactionClass::Presentation,
             Self::ShowDialog
             | Self::OpenMenu
             | Self::CloseDialog
@@ -799,16 +843,25 @@ impl SystemReactionCommand {
             Self::FlashScreen { .. } => Some("flashScreen"),
             Self::Vignette { .. } => Some("vignette"),
             Self::ScreenShake { .. } => Some("screenShake"),
+            Self::SpawnParticles { .. } => Some("spawnParticles"),
             _ => None,
         }
     }
+
+    /// Whether this presents at a place anyone may be near, as a sound or a
+    /// particle throw does, rather than on one player's own screen.
+    const fn is_in_the_world(&self) -> bool {
+        matches!(self, Self::PlaySound { .. } | Self::SpawnParticles { .. })
+    }
+
     pub fn audience(&self) -> Option<Audience> {
         match self {
             Self::PlaySound { audience, .. }
             | Self::Rumble { audience, .. }
             | Self::FlashScreen { audience, .. }
             | Self::Vignette { audience, .. }
-            | Self::ScreenShake { audience, .. } => *audience,
+            | Self::ScreenShake { audience, .. }
+            | Self::SpawnParticles { audience, .. } => *audience,
             _ => None,
         }
     }
@@ -818,7 +871,8 @@ impl SystemReactionCommand {
             | Self::Rumble { audience, .. }
             | Self::FlashScreen { audience, .. }
             | Self::Vignette { audience, .. }
-            | Self::ScreenShake { audience, .. } => *audience = None,
+            | Self::ScreenShake { audience, .. }
+            | Self::SpawnParticles { audience, .. } => *audience = None,
             _ => {}
         }
     }
@@ -842,6 +896,7 @@ impl SystemReactionCommand {
             | Self::FlashScreen { .. }
             | Self::Vignette { .. }
             | Self::ScreenShake { .. }
+            | Self::SpawnParticles { .. }
             | Self::EndSession { .. }
             | Self::HostSession { .. }
             | Self::JoinSession { .. }
@@ -872,7 +927,8 @@ impl SystemReactionCommand {
             | Self::Rumble { .. }
             | Self::FlashScreen { .. }
             | Self::Vignette { .. }
-            | Self::ScreenShake { .. } => SystemReactionClass::Presentation,
+            | Self::ScreenShake { .. }
+            | Self::SpawnParticles { .. } => SystemReactionClass::Presentation,
             Self::PushTree { .. }
             | Self::PopTree
             | Self::CellWrite { .. }
@@ -923,20 +979,31 @@ mod kind_tests {
 #[cfg(test)]
 mod audience_tests {
     use super::*;
-    fn command(sound: bool, audience: Option<Audience>) -> SystemReactionCommand {
-        if sound {
-            SystemReactionCommand::PlaySound {
-                audience,
-                sound: "beep".into(),
-                bus: None,
-                at: None,
-            }
+    fn commands(in_the_world: bool, audience: Option<Audience>) -> Vec<SystemReactionCommand> {
+        if in_the_world {
+            vec![
+                SystemReactionCommand::PlaySound {
+                    audience,
+                    sound: "beep".into(),
+                    bus: None,
+                    at: None,
+                },
+                SystemReactionCommand::SpawnParticles {
+                    audience,
+                    effect: "sparks".into(),
+                    at: ThrowSite::Point {
+                        point: glam::Vec3::ONE,
+                        normal: glam::Vec3::ZERO,
+                        direction: glam::Vec3::ZERO,
+                    },
+                },
+            ]
         } else {
-            SystemReactionCommand::FlashScreen {
+            vec![SystemReactionCommand::FlashScreen {
                 audience,
                 color: [1.0; 4],
                 duration_ms: 100.0,
-            }
+            }]
         }
     }
 
@@ -1062,20 +1129,22 @@ mod audience_tests {
                 Recipients::Local,
             ),
         ];
-        for (origin, audience, sound, expected) in rows {
-            let queue = SystemCommandQueue::new();
-            queue.replace_fire_context(SystemCommandFireContext {
-                origin: origin.clone(),
-                source: "row".into(),
-                ..Default::default()
-            });
-            let command = command(sound, audience);
-            queue.push(command.clone());
-            let entries = queue.take_ordered();
-            if expected == Recipients::Skip {
-                assert!(entries.is_empty(), "{origin:?} {audience:?}");
-            } else {
-                assert_eq!(entries, [(expected, command)], "{origin:?} {audience:?}");
+        for (origin, audience, in_the_world, expected) in rows {
+            for command in commands(in_the_world, audience) {
+                let queue = SystemCommandQueue::new();
+                queue.replace_fire_context(SystemCommandFireContext {
+                    origin: origin.clone(),
+                    source: "row".into(),
+                    ..Default::default()
+                });
+                queue.push(command.clone());
+                let entries = queue.take_ordered();
+                if expected == Recipients::Skip {
+                    assert!(entries.is_empty(), "{origin:?} {audience:?}");
+                } else {
+                    let expected = (expected.clone(), command);
+                    assert_eq!(entries, [expected], "{origin:?} {audience:?}");
+                }
             }
         }
     }

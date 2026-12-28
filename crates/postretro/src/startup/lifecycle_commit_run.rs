@@ -55,11 +55,6 @@ impl CommitState {
     pub(super) fn take_world(&mut self) -> LevelWorld {
         self.world.take().expect("the level installs once")
     }
-
-    pub(super) fn count_sprites(&mut self, created: postretro_renderer::GpuCreationCounts) {
-        let total = &mut self.report.sprite_created;
-        *total = add_creation_counts(*total, created);
-    }
 }
 
 /// Dropped part-way, a run leaves a level that `unload_level` cleans like any

@@ -15,10 +15,11 @@ use super::loading_screen::ModLoading;
 use super::saves_manifest::SavesManifest;
 use crate::ctx::ScriptCtx;
 use crate::data_descriptors::{
-    EntityTypeDescriptor, FluidRegistry, GhostStyleRegistry, ImpactEventDescriptor, ModFontAssets,
-    ModThemeTokens, PlayerEventDescriptor, PresentationOverlay, PresentationTemplate,
-    RegisteredUiTree, SwitchingDescriptor, TriggerEventDescriptor, TriggerPoolDescriptor,
-    ViewmodelMotionDescriptor, WeaponPlacementDescriptor,
+    EntityTypeDescriptor, FluidRegistry, GhostStyleRegistry, ImpactDefaults, ImpactEventDescriptor,
+    ModFontAssets, ModThemeTokens, ParticleEffectRegistry, PlayerEventDescriptor,
+    PresentationOverlay, PresentationTemplate, RegisteredUiTree, SurfaceRegistry,
+    SwitchingDescriptor, TriggerEventDescriptor, TriggerPoolDescriptor, ViewmodelMotionDescriptor,
+    WeaponPlacementDescriptor,
 };
 use crate::data_registry::{
     FactionRegistry, FactionSentimentDescriptor, ScopedCrossing, ScopedReaction,
@@ -163,12 +164,42 @@ impl ModGhostTransparency {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// `render.particles`: the grid every pixel-look particle is drawn on. Local
+/// presentation: never on the wire, in no digest.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModParticleProfile {
+    /// Sprite pixels in a metre of the world.
+    pub pixels_per_meter: f32,
+}
+
+impl ModParticleProfile {
+    /// The most pixels a metre may hold: far finer than a screen resolves.
+    pub const MAX_PIXELS_PER_METER: f32 = 4096.0;
+
+    /// The profile an authored `pixelsPerMeter` names, if it is finite, above 0
+    /// and at most [`Self::MAX_PIXELS_PER_METER`].
+    pub fn from_authored(pixels_per_meter: f64) -> Option<Self> {
+        let pixels_per_meter = pixels_per_meter as f32;
+        (pixels_per_meter > 0.0 && pixels_per_meter <= Self::MAX_PIXELS_PER_METER)
+            .then_some(Self { pixels_per_meter })
+    }
+}
+
+impl Default for ModParticleProfile {
+    fn default() -> Self {
+        Self {
+            pixels_per_meter: 32.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ModRenderProfile {
     pub bloom: ModBloomProfile,
     pub reflections: ModReflectionProfile,
     pub specular: ModSpecularProfile,
     pub ghosts: ModGhostTransparency,
+    pub particles: ModParticleProfile,
 }
 
 /// Mod-global static defaults for authored kinematic movers.
@@ -325,6 +356,15 @@ pub struct ModManifestResult {
     /// against the floor style. Malformed entries and later duplicate names
     /// were warned and dropped at drain; the rest of the manifest stands.
     pub ghost_styles: GhostStyleRegistry,
+    /// Manifest `particles`, in declaration order. Malformed effects and later
+    /// duplicate names were warned and dropped at drain; the rest stands.
+    pub particles: ParticleEffectRegistry,
+    /// Manifest `surfaces`, by the same rule. Rows naming an unregistered
+    /// damage type were dropped too.
+    pub surfaces: SurfaceRegistry,
+    /// Manifest `impact`: how a texture no surface claims, and a body that says
+    /// nothing, answer a hit.
+    pub impact_defaults: ImpactDefaults,
     /// UI trees registered via the mod manifest's `uiTrees` field (each a name +
     /// `AnchoredTree` + optional `alwaysOn` / `hideBelow`). Empty when absent. A malformed entry is
     /// logged and skipped at parse time (`ui.md` §1.1). Drained into the app-side
@@ -402,31 +442,8 @@ pub struct ModManifestResult {
     pub attack_budgets: postretro_foundation::attack_budget::AttackBudgetVocabulary,
 }
 
-/// Fail load on a status `presentation.emitter` that is not an `emitter()`
-/// value, naming the status.
-pub(crate) fn check_status_presentation(
-    vocabulary: &postretro_foundation::defense::DefenseVocabulary,
-) -> Result<(), String> {
-    for (index, status) in vocabulary.statuses.iter().enumerate() {
-        let Some(emitter) = &status.presentation.emitter else {
-            continue;
-        };
-        let mut emitter = emitter.clone();
-        if let Some(object) = emitter.as_object_mut() {
-            object.remove("kind");
-        }
-        serde_json::from_value::<
-            postretro_entities::components::billboard_emitter::BillboardEmitterComponent,
-        >(emitter)
-        .map_err(|error| {
-            format!("`statuses[{index}].presentation.emitter` is not an emitter() value: {error}")
-        })?;
-    }
-    Ok(())
-}
-
 /// Fail load on a fluid `status` that is not a handle of a status `defineMod`
-/// registers, naming the fluid. Also runs the status presentation check.
+/// registers, naming the fluid.
 pub(crate) fn check_fluid_status_references(
     fluids: &postretro_foundation::data_descriptors::FluidRegistry,
     vocabulary: &postretro_foundation::defense::DefenseVocabulary,
@@ -436,8 +453,7 @@ pub(crate) fn check_fluid_status_references(
             vocabulary.check_status(&format!("fluids[\"{}\"].status", fluid.name), status)?;
         }
     }
-    // Checked here, beside the other cross-checks every mod-init path runs.
-    check_status_presentation(vocabulary)
+    Ok(())
 }
 
 impl ModManifestResult {

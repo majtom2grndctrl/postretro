@@ -13,120 +13,91 @@
 use glam::Vec3;
 
 use super::MapEntity;
-use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
+use postretro_entities::components::billboard_emitter::{
+    BillboardEmitterComponent, LAYER_OWNED_EMITTER_KEYS, MAX_RATE_SCALE, is_rate_scale,
+};
 use postretro_entities::registry::{EntityId, EntityRegistry, Transform};
+use postretro_foundation::ParticleEffectRegistry;
 
 /// FGD `classname` this handler binds to.
 pub(crate) const CLASSNAME: &str = "billboard_emitter";
 
-/// Default `BillboardEmitterComponent` for a map entity that omits every KVP.
-/// Curve channels match `smokeEmitter` from sub-plan 7's preset table; FGD has
-/// no key for them at this scope.
-fn default_component() -> BillboardEmitterComponent {
-    BillboardEmitterComponent {
-        rate: 6.0,
-        burst: None,
-        spread: 0.4,
-        lifetime: 3.0,
-        velocity: [0.0, 0.8, 0.0],
-        buoyancy: 0.2,
-        drag: 0.8,
-        size_over_lifetime: [0.3, 1.5].into(),
-        opacity_over_lifetime: [0.0, 0.8, 0.6, 0.0].into(),
-        color: [1.0, 1.0, 1.0],
-        sprite: "smoke".to_string(),
-        spin_rate: 0.0,
-        // `spin_animation` is runtime-only — set by reactions, never by FGD.
-        spin_animation: None,
-    }
-}
+/// Map keys whose fields moved onto an effect's layers, beside those of
+/// [`LAYER_OWNED_EMITTER_KEYS`]: a vector was three keys.
+const SPLIT_LAYER_OWNED_KEYS: [&str; 6] = [
+    "initial_velocity_x",
+    "initial_velocity_y",
+    "initial_velocity_z",
+    "color_r",
+    "color_g",
+    "color_b",
+];
 
-/// Read a `f32` KVP. Absent → returns `None`. Present-but-malformed → logs a
-/// `[Loader]` warning naming the key and origin and returns `None` so the
-/// caller can fall back to the default. Matches data-script-setup's
-/// log-and-continue policy.
-fn kvp_f32(entity: &MapEntity, key: &str) -> Option<f32> {
-    let raw = entity.key_values.get(key)?;
-    match raw.trim().parse::<f32>() {
-        Ok(v) if v.is_finite() => Some(v),
-        Ok(v) => {
-            log::warn!(
-                "[Loader] {origin}: key `{key}` has non-finite value `{v}`; using default",
-                origin = entity.diagnostic_origin(),
-            );
-            None
-        }
-        Err(_) => {
-            log::warn!(
-                "[Loader] {origin}: key `{key}` has invalid float value `{raw}`; using default",
-                origin = entity.diagnostic_origin(),
-            );
-            None
-        }
-    }
-}
-
-/// Read a string KVP. Empty → treated as absent (and warned), so the default
-/// kicks in — a zero-length sprite name would otherwise propagate a useless
-/// value into the billboard renderer.
-fn kvp_string<'a>(entity: &'a MapEntity, key: &str) -> Option<&'a str> {
-    let raw = entity.key_values.get(key)?;
-    if raw.is_empty() {
+/// Warn of each `prefix`ed key a layer now owns, so none is dropped in silence.
+/// Sorted: the entity's own keys have no order.
+pub(super) fn warn_layer_owned_keys(entity: &MapEntity, moved: &[&str], prefix: &str) {
+    let mut found: Vec<&str> = entity
+        .key_values
+        .keys()
+        .map(String::as_str)
+        .filter(|key| {
+            key.strip_prefix(prefix)
+                .is_some_and(|key| moved.contains(&key))
+        })
+        .collect();
+    found.sort_unstable();
+    for key in found {
         log::warn!(
-            "[Loader] {origin}: key `{key}` is empty; using default",
+            "[Loader] {origin}: key `{key}` has moved; author it on a layer of the effect `{prefix}particles` names instead",
             origin = entity.diagnostic_origin(),
         );
-        return None;
     }
-    Some(raw.as_str())
 }
 
-/// Build a `BillboardEmitterComponent` from a map entity's KVPs, falling back
-/// to documented defaults for absent or malformed values.
+/// Warn of each placement that names an effect nothing registers, with its
+/// place in the map. It draws nothing until a reload registers the effect.
+pub(super) fn warn_unknown_effects(entities: &[MapEntity], effects: &ParticleEffectRegistry) {
+    for entity in entities {
+        let key = if entity.classname == CLASSNAME {
+            "particles"
+        } else {
+            "initial_particles"
+        };
+        let name = entity.key_values.get(key).map(|name| name.trim());
+        if let Some(name) = name.filter(|name| !name.is_empty() && effects.get(name).is_none()) {
+            log::warn!(
+                "[Loader] {origin}: `{key}` names `{name}`, which is no registered effect; it draws nothing",
+                origin = entity.diagnostic_origin(),
+            );
+        }
+    }
+}
+
+/// The effect the placement names and the scale it authors over its rates.
 fn component_from_entity(entity: &MapEntity) -> BillboardEmitterComponent {
-    let mut c = default_component();
-
-    if let Some(v) = kvp_f32(entity, "rate") {
-        c.rate = v;
+    warn_layer_owned_keys(entity, &LAYER_OWNED_EMITTER_KEYS, "");
+    warn_layer_owned_keys(entity, &SPLIT_LAYER_OWNED_KEYS, "");
+    let particles = entity
+        .key_values
+        .get("particles")
+        .map_or("", |name| name.trim());
+    if particles.is_empty() {
+        log::warn!(
+            "[Loader] {origin}: `particles` names no effect; it draws nothing",
+            origin = entity.diagnostic_origin(),
+        );
     }
-    if let Some(v) = kvp_f32(entity, "lifetime") {
-        c.lifetime = v;
+    let mut component = BillboardEmitterComponent::new(particles);
+    if let Some(raw) = entity.key_values.get("rate_scale") {
+        match raw.trim().parse::<f32>() {
+            Ok(scale) if is_rate_scale(scale) => component.rate_scale = scale,
+            _ => log::warn!(
+                "[Loader] {origin}: key `rate_scale` must be from 0 to {MAX_RATE_SCALE}, got `{raw}`; using 1",
+                origin = entity.diagnostic_origin(),
+            ),
+        }
     }
-    if let Some(v) = kvp_f32(entity, "spread") {
-        c.spread = v;
-    }
-    if let Some(v) = kvp_f32(entity, "buoyancy") {
-        c.buoyancy = v;
-    }
-    if let Some(v) = kvp_f32(entity, "drag") {
-        c.drag = v;
-    }
-    if let Some(v) = kvp_string(entity, "sprite") {
-        c.sprite = v.to_string();
-    }
-    if let Some(v) = kvp_f32(entity, "initial_velocity_x") {
-        c.velocity[0] = v;
-    }
-    if let Some(v) = kvp_f32(entity, "initial_velocity_y") {
-        c.velocity[1] = v;
-    }
-    if let Some(v) = kvp_f32(entity, "initial_velocity_z") {
-        c.velocity[2] = v;
-    }
-    if let Some(v) = kvp_f32(entity, "color_r") {
-        c.color[0] = v;
-    }
-    if let Some(v) = kvp_f32(entity, "color_g") {
-        c.color[1] = v;
-    }
-    if let Some(v) = kvp_f32(entity, "color_b") {
-        c.color[2] = v;
-    }
-    if let Some(v) = kvp_f32(entity, "spin_rate") {
-        c.spin_rate = v;
-    }
-
-    c
+    component
 }
 
 /// Spawn an ECS entity carrying a `BillboardEmitterComponent` configured from
@@ -136,8 +107,8 @@ pub(crate) fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Optio
 
     let transform = Transform {
         position: entity.origin,
-        // Particles launch along world-space `initial_velocity`; an emitter has
-        // no front, so it keeps the authored frame unturned.
+        // The top of this frame is the way out. An emitter has no front, so it
+        // keeps the authored frame unturned.
         rotation: entity.rotation_quat(),
         scale: Vec3::ONE,
     };
@@ -160,8 +131,13 @@ pub(crate) fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Optio
 }
 
 #[cfg(test)]
+mod content_gate_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use postretro_foundation::ENGINE_SPARKS;
+    use postretro_test_log_capture::LogCapture;
     use std::collections::HashMap;
 
     fn entity_with_kvps(pairs: &[(&str, &str)]) -> MapEntity {
@@ -179,86 +155,87 @@ mod tests {
         }
     }
 
-    #[test]
-    fn rate_kvp_lands_on_component() {
-        let mut reg = EntityRegistry::new();
-        let entity = entity_with_kvps(&[("rate", "12")]);
+    fn spawned(pairs: &[(&str, &str)]) -> BillboardEmitterComponent {
+        let mut registry = EntityRegistry::new();
+        let id = handle(&entity_with_kvps(pairs), &mut registry).expect("spawn should succeed");
+        registry
+            .get_component::<BillboardEmitterComponent>(id)
+            .unwrap()
+            .clone()
+    }
 
-        let id = handle(&entity, &mut reg).expect("spawn should succeed");
-        let stored = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        assert_eq!(stored.rate, 12.0);
+    fn warned_of(capture: &LogCapture, text: &str) -> bool {
+        capture.records().iter().any(|record| {
+            record.level == log::Level::Warn
+                && record.message.contains(text)
+                && record
+                    .message
+                    .contains("billboard_emitter @ (1.000, 2.000, 3.000)")
+        })
     }
 
     #[test]
-    fn absent_kvps_use_documented_defaults() {
-        let mut reg = EntityRegistry::new();
-        let entity = entity_with_kvps(&[]);
-
-        let id = handle(&entity, &mut reg).expect("spawn should succeed");
-        let stored = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        let expected = default_component();
-
-        assert_eq!(stored.rate, expected.rate);
-        assert_eq!(stored.lifetime, expected.lifetime);
-        assert_eq!(stored.spread, expected.spread);
-        assert_eq!(stored.buoyancy, expected.buoyancy);
-        assert_eq!(stored.drag, expected.drag);
-        assert_eq!(stored.sprite, expected.sprite);
-        assert_eq!(stored.velocity, expected.velocity);
-        assert_eq!(stored.color, expected.color);
-        assert_eq!(stored.spin_rate, expected.spin_rate);
-        assert_eq!(stored.size_over_lifetime, expected.size_over_lifetime);
-        assert_eq!(stored.opacity_over_lifetime, expected.opacity_over_lifetime);
-        assert!(stored.spin_animation.is_none());
-        assert!(stored.burst.is_none());
+    fn keys_give_the_effect_and_a_scale_of_one_when_unauthored() {
+        let capture = LogCapture::start();
+        assert_eq!(
+            spawned(&[("particles", "steam")]),
+            BillboardEmitterComponent::new("steam")
+        );
+        assert_eq!(
+            spawned(&[("particles", "steam"), ("rate_scale", "0")]).rate_scale,
+            0.0
+        );
+        assert!(capture.records().is_empty());
+        for bad in ["bad", "-1", "inf", "1e30"] {
+            let emitter = spawned(&[("particles", "steam"), ("rate_scale", bad)]);
+            assert_eq!(emitter.rate_scale, 1.0);
+            assert!(warned_of(
+                &capture,
+                &format!("`rate_scale` must be from 0 to 1000, got `{bad}`")
+            ));
+        }
     }
 
     #[test]
-    fn invalid_float_kvp_falls_back_to_default() {
-        let mut reg = EntityRegistry::new();
-        let entity = entity_with_kvps(&[("rate", "bad"), ("buoyancy", "0.5")]);
+    fn an_emitter_that_names_no_effect_spawns_and_warns_with_its_place() {
+        for pairs in [vec![], vec![("particles", " ")]] {
+            let capture = LogCapture::start();
+            assert_eq!(spawned(&pairs), BillboardEmitterComponent::new(""));
+            assert!(warned_of(&capture, "`particles` names no effect"));
+        }
 
-        let id = handle(&entity, &mut reg).expect("spawn should succeed");
-        let stored = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        // `rate` was malformed → falls back to the default (6.0).
-        assert_eq!(stored.rate, 6.0);
-        // `buoyancy` was valid → applied.
-        assert_eq!(stored.buoyancy, 0.5);
+        let capture = LogCapture::start();
+        let mut entity = entity_with_kvps(&[("particles", "gone")]);
+        let known = entity_with_kvps(&[("particles", ENGINE_SPARKS)]);
+        let effects = ParticleEffectRegistry::default();
+        warn_unknown_effects(&[known, entity.clone()], &effects);
+        assert_eq!(capture.records().len(), 1);
+        assert!(warned_of(&capture, "names `gone`"));
+
+        entity.classname = "vent".into();
+        entity.key_values = HashMap::from([("initial_particles".into(), "gone".into())]);
+        warn_unknown_effects(&[entity], &effects);
+        assert!(
+            capture.records()[1]
+                .message
+                .contains("vent @ (1.000, 2.000, 3.000): `initial_particles` names `gone`")
+        );
     }
 
     #[test]
-    fn empty_sprite_string_falls_back_to_default() {
-        let mut reg = EntityRegistry::new();
-        let entity = entity_with_kvps(&[("sprite", "")]);
-
-        let id = handle(&entity, &mut reg).expect("spawn should succeed");
-        let stored = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        assert_eq!(stored.sprite, "smoke");
-    }
-
-    #[test]
-    fn vec3_split_kvps_assemble_into_velocity() {
-        let mut reg = EntityRegistry::new();
-        let entity = entity_with_kvps(&[
-            ("initial_velocity_x", "1.0"),
-            ("initial_velocity_y", "2.0"),
-            ("initial_velocity_z", "-3.0"),
-        ]);
-
-        let id = handle(&entity, &mut reg).expect("spawn should succeed");
-        let stored = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        assert_eq!(stored.velocity, [1.0, 2.0, -3.0]);
-    }
-
-    #[test]
-    fn color_split_kvps_assemble_into_color() {
-        let mut reg = EntityRegistry::new();
-        let entity =
-            entity_with_kvps(&[("color_r", "0.25"), ("color_g", "0.5"), ("color_b", "0.75")]);
-
-        let id = handle(&entity, &mut reg).expect("spawn should succeed");
-        let stored = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        assert_eq!(stored.color, [0.25, 0.5, 0.75]);
+    fn a_key_a_layer_owns_warns_where_to_author_it() {
+        for key in LAYER_OWNED_EMITTER_KEYS
+            .into_iter()
+            .chain(SPLIT_LAYER_OWNED_KEYS)
+        {
+            let capture = LogCapture::start();
+            spawned(&[("particles", "steam"), (key, "1")]);
+            assert_eq!(capture.records().len(), 1, "{key}");
+            assert!(warned_of(
+                &capture,
+                &format!("key `{key}` has moved; author it on a layer")
+            ));
+        }
     }
 
     #[test]
@@ -289,7 +266,7 @@ mod tests {
         let mut dispatch = super::super::ClassnameDispatch::new();
         super::super::register_builtins(&mut dispatch);
 
-        let entity = entity_with_kvps(&[("rate", "9.5")]);
+        let entity = entity_with_kvps(&[("particles", "steam")]);
         let handler = dispatch
             .lookup(&entity.classname)
             .expect("billboard_emitter should be registered");
@@ -297,6 +274,6 @@ mod tests {
         let mut reg = EntityRegistry::new();
         let id = handler(&entity, &mut reg).expect("spawn should succeed");
         let stored = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        assert_eq!(stored.rate, 9.5);
+        assert_eq!(stored.particles, "steam");
     }
 }

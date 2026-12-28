@@ -18,6 +18,7 @@ return Postretro.defineMod({
   version = "1",
   stores = { Stores.wire },
   entities = Entities.all,
+  particles = Entities.particles,
   events = { Fuses.blow, Fuses.vanish },
   ghostStyles = { Entities.plainGhost, Entities.halfGhost },
   fluids = { Entities.mirror, Entities.murk },

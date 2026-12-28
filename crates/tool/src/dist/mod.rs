@@ -45,6 +45,11 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     let install_root = cli.install_root()?;
     let output_root = cli.output_root(&project);
     let payload_root = output_root.join(&project.manifest().package.name);
+    // Engine-owned assets (UI descriptors, splash, sprites, font licences) come
+    // from the install, never from the project, so a game cannot shadow them by
+    // having a directory of that name. Resolved before any stage: a wrong
+    // install root must not cost the previous good payload.
+    let core = engine_trees::resolve(&install_root, engine_trees::CORE_TREE)?;
 
     guard_payload_root(&payload_root, project.root()).map_err(|error| error.to_string())?;
 
@@ -63,7 +68,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     stages::bake_model_textures(&project)?;
     assemble_payload(
         &project,
-        &install_root,
+        &core,
         &output_root,
         &payload_root,
         &engine,
@@ -77,6 +82,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
             marker_name: &project.manifest().package.name,
             payload_mod_root: project.mod_root_rel(),
         },
+        &core,
         &prl_build,
         &state.resolved,
     )?;
@@ -111,7 +117,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
 /// declared mod root.
 fn assemble_payload(
     project: &Project,
-    install_root: &Path,
+    core: &Path,
     output_root: &Path,
     payload_root: &Path,
     engine: &Path,
@@ -123,15 +129,6 @@ fn assemble_payload(
     guard_payload_root(payload_root, project.root())
         .map_err(|error| format!("stage 5: {error}"))?;
     let package_name = &project.manifest().package.name;
-    // Engine-owned assets (UI descriptors, splash, font licences). `core/` sits
-    // at the payload root beside `content/` and `baked/`: it is not a mod root,
-    // so `--mod` never redirects it — and it comes from the install, never from
-    // the project, so a game cannot shadow it by having a directory of that name.
-    //
-    // Resolved *before* the delete below. It is one `is_dir` check, and a wrong
-    // or missing install root would otherwise cost the previous good payload
-    // before anything diagnosed it.
-    let core = engine_trees::resolve(install_root, engine_trees::CORE_TREE)?;
     println!("  core/ from the install at {}", core.display());
 
     let ordered = bake_order(&state.resolved);
@@ -149,7 +146,9 @@ fn assemble_payload(
     .map_err(|error| format!("stage 5: copy release engine {}: {error}", engine.display()))?;
     launcher::emit_launcher(payload_root, package_name, project.mod_name())?;
 
-    copy_filtered_tree(&core, &payload_root.join(engine_trees::CORE_TREE))?;
+    // `core/` sits at the payload root beside `content/` and `baked/`: it is not
+    // a mod root, so `--mod` never redirects it.
+    copy_filtered_tree(core, &payload_root.join(engine_trees::CORE_TREE))?;
     copy_filtered_tree(
         &project.mod_root(),
         &payload_root.join(project.mod_root_rel()),

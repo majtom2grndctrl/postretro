@@ -247,7 +247,7 @@ fn count_split_shader_consumers_use_expected_loop_bounds() {
 }
 
 #[test]
-fn billboard_light_term_mask_gates_vertex_and_shimmer_terms() {
+fn billboard_light_term_mask_gates_every_term_in_the_vertex_stage() {
     let src = include_str!("../../shaders/billboard.wgsl");
     let (vertex, fragment) = src
         .split_once("@fragment\nfn fs_main")
@@ -284,15 +284,15 @@ fn billboard_light_term_mask_gates_vertex_and_shimmer_terms() {
             && vertex.contains("let use_baked_direct_scatter = use_baked_direct_static")
             && vertex.contains("|| (uniforms.has_scatter == SCATTER_MODE_COMPOSED_ANIMATED && use_baked_direct_animated);")
             && vertex.contains("if use_baked_direct_scatter {")
-            && vertex.contains("if use_specular && draw_params.params2.x == 0.0")
-            && fragment.contains("if use_specular && chunk_grid.has_chunk_grid != 0u && spec_int > 0.0 {")
+            && vertex.contains("let glints = is_cutout && use_specular && draw_params.shimmer != 0.0")
+            && !fragment.contains("light_term_mask")
             && vertex.contains("if use_dynamic_direct {")
             && vertex.contains("for (var i: u32 = 0u; i < uniforms.light_count; i = i + 1u)")
             && !vertex.contains("i < uniforms.total_light_count")
             && vertex.contains(
                 "let ambient_floor = select(0.0, uniforms.ambient_floor, use_ambient_floor);"
             ),
-        "billboard isotropic static specular, shimmer static specular, dynamic prefix diffuse, and ambient floor must remain independently gated in their shader stages",
+        "billboard baked scatter, glint, runtime direct and ambient floor must remain independently gated, in the vertex stage",
     );
     assert!(
         !src.contains("uniforms.dynamic_direct_isolation"),
@@ -343,22 +343,24 @@ fn billboard_baked_direct_is_scatter_only_and_normal_free() {
         "the runtime loop covers only the dynamic prefix: scatter already carries every promoted light",
     );
 
-    // Regression: section 47 bakes only static-light-map transport. Dropping
-    // the whole spec_lights loop under scatter lost static SDF lights.
-    let static_specular = code
-        .split("var static_specular = vec3<f32>(0.0);")
+    // The light list says only where baked light comes from. An SDF-shadowed
+    // light is in no scatter, so it neither lights a billboard nor pulls.
+    let pull = code
+        .split("fn baked_light_pull(")
         .nth(1)
-        .expect("billboard shader must retain the static specular loop")
-        .split("var dynamic_diffuse")
+        .expect("billboard shader must resolve one baked-light direction")
+        .split("\n}\n")
         .next()
-        .expect("static specular loop must precede dynamic direct");
+        .expect("the resolve closes");
     assert!(
-        static_specular.contains("if !spec_light_is_sdf(sl) {")
-            && static_specular.contains("continue;")
-            && !static_specular.contains("has_scatter")
-            && src.contains("fn spec_light_is_sdf(sl: SpecLight) -> bool {")
+        pull.contains("if spec_light_is_sdf(sl) {\n            continue;")
             && src.contains("return sl.color_and_pad.w > 0.5;"),
-        "isotropic static specular keeps SDF records and skips static-light-map ones, on every level",
+        "the resolve skips SDF records",
+    );
+    assert_eq!(
+        code.matches("spec_lights[").count(),
+        1,
+        "nothing but the resolve reads a static light record",
     );
 
     let runtime_direct = code
@@ -369,7 +371,9 @@ fn billboard_baked_direct_is_scatter_only_and_normal_free() {
         .next()
         .expect("billboard runtime direct helper must precede falloff");
     assert!(
-        runtime_direct.contains("return light.color_and_falloff_model.xyz * attenuation;")
+        runtime_direct.contains(
+            "return light.color_and_falloff_model.xyz * attenuation * forward_scatter(L, V, forward_g);"
+        )
             && !runtime_direct.contains("has_scatter")
             && runtime_direct.contains("let influence = light_influence[light_idx];")
             && runtime_direct.contains("if inf_radius <= 1.0e30 {")
@@ -378,27 +382,46 @@ fn billboard_baked_direct_is_scatter_only_and_normal_free() {
     );
 }
 
+/// A sprite's fragments read what its vertices resolved, never a light: no
+/// storage buffer is used in any fragment entry. The vertex entries read all
+/// eight their budget holds.
 #[test]
-fn billboard_shimmer_static_specular_keeps_every_static_chunk_light() {
-    let fragment = include_str!("../../shaders/billboard.wgsl")
-        .split("@fragment\nfn fs_main")
-        .nth(1)
-        .expect("billboard shader must define fs_main");
-    let shimmer_loop = fragment
-        .split("var shimmer_specular = vec3<f32>(0.0);")
-        .nth(1)
-        .expect("fragment shader must define shimmer static specular")
-        .split("let lighting = in.lighting + shimmer_specular;")
-        .next()
-        .expect("shimmer loop must precede final lighting composition");
-
-    assert!(
-        shimmer_loop.contains("let sl = spec_lights[light_idx];")
-            && !shimmer_loop.contains("spec_light_is_sdf(sl)")
-            && !shimmer_loop.contains("shadowmask_atlas")
-            && !shimmer_loop.contains("shadowmask_visibility"),
-        "shimmer must evaluate every static chunk-light record without an unavailable static-light shadowmask",
-    );
+fn billboard_reads_lights_in_the_vertex_stage_alone() {
+    let module = naga::front::wgsl::parse_str(smoke::BILLBOARD_SHADER_SOURCE)
+        .expect("billboard shader must parse");
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::all(),
+    )
+    .validate(&module)
+    .expect("billboard shader must validate");
+    for (index, entry) in module.entry_points.iter().enumerate() {
+        let uses = info.get_entry_point(index);
+        let mut read: Vec<&str> = module
+            .global_variables
+            .iter()
+            .filter(|(handle, global)| {
+                matches!(global.space, naga::AddressSpace::Storage { .. })
+                    && !uses[*handle].is_empty()
+            })
+            .filter_map(|(_, global)| global.name.as_deref())
+            .collect();
+        read.sort_unstable();
+        let expected: &[&str] = match entry.stage {
+            naga::ShaderStage::Vertex => &[
+                "anim_descriptors",
+                "anim_samples",
+                "chunk_indices",
+                "chunk_offsets",
+                "light_influence",
+                "lights",
+                "spec_lights",
+                "sprites",
+            ],
+            _ => &[],
+        };
+        assert_eq!(read, expected, "{}", entry.name);
+    }
 }
 
 #[test]
@@ -1286,20 +1309,8 @@ fn forward_wgsl_sh_grid_info_matches_cpu_layout() {
 
 #[test]
 fn sh_grid_info_consumer_shaders_match_cpu_layout() {
-    const BILLBOARD_SHADER_SOURCE: &str = concat!(
-        include_str!("../../shaders/billboard.wgsl"),
-        "\n",
-        include_str!("../../shaders/sh_indirection.wgsl"),
-        "\n",
-        include_str!("../../shaders/sh_sample.wgsl"),
-    );
-    const FOG_SHADER_SOURCE: &str = concat!(
-        include_str!("../../shaders/fog_volume.wgsl"),
-        "\n",
-        include_str!("../../shaders/sh_indirection.wgsl"),
-        "\n",
-        include_str!("../../shaders/sh_sample.wgsl"),
-    );
+    use super::super::fog_pass::FOG_SHADER_SOURCE;
+    use super::super::smoke::BILLBOARD_SHADER_SOURCE;
     const SKINNED_MESH_SHADER_SOURCE: &str = concat!(
         include_str!("../../shaders/skinned_mesh.wgsl"),
         "\n",

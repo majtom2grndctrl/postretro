@@ -6,6 +6,8 @@
 
 use super::*;
 use crate::client_weapon::{ClientWeaponFrame, SwitchDeclaration};
+use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
+use crate::collision::test_movers::DoorPoses;
 use crate::weapon;
 use glam::{Vec2, Vec3};
 use postretro_ai::AiRuntime;
@@ -236,6 +238,38 @@ fn descriptor_with_damage(
         .unwrap()
 }
 
+/// Movers that stand on every peer where the test puts them.
+#[derive(Default)]
+struct Doors {
+    colliders: Vec<MoverCollider>,
+    poses: DoorPoses,
+}
+
+impl Doors {
+    /// `level` with these in it.
+    fn world<'a>(
+        &'a self,
+        level: &'a crate::collision::CollisionWorld,
+    ) -> CombinedCollisionWorld<'a> {
+        CombinedCollisionWorld::new(
+            level,
+            &self.colliders,
+            &self.poses,
+            crate::collision::MovingBody::Nobody,
+        )
+    }
+}
+
+/// A contact on no body, as production declares one.
+fn world_record(point: Vec3, normal: Vec3) -> wire::HitRecord {
+    wire::HitRecord {
+        target: u32::MAX,
+        point: point.to_array(),
+        normal: normal.to_array(),
+        zone: None,
+    }
+}
+
 struct Actors {
     pawn: EntityId,
     weapon: EntityId,
@@ -347,6 +381,10 @@ struct Fixture {
     local: Rc<RefCell<EntityRegistry>>,
     host_actors: Actors,
     local_actors: Actors,
+    /// The target's network id, which outlasts the host's copy of it.
+    target_network: wire::NetworkId,
+    /// Opt-in: the target replicates as a descriptor's body.
+    struck: Option<struck_target::Replicated>,
     allocator: netcode::NetworkIdAllocator,
     owners: netcode::MovementOwners,
     queues: netcode::HostCommandQueues,
@@ -358,6 +396,7 @@ struct Fixture {
     predicted: weapon::ClientPredictedShots,
     projection: weapon::ReplicatedWeaponProjection,
     world: crate::collision::CollisionWorld,
+    doors: Doors,
     zones: postretro_sim::scripting_systems::hit_zones::HitZoneStore,
     ai: AiRuntime,
     progress: ProgressTracker,
@@ -461,7 +500,7 @@ impl Fixture {
         let local_actors = actors(&mut local, &descriptor, false);
         let mut allocator = netcode::NetworkIdAllocator::for_test();
         allocator.stamp(host_actors.pawn);
-        allocator.stamp(host_actors.target);
+        let target_network = allocator.stamp(host_actors.target);
         let mut owners = netcode::MovementOwners::default();
         owners.set_for_test(host_actors.pawn, CLIENT);
         let mut down_link = link;
@@ -496,6 +535,8 @@ impl Fixture {
             local: Rc::new(RefCell::new(local)),
             host_actors,
             local_actors,
+            target_network,
+            struck: None,
             allocator,
             owners,
             queues: Default::default(),
@@ -507,6 +548,7 @@ impl Fixture {
             predicted: weapon::ClientPredictedShots::new(),
             projection: Default::default(),
             world: crate::collision::CollisionWorld::new(),
+            doors: Doors::default(),
             zones: postretro_sim::scripting_systems::hit_zones::HitZoneStore::new(),
             ai: AiRuntime::new(),
             progress: ProgressTracker::new(),
@@ -866,11 +908,7 @@ impl Fixture {
 
     fn target_record(&self) -> wire::HitRecord {
         wire::HitRecord {
-            target: self
-                .allocator
-                .network_id_for_entity(self.host_actors.target)
-                .unwrap()
-                .0,
+            target: self.target_network.0,
             point: [0.0, 0.5, -4.0],
             normal: [0.0, 0.0, 1.0],
             zone: None,
@@ -909,18 +947,17 @@ impl Fixture {
         self.observe_owner_tick(accepted_switch, declaration);
         for queued in std::mem::take(&mut self.frame.due) {
             let id = queued.shot.activation.shot_id;
+            let origin = Vec3::new(0.0, 0.5, 0.0);
+            let world = self.doors.world(&self.world);
             let resolution = weapon::resolve_client_shot(
                 Some(queued.pawn),
                 queued.component,
                 &queued.pellet_salt,
                 queued.slot,
-                Vec3::new(0.0, 0.5, 0.0),
+                origin,
                 Vec3::NEG_Z,
                 &queued.placement,
-                &crate::collision::moving::CombinedCollisionWorld::static_only(
-                    &self.world,
-                    crate::collision::MovingBody::Nobody,
-                ),
+                &world,
                 postretro_collision::EnvironmentView::level_only(0.0),
                 &self.local.borrow(),
                 &self.zones,
@@ -928,17 +965,27 @@ impl Fixture {
                 0.0,
                 queued.shot.clone(),
             );
-            if let Some(receive) = self.receive.as_mut() {
-                let effects = weapon::client_pull_effects(
-                    queued.presentation,
-                    resolution.projectile_launch.is_some(),
-                    !resolution.impact_contacts().is_empty(),
-                );
-                if effects.addresses.contains(&"activate") {
-                    receive
-                        .fire_cues
-                        .push((id, queued.shot.sounds.fire.clone()));
-                }
+            let pull = crate::client_weapon::PullContacts::freeze(
+                &mut self.local.borrow_mut(),
+                queued.weapon,
+                &queued.shot,
+                &resolution,
+                origin,
+            );
+            let effects = weapon::client_pull_effects(
+                queued.presentation,
+                resolution.projectile_launch.is_some(),
+                !pull.contacts.is_empty(),
+            );
+            if effects.addresses.contains(&"impact") {
+                pull.throw_bursts(&mut self.local.borrow_mut(), &world);
+            }
+            if let Some(receive) = self.receive.as_mut()
+                && effects.addresses.contains(&"activate")
+            {
+                receive
+                    .fire_cues
+                    .push((id, queued.shot.sounds.fire.clone()));
             }
             self.predicted.predict(
                 id,
@@ -958,7 +1005,7 @@ impl Fixture {
                     launch,
                     Some(id),
                     sim::ProjectileSource {
-                        weapon: Some("conditioned-weapon".into()),
+                        weapon: pull.weapon,
                         activation: None,
                         attackerless: false,
                     },
@@ -975,11 +1022,7 @@ impl Fixture {
                 }
             } else {
                 let target = self.local_actors.target;
-                let target_network = self
-                    .allocator
-                    .network_id_for_entity(self.host_actors.target)
-                    .unwrap()
-                    .0;
+                let target_network = self.target_network.0;
                 let records = resolution
                     .hits
                     .into_iter()
@@ -995,6 +1038,12 @@ impl Fixture {
                             zone: hit.zone,
                         }
                     })
+                    .chain(
+                        resolution
+                            .world_contacts
+                            .into_iter()
+                            .map(|contact| world_record(contact.point, contact.normal)),
+                    )
                     .collect();
                 self.declare(id, records);
             }
@@ -1006,10 +1055,7 @@ impl Fixture {
         sim::advance_predicted(
             &self.local,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
-                &self.world,
-                postretro_physics::collision::MovingBody::Nobody,
-            ),
+            &self.doors.world(&self.world),
             &self.zones,
             0.0,
             DT,
@@ -1020,21 +1066,13 @@ impl Fixture {
                 sim::PredictedProjectileResolution::Impact {
                     shot_id, impact, ..
                 } => {
-                    assert_eq!(impact.target, Some(self.local_actors.target));
-                    let target = self
-                        .allocator
-                        .network_id_for_entity(self.host_actors.target)
-                        .unwrap()
-                        .0;
-                    self.declare(
-                        shot_id,
-                        vec![wire::HitRecord {
-                            target,
-                            point: impact.point.to_array(),
-                            normal: impact.normal.to_array(),
-                            zone: impact.zone,
-                        }],
-                    );
+                    let mut record = world_record(impact.point, impact.normal);
+                    if let Some(target) = impact.target {
+                        assert_eq!(target, self.local_actors.target);
+                        record.target = self.target_network.0;
+                        record.zone = impact.zone;
+                    }
+                    self.declare(shot_id, vec![record]);
                 }
                 sim::PredictedProjectileResolution::Expired { shot_id } => {
                     self.expired.push(shot_id);
@@ -1297,7 +1335,7 @@ impl Fixture {
             &mut self.server,
             &mut self.host.borrow_mut(),
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &self.world,
+            &self.doors.world(&self.world),
             &self.allocator,
             &self.owners,
             &self.queues,
@@ -1327,6 +1365,7 @@ impl Fixture {
                 DT,
             );
         }
+        self.sweep_replicated_target();
         self.publish_receive_snapshots();
         self.tick = self.tick.wrapping_add(1);
     }
@@ -3797,6 +3836,7 @@ mod late_join;
 mod life_states;
 mod owner_seat;
 mod receive_alternate;
+mod struck_target;
 // Reload, use and drop edges and switches delivered once, in client-tick order,
 // across a lost datagram and a two-second outage.
 mod lane_delivery;

@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 const CALLS: &[&str] = &[
     // Emitters and particles.
     "emitter_bridge.update(",
-    ".update_attached(",
-    "tick_batched(",
+    ".update_statuses(",
+    "particle_sim::tick_in(",
     ".collect_views_at_tick(",
     ".set_planar_particle_draws(",
     // Model glows.

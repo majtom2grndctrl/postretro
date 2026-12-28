@@ -5,8 +5,16 @@
 // Luau twin of the first four: statuses-demo.luau.
 // See: docs/scripting-reference.md (Statuses)
 
-import { defineStatus, emitter } from "postretro";
+import { defineParticles, defineStatus } from "postretro";
 import { acid, fireDamage } from "./damage-types";
+
+export const burningEmbers = defineParticles("burning_embers", [{
+  blend: "additive", sprite: "plasma_bolt",
+  rate: 24, lifetimeMs: 600,
+  spreadDegrees: 23, speed: 1.5, gravityScale: -0.5, drag: 0.5,
+  size: 0.35, sizeOverLifetime: [1, 0.3],
+  color: [1, 0.45, 0.1], opacityOverLifetime: [1, 0],
+}]);
 
 // Stacks to three per applier; each stack burns 4 fire every half second for
 // three seconds from its last application.
@@ -18,17 +26,7 @@ export const burning = defineStatus({
   stacking: "stack",
   maxStacks: 3,
   presentation: {
-    emitter: emitter({
-      sprite: "plasma_bolt",
-      rate: 24,
-      lifetime: 0.6,
-      velocity: [0, 1.5, 0],
-      spread: 0.4,
-      buoyancy: 0.5,
-      size_over_lifetime: [0.35, 0.1],
-      opacity_over_lifetime: [1, 0],
-      color: [1, 0.45, 0.1],
-    }),
+    particles: burningEmbers,
     tickSound: "fixtures/pellet_hit",
   },
 });

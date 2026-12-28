@@ -134,11 +134,7 @@
 {
 "classname" "billboard_emitter"
 "origin" "144 192 24"
-"sprite" "smoke_puff"
-"rate" "24"
-"lifetime" "2.0"
-"spread" "0.3"
-"initial_velocity_y" "0.8"
+"particles" "smoke_column"
 }
 // entity 6
 {

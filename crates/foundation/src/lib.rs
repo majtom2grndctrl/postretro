@@ -78,4 +78,7 @@ pub use presentation::{
 pub use seat::Seat;
 pub use value_types::{EulerDegrees, Vec3Lit};
 
-pub use impact_particles::{ImpactParticleRequest, MAX_PENDING_IMPACT_PARTICLE_REQUESTS};
+pub use impact_particles::{
+    ImpactParticleRequest, ImpactShot, ImpactTarget, MAX_PENDING_IMPACT_PARTICLE_REQUESTS,
+    MoverContact, NamedThrowRequest,
+};

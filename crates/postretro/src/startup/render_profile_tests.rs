@@ -160,9 +160,19 @@ fn every_authored_ghost_transparency_maps_to_its_renderer_mode() {
     assert_eq!(GhostTransparency::default(), GhostTransparency::Blend);
 }
 
+// The grid a manifest that says nothing draws is the one a renderer and a
+// collector no manifest has spoken to draw.
+#[test]
+fn an_omitted_particle_grid_is_the_renderers_default() {
+    assert_eq!(
+        ModRenderProfile::default().particles.pixels_per_meter,
+        postretro_render_cpu::smoke::DEFAULT_PIXELS_PER_METER,
+    );
+}
+
 // The style commits beside bloom at both points a mod's render profile
 // lands: boot mod init and a committed staged reload. So do the specular
-// style (capture half) and the ghost transparency.
+// style (capture half), the ghost transparency and the particle grid.
 #[test]
 fn the_mod_render_styles_commit_beside_bloom_at_boot_and_on_staged_reload() {
     let code_only = |source: &str| -> String {
@@ -178,14 +188,16 @@ fn the_mod_render_styles_commit_beside_bloom_at_boot_and_on_staged_reload() {
         "self.apply_mod_bloom_render_profile(committed_render_profile);\
          self.apply_mod_reflection_profile(committed_render_profile);\
          self.apply_mod_specular_style(committed_render_profile);\
-         self.apply_mod_ghost_transparency(committed_render_profile);"
+         self.apply_mod_ghost_transparency(committed_render_profile);\
+         self.apply_mod_particle_profile(committed_render_profile);"
     ));
     let reload = code_only(include_str!("staged_manifest_lifecycle.rs"));
     assert!(reload.contains(
         "self.apply_mod_bloom_render_profile(render_profile);\
          self.apply_mod_reflection_profile(render_profile);\
          self.apply_mod_specular_style(render_profile);\
-         self.apply_mod_ghost_transparency(render_profile);"
+         self.apply_mod_ghost_transparency(render_profile);\
+         self.apply_mod_particle_profile(render_profile);"
     ));
     // Frame capture loads no manifest: it may set the style from its own
     // scene file, never from a mod's render profile.
@@ -201,6 +213,7 @@ fn the_mod_render_styles_commit_beside_bloom_at_boot_and_on_staged_reload() {
         let code = code_only(capture);
         assert!(!code.contains("apply_mod_reflection_profile"));
         assert!(!code.contains("apply_mod_ghost_transparency"));
+        assert!(!code.contains("apply_mod_particle_profile"));
         assert!(!code.contains("apply_mod_specular_style"));
         assert!(!code.contains("ModRenderProfile"));
         assert!(!code.contains("ModReflection"));
@@ -259,6 +272,7 @@ fn a_capture_run_draws_the_mod_profile_over_default_player_options() {
         "renderer_spot_shadow_map_resolution(ShadowQuality::default(),)",
         "renderer_fog_step_size(FogQuality::default())",
         "renderer_surface_depth_tier(SurfaceDepthQuality::default())",
+        "casts:particle_collision_casts(ParticleQuality::default()),viewpoint:None,",
         "capture.reflection_quality.map_or(\
          renderer_reflection_quality(ReflectionQuality::default()),\
          |quality|quality.renderer(),)",
@@ -266,6 +280,8 @@ fn a_capture_run_draws_the_mod_profile_over_default_player_options() {
         "renderer.set_fluid_reflection_style(renderer_reflection_style(reflections.style));",
         "renderer.set_specular_style(renderer_specular_style(specular.style));",
         "renderer.set_ghost_transparency(renderer_ghost_transparency(ghosts));",
+        "renderer.set_sprite_pixels_per_meter(particles.pixels_per_meter);",
+        "sprites.set_pixels_per_meter(particles.pixels_per_meter);",
     ] {
         assert!(options.contains(call), "`{call}`");
     }
@@ -460,6 +476,17 @@ fn shadow_quality_maps_to_spot_resolution() {
         renderer_spot_shadow_map_resolution(ShadowQuality::High),
         1024
     );
+}
+
+#[test]
+fn particle_quality_maps_to_the_casts_of_one_frame() {
+    for (quality, casts) in [
+        (ParticleQuality::Low, 200),
+        (ParticleQuality::Medium, 400),
+        (ParticleQuality::High, 750),
+    ] {
+        assert_eq!(particle_collision_casts(quality), casts, "{quality:?}");
+    }
 }
 
 #[test]

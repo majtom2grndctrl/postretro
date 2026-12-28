@@ -1,4 +1,5 @@
-"""The scripted-run capture maps for videos in slow motion, one builder each.
+"""The scripted-run capture maps for videos in slow motion, and for a crowd of
+particles, one builder each.
 
 Imported by `gen_scripted_run_fixtures.py`, which is the script to run, beside
 `scripted_run_maps.py`, which holds the others.
@@ -160,4 +161,37 @@ has portals and streams.
     return m
 
 
-MAPS = (slow, history, trigger)
+def crowd(name, has_player):
+    m = Map(
+        name,
+        """
+Scripted-run capture fixture: one burst of more colliding particles than a tick may
+trace, in the middle of the first room, y 0 to 128. Those that keep their collision
+stay on its walls. Those that lose it go through, some into the empty second room,
+y 144 to 272. The closet, y 288, holds the level's one baked light. Crawl holes join
+the three, so the level has portals and streams.
+"""
+        + ("The player stands in the first room, facing +x.\n" if has_player else "The map has no player_spawn.\n"),
+        "Tests: scripted_run_crowd.rs.",
+        **DARK,
+    )
+    crawl = (0, 24, 0, 64)
+    m.shell("crowded", (0, 0, 0), (160, 128, 128), holes={"left": crawl})
+    m.shell("beyond", (0, 144, 0), (160, 272, 128), holes={"right": crawl, "left": crawl})
+    m.shell("closet", (0, 288, 0), (96, 352, 96), holes={"right": crawl})
+    if has_player:
+        m.entity("player_spawn", origin="32 64 24", angles="0 0 0")
+    m.entity("crowd", origin="96 64 64")
+    m.light("48 320 72", 100, 60)
+    return m
+
+
+def crowd_with_player():
+    return crowd("scripted-run-crowd", True)
+
+
+def crowd_alone():
+    return crowd("scripted-run-crowd-alone", False)
+
+
+MAPS = (slow, history, trigger, crowd_with_player, crowd_alone)

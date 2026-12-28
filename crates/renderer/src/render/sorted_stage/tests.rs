@@ -359,8 +359,10 @@ fn glass_pipeline_bindings_stay_within_device_limits() {
         // Material 4 textures, SH 3, lightmap 5, spot shadow 4, or 3 without
         // the cube array. Storage: lighting 5, SH 3.
         assert_eq!(fragment, [if cube { 16 } else { 15 }, 5, 7, 8]);
-        // SH 5 textures. Storage: lighting 5, the lightmap block table.
-        assert_eq!(vertex, [5, 1, 3, 6]);
+        // SH 5 textures. Storage: lighting 5, the lightmap block table, and the
+        // 2 animated-light buffers sprites read through the shared SH layout:
+        // the downlevel limit of 8.
+        assert_eq!(vertex, [5, 1, 3, 8]);
 
         // Every binding the shader declares is in the layout it is built with.
         let module = validate(&glass_shader_source(cube));

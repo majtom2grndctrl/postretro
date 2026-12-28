@@ -60,6 +60,7 @@ import { attackTokenDeclarationOf } from "./data_script/attack_budget";
 export { defaultToken, defineAttackToken } from "./data_script/attack_budget";
 export { defineGear, defineEquipment } from "./data_script/equipment";
 export { attackMode, defineAttack, defineAttackMode, defineStance } from "./data_script/attacks";
+export { defaultParticles, defineParticles, defineSurface, spawnParticles } from "./data_script/particles";
 export type {
   TriggerEventDescriptor,
   TriggerEventReaction,
@@ -80,7 +81,7 @@ export type TickParams = Readonly<{
 
 declare const emitterTargetBrand: unique symbol;
 
-/** Opaque anchor for where the current named gameplay event happened. Legal only as `playSound`'s `at`. */
+/** Opaque anchor for where the current named gameplay event happened. Legal only as the `at` of `playSound` and `spawnParticles`. */
 export type EmitterTarget = Readonly<{ readonly [emitterTargetBrand]: true }>;
 
 /** Dispatch values published by a named gameplay event: weapon, reload, impact, enemy, movement and mover events. */
@@ -405,7 +406,7 @@ export function defineEntity<T>(
  * `config.name`, `config.id`, and `config.version` are required. The id gates
  * multiplayer admission; the version is display-only and never compared. The
  * first committed id and version remain active across staged reloads. Optional
- * arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`,
+ * arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `particles`, `surfaces`, `maps`, `uiTrees`, `presentationTemplates`,
  * `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`,
  * `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. Pure: no engine side
  * effects until the manifest is returned and validated. `factionSentimentDecay`

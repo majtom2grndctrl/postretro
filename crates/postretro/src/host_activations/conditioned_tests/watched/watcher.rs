@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicU64;
 
 use super::host_seat::{FRAME, asked, at_the_pawn, scene};
 use super::*;
+use crate::netcode::weapon_cues::ObserverWeaponCueDelivery;
 use crate::pawn_weapons;
 use crate::runtime_movers::KinematicMoverRenderCollector;
 use crate::sound_events::ReloadReading;
@@ -32,6 +33,10 @@ pub(super) struct Watcher {
     pub(super) cueless: bool,
     /// Present every cue on arrival, as a hit on this client's own pawn does.
     pub(super) cues_at_once: bool,
+    /// Know none of the level's movers while set.
+    pub(super) doorless: bool,
+    /// Every shot cue presented since a test last took them.
+    pub(super) cues: Vec<ObserverWeaponCueDelivery>,
     pub(super) log: Log,
     time_sync: netcode::ClientTimeSync,
     pub(super) content: postretro_entities::ScriptCtx,
@@ -53,6 +58,8 @@ impl Watcher {
             deaf: false,
             cueless: false,
             cues_at_once: false,
+            doorless: false,
+            cues: Vec::new(),
             log: Log::default(),
             time_sync: netcode::ClientTimeSync::with_virtual_clock(Arc::new(AtomicU64::new(0))),
             content,
@@ -138,16 +145,35 @@ impl Watcher {
         let mut cues = Vec::new();
         let cue_clock = render.filter(|_| !self.cues_at_once);
         replication.release_observer_weapon_cues(registry, cue_clock, &mut cues);
-        let mut sounds = Vec::new();
+        let (mut sounds, mut shown) = (Vec::new(), Vec::new());
         for cue in cues {
-            let delivery =
-                netcode::weapon_cues::materialize_observer_weapon_cue(cue, replication, registry);
+            let delivery = netcode::weapon_cues::materialize_observer_weapon_cue(
+                cue,
+                replication,
+                registry,
+                entities,
+            );
             let Some(delivery) = delivery else { continue };
             if let Some(shooter) = pawn_weapons::observed_shooter(&delivery) {
                 self.actions.hear_shot(shooter, delivery.tick);
             }
-            sounds.extend(delivery.sound);
+            sounds.extend(delivery.sound.clone());
+            shown.push(delivery);
         }
+        let doors = fixture.doors.colliders.as_slice();
+        netcode::weapon_cues::spawn_observer_impact_bursts(
+            registry,
+            &shown,
+            replication,
+            &netcode::weapon_cues::ObserverScene {
+                level: &fixture.world,
+                movers: if self.doorless { &[] } else { doors },
+                poses: &fixture.doors.poses,
+                render_server_tick: render,
+                tick_dt: DT,
+            },
+        );
+        self.cues.extend(shown);
         let peers = replication.presented_pawn_weapons();
         self.actions.advance_peers(peers, &content, models, DT);
         // It has no pawn of its own, as one that has yet to spawn.

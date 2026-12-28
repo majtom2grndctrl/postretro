@@ -205,6 +205,7 @@ fn reflection_style_parses_independently_of_the_bloom_block() {
         reflections: ModReflectionProfile::default(),
         specular: Default::default(),
         ghosts: Default::default(),
+        particles: Default::default(),
     };
     assert_eq!(js, expected);
     assert_eq!(luau, expected);

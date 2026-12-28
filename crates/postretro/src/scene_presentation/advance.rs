@@ -4,16 +4,23 @@
 
 use glam::Vec3;
 use postretro_ai::AiWeaponControllers;
+use postretro_collision::EnvironmentView;
 use postretro_entities::EntityId;
-use postretro_foundation::ActivationToken;
+use postretro_foundation::{ActivationToken, SurfaceId};
 use postretro_render_cpu::flash_limiter::LimiterFrameUniform;
+use postretro_sim::particle_pool::{CollisionBudget, ParticleWorld};
 
 use super::judge_ghosts::{self, GhostJudging};
 use super::{PresentationCpu, PresentationState, PresentationWorld};
+use crate::collision::MovingBody;
+use crate::collision::moving::{CombinedCollisionWorld, MoverPoseSource};
+use crate::collision::particle_queries::{ParticleHit, cast_particle};
 use crate::cpu_timing::{EmissiveStage, ParticleStage};
 use crate::model_glow::{FrameShots, GlowStage};
 use crate::render::Renderer;
+use crate::scripting_systems::emitter_bridge::EmitterFrame;
 use crate::scripting_systems::{self, particle_sim};
+use crate::weapon::{ImpactEffects, LevelSurfaces};
 
 /// How much of a frame or tick one step covers.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,18 +32,21 @@ pub(crate) enum StepSpan {
     Part,
 }
 
-/// The time one presented frame or tick moves presentation on by.
+/// The time one presented frame or tick moves presentation on by, and what
+/// holds for that step alone.
 #[derive(Clone, Copy)]
-pub(crate) struct FrameStep {
+pub(crate) struct FrameStep<'a> {
     pub(crate) span: StepSpan,
     pub(crate) frame_dt: f32,
-    /// `frame_dt` on the script clock: zero while it is frozen.
-    pub(crate) script_delta: f32,
     /// Render sub-tick: 0 is the previous tick's state, 1 the latest.
     pub(crate) alpha: f32,
     /// The server tick a billboard's replicated timing presents against; zero
     /// without a net endpoint.
     pub(crate) presentation_tick: f64,
+    /// Where the frame or tick draws each mover.
+    pub(crate) mover_poses: &'a dyn MoverPoseSource,
+    /// The particle casts the frame or tick may make, all told.
+    pub(crate) collision_budget: CollisionBudget,
 }
 
 /// What model glows read of the simulation beyond the registry.
@@ -56,7 +66,7 @@ pub(crate) fn advance(
     state: &mut PresentationState,
     renderer: &mut Renderer,
     world: PresentationWorld<'_>,
-    step: FrameStep,
+    step: FrameStep<'_>,
     glow: GlowInputs<'_>,
     cpu: &PresentationCpu,
 ) {
@@ -86,59 +96,80 @@ pub(crate) fn advance(
     );
 }
 
-/// Emitter bridge — after script `tick` handler, before particle
-/// sim. Spawns new particles; the sim advances them the same
-/// frame so they don't appear stuck at origin.
+/// Hits, then emitters: after the script `tick` handler and before the particle
+/// step, which moves what they throw to the frame's end.
 fn emit_particles(
     state: &mut PresentationState,
     world: PresentationWorld<'_>,
-    step: FrameStep,
+    step: FrameStep<'_>,
     cpu: &PresentationCpu,
 ) {
     let _scope = cpu.particle.scope(ParticleStage::Emit);
     let mut registry = world.script_ctx.registry.borrow_mut();
     state.particle_pool.set_current_time(state.script_time);
-    let impact_collection = state
-        .particle_render
-        .resolve_collection(crate::weapon::impact_collection_id())
-        .unwrap_or(usize::MAX);
-    state
-        .particle_pool
-        .configure_impact_collection(impact_collection);
-    crate::weapon::drain_impact_particle_requests(
+    let data = world.script_ctx.data_registry.borrow();
+    let collector = &mut state.particle_render;
+    crate::weapon::drain_impact_effects(
         &mut registry,
         &mut state.particle_pool,
         &mut state.impact_particle_requests,
+        ImpactEffects {
+            data: &data,
+            surfaces: state.surfaces.by_texture(),
+            level: world.collision,
+            movers: world.movers,
+            poses: step.mover_poses,
+        },
+        |sprite| collector.resolve_sprite(sprite),
     );
-    state.emitter_bridge.update(
-        &mut registry,
-        step.frame_dt,
-        step.script_delta,
-        state.script_time as f32,
-        &mut state.particle_pool,
-        &mut state.particle_render,
-    );
-    state.emitter_bridge.update_attached(
-        &registry,
-        &state.status_presentation,
-        step.frame_dt,
-        state.script_time as f32,
-        &mut state.particle_pool,
-        &mut state.particle_render,
-    );
+    let mut frame = EmitterFrame {
+        effects: &data.particles,
+        delta: step.frame_dt,
+        pool: &mut state.particle_pool,
+        collector,
+    };
+    state.emitter_bridge.update(&registry, &mut frame);
+    state
+        .emitter_bridge
+        .update_statuses(&registry, &state.status_presentation, &mut frame);
+}
+
+/// The world as particles meet it: its fields, and the walls and movers that
+/// stop those that collide.
+struct DebrisWorld<'a> {
+    environment: EnvironmentView<'a>,
+    collision: CombinedCollisionWorld<'a>,
+    surfaces: &'a LevelSurfaces,
+}
+
+impl ParticleWorld for DebrisWorld<'_> {
+    fn accelerations(&mut self, positions: &[Vec3], accelerations: &mut [(f32, Vec3)]) {
+        postretro_collision::resolve_particle_accelerations(
+            self.environment,
+            positions,
+            accelerations,
+        );
+    }
+
+    fn cast(&mut self, from: Vec3, to: Vec3) -> Option<ParticleHit> {
+        cast_particle(&self.collision, from, to)
+    }
+
+    fn surface_of(&self, texture: u16) -> Option<SurfaceId> {
+        self.surfaces.of_texture(texture)
+    }
 }
 
 /// Anonymous presentation steps once on frame time after all producers.
 fn step_particles(
     state: &mut PresentationState,
     world: PresentationWorld<'_>,
-    step: FrameStep,
+    step: FrameStep<'_>,
     cpu: &PresentationCpu,
 ) {
     let _scope = cpu.particle.scope(ParticleStage::Sim);
-    let registry = world.script_ctx.registry.borrow();
     let environment_timer = postretro_collision::EnvironmentQueryTimer::new();
-    let mut environment = postretro_collision::EnvironmentView::new(
+    let mut environment = EnvironmentView::new(
         world.script_ctx.gravity.get(),
         world.environment_volumes,
         &[],
@@ -146,22 +177,31 @@ fn step_particles(
     if cpu.particle.gate().is_enabled() {
         environment = environment.timed(&environment_timer);
     }
-    let accelerate = |positions: &[Vec3], accelerations: &mut [(f32, Vec3)]| {
-        postretro_collision::resolve_particle_accelerations(environment, positions, accelerations)
+    let mut world = DebrisWorld {
+        environment,
+        collision: CombinedCollisionWorld::new(
+            world.collision,
+            world.movers,
+            step.mover_poses,
+            MovingBody::Nobody,
+        ),
+        surfaces: state.surfaces.by_texture(),
     };
     let pool = &mut state.particle_pool;
     match step.span {
         StepSpan::Whole => {
-            particle_sim::tick_batched(pool, &registry, step.frame_dt, accelerate);
+            particle_sim::tick_in(pool, step.frame_dt, &step.collision_budget, &mut world);
         }
         #[cfg(all(feature = "capture", feature = "observability"))]
-        StepSpan::Part => pool.move_batched(&registry, step.frame_dt, accelerate),
+        StepSpan::Part => pool.move_in(step.frame_dt, &step.collision_budget, &mut world),
     }
     if let Some(nanos) = environment_timer.body_resolve_nanos() {
         cpu.particle.add_nanos(ParticleStage::Environment, nanos);
     }
     cpu.particle
         .add_count(ParticleStage::Live, state.particle_pool.len() as u64);
+    cpu.particle
+        .add_count(ParticleStage::Casts, state.particle_pool.casts() as u64);
 }
 
 /// Model glows, before the light bridge, so a light that follows a glow packs
@@ -332,3 +372,10 @@ fn update_sky(
         renderer.draw_sky_controls(drawn);
     }
 }
+
+#[cfg(test)]
+#[path = "dev_rocket_tests.rs"]
+mod dev_rocket_tests;
+#[cfg(test)]
+#[path = "hit_effect_tests.rs"]
+mod hit_effect_tests;

@@ -217,10 +217,12 @@ pub(crate) struct BakeTarget<'a> {
 /// manifest recipe may not. `--baked-root` and `--cache-dir` travel together:
 /// the first keeps the compiler writing `.prm` sidecars where the engine reads
 /// them, the second keeps the disposable stage cache out of the author's `.map`
-/// directory. Bakes run one at a time in `bake_order`.
+/// directory. `core`, absolute, is the install's engine tree, whose sprites bake
+/// beside the mod's. Bakes run one at a time in `bake_order`.
 pub(crate) fn bake_levels(
     project: &Project,
     target: &BakeTarget<'_>,
+    core: &Path,
     prl_build: &Path,
     resolved: &[Resolved],
 ) -> Result<(), String> {
@@ -262,6 +264,8 @@ pub(crate) fn bake_levels(
             .arg("--no-tui")
             .arg("--baked-root")
             .arg(project.baked_root())
+            .arg("--core-root")
+            .arg(core)
             .arg("--cache-dir")
             .arg(project.stage_cache_dir())
             .args(&resolved.args)

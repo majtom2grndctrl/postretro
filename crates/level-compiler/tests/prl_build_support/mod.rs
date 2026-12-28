@@ -12,8 +12,9 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use postretro_level_compiler::texture_mips::bake_world_texture_mips;
+use postretro_level_compiler::texture_mips::{bake_sprite_collection, bake_world_texture_mips};
 use postretro_level_format::prm::cache_filename_for_key;
+use postretro_level_format::sprite_collection::list_sprite_root;
 
 /// `1` turns the reach cull's verify mode on, `0` off. Verify mode reads
 /// neither the lightmap layer cache nor the `lightmap_section` memo, so a
@@ -237,8 +238,8 @@ fn shared_baked_dir() -> &'static Path {
 }
 
 /// The `--baked-root` this process's builds share, holding the sidecar of
-/// every texture on `map_text`'s brush sides, for a map whose textures are
-/// the linked dev tree's ([`link_dev_textures`]).
+/// every texture on `map_text`'s brush sides and of every sprite collection,
+/// for a map whose textures are the linked dev tree's ([`link_dev_textures`]).
 ///
 /// Each texture is baked here once, before the first build that reads it
 /// spawns, so `prl-build` only reads: two compilers racing to replace one
@@ -258,6 +259,16 @@ pub fn shared_baked_root(map_text: &str) -> &'static Path {
         .difference(&baked.names)
         .cloned()
         .collect();
+    if baked.names.is_empty() {
+        // Every build bakes every collection, whatever its map names.
+        baked.sidecars.extend(
+            list_sprite_root(&dev_textures())
+                .collections
+                .iter()
+                .filter_map(|sprite| bake_sprite_collection(sprite, &root.join("materials")))
+                .map(|(key, _)| format!("{}.prm", cache_filename_for_key(&key))),
+        );
+    }
     if !missing.is_empty() {
         let (keys, _) = bake_world_texture_mips(&missing, &dev_textures(), &root.join("materials"))
             .expect("bake the dev textures' sidecars");
@@ -291,8 +302,8 @@ pub fn assert_shared_baked_root_only_read() {
     };
     assert!(
         extra.is_empty(),
-        "a build wrote to the shared baked root, so its map reads a texture no brush side \
-         names; give it a baked root of its own: {extra:?}"
+        "a build wrote to the shared baked root, so its map reads a texture that is on no brush \
+         side and in no sprite collection; give it a baked root of its own: {extra:?}"
     );
 }
 

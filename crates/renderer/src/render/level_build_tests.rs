@@ -81,11 +81,8 @@ pub(in crate::render) fn parsed_model() -> postretro_model::gltf_loader::LoadedM
 
 pub(in crate::render) fn smoke_registration() -> SpriteCollectionRegistration {
     SpriteCollectionRegistration {
-        baked_sidecar_eligible: false,
         spec_intensity: 0.0,
         spec_exponent: 16.0,
-        lifetime: 1.0,
-        emissive: 0.0,
     }
 }
 
@@ -179,7 +176,7 @@ impl LegacyFixture {
             renderer.register_smoke_collection(
                 "proof",
                 "smoke_puff",
-                &root.join("textures"),
+                &[root.join("textures")],
                 &root.join("cache"),
                 smoke_registration(),
             );
@@ -201,7 +198,7 @@ impl LegacyFixture {
             builder.smoke(vec![SmokeCollectionRequest {
                 collection_id: "proof".into(),
                 asset: "smoke_puff".into(),
-                texture_root: root.join("textures"),
+                texture_roots: vec![root.join("textures")],
                 prm_cache_root: root.join("cache"),
                 registration: smoke_registration(),
             }]);

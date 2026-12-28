@@ -23,6 +23,7 @@ use super::lifecycle_commit_run::StageRun;
 use super::lifecycle_commit_run_fixtures::*;
 use super::lifecycle_commit_stages::SwapPart;
 use super::lifecycle_commit_units::StageProgress;
+use super::lifecycle_install::populate_level_lights;
 use super::lifecycle_test_fixtures::{level_world, map_light, script_ctx};
 use super::*;
 use crate::level_load::ArrivalCells;
@@ -419,6 +420,17 @@ fn marked(app: &App, mark: &str) -> EntityId {
         .0
 }
 
+/// Run to where the level's own lights spawn and spawn them: `light_bridge`,
+/// the stage that does, needs a renderer.
+fn run_past_map_lights(run: &mut StageRun, app: &mut App) {
+    run.run_to(app, "collision");
+    let world = app.level.as_ref().expect("the level is installed");
+    let session = app.session.as_ref().expect("a session");
+    let mut registry = session.scripting.script_ctx.registry.borrow_mut();
+    let bridge = &mut app.presentation.light_bridge;
+    populate_level_lights(bridge, &mut registry, world, 0);
+}
+
 /// The one light the level's own sections hold.
 fn map_light_id(app: &App) -> EntityId {
     let bridge = &app.presentation.light_bridge;
@@ -439,7 +451,9 @@ fn light_intensity(app: &App, id: EntityId) -> f32 {
 #[test]
 fn the_data_script_is_told_what_a_loading_screen_tells_it() {
     let mut app = crowded_app();
-    StageRun::without_renderer(&app, listened_world()).run_all(&mut app);
+    let mut run = StageRun::without_renderer(&app, listened_world());
+    run_past_map_lights(&mut run, &mut app);
+    run.run_all(&mut app);
     let loaded = heard(&app);
     let answer = |asked: &str| {
         let found = loaded.iter().find(|(kind, _)| kind == asked);
@@ -456,6 +470,7 @@ fn the_data_script_is_told_what_a_loading_screen_tells_it() {
         let mut app = crowded_app();
         let shot = carries.then(|| spawn_a_shot(&app));
         let mut run = swap_run(&app, listened_world(), &[ARRIVAL]);
+        run_past_map_lights(&mut run, &mut app);
         run.run_swap_frame(&mut app);
         marked(&app, "near raider");
         let lamp = map_light_id(&app);

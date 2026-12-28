@@ -137,13 +137,7 @@ pub fn entity_descriptor_from_js<'js>(
                 let raw: JsValue = components_obj.get("health").map_err(js_err)?;
                 if !raw.is_null() && !raw.is_undefined() {
                     let json = conv::js_to_json(ctx, raw).map_err(js_err)?;
-                    let descriptor: HealthDescriptor =
-                        serde_json::from_value(json).map_err(|e| {
-                            DescriptorError::InvalidShape {
-                                reason: format!("`components.health` invalid: {e}"),
-                            }
-                        })?;
-                    health = Some(descriptor.validate()?);
+                    health = Some(health_descriptor_from_json(json)?);
                 }
             }
             if has_own_string_key(&components_obj, "ai")? {
@@ -208,18 +202,7 @@ pub fn entity_descriptor_from_js<'js>(
                 let raw: JsValue = components_obj.get("emitter").map_err(js_err)?;
                 if !raw.is_null() && !raw.is_undefined() {
                     let json = conv::js_to_json(ctx, raw).map_err(js_err)?;
-                    let lit: BillboardEmitterComponentLit =
-                        serde_json::from_value(json).map_err(|e| {
-                            DescriptorError::InvalidShape {
-                                reason: format!("`components.emitter` invalid: {e}"),
-                            }
-                        })?;
-                    let validated =
-                        lit.validate_into()
-                            .map_err(|e| DescriptorError::InvalidShape {
-                                reason: format!("`components.emitter` invalid: {e}"),
-                            })?;
-                    emitter = Some(validated);
+                    emitter = Some(emitter_component_from_json(&json)?);
                 }
             }
         }

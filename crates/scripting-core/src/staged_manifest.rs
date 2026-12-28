@@ -11,14 +11,15 @@ use rquickjs::{
 };
 
 use super::data_descriptors::{
-    PlayerEventSite, drain_attack_budgets_js, drain_attack_budgets_lua, drain_audio_profile_js,
-    drain_audio_profile_lua, drain_default_viewmodel_motion_js, drain_default_viewmodel_motion_lua,
-    drain_default_weapon_placement_js, drain_default_weapon_placement_lua,
-    drain_defense_vocabulary_js, drain_defense_vocabulary_lua, drain_faction_sentiment_decay_js,
-    drain_faction_sentiment_decay_lua, drain_faction_sentiments_js, drain_faction_sentiments_lua,
-    drain_factions_js, drain_factions_lua, drain_fluids_js, drain_fluids_lua, drain_fonts_js,
-    drain_fonts_lua, drain_friendly_fire_js, drain_friendly_fire_lua, drain_frontend_js,
-    drain_frontend_lua, drain_ghost_styles_js, drain_ghost_styles_lua, drain_global_crossings_js,
+    HitDeclarations, PlayerEventSite, drain_attack_budgets_js, drain_attack_budgets_lua,
+    drain_audio_profile_js, drain_audio_profile_lua, drain_default_viewmodel_motion_js,
+    drain_default_viewmodel_motion_lua, drain_default_weapon_placement_js,
+    drain_default_weapon_placement_lua, drain_defense_vocabulary_js, drain_defense_vocabulary_lua,
+    drain_faction_sentiment_decay_js, drain_faction_sentiment_decay_lua,
+    drain_faction_sentiments_js, drain_faction_sentiments_lua, drain_factions_js,
+    drain_factions_lua, drain_fluids_js, drain_fluids_lua, drain_fonts_js, drain_fonts_lua,
+    drain_friendly_fire_js, drain_friendly_fire_lua, drain_frontend_js, drain_frontend_lua,
+    drain_ghost_styles_js, drain_ghost_styles_lua, drain_global_crossings_js,
     drain_global_crossings_lua, drain_global_reactions_js, drain_global_reactions_lua,
     drain_impact_events_js, drain_impact_events_lua, drain_input_block_js, drain_input_block_lua,
     drain_loading_js, drain_loading_lua, drain_maps_js, drain_maps_lua,
@@ -354,6 +355,9 @@ fn run_staged_manifest_build(
         entity_faction_names: manifest.entity_faction_names,
         fluids: manifest.fluids,
         ghost_styles: manifest.ghost_styles,
+        particles: manifest.particles,
+        surfaces: manifest.surfaces,
+        impact_defaults: manifest.impact_defaults,
         maps: manifest.maps,
         reactions: manifest.reactions,
         crossings: manifest.crossings,
@@ -828,6 +832,23 @@ fn manifest_from_js_value<'js>(
         }
     })?;
 
+    let HitDeclarations {
+        particles,
+        surfaces,
+        impact_defaults,
+    } = HitDeclarations::drain_js(
+        ctx,
+        &obj,
+        "default mod manifest export",
+        &defense,
+        &mut entities,
+    )
+    .map_err(|e| ScriptError::InvalidArgument {
+        reason: format!(
+            "mod-init: `{source_path}` default mod manifest export `particles`, `surfaces` or `impact` invalid: {e}"
+        ),
+    })?;
+
     Ok(ModManifestResult {
         name,
         id,
@@ -859,6 +880,9 @@ fn manifest_from_js_value<'js>(
         maps,
         fluids,
         ghost_styles,
+        particles,
+        surfaces,
+        impact_defaults,
         reactions,
         crossings,
         events,
@@ -1261,6 +1285,17 @@ fn run_staged_mod_init_luau(
         }
     })?;
 
+    let HitDeclarations {
+        particles,
+        surfaces,
+        impact_defaults,
+    } = HitDeclarations::drain_lua(&table, "returned mod manifest", &defense, &mut entities)
+        .map_err(|e| ScriptError::InvalidArgument {
+            reason: format!(
+                "mod-init: `{source_path}` returned mod manifest `particles`, `surfaces` or `impact` invalid: {e}"
+            ),
+        })?;
+
     Ok(ModManifestResult {
         name,
         id,
@@ -1292,6 +1327,9 @@ fn run_staged_mod_init_luau(
         maps,
         fluids,
         ghost_styles,
+        particles,
+        surfaces,
+        impact_defaults,
         reactions,
         crossings,
         events,
@@ -1409,6 +1447,7 @@ mod tests {
                         reflections: { style: "smooth" },
                         specular: { style: "smooth" },
                         ghosts: "dither",
+                        particles: { pixelsPerMeter: 48 },
                     },
                 };
             "#,
@@ -1426,6 +1465,7 @@ mod tests {
                         reflections = { style = "smooth" },
                         specular = { style = "smooth" },
                         ghosts = "dither",
+                        particles = { pixelsPerMeter = 48 },
                     },
                 }
             "#,
@@ -1442,6 +1482,9 @@ mod tests {
                 style: crate::runtime::ModSpecularStyle::Smooth,
             },
             ghosts: crate::runtime::ModGhostTransparency::Dither,
+            particles: crate::runtime::ModParticleProfile {
+                pixels_per_meter: 48.0,
+            },
         };
         assert_eq!(js, expected);
         assert_eq!(luau, expected);

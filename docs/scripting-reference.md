@@ -135,6 +135,7 @@ return defineMod({
     },
     reflections = { style = "smooth" },
     specular = { style = "smooth" },
+    particles = { pixelsPerMeter = 32 },
   },
 })
 ```
@@ -166,15 +167,20 @@ Per-texel sharpness and tint come from a texture's `_p.png` and `_t.png` maps
 debug staged reload that changes the style applies it on the next frame,
 without reloading the level.
 
+`particles.pixelsPerMeter` is how many sprite pixels make one metre of world, for
+every particle that keeps the pixel look: above 0, at most 4096, default `32`.
+Match it to your world's textures. A bad value warns and uses `32`. See
+[particles.md](particles.md).
+
 `ghosts` sets how every ghost-link ghost is made translucent: `"blend"` (the
 default) blends it over the scene, `"dither"` draws it as a fine screen-door
 pattern. An unknown value warns and uses `"blend"`, leaving `bloom`,
 `reflections` and `specular` as written. See [ghost-links.md](ghost-links.md#blend-or-dither).
 
-Every field — and `render`, `bloom`, `reflections` and `specular`
+Every field — and `render`, `bloom`, `reflections`, `specular` and `particles`
 themselves — is optional, and omitting them selects the engine defaults:
-half-resolution smooth bloom, pixel-style reflections, pixel-style highlights
-and blended (`"blend"`) ghosts. Malformed optional values degrade rather than
+half-resolution smooth bloom, pixel-style reflections, pixel-style highlights,
+32 sprite pixels to the metre and blended (`"blend"`) ghosts. Malformed optional values degrade rather than
 abort: a non-object `render` warns and falls back to the complete default
 profile; a non-object `bloom`, `reflections` or `specular` warns and falls back
 to that block's default without touching the others; an unrecognized
@@ -207,7 +213,7 @@ levels.
 | Field | Type | Description |
 |-------|------|-------------|
 | `canonicalName` | `string` (optional) | The `.map` classname this archetype matches. Omit it for descriptors that are not directly map-placeable. Built-in classnames (e.g. `billboard_emitter`) take precedence. |
-| `components.emitter` | `ComponentValue` (optional) | Emitter component attached at spawn. Use `smokeEmitter`, `sparkEmitter`, or `emitter()`. |
+| `components.emitter` | `{ particles: ParticlesHandle, rateScale?: number }` (optional) | A particle effect the entity throws for as long as it is drawn. See [Particle emitters](#particle-emitters). |
 | `components.light` | `{ color: [r, g, b], range: number, intensity: number, is_dynamic: boolean }` (optional) | Light component attached at spawn. Descriptor-spawned lights are always treated as dynamic regardless of `is_dynamic`. |
 | `components.mesh` | `MeshDescriptor` (optional) | The entity's model, plus optional socket `attachments`, per-weapon `mounts`, animation states and a [`glow`](#model-glow). Unknown keys fail the load. See [Character weapon mounts](#character-weapon-mounts) and [Player locomotion animation states](#player-locomotion-animation-states). |
 | `components.equipment` | `EquipmentEntry[]` (optional) | An NPC's weighted equipment sets. See [NPC equipment sets](#npc-equipment-sets). |
@@ -226,15 +232,26 @@ the engine sweeps `world.map_entities` a second time and spawns script-declared
 archetypes for any entity whose classname matched a descriptor `canonicalName`
 and was not handled as a built-in.
 
-**KVP overrides with `initial_` prefix:** any `initial_`-prefixed key on a `.map` placement (e.g. `initial_rate`, `initial_range`, `initial_is_dynamic`) overrides the matching descriptor field at spawn time. On parse failure the descriptor default is kept and a warning is logged. The key is `initial_` followed by the descriptor's field name (e.g. `initial_range` overrides `LightDescriptor.range`).
+**KVP overrides with `initial_` prefix:** any `initial_`-prefixed key on a `.map` placement (e.g. `initial_rate_scale`, `initial_range`, `initial_is_dynamic`) overrides the matching descriptor field at spawn time. On parse failure the descriptor default is kept and a warning is logged. The key is `initial_` followed by the descriptor's field name (e.g. `initial_range` overrides `LightDescriptor.range`).
 
-> **Naming note:** `BillboardEmitterComponent.initial_velocity` already starts with `initial_`, so the mechanical override key would be `initial_initial_velocity` (prefix doubled). Both `initial_initial_velocity` and the friendlier alias `initial_velocity` are accepted; either writes to `BillboardEmitterComponent.initial_velocity` at spawn. The shortest alias `velocity` is also accepted and writes the same field.
+An emitter takes two: `initial_particles` names another effect, and `initial_rate_scale` sets its `rateScale`.
 
 ```typescript
+// scripts/effects.ts
+export const steam = defineParticles("steam", [{
+  blend: "additive", sprite: "smoke_puff", rate: 8, lifetimeMs: 2000,
+  spreadDegrees: 17, speed: 0.8, gravityScale: -0.2, size: 0.3,
+}]);
+export const embers = defineParticles("embers", [{
+  blend: "additive", sprite: "ember", rate: 4, lifetimeMs: 800,
+  spreadDegrees: 30, speed: 1.5, emissive: 2,
+}]);
+
+// scripts/props.ts
 defineEntity({
   canonicalName: "exhaustPort",
   components: {
-    emitter: smokeEmitter({ rate: 8, spread: 0.3, lifetime: 2.0 }),
+    emitter: { particles: steam },
   },
 });
 
@@ -242,9 +259,12 @@ defineEntity({
   canonicalName: "campfire",
   components: {
     light: { color: [1.0, 0.5, 0.1], range: 256, intensity: 1.2, is_dynamic: true },
-    emitter: sparkEmitter({ rate: 4, spread: 0.5, lifetime: 0.8 }),
+    emitter: { particles: embers, rateScale: 0.5 },
   },
 });
+
+// start-script.ts
+export default defineMod({ /* … */ particles: [steam, embers] });
 ```
 
 ### Player ground movement
@@ -934,6 +954,7 @@ defineEntity({
 | `hitbox` | `{ halfExtents, offset? }` (optional) | One world-aligned direct-impact AABB. **Present ⇒ both hitscan rays and swept projectiles can target it** through the shared hit-zone query (projectile radius expands the tested shape). **Absent ⇒ a zone-bearing skinned model can still be targeted; otherwise it cannot.** Fixed per archetype. |
 | `hitbox.halfExtents` | `[x, y, z]` | Box half-size on each axis, in meters. The engine is Y-up, so the middle component is the vertical half-height. Each element must be finite and `> 0`. |
 | `hitbox.offset` | `[x, y, z]` (optional) | Shifts the box center. Each element must be finite. A descriptor with `behavior` measures it from the feet, so lifting the box by its half-height (e.g. `offset: [0, 0.9, 0]` for a `0.9` vertical half-extent) makes it span the body. Anything else measures it from the entity's transform position. For a pawn with `components.movement` that is its movement capsule's centre, so a box spanning the standing capsule has `offset: [0, 0, 0]` and a vertical half-extent of `halfHeight + radius`. |
+| `impact` | `{ particles, byDamageType? }` (optional) | What a hit on this body throws: an effect, or `false` for none. `byDamageType` answers one type at a time. Omitted, the mod's default for bodies. See [Particles](particles.md#4-say-what-a-hit-throws). |
 
 **Why the hitbox is the targetability switch.** Carrying a hitbox is exactly what
 makes an entity shootable. A shooting target declares both `max` and a `hitbox`.
@@ -1205,14 +1226,19 @@ runs impact policies, and credits whoever applied it.
 
 ```typescript
 // scripts/statuses.ts — each is named by its binding when scripts build
-import { defineStatus, emitter } from "postretro";
+import { defineParticles, defineStatus } from "postretro";
 import { acid, fireDamage } from "./damage-types";
+
+export const flames = defineParticles("flames", [{
+  blend: "additive", sprite: "ember", rate: 24, lifetimeMs: 600,
+  direction: "up", speed: 1.5, emissive: 2,
+}]);
 
 export const burning = defineStatus({
   damage: 4, type: fireDamage, tickMs: 500, durationMs: 3000,
   stacking: "stack", maxStacks: 3,
   presentation: {
-    emitter: emitter({ sprite: "ember", rate: 24, lifetime: 0.6, velocity: [0, 1.5, 0] }),
+    particles: flames,
     tickSound: "burn_tick",
   },
 });
@@ -1223,6 +1249,7 @@ export const wet = defineStatus({ damage: 0, tickMs: 500, durationMs: 5000 }); /
 export default defineMod({
   /* … */
   damageTypes: [fireDamage, acid],
+  particles: [flames],
   statuses: [burning, corroding, wet],
 });
 ```
@@ -1244,7 +1271,7 @@ declares a type named `fire`.
 | `durationMs` | `tickMs`–`600000`, optional | How long an instance lasts after its last application. Leave it out to last until cleared. |
 | `stacking` | `"refresh"` (default) or `"stack"` | What reapplying does: see below. |
 | `maxStacks` | whole number `1`–`64`, default `1` | The most stacks one applier builds with `"stack"`. |
-| `presentation` | optional | `{ emitter?, tickSound? }`: see [Showing a status](#showing-a-status). |
+| `presentation` | optional | `{ particles?, tickSound? }`: see [Showing a status](#showing-a-status). |
 
 - `tickMs` and `durationMs` round up to whole fixed ticks (60 per second), as
   weapon timings do: `tickMs` 1 through 16 ticks every fixed tick.
@@ -1368,10 +1395,10 @@ lava and trap rows in `content/dev/maps/e24-environment-test.README.md`. It is n
 
 `presentation` is optional and shows on every machine:
 
-- `emitter`: an `emitter()` value that follows each afflicted entity while
-  it carries the status. Your own player gets none, so it never fills your
-  view. A `presentation.emitter` that is not an `emitter()` value fails the
-  load.
+- `particles`: a `defineParticles` effect thrown from the middle of each
+  afflicted entity while it carries the status. A layer's `burst` leaves once,
+  as the status starts. Your own player gets none, so it never fills your view.
+  Anything but a `defineParticles` handle fails the load.
 - `tickSound`: a sound played at the entity every `tickMs` while it carries
   the status, starting one `tickMs` after the status appears.
 
@@ -1569,6 +1596,7 @@ defineEntity({
 | `clips` | `{ view?, body? }` (optional) | The animation clips this weapon plays by what it is doing. See [Weapon clips](#weapon-clips). |
 | `muzzleOffset` | `[number, number, number]` (optional) | Where projectiles start, in metres from the viewmodel's origin; omitted, they start at the eye. Nothing reads it from the model or its clips: see [Viewmodel muzzle offset](weapon-mounts.md#viewmodel-muzzle-offset). |
 | `viewmodelMotion` | `ViewmodelMotionDescriptor` (optional) | How the first-person weapon moves. See [First-person weapon motion](#first-person-weapon-motion). |
+| `impact` | `{ particles }` (optional) | What this weapon's hits add to, or throw instead of, their target's own effect: `{ add: effect }` or `{ replace: effect }`. See [Particles](particles.md#weapons). |
 | `glow` | `WeaponGlow` (optional) | What the weapon's glowing materials do, in the hand and on a character. It can follow heat, a held charge or the cell. See [Model glow](#model-glow). |
 
 ### Weapon activations
@@ -2735,8 +2763,9 @@ a clip never silences a reload. All other weapon sounds keep playing, and events
 them.
 
 **`emits`** runs a named reaction on that player's machine alone, whatever
-audience its commands name. Only `playSound`, `rumble`, `flashScreen`, `vignette`
-and `screenShake` run. A `wait` delays what follows it, and a reaction it fires
+audience its commands name. Only `playSound`, `spawnParticles`, `rumble`,
+`flashScreen`, `vignette` and `screenShake` run, and particles leave from the
+player. A `wait` delays what follows it, and a reaction it fires
 follows the same rule. Any other step is skipped with a warning, so a clip cannot
 change gameplay.
 
@@ -2896,8 +2925,7 @@ weapon: {
     visual: {
       body: {
         kind: "sprite",
-        // A bare collection name loads textures/plasma_bolt/plasma_bolt_00.png,
-        // _01.png, and so on.
+        // Draws textures/plasma_bolt/plasma_bolt_00.png, _01.png, and so on.
         sprite: "plasma_bolt",
         size: 0.35,
         emissive: 3.0,
@@ -2914,17 +2942,7 @@ weapon: {
         radius: 5,
         fadeMs: 180,
       },
-      trail: {
-        sprite: "smoke_puff/smoke_puff_00.png",
-        rate: 36,
-        lifetime: 0.6,
-        spread: 0.08,
-        velocity: [0, 0.2, 0],
-        buoyancy: 0.15,
-        drag: 0.4,
-        sizeOverLifetime: [0.18, 0.28, 0],
-        opacityOverLifetime: [0.65, 0.25, 0],
-      },
+      trail: boltTrail,  // from defineParticles, listed in defineMod's `particles`
     },
   },
   splash: {
@@ -2968,11 +2986,11 @@ the firing client keeps its predicted burst and every other player sees one
 impact burst at the blast point.
 
 `visual.body` is a required discriminated union. Use either a sprite body,
-`{ kind: "sprite", sprite: "projectiles/plasma_blue_orb.png" }`, or a rigid
-glTF body, `{ kind: "model", model: "models/rocket.gltf" }`. Sprite paths
-are relative to the mod's `textures/` directory; model paths are relative to
-the mod content root. Both must be non-empty portable forward-slash paths with
-no parent traversal. Sprite bodies additionally accept `size`, `opacity`,
+`{ kind: "sprite", sprite: "projectiles/plasma_blue_orb" }`, or a rigid
+glTF body, `{ kind: "model", model: "models/rocket.gltf" }`. A sprite is
+[named by its folder](#sprite-folders) under `textures/`; model paths are
+relative to the mod content root. Both must be non-empty portable
+forward-slash paths with no parent traversal. Sprite bodies additionally accept `size`, `opacity`,
 `rotation`, and `tint`; all have sensible defaults. A model body accepts a
 [`glow`](#model-glow).
 
@@ -2983,11 +3001,9 @@ Sprite bodies also accept these presentation-only controls:
 | `emissive` | `number` (optional) | Additive HDR self-light strength. It defaults to `0`, preserving the ordinary scene-lit billboard. Values around `2`–`4` make a full-bright bolt and can bloom; use a finite value `>= 0`. It affects only sprite bodies. |
 | `frameDurationMs` | `number` (optional) | Per-frame hold time for a numbered collection. Omit it to keep frame zero static, even when the collection contains several images. Use a finite value `> 0`. |
 
-For one still, point `sprite` at a `.png`. For a flipbook, use a bare collection
-name such as `plasma_bolt`; the engine loads
-`textures/plasma_bolt/plasma_bolt_00.png`, `_01.png`, and onward. The sequence
-loops at `frameDurationMs` while the projectile travels. A multi-frame collection
-without `frameDurationMs` deliberately remains static.
+A folder with one frame is a still. The frames of a longer one loop at
+`frameDurationMs` while the projectile travels; without `frameDurationMs` the
+body deliberately stays on the first.
 
 `visual.light` is an optional dynamic point light that follows the projectile.
 It is cosmetic, casts no entity shadows, and never changes collision or damage.
@@ -3018,15 +3034,20 @@ For example, a model rocket can combine `{ kind: "model", model:
 is replicated as projectile state: each peer materializes the same descriptor
 presentation locally.
 
-`visual.trail` is optional. Its `sprite` follows the same texture-relative path
-rule. It accepts the billboard-emitter controls `rate`, `lifetime`, `burst`,
-`spread`, `velocity`, `buoyancy`, `drag`, `sizeOverLifetime`,
-`opacityOverLifetime`, `color`, `spinRate`, and `spinAnimation`; omitted fields
-use the descriptor defaults. `rate`, `spread`, and `drag` are finite and
-non-negative; `lifetime` is finite and positive; the lifetime curves must be
-non-empty and finite. `buoyancy` and `spinRate` are finite signed controls.
-When present, `spinAnimation` has a finite positive `duration` and a non-empty,
-`rateCurve` of signed spin rates.
+`visual.trail` is optional: a [`defineParticles`](#particle-effects) effect the
+projectile throws as it flies. A layer's `"normal"` direction is the back of the
+flight, and a vector keeps to the world's axes. Particles leave along the path the
+projectile took, so a fast one leaves no gaps, and those already out stay when it
+hits. `inheritVelocity` gives them a share of its speed. The projectile's `size`
+never scales the trail.
+
+```typescript
+export const boltTrail = defineParticles("bolt_trail", [{
+  blend: "additive", sprite: "smoke_puff", rate: 36, lifetimeMs: 600,
+  spreadDegrees: 5, speed: 0.2, gravityScale: -0.15, drag: 0.4,
+  size: 0.18, sizeOverLifetime: [1, 1.5, 0], opacityOverLifetime: [0.65, 0.25, 0],
+}]);
+```
 
 The body, trail, travel light, and impact light are presentation only. They make
 the flight visible but never decide whether a projectile contacts a target or
@@ -3042,6 +3063,34 @@ Weapon reload outcomes can fire the reaction event names `reload_started`,
 `reload_started` and one `reload_shell_loaded` for each credited shell. It ends
 with `reload_completed` or `reload_cancelled`, except when its pawn is lost as
 a step expires: the loop silently returns to idle with neither terminal event.
+
+### Sprite folders
+
+A particle effect's layer and a projectile's sprite body name a sprite by the
+folder that holds its frames, at any depth under your mod's `textures/`. Each frame
+starts with the folder's own name and ends with its number:
+
+```
+textures/gore/blood_drop/blood_drop_00.png
+textures/gore/blood_drop/blood_drop_01.png
+```
+
+That sprite is `gore/blood_drop`. A folder with one frame is a still. Letter case
+does not matter, and a name uses forward slashes with no `..`.
+
+The engine brings its own under `core/textures/`: `impact/spark`, `impact/dust`,
+`impact/chip` and `impact/blood`, all grey, for a layer's `color` to tint. A folder of
+yours with the same name replaces the engine's whole. A folder with no frame named
+after it replaces nothing.
+
+`prl-build` bakes every sprite folder, whether or not the map uses it, so rebuild a
+level after you add or change frames. Until then the engine reads the PNGs and the
+log says so.
+
+A sprite that finds no art draws nothing. When your mod loads, and again when a
+script reloads, the log names each effect layer whose sprite is missing and the
+nearest folder there is. A level loads its sprites when it starts, so an effect you
+move to a new sprite while playing draws again from the next level load.
 
 ### Hit and blast knockback
 
@@ -3137,6 +3186,56 @@ the old state's exit address before the new state's entry address, so a
 `landed` and `jumped` addresses retain their normal movement-tick ordering.
 
 ---
+
+## Particle effects
+
+`defineParticles(name, layers)` declares an effect: 1 to 64 layers, thrown together.
+List every effect in `defineMod`'s `particles`. The name is how a map refers to it,
+and a name starting `@postretro.` is refused, being the engine's own. The
+[particle effects guide](particles.md) covers each field, surfaces and what hits throw.
+
+```typescript
+import { defineMod, defineParticles } from "postretro";
+
+export const ventSmoke = defineParticles("vent_smoke", [{
+  blend: "additive", sprite: "smoke_puff",
+  rate: 6, lifetimeMs: 3000,
+  spreadDegrees: 20, speed: 0.8, gravityScale: -0.2, drag: 0.8,
+  size: 0.3, sizeOverLifetime: [1, 5], opacityOverLifetime: [0, 0.8, 0.6, 0],
+}]);
+
+export default defineMod({ /* … */ particles: [ventSmoke] });
+```
+
+Each layer needs a `blend`, a `sprite` (see [Sprite folders](#sprite-folders)), a
+`lifetimeMs`, and a `burst`, a `rate` or both. `ParticleLayer` in
+`sdk/types/postretro.d.ts` lists every field with its unit and default. A malformed
+layer drops its whole effect with a warning that names the key.
+
+`defaultParticles` holds the engine's `sparks`, `dust`, `chips` and `blood`. Use one
+as it is, without listing it, or copy its `layers` into an effect of your own.
+
+An effect no list holds draws nothing and warns once. A script reload may add, drop
+or retune effects: a running emitter keeps the particles it has out, takes the new
+rates at once and does not repeat its burst.
+
+### Particle emitters
+
+An emitter throws one effect for as long as its entity is there and drawn:
+
+- a `billboard_emitter` map entity, which names the effect in its `particles` key
+  (see [Particle Emitters](level_design.md#particle-emitters));
+- an entity's `components.emitter`, `{ particles: ventSmoke, rateScale: 1 }`;
+- a projectile's `visual.trail` and a status's `presentation.particles`.
+
+A layer's `"normal"` direction is the top of the emitter's entity, and a vector
+turns with the entity. `rateScale`, from 0 to 1000, multiplies every layer's `rate`, and nothing
+else; [`setEmitterRate`](#setemitterrate) changes it while the game runs. While
+the entity is hidden its emitter's time stops: it goes on where it left off, with
+no burst repeated.
+
+`getMapEntities("emitter")` reads each map emitter's `component` as
+`{ particles, rateScale }`, where `particles` is the effect's name.
 
 ## Model glow
 
@@ -6670,7 +6769,7 @@ Postretro.setGravity(-10.16)
 
 **TrenchBroom KVP:** optionally set `initialGravity` (float, m/s²) on the `worldspawn` entity. When absent, prl-build uses the default `-20.32`. Supplied malformed or non-finite values are compile errors. Example, Earth gravity: `"initialGravity" "-9.81"`.
 
-**Particle effect:** `setGravity` directly affects particle buoyancy. Particles with `buoyancy < 0` (heavier-than-air) fall faster under stronger gravity; particles with `buoyancy > 0` (lighter-than-air) float less.
+**Particles:** gravity acts on each particle times its layer's `gravityScale`. At `1` it falls as a body does, at `0` it floats, and a negative value rises, faster under stronger gravity.
 
 ---
 
@@ -6936,6 +7035,14 @@ primitives below have no typed builder yet, so they are written this way.
 
 The fog reaction primitives are tag-targeted: when the surrounding reaction's `tag` filter resolves to a list of fog-bearing entities, every match receives the update. Entities matched by tag but lacking a `FogVolumeComponent` are skipped with `log::warn!` (typo guard). Empty target sets are a debug-log no-op.
 
+### `setEmitterRate`
+
+```typescript
+{ scale: number }
+```
+
+Sets the `rateScale` of every emitter on a target: `0` stops it, `1` is the effect's authored `rate`, `2` twice that. It takes the place of a map entity's `rate_scale`. Particles already out live on, and a `burst` neither repeats nor scales. A scale outside 0 to 1000 takes the nearer end with a warning, and an entity without an emitter is skipped with one. No typed builder exists yet: name a `tag`, as the fog primitives do.
+
 ### `setFogDensity`
 
 ```typescript
@@ -7005,7 +7112,7 @@ Within one reaction body, writes apply in order, so the later of a brightness wr
 { brightness: number }
 ```
 
-Holds `brightness` on every target and stops any running brightness animation, as `setSpinRate` stops a spin tween. A finite fade it interrupts never settles over the written value. A value outside `[0, 1]` clamps, with one warning per write.
+Holds `brightness` on every target and stops any running brightness animation. A finite fade it interrupts never settles over the written value. A value outside `[0, 1]` clamps, with one warning per write.
 
 ### `setEmissiveColor`
 
@@ -7164,6 +7271,9 @@ the impact-policy wire primitive `adjustSentiment` (not
 `adjustSentimentToward`). It is a no-op when the impact has no live source, a
 recipient is gone, or either recipient has no faction; it never changes the
 authored baseline.
+
+`impact.target.spawnParticles(effect)` throws a particle effect where the hit
+landed. See [Throwing a particle effect](#throwing-a-particle-effect).
 
 Source grants credit whoever dealt the damage. Script damage has no damager, so
 `impact.source.grantHealth` and `impact.source.grantAmmo` on it reach no one.
@@ -7344,6 +7454,7 @@ omitted from the emitted `args` entirely when not supplied — they are never se
 | Helper | Emitted body | Notes |
 |--------|--------------|-------|
 | `playSound(sound, { bus?, at?, audience? }?)` | `{ primitive: "playSound", args: { sound, bus?, at?, audience? } }` | Plays `sound` on the optional mixer `bus` (SFX when omitted). In a reaction fired by a weapon, reload, impact, enemy, movement or mover event, `at: on.emitter` positions the sound where that event happened, on the SFX bus: `defineReaction("door.open", (on: EmitterParams) => playSound("sfx/door_open", { at: on.emitter }))`. A source that publishes no emitter (level load, crossings, triggers, deaths, follow-ups) skips such a reaction with a warning. A teleport publishes none either, but there `at` skips only the positioned sound, with a warning logged once; the rest of the reaction runs. `at` with a non-SFX bus is rejected when the level installs. |
+| `spawnParticles(effect, { at, audience? })` | `{ primitive: "spawnParticles", args: { effect, at, audience? } }` | Throws a particle effect once where the event happened; `at: on.emitter` is required. Import it from the root `postretro` module. See [Throwing a particle effect](#throwing-a-particle-effect). |
 | `rumble(strong, durationMs, weak?, { audience? }?)` | `{ primitive: "rumble", args: { strong, weak?, durationMs, audience? } }` | Drives gilrs gamepad force feedback. `strong`/optional `weak` are 0–1 motor intensities; `durationMs` is the rumble length. Warn-once no-op when force feedback is unsupported. |
 | `flashScreen(color, durationMs, { audience? }?)` | `{ primitive: "flashScreen", args: { color, durationMs, audience? } }` | Writes the engine-owned `screen.flash` RGBA slot, which decays back to transparent. `color` is `[r, g, b, a]` (0–1); `durationMs` is the decay time. |
 | `vignette(strength, durationMs, color?, { audience? }?)` | `{ primitive: "vignette", args: { color?, strength, durationMs, audience? } }` | Writes the engine-owned `screen.vignette` slot, which rises to peak then decays back to rest. `strength` is the peak edge-darken amount; `durationMs` is the total rise-plus-decay time. Optional `color` is an `[r, g, b]` linear-RGB tint (omitted → black, a pure strength-only edge-darken). |
@@ -7375,16 +7486,21 @@ omitted from the emitted `args` entirely when not supplied — they are never se
 
 ### Presentation audience
 
-The five presentation builders (`playSound`, `rumble`, `flashScreen`, `vignette`,
-`screenShake`) accept an optional `audience`. Omit it for the source's default:
+The six presentation builders (`playSound`, `spawnParticles`, `rumble`,
+`flashScreen`, `vignette`, `screenShake`) accept an optional `audience`. Omit it
+for the source's default:
 
-| Source that fires the reaction | Default sound audience | Default flash, vignette, shake and rumble audience |
+| Source that fires the reaction | Default sound and particle audience | Default flash, vignette, shake and rumble audience |
 |---|---|---|
 | Trigger enter or exit | Everyone | The players who activated that edge |
 | Teleport | Everyone | The player who teleported |
 | Per-player event | That player | That player |
 | Host-only AI cues, death, movers, kill progress, and follow-ups of those host-only sources | Everyone | Host only |
 | Each-machine level load, crossing, UI press, movement, weapon or AI activate/observer presentation, and follow-ups of those sources | This machine | This machine |
+
+Particles need an event that has an emitter, as a hit does. A trigger, a teleport
+and a per-player event have none, so `spawnParticles` in their reactions throws
+nothing, and its `audience` is `"everyone"` or left out.
 
 `audience: "everyone"` reaches every participating player. In a trigger callback,
 `audience: on.activators` selects that edge's activators;
@@ -7418,6 +7534,57 @@ step reaches before it, but cannot name a source token; see
 The TypeScript surface and level install checks reject unsupported token sources.
 `"everyone"` works from any source; each-machine sources still present locally,
 so they do not multiply a cue across the network.
+
+### Throwing a particle effect
+
+An impact policy and a reaction can each throw an effect once. Pass a handle from
+`defineParticles`, or one of `defaultParticles`; a name alone is refused.
+
+| Where | Call | Lands | Who sees it |
+|---|---|---|---|
+| Impact policy | `impact.target.spawnParticles(effect)` | Where the hit landed. A hit with no point, such as script damage, lands at the target's body centre. | Every player |
+| Reaction | `spawnParticles(effect, { at: on.emitter, audience? })` | Where the reaction's event happened. A shot's `impact` event throws at each contact. | Whoever a `playSound` there would reach |
+
+```typescript
+import {
+  defaultParticles, defineImpactEvent, defineReaction, spawnParticles,
+  type EmitterParams,
+} from "postretro";
+
+export const wreck = defineImpactEvent({ tag: "robot" }, ({ target }) => [
+  { when: target.healthAfter.le(0), do: [target.spawnParticles(defaultParticles.sparks), target.despawn()] },
+]);
+
+const doorDust = defineReaction("door.open", (on: EmitterParams) =>
+  spawnParticles(defaultParticles.dust, { at: on.emitter }));
+```
+
+```lua
+local Postretro = require("postretro")
+local effects = Postretro.defaultParticles
+
+local wreck = Postretro.defineImpactEvent("wreck", { tag = "robot" }, function(impact)
+  local target = impact.target
+  return {
+    Postretro.when(target.healthAfter:le(0), { target:spawnParticles(effects.sparks), target:despawn() }),
+  }
+end)
+
+local doorDust = Postretro.defineReaction("door.open", function(on)
+  return Postretro.spawnParticles(effects.dust, { at = on.emitter })
+end)
+```
+
+- **`despawn` may come first.** The throw lands at the same place either way.
+- **`direction` in a layer** follows the hit: its surface normal, and the shot's
+  direction where one is known. With neither, the throw goes up.
+- **A reaction needs `at`.** One without it is dropped with an error in the
+  log when the level installs. A source that publishes no emitter, such as a trigger or a
+  `fire`, skips the throw with a warning, as it skips a positioned sound.
+- **List your own effects** in `defineMod({ particles: [...] })`. An effect
+  your mod does not list draws nothing and warns once.
+- **In co-op** a throw sent to another machine can be lost, as a sound can. It
+  never shows twice. Each machine draws its own burst, so the pieces differ.
 
 ### Co-op
 
@@ -7456,7 +7623,7 @@ const density = defineReaction("mist.density", {
   primitive: "setFogDensity", tag: "mist", args: { density: 0.6 },
 });
 const stop = defineReaction("smoke.stop", {
-  primitive: "setEmitterRate", tag: "smoke", args: { rate: 0 },
+  primitive: "setEmitterRate", tag: "smoke", args: { scale: 0 },
 });
 ```
 
@@ -8399,8 +8566,8 @@ export function setupLevel() {
   forms work only in reactions a player event fires, and only before any `wait`.
 - **Presentation plays on that player's machine.** `playSound`, `rumble`,
   `flashScreen`, `vignette` and `screenShake` in a fired body play only for the
-  player the event is about, on their own machine. A machine-local effect that
-  cannot be sent to another player — a UI-stack verb, a text edit, a cell write
+  player the event is about, on their own machine.
+  A machine-local effect that cannot be sent to another player — a UI-stack verb, a text edit, a cell write
   (a `createLocalState` cell's `.set(…)`, `:set(…)` in Luau), or `setState` on a
   slot without `network` — is rejected at load.
 - **A player not yet seen counts as false.** When a player first appears, or

@@ -66,7 +66,7 @@ Messages go to stderr, each prefixed `postretro map:`. A name that matches nothi
 | `leaks <map> [--from x,y,z]… [--pointfile]` | Each point entity, or `--from` point, the void outside the map reaches, with its path out. |
 | `check <map or dir>` | What is wrong with a map, before you hand it back; see [Before you hand a map back](#before-you-hand-a-map-back). |
 
-A verb that takes a directory reads every `*.map` under it, skipping TrenchBroom's `autosave/` folders, in path order. Each result carries its `file`. `diff`, `changes`, `measure`, `render` and `leaks` read one map; a directory exits 2.
+A verb that takes a directory reads every `*.map` under it, skipping TrenchBroom's `autosave/` folders, in path order. Each result carries its `file`: the path you typed, then the rest in your system's separators. On Windows a directory typed with `/` therefore gives a path such as `maps/keep\hall.map`; it opens as it stands, but quote it in a shell and compare it as a path, not as text. `diff`, `changes`, `measure`, `render` and `leaks` read one map; a directory exits 2.
 
 `refs` names a key on a group or layer TrenchBroom will drop (`ls` warns of these) as `dropped group "x" (_tb_id "3")`; under `--json` that row's `descriptor` is `null` and `container` names it.
 

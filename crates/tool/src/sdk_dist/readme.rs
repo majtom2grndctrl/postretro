@@ -99,7 +99,8 @@ Or experiment in place, inside `{mod_root}/`:\n\
    --cache-dir .build-caches/prl-cache -o {mod_root}/maps/<name>.prl`.\n\
    `--baked-root` is what keeps the compiled `.prm` sidecars where the engine\n\
    reads them; omitting it degrades every world texture to a placeholder with a\n\
-   warning rather than an error.\n\
+   warning rather than an error. The engine's own sprites bake from `core/`,\n\
+   which is found from this folder; elsewhere, add `--core-root <bundle>/core`.\n\
 3. **Edit scripts** in TypeScript against `sdk/types/` and `sdk/lib/`. Your\n\
    editor reads the types from `.postretro/types/`, which the bundle ships\n\
    filled and `run` refreshes; `{BIN_DIR}/{tool} types` refreshes it alone. The\n\

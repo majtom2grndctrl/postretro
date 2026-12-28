@@ -398,8 +398,8 @@ mod tests {
     use crate::components::health::HealthComponent;
     use crate::data_descriptors::{
         BehaviorGraphDescriptor, EntityTypeDescriptor, HealthDescriptor, InventoryDescriptor,
-        MeshDescriptor, ProjectileBodyVisual, ProjectileDescriptor, ProjectileTrailVisual,
-        ProjectileVisual, ResolutionMode, WeaponDescriptor,
+        MeshDescriptor, ProjectileBodyVisual, ProjectileDescriptor, ProjectileVisual,
+        ResolutionMode, WeaponDescriptor,
     };
     use crate::provenance::{DescriptorComponentKind, DescriptorProvenance, DescriptorSpawnPath};
     use crate::registry::{ComponentKind, Transform};
@@ -1398,6 +1398,7 @@ mod tests {
             viewmodel_motion: None,
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1412,7 +1413,7 @@ mod tests {
 
     fn projectile_descriptor(
         body: ProjectileBodyVisual,
-        trail_sprite: Option<&str>,
+        trail: Option<&str>,
         speed: f32,
     ) -> ProjectileDescriptor {
         ProjectileDescriptor {
@@ -1422,21 +1423,7 @@ mod tests {
             lifetime_ms: 1_500.0,
             visual: ProjectileVisual {
                 body,
-                trail: trail_sprite.map(|sprite| ProjectileTrailVisual {
-                    sprite: sprite.to_string(),
-                    rate: 30.0,
-                    lifetime: 0.4,
-                    burst: None,
-                    spread: 0.0,
-                    velocity: [0.0; 3],
-                    buoyancy: 0.0,
-                    drag: 0.0,
-                    size_over_lifetime: vec![0.2, 0.0],
-                    opacity_over_lifetime: vec![0.8, 0.0],
-                    color: [1.0; 3],
-                    spin_rate: 0.0,
-                    spin_animation: None,
-                }),
+                trail: trail.map(str::to_owned),
                 light: None,
                 impact_light: None,
             },
@@ -1504,7 +1491,7 @@ mod tests {
                     emissive: 0.0,
                     frame_duration_ms: None,
                 },
-                Some("sprites/old_trail.png"),
+                Some("oldSmoke"),
                 20.0,
             ));
         }
@@ -1531,7 +1518,7 @@ mod tests {
                     model: "models/new_rocket.gltf".to_string(),
                     glow: None,
                 },
-                Some("sprites/new_trail.png"),
+                Some("newSmoke"),
                 35.0,
             ));
         }
@@ -1562,7 +1549,7 @@ mod tests {
         let active_projectile = active_weapon.projectile.as_ref().unwrap();
         assert!((active_projectile.speed - 35.0).abs() <= f32::EPSILON);
         assert_eq!(
-            active_projectile.visual,
+            active_projectile.visual.body,
             old[0]
                 .weapon
                 .as_ref()
@@ -1570,8 +1557,14 @@ mod tests {
                 .projectile
                 .as_ref()
                 .unwrap()
-                .visual,
-            "active-level launches keep only renderer-preloaded projectile visual assets"
+                .visual
+                .body,
+            "active-level launches keep only renderer-preloaded projectile bodies"
+        );
+        assert_eq!(
+            active_projectile.visual.trail.as_deref(),
+            Some("newSmoke"),
+            "a trail names an effect, which waits for no install"
         );
         assert_ne!(
             incoming[0]
@@ -1583,7 +1576,7 @@ mod tests {
                 .unwrap()
                 .visual,
             active_projectile.visual,
-            "the next-level snapshot retains the newly authored body and trail assets"
+            "the next-level snapshot retains the newly authored body"
         );
         assert_eq!(
             incoming[0].weapon.as_ref().unwrap().viewmodel.as_deref(),
@@ -1634,7 +1627,7 @@ mod tests {
                 model: "models/projectile.gltf".to_string(),
                 glow: None,
             },
-            Some("sprites/projectile_trail.png"),
+            Some("rocketSmoke"),
             20.0,
         ));
         projectile_backed.weapon = Some(projectile_weapon);
@@ -1670,7 +1663,7 @@ mod tests {
                 emissive: 0.0,
                 frame_duration_ms: None,
             },
-            Some("sprites/new_trail.png"),
+            Some("newSmoke"),
             24.0,
         ));
         next[0].weapon = Some(weapon);
@@ -1866,6 +1859,116 @@ mod tests {
         assert!(echo.audio);
         drop(registry);
         fs::remove_dir_all(mod_root).expect("temporary mod root should be removed");
+    }
+
+    // A reload replaces effects, surfaces and the mod's impact defaults whole,
+    // whichever runtime rebuilt the manifest.
+    #[test]
+    fn staged_commit_replaces_particles_surfaces_and_impact_defaults() {
+        use crate::data_descriptors::{
+            DrawRange, ImpactBlock, ImpactDefaults, ParticleBlend, ParticleEffect,
+            ParticleEffectRegistry, ParticleLayer, SurfaceDescriptor, SurfaceRegistry,
+        };
+        const FIELDS: &str = r#"
+            name: "Hits", id: "hits", version: "1",
+            damageTypes: [{ kind: "damageType", name: "plasma" }],
+            particles: [{ kind: "particles", name: "chaff", layers: [
+                { blend: "cutout", sprite: "chaff", lifetimeMs: 200, burst: 9 },
+            ] }],
+            surfaces: [{ kind: "surface", name: "carpet", textures: ["carpet"], impact: {
+                particles: { kind: "particles", name: "chaff" },
+                byDamageType: { plasma: { particles: false }, typo: { particles: false } },
+            } }],
+            impact: { body: { particles: { kind: "particles", name: "chaff" } } },
+        "#;
+        let luau = FIELDS
+            .replace(": ", " = ")
+            .replace('[', "{")
+            .replace(']', "}");
+        for (tag, entry, source) in [
+            (
+                "hits_js",
+                "start-script.js",
+                format!("globalThis.__postretroModManifest = {{ {FIELDS} }};"),
+            ),
+            (
+                "hits_luau",
+                "start-script.luau",
+                format!("return {{ {luau} }}"),
+            ),
+        ] {
+            let mod_root = temp_mod_root(tag);
+            fs::write(mod_root.join(entry), source).expect("staged manifest should be written");
+            let result = build_staged_manifest(&mod_root, 1, &StagedManifestBuildConfig::default());
+            assert!(
+                matches!(result.status, StagedManifestBuildStatus::Built(_)),
+                "{entry}: staged manifest must build: {result:?}",
+            );
+
+            let ctx = ScriptCtx::new();
+            {
+                let mut data = ctx.data_registry.borrow_mut();
+                data.replace_particles(ParticleEffectRegistry::new(vec![ParticleEffect {
+                    name: "stale".to_string(),
+                    layers: vec![ParticleLayer::new(
+                        ParticleBlend::Additive,
+                        "stale",
+                        DrawRange::fixed(100.0),
+                    )]
+                    .into(),
+                }]));
+                data.replace_surfaces(SurfaceRegistry::new(vec![SurfaceDescriptor {
+                    name: "stale".to_string(),
+                    textures: vec!["tile".to_string()],
+                    impact: ImpactBlock::throwing("stale"),
+                }]));
+                data.replace_impact_defaults(ImpactDefaults {
+                    surface: Some(ImpactBlock::throwing("stale")),
+                    body: None,
+                });
+            }
+            let mut runtime = ScriptRuntime::new(
+                &PrimitiveRegistry::new(),
+                &ScriptRuntimeConfig::default(),
+                &ctx,
+            )
+            .expect("script runtime should initialize");
+            runtime.staged_manifest_lane = Some(StagedManifestBuildLane::new_for_test_latest(1));
+            let outcome = runtime.commit_staged_manifest_result(
+                &result,
+                &ctx,
+                &SequencedPrimitiveRegistry::new(),
+            );
+            assert!(
+                matches!(
+                    outcome,
+                    StagedManifestCommitOutcome::Committed { generation: 1, .. }
+                ),
+                "{entry}"
+            );
+
+            let data = ctx.data_registry.borrow();
+            assert_eq!(data.particles.get("stale"), None, "{entry}");
+            let chaff = data.particles.get("chaff").expect("the reload declares it");
+            assert_eq!(chaff.layers[0].burst, [9, 9], "{entry}");
+            assert_eq!(data.surfaces.claiming("tile_01"), None, "{entry}");
+            let carpet = data.surfaces.claiming("carpet_01").unwrap();
+            assert_eq!(
+                carpet.impact.by_damage_type.keys().collect::<Vec<_>>(),
+                ["plasma"],
+                "{entry}: rows are judged on a reload too"
+            );
+            assert_eq!(
+                data.impact_defaults,
+                ImpactDefaults {
+                    surface: None,
+                    body: Some(ImpactBlock::throwing("chaff")),
+                },
+                "{entry}"
+            );
+            drop(data);
+            fs::remove_dir_all(mod_root).expect("temporary mod root should be removed");
+        }
     }
 
     #[test]

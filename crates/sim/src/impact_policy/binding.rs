@@ -36,6 +36,11 @@ pub(super) enum BoundEffect {
         template: String,
         value: BoundProgram<EntityScope>,
     },
+    /// `impact.target.spawnParticles(h)`: the effect's declared name. A name
+    /// nothing declares binds too, and warns once when it is thrown.
+    SpawnParticles {
+        effect: String,
+    },
     GrantHealth {
         recipient: CommandRecipient,
         amount: BoundProgram<EntityScope>,
@@ -205,6 +210,18 @@ pub(super) fn bind_effect(entry: &Value, scope: &EntityScope) -> Result<BoundEff
             Ok(BoundEffect::Present {
                 template: template.to_string(),
                 value,
+            })
+        }
+        "spawnParticles" => {
+            require_impact_token(target, primitive, IMPACT_TARGET_TOKEN)?;
+            let effect = args
+                .get("effect")
+                .and_then(effect_handle_name)
+                .ok_or_else(|| {
+                    "spawnParticles `effect` must be a `defineParticles` effect".to_string()
+                })?;
+            Ok(BoundEffect::SpawnParticles {
+                effect: effect.to_owned(),
             })
         }
         "setHealth" => {
@@ -469,6 +486,12 @@ pub(super) fn plan_effect(effect: &BoundEffect, scope: &EntityScope) -> PlannedE
             effect: ImpactEffect::Present {
                 template: template.clone(),
                 value: number(eval_value(value, scope)),
+            },
+        },
+        BoundEffect::SpawnParticles { effect } => PlannedEffect::Command {
+            recipients: CommandRecipients::One(CommandRecipient::Target),
+            effect: ImpactEffect::SpawnParticles {
+                effect: effect.clone(),
             },
         },
         BoundEffect::GrantHealth { recipient, amount } => PlannedEffect::Command {

@@ -83,6 +83,15 @@ pub fn acquire_wieldable_at_for_test(
     wieldable_inventory::acquire_wieldable_at(registry, pawn, slot, item)
 }
 
+/// Warn, with its place in the map, of each placement whose emitter names an
+/// effect nothing registers.
+pub fn warn_unknown_effects(
+    entities: &[MapEntity],
+    effects: &postretro_foundation::ParticleEffectRegistry,
+) {
+    billboard_emitter::warn_unknown_effects(entities, effects);
+}
+
 // Re-export so call sites that say `super::MapEntity` (handlers, tests) keep
 // working unchanged. The struct itself lives in `scripting::map_entity`.
 pub use crate::scripting::map_entity::MapEntity;
@@ -300,7 +309,7 @@ mod tests {
         register_builtins(&mut dispatch);
 
         let mut kv = HashMap::new();
-        kv.insert("rate".to_string(), "9.5".to_string());
+        kv.insert("particles".to_string(), "steam".to_string());
         let entities = vec![MapEntity {
             map_ordinal: None,
             classname: "billboard_emitter".to_string(),
@@ -323,18 +332,18 @@ mod tests {
         let component = registry
             .get_component::<BillboardEmitterComponent>(id)
             .expect("component should be readable");
-        assert_eq!(component.rate, 9.5);
+        assert_eq!(component.particles, "steam");
         let tags = registry.get_tags(id).expect("tags should be set");
         assert_eq!(tags, &["fx".to_string()]);
         // Verify the KVP bag was written: `set_map_kvps` runs inside
         // `apply_classname_dispatch` so `getEntityProperty` works uniformly.
-        let kvp_rate = registry
-            .get_map_kvp(id, "rate")
+        let kvp = registry
+            .get_map_kvp(id, "particles")
             .expect("KVP lookup should not fail on a live id");
         assert_eq!(
-            kvp_rate.as_deref(),
-            Some("9.5"),
-            "raw 'rate' KVP should be stored verbatim in the entity's KVP bag"
+            kvp.as_deref(),
+            Some("steam"),
+            "raw 'particles' KVP should be stored verbatim in the entity's KVP bag"
         );
     }
 

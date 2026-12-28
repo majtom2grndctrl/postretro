@@ -225,7 +225,7 @@ fn run_local_weapon_command_inner(
         });
     let Some((weapon_id, mut weapon_component)) = active else {
         if let Some(command) = quick_activation
-            && let Some((_, Some(quick))) = run_local_quick_melee(
+            && let Some((_, Some(mut quick))) = run_local_quick_melee(
                 &mut registry,
                 pawn,
                 inventory.as_ref(),
@@ -236,6 +236,7 @@ fn run_local_weapon_command_inner(
                 scene,
             )
         {
+            quick.present(&mut registry, collision_world);
             quick.land(&mut registry, pawn, friendly_fire, on_impact, &mut result);
         }
         return result;
@@ -487,7 +488,12 @@ fn run_local_weapon_command_inner(
     result.reload_deliveries = machine.deliveries;
     result.repointed_pawn = repointed_pawn;
     result.accepted_switch = accepted_switch;
-    for shot in quick.and_then(|(_, quick)| quick).into_iter().chain([shot]) {
+    let mut quick = quick.and_then(|(_, quick)| quick);
+    let mut shot = shot;
+    for tick in quick.iter_mut().chain([&mut shot]) {
+        tick.present(&mut registry, collision_world);
+    }
+    for shot in quick.into_iter().chain([shot]) {
         shot.land(&mut registry, pawn, friendly_fire, on_impact, &mut result);
     }
     result

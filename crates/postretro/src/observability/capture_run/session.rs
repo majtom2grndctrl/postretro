@@ -8,13 +8,14 @@ use anyhow::{Context, Result};
 use postretro_ai::AiRuntime;
 use postretro_entities::ScriptCtx;
 
-use super::advance::{WeaponStep, glow_inputs, step_weapon};
+use super::advance::{TICK_END, WeaponStep, glow_inputs, step_weapon};
 use super::between_ticks::SlowTick;
 use super::list::CaptureList;
 use super::residency::RunResidency;
 use super::section::CaptureMode;
 use super::settle::SimulatedTick;
 use super::video::VideoTake;
+use crate::kinematic_mover::MoverTickStateTable;
 use crate::model_glow::FrameShots;
 use crate::render::Renderer;
 use crate::scene_presentation::{
@@ -36,7 +37,8 @@ pub(crate) struct CaptureRun {
     pub(super) prm_cache_root: PathBuf,
     pub(super) residency: RunResidency,
     pub(super) cpu: PresentationCpu,
-    /// Where the tick being presented draws each mover, for its riders' feet.
+    /// Where the tick being presented draws each mover, for its riders' feet
+    /// and the particles that meet it.
     pub(super) presented_mover_poses: PresentedMoverPoses,
     /// The pitch of the last aim a tick applied; 0 before any.
     pub(super) aim_pitch: f32,
@@ -56,11 +58,17 @@ impl CaptureRun {
     pub(crate) fn present_installed_level(
         &mut self,
         ai_runtime: &AiRuntime,
+        mover_tick_states: &MoverTickStateTable,
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
     ) -> Result<()> {
         self.or_raised(Ok(()))
             .context("the capture run's renderer refused the level's models or sprites")?;
+        self.presented_mover_poses.refresh(
+            mover_tick_states,
+            &world.script_ctx.registry.borrow(),
+            TICK_END,
+        );
         Self::present_statuses(0.0, presentation, world.script_ctx);
         step_weapon(
             WeaponStep::default(),

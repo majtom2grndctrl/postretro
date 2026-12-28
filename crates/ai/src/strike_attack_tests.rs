@@ -2,12 +2,15 @@
 // a swing hits, what starts it, what closes its window, and whose turn it holds.
 // See: context/lib/entity_model.md §7c
 
+use std::sync::Arc;
+
 use super::*;
 use crate::ai_host::{AiRun, AiSchedule};
 use postretro_entities::AiCue;
 use postretro_entities::components::mesh::ZeroPhaseStates;
 use postretro_entities::components::weapon_speed::WeaponSpeedComponent;
 use postretro_foundation::StrikeDescriptor;
+use postretro_foundation::defense::{DamageTypeDeclaration, DefenseVocabulary};
 use serde_json::{Value, json};
 
 #[path = "strike_attack_warning_tests.rs"]
@@ -562,6 +565,31 @@ fn a_kill_credits_the_attack_and_its_sound_plays_once_a_swing() {
         assert_eq!(entries[0].source_id, "brute:jab");
         assert_eq!(entries[0].last_attacker, Some(enemy));
     }
+}
+
+// An observer reads a swing's weapon and damage type off its cue, as a shot's.
+#[test]
+fn a_swings_cue_names_its_weapon_and_the_type_it_deals() {
+    let heavy = json!({ "damageType": { "kind": "damageType", "name": "heavy" } });
+    let (mut scene, _) = jab_at_half(swinging(1000.0, claw(heavy)));
+    scene
+        .reg
+        .set_defense_vocabulary(Arc::new(DefenseVocabulary {
+            damage_types: ["light", "heavy"]
+                .map(|name| DamageTypeDeclaration {
+                    name: name.to_owned(),
+                    matrix: Default::default(),
+                })
+                .to_vec(),
+            ..Default::default()
+        }));
+    let named: Vec<_> = (0..60)
+        .flat_map(|_| scene.tick().events)
+        .filter(|event| event.shot_id.is_some())
+        .map(|event| (event.weapon, event.damage_type))
+        .collect();
+    let expected = (Some("brute:jab".to_owned()), Some("heavy".into()));
+    assert_eq!(named, [expected]);
 }
 
 #[test]

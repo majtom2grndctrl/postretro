@@ -99,6 +99,9 @@ pub(crate) struct CommittedWeaponFire {
     /// The class observers present the projectile under: the weapon's name,
     /// naming the mode when the projectile is that mode's own.
     pub projectile_class: String,
+    /// Canonical name of the weapon fired, and the type its shot deals.
+    pub weapon: String,
+    pub damage_type: Option<Arc<str>>,
     pub attack_name: String,
     pub recovery_ms: f32,
     /// The attack's first shot, started with no clip moment.
@@ -437,6 +440,7 @@ impl AiWeaponControllers {
                     canonical,
                     projectile_mode.as_deref(),
                 );
+                let damage_type = registry.damage_type_index(shot.damage_type.as_deref());
                 let projectile_launch = ProjectileLaunch {
                     sounds: Some(shot.sounds.clone()),
                     origin: shot_aim.origin,
@@ -453,7 +457,7 @@ impl AiWeaponControllers {
                         )
                     }),
                     credit_source: shot.credit_source.clone(),
-                    damage_type: registry.damage_type_index(shot.damage_type.as_deref()),
+                    damage_type,
                     descriptor: projectile.clone(),
                     splash: shot.splash.clone(),
                     action: Some(Arc::clone(shot.action())),
@@ -475,6 +479,8 @@ impl AiWeaponControllers {
                         shot_id: shot.activation.shot_id,
                         projectile,
                         projectile_class,
+                        weapon: canonical.clone(),
+                        damage_type: registry.dealt_damage_type_name(damage_type),
                         attack_name,
                         recovery_ms: shot.activation.recovery_ms,
                         untimed_start: first_shot && !weapon.clip_moment,

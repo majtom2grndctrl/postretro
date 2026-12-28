@@ -1,0 +1,211 @@
+// Sprite collection registration: the level-install contract, and the group-1
+// bind group and draw params built for each collection id.
+// See: context/lib/rendering_pipeline.md §7.4
+
+use std::path::{Path, PathBuf};
+
+use super::draw_params::{build_draw_params, sprite_shimmer_flag};
+use super::{SmokeLevelCollections, SmokePass, SpriteSheet};
+use crate::render::gpu_create::GpuCreate;
+use crate::render::{GpuBuffer, GpuDevice};
+
+/// Level-install policy and draw constants for one sprite collection.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpriteCollectionRegistration {
+    /// How strongly the collection's cutout sprites glint, where it has a normal
+    /// map.
+    pub spec_intensity: f32,
+    /// The glint's Blinn-Phong exponent.
+    pub spec_exponent: f32,
+}
+
+/// The art a registered collection draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoadedSpriteArt {
+    /// Frames in the sheet, at least one.
+    pub frame_count: u32,
+    /// Pixels across one frame.
+    pub width: u32,
+}
+
+/// Filesystem inputs for loading one asset's shared sprite arrays. This stays
+/// separate from `collection_id`: the id selects a draw binding, while the
+/// asset reference selects the deduplicated texture upload.
+pub(in crate::render) struct SpriteCollectionAssetSource<'a> {
+    pub(in crate::render) asset: &'a str,
+    /// In search order: the mod's, then the engine's.
+    pub(in crate::render) texture_roots: &'a [PathBuf],
+    pub(in crate::render) prm_cache_root: &'a Path,
+}
+
+/// Whether a glint's Blinn-Phong exponent is safe to pack for the shader.
+pub fn sprite_specular_exponent_is_valid(spec_exponent: f32) -> bool {
+    spec_exponent.is_finite() && spec_exponent > 0.0
+}
+
+/// The smoke pass's group-1 layout, shared sampler, pixel grid and optional-slot
+/// placeholders, cloned for a level build on any thread.
+#[derive(Clone)]
+pub(crate) struct SmokeRegistrar {
+    sheet_bind_group_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    specular_placeholder_view: wgpu::TextureView,
+    normal_placeholder_view: wgpu::TextureView,
+    grid_buffer: GpuBuffer,
+}
+
+impl SmokeRegistrar {
+    /// [`SmokePass::register_collection`] into `level`, from the cloned
+    /// layouts. `None` when nothing was registered, which is logged.
+    pub(crate) fn register_collection(
+        &self,
+        level: &mut SmokeLevelCollections,
+        device: &GpuDevice,
+        queue: &dyn crate::render::queue_writes::QueueWrites,
+        collection_id: &str,
+        asset_source: SpriteCollectionAssetSource<'_>,
+        registration: SpriteCollectionRegistration,
+    ) -> Option<LoadedSpriteArt> {
+        if !sprite_specular_exponent_is_valid(registration.spec_exponent) {
+            log::warn!(
+                "[Smoke] collection id '{collection_id}' rejected: specular exponent must be finite and greater than zero (got {})",
+                registration.spec_exponent,
+            );
+            return None;
+        }
+        if level.sheets.contains_key(collection_id) {
+            log::warn!(
+                "[Smoke] duplicate collection id '{collection_id}' rejected; level installation must resolve one draw contract"
+            );
+            return None;
+        }
+
+        level
+            .sprite_assets
+            .get_or_try_upload(asset_source.asset, || {
+                SmokePass::upload_sprite_asset(device, queue, &asset_source)
+            })?;
+
+        let sprite_asset = level
+            .sprite_assets
+            .resource(asset_source.asset)
+            .expect("successful sprite asset upload must populate the cache");
+        // `NORMAL` presence alone lets a collection's cutout sprites glint. The
+        // exact same predicate controls the shader's `shimmer` flag and whether
+        // optional slot views are exposed to it, so a collection can never be
+        // flagged while sampling placeholder normal data (or vice versa). A
+        // flagged collection may omit SPECULAR; that input then receives the
+        // white mask placeholder.
+        let is_shimmer = sprite_shimmer_flag(sprite_asset.slot_mask) != 0.0;
+        let bound_specular_view = if is_shimmer {
+            sprite_asset
+                .specular_view
+                .as_ref()
+                .unwrap_or(&self.specular_placeholder_view)
+        } else {
+            &self.specular_placeholder_view
+        };
+        let bound_normal_view = if is_shimmer {
+            sprite_asset
+                .normal_view
+                .as_ref()
+                .expect("a shimmer slot mask must have uploaded its normal array")
+        } else {
+            &self.normal_placeholder_view
+        };
+        let slot_mask = sprite_asset.slot_mask;
+        let art = LoadedSpriteArt {
+            frame_count: sprite_asset.diffuse_texture.depth_or_array_layers(),
+            width: sprite_asset.diffuse_texture.width(),
+        };
+        let params_bytes = build_draw_params(
+            registration.spec_intensity,
+            registration.spec_exponent,
+            slot_mask,
+        );
+        let params_buffer = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(&format!("Sprite Draw Params: {collection_id}")),
+            contents: &params_bytes,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let bind_group = device.new_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(&format!("Sprite Frame Array Bind Group: {collection_id}")),
+            layout: &self.sheet_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&sprite_asset.diffuse_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: params_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(bound_specular_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(bound_normal_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: self.grid_buffer.as_entire_binding(),
+                },
+            ],
+        });
+
+        level.sheets.insert(
+            collection_id.to_string(),
+            SpriteSheet {
+                bind_group,
+                params: params_buffer,
+                slot_mask,
+            },
+        );
+        level
+            .sprite_assets
+            .record_collection(collection_id, asset_source.asset);
+        Some(art)
+    }
+}
+
+impl SmokePass {
+    /// Register one collection id. The collection owns a group-1 bind group
+    /// and `SpriteDrawParams` uniform; its asset reference owns the deduped
+    /// texture arrays and views beneath it. `None` when nothing was registered.
+    pub fn register_collection(
+        &self,
+        level: &mut SmokeLevelCollections,
+        device: &GpuDevice,
+        queue: &dyn crate::render::queue_writes::QueueWrites,
+        collection_id: &str,
+        asset_source: SpriteCollectionAssetSource<'_>,
+        registration: SpriteCollectionRegistration,
+    ) -> Option<LoadedSpriteArt> {
+        self.registrar().register_collection(
+            level,
+            device,
+            queue,
+            collection_id,
+            asset_source,
+            registration,
+        )
+    }
+
+    /// What [`Self::register_collection`] binds from the pass, cloned so a
+    /// level build on any thread registers collections into its own set.
+    pub(crate) fn registrar(&self) -> SmokeRegistrar {
+        SmokeRegistrar {
+            sheet_bind_group_layout: self.sheet_bind_group_layout.clone(),
+            sampler: self.sampler.clone(),
+            specular_placeholder_view: self.specular_placeholder_view.clone(),
+            normal_placeholder_view: self.normal_placeholder_view.clone(),
+            grid_buffer: self.grid.buffer.clone(),
+        }
+    }
+}

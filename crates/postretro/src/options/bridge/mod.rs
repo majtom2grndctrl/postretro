@@ -22,7 +22,7 @@ pub(crate) use top_level::VIEW_FEEL_SCALE_SLOT;
 #[cfg(test)]
 use top_level::{
     CROUCH_MODE_SLOT, FOG_QUALITY_SLOT, INVERT_Y_SLOT, MOUSE_SENSITIVITY_SLOT,
-    REFLECTION_QUALITY_SLOT, RENDER_RESOLUTION_SLOT, SHADOW_QUALITY_SLOT,
+    PARTICLE_QUALITY_SLOT, REFLECTION_QUALITY_SLOT, RENDER_RESOLUTION_SLOT, SHADOW_QUALITY_SLOT,
     SURFACE_DEPTH_QUALITY_SLOT,
 };
 
@@ -31,7 +31,8 @@ use top_level::{
 /// Input effects are applied by the bridge before this report is returned.
 /// Fog, Surface Depth, reflections and render resolution stay typed until the
 /// app-side render-profile chokepoint translates them into renderer
-/// parameters. Shadow intentionally has no live effect.
+/// parameters. Shadow intentionally has no live effect, and particle quality
+/// needs none: each frame's particle step reads the option.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct OptionsApplyEffects {
     pub(crate) mouse_sensitivity: Option<f32>,

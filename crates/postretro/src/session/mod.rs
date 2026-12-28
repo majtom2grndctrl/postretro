@@ -1111,6 +1111,9 @@ impl ScriptingCore {
             data_registry.replace_maps(std::mem::take(&mut manifest.maps));
             data_registry.replace_fluids(std::mem::take(&mut manifest.fluids));
             data_registry.replace_ghost_styles(std::mem::take(&mut manifest.ghost_styles));
+            data_registry.replace_particles(std::mem::take(&mut manifest.particles));
+            data_registry.replace_surfaces(std::mem::take(&mut manifest.surfaces));
+            data_registry.replace_impact_defaults(std::mem::take(&mut manifest.impact_defaults));
             data_registry.set_default_weapon_placement(manifest.default_weapon_placement.take());
             data_registry.set_default_viewmodel_motion(manifest.default_viewmodel_motion.take());
             let global_reactions = validate_scoped_sequence_primitives(

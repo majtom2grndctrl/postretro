@@ -242,7 +242,7 @@ impl SurfaceTable {
 
     /// Give each triangle its texture's rules. An untextured one stops
     /// everything.
-    fn with_texture_surfaces(self, surface_of: impl Fn(u16) -> TextureSurface) -> Self {
+    pub(super) fn with_texture_surfaces(self, surface_of: impl Fn(u16) -> TextureSurface) -> Self {
         let bits = self
             .triangle_textures
             .iter()
@@ -291,6 +291,19 @@ impl SurfaceTable {
 
     pub(super) fn shots_and_sight_differ(&self) -> bool {
         self.passes.shots_and_sight_differ()
+    }
+
+    /// The texture `triangle` wears, as an index into the level's names. `None`
+    /// on the sky, which is no surface.
+    pub(super) fn texture_of(&self, triangle: u32) -> Option<u16> {
+        self.triangle_textures
+            .get(triangle as usize)
+            .copied()
+            .filter(|&texture| texture != NO_TEXTURE && !self.is_sky(triangle))
+    }
+
+    pub(super) fn is_sky(&self, triangle: u32) -> bool {
+        self.bits_of(triangle as usize) & IS_SKY != 0
     }
 
     fn bits_of(&self, triangle: usize) -> u8 {
@@ -352,7 +365,8 @@ impl StoppingMesh<'_> {
     }
 
     /// `parry3d::query::RayCast::cast_ray_and_get_normal` of the mesh at
-    /// `mesh_pose`, over the triangles left.
+    /// `mesh_pose`, over the triangles left. As there, the hit's `subshape` is
+    /// the triangle.
     pub(super) fn cast_ray(
         &self,
         mesh_pose: &Pose,
@@ -361,7 +375,7 @@ impl StoppingMesh<'_> {
     ) -> Option<RayIntersection> {
         CompositeShapeRef(self)
             .cast_local_ray_and_get_normal(&ray.inverse_transform_by(mesh_pose), max_toi, true)
-            .map(|(_, hit)| hit.transform_by(mesh_pose))
+            .map(|(triangle, hit)| hit.with_subshape(triangle).transform_by(mesh_pose))
     }
 
     /// `parry3d::query::cast_shapes` for a ball against the mesh at

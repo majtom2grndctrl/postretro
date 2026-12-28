@@ -305,7 +305,7 @@ pub(super) fn run(
                 server,
                 registry,
                 friendly_fire,
-                collision_world,
+                projectile_world,
                 &identities.allocator(),
                 owners,
                 open_shots,

@@ -1,18 +1,16 @@
 // Status presentation on every machine, from each entity's status presence:
-// an emitter that follows the afflicted entity (never this machine's own
+// a particle effect that follows the afflicted entity (never this machine's own
 // pawn) and a one-shot tick sound every status tick from when presence appears.
-// No emitter crosses the wire; each machine attaches its own.
+// Neither crosses the wire; each machine attaches its own.
 // See: context/lib/scripting.md §2 (Status declarations) · context/lib/audio.md §4
 
 use std::sync::Arc;
 
 use glam::Vec3;
 use postretro_audio::{SoundAnchor, SoundRequest};
-use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
-use postretro_entities::components::health::HealthComponent;
-use postretro_entities::components::hit_volume::HitVolumeComponent;
-use postretro_entities::{ComponentKind, EntityId, EntityRegistry, Transform};
+use postretro_entities::{ComponentKind, EntityId, EntityRegistry};
 use postretro_foundation::defense::DefenseVocabulary;
+use postretro_sim::emission::body_centre;
 
 /// Most tick sounds one track requests in one frame, so a long stall never
 /// floods the mixer with a backlog.
@@ -22,10 +20,13 @@ const MAX_TICK_SOUNDS_PER_FRAME: u32 = 2;
 /// fixed ticks, the period its damage ticks on, not by raw `tickMs`.
 const FIXED_TICK_MS: f32 = crate::frame_timing::TICK_DURATION.as_secs_f32() * 1000.0;
 
-/// One status emitter attached to one afflicted entity this frame, at the
-/// entity's body centre.
+/// One status emitter shown on one afflicted entity this frame, at the entity's
+/// body centre.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct AttachedEmitter {
+    /// The affliction it belongs to, hidden or shown: a status that ends and
+    /// comes back is another.
+    pub(crate) track: u64,
     pub(crate) entity: EntityId,
     pub(crate) status: u16,
     pub(crate) origin: Vec3,
@@ -35,6 +36,7 @@ pub(crate) struct AttachedEmitter {
 /// appeared and when its next tick sound is due.
 #[derive(Debug, Clone, Copy)]
 struct Track {
+    id: u64,
     entity: EntityId,
     status: u16,
     elapsed_ms: f32,
@@ -47,12 +49,11 @@ struct Track {
 #[derive(Clone, Default)]
 pub(crate) struct StatusPresentation {
     tracks: Vec<Track>,
+    next_track: u64,
     attached: Vec<AttachedEmitter>,
     candidates: Vec<EntityId>,
-    /// Each status's emitter by status index, parsed once per committed
-    /// vocabulary.
-    emitters: Vec<Option<BillboardEmitterComponent>>,
-    vocabulary: Option<Arc<DefenseVocabulary>>,
+    /// The committed statuses the tracks' indices are into.
+    vocabulary: Arc<DefenseVocabulary>,
 }
 
 impl StatusPresentation {
@@ -61,9 +62,15 @@ impl StatusPresentation {
         &self.attached
     }
 
-    /// Each status's emitter, by status index.
-    pub(crate) fn emitters(&self) -> &[Option<BillboardEmitterComponent>] {
-        &self.emitters
+    /// Whether an affliction still holds, on a hidden entity too.
+    pub(crate) fn is_tracked(&self, track: u64) -> bool {
+        self.tracks.iter().any(|held| held.id == track)
+    }
+
+    /// The name of the effect a status shows, by status index.
+    pub(crate) fn particles(&self, status: u16) -> Option<&str> {
+        let status = self.vocabulary.statuses.get(usize::from(status))?;
+        status.presentation.particles.as_deref()
     }
 
     /// Advance one rendered frame of `dt_ms`. Presence is read through
@@ -81,8 +88,8 @@ impl StatusPresentation {
         dt_ms: f32,
         sounds: &mut Vec<SoundRequest>,
     ) {
-        self.refresh_emitters(registry);
-        let vocabulary = Arc::clone(registry.defense_vocabulary());
+        self.adopt_vocabulary(registry.defense_vocabulary());
+        let vocabulary = Arc::clone(&self.vocabulary);
         self.attached.clear();
         for track in &mut self.tracks {
             track.live = false;
@@ -102,7 +109,7 @@ impl StatusPresentation {
         );
         for &entity in &self.candidates {
             for (index, status) in vocabulary.statuses.iter().enumerate() {
-                let presented = status.presentation.emitter.is_some()
+                let presented = status.presentation.particles.is_some()
                     || status.presentation.tick_sound.is_some();
                 if !presented || !registry.shows_status(entity, &status.name) {
                     continue;
@@ -114,13 +121,17 @@ impl StatusPresentation {
                     .find(|track| track.entity == entity && track.status == index)
                 {
                     Some(track) => track.live = true,
-                    None => self.tracks.push(Track {
-                        entity,
-                        status: index,
-                        elapsed_ms: 0.0,
-                        next_sound_ms: tick_period_ms(status.tick_ticks),
-                        live: true,
-                    }),
+                    None => {
+                        self.tracks.push(Track {
+                            id: self.next_track,
+                            entity,
+                            status: index,
+                            elapsed_ms: 0.0,
+                            next_sound_ms: tick_period_ms(status.tick_ticks),
+                            live: true,
+                        });
+                        self.next_track += 1;
+                    }
                 }
             }
         }
@@ -154,12 +165,10 @@ impl StatusPresentation {
             // though its track and tick sounds run on.
             if Some(track.entity) != local_pawn
                 && registry.presentation().draws(track.entity)
-                && self
-                    .emitters
-                    .get(usize::from(track.status))
-                    .is_some_and(Option::is_some)
+                && status.presentation.particles.is_some()
             {
                 self.attached.push(AttachedEmitter {
+                    track: track.id,
                     entity: track.entity,
                     status: track.status,
                     origin,
@@ -168,79 +177,40 @@ impl StatusPresentation {
         }
     }
 
-    /// Parse each status's `emitter()` once per committed vocabulary.
-    fn refresh_emitters(&mut self, registry: &EntityRegistry) {
-        let current = registry.defense_vocabulary();
-        if self
-            .vocabulary
-            .as_ref()
-            .is_some_and(|cached| Arc::ptr_eq(cached, current))
-        {
+    /// Follow a reload to the new table. A status it still declares, by name,
+    /// goes on: its effect does not start again, and its next sound comes no
+    /// later than one of its new ticks from now.
+    fn adopt_vocabulary(&mut self, current: &Arc<DefenseVocabulary>) {
+        if Arc::ptr_eq(&self.vocabulary, current) {
             return;
         }
-        self.emitters = current
-            .statuses
-            .iter()
-            .map(|status| {
-                let emitter = status.presentation.emitter.as_ref()?;
-                parse_emitter(emitter)
-                    .map_err(|error| {
-                        log::warn!(
-                            "[Status] `{}` presentation emitter is not an emitter() value; it shows nothing: {error}",
-                            status.name
-                        )
-                    })
-                    .ok()
-            })
-            .collect();
-        self.vocabulary = Some(Arc::clone(current));
-        // Indices may have moved; tracks restart against the new table.
-        self.tracks.clear();
+        let previous = std::mem::replace(&mut self.vocabulary, Arc::clone(current));
+        self.tracks.retain_mut(|track| {
+            let Some(name) = previous
+                .statuses
+                .get(usize::from(track.status))
+                .map(|status| &status.name)
+            else {
+                return false;
+            };
+            let Some(index) = current
+                .statuses
+                .iter()
+                .position(|status| status.name == *name)
+            else {
+                return false;
+            };
+            track.status = index as u16;
+            let tick_ms = tick_period_ms(current.statuses[index].tick_ticks);
+            track.next_sound_ms = track.next_sound_ms.min(track.elapsed_ms + tick_ms);
+            true
+        });
     }
-}
-
-/// An `emitter()` builder value as the component it describes.
-pub(crate) fn parse_emitter(
-    value: &serde_json::Value,
-) -> Result<BillboardEmitterComponent, serde_json::Error> {
-    let mut value = value.clone();
-    if let Some(object) = value.as_object_mut() {
-        object.remove("kind");
-    }
-    serde_json::from_value(value)
 }
 
 /// A status's tick period: its whole fixed ticks, at least one.
 fn tick_period_ms(tick_ticks: u32) -> f32 {
     tick_ticks.max(1) as f32 * FIXED_TICK_MS
-}
-
-/// The afflicted entity's body centre, by one rule every machine shares. A
-/// player pawn's transform is its capsule centre: the host's holds movement, a
-/// client's copy of it a hit volume marked `on_pawn`. Anything else centres on
-/// its authored hitbox: the host holds it on `Health`, a connected client's
-/// display copy on `HitVolume` with the same offset, since neither `Health` nor
-/// `Agent` reaches a client. Without a hitbox it is the transform, which for an
-/// AI body is already its agent capsule's centre.
-fn body_centre(registry: &EntityRegistry, entity: EntityId) -> Vec3 {
-    let position = registry
-        .get_component::<Transform>(entity)
-        .map(|transform| transform.position)
-        .unwrap_or(Vec3::ZERO);
-    let volume = registry.get_component::<HitVolumeComponent>(entity).ok();
-    if registry
-        .has_component_kind(entity, ComponentKind::PlayerMovement)
-        .unwrap_or(false)
-        || volume.is_some_and(|volume| volume.on_pawn)
-    {
-        return position;
-    }
-    let hitbox = registry
-        .get_component::<HealthComponent>(entity)
-        .ok()
-        .and_then(|health| health.hitbox)
-        .or_else(|| volume.map(|volume| volume.hitbox));
-    position + hitbox.map_or(Vec3::ZERO, |hitbox| hitbox.offset)
 }
 
 #[cfg(test)]

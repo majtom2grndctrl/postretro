@@ -3,6 +3,7 @@
 // See: context/lib/networking.md §Combat authority · context/lib/input.md
 mod equip;
 mod frame;
+mod pull_contacts;
 mod quick_melee;
 mod reconcile;
 mod slot_resync;
@@ -10,6 +11,7 @@ mod swings;
 mod switch_declaration;
 pub(crate) use equip::client_equip_tick;
 pub(crate) use frame::{ClientWeaponFrame, PredictedStep, QueuedShot, TickAim};
+pub(crate) use pull_contacts::PullContacts;
 pub(crate) use quick_melee::local_live_execution;
 pub(crate) use reconcile::ActivationRecords;
 #[cfg(test)]
@@ -249,7 +251,7 @@ impl App {
                 continue;
             }
             if queued.shot.resolution == postretro_foundation::ResolutionMode::Melee {
-                self.begin_client_swing(&ctx.registry.borrow(), queued, pending);
+                self.begin_client_swing(&mut ctx.registry.borrow_mut(), queued, pending);
                 continue;
             }
             let id = queued.shot.activation.shot_id;
@@ -257,6 +259,14 @@ impl App {
                 Some(tick) if tick.teleport != frame_teleport => tick.pose.aim_ray(),
                 _ => presented_ray,
             };
+            // The client's shot sees movers where its movement prediction has
+            // them, never at the presented pose.
+            let collision_world = crate::collision::moving::CombinedCollisionWorld::new(
+                &self.collision_world,
+                &self.kinematic_mover_colliders,
+                &self.kinematic_mover_tick_states,
+                crate::collision::MovingBody::Nobody,
+            );
             let resolution = {
                 let registry = ctx.registry.borrow();
                 let data_registry = ctx.data_registry.borrow();
@@ -271,14 +281,7 @@ impl App {
                     origin,
                     direction,
                     &queued.placement,
-                    // The client's shot sees movers where its movement
-                    // prediction has them, never at the presented pose.
-                    &crate::collision::moving::CombinedCollisionWorld::new(
-                        &self.collision_world,
-                        &self.kinematic_mover_colliders,
-                        &self.kinematic_mover_tick_states,
-                        crate::collision::MovingBody::Nobody,
-                    ),
+                    &collision_world,
                     postretro_collision::EnvironmentView::new(
                         level_gravity,
                         &self.environment_volumes,
@@ -309,26 +312,24 @@ impl App {
                 queued.cooldown_after,
                 queued.presentation,
             );
-            let (shooter, name) = {
-                let registry = ctx.registry.borrow();
-                (
-                    postretro_sim::emission::entity_emitter(&registry, queued.pawn),
-                    postretro_sim::emission::descriptor_name(&registry, queued.weapon),
-                )
-            };
-            let contacts = resolution.impact_contacts();
+            let pull = PullContacts::freeze(
+                &mut ctx.registry.borrow_mut(),
+                queued.weapon,
+                &queued.shot,
+                &resolution,
+                origin,
+            );
+            let shooter =
+                postretro_sim::emission::entity_emitter(&ctx.registry.borrow(), queued.pawn);
             let effects = weapon::client_pull_effects(
                 queued.presentation,
                 resolution.projectile_launch.is_some(),
-                !contacts.is_empty(),
+                !pull.contacts.is_empty(),
             );
             // The burst follows the `impact` address: a dry or silent pull raises
             // neither, and a later verdict never retracts it.
             if effects.addresses.contains(&"impact") {
-                weapon::spawn_impact_effects_for_contacts(
-                    &mut ctx.registry.borrow_mut(),
-                    &contacts,
-                );
+                pull.throw_bursts(&mut ctx.registry.borrow_mut(), &collision_world);
             }
             for address in effects.addresses {
                 pending.push(postretro_entities::WeaponEmission {
@@ -337,12 +338,14 @@ impl App {
                     shot_id: Some(id),
                     address,
                     emitter: if address == "impact" {
-                        postretro_entities::Emitter::Contacts(contacts.clone())
+                        postretro_entities::Emitter::Contacts(pull.contacts.clone())
                     } else {
                         shooter.clone()
                     },
-                    weapon: name.clone(),
+                    weapon: pull.weapon.clone(),
                     shooter: None,
+                    damage_type: pull.damage_type.clone(),
+                    origin: (address == "impact").then_some(origin),
                 });
             }
             let mut spawned = false;
@@ -357,7 +360,7 @@ impl App {
                     launch,
                     Some(id),
                     sim::ProjectileSource {
-                        weapon: name,
+                        weapon: pull.weapon,
                         activation: None,
                         attackerless: false,
                     },

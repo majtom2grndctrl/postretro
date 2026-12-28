@@ -107,7 +107,7 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "LightKind" => "LightKind".to_string(),
         "FalloffKind" => "FalloffKind".to_string(),
         "BillboardEmitterComponent" => "BillboardEmitterComponent".to_string(),
-        "SpinAnimation" => "SpinAnimation".to_string(),
+        "EmitterDescriptor" => "EmitterDescriptor".to_string(),
         "SpriteVisual" => "SpriteVisual".to_string(),
         "LightDescriptor" => "LightDescriptor".to_string(),
         "MeshDescriptor" => "MeshDescriptor".to_string(),
@@ -201,8 +201,6 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "ProjectileBodyVisual" => "ProjectileBodyVisual".to_string(),
         "ProjectileSpriteBodyVisual" => "ProjectileSpriteBodyVisual".to_string(),
         "ProjectileModelBodyVisual" => "ProjectileModelBodyVisual".to_string(),
-        "ProjectileTrailVisual" => "ProjectileTrailVisual".to_string(),
-        "ProjectileTrailSpinAnimation" => "ProjectileTrailSpinAnimation".to_string(),
         "PlayerMovementDescriptor" => "PlayerMovementDescriptor".to_string(),
         "NpcMovementDescriptor" => "NpcMovementDescriptor".to_string(),
         "SlopesDescriptor" => "SlopesDescriptor".to_string(),
@@ -272,6 +270,10 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "ModMapEntry" => "ModMapEntry".to_string(),
         "FluidDescriptor" => "FluidDescriptor".to_string(),
         "GhostStyleDescriptor" => "GhostStyleDescriptor".to_string(),
+        // Declared by hand in the static SDK block: their unions are stricter
+        // than a registered struct can say.
+        name @ ("ParticlesHandle" | "SurfaceHandle" | "ImpactBlock" | "WeaponImpact"
+        | "ModImpactDefaults") => name.to_string(),
         "MenuCamera" => "MenuCamera".to_string(),
         "Frontend" => "Frontend".to_string(),
         "ModUiTree" => "ModUiTree".to_string(),
@@ -376,7 +378,7 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "LightKind" => "LightKind".to_string(),
         "FalloffKind" => "FalloffKind".to_string(),
         "BillboardEmitterComponent" => "BillboardEmitterComponent".to_string(),
-        "SpinAnimation" => "SpinAnimation".to_string(),
+        "EmitterDescriptor" => "EmitterDescriptor".to_string(),
         "SpriteVisual" => "SpriteVisual".to_string(),
         "LightDescriptor" => "LightDescriptor".to_string(),
         "MeshDescriptor" => "MeshDescriptor".to_string(),
@@ -455,8 +457,6 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "ProjectileBodyVisual" => "ProjectileBodyVisual".to_string(),
         "ProjectileSpriteBodyVisual" => "ProjectileSpriteBodyVisual".to_string(),
         "ProjectileModelBodyVisual" => "ProjectileModelBodyVisual".to_string(),
-        "ProjectileTrailVisual" => "ProjectileTrailVisual".to_string(),
-        "ProjectileTrailSpinAnimation" => "ProjectileTrailSpinAnimation".to_string(),
         "PlayerMovementDescriptor" => "PlayerMovementDescriptor".to_string(),
         "NpcMovementDescriptor" => "NpcMovementDescriptor".to_string(),
         "SlopesDescriptor" => "SlopesDescriptor".to_string(),
@@ -525,6 +525,10 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "ModMapEntry" => "ModMapEntry".to_string(),
         "FluidDescriptor" => "FluidDescriptor".to_string(),
         "GhostStyleDescriptor" => "GhostStyleDescriptor".to_string(),
+        // Declared by hand in the static SDK block: their unions are stricter
+        // than a registered struct can say.
+        name @ ("ParticlesHandle" | "SurfaceHandle" | "ImpactBlock" | "WeaponImpact"
+        | "ModImpactDefaults") => name.to_string(),
         "MenuCamera" => "MenuCamera".to_string(),
         "Frontend" => "Frontend".to_string(),
         "ModUiTree" => "ModUiTree".to_string(),

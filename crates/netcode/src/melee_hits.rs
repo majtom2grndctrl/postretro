@@ -3,7 +3,7 @@
 
 use glam::Vec3;
 use postretro_combat_model::{AuthorizedShot, MeleeShot, OpenAuthorizedShot};
-use postretro_entities::{EntityId, EntityRegistry};
+use postretro_entities::{ContactHit, EntityId, EntityRegistry, FriendlyFireVerdict};
 use postretro_foundation::PlayerMovementComponent;
 use postretro_net::wire;
 use postretro_physics::collision::{self, CollisionWorld, StopRule};
@@ -13,11 +13,11 @@ use postretro_sim::weapon::melee::{
 };
 
 use crate::command_queue::kept_facings::KeptFacing;
+use crate::declared_contact::declared_contact;
 use crate::prediction::client_tick_le;
 use crate::{
-    ActivationOutcome, HIT_RANGE_TOLERANCE, HitDeclarationResult, HostHitIngestContext, NetworkId,
-    PendingHitDeclaration, WeaponImpact, declared_normal, emission, shot_verdict, verdict_lands,
-    weapon,
+    ActivationOutcome, HIT_RANGE_TOLERANCE, HitDeclarationResult, HostHitIngestContext,
+    PendingHitDeclaration, WeaponImpact, emission, shot_verdict, verdict_lands, weapon,
 };
 
 /// A point this close to the eye has no line to test: nothing stands between.
@@ -40,6 +40,9 @@ pub(crate) fn ingest(
     if context.owners.owner_of(open.shot.pawn) != Some(pending.client_id) {
         return None;
     }
+    let damage_type = context
+        .registry
+        .dealt_damage_type_name(open.shot.damage_type);
     let mut result = HitDeclarationResult {
         sounds: open.shot.sounds.clone(),
         action: open.shot.action.clone(),
@@ -48,20 +51,41 @@ pub(crate) fn ingest(
             .source_weapon
             .clone()
             .or_else(|| emission::descriptor_name(context.registry, open.shot.weapon)),
+        damage_type,
         fire_accepted: true,
         repeat: std::mem::replace(&mut melee.answered, true),
         ..Default::default()
     };
     if let Some(shape) = swing_at(context.registry, &open, &melee, pending) {
         melee.judged = Some(pending.declaration.client_tick);
-        // An honest sweep names no more bodies than one strike may hit.
+        result.origin = Some(shape.body.eye);
+        // An honest sweep names no more bodies than one strike may hit. Each is
+        // named before the first is hurt: a policy of one may remove another.
+        let mut named = Vec::new();
         for record in pending.declaration.records.iter().take(MAX_STRIKE_VICTIMS) {
-            let Some(target) = strike(context, &open.shot, &melee, shape, record, &mut result)
-            else {
+            let mut contact =
+                declared_contact(context.registry, context.allocator, &open.shot, record);
+            contact.direction = emission::shot_direction(shape.body.eye, contact.point);
+            named.push((record, contact));
+        }
+        for (record, contact) in named {
+            let Some(struck) = judge(context, &open.shot, &melee, shape, record, &contact) else {
                 continue;
             };
-            melee.struck.push(target);
-            on_impact(context.registry);
+            melee.struck.push(record.target);
+            if let Struck::Live(target, verdict) = struck {
+                hurt(
+                    context,
+                    &open.shot,
+                    shape,
+                    (target, verdict),
+                    record,
+                    &contact,
+                    &mut result,
+                );
+                on_impact(context.registry);
+            }
+            result.contacts.push(contact);
         }
     }
     if let Some(stored) = context.open_shots.shots.get_mut(&shot_id) {
@@ -109,37 +133,65 @@ fn swing_at(
     })
 }
 
-/// Land one declared contact, naming the body it hit.
-fn strike(
-    context: &mut HostHitIngestContext<'_>,
+/// What a contact the host takes struck.
+enum Struck {
+    Live(EntityId, FriendlyFireVerdict),
+    /// A body this host has removed or is about to: shown, as a ray's hit on one
+    /// is, and hurt no more.
+    Gone,
+}
+
+/// Judge one declared contact. `None` refuses it whole.
+fn judge(
+    context: &HostHitIngestContext<'_>,
     shot: &AuthorizedShot,
     melee: &MeleeShot,
     shape: StrikeShape,
     record: &wire::HitRecord,
-    result: &mut HitDeclarationResult,
-) -> Option<EntityId> {
-    let registry = &mut *context.registry;
-    let target = context
-        .allocator
-        .entity_for_network_id(NetworkId(record.target))?;
-    let point = Vec3::from_array(record.point);
-    let verdict = shot_verdict(registry, context.friendly_fire, shot, target);
-    let lands = target != shot.pawn
-        && melee.struck.len() < MAX_STRIKE_VICTIMS
-        && !melee.struck.contains(&target)
-        && crate::scripting_systems::health::shot_damage_eligible(registry, target, false)
-        && verdict_lands(verdict)
+    contact: &emission::ImpactContact,
+) -> Option<Struck> {
+    let registry = &*context.registry;
+    let point = contact.point;
+    let struck = match contact.hit {
+        ContactHit::World => return None,
+        ContactHit::AbsentBody(_) => Struck::Gone,
+        ContactHit::Entity(target) if !registry.exists(target) => Struck::Gone,
+        ContactHit::Entity(target) => {
+            let verdict = shot_verdict(registry, context.friendly_fire, shot, target);
+            if target == shot.pawn || registry.rays_pass(target) || !verdict_lands(verdict) {
+                return None;
+            }
+            if crate::scripting_systems::health::shot_damage_eligible(registry, target, false) {
+                Struck::Live(target, verdict)
+            } else {
+                Struck::Gone
+            }
+        }
+    };
+    let reached = melee.struck.len() < MAX_STRIKE_VICTIMS
+        && !melee.struck.contains(&record.target)
         && point.is_finite()
         && shape.body.distance(point) <= shape.reach
         && shape.arc_admits(point)
         && in_sight(shape.body.eye, point, context.collision_world);
-    if !lands {
-        return None;
-    }
-    let normal = declared_normal(record);
+    reached.then_some(struck)
+}
+
+/// Deal one live contact's damage and push.
+fn hurt(
+    context: &mut HostHitIngestContext<'_>,
+    shot: &AuthorizedShot,
+    shape: StrikeShape,
+    (target, verdict): (EntityId, FriendlyFireVerdict),
+    record: &wire::HitRecord,
+    contact: &emission::ImpactContact,
+    result: &mut HitDeclarationResult,
+) {
+    let registry = &mut *context.registry;
     let impact = WeaponImpact {
-        point,
-        normal,
+        point: contact.point,
+        normal: contact.normal,
+        direction: contact.direction,
         target: Some(target),
         zone: record.zone.clone(),
         outcome: ActivationOutcome::Hit(weapon::DamagePayload {
@@ -161,16 +213,12 @@ fn strike(
         &impact,
         shot.credit_source.clone(),
         shot.damage,
-        Some(point),
+        Some(contact.point),
     ) && crate::sim::player_life::is_player_pawn(registry, target)
     {
         result.damaged_pawns.push(target);
     }
     result.hit_accepted = true;
-    result
-        .contacts
-        .push(emission::ImpactContact::new(point, normal, Some(target)));
-    Some(target)
 }
 
 fn in_sight(eye: Vec3, point: Vec3, world: &CollisionWorld) -> bool {

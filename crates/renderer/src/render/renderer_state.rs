@@ -142,6 +142,15 @@ impl Renderer {
         self.specular_style = style;
     }
 
+    /// Commit how many sprite pixels a metre of the world holds
+    /// (`render.particles.pixelsPerMeter`): the grid every sprite with the pixel
+    /// look is drawn on. CPU-only boot state, so it is safe before full init and
+    /// survives a full-renderer rebuild; the next frame uploads it. A renderer
+    /// never told draws at the default.
+    pub fn set_sprite_pixels_per_meter(&mut self, pixels_per_meter: f32) {
+        self.sprite_pixels_per_meter = pixels_per_meter;
+    }
+
     /// The specular style the next frame draws.
     pub fn specular_style(&self) -> postretro_render_cpu::frame_uniforms::SpecularStyle {
         self.specular_style

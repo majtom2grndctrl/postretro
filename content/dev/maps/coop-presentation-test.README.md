@@ -39,8 +39,7 @@ Coordinates below are TrenchBroom editor units, with Z up.
   per recipient.
 - **Green atmosphere plate** `(192..320,416..544)` fires once. PRL lights fade for five
   seconds, fog density and every scalar fog family change and a typed fog fade
-  runs, map smoke stops and its spin tween advances, descriptor-only smoke
-  stops, both descriptor light kinds pulse, the mesh-only brute switches from
+  runs, map smoke and descriptor-only smoke stop, both descriptor light kinds pulse, the mesh-only brute switches from
   `idle` to `walk`, and the door opens. On the north wall facing the plate,
   the emissive sign `(192..320,744)` dims to a quarter of its glow and the
   green status lamp `(352..384,744)` turns red, on both screens. Join another

@@ -38,6 +38,8 @@ pub(super) struct ResolvedTick {
     /// inventory before later pellets land.
     credit_source: String,
     events: WeaponFireEvents,
+    weapon_name: Option<String>,
+    presented: weapon::PresentedContacts,
 }
 
 pub(super) fn resolve_weapon_tick(
@@ -113,17 +115,33 @@ pub(super) fn resolve_weapon_tick(
         // The strike began in its own mode, which a selection may have left.
         credit_source.clone_from(&swept.shot.credit_source);
         events.impacts = swept.impacts;
+        events.swept_from = Some(swept.eye);
         events.resolved_shot = Some(swept.shot);
     }
     ResolvedTick {
         weapon: weapon.entity,
         credit_source,
         events,
+        weapon_name: descriptor_name(registry, weapon.entity),
+        presented: weapon::PresentedContacts::default(),
     }
 }
 
 impl ResolvedTick {
-    /// Launch what flies, land what hit, and add it all to `result`.
+    /// Name and burst what this tick struck. Every weapon of the tick presents
+    /// before any of them lands: a landing may remove a body another struck.
+    pub(super) fn present(
+        &mut self,
+        registry: &mut EntityRegistry,
+        world: &CombinedCollisionWorld<'_>,
+    ) {
+        self.presented = self
+            .events
+            .present_contacts(registry, self.weapon_name.as_deref(), world);
+    }
+
+    /// Launch what flies, land what hit, and add it all to `result`. Call after
+    /// [`Self::present`].
     pub(super) fn land(
         mut self,
         registry: &mut EntityRegistry,
@@ -141,7 +159,7 @@ impl ResolvedTick {
         // Fire, dry fire and spawn sound from the firing pawn (the weapon itself
         // when no pawn holds it); impacts carry their contacts instead.
         let shooter = entity_emitter(registry, pawn.unwrap_or(self.weapon));
-        let weapon_name = descriptor_name(registry, self.weapon);
+        let weapon_name = self.weapon_name;
         if let Some(pawn) = pawn {
             let mut activation = None;
             for launch in std::mem::take(&mut self.events.projectile_launches) {
@@ -187,9 +205,12 @@ impl ResolvedTick {
         if self.events.activate.is_some() {
             result.shot_weapon = Some(self.weapon);
         }
-        result
-            .weapon_events
-            .extend(self.events.emissions(&shooter, weapon_name));
+        result.weapon_events.extend(self.events.emissions(
+            &shooter,
+            weapon_name,
+            self.presented.damage_type,
+            self.presented.contacts,
+        ));
         result
             .fluid_splashes
             .append(&mut self.events.fluid_splashes);

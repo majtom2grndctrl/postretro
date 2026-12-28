@@ -15,9 +15,6 @@ pub(crate) struct SpriteSheet {
     /// The `SpriteDrawParams` uniform `bind_group` binds, held so its ledger
     /// row lives as long as the group.
     pub(super) params: GpuBuffer,
-    /// Number of animation frames. 1 when the collection has a single PNG.
-    #[allow(dead_code)]
-    pub(super) frame_count: u32,
     /// Slots parsed from the baked sidecar. Decode fallback sheets are
     /// diffuse-only, matching their runtime PNG upload.
     #[allow(dead_code)]
@@ -54,8 +51,8 @@ impl SmokeLevelCollections {
         ids
     }
 
-    /// Whether any collection is registered. Used by the renderer to skip the
-    /// pass entirely on levels with no emitters.
+    /// Whether any collection is registered. The renderer skips the sprite
+    /// passes where none is.
     pub fn has_any_sheet(&self) -> bool {
         !self.sheets.is_empty()
     }

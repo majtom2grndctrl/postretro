@@ -71,6 +71,7 @@ use super::interpolation::{
     MovementOnlySample, ObservedTeleport, RemoteInterpolationBuffer, TeleportSample,
     TransformSample,
 };
+use super::removed_bodies::RemovedBodies;
 use super::{payload_is_finite, wire_to_transform};
 use crate::collision::moving::{MoverPose, MoverPoseSource};
 use crate::kinematic_mover::{advance_mover_phase_one_tick, mover_pose_for_current_phase};
@@ -129,6 +130,7 @@ use near_bodies::TakenUpSpace;
 use postretro_entities::presentation_binding::PresentationBindingResolver;
 use postretro_entities::presentation_binding::{PresentationBindingKey, PresentationBindingKind};
 use presentation_gate::{GateVerdict, PresentationGate};
+use replay_poses::MoverPosesAtTick;
 
 #[cfg(test)]
 pub(crate) struct NoPresentationBindings;
@@ -582,6 +584,9 @@ pub struct ClientReplication {
     /// Remote projectile end-of-flight state: matched contacts, deferred
     /// tombstones, retired bodies and impacts presented before their projectile.
     retirement: projectile_retirement::ProjectileRetirement,
+    /// Names of the last bodies whose identity retired, for a cue that names
+    /// one after its removal.
+    removed_bodies: RemovedBodies,
     /// Host AI enemies' queued animation states and deferred removals.
     enemy_presentation: enemy_presentation::EnemyPresentation,
     /// Authoritative mover samples from host snapshots, keyed by stable PRL
@@ -899,6 +904,7 @@ impl ClientReplication {
         self.held_cues.clear();
         self.early_cues.clear();
         self.retirement.clear();
+        self.removed_bodies.clear();
         self.enemy_presentation.clear();
 
         let mut requests = Vec::with_capacity(known.len());
@@ -967,6 +973,7 @@ impl ClientReplication {
         self.held_cues.clear();
         self.early_cues.clear();
         self.retirement.clear();
+        self.removed_bodies.clear();
         self.enemy_presentation.clear();
     }
 
@@ -1151,6 +1158,60 @@ impl ClientReplication {
         self.remote_entity_classes.get(&network_id).map(|class| {
             super::descriptor_class::decode_replicated_descriptor_class(class).canonical_name()
         })
+    }
+
+    /// The canonical name a mapped body's snapshots gave it, this client's own
+    /// pawn included. `None` for a projectile, or an identity with no class.
+    fn mapped_body_name(&self, network_id: NetworkId) -> Option<&str> {
+        use super::descriptor_class::{
+            ReplicatedDescriptorClass, decode_replicated_descriptor_class,
+        };
+        let class = self.remote_entity_classes.get(&network_id).or_else(|| {
+            self.local_pawn_entity_class
+                .as_ref()
+                .filter(|_| self.local_pawn == Some(network_id))
+        })?;
+        match decode_replicated_descriptor_class(class) {
+            ReplicatedDescriptorClass::Projectile(_) => None,
+            class => Some(class.canonical_name()),
+        }
+    }
+
+    /// What the body `network_id` is or, once removed, was: its canonical name,
+    /// shared. `None` for one this client never knew or no longer remembers.
+    pub(crate) fn body_name(
+        &self,
+        registry: &mut EntityRegistry,
+        network_id: NetworkId,
+    ) -> Option<std::sync::Arc<str>> {
+        if let Some(name) = self.mapped_body_name(network_id) {
+            return Some(registry.intern_name(name));
+        }
+        self.entity_for_network_id(network_id)
+            .and_then(|id| registry.body_name(id))
+            .or_else(|| self.removed_bodies.name(network_id))
+    }
+
+    /// Removed bodies still remembered, for the bound tests.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn removed_body_count(&self) -> usize {
+        self.removed_bodies.len()
+    }
+
+    /// Each mover as host tick `server_tick` had it, stepped from the snapshots
+    /// at `tick_dt` seconds a tick; `live` poses one no snapshot has.
+    pub(crate) fn mover_poses_at<'a>(
+        &'a mut self,
+        server_tick: u32,
+        tick_dt: f32,
+        live: &'a dyn MoverPoseSource,
+    ) -> MoverPosesAtTick<'a> {
+        self.mover_history.resolve_replay_tick(server_tick, tick_dt);
+        MoverPosesAtTick {
+            history: &self.mover_history,
+            live,
+        }
     }
 
     /// Every mapped remote presentation entity with the replicated class it was
@@ -2343,6 +2404,10 @@ impl ClientReplication {
         let bound = self.bindings.is_presentation_bound(network_id)
             || self.bindings.region_network_ids.contains_key(&network_id)
             || (keep_level_movers && self.bindings.mover_network_ids.contains_key(&network_id));
+        if let Some(name) = self.mapped_body_name(network_id) {
+            let name = name.into();
+            self.removed_bodies.remember(network_id, name);
+        }
         if let Some(id) = self.clear_identity_state(network_id)
             && !bound
         {

@@ -50,6 +50,12 @@ pub(crate) fn mod_compatibility_digest(
 /// locally by name and styles never ride the wire, so peers whose styles
 /// differ each present their own and stay admitted.
 ///
+/// Named skip: `registry.particles`, `registry.surfaces`,
+/// `registry.impact_defaults`, `health.impact` and weapon `impact`. The last two
+/// are never serialized either. Each peer throws a hit's particles from its own
+/// content, so peers whose effects or answers differ see different debris and
+/// stay admitted.
+///
 /// Named skip: descriptor `ghost` and weapon `projectile.ghost`. Entity
 /// descriptors are outside this recipe altogether, and these two opt-ins are
 /// also stripped from the tuning payload: each peer resolves them from its own
@@ -454,6 +460,9 @@ pub(crate) mod tests {
             entity_faction_names: vec![None],
             fluids: Default::default(),
             ghost_styles: Default::default(),
+            particles: Default::default(),
+            surfaces: Default::default(),
+            impact_defaults: Default::default(),
             ui_trees: Vec::new(),
             presentation_templates: Vec::new(),
             presentation_overlays: Vec::new(),
@@ -495,6 +504,9 @@ pub(crate) mod tests {
         registry.replace_global_trigger_pools(manifest.trigger_pools.clone());
         registry.replace_fluids(manifest.fluids.clone());
         registry.replace_ghost_styles(manifest.ghost_styles.clone());
+        registry.replace_particles(manifest.particles.clone());
+        registry.replace_surfaces(manifest.surfaces.clone());
+        registry.replace_impact_defaults(manifest.impact_defaults.clone());
         registry.attack_budgets = std::sync::Arc::new(manifest.attack_budgets.clone());
         registry.default_npc_life_states = manifest.default_npc_life_states.clone();
         registry.corpse_budget = manifest.corpse_budget;
@@ -644,6 +656,7 @@ pub(crate) mod tests {
             viewmodel_motion: None,
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1557,6 +1570,59 @@ pub(crate) mod tests {
         let mut dithered = baseline.clone();
         dithered.render.ghosts = postretro_scripting_core::runtime::ModGhostTransparency::Dither;
         assert_eq!(expected, manifest_digest(&dithered), "render.ghosts");
+    }
+
+    // What a hit throws is local presentation: a client whose effects, surfaces
+    // and answers differ from the host's still joins.
+    #[test]
+    fn digest_ignores_particles_surfaces_and_every_impact_answer() {
+        use postretro_foundation::{
+            DrawRange, ImpactBlock, ImpactDefaults, ParticleBlend, ParticleEffect,
+            ParticleEffectRegistry, ParticleLayer, SurfaceDescriptor, SurfaceRegistry,
+            WeaponImpactBlock, WeaponImpactThrow,
+        };
+
+        let mut plain = manifest();
+        plain.entities = entity_descriptor_edits()
+            .into_iter()
+            .map(|(_, entity)| entity)
+            .collect();
+        let expected = manifest_digest(&plain);
+
+        let mut thrown = plain.clone();
+        thrown.particles = ParticleEffectRegistry::new(vec![ParticleEffect {
+            name: "sparks".to_string(),
+            layers: vec![ParticleLayer {
+                burst: [4, 4],
+                ..ParticleLayer::new(ParticleBlend::Additive, "spark", DrawRange::fixed(200.0))
+            }]
+            .into(),
+        }]);
+        thrown.surfaces = SurfaceRegistry::new(vec![SurfaceDescriptor {
+            name: "metal".to_string(),
+            textures: vec!["metal".to_string()],
+            impact: ImpactBlock::throwing("sparks"),
+        }]);
+        thrown.impact_defaults = ImpactDefaults {
+            surface: Some(ImpactBlock::throwing("sparks")),
+            body: None,
+        };
+        thrown.render.particles.pixels_per_meter = 64.0;
+        let mut answered = 0;
+        for entity in &mut thrown.entities {
+            if let Some(health) = &mut entity.health {
+                health.impact = Some(ImpactBlock::throwing("sparks"));
+                answered += 1;
+            }
+            if let Some(weapon) = &mut entity.weapon {
+                weapon.impact = Some(WeaponImpactBlock {
+                    particles: WeaponImpactThrow::Add("sparks".to_string()),
+                });
+                answered += 1;
+            }
+        }
+        assert!(answered >= 2, "the fixture holds a body and a weapon");
+        assert_eq!(expected, manifest_digest(&thrown));
     }
 
     // Fluid declarations never demote a client whose fluids differ from the host's.

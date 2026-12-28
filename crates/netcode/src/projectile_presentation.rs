@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use glam::Vec3;
 use postretro_combat_model::ShotId;
-use postretro_entities::components::billboard_emitter::{BillboardEmitterComponent, LifetimeCurve};
+use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
 use postretro_entities::components::light::LightComponent;
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::projectile::ProjectileComponent;
@@ -854,14 +854,7 @@ pub(super) fn attach_projectile_visual_components(
             let _ = registry.set_component(
                 id,
                 SpriteVisual {
-                    collection: derive_collection_id(
-                        sprite,
-                        None,
-                        *frame_duration_ms,
-                        *emissive,
-                        None,
-                        None,
-                    ),
+                    collection: derive_collection_id(sprite, *frame_duration_ms, *emissive),
                     size: *size,
                     opacity: *opacity,
                     rotation: *rotation,
@@ -877,29 +870,7 @@ pub(super) fn attach_projectile_visual_components(
         }
     }
     if let Some(trail) = projectile.visual.trail.as_ref() {
-        let _ = registry.set_component(
-            id,
-            BillboardEmitterComponent {
-                rate: trail.rate,
-                burst: trail.burst,
-                spread: trail.spread,
-                lifetime: trail.lifetime,
-                velocity: trail.velocity,
-                buoyancy: trail.buoyancy,
-                drag: trail.drag,
-                size_over_lifetime: LifetimeCurve::from(trail.size_over_lifetime.clone()),
-                opacity_over_lifetime: LifetimeCurve::from(trail.opacity_over_lifetime.clone()),
-                color: trail.color,
-                sprite: trail.sprite.clone(),
-                spin_rate: trail.spin_rate,
-                spin_animation: trail.spin_animation.as_ref().map(|animation| {
-                    postretro_entities::components::billboard_emitter::SpinAnimation {
-                        duration: animation.duration,
-                        rate_curve: animation.rate_curve.clone(),
-                    }
-                }),
-            },
-        );
+        let _ = registry.set_component(id, BillboardEmitterComponent::new(trail.clone()));
     }
     if let Some(light) = projectile.visual.light.as_ref() {
         let origin = registry
@@ -998,7 +969,7 @@ mod tests {
         else {
             panic!("test fixture must use a sprite projectile body");
         };
-        derive_collection_id(sprite, None, *frame_duration_ms, *emissive, None, None)
+        derive_collection_id(sprite, *frame_duration_ms, *emissive)
     }
 
     fn projectile_visual_descriptor() -> EntityTypeDescriptor {
@@ -1041,6 +1012,7 @@ mod tests {
                 viewmodel_motion: None,
                 clips: None,
                 glow: None,
+                impact: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -2057,18 +2029,11 @@ mod tests {
         for (class, expected_collection) in [
             (
                 "enemy_plasma_blue",
-                derive_collection_id("sprites/projectiles/blue.png", None, None, 0.0, None, None),
+                derive_collection_id("sprites/projectiles/blue.png", None, 0.0),
             ),
             (
                 "enemy_plasma_orange",
-                derive_collection_id(
-                    "sprites/projectiles/orange.png",
-                    None,
-                    None,
-                    0.0,
-                    None,
-                    None,
-                ),
+                derive_collection_id("sprites/projectiles/orange.png", None, 0.0),
             ),
         ] {
             let (_, entity) = client_entities
@@ -2355,14 +2320,8 @@ mod tests {
             fade_ms: 180.0,
         });
         let expected_collection = projectile_body_collection_id(&projectile);
-        let competing_collection = derive_collection_id(
-            "sprites/projectiles/remote-bolt.png",
-            None,
-            None,
-            0.0,
-            None,
-            None,
-        );
+        let competing_collection =
+            derive_collection_id("sprites/projectiles/remote-bolt.png", None, 0.0);
         assert_ne!(
             expected_collection, competing_collection,
             "one asset with a different projectile draw contract needs its own collection"

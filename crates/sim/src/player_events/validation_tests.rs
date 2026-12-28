@@ -952,7 +952,7 @@ fn trigger_audiences_reject_player_tokens_in_primitives_and_raw_sequence_args() 
                 vec![SequenceStep {
                     id: SequenceTarget::Entity(trigger),
                     primitive: "setEmitterRate".to_string(),
-                    args: json!({ "rate": 1.0, "audience": audience }),
+                    args: json!({ "scale": 1.0, "audience": audience }),
                 }],
             )
         } else {

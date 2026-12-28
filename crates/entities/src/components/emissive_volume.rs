@@ -151,8 +151,8 @@ impl EmissiveVolumeComponent {
     }
 
     /// Hold `brightness`, ending any running animation: a brightness write
-    /// clears the curve, as `setSpinRate` does. The next install starts a
-    /// new run, even of the curve just cleared.
+    /// clears the curve. The next install starts a new run, even of the curve
+    /// just cleared.
     pub fn hold_brightness(&mut self, brightness: f32) {
         self.brightness = brightness;
         self.animation = None;

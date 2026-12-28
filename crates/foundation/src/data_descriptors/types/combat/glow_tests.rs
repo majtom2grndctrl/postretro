@@ -103,10 +103,7 @@ fn comparing_but_for_glow_still_sees_every_other_field() {
         |p| p.visual.light = None,
         |p| p.visual.light.as_mut().unwrap().intensity = 3.0,
         |p| p.visual.light.as_mut().unwrap().falloff_model = FalloffKind::InverseSquared,
-        |p| {
-            p.visual.trail =
-                Some(serde_json::from_value(serde_json::json!({ "sprite": "puff.png" })).unwrap())
-        },
+        |p| p.visual.trail = Some("rocketSmoke".to_string()),
     ];
     for (index, edit) in edits.into_iter().enumerate() {
         let mut edited = projectile(steady(2.0), true);

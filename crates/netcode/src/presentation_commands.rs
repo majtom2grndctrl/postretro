@@ -4,18 +4,21 @@
 use glam::Vec3;
 use postretro_entities::SystemCommandFireContext;
 use postretro_entities::reactions::system_commands::{Recipients, SystemCommandQueue};
-use postretro_entities::{ContactHit, Emitter, ImpactContact, SystemReactionCommand};
+use postretro_entities::{Emitter, ImpactContact, SystemReactionCommand, ThrowSite};
 use postretro_foundation::Seat;
 use postretro_net::transport::NetServer;
 use postretro_net::wire::{
     PresentationCommand, ServerPresentationMessage, ServerPresentationPayload,
+    presentation_name_fits,
 };
 
+use crate::carried_name::carried_name;
 use crate::seat::SeatTable;
 
 /// The wire mirror of a presentation command. `None` for any other command.
 /// Entity anchors carry the position captured at fire time. Weapon contact
-/// anchors stay on their every-machine path and are never forwarded.
+/// anchors stay on their every-machine path and are never forwarded. An effect
+/// name the wire refuses is not sent, with one warning.
 pub fn presentation_command_to_wire(
     command: &SystemReactionCommand,
 ) -> Option<PresentationCommand> {
@@ -65,6 +68,29 @@ pub fn presentation_command_to_wire(
             duration_ms: *duration_ms,
             frequency: *frequency,
         },
+        SystemReactionCommand::SpawnParticles { effect, at, .. } => {
+            let (point, normal, direction) = match at {
+                ThrowSite::Event {
+                    emitter: Emitter::Entity { origin, .. },
+                    ..
+                } => (*origin, Vec3::ZERO, Vec3::ZERO),
+                ThrowSite::Event {
+                    emitter: Emitter::Contacts(_),
+                    ..
+                } => return None,
+                ThrowSite::Point {
+                    point,
+                    normal,
+                    direction,
+                } => (*point, *normal, *direction),
+            };
+            PresentationCommand::SpawnParticles {
+                effect: carried_name("presentation commands", "particle effect", Some(effect))?,
+                point: point.to_array(),
+                normal: normal.to_array(),
+                direction: direction.to_array(),
+            }
+        }
         // Listed in full so a new command variant fails to build until it is
         // mapped here or deliberately kept off the wire.
         SystemReactionCommand::PushTree { .. }
@@ -99,7 +125,7 @@ pub fn presentation_command_to_wire(
 
 /// The local command a received presentation command becomes: the same one a
 /// local reaction enqueues. `None`, with a warning, when a number is not
-/// finite.
+/// finite or a name is over the wire's bound.
 pub fn presentation_command_from_wire(
     command: PresentationCommand,
 ) -> Option<SystemReactionCommand> {
@@ -111,11 +137,11 @@ pub fn presentation_command_from_wire(
                 sound,
                 bus,
                 at: at.map(|point| {
-                    Emitter::Contacts(vec![ImpactContact {
-                        point: Vec3::from_array(point),
-                        normal: Vec3::ZERO,
-                        hit: ContactHit::World,
-                    }])
+                    Emitter::Contacts(vec![ImpactContact::new(
+                        Vec3::from_array(point),
+                        Vec3::ZERO,
+                        None,
+                    )])
                 }),
             },
             at.into_iter().flatten().collect(),
@@ -173,6 +199,30 @@ pub fn presentation_command_from_wire(
                 .chain(frequency)
                 .collect(),
         ),
+        PresentationCommand::SpawnParticles {
+            effect,
+            point,
+            normal,
+            direction,
+        } => {
+            if !presentation_name_fits(&effect)
+                || ![point, normal, direction].iter().all(|v| finite(v))
+            {
+                log::warn!(
+                    "[Netcode] dropped a forwarded particle effect with a bad name or a non-finite number"
+                );
+                return None;
+            }
+            return Some(SystemReactionCommand::SpawnParticles {
+                audience: None,
+                effect,
+                at: ThrowSite::Point {
+                    point: Vec3::from_array(point),
+                    normal: Vec3::from_array(normal),
+                    direction: Vec3::from_array(direction),
+                },
+            });
+        }
     };
     if !finite(&numbers) {
         log::warn!(
@@ -202,6 +252,9 @@ pub fn route_player_presentation(
         if recipients == Recipients::Skip {
             continue;
         }
+        if recipients == Recipients::Peers && server.is_none() {
+            continue;
+        }
         if recipients == Recipients::Local || server.is_none() {
             command.clear_audience();
             queue.push(command);
@@ -210,6 +263,7 @@ pub fn route_player_presentation(
         let server = server.as_deref_mut().expect("server present above");
         let (local, clients) = match recipients {
             Recipients::Everyone => (true, server.participating_clients()),
+            Recipients::Peers => (false, server.participating_clients()),
             Recipients::Seats(recipients) => {
                 let local = recipients.contains(&Seat(0));
                 let mut clients = Vec::new();

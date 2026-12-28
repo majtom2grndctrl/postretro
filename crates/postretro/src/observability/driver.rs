@@ -25,6 +25,7 @@ use crate::startup::StartupTimings;
 use crate::startup::lifecycle::{
     WorldInstallHandles, install_world_cpu, install_world_gravity_and_nav, populate_level_lights,
 };
+use crate::startup::surface_report::{self, InstalledSurfaces};
 use crate::trigger_pools::TriggerPoolSeedPolicy;
 use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 use postretro_scripting_core::state_crossings::CrossingDetector;
@@ -44,12 +45,14 @@ use super::{
 /// whole batch synchronously and terminates the process with an exit code — it
 /// never returns a `BootSession`, so `main` never drives a windowless event loop.
 /// Success prints the JSON document to stdout and exits 0; any failure prints a
-/// diagnostic to stderr and exits non-zero with no stdout output. `baked_root`
-/// is `--baked-root`'s directory and `ffmpeg` is `--ffmpeg`'s program, which only
-/// a capture run reads, or why the flag was refused, which fails any run.
+/// diagnostic to stderr and exits non-zero with no stdout output. `core_root`
+/// holds the engine's own art. `baked_root` is `--baked-root`'s directory and
+/// `ffmpeg` is `--ffmpeg`'s program, which only a capture run reads, or why the
+/// flag was refused, which fails any run.
 pub(crate) fn run_headless(
     runspec_arg: Option<&str>,
     trigger_pool_policy: TriggerPoolSeedPolicy,
+    core_root: &postretro_ui::CoreRoot,
     baked_root: Option<&Path>,
     ffmpeg: Result<Option<PathBuf>>,
 ) -> ! {
@@ -57,6 +60,7 @@ pub(crate) fn run_headless(
         run_headless_inner(
             runspec_arg,
             trigger_pool_policy,
+            core_root,
             baked_root,
             ffmpeg.as_deref(),
         )
@@ -83,6 +87,7 @@ pub(crate) fn run_headless(
 fn run_headless_inner(
     runspec_arg: Option<&str>,
     trigger_pool_policy: TriggerPoolSeedPolicy,
+    core_root: &postretro_ui::CoreRoot,
     #[cfg_attr(
         not(feature = "capture"),
         allow(unused_variables, reason = "a run without a renderer reads no bake")
@@ -151,6 +156,15 @@ fn run_headless_inner(
         .context("mod-init failed")?;
     require_headless_mod_manifest(session.scripting.script_runtime.mod_manifest().is_some())?;
     session.scripting.drain_manifest_registrations();
+    crate::startup::effect_sprites::warn_missing_effect_sprites(
+        &session
+            .scripting
+            .script_ctx
+            .data_registry
+            .borrow()
+            .particles,
+        &crate::startup::effect_sprites::sprite_texture_roots(&content_root, core_root),
+    );
 
     // 5. World install, segments A then B, with the map lights' entities between
     //    them as in play: they take the first registry ids, so an entity here has
@@ -331,6 +345,11 @@ fn run_headless_inner(
         &mut collision_world.teleporters,
         &script_ctx.registry.borrow(),
     );
+    {
+        let data = script_ctx.data_registry.borrow();
+        presentation.surfaces = InstalledSurfaces::install(&world, &data);
+        surface_report::report(&world, &data);
+    }
     crate::startup::lifecycle::resolve_carried_light_bindings_after_mover_spawn(
         &world.kinematic_geometry,
         &products.spawned_mover_entities,
@@ -382,6 +401,8 @@ fn run_headless_inner(
     let presentation_world = crate::scene_presentation::PresentationWorld {
         script_ctx: &script_ctx,
         level: Some(&world),
+        collision: &collision_world,
+        movers: &mover_colliders,
         mesh_clip_tables: &mesh_clip_tables,
         hit_zone_store: &hit_zone_store,
         environment_volumes: &environment_volumes,
@@ -390,8 +411,19 @@ fn run_headless_inner(
     };
     #[cfg(feature = "capture")]
     if let Some(run) = capture_run.as_mut() {
-        run.install_presentation(&content_root, &mut presentation, &world, presentation_world);
-        run.present_installed_level(ticks.ai_runtime(), &mut presentation, presentation_world)?;
+        run.install_presentation(
+            &content_root,
+            core_root,
+            &mut presentation,
+            &world,
+            presentation_world,
+        );
+        run.present_installed_level(
+            ticks.ai_runtime(),
+            ticks.mover_tick_states(),
+            &mut presentation,
+            presentation_world,
+        )?;
     }
 
     for tick in 0..runspec.ticks {

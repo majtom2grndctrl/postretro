@@ -23,6 +23,7 @@ const MAX_SHAKE_AMPLITUDE_PX: f32 = 1280.0;
 
 /// Register the system-reaction primitives onto `registry`:
 /// - Audio: `playSound`
+/// - Particles: `spawnParticles`
 /// - Input/rumble: `rumble`
 /// - Display/flash: `flashScreen`
 /// - Screen-space effects: `vignette`, `screenShake`
@@ -39,11 +40,7 @@ const MAX_SHAKE_AMPLITUDE_PX: f32 = 1280.0;
 /// - Presentation-cell write: `cellWrite`
 /// - Text-edit: `appendText`, `backspaceText`, `clearText`
 pub fn register_system_reaction_primitives(registry: &mut SystemReactionRegistry) {
-    // Sources warned about for a `playSound` that reads `on.emitter` but was
-    // fired without one: one warning per (source, sound), never a dry play.
-    let missing_emitter_warned: std::rc::Rc<
-        std::cell::RefCell<std::collections::HashSet<(String, String)>>,
-    > = Default::default();
+    let emitters = event_emitter::EventEmitters::default();
     registry.register("playSound", move |args, queue| {
         let parsed: PlaySoundArgs =
             serde_json::from_value(args.clone()).map_err(|e| ReactionError::InvalidArgument {
@@ -51,37 +48,10 @@ pub fn register_system_reaction_primitives(registry: &mut SystemReactionRegistry
             })?;
         let at = match parsed.at.as_deref() {
             None => None,
-            Some(postretro_entities::EMITTER_AT_TOKEN) => {
-                let context = queue.fire_context();
-                match context.emitter {
-                    Some(emitter) => Some(emitter),
-                    None => {
-                        if missing_emitter_warned
-                            .borrow_mut()
-                            .insert((context.source.clone(), parsed.sound.clone()))
-                        {
-                            // Trigger residuals carry their trigger source; this
-                            // fallback labels other contexts with no source.
-                            let source = if context.source.is_empty() {
-                                "an unnamed source".to_string()
-                            } else {
-                                format!("source `{}`", context.source)
-                            };
-                            log::warn!(
-                                "[Scripting] playSound `{}` reads `on.emitter`, but {} publishes no emitter; skipping",
-                                parsed.sound,
-                                source,
-                            );
-                        }
-                        return Ok(());
-                    }
-                }
-            }
-            Some(other) => {
-                return Err(ReactionError::InvalidArgument {
-                    reason: format!("playSound: `at` must be `on.emitter`, got `{other}`"),
-                });
-            }
+            Some(at) => match emitters.resolve("playSound", &parsed.sound, at, queue)? {
+                Some(emitter) => Some(emitter),
+                None => return Ok(()),
+            },
         };
         queue.push(SystemReactionCommand::PlaySound {
             audience: parsed.audience,
@@ -91,6 +61,7 @@ pub fn register_system_reaction_primitives(registry: &mut SystemReactionRegistry
         });
         Ok(())
     });
+    spawn_particles::register_spawn_particles(registry);
     registry.register("rumble", |args, queue| {
         let parsed: RumbleArgs =
             serde_json::from_value(args.clone()).map_err(|e| ReactionError::InvalidArgument {
@@ -487,8 +458,10 @@ struct SlotOnlyArgs {
 }
 
 mod allegiance;
+mod event_emitter;
 mod ir_bindings;
 mod save_verbs;
+mod spawn_particles;
 pub use allegiance::{apply_adjust_sentiment, apply_set_friendly_fire, apply_set_sentiment};
 pub use ir_bindings::{
     SystemReactionIrBindings, SystemReactionIrDispatch, SystemStateSink, apply_text_edit_command,
@@ -499,5 +472,7 @@ pub use ir_bindings::{
 mod allegiance_tests;
 #[cfg(test)]
 mod save_verb_tests;
+#[cfg(test)]
+mod spawn_particles_tests;
 #[cfg(test)]
 mod tests;

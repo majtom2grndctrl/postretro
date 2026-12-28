@@ -133,11 +133,11 @@ fn member(entity: EntityId, membership: f32, frozen: bool) -> GhostMember {
     }
 }
 
-/// One decoded ghost sprite: position, age, size, rotation, look.
+/// One decoded ghost sprite: position, frame, size, rotation, look.
 #[derive(Debug, PartialEq)]
 struct Decoded {
     position: Vec3,
-    age: f32,
+    frame: u32,
     size: f32,
     rotation: f32,
     look: GhostInstanceLook,
@@ -154,7 +154,7 @@ fn decode(bytes: &[u8]) -> Vec<Decoded> {
             let float = |i: usize| f32::from_bits(word(i));
             Decoded {
                 position: Vec3::new(float(0), float(1), float(2)),
-                age: float(3),
+                frame: word(3),
                 size: float(4),
                 rotation: float(5),
                 look: GhostInstanceLook::unpack([word(6), word(7)]),
@@ -250,7 +250,7 @@ fn billboard_ghost_draws_when_its_mapped_cell_is_visible_whatever_the_real_cell(
 }
 
 // The ghost sprite sits at the mapped position with the body's size, rotation
-// and age, its presented opacity the link's opacity times membership times the
+// and frame, its presented opacity the link's opacity times membership times the
 // sprite's own, and the link's tint and saturation.
 #[test]
 fn billboard_ghost_packs_the_mapped_position_and_the_presented_look() {
@@ -263,7 +263,7 @@ fn billboard_ghost_packs_the_mapped_position_and_the_presented_look() {
     assert_eq!(drawn.len(), 1);
     let drawn = &drawn[0];
     assert!(drawn.position.abs_diff_eq(ghost.mapped.position, 1e-5));
-    assert_eq!((drawn.size, drawn.rotation, drawn.age), (0.75, 0.3, 0.0));
+    assert_eq!((drawn.size, drawn.rotation, drawn.frame), (0.75, 0.3, 0));
     let opacity = STYLE.opacity * 0.5 * sprite().opacity;
     assert!(
         (drawn.look.opacity - opacity).abs() < 1e-4,

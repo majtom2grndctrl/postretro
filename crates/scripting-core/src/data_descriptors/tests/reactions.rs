@@ -113,7 +113,7 @@ fn js_primitive_with_tag_parses_as_entity_targeted() {
     // An entity-targeted descriptor (with `tag`) still parses byte-identically:
     // `tag` round-trips as `Some`.
     let src = r#"({
-        reactions: [{ name: "x", primitive: "setEmitterRate", tag: "smoke", args: { rate: 0.0 } }]
+        reactions: [{ name: "x", primitive: "setEmitterRate", tag: "smoke", args: { scale: 0.0 } }]
     })"#;
     let m = eval_js(src, |ctx, v| LevelManifest::from_js_value(ctx, v).unwrap());
     match &m.reactions[0].descriptor {
@@ -364,7 +364,7 @@ fn lua_primitive_without_on_complete_is_none() {
 #[test]
 fn lua_primitive_with_tag_parses_as_entity_targeted() {
     let src = r#"return {
-        reactions = { { name = "x", primitive = "setEmitterRate", tag = "smoke", args = { rate = 0.0 } } }
+        reactions = { { name = "x", primitive = "setEmitterRate", tag = "smoke", args = { scale = 0.0 } } }
     }"#;
     let m = eval_lua(src, |v| LevelManifest::from_lua_value(v).unwrap());
     match &m.reactions[0].descriptor {

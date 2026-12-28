@@ -43,6 +43,7 @@ fn slowed(mut rig: MeleeRig, presses: &[Press], factor: u32) -> (Vec<Shot>, Vec<
     let ctx = rig.rig.ctx.clone();
     let runtime = AiRuntime::new();
     let (tables, volumes, fluids) = Default::default();
+    let collision = crate::collision::CollisionWorld::new();
     step_weapon(WeaponStep::default(), &mut state, &ctx, &rig.rig.store);
     let (mut frames, mut between) = (Vec::new(), Vec::new());
     for press in presses {
@@ -62,6 +63,8 @@ fn slowed(mut rig: MeleeRig, presses: &[Press], factor: u32) -> (Vec<Shot>, Vec<
             let (moment, world) = moment.lend(PresentationWorld {
                 script_ctx: &ctx,
                 level: None,
+                collision: &collision,
+                movers: &[],
                 mesh_clip_tables: &tables,
                 hit_zone_store: &rig.rig.store,
                 environment_volumes: &volumes,

@@ -111,6 +111,9 @@ impl PlayerOptions {
             reflection_quality: reader
                 .read(keys::REFLECTION_QUALITY)
                 .unwrap_or(defaults.reflection_quality),
+            particle_quality: reader
+                .read(keys::PARTICLE_QUALITY)
+                .unwrap_or(defaults.particle_quality),
             window_mode: reader.read(keys::WINDOW_MODE).unwrap_or_default(),
             display_mode: DisplayMode::read(&mut reader),
             render_resolution: reader
@@ -158,6 +161,7 @@ impl PlayerOptions {
             Some(&self.surface_depth_quality),
         );
         writer.put(keys::REFLECTION_QUALITY, Some(&self.reflection_quality));
+        writer.put(keys::PARTICLE_QUALITY, Some(&self.particle_quality));
         writer.put(keys::RENDER_RESOLUTION, Some(&self.render_resolution));
         writer.put(keys::WINDOW_MODE, Some(&self.window_mode));
         if let Some(mode) = &self.display_mode {

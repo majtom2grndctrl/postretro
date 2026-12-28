@@ -2,7 +2,7 @@
 -- UI layout factories (M13 G1a, Task 3): capitalized constructors for the three
 -- container widget kinds -- VStack, HStack, Grid. Compose/SwiftUI lineage: the
 -- props table comes first and `children` is a POSITIONAL second argument, not a
--- prop. Each mirrors `emitter()`: synchronous field-named validation, documented
+-- prop. Each does synchronous field-named validation and gives documented
 -- defaults, a plain descriptor table whose keys are the camelCase wire form of
 -- the matching `postretro-ui` descriptor container variant. Exported as members
 -- of a returned module table (the `UiReactionsSdk` precedent).

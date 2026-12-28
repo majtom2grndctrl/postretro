@@ -9,6 +9,7 @@ use postretro_entities::{
 
 use super::super::tick_loop::TICK_DT;
 use super::CaptureRun;
+use super::render_options::collision_budget;
 use super::settle::SimulatedTick;
 use crate::followed_player_pawn;
 use crate::life_state_eye::LookTurn;
@@ -62,9 +63,10 @@ impl CaptureRun {
         let step = FrameStep {
             span,
             frame_dt: elapsed,
-            script_delta: elapsed,
             alpha: TICK_END,
             presentation_tick: PRESENTATION_TICK,
+            mover_poses: &self.presented_mover_poses,
+            collision_budget: collision_budget(),
         };
         advance(
             presentation,

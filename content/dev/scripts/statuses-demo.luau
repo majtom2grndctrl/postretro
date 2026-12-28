@@ -13,6 +13,14 @@ local Postretro = require("postretro")
 local fire = Postretro.defineDamageType("fire", { health = 1.25 })
 local acid = Postretro.defineDamageType("acid", { health = 0.75 })
 
+local burningEmbers = Postretro.defineParticles("burning_embers", { {
+  blend = "additive", sprite = "plasma_bolt",
+  rate = 24, lifetimeMs = 600,
+  spreadDegrees = 23, speed = 1.5, gravityScale = -0.5, drag = 0.5,
+  size = 0.35, sizeOverLifetime = { 1, 0.3 },
+  color = { 1, 0.45, 0.1 }, opacityOverLifetime = { 1, 0 },
+} })
+
 local burning = Postretro.defineStatus("burning", {
   damage = 4,
   type = fire,
@@ -21,17 +29,7 @@ local burning = Postretro.defineStatus("burning", {
   stacking = "stack",
   maxStacks = 3,
   presentation = {
-    emitter = Postretro.emitter({
-      sprite = "plasma_bolt",
-      rate = 24,
-      lifetime = 0.6,
-      velocity = { 0, 1.5, 0 },
-      spread = 0.4,
-      buoyancy = 0.5,
-      size_over_lifetime = { 0.35, 0.1 },
-      opacity_over_lifetime = { 1, 0 },
-      color = { 1, 0.45, 0.1 },
-    }),
+    particles = burningEmbers,
     tickSound = "fixtures/pellet_hit",
   },
 })
@@ -75,6 +73,7 @@ return Postretro.defineMod({
   version = "1",
   damageTypes = { fire, acid },
   statuses = { burning, scalding, corroding, wet },
+  particles = { burningEmbers },
   fluids = {
     Postretro.defineFluid({
       name = "lava",

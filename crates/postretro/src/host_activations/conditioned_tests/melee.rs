@@ -92,13 +92,14 @@ impl Fixture {
                 teleport: None,
             },
         );
+        let world = crate::collision::moving::CombinedCollisionWorld::static_only(
+            &self.world,
+            crate::collision::MovingBody::Nobody,
+        );
         let swung = self.frame.swings.sweep(
             &registry,
             StrikeWorld {
-                collision: &crate::collision::moving::CombinedCollisionWorld::static_only(
-                    &self.world,
-                    crate::collision::MovingBody::Nobody,
-                ),
+                collision: &world,
                 hit_zones: &self.zones,
                 friendly_fire: postretro_entities::LiveFriendlyFire::engine_defaults(),
                 anim_time: 0.0,
@@ -107,6 +108,12 @@ impl Fixture {
         self.frame.swings.settle(&registry, &mut self.predicted);
         drop(registry);
         for swung in swung {
+            {
+                let mut registry = self.local.borrow_mut();
+                let shooter = postretro_sim::emission::entity_emitter(&registry, swung.pawn);
+                let name = postretro_sim::emission::descriptor_name(&registry, swung.weapon);
+                let _ = swung.swept.present(&mut registry, &world, &shooter, name);
+            }
             let mut declaration = wire::HitDeclaration {
                 shot_id: netcode::wire_convert::shot_id_to_wire(swung.shot_id()),
                 client_tick: swung.tick,

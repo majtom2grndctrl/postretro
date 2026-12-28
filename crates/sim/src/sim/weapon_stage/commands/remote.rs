@@ -317,6 +317,9 @@ fn run_weapon_part(
             .as_ref()
             .map_or(fallback.damage_type, |shot| shot.damage_type.as_deref()),
     );
+    let damage_type_name = frozen
+        .as_ref()
+        .and_then(|_| registry.dealt_damage_type_name(damage_type));
     let resolution = frozen
         .as_ref()
         .map_or(fallback.resolution, |shot| shot.resolution);
@@ -344,6 +347,8 @@ fn run_weapon_part(
         emitter: entity_emitter(registry, remote.pawn),
         weapon: descriptor_name(registry, weapon),
         shooter: None,
+        damage_type: damage_type_name.clone(),
+        origin: None,
     };
     match machine.authorization {
         WeaponFireAuthorization::Accepted => {

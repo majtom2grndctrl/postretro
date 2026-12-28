@@ -103,6 +103,7 @@ pub fn produce_owned_snapshots_with_host_aim(
             continue;
         }
         let network_id = allocator.stamp(id).0;
+        allocator.note_body(registry, id);
         // Movement-authority metadata (M15 Phase 3): a pawn owned by a client carries
         // its owner id + resolved command cursor. Unowned entities (the Transform-only
         // fixtures, the demo mover) carry neither — produced as an `unowned` snapshot.

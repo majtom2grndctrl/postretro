@@ -538,8 +538,8 @@ fn net_wieldable_gameplay_matches(
 }
 
 /// The installed modes against the row's, number included, ignoring the
-/// local presentation each peer resolves itself: sound keys, and the
-/// projectile's `ghost` opt-in and glow. Mode damage types stay on the host.
+/// local facts each peer resolves itself: sound keys, damage types, and the
+/// projectile's `ghost` opt-in and glow.
 /// Compared in place against the row's descriptors: an unchanged resend
 /// allocates nothing.
 fn attack_modes_match(
@@ -584,7 +584,6 @@ fn attack_modes_match(
                     && installed.secondary_route == incoming.secondary_route
                     && installed.overrides_secondary == incoming.overrides_secondary()
                     && installed.range_scale == incoming.range_scale.unwrap_or(1.0)
-                    && installed.damage_type.is_none()
                     && projectile_matches(&installed.projectile, &incoming.projectile)
                     && installed.overrides_splash == incoming.overrides_splash()
                     && installed.splash == incoming.splash
@@ -593,8 +592,8 @@ fn attack_modes_match(
 
 /// Install the host row on this instance. `false` when the row is rejected:
 /// the instance then keeps this client's tuning, and no host mode or instance
-/// is adopted against it. `descriptors` are this client's own, whose glow the
-/// row installs around.
+/// is adopted against it. `descriptors` are this client's own, whose glow and
+/// damage types the row installs around.
 fn apply_net_wieldable_tuning(
     descriptors: &[EntityTypeDescriptor],
     registry: &mut EntityRegistry,
@@ -653,9 +652,14 @@ fn apply_net_wieldable_tuning(
     if let Some(projectile) = &mut descriptor.projectile {
         projectile.keep_local_glow(own.and_then(|own| own.projectile.as_ref()));
     }
-    // Each mode's action sounds and projectile glow are this client's own, by
-    // mode name.
+    // The row carries no damage type but a strike's own. This client's own names the type its
+    // predicted contacts present and pass bodies by; the host's deals.
+    descriptor.damage_type = own.and_then(|own| own.damage_type.clone());
+    // Each mode's damage type, action sounds and projectile glow are this
+    // client's own, by mode name.
     for mode in &mut descriptor.modes {
+        let own_mode = own.and_then(|own| own.modes.iter().find(|own| own.name == mode.name));
+        mode.damage_type = own_mode.and_then(|own| own.damage_type.clone());
         let local = weapon
             .attack_modes
             .iter()
@@ -671,7 +675,6 @@ fn apply_net_wieldable_tuning(
                 .and_then(|local| local.sounds.clone());
         }
         if let Some(projectile) = &mut mode.projectile {
-            let own_mode = own.and_then(|own| own.modes.iter().find(|own| own.name == mode.name));
             projectile.keep_local_glow(own_mode.and_then(|own| own.projectile.as_ref()));
         }
     }
@@ -874,6 +877,7 @@ pub fn materialize_net_descriptor_presentation(
 
 #[cfg(test)]
 mod tests {
+    mod damage_types;
     mod glow;
 
     use super::*;
@@ -1025,21 +1029,7 @@ mod tests {
                 is_dynamic: false,
             },
         );
-        descriptor.emitter = Some(BillboardEmitterComponent {
-            rate: 2.0,
-            burst: None,
-            spread: 0.5,
-            lifetime: 1.0,
-            velocity: [0.0; 3],
-            buoyancy: 0.0,
-            drag: 0.0,
-            size_over_lifetime: vec![1.0].into(),
-            opacity_over_lifetime: vec![1.0].into(),
-            color: [1.0; 3],
-            sprite: "spark".into(),
-            spin_rate: 0.0,
-            spin_animation: None,
-        });
+        descriptor.emitter = Some(BillboardEmitterComponent::new("spark"));
         descriptor.behavior = Some(BehaviorGraphDescriptor {
             ai: Default::default(),
             envelope: BehaviorGraphEnvelope {
@@ -1123,7 +1113,7 @@ mod tests {
             .get_component::<BillboardEmitterComponent>(id)
             .unwrap()
             .clone();
-        emitter.rate = 0.0;
+        emitter.rate_scale = 0.0;
         registry.set_component(id, emitter).unwrap();
         let mut mesh = registry.get_component::<MeshComponent>(id).unwrap().clone();
         mesh.animation.as_mut().unwrap().current_state = "attack".into();
@@ -1149,7 +1139,7 @@ mod tests {
             registry
                 .get_component::<BillboardEmitterComponent>(id)
                 .unwrap()
-                .rate
+                .rate_scale
                 .abs()
                 < 1e-5
         );
@@ -1249,6 +1239,7 @@ mod tests {
                 let impact = WeaponImpact {
                     point: Vec3::Y,
                     normal: -Vec3::Z,
+                    direction: Vec3::ZERO,
                     target: Some(id),
                     zone: None,
                     outcome: ActivationOutcome::Hit(payload),
@@ -1680,6 +1671,7 @@ mod tests {
                 viewmodel_motion: None,
                 clips: None,
                 glow: None,
+                impact: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,

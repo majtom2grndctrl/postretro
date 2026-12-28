@@ -5,7 +5,10 @@ use super::*;
 use postretro_entities::ContactHit;
 use postretro_entities::components::weapon_speed::WeaponSpeedComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
-use postretro_foundation::UNIT_SPEED_THOUSANDTHS;
+use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
+use postretro_foundation::defense::{DamageTypeDeclaration, DefenseVocabulary, HandleRef};
+use postretro_foundation::{AuthoredHandle, ImpactTarget, UNIT_SPEED_THOUSANDTHS};
+use std::sync::Arc;
 
 /// Step `ticks` ticks and list those that swept, counted from the first. A
 /// fresh body stands in reach on each, so only a sweep hurts it.
@@ -222,4 +225,64 @@ fn a_swing_sounds_once_and_each_victim_on_the_tick_it_is_hit() {
     arena.move_to(second, AHEAD);
     assert_eq!(heard(arena.step(false)), [("impact", vec![second])]);
     assert_eq!(heard(arena.step(false)), []);
+}
+
+// The first body's policy despawns both: each burst still says what it struck.
+#[test]
+fn each_hit_bursts_once_and_names_its_body_whatever_an_earlier_hit_removes() {
+    let mut blade = chop();
+    blade.damage_type = Some(AuthoredHandle::from_handle(&HandleRef::DamageType {
+        name: "slash".into(),
+    }));
+    let mut arena = Arena::new(&blade);
+    let bodies = [arena.body(Vec3::new(0.0, 0.0, -0.8)), arena.body(AHEAD)];
+    {
+        let mut registry = arena.registry.borrow_mut();
+        registry.set_defense_vocabulary(Arc::new(DefenseVocabulary {
+            damage_types: vec![DamageTypeDeclaration {
+                name: "slash".into(),
+                matrix: Default::default(),
+            }],
+            ..Default::default()
+        }));
+        let named = [
+            (arena.weapon, "sword"),
+            (bodies[0], "imp"),
+            (bodies[1], "crate"),
+        ];
+        for (id, name) in named {
+            let provenance = DescriptorProvenance {
+                canonical_name: name.to_owned(),
+                owned_components: Default::default(),
+                map_overrides: Default::default(),
+                spawn_path: DescriptorSpawnPath::MapPlacement,
+            };
+            registry.set_component(id, provenance).unwrap();
+        }
+    }
+    let events = arena.step_under(true, LiveFriendlyFire::engine_defaults(), &mut |registry| {
+        for body in bodies {
+            let _ = registry.despawn(body);
+        }
+    });
+
+    let eye = Vec3::Y * EYE_HEIGHT;
+    let mut bursts = Vec::new();
+    arena
+        .registry
+        .borrow_mut()
+        .drain_impact_particle_requests_into(&mut bursts);
+    let struck: Vec<_> = bursts.iter().map(|burst| burst.target.clone()).collect();
+    let expected = ["imp", "crate"].map(|name| ImpactTarget::Body(name.into()));
+    assert_eq!(struck, expected);
+    for burst in &bursts {
+        assert_eq!(burst.shot.weapon.as_deref(), Some("sword"));
+        assert_eq!(burst.shot.damage_type.as_deref(), Some("slash"));
+        let way = (burst.point - eye).normalize();
+        assert!(burst.direction.abs_diff_eq(way, 1.0e-5));
+    }
+    let impact = events.iter().find(|event| event.address == "impact");
+    let impact = impact.expect("the swing's one impact");
+    assert_eq!(impact.origin, Some(eye));
+    assert_eq!(impact.damage_type.as_deref(), Some("slash"));
 }

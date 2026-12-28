@@ -99,10 +99,7 @@ fog_pixel_scale 8 is not the default, so a capture that ignores it shows.
         y = room_y(index)
         m.volume("fog_volume", name, (64, y + 16, 0), (144, y + 112, 112), density=0, **FOG, **keys)
     m.light(f"80 {middle_y(4)} 64", 200, 79, "light_dynamic", _tags="one_shot")
-    m.entity(
-        "billboard_emitter", origin=f"96 {middle_y(5)} 24", sprite="scripted_run_green", rate=30, lifetime=1.0,
-        spread=0.3, initial_velocity_y=1.0,
-    )
+    m.entity("billboard_emitter", origin=f"96 {middle_y(5)} 24", particles="scripted_run_green")
     m.entity("burst", origin=f"96 {middle_y(6)} 56", _tags="burst")
     for index, name, speed in ((7, "carrier", 2), (8, "slider", 8)):
         y = room_y(index)

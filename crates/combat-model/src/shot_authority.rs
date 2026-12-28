@@ -82,8 +82,9 @@ pub struct MeleeShot {
     pub window: (u32, u32),
     /// The latest client tick whose contacts were judged. Each is judged once.
     pub judged: Option<u32>,
-    /// Bodies the strike already hit; it hits none twice.
-    pub struck: Vec<EntityId>,
+    /// Network ids of the bodies the strike already hit; it hits none twice. The
+    /// host may have removed one since.
+    pub struck: Vec<u32>,
     /// The swing's one verdict went out with its first declaration.
     pub answered: bool,
     /// Host tick by which the window's last client tick had resolved. The shot

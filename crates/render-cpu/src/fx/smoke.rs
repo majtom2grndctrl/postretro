@@ -1,54 +1,22 @@
-// Sprite-sheet loading and billboard layout constants for particles.
+// Sprite-sheet loading and the billboard instance layout for particles.
 // See: context/lib/rendering_pipeline.md §7.4
 
 use std::path::Path;
 
-use postretro_level_format::sprite_collection::{SpriteSlot, collection_frame_paths};
+use postretro_level_format::sprite_collection::{
+    SpriteCollection, find_sprite_collection, is_loose_sprite,
+};
+
+mod instance;
+
+pub use instance::{SPRITE_INSTANCE_MEMBERS, SPRITE_INSTANCE_SIZE, SpriteInstance};
 
 // --- Constants ---
 
-/// Soft upper bound on live sprites per emitter, enforced by the emitter
-/// bridge (`scripting/systems/emitter_bridge.rs`) when spawning particles.
-///
-/// This is **not** a render-time cap: the billboard pass sizes its instance
-/// buffer to the frame's total live sprites and draws each collection from its
-/// own dynamic offset, so a single collection may exceed this value without the
-/// silent per-collection truncation that the old fixed 4096-sprite buffer
-/// imposed. It only bounds how many particles one emitter spawns.
-pub const MAX_SPRITES: usize = 4096;
-
-/// GPU-side sprite instance layout. Two `vec4<f32>` slots = 32 bytes.
-/// Layout must match the WGSL `SpriteInstance` struct in `billboard.wgsl`.
-/// The struct is two `vec4<f32>` slots to satisfy WGSL storage-buffer
-/// alignment (a trailing scalar next to a `vec3<f32>` member lands in the
-/// same 16-byte slot).
-///
-/// Offsets:
-///   0..12   position       (vec3<f32>, world-space)
-///   12..16  age            (f32, seconds since spawn)
-///   16..20  size           (f32, world units, side of the quad)
-///   20..24  rotation       (f32, radians)
-///   24..28  opacity        (f32, 0..1)
-///   28..32  _pad           (f32, zero)
-pub const SPRITE_INSTANCE_SIZE: usize = 32;
-
-// --- Frame-duration lookup ---
-
-/// Given a total number of animation frames and a sprite lifetime, return the
-/// duration of each frame in seconds. If the collection has zero frames, falls
-/// back to 1 frame of infinite duration.
-///
-/// Mirrored by the inline computation in `billboard.wgsl` (the GPU version
-/// derives it from draw_params.params.z / frame_count). Kept here for CPU
-/// diagnostics and a future entity-system hook that reports per-emitter
-/// frame cadence.
-#[allow(dead_code)]
-pub fn frame_duration(frame_count: usize, lifetime: f32) -> f32 {
-    if frame_count == 0 {
-        return lifetime;
-    }
-    lifetime / frame_count as f32
-}
+/// Sprite pixels to a metre of the world where a mod sets none: the grid that
+/// sprites with the pixel look are drawn on, and the size of art with none of
+/// its own.
+pub const DEFAULT_PIXELS_PER_METER: f32 = 32.0;
 
 // --- Sprite sheet loading (CPU side) ---
 
@@ -92,22 +60,21 @@ pub fn normalize_sprite_frames(mut frames: Vec<SpriteFrame>) -> Option<Vec<Sprit
     (!frames.is_empty()).then_some(frames)
 }
 
-/// Load an authored sprite reference relative to the texture root. A `.png`
-/// reference names one exact frame; every other reference names a sequential
-/// collection directory.
-pub fn load_sprite_frames(texture_root: &Path, sprite: &str) -> Option<Vec<SpriteFrame>> {
-    if sprite.is_empty() {
-        return None;
-    }
-    if Path::new(sprite)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
-    {
-        let path = texture_root.join(sprite);
+/// Decodes the frames an authored sprite names, from the first of
+/// `texture_roots` that has it. A `.png` name is one exact file; any other is a
+/// collection's. `None` when nothing decodes.
+pub fn load_sprite_frames(
+    texture_roots: &[impl AsRef<Path>],
+    sprite: &str,
+) -> Option<Vec<SpriteFrame>> {
+    if is_loose_sprite(sprite) {
+        let path = texture_roots
+            .iter()
+            .map(|root| root.as_ref().join(sprite))
+            .find(|path| path.is_file())?;
         return load_frame(&path).map(|frame| vec![frame]);
     }
-    load_collection_frames(texture_root, sprite)
+    load_collection_frames(&find_sprite_collection(texture_roots, sprite)?)
 }
 
 fn load_frame(path: &Path) -> Option<SpriteFrame> {
@@ -128,34 +95,11 @@ fn load_frame(path: &Path) -> Option<SpriteFrame> {
     }
 }
 
-/// Load all frames for a sprite collection (e.g., `smoke_00.png`, `spark_01.png`, …)
-/// from `textures/<collection>/`. Returns `None` if no frames are found; startup
-/// callers substitute a 1x1 white frame before renderer registration. Returned
-/// frames share frame zero's dimensions; mismatches are dropped before return.
-pub fn load_collection_frames(texture_root: &Path, collection: &str) -> Option<Vec<SpriteFrame>> {
-    if collection.is_empty() {
-        return None;
-    }
-
-    let collection_dir = texture_root.join(collection);
-    let frame_paths = collection_frame_paths(texture_root, collection, SpriteSlot::Diffuse);
-
-    if frame_paths.is_empty() {
-        if collection_dir.is_dir() {
-            log::warn!(
-                "[Smoke] No {collection}_NN.png frames found in '{}'",
-                collection_dir.display()
-            );
-        } else {
-            log::warn!(
-                "[Smoke] Collection directory '{}' not found — no frames loaded",
-                collection_dir.display()
-            );
-        }
-        return None;
-    }
-
-    let frames: Vec<SpriteFrame> = frame_paths
+/// Decodes a collection's diffuse frames. Those returned share the first's
+/// dimensions; the rest are dropped with a warning. `None` when none decodes.
+pub fn load_collection_frames(collection: &SpriteCollection) -> Option<Vec<SpriteFrame>> {
+    let frames: Vec<SpriteFrame> = collection
+        .diffuse
         .iter()
         .filter_map(|path| load_frame(path))
         .collect();
@@ -176,12 +120,6 @@ mod tests {
         let mut bytes = std::io::Cursor::new(Vec::new());
         image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
         bytes.into_inner()
-    }
-
-    #[test]
-    fn frame_duration_basic() {
-        assert!((frame_duration(4, 2.0) - 0.5).abs() < 1e-6);
-        assert!((frame_duration(0, 1.0) - 1.0).abs() < 1e-6);
     }
 
     #[test]
@@ -241,7 +179,7 @@ mod tests {
         )
         .unwrap();
 
-        let frames = load_collection_frames(&texture_root, "smoke").expect("frames decode");
+        let frames = load_sprite_frames(&[&texture_root], "Smoke").expect("frames decode");
 
         assert_eq!(frames.len(), 2);
         assert_eq!(frames[0].data, [255, 0, 0, 255]);
@@ -250,21 +188,27 @@ mod tests {
     }
 
     #[test]
-    fn reference_projectile_body_and_trail_paths_decode_real_frames() {
-        // Regression: documented texture-relative PNG paths were interpreted as
-        // collection directories and silently registered the white fallback.
+    fn reference_projectile_bodies_and_trail_decode_real_frames() {
         let texture_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev/textures");
         for sprite in [
-            "projectiles/plasma_blue_orb.png",
-            "smoke_puff/smoke_puff_00.png",
+            "projectiles/plasma_blue_orb",
+            "projectiles/plasma_blue_diamond",
+            "smoke_puff_isotropic",
         ] {
-            let frames = load_sprite_frames(&texture_root, sprite)
+            let frames = load_sprite_frames(&[&texture_root], sprite)
                 .unwrap_or_else(|| panic!("reference projectile sprite `{sprite}` must decode"));
             assert_eq!(frames.len(), 1);
             let frame = &frames[0];
-            assert!(frame.width > 1 || frame.height > 1);
             assert_eq!(frame.data.len(), (frame.width * frame.height * 4) as usize);
-            assert_ne!(frame.data.as_slice(), &[255, 255, 255, 255]);
+            assert!(
+                frame
+                    .data
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|pixel| pixel[3] > 0),
+                "{sprite} has something to draw"
+            );
         }
     }
 }

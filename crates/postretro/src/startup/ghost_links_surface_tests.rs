@@ -39,6 +39,7 @@ use postretro_test_log_capture::LogCapture;
 use serde_json::Value;
 
 use crate::coop_fixture_tests::initialize_dev_mod;
+use crate::frame_loop::event_moments::EventMoments;
 use crate::frame_loop::named_drains::{NamedFrameEvents, drain_frame_named_events};
 use crate::ghost_links::{GhostCategory, GhostMember};
 use crate::netcode::frame_order::ReplicatedStateFrame;
@@ -737,6 +738,7 @@ impl Level {
                 weapon: &[],
                 movers: &[],
                 deaths: &deaths,
+                moments: &EventMoments::default(),
             },
             &session.scripting,
             &ctx,

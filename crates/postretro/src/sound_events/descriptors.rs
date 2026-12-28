@@ -240,6 +240,8 @@ pub(crate) fn ai_sounds(
                     weapon: params.weapon.clone(),
                     emitter: emission.emitter.clone(),
                     shooter: None,
+                    damage_type: None,
+                    origin: None,
                 },
                 scene,
             ) {
@@ -485,7 +487,7 @@ mod tests {
     use glam::Vec3;
     use postretro_audio::SoundAnchor;
     use postretro_entities::{
-        BehaviorGraphDescriptor, ContactHit, Emitter, EntityId, EntityRegistry, ImpactContact,
+        BehaviorGraphDescriptor, Emitter, EntityId, EntityRegistry, ImpactContact,
         KinematicMoverComponent, KinematicMoverConfig, KinematicMoverMode, NamedReaction,
         PrimitiveDescriptor, Transform,
     };
@@ -625,6 +627,8 @@ mod tests {
             ]),
             weapon: Some("shotgun".to_string()),
             shooter: None,
+            damage_type: None,
+            origin: None,
         };
         let request = weapon_emission_sound(&table, &impact, &mut scene).expect("impact plays");
         assert_eq!(request.sound, "sfx/pellet_hit");
@@ -778,6 +782,8 @@ mod tests {
                     emitter: emitter(&registry, pawn),
                     weapon: Some("shotgun".into()),
                     shooter: None,
+                    damage_type: None,
+                    origin: None,
                 };
                 assert_eq!(
                     weapon_emission_sound(&replacement, &emission, &mut scene)
@@ -800,6 +806,8 @@ mod tests {
                 emitter: emitter(&registry, pawn),
                 weapon: Some("shotgun".into()),
                 shooter: None,
+                damage_type: None,
+                origin: None,
             };
             assert_eq!(
                 weapon_emission_sound(&replacement, &reload, &mut scene)
@@ -870,6 +878,8 @@ mod tests {
                 graph: graph(),
                 attack: "shoot".to_string(),
             },
+            weapon: None,
+            damage_type: None,
         };
         let played: Vec<_> = ai_sounds(&table, &attack, &mut scene)
             .into_iter()
@@ -889,13 +899,11 @@ mod tests {
             action: None,
             shot_id: None,
             address: "impact",
-            emitter: Emitter::Contacts(vec![ImpactContact {
-                point: Vec3::new(0.0, 1.0, 0.0),
-                normal: Vec3::Y,
-                hit: ContactHit::World,
-            }]),
+            emitter: Emitter::Contacts(vec![ImpactContact::new(Vec3::Y, Vec3::Y, None)]),
             weapon: Some("enemy.rifle".to_string()),
             shooter: None,
+            damage_type: None,
+            origin: None,
         };
         assert_eq!(
             weapon_emission_sound(&table, &contact, &mut scene).map(|request| request.sound),
@@ -948,6 +956,8 @@ mod tests {
                 graph: graph.clone(),
                 path: vec![alerted],
             },
+            weapon: None,
+            damage_type: None,
         };
         let played = ai_sounds(&table, &entry, &mut scene);
         assert_eq!(played.len(), 1);

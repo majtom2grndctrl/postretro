@@ -36,6 +36,7 @@ pub(crate) fn enclosed_step_impact(
     Some(WeaponImpact {
         point: position,
         normal: -direction,
+        direction,
         target: None,
         zone: None,
         outcome: ActivationOutcome::Hit(DamagePayload {

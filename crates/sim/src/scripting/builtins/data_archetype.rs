@@ -17,12 +17,15 @@ use std::collections::{BTreeSet, HashSet};
 use glam::{Quat, Vec3};
 
 use super::MapEntity;
+use super::billboard_emitter::warn_layer_owned_keys;
 use postretro_combat_model::{CarriedState, restore_carried_health};
 #[cfg(test)]
 use postretro_entities::AmmoReserve;
 #[cfg(test)]
 use postretro_entities::DEFAULT_ENEMY_FACTION_INDEX;
-use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
+use postretro_entities::components::billboard_emitter::{
+    BillboardEmitterComponent, LAYER_OWNED_EMITTER_KEYS, is_rate_scale,
+};
 #[cfg(test)]
 use postretro_entities::components::health::HealthComponent;
 #[cfg(test)]
@@ -78,9 +81,7 @@ pub(crate) const DEFAULT_AGENT_PARAMS: NavAgentParams = NavAgentParams {
 };
 
 /// Apply the `initial_<field>` KVP override convention to the descriptor's
-/// component presets. Each scalar field (`f32`, `u32`) parses via `FromStr`;
-/// `[f32; 3]` parses as three space-delimited floats. Parse failures
-/// `warn!` with the diagnostic origin and offending key/value pair, leaving
+/// component presets. Parse failures `warn!` with the diagnostic origin and offending key/value pair, leaving
 /// the descriptor default in place.
 ///
 /// Returns the set of overrides that actually landed (parse succeeded and
@@ -101,48 +102,31 @@ fn apply_emitter_kvp_overrides(
             continue;
         };
         match field {
-            "rate" if parse_into_f32(raw, &mut component.rate, entity, key) => {
-                applied.insert(DescriptorMapOverride::EmitterInitialRate);
-            }
-            "spread" if parse_into_f32(raw, &mut component.spread, entity, key) => {
-                applied.insert(DescriptorMapOverride::EmitterInitialSpread);
-            }
-            "lifetime" if parse_into_f32(raw, &mut component.lifetime, entity, key) => {
-                applied.insert(DescriptorMapOverride::EmitterInitialLifetime);
-            }
-            "buoyancy" if parse_into_f32(raw, &mut component.buoyancy, entity, key) => {
-                applied.insert(DescriptorMapOverride::EmitterInitialBuoyancy);
-            }
-            "drag" if parse_into_f32(raw, &mut component.drag, entity, key) => {
-                applied.insert(DescriptorMapOverride::EmitterInitialDrag);
-            }
-            "spin_rate" if parse_into_f32(raw, &mut component.spin_rate, entity, key) => {
-                applied.insert(DescriptorMapOverride::EmitterInitialSpinRate);
-            }
-            "burst" => match raw.trim().parse::<u32>() {
-                Ok(v) => {
-                    component.burst = Some(v);
-                    applied.insert(DescriptorMapOverride::EmitterInitialBurst);
-                }
-                Err(_) => warn_parse(entity, key, raw),
-            },
-            "sprite" => {
-                if raw.is_empty() {
+            "particles" => {
+                let name = raw.trim();
+                if name.is_empty() {
                     warn_parse(entity, key, raw);
                 } else {
-                    component.sprite = raw.clone();
-                    applied.insert(DescriptorMapOverride::EmitterInitialSprite);
+                    component.particles = name.to_owned();
+                    applied.insert(DescriptorMapOverride::EmitterInitialParticles);
                 }
             }
-            "color" if parse_into_vec3(raw, &mut component.color, entity, key) => {
-                applied.insert(DescriptorMapOverride::EmitterInitialColor);
-            }
-            "velocity" if parse_into_vec3(raw, &mut component.velocity, entity, key) => {
-                applied.insert(DescriptorMapOverride::EmitterInitialVelocity);
-            }
+            "rate_scale" => match raw.trim().parse::<f32>() {
+                Ok(scale) if is_rate_scale(scale) => {
+                    component.rate_scale = scale;
+                    applied.insert(DescriptorMapOverride::EmitterInitialRateScale);
+                }
+                _ => warn_parse(entity, key, raw),
+            },
             _ => {}
         }
     }
+    // `initial_color` may be the archetype's light's.
+    let moved: Vec<&str> = LAYER_OWNED_EMITTER_KEYS
+        .into_iter()
+        .filter(|&key| key != "color")
+        .collect();
+    warn_layer_owned_keys(entity, &moved, "initial_");
     applied
 }
 
@@ -188,22 +172,8 @@ fn apply_light_kvp_overrides(
     applied
 }
 
-fn parse_into_f32(raw: &str, slot: &mut f32, entity: &MapEntity, key: &str) -> bool {
-    match raw.trim().parse::<f32>() {
-        Ok(v) if v.is_finite() => {
-            *slot = v;
-            true
-        }
-        _ => {
-            warn_parse(entity, key, raw);
-            false
-        }
-    }
-}
-
-/// Like `parse_into_f32` but additionally rejects negative values, mirroring
-/// `LightDescriptor::validate()`. Bad values warn and leave the descriptor
-/// default in place — the `slot` is only written on success.
+/// Parse a finite value of at least 0. A bad one warns and leaves the
+/// descriptor default in place: the `slot` is only written on success.
 fn parse_into_nonneg_f32(raw: &str, slot: &mut f32, entity: &MapEntity, key: &str) -> bool {
     match raw.trim().parse::<f32>() {
         Ok(v) if v.is_finite() && v >= 0.0 => {
@@ -356,65 +326,41 @@ pub fn weapon_presentation_models(descriptors: &[EntityTypeDescriptor]) -> Vec<S
     ordered
 }
 
-/// One projectile sprite collection that must be uploaded before a weapon can
-/// materialize its flight entity. The renderer owns the upload; this is only
-/// descriptor-driven level-install discovery.
+/// A sprite some projectile's body draws, and the look it is given.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ProjectileSpriteCollection {
-    pub collection: String,
-    /// Required loop period when this consumer advances billboard age. Static
-    /// projectile bodies leave it unconstrained because they always pack age zero.
-    pub lifetime: Option<f32>,
+pub struct ProjectileBodySprite {
+    pub sprite: String,
     pub emissive: f32,
-    /// A projectile body cadence is translated to the collection's loop period
-    /// only after the actual frame count is known at level install.
+    /// `None` holds the first frame.
     pub frame_duration_ms: Option<f32>,
-    /// Stable author-facing origin used when collection draw contracts conflict.
-    pub source: String,
 }
 
-/// Collect projectile body and trail presentation assets from the full weapon
+/// What the projectiles of a weapon table draw with.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ProjectilePresentationAssets {
+    /// Each once, in table order.
+    pub models: Vec<String>,
+    pub body_sprites: Vec<ProjectileBodySprite>,
+}
+
+/// Collect projectile body presentation assets from the full weapon
 /// descriptor table. Projectile entities are spawned during gameplay, after
 /// the ordinary registry-based level sweep has completed, so their resources
 /// must be enrolled from descriptor data up front.
 pub fn projectile_presentation_assets(
     descriptors: &[EntityTypeDescriptor],
-) -> (Vec<String>, Vec<ProjectileSpriteCollection>) {
+) -> ProjectilePresentationAssets {
     let mut seen_models = HashSet::new();
-    let mut models = Vec::new();
-    let mut sprites = Vec::new();
+    let mut assets = ProjectilePresentationAssets::default();
 
-    for (descriptor_index, descriptor) in descriptors.iter().enumerate() {
+    for descriptor in descriptors {
         let Some(weapon) = descriptor.weapon.as_ref() else {
             continue;
         };
-        let canonical_name = descriptor
-            .canonical_name
-            .as_deref()
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("descriptor[{descriptor_index}]"));
+        let name = descriptor.canonical_name.as_deref().unwrap_or_default();
         // stat-seam: descriptor-keyed enrolment of every projectile the weapon
-        // and its modes fly; a mode's sources name the mode.
-        for (presentation_name, projectile) in weapon.presentation_projectiles(&canonical_name) {
-            let descriptor_name = match postretro_foundation::split_projectile_presentation_name(
-                &presentation_name,
-            ) {
-                (weapon_name, Some(mode)) => format!("{weapon_name}.modes.{mode}"),
-                (weapon_name, None) => weapon_name.to_string(),
-            };
-
-            if let Some(trail) = projectile.visual.trail.as_ref()
-                && !trail.sprite.is_empty()
-            {
-                sprites.push(ProjectileSpriteCollection {
-                    collection: trail.sprite.clone(),
-                    lifetime: Some(trail.lifetime),
-                    emissive: 0.0,
-                    frame_duration_ms: None,
-                    source: format!("{descriptor_name}.projectile.visual.trail"),
-                });
-            }
-
+        // and its modes fly.
+        for (_, projectile) in weapon.presentation_projectiles(name) {
             match &projectile.visual.body {
                 ProjectileBodyVisual::Sprite {
                     sprite,
@@ -422,27 +368,23 @@ pub fn projectile_presentation_assets(
                     frame_duration_ms,
                     ..
                 } if !sprite.is_empty() => {
-                    sprites.push(ProjectileSpriteCollection {
-                        collection: sprite.clone(),
-                        // No-cadence bodies pack age 0.0, so another valid consumer
-                        // may choose the collection loop period without changing them.
-                        lifetime: None,
+                    assets.body_sprites.push(ProjectileBodySprite {
+                        sprite: sprite.clone(),
                         emissive: *emissive,
                         frame_duration_ms: *frame_duration_ms,
-                        source: format!("{descriptor_name}.projectile.visual.body"),
                     });
                 }
                 ProjectileBodyVisual::Model { model, .. }
                     if !model.is_empty() && seen_models.insert(model.clone()) =>
                 {
-                    models.push(model.clone());
+                    assets.models.push(model.clone());
                 }
                 _ => {}
             }
         }
     }
 
-    (models, sprites)
+    assets
 }
 
 /// Collect world-mesh models for wieldables that can later leave an inventory.
@@ -884,9 +826,7 @@ pub fn spawn_from_player_starts_with_carried_loadout(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use postretro_foundation::{
-        ProjectileBodyVisual, ProjectileDescriptor, ProjectileTrailVisual, ProjectileVisual,
-    };
+    use postretro_foundation::{ProjectileBodyVisual, ProjectileDescriptor, ProjectileVisual};
     use postretro_scripting_core::data_descriptors::{
         AirParams, AmmoResource, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor,
         ReloadStyle, ResolutionMode, SlopeParams, SpeedParams, TouchMode, TouchableDescriptor,
@@ -1218,28 +1158,14 @@ mod tests {
     fn descriptor_spawn_records_provenance_with_owned_components_and_overrides() {
         let mut reg = EntityRegistry::new();
         let mut descriptor = light_descriptor("torch", true);
-        descriptor.emitter = Some(BillboardEmitterComponent {
-            rate: 6.0,
-            burst: None,
-            spread: 0.4,
-            lifetime: 3.0,
-            velocity: [0.0, 1.0, 0.0],
-            buoyancy: 0.2,
-            drag: 0.5,
-            size_over_lifetime: [1.0].into(),
-            opacity_over_lifetime: [1.0, 0.0].into(),
-            color: [1.0, 1.0, 1.0],
-            sprite: "smoke".to_string(),
-            spin_rate: 0.0,
-            spin_animation: None,
-        });
+        descriptor.emitter = Some(BillboardEmitterComponent::new("torchSmoke"));
         let descriptors = vec![descriptor];
         let placements = vec![placement(
             "torch",
             &[
                 ("initial_intensity", "5.5"),
-                ("initial_rate", "20.5"),
-                ("initial_burst", "not-a-u32"),
+                ("initial_particles", "torchSteam"),
+                ("initial_rate_scale", "not-a-scale"),
             ],
         )];
         apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
@@ -1262,12 +1188,12 @@ mod tests {
         assert!(
             provenance
                 .map_overrides
-                .contains(&DescriptorMapOverride::EmitterInitialRate)
+                .contains(&DescriptorMapOverride::EmitterInitialParticles)
         );
         assert!(
             !provenance
                 .map_overrides
-                .contains(&DescriptorMapOverride::EmitterInitialBurst),
+                .contains(&DescriptorMapOverride::EmitterInitialRateScale),
             "invalid overrides should not be recorded as reappliable"
         );
     }
@@ -1574,258 +1500,59 @@ mod tests {
     }
 
     #[test]
-    fn emitter_initial_velocity_kvp_overrides_velocity_field() {
-        // The component field is named `velocity` so the `initial_<field>`
-        // KVP convention spells the override `initial_velocity` cleanly,
-        // without a redundant prefix.
-        let mut reg = EntityRegistry::new();
-        let descriptors = vec![EntityTypeDescriptor {
-            life_states: None,
-            ghost: false,
-            faction: None,
-            tolerance: None,
-            canonical_name: Some("campfire".to_string()),
-            inventory: None,
-            light: None,
-            emitter: Some(BillboardEmitterComponent {
-                rate: 6.0,
-                burst: None,
-                spread: 0.4,
-                lifetime: 3.0,
-                velocity: [0.0, 1.0, 0.0],
-                buoyancy: 0.2,
-                drag: 0.5,
-                size_over_lifetime: [1.0].into(),
-                opacity_over_lifetime: [1.0, 0.0].into(),
-                color: [1.0, 1.0, 1.0],
-                sprite: "smoke".to_string(),
-                spin_rate: 0.0,
-                spin_animation: None,
-            }),
-            npc_movement: None,
-            movement: None,
-            weapon: None,
-            weapon_speed: None,
-            touchable: None,
-            mesh: None,
-            health: None,
-            behavior: None,
-            equipment: None,
-            arms: None,
-        }];
-        let placements = vec![placement(
-            "campfire",
-            &[("initial_velocity", "1.0 2.0 3.0")],
-        )];
-        apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
-        let (id, _) = reg
-            .iter_with_kind(postretro_entities::registry::ComponentKind::BillboardEmitter)
-            .next()
-            .expect("emitter should spawn");
-        let component = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        assert_eq!(component.velocity, [1.0, 2.0, 3.0]);
-    }
+    fn emitter_placement_overrides_the_effect_and_its_rate_scale() {
+        let mut descriptor = light_descriptor("campfire", true);
+        descriptor.light = None;
+        descriptor.emitter = Some(BillboardEmitterComponent {
+            rate_scale: 0.5,
+            ..BillboardEmitterComponent::new("smoke")
+        });
+        let descriptors = vec![descriptor];
+        let spawned = |pairs: &[(&str, &str)]| {
+            let mut reg = EntityRegistry::new();
+            let placements = [placement("campfire", pairs)];
+            apply_data_archetype_dispatch(
+                &placements,
+                &descriptors,
+                &HashSet::new(),
+                &mut reg,
+                None,
+            );
+            let (id, _) = reg
+                .iter_with_kind(postretro_entities::registry::ComponentKind::BillboardEmitter)
+                .next()
+                .expect("emitter should spawn");
+            let emitter = reg
+                .get_component::<BillboardEmitterComponent>(id)
+                .unwrap()
+                .clone();
+            (emitter.particles, emitter.rate_scale)
+        };
+        let authored = ("smoke".to_owned(), 0.5);
+        assert_eq!(
+            spawned(&[
+                ("initial_particles", "steam"),
+                ("initial_rate_scale", "2.5")
+            ]),
+            ("steam".to_owned(), 2.5)
+        );
+        // Without the prefix a key is a script's to read, never an override.
+        assert_eq!(
+            spawned(&[("particles", "steam"), ("rate_scale", "2.5")]),
+            authored
+        );
+        for bad in ["noisy", "-1", "nan"] {
+            let bad = [("initial_particles", ""), ("initial_rate_scale", bad)];
+            assert_eq!(spawned(&bad), authored);
+        }
 
-    #[test]
-    fn emitter_bare_velocity_kvp_is_not_an_alias() {
-        // Bare `velocity` (without the `initial_` prefix) must not consume the
-        // KVP — that key is reserved for behavior-script `getEntityProperty`
-        // consumption. Only `initial_velocity` writes to the field.
-        let mut reg = EntityRegistry::new();
-        let descriptors = vec![EntityTypeDescriptor {
-            life_states: None,
-            ghost: false,
-            faction: None,
-            tolerance: None,
-            canonical_name: Some("campfire".to_string()),
-            inventory: None,
-            light: None,
-            emitter: Some(BillboardEmitterComponent {
-                rate: 6.0,
-                burst: None,
-                spread: 0.4,
-                lifetime: 3.0,
-                velocity: [0.0, 1.0, 0.0],
-                buoyancy: 0.2,
-                drag: 0.5,
-                size_over_lifetime: [1.0].into(),
-                opacity_over_lifetime: [1.0, 0.0].into(),
-                color: [1.0, 1.0, 1.0],
-                sprite: "smoke".to_string(),
-                spin_rate: 0.0,
-                spin_animation: None,
-            }),
-            npc_movement: None,
-            movement: None,
-            weapon: None,
-            weapon_speed: None,
-            touchable: None,
-            mesh: None,
-            health: None,
-            behavior: None,
-            equipment: None,
-            arms: None,
-        }];
-        let placements = vec![placement("campfire", &[("velocity", "9.0 9.0 9.0")])];
-        apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
-        let (id, _) = reg
-            .iter_with_kind(postretro_entities::registry::ComponentKind::BillboardEmitter)
-            .next()
-            .expect("emitter should spawn");
-        let component = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        // Descriptor default preserved — the bare `velocity` key did not
-        // override the field.
-        assert_eq!(component.velocity, [0.0, 1.0, 0.0]);
-    }
-
-    #[test]
-    fn emitter_initial_kvp_overrides_scalar_field() {
-        // `initial_rate` overrides the descriptor's `rate` default at spawn.
-        let mut reg = EntityRegistry::new();
-        let descriptors = vec![EntityTypeDescriptor {
-            life_states: None,
-            ghost: false,
-            faction: None,
-            tolerance: None,
-            canonical_name: Some("campfire".to_string()),
-            inventory: None,
-            light: None,
-            emitter: Some(BillboardEmitterComponent {
-                rate: 6.0,
-                burst: None,
-                spread: 0.4,
-                lifetime: 3.0,
-                velocity: [0.0, 1.0, 0.0],
-                buoyancy: 0.2,
-                drag: 0.5,
-                size_over_lifetime: [1.0].into(),
-                opacity_over_lifetime: [1.0, 0.0].into(),
-                color: [1.0, 1.0, 1.0],
-                sprite: "smoke".to_string(),
-                spin_rate: 0.0,
-                spin_animation: None,
-            }),
-            npc_movement: None,
-            movement: None,
-            weapon: None,
-            weapon_speed: None,
-            touchable: None,
-            mesh: None,
-            health: None,
-            behavior: None,
-            equipment: None,
-            arms: None,
-        }];
-        let placements = vec![placement("campfire", &[("initial_rate", "20.5")])];
-        apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
-        let (id, _) = reg
-            .iter_with_kind(postretro_entities::registry::ComponentKind::BillboardEmitter)
-            .next()
-            .expect("emitter should spawn");
-        let component = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        assert_eq!(component.rate, 20.5);
-    }
-
-    #[test]
-    fn emitter_initial_burst_kvp_overrides_u32_field() {
-        let mut reg = EntityRegistry::new();
-        let descriptors = vec![EntityTypeDescriptor {
-            life_states: None,
-            ghost: false,
-            faction: None,
-            tolerance: None,
-            canonical_name: Some("burstfire".to_string()),
-            inventory: None,
-            light: None,
-            emitter: Some(BillboardEmitterComponent {
-                rate: 0.0,
-                burst: None,
-                spread: 0.4,
-                lifetime: 0.6,
-                velocity: [0.0, 2.0, 0.0],
-                buoyancy: -1.0,
-                drag: 0.1,
-                size_over_lifetime: [1.0].into(),
-                opacity_over_lifetime: [1.0, 0.0].into(),
-                color: [1.0, 0.8, 0.3],
-                sprite: "spark".to_string(),
-                spin_rate: 0.0,
-                spin_animation: None,
-            }),
-            npc_movement: None,
-            movement: None,
-            weapon: None,
-            weapon_speed: None,
-            touchable: None,
-            mesh: None,
-            health: None,
-            behavior: None,
-            equipment: None,
-            arms: None,
-        }];
-        let placements = vec![placement("burstfire", &[("initial_burst", "24")])];
-        apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
-        let (id, _) = reg
-            .iter_with_kind(postretro_entities::registry::ComponentKind::BillboardEmitter)
-            .next()
-            .expect("emitter should spawn");
-        let component = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        assert_eq!(component.burst, Some(24));
-    }
-
-    #[test]
-    fn emitter_malformed_initial_kvp_falls_back_to_descriptor_default() {
-        // A bad value for a known `initial_*` key on the emitter should warn
-        // but leave the descriptor's value untouched. No crash.
-        let mut reg = EntityRegistry::new();
-        let descriptors = vec![EntityTypeDescriptor {
-            life_states: None,
-            ghost: false,
-            faction: None,
-            tolerance: None,
-            canonical_name: Some("smolder".to_string()),
-            inventory: None,
-            light: None,
-            emitter: Some(BillboardEmitterComponent {
-                rate: 6.0,
-                burst: None,
-                spread: 0.4,
-                lifetime: 3.0,
-                velocity: [0.0, 1.0, 0.0],
-                buoyancy: 0.2,
-                drag: 0.5,
-                size_over_lifetime: [1.0].into(),
-                opacity_over_lifetime: [1.0, 0.0].into(),
-                color: [1.0, 1.0, 1.0],
-                sprite: "smoke".to_string(),
-                spin_rate: 0.0,
-                spin_animation: None,
-            }),
-            npc_movement: None,
-            movement: None,
-            weapon: None,
-            weapon_speed: None,
-            touchable: None,
-            mesh: None,
-            health: None,
-            behavior: None,
-            equipment: None,
-            arms: None,
-        }];
-        let placements = vec![placement(
-            "smolder",
-            &[("initial_rate", "not-a-float"), ("initial_burst", "noisy")],
-        )];
-        apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
-        let (id, _) = reg
-            .iter_with_kind(postretro_entities::registry::ComponentKind::BillboardEmitter)
-            .next()
-            .expect("emitter should still spawn");
-        let component = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
-        // Bad scalar value left descriptor default in place.
-        assert_eq!(component.rate, 6.0);
-        // Bad burst value left descriptor default (None) in place.
-        assert_eq!(component.burst, None);
+        let capture = postretro_test_log_capture::LogCapture::start();
+        assert_eq!(spawned(&[("initial_rate", "20.5")]), authored);
+        assert!(capture.records().iter().any(|record| {
+            record.message.contains(
+                "key `initial_rate` has moved; author it on a layer of the effect `initial_particles` names",
+            )
+        }));
     }
 
     /// Guards built-in priority over data-archetype dispatch end-to-end: a
@@ -2109,6 +1836,7 @@ mod tests {
                 viewmodel_motion: None,
                 clips: None,
                 glow: None,
+                impact: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -3039,7 +2767,7 @@ mod tests {
     }
 
     #[test]
-    fn projectile_presentation_assets_retains_every_collection_consumer_contract() {
+    fn projectile_presentation_assets_hold_every_model_and_body_a_weapon_flies() {
         // Regression: flight entities materialize after the registry-based level
         // sweep, so their models and sprite collections must come from descriptors.
         let mut sprite = weapon_descriptor("plasma");
@@ -3059,21 +2787,7 @@ mod tests {
                     emissive: 2.5,
                     frame_duration_ms: Some(60.0),
                 },
-                trail: Some(ProjectileTrailVisual {
-                    sprite: "sprites/trail.png".to_string(),
-                    rate: 60.0,
-                    lifetime: 0.5,
-                    burst: None,
-                    spread: 0.0,
-                    velocity: [0.0, 0.0, 0.0],
-                    buoyancy: 0.0,
-                    drag: 0.0,
-                    size_over_lifetime: vec![0.2, 0.0],
-                    opacity_over_lifetime: vec![1.0, 0.0],
-                    color: [1.0, 1.0, 1.0],
-                    spin_rate: 0.0,
-                    spin_animation: None,
-                }),
+                trail: None,
                 light: None,
                 impact_light: None,
             },
@@ -3090,77 +2804,23 @@ mod tests {
                     model: "models/rocket.gltf".to_string(),
                     glow: None,
                 },
-                // Deliberately shares the first weapon's trail collection with a
-                // conflicting lifetime. Harvest must retain both contracts so
-                // level install can report the conflict instead of first-wins.
-                trail: Some(ProjectileTrailVisual {
-                    sprite: "sprites/trail.png".to_string(),
-                    rate: 20.0,
-                    lifetime: 0.75,
-                    burst: None,
-                    spread: 0.0,
-                    velocity: [0.0, 0.0, 0.0],
-                    buoyancy: 0.0,
-                    drag: 0.0,
-                    size_over_lifetime: vec![0.2, 0.0],
-                    opacity_over_lifetime: vec![1.0, 0.0],
-                    color: [1.0, 1.0, 1.0],
-                    spin_rate: 0.0,
-                    spin_animation: None,
-                }),
+                trail: None,
                 light: None,
                 impact_light: None,
             },
         });
 
-        let (models, sprites) = projectile_presentation_assets(&[sprite, rocket]);
-
-        assert_eq!(models, vec!["models/rocket.gltf"]);
-        assert_eq!(sprites.len(), 3);
-        let expected = [
-            (
-                "sprites/trail.png",
-                Some(0.5),
-                0.0,
-                None,
-                "plasma.projectile.visual.trail",
-            ),
-            (
-                "sprites/plasma.png",
-                None,
-                2.5,
-                Some(60.0),
-                "plasma.projectile.visual.body",
-            ),
-            (
-                "sprites/trail.png",
-                Some(0.75),
-                0.0,
-                None,
-                "rocket.projectile.visual.trail",
-            ),
-        ];
-        for (actual, (collection, lifetime, emissive, frame_duration_ms, source)) in
-            sprites.iter().zip(expected)
-        {
-            assert_eq!(actual.collection, collection);
-            assert_eq!(actual.source, source);
-            match (actual.lifetime, lifetime) {
-                (Some(actual), Some(expected)) => {
-                    assert!((actual - expected).abs() <= f32::EPSILON)
-                }
-                (None, None) => {}
-                values => panic!("lifetime mismatch: {values:?}"),
+        assert_eq!(
+            projectile_presentation_assets(&[sprite, rocket]),
+            ProjectilePresentationAssets {
+                models: vec!["models/rocket.gltf".to_string()],
+                body_sprites: vec![ProjectileBodySprite {
+                    sprite: "sprites/plasma.png".to_string(),
+                    emissive: 2.5,
+                    frame_duration_ms: Some(60.0),
+                }],
             }
-            assert!((actual.emissive - emissive).abs() <= f32::EPSILON);
-            match (actual.frame_duration_ms, frame_duration_ms) {
-                (Some(actual), Some(expected)) => {
-                    assert!((actual - expected).abs() <= f32::EPSILON)
-                }
-                (None, None) => {}
-                values => panic!("frame duration mismatch: {values:?}"),
-            }
-        }
+        );
     }
 
     #[test]

@@ -44,7 +44,7 @@ fn projectile(glow: Option<GlowDescriptor>) -> ProjectileDescriptor {
 }
 
 /// A launcher with one projectile mode, glowing at `strength` throughout.
-fn launcher(strength: Option<f32>) -> WeaponDescriptor {
+pub(super) fn launcher(strength: Option<f32>) -> WeaponDescriptor {
     let glow = strength.map(steady);
     let mut weapon = weapon_descriptor("launcher").weapon.unwrap();
     weapon.resolution = ResolutionMode::Projectile;
@@ -58,7 +58,7 @@ fn launcher(strength: Option<f32>) -> WeaponDescriptor {
 }
 
 /// The row a host carrying `weapon` sends.
-fn row_from(weapon: &WeaponDescriptor) -> WieldableTuningPayload {
+pub(super) fn row_from(weapon: &WeaponDescriptor) -> WieldableTuningPayload {
     let mut payload = tuning_for_slot(
         0,
         "launcher",
@@ -84,7 +84,10 @@ fn joined(local: &WeaponDescriptor, row: &WieldableTuningPayload) -> WeaponCompo
 }
 
 /// [`joined`], for `rows` landing in turn.
-fn joined_by(local: &WeaponDescriptor, rows: &[&WieldableTuningPayload]) -> WeaponComponent {
+pub(super) fn joined_by(
+    local: &WeaponDescriptor,
+    rows: &[&WieldableTuningPayload],
+) -> WeaponComponent {
     let mut own = weapon_descriptor("launcher");
     own.weapon = Some(local.clone());
     let mut registry = EntityRegistry::new();

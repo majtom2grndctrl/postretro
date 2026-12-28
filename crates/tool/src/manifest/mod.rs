@@ -256,20 +256,21 @@ fn is_normal_component(component: &str) -> bool {
 /// `-o`, `--release`, and the TUI switches decide *what kind of bake* a
 /// distribution runs, and `--release` is the only shippable one; it always
 /// bakes high fidelity, and prl-build refuses `--bake-fidelity` beside it, so
-/// a recipe naming that flag fails here, by name, before any bake. `--baked-root`
-/// and `--cache-dir` are the pair that must stay consistent across the compiler
-/// and the engine: prl-build reads the last occurrence of each, so a recipe
-/// naming one would silently override the tool's and reintroduce exactly the
+/// a recipe naming that flag fails here, by name, before any bake. `--baked-root`,
+/// `--core-root` and `--cache-dir` must stay consistent across the compiler and
+/// the engine: prl-build reads the last occurrence of each, so a recipe naming
+/// one would silently override the tool's and reintroduce exactly the
 /// placeholder degradation the flags exist to close. `--release` reads and
 /// writes no cache, so the reflection-probe cache budget means nothing in a
 /// recipe, and naming it is refused rather than silently ignored.
-const TOOL_OWNED_ARGS: [&str; 8] = [
+const TOOL_OWNED_ARGS: [&str; 9] = [
     "-o",
     "--release",
     "--bake-fidelity",
     "--tui",
     "--no-tui",
     "--baked-root",
+    "--core-root",
     "--cache-dir",
     "--reflection-probe-cache-max-size",
 ];
@@ -609,15 +610,18 @@ args = ["--lightmap-density", "0.02"]
         }
     }
 
-    /// The tool passes the materials root and the stage cache directory itself,
-    /// on both sides of the compiler/engine contract. prl-build takes the last
-    /// occurrence of each, so a recipe that named one would win — and silently
-    /// send the `.prm` sidecars somewhere the engine does not read.
+    /// The tool passes the materials root, the engine's core folder and the stage
+    /// cache directory itself, on both sides of the compiler/engine contract.
+    /// prl-build takes the last occurrence of each, so a recipe that named one
+    /// would win — and silently send the `.prm` sidecars somewhere the engine
+    /// does not read, or bake other sprites than it draws.
     #[test]
     fn rejects_the_root_and_cache_flags_the_tool_owns_in_both_spellings() {
         for arg in [
             "--baked-root",
             "--baked-root=/elsewhere/baked",
+            "--core-root",
+            "--core-root=/elsewhere/core",
             "--cache-dir",
             "--cache-dir=/elsewhere/cache",
         ] {
@@ -626,10 +630,8 @@ args = ["--lightmap-density", "0.02"]
             );
             let error = Manifest::parse(&input).unwrap_err();
             assert!(error.contains("recipe `maps/a.prl`"), "{error}");
-            assert!(
-                error.contains("--baked-root") || error.contains("--cache-dir"),
-                "{error}"
-            );
+            let flag = arg.split_once('=').map_or(arg, |(flag, _)| flag);
+            assert!(error.contains(&format!("`{flag}`")), "{error}");
         }
     }
 

@@ -1176,7 +1176,7 @@ def generate(nx, ny, nz, seed, braid_prob, shaft_prob, lights_mode, light_every,
              crates_per_room, spot_frac, static_frac, lights_per_room, stairs,
              n_arenas, n_enemies, n_weapons, n_doors, door_activation, n_lifts,
              n_closets, animated_frac, n_env_volumes=0, n_emitters=0,
-             emitter_rate=0.0, emitter_lifetime=0.0, zoned=False):
+             emitter_rate_scale=1.0, zoned=False):
     rng = random.Random(seed)
     spot_stride = max(1, round(1.0 / spot_frac)) if spot_frac > 0 else 0
     # center the grid near origin
@@ -1684,8 +1684,8 @@ def generate(nx, ny, nz, seed, braid_prob, shaft_prob, lights_mode, light_every,
                         (n_emitters - n_particle, emitter_sets[0][1], 0)]
     for count, room_ids, salt in emitter_sets:
         emitted, emitter_anchors = stress_environment.emitter_entities(
-            count, seed, [env_rooms[n][1] for n in room_ids], emitter_rate,
-            emitter_lifetime, salt)
+            count, seed, [env_rooms[n][1] for n in room_ids],
+            emitter_rate_scale, salt)
         entities.extend(emitted)
         for local, anchor in emitter_anchors:
             n = room_ids[local]
@@ -2123,7 +2123,7 @@ def main(argv):
         ),
         # env-volumes: the environment-resolution stress fixture -- ~1000
         #           fluid/gravity volumes, 64 AI agents and ~10,000 live
-        #           particles (40 emitters x 50/s x 5 s) on a statically lit
+        #           particles (40 emitters x 250) on a statically lit
         #           grid whose bake is deliberately long (about a minute; see
         #           the fixture README). `--env-volumes 0` gives its baseline.
         "env-volumes": dict(
@@ -2136,7 +2136,7 @@ def main(argv):
             door_prob=0.3, shaft_prob=1.0, lights_per_room=4, arenas=1,
             enemies=64, weapons=8, doors=6, door_activation="use", lifts=2,
             monster_closets=3, animated_frac=1.0, zones=True,
-            env_volumes=1000, emitters=40, emitter_rate=50.0, emitter_lifetime=5.0,
+            env_volumes=1000, emitters=40,
         ),
         # street:   the occluder classifier's proving ground (stress_street.py): a
         #           street canyon snaking round two corners, a promenade under an
@@ -2288,12 +2288,12 @@ def main(argv):
     ap.add_argument("--emitters", type=int, default=None, metavar="N",
                     help="number of billboard_emitter particle emitters near room "
                          "centres, alternating rising and falling. (default 0)")
-    ap.add_argument("--emitter-rate", type=float, default=None, metavar="R",
-                    help="particles per second per emitter (default 50)")
-    ap.add_argument("--emitter-lifetime", type=float, default=None, metavar="S",
-                    help="particle lifetime in seconds; rate x lifetime is an "
-                         "emitter's steady-state live count and must stay within "
-                         "the 4096 per-emitter cap. (default 5)")
+    ap.add_argument("--emitter-rate-scale", type=float, default=None, metavar="S",
+                    help="multiplies the rate of every emitter's effect, which "
+                         f"holds {stress_environment.EMITTER_LIVE_PARTICLES} live "
+                         "particles at 1; the product must stay within the "
+                         f"{stress_environment.MAX_SPRITES_PER_EMITTER} per-emitter "
+                         "cap. (default 1)")
     ap.add_argument("--no-stairs", action="store_true",
                     help="do NOT thread jump-stair spirals up through shafts. By "
                          "default every shaft gets a compact spiral of jumpable "
@@ -2322,7 +2322,7 @@ def main(argv):
                      lights_per_room=4, animated_frac=0.0, arenas=0, enemies=0,
                      weapons=0, doors=0, door_activation="touch", lifts=0,
                      monster_closets=0, zones=False, env_volumes=0, emitters=0,
-                     emitter_rate=50.0, emitter_lifetime=5.0)
+                     emitter_rate_scale=1.0)
 
     def resolve(name):
         if getattr(args, name) is not None:
@@ -2350,16 +2350,14 @@ def main(argv):
     args.zones = resolve("zones")
     args.env_volumes = resolve("env_volumes")
     args.emitters = resolve("emitters")
-    args.emitter_rate = resolve("emitter_rate")
-    args.emitter_lifetime = resolve("emitter_lifetime")
+    args.emitter_rate_scale = resolve("emitter_rate_scale")
     stairs = not args.no_stairs
-    for flag, value in (("--emitter-rate", args.emitter_rate),
-                        ("--emitter-lifetime", args.emitter_lifetime)):
-        if not math.isfinite(value) or value < 0:
-            ap.error(f"{flag} must be a finite number >= 0 (got {value:g})")
-    per_emitter = args.emitter_rate * args.emitter_lifetime
+    if not math.isfinite(args.emitter_rate_scale) or args.emitter_rate_scale < 0:
+        ap.error("--emitter-rate-scale must be a finite number >= 0 "
+                 f"(got {args.emitter_rate_scale:g})")
+    per_emitter = stress_environment.EMITTER_LIVE_PARTICLES * args.emitter_rate_scale
     if args.emitters and per_emitter > stress_environment.MAX_SPRITES_PER_EMITTER:
-        ap.error(f"--emitter-rate x --emitter-lifetime = {per_emitter:g} exceeds the "
+        ap.error(f"--emitter-rate-scale holds {per_emitter:g} particles, over the "
                  f"{stress_environment.MAX_SPRITES_PER_EMITTER}-particle per-emitter cap")
 
     nx, ny, nz = args.grid
@@ -2381,7 +2379,7 @@ def main(argv):
         args.static_frac, args.lights_per_room, stairs,
         args.arenas, args.enemies, args.weapons, args.doors, args.door_activation,
         args.lifts, args.monster_closets, args.animated_frac,
-        args.env_volumes, args.emitters, args.emitter_rate, args.emitter_lifetime,
+        args.env_volumes, args.emitters, args.emitter_rate_scale,
         args.zones)
     data_script = None
     if n_script_lights or nclosets:

@@ -1092,19 +1092,19 @@ mod tests {
         ));
     }
 
-    // Epoch 23 predates strikes and `weapon_attack_speed`: the same report.
+    // Epoch 24 predates strikes and `weapon_attack_speed`: the same report.
     #[test]
-    fn payload_rejects_epoch_23_before_the_attack_speed() {
-        assert_eq!(TUNING_PAYLOAD_EPOCH, 24);
+    fn payload_rejects_epoch_24_before_the_attack_speed() {
+        assert_eq!(TUNING_PAYLOAD_EPOCH, 25);
         let mut json: serde_json::Value =
             serde_json::from_slice(&encode_tuning_payload(&full_payload())).unwrap();
-        json["epoch"] = serde_json::json!(23);
+        json["epoch"] = serde_json::json!(24);
         json.as_object_mut().unwrap().remove("weapon_attack_speed");
         assert!(matches!(
             decode_tuning_payload(&serde_json::to_vec(&json).unwrap()),
             Err(TuningPayloadError::EpochMismatch {
                 expected: TUNING_PAYLOAD_EPOCH,
-                received: 23,
+                received: 24,
             })
         ));
     }

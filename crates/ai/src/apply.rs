@@ -87,6 +87,8 @@ where
                     graph: outcome.brain.graph.clone(),
                     path: entered.path,
                 },
+                weapon: None,
+                damage_type: None,
             });
         }
 
@@ -178,6 +180,8 @@ where
             ) {
                 // The swing is out, whether or not it hits.
                 end_held_hold(registry, outcome.id, &swing.attack_name);
+                let damage_type = registry.damage_type_index(swing.damage_type.as_deref());
+                let damage_type = registry.dealt_damage_type_name(damage_type);
                 events.push(AiEmission {
                     sounds: Some(swing.sounds),
                     action: Some(swing.action),
@@ -188,6 +192,8 @@ where
                         graph: outcome.brain.graph.clone(),
                         attack: swing.attack_name,
                     },
+                    weapon: Some(swing.weapon.to_string()),
+                    damage_type,
                 });
             }
         }
@@ -304,6 +310,8 @@ where
                     graph: outcome.brain.graph.clone(),
                     attack: fire.attack_name,
                 },
+                weapon: Some(fire.weapon),
+                damage_type: fire.damage_type,
             });
         }
 

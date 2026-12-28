@@ -246,6 +246,8 @@ fn no_mark_sounds_twice_on_one_machine() {
         },
         weapon: Some("rifle".to_owned()),
         shooter: None,
+        damage_type: None,
+        origin: None,
     };
     assert!(rig.actions.view_voices(&emission, |_| true));
     assert!(

@@ -4,7 +4,7 @@ use crate::registry::{ComponentKind, EntityId, EntityRegistry};
 use postretro_entities::FireOrigin;
 use postretro_entities::presentation_overrides::{PresentationComponent, PresentationOverride};
 
-pub const REPLICATED_PRESENTATION_PRIMITIVES: [&str; 12] = [
+pub const REPLICATED_PRESENTATION_PRIMITIVES: [&str; 11] = [
     "setLightAnimation",
     "setFogDensity",
     "setFogGlow",
@@ -13,7 +13,6 @@ pub const REPLICATED_PRESENTATION_PRIMITIVES: [&str; 12] = [
     "setFogParams",
     "setFogAnimation",
     "setEmitterRate",
-    "setSpinRate",
     "setEmissiveBrightness",
     "setEmissiveColor",
     "setEmissiveAnimation",
@@ -24,7 +23,7 @@ fn kind(primitive: &str) -> Option<ComponentKind> {
         "setLightAnimation" => Some(ComponentKind::Light),
         "setFogDensity" | "setFogGlow" | "setFogEdgeSoftness" | "setFogFalloff"
         | "setFogParams" | "setFogAnimation" => Some(ComponentKind::FogVolume),
-        "setEmitterRate" | "setSpinRate" => Some(ComponentKind::BillboardEmitter),
+        "setEmitterRate" => Some(ComponentKind::BillboardEmitter),
         "setEmissiveBrightness" | "setEmissiveColor" | "setEmissiveAnimation" => {
             Some(ComponentKind::EmissiveVolume)
         }

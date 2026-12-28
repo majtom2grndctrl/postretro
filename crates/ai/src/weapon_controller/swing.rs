@@ -66,6 +66,10 @@ pub(crate) struct StartedSwing {
     pub sounds: Arc<ActivationSounds>,
     pub action: Arc<WeaponActivationDescriptor>,
     pub shot_id: ShotId,
+    /// The descriptor name of the weapon swung.
+    pub weapon: Arc<str>,
+    /// The damage type its script names.
+    pub damage_type: Option<String>,
     pub cooldown: AttackCooldown,
 }
 
@@ -333,6 +337,8 @@ impl AiWeapon {
             sounds: shot.sounds.clone(),
             action: Arc::clone(shot.action()),
             shot_id: shot.activation.shot_id,
+            weapon: Arc::clone(&self.component.descriptor_identity),
+            damage_type: shot.damage_type.as_deref().map(str::to_owned),
             cooldown: AttackCooldown {
                 recovery_ms: shot.activation.recovery_ms - since_ms,
                 starts: starts_cooldown,

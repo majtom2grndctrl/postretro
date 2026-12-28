@@ -442,8 +442,20 @@ When you find a misleading, stale, or code-restating comment in a file you're al
 ### 6.3 Root-causing & verification
 
 - **Trace the whole data path before concluding.** Enumerate every pipeline stage; assign each a clean/suspect verdict before ranking causes. The first plausible cause is rarely the real one.
-- **Confirm with a cheap experiment before fixing.** Devise a discriminating test that pins or bypasses the suspect stage and predicts outcomes under each hypothesis. Implement the fix only once the experiment has narrowed it down.
+- **Confirm with a cheap experiment before fixing.** Devise a discriminating test that pins or bypasses the suspect stage. Implement the fix only once the experiment has narrowed it down.
 - **Prefer live, reusable debug toggles** (debug-UI checkboxes, env flags) over throwaway instrumentation.
+
+**Hypothesis before run** (owner). Covers every run made to learn something: experiment, performance run, capture, playtest, repro. Automated tests need none written: each already asserts its expected result.
+
+- **Write it first.** State what confirms it, what refutes it, and what each result changes next. If neither changes anything, skip the run.
+- **Check data in hand.** Source, arithmetic or an earlier run may already answer it.
+- **Make the fewest runs that separate the outcomes.** A grid of settings tests no hypothesis.
+- **Pilot first.** One run of the hardest configuration validates the data before a batch.
+- **Repeat the unchanged case.** A difference inside its spread is no result.
+- **Confirm a suspect is present before removing it.** Read source or count it, or spread passes for a cause.
+- **Report a verdict:** confirmed, refuted or not separated.
+
+Stress and performance runs also follow `testing_guide.md` §Resource bounds. Frame timing confounders: `rendering_pipeline.md` §12.
 
 ### 6.4 Diagnostic gating
 

@@ -254,6 +254,7 @@ pub(super) fn hit(reg: &mut EntityRegistry, enemy: EntityId, amount: f32) {
             zone: None,
             producer: DamageProducer::InTick,
             point: None,
+            facing: Default::default(),
             attacker_life: None,
             status: None,
             damage_scale: 1.0,

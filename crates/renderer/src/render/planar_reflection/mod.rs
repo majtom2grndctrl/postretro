@@ -19,6 +19,8 @@ mod frame_port_tests;
 #[cfg(test)]
 mod frame_sky_tests;
 #[cfg(test)]
+mod frame_sprite_tests;
+#[cfg(test)]
 mod frame_test_fixtures;
 #[cfg(test)]
 mod frame_tests;

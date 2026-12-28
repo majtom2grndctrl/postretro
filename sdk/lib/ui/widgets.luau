@@ -2,8 +2,8 @@
 -- UI widget factories (M13 G1a, Task 3): capitalized constructors for the nine
 -- non-container widget kinds -- Text, Panel, Image, Button, Slider, Bar, Ring, Spacer, Announce,
 -- Glyph.
--- (Containers -- VStack/HStack/Grid -- live in `layout.luau`.) Each mirrors the
--- `emitter()` precedent: a props table validated synchronously (throwing a
+-- (Containers -- VStack/HStack/Grid -- live in `layout.luau`.) Each takes
+-- a props table validated synchronously (throwing a
 -- field-named error), documented defaults, a plain descriptor table whose keys
 -- are the camelCase wire form of the matching `postretro-ui` descriptor `Widget`
 -- variant. Exported as members of a returned module table (the `UiReactionsSdk`

@@ -24,8 +24,8 @@ local function spawn(tag)
   return steps("spawner", tag, function(spawner) return spawner:fire() end)
 end
 
-local function dies(tag, reaction)
-  return Postretro.npcs({ tag = tag }):on(Postretro.entersLifeState("dead"), { reaction })
+local function dies(tag, ...)
+  return Postretro.npcs({ tag = tag }):on(Postretro.entersLifeState("dead"), { ... })
 end
 
 function setupLevel(_ctx)
@@ -46,6 +46,9 @@ function setupLevel(_ctx)
   })
 
   local first = Postretro.defineReaction("fuse.first", brightness("glow_first", 1))
+  local slower = Postretro.defineReaction("fuse.slower", {
+    primitive = "setEmitterRate", tag = "burst", args = { scale = 0.5 },
+  })
   local later = Postretro.defineReaction("fuse.later", {
     brightness("glow_later", 1),
     steps("fog", "fog_late", function(fog)
@@ -66,9 +69,10 @@ function setupLevel(_ctx)
   local crossed = Postretro.defineReaction("wire.crossed", Postretro.updateState(wire.crossed, 1))
 
   return {
-    reactions = { install, first, later, store, vanish, crossed },
+    reactions = { install, first, slower, later, store, vanish, crossed },
     npcEvents = {
-      dies("fuse_first", first), dies("fuse_later", later), dies("fuse_store", store), dies("fuse_vanish", vanish),
+      dies("fuse_first", first, slower), dies("fuse_later", later), dies("fuse_store", store),
+      dies("fuse_vanish", vanish),
     },
     crossings = { UI.onStateCrossing(wire.beforeWait, { above = 0.5 }, { crossed }) },
   }

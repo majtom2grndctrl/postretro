@@ -115,6 +115,9 @@ mod lifecycle_streaming_window_tests;
 #[path = "lifecycle_strike_timing_tests.rs"]
 mod lifecycle_strike_timing_tests;
 #[cfg(test)]
+#[path = "lifecycle_surface_report_tests.rs"]
+mod lifecycle_surface_report_tests;
+#[cfg(test)]
 #[path = "lifecycle_test_fixtures.rs"]
 pub(in crate::startup) mod lifecycle_test_fixtures;
 #[cfg(test)]
@@ -192,7 +195,7 @@ pub(crate) use lifecycle_install::install_level_into_renderer;
 pub(crate) use lifecycle_install::populate_level_lights;
 #[cfg(all(feature = "capture", feature = "observability"))]
 pub(crate) use lifecycle_install_presentation::{
-    LevelSpriteInputs, LevelSpritePass, install_level_sprites, upload_level_fog_masks,
+    LevelSpriteInputs, install_level_sprites, upload_level_fog_masks,
 };
 #[cfg(all(feature = "capture", feature = "observability"))]
 pub(crate) use lifecycle_install_world::install_level_ghost_links;

@@ -16,6 +16,7 @@ pub(crate) mod producers {
     pub(crate) const CPU_TIMING: &str = "cpu_timing";
     pub(crate) const GPU_TIMING: &str = "gpu_timing";
     pub(crate) const PLAYBACK: &str = "playback";
+    pub(crate) const TEXTURE_SURFACES: &str = "texture_surfaces";
     pub(crate) const LOG: &str = "log";
 }
 
@@ -84,6 +85,7 @@ pub(crate) fn engine_producers(
         cpu,
         gpu,
         playback_producer(mode, route_named, cfg!(feature = "dev-tools")),
+        ProducerEntry::enabled(producers::TEXTURE_SURFACES),
         ProducerEntry::enabled(producers::LOG),
     ]
 }

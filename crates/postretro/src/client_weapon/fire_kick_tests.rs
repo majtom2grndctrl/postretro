@@ -140,6 +140,8 @@ fn a_remote_players_shot_on_a_client_kicks_nothing() {
             id,
             origin: Vec3::ZERO,
         },
+        weapon: None,
+        damage_type: None,
     }];
     let (emissions, shots) = frame(&mut app);
     assert_eq!(shots, 0);

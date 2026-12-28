@@ -128,8 +128,7 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
         "sdk-check 4/8: bake the fixture level with bin/prl-build and boot it with \
          bin/postretro run --headless"
     );
-    let prl_build = installed.join("bin").join(binary_name(PRL_BUILD_STEM));
-    headless::bake_fixture(&prl_build, &project_root)?;
+    headless::bake_fixture(&installed, &project_root)?;
     let report = headless::boot(&tool, &project_root)?;
     println!(
         "  headless run passed: {} entity records, player standing at {:?}",

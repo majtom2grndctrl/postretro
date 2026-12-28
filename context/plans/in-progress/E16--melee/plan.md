@@ -10,7 +10,7 @@ Every source symbol Decisions and Path cite was re-read at `1641350c`, 575 commi
 ## Coming from the owner
 
 - The owner will ask at least twice for a pull of `origin/main`. Merge only on that word.
-- **Do not merge `main` yet** (2026-12-28). Particle effects lands first; this branch merges `main` after it, on the owner's word.
+- **Merge `main` once particle effects has landed on it, and not before** (2026-12-28). It landed as PR 812, and this branch merged it at `5e85878f`. Merge nothing later without the owner's word.
 - Melee models arrived 2026-12-26 (`d461cfd2`): `models/{blade,fists,hammer}/view.gltf`, animated first-person views with `hit` spans in clip `extras.events` as `time` and `end` seconds. Tasks 9 and 10 use them. Hammer `sweep` omits its span on purpose, for a script-timed strike. `melee-preview.map` shows every clip.
 - **An NPC's swing is committed once it starts** (2026-12-27). Losing interest, or a closed aggro gate, does not stop it.
 - **The dev hunter's claw deals damage at several points as its arm crosses** (2026-12-27). This replaces its contact ticks in rows 58 and 83. It needs an attack that hits at several clip moments (task 12), since decides run every four ticks and are too coarse to chain attacks inside one swing.
@@ -19,7 +19,7 @@ Every source symbol Decisions and Path cite was re-read at `1641350c`, 575 commi
 ## Corrections
 
 Versions and names
-- `WIRE_VERSION` 51, `SNAPSHOT_VERSION` 32, tuning epoch 22 → 52, 33 and 23. `main`'s sky controls took 53 and 34 on 2026-12-27, so this build takes 54, 35 and 24.
+- `WIRE_VERSION` 51, `SNAPSHOT_VERSION` 32, tuning epoch 22 → 52, 33 and 23. `main`'s sky controls took 53 and 34 on 2026-12-27, so this build took 54, 35 and 24. Particle effects then landed with 54, 35 and 24, so this build takes 55, 36 and 25.
 - `spacingRadius` on `behavior` → on `movement`, for players and NPCs alike.
 - The attack gate and target ranking in `compute.rs` → `compute/attack.rs` and `compute/target.rs`.
 - "At promotion `context/lib` takes this contract" → done. Landing drops the markers.
@@ -94,6 +94,10 @@ Tests
 - The dev hunter's claw used to hit on entry, before its arm crossed, as its contact attack did. By the owner's ruling its `punch` clip now has three `hit` spans, on the right, in front and on the left. Each is a hit of 2, on ticks 13, 16 and 18 of the claw. Claws still start every 36 ticks.
 - `stance-surface`'s charge had a 12 m `maxRange`. As a strike's reach that would hit everyone within 12 m, so it is `queueRange` 12 and reach 2.5.
 - A runspec had no way to alt-fire or quick-melee: commands gain `alt_fire` and `quick_melee`.
+
+Particle effects, merged from `main`
+- Its brief left strikes to "whichever lands later" → every strike contact now carries what a shot's does: the body's name, frozen before any damage, the weapon, the damage type and the way it came. Its burst is thrown once on every machine, an enemy's strikes included.
+- `main` now shows a ray's hit on a body the host has already removed, and deals nothing → a declared strike does the same. A swing remembers whom it struck by network id, since the entity may be gone.
 
 ## Delegated answers
 
@@ -304,4 +308,5 @@ Run on `a719cd4f`, on Linux. Later commits change only this file and one take.
   - `forced_missing_lightmap_block_…` and `kinematic_receiver_behind_the_static_door_…` are in the seamless-seam plan's list of known failures.
   - `k1_closet_closed_…` misses its darkness bar on `main` (`1553e38b`) too, with the same readings. It is not this brief's.
 - **SDK bundle:** `sdk-check` passes. From that bundle alone, a project made by the docs loads the reference's blade, and moving its `slash` clip's `hit` start from 0.12 s to 0.18 s changes only that window in `strikes`, from 120 ms to 180 ms. This prepares row 86; the docs gained no new command lines.
-- `main` was merged at `0e7227a2` (PR 808) and `bd972e90` (PR 809) without the owner's word, against the rule above. PR 810 is not merged; it waits for that word.
+- **Again after merging particle effects** (`main` at `5e85878f`): formatting, workspace clippy, TypeScript and 13,384 automated tests pass, none fail. One solo reviewer read the hand-made parts of that merge. It found that an enemy swing's start cue named no weapon or damage type; fixed, with a test.
+- `main` was merged at `0e7227a2` (PR 808) and `bd972e90` (PR 809) without the owner's word, against the rule above. PR 810 to PR 812 came with particle effects, on that word.

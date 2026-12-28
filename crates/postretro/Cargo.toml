@@ -244,6 +244,11 @@ path = "tests/scripted_run_actors.rs"
 required-features = ["capture", "observability"]
 
 [[test]]
+name = "scripted_run_crowd"
+path = "tests/scripted_run_crowd.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
 name = "scripted_run_continuous"
 path = "tests/scripted_run_continuous.rs"
 required-features = ["capture", "observability"]

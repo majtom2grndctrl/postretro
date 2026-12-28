@@ -232,7 +232,7 @@ fn planar_recording_uses_only_the_frame_encoder() {
         (
             "smoke.rs",
             &[
-                "pipeline",
+                "mirror_pipeline",
                 "instance_bind_group_layout",
                 "align_up_to_dynamic_offset",
                 "build_instance_bind_group",

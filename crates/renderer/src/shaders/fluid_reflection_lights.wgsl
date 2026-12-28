@@ -1,6 +1,7 @@
 // Fluid reflection live lighting: a stored light's live value, change and
 // lobe shares, shared by the sums pass (fluid_reflection_sums.wgsl) and the
 // fluid shader, which keeps the per-fragment ratio as the sums' oracle.
+// Billboards take the live value alone, to weigh an animated light's pull.
 // Binding-agnostic: the consumer declares `uniforms` (with `time`),
 // `anim_descriptors` and `anim_samples` before this text is concatenated, and
 // concatenates curve_eval.wgsl.

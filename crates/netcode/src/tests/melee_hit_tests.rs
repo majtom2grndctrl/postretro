@@ -179,6 +179,7 @@ fn each_check_refuses_a_contact_whole_and_leaves_the_swing_open_for_another() {
                 verdicts: vec![],
                 policies: vec![body],
                 events: vec![vec![body]],
+                ..Settled::default()
             },
             "{what}: and has had its verdict"
         );
@@ -196,6 +197,7 @@ fn each_check_takes_the_contact_that_meets_it() {
                 verdicts: vec![true],
                 policies: vec![target],
                 events: vec![vec![target]],
+                ..Settled::default()
             },
             "not {what}"
         );
@@ -234,6 +236,7 @@ fn a_refused_record_leaves_the_others_of_its_declaration() {
                 verdicts: vec![true],
                 policies: vec![body],
                 events: vec![vec![body]],
+                ..Settled::default()
             }
         );
         assert_eq!(rig.hurt(rig.f.target), 0.0);
@@ -318,6 +321,7 @@ fn a_victim_named_again_by_the_same_swing_is_hit_once() {
                 verdicts: vec![true],
                 policies: vec![target],
                 events: vec![vec![target]],
+                ..Settled::default()
             },
             "{what}"
         );
@@ -347,6 +351,7 @@ fn contacts_that_wait_together_are_judged_each_on_its_own_tick() {
                 verdicts: vec![first_lands],
                 policies: first.clone(),
                 events: first.iter().map(|&body| vec![body]).collect(),
+                ..Settled::default()
             }
         );
         rig.play_to(FIRST + 1);
@@ -356,6 +361,7 @@ fn contacts_that_wait_together_are_judged_each_on_its_own_tick() {
                 verdicts: vec![],
                 policies: vec![second],
                 events: vec![vec![second]],
+                ..Settled::default()
             }
         );
     }
@@ -402,4 +408,75 @@ fn a_contact_in_a_hit_zone_takes_the_zones_multiplier() {
         rig.play_to(FIRST);
         assert_eq!(rig.hurt(target), DAMAGE * multiplier, "{zone:?}");
     }
+}
+
+/// Give `body` a name its clients have heard.
+fn name(rig: &mut Rig, body: EntityId, name: &str) {
+    let provenance = DescriptorProvenance {
+        canonical_name: name.to_string(),
+        owned_components: Default::default(),
+        map_overrides: Default::default(),
+        spawn_path: DescriptorSpawnPath::MapPlacement,
+    };
+    rig.f.registry.set_component(body, provenance).unwrap();
+    rig.f.allocator.note_body(&rig.f.registry, body);
+}
+
+// A ray's hit on one shows too: a teammate's kill beats the news of it.
+#[test]
+fn a_contact_with_a_body_the_host_removed_shows_once_and_deals_nothing() {
+    let near = at(3.5, 0.0);
+    for (arrange, shows) in [((|_| {}) as fn(&mut Rig), true), (wall, false)] {
+        let mut rig = Rig::new();
+        let (target, net) = (rig.f.target, rig.f.target_net.0);
+        name(&mut rig, target, "grunt");
+        arrange(&mut rig);
+        rig.f.registry.despawn(target).unwrap();
+        rig.f.allocator.forget(target);
+        rig.play_to(FIRST - 1);
+        for tick in [FIRST, FIRST + 1] {
+            rig.declare(tick, vec![rig.contact(net, near)]);
+        }
+        rig.play_to(LAST);
+        let settled = rig.settled();
+        assert_eq!(settled.verdicts, [false], "it hits nobody");
+        assert!(settled.policies.is_empty());
+        let struck = (ContactHit::AbsentBody(net), "grunt".to_string());
+        let expected = if shows { vec![struck] } else { Vec::new() };
+        assert_eq!(settled.named, expected);
+    }
+}
+
+#[test]
+fn a_body_an_earlier_hits_policy_removes_is_still_shown_struck() {
+    let mut rig = Rig::new();
+    let point = at(3.0, 20.0);
+    let (body, net) = rig.bystander(point);
+    let target = rig.f.target;
+    name(&mut rig, target, "grunt");
+    name(&mut rig, body, "crate");
+    rig.on_hit = |registry| {
+        let bodies: Vec<_> = registry
+            .iter_with_kind(ComponentKind::Health)
+            .map(|(id, _)| id)
+            .collect();
+        for body in bodies {
+            registry.despawn(body).unwrap();
+        }
+    };
+    rig.declare(
+        FIRST,
+        vec![rig.target_contact(at(3.5, 0.0)), rig.contact(net, point)],
+    );
+    rig.play_to(FIRST);
+    let settled = rig.settled();
+    assert_eq!(settled.verdicts, [true]);
+    assert_eq!(settled.policies, [target], "one hit dealt");
+    assert_eq!(
+        settled.named,
+        [
+            (ContactHit::Entity(target), "grunt".to_string()),
+            (ContactHit::Entity(body), "crate".to_string()),
+        ]
+    );
 }

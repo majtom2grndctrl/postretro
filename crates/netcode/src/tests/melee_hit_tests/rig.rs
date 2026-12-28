@@ -31,6 +31,8 @@ pub(super) struct Settled {
     pub(super) policies: Vec<EntityId>,
     /// The bodies each `impact` event names.
     pub(super) events: Vec<Vec<EntityId>>,
+    /// The contacts whose body has a name, and that name.
+    pub(super) named: Vec<(ContactHit, String)>,
 }
 
 /// A client's swing in progress on the host, over [`HitIngestFixture`]'s pawn
@@ -47,6 +49,8 @@ pub(super) struct Rig {
     pub(super) yaw_at: fn(u32) -> f32,
     /// A command that never arrives.
     pub(super) lost: Option<u32>,
+    /// What every hit's policies do.
+    pub(super) on_hit: fn(&mut EntityRegistry),
     pub(super) settled: Settled,
 }
 
@@ -93,6 +97,7 @@ impl Rig {
             next_command: 14,
             yaw_at: |_| AHEAD,
             lost: None,
+            on_hit: |_| {},
             settled: Settled::default(),
         };
         rig.pushable(target);
@@ -198,12 +203,21 @@ impl Rig {
 
     /// The host's intake for the tick it just simulated.
     pub(super) fn judge(&mut self) {
-        let (policies, events) = (&mut self.settled.policies, &mut self.settled.events);
+        let Settled {
+            policies,
+            events,
+            named,
+            ..
+        } = &mut self.settled;
+        let on_hit = self.on_hit;
         host_flush_pending_hit_declarations(
             &mut self.server,
             &mut self.f.registry,
             LiveFriendlyFire::with_empty_overlay(&self.f.factions),
-            &self.f.collision_world,
+            &collision::moving::CombinedCollisionWorld::static_only(
+                &self.f.collision_world,
+                collision::MovingBody::Nobody,
+            ),
             &self.f.allocator,
             &self.f.owners,
             &self.queues,
@@ -213,18 +227,23 @@ impl Rig {
             |registry| {
                 let hits = registry.take_impact_dispatches();
                 policies.extend(hits.iter().map(|hit| hit.target));
+                on_hit(registry);
             },
             |_, _, _| panic!("a strike presents no projectile"),
             |event| {
                 let emission::Emitter::Contacts(contacts) = event.emitter else {
                     panic!("an impact comes from its contacts");
                 };
+                named.extend(contacts.iter().filter_map(|contact| {
+                    let name = contact.body.as_ref()?.to_string();
+                    Some((contact.hit, name))
+                }));
                 events.push(
                     contacts
                         .iter()
                         .filter_map(|contact| match contact.hit {
                             ContactHit::Entity(body) => Some(body),
-                            ContactHit::World => None,
+                            ContactHit::AbsentBody(_) | ContactHit::World => None,
                         })
                         .collect(),
                 );

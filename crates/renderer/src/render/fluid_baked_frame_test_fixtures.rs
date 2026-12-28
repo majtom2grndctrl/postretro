@@ -172,53 +172,62 @@ pub(super) fn install_level(
     direct: Option<&DirectShVolumeSection>,
     lights: &[MapLight],
 ) {
+    with_worldless_level(sh, direct, lights, |geometry| {
+        renderer
+            .install_level_geometry(geometry, Default::default())
+            .expect("level resources install");
+    });
+}
+
+/// [`install_level`]'s level, lent to `use_geometry` to add sections to.
+pub(super) fn with_worldless_level<R>(
+    sh: Option<&OctahedralShVolumeSection>,
+    direct: Option<&DirectShVolumeSection>,
+    lights: &[MapLight],
+    use_geometry: impl FnOnce(&LevelGeometry<'_>) -> R,
+) -> R {
     let bvh = BvhTree {
         nodes: Vec::new(),
         leaves: Vec::new(),
         root_node_index: 0,
     };
-    renderer
-        .install_level_geometry(
-            &LevelGeometry {
-                vertices: &[],
-                vertex_spec_owners: &[],
-                vertex_emissive_volumes: &[],
-                reflection_probes: None,
-                emissive_volumes: &[],
-                area_glow_lights: &[],
-                indices: &[],
-                bvh: &bvh,
-                lights,
-                light_influences: &[],
-                sh_volume: sh,
-                sh_storage: LevelGeometryShStorage::Legacy,
-                probe_depth_tiles: None,
-                lightmap: None,
-                lightmap_streaming: None,
-                chunk_light_list: None,
-                animated_light_chunks: None,
-                animated_light_weight_maps: None,
-                delta_sh_volumes: None,
-                direct_sh_volume: direct,
-                direct_sh_delta_volumes: None,
-                animated_direct_sh_delta_volumes: None,
-                billboard_direct_scatter_volume: None,
-                animated_billboard_direct_scatter_delta_volumes: None,
-                mover_probe_channel: None,
-                entity_shadow_lights: &[],
-                shadowmask_atlas: None,
-                sdf_atlas: None,
-                lightmap_mode: postretro_level_loader::LightmapMode::Shadowed,
-                cell_draw_index: None,
-                kinematic_geometry: None,
-                cells: &[],
-                texture_materials: &[],
-                texture_surfaces: &[],
-                sky: None,
-            },
-            Default::default(),
-        )
-        .expect("level resources install");
+    use_geometry(&LevelGeometry {
+        vertices: &[],
+        vertex_spec_owners: &[],
+        vertex_emissive_volumes: &[],
+        reflection_probes: None,
+        emissive_volumes: &[],
+        area_glow_lights: &[],
+        indices: &[],
+        bvh: &bvh,
+        lights,
+        light_influences: &[],
+        sh_volume: sh,
+        sh_storage: LevelGeometryShStorage::Legacy,
+        probe_depth_tiles: None,
+        lightmap: None,
+        lightmap_streaming: None,
+        chunk_light_list: None,
+        animated_light_chunks: None,
+        animated_light_weight_maps: None,
+        delta_sh_volumes: None,
+        direct_sh_volume: direct,
+        direct_sh_delta_volumes: None,
+        animated_direct_sh_delta_volumes: None,
+        billboard_direct_scatter_volume: None,
+        animated_billboard_direct_scatter_delta_volumes: None,
+        mover_probe_channel: None,
+        entity_shadow_lights: &[],
+        shadowmask_atlas: None,
+        sdf_atlas: None,
+        lightmap_mode: postretro_level_loader::LightmapMode::Shadowed,
+        cell_draw_index: None,
+        kinematic_geometry: None,
+        cells: &[],
+        texture_materials: &[],
+        texture_surfaces: &[],
+        sky: None,
+    })
 }
 
 /// The frame scales the renderer applies to baked light.

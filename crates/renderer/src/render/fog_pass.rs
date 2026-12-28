@@ -31,12 +31,14 @@ pub const SCATTER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float
 // `sample_sh_indirect_corners_depth_aware`,
 // `sample_sh_indirect_corners_without_depth`) — fog must not redeclare them. See
 // rendering_pipeline.md §8.
-const FOG_SHADER_SOURCE: &str = concat!(
+pub(super) const FOG_SHADER_SOURCE: &str = concat!(
     include_str!("../shaders/fog_volume.wgsl"),
     "\n",
     include_str!("../shaders/sh_indirection.wgsl"),
     "\n",
     include_str!("../shaders/sh_sample.wgsl"),
+    "\n",
+    include_str!("../shaders/hg_phase.wgsl"),
 );
 
 /// Group 6 binding indices. Mirrored in fog_volume.wgsl and fog_composite.wgsl.

@@ -462,6 +462,10 @@ mod tests {
                 "configureCommand",
                 "defineFluid",
                 "defineGhostStyle",
+                "defineParticles",
+                "defineSurface",
+                "defaultParticles",
+                "spawnParticles",
                 "defineMapCatalog",
                 "defineWeaponPlacement",
                 "defineViewmodelMotion",
@@ -492,10 +496,6 @@ mod tests {
                 "state",
                 "attackTurnHeld",
                 "attackTurnFree",
-                "emitter",
-                "smokeEmitter",
-                "sparkEmitter",
-                "dustEmitter",
             ],
         );
         assert_exact_string_keys(

@@ -1058,28 +1058,22 @@ pub(super) fn sh_bind_group_layout_entries() -> Vec<wgpu::BindGroupLayoutEntry> 
     // Always bound with dummy single-element buffers when no animated lights exist —
     // the bind group layout must not vary with map content.
     //
-    // These three animated-layer / scripted-light storage buffers are read ONLY in
-    // the fragment stage (forward `fs_main`) and the compute stage (fog raymarch);
-    // the billboard vertex shader declares `anim_descriptors`/`anim_samples` but
-    // never reads them (animated pulses are invisible at one-sample-per-sprite
-    // fidelity — see `billboard.wgsl`) and does not declare the scripted-light
-    // buffer at all. So their visibility deliberately OMITS VERTEX: marking them
-    // VERTEX-visible would have charged three extra storage-buffer bindings against
-    // the VERTEX stage's `max_storage_buffers_per_shader_stage` budget (downlevel
-    // default 8) in the Billboard Pipeline Layout — pushing the billboard's
-    // VERTEX-visible storage count to 9 and failing pipeline creation on real GPUs.
-    // The vertex-read SH storage buffers are group 6 (`sprites`) and group 2's five
-    // light/chunk buffers; none live here. `vertex_storage_buffers` /
-    // `billboard_pipeline_vertex_storage_buffer_count` pin this budget.
-    let anim_vis = wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE;
-    for binding in [
-        BIND_ANIM_DESCRIPTORS,
-        BIND_ANIM_SAMPLES,
-        BIND_SCRIPTED_LIGHT_DESCRIPTORS,
+    // Forward's fragment stage and compute read all three. The billboard vertex
+    // stage also reads an animated light's descriptor and samples, for its live
+    // brightness, so those two carry VERTEX. The scripted-light buffer must not:
+    // wgpu charges `max_storage_buffers_per_shader_stage` (downlevel default 8)
+    // against every VERTEX-visible entry a pipeline layout holds, read or not,
+    // and these two bring the billboard, forward and fluid layouts to exactly 8.
+    // `billboard_pipeline_vertex_storage_buffer_count` pins the budget.
+    let compute_and_fragment = wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE;
+    for (binding, visibility) in [
+        (BIND_ANIM_DESCRIPTORS, vis),
+        (BIND_ANIM_SAMPLES, vis),
+        (BIND_SCRIPTED_LIGHT_DESCRIPTORS, compute_and_fragment),
     ] {
         entries.push(wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: anim_vis,
+            visibility,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Storage { read_only: true },
                 has_dynamic_offset: false,
@@ -1757,20 +1751,8 @@ mod tests {
             include_str!("../shaders/lightmap_sample.wgsl"),
             "\n",
         );
-        const BILLBOARD_SHADER_SOURCE: &str = concat!(
-            include_str!("../shaders/billboard.wgsl"),
-            "\n",
-            include_str!("../shaders/sh_indirection.wgsl"),
-            "\n",
-            include_str!("../shaders/sh_sample.wgsl"),
-        );
-        const FOG_SHADER_SOURCE: &str = concat!(
-            include_str!("../shaders/fog_volume.wgsl"),
-            "\n",
-            include_str!("../shaders/sh_indirection.wgsl"),
-            "\n",
-            include_str!("../shaders/sh_sample.wgsl"),
-        );
+        use crate::render::fog_pass::FOG_SHADER_SOURCE;
+        use crate::render::smoke::BILLBOARD_SHADER_SOURCE;
 
         let rust_bindings: BTreeSet<u32> = sh_bind_group_layout_entries()
             .iter()

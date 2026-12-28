@@ -501,6 +501,8 @@ fn charge_wait_dry_silent_and_quick_melee_shots_play_no_fire() {
         },
         weapon: Some("rifle".to_owned()),
         shooter: None,
+        damage_type: None,
+        origin: None,
     };
     let silent = client_pull_effects(ClientPullPresentation::Silent, false, true).addresses;
     let dry = client_pull_effects(ClientPullPresentation::DryFire, false, true).addresses;

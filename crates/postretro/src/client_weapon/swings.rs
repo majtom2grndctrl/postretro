@@ -225,13 +225,15 @@ impl App {
     /// Begin a melee shot's swing with its start cue. It declares nothing yet.
     pub(super) fn begin_client_swing(
         &mut self,
-        registry: &EntityRegistry,
+        registry: &mut EntityRegistry,
         queued: QueuedShot,
         pending: &mut Vec<WeaponEmission>,
     ) {
         debug_assert_eq!(queued.shot.resolution, ResolutionMode::Melee);
         let id = queued.shot.activation.shot_id;
         let effects = weapon::client_pull_effects(queued.presentation, false, false);
+        let damage_type = registry.damage_type_index(queued.shot.damage_type.as_deref());
+        let damage_type = registry.dealt_damage_type_name(damage_type);
         for address in effects.addresses {
             pending.push(WeaponEmission {
                 sounds: Some(queued.shot.sounds.clone()),
@@ -241,6 +243,8 @@ impl App {
                 emitter: postretro_sim::emission::entity_emitter(registry, queued.pawn),
                 weapon: postretro_sim::emission::descriptor_name(registry, queued.weapon),
                 shooter: None,
+                damage_type: damage_type.clone(),
+                origin: None,
             });
         }
         self.client_weapon
@@ -259,18 +263,19 @@ impl App {
             return;
         };
         let ctx = session.scripting.script_ctx.clone();
+        let collision = crate::collision::moving::CombinedCollisionWorld::new(
+            &self.collision_world,
+            &self.kinematic_mover_colliders,
+            &self.kinematic_mover_tick_states,
+            crate::collision::MovingBody::Nobody,
+        );
         let swung = {
             let data_registry = ctx.data_registry.borrow();
             let friendly_fire = ctx.friendly_fire.borrow();
             self.client_weapon.swings.sweep(
                 &ctx.registry.borrow(),
                 StrikeWorld {
-                    collision: &crate::collision::moving::CombinedCollisionWorld::new(
-                        &self.collision_world,
-                        &self.kinematic_mover_colliders,
-                        &self.kinematic_mover_tick_states,
-                        crate::collision::MovingBody::Nobody,
-                    ),
+                    collision: &collision,
                     hit_zones: &session.hit_zone_store,
                     friendly_fire: postretro_entities::LiveFriendlyFire::new(
                         &data_registry.factions,
@@ -296,12 +301,10 @@ impl App {
             let mut registry = ctx.registry.borrow_mut();
             let shooter = postretro_sim::emission::entity_emitter(&registry, tick.pawn);
             let name = postretro_sim::emission::descriptor_name(&registry, tick.weapon);
-            if let Some(emission) = tick.swept.impact(&shooter, name) {
-                if let postretro_entities::Emitter::Contacts(contacts) = &emission.emitter {
-                    weapon::spawn_impact_effects_for_contacts(&mut registry, contacts);
-                }
-                pending.push(emission);
-            }
+            pending.extend(
+                tick.swept
+                    .present(&mut registry, &collision, &shooter, name),
+            );
         }
         self.client_weapon
             .swings

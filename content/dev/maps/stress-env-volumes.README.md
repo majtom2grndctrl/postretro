@@ -40,10 +40,11 @@ python3 tools/gen_stress_map.py --preset env-volumes --env-volumes 0 \
 ```
 
 The volume map's printout lists every zone with its `--start-pose`. Knobs:
-`--env-volumes N` (0 = baseline), `--emitters N`, `--emitter-rate R`,
-`--emitter-lifetime S` (rate × lifetime is one emitter's steady-state live count
-and must stay within the 4096 per-emitter cap), `--zones`. Volume shapes,
-emitters and zone features live in `tools/stress_environment.py` and
+`--env-volumes N` (0 = baseline), `--emitters N`, `--emitter-rate-scale S`
+(multiplies the 250 particles each emitter holds alive, and must keep them
+within the 4096 per-emitter cap), `--zones`. The emitters throw
+`stress_smoke_rising` and `stress_smoke_sinking`, declared in
+`content/dev/scripts/particles.ts`. Volume shapes, emitters and zone features live in `tools/stress_environment.py` and
 `tools/stress_zones.py`. Each draws from its own RNG stream and volumes are
 appended after every other entity, so the volume count never moves anything
 else.

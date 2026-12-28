@@ -1391,6 +1391,18 @@ const BUILTIN_ENGINE_STATE: &[EngineStateCatalogEntry<'static>] = &[
         network: ReplicationScope::None,
     },
     EngineStateCatalogEntry {
+        wire_name: "options.particleQuality",
+        sdk_path: &["options", "particleQuality"],
+        value_type: EngineStateValueType::Enum {
+            values: QUALITY_VALUES,
+        },
+        default: EngineStateDefault::Enum("high"),
+        range: None,
+        persist: false,
+        capability: EngineStateCapability::Writable,
+        network: ReplicationScope::None,
+    },
+    EngineStateCatalogEntry {
         wire_name: "options.windowMode",
         sdk_path: &["options", "windowMode"],
         value_type: EngineStateValueType::Enum {
@@ -1821,6 +1833,7 @@ mod tests {
                 "options.monoAudio",
                 "options.mouseSensitivity",
                 "options.musicVolume",
+                "options.particleQuality",
                 "options.reduceMotion",
                 "options.reflectionQuality",
                 "options.renderResolution",
@@ -1909,6 +1922,7 @@ mod tests {
             "options.fogQuality",
             "options.surfaceDepthQuality",
             "options.reflectionQuality",
+            "options.particleQuality",
             "options.renderResolution",
             "options.reduceMotion",
             "options.screenShakeScale",

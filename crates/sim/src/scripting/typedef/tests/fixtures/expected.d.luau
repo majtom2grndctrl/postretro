@@ -96,42 +96,20 @@ export type EntityTypeDescriptor = {
   components: EntityTypeComponents?,
 }
 
---- Engine-managed particle emitter. It creates camera-facing sprite particles; prefer the SDK `emitter()` builder or presets such as `smokeEmitter()` so their defaults and validation are applied.
-export type BillboardEmitterComponent = {
-  --- How many particles start each second. Must be a finite number ≥ 0; use 0 to stop the steady stream. A `burst` is separate.
-  rate: number,
-  --- Optional one-time particle count. The engine emits it once when this component is materialized, then clears it; null means no one-off puff.
-  burst: number?,
-  --- How widely directions vary around `velocity`, in radians. Must be finite and ≥ 0; 0 keeps the exact direction.
-  spread: number,
-  --- How long every particle remains alive, in seconds. Must be finite and greater than 0; 0.5 means half a second.
-  lifetime: number,
-  --- Starting particle movement in metres per second. Its x, y, and z values set direction and speed before `spread`; y is up.
-  velocity: Vec3,
-  --- How gravity affects particles: -1 falls at normal gravity, 0 floats, positive values rise, and values below -1 fall faster. Must be finite.
-  buoyancy: number,
-  --- How quickly particle movement slows, in 1/seconds. Must be finite and ≥ 0; 0 keeps speed except for gravity.
-  drag: number,
-  --- One or more finite size multipliers, sampled evenly from particle birth to death. For example, [0.2, 1] grows over time.
-  size_over_lifetime: {number},
-  --- One or more finite opacity multipliers, sampled evenly from particle birth to death. For example, [1, 0] fades out.
-  opacity_over_lifetime: {number},
-  --- RGB tint multiplied into every particle. [1, 1, 1] keeps the sprite's normal color; values above 1 are available for intentionally bright HDR tints.
-  color: Vec3,
-  --- Non-empty sprite or material identifier for the particle image, such as `smoke` or `spark`.
-  sprite: string,
-  --- Billboard rotation speed in radians per second. 0 does not rotate; positive and negative values turn opposite ways.
-  spin_rate: number,
-  --- Optional change to `spin_rate` over time. null keeps the chosen spin rate constant.
-  spin_animation: SpinAnimation?,
+--- Emitter preset attached to `EntityTypeDescriptor.components.emitter`. The entity throws the effect for as long as it is drawn, out of its own top and turning with it.
+export type EmitterDescriptor = {
+  --- The effect it throws, as `defineParticles` returns it.
+  particles: ParticlesHandle,
+  --- Multiplies the `rate` of each of the effect's layers. From 0 to 1000; defaults to 1. At 0 no `rate` throws, and a `burst` still does.
+  rateScale: number?,
 }
 
---- A timed change to a billboard emitter's rotation speed. The engine samples the supplied curve evenly during the duration.
-export type SpinAnimation = {
-  --- How long the rotation-speed change lasts, in seconds. Must be finite and greater than 0.
-  duration: number,
-  --- One or more rotation speeds in radians per second, sampled evenly from the start to the end of `duration`. Positive and negative values turn opposite ways.
-  rate_curve: {number},
+--- An emitter as `getMapEntities("emitter")` reads it back.
+export type BillboardEmitterComponent = {
+  --- The name of the effect it throws; empty for one that names none.
+  particles: string,
+  --- What multiplies its effect's rates now: 1 as authored, 0 stopped.
+  rateScale: number,
 }
 
 --- Per-frame visual state of a sprite as a `sprite_visual` component. Authored by projectile presentation and consumed by the billboard render integration.
@@ -144,7 +122,7 @@ export type SpriteVisual = {
   opacity: number,
   --- Billboard rotation in radians for this frame.
   rotation: number,
-  --- RGB tint applied to the sprite. CPU-side only at this stage; the GPU sprite instance layout has no color channel yet.
+  --- RGB tint of the sprite. Stored but not drawn.
   tint: {number},
 }
 
@@ -303,8 +281,8 @@ export type NpcLifeStatesDescriptor = {
 export type EntityCommonComponents = {
   --- Dynamic-light preset materialized on each spawned instance.
   light: LightDescriptor?,
-  --- Billboard-particle emitter preset materialized on each spawned instance.
-  emitter: BillboardEmitterComponent?,
+  --- Emitter preset materialized on each spawned instance: the effect it throws, and a scale over its rates.
+  emitter: EmitterDescriptor?,
   --- Author-named life states. Players use capability profiles and may define rejoin policy. Brain-bearing NPCs use body profiles.
   lifeStates: (LifeStatesDescriptor | NpcLifeStatesDescriptor)?,
   --- Pawn-owned ordered wieldable loadout. Input cursor and dwell state are never stored here.
@@ -442,12 +420,12 @@ export type SplashDescriptor = {
   knockback: SplashKnockbackDescriptor?,
 }
 
---- The visible parts of a flying projectile. A body is required; optional trail particles, a travelling light, and a contact flash are cosmetic presentation.
+--- The visible parts of a flying projectile. A body is required; an optional particle trail, a travelling light, and a contact flash are cosmetic presentation.
 export type ProjectileVisual = {
   --- The main thing players see: choose either a camera-facing `sprite` or a rigid 3D `model` by setting its `kind`.
   body: ProjectileBodyVisual,
-  --- Optional small sprite particles that follow the projectile, such as smoke or sparks. Leave it out when the projectile should have no trail.
-  trail: ProjectileTrailVisual?,
+  --- Optional effect the projectile throws as it flies, as `defineParticles` returns it. A layer's `"normal"` direction is the back of the flight, and a vector keeps to the world's axes. The projectile's size never scales it. Leave it out when the projectile should have no trail.
+  trail: ParticlesHandle?,
   --- Optional dynamic point light that travels with the body. It affects nearby surfaces only; it never changes damage or hit detection.
   light: ProjectileLight?,
   --- Optional stationary point light at a resolved impact. It fades locally and never changes damage or hit detection.
@@ -464,7 +442,7 @@ export type ProjectileLight = {
   falloffRange: number,
   --- How the light attenuates with distance. Optional; defaults to `Linear`. `Linear` — bounded attenuation in `[0, 1]`, the default and least likely to bloom. `InverseDistance` — `1/d` falloff. `InverseSquared` — physically-accurate `1/d²` falloff; unbounded near the source so it blooms easily, use with care on fast or close projectiles.
   falloffModel: FalloffKind?,
-  --- When true, `intensity` is multiplied each frame by the strength the body's `glow` shows, so the light dims and brightens with it. Defaults to false, a steady light. Requires a `model` body that declares `glow`. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail.
+  --- When true, `intensity` is multiplied each frame by the strength the body's `glow` shows, so the light dims and brightens with it. Defaults to false, a steady light. Requires a `model` body that declares `glow`. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model.
   followGlow: boolean?,
 }
 
@@ -484,7 +462,7 @@ export type ProjectileImpactLight = {
 
 --- The settings used when `body.kind` is `sprite`. A sprite is a flat image that always turns to face the camera.
 export type ProjectileSpriteBodyVisual = {
-  --- The image to draw, as a non-empty path relative to the mod's content textures, such as `projectiles/plasma_blue_orb.png`. Use forward slashes and do not use `..` to go up folders.
+  --- The sprite to draw: the folder of its numbered frames, as a non-empty path under `textures/`, such as `projectiles/plasma_blue_orb`. Letter case does not matter. Use forward slashes and do not use `..` to go up folders.
   sprite: string,
   --- The sprite's width and height in metres. The default is `0.35`. Use a finite number greater than 0.
   size: number?,
@@ -504,7 +482,7 @@ export type ProjectileSpriteBodyVisual = {
 export type ProjectileModelBodyVisual = {
   --- The glTF model to draw, as a non-empty path relative to the mod's content, such as `models/projectiles/rocket.gltf`. Use forward slashes and do not use `..` to go up folders. Author the front of the model along local `+Z`; the engine turns that front toward the firing aim.
   model: string,
-  --- Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to leave them as authored. Set `light.followGlow` to make the projectile's light follow it. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail.
+  --- Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to leave them as authored. Set `light.followGlow` to make the projectile's light follow it. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model.
   glow: Glow?,
 }
 
@@ -514,44 +492,6 @@ export type ProjectileBodyVisual =
   (ProjectileSpriteBodyVisual & { kind: "sprite" })
   --- A rigid 3D glTF model that turns to face the direction fired. Use this for a rocket or other shaped projectile.
   | (ProjectileModelBodyVisual & { kind: "model" })
-
---- Optional sprite-particle trail that follows a projectile, such as smoke or sparks. It is visual only: changing it never changes the projectile's damage or collision.
-export type ProjectileTrailVisual = {
-  --- The image used for every trail particle, as a non-empty path relative to the mod's content textures, such as `smoke_puff/smoke_puff_00.png`. Use forward slashes and do not use `..` to go up folders.
-  sprite: string,
-  --- How many new particles to make every second. For example, `30` makes about 30 particles per second. The default is `30`; use `0` to stop the continuous trail. Use a finite number of 0 or greater.
-  rate: number?,
-  --- How long each trail particle stays on screen, in seconds. For example, `0.4` is just under half a second. The default is `0.4`; use a finite number greater than 0.
-  lifetime: number?,
-  --- An optional one-time number of particles to make when the projectile appears. Use a whole number of 0 or greater, such as `8` for an opening puff. Leave it out when you do not want that one-off burst.
-  burst: number?,
-  --- How much to randomize each particle's starting direction around `velocity`, measured in radians. `0` keeps the exact direction. The default is `0`; use a finite number of 0 or greater.
-  spread: number?,
-  --- The particle's starting movement as exactly three numbers: `[x, y, z]` metres per second. `x` moves right/left, `y` moves up/down, and `z` moves forward/back in world space. For example, `[0, 0.2, 0]` starts each puff moving upward. A single number is not accepted. The default is `[0, 0, 0]`; all three numbers must be finite.
-  velocity: {number}?,
-  --- How gravity affects trail particles: `-1` falls normally, `0` floats, positive values rise, and values below `-1` fall faster. The default is `0`; use a finite number.
-  buoyancy: number?,
-  --- How quickly each particle slows down, in 1/seconds. `0` keeps its starting speed except for gravity; larger numbers make it slow sooner. The default is `0`; use a finite number of 0 or greater.
-  drag: number?,
-  --- One or more size values in an array, sampled evenly from particle birth to death. For example, `[1, 0]` shrinks a particle to nothing. A single number is not accepted. The default is `[0.2, 0.12, 0]`; every value must be finite.
-  sizeOverLifetime: {number}?,
-  --- One or more transparency values in an array, sampled evenly from particle birth to death. For example, `[1, 0]` fades from fully visible to invisible. A single number is not accepted. The default is `[0.8, 0.45, 0]`; every value must be finite.
-  opacityOverLifetime: {number}?,
-  --- A color multiplier written as exactly three numbers: `[red, green, blue]`. `[1, 1, 1]` means white/no tint and is the default. A single number is not accepted; each number must be finite. This value is stored today but the billboard renderer does not yet apply particle tint visibly.
-  color: {number}?,
-  --- How quickly each flat particle turns, in radians per second. `0` means no turning; positive and negative values turn in opposite directions. The default is `0`; use a finite number.
-  spinRate: number?,
-  --- Optional instructions for changing `spinRate` over time. Leave it out to keep a constant rotation speed.
-  spinAnimation: ProjectileTrailSpinAnimation?,
-}
-
---- A timed change to the rotation speed of each trail particle. The engine moves evenly through the numbers in `rateCurve` over `duration`.
-export type ProjectileTrailSpinAnimation = {
-  --- How long the rotation-speed change lasts, in seconds. For example, `0.5` changes it over half a second. Use a finite number greater than 0.
-  duration: number,
-  --- One or more rotation speeds in an array, in radians per second. The first number is the starting speed and the last is the ending speed; for example, `[0, 8]` speeds up. A single number is not accepted. Positive and negative values turn in opposite directions.
-  rateCurve: {number},
-}
 
 --- Valid values: `magazine`, `perShell`.
 export type ReloadStyle =
@@ -762,7 +702,7 @@ export type ViewmodelMotionDescriptor = {
 export type ViewClipEvent = {
   --- Sound key under the mod's `sounds/` directory, without its extension. It plays as this weapon's own sounds do, for its wielder alone. In a `reload` entry it replaces the weapon's `reloadStart`, `reloadShell` and `reloadComplete` for the wielder; elsewhere it adds to the weapon's sounds.
   sound: string?,
-  --- Name of a reaction to run on this player's machine alone, whatever audience its commands name. Only its `playSound`, `rumble`, `flashScreen`, `vignette` and `screenShake` steps run. Non-empty, at most 256 UTF-8 bytes.
+  --- Name of a reaction to run on this player's machine alone, whatever audience its commands name. Only its `playSound`, `spawnParticles`, `rumble`, `flashScreen`, `vignette` and `screenShake` steps run, and particles leave from the player. Non-empty, at most 256 UTF-8 bytes.
   emits: string?,
 }
 
@@ -1185,6 +1125,8 @@ export type WeaponDescriptor = {
   defaultMode: AttackMode?,
   --- Optional hold on new starts after a selection changes this weapon's mode, in whole milliseconds, beside recovery. Range: 0..=60000; defaults to 0.
   modeSwitchMs: number?,
+  --- What this weapon's shots do to the effect their target throws: `add` throws one beside it, `replace` one instead of it. Applies to contacts the weapon makes. Optional; omitted, each target throws its own. Presentation only: each peer reads it from its own content.
+  impact: WeaponImpact?,
 }
 
 --- A weapon's or attack mode's alt-fire: an activation, or a route from `attackMode.cycle()` or `attackMode.select(mode)`.
@@ -1238,6 +1180,8 @@ export type HealthDescriptor = {
   layers: {DefenseLayerEntry}?,
   --- Health's own resistance per damage type, keyed by the type's name: scales that type on health only (the body; entity-wide on an unlayered entity). Each value is a literal in [0, 64] or a Number expression, clamped there. A missing type is ×1. Optional.
   resist: { [string]: NumberValue }?,
+  --- How this body answers a hit: the effect it throws, by damage type where one differs, or `false` for none. Optional; omitted, the mod's `impact.body`. Presentation only.
+  impact: ImpactBlock?,
 }
 
 --- One defense layer on a descriptor: the registered layer kind it instances, its capacity and recharge, and its own resistances. Each parameter is a literal or a Number expression over global store values, the entity's own per-entity state and, on the player entity only, its seat's per-owner store values; results clamp into the literal ranges. A layer recharges at `rechargeRate` once `rechargeDelayMs` has passed since the entity's last hit.
@@ -1942,6 +1886,12 @@ export type GhostTransparency =
   --- Screen-door: an ordered screen-space pattern keeps or discards each ghost pixel, keeping about its presented opacity's share of them, so ghosts read as stippled rather than see-through.
   | "dither"
 
+--- Static particle presentation preferences for the entire mod. Never a player option.
+export type ParticleRenderProfile = {
+  --- Sprite pixels to one metre of world, for every particle whose layer keeps `pixelLook`. Above 0, at most 4096. Optional; defaults to 32.
+  pixelsPerMeter: number?,
+}
+
 --- Static renderer preferences declared once for the entire mod.
 export type RenderProfile = {
   --- Bloom presentation preferences. Optional; defaults to half-resolution smooth bloom.
@@ -1952,6 +1902,8 @@ export type RenderProfile = {
   specular: SpecularRenderProfile?,
   --- How ghosts are made translucent. Optional; defaults to `"blend"`. An unknown value warns and uses `"blend"`.
   ghosts: GhostTransparency?,
+  --- Particle presentation preferences. Optional; defaults to 32 sprite pixels per metre.
+  particles: ParticleRenderProfile?,
 }
 
 --- Static kinematic-mover defaults for the mod. Authored mover `auto_close_ms` values take precedence.
@@ -2344,6 +2296,12 @@ export type ModManifest = {
   fluids: {FluidDescriptor}?,
   --- Engine-global ghost style declarations, each built with `defineGhostStyle`. Optional. A rejected entry warns and is skipped without rejecting the manifest. A hot reload may add, remove or retune styles.
   ghostStyles: {GhostStyleDescriptor}?,
+  --- Particle effects, each a handle from `defineParticles`. Optional. The engine's own, `defaultParticles`, are always registered and never listed. A malformed entry, or a later duplicate name, warns and is skipped without rejecting the manifest. An effect no list holds draws nothing and warns once. A hot reload may add, remove or retune effects.
+  particles: {ParticlesHandle}?,
+  --- Surfaces, each a handle from `defineSurface`. Optional; the engine's own cover the textures none of these claims. A malformed entry, or a later duplicate name, warns and is skipped without rejecting the manifest. A hot reload may add, remove or retune surfaces.
+  surfaces: {SurfaceHandle}?,
+  --- How a hit is answered where its target names nothing: `surface` for a texture no surface claims, `body` for a body without `health.impact`. Optional; an omitted key keeps the engine's, dust and blood.
+  impact: ModImpactDefaults?,
   --- Script-registered UI trees (name + `AnchoredTree` + optional `alwaysOn` / `hideBelow`). Optional; malformed entries are logged and skipped without aborting boot.
   uiTrees: {ModUiTree}?,
   --- Passive world-presentation templates. They never participate in modal UI input or focus.
@@ -2535,6 +2493,7 @@ export type GameStateRefs = {
     monoAudio: Ref<boolean>,
     mouseSensitivity: Ref<number>,
     musicVolume: Ref<number>,
+    particleQuality: Ref<"low" | "medium" | "high">,
     reduceMotion: Ref<boolean>,
     reflectionQuality: Ref<"off" | "low" | "medium" | "high" | "very_high" | "ultra">,
     renderResolution: Ref<"auto" | "native" | "half" | "third" | "quarter">,
@@ -2973,104 +2932,6 @@ declare function timeline(keyframes: {Keyframe}): {Keyframe}
 declare function sequence(keyframes: {Keyframe}): {Keyframe}
 
 -- ---------------------------------------------------------------------------
--- Emitter component vocabulary — pure constructors from
--- `sdk/lib/entities/emitters.luau`, lifted to bare globals by the Luau prelude.
-
---- Input shape for `emitter()`. Required: `lifetime`, `velocity`, and `sprite`.
---- Other fields fall back to the documented emitter defaults.
-export type EmitterProps = {
-  --- Starts this many particles every second. Omit for the default `0`; use
-  --- `burst` for a one-off puff. Must be finite and >= 0.
-  rate: number?,
-  --- Starts this many particles once, then clears itself. Use a whole number >= 0
-  --- for a one-off puff or explosion.
-  burst: number?,
-  --- Widens particle directions around `velocity`, in radians. `0` keeps the exact
-  --- direction; finite values >= 0 only. Default: `0.2` (about 11 degrees).
-  spread: number?,
-  --- How long each particle remains alive, in seconds. Must be finite and greater
-  --- than `0`; `0.5` is half a second.
-  lifetime: number,
-  --- Starting movement as `{x, y, z}` metres per second (`y` is up). All three
-  --- numbers must be finite. A zero-length vector leaves particles still until
-  --- gravity moves them.
-  velocity: {number},
-  --- How gravity affects particles: `-1` falls normally, `0` floats, positive
-  --- values rise, and values below `-1` fall faster. Default: `0.5`.
-  buoyancy: number?,
-  --- How quickly motion slows, in 1/seconds. `0` keeps its speed except for
-  --- gravity; finite values >= 0 only. Default: `0.5`.
-  drag: number?,
-  --- One or more finite size multipliers, sampled evenly from particle birth to
-  --- death. For example, `{0.2, 1}` grows over time. Default: `{1}`.
-  size_over_lifetime: {number}?,
-  --- One or more finite opacity multipliers, sampled evenly from particle birth
-  --- to death. `{1, 0}` fades out. Default: `{1, 1, 0.8, 0}`.
-  opacity_over_lifetime: {number}?,
-  --- RGB tint as `{red, green, blue}`, with each value from `0` to `1`.
-  --- `{1, 1, 1}` leaves the sprite's colors unchanged. Default: white.
-  color: {number}?,
-  --- Non-empty sprite or material name for the particle image, such as `"smoke"`
-  --- or `"spark"`.
-  sprite: string,
-  --- Billboard rotation speed in radians per second. `0` does not rotate;
-  --- positive and negative values turn opposite ways. Default: `0`.
-  spin_rate: number?,
-}
-
---- Optional override shape accepted by emitter presets.
-export type EmitterOverrides = {
-  --- Starts this many particles every second. Use `0` to stop the steady stream;
-  --- `burst` is separate. Must be finite and >= 0.
-  rate: number?,
-  --- Starts this many particles once, then clears itself. Use a whole number >= 0
-  --- for a one-off puff or explosion.
-  burst: number?,
-  --- Widens particle directions around `velocity`, in radians. `0` keeps the exact
-  --- direction; finite values >= 0 only.
-  spread: number?,
-  --- How long each particle remains alive, in seconds. Must be finite and greater
-  --- than `0`; `0.5` is half a second.
-  lifetime: number?,
-  --- Starting movement as `{x, y, z}` metres per second (`y` is up). All three
-  --- numbers must be finite.
-  velocity: {number}?,
-  --- How gravity affects particles: `-1` falls normally, `0` floats, positive
-  --- values rise, and values below `-1` fall faster.
-  buoyancy: number?,
-  --- How quickly motion slows, in 1/seconds. `0` keeps its speed except for
-  --- gravity; finite values >= 0 only.
-  drag: number?,
-  --- One or more finite size multipliers, sampled evenly from particle birth to
-  --- death. For example, `{0.2, 1}` grows over time.
-  size_over_lifetime: {number}?,
-  --- One or more finite opacity multipliers, sampled evenly from particle birth
-  --- to death. `{1, 0}` fades out.
-  opacity_over_lifetime: {number}?,
-  --- RGB tint as `{red, green, blue}`, with each value from `0` to `1`.
-  --- `{1, 1, 1}` leaves the sprite's colors unchanged.
-  color: {number}?,
-  --- Non-empty sprite or material name for the particle image, such as `"smoke"`
-  --- or `"spark"`.
-  sprite: string?,
-  --- Billboard rotation speed in radians per second. `0` does not rotate;
-  --- positive and negative values turn opposite ways.
-  spin_rate: number?,
-}
-
---- Build a `billboard_emitter` component descriptor from props.
-declare function emitter(props: EmitterProps): ComponentValue
-
---- Soft, slowly-rising smoke emitter preset.
-declare function smokeEmitter(overrides: EmitterOverrides?): ComponentValue
-
---- Fast, falling, tumbling sparks emitter preset.
-declare function sparkEmitter(overrides: EmitterOverrides?): ComponentValue
-
---- Slow drifting dust motes emitter preset.
-declare function dustEmitter(overrides: EmitterOverrides?): ComponentValue
-
--- ---------------------------------------------------------------------------
 -- Data script vocabulary — pure descriptor builders consumed by the engine
 -- when `setupLevel` returns. See: context/lib/scripting.md §2.
 
@@ -3092,7 +2953,7 @@ export type ProgressReactionDescriptor = {
 --- one it does nothing. True system reactions carry neither and enqueue typed
 --- engine commands such as `playSound`, `rumble`, `flashScreen`, and the
 --- UI-stack reactions. `args` carries the primitive's typed payload (e.g.
---- `{ rate = 0 }` for `setEmitterRate`, `{ sound = "alarm" }` for `playSound`).
+--- `{ scale = 0 }` for `setEmitterRate`, `{ sound = "alarm" }` for `playSound`).
 export type PrimitiveReactionDescriptor = {
   primitive: string,
   kind: GroupKind?,
@@ -3429,7 +3290,7 @@ export type SeamTarget = {
 export type SeamEventParams = { activators: ActivatorsTarget, seam: SeamTarget }
 export type TriggerEventParams = { activators: ActivatorsTarget, trigger: TriggerTarget, occupancy: RuntimeRead }
 --- Opaque anchor for where the current named gameplay event happened. Legal
---- only as `playSound`'s `at`.
+--- only as the `at` of `playSound` and `spawnParticles`.
 export type EmitterTarget = { __emitterTarget: true }
 --- Dispatch values published by a named gameplay event: weapon, reload,
 --- impact, enemy, movement and mover events.
@@ -3595,6 +3456,7 @@ type ImpactEffectWire =
   | { primitive: "grantAmmo", target: "@impact.source", args: { type: string, amount: any } }
   | { primitive: "grantLayer", target: "@impact.source", args: { layer: DefenseLayer, amount: any? } }
   | { primitive: "applyStatus" | "clearStatus", target: "@impact.target", args: { status: Status } }
+  | { primitive: "spawnParticles", target: "@impact.target", args: { effect: ParticlesHandle } }
   | { primitive: "setLifeState", target: "@impact.source", args: { state: string } }
   | { primitive: "adjustSentiment", target: "@impact.target" | "@impact.source", args: { toward: "@impact.target" | "@impact.source", delta: any } }
   | { primitive: "slot.set", args: { slot: string, value: any } }
@@ -3648,6 +3510,11 @@ export type TargetHandle = {
   applyStatus: (self: TargetHandle, status: Status) -> Effect,
   --- Remove every applier's instance of `status` from the target.
   clearStatus: (self: TargetHandle, status: Status) -> Effect,
+  --- Throw `effect` once where the hit landed, along its normal and direction,
+  --- on every peer. A hit with no point, as from script damage, throws at the
+  --- target's body centre, upward. Listed before or after `despawn`, it throws
+  --- at the same place.
+  spawnParticles: (self: TargetHandle, effect: ParticlesHandle) -> Effect,
 }
 export type SourceHandle = {
   __impactSourceBrand: true,
@@ -4039,7 +3906,7 @@ declare function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
 --- declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`;
 --- `:` is not allowed, and the id may not consist entirely of dots.
 --- `version` is displayed and never compared; neither field is a
---- security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `maps`, `uiTrees`,
+--- security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `particles`, `surfaces`, `maps`, `uiTrees`,
 --- `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`,
 --- `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one
 --- descriptor or an array of them, at most one per source kind.
@@ -4175,6 +4042,9 @@ export type ModManifestInput = {
   friendlyFireDefaults: FriendlyFireDefaults?,
   fluids: {FluidDescriptor}?,
   ghostStyles: {GhostStyleDescriptor}?,
+  particles: {ParticlesHandle}?,
+  surfaces: {SurfaceHandle}?,
+  impact: ModImpactDefaults?,
   uiTrees: {ModUiTree}?,
   presentationTemplates: {PresentationTemplate}?,
   presentationOverlays: PresentationOverlays?,
@@ -4232,12 +4102,138 @@ declare function defineDefenseLayer(name: string, options: {}?): DefenseLayer
 --- Declare a damage type by its matrix. Luau passes the name explicitly.
 --- Register it with `defineMod({ damageTypes = { type } })`. `options` is reserved.
 declare function defineDamageType(name: string, matrix: DamageTypeMatrix, options: {}?): DamageType
+--- One value for every particle, or a `{ min, max }` pair each particle draws its own from, evenly.
+export type ParticleRange = number | {number}
+--- Red, green and blue, each from 0 to 1000. White is `{ 1, 1, 1 }`.
+export type ParticleColor = {number}
+--- One layer of an effect: the particles it throws, how they move and how they look. It needs a `burst`, a `rate` above 0, or both. An omitted number is 0 unless its field says otherwise. Each number has a generous limit; past it the effect is dropped with a warning that names the limit. An `...OverLifetime` curve is 1 to 256 values sampled evenly from birth to death, each multiplying the field it names.
+export type ParticleLayer = {
+  --- `"additive"` adds its light and never hides what is behind it: sparks, fire, dust. `"cutout"` covers, cut at half alpha: blood, chips, debris.
+  blend: "additive" | "cutout",
+  --- Sprite collection: a folder under `textures/`, at any depth, holding one frame or many. `"gore/blood_drop"` reads `textures/gore/blood_drop/blood_drop_00.png` and on.
+  sprite: string,
+  --- How long a particle lives, in milliseconds. Above 0, at most 600000.
+  lifetimeMs: ParticleRange,
+  --- How many particles leave at once when the delay ends: a whole number, or a `{ min, max }` pair drawn once for each throw or emitter.
+  burst: ParticleRange?,
+  --- How many particles leave each second from the end of the delay.
+  rate: number?,
+  --- Holds the whole layer back this many milliseconds. A `{ min, max }` pair is drawn once for each throw or emitter.
+  delayMs: ParticleRange?,
+  --- Ends `rate` this many milliseconds after the delay. Above 0. Omitted, an emitter's `rate` runs on, and a thrown effect's `rate` is skipped with a warning.
+  durationMs: number?,
+  --- Starts particles across a sphere or a box about the source, filled evenly, in metres. `radius` is the sphere's; `box` is full side lengths along x, y and z. Omitted: a point.
+  spawnArea: ({ radius: number } | { box: {number} })?,
+  --- The middle of the cone particles leave in. `"normal"`, the default, is the source's way out: a surface's normal, the top of an emitter's entity, the back of a projectile. `"up"` is the world's. `"shot"` carries on along the shot and `"reflect"` bounces off as it would; with no shot, both are `"normal"`. A non-zero `{ x, y, z }` vector follows the axes of the emitter's entity, or the world's for a throw or a trail.
+  direction: ("normal" | "up" | "shot" | "reflect" | {number})?,
+  --- Half-angle of that cone, in degrees, from 0 to 180. 180 is every way.
+  spreadDegrees: number?,
+  --- Starting speed, in metres per second. At least 0.
+  speed: ParticleRange?,
+  --- Share of the source's own velocity a particle leaves with: 1 is all of it.
+  inheritVelocity: number?,
+  --- Multiplies gravity: 1 falls normally, 0 floats, a negative value rises.
+  gravityScale: ParticleRange?,
+  --- How fast it slows, per second: 1 leaves about a third of its speed after a second. At least 0.
+  drag: ParticleRange?,
+  --- What a particle does where it meets the world: `"die"`, `"stick"` for the rest of its life, or `{ bounce = share }`, the share of its speed it keeps, from 0 to 1. Omitted, it passes through.
+  collide: ("die" | "stick" | { bounce: number })?,
+  --- Metres across. Above 0. Omitted, the art's own size.
+  size: ParticleRange?,
+  --- Multiplies `size`. Omitted: flat.
+  sizeOverLifetime: {number}?,
+  --- Starting turn, in degrees. A streak ignores it.
+  rotationDegrees: ParticleRange?,
+  --- Turn rate, in degrees per second. A negative value turns the other way; a streak ignores it.
+  spinDegreesPerSecond: ParticleRange?,
+  --- Draws a particle as a streak along its travel, as long as it goes in this many milliseconds. The top of the art leads and the rest trails behind.
+  stretchMs: number?,
+  --- Which of its sprite's frames a particle shows: all once over its life (`"overLifetime"`, the default), one drawn at spawn (`"random"`), or each in turn, looping, at `fps` a second, above 0 and at most 1000.
+  frames: ("overLifetime" | "random" | { fps: number })?,
+  --- Tints the art. Two colours give each particle one shade between them. Omitted: white.
+  color: (ParticleColor | {ParticleColor})?,
+  --- Multiplies `color`. Omitted: flat.
+  colorOverLifetime: {ParticleColor}?,
+  --- Share of the sprite drawn, from 0 to 1. Particles lose whole pixels as it falls. Omitted: all of it.
+  opacityOverLifetime: {number}?,
+  --- Light of its own, as a multiple of its colour. At least 0; 0 is lit by the level alone.
+  emissive: ParticleRange?,
+  --- Multiplies `emissive`. Omitted: flat.
+  emissiveOverLifetime: {number}?,
+  --- How far an additive layer brightens toward a light behind it, from 0 (evenly) to 100, on fog's scale. Omitted: the engine's tuned value.
+  scatterBias: number?,
+  --- Whether particles keep to the world's pixel grid, turn and grow in steps, and fade by whole pixels. Default: `true`.
+  pixelLook: boolean?,
+}
+--- A particle effect from `defineParticles`, or one of `defaultParticles`.
+--- Frozen, its `layers` included: `table.clone` a layer to change it.
+export type ParticlesHandle = { kind: "particles", name: string, layers: {ParticleLayer} }
+--- The engine's own effects, named `@postretro.sparks` and so on.
+export type DefaultParticles = {
+  sparks: ParticlesHandle,
+  dust: ParticlesHandle,
+  chips: ParticlesHandle,
+  blood: ParticlesHandle,
+}
+--- One answer to a hit: the effect to throw, or `false` for none.
+export type ImpactResponse = { particles: ParticlesHandle | false }
+--- How a surface or a body answers a hit. `byDamageType` rows are keyed by
+--- damage type name, as `resist` is, and answer that type alone; a type with no
+--- row takes the block's own `particles`. A row naming an unregistered type is
+--- dropped with a warning.
+export type ImpactBlock = {
+  particles: ParticlesHandle | false,
+  byDamageType: { [string]: ImpactResponse }?,
+}
+--- What a weapon's shots do to the effect their target throws: `add` throws one
+--- beside it, on every target; `replace` throws one instead of it, a
+--- `byDamageType` row's included.
+export type WeaponImpact = { particles: { add: ParticlesHandle } | { replace: ParticlesHandle } }
+--- The mod's answers for targets that name none of their own: `surface` for a
+--- texture no surface claims, `body` for a body without `health.impact`. An
+--- omitted one keeps the engine's, dust and blood.
+export type ModImpactDefaults = { surface: ImpactBlock?, body: ImpactBlock? }
+--- What `defineSurface` takes. `textures`: how the names of the textures it
+--- covers start, collection folder dropped and letter case ignored; at least
+--- one. `impact`: how it answers a hit.
+export type SurfaceDeclaration = { textures: {string}, impact: ImpactBlock }
+--- A declared surface.
+export type SurfaceHandle = { kind: "surface", name: string, textures: {string}, impact: ImpactBlock }
+--- Declare a particle effect: 1 to 64 layers thrown together. List it in
+--- `defineMod({ particles = { effect } })`, then name it in an `impact` block, an
+--- `emitter` component, a projectile's `trail` or a status's `presentation`, or
+--- by its name in a map emitter's `particles` key. A name starting `@postretro.`
+--- is the engine's and is refused. A malformed layer drops the whole effect with
+--- a warning naming its key path. Copy an effect's `layers` to build another.
+declare function defineParticles(name: string, layers: {ParticleLayer}): ParticlesHandle
+--- The engine's own effects, which every mod has and none lists. Refer to one,
+--- or copy its `layers` into an effect of your own; the art is grey and takes
+--- its hue from `color`.
+declare defaultParticles: DefaultParticles
+--- Declare a surface: the textures it covers and how it answers a hit. List it
+--- in `defineMod({ surfaces = { surface } })`. A texture belongs to the surface
+--- whose entry is the longest start of its name; a mod's beats the engine's at
+--- equal length. A malformed surface is dropped with a warning naming its key
+--- path.
+declare function defineSurface(name: string, declaration: SurfaceDeclaration): SurfaceHandle
+--- Options for `spawnParticles`. `at` is `on.emitter`, where the reaction's
+--- event happened, and required; `audience` picks who sees the throw, as it does
+--- for `playSound`.
+export type SpawnParticlesOptions = { at: EmitterTarget, audience: PresentationAudience? }
+--- Throw `effect` once where the reaction's event happened: `at = on.emitter`,
+--- which is required. A shot's `impact` event throws at each contact. A system
+--- reaction: a body on its own, or a step in a sequence or array body. Without
+--- `audience` it reaches whoever `playSound` would. A source that publishes no
+--- emitter skips it with a warning.
+declare function spawnParticles(effect: ParticlesHandle, options: SpawnParticlesOptions): SystemReactionStep
 --- How a repeat application by the same applier changes its instance:
 --- `"refresh"` resets time left; `"stack"` adds one stack up to `maxStacks`.
 export type StatusStacking = "refresh" | "stack"
---- What a status draws on each afflicted entity: an `emitter()` that follows
---- it while the status is live, and a one-shot `tickSound` every `tickMs`.
-export type StatusPresentation = { emitter: ComponentValue?, tickSound: string? }
+--- What a status shows on each afflicted entity, on every machine: a `particles`
+--- effect thrown from the middle of its body while the status is live (never on
+--- the local player's own pawn), and a one-shot `tickSound` every `tickMs`. Its
+--- `burst` leaves once, as the status starts.
+export type StatusPresentation = { particles: ParticlesHandle?, tickSound: string? }
 --- A status's literal parameters. `damage` in [0, 1e6] per tick per stack (0
 --- is a marker); `type` a registered damage type; `tickMs` in [1, 60000];
 --- `durationMs` in [`tickMs`, 600000], omitted to last until cleared;
@@ -5382,6 +5378,14 @@ export type PostretroModule = {
   defineFluid: typeof(defineFluid),
   --- Pure identity builder for a ghost style in a mod manifest's `ghostStyles`.
   defineGhostStyle: typeof(defineGhostStyle),
+  --- Declare a particle effect; its handle carries its layers.
+  defineParticles: typeof(defineParticles),
+  --- The engine's own effects; every mod has them.
+  defaultParticles: DefaultParticles,
+  --- Declare a surface: the textures it covers and how it answers a hit.
+  defineSurface: typeof(defineSurface),
+  --- Throw a particle effect where the reaction's event happened.
+  spawnParticles: typeof(spawnParticles),
   --- Pure identity builder for map catalog entries with required `id`, `path`, and `name`.
   defineMapCatalog: typeof(defineMapCatalog),
   --- Pure identity builder for reusable first-person weapon placement data.
@@ -5446,10 +5450,6 @@ export type PostretroModule = {
   carries: typeof(carries),
   --- `true` once `weapon` is fully raised in hand, or while a built-in weapon is carried.
   wields: typeof(wields),
-  emitter: typeof(emitter),
-  smokeEmitter: typeof(smokeEmitter),
-  sparkEmitter: typeof(sparkEmitter),
-  dustEmitter: typeof(dustEmitter),
 }
 
 declare require: ((path: "postretro") -> PostretroModule)

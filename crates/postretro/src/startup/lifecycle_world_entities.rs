@@ -194,6 +194,10 @@ pub(super) fn dispatch_classnames(
         }
         handled
     };
+    crate::scripting::builtins::warn_unknown_effects(
+        map_entities,
+        &script_ctx.data_registry.borrow().particles,
+    );
 }
 
 /// Hand the registry the level's map groups. Every member a script can ask for

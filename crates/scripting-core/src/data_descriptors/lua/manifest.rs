@@ -184,8 +184,8 @@ pub fn drain_default_viewmodel_motion_lua(
 
 /// Drain the optional static renderer profile from a Luau mod manifest.
 /// Mirrors [`drain_render_profile_js`] field-for-field: `bloom`,
-/// `reflections`, `specular` and `ghosts` parse apart, so a missing or
-/// malformed one never resets another.
+/// `reflections`, `specular`, `ghosts` and `particles` parse apart, so a
+/// missing or malformed one never resets another.
 pub fn drain_render_profile_lua(
     table: &Table,
     scope: &str,
@@ -206,7 +206,38 @@ pub fn drain_render_profile_lua(
         reflections: drain_reflection_profile_lua(&render, scope)?,
         specular: drain_specular_profile_lua(&render, scope)?,
         ghosts: drain_ghost_transparency_lua(&render, scope)?,
+        particles: drain_particle_profile_lua(&render, scope)?,
     })
+}
+
+/// `render.particles`; absent or malformed is the default grid.
+fn drain_particle_profile_lua(
+    render: &Table,
+    scope: &str,
+) -> Result<ModParticleProfile, DescriptorError> {
+    let particles = match render.get::<LuaValue>("particles").map_err(lua_err)? {
+        LuaValue::Nil => return Ok(ModParticleProfile::default()),
+        LuaValue::Table(particles) => particles,
+        _ => {
+            warn_particle_profile(scope, "a table");
+            return Ok(ModParticleProfile::default());
+        }
+    };
+    let authored = match particles
+        .get::<LuaValue>("pixelsPerMeter")
+        .map_err(lua_err)?
+    {
+        LuaValue::Nil => return Ok(ModParticleProfile::default()),
+        LuaValue::Integer(value) => Some(value as f64),
+        LuaValue::Number(value) => Some(value),
+        _ => None,
+    };
+    Ok(authored
+        .and_then(ModParticleProfile::from_authored)
+        .unwrap_or_else(|| {
+            warn_pixels_per_meter(scope);
+            ModParticleProfile::default()
+        }))
 }
 
 /// `render.ghosts`; absent or malformed is blend, the default.

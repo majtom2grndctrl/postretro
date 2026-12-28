@@ -195,7 +195,7 @@ fn presentation_budget_fresh_stress_map_cpu_install_and_host_capture_measurement
             "budget-light",
             json!({"periodMs":5000.0,"playCount":1,"brightness":[0.25,1.0]}),
         ),
-        ("setEmitterRate", "budget-emitter", json!({"rate":0.0})),
+        ("setEmitterRate", "budget-emitter", json!({"scale":0.0})),
         ("setFogDensity", "budget-fog", json!({"density":0.6})),
     ] {
         ctx.data_registry

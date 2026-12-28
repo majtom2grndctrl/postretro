@@ -99,6 +99,12 @@ impl App {
         // them, which index this level's models. Install replaces
         // collision_world by assignment, so its reset here serves Frontend and
         // suspend: no collision persists without a level.
+        // Particles name their collections as this level registered them, and
+        // the renderer that holds the art goes with the surface.
+        self.presentation.particle_render.reset_for_level();
+        self.presentation.emitter_bridge.clear();
+        self.presentation.particle_pool.clear();
+        self.presentation.impact_particle_requests.clear();
         // Called both from `unload_level` (session installed) and the suspend
         // path (session may be absent if suspend arrives pre-install), so the
         // session-owned state clears are guarded — a no-op with no session yet.
@@ -150,6 +156,7 @@ impl App {
         self.seam_bindings = Default::default();
         self.presentation.ghost_links = Default::default();
         self.presentation.sky_controls = Default::default();
+        self.presentation.surfaces = Default::default();
         #[cfg(all(debug_assertions, feature = "dev-tools"))]
         {
             self.sky_preview = None;
@@ -280,10 +287,7 @@ impl App {
             self.blocking_volume_outlines.clear();
         }
         self.presentation.light_bridge.clear();
-        self.presentation.particle_render.reset_for_level();
-        self.presentation.emitter_bridge.clear();
-        self.presentation.particle_pool.clear();
-        self.presentation.impact_particle_requests.clear();
+
         if let Some(session) = self.session.as_mut() {
             session
                 .scripting

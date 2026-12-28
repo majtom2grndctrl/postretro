@@ -24,6 +24,7 @@ use super::teleporters_surface_tests::{
     JS_CAPTURE, LUAU_CAPTURE, canonical, register_teleporter_and_trigger_primitives, workspace,
 };
 use crate::coop_fixture_tests::initialize_dev_mod;
+use crate::frame_loop::event_moments::EventMoments;
 use crate::frame_loop::named_drains::{NamedFrameEvents, drain_frame_named_events};
 use crate::startup::StartupTimings;
 use crate::startup::lifecycle::tests::{script_ctx, test_app};
@@ -437,6 +438,7 @@ impl Level {
                 weapon: &[],
                 movers: &[],
                 deaths: &deaths,
+                moments: &EventMoments::default(),
             },
             &session.scripting,
             &ctx,

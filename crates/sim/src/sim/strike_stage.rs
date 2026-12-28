@@ -4,7 +4,9 @@
 // blocking pass for an NPC. A remote client declares its own contacts instead.
 // See: context/lib/entity_model.md §5, §Components (Weapon vocabulary)
 
+use glam::Vec3;
 use postretro_entities::components::weapon::WeaponComponent;
+use postretro_entities::reactions::emitter::shot_direction;
 use postretro_entities::{EntityId, EntityRegistry, LiveFriendlyFire};
 use postretro_foundation::DamagePayload;
 
@@ -19,7 +21,8 @@ use crate::weapon::melee::push::push_direction;
 use crate::weapon::melee::shape::StrikeShape;
 use crate::weapon::melee::sweep::{AimRay, StrikeContact, sweep};
 use crate::weapon::{
-    ActivationOutcome, ResolvedWeaponShot, WeaponFireEvents, WeaponImpact, freeze_weapon_shot,
+    ActivationOutcome, PresentedContacts, ResolvedWeaponShot, WeaponFireEvents, WeaponImpact,
+    freeze_weapon_shot,
 };
 
 /// What every sweep of a tick reads besides the bodies.
@@ -45,18 +48,34 @@ pub struct StrikeWielder {
 pub struct SweptStrike {
     pub shot: ResolvedWeaponShot,
     pub impacts: Vec<WeaponImpact>,
+    /// The wielder's eye as it swept.
+    pub eye: Vec3,
 }
 
 impl SweptStrike {
-    /// The tick's one `impact`, however many bodies it touched. `weapon` is the
-    /// swung weapon's descriptor name.
-    pub fn impact(self, wielder: &Emitter, weapon: Option<String>) -> Option<WeaponEmission> {
+    /// Name and burst the tick's contacts, and return its one `impact`, however
+    /// many bodies it touched. Call before they are hurt. `weapon` is the swung
+    /// weapon's descriptor name.
+    pub fn present(
+        &self,
+        registry: &mut EntityRegistry,
+        world: &CombinedCollisionWorld<'_>,
+        wielder: &Emitter,
+        weapon: Option<String>,
+    ) -> Option<WeaponEmission> {
         let events = WeaponFireEvents {
-            impacts: self.impacts,
-            resolved_shot: Some(self.shot),
+            impacts: self.impacts.clone(),
+            resolved_shot: Some(self.shot.clone()),
+            swept_from: Some(self.eye),
             ..WeaponFireEvents::default()
         };
-        events.emissions(wielder, weapon).pop()
+        let PresentedContacts {
+            contacts,
+            damage_type,
+        } = events.present_contacts(registry, weapon.as_deref(), world);
+        events
+            .emissions(wielder, weapon, damage_type, contacts)
+            .pop()
     }
 }
 
@@ -114,7 +133,11 @@ pub fn sweep_strike(
         .into_iter()
         .map(|contact| impact(registry, wielder, &shot, damage_type, contact))
         .collect();
-    Some(SweptStrike { shot, impacts })
+    Some(SweptStrike {
+        shot,
+        impacts,
+        eye: wielder.body.eye,
+    })
 }
 
 fn impact(
@@ -128,13 +151,14 @@ fn impact(
     WeaponImpact {
         point: contact.point,
         normal: contact.normal,
+        direction: shot_direction(wielder.body.eye, contact.point),
         target: Some(contact.target),
         zone: contact.zone,
         outcome: ActivationOutcome::Hit(DamagePayload {
             amount: shot.activation.values.damage,
             impulse: shot
                 .knockback
-                .map_or(glam::Vec3::ZERO, |push| push.impulse(wielder.yaw, away)),
+                .map_or(Vec3::ZERO, |push| push.impulse(wielder.yaw, away)),
             damage_type,
         }),
     }
@@ -157,6 +181,7 @@ pub fn run_strike(
     let swept = sweep_strike(registry, world, wielder, weapon, open)?;
     let emitter = entity_emitter(registry, wielder.entity);
     let name = Some(weapon.descriptor_identity.to_string());
+    let cue = swept.present(registry, world.collision, &emitter, name);
     land_weapon_impacts(
         registry,
         world.friendly_fire,
@@ -167,5 +192,5 @@ pub fn run_strike(
         on_impact,
         |_, _| {},
     );
-    swept.impact(&emitter, name)
+    cue
 }

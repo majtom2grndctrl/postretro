@@ -25,6 +25,7 @@ type ImpactEffectWire =
   | { primitive: "grantLayer"; target: "@impact.source"; args: { layer: import("postretro").DefenseLayer; amount?: RuntimeValue } }
   | { primitive: "setLifeState"; target: "@impact.source"; args: { state: string } }
   | { primitive: "applyStatus" | "clearStatus"; target: "@impact.target"; args: { status: import("postretro").Status } }
+  | { primitive: "spawnParticles"; target: "@impact.target"; args: { effect: import("postretro").ParticlesHandle } }
   | { primitive: "adjustSentiment"; target: "@impact.target" | "@impact.source"; args: { toward: "@impact.target" | "@impact.source"; delta: RuntimeValue } }
   | { primitive: "slot.set"; args: { slot: string; value: RuntimeValue } }
   | { primitive: "slot.set"; target: "@impact.source"; args: { slot: string; value: RuntimeValue } };
@@ -65,6 +66,8 @@ export interface TargetHandle {
   applyStatus(status: import("postretro").Status): Effect;
   /** Remove every applier's instance of `status` from the target. */
   clearStatus(status: import("postretro").Status): Effect;
+  /** Throw `effect` once where the hit landed, along its normal and direction, on every peer. A hit with no point, as from script damage, throws at the target's body centre, upward. Listed before or after `despawn`, it throws at the same place. */
+  spawnParticles(effect: import("postretro").ParticlesHandle): Effect;
 }
 
 export interface SourceHandle {
@@ -268,6 +271,9 @@ const IMPACT_TARGET: TargetHandle = Object.freeze({
   },
   clearStatus(status) {
     return impactEffect("clearStatus", { status });
+  },
+  spawnParticles(effect) {
+    return impactEffect("spawnParticles", { effect });
   },
 });
 

@@ -137,6 +137,7 @@ fn declared_late(mut rig: Rig, since: u32, late: u32, tick: u32) -> bool {
             verdicts: vec![landed],
             policies: struck.clone(),
             events: struck.iter().map(|&body| vec![body]).collect(),
+            ..Settled::default()
         }
     );
     landed

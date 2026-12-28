@@ -133,6 +133,7 @@ impl AttackParams {
             modes: Vec::new(),
             default_mode: None,
             mode_switch_ms: 0,
+            impact: None,
         })
     }
 

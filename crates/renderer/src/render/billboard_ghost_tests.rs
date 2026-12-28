@@ -36,18 +36,6 @@ fn billboard_ghost_quad_and_sampling_match_the_billboard_pass() {
             "{function}"
         );
     }
-    for line in [
-        "let frame_count = max(bitcast<u32>(draw_params.params.x), 1u);",
-        "let lifetime = max(draw_params.params.z, 1.0e-6);",
-        "let frame_duration = lifetime / f32(frame_count);",
-        "let frame_idx = u32(floor(age / max(frame_duration, 1.0e-6))) % frame_count;",
-    ] {
-        assert!(BILLBOARD_WGSL.contains(line), "billboard: {line}");
-        assert!(
-            BILLBOARD_GHOST_SHADER_SOURCE.contains(line),
-            "ghost: {line}"
-        );
-    }
 }
 
 /// A function's code with comments and blank lines dropped.

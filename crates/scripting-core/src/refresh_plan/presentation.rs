@@ -37,85 +37,31 @@ pub(super) fn plan_light_replace(
     Ok(ComponentValue::Light(refreshed))
 }
 
+/// The effect as now authored. A rate scale the reload did not edit stays as it
+/// is live, so an emitter a reaction stopped stays stopped.
 pub(super) fn plan_emitter_replace(
     entity: EntityId,
     provenance: &DescriptorProvenance,
+    old_descriptor: &EntityTypeDescriptor,
     new_descriptor: &EntityTypeDescriptor,
     registry: &EntityRegistry,
 ) -> Result<ComponentValue, String> {
-    let mut refreshed = new_descriptor
-        .emitter
-        .clone()
-        .ok_or_else(|| "new descriptor has no emitter component".to_string())?;
-    apply_emitter_overrides(entity, provenance, &mut refreshed, registry)?;
-    validate_refreshed_emitter(&refreshed)?;
-    let live = registry
-        .get_component::<BillboardEmitterComponent>(entity)
-        .map_err(|err| format!("live emitter component unavailable: {err}"))?;
-
-    if refreshed.sprite != live.sprite {
-        return Err(format!(
-            "refreshed sprite `{}` differs from live sprite `{}`; preserving live particles",
-            refreshed.sprite, live.sprite
-        ));
-    }
-
-    refreshed.burst = live.burst;
-    if live.spin_animation.is_some() {
-        refreshed.spin_animation = live.spin_animation.clone();
-        refreshed.spin_rate = live.spin_rate;
+    let authored = |descriptor: &EntityTypeDescriptor| {
+        let mut emitter = descriptor
+            .emitter
+            .clone()
+            .ok_or_else(|| "descriptor has no emitter component".to_string())?;
+        apply_emitter_overrides(entity, provenance, &mut emitter, registry)?;
+        Ok::<_, String>(emitter)
+    };
+    let mut refreshed = authored(new_descriptor)?;
+    if authored(old_descriptor).is_ok_and(|old| old.rate_scale == refreshed.rate_scale) {
+        refreshed.rate_scale = registry
+            .get_component::<BillboardEmitterComponent>(entity)
+            .map_err(|err| format!("live emitter component unavailable: {err}"))?
+            .rate_scale;
     }
     Ok(ComponentValue::BillboardEmitter(refreshed))
-}
-
-pub(super) fn validate_refreshed_emitter(
-    component: &BillboardEmitterComponent,
-) -> Result<(), String> {
-    if !component.lifetime.is_finite() || component.lifetime <= 0.0 {
-        return Err(format!(
-            "refreshed emitter lifetime must be > 0, got {}",
-            component.lifetime
-        ));
-    }
-    if !component.rate.is_finite() || component.rate < 0.0 {
-        return Err(format!(
-            "refreshed emitter rate must be >= 0, got {}",
-            component.rate
-        ));
-    }
-    if !component.spread.is_finite() || component.spread < 0.0 {
-        return Err(format!(
-            "refreshed emitter spread must be >= 0, got {}",
-            component.spread
-        ));
-    }
-    if !component.drag.is_finite() || component.drag < 0.0 {
-        return Err(format!(
-            "refreshed emitter drag must be >= 0, got {}",
-            component.drag
-        ));
-    }
-    if component.size_over_lifetime.is_empty() {
-        return Err("refreshed emitter size_over_lifetime must be nonempty".to_string());
-    }
-    if component.opacity_over_lifetime.is_empty() {
-        return Err("refreshed emitter opacity_over_lifetime must be nonempty".to_string());
-    }
-    if component.sprite.is_empty() {
-        return Err("refreshed emitter sprite must be nonempty".to_string());
-    }
-    if let Some(animation) = component.spin_animation.as_ref() {
-        if !animation.duration.is_finite() || animation.duration <= 0.0 {
-            return Err(format!(
-                "refreshed emitter spin_animation.duration must be > 0, got {}",
-                animation.duration
-            ));
-        }
-        if animation.rate_curve.is_empty() {
-            return Err("refreshed emitter spin_animation.rate_curve must be nonempty".to_string());
-        }
-    }
-    Ok(())
 }
 
 pub(super) fn apply_light_overrides(
@@ -158,48 +104,15 @@ pub(super) fn apply_emitter_overrides(
     for field in provenance.overrides_for(DescriptorComponentKind::Emitter) {
         let raw = override_raw(entity, registry, field)?;
         match field {
-            DescriptorMapOverride::EmitterInitialRate => {
-                component.rate = parse_f32(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::EmitterInitialSpread => {
-                component.spread = parse_f32(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::EmitterInitialLifetime => {
-                component.lifetime = parse_f32(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::EmitterInitialBuoyancy => {
-                component.buoyancy = parse_f32(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::EmitterInitialDrag => {
-                component.drag = parse_f32(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::EmitterInitialSpinRate => {
-                component.spin_rate = parse_f32(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::EmitterInitialBurst => {
-                component.burst =
-                    Some(raw.trim().parse::<u32>().map_err(|_| {
-                        format!("map override `{}` is no longer valid", field.key())
-                    })?);
-            }
-            DescriptorMapOverride::EmitterInitialSprite => {
+            DescriptorMapOverride::EmitterInitialParticles => {
                 if raw.is_empty() {
                     return Err(format!("map override `{}` is no longer valid", field.key()));
                 }
-                component.sprite = raw;
+                component.particles = raw;
             }
-            DescriptorMapOverride::EmitterInitialColor => {
-                component.color = parse_vec3(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::EmitterInitialVelocity => {
-                component.velocity = parse_vec3(&raw)
+            DescriptorMapOverride::EmitterInitialRateScale => {
+                component.rate_scale = parse_nonneg_f32(&raw)
+                    .filter(|&scale| is_rate_scale(scale))
                     .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
             }
             _ => {}

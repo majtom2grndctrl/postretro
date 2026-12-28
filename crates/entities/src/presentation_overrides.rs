@@ -54,7 +54,6 @@ impl PresentationComponent {
         match (self, other) {
             (Self::Light(a), Self::Light(b)) => a.animation == b.animation,
             (Self::Fog(a), Self::Fog(b)) => a.animation == b.animation,
-            (Self::Emitter(a), Self::Emitter(b)) => a.spin_animation == b.spin_animation,
             (Self::Emissive(a), Self::Emissive(b)) => {
                 a.animation == b.animation && a.animation_serial == b.animation_serial
             }

@@ -23,13 +23,20 @@ pub(super) struct Slot {
 }
 
 /// A slot taken out of circulation for one entity to come
-/// ([`EntityRegistry::reserve_slot`]). It names no entity and yields no id until
+/// ([`EntityRegistry::reserve_slot`]). It names no live entity until
 /// [`EntityRegistry::spawn_reserved`] takes it by value, so it fills once. One
 /// dropped unfilled stays reserved until the level unloads.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ReservedSlot {
     index: u16,
     generation: u16,
+}
+
+impl ReservedSlot {
+    /// The id the entity that fills it takes. Dead until then.
+    pub fn entity(&self) -> EntityId {
+        EntityId::new(self.index, self.generation)
+    }
 }
 
 impl EntityRegistry {

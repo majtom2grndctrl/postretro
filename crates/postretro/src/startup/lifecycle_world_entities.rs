@@ -6,6 +6,7 @@
 use super::lifecycle_commit_units::StageProgress;
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
+use crate::level_load::placement_cell;
 use crate::scripting::builtins::player_spawn::{active_spawn_set, warn_spawn_set_fallback};
 use crate::scripting::builtins::{
     PLAYER_START_CLASSNAME, suppressed_client_host_replicated_mesh_models,
@@ -155,12 +156,17 @@ pub(super) fn partition_placements(
         state.suppressed_host_replicated_models =
             suppressed_client_host_replicated_mesh_models(&entities, &state.descriptors);
     }
+    let mut registry = script_ctx.registry.borrow_mut();
+    if let Some(view) = &mut state.script_view {
+        view.admit_sections(&registry);
+    }
     state.placements.lay_out(
         entities,
         handles.classname_dispatch,
         &state.descriptors,
         handles.suppress_host_replicated,
-        &mut script_ctx.registry.borrow_mut(),
+        |placement| placement_cell(handles.world, placement),
+        &mut registry,
     );
 }
 
@@ -197,6 +203,8 @@ pub(super) fn dispatch_classnames(
 ) -> StageProgress {
     state.placements.dispatch_next(
         handles.classname_dispatch,
+        state.share,
+        state.script_view.as_mut(),
         &mut handles.script_ctx.registry.borrow_mut(),
     )
 }
@@ -216,6 +224,10 @@ pub(super) fn install_groups(handles: &WorldInstallHandles<'_>, state: &WorldIns
             AssemblyTable::EmissiveVolumes => handles
                 .emissive_volume_bridge
                 .entity_for_map_index(position),
+        },
+        |entity| {
+            let view = state.script_view.as_ref();
+            view.is_none_or(|view| view.holds(entity))
         },
     );
 }

@@ -4,10 +4,11 @@
 //! See: context/plans/done/level-load-pipeline/index.md (Commit holds only main-pinned work, Off the main thread, One pipeline, two commit orders)
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use postretro_level_loader::LevelWorld;
 
-use super::{LevelCollision, LevelEntry, LevelTiers, PreparedPresentation};
+use super::{ArrivalCells, LevelCollision, LevelEntry, LevelTiers, PreparedPresentation, SeamLoad};
 use crate::app::held_bundle_view::BundleView;
 use crate::render::{LevelSetId, ModelCacheCommit};
 use postretro_renderer::GpuCreationCounts;
@@ -26,8 +27,24 @@ pub(crate) struct CheckedLevelBundle {
     pub(crate) set: Option<LevelSetId>,
     /// What the level's entry resolves its presented pose from.
     pub(crate) entry: LevelEntry,
+    /// What a load through a seam told of itself; `None` for any other.
+    pub(crate) seam: Option<Arc<SeamLoad>>,
     /// What the bundle's held view kept: the commit takes its planar mirror.
     pub(crate) view: BundleView,
+}
+
+impl CheckedLevelBundle {
+    /// Where a swap through the seam the level was loaded for places its
+    /// players: the seam's own cells, by the list a settle lights. `None`
+    /// without a window there, which only a loading screen can commit.
+    // Only tests call it: no swap commits a level in play.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn arrival_cells(&self) -> Option<&ArrivalCells> {
+        match self.seam.as_deref()? {
+            SeamLoad::NoWindow => None,
+            SeamLoad::Windowed(load) => Some(load.arrival()),
+        }
+    }
 }
 
 /// One commit's report. The commit creates no GPU object of its own; what

@@ -19,7 +19,7 @@ use crate::level_load::LevelLoadStages;
 use crate::level_load::test_support::{retire_app_load, test_pool};
 
 /// `levelLoad` fires the spawner, then spawns a puff nothing on the map names.
-fn spawning_level_load(world: &mut LevelWorld) {
+pub(super) fn spawning_level_load(world: &mut LevelWorld) {
     add_model_and_entities(world);
     furnish(world);
     world.data_script = Some(data_script(serde_json::json!([spawn_the_wave(), puff()])));
@@ -35,7 +35,7 @@ fn puff() -> serde_json::Value {
     serde_json::json!({ "name": "levelLoad", "primitive": "stagePuff", "tag": "gate" })
 }
 
-fn stage_case(edit_world: fn(&mut LevelWorld)) -> CommitCase {
+pub(super) fn stage_case(edit_world: fn(&mut LevelWorld)) -> CommitCase {
     CommitCase {
         label: "commit stages",
         edit_world: Some(edit_world),
@@ -110,7 +110,7 @@ fn install_dump(app: &App) -> Vec<(&'static str, String)> {
 }
 
 /// `case`'s bundle, checked, and a run over it.
-fn checked_run(app: &mut App, case: &CommitCase) -> (LevelLoadStages, StageRun) {
+pub(super) fn checked_run(app: &mut App, case: &CommitCase) -> (LevelLoadStages, StageRun) {
     let pool = test_pool();
     let (stages, bundle) = load_case(app, &pool, case, |_| {});
     let checked = app
@@ -192,7 +192,7 @@ fn stage_by_stage_equals_one_whole_run() {
     assert!(whole.3.sprite_created.total() > 0);
 }
 
-fn sprite_registered(app: &App, sprite: &str) -> bool {
+pub(super) fn sprite_registered(app: &App, sprite: &str) -> bool {
     app.presentation
         .particle_render
         .is_registered(&collection_id(sprite))

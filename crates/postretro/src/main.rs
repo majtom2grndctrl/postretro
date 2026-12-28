@@ -3728,7 +3728,7 @@ impl App {
             }
         };
         client_drain_control(self, client_controls);
-        let host_agent_params = self.nav_graph.as_ref().map(|g| g.agent_params());
+        let host_agent_params = self.level_agent_params();
         let host_spawn_points = std::mem::take(&mut self.host_spawn_points);
         // M15 Phase 3 Task 5: the client reconcile replay threads collision and the
         // environment through `client_receive_and_apply`, which takes the level
@@ -5059,7 +5059,7 @@ impl App {
     /// selection have written the exact transforms and animation state rendered
     /// this frame. Fact ingestion remains in the earlier snapshot-apply seam.
     fn update_client_overlay_anchors(&mut self, script_ctx: &ScriptCtx, anim_time: f64) {
-        let agent_params = self.nav_graph.as_ref().map(|graph| graph.agent_params());
+        let agent_params = self.level_agent_params();
         let Some(session) = self.session.as_mut() else {
             return;
         };

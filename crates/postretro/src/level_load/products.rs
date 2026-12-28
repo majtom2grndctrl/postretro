@@ -116,8 +116,18 @@ impl PreparedModels {
         prepared
     }
 
-    // Test-only readers: the commit takes the models whole
-    // (`into_models`).
+    /// Take `handle`'s model out, for the commit's sweep that lists it.
+    pub(crate) fn take(&mut self, handle: &str) -> Option<PreparedModel> {
+        let taken = self.by_handle.remove(handle)?;
+        for index in self.by_handle.values_mut() {
+            if *index > taken {
+                *index -= 1;
+            }
+        }
+        Some(self.models.remove(taken))
+    }
+
+    // Test-only readers: the commit takes the models one by one (`take`).
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.models.is_empty()
@@ -139,7 +149,8 @@ impl PreparedModels {
         self.by_handle.get(handle).map(|&index| &self.models[index])
     }
 
-    /// The models, in predicted order, for a consumer that takes them.
+    /// The models, in predicted order.
+    #[cfg(test)]
     pub(crate) fn into_models(self) -> Vec<PreparedModel> {
         self.models
     }
@@ -147,6 +158,7 @@ impl PreparedModels {
     /// The prediction misses: handles the real sweep holds that prep did not
     /// prepare, in the sweep's order. Each one is a counted synchronous
     /// fallback at commit.
+    #[cfg(test)]
     pub(crate) fn misses<'a>(&self, real_sweep: &'a [String]) -> Vec<&'a str> {
         real_sweep
             .iter()

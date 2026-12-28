@@ -21,10 +21,9 @@ use postretro_sim::trigger_direct_commands::{triggers_to_check, warn_unaccepted_
 pub(super) fn read_descriptors(handles: &WorldInstallHandles<'_>, state: &mut WorldInstallState) {
     let script_ctx = handles.script_ctx;
     let descriptors = state.descriptors.as_slice();
-    // Read the baked navmesh agent params into an owned local BEFORE borrowing the
-    // registry (dispatch borrows it mutably); `None` when the map has no navmesh —
-    // the agent then falls back to an engine-default capsule and cannot path.
-    state.agent_params = handles.nav_graph.map(|g| g.agent_params());
+    // `None` when the map has no navmesh: the agent then falls back to an
+    // engine-default capsule and cannot path.
+    state.agent_params = handles.agent_params;
     // Runtime net-slot materialization may select any movement descriptor on a
     // listen host, while a connected client receives the same set by snapshot.
     // Preload the whole category for every role; gameplay never uploads models.
@@ -61,6 +60,7 @@ pub(super) fn sweep_archetypes(
     state: &mut WorldInstallState,
 ) -> StageProgress {
     state.placements.sweep_next(
+        state.share,
         &state.descriptors,
         state.agent_params,
         &handles.npc_volumes,

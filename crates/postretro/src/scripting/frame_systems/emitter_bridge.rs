@@ -256,12 +256,13 @@ impl EmitterBridge {
 
     /// Install reactions run at clock zero, before any running-frame delta.
     /// Cache their tweens without emitting particles or consuming that first delta.
+    /// An emitter already spinning by its tween runs on.
     pub(crate) fn start_installed_animations(&mut self, registry: &EntityRegistry) {
         for (id, value) in registry.iter_with_kind(ComponentKind::BillboardEmitter) {
             let ComponentValue::BillboardEmitter(component) = value else {
                 continue;
             };
-            if component.spin_animation.is_none() {
+            if component.spin_animation.is_none() || self.runs_spin(id, component) {
                 continue;
             }
             let origin = registry
@@ -272,6 +273,11 @@ impl EmitterBridge {
             state.last_spin_animation = component.spin_animation.clone();
             self.states.insert(id, state);
         }
+    }
+
+    fn runs_spin(&self, id: EntityId, component: &BillboardEmitterComponent) -> bool {
+        let state = self.states.get(&id);
+        state.is_some_and(|state| state.last_spin_animation == component.spin_animation)
     }
 
     /// Number of live tracked emitter entries. Exposed for tests asserting
@@ -1211,6 +1217,31 @@ mod tests {
             .unwrap();
         assert!((completed.spin_rate - 1.0).abs() < 1e-5);
         assert!(completed.spin_animation.is_none());
+    }
+
+    // A level that installs in parts starts what the later part brought, and
+    // the tween the first one started runs on.
+    #[test]
+    fn a_second_install_start_leaves_a_running_spin_alone() {
+        let mut registry = EntityRegistry::new();
+        let mut component = base_component(0.0);
+        component.spin_animation = Some(SpinAnimation {
+            duration: 1.0,
+            rate_curve: vec![0.0, 1.0],
+        });
+        let first = spawn_emitter(&mut registry, component.clone());
+        let mut bridge = Harness::new();
+        bridge.start_installed_animations(&registry);
+        update_bridge(&mut bridge, &mut registry, 0.5, 0.5);
+        let second = spawn_emitter(&mut registry, component);
+        bridge.start_installed_animations(&registry);
+        update_bridge(&mut bridge, &mut registry, 0.5, 1.0);
+        let rate = |id| {
+            let emitter = registry.get_component::<BillboardEmitterComponent>(id);
+            emitter.unwrap().spin_rate
+        };
+        assert!((rate(first) - 1.0).abs() < 1e-5, "{}", rate(first));
+        assert!((rate(second) - 0.5).abs() < 1e-5, "{}", rate(second));
     }
 
     #[test]

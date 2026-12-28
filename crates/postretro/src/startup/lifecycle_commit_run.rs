@@ -5,7 +5,9 @@
 
 use std::time::{Duration, Instant};
 
-use super::lifecycle_commit_stages::{COMMIT_STAGES, InstallReach, StageBody};
+use super::lifecycle_commit_stages::{
+    COMMIT_STAGES, InstallReach, StageBody, StageShare, SwapPart,
+};
 use super::lifecycle_commit_units::StageProgress;
 use super::lifecycle_install_presentation::{LevelFogMasks, LevelSounds};
 use super::lifecycle_install_world::WorldInstallRole;
@@ -14,7 +16,8 @@ use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
 use crate::app::held_bundle_view::BundleView;
 use crate::level_load::{
-    CheckedLevelBundle, LevelCollision, LevelCommitReport, ModelInstallParams, add_creation_counts,
+    ArrivalCells, CheckedLevelBundle, LevelCollision, LevelCommitReport, ModelInstallParams,
+    add_creation_counts,
 };
 use crate::render::LevelSetId;
 use crate::startup::level_loads::HeldBundle;
@@ -55,6 +58,11 @@ impl CommitState {
             .expect("the level installs after every stage that reads it from the load")
     }
 
+    /// The level while this run still holds it: `None` once it is `App::level`.
+    pub(super) fn world(&self) -> Option<&LevelWorld> {
+        self.world.as_ref()
+    }
+
     pub(super) fn take_world(&mut self) -> LevelWorld {
         self.world.take().expect("the level installs once")
     }
@@ -70,6 +78,9 @@ impl CommitState {
 /// and the registry takes back the slots no placement filled.
 pub(super) struct StageRun {
     reach: InstallReach,
+    /// The part of a swap's commit under way; `None` runs the whole list in its
+    /// one order.
+    part: Option<SwapPart>,
     /// The entry of [`COMMIT_STAGES`] to run next, or part-way through.
     next: usize,
     /// The stage at `next` ran a unit and has more.
@@ -95,6 +106,7 @@ impl StageRun {
             prm_cache_root,
             set,
             entry: _,
+            seam: _,
             view,
         } = bundle;
         app.committing_set = set;
@@ -113,7 +125,10 @@ impl StageRun {
                 collision: Some(collision),
                 set,
                 prm_cache_root,
-                models: LevelModels::Prepared(PreparedModelSweep::new(presentation.models, params)),
+                models: LevelModels::Prepared(Box::new(PreparedModelSweep::new(
+                    presentation.models,
+                    params,
+                ))),
                 fog_masks: LevelFogMasks::InSet,
                 sounds: Some(LevelSounds::Decoded(presentation.sounds)),
                 role: app.world_install_role(),
@@ -129,6 +144,7 @@ impl StageRun {
     fn new(reach: InstallReach, state: CommitState) -> Self {
         Self {
             reach,
+            part: None,
             next: 0,
             part_way: false,
             state,
@@ -136,13 +152,45 @@ impl StageRun {
         }
     }
 
+    /// Commit in a swap's three parts. The placements in `cells` go up with the
+    /// first, and the others follow nearest first. Set before any stage ran.
+    // Only tests call it: no swap commits a level in play.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn swapping_in(mut self, cells: ArrivalCells) -> Self {
+        debug_assert!(self.times.is_empty(), "a swap is one from its first stage");
+        self.part = Some(SwapPart::Frame);
+        self.state.installed.arrive_in(cells);
+        self
+    }
+
+    /// Run all of the swap frame's part, in this frame.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn run_swap_frame(&mut self, app: &mut App) {
+        while self.upcoming_part() == Some(SwapPart::Frame) {
+            self.run_unit(app);
+        }
+    }
+
+    /// The part the next unit belongs to: once it is [`SwapPart::Arming`], all
+    /// that is left runs in one frame. `None` once every stage ran, and
+    /// throughout a commit in one part.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn upcoming_part(&self) -> Option<SwapPart> {
+        self.upcoming()?.0
+    }
+
     /// Run one unit of the next stage this install reaches: a whole stage, or
     /// one entity's share of one that grows with the level. A caller may look at
     /// a clock before the next. Returns the stage and whether it has more, or
     /// `None` once every stage ran.
     pub(super) fn run_unit(&mut self, app: &mut App) -> Option<(&'static str, StageProgress)> {
-        self.next = self.upcoming()?;
+        (self.part, self.next) = self.upcoming()?;
         let stage = &COMMIT_STAGES[self.next];
+        let share = self
+            .part
+            .and_then(|part| stage.on_swap.share_in(part))
+            .unwrap_or_default();
+        self.state.installed.share = share;
         let created_before = gpu_creation_counts();
         let started = Instant::now();
         let state = &mut self.state;
@@ -178,7 +226,10 @@ impl StageRun {
         self.part_way = progress == StageProgress::More;
         if progress == StageProgress::Done {
             self.next += 1;
-            if let Some(mark) = stage.mark {
+            // A stage in two shares closes its mark with the second.
+            if share != StageShare::SwapFrame
+                && let Some(mark) = stage.mark
+            {
                 app.level_timings.record(mark);
             }
         }
@@ -227,10 +278,24 @@ impl StageRun {
             .join(", ")
     }
 
-    /// The index of the stage this install runs next, one it is part-way through
-    /// included.
-    fn upcoming(&self) -> Option<usize> {
-        (self.next..COMMIT_STAGES.len()).find(|&index| COMMIT_STAGES[index].reach <= self.reach)
+    /// The part under way and the index of the stage this install runs next, one
+    /// it is part-way through included. A part that ran out hands over to the
+    /// one after it, from the top of the list.
+    fn upcoming(&self) -> Option<(Option<SwapPart>, usize)> {
+        let mut part = self.part;
+        let mut from = self.next;
+        loop {
+            let runs = |index: &usize| {
+                let stage = &COMMIT_STAGES[*index];
+                stage.reach <= self.reach
+                    && part.is_none_or(|part| stage.on_swap.share_in(part).is_some())
+            };
+            if let Some(index) = (from..COMMIT_STAGES.len()).find(runs) {
+                return Some((part, index));
+            }
+            part = Some(part?.next()?);
+            from = 0;
+        }
     }
 }
 
@@ -300,7 +365,7 @@ impl StageRun {
         mut self,
         rank: impl Fn(&crate::scripting::map_entity::MapEntity) -> f32 + 'static,
     ) -> Self {
-        self.state.installed.placements.rank = Some(Box::new(rank));
+        self.state.installed.placements.visit_by(Box::new(rank));
         self
     }
 
@@ -311,7 +376,7 @@ impl StageRun {
     }
 
     pub(super) fn next_stage(&self) -> Option<&'static str> {
-        self.upcoming().map(|index| COMMIT_STAGES[index].name)
+        self.upcoming().map(|(_, index)| COMMIT_STAGES[index].name)
     }
 
     /// Run the next stage to its end. Its name, or `None` once every stage ran.
@@ -333,7 +398,8 @@ impl StageRun {
     }
 
     pub(super) fn skip_next(&mut self) {
-        self.next = self.upcoming().expect("a stage to skip") + 1;
+        let (part, index) = self.upcoming().expect("a stage to skip");
+        (self.part, self.next) = (part, index + 1);
     }
 
     pub(super) fn stop_short_of_the_world(&mut self) {

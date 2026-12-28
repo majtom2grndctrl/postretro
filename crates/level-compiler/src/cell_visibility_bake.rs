@@ -13,6 +13,7 @@ use postretro_level_format::cell_visibility::{
     CELL_VISIBILITY_DISTANCE_FIXED_POINT_SCALE, CELL_VISIBILITY_FANOUT_K, CellVisibilitySection,
     CoupledPairRecord,
 };
+use postretro_level_format::portal_graph::portal_metrics;
 use rayon::{ThreadPoolBuilder, prelude::*};
 
 use crate::{
@@ -24,7 +25,7 @@ use crate::{
 
 pub(crate) mod metrics;
 
-use metrics::{fixed_point_value, portal_metrics};
+use metrics::fixed_point_value;
 
 /// Cache stage for the whole CellVisibility section.
 pub const CELL_VISIBILITY_STAGE_ID: &str = "cell_visibility";

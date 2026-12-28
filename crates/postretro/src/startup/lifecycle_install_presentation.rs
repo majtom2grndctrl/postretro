@@ -39,10 +39,11 @@ pub(crate) fn upload_level_fog_masks(
 /// Which collections a sprite pass registers.
 #[derive(Clone, Copy)]
 pub(crate) enum LevelSpritePass {
-    /// Every collection the level holds.
+    /// Every collection the level holds, as its first pass.
     Install,
-    /// Those `levelLoad` brought in: what the pass before had no candidate for.
-    AfterLevelLoad,
+    /// Those no pass before had a candidate for: what a swap's stepper placed,
+    /// or `levelLoad` spawned.
+    Later,
 }
 
 /// What a sprite pass finds a level's collections in.
@@ -97,9 +98,7 @@ pub(crate) fn install_level_sprites(
     };
     let register = match pass {
         LevelSpritePass::Install => lifecycle_sprite_collections::install_sprite_collections,
-        LevelSpritePass::AfterLevelLoad => {
-            lifecycle_sprite_collections::install_new_sprite_collections
-        }
+        LevelSpritePass::Later => lifecycle_sprite_collections::install_new_sprite_collections,
     };
     register(renderer, particle_render, &sources, candidates);
 }
@@ -159,8 +158,8 @@ impl App {
         }
     }
 
-    /// The level's sprite collections ([`install_level_sprites`]). The pass
-    /// after `levelLoad` also settles the fallback collection over what the
+    /// The level's sprite collections ([`install_level_sprites`]). A later pass
+    /// also settles the fallback collection over what the
     /// level now holds. Returns the GPU objects registration created on this
     /// thread: a named, counted exception at a load's commit.
     pub(super) fn install_level_sprite_collections(

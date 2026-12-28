@@ -120,6 +120,12 @@ fn a_crossing_shrinks_a_family_at_a_time_and_both_levels_stay_within_the_target(
     walk.until("the level beside settled", Walk::beside_settled);
     let entry = {
         let bundle = walk.pair.app.level_loads.held_bundle().unwrap();
+        // Its players would arrive in the cell its window lists for the seam.
+        let arrival = bundle.arrival_cells().expect("it came through a seam");
+        let placed: Vec<u32> = (0..bundle.world.cells.len() as u32)
+            .filter(|&cell| arrival.hold(Some(cell)))
+            .collect();
+        assert_eq!(placed, [ENTRY_REGION]);
         SeamSizes::entered(&bundle.world, SEAM)
     };
     assert_ne!(entry.window, entry.whole);

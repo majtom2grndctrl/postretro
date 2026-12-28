@@ -6,6 +6,7 @@ mod impact_particle_tests;
 mod inventory_ownership;
 mod map_groups;
 mod presentation_surface;
+mod script_visibility;
 mod slots;
 pub use map_groups::{MapGroup, MapGroups};
 use presentation_surface::EmergenceOffset;
@@ -13,7 +14,7 @@ pub use presentation_surface::PresentationSurface;
 pub use slots::ReservedSlot;
 use slots::Slot;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::time::{Duration, Instant};
 
@@ -1023,6 +1024,9 @@ pub struct EntityRegistry {
     kvp_table: HashMap<EntityId, HashMap<String, String>>,
     /// The installed level's map groups; see [`MapGroups`].
     map_groups: MapGroups,
+    /// Live entities the script reads answer as if they were not there; see
+    /// [`EntityRegistry::hide_from_scripts`].
+    hidden_from_scripts: HashSet<EntityId>,
     /// Engine-internal selection for the one local player pawn driven by the
     /// Phase 0 sim command. Not script-visible and not a tag/KVP, so it cannot
     /// affect world queries or authored entity properties.
@@ -1115,6 +1119,7 @@ impl EntityRegistry {
             tags: Vec::new(),
             kvp_table: HashMap::new(),
             map_groups: MapGroups::default(),
+            hidden_from_scripts: HashSet::new(),
             local_player_pawn: None,
             pawn_seats: HashMap::new(),
             inventory_owners: HashMap::new(),
@@ -1807,6 +1812,7 @@ impl EntityRegistry {
                 .map(|(idx, _)| idx as u16),
         );
         self.map_groups = MapGroups::default();
+        self.hidden_from_scripts.clear();
         self.impact_dispatches.clear();
         self.statuses.clear();
         self.clear_presentation_spawns();

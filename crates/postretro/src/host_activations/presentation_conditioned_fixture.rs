@@ -408,10 +408,11 @@ fn installed_with_reactions(
     if let Some(hook) = INSTALL_HOOK.with(|slot| slot.borrow().clone()) {
         hook(index, &mut session.scripting, &ctx);
     }
-    app
-        .presentation
-        .light_bridge
-        .populate_from_level(&world.lights, &mut ctx.registry.borrow_mut(), 0);
+    app.presentation.light_bridge.populate_from_level(
+        &world.lights,
+        &mut ctx.registry.borrow_mut(),
+        0,
+    );
     let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
     install_world_cpu(
         WorldInstallHandles {
@@ -423,7 +424,7 @@ fn installed_with_reactions(
             spawn_context: Default::default(),
             content_root: &content,
             active_level_tags: &[],
-            nav_graph: None,
+            agent_params: None,
             light_bridge: &app.presentation.light_bridge,
             fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
             emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
@@ -534,9 +535,10 @@ fn sample_deltas(app: &mut App, clock: f64, delta: f32, spin_delta: f32) -> Vec<
         .update(&mut registry, clock as f32, 0.0)
         .map(|u| u.effective_brightness.to_vec())
         .unwrap_or_default();
-    app.presentation.fog_volume_bridge.tick(&mut registry, clock);
-    app
-        .presentation
+    app.presentation
+        .fog_volume_bridge
+        .tick(&mut registry, clock);
+    app.presentation
         .emissive_volume_bridge
         .update(&mut registry, clock, None);
     app.presentation.emitter_bridge.update(

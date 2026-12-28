@@ -59,6 +59,7 @@ pub mod mover_probe_channel;
 pub mod navmesh;
 pub mod octahedral;
 pub mod pool_window_cost;
+pub mod portal_graph;
 pub mod portals;
 pub mod prm;
 pub mod prm_accounting;

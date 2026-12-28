@@ -8,32 +8,28 @@
 //! rows, and those a mesh or a mover stands in, compose in both.
 //! See: context/lib/rendering_pipeline.md §4
 
+use postretro_render_cpu::seam_window::SeamWindow;
+
 use super::*;
 
 /// The level's first seamless seam with cells of its own: its name, those
 /// cells, and a place to see from in one of them.
 fn seam_cells(app: &App) -> Option<(String, Vec<u32>, PresentedPose)> {
     let level = app.level.as_ref()?;
-    let windows = level.seam_windows.as_ref()?;
-    level
-        .seams
-        .seams
-        .iter()
-        .enumerate()
-        .find_map(|(index, seam)| {
-            let cells = &windows.record_for(index)?.seam_cells;
-            let position = cells.iter().find_map(|&cell| {
-                let (min, max) = level.cell_bounds(cell as usize)?;
-                let middle = (min + max) * 0.5;
-                (level.locate_cell(middle) == cell as usize).then_some(middle)
-            })?;
-            let stand = PresentedPose {
-                position,
-                yaw: 0.0,
-                pitch: 0.0,
-            };
-            Some((seam.name.clone(), cells.clone(), stand))
-        })
+    level.seams.seams.iter().find_map(|seam| {
+        let cells = SeamWindow::of_level(level, &seam.name)?.cells.seam;
+        let position = cells.iter().find_map(|&cell| {
+            let (min, max) = level.cell_bounds(cell as usize)?;
+            let middle = (min + max) * 0.5;
+            (level.locate_cell(middle) == cell as usize).then_some(middle)
+        })?;
+        let stand = PresentedPose {
+            position,
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        Some((seam.name.clone(), cells, stand))
+    })
 }
 
 impl Rig {

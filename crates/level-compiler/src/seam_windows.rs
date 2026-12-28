@@ -5,13 +5,13 @@
 
 use postretro_level_format::cells::CellsSection;
 use postretro_level_format::environment_volumes::EnvironmentBrush;
+use postretro_level_format::portal_graph::{HubGraph, portal_graph_from_sections};
 use postretro_level_format::portals::PortalsSection;
 use postretro_level_format::seams::{SeamMode, SeamsSection};
 
 use crate::brush_cells::cells_touched_by;
 use crate::cell_residency_bake::camera_cells;
 use crate::cell_residency_bake::lead_map::{dilate_one_hop, portal_neighbours};
-use crate::cell_residency_bake::portal_distance::{HubGraph, portal_graph_from_sections};
 use crate::map_data::MapSeamPrefetchRegion;
 use crate::partition::CellHull;
 

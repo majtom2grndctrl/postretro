@@ -1,4 +1,5 @@
 use postretro_level_format::cluster_directory::{CLUSTER_HINT_FLAG_PINNED, ClusterHintRecord};
+use postretro_level_format::portal_graph::{HubCell, HubPortal, PortalGraphInput};
 
 use super::band_pool_sim::{BandPolicy, BandRun, BandSimInputs, simulate_band};
 use super::brief_set::{
@@ -12,9 +13,7 @@ use super::mandatory::{Granularity, MandatoryContext};
 use super::run_dry_run;
 use super::visible_set_tests::u_turn_input;
 use crate::cell_residency_bake::lead_map::{LeadMap, meters_fixed, portal_neighbours};
-use crate::cell_residency_bake::portal_distance::{
-    HubCell, HubPortal, Neighbors, PortalGraphInput,
-};
+use crate::cell_residency_bake::portal_distance::Neighbors;
 use postretro_level_format::lightmap_pool::PerPool;
 
 /// `n` unit cubes chained along X by portals `k ↔ k + 1`.

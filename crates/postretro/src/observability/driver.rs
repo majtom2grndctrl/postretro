@@ -287,7 +287,7 @@ fn run_headless_inner(
             spawn_context: session.scripting.spawn_context.clone(),
             content_root: content_root.as_path(),
             active_level_tags: &active_level_tags,
-            nav_graph: nav_graph.as_ref(),
+            agent_params: nav_graph.as_ref().map(|graph| graph.agent_params()),
             light_bridge: &presentation.light_bridge,
             fog_volume_bridge: &mut presentation.fog_volume_bridge,
             emissive_volume_bridge: &mut presentation.emissive_volume_bridge,

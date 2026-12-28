@@ -58,6 +58,10 @@ fn emitter(sprite: &str) -> BillboardEmitterComponent {
     }
 }
 
+pub(super) fn trail() -> BillboardEmitterComponent {
+    emitter(PUFF_SPRITE)
+}
+
 /// The collection id an emitter of `sprite` draws from.
 pub(super) fn collection_id(sprite: &str) -> String {
     crate::sprite_collection::derive_collection_id(sprite, Some(0.5), None, 0.0, None, None)

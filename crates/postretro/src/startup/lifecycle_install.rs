@@ -223,18 +223,40 @@ impl App {
         }
     }
 
-    /// Segment A of the CPU world install: seed gravity from the level's
-    /// authored value (before the data script runs, so a `getGravity()` in
-    /// `setupLevel` or a `levelLoad` reaction sees it) and build the runtime
-    /// navigation graph. Renderer-free; the nav build reads the un-normalized
-    /// navmesh section.
-    pub(super) fn install_level_gravity_and_navigation(
+    /// Seed gravity from the level's authored value, before the data script runs,
+    /// so a `getGravity()` in `setupLevel` or a `levelLoad` reaction sees it.
+    pub(super) fn install_level_gravity(&mut self, world: &postretro_level_loader::LevelWorld) {
+        super::lifecycle_world_handles::install_world_gravity(
+            world,
+            &self.level_session_mut().scripting.script_ctx,
+        );
+    }
+
+    /// Build what a level's NPCs path and perceive by, from `pending`, or from
+    /// the installed level once that is what the load became. Reads the baked
+    /// navmesh section only.
+    pub(super) fn install_level_navigation(
         &mut self,
-        world: &postretro_level_loader::LevelWorld,
+        pending: Option<&postretro_level_loader::LevelWorld>,
     ) {
-        self.nav_graph =
-            install_world_gravity_and_nav(world, &self.level_session_mut().scripting.script_ctx);
-        self.npc_scheduler = Some(postretro_sim::npc_tiers::NpcScheduler::for_level(world));
+        let Some(world) = pending.or(self.level.as_ref()) else {
+            return;
+        };
+        let graph = world
+            .navmesh
+            .as_ref()
+            .map(crate::nav::NavGraph::from_section);
+        let scheduler = postretro_sim::npc_tiers::NpcScheduler::for_level(world);
+        self.nav_graph = graph;
+        self.npc_scheduler = Some(scheduler);
+    }
+
+    /// The agent the installed level's navmesh was baked for, which floors where
+    /// a pawn or an NPC stands. Read from the level, not the navigation graph: a
+    /// swap spawns, respawns and draws before the graph exists.
+    pub(crate) fn level_agent_params(&self) -> Option<postretro_foundation::NavAgentParams> {
+        let navmesh = self.level.as_ref()?.navmesh.as_ref()?;
+        Some(crate::nav::section_agent_params(navmesh))
     }
 
     /// The per-level resets of session presentation state: a flash, vignette or

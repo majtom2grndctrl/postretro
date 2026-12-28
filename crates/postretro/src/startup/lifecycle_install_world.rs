@@ -119,6 +119,7 @@ pub(super) struct WorldInstallRole {
 
 impl App {
     pub(super) fn world_stage_host(&mut self, role: WorldInstallRole) -> WorldStageHost<'_> {
+        let agent_params = self.level_agent_params();
         let session = self
             .session
             .as_mut()
@@ -137,7 +138,7 @@ impl App {
                 spawn_context: scripting.spawn_context.clone(),
                 content_root: &self.content_root,
                 active_level_tags: &self.active_level_tags,
-                nav_graph: self.nav_graph.as_ref(),
+                agent_params,
                 light_bridge: &self.presentation.light_bridge,
                 fog_volume_bridge: &mut self.presentation.fog_volume_bridge,
                 emissive_volume_bridge: &mut self.presentation.emissive_volume_bridge,
@@ -218,14 +219,16 @@ impl App {
         );
     }
 
+    /// On a swap the tick loop has the mover table by now.
     pub(super) fn install_level_mover_navigation(&mut self, state: &mut WorldInstallState) {
         let script_ctx = self.level_script_ctx();
+        let movers = if state.movers_kept {
+            &mut self.kinematic_mover_tick_states
+        } else {
+            &mut state.mover_tick_states
+        };
         if let Some(graph) = self.nav_graph.as_mut() {
-            postretro_sim::nav::install_mover_records(
-                graph,
-                &script_ctx.registry.borrow(),
-                &mut state.mover_tick_states,
-            );
+            postretro_sim::nav::install_mover_records(graph, &script_ctx.registry.borrow(), movers);
         }
     }
 
@@ -254,17 +257,23 @@ impl App {
         );
     }
 
-    /// What the tick loop keeps of the world stages' results. The spawn points
+    /// What the first tick reads of the world stages' results. The spawn points
     /// serve the host's runtime seat-accept path: each accepted client's
     /// descriptor pawn materializes from them later.
     pub(super) fn keep_level_install_state(&mut self, state: &mut WorldInstallState) {
         self.kinematic_mover_tick_states = std::mem::take(&mut state.mover_tick_states);
+        state.movers_kept = true;
+        self.host_spawn_points = std::mem::take(&mut state.spawn_points);
+        self.level_spawn_points = std::mem::take(&mut state.level_spawn_points);
+    }
+
+    /// The tables the level's own triggers, teleporters and seams dispatch
+    /// through: until the tick loop has them, none of its reactions fires.
+    pub(super) fn keep_level_bindings(&mut self, state: &mut WorldInstallState) {
         self.trigger_bindings = std::mem::take(&mut state.trigger_bindings);
         self.teleporter_bindings = std::mem::take(&mut state.teleporter_bindings);
         self.seam_bindings = std::mem::take(&mut state.seam_bindings);
         self.trigger_pool_report = std::mem::take(&mut state.trigger_pool_report);
-        self.host_spawn_points = std::mem::take(&mut state.spawn_points);
-        self.level_spawn_points = std::mem::take(&mut state.level_spawn_points);
     }
 
     /// The boot pawn exists before the regular host snapshot cadence (and in

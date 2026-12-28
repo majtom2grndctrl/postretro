@@ -1,4 +1,5 @@
 use glam::Vec3;
+use postretro_level_format::portal_graph::{HubCell, HubPortal, PortalGraphInput};
 use postretro_level_loader::{
     CellData, CellLocatorChild, CellLocatorNodeData, LevelWorld, PortalData,
 };
@@ -7,9 +8,7 @@ use super::dry_run_test_fixtures::{METER, bc6h_formats, chart, input};
 use super::inputs::loader_rejects_portal;
 use super::mandatory::Granularity;
 use super::{DryRunInput, run_dry_run};
-use crate::cell_residency_bake::portal_distance::{
-    HubCell, HubPortal, PortalGraphInput, recompute_pairs,
-};
+use crate::cell_residency_bake::portal_distance::recompute_pairs;
 use crate::cell_residency_bake::pvs_sampling::{SamplingStats, eye_points, sample_pvs};
 
 /// A U-turn, 4 m tall: corridor 0 (x 0–10) opens at x = 10 into shaft 1

@@ -67,8 +67,9 @@ impl App {
 
     /// The commit's net half, for a level [`Self::name_ready_level`] did not
     /// name: a client's join seed and parity declaration, or a host's whole
-    /// naming beside a running level.
-    pub(super) fn name_installing_level(&mut self, world: &LevelWorld) {
+    /// naming beside a running level. `pending` is the level before it is the
+    /// installed one.
+    pub(super) fn name_installing_level(&mut self, pending: Option<&LevelWorld>) {
         // A host's frontend backdrop names no level to its clients: no parity,
         // no Relevel and so no reveal, and no spawn-pose hint. Joiners wait at
         // their own menu until the host starts a level.
@@ -96,7 +97,11 @@ impl App {
             .active_level_source
             .clone()
             .expect("active level source retained before parity installation");
-        self.publish_level_name(LevelName::of(source, &self.content_root, world));
+        let world = pending
+            .or(self.level.as_ref())
+            .expect("a level is named from its load, or once installed");
+        let name = LevelName::of(source, &self.content_root, world);
+        self.publish_level_name(name);
     }
 
     /// Parity first, then the relevel: a host's mints the install's one level
@@ -159,6 +164,7 @@ impl App {
     /// level), send none.
     pub(crate) fn send_install_spawn_pose_hints(&mut self) {
         let hinted = self.spawn_poses.take_hinted_ready();
+        let agent_params = self.level_agent_params();
         let Some(level_identity) = self.published_level_identity.as_deref() else {
             return;
         };
@@ -176,7 +182,7 @@ impl App {
         let Some(placements) = SpawnPlacements::of_level(
             &self.host_spawn_points,
             &data_registry.entities,
-            self.nav_graph.as_ref().map(|graph| graph.agent_params()),
+            agent_params,
         ) else {
             return;
         };

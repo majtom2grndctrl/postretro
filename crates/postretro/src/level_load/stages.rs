@@ -54,6 +54,8 @@ pub(crate) struct LevelBundle {
     pub(crate) set: BundleSet,
     /// What the level's entry resolves its presented pose from.
     pub(crate) entry: LevelEntry,
+    /// What a load through a seam told of itself; `None` for any other.
+    pub(crate) seam: Option<Arc<SeamLoad>>,
     /// What the bundle's held view keeps between the frames that walk it.
     pub(crate) view: BundleView,
 }
@@ -483,6 +485,7 @@ impl LevelLoadStages {
         self.ended = true;
         Ok(LevelBundle {
             entry: LevelEntry::of_level(&world),
+            seam: self.seam_load(),
             view: BundleView::default(),
             world,
             collision,

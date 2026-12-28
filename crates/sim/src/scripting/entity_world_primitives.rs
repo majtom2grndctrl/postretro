@@ -1,7 +1,7 @@
 // Entity/world scripting primitive handlers and registration.
 // See: context/lib/scripting.md
 
-use postretro_entities::{EntityId, ScriptCtx, ScriptError};
+use postretro_entities::{EntityId, RegistryError, ScriptCtx, ScriptError};
 use postretro_scripting_core::primitive_adapters::NullableString;
 use postretro_scripting_core::primitives_registry::{ContextScope, PrimitiveRegistry};
 
@@ -33,7 +33,8 @@ pub(crate) fn register_entity_primitives(registry: &mut PrimitiveRegistry, ctx: 
 }
 
 pub(crate) fn entity_exists(ctx: &ScriptCtx, id: EntityId) -> Result<bool, ScriptError> {
-    Ok(ctx.registry.borrow().exists(id))
+    let reg = ctx.registry.borrow();
+    Ok(reg.exists(id) && !reg.is_hidden_from_scripts(id))
 }
 
 pub(crate) fn get_entity_property(
@@ -42,6 +43,9 @@ pub(crate) fn get_entity_property(
     key: &str,
 ) -> Result<Option<String>, ScriptError> {
     let reg = ctx.registry.borrow();
+    if reg.is_hidden_from_scripts(id) {
+        return Err(RegistryError::GenerationMismatch(id).into());
+    }
     Ok(reg.get_map_kvp(id, key)?)
 }
 

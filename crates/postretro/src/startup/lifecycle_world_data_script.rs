@@ -7,11 +7,24 @@ use super::*;
 use postretro_scripting_core::data_descriptors::LevelManifest;
 use postretro_scripting_core::occupancy_references::FamilyReferences;
 
+/// Run the level's data script over the entities a loading-screen install holds
+/// by now. A swap has spawned more, which the frames between draw.
+pub(super) fn run_level_data_script(
+    handles: &mut WorldInstallHandles<'_>,
+    state: &mut WorldInstallState,
+) {
+    let script_ctx = handles.script_ctx;
+    match state.script_view.take() {
+        Some(mut view) => view.show(&script_ctx.registry, || compose_level_script(handles)),
+        None => compose_level_script(handles),
+    }
+}
+
 /// Data script runs once at level open. Errors surface as an empty manifest so
 /// the level still loads; even levels without one compose against mod-global
 /// reactions/crossings. Composed before progress/crossing subscriber rebuild;
 /// progress membership itself is captured after the placement sweeps.
-pub(super) fn run_level_data_script(handles: &mut WorldInstallHandles<'_>) {
+fn compose_level_script(handles: &mut WorldInstallHandles<'_>) {
     let script_ctx = handles.script_ctx;
     let world = handles.world;
     let mut manifest = if let Some(data_script) = &world.data_script {

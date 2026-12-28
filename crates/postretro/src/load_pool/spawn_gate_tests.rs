@@ -4,6 +4,9 @@
 /// Every load-stage source file, relative to `src/`. Later stages add theirs.
 const LOAD_STAGE_MODULES: &[&str] = &[
     LOAD_POOL_MODULE,
+    "level_load/arrival_cells.rs",
+    "level_load/arrival_cells_tests.rs",
+    "level_load/cell_row_test_fixture.rs",
     "level_load/collision.rs",
     "level_load/commit.rs",
     "level_load/coordinator.rs",

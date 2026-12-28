@@ -2,6 +2,7 @@
 //! the world stages of the commit's list, and the state they hand one another.
 //! See: context/lib/boot_sequence.md §3
 
+use super::lifecycle_commit_stages::StageShare;
 #[cfg(any(test, feature = "observability"))]
 use super::lifecycle_commit_stages::{COMMIT_STAGES, StageBody};
 use super::lifecycle_commit_units::EntityPass;
@@ -9,9 +10,12 @@ use super::lifecycle_commit_units::EntityPass;
 use super::lifecycle_commit_units::StageProgress;
 #[cfg(any(test, feature = "observability"))]
 use super::lifecycle_model_sweep::{ParsedModelSweep, ParsedSweepModel};
+use super::lifecycle_script_view::ScriptView;
 use super::lifecycle_spawners::SpawnerResolution;
 use super::lifecycle_world_placements::LevelPlacements;
 use super::*;
+use crate::level_load::ArrivalCells;
+use std::collections::HashSet;
 
 /// Region companions carry tags and keys for other stages; they are never
 /// placements, whatever descriptor shares their classname. The model
@@ -25,6 +29,7 @@ pub(crate) fn is_region_companion(classname: &str) -> bool {
 /// Finish windowed CPU presentation install after reactions and attachment setup.
 /// The commit frame ticks nothing and advances no clock, and it must sample
 /// install-time animations from zero, matching their captured wire start.
+/// Again later, it starts what came since and leaves what already runs.
 pub(crate) fn start_installed_presentation_animations(
     registry: &postretro_entities::EntityRegistry,
     lights: &mut crate::scripting_systems::light_bridge::LightBridge,
@@ -38,7 +43,7 @@ pub(crate) fn start_installed_presentation_animations(
     for (id, component) in registry.iter_with_kind(ComponentKind::Light) {
         if matches!(component, ComponentValue::Light(light) if light.animation.as_ref().is_some_and(|animation|
             animation.play_count.is_some_and(|count| count > 0)
-                && animation.start_active.unwrap_or(true)))
+                && animation.start_active.unwrap_or(true)) && !lights.runs_animation(id, light))
         {
             lights.seed_replicated_state(registry, id, Some(0.0));
         }
@@ -70,6 +75,14 @@ pub(crate) struct WorldInstallState {
     pub(crate) spawn_points: Vec<crate::scripting::map_entity::MapEntity>,
     /// Every other placement, each with its reserved slot.
     pub(super) placements: LevelPlacements,
+    /// How much of the running stage its part of the commit takes.
+    pub(super) share: StageShare,
+    /// What the level's data script may see, kept on a swap until it ran.
+    pub(super) script_view: Option<ScriptView>,
+    /// The mesh entities whose models a swap frame bound.
+    pub(super) bound: HashSet<postretro_entities::EntityId>,
+    /// The mover table is the tick loop's by now, not this state's.
+    pub(super) movers_kept: bool,
     /// Where the running stage's pass over entities stands.
     pub(super) pass: EntityPass,
     /// What the spawner stage resolved so far.
@@ -102,6 +115,14 @@ pub(crate) struct WorldInstallState {
     pub(crate) trigger_pool_report: TriggerPoolInstallReport,
     /// Reactions whose progress threshold was met at capture.
     pub(super) progress_already_met: Vec<String>,
+}
+
+impl WorldInstallState {
+    /// The level swaps in with its players in `cells`.
+    pub(super) fn arrive_in(&mut self, cells: ArrivalCells) {
+        self.placements.arrive_in(cells);
+        self.script_view = Some(ScriptView::default());
+    }
 }
 
 /// Segment B of the CPU world install in one call: every world stage of the

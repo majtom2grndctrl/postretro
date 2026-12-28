@@ -135,6 +135,7 @@ impl App {
             prm_cache_root,
             set,
             entry,
+            seam,
             view,
         } = bundle;
         let set = match self.check_level_commit(&world, &set, streaming) {
@@ -161,6 +162,7 @@ impl App {
             prm_cache_root,
             set,
             entry,
+            seam,
             view,
         })
     }

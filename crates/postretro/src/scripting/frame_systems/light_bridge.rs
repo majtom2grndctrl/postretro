@@ -286,6 +286,14 @@ impl LightBridge {
         }
     }
 
+    /// Whether `light`'s animation is the one `id` already runs.
+    pub(crate) fn runs_animation(&self, id: EntityId, light: &LightComponent) -> bool {
+        self.snapshots.get(&id).is_some_and(|snapshot| {
+            snapshot.animation_start_time.is_some()
+                && snapshot.component.animation == light.animation
+        })
+    }
+
     /// Cache an applied component before normal bridge sampling. `None` keeps
     /// an existing local start, or leaves first sight lazy until `update`.
     pub(crate) fn seed_replicated_state(
@@ -3106,6 +3114,42 @@ mod tests {
             "finite completion must write the final radius back to static component state"
         );
         assert_packed_radius_in_lockstep(&settled_update, 18.0);
+    }
+
+    // A level that installs in parts starts its animations twice: one already
+    // running keeps the start it has.
+    #[test]
+    fn a_second_install_start_leaves_a_running_light_animation_alone() {
+        let mut registry = EntityRegistry::new();
+        let mut bridge = LightBridge::new();
+        bridge.populate_from_level(&[sample_dynamic_point_light()], &mut registry, 0);
+        let id = bridge.entity_for_map_index(0).unwrap();
+        let mut component = registry
+            .get_component::<LightComponent>(id)
+            .unwrap()
+            .clone();
+        component.animation = Some(LightAnimation {
+            period_ms: 1000.0,
+            phase: None,
+            play_count: Some(1),
+            start_active: None,
+            brightness: None,
+            color: None,
+            direction: None,
+            radius: Some(vec![3.0, 18.0]),
+        });
+        registry.set_component(id, component).unwrap();
+        let _ = bridge.update(&mut registry, 3.0, 0.0);
+        crate::startup::lifecycle::start_installed_presentation_animations(
+            &registry,
+            &mut bridge,
+            &mut Default::default(),
+            &mut crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new(),
+            &mut Default::default(),
+        );
+        let _ = bridge.update(&mut registry, 3.5, 0.0);
+        let light = registry.get_component::<LightComponent>(id).unwrap();
+        assert!(light.animation.is_some(), "it has half its time left");
     }
 
     #[test]

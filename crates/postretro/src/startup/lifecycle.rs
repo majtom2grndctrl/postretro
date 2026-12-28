@@ -53,6 +53,12 @@ mod lifecycle_commit_stage_tests;
 #[path = "lifecycle_commit_stages.rs"]
 mod lifecycle_commit_stages;
 #[cfg(test)]
+#[path = "lifecycle_commit_swap_gpu_tests.rs"]
+mod lifecycle_commit_swap_gpu_tests;
+#[cfg(test)]
+#[path = "lifecycle_commit_swap_tests.rs"]
+mod lifecycle_commit_swap_tests;
+#[cfg(test)]
 #[path = "lifecycle_commit_tests.rs"]
 mod lifecycle_commit_tests;
 #[cfg(test)]
@@ -107,6 +113,8 @@ mod lifecycle_relevel_tests;
 #[cfg(test)]
 #[path = "lifecycle_request_tests.rs"]
 mod lifecycle_request_tests;
+#[path = "lifecycle_script_view.rs"]
+mod lifecycle_script_view;
 #[path = "lifecycle_spawn_residency.rs"]
 mod lifecycle_spawn_residency;
 #[path = "lifecycle_spawners.rs"]
@@ -220,9 +228,9 @@ pub(crate) use lifecycle_world_cpu::{
     is_region_companion, start_installed_presentation_animations,
 };
 pub(crate) use lifecycle_world_entities::level_spawn_points;
-pub(crate) use lifecycle_world_handles::{
-    WorldInstallHandles, bind_installed_first_player, install_world_gravity_and_nav,
-};
+#[cfg(any(test, feature = "observability"))]
+pub(crate) use lifecycle_world_handles::install_world_gravity_and_nav;
+pub(crate) use lifecycle_world_handles::{WorldInstallHandles, bind_installed_first_player};
 
 use std::path::{Component, Path, PathBuf};
 

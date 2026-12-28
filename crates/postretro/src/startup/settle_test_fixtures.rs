@@ -91,6 +91,7 @@ pub(crate) fn hold_level(
     let bundle = CheckedLevelBundle {
         collision: LevelCollision::from_level(&world).expect("fixture collision is valid"),
         entry: LevelEntry::of_level(&world),
+        seam: None,
         world,
         presentation: Default::default(),
         tiers: crate::level_load::test_support::default_tiers(),

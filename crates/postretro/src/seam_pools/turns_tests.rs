@@ -13,6 +13,7 @@ const OUTSIDE: u32 = 8;
 fn window(layers: u32) -> Arc<SeamWindow> {
     Arc::new(SeamWindow {
         cells: SeamWindowCells {
+            seam: vec![REGION],
             region: vec![REGION],
             window: vec![REGION, 2],
         },

@@ -25,8 +25,8 @@ use crate::scripting::map_entity::MapEntity;
 
 /// Placements a built-in handler spawns and a descriptor spawns, `furnish`'s
 /// included.
-const BUILT_INS: usize = 8;
-const ARCHETYPES: usize = 5;
+pub(super) const BUILT_INS: usize = 8;
+pub(super) const ARCHETYPES: usize = 5;
 
 /// `furnish`'s level with placements of both stages in between one another, each
 /// with a name, and something for every install warning to say.
@@ -80,7 +80,7 @@ fn crowd(world: &mut LevelWorld) {
 
 /// Fires the wave from `levelLoad`, counts the pack's kills, and keeps what
 /// `getMapEntities` lowers to answered it.
-fn reporting_script() -> DataScriptSection {
+pub(super) fn reporting_script() -> DataScriptSection {
     data_script_of(&format!(
         r#"
         const found = (component, tag) => worldQuery({{ component, tag }}).map((member) =>
@@ -95,14 +95,18 @@ fn reporting_script() -> DataScriptSection {
     ))
 }
 
-fn crowded_run(app: &App, script: &DataScriptSection) -> StageRun {
+pub(super) fn crowded_world(script: &DataScriptSection) -> LevelWorld {
     let mut world = level_world("commit_units", 1);
     crowd(&mut world);
     world.data_script = Some(script.clone());
-    StageRun::without_renderer(app, world)
+    world
 }
 
-fn crowded_app() -> App {
+fn crowded_run(app: &App, script: &DataScriptSection) -> StageRun {
+    StageRun::without_renderer(app, crowded_world(script))
+}
+
+pub(super) fn crowded_app() -> App {
     let mut app = test_app();
     prepare_host(&mut app);
     // The step that carries what the script was answered; it never runs.
@@ -111,7 +115,7 @@ fn crowded_app() -> App {
     app
 }
 
-fn mark_of(registry: &EntityRegistry, id: EntityId) -> Option<String> {
+pub(super) fn mark_of(registry: &EntityRegistry, id: EntityId) -> Option<String> {
     registry.get_map_kvp(id, "mark").unwrap()
 }
 
@@ -163,7 +167,7 @@ fn answered(app: &App) -> Vec<String> {
 
 /// Everything a finished run left, and said.
 #[derive(Debug, PartialEq)]
-struct Installed {
+pub(super) struct Installed {
     components: Vec<(EntityId, ComponentValue)>,
     tags: Vec<Vec<String>>,
     network_ids: Vec<(u32, String)>,
@@ -171,7 +175,7 @@ struct Installed {
 }
 
 impl Installed {
-    fn of(app: &App) -> Self {
+    pub(super) fn of(app: &App) -> Self {
         let ctx = script_ctx(app);
         let registry = ctx.registry.borrow();
         let tags = registry
@@ -189,7 +193,7 @@ impl Installed {
 
 /// What the run said, but for how long things took and the seed each install
 /// draws.
-fn said(log: &LogCapture) -> Vec<(log::Level, String)> {
+pub(super) fn said(log: &LogCapture) -> Vec<(log::Level, String)> {
     let varies = |line: &str| line.contains(" ms") || line.starts_with("[TriggerPools] seed=");
     log.records()
         .into_iter()
@@ -199,7 +203,7 @@ fn said(log: &LogCapture) -> Vec<(log::Level, String)> {
 }
 
 /// Take and drop every borrow a frame between two units may.
-fn borrow_everything(app: &mut App) {
+pub(super) fn borrow_everything(app: &mut App) {
     let ctx = script_ctx(app);
     drop(ctx.registry.borrow_mut());
     drop(ctx.data_registry.borrow_mut());

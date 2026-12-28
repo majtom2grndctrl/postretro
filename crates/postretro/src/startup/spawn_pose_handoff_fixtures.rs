@@ -462,7 +462,7 @@ impl Relay {
             host_named: false,
         });
         self.app.install_level_identity(&world);
-        self.app.name_installing_level(&world);
+        self.app.name_installing_level(Some(&world));
         self.app.level_load = None;
         let ctx = script_ctx(&self.app);
         let geometry = &world.kinematic_geometry;
@@ -522,7 +522,7 @@ impl Relay {
             host_named: false,
         });
         self.app.install_level_identity(&world);
-        self.app.name_installing_level(&world);
+        self.app.name_installing_level(Some(&world));
         self.app.level_load = None;
         let points = {
             let saves = &self.app.session.as_ref().unwrap().saves;

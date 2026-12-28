@@ -10,6 +10,7 @@ Every source symbol Decisions and Path cite was re-read at `1641350c`, 575 commi
 ## Coming from the owner
 
 - The owner will ask at least twice for a pull of `origin/main`. Merge only on that word.
+- **Do not merge `main` yet** (2026-12-28). Particle effects lands first; this branch merges `main` after it, on the owner's word.
 - Melee models arrived 2026-12-26 (`d461cfd2`): `models/{blade,fists,hammer}/view.gltf`, animated first-person views with `hit` spans in clip `extras.events` as `time` and `end` seconds. Tasks 9 and 10 use them. Hammer `sweep` omits its span on purpose, for a script-timed strike. `melee-preview.map` shows every clip.
 - **An NPC's swing is committed once it starts** (2026-12-27). Losing interest, or a closed aggro gate, does not stop it.
 - **The dev hunter's claw deals damage at several points as its arm crosses** (2026-12-27). This replaces its contact ticks in rows 58 and 83. It needs an attack that hits at several clip moments (task 12), since decides run every four ticks and are too coarse to chain attacks inside one swing.

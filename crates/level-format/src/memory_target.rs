@@ -12,13 +12,13 @@ pub const GPU_MEMORY_TARGET_BYTES: u64 = 2048 * MIB;
 /// Scene and window size the shared figures assume.
 pub const SHARED_COST_EXTENT: [u32; 2] = [1920, 1080];
 
-/// Every shadow map the default tier can hold, 500 MiB: 96 spot maps, 8
+/// Every shadow map the default tier can hold, 308 MiB: 48 spot maps, 8
 /// promoted and 3 dynamic spot caches at 1024², and 6 cube maps, 2 promoted and
 /// 4 dynamic cube caches of six 512² faces, all of 4-byte depth. A level's
 /// lights decide which caches exist; every one counts here, since either level
 /// can need it and both then share it.
 pub const SHARED_SHADOW_BYTES: u64 =
-    DEPTH_BYTES * ((96 + 8 + 3) * 1024 * 1024 + (6 + 2 + 4) * 6 * 512 * 512);
+    DEPTH_BYTES * ((48 + 8 + 3) * 1024 * 1024 + (6 + 2 + 4) * 6 * 512 * 512);
 
 /// The targets every frame draws through at [`SHARED_COST_EXTENT`], about
 /// 60 MiB: scene depth and ghost depth, HDR scene colour, the UI layer and its
@@ -52,7 +52,7 @@ pub const SHARED_TEXT_SHADOW_BYTES: u64 = 2048 * 2048 * 2;
 /// uniform buffers. A renderer with no level holds 0.7 MiB of them.
 pub const SHARED_SMALL_RESOURCE_BYTES: u64 = MIB;
 
-/// What the device holds once however many levels are loaded, about 605 MiB: the
+/// What the device holds once however many levels are loaded, about 413 MiB: the
 /// one figure for the default shadow tier at [`SHARED_COST_EXTENT`]. The
 /// renderer's tests hold each part to what it allocates.
 ///
@@ -82,10 +82,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_shared_cost_leaves_each_side_of_a_seam_about_721_mib() {
-        assert_eq!(SHARED_SHADOW_BYTES, 500 * MIB);
+    fn the_shared_cost_leaves_each_side_of_a_seam_about_817_mib() {
+        assert_eq!(SHARED_SHADOW_BYTES, 308 * MIB);
         assert_eq!(SHARED_SCREEN_TARGET_BYTES, 62_889_600);
-        assert_eq!(SHARED_DEVICE_BYTES, 634_363_520);
-        assert_eq!(SEAM_SIDE_BYTES, 756_560_064);
+        assert_eq!(SHARED_DEVICE_BYTES, 433_036_928);
+        assert_eq!(SEAM_SIDE_BYTES, 857_223_360);
     }
 }

@@ -396,10 +396,11 @@ impl FogPass {
             mapped_at_creation: false,
         });
 
-        // Spots buffer: fixed at SHADOW_POOL_SIZE capacity; never reallocated.
+        // Spots buffer: fixed at MAX_SPOT_SHADOW_SLOTS capacity; never reallocated.
         let spots_buffer = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some("Fog Spot Lights Buffer"),
-            size: (crate::lighting::spot_shadow::SHADOW_POOL_SIZE * FOG_SPOT_LIGHT_SIZE) as u64,
+            size: (crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS * FOG_SPOT_LIGHT_SIZE)
+                as u64,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -764,7 +765,7 @@ impl FogPass {
     ) {
         let capped = spots
             .len()
-            .min(crate::lighting::spot_shadow::SHADOW_POOL_SIZE);
+            .min(crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS);
         let bytes = fog_volume::pack_fog_spot_lights(&spots[..capped]);
         if !bytes.is_empty() {
             queue.write_buffer(&self.spots_buffer, 0, bytes);

@@ -10,8 +10,19 @@ use glam::Mat4;
 use postretro_lighting::light_space_matrix;
 pub use postretro_lighting::{NO_SHADOW_SLOT, SHADOW_NEAR_CLIP};
 
-/// Fixed shadow-map slot count. Must match the WGSL light-space matrix array; change both together.
-pub const SHADOW_POOL_SIZE: usize = 96;
+/// The most spot slots any shadow tier can hold: the length of the WGSL
+/// light-space matrix array, and the size of every per-slot CPU table and
+/// buffer. Must match the shaders; change both together. How many slots a
+/// tier's pool has is [`SpotShadowTextures::slots`].
+pub const MAX_SPOT_SHADOW_SLOTS: usize = 96;
+
+/// Spot slots a shadow tier's pool holds, at every resolution. `ShadowTier::new`
+/// is the one reader; everything else asks the live pool. At 1024² a slot is
+/// 4 MiB, so 48 slots hold 192 MiB. Flying `stress-env-volumes`, 256 dynamic
+/// spots, the nearest light left without a slot was 61 m from the camera.
+pub const DEFAULT_SPOT_SHADOW_SLOTS: usize = 48;
+
+const _: () = assert!(DEFAULT_SPOT_SHADOW_SLOTS <= MAX_SPOT_SHADOW_SLOTS);
 
 /// Depth format for shadow maps.
 pub const SHADOW_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -19,23 +30,26 @@ pub const SHADOW_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth3
 /// Default resolution (per side) of each square shadow map in the pool.
 pub const DEFAULT_SPOT_SHADOW_MAP_RESOLUTION: u32 = 1024;
 
-/// Size of the `array<mat4x4<f32>, SHADOW_POOL_SIZE>` storage buffer consumed
+/// Size of the `array<mat4x4<f32>, MAX_SPOT_SHADOW_SLOTS>` uniform buffer consumed
 /// by the forward shader at `@group(5) @binding(2)`.
-pub const LIGHT_SPACE_MATRICES_SIZE: u64 = (SHADOW_POOL_SIZE * 16 * 4) as u64;
+pub const LIGHT_SPACE_MATRICES_SIZE: u64 = (MAX_SPOT_SHADOW_SLOTS * 16 * 4) as u64;
 
 /// The spot pool's GPU textures at one resolution: the shadow depth array
 /// (per-slot 2D attachment views and a D2Array sampling view), the comparison
 /// sampler, and the light-space matrix uniform. Shared through `Arc` by every
 /// level set built at that resolution (`render/shadow_tier.rs`); the group-5
 /// bind group that ties them to the extent-bound views is each set's own.
-/// `matrices_buffer` is sized for all `SHADOW_POOL_SIZE` slots; slots that
+/// `matrices_buffer` is sized for all `MAX_SPOT_SHADOW_SLOTS` slots; slots that
 /// aren't assigned in a given frame are left at whatever was last written (the
 /// fragment shader gates on the per-light slot sentinel so those stale entries
 /// are never sampled).
 pub struct SpotShadowTextures {
     /// Resolution shared by the live pool and its spot depth caches.
     pub resolution: u32,
-    /// Array texture with SHADOW_POOL_SIZE layers, each `resolution × resolution`.
+    /// Slots this pool holds: the array texture's layers, and the cap on how
+    /// many spot lights one frame can seat.
+    pub slots: usize,
+    /// Array texture with `slots` layers, each `resolution × resolution`.
     pub array_texture: GpuTexture,
     /// Texture views for each slot (2D views for render attachments).
     pub views: Vec<wgpu::TextureView>,
@@ -43,7 +57,7 @@ pub struct SpotShadowTextures {
     pub array_view: wgpu::TextureView,
     /// Comparison sampler bound at `@group(5) @binding(1)`.
     pub compare_sampler: wgpu::Sampler,
-    /// Uniform buffer of `SHADOW_POOL_SIZE` `mat4x4<f32>` bound at `@group(5) @binding(2)`.
+    /// Uniform buffer of `MAX_SPOT_SHADOW_SLOTS` `mat4x4<f32>` bound at `@group(5) @binding(2)`.
     /// Contains light-space view-projection matrices per slot.
     pub matrices_buffer: GpuBuffer,
 }
@@ -55,14 +69,14 @@ pub struct SpotShadowTextures {
 pub struct SpotShadowPool {
     /// The textures of the active set's shadow tier.
     pub textures: std::sync::Arc<SpotShadowTextures>,
-    /// Per-frame slot assignment: slot_assignment[light_index] = slot (0..SHADOW_POOL_SIZE) or NO_SHADOW_SLOT.
+    /// Per-frame slot assignment: slot_assignment[light_index] = slot (0..`textures.slots`) or NO_SHADOW_SLOT.
     pub slot_assignment: Vec<u32>,
     /// Per-slot light-space matrix for the occupant of each shadow slot, written
     /// during `update_dynamic_light_slots`. This is the SAME
     /// `light_space_matrix(candidate)` value uploaded to bind-group-5's matrices
     /// buffer — one source of truth, read by the shadow-depth render loop for
     /// the slot's world reach and entity cone cull. `None` = slot unoccupied.
-    pub slot_cone_matrices: [Option<Mat4>; SHADOW_POOL_SIZE],
+    pub slot_cone_matrices: [Option<Mat4>; MAX_SPOT_SHADOW_SLOTS],
     /// Per-slot entity-occluder gate, written alongside `slot_cone_matrices` in
     /// `update_dynamic_light_slots`. `true` only when the slot's occupant passes
     /// [`postretro_lighting::entity_occluder_eligible`] (`casts_entity_shadows &&
@@ -70,7 +84,7 @@ pub struct SpotShadowPool {
     /// into a slot ONLY when this is `true`; an ineligible slot keeps its WORLD
     /// shadow but draws zero entity occluders. Separate from pool-slot
     /// eligibility (which still admits non-entity dynamic spots to a slot).
-    pub slot_entity_eligible: [bool; SHADOW_POOL_SIZE],
+    pub slot_entity_eligible: [bool; MAX_SPOT_SHADOW_SLOTS],
 }
 
 impl SpotShadowPool {
@@ -81,8 +95,8 @@ impl SpotShadowPool {
     /// (every light packs the `NO_SHADOW_SLOT` sentinel), so a survivor is
     /// pure wasted GPU work.
     pub fn clear_occupancy(&mut self) {
-        self.slot_cone_matrices = [None; SHADOW_POOL_SIZE];
-        self.slot_entity_eligible = [false; SHADOW_POOL_SIZE];
+        self.slot_cone_matrices = [None; MAX_SPOT_SHADOW_SLOTS];
+        self.slot_entity_eligible = [false; MAX_SPOT_SHADOW_SLOTS];
         self.slot_assignment.clear();
     }
 
@@ -208,26 +222,30 @@ impl SpotShadowPool {
         Self {
             textures,
             slot_assignment: Vec::new(),
-            slot_cone_matrices: [None; SHADOW_POOL_SIZE],
-            slot_entity_eligible: [false; SHADOW_POOL_SIZE],
+            slot_cone_matrices: [None; MAX_SPOT_SHADOW_SLOTS],
+            slot_entity_eligible: [false; MAX_SPOT_SHADOW_SLOTS],
         }
     }
 }
 
 impl SpotShadowTextures {
     /// Allocate one tier's pool textures: a single array texture with
-    /// `SHADOW_POOL_SIZE` layers, each `resolution × resolution`
+    /// `slots` layers, each `resolution × resolution`
     /// Depth32Float, along with the sampler and matrix buffer the forward
     /// shader's `@group(5)` layout expects. No bind group: bindings 3–5 are
     /// extent-bound or renderer-owned, so each level set builds its own
     /// through [`SpotShadowTextures::bind_group`].
-    pub fn new(device: &GpuDevice, resolution: u32) -> Self {
+    pub fn new(device: &GpuDevice, resolution: u32, slots: usize) -> Self {
+        assert!(
+            (1..=MAX_SPOT_SHADOW_SLOTS).contains(&slots),
+            "a spot pool holds 1..={MAX_SPOT_SHADOW_SLOTS} slots, not {slots}"
+        );
         let array_texture = device.new_texture(&wgpu::TextureDescriptor {
             label: Some("Spot Shadow Map Array"),
             size: wgpu::Extent3d {
                 width: resolution,
                 height: resolution,
-                depth_or_array_layers: SHADOW_POOL_SIZE as u32,
+                depth_or_array_layers: slots as u32,
             },
             mip_level_count: 1,
             sample_count: 1,
@@ -242,7 +260,7 @@ impl SpotShadowTextures {
         });
 
         // Per-layer 2D views used as render attachments in the shadow pass.
-        let views: Vec<wgpu::TextureView> = (0..SHADOW_POOL_SIZE)
+        let views: Vec<wgpu::TextureView> = (0..slots)
             .map(|i| {
                 array_texture.create_view(&wgpu::TextureViewDescriptor {
                     label: Some(&format!("Spot Shadow Map View {}", i)),
@@ -259,7 +277,7 @@ impl SpotShadowTextures {
             label: Some("Spot Shadow Array View"),
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             base_array_layer: 0,
-            array_layer_count: Some(SHADOW_POOL_SIZE as u32),
+            array_layer_count: Some(slots as u32),
             ..Default::default()
         });
 
@@ -288,6 +306,7 @@ impl SpotShadowTextures {
 
         Self {
             resolution,
+            slots,
             array_texture,
             views,
             array_view,
@@ -396,42 +415,39 @@ mod tests {
 
     /// Regression: the WGSL `LightSpaceMatrices` array was hard-coded to 12
     /// while the Rust pool was 64, so any slot ≥ 12 indexed the light-space
-    /// matrix array out of bounds. Pin every shader that declares the array to
-    /// `LIGHT_SPACE_MATRICES_SIZE` so none can silently drift from the pool.
-    ///
-    /// The skinned-mesh fragment shader (M10 mesh shadow receipt) declares the
-    /// SAME `array<mat4x4<f32>, SHADOW_POOL_SIZE>` at its group-2 b7, sampling the
-    /// pool's `matrices_buffer`, so it is scanned here alongside forward + fog — a
-    /// mesh-side drift would index the light-space matrices out of bounds exactly
-    /// as the forward bug did.
+    /// matrix array out of bounds. Every shader that declares the array binds
+    /// the same `matrices_buffer`, so each is pinned to `MAX_SPOT_SHADOW_SLOTS`,
+    /// as is forward's own slot bound for promoted shadowmask records.
     #[test]
-    fn light_space_matrices_array_len_matches_pool() {
+    fn light_space_matrices_array_len_matches_slot_limit() {
         const FORWARD_SRC: &str = include_str!("../shaders/forward.wgsl");
-        const FOG_SRC: &str = include_str!("../shaders/fog_volume.wgsl");
-        const MESH_SRC: &str = include_str!("../shaders/skinned_mesh.wgsl");
-
-        // `LIGHT_SPACE_MATRICES_SIZE` is the byte size of an
-        // `array<mat4x4<f32>, SHADOW_POOL_SIZE>`: each mat4 is 16 f32 × 4 B.
-        let expected_len = (LIGHT_SPACE_MATRICES_SIZE / (16 * 4)) as usize;
+        let shaders = [
+            ("forward.wgsl", FORWARD_SRC),
+            (
+                "fog_volume.wgsl",
+                include_str!("../shaders/fog_volume.wgsl"),
+            ),
+            (
+                "skinned_mesh.wgsl",
+                include_str!("../shaders/skinned_mesh.wgsl"),
+            ),
+            (
+                "kinematic_brush.wgsl",
+                include_str!("../shaders/kinematic_brush.wgsl"),
+            ),
+        ];
+        for (name, source) in shaders {
+            assert_eq!(
+                light_space_matrices_array_len(source),
+                Some(MAX_SPOT_SHADOW_SLOTS),
+                "{name}'s LightSpaceMatrices array must hold MAX_SPOT_SHADOW_SLOTS"
+            );
+        }
+        let bound = format!("const SHADOWMASK_SPOT_SLOT_COUNT: u32 = {MAX_SPOT_SHADOW_SLOTS}u;");
+        assert!(FORWARD_SRC.contains(&bound), "forward.wgsl lacks `{bound}`");
         assert_eq!(
-            expected_len, SHADOW_POOL_SIZE,
-            "LIGHT_SPACE_MATRICES_SIZE must encode exactly SHADOW_POOL_SIZE mat4x4s"
-        );
-
-        assert_eq!(
-            light_space_matrices_array_len(FORWARD_SRC),
-            Some(expected_len),
-            "forward.wgsl LightSpaceMatrices array length must equal the Rust pool size"
-        );
-        assert_eq!(
-            light_space_matrices_array_len(FOG_SRC),
-            Some(expected_len),
-            "fog_volume.wgsl LightSpaceMatrices array length must equal the Rust pool size"
-        );
-        assert_eq!(
-            light_space_matrices_array_len(MESH_SRC),
-            Some(expected_len),
-            "skinned_mesh.wgsl LightSpaceMatrices array length must equal the Rust pool size"
+            LIGHT_SPACE_MATRICES_SIZE,
+            (MAX_SPOT_SHADOW_SLOTS * std::mem::size_of::<[f32; 16]>()) as u64
         );
     }
 

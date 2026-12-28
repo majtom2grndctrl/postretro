@@ -183,7 +183,7 @@ const SHADOWMASK_META_VEC4S_PER_RECORD: u32 = 2u;
 // `sample_spot_shadow` (spot slot `cone_angles_and_pad.z`) and
 // `sample_point_shadow` (cube slot `cone_angles_and_pad.w`).
 //
-// b7 is a UNIFORM (`array<mat4x4<f32>, 96>` = SHADOW_POOL_SIZE) — NOT storage —
+// b7 is a UNIFORM (`array<mat4x4<f32>, 96>` = MAX_SPOT_SHADOW_SLOTS) — NOT storage —
 // to keep the fragment storage-buffer count at 4 (rendering_pipeline.md §10);
 // it stays well under the 16 KiB uniform cap. Matches forward's group-5 b2.
 @group(2) @binding(5) var spot_shadow_depth: texture_depth_2d_array;

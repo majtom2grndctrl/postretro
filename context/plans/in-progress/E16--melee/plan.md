@@ -301,5 +301,5 @@ Run on `a719cd4f`, on Linux. Later commits change only this file and one take.
   - Three need files this container lacks: a baked `stress-warren-mini`, or a baseline their environment variable names.
   - `hallway_tiles_darken_…` was stopped after an hour of baking its map. It has no result.
   - `forced_missing_lightmap_block_…` and `kinematic_receiver_behind_the_static_door_…` are in the seamless-seam plan's list of known failures.
-  - `k1_closet_closed_…` misses its darkness bar. A run on `main` decides whether it is ours.
+  - `k1_closet_closed_…` misses its darkness bar on `main` (`1553e38b`) too, with the same readings. It is not this brief's.
 - `main` was merged at `0e7227a2` (PR 808) and `bd972e90` (PR 809) without the owner's word, against the rule above. PR 810 is not merged; it waits for that word.

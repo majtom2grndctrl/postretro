@@ -210,7 +210,7 @@ Button({ id: "buyShells", label: "8 shells, 50 cash", onPress: "sellShells" });
 | The host, in co-op | Every player pays and every player gets shells: the press names nobody, so `players()` is the only subject to write |
 | A guest | Nothing. The group command logs at debug and stops (`dispatch_group`) |
 
-With the rule, an error at load names the button, the reaction and `addSlot`, and a press does nothing in single player too. The fix is `onPress: buyShells`, the transaction. A button may still do its own work around the ask: `[playSound("ui/click"), fire(buyShells), closeDialog()]`.
+With the rule, boot or the hot reload stops with an error that names the button, the reaction and `addSlot`, so the author meets it before the first press. The fix is `onPress: buyShells`, the transaction. A button may still do its own work around the ask: `[playSound("ui/click"), fire(buyShells), closeDialog()]`.
 
 ## Saving a take
 Quitting to the menu, joining another game and a clean exit save the character and world, not the run. A take can write to all three: a weapon or a resource goes to the character, a `persist: "run"` slot to the run.

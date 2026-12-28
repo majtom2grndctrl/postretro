@@ -1,6 +1,6 @@
 # Research — item pickups
 
-Derivation for `index.md`. Resource facts read at 1d4dc590, the rest at dad04ed3. The touch, grant, inventory, tuning and shot-gate files did not change between the two; the wire and snapshot versions did. Items marked † come from a research agent's report and were not re-read by the drafter.
+Derivation for `index.md`. Resource facts read at 1d4dc590, the rest at dad04ed3. The touch, grant, inventory, tuning and shot-gate files did not change between the two; the wire and snapshot versions did. The branch has since taken `main` at 5e85878f: touch changed only in its tests, and the two versions moved again. Items marked † come from a research agent's report and were not re-read by the drafter.
 
 ## What exists
 
@@ -102,7 +102,7 @@ Least new vocabulary. The engine cannot tell whether a reaction would help, so t
 | When another item is taken | `on("taken")` on that point calls `fire` |
 | When a player is out of shells | `players().on(becomes(read(shells.current).lt(1)))` calls `fire` |
 | When a player is low | `players().on(becomes(read(player.health).lt(20)))` calls `fire` |
-| Every fresh start of the level | default |
+| Every load of its level, but for what Continue remembers | default |
 | Once per run | `keep_taken`, or `itemSpawns.keepTaken` |
 
 ## Dropped weapons
@@ -132,7 +132,7 @@ What 32 and 64 cost, measured by a throwaway crate at serde 1.0.230 except where
 | Carried loadout arrays, before string text † | 560 B | 1,792 B | 3,584 B |
 
 - Memory does not separate them: a few kilobytes per player. An empty slot is a few bytes on the wire; §Tuning traffic covers full ones.
-- **serde implements arrays only up to 32.** `[Option<_>; 33]` does not compile under `derive(Serialize)`. `Inventory` and `TuningPayload` derive it, so 64 needs a small array adapter or a `Vec` at those two seams. This is the one real step between 32 and 64.
+- **serde implements arrays only up to 32.** `[Option<_>; 33]` does not compile under `derive(Serialize)`. `Inventory` and `TuningPayload` derive it, so 64 needs a small array adapter or a `Vec` at those two seams. Rust derives `Default` for arrays only up to 32 too: `ActivationCadence` and `SlotSamples` need it written out.
 - `VaultSparedCharges` packs two bits per slot into a `u32`, enough for 16 slots. `E16--melee` adds a third lane and a slot past the wieldables, and packs three bits per slot into a `u64`. At 64 that is 195 bits, past a `u128`: use one integer per lane, since the quick lane belongs to one slot, or a small array. Its `const` assertion fails the build until this is done.
 - **Do not go past 64 without boxing.** `EntityRegistry` gives every entity a cell per component kind, each sized by the largest unboxed `ComponentValue`: 800 B as reported in `drafts/registry-column-storage`, unverified. `Inventory` at 64 fits under that. Near 100 slots it would become the largest and grow every cell of every entity.
 - `TuningPayload` holds the full tuning row per slot inline and moves by value, so at 64 its slot array should be heap-allocated.
@@ -244,7 +244,7 @@ Which of those points to remember:
 | Rule | What breaks |
 |---|---|
 | All of them | A key whose reaction opens a door stays gone while the door is shut again. The plainest key-and-door map cannot be finished |
-| Those whose item gave something a save holds, or cost something (chosen) | A reward paid only by a reaction repeats, until it is listed in `gives`. An item that both gives cash and opens a door still splits, so the docs say to keep them apart |
+| Those whose item lists something a save holds, or had a price (chosen) | A reward paid only by a reaction repeats, until it is listed in `gives`. An item that both gives cash and opens a door still splits, so the docs say to keep them apart |
 | Those whose item gave anything | A key that raises a slot with no `persist` stays gone while the slot goes back. The engine reads the slot's declaration, so it can tell |
 | Those whose reactions touch nothing unsaved | The engine would sort items by reading their reactions, and an edit to a reaction would change whether an item comes back |
 
@@ -252,13 +252,17 @@ Which of those points to remember:
 
 | Case | Where | Why |
 |---|---|---|
-| Which takes, drops and purchases a save holds | engine | Read from declarations |
+| Which takes, priced ones included, and which drops a save remembers | engine | Read from what the item lists. Going by what the taker had room for would forget a stack that paid only a teammate, and an author could not predict it |
 | A key alone comes back with its level | engine | The same reading; an author does nothing |
 | A living enemy is no dropped weapon | engine | No game wants one deleted by a cleanup timer |
 | A step after a `wait` that a quit can drop | load warning | Always true of that step, and no author means it |
 | A pickup or sale that changes its level in a way Continue undoes | docs | An intended undo looks the same as a mistake. A warning would also fire on a door meant to sell again, and the test for the cure is a guess: any mod that gives XP on pickup writes a saved slot |
 | A key that also gives cash, has a price or `keep_taken` | docs | Harmless where the key is optional |
 | `keep: "run"` without `keepTaken` | docs | A game may want weapons to pile up |
+| `keepTaken` for a whole game that has keys | docs | A game may keep its doors open by a run slot |
+| A reward only a reaction gives, repeated by quitting | docs | The engine cannot tell a reward from a step meant to happen again |
+| A trigger that pays again after Continue | docs | Its enemies return too, so a second reward may be meant |
+| A world slot under `"revert"`, or a guest's own save, split by quitting | docs | No rule mends it without giving up a save |
 
 A crossing cannot reopen a door after Continue, because it re-arms on the restored value without firing. `becomes` can: it fires at first sight when its condition already holds, once for each player, and starting an open door again does nothing. A crash or a killed process always reverts, so a game that must not allow it calls `saveRun()` when something matters.
 
@@ -344,3 +348,4 @@ Roadmap entries to add: loot drops from enemies; crossings and movement events t
 | P43 | A weapon is taken from a point, dropped, and the game saved, then Continue, once or twice in a row | The save records the emptied point and the weapon on the floor together; read as gear is read, before an unload or at a mid-level save. Continue's level-start save, made before the level exists, writes the loaded record back, and both are placed from it at install | One weapon exists: on the floor, not at its point or in hand |
 | P44 | A dropped weapon is taken on the tick its `despawnMs` ends | Takes settle before the timer | The taker has it |
 | P45 | A level loads with a dropped `auto` weapon where a player arrives | Restore the weapon, place the player, then the first touch pass | Whoever arrives on it counts as already there, and must leave before it is taken |
+| P46 | A living enemy is in hand at a save, then Continue, then put down, then saved and Continued again; or it is put down in a level it was carried into | Its place is recorded as emptied only while a save finds it in hand | In its own level it stands once where the map put it; in another level it is gone, as at any leaving |

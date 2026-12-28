@@ -445,7 +445,7 @@ When you find a misleading, stale, or code-restating comment in a file you're al
 - **Confirm with a cheap experiment before fixing.** Devise a discriminating test that pins or bypasses the suspect stage. Implement the fix only once the experiment has narrowed it down.
 - **Prefer live, reusable debug toggles** (debug-UI checkboxes, env flags) over throwaway instrumentation.
 
-**Hypothesis before run** (owner). Covers every run made to learn something: experiment, performance run, capture, playtest, repro. Test suites are exempt; their assertions are the hypotheses.
+**Hypothesis before run** (owner). Covers every run made to learn something: experiment, performance run, capture, playtest, repro. Automated tests need none written: each already asserts its expected result.
 
 - **Write it first.** State what confirms it, what refutes it, and what each result changes next. If neither changes anything, skip the run.
 - **Check data in hand.** Source, arithmetic or an earlier run may already answer it.

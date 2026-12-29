@@ -65,8 +65,10 @@ fn inside(cell: u32) -> EnvironmentBrush {
         0..=4 => (10.0 * cell as f32 + 5.0, 2.0),
         _ => (45.0, 4.0 + 10.0 * (cell - 5) as f32 + 5.0),
     };
-    let min = [x - 1.0, 1.0, z - 1.0];
-    let max = [x + 1.0, 2.0, z + 1.0];
+    spanning([x - 1.0, 1.0, z - 1.0], [x + 1.0, 2.0, z + 1.0])
+}
+
+fn spanning(min: [f32; 3], max: [f32; 3]) -> EnvironmentBrush {
     let planes = (0..3)
         .flat_map(|axis| {
             [-1.0, 1.0].map(|sign: f32| {
@@ -135,7 +137,7 @@ fn a_seam_with_no_authored_region_prefetches_from_every_cell_within_the_distance
 }
 
 #[test]
-fn a_generated_region_measures_from_every_cell_the_seam_touches() {
+fn a_generated_region_measures_from_every_cell_the_seam_overlaps() {
     let bent = seams(vec![seam("bent", SeamMode::Seamless, &[0, 2])]);
     let windows = corridor().plan(&bent, &[]);
     assert_eq!(windows[0].seam, [0, 2]);
@@ -188,6 +190,30 @@ fn a_classic_seam_gets_no_window_and_keeps_its_place_in_the_numbering() {
     let classic = seams(vec![seam("lift", SeamMode::Classic, &[4])]);
     assert!(corridor().plan(&classic, &[]).is_empty());
     assert!(corridor().plan(&seams(Vec::new()), &[]).is_empty());
+}
+
+#[test]
+fn a_seam_and_a_region_drawn_flush_with_a_doorway_leave_out_the_room_past_it() {
+    // Each fills its corridor cell from doorway to doorway.
+    let filling = |cell: u32| {
+        let x = 10.0 * cell as f32;
+        spanning([x, 0.0, 0.0], [x + 10.0, 4.0, 4.0])
+    };
+    let corridor = corridor();
+    let mut door = seam("door", SeamMode::Seamless, &[]);
+    door.brushes = vec![filling(1)];
+    let region = MapSeamPrefetchRegion {
+        seam_index: 0,
+        brushes: vec![filling(2)],
+    };
+    let windows = corridor.plan(&seams(vec![door]), &[region]);
+    assert_eq!(windows[0].seam, [1]);
+    assert_eq!(windows[0].region, [1, 2]);
+    assert_eq!(
+        windows[0].window,
+        [0, 1, 2, 3],
+        "the rooms past it, one hop on"
+    );
 }
 
 /// A seamless seam whose one brush sits in the middle of solid cell 11.

@@ -1,4 +1,4 @@
-//! Which cells each level seam touches, prefetches from and windows over. Runs
+//! Which cells each level seam overlaps, prefetches from and windows over. Runs
 //! uncached before packing, which bounds the pools over each window and writes
 //! id 63.
 //! See: context/lib/build_pipeline.md §PRL section IDs (SeamWindows, id 63)
@@ -9,7 +9,7 @@ use postretro_level_format::portal_graph::{HubGraph, portal_graph_from_sections}
 use postretro_level_format::portals::PortalsSection;
 use postretro_level_format::seams::{SeamMode, SeamsSection};
 
-use crate::brush_cells::cells_touched_by;
+use crate::brush_cells::cells_overlapped_by;
 use crate::cell_residency_bake::camera_cells;
 use crate::cell_residency_bake::lead_map::{dilate_one_hop, portal_neighbours};
 use crate::map_data::MapSeamPrefetchRegion;
@@ -52,8 +52,9 @@ pub(crate) struct SeamWindowInputs<'a> {
 }
 
 /// Each seam's own cells, in id-61 order and whatever its mode: the playable
-/// cells its brushes touch. The one list id 63 stores and every build check on
-/// a seam reads.
+/// cells its brushes overlap. The blind check takes them for the seam's inside,
+/// so a room the brushes only end against is not one. The one list id 63 stores
+/// and every build check on a seam reads.
 pub(crate) fn seam_own_cells(
     seams: &SeamsSection,
     cells: &CellsSection,
@@ -64,7 +65,7 @@ pub(crate) fn seam_own_cells(
         .iter()
         .map(|seam| seam.brushes.as_slice())
         .collect();
-    cells_touched_by(&regions, cells, hulls)
+    cells_overlapped_by(&regions, cells, hulls)
 }
 
 /// The cell sets of every seamless seam whose window holds a camera cell, in
@@ -91,7 +92,9 @@ pub(crate) fn plan_seam_windows(
         .iter()
         .map(|region| region.brushes.as_slice())
         .collect();
-    let authored_cells = cells_touched_by(&authored_brushes, cells, hulls)?;
+    // By the seam's own rule: a region drawn up to a doorway holds none of the
+    // room past it, and the window's portal hop still keeps that room's light.
+    let authored_cells = cells_overlapped_by(&authored_brushes, cells, hulls)?;
     let graph = portal_graph_from_sections(cells, portals);
     let hubs = HubGraph::new(&graph);
     let neighbours = portal_neighbours(&graph);

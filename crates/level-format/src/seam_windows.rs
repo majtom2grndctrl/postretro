@@ -23,8 +23,9 @@ const MIN_RECORD_SIZE: usize = 7 * 4;
 pub struct SeamWindowRecord {
     /// This seam's record in id 61.
     pub seam_index: u32,
-    /// The cells the seam's brushes touch. Empty when the brushes touch none
-    /// and an authored region supplies the window.
+    /// The cells the seam's brushes reach into; one they only end flush with is
+    /// left out. Empty when they reach into none and an authored region
+    /// supplies the window.
     pub seam_cells: Vec<u32>,
     /// Where a player's eye starts the prefetch. Holds every seam cell.
     pub region_cells: Vec<u32>,

@@ -96,8 +96,9 @@ where it sits. It is never solid and draws nothing.
 
 The brush is optional. Without one, the region is everywhere within 61.5 metres
 of the seam, measured along the openings between rooms, not through walls. That
-distance may change before seamless crossing ships. With one, the region is what
-your brushes touch. The seam's own space always counts.
+distance may change before seamless crossing ships. With one, the region is the
+space your brushes reach into. The seam's own space always counts. Ending either
+brush flush with a doorway does not by itself take in the room past it.
 
 A larger region gives the next map more time to load. It also keeps more
 lighting in memory, because the window covers the region and the rooms that open

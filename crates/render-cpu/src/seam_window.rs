@@ -19,7 +19,7 @@ pub struct SeamWindow {
 /// The compiled cell sets at a seam, each ascending.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SeamWindowCells {
-    /// The cells the seam itself touches: where a player arrives through it,
+    /// The cells the seam itself reaches into: where a player arrives through it,
     /// so what a swap frame places and lights first.
     pub seam: Vec<u32>,
     /// Where the level beyond the seam is wanted.

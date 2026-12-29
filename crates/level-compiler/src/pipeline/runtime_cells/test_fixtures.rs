@@ -56,14 +56,14 @@ impl MapText {
     }
 
     /// A worldspawn axis-aligned box brush.
-    pub(super) fn solid(&mut self, min: [f64; 3], max: [f64; 3]) -> &mut Self {
+    pub(crate) fn solid(&mut self, min: [f64; 3], max: [f64; 3]) -> &mut Self {
         self.world_brushes.push(box_brush(min, max));
         self
     }
 
     /// A sealed hall of 16-unit slabs overlapping at the corners, interior
     /// `[0, size]`.
-    pub(super) fn hall(&mut self, size: [f64; 3]) -> &mut Self {
+    pub(crate) fn hall(&mut self, size: [f64; 3]) -> &mut Self {
         let t = HALL_SLAB_Q;
         let [x, y, z] = size;
         self.solid([-t, -t, -t], [x + t, y + t, 0.0])
@@ -86,12 +86,12 @@ impl MapText {
         )
     }
 
-    pub(super) fn point_entity(&mut self, classname: &str, keys: &[(&str, &str)]) -> &mut Self {
+    pub(crate) fn point_entity(&mut self, classname: &str, keys: &[(&str, &str)]) -> &mut Self {
         self.entities.push(entity(classname, keys, &[]));
         self
     }
 
-    pub(super) fn brush_entity(
+    pub(crate) fn brush_entity(
         &mut self,
         classname: &str,
         keys: &[(&str, &str)],
@@ -104,7 +104,7 @@ impl MapText {
 
     /// A `kinematic_mover` of axis-aligned boxes, authored closed where it
     /// stands, with a second waypoint `rise` units above to slide open to.
-    pub(super) fn mover(
+    pub(crate) fn mover(
         &mut self,
         name: &str,
         boxes: &[([f64; 3], [f64; 3])],

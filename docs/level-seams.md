@@ -164,8 +164,17 @@ region's, is somewhere a player can stand has no window. The build warns,
 naming the seam, and prints no line for it. Move the seam, or its region, over
 floor.
 
-The warning says which part is larger. If most of it is the window, tighten the
-seam:
+A seamless crossing will happen only when no player in the seam can see out of
+it, so nobody watches the map change. The build warns when that can never be:
+
+| The warning says | What to do |
+|------------------|------------|
+| the seam can never cross with no loading screen | Every place in the seam sees out of it, even with its doors closed. The warning gives the place that sees out through the fewest openings, and where those are, in map units. Put a door at each that fills it when shut, or end the seam's brushes at doors that do. A hallway with two bends needs no door: its middle sees neither end. |
+| a mover is already moving when the map begins | The mover closes one of the seam's openings, and it has `start_on_spawn` on, the default. Players arrive as the map begins, so it cannot be shut for them. Set `start_on_spawn` to 0 and start the mover from a trigger. |
+| a mover has only one waypoint | The mover closes one of the seam's openings, but it only turns in place, so the game never counts it as closed. Give it a second waypoint to open to, or close the opening with another mover. |
+
+When a share is above the limit, the warning says which part is larger. If most
+of it is the window, tighten the seam:
 
 - Put a wall, a bend or a short hallway between the seam and any large open
   area, so less can be seen from near it.

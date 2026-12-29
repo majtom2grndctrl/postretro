@@ -8,6 +8,7 @@ use crate::bake_control::BakeControl;
 use crate::digest::{Digested, GeometryState, LazyGeometryDigests};
 use crate::governor::Governor;
 use crate::reporter::{ProgressLedger, Reporter, Timings, UnitKind, WallSpan};
+use crate::seam_sight::{self, SeamSightInputs};
 use crate::seam_windows::{SeamWindowInputs, plan_seam_windows};
 use crate::{Args, lightmap_config, resolve_data_script_source};
 
@@ -937,6 +938,15 @@ fn run_after_parsing(
         portals: &cell_partition.portals,
         hulls: &runtime.cells.hulls,
     })?;
+    let seam_sight = SeamSightInputs {
+        seams: &map_data.seams,
+        windows: &seam_windows,
+        cells: &cell_partition.cells,
+        portals: &cell_partition.portals,
+        tree: &runtime.cells.tree,
+        movers: kinematic_geometry_section.as_ref(),
+    };
+    seam_sight::warn(&seam_sight::check(&seam_sight)?, &seam_sight, args.format);
     let finalized_cluster_metadata =
         build_finalized_cluster_metadata(FinalizedClusterMetadataInputs {
             partition: cell_partition,

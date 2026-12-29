@@ -1,0 +1,287 @@
+use std::path::Path;
+
+use log::Level;
+use postretro_level_format::texture_names::TextureNamesSection;
+use postretro_test_log_capture::LogCapture;
+
+use super::*;
+use crate::map_data::MapData;
+use crate::pipeline::runtime_cells::ShippedCells;
+use crate::pipeline::runtime_cells::test_fixtures::MapText;
+use crate::seam_windows::{SeamWindowInputs, plan_seam_windows};
+use crate::{pack, visibility};
+
+type Box3 = ([f64; 3], [f64; 3]);
+
+/// The doorways between the airlock hall's three rooms, which run along X at
+/// 0–256, 272–752 and 768–1024. Map units.
+const WEST_DOOR: Box3 = ([256.0, 96.0, 0.0], [272.0, 160.0, 112.0]);
+const EAST_DOOR: Box3 = ([752.0, 96.0, 0.0], [768.0, 160.0, 112.0]);
+/// The middle room.
+const MIDDLE: Box3 = ([272.0, 0.0, 0.0], [752.0, 256.0, 128.0]);
+
+/// Three rooms in a row, each open to the next through one doorway.
+fn airlock() -> MapText {
+    let mut map = MapText::new();
+    map.hall([1024.0, 256.0, 128.0]);
+    for (min, max) in [WEST_DOOR, EAST_DOOR] {
+        map.solid([min[0], 0.0, 0.0], [max[0], min[1], 128.0])
+            .solid([min[0], max[1], 0.0], [max[0], 256.0, 128.0])
+            .solid([min[0], min[1], max[2]], [max[0], max[1], 128.0]);
+    }
+    map
+}
+
+fn seam(map: &mut MapText, mode: &str, brushes: &[Box3]) {
+    map.brush_entity(
+        "level_seam",
+        &[("name", "lock"), ("target", "next"), ("mode", mode)],
+        brushes,
+    );
+}
+
+/// A door that moves from the level's start.
+fn moving_door(map: &mut MapText, name: &str, door: Box3) {
+    let (first, second) = (format!("{name}_a"), format!("{name}_b"));
+    waypoint(map, &first, Some(&second), door, 0.0);
+    waypoint(map, &second, None, door, 100.0);
+    mover(map, name, &first, &[("start_on_spawn", "1")], door);
+}
+
+/// A mover that fills `door` and only turns in place.
+fn turning_door(map: &mut MapText, name: &str, door: Box3) {
+    let only = format!("{name}_a");
+    waypoint(map, &only, None, door, 0.0);
+    let turns = [("spin_axis", "0 0 1"), ("spin_speed", "45")];
+    mover(map, name, &only, &turns, door);
+}
+
+fn mover(map: &mut MapText, name: &str, path: &str, extra: &[(&str, &str)], door: Box3) {
+    let mut keys = vec![
+        ("name", name),
+        ("path", path),
+        ("speed", "4"),
+        ("move_mode", "once"),
+    ];
+    keys.extend_from_slice(extra);
+    map.brush_entity("kinematic_mover", &keys, &[door]);
+}
+
+fn waypoint(map: &mut MapText, name: &str, next: Option<&str>, (min, max): Box3, rise: f64) {
+    let [x, y, z] = [0, 1, 2].map(|axis| (min[axis] + max[axis]) / 2.0);
+    let origin = format!("{x} {y} {}", z + rise);
+    let mut keys = vec![("name", name), ("origin", origin.as_str())];
+    keys.extend(next.map(|next| ("next", next)));
+    map.point_entity("kinematic_waypoint", &keys);
+}
+
+fn warnings(map_data: &MapData) -> Vec<String> {
+    with_inputs(map_data, |inputs| {
+        check(inputs)
+            .unwrap()
+            .iter()
+            .map(|(seam, fault)| warning(*seam, fault, inputs, MapFormat::IdTech2))
+            .collect()
+    })
+}
+
+/// `read` over the sections the pipeline would check `map_data` by.
+fn with_inputs<T>(map_data: &MapData, read: impl FnOnce(&SeamSightInputs<'_>) -> T) -> T {
+    let pitch_m = crate::partition::resolve_cell_pitch(map_data.cell_grid_pitch_m).unwrap();
+    let shipped = ShippedCells::of_map(map_data, pitch_m).expect("the map partitions");
+    let runtime = &shipped.runtime;
+    let exterior = &runtime.cells.exterior_cells;
+    let vis = visibility::encode_vis(&runtime.cells.tree, exterior);
+    let portals = pack::encode_portals(&runtime.portals).unwrap();
+    let cells = pack::encode_cells(&vis.leaves_section, &portals, exterior).unwrap();
+    let movers = crate::kinematic_geometry::encode_kinematic_geometry_section(
+        &map_data.kinematic_movers,
+        &Default::default(),
+        &[],
+        &runtime.portals,
+        &mut TextureNamesSection { names: Vec::new() },
+    );
+    let windows = plan_seam_windows(SeamWindowInputs {
+        seams: &map_data.seams,
+        authored: &map_data.seam_prefetch_regions,
+        cells: &cells,
+        portals: &portals,
+        hulls: &runtime.cells.hulls,
+    })
+    .unwrap();
+    read(&SeamSightInputs {
+        seams: &map_data.seams,
+        windows: &windows,
+        cells: &cells,
+        portals: &portals,
+        tree: &runtime.cells.tree,
+        movers: movers.as_ref(),
+    })
+}
+
+#[test]
+fn a_seam_between_two_closed_doors_draws_no_warning() {
+    let mut map = airlock();
+    map.mover("west", &[WEST_DOOR], 100.0)
+        .mover("east", &[EAST_DOOR], 100.0);
+    seam(&mut map, "seamless", &[MIDDLE]);
+    assert_eq!(warnings(&map.parse()), Vec::<String>::new());
+}
+
+#[test]
+fn a_seam_with_a_doorway_no_door_closes_says_where_it_sees_out() {
+    let mut map = airlock();
+    map.mover("west", &[WEST_DOOR], 100.0);
+    seam(&mut map, "seamless", &[MIDDLE]);
+    let warnings = warnings(&map.parse());
+    let [warning] = warnings.as_slice() else {
+        panic!("one warning: {warnings:?}");
+    };
+    assert!(warning.contains("Seam `lock` can never cross"), "{warning}");
+    // The open doorway's near face, and not the closed one's.
+    assert!(warning.contains("near (752, 128, 56)."), "{warning}");
+    assert!(!warning.contains("272"), "{warning}");
+}
+
+#[test]
+fn a_classic_seam_draws_no_warning() {
+    let mut map = airlock();
+    seam(&mut map, "classic", &[MIDDLE]);
+    assert_eq!(warnings(&map.parse()), Vec::<String>::new());
+}
+
+#[test]
+fn one_hidden_place_in_a_seam_with_no_door_is_enough() {
+    // Four walls, open at alternate ends: from the middle a player sees two of
+    // the bends and past neither.
+    let mut map = MapText::new();
+    map.hall([1280.0, 256.0, 128.0]);
+    for (i, x) in [240.0, 496.0, 752.0, 1008.0].into_iter().enumerate() {
+        let (y0, y1) = if i % 2 == 0 {
+            (0.0, 208.0)
+        } else {
+            (48.0, 256.0)
+        };
+        map.solid([x, y0, 0.0], [x + 16.0, y1, 128.0]);
+    }
+    let mut open = map.clone();
+    seam(
+        &mut map,
+        "seamless",
+        &[([256.0, 0.0, 0.0], [1008.0, 256.0, 128.0])],
+    );
+    assert_eq!(warnings(&map.parse()), Vec::<String>::new());
+
+    // The first bend alone sees into the room before it wherever a player is.
+    seam(
+        &mut open,
+        "seamless",
+        &[([256.0, 208.0, 0.0], [304.0, 256.0, 128.0])],
+    );
+    let warnings = warnings(&open.parse());
+    assert!(warnings[0].contains("can never cross"), "{warnings:?}");
+}
+
+#[test]
+fn a_door_that_moves_from_the_start_is_named() {
+    let mut map = airlock();
+    map.mover("west", &[WEST_DOOR], 100.0);
+    moving_door(&mut map, "east", EAST_DOOR);
+    seam(&mut map, "seamless", &[MIDDLE]);
+    let warnings = warnings(&map.parse());
+    // The seam can still be blind once the door has shut, so only the door is.
+    let [warning] = warnings.as_slice() else {
+        panic!("one warning: {warnings:?}");
+    };
+    assert!(
+        warning.contains("Seam `lock`: kinematic_mover 'east'"),
+        "{warning}"
+    );
+    assert!(
+        warning.contains("Set its `start_on_spawn` to 0"),
+        "{warning}"
+    );
+}
+
+#[test]
+fn a_door_with_one_waypoint_is_named() {
+    let mut map = airlock();
+    turning_door(&mut map, "west", WEST_DOOR);
+    map.mover("east", &[EAST_DOOR], 100.0);
+    seam(&mut map, "seamless", &[MIDDLE]);
+    let warnings = warnings(&map.parse());
+    let [warning] = warnings.as_slice() else {
+        panic!("one warning: {warnings:?}");
+    };
+    assert!(
+        warning.contains("Seam `lock`: kinematic_mover 'west'"),
+        "{warning}"
+    );
+    assert!(warning.contains("second waypoint"), "{warning}");
+}
+
+#[test]
+fn a_mover_that_closes_no_opening_of_the_seam_is_not_named() {
+    // The seam is the west room, behind the west door: the east door, between
+    // the two rooms outside it, may move as it likes.
+    let mut map = airlock();
+    map.mover("west", &[WEST_DOOR], 100.0);
+    moving_door(&mut map, "east", EAST_DOOR);
+    seam(&mut map, "seamless", &[([0.0; 3], [256.0, 256.0, 128.0])]);
+    assert_eq!(warnings(&map.parse()), Vec::<String>::new());
+
+    // Likewise a doorway another door holds shut.
+    let mut map = airlock();
+    map.mover("west", &[WEST_DOOR], 100.0)
+        .mover("east", &[EAST_DOOR], 100.0);
+    moving_door(&mut map, "shutter", EAST_DOOR);
+    seam(&mut map, "seamless", &[MIDDLE]);
+    assert_eq!(warnings(&map.parse()), Vec::<String>::new());
+
+    // Likewise a door between two rooms of the seam.
+    let mut map = airlock();
+    map.mover("east", &[EAST_DOOR], 100.0);
+    moving_door(&mut map, "west", WEST_DOOR);
+    seam(&mut map, "seamless", &[([0.0; 3], [752.0, 256.0, 128.0])]);
+    assert_eq!(warnings(&map.parse()), Vec::<String>::new());
+}
+
+#[test]
+fn a_seam_with_both_faults_logs_both() {
+    let mut map = airlock();
+    turning_door(&mut map, "west", WEST_DOOR);
+    seam(&mut map, "seamless", &[MIDDLE]);
+    let capture = LogCapture::start();
+    with_inputs(&map.parse(), |inputs| {
+        warn(&check(inputs).unwrap(), inputs, MapFormat::IdTech2);
+    });
+    capture.assert_logged_once(Level::Warn, "Seam `lock` can never cross");
+    capture.assert_logged_once(Level::Warn, "Seam `lock`: kinematic_mover 'west'");
+}
+
+#[test]
+fn a_walk_with_no_answer_says_so() {
+    let mut map = airlock();
+    seam(&mut map, "seamless", &[MIDDLE]);
+    let fault = SeamSightFault::NeverBlind {
+        eyes: 3,
+        best_eye: Vec3::ZERO,
+        openings: Vec::new(),
+    };
+    let text = with_inputs(&map.parse(), |inputs| {
+        warning(0, &fault, inputs, MapFormat::IdTech2)
+    });
+    assert!(text.contains("Too much is in view from it to tell where, as from (0, 0, 0)."));
+}
+
+#[test]
+fn the_dev_seam_pairs_draw_no_warning() {
+    for pair in ["airlock", "horde", "oversized", "stress"] {
+        for side in ["a", "b"] {
+            let path = format!("../../content/dev/maps/{pair}-seam-{side}.map");
+            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+            let map = crate::parse::parse_map_file(&path, MapFormat::IdTech2).unwrap();
+            assert_eq!(warnings(&map), Vec::<String>::new(), "{pair}-seam-{side}");
+        }
+    }
+}

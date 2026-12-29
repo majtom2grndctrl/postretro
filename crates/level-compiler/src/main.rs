@@ -96,6 +96,7 @@ pub mod reflection_probes;
 pub mod reporter;
 pub mod script_light_membership;
 pub mod sdf_bake;
+pub(crate) mod seam_sight;
 pub(crate) mod seam_windows;
 pub mod sh_analyze;
 pub mod sh_bake;

@@ -1,4 +1,4 @@
-import { activation, attackMode, defineAttack, defineAttackMode, defineDamageType, defineEntity, defineStance, defineStore, defineStrike, fists, read, type ActionVerb, type AttackModeClips, type InventoryDescriptor, type KnockbackDescriptor, type Strike, type WeaponActivationDescriptor, type WeaponSpeedDescriptor } from "postretro";
+import { activation, attackMode, defineAttack, defineAttackMode, defineDamageType, defineEntity, defineStance, defineStore, defineStrike, fists, read, type ActionVerb, type ActivationCharge, type AttackModeClips, type InventoryDescriptor, type KnockbackDescriptor, type Strike, type WeaponActivationDescriptor, type WeaponDescriptor, type WeaponSpeedDescriptor } from "postretro";
 
 const steel = defineDamageType({ health: 1 });
 
@@ -128,10 +128,36 @@ const none: InventoryDescriptor = { loadout: [blade], quickMelee: false };
 const namedQuick: InventoryDescriptor = { loadout: [blade], quickMelee: "club" };
 // @ts-expect-error only `false` turns quick melee off
 const switchedOn: InventoryDescriptor = { loadout: [blade], quickMelee: true };
+// So does a weapon, for as long as it is in hand. Omitted, the player's own answers.
+const rifleShot: WeaponActivationDescriptor = { trigger: "hold", recoveryMs: 100, steps: [activation.shot()] };
+const rifleBase = { resolution: "hitscan", damage: 10, range: 90, primary: rifleShot } satisfies WeaponDescriptor;
+const butting: WeaponDescriptor = { ...rifleBase, quickMelee: club };
+const punching: WeaponDescriptor = { ...rifleBase, quickMelee: fists };
+const unarmed: WeaponDescriptor = { ...rifleBase, quickMelee: false };
+// @ts-expect-error a weapon is a handle, not its name
+const namedButt: WeaponDescriptor = { ...rifleBase, quickMelee: "club" };
+// @ts-expect-error only `false` turns quick melee off
+const buttOn: WeaponDescriptor = { ...rifleBase, quickMelee: true };
+
+// A wind-up takes the entries that `clips` takes, on a strike's charge or a shot's.
+const windUp: ActivationCharge = {
+  minMs: 100,
+  fullMs: 800,
+  view: { clip: "windup", crossfadeMs: 60, events: { full: { sound: "sfx/hum", emits: "shiver" } } },
+  body: { state: "windup", events: { full: { sound: "sfx/hum" } } },
+};
+const smash: WeaponActivationDescriptor = { trigger: "press", recoveryMs: 900, charge: windUp, steps: [overhead] };
+const railShot: WeaponActivationDescriptor = { trigger: "press", recoveryMs: 900, charge: windUp, steps: [activation.shot()] };
+// @ts-expect-error a wind-up in the view names a clip
+const noWindUpClip: ActivationCharge = { minMs: 0, fullMs: 500, view: { crossfadeMs: 60 } };
+// @ts-expect-error one on the body names a state
+const bodyWindUpClip: ActivationCharge = { minMs: 0, fullMs: 500, body: { clip: "windup" } };
+
 // A charge may refuse to be cancelled by a quick swing.
 const stubborn: WeaponActivationDescriptor = {
   trigger: "press", recoveryMs: 0, steps: [activation.shot()],
   charge: { minMs: 0, fullMs: 500, interruptedBy: { quickMelee: false } },
 };
 
+void [butting, punching, unarmed, namedButt, buttOn, smash, railShot, noWindUpClip, bodyWindUpClip];
 void [posedFire, posedClip, punches, clubs, none, namedQuick, switchedOn, stubborn, blade, club, noArc, pellets, openWindow, namedType, projectileScale, namedStep, mixed, push, backward, literalSpeed, furySpeed, namedSpeed];

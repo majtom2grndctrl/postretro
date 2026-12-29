@@ -405,7 +405,7 @@ end)
             record.level <= log::Level::Warn
                 && !record.message.starts_with("[HitZones]")
                 // The dev hammer's sweep clip has no `hit` span on purpose.
-                && !record.message.starts_with("[Strikes] `dev_hammer` secondary strike 0 (`sweep`)")
+                && !record.message.starts_with("[Strikes] `dev_hammer` primary strike 1 (`sweep`)")
         })
         .collect();
     assert!(loud.is_empty(), "{loud:#?}");

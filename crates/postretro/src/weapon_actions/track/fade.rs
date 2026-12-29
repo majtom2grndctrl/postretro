@@ -4,8 +4,6 @@
 use postretro_entities::components::mesh::{ActionBlend, ActionClip, ActionLayer};
 use postretro_model::elapsed_over_ticks_ms;
 
-use super::WeaponKey;
-
 /// Which changes fade.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FadePolicy {
@@ -14,15 +12,6 @@ pub(crate) enum FadePolicy {
     /// Those within one weapon. The view draws the weapon itself, so another weapon
     /// is another model and starts on its pose.
     WithinOneWeapon,
-}
-
-/// What the first-person view draws.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum DrawnModel {
-    /// The weapon in hand, by the count of those before it.
-    Hand(u64),
-    /// The quick-melee weapon, through its swings.
-    Quick(WeaponKey),
 }
 
 /// What shows this frame.
@@ -43,7 +32,8 @@ struct Drawn {
     clip: Option<ActionClip>,
     fade_ms: f32,
     blend: Option<ActionBlend>,
-    model: DrawnModel,
+    /// The weapon it was of, by the count of those before it.
+    weapon: u64,
     at: f64,
 }
 
@@ -101,13 +91,13 @@ impl FadingLayer {
         }
     }
 
-    /// Draw `shown` at `now`, which has shown since `since`. `model` names what
-    /// draws it, and `fresh_tag` an interrupted fade.
+    /// Draw `shown` at `now`, which has shown since `since`. `weapon` counts the
+    /// weapons before the one it is of, and `fresh_tag` names an interrupted fade.
     pub(super) fn draw(
         &mut self,
         shown: Option<Shown>,
         since: f64,
-        model: DrawnModel,
+        weapon: u64,
         now: f64,
         tick_dt: f32,
         fresh_tag: impl FnOnce() -> u64,
@@ -115,7 +105,7 @@ impl FadingLayer {
         let id = shown.map(|shown| shown.id);
         let last = self.drawn;
         let appeared = self.policy == FadePolicy::WithinOneWeapon
-            && last.is_some_and(|last| last.model != model);
+            && last.is_some_and(|last| last.weapon != weapon);
         if appeared {
             self.fade = None;
         } else if let Some(last) = last.filter(|last| last.id != id) {
@@ -158,7 +148,7 @@ impl FadingLayer {
             clip,
             fade_ms: shown.map_or(0.0, |shown| shown.fade_ms),
             blend: layer.blend(),
-            model,
+            weapon,
             at: now,
         });
         layer

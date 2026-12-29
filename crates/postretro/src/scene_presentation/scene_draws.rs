@@ -11,7 +11,7 @@ use crate::followed_player_pawn;
 use crate::render::Renderer;
 use crate::render_preparation::PlanarRenderPreparation;
 use crate::scripting_systems::viewmodel_render::ViewmodelDraw;
-use crate::viewmodel::asset::drawn_viewmodel;
+use crate::viewmodel::asset::drawn_viewmodels;
 use crate::viewmodel::transform::viewmodel_world_transform;
 
 /// Collects every draw of the scene `view` sees at the render sub-tick
@@ -94,41 +94,48 @@ pub(crate) fn collect_mesh_instances(state: &mut PresentationState, scene: Scene
         &state.model_glow,
     );
 
-    // The first-person model is not an entity attachment. A connected
+    // A first-person model is not an entity attachment. A connected
     // client resolves its local asset by inventory or replicated
     // archetype, but always takes effective placement from host tuning.
     let descriptors = scene.world.script_ctx.data_registry.borrow();
     if scene.poses_viewmodel
         && let Some(local_pawn) = followed_player_pawn(scene.registry)
-        && let Some(viewmodel) = drawn_viewmodel(
+    {
+        let motion = &state.viewmodel_motion;
+        let quick = state.weapon_actions.swing_in_view().quick;
+        let drawn = drawn_viewmodels(
             scene.registry,
             local_pawn,
             &descriptors,
             scene.world.net_endpoint,
-            state.weapon_actions.swing_in_view().quick,
-        )
-    {
-        state.mesh_render.collect_viewmodel(
-            ViewmodelDraw {
-                model: viewmodel.model,
-                transform: viewmodel_world_transform(
-                    scene.view.eye,
-                    &viewmodel.placement,
-                    state.viewmodel_motion.offset(),
-                ),
-                seed: viewmodel.seed.to_raw(),
-                action: state.weapon_actions.view_layer(viewmodel.seed),
-                glow: state.model_glow.first_person(),
-                arms: state.weapon_actions.arms(
-                    scene.registry,
-                    &descriptors,
-                    local_pawn,
-                    &viewmodel.placement,
-                ),
-            },
-            scene.world.hit_zone_store,
-            &mut state.fade_poses,
+            quick.map(|quick| quick.weapon),
         );
+        let drawn = drawn
+            .into_iter()
+            .zip([motion.offset(), motion.quick_offset()]);
+        for (viewmodel, offset) in drawn.filter_map(|(drawn, offset)| Some((drawn?, offset))) {
+            state.mesh_render.collect_viewmodel(
+                ViewmodelDraw {
+                    model: viewmodel.model,
+                    transform: viewmodel_world_transform(
+                        scene.view.eye,
+                        &viewmodel.placement,
+                        offset,
+                    ),
+                    seed: viewmodel.seed.to_raw(),
+                    action: state.weapon_actions.view_layer(viewmodel.seed),
+                    glow: state.model_glow.first_person(viewmodel.seed),
+                    arms: state.weapon_actions.arms(
+                        scene.registry,
+                        &descriptors,
+                        local_pawn,
+                        &viewmodel.placement,
+                    ),
+                },
+                scene.world.hit_zone_store,
+                &mut state.fade_poses,
+            );
+        }
     }
 }
 

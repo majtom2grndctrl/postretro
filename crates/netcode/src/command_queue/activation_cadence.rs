@@ -4,7 +4,7 @@
 use crate::activation_ledger::WeaponTokens;
 use crate::prediction::client_tick_le;
 use postretro_entities::EntityId;
-use postretro_entities::components::inventory::{FIRING_SLOT_CAPACITY, QUICK_MELEE_SLOT};
+use postretro_entities::components::inventory::{QUICK_MELEE_SLOT, START_SLOT_CAPACITY};
 use postretro_foundation::{ActivatedWeapon, ActivationToken};
 
 /// 150 ms at 60 Hz: the charge rule's tolerance, applied to cadence.
@@ -51,7 +51,7 @@ struct Recovery {
     /// Ticks from the same moment until the strike's chain opens: all that a
     /// start continuing the combo waits for.
     chain_opens: Option<u32>,
-    /// Host ticks since credit on which a real command named another firing
+    /// Host ticks since credit on which a real command named another start
     /// slot while this recovery still owed. A holstered weapon's cooldown is
     /// frozen, so those ticks do not count toward its recovery.
     frozen_ticks: u32,
@@ -61,7 +61,7 @@ struct Recovery {
 #[derive(Debug, Clone, Copy)]
 struct Execution {
     token: ActivationToken,
-    firing_slot: u8,
+    start_slot: u8,
     /// Client tick at which execution began: the start, or the release of a charge.
     client_tick: u32,
     /// Host tick at which the host began that same execution step.
@@ -143,8 +143,9 @@ impl Recovery {
 /// release, so its credit moves to the release, forward only; any other
 /// execution ignores releases, as the machine does.
 ///
-/// Records are per weapon: one per firing slot, naming the weapon whose
-/// execution began it, so an A→B→A switch finds A's own record. A record stands
+/// Records are per weapon: one per start slot (`Inventory::quick_start_slot`),
+/// naming the weapon whose execution began it, so an A→B→A switch finds A's own
+/// record, whichever guns A and B hold or swing for quick melee. A record stands
 /// only while its weapon still holds that slot in the client's inventory;
 /// `release_departed` clears it once the weapon leaves (drop, hand-over,
 /// despawn) and reports the host ticks its credit still owes, which the host
@@ -166,8 +167,8 @@ impl Recovery {
 /// its next unrecorded credit lies no earlier than that point.
 #[derive(Debug, Default)]
 pub(crate) struct ActivationCadence {
-    /// Latest recovery per firing slot, each naming the weapon that began it.
-    recoveries: [Option<Recovery>; FIRING_SLOT_CAPACITY],
+    /// Latest recovery per start slot, each naming the weapon that began it.
+    recoveries: [Option<Recovery>; START_SLOT_CAPACITY],
     /// A record another weapon's recovery overwrote before `release_departed`
     /// saw its weapon leave the slot; reported there like any departure.
     displaced: Option<Recovery>,
@@ -192,9 +193,9 @@ impl ActivationCadence {
             .is_some_and(|execution| execution.charges == Some(true) && !execution.fired)
     }
 
-    fn recovery(&self, firing_slot: u8) -> Option<Recovery> {
+    fn recovery(&self, start_slot: u8) -> Option<Recovery> {
         self.recoveries
-            .get(usize::from(firing_slot))
+            .get(usize::from(start_slot))
             .copied()
             .flatten()
     }
@@ -204,26 +205,26 @@ impl ActivationCadence {
         self.displaced.is_some() || self.recoveries.iter().any(Option::is_some)
     }
 
-    /// Host half of the rule for a start that would fire from `firing_slot`:
+    /// Host half of the rule for a start that would fire from `start_slot`:
     /// the record of the weapon holding that slot.
-    pub fn host_time_allows(&self, firing_slot: u8, host_tick: u32, continues: bool) -> bool {
-        self.recovery(firing_slot).is_none_or(|recovery| {
+    pub fn host_time_allows(&self, start_slot: u8, host_tick: u32, continues: bool) -> bool {
+        self.recovery(start_slot).is_none_or(|recovery| {
             recovery.active_ticks(host_tick) + i64::from(CADENCE_TOLERANCE_TICKS)
                 >= i64::from(recovery.required_ticks(continues))
         })
     }
 
-    /// Client half of the rule against the record `firing_slot` holds, for a
+    /// Client half of the rule against the record `start_slot` holds, for a
     /// start at the lane front: a start this refuses would be refused once
     /// bound, so it never holds the lane on host time or a live execution.
-    pub fn client_half_refuses(&self, firing_slot: u8, start_tick: u32, continues: bool) -> bool {
-        self.recovery(firing_slot).is_some_and(|recovery| {
-            self.client_spacing(recovery.weapon, firing_slot, start_tick, continues)
+    pub fn client_half_refuses(&self, start_slot: u8, start_tick: u32, continues: bool) -> bool {
+        self.recovery(start_slot).is_some_and(|recovery| {
+            self.client_spacing(recovery.weapon, start_slot, start_tick, continues)
                 == CadenceVerdict::Refused
         })
     }
 
-    /// A start that would fire from `firing_slot` claims a host time more than
+    /// A start that would fire from `start_slot` claims a host time more than
     /// the allowance behind host now, and was stamped more than the allowance
     /// before `newest_client_tick`, the newest command received from this client.
     /// The second clause keeps a whole stream that trails its old credit
@@ -232,22 +233,22 @@ impl ActivationCadence {
     pub fn lags_allowance(
         &self,
         token: ActivationToken,
-        firing_slot: u8,
+        start_slot: u8,
         host_tick: u32,
         newest_client_tick: u32,
     ) -> bool {
         let allowance = i64::from(CATCH_UP_ALLOWANCE_TICKS);
-        self.recovery(firing_slot).is_some_and(|recovery| {
+        self.recovery(start_slot).is_some_and(|recovery| {
             host_ticks_since(host_tick, recovery.claimed_tick(token.start_tick)) > allowance
                 && i64::from(newest_client_tick.wrapping_sub(token.start_tick) as i32) > allowance
         })
     }
 
-    /// A real command named `firing_slot` on `host_tick`. Every other slot's
+    /// A real command named `start_slot` on `host_tick`. Every other slot's
     /// weapon is holstered for that tick, so a recovery it still owes freezes,
     /// as its own cooldown does. Without this, a switch back would find the
     /// holstered time already counted and fire ahead of the host player. The
-    /// quick-melee weapon is never put away, so its recovery always counts.
+    /// quick-melee weapons are never put away, so their recoveries always count.
     ///
     /// `fired_before(slot)`: a start from that slot is retained and already
     /// due, so the client stamped it, wielding that weapon, before this
@@ -256,13 +257,13 @@ impl ActivationCadence {
     /// behind a backlog that had already switched away.
     pub fn holster_others(
         &mut self,
-        firing_slot: u8,
+        start_slot: u8,
         host_tick: u32,
         fired_before: impl Fn(u8) -> bool,
     ) {
         for (slot, entry) in self.recoveries.iter_mut().enumerate() {
-            if slot != usize::from(firing_slot)
-                && slot != QUICK_MELEE_SLOT
+            if slot != usize::from(start_slot)
+                && slot < QUICK_MELEE_SLOT
                 && !u8::try_from(slot).is_ok_and(&fired_before)
                 && let Some(recovery) = entry.as_mut()
                 && recovery.active_ticks(host_tick) < i64::from(recovery.recovery_ticks)
@@ -279,12 +280,12 @@ impl ActivationCadence {
     pub fn client_spacing(
         &self,
         weapon: EntityId,
-        firing_slot: u8,
+        start_slot: u8,
         start_tick: u32,
         continues: bool,
     ) -> CadenceVerdict {
         match self
-            .recovery(firing_slot)
+            .recovery(start_slot)
             .filter(|recovery| recovery.weapon == weapon)
         {
             None => CadenceVerdict::Unrecorded,
@@ -308,13 +309,13 @@ impl ActivationCadence {
     pub fn begin(
         &mut self,
         token: ActivationToken,
-        firing_slot: u8,
+        start_slot: u8,
         host_tick: u32,
         newest_client_tick: u32,
     ) {
         self.executions[token.lane.weapon().index()] = Some(Execution {
             token,
-            firing_slot,
+            start_slot,
             client_tick: token.start_tick,
             host_tick,
             delivered_tick: host_tick,
@@ -488,7 +489,7 @@ impl ActivationCadence {
         execution.charges = Some(charged);
         execution.fired = true;
         self.executions[token.lane.weapon().index()] = Some(execution);
-        let Some(entry) = self.recoveries.get_mut(usize::from(execution.firing_slot)) else {
+        let Some(entry) = self.recoveries.get_mut(usize::from(execution.start_slot)) else {
             return;
         };
         if let Some(previous) = entry.filter(|previous| previous.weapon != weapon) {
@@ -511,7 +512,7 @@ impl ActivationCadence {
     /// newest command, capped by the allowance and by `cool_ticks`.
     fn first_credit(&self, execution: &Execution, weapon: EntityId, cool_ticks: u32) -> u32 {
         match self
-            .recovery(execution.firing_slot)
+            .recovery(execution.start_slot)
             .filter(|recovery| recovery.weapon == weapon)
         {
             Some(recovery) => credit(
@@ -538,7 +539,7 @@ impl ActivationCadence {
         held: impl Fn(usize) -> Option<EntityId>,
         host_tick: u32,
     ) -> impl Iterator<Item = (EntityId, u32)> {
-        let mut departed = [None; FIRING_SLOT_CAPACITY];
+        let mut departed = [None; START_SLOT_CAPACITY];
         for (slot, entry) in self.recoveries.iter_mut().enumerate() {
             if entry.is_some_and(|recovery| held(slot) != Some(recovery.weapon)) {
                 departed[slot] = entry.take();

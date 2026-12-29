@@ -11,7 +11,7 @@ use postretro_foundation::{ReloadStyle, WeaponClipAction};
 use super::machine_test_fixtures::{
     MachineRig, Press, TICK, mirror_in_view, reloading, view_entry, weapon,
 };
-use crate::viewmodel::asset::drawn_viewmodel;
+use crate::viewmodel::asset::drawn_viewmodels;
 use crate::viewmodel::motion::{FrameClock, ResolvedClips};
 
 const FADE_MS: f32 = 100.0;
@@ -165,14 +165,10 @@ fn a_weapon_gone_mid_action_leaves_no_pose_and_no_arms() {
                 // The arms draw with the weapon, or not at all.
                 let registry = rig.ctx.registry.borrow();
                 let content = rig.ctx.data_registry.borrow();
-                let drawn = drawn_viewmodel(
-                    &registry,
-                    rig.pawn,
-                    &content,
-                    None,
-                    rig.actions.swing_in_view().quick,
-                );
-                assert_eq!(drawn, None, "{label}");
+                let quick = rig.actions.swing_in_view().quick;
+                let quick = quick.map(|quick| quick.weapon);
+                let drawn = drawn_viewmodels(&registry, rig.pawn, &content, None, quick);
+                assert_eq!(drawn, [None, None], "{label}");
             }
             if ticks == 0 {
                 continue;

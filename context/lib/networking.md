@@ -833,28 +833,30 @@ client ticks alone would let a client fire as fast as it stamps. A charged actio
 recovery runs from its client release tick, moved forward only; other executions ignore
 releases for cadence, as the weapon machine does.
 
-Cadence state is **per weapon**: one record per inventory slot, naming the weapon that
-began it, so the bound holds for each weapon and a switch away and back keeps that
-weapon's own record. The client half applies only when the record names the same weapon
-in the same slot; a weapon with no record falls back to the host's own cooldown. After
-each host tick, a record whose weapon no longer holds its slot in that client's
-inventory (drop, hand-over, despawn) is removed, so it can never authorize again. The
-ticks its credit still owed are charged to the weapon's own host cooldown, raising it
-only: without that, a weapon leaving and returning would restart its credit chain and
-earn the tolerance again. A client that disconnects or is demoted takes its records
-with it, and their owed ticks are charged the same way on the next host tick. Each real
-resolution whose command names another slot freezes that slot's owed recovery for the
-tick, as the host player's holstered cooldown freezes, and frozen ticks do not count
-toward the host half, so switching away and back cannot clear a recovery early. A weapon
-whose retained start is already due is not frozen by commands stamped after that start,
-since the client fired it before switching. The lane learns which weapon holds a slot
-only from the post-tick reconcile, so for one resolution after an inventory change made
-outside the fixed tick it judges a start against the slot's previous record; this is a
-known edge. The remote weapon stage never fires or ticks a weapon that has left the
-pawn's inventory: a start bound to one is refused with that weapon's remaining cooldown.
-A start whose pawn or weapon vanished mid-tick is refused too, so every delivered start
-reaches a terminal. A lane refusal reports the recovery of the weapon now in the start's
-own slot, or none when that slot is empty.
+Cadence state is **per weapon**: one record per inventory slot and one per quick-melee
+weapon, naming the weapon that began it, so the bound holds for each weapon and a switch
+away and back keeps that weapon's own record. A quick start's own command names the slot
+that picks its quick weapon, since the host's hand may hold another weapon by then. The
+client half applies only when the record names the same weapon in the same slot; a
+weapon with no record falls back to the host's own cooldown. After each host tick, a
+record whose weapon no longer holds its slot in that client's inventory (drop,
+hand-over, despawn) is removed, so it can never authorize again. The ticks its credit
+still owed are charged to the weapon's own host cooldown, raising it only: without that,
+a weapon leaving and returning would restart its credit chain and earn the tolerance
+again. A client that disconnects or is demoted takes its records with it, and their owed
+ticks are charged the same way on the next host tick. Each real resolution whose command
+names another slot freezes that slot's owed recovery for the tick, as the host player's
+holstered cooldown freezes, and frozen ticks do not count toward the host half, so
+switching away and back cannot clear a recovery early. A quick weapon's recovery never
+freezes. A weapon whose retained start is already due is not frozen by commands stamped
+after that start, since the client fired it before switching. The lane learns which
+weapon holds a slot only from the post-tick reconcile, so for one resolution after an
+inventory change made outside the fixed tick it judges a start against the slot's
+previous record; this is a known edge. The remote weapon stage never fires or ticks a
+weapon that has left the pawn's inventory: a start bound to one is refused with that
+weapon's remaining cooldown. A start whose pawn or weapon vanished mid-tick is refused
+too, so every delivered start reaches a terminal. A lane refusal reports the recovery of
+the weapon now in the start's own slot, or none when that slot is empty.
 
 **Inputs keep the client's order.** Reload, use and drop presses, cancels, and weapon
 switches each name the client tick they were made on, and the host applies them in that
@@ -1007,9 +1009,9 @@ through it. Death still cancels the live execution at once.
 (`charge.interruptedBy.vault: false`, `entity_model.md` §Components, Weapon
 vocabulary) survives a closed gate while still charging; its client holds a release
 made mid-vault and stamps it on the first open tick after the vault. The lane reads
-the opt-out from the shooter's inventory at each resolution, one bit per firing slot
+the opt-out from the shooter's inventory at each resolution, one bit per weapon
 and lane (`VaultSparedCharges`). A gate closed at client tick C spares execution T
-when T's slot and lane are spared and no release of T stamped before C is known: the
+when T's weapon and lane are spared and no release of T stamped before C is known: the
 client was still charging T as C began. A spared execution takes no derived cancel,
 immediate or ordered. Its release is held in the lane until its own tick resolves and
 goes on that resolution, so the charged shot fires on the client's tick, from the top
@@ -1018,7 +1020,7 @@ would fire mid-climb from below the lip along an earlier command's aim. A spared
 charge whose release was stamped before C fired before the vault and takes C's cancel
 like any other, at intake when that release arrives after C was recorded. A start
 delivered on the resolution it falls due, before the weapon machine admits it, is
-judged by the weapon in its firing slot; a slot the lane cannot name spares nothing.
+judged by its own weapon; a slot the lane cannot name spares nothing.
 
 Known vault edges:
 
@@ -1304,7 +1306,7 @@ read the host's pawn. The victim's pose is still never compared.
   snapshot archetypes, owner-private projections, HUD feedback, and presentation all
   resolve through this component. `WeaponOwners` is only a host-side dirty attachment
   queue; it contains no pawn -> weapon mapping. A pawn with no active inventory entry
-  cannot fire host-side, quick melee excepted: its slot is never the active one.
+  cannot fire host-side, quick melee excepted: its weapon is never the active one.
 - **`NetworkId <-> EntityId` reverse maps, one per peer role.** The client keeps
   `EntityId -> NetworkId` (to name a locally-hit remote enemy on the wire); the host keeps
   `NetworkId -> EntityId` (to resolve a declared target back to a live entity). Both are
@@ -1533,7 +1535,7 @@ The sky-control record on the snapshot envelope (§Current contract) advances `W
 
 The observer cue's weapon, damage type and shot origin (§Message family), the particle throw command and the emitter state, now a rate scale alone, advance `WIRE_VERSION` to 54 and `SNAPSHOT_VERSION` to 35; wire 53 is refused at handshake. The emitter state alone rides the snapshot. A projectile's trail crosses the tuning payload as an effect's name, which advances the tuning epoch to 24. The application protocol stays unchanged.
 
-Melee advances `WIRE_VERSION` to 55 and `SNAPSHOT_VERSION` to 36; wire 54 is refused at handshake. The wire gains the quick lane and its button, a start's strike and attack speed, and a hit declaration's client tick. The snapshot gains the running strike, the applied mode, and the recipient's own quick-melee state. The tuning payload gains resolved strikes, the quick slot and the attack speed, which advances the tuning epoch to 25. The application protocol stays unchanged.
+Melee advances `WIRE_VERSION` to 55 and `SNAPSHOT_VERSION` to 36; wire 54 is refused at handshake. The wire gains the quick lane and its button, a start's strike and attack speed, and a hit declaration's client tick. The snapshot gains the running strike or held charge, the applied mode, and the recipient's own quick-melee state. The tuning payload gains resolved strikes, the quick-melee weapons, what names each, and the attack speed, which advances the tuning epoch to 25. The application protocol stays unchanged.
 
 ## Current contract
 

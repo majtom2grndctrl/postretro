@@ -3,6 +3,7 @@
 //! See: context/lib/scripting.md §2 (Attack-mode declarations)
 
 use postretro_entities::{EntityTypeDescriptor, ScriptCtx};
+use postretro_foundation::{QuickMeleeChoice, ViewmodelMotionGroup};
 
 use super::mod_root_test_fixtures::{ModRoot, luau_table, player_movement, runtime};
 
@@ -429,4 +430,117 @@ return Postretro.defineMod({{
         1
     );
     assert!(strikes(&entities, "brute").contains(&("slam".to_string(), 3.5, 14.0)));
+}
+
+fn quick_of(entities: &[EntityTypeDescriptor], name: &str) -> QuickMeleeChoice {
+    find(entities, name)
+        .weapon
+        .as_ref()
+        .unwrap()
+        .quick_melee
+        .clone()
+}
+
+fn viewmodel<'a>(entities: &'a [EntityTypeDescriptor], name: &str) -> Option<&'a str> {
+    let weapon = find(entities, name).weapon.as_ref().unwrap();
+    weapon.viewmodel.as_deref()
+}
+
+#[test]
+fn the_documented_quick_melee_recipes_load() {
+    let reference = doc("scripting-reference.md");
+    let start = r#"import { defineMod } from "postretro";
+import { fist } from "./fist";
+import { rifleButt, buttRifle } from "./butt_rifle";
+import { offhandKnife, pistol } from "./knife_pistol";
+export default defineMod({
+  name: "Docs", id: "docs", version: "1",
+  entities: [fist, rifleButt, buttRifle, offhandKnife, pistol],
+});
+"#;
+    let recipe = |marker: &str| block(&reference, marker);
+    let entities = load_ts(
+        start,
+        vec![
+            ("fist.ts", recipe("// scripts/fist.ts")),
+            ("butt_rifle.ts", recipe("// scripts/butt_rifle.ts")),
+            ("knife_pistol.ts", recipe("// scripts/knife_pistol.ts")),
+        ],
+    );
+    assert!(viewmodel(&entities, "fist").is_some());
+    assert_eq!(
+        quick_of(&entities, "buttRifle"),
+        QuickMeleeChoice::Weapon("rifleButt".to_string())
+    );
+    assert_eq!(
+        viewmodel(&entities, "rifleButt"),
+        viewmodel(&entities, "buttRifle"),
+        "a butt is the rifle's own model"
+    );
+    assert_eq!(
+        quick_of(&entities, "pistol"),
+        QuickMeleeChoice::Weapon("offhandKnife".to_string())
+    );
+    assert_ne!(
+        viewmodel(&entities, "offhandKnife"),
+        viewmodel(&entities, "pistol")
+    );
+    let motion = find(&entities, "pistol").weapon.as_ref().unwrap();
+    let motion = motion.viewmodel_motion.unwrap();
+    assert_eq!(motion.quick_melee, Some(ViewmodelMotionGroup::Off));
+
+    let luau = format!(
+        r#"local Postretro = require("postretro")
+{}
+local rifle = Postretro.defineEntity({{ canonicalName = "rifle", components = {{ weapon = {{
+  damage = 1, range = 50, resolution = "hitscan", viewmodel = "models/rifle/view.gltf",
+  primary = {{ trigger = "press", recoveryMs = 100, steps = {{ {{ kind = "shot" }} }} }},
+  quickMelee = rifleButt,
+}} }} }})
+return Postretro.defineMod({{ name = "Docs", id = "docs", version = "1", entities = {{ rifleButt, rifle }} }})
+"#,
+        recipe(r#"Postretro.defineStrike("butt""#)
+    );
+    let luau = load(&ModRoot::with_script("start-script.luau", &luau));
+    let butt = |entities: &[EntityTypeDescriptor]| find(entities, "rifleButt").weapon.clone();
+    assert_eq!(butt(&luau), butt(&entities), "one butt in both languages");
+}
+
+#[test]
+fn the_documented_wind_up_loads_alike_in_both_languages() {
+    let reference = doc("scripting-reference.md");
+    let ts = block(&reference, "const smash = defineStrike({ arc: 70");
+    let (strike, primary) = cut(&ts, "primary: {");
+    let start = format!(
+        r#"import {{ defineEntity, defineMod, defineStrike }} from "postretro";
+{strike}
+const hammer = defineEntity({{ canonicalName: "hammer", components: {{ weapon: {{
+  damage: 40, range: 2, resolution: "melee", viewmodel: "models/hammer/view.gltf",
+  {primary}
+}} }} }});
+export default defineMod({{ name: "Docs", id: "docs", version: "1", entities: [hammer] }});
+"#
+    );
+    let luau = format!(
+        r#"local Postretro = require("postretro")
+local smash = Postretro.defineStrike("smash", {{ arc = 70 }})
+local hammer = Postretro.defineEntity({{ canonicalName = "hammer", components = {{ weapon = {{
+  damage = 40, range = 2, resolution = "melee", viewmodel = "models/hammer/view.gltf",
+  primary = {{ trigger = "press", recoveryMs = 900, steps = {{ smash }},
+{}
+  }},
+}} }} }})
+return Postretro.defineMod({{ name = "Docs", id = "docs", version = "1", entities = {{ hammer }} }})
+"#,
+        block(&reference, r#"body = { state = "hammer_windup" }"#)
+    );
+    let charge = |entities: Vec<EntityTypeDescriptor>| {
+        let hammer = find(&entities, "hammer").weapon.as_ref().unwrap();
+        hammer.primary.charge.clone().expect("a charge")
+    };
+    let in_ts = charge(load_ts(&start, Vec::new()));
+    assert_eq!(in_ts.view.as_ref().unwrap().clip, "windup");
+    assert_eq!(in_ts.body.as_ref().unwrap().state, "hammer_windup");
+    let luau = load(&ModRoot::with_script("start-script.luau", &luau));
+    assert_eq!(charge(luau), in_ts);
 }

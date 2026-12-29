@@ -6,7 +6,7 @@
 use postretro_foundation::{
     ViewmodelIdleDrift, ViewmodelKick, ViewmodelLookLag, ViewmodelMotionDescriptor,
     ViewmodelMotionGroup::On, ViewmodelMotionOffset, ViewmodelMotionPose, ViewmodelMotionRotation,
-    ViewmodelReloadDip, ViewmodelVaultShares,
+    ViewmodelQuickMelee, ViewmodelReloadDip, ViewmodelVaultShares,
 };
 use postretro_scripting_core::runtime::ModManifestResult;
 
@@ -21,6 +21,7 @@ import { defineEntity, defineMod, defineViewmodelMotion } from "postretro";
 const rifleMotion = defineViewmodelMotion({
   lowered: { positionFromCenter: { up: -0.45 }, rotation: { pitch: -20 } },
   vault: { easeIn: 0.1, easeOut: 0.1 },            // shares of the climb
+  quickMelee: { rotation: { roll: 20 }, easeIn: 0.2 }, // beside a quick melee; shares of the swing
   lookLag: { yaw: 2, pitch: 1.5, settleRate: 14 }, // max trail in degrees; 1/sec
   fireKick: { positionFromCenter: { forward: -0.03 }, rotation: { pitch: 1.5 }, tension: 18 },
   landingKick: { positionFromCenter: { up: -0.04 }, rotation: { pitch: -2 }, tension: 12 },
@@ -46,6 +47,7 @@ const LUAU_EXAMPLE: &str = r#"
 local rifleMotion = defineViewmodelMotion({
   lowered = { positionFromCenter = { up = -0.45 }, rotation = { pitch = -20 } },
   vault = { easeIn = 0.1, easeOut = 0.1 },
+  quickMelee = { rotation = { roll = 20 }, easeIn = 0.2 },
   lookLag = { yaw = 2, pitch = 1.5, settleRate = 14 },
   fireKick = { positionFromCenter = { forward = -0.03 }, rotation = { pitch = 1.5 }, tension = 18 },
   landingKick = { positionFromCenter = { up = -0.04 }, rotation = { pitch = -2 }, tension = 12 },
@@ -123,6 +125,11 @@ fn viewmodel_motion_example_loads_to_the_same_profiles_in_both_runtimes() {
         vault: Some(On(ViewmodelVaultShares {
             ease_in: Some(0.1),
             ease_out: Some(0.1),
+        })),
+        quick_melee: Some(On(ViewmodelQuickMelee {
+            rotation: Some(rotation(0.0, 20.0)),
+            ease_in: Some(0.2),
+            ..Default::default()
         })),
         look_lag: Some(On(ViewmodelLookLag {
             yaw: 2.0,

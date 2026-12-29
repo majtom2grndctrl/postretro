@@ -367,3 +367,36 @@ fn charge_interrupts_reject_unknown_sources_and_wrong_types_with_one_diagnostic(
         "`{path}` keys must be interrupt source names; expected `vault`, `quickMelee`"
     )));
 }
+
+// Only one runtime can hold each of these spellings of an omitted field.
+#[test]
+fn an_absent_wind_up_field_reads_as_omitted() {
+    let [plain, _] = charge_pair("", "").map(Result::unwrap);
+    for clips in ["view:null,body:null", "view:undefined,body:undefined"] {
+        let [js, _] = charge_pair(&format!(",{clips}"), "");
+        assert_eq!(js.unwrap(), plain, "{clips}");
+    }
+    let [js, lua] = charge_pair(
+        ",body:{state:'windup',events:null}",
+        ",body={state='windup',events={}}",
+    )
+    .map(Result::unwrap);
+    assert_eq!(js.weapon, lua.weapon);
+    let charge = js.weapon.unwrap().primary.charge.unwrap();
+    assert_eq!(charge.body.unwrap().state, "windup");
+}
+
+// The bridge carries own keys alone, so an inherited wind-up would vanish.
+#[test]
+fn an_inherited_wind_up_is_refused_in_both_runtimes() {
+    for result in pair(
+        "{trigger:'press',recoveryMs:0,steps:[{kind:'shot'}],charge:Object.assign(Object.create({body:{state:'windup'}}),{minMs:0,fullMs:100})}",
+        "{trigger='press',recoveryMs=0,steps={{kind='shot'}},charge=setmetatable({minMs=0,fullMs=100},{__index={body={state='windup'}}})}",
+    ) {
+        let error = result.unwrap_err().to_string();
+        assert!(
+            error.contains("`components.weapon.primary.charge.body` is inherited"),
+            "{error}"
+        );
+    }
+}

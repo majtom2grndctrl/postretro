@@ -1,6 +1,8 @@
 // Weapon activation consumer and resolution seam.
 // See: context/lib/entity_model.md §4, §5 · context/lib/networking.md
-use super::quick::{advance_remote_quick_melee, rest_remote_quick_melee};
+use super::quick::{
+    advance_remote_quick_melee, rest_other_remote_quick_melee, rest_remote_quick_melee,
+};
 use super::*;
 use crate::sim::weapon_stage::machine::WeaponMachineTick;
 use crate::sim::{RemoteQuickMelee, RemoteStartAim};
@@ -31,7 +33,7 @@ pub(in crate::sim) struct RemoteWeaponScene<'a> {
     pub(in crate::sim) mod_block_during_reload: bool,
 }
 
-/// The part of a remote pawn's command one of its two weapons runs.
+/// The part of a remote pawn's command that one of its weapons runs.
 struct WeaponPart<'a> {
     remote: &'a RemotePawnCommand,
     runs: ActivatedWeapon,
@@ -83,8 +85,8 @@ impl<'a> WeaponPart<'a> {
     }
 }
 
-/// Run every remote pawn's weapons: its quick-melee weapon first, whose start
-/// ends what the hand was doing, then the weapon in hand.
+/// Run every remote pawn's weapons: first its quick-melee ones, of which one may start
+/// and end what the hand was doing, then the weapon in hand.
 pub(in crate::sim) fn run_remote_weapon_commands(
     registry: &Rc<RefCell<EntityRegistry>>,
     remote_pawn_commands: &[RemotePawnCommand],
@@ -94,6 +96,8 @@ pub(in crate::sim) fn run_remote_weapon_commands(
     let mut registry = registry.borrow_mut();
     let mut result = RemoteWeaponCommandResult::default();
     for remote in remote_pawn_commands {
+        let in_hand = WeaponPart::in_hand(remote);
+        rest_other_remote_quick_melee(&mut registry, remote, &in_hand.activation, tick_dt);
         let hand = remote.quick.as_ref().map_or(HandTick::default(), |quick| {
             let part = WeaponPart::quick(remote, quick);
             if rest_remote_quick_melee(&mut registry, remote, quick, part.activation, tick_dt) {
@@ -108,8 +112,7 @@ pub(in crate::sim) fn run_remote_weapon_commands(
                 &mut result,
             )
         });
-        let part = WeaponPart::in_hand(remote);
-        run_weapon_part(&mut registry, &part, hand, scene, tick_dt, &mut result);
+        run_weapon_part(&mut registry, &in_hand, hand, scene, tick_dt, &mut result);
         let hand_started = result.activation_progress.last().is_some_and(|progress| {
             progress.pawn == remote.pawn
                 && Some(progress.weapon) == remote.weapon

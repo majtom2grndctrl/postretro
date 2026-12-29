@@ -129,7 +129,7 @@ const LUAU_CAPTURE: &str = "\ndo\n  local original = setupLevel\n  setupLevel = 
 /// logs the same set.
 const UNRELATED_WARNINGS: [&str; 6] = [
     // The dev hammer's sweep clip has no `hit` span on purpose.
-    "[Strikes] `dev_hammer` secondary strike 0 (`sweep`)",
+    "[Strikes] `dev_hammer` primary strike 1 (`sweep`)",
     "[HitZones] archetype",
     "[Model] mesh entity references uncached model",
     "[Material] Unknown prefix 'debug'",

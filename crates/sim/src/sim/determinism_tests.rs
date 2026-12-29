@@ -1564,6 +1564,7 @@ fn spawn_weapon(registry: &mut EntityRegistry) -> EntityId {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
                 impact: None,

@@ -494,6 +494,10 @@ pub struct WeaponDescriptor {
     /// Hold on new starts after an applied selection, beside recovery.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub mode_switch_ms: u32,
+    /// What its wielder's quick melee swings while this is in hand. Omitted, the
+    /// player's own does. An NPC has none.
+    #[serde(default, skip_serializing_if = "crate::QuickMeleeChoice::is_omitted")]
+    pub quick_melee: crate::QuickMeleeChoice,
 }
 
 fn is_zero_u32(value: &u32) -> bool {
@@ -703,6 +707,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
             impact: None,

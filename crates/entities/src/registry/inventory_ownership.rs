@@ -5,7 +5,7 @@ use super::{EntityId, EntityRegistry, Inventory, RegistryError};
 
 impl EntityRegistry {
     /// The live holder and firing slot of an inventory item, including holstered
-    /// slots and the quick-melee one.
+    /// slots and the quick-melee ones.
     /// Full generation-bearing IDs prevent a recycled slot inheriting ownership.
     #[must_use]
     pub fn inventory_owner(&self, item: EntityId) -> Option<(EntityId, usize)> {
@@ -158,7 +158,7 @@ mod tests {
         let mut registry = EntityRegistry::new();
         let [holder, other, knife] = [0; 3].map(|_| registry.spawn(Transform::default()));
         let quick = Inventory {
-            quick_melee: Some(knife),
+            own_quick_melee: Some(knife),
             ..Inventory::default()
         };
         registry.set_component(holder, quick.clone()).unwrap();
@@ -170,6 +170,26 @@ mod tests {
         twice.wieldables[0] = Some(knife);
         assert!(registry.set_component(holder, twice).is_err());
         assert!(registry.set_component(other, quick).is_err());
+        registry.despawn(holder).unwrap();
+        assert!(!registry.exists(knife));
+        assert!(registry.inventory_owners.is_empty());
+    }
+
+    #[test]
+    fn a_quick_weapon_two_guns_share_is_owned_once_and_retired_with_its_holder() {
+        use crate::components::inventory::{HandQuickMelee, QUICK_MELEE_SLOT};
+        let mut registry = EntityRegistry::new();
+        let [holder, rifle, pistol, knife] = [0; 4].map(|_| registry.spawn(Transform::default()));
+        let mut shared = Inventory::default();
+        for (slot, gun) in [rifle, pistol].into_iter().enumerate() {
+            shared.wieldables[slot] = Some(gun);
+            shared.hand_quick_melee[slot] = HandQuickMelee::Weapon(knife);
+        }
+        registry.set_component(holder, shared).unwrap();
+        assert_eq!(
+            registry.inventory_owner(knife),
+            Some((holder, QUICK_MELEE_SLOT))
+        );
         registry.despawn(holder).unwrap();
         assert!(!registry.exists(knife));
         assert!(registry.inventory_owners.is_empty());

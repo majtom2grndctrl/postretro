@@ -39,14 +39,16 @@ export function lowerLoadoutReferences(descriptor: import("postretro").EntityTyp
 }
 
 /**
- * Validates `components.inventory.quickMelee`, a weapon `defineEntity` value or
- * `false`. The handle stays for native lowering, so an inventory spread into
- * another player's keeps it.
+ * Validates the `quickMelee` of `components.inventory` and of
+ * `components.weapon`: a weapon `defineEntity` value or `false`. The handle
+ * stays for native lowering, so a block spread into another entity's keeps it.
  */
-export function validateQuickMeleeReference(descriptor: import("postretro").EntityTypeDescriptor): void {
-  const choice: unknown = descriptor.components?.inventory?.quickMelee;
-  if (choice === undefined || choice === null || choice === false) return;
-  weaponName(choice, "components.inventory.quickMelee");
+export function validateQuickMeleeReferences(descriptor: import("postretro").EntityTypeDescriptor): void {
+  for (const block of ["inventory", "weapon"] as const) {
+    const choice: unknown = descriptor.components?.[block]?.quickMelee;
+    if (choice === undefined || choice === null || choice === false) continue;
+    weaponName(choice, `components.${block}.quickMelee`);
+  }
 }
 
 /**

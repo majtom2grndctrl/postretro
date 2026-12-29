@@ -68,6 +68,9 @@ pub struct ViewmodelMotionDescriptor {
     pub lowered: Option<ViewmodelMotionGroup<ViewmodelMotionPose>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vault: Option<ViewmodelMotionGroup<ViewmodelVaultShares>>,
+    /// How the weapon in hand makes way while the quick-melee weapon swings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick_melee: Option<ViewmodelMotionGroup<ViewmodelQuickMelee>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look_lag: Option<ViewmodelMotionGroup<ViewmodelLookLag>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -178,6 +181,38 @@ impl ViewmodelVaultShares {
     pub const MAX_SHARE: f32 = 0.5;
 }
 
+/// The dip that clears the view for the quick-melee weapon while that swings.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewmodelQuickMelee {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position_from_center: Option<ViewmodelMotionOffset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<ViewmodelMotionRotation>,
+    /// Shares of the swing, in `[0, MAX_SHARE]`. `None` takes the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ease_in: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ease_out: Option<f32>,
+}
+
+impl ViewmodelQuickMelee {
+    pub const MAX_SHARE: f32 = 0.5;
+    pub const DEFAULT_EASE_IN: f32 = 0.3;
+    pub const DEFAULT_EASE_OUT: f32 = 0.4;
+
+    /// The pose at full strength: its own where it sets either half, else `lowered`.
+    pub fn pose(&self, lowered: ViewmodelMotionPose) -> ViewmodelMotionPose {
+        if self.position_from_center.is_none() && self.rotation.is_none() {
+            return lowered;
+        }
+        ViewmodelMotionPose {
+            position_from_center: self.position_from_center.unwrap_or_default(),
+            rotation: self.rotation.unwrap_or_default(),
+        }
+    }
+}
+
 /// How far the weapon trails the player's look, swinging about the camera.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -252,6 +287,7 @@ impl ViewmodelMotionDescriptor {
 pub struct ResolvedViewmodelMotion {
     pub lowered: ViewmodelMotionGroup<ViewmodelMotionPose>,
     pub vault: ViewmodelMotionGroup<ViewmodelVaultShares>,
+    pub quick_melee: ViewmodelMotionGroup<ViewmodelQuickMelee>,
     pub look_lag: ViewmodelMotionGroup<ViewmodelLookLag>,
     pub fire_kick: ViewmodelMotionGroup<ViewmodelKick>,
     pub landing_kick: ViewmodelMotionGroup<ViewmodelKick>,
@@ -276,11 +312,17 @@ pub const ENGINE_LOWERED_POSE: ViewmodelMotionPose = ViewmodelMotionPose {
 };
 
 /// What a profile falls back to. Lowering shows a fire lockout the engine's own
-/// switch durations and vault gate create in every mod, so it is on; the rest
-/// is feel, which stays opt-in.
+/// switch durations, vault gate and quick melee create in every mod, so it is on;
+/// the rest is feel, which stays opt-in.
 pub const ENGINE_VIEWMODEL_MOTION: ResolvedViewmodelMotion = ResolvedViewmodelMotion {
     lowered: ViewmodelMotionGroup::On(ENGINE_LOWERED_POSE),
     vault: ViewmodelMotionGroup::On(ViewmodelVaultShares {
+        ease_in: None,
+        ease_out: None,
+    }),
+    quick_melee: ViewmodelMotionGroup::On(ViewmodelQuickMelee {
+        position_from_center: None,
+        rotation: None,
         ease_in: None,
         ease_out: None,
     }),
@@ -320,6 +362,7 @@ pub fn resolve_viewmodel_motion(
     ResolvedViewmodelMotion {
         lowered: group(tiers, |tier| tier.lowered, engine.lowered),
         vault: group(tiers, |tier| tier.vault, engine.vault),
+        quick_melee: group(tiers, |tier| tier.quick_melee, engine.quick_melee),
         look_lag: group(tiers, |tier| tier.look_lag, engine.look_lag),
         fire_kick: group(tiers, |tier| tier.fire_kick, engine.fire_kick),
         landing_kick: group(tiers, |tier| tier.landing_kick, engine.landing_kick),
@@ -488,10 +531,52 @@ mod tests {
     }
 
     #[test]
+    fn a_quick_melee_dip_goes_to_the_lowered_pose_until_it_sets_either_half_of_its_own() {
+        let down = ViewmodelMotionOffset {
+            up: -0.2,
+            ..Default::default()
+        };
+        let rolled = ViewmodelMotionRotation {
+            roll: 20.0,
+            ..Default::default()
+        };
+        for (position_from_center, rotation, expected) in [
+            (None, None, ENGINE_LOWERED_POSE),
+            (
+                Some(down),
+                None,
+                ViewmodelMotionPose {
+                    position_from_center: down,
+                    ..Default::default()
+                },
+            ),
+            (
+                None,
+                Some(rolled),
+                ViewmodelMotionPose {
+                    rotation: rolled,
+                    ..Default::default()
+                },
+            ),
+        ] {
+            let dip = ViewmodelQuickMelee {
+                position_from_center,
+                rotation,
+                ..Default::default()
+            };
+            assert_eq!(dip.pose(ENGINE_LOWERED_POSE), expected);
+        }
+    }
+
+    #[test]
     fn serde_names_match_the_script_surface_and_false_round_trips() {
         let authored = serde_json::json!({
             "lowered": false,
             "vault": { "easeIn": 0.25 },
+            "quickMelee": {
+                "rotation": { "yaw": 0.0, "pitch": 0.0, "roll": 12.0 },
+                "easeOut": 0.25,
+            },
             "lookLag": { "yaw": 2.0, "pitch": 1.5, "settleRate": 14.0 },
             "fireKick": {
                 "positionFromCenter": { "right": 0.0, "up": 0.0, "forward": -0.5 },

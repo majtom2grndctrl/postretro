@@ -1,33 +1,56 @@
-"""Generate the E16 first-person fixtures with Blender 5.3 from the checkout root.
+"""Generate the dev melee viewmodels with Blender 5.3 from the checkout root.
 
 blender -b --factory-startup --python-exit-code 1 -P tools/build_dev_melee.py
 
 After changing textures, bake each view with the checkout CLI, for example
     cargo run -p postretro-cli -- bake-model-textures content/dev/models/blade/view.gltf
 
-Use models/<name>/view.gltf with default weapon placement. The blade follows
-context/lib/entity_model.md (Melee). Start slash and overhead in high_idle,
-and rising in low_idle. Both blade and hammer carry grip_r for the shared arms.
-The fists include their own sleeves and omit grip sockets. Use jab as a short
-quick melee and cross as a longer follow-up. Hammer slam drives the piston,
-while sweep deliberately omits the hit event to test script timing.
+It writes models/<name>/view.gltf. Milliseconds are at attack speed 1. "Hit" is
+the span the clip's `hit` event covers.
 
-Clip times and hit windows below are milliseconds at attack speed 1.
-The glTF stores seconds in animation.extras.events. Each strike returns to
-its starting pose so clips can play independently.
+    model   clip       length  hit      starts, ends
+    blade   high_idle  1800             loops
+            low_idle   1800             loops
+            slash       400    120-200  high_idle    right to left
+            backslash   400    120-200  high_idle    left to right
+            overhead    600    250-330  high_idle    a chop downward
+            thrust      320     80-140  low_idle     a stab straight ahead
+            rising      420    110-190  low_idle     low right to high left
+    hammer  idle       2200             loops
+            slam        800    340-430  idle
+            sweep       700             idle
+            windup      900             idle, then raised
+            crush       760    170-270  raised, then idle
+    fists   idle       1600             loops
+            jab         300     90-140  idle         the left
+            cross       420    160-230  idle         the right
+            cock        700             idle, then drawn
+            haymaker    460    110-190  drawn, then idle
+            punch       360    110-170  out of view  the left alone
 
-Parts and keys use millimetres, X right, Y forward, Z up. Key positions are
-relative to the eye. Subtract the engine's default placement before export.
+`windup` and `cock` end in the pose a held charge keeps, and `crush` and
+`haymaker` start in it. `slash` stays on the left until 290 ms, so a `backslash`
+chained from it starts there. `sweep` has no hit event on purpose, to exercise
+timing by the script. `punch` is the quick melee, drawn over a lowered gun: its
+right glove stays behind the eye.
+
+The blade and the hammer carry grip_r for the shared arms. The fists have their
+own sleeves and no grip sockets. `slam` and `crush` also drive the hammer's ram.
+
+The glTF stores seconds in animation.extras.events. Parts and keys use
+millimetres, X right, Y forward, Z up. Key positions are relative to the eye at
+the engine's default placement, which the export subtracts. The clips are framed
+for the dev scripts' placement: 70 mm left of that, 20 below and 120 nearer.
 """
 import json
 import sys
 from math import cos, radians, sin, tau
 from pathlib import Path
 
+import bpy  # First: outside Blender, this is what makes bmesh and mathutils importable.
 import bmesh
-import bpy
 import numpy as np
-from mathutils import Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_dev_viewmodels import MODELS, ZERO, action, key, rig_mesh
@@ -35,6 +58,12 @@ from gen_specular_texel_fixtures import png_bytes
 
 PLACEMENT = Vector((320, 620, -280))
 DARK, RUBBER, IRON, STEEL, WHITE, PAINT, GLOW, BRASS = range(8)
+
+# How far the hammer's shoe is pushed into its head, in the clips that strike with it.
+RAM = {
+    "slam": [(0, 0), (370, 0), (390, -53), (420, -49), (500, 0), (800, 0)],
+    "crush": [(0, 0), (190, 0), (210, -53), (240, -49), (320, 0), (760, 0)],
+}
 
 
 def atlas(folder, paint, light):
@@ -350,6 +379,29 @@ def pose(x, y, z, yaw, lean, twist):
     return Vector((x, y, z)) - PLACEMENT, q
 
 
+def aim(x, y, z, point, edge):
+    """Hold the grip at x, y, z with the blade along `point`, edge toward `edge`."""
+    up = Vector(point).normalized()
+    side = Vector(edge).cross(up).normalized()
+    q = Matrix((side, up.cross(side), up)).transposed().to_quaternion()
+    return Vector((x, y, z)) - PLACEMENT, q
+
+
+def cut(x, y, z, normal, degrees, roll=0):
+    """A point on a cut that turns about `normal`, the edge leading.
+
+    At 0 the blade points as nearly straight ahead as the plane allows. A greater
+    angle is further on: with `normal` up, that is from right to left. `roll`
+    turns the edge that far off the plane, about the blade's own length.
+    """
+    normal = Vector(normal).normalized()
+    ahead = Vector((0, 1, 0))
+    ahead -= ahead.project(normal)
+    point = Quaternion(normal, radians(degrees)) @ ahead
+    place, q = aim(x, y, z, point, normal.cross(point))
+    return place, q @ turn("Z", roll)
+
+
 def track(rig, parts, joint, keys):
     # The raw mesh is already posed for engines showing only the bind pose.
     # Animate about the grip, never the locomotion root.
@@ -412,9 +464,9 @@ def weapon(name, paint, light, rest, build, clips, spans):
     for clip, keys in clips.items():
         action(rig, clip)
         track(rig, p, "handle", keys)
-        if clip == "slam":
+        if clip in RAM:
             axis = rest[1] @ Vector((0, 1, 0))
-            for ms, travel in [(0, 0), (370, 0), (390, -53), (420, -49), (500, 0), (800, 0)]:
+            for ms, travel in RAM[clip]:
                 key(rig, "ram", ms // 10, Quaternion(), axis * (travel / 1000))
     atlas(folder, paint, light)
     export(folder, spans, sockets)
@@ -444,72 +496,115 @@ def fists():
         p.joint(joint, guard)
         gauntlet(p, side)
     rig = p.rig({}, parents)
-    for clip, active in [("idle", None), ("jab", "left"), ("cross", "right")]:
+
+    def fist(side, *glove):
+        # Centres the guard at the dev script's placement.
+        point, q = arm(side, *glove)
+        return point + Vector((60, 0, 0)), q
+
+    # Each key is a time, the glove's pose, then how far the wrist bends down.
+    guard_l, guard_r = (201, 497, -110, 27, 36, -9), (214, 439, -133, 30, 32, -6)
+    drawn_l, drawn_r = (150, 540, -95, 34, 42, -6), (255, 384, -192, 14, 26, 12)
+    # Below the bottom edge, and behind the eye.
+    below_l, behind = (420, 150, -640, 30, 40, 0), (400, -700, -700, 0, 0, 0)
+    clips = {
+        "idle": (
+            [(0, guard_l, 0), (740, (197, 503, -101, 27, 38, -9), -1), (1600, guard_l, 0)],
+            [(0, guard_r, 0), (900, (210, 445, -124, 30, 34, -6), -1), (1600, guard_r, 0)]),
+        "jab": (
+            [(0, guard_l, 0), (40, (210, 457, -121, 27, 33, -4), 9),
+             (100, (38, 717, -32, 18, 16, -8), 1), (120, (20, 757, -22, 18, 15, -9), -4),
+             (150, (27, 728, -26, 18, 16, -8), 1), (220, (174, 550, -102, 23, 26, -4), 6),
+             (300, guard_l, 0)],
+            [(0, guard_r, 0), (150, (216, 426, -117, 32, 33, 6), 7), (300, guard_r, 0)]),
+        "cross": (
+            [(0, guard_l, 0), (210, (216, 426, -117, 32, 33, 6), 7), (420, guard_l, 0)],
+            [(0, guard_r, 0), (80, (248, 397, -119, 32, 29, 9), 10),
+             (150, (81, 700, -48, 24, 19, -7), 0), (190, (9, 793, -22, 23, 15, -12), -5),
+             (220, (-17, 783, -26, 25, 15, -10), 1), (300, (135, 606, -99, 27, 20, -6), 5),
+             (370, (220, 429, -138, 31, 31, -2), 3), (420, guard_r, 0)]),
+        "cock": (
+            [(0, guard_l, 0), (350, (156, 535, -98, 33, 41, -7), -2), (700, drawn_l, -3)],
+            [(0, guard_r, 0), (180, (240, 408, -162, 22, 29, 4), 7),
+             (350, (252, 389, -186, 15, 27, 11), 10), (700, drawn_r, 12)]),
+        "haymaker": (
+            [(0, drawn_l, -3), (120, (260, 400, -210, 26, 32, 4), 6),
+             (260, (264, 396, -216, 26, 32, 4), 6), (460, guard_l, 0)],
+            [(0, drawn_r, 12), (60, (380, 430, -150, 42, 22, 6), 8),
+             (110, (210, 680, -60, 52, 14, -8), 0), (150, (20, 770, -30, 64, 10, -14), -5),
+             (190, (-140, 730, -40, 76, 8, -16), -3), (240, (-190, 640, -80, 80, 10, -12), 2),
+             (360, (120, 500, -160, 45, 24, -6), 5), (460, guard_r, 0)]),
+        # The quick melee: the left glove alone, while the gun is lowered.
+        "punch": (
+            [(0, below_l, 8), (50, (330, 370, -330, 34, 38, 0), 9),
+             (100, (105, 700, -65, 24, 20, -8), 2), (130, (45, 800, -22, 20, 14, -10), -5),
+             (160, (52, 785, -26, 20, 14, -9), -2), (230, (170, 560, -170, 26, 26, -4), 5),
+             (320, (400, 250, -520, 30, 38, 0), 8), (360, below_l, 8)],
+            [(0, behind, 0), (360, behind, 0)]),
+    }
+    for clip, sides in clips.items():
         action(rig, clip)
-        for joint, side in [("left", -1), ("right", 1)]:
-            rest = p.binds[joint]
-            if clip == "idle":
-                shift = Vector((side*4, 6, 9))
-                breath = (rest[0] + shift, turn("X", 2) @ rest[1])
-                keys = [(0, rest, 0), (740 if side < 0 else 900, breath, -1), (1600, rest, 0)]
-            elif joint != active:
-                # Draw the opposite hand closer in guard as the shoulder turns.
-                duration = 300 if clip == "jab" else 420
-                keys = [(0, rest, 0),
-                        (duration//2, arm(side, 216, 426, -117, 32, 33, 6), 7),
-                        (duration, rest, 0)]
-            elif clip == "jab":
-                keys = [(0, rest, 0), (40, arm(side, 210, 457, -121, 27, 33, -4), 9),
-                        (100, arm(side, 38, 717, -32, 18, 16, -8), 1),
-                        (120, arm(side, 20, 757, -22, 18, 15, -9), -4),
-                        (150, arm(side, 27, 728, -26, 18, 16, -8), 1),
-                        (220, arm(side, 174, 550, -102, 23, 26, -4), 6), (300, rest, 0)]
-            else:
-                keys = [(0, rest, 0), (80, arm(side, 248, 397, -119, 32, 29, 9), 10),
-                        (150, arm(side, 81, 700, -48, 24, 19, -7), 0),
-                        (190, arm(side, 9, 793, -22, 23, 15, -12), -5),
-                        (220, arm(side, -17, 783, -26, 25, 15, -10), 1),
-                        (300, arm(side, 135, 606, -99, 27, 20, -6), 5),
-                        (370, arm(side, 220, 429, -138, 31, 31, -2), 3), (420, rest, 0)]
-            track(rig, p, parents[joint], [(ms, point) for ms, point, _ in keys])
+        for joint, side, keys in zip(("left", "right"), (-1, 1), sides):
+            track(rig, p, parents[joint], [(ms, fist(side, *glove)) for ms, glove, _ in keys])
             # rig_mesh uses model-aligned rest axes even on the hand joint.
-            hinge = rest[1] @ Vector((1, 0, 0))
+            hinge = p.binds[joint][1] @ Vector((1, 0, 0))
             for ms, _, bend in keys:
                 key(rig, joint, ms // 10, Quaternion(hinge, radians(bend)))
     atlas(folder, "bb284c", "ff7949")
-    export(folder, {"jab": (90, 140), "cross": (160, 230)}, {})
+    export(folder, {"jab": (90, 140), "cross": (160, 230),
+                    "haymaker": (110, 190), "punch": (110, 170)}, {})
 
 
 def main():
-    high = pose(246, 560, -209, 10, 53, 38)
-    low = pose(253, 539, -184, 38, 83, 45)
-    weapon("blade", "e54132", "21f6ee", high, blade, {
-        "high_idle": [(0, high), (900, pose(242, 564, -200, 11, 52, 37)), (1800, high)],
-        "low_idle": [(0, low), (900, pose(248, 545, -176, 37, 82, 46)), (1800, low)],
-        "slash": [(0, high), (80, pose(284, 493, -145, -16, 54, 63)),
-                  (120, pose(260, 598, -102, -6, 65, 72)),
-                  (160, pose(150, 672, -143, 27, 66, 69)),
-                  (200, pose(-139, 635, -148, 48, 79, 80)),
-                  (240, pose(-208, 556, -162, 56, 88, 71)),
-                  (310, pose(102, 510, -245, 26, 87, 39)),
-                  (350, pose(221, 521, -233, 9, 71, 35)), (400, high)],
-        "overhead": [(0, high), (130, pose(213, 502, 47, -6, -5, 32)),
-                     (200, pose(177, 569, 66, 2, 11, 29)),
-                     (250, pose(159, 640, -44, 10, 43, 28)),
-                     (290, pose(110, 685, -181, 17, 63, 32)),
-                     (330, pose(39, 659, -219, 18, 99, 24)),
-                     (400, pose(53, 610, -239, 20, 108, 20)),
-                     (490, pose(185, 519, -252, 7, 86, 27)),
-                     (560, pose(248, 539, -218, 8, 57, 37)), (600, high)],
-        "rising": [(0, low), (60, pose(218, 509, -235, 31, 99, 93)),
-                   (90, pose(182, 581, -218, 32, 91, 105)),
-                   (130, pose(156, 653, -165, 28, 63, 117)),
-                   (170, pose(53, 620, 3, 32, 50, 104)),
-                   (200, pose(91, 564, 61, 21, 39, 88)),
-                   (260, pose(223, 536, -92, -4, 56, 60)),
-                   (310, pose(255, 527, -193, 15, 83, 51)), (350, low)],
-    }, {"slash": (120, 200), "overhead": (250, 330), "rising": (90, 170)})
+    # Only the mesh is built in this pose. The third-person mount is baked from it.
+    rest = pose(246, 560, -209, 10, 53, 38)
+    high = aim(305, 575, -190, (-.26, -.12, .95), (-.75, .66, 0))
+    low = aim(310, 480, -250, (-.21, .97, .13), (-.95, -.20, .22))
+    # The normal of the plane each cut stays in, named for the way it goes.
+    down_left, down_right = (-.40, -.52, .75), (-.40, .52, -.75)
+    down, up_left = (-.88, -.42, -.20), (.48, -.31, .82)
+    weapon("blade", "e54132", "21f6ee", rest, blade, {
+        "high_idle": [(0, high), (900, aim(301, 579, -181, (-.27, -.13, .95), (-.75, .66, 0))),
+                      (1800, high)],
+        "low_idle": [(0, low), (900, aim(308, 488, -242, (-.21, .97, .12), (-.95, -.20, .22))),
+                     (1800, low)],
+        "slash": [(0, high), (80, cut(360, 560, -120, down_left, -58)),
+                  (120, cut(330, 680, -90, down_left, -35)),
+                  (160, cut(170, 740, -110, down_left, 15)),
+                  (200, cut(0, 690, -140, down_left, 65)),
+                  (240, cut(-90, 640, -170, down_left, 88)),
+                  (290, cut(-100, 610, -190, down_left, 94)),
+                  (350, cut(140, 540, -330, down_left, 30)), (400, high)],
+        "backslash": [(0, high), (80, cut(-80, 600, -160, down_right, -70)),
+                      (120, cut(-30, 700, -120, down_right, -40)),
+                      (160, cut(120, 740, -110, down_right, 10)),
+                      (200, cut(290, 690, -120, down_right, 60)),
+                      (240, cut(380, 640, -150, down_right, 84)),
+                      (290, cut(400, 600, -190, down_right, 90)), (400, high)],
+        "overhead": [(0, high), (130, cut(230, 500, 60, down, -100)),
+                     (200, cut(220, 520, 90, down, -110)),
+                     (250, cut(190, 640, 50, down, -75)),
+                     (290, cut(170, 740, -60, down, -30)),
+                     (330, cut(160, 720, -150, down, 4)),
+                     (400, cut(160, 700, -175, down, 11)),
+                     (500, cut(250, 590, -260, down, -12)), (600, high)],
+        "thrust": [(0, low), (40, aim(335, 400, -270, (-.21, .97, .13), (-.95, -.20, .22))),
+                   (90, aim(180, 860, -215, (-.12, .96, .24), (-.95, -.12, .22))),
+                   (110, aim(165, 905, -205, (-.11, .96, .24), (-.95, -.12, .22))),
+                   (140, aim(168, 890, -207, (-.11, .96, .24), (-.95, -.12, .22))),
+                   (240, aim(285, 560, -248, (-.19, .97, .15), (-.95, -.18, .22))),
+                   (320, low)],
+        "rising": [(0, low), (70, cut(345, 500, -295, up_left, -27, -7)),
+                   (110, cut(305, 620, -260, up_left, -14, -7)),
+                   (150, cut(225, 730, -165, up_left, 18, -7)),
+                   (190, cut(140, 720, -75, up_left, 52, -7)),
+                   (230, cut(108, 690, -48, up_left, 68, -7)),
+                   (270, cut(110, 680, -52, up_left, 69, -7)),
+                   (420, low)],
+    }, {"slash": (120, 200), "backslash": (120, 200), "overhead": (250, 330),
+        "thrust": (80, 140), "rising": (110, 190)})
 
+    raised = aim(245, 600, -185, (.34, -.22, .91), (-.12, 1, .28))
     ready = pose(240, 562, -237, -14, 51, 52)
     weapon("hammer", "f5ab27", "a8ff3a", ready, hammer, {
         "idle": [(0, ready), (1100, pose(236, 562, -228, -12, 52, 51)), (2200, ready)],
@@ -529,7 +624,17 @@ def main():
                   (410, pose(-231, 495, -134, 40, 84, 80)),
                   (560, pose(82, 503, -293, 24, 91, 67)),
                   (640, pose(213, 530, -245, -11, 72, 59)), (700, ready)],
-    }, {"slam": (340, 430)})
+        "windup": [(0, ready), (200, aim(252, 580, -205, (.02, .20, .98), (-.45, .88, -.15))),
+                   (450, aim(246, 598, -188, (.28, -.14, .94), (-.18, .98, .20))), (900, raised)],
+        "crush": [(0, raised), (70, aim(225, 590, -110, (.30, -.32, .90), (-.10, .95, .33))),
+                  (130, aim(170, 640, -10, (.06, .12, .99), (0, .99, -.12))),
+                  (190, aim(95, 740, -95, (-.06, .94, .30), (0, .30, -.95))),
+                  (220, aim(92, 740, -102, (-.06, .95, .26), (0, .26, -.95))),
+                  (300, aim(80, 700, -170, (-.04, .99, .02), (0, .02, -1))),
+                  (420, aim(90, 640, -225, (-.02, .99, -.06), (0, -.06, -1))),
+                  (560, pose(160, 554, -266, -6, 90, 30)),
+                  (670, pose(219, 525, -248, -8, 64, 42)), (760, ready)],
+    }, {"slam": (340, 430), "crush": (170, 270)})
     fists()
 
 

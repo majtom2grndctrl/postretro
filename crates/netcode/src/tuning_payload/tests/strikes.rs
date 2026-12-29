@@ -4,14 +4,14 @@
 
 use super::clips::descriptor;
 use super::*;
-use postretro_entities::components::inventory::Inventory;
+use postretro_entities::components::inventory::{HandQuickMelee, Inventory};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::weapon_speed::WeaponSpeedComponent;
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_entities::registry::{EntityId, EntityRegistry, Transform};
 use postretro_foundation::{
-    ActivationStepDescriptor, StrikeClip, StrikeDescriptor, StrikeSpanMs, StrikeTimings,
-    WeaponActivationDescriptor, WeaponDescriptor,
+    ActivationStepDescriptor, QuickMeleeChoice, StrikeClip, StrikeDescriptor, StrikeSpanMs,
+    StrikeTimings, WeaponActivationDescriptor, WeaponDescriptor,
 };
 
 fn strike(name: &str, timing: serde_json::Value) -> serde_json::Value {
@@ -284,17 +284,17 @@ fn the_quick_melee_weapon_travels_in_its_own_row_with_the_timing_the_host_resolv
         .get_component::<Inventory>(owner)
         .unwrap()
         .clone();
-    inventory.quick_melee = Some(weapon);
+    inventory.own_quick_melee = Some(weapon);
     host.registry.set_component(owner, inventory).unwrap();
 
     let encoded = encode_tuning_payload(&host.payload(owner));
     let received = decode_tuning_payload(&encoded).unwrap();
     let before = decode_tuning_payload(&encode_tuning_payload(&before)).unwrap();
     assert_eq!(received.wieldables, before.wieldables);
-    let row = received
-        .quick_melee
-        .as_ref()
-        .expect("the quick weapon's row");
+    assert_eq!(received.quick_melee.as_deref(), Some("blade"));
+    let [row] = &received.quick_weapons[..] else {
+        panic!("one quick weapon: {:?}", received.quick_weapons);
+    };
     assert_eq!(row.canonical_name, "blade");
     assert_eq!(row.instance, weapon.to_raw());
     assert_eq!(
@@ -303,7 +303,7 @@ fn the_quick_melee_weapon_travels_in_its_own_row_with_the_timing_the_host_resolv
         "timed as the same weapon in a slot is"
     );
     let mut broken: serde_json::Value = serde_json::from_slice(&encoded).unwrap();
-    broken["quick_melee"]["range"] = serde_json::json!(-1.0);
+    broken["quick_weapons"][0]["range"] = serde_json::json!(-1.0);
     let broken = decode_tuning_payload(&serde_json::to_vec(&broken).unwrap());
     assert!(matches!(broken, Err(TuningPayloadError::InvalidWeapon(_))));
     let json = String::from_utf8(encoded).unwrap();
@@ -312,6 +312,60 @@ fn the_quick_melee_weapon_travels_in_its_own_row_with_the_timing_the_host_resolv
         host.payload(bare).quick_melee.is_none(),
         "the owner's alone"
     );
+}
+
+/// A payload of `host`'s for `pawn`, who holds a blade with `named`, if any, for quick
+/// melee, or with quick melee off. Returns it with the named weapon.
+fn payload_naming(
+    host: &mut Host,
+    pawn: EntityId,
+    named: Option<EntityId>,
+) -> Result<TuningPayload, TuningPayloadError> {
+    let inventory = host.registry.get_component::<Inventory>(pawn);
+    let mut inventory = inventory.unwrap().clone();
+    let slot = inventory.wieldables.iter().position(Option::is_some);
+    inventory.hand_quick_melee[slot.expect("fixture: a weapon in a slot")] =
+        named.map_or(HandQuickMelee::Off, HandQuickMelee::Weapon);
+    host.registry.set_component(pawn, inventory).unwrap();
+    decode_tuning_payload(&encode_tuning_payload(&host.payload(pawn)))
+}
+
+#[test]
+fn a_weapons_own_quick_melee_travels_by_name_and_a_change_of_it_is_a_change_of_tuning() {
+    let mut host = Host::new();
+    let owner = host.player();
+    let before = host.payload(owner);
+    let weapon = host.spawn("blade");
+    let component = WeaponComponent::from_descriptor_with_canonical(&blade(), Some("blade"));
+    host.registry.set_component(weapon, component).unwrap();
+
+    let off = payload_naming(&mut host, owner, None).unwrap();
+    let named = payload_naming(&mut host, owner, Some(weapon)).unwrap();
+    let choice = |payload: &TuningPayload| {
+        let row = payload.wieldables.iter().flatten().next();
+        row.expect("the blade's row").quick_melee.clone()
+    };
+    assert_eq!(choice(&before), QuickMeleeChoice::Omitted);
+    assert_eq!(choice(&off), QuickMeleeChoice::Off);
+    assert_eq!(choice(&named), QuickMeleeChoice::Weapon("blade".into()));
+    assert_eq!(off.quick_weapons, []);
+    assert_eq!(named.quick_weapons.len(), 1);
+    assert_eq!(named.quick_weapons[0].instance, weapon.to_raw());
+    assert_eq!(named.quick_melee, None, "the pawn itself names none");
+    assert!(!off.same_pawn_tuning(&before) && !named.same_pawn_tuning(&off));
+
+    // A name with no row would leave the client swinging its own tuning of it.
+    let mut orphan = named.clone();
+    orphan.quick_weapons.clear();
+    let mut twice = named;
+    twice.quick_weapons.push(twice.quick_weapons[0].clone());
+    for broken in [orphan, twice] {
+        let refused = decode_tuning_payload(&encode_tuning_payload(&broken));
+        assert!(matches!(
+            refused,
+            Err(TuningPayloadError::InvalidQuickMelee(_))
+        ));
+    }
 }
 
 #[test]

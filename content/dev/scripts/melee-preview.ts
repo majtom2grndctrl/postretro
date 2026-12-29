@@ -16,7 +16,7 @@ function stands(model: string, clips: string[]) {
 }
 
 export const meleePreviewEntities = [
-  ...stands("blade", ["high_idle", "low_idle", "slash", "overhead", "rising"]),
-  ...stands("fists", ["idle", "jab", "cross"]),
-  ...stands("hammer", ["idle", "slam", "sweep"]),
+  ...stands("blade", ["high_idle", "low_idle", "slash", "backslash", "overhead", "thrust", "rising"]),
+  ...stands("fists", ["idle", "jab", "cross", "cock", "haymaker", "punch"]),
+  ...stands("hammer", ["idle", "slam", "sweep", "windup", "crush"]),
 ];

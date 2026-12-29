@@ -15,17 +15,21 @@ pub(super) fn end_finished_strikes_at_client_cuts(
     client: u64,
     pawn: EntityId,
 ) {
-    let Ok(inventory) = registry.get_component::<Inventory>(pawn) else {
+    let Ok(inventory) = registry.get_component::<Inventory>(pawn).cloned() else {
         return;
     };
-    let weapons = [
-        (ActivatedWeapon::InHand, inventory.active_wieldable()),
-        (ActivatedWeapon::Quick, inventory.quick_melee),
-    ];
+    let hand = inventory.active_wieldable();
+    let weapons = hand
+        .map(|hand| (ActivatedWeapon::InHand, hand))
+        .into_iter()
+        .chain(
+            inventory
+                .quick_weapons()
+                .map(|quick| (ActivatedWeapon::Quick, quick)),
+        );
     for (runs, weapon) in weapons {
-        if let Some(weapon) = weapon
-            && let Ok(ComponentValue::Weapon(component)) =
-                registry.get_component_value_mut(weapon, ComponentKind::Weapon)
+        if let Ok(ComponentValue::Weapon(component)) =
+            registry.get_component_value_mut(weapon, ComponentKind::Weapon)
         {
             // The client runs on whatever a vault spares.
             let spared = vault_spares_activation(component);

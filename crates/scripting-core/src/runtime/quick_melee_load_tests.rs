@@ -1,15 +1,29 @@
-//! `inventory.quickMelee` and the engine's own `fists`, through both commit
-//! gates in both runtimes: first load and reload.
+//! The `quickMelee` of a player and of a weapon, and the engine's own `fists`,
+//! through both commit gates in both runtimes: first load and reload.
 //! See: context/lib/scripting.md §2 (Data context lifecycle)
 
 use postretro_entities::data_descriptors::{QuickMeleeChoice, fists_entity};
 use postretro_foundation::FISTS_NAME;
 use serde_json::{Value, json};
 
-use super::melee_load_tests::{blade, every_registration, weapon_entity};
+use super::melee_load_tests::{blade, every_registration, weapon_entity, with};
 
 fn player(inventory: Value) -> Value {
     json!({ "canonicalName": "player", "components": { "inventory": inventory } })
+}
+
+/// A weapon of the sort `resolution` names, with every key of `fields`.
+fn weapon(name: &str, resolution: &str, fields: Value) -> Value {
+    let fired = json!({
+        "resolution": resolution,
+        "primary": { "trigger": "press", "recoveryMs": 100, "steps": [{ "kind": "shot" }] },
+    });
+    let own = if resolution == "melee" {
+        json!({})
+    } else {
+        fired
+    };
+    weapon_entity(name, with(blade(own), fields))
 }
 
 #[test]
@@ -48,27 +62,43 @@ fn quick_melee_is_fists_when_omitted_none_when_false_and_else_the_weapon_named()
             let registered = outcome.unwrap_or_else(|error| panic!("{context}: {error}"));
             let inventory = registered[1].inventory.as_ref().expect(context);
             assert_eq!(inventory.quick_melee, choice, "{context}");
-            assert_eq!(inventory.quick_melee.weapon(), swings, "{context}");
+            assert_eq!(inventory.quick_melee_weapon(), swings, "{context}");
         });
     }
 }
 
 #[test]
-fn a_quick_melee_that_is_no_melee_weapon_without_ammo_is_refused_by_player_and_key() {
+fn a_weapon_of_any_sort_names_its_own_quick_melee() {
+    let butt = weapon("butt", "melee", json!({ "quickMelee": false }));
+    for resolution in ["hitscan", "melee"] {
+        for (fields, choice) in [
+            (json!({}), QuickMeleeChoice::Omitted),
+            (json!({ "quickMelee": false }), QuickMeleeChoice::Off),
+            (
+                json!({ "quickMelee": butt }),
+                QuickMeleeChoice::Weapon("butt".to_string()),
+            ),
+        ] {
+            let entities = [butt.clone(), weapon("held", resolution, fields)];
+            every_registration(&entities, resolution, |context, outcome| {
+                let registered = outcome.unwrap_or_else(|error| panic!("{context}: {error}"));
+                let held = registered[1].weapon.as_ref().expect(context);
+                assert_eq!(held.quick_melee, choice, "{context}");
+            });
+        }
+    }
+}
+
+#[test]
+fn a_quick_melee_that_is_no_melee_weapon_without_ammo_is_refused_by_owner_and_key() {
     let knife = |fields| weapon_entity("knife", blade(fields));
     let ammo = json!({
         "resource": { "kind": "ammo", "type": "shells", "magazine": 2, "reserve": 4, "reloadMs": 100 },
     });
-    let pistol = weapon_entity(
-        "pistol",
-        json!({
-            "resolution": "hitscan", "damage": 10, "range": 50,
-            "primary": { "trigger": "press", "recoveryMs": 100, "steps": [{ "kind": "shot" }] },
-        }),
-    );
+    let pistol = weapon("pistol", "hitscan", json!({}));
     let mesh_only = json!({ "canonicalName": "crate", "components": {} });
     let names = |weapon: &Value| json!({ "quickMelee": weapon });
-    for (listed, inventory, reason) in [
+    for (listed, fields, reason) in [
         (
             vec![pistol.clone()],
             names(&pistol),
@@ -93,14 +123,33 @@ fn a_quick_melee_that_is_no_melee_weapon_without_ammo_is_refused_by_player_and_k
             "unknown field `quickMelle`",
         ),
     ] {
-        let entities: Vec<_> = listed.into_iter().chain([player(inventory)]).collect();
-        every_registration(&entities, reason, |context, outcome| {
-            let error = outcome.expect_err(context);
-            for part in ["`player`", "components.inventory", "quickMel", reason] {
-                assert!(error.contains(part), "{context}: lacks `{part}`: {error}");
-            }
-        });
+        let rifle = weapon("rifle", "hitscan", fields.clone());
+        for (owner, name, block) in [
+            (player(fields), "`player`", "components.inventory"),
+            (rifle, "`rifle`", "components.weapon"),
+        ] {
+            let entities: Vec<_> = listed.iter().cloned().chain([owner]).collect();
+            every_registration(&entities, reason, |context, outcome| {
+                let error = outcome.expect_err(context);
+                for part in [name, block, "quickMel", reason] {
+                    assert!(error.contains(part), "{context}: lacks `{part}`: {error}");
+                }
+            });
+        }
     }
+}
+
+// What the parsers cannot know, the whole list of entities tells, by index.
+#[test]
+fn a_choice_the_mod_does_not_list_is_refused_at_its_own_entity() {
+    let club = weapon("club", "melee", json!({}));
+    let rifle = weapon("rifle", "hitscan", json!({ "quickMelee": club }));
+    let knife = weapon("knife", "melee", json!({}));
+    every_registration(&[knife, rifle], "unlisted", |context, outcome| {
+        let error = outcome.expect_err(context);
+        let expected = "`entities[1].components.weapon.quickMelee`: `club` names no weapon this mod lists in `entities`";
+        assert!(error.contains(expected), "{context}: {error}");
+    });
 }
 
 #[test]

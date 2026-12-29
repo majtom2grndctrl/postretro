@@ -144,7 +144,7 @@ impl App {
     /// Recompose and validate installed-level reactions after a successful mod
     /// commit, before subscribers and trigger bindings copy validated bodies.
     /// The spawn authority first refreshes its spawn cache, gives each player
-    /// the quick-melee weapon the commit names, and rebinds the mounts of NPCs
+    /// the quick-melee weapons the commit names, and rebinds the mounts of NPCs
     /// whose carried items the commit changed.
     pub(crate) fn rebuild_reactions_after_staged_commit(&mut self) {
         // A parked tail is a snapshot of a body the author may have just

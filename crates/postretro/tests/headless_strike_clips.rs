@@ -188,7 +188,13 @@ fn a_headless_dump_says_what_timed_each_strike_and_a_longer_span_changes_its_row
             "ms",
         ),
         timed(
-            row("sword", json!("low"), 0, "rising", (350, [90, 170], none())),
+            row(
+                "sword",
+                json!("low"),
+                0,
+                "rising",
+                (420, [110, 190], none()),
+            ),
             json!("rising"),
             "clip",
         ),

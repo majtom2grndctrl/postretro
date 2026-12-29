@@ -8,7 +8,7 @@ use crate::activation_edges::{DueStart, LaneRefusal};
 use crate::activation_ledger::WeaponTokens;
 use crate::prediction::client_tick_le;
 use crate::sim::{RemoteStartAim, SimCommand};
-use postretro_entities::components::inventory::{Inventory, QUICK_MELEE_SLOT};
+use postretro_entities::components::inventory::{Inventory, QuickStartSlots};
 use postretro_entities::{EntityId, EntityRegistry};
 use postretro_foundation::{ActivatedWeapon, ActivationInput, ActivationToken, DeclaredStrike};
 use postretro_net::wire::InputCommand;
@@ -31,14 +31,9 @@ impl ClientCommandState {
         self.activation_edges
             .observe(input, command.client_tick, self.host_tick);
         if let Some(token) = input.initiation {
-            // The lane names the quick weapon's slot; the command names the hand's.
-            let firing_slot = match token.lane.weapon() {
-                ActivatedWeapon::InHand => command.movement.firing_slot,
-                ActivatedWeapon::Quick => QUICK_MELEE_SLOT as u8,
-            };
             self.activation_edges.observe_start_stamped(
                 token,
-                firing_slot,
+                command.movement.firing_slot,
                 RemoteStartAim {
                     pitch: command.movement.aim_pitch,
                     yaw: command.movement.facing_yaw,
@@ -189,25 +184,27 @@ impl ClientCommandState {
         let continues = start.strike.index > 0;
         let newest = self.newest_observed_tick().unwrap_or(resolved_tick);
         let held = self.live_holds(live, start.token);
-        let refused = if self.cadence.client_half_refuses(
-            start.firing_slot,
-            start.token.start_tick,
-            continues,
-        ) || self
-            .cadence
-            .overlaps_other_weapon(start.token, |weapon, tick| {
-                self.first_cut_after(weapon, tick)
-            }) {
-            Some(LaneRefusal::ClientHalf)
-        } else if !held
-            && self
+        let start_slot = self.activation_edges.start_slot(&start);
+        let refused =
+            if self
                 .cadence
-                .lags_allowance(start.token, start.firing_slot, self.host_tick, newest)
-        {
-            Some(LaneRefusal::Lagged)
-        } else {
-            None
-        };
+                .client_half_refuses(start_slot, start.token.start_tick, continues)
+                || self
+                    .cadence
+                    .overlaps_other_weapon(start.token, |weapon, tick| {
+                        self.first_cut_after(weapon, tick)
+                    })
+            {
+                Some(LaneRefusal::ClientHalf)
+            } else if !held
+                && self
+                    .cadence
+                    .lags_allowance(start.token, start_slot, self.host_tick, newest)
+            {
+                Some(LaneRefusal::Lagged)
+            } else {
+                None
+            };
         if let Some(reason) = refused {
             self.activation_edges.refuse_front(start.token, reason);
             return Some(start.token);
@@ -215,7 +212,7 @@ impl ClientCommandState {
         if held
             || !self
                 .cadence
-                .host_time_allows(start.firing_slot, self.host_tick, continues)
+                .host_time_allows(start_slot, self.host_tick, continues)
         {
             return None;
         }
@@ -223,7 +220,7 @@ impl ClientCommandState {
             return Some(start.token);
         }
         self.cadence
-            .begin(start.token, start.firing_slot, self.host_tick, newest);
+            .begin(start.token, start_slot, self.host_tick, newest);
         command.activation.initiation = Some(start.token);
         command.activation.strike = start.strike;
         // The quick weapon fires beside the hand, whose slot the command keeps.
@@ -265,14 +262,14 @@ impl HostCommandQueues {
     /// Host ticks a due start waits in its lane before it expires.
     pub const START_RETENTION_TICKS: u32 = crate::activation_edges::RETENTION_TICKS;
 
-    /// Client half of the cadence rule for a start about to bind `weapon` in
-    /// `firing_slot`. `continues`: the start is the next strike of its weapon's
+    /// Client half of the cadence rule for a start about to bind `weapon`, whose start
+    /// slot is `start_slot` (`Inventory::quick_start_slot`). `continues`: the start is the next strike of its weapon's
     /// open chain.
     pub fn activation_cadence(
         &self,
         client_id: u64,
         weapon: EntityId,
-        firing_slot: u8,
+        start_slot: u8,
         start_tick: u32,
         continues: bool,
     ) -> CadenceVerdict {
@@ -281,7 +278,7 @@ impl HostCommandQueues {
             .map_or(CadenceVerdict::Unrecorded, |state| {
                 state
                     .cadence
-                    .client_spacing(weapon, firing_slot, start_tick, continues)
+                    .client_spacing(weapon, start_slot, start_tick, continues)
             })
     }
 
@@ -291,8 +288,25 @@ impl HostCommandQueues {
         activation_cadence::window_bound(window, recovery_ticks)
     }
 
-    /// Firing slot `token`'s start named, once the lane refused it. Its refusal
-    /// reports that weapon's recovery, not the delivering command's.
+    /// `client_id`'s pawn's quick weapons as this resolution begins, by the weapon in
+    /// hand. Call before resolving: a retained quick start names only that hand.
+    pub fn note_quick_start_slots(&mut self, client_id: u64, slots: QuickStartSlots) {
+        if let Some(state) = self.clients.get_mut(&client_id) {
+            state.activation_edges.set_quick_start_slots(slots);
+        }
+    }
+
+    /// Slot of the weapon the client held as it made `token`'s start, once playout
+    /// delivered it. The command that delivered a quick start may name a later one.
+    pub fn start_hand_slot(&self, client_id: u64, token: ActivationToken) -> Option<u8> {
+        self.clients
+            .get(&client_id)
+            .and_then(|state| state.activation_edges.delivered_hand_slot(token))
+    }
+
+    /// Start slot (`Inventory::quick_start_slot`) of the weapon `token`'s start was for,
+    /// once the lane refused it. Its refusal reports that weapon's recovery, not the
+    /// delivering command's.
     pub fn refused_start_slot(&self, client_id: u64, token: ActivationToken) -> Option<u8> {
         self.clients
             .get(&client_id)
@@ -313,8 +327,7 @@ impl HostCommandQueues {
     /// `resolved_tick`: the first resolution's, when a frontier hold resolves
     /// it again. The caller judges the tick by it.
     ///
-    /// `spared`: the shooter's firing-slot actions whose charge a vault does
-    /// not interrupt, read from its inventory now. A closed gate passes over a
+    /// `spared`: the shooter's actions whose charge a vault does not interrupt, read from its inventory now. A closed gate passes over a
     /// start or execution of one of them still charging, as the client's did.
     pub fn stamp_start_fire_gate(
         &mut self,
@@ -437,7 +450,8 @@ impl HostCommandQueues {
                 .iter()
                 .find(|(_, owner)| owner == client_id)
                 .and_then(|(pawn, _)| registry.get_component::<Inventory>(pawn).ok());
-            let held = |slot: usize| inventory.and_then(|inventory| inventory.weapon_at(slot));
+            let held =
+                |slot: usize| inventory.and_then(|inventory| inventory.weapon_by_start_slot(slot));
             departed.extend(state.cadence.release_departed(held, state.host_tick));
         }
         for &(weapon, owed_ticks) in &departed {

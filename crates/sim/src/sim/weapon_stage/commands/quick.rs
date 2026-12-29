@@ -9,13 +9,14 @@ use crate::weapon::StartPermission;
 use crate::weapon::execution::ActivationCommand;
 use crate::weapon::quick_melee::{
     HandTick, QuickMeleeAdvance, QuickMeleeTick, advance_quick_melee, cut_hand, hand_permission,
+    quick_in_play, rest_quick_melee,
 };
 use postretro_entities::components::inventory::QUICK_MELEE_SLOT;
 use postretro_entities::{ComponentKind, ComponentValue};
 
-/// Run the quick weapon's part of `command`, writing it back to the registry.
-/// `None` when the pawn has no quick weapon; no resolved tick when it swung
-/// nothing.
+/// Run the part of `command` that reaches the quick weapon for the hand, and rest the
+/// pawn's others, all in the registry. `None` when none is for this hand; no resolved
+/// tick when it swung nothing.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_local_quick_melee(
     registry: &mut EntityRegistry,
@@ -27,22 +28,25 @@ pub(super) fn run_local_quick_melee(
     tick_dt: f32,
     scene: ShotScene<'_>,
 ) -> Option<(HandTick, Option<ResolvedTick>)> {
-    let quick = inventory?.quick_melee?;
-    let permission = hand_permission(hand.as_deref(), tick);
+    let inventory = inventory?;
+    let dt_ms = tick_dt.max(0.0) * 1000.0;
+    let in_play = quick_in_play(registry, inventory);
+    let quick = in_play.map(|quick| quick.weapon);
+    rest_quick_melee(registry, inventory, quick, &command, tick, dt_ms, false);
+    let in_play = in_play?;
+    let quick = in_play.weapon;
+    let permission = if in_play.selected {
+        hand_permission(hand.as_deref(), tick)
+    } else {
+        StartPermission::Refused
+    };
     // In place: most ticks swing nothing, and a copy allocates.
     let Ok(ComponentValue::Weapon(component)) =
         registry.get_component_value_mut(quick, ComponentKind::Weapon)
     else {
         return None;
     };
-    let mut advance = advance_quick_melee(
-        component,
-        permission,
-        &mut command,
-        tick,
-        tick_dt.max(0.0) * 1000.0,
-        false,
-    );
+    let mut advance = advance_quick_melee(component, permission, &mut command, tick, dt_ms, false);
     if advance.activation.initiated.is_some() {
         advance.hand.cut = hand.and_then(|hand| cut_hand(hand, tick.hand_timer_ends));
     }
@@ -70,6 +74,30 @@ pub(super) fn run_local_quick_melee(
     Some((advance.hand, resolved))
 }
 
+/// Count down the recovery of every quick weapon of a remote pawn but `quick`, the one
+/// its command reaches.
+pub(super) fn rest_other_remote_quick_melee(
+    registry: &mut EntityRegistry,
+    remote: &RemotePawnCommand,
+    command: &ActivationCommand,
+    tick_dt: f32,
+) {
+    let Ok(inventory) = registry.get_component::<Inventory>(remote.pawn).cloned() else {
+        return;
+    };
+    let in_play = remote.quick.as_ref().map(|quick| quick.weapon);
+    let tick = QuickMeleeTick {
+        alive: crate::weapon::pawn_gate::pawn_can_fire(registry, remote.pawn),
+        vaulting: false,
+        aimed: false,
+        block_during_reload: false,
+        hand_timer_ends: false,
+        hand_lowers: false,
+    };
+    let dt_ms = tick_dt.max(0.0) * 1000.0;
+    rest_quick_melee(registry, &inventory, in_play, command, tick, dt_ms, false);
+}
+
 /// Advance a remote pawn's quick weapon in place when it runs nothing and its
 /// command asks nothing of it, as on most ticks. `false`: it needs its whole part of
 /// the weapon stage.
@@ -87,7 +115,7 @@ pub(super) fn rest_remote_quick_melee(
         || quick.rejected_activation.is_some()
         || !registry
             .get_component::<Inventory>(remote.pawn)
-            .is_ok_and(|inventory| inventory.quick_melee == Some(quick.weapon))
+            .is_ok_and(|inventory| inventory.quick_weapons().any(|it| it == quick.weapon))
     {
         return false;
     }

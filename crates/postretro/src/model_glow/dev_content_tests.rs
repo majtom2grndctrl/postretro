@@ -105,7 +105,7 @@ fn the_dev_weapons_and_warrior_show_their_glows_through_the_limiter() {
     let shotgun = stage.give(pawn, 1, "reference_shotgun");
     let settled = |stage: &mut Stage| {
         stage.frames(60);
-        stage.glow.first_person().unwrap().strength()
+        stage.in_hand().unwrap().strength()
     };
     let near = |actual: f32, expected: f32| {
         assert!((actual - expected).abs() < 1e-3, "{actual} != {expected}");
@@ -118,11 +118,11 @@ fn the_dev_weapons_and_warrior_show_their_glows_through_the_limiter() {
     let pulse: Vec<f32> = (0..240)
         .map(|_| {
             stage.frame();
-            stage.glow.first_person().unwrap().strength()
+            stage.in_hand().unwrap().strength()
         })
         .collect();
     assert!(swing(&pulse) > 0.85, "locked out: {}", swing(&pulse));
-    let [red, green, _] = stage.glow.first_person().unwrap().color();
+    let [red, green, _] = stage.in_hand().unwrap().color();
     assert!(red > green, "locked out, it pulses red");
 
     stage.edit::<Inventory>(pawn, |inventory| inventory.active_slot = 1);
@@ -235,7 +235,7 @@ fn the_dev_rifle_warms_and_fades_within_the_flash_limit() {
                 } else {
                     stage.frame();
                 }
-                shown.push((since, stage.glow.first_person().unwrap().strength()));
+                shown.push((since, stage.in_hand().unwrap().strength()));
             }
             shown
         };

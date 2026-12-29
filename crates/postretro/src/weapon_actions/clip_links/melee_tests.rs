@@ -13,7 +13,7 @@ use super::super::machine_test_fixtures::{BODY, PLAYER, player_descriptor};
 use super::super::melee_test_fixtures::{
     BLADE_VIEW, KNIFE_VIEW, blade, entity, knife, moves_model, teach_moves, with, without,
 };
-use super::super::plays::StrikeRef;
+use super::super::plays::{ChargeRef, StrikeRef};
 use super::*;
 
 const LOW: Option<u8> = Some(1);
@@ -156,4 +156,53 @@ fn the_quick_melee_weapon_is_checked_as_the_level_loads() {
     let logs = LogCapture::start();
     ClipLinks::default().check_loadouts(&content, &models);
     logs.assert_logged_once(Level::Warn, "`knife` strike `stab` view on viewmodel");
+}
+
+/// A weapon that names a quick melee of its own brings it into the player's hands.
+#[test]
+fn the_quick_melee_a_carried_weapon_names_is_checked_as_the_level_loads() {
+    let models = models();
+    let quick = with(knife(), |knife| {
+        knife["primary"]["steps"][0]["body"]["state"] = json!("no_stab");
+    });
+    let named = with(blade(), |blade| blade["quickMelee"] = json!("knife"));
+    let content = content(named, Some(quick));
+    let mut player = content.entities.last().unwrap().clone();
+    player.inventory.as_mut().unwrap().quick_melee =
+        postretro_entities::data_descriptors::QuickMeleeChoice::Off;
+    let mut entities = content.entities.to_vec();
+    *entities.last_mut().unwrap() = player;
+    let logs = LogCapture::start();
+    ClipLinks::default().check_loadouts(&of(entities), &models);
+    logs.assert_logged_once(Level::Warn, "`knife` strike `stab` body on entity `player`");
+}
+
+#[test]
+fn each_fault_in_a_charge_warns_once_and_counts_as_absent() {
+    let models = models();
+    let charged = with(blade(), |blade| {
+        blade["primary"]["charge"] = json!({
+            "minMs": 100, "fullMs": 300,
+            "view": { "clip": "no_windup" }, "body": { "state": "no_state" },
+        });
+    });
+    let content = content(charged, None);
+    let mut links = ClipLinks::default();
+    let logs = LogCapture::start();
+    links.check_loadouts(&content, &models);
+    links.check_loadouts(&content, &models);
+    let warned = warnings(&logs);
+    assert_eq!(warned.len(), 2, "{warned:?}");
+    for clip in ["no_windup", "no_state"] {
+        let faults = warned.iter().filter(|it| it.contains(clip));
+        assert_eq!(faults.count(), 1, "{warned:?}");
+    }
+    let view = links.view(&content, &models, "blade");
+    let (wielder, body) = links.body(&content, &models, PLAYER, "blade");
+    let charge = Plays::Charge(ChargeRef {
+        action: ActivationAction::Primary,
+        mode: None,
+    });
+    assert!(links.views.entry(view, charge).is_none());
+    assert!(links.body_entry(wielder, body, charge).is_none());
 }

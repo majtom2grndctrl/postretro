@@ -12,9 +12,10 @@ pub(super) fn register_types(registry: &mut PrimitiveRegistry) {
     register_groups(registry);
     registry
         .register_type("ViewmodelMotionDescriptor")
-        .doc("How the first-person weapon moves, built with `defineViewmodelMotion`. Every group is optional and resolves on its own, replacing the next tier's group whole: per-instance (future) > weapon `viewmodelMotion` > character (future) > mod `defaultViewmodelMotion` > engine. Omit a group to inherit it; set it to `false` to turn its motion off. The engine lowers the weapon on a switch, and on a vault that blocks fire, and leaves every other group off. Presentation only: no group changes when a weapon may fire. Unknown keys reject content at every level.")
+        .doc("How the first-person weapon moves, built with `defineViewmodelMotion`. Every group is optional and resolves on its own, replacing the next tier's group whole: per-instance (future) > weapon `viewmodelMotion` > character (future) > mod `defaultViewmodelMotion` > engine. Omit a group to inherit it; set it to `false` to turn its motion off. The engine lowers the weapon on a switch, on a vault that blocks fire and beside a quick-melee swing, and leaves every other group off. Presentation only: no group changes when a weapon may fire. Unknown keys reject content at every level.")
         .field("lowered?", "ViewmodelLoweredGroup", "The fully lowered pose, reached over the switch's own lower and raise times (`lowerMs` and `raiseMs` divided by the wielder's switch speed) and over the `vault` shares on a vault that blocks fire. The engine default drops the weapon 0.5 m and pitches it -15 degrees. The model swaps while fully lowered, so the pose must take the weapon out of view.")
         .field("vault?", "ViewmodelVaultGroup", "How a vault that blocks fire times the lower. A vault with `allowFire` true never lowers the weapon. `false` keeps the weapon up through a vault; fire stays blocked.")
+        .field("quickMelee?", "ViewmodelQuickMeleeGroup", "How this weapon, in hand, makes way for the quick-melee weapon drawn beside it. On in every mod: with no pose of its own it goes to `lowered`. `false` keeps the weapon where it is, as for an off-hand knife beside a pistol. Read from the weapon in hand, never from the one that swings. Unused when the two share one viewmodel, or when the quick-melee weapon has none.")
         .field("lookLag?", "ViewmodelLookLagGroup", "How far the weapon trails the player's look. Off unless a tier sets it.")
         .field("fireKick?", "ViewmodelKickGroup", "A kick per accepted shot. Off unless a tier sets it.")
         .field("landingKick?", "ViewmodelKickGroup", "A kick per landing, the same however hard it is. Off unless a tier sets it.")
@@ -52,6 +53,14 @@ fn register_groups(registry: &mut PrimitiveRegistry) {
         .doc("The shares of a climb the weapon lowers and raises over. Each share a weapon omits comes from half the pawn's own `movement.viewFeel.pose.vault` share, never from the mod default's group. Each ramp lasts at least 0.1 s, up to half the climb.")
         .field("easeIn?", "f32", "Share of the climb the weapon lowers over. Range: [0, 0.5].")
         .field("easeOut?", "f32", "Share of the climb the weapon raises over, ending as fire returns. Range: [0, 0.5].")
+        .finish();
+    registry
+        .register_type("ViewmodelQuickMelee")
+        .doc("The pose the weapon in hand dips to while the quick-melee weapon swings beside it, and the shares of the swing it dips and returns over. It is back up as the swing ends. With neither `positionFromCenter` nor `rotation`, it goes to the weapon's own `lowered` pose. Each ramp lasts at least 0.1 s, up to half the swing.")
+        .field("positionFromCenter?", "ViewmodelMotionOffset", POSITION_DOC)
+        .field("rotation?", "ViewmodelMotionRotation", ROTATION_DOC)
+        .field("easeIn?", "f32", "Share of the swing the weapon dips over. Range: [0, 0.5]; defaults to 0.3.")
+        .field("easeOut?", "f32", "Share of the swing the weapon returns over. Range: [0, 0.5]; defaults to 0.4.")
         .finish();
     registry
         .register_type("ViewmodelLookLag")
@@ -112,6 +121,11 @@ fn register_groups(registry: &mut PrimitiveRegistry) {
             "ViewmodelVaultGroup",
             "The vault shares, or `false` to keep the weapon up through a vault.",
             "ViewmodelVaultShares | false",
+        ),
+        (
+            "ViewmodelQuickMeleeGroup",
+            "The quick-melee dip, or `false` to keep the weapon where it is.",
+            "ViewmodelQuickMelee | false",
         ),
         (
             "ViewmodelLookLagGroup",

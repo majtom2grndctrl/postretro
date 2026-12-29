@@ -113,59 +113,94 @@
 // North. Left to right when facing the shelf.
 {
 "classname" "preview_blade_high_idle"
-"origin" "64 344 56"
+"origin" "48 344 56"
 "angle" "270"
 }
 {
 "classname" "preview_blade_low_idle"
-"origin" "128 344 56"
+"origin" "96 344 56"
 "angle" "270"
 }
 {
 "classname" "preview_blade_slash"
+"origin" "144 344 56"
+"angle" "270"
+}
+{
+"classname" "preview_blade_backslash"
 "origin" "192 344 56"
 "angle" "270"
 }
 {
 "classname" "preview_blade_overhead"
-"origin" "256 344 56"
+"origin" "240 344 56"
+"angle" "270"
+}
+{
+"classname" "preview_blade_thrust"
+"origin" "288 344 56"
 "angle" "270"
 }
 {
 "classname" "preview_blade_rising"
-"origin" "320 344 56"
+"origin" "336 344 56"
 "angle" "270"
 }
 // West. The fists were authored with the weapon placement subtracted.
 {
 "classname" "preview_fists_idle"
-"origin" "42 125 55"
+"origin" "42 85 55"
 "angle" "0"
 }
 {
 "classname" "preview_fists_jab"
-"origin" "42 205 55"
+"origin" "42 129 55"
 "angle" "0"
 }
 {
 "classname" "preview_fists_cross"
-"origin" "42 285 55"
+"origin" "42 173 55"
+"angle" "0"
+}
+{
+"classname" "preview_fists_cock"
+"origin" "42 217 55"
+"angle" "0"
+}
+{
+"classname" "preview_fists_haymaker"
+"origin" "42 261 55"
+"angle" "0"
+}
+{
+"classname" "preview_fists_punch"
+"origin" "42 305 55"
 "angle" "0"
 }
 // South.
 {
 "classname" "preview_hammer_idle"
-"origin" "269 40 55"
+"origin" "300 40 55"
 "angle" "90"
 }
 {
 "classname" "preview_hammer_slam"
-"origin" "193 40 55"
+"origin" "244 40 55"
 "angle" "90"
 }
 {
 "classname" "preview_hammer_sweep"
-"origin" "117 40 55"
+"origin" "188 40 55"
+"angle" "90"
+}
+{
+"classname" "preview_hammer_windup"
+"origin" "132 40 55"
+"angle" "90"
+}
+{
+"classname" "preview_hammer_crush"
+"origin" "76 40 55"
 "angle" "90"
 }
 {

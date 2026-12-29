@@ -5,7 +5,7 @@ status: approved (owner, 2026-12-26)
 read at: 1641350c
 branch: claude/sharp-pascal-lv5utu
 
-Every source symbol Decisions and Path cite was re-read at `1641350c`, 575 commits after the brief's read. Row numbers count the brief's Acceptance rows in order: 1–80 automated, 81–86 manual. All four briefs behind the **[timings]**, **[clips]**, **[surfaces]** and **[melee]** tags have landed, and so has slope following. No row waits for another brief.
+Every source symbol Decisions and Path cite was re-read at `1641350c`, 575 commits after the brief's read. Row numbers count the brief's Acceptance rows in order: 1–80 automated, 81–86 manual; 87–90 were added after the first playtest. All four briefs behind the **[timings]**, **[clips]**, **[surfaces]** and **[melee]** tags have landed, and so has slope following. No row waits for another brief.
 
 ## Coming from the owner
 
@@ -14,6 +14,13 @@ Every source symbol Decisions and Path cite was re-read at `1641350c`, 575 commi
 - Melee models arrived 2026-12-26 (`d461cfd2`): `models/{blade,fists,hammer}/view.gltf`, animated first-person views with `hit` spans in clip `extras.events` as `time` and `end` seconds. Tasks 9 and 10 use them. Hammer `sweep` omits its span on purpose, for a script-timed strike. `melee-preview.map` shows every clip.
 - **An NPC's swing is committed once it starts** (2026-12-27). Losing interest, or a closed aggro gate, does not stop it.
 - **The dev hunter's claw deals damage at several points as its arm crosses** (2026-12-27). This replaces its contact ticks in rows 58 and 83. It needs an attack that hits at several clip moments (task 12), since decides run every four ticks and are too coarse to chain attacks inside one swing.
+- **Playtest rulings** (2026-12-28 and 2026-12-29), all taken into this brief:
+  - Quick melee keeps the gun in view: the left fist comes from out of frame while the gun lowers and comes back, or the gun strikes with its butt. Two fists are a weapon of their own.
+  - Quick melee carries fewer special rules. A weapon can name its own quick melee, and a character's is the fallback.
+  - The blade's stances have to look and feel different.
+  - Charged strikes belong in the demo, since the engine has them.
+  - Authors choose how many enemies attack at once. The dev hunter waits back for its turn, instead of clawing at the air.
+  - The scripting API has to be expressive enough for authors to try ideas of their own.
 - `E20--scripted-run-video` may land first. If it does, use it for the presentation rows and to prepare rows 82–85.
 
 ## Corrections
@@ -199,6 +206,10 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 81–84 | owner, in-engine | — | manual | outstanding, owner |
 | 85 | owner, in-engine: dev blade (slot 8), hammer (slot 9), fists on V; `takes/` holds a runspec for each | — | manual | outstanding, owner |
 | 86 | owner, from a bundle; `sdk-check` and a docs-command pass run first | — | manual | outstanding, owner |
+| 87 | a weapon's own `quickMelee`, on every seat; recovery kept across a switch | 13 | in progress | |
+| 88 | a charge's wind-up clip, owner and observer | 13 | in progress | |
+| 89 | a fourth hunter waits for a turn | 13 | proven: `hunter_start_tick_tests.rs`, on the shipped script | pass |
+| 90 | owner, in-engine: stances, charged strikes, the gun's return | 13 | manual | outstanding, owner |
 
 ## Tasks
 
@@ -218,6 +229,7 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 10 | Remaining conversions, removal of contact attacks, a dev blade with a swing clip, docs and changelog | worker, content and docs | 7, 9 | done: every dev, SDK and docs attack swings a strike; `damage`, `maxRange` and `damageType` are refused by name; `dev-hammer.ts`, `dev-fists.ts`; `runtime/melee_docs_tests.rs` loads the documented examples; `takes/` re-records each clip |
 | 11 | Measurements for row 80 | integrating executor | 10 | done: four `#[ignore]`d rows that print and gate nothing; figures and commands under *Row 80 figures* |
 | 12 | Several clip moments in one attack, a swing committed through a closed aggro gate, and the dev hunter's claw across its arc | worker, AI and scripting | 11 | built: `strike_moment_tests.rs`, `committed_swing_tests.rs`, `hunter_start_tick_tests.rs` |
+| 13 | Playtest changes: a weapon's own `quickMelee` and the gun that makes way for it, wind-up clips for charges, new dev strikes and weapons, the waiting hunter | integrating executor, 4 workers | 12 | in progress |
 
 One content gap for row 85: the body library has no melee clip, so the third-person swing needs an owner-supplied Mixamo clip, or the body shows no swing in the dev mod. The blade, fists and hammer views settle the first-person half.
 
@@ -260,6 +272,17 @@ Inside a real tick the upkeep costs four to five times its isolated figure: 0.03
 
 Commands, each `cargo test --release -p <crate> --lib <row> -- --ignored --nocapture --test-threads=1`: `postretro-net hit_declaration_bytes_row`, `postretro-netcode melee_payload_bytes_row`, `postretro-sim lookup_upkeep_row`, `postretro-ai melee_crowd_row`.
 
+## Playtest changes
+
+Task 13, from the owner's first playtest.
+
+- **Fewer special rules.** A quick weapon is an ordinary weapon instance, and a gun or a character may name one. It keeps its recovery and its cell across a switch, and two guns that name one weapon share it. The weapon it swings beside moves by its own `viewmodelMotion.quickMelee`, as it does for a switch or a reload.
+- **Three looks from the quick weapon's viewmodel alone.** Another model than the hand's comes in beside it while it dips. The hand's own model plays the clip in place, as a rifle butt does. No model kicks the hand.
+- **Wind-ups.** A `charge` takes a `view` and a `body` clip, fitted to the time to full charge and held there. Co-op sends the charge as a weapon action, so observers and late joiners see it.
+- **Dev content.** Quick melee is a left-hand punch, and the dev rifles name a butt strike. Two fists are a weapon on key 0, with a held haymaker. The hammer gains a held crush. The blade's low stance is two quick thrusts with a longer reach, then the launching cut; it was that cut alone, on a swirl. Its high stance keeps the wide combo.
+- **Waiting enemies.** The attack budget already was the author's setting: three `melee` draws on one target in the dev mod. The hunter's script now asks for a turn before it closes in.
+- **Load warnings.** An unknown sound named by a strike, a charge or a stance's pose now warns, as one named by a weapon clip did.
+
 ## Review
 
 **Round 1** (12 reviewers): two must-fix findings, nine others and small cleanups, all fixed.
@@ -295,7 +318,7 @@ Commands, each `cargo test --release -p <crate> --lib <row> -- --ignored --nocap
 - A long run dropped a moment that followed a charge, and started the cooldown at the run instead of the moment.
 - An enemy that had stood down could swing from an `initial` activity that is itself a strike.
 - The `strikes` dump ends each window at the next event. A strike that can never hit warns at load.
-- Left as is: a cooldown that ends inside a long run is judged as of the run, so an enemy far from every player may swing a few ticks early. A launch does not cut a window already open, and the reference says so. A fourth hunter on one target claws the air when no turn is free by its first hit.
+- Left as is: a cooldown that ends inside a long run is judged as of the run, so an enemy far from every player may swing a few ticks early. A launch does not cut a window already open, and the reference says so. A fourth hunter on one target clawed the air when no turn was free by its first hit; it now waits back (*Playtest changes*).
 
 **Round 5** (2 solo reviewers: the late fixes of rounds 3 and 4 with the merge's cue fix, and the test-speed commit): no must-fix finding.
 

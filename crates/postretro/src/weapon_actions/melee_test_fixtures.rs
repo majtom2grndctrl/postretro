@@ -9,7 +9,9 @@ use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::mesh::ActionLayer;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::data_descriptors::QuickMeleeChoice;
-use postretro_entities::{EntityId, EntityTypeDescriptor, WeaponEmission};
+use postretro_entities::{
+    DataRegistry, EntityId, EntityRegistry, EntityTypeDescriptor, WeaponEmission,
+};
 use postretro_foundation::{AttackModeNumbers, WeaponClipAction, WeaponDescriptor};
 use postretro_model::ModelHandle;
 use postretro_model::clip_events::ClipEvent;
@@ -19,8 +21,9 @@ use serde_json::{Value, json};
 
 use super::machine_test_fixtures::{BODY, MARKS, MachineRig, Press, TICK, state_of};
 use crate::scripting_systems::hit_zones::ModelHitZones;
-use crate::viewmodel::asset::drawn_viewmodel;
+use crate::viewmodel::asset::{DrawnViewmodel, drawn_viewmodels};
 use crate::viewmodel::motion::layer::ViewmodelMotion;
+use crate::viewmodel::motion::offset::ViewmodelOffset;
 use crate::viewmodel::motion::{FrameClock, FrameInputs};
 use crate::viewmodel::test_support::weapon_viewmodel_descriptor;
 
@@ -134,11 +137,16 @@ fn pose(clip: &str) -> Value {
     json!({ "view": { "idle": view(clip) }, "body": { "idle": body(clip) } })
 }
 
-/// Kicks for each strike or shot that asks it, and otherwise stands still.
+/// Metres a weapon makes way for a quick melee beside it.
+const DIP: f32 = 0.25;
+
+/// Kicks for each strike or shot that asks it, makes way for a quick melee, and
+/// otherwise stands still.
 fn kick_alone() -> Value {
     json!({
         "lowered": false, "vault": false, "lookLag": false, "landingKick": false,
         "reloadDip": false, "idleDrift": false,
+        "quickMelee": { "positionFromCenter": { "up": -DIP } },
         "fireKick": { "positionFromCenter": { "forward": -0.05 }, "tension": 18.0 },
     })
 }
@@ -247,7 +255,7 @@ pub(crate) type Clip = Option<(&'static str, f32)>;
 /// What one frame drew of the local pawn's weapon.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Frame {
-    /// The viewmodel.
+    /// The viewmodel of the weapon in hand.
     pub(crate) model: Option<String>,
     pub(crate) view: Clip,
     /// How far the view's clip has faded in.
@@ -255,8 +263,19 @@ pub(crate) struct Frame {
     pub(crate) body: Clip,
     /// Metres the motion under the clips pushes the viewmodel back.
     pub(crate) kick: f32,
+    /// How far down it is to make way for a quick melee, 0..=1.
+    pub(crate) down: f32,
+    /// The quick-melee weapon drawn beside it.
+    pub(crate) quick: Option<QuickFrame>,
     /// What the view's marks sound.
     pub(crate) sounds: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct QuickFrame {
+    pub(crate) model: String,
+    pub(crate) view: Clip,
+    pub(crate) kick: f32,
 }
 
 pub(crate) struct MeleeRig {
@@ -297,7 +316,7 @@ impl MeleeRig {
             let mut registry = rig.rig.ctx.registry.borrow_mut();
             let pawn = rig.rig.pawn;
             let mut inventory = registry.get_component::<Inventory>(pawn).unwrap().clone();
-            inventory.quick_melee = inventory.wieldables[hand.len()].take();
+            inventory.own_quick_melee = inventory.wieldables[hand.len()].take();
             registry.set_component(pawn, inventory).unwrap();
         }
         rig
@@ -340,11 +359,13 @@ impl MeleeRig {
         component.unwrap().clone()
     }
 
-    pub(crate) fn drawn_weapon(&self) -> Option<EntityId> {
+    /// The weapons the view draws, and where each one stands to the right: the one in
+    /// hand, then the quick-melee one.
+    pub(crate) fn drawn_weapons(&self) -> [Option<(EntityId, f32)>; 2] {
         let registry = self.rig.ctx.registry.borrow();
         let content = self.rig.ctx.data_registry.borrow();
-        let quick = self.rig.actions.swing_in_view().quick;
-        drawn_viewmodel(&registry, self.rig.pawn, &content, None, quick).map(|drawn| drawn.seed)
+        let drawn = drawn_now(&self.rig, &registry, &content);
+        drawn.map(|drawn| drawn.map(|drawn| (drawn.seed, drawn.placement.offset.right)))
     }
 
     /// The frame `alpha` of a tick after the latest one, in the frame loop's order.
@@ -371,17 +392,26 @@ impl MeleeRig {
             },
         );
         self.events.clear();
-        let quick = actions.swing_in_view().quick;
-        let drawn = drawn_viewmodel(&registry, self.rig.pawn, &content, None, quick);
+        let [drawn, quick] = drawn_now(&self.rig, &registry, &content);
+        let at = |offset: ViewmodelOffset| {
+            let pushed = offset.apply(Mat4::IDENTITY);
+            pushed.transform_point3(Vec3::ZERO)
+        };
         let layer = drawn.as_ref().map(|drawn| actions.view_layer(drawn.seed));
         let layer = layer.unwrap_or_default();
-        let pushed = self.motion.offset().apply(Mat4::IDENTITY);
+        let pushed = at(self.motion.offset());
         Frame {
             model: drawn.map(|drawn| drawn.model.to_string()),
             view: moving(&layer),
             weight: layer.blend().map_or(0.0, |blend| blend.weight()),
             body: moving(&body),
-            kick: pushed.transform_point3(Vec3::ZERO).z,
+            kick: pushed.z,
+            down: -pushed.y / DIP,
+            quick: quick.map(|quick| QuickFrame {
+                model: quick.model.to_string(),
+                view: moving(&actions.view_layer(quick.seed)),
+                kick: at(self.motion.quick_offset()).z,
+            }),
             sounds: actions
                 .view_sounds()
                 .map(|(_, sound)| sound.to_owned())
@@ -398,6 +428,16 @@ impl MeleeRig {
             })
             .collect()
     }
+}
+
+fn drawn_now<'a>(
+    rig: &MachineRig,
+    registry: &'a EntityRegistry,
+    content: &'a DataRegistry,
+) -> [Option<DrawnViewmodel<'a>>; 2] {
+    let quick = rig.actions.swing_in_view().quick;
+    let quick = quick.map(|quick| quick.weapon);
+    drawn_viewmodels(registry, rig.pawn, content, None, quick)
 }
 
 /// Whether `clip` shows `name`, `ticks` into a swing or an action of `of`.

@@ -22,7 +22,9 @@ use crate::collision::moving::CombinedCollisionWorld;
 use crate::scripting::builtins::data_archetype::{
     descriptor_mesh_component_with_equipment, find_descriptor,
 };
-use crate::scripting::builtins::wieldable_inventory::{acquire_wieldable, release_wieldable};
+use crate::scripting::builtins::wieldable_inventory::{
+    acquire_wieldable, release_wieldable, settle_picked_up,
+};
 use crate::sim::weapon_stage::transition_to_idle;
 use crate::trigger_system::{
     AuthoritativePlayer, PlayerId, canonical_player_capsules, range_distance,
@@ -285,6 +287,7 @@ impl TouchSystem {
             }
         }
 
+        settle_picked_up(registry, descriptors);
         tick_events.repointed_pawns.extend(repointed);
         tick_events.repointed_pawns.sort_unstable();
         tick_events.repointed_pawns.dedup();
@@ -762,6 +765,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
             impact: None,
@@ -912,6 +916,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
                 impact: None,
@@ -2422,7 +2427,6 @@ mod tests {
             &placement,
             &descriptors,
             &carried.wieldables,
-            None,
             Some(&carried),
             None,
         );
@@ -2476,7 +2480,6 @@ mod tests {
             &start,
             &descriptors,
             &slots,
-            None,
             None,
             None,
         );

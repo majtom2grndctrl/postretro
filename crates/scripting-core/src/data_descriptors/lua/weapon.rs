@@ -14,7 +14,10 @@ pub(super) fn weapon_descriptor_from_lua(
     let mut glows = WeaponGlows::default();
     if let LuaValue::Table(weapon) = &raw {
         viewmodel_motion = weapon_motion_from_lua(weapon)?;
-        clips = weapon_clips_from_lua(weapon)?;
+        // The bridge carries only own keys, so an inherited `viewmodel` is none.
+        let viewmodel: LuaValue = weapon.raw_get("viewmodel").map_err(lua_err)?;
+        let has_viewmodel = !viewmodel.is_nil();
+        clips = weapon_clips_from_lua(weapon, has_viewmodel)?;
         glows = weapon_glows_from_lua(weapon)?;
         validate_optional_weapon_model_paths_lua(weapon)?;
         validate_optional_weapon_placement_shape_lua(weapon)?;
@@ -27,8 +30,12 @@ pub(super) fn weapon_descriptor_from_lua(
             weapon.get::<LuaValue>("resolution").map_err(lua_err)?,
             LuaValue::String(resolution) if resolution == "melee"
         );
-        validate_activation_shapes(weapon, "components.weapon", melee)?;
-        validate_mode_shapes(weapon, melee)?;
+        let facts = WeaponFacts {
+            melee,
+            has_viewmodel,
+        };
+        validate_activation_shapes(weapon, "components.weapon", facts)?;
+        validate_mode_shapes(weapon, facts)?;
     }
     let mut json = conv::lua_to_json(raw).map_err(lua_err)?;
     // Already validated from the raw value; the bridge would have dropped or
@@ -41,6 +48,7 @@ pub(super) fn weapon_descriptor_from_lua(
     let impact = take_weapon_impact(&mut json)?;
     lower_weapon_attack_modes(&mut json)?;
     lower_projectile_trails(&mut json)?;
+    lower_quick_melee(&mut json, "components.weapon")?;
     refuse_spread_on_melee(&json)?;
     if let Some(splash) = json.get("splash") {
         validate_optional_knockback_object(splash, "components.weapon.splash.knockback")?;
@@ -68,16 +76,16 @@ fn weapon_motion_from_lua(
     viewmodel_motion_from_value(value, WEAPON_MOTION_PATH)
 }
 
-fn weapon_clips_from_lua(weapon: &Table) -> Result<Option<WeaponClips>, DescriptorError> {
+fn weapon_clips_from_lua(
+    weapon: &Table,
+    has_viewmodel: bool,
+) -> Result<Option<WeaponClips>, DescriptorError> {
     let value = own_field_from_lua(
         weapon,
         WEAPON_CLIPS_KEY,
         CLIPS_BLOCK_DEPTH,
         inherited_weapon_clips,
     )?;
-    // The bridge carries only own keys, so an inherited `viewmodel` is none.
-    let viewmodel: LuaValue = weapon.raw_get("viewmodel").map_err(lua_err)?;
-    let has_viewmodel = !viewmodel.is_nil();
     weapon_clips_from_value(value, has_viewmodel)
 }
 
@@ -176,7 +184,7 @@ fn optional_table_field_lua(
 
 /// Each listed mode handle's lanes and clips get the weapon's raw-value checks;
 /// anything else in `modes` is left to lowering, which names it.
-fn validate_mode_shapes(weapon: &Table, melee: bool) -> Result<(), DescriptorError> {
+fn validate_mode_shapes(weapon: &Table, facts: WeaponFacts) -> Result<(), DescriptorError> {
     let LuaValue::Table(modes) = weapon.get::<LuaValue>("modes").map_err(lua_err)? else {
         return Ok(());
     };
@@ -184,7 +192,7 @@ fn validate_mode_shapes(weapon: &Table, melee: bool) -> Result<(), DescriptorErr
         if let LuaValue::Table(mode) = modes.get::<LuaValue>(index).map_err(lua_err)? {
             let path = format!("components.weapon.modes[{}]", index - 1);
             reject_vm_values_lua(&mode, &path)?;
-            validate_activation_shapes(&mode, &path, melee)?;
+            validate_activation_shapes(&mode, &path, facts)?;
             let inherited = || inherited_key(&path, WEAPON_CLIPS_KEY);
             let clips = own_field_from_lua(&mode, WEAPON_CLIPS_KEY, CLIPS_BLOCK_DEPTH, inherited)?;
             check_mode_clips(clips, &path)?;
@@ -193,12 +201,11 @@ fn validate_mode_shapes(weapon: &Table, melee: bool) -> Result<(), DescriptorErr
     Ok(())
 }
 
-/// `parent` is a weapon or a mode handle; `prefix` names it. `melee`: the
-/// weapon's resolution is.
+/// `parent` is a weapon or a mode handle; `prefix` names it.
 fn validate_activation_shapes(
     parent: &Table,
     prefix: &str,
-    melee: bool,
+    facts: WeaponFacts,
 ) -> Result<(), DescriptorError> {
     for lane in ["primary", "secondary"] {
         let path = format!("{prefix}.{lane}");
@@ -216,6 +223,9 @@ fn validate_activation_shapes(
             optional_table_field_lua(&action, "charge", &format!("{path}.charge"), true)?
         {
             validate_charge_interrupts_lua(&charge, &path)?;
+            if let Some(charge) = raw_value_from_lua(LuaValue::Table(charge), CHARGE_BLOCK_DEPTH)? {
+                check_charge(charge, &path, facts.has_viewmodel)?;
+            }
         }
         for child in ["sounds", "emits"] {
             if let Some(object) =
@@ -244,7 +254,7 @@ fn validate_activation_shapes(
             });
         };
         let length = steps.raw_len();
-        check_step_count(&format!("{path}.steps"), length, melee)?;
+        check_step_count(&format!("{path}.steps"), length, facts.melee)?;
         for entry in steps.clone().pairs::<LuaValue, LuaValue>() {
             let (key, _) = entry.map_err(lua_err)?;
             if !matches!(key, LuaValue::Integer(index) if index > 0 && index as usize <= length) {

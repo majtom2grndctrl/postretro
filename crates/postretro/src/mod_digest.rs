@@ -76,8 +76,8 @@ pub(crate) fn mod_compatibility_digest(
 /// never carries: each peer reads it from its own content, so peers whose glows
 /// differ stay admitted.
 ///
-/// Named skip: the `clips` of a weapon and of an attack mode, a strike's `view` and
-/// `body`, and descriptor `arms`. Clips and first-person arms
+/// Named skip: the `clips` of a weapon and of an attack mode, the `view` and `body` of a
+/// strike and of a charge, and descriptor `arms`. Clips and first-person arms
 /// are local presentation the tuning payload never carries: each peer reads them
 /// from its own content, so peers whose clips or arms differ stay admitted.
 pub(crate) fn mod_compatibility_digest_from_registry(registry: &DataRegistry) -> [u8; 32] {
@@ -654,6 +654,7 @@ pub(crate) mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
             impact: None,
@@ -667,6 +668,9 @@ pub(crate) mod tests {
             default_mode: None,
             mode_switch_ms: 0,
         });
+
+        let mut weapon_quick_melee = weapon.clone();
+        weapon_quick_melee.weapon.as_mut().unwrap().quick_melee = QuickMeleeChoice::Off;
 
         let mut weapon_speed = entity_descriptor();
         weapon_speed.movement = Some(movement_descriptor());
@@ -728,6 +732,7 @@ pub(crate) mod tests {
         vec![
             ("movement", movement),
             ("weapon", weapon),
+            ("weapon_quick_melee", weapon_quick_melee),
             ("weapon_speed", weapon_speed),
             ("inventory", inventory),
             ("quick_melee", quick_melee),

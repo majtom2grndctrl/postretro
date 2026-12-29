@@ -13,7 +13,7 @@ use postretro_render_cpu::flash_limiter::LimiterFrameUniform;
 use super::{FirstPersonWeapon, FrameShots, GlowFrame, ModelGlow, WeaponStates};
 use crate::netcode::NetEndpoint;
 use crate::scripting_systems::light_bridge::LightBridge;
-use crate::viewmodel::asset::drawn_viewmodel;
+use crate::viewmodel::asset::drawn_viewmodels;
 
 /// What the glow stage reads besides the registry and the descriptors.
 pub(crate) struct GlowStage<'a> {
@@ -45,13 +45,15 @@ impl GlowStage<'_> {
     ) {
         resolve_pending_animation_stamps(registry, self.anim_time);
         let registry = &*registry;
-        let first_person = crate::followed_player_pawn(registry).and_then(|pawn| {
-            let drawn = drawn_viewmodel(registry, pawn, content, self.endpoint, self.quick)?;
-            Some(FirstPersonWeapon {
-                pawn,
-                seed: drawn.seed,
-                weapon: drawn.weapon,
-                model: drawn.model,
+        let first_person = crate::followed_player_pawn(registry).map(|pawn| {
+            let drawn = drawn_viewmodels(registry, pawn, content, self.endpoint, self.quick);
+            drawn.map(|drawn| {
+                drawn.map(|drawn| FirstPersonWeapon {
+                    pawn,
+                    seed: drawn.seed,
+                    weapon: drawn.weapon,
+                    model: drawn.model,
+                })
             })
         });
         let replication = match self.endpoint {
@@ -66,7 +68,7 @@ impl GlowStage<'_> {
             replication,
             weapons: &weapons,
             shots: self.shots,
-            first_person,
+            first_person: first_person.unwrap_or_default(),
             anim_time: self.anim_time,
             limiter: Some(self.limiter),
             source_of: self.source_of,

@@ -46,7 +46,7 @@ fn no_slot_key_reaches_the_quick_weapon_and_a_drop_leaves_it() {
     }
     let left = inventory(&host);
     assert_eq!(left.active_wieldable(), None, "fixture: both guns dropped");
-    assert_eq!(left.quick_melee, Some(knife));
+    assert_eq!(left.quick_melee(), Some(knife));
     let start = host.tick;
     host.step(QUICK);
     assert_eq!(host.quick_started(), [start]);
@@ -73,7 +73,7 @@ fn reload_naming(
     );
     let registry = host.ctx.registry.borrow();
     let inventory = registry.get_component::<Inventory>(host.pawn).unwrap();
-    host.quick = inventory.quick_melee;
+    host.quick = inventory.quick_melee();
     let provenance = registry.get_component::<DescriptorProvenance>(host.quick?);
     Some(provenance.unwrap().canonical_name.clone())
 }

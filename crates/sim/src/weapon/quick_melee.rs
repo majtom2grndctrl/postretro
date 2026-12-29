@@ -4,7 +4,7 @@
 // them, the quick weapon first and then the one in hand.
 // See: context/lib/entity_model.md §Components (Weapon activations)
 
-use postretro_entities::components::inventory::{FIRING_SLOT_CAPACITY, Inventory};
+use postretro_entities::components::inventory::{Inventory, QUICK_MELEE_SLOT, START_SLOT_CAPACITY};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
@@ -71,6 +71,62 @@ pub struct QuickMeleeAdvance {
     pub hand: HandTick,
 }
 
+/// The quick-melee weapon a tick runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuickInPlay {
+    pub weapon: EntityId,
+    /// Its command reaches it: it is the one for the weapon in hand.
+    pub selected: bool,
+}
+
+/// The weapon of `inventory` that quick melee runs this tick: the one that swings, else
+/// the one for the weapon in hand. They differ only once a pickup fills an empty
+/// hand mid-swing, which ends no swing: the owner of a remote pawn learns of the
+/// pickup too late to agree on when it did.
+pub fn quick_in_play(registry: &EntityRegistry, inventory: &Inventory) -> Option<QuickInPlay> {
+    let selected = inventory.quick_melee();
+    let swings = |weapon: &EntityId| {
+        registry
+            .get_component::<WeaponComponent>(*weapon)
+            .is_ok_and(|quick| quick.state.activation_cursor().is_some())
+    };
+    let weapon = inventory.quick_weapons().find(swings).or(selected)?;
+    Some(QuickInPlay {
+        weapon,
+        selected: selected == Some(weapon),
+    })
+}
+
+/// Count down the recovery of each of `inventory`'s quick weapons but `in_play`, which
+/// its own tick does. They start nothing, and nothing of this tick's command is theirs.
+pub fn rest_quick_melee(
+    registry: &mut EntityRegistry,
+    inventory: &Inventory,
+    in_play: Option<EntityId>,
+    command: &ActivationCommand,
+    tick: QuickMeleeTick,
+    dt_ms: f32,
+    predicted: bool,
+) {
+    for weapon in inventory.quick_weapons().filter(|&it| Some(it) != in_play) {
+        let Ok(ComponentValue::Weapon(quick)) =
+            registry.get_component_value_mut(weapon, ComponentKind::Weapon)
+        else {
+            continue;
+        };
+        let mut command = ActivationCommand {
+            input: Default::default(),
+            controller_starts: false,
+            primary: Default::default(),
+            secondary: Default::default(),
+            quick: Default::default(),
+            ..*command
+        };
+        let refused = StartPermission::Refused;
+        advance_quick_melee(quick, refused, &mut command, tick, dt_ms, predicted);
+    }
+}
+
 /// Whether the weapon in hand lets quick melee start. `None`: an empty hand.
 pub fn hand_permission(hand: Option<&WeaponComponent>, tick: QuickMeleeTick) -> StartPermission {
     if tick.hand_lowers {
@@ -104,7 +160,8 @@ fn reload_completes(hand: &WeaponComponent, hand_timer_ends: bool) -> bool {
 }
 
 /// Advance the quick weapon by the quick part of its pawn's command. Runs every
-/// tick: the quick weapon is never holstered, so its recovery always counts down.
+/// tick for every quick weapon a pawn carries: none is ever holstered, so its recovery
+/// always counts down.
 /// `command` keeps the release a vault held back or let go, which a client sends.
 ///
 /// A start ends what the weapon in hand was doing: the caller asks [`cut_hand`] on
@@ -159,21 +216,22 @@ pub fn cut_hand(hand: &mut WeaponComponent, hand_timer_ends: bool) -> Option<Han
         .map(|transferred| HandCut::Reload { transferred })
 }
 
-/// Cut whatever `pawn`'s quick-melee weapon runs, as the weapon in its hand is
+/// Cut whatever `pawn`'s quick-melee weapons run, as the weapon in its hand is
 /// dropped outside a weapon tick.
 pub fn cut_quick_melee(registry: &mut EntityRegistry, pawn: EntityId) {
-    let inventory = registry.get_component::<Inventory>(pawn).ok();
-    if let Some(quick) = inventory.and_then(|inventory| inventory.quick_melee) {
-        cancel(registry, quick);
-    }
+    cut_slots(registry, pawn, QUICK_MELEE_SLOT..START_SLOT_CAPACITY);
 }
 
 /// Cut whatever a remote `pawn` runs, as its client did by switching weapons. The
 /// weapon that client held may be in another slot than its host's hand.
 pub fn cut_all_weapons(registry: &mut EntityRegistry, pawn: EntityId) {
-    for slot in 0..FIRING_SLOT_CAPACITY {
+    cut_slots(registry, pawn, 0..START_SLOT_CAPACITY);
+}
+
+fn cut_slots(registry: &mut EntityRegistry, pawn: EntityId, start_slots: std::ops::Range<usize>) {
+    for slot in start_slots {
         let inventory = registry.get_component::<Inventory>(pawn).ok();
-        if let Some(weapon) = inventory.and_then(|inventory| inventory.weapon_at(slot)) {
+        if let Some(weapon) = inventory.and_then(|inventory| inventory.weapon_by_start_slot(slot)) {
             cancel(registry, weapon);
         }
     }

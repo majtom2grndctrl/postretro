@@ -15,9 +15,13 @@ use crate::scripting_systems::hit_zones::ModelLoadWarningOwner;
 fn every_dev_swing_clip_plays_whole_over_the_strike_that_names_it() {
     let dev = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
     for (weapon, idle, swings) in [
-        ("blade", "high_idle", &["slash", "overhead", "rising"][..]),
-        ("fists", "idle", &["jab", "cross"]),
-        ("hammer", "idle", &["sweep", "slam"]),
+        (
+            "blade",
+            "high_idle",
+            &["slash", "backslash", "overhead", "thrust", "rising"][..],
+        ),
+        ("fists", "idle", &["jab", "cross", "haymaker", "punch"]),
+        ("hammer", "idle", &["sweep", "slam", "crush"]),
     ] {
         let path = format!("models/{weapon}/view.gltf");
         for swing in swings {
@@ -33,7 +37,7 @@ fn every_dev_swing_clip_plays_whole_over_the_strike_that_names_it() {
             let model = store.get_by_name(&path).expect("it loads");
             let clips = model.clips.clone();
             let shown = |rig: &MeleeRig| {
-                let weapon = rig.drawn_weapon().expect("it is drawn");
+                let (weapon, _) = rig.drawn_weapons()[0].expect("it is drawn");
                 let layer = rig.rig.actions.view_layer(weapon);
                 let shown = layer
                     .blend()

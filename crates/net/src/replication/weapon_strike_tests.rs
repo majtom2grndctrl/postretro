@@ -1,10 +1,10 @@
-//! A pawn's strike and its weapon's applied mode through the real tracker and codec.
+//! A pawn's strike or charge and its weapon's applied mode through the real tracker and codec.
 
 use super::weapon_action_tests::{OBSERVER, OWNER, SHELL, pawn, receive};
 use crate::replication::{EntitySnapshot, ServerReplication};
 use crate::wire::{
-    self, EntityRecord, MAX_ACTIVATION_LANE, RawEntityRecord, ValidationError, WireStrike,
-    WireWeaponAction, WireWeaponActionKind, weapon_mode_at, weapon_mode_position,
+    self, EntityRecord, MAX_ACTIVATION_LANE, RawEntityRecord, ValidationError, WireCharge,
+    WireStrike, WireWeaponAction, WireWeaponActionKind, weapon_mode_at, weapon_mode_position,
 };
 
 const PRIMARY: u8 = 0;
@@ -15,6 +15,13 @@ fn strike(lane: u8, index: u8, mode: u8) -> WireWeaponAction {
         kind: WireWeaponActionKind::Strike(WireStrike { lane, index, mode }),
         start_tick: 40,
         duration_ms: 450,
+    }
+}
+
+fn charge(lane: u8, mode: u8) -> WireWeaponAction {
+    WireWeaponAction {
+        kind: WireWeaponActionKind::Charge(WireCharge { lane, mode }),
+        ..strike(lane, 0, mode)
     }
 }
 
@@ -43,7 +50,7 @@ fn carried(record: &EntityRecord) -> (bool, Option<WireWeaponAction>, u8) {
 }
 
 #[test]
-fn each_change_of_a_strike_or_of_the_applied_mode_alone_reaches_every_peer() {
+fn each_change_of_a_strike_a_charge_or_the_applied_mode_alone_reaches_every_peer() {
     let mut server = ServerReplication::new();
     server.register_client(OWNER);
     server.register_client(OBSERVER);
@@ -53,6 +60,9 @@ fn each_change_of_a_strike_or_of_the_applied_mode_alone_reaches_every_peer() {
         (Some(strike(PRIMARY, 1, 1)), 2),
         (Some(strike(PRIMARY, 1, 2)), 2),
         (Some(strike(1, 1, 2)), 2),
+        (Some(charge(1, 2)), 2),
+        (Some(charge(PRIMARY, 2)), 2),
+        (Some(charge(PRIMARY, 1)), 2),
         (None, 2),
         (None, 0),
         // Past any weapon's list: the reader's content decides what that draws.
@@ -69,28 +79,32 @@ fn each_change_of_a_strike_or_of_the_applied_mode_alone_reaches_every_peer() {
 }
 
 #[test]
-fn an_unchanged_strike_and_mode_send_an_observer_nothing() {
-    let mut server = ServerReplication::new();
-    server.register_client(OBSERVER);
-    let still = || vec![armed(Some("blade"), Some(strike(PRIMARY, 1, 2)), 2)];
-    server.ingest_tick(still());
-    assert!(receive(&mut server, OBSERVER, 40).is_some());
-    server.ingest_tick(still());
-    assert_eq!(receive(&mut server, OBSERVER, 41), None);
+fn an_unchanged_action_and_mode_send_an_observer_nothing() {
+    for action in [strike(PRIMARY, 1, 2), charge(PRIMARY, 2)] {
+        let mut server = ServerReplication::new();
+        server.register_client(OBSERVER);
+        let still = || vec![armed(Some("blade"), Some(action), 2)];
+        server.ingest_tick(still());
+        assert!(receive(&mut server, OBSERVER, 40).is_some());
+        server.ingest_tick(still());
+        assert_eq!(receive(&mut server, OBSERVER, 41), None);
+    }
 }
 
 #[test]
-fn an_empty_hand_sends_a_quick_strike_and_no_other_action_or_mode() {
+fn an_empty_hand_sends_a_quick_strike_or_charge_and_no_other_action_or_mode() {
     let sent = |action| {
         let mut server = ServerReplication::new();
         server.register_client(OBSERVER);
         server.ingest_tick(vec![armed(None, Some(action), 2)]);
         carried(&receive(&mut server, OBSERVER, 40).unwrap())
     };
-    let quick = strike(QUICK, 0, 1);
-    assert_eq!(sent(quick), (false, Some(quick), 0));
-    assert_eq!(sent(strike(PRIMARY, 0, 1)), (false, None, 0));
-    assert_eq!(sent(SHELL), (false, None, 0));
+    for quick in [strike(QUICK, 0, 1), charge(QUICK, 1)] {
+        assert_eq!(sent(quick), (false, Some(quick), 0));
+    }
+    for of_the_hand in [strike(PRIMARY, 0, 1), charge(PRIMARY, 1), SHELL] {
+        assert_eq!(sent(of_the_hand), (false, None, 0));
+    }
 }
 
 /// One real baseline record of a pawn that swings, for `edit` to break.
@@ -114,40 +128,41 @@ fn empty_the_hand(record: &mut RawEntityRecord) {
 }
 
 #[test]
-fn a_reader_takes_a_strike_with_an_empty_hand_from_the_quick_lane_alone() {
-    assert!(validate_edited(strike(QUICK, 0, 0), empty_the_hand).is_ok());
-    assert_eq!(
-        validate_edited(strike(PRIMARY, 0, 0), empty_the_hand),
-        Err(ValidationError::WeaponActionWithoutActiveWeapon)
-    );
+fn a_reader_takes_an_activation_with_an_empty_hand_from_the_quick_lane_alone() {
     // An entity that is no pawn swings nothing, whatever the lane.
     let of_no_pawn = |record: &mut RawEntityRecord| {
         empty_the_hand(record);
         let components = &mut record.components;
         components.retain(|component| component.player_movement.is_none());
     };
-    assert_eq!(
-        validate_edited(strike(QUICK, 0, 0), of_no_pawn),
-        Err(ValidationError::WeaponActionWithoutActiveWeapon)
-    );
+    let refused = Err(ValidationError::WeaponActionWithoutActiveWeapon);
+    for on in [|lane| strike(lane, 0, 0), |lane| charge(lane, 0)] {
+        assert!(validate_edited(on(QUICK), empty_the_hand).is_ok());
+        assert_eq!(validate_edited(on(PRIMARY), empty_the_hand), refused);
+        assert_eq!(validate_edited(on(QUICK), of_no_pawn), refused);
+    }
 }
 
 #[test]
-fn a_strike_on_an_unknown_lane_or_of_no_length_is_refused() {
+fn a_strike_or_charge_on_an_unknown_lane_or_of_no_length_is_refused() {
     let with = |action| validate_edited(SHELL, |record| record.weapon_action = Some(action));
-    assert!(with(strike(QUICK, 0, 0)).is_ok());
-    assert_eq!(
-        with(strike(QUICK + 1, 0, 0)),
-        Err(ValidationError::UnknownStrikeLane(QUICK + 1))
-    );
-    let instant = WireWeaponAction {
-        duration_ms: 0,
-        ..strike(PRIMARY, 0, 0)
-    };
-    assert_eq!(
-        with(instant),
-        Err(ValidationError::ZeroWeaponActionDuration)
-    );
+    for on in [|lane| strike(lane, 0, 0), |lane| charge(lane, 0)] {
+        assert!(with(on(QUICK)).is_ok());
+        for lane in [QUICK + 1, u8::MAX] {
+            assert_eq!(
+                with(on(lane)),
+                Err(ValidationError::UnknownWeaponActionLane(lane))
+            );
+        }
+        let instant = WireWeaponAction {
+            duration_ms: 0,
+            ..on(PRIMARY)
+        };
+        assert_eq!(
+            with(instant),
+            Err(ValidationError::ZeroWeaponActionDuration)
+        );
+    }
 }
 
 #[test]

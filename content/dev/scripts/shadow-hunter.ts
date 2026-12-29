@@ -10,21 +10,27 @@
 //
 // Map-placeable via `"classname" "shadow_hunter"`.
 
-import { brain, candidate, defineAttack, defineEntity, defineStrike } from "postretro";
+import { attackTurnHeld, brain, candidate, defineAttack, defineEntity, defineStrike } from "postretro";
 import { melee } from "./attack-tokens";
 
 const DETECTION_RANGE = 30;
 // The snarl before the sprint: the start of the roar, cut short.
 const ALERT_MS = 500;
 const CLAW_RANGE = 1.8;
+// How near it comes before it asks for a turn, and waits when there is none.
+const PROWL_RANGE = 4;
+// Past this it runs the target down again, and its turn goes to another.
+const BREAK_RANGE = 5;
+// A turn that is free arrives within a tick or two.
+const TURN_WAIT_MS = 100;
 // Where it stands to claw: inside its reach, so it never rests just out of it.
 const CLOSE_STANDOFF = 1.4;
 // A claw plays the punch, planted for this long before it can claw or chase
 // again. This sets the pace: a claw about every 600 ms.
 const CLAW_MS = 580;
 
-// One `melee` draw: claws take turns with the brutes' jabs and slams on one
-// target.
+// One `melee` draw. The token's limit, in scripts/attack-tokens.ts or a map's
+// attack pool, says how many claw one target at once.
 const clawStrike = defineStrike({ arc: 90, reach: CLAW_RANGE, damage: 2 });
 const claw = defineAttack({
   draws: [melee],
@@ -96,6 +102,11 @@ export const shadowHunterEntity = defineEntity({
         idle: { animation: "idle", motion: "hold" },
         alert: { animation: "snarl", motion: "hold" },
         chase: { animation: "run", motion: "chaseTarget" },
+        // The last few metres, and the beat between two claws. The mark asks for
+        // the claw's turn, and keeps it from claw to claw.
+        pounce: { animation: "run", motion: "chaseTarget", attackTurn: claw },
+        // No turn yet: it stays back, still in line for the next one.
+        prowl: { animation: "idle", motion: "hold", facing: "target", attackTurn: claw },
         // The arm crosses the body from about 215 to 340 ms and strikes three
         // times on the way, each over the whole arc ahead: 6 in all to whoever
         // stands through it.
@@ -122,9 +133,24 @@ export const shadowHunterEntity = defineEntity({
         alert: [{ to: "chase", when: brain.timeInActivityMs.ge(ALERT_MS) }],
         chase: [
           { to: "retreat", when: brain.distanceFromAnchor.gt(LEASH_RANGE) },
-          { to: "claw", when: brain.targetDistance.le(CLAW_RANGE) },
+          { to: "pounce", when: brain.targetDistance.le(PROWL_RANGE) },
         ],
-        claw: [{ to: "chase", when: brain.timeInActivityMs.ge(CLAW_MS) }],
+        pounce: [
+          { to: "chase", when: brain.targetDistance.gt(BREAK_RANGE) },
+          {
+            to: "claw",
+            when: attackTurnHeld(claw).and(brain.targetDistance.le(CLAW_RANGE)),
+          },
+          {
+            to: "prowl",
+            when: brain.timeInActivityMs.ge(TURN_WAIT_MS).and(attackTurnHeld(claw).not()),
+          },
+        ],
+        prowl: [
+          { to: "chase", when: brain.targetDistance.gt(BREAK_RANGE) },
+          { to: "pounce", when: attackTurnHeld(claw) },
+        ],
+        claw: [{ to: "pounce", when: brain.timeInActivityMs.ge(CLAW_MS) }],
         retreat: [
           { to: "idle", when: brain.distanceFromAnchor.le(RETURN_ARRIVAL_EPSILON) },
         ],

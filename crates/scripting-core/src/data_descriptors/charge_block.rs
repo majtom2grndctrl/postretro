@@ -1,10 +1,40 @@
-// `charge.interruptedBy` shape checks, shared by the QuickJS and Luau weapon
-// parsers so both runtimes reject the same values with the same diagnostics.
+// Checks of an action's `charge`, shared by the QuickJS and Luau weapon parsers
+// so both runtimes reject the same values with the same diagnostics.
 // See: context/lib/scripting.md §1 (parser twins) · context/lib/entity_model.md §Components
 
 use postretro_foundation::CHARGE_INTERRUPT_SOURCES;
 
-use super::DescriptorError;
+use super::strict_block::{invalid, open_listed};
+use super::weapon_clips_block::{body_entry, view_entry, view_needs_viewmodel};
+use super::{DescriptorError, RawValue};
+
+/// The charge, a view, its `events`, and one event.
+pub(crate) const CHARGE_BLOCK_DEPTH: u8 = 4;
+
+const CHARGE_FIELDS: &[&str] = &["minMs", "fullMs", "interruptedBy", "view", "body"];
+
+/// Judge the keys of the charge of the action at `action_path` (such as
+/// `components.weapon.primary`), and its clips. Its times are the descriptor's own
+/// check, and its interrupts are [`validate_charge_interrupts`]'s. `has_viewmodel` is
+/// whether the weapon names the model that `view` takes its clip from.
+pub(crate) fn check_charge(
+    value: RawValue,
+    action_path: &str,
+    has_viewmodel: bool,
+) -> Result<(), DescriptorError> {
+    let path = format!("{action_path}.charge");
+    let mut charge = open_listed(value, path, "charge field", CHARGE_FIELDS)?;
+    if let Some((view, path)) = charge.take("view") {
+        if !has_viewmodel {
+            return Err(view_needs_viewmodel(&path));
+        }
+        view_entry(view, path)?;
+    }
+    if let Some((body, path)) = charge.take("body") {
+        body_entry(body, path)?;
+    }
+    Ok(())
+}
 
 /// One `charge.interruptedBy` entry as a VM read it. `key` is `None` for a
 /// Luau key that is not a string.
@@ -54,8 +84,4 @@ pub(crate) fn validate_charge_interrupts(
         }
     }
     Ok(())
-}
-
-fn invalid(reason: String) -> DescriptorError {
-    DescriptorError::InvalidShape { reason }
 }

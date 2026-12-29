@@ -319,7 +319,7 @@ fn player_events_twins_install_through_level_load_and_level_up_only_the_crossing
             .filter(|record| {
                 !record
                     .message
-                    .starts_with("[Strikes] `dev_hammer` secondary strike 0 (`sweep`)")
+                    .starts_with("[Strikes] `dev_hammer` primary strike 1 (`sweep`)")
             })
             .collect();
         assert!(

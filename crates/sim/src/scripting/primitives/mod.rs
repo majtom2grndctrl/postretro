@@ -257,7 +257,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .register_type("InventoryDescriptor")
         .doc("Ordered weapon descriptor references composed beside a player pawn at spawn. The SDK lowers them to canonical wieldable archetype names before the manifest crosses FFI. The ten-slot engine capacity truncates longer authored lists.")
         .field("loadout?", "Vec<WeaponEntityDescriptor>", "Ordered references returned by `defineEntity` for descriptors declaring a weapon block. Omission is an empty loadout.")
-        .field("quickMelee?", "QuickMeleeChoice", "The weapon the `quick_melee` command swings, whatever is in hand: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block.")
+        .field("quickMelee?", "QuickMeleeChoice", "This player's own quick melee, which the `quick_melee` command swings unless the weapon in hand names another: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block.")
         .finish();
     registry
         .register_type("QuickMeleeChoice")
@@ -464,6 +464,8 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("minMs", "f32", "Minimum held duration in milliseconds. Finite and >= 0; must be <= fullMs.")
         .field("fullMs", "f32", "Held duration giving normalized charge 1. Finite milliseconds in (0, 60000]; charge grows linearly from zero elapsed time.")
         .field("interruptedBy?", "ChargeInterrupts", "Optional map of what may cut the charge short before its shot fires. Omitted sources interrupt it.")
+        .field("view?", "ViewClipEntry", "First-person wind-up: a clip of the weapon's `viewmodel`, stretched to `fullMs`. It holds its last frame until the charge is released or ends; then the strike's or shot's own clip fades in. Omitted, a charging weapon shows its `idle`. Requires `viewmodel`.")
+        .field("body?", "BodyClipEntry", "The same wind-up on a player's body, for other players: a state of the wielder's `mesh.animations`.")
         .finish();
     registry
         .register_type("ChargeInterrupts")
@@ -517,7 +519,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("trigger", "ActivationTrigger", "Press starts once per fresh edge; hold restarts after execution and recovery while held. Charge requires press.")
         .field("recoveryMs", "f32", "Shared start-gate recovery after each accepted shot or strike, in finite milliseconds [0, 60000]. Zero is allowed; remaining recovery survives completion/cancellation.")
         .field("steps", "WeaponSteps", "Strike handles from `defineStrike`, 1 to 16, on a melee weapon; more than one is a combo. On any other weapon, a closed shot/wait program: at most 64 steps, 16 shots, first and last shots, positive waits between shots, and at most 60 seconds of quantized waits.")
-        .field("charge?", "ActivationCharge", "Optional charge timing for press only. minMs may be 0 and must be <= fullMs; fullMs is positive and <= 60000.")
+        .field("charge?", "ActivationCharge", "Optional charge timing and wind-up clips, for press only. minMs may be 0 and must be <= fullMs; fullMs is positive and <= 60000.")
         .field("sounds?", "ActivationSounds", "Optional per-action fire/impact overrides of weapon defaults.")
         .field("emits?", "ActivationEmits", "Optional named reactions added alongside built-in activate/impact events.")
         .finish();
@@ -556,6 +558,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("modes?", "Vec<AttackMode>", "Optional attack modes this weapon offers, handles from `defineAttackMode`, in index order: `select_attack_mode_1` reaches the first. At most 10, each listed once. A mode overrides the weapon's lanes, reach, damage type and projectile; every other field stays weapon-wide. Empty or omitted, the weapon has no modes.")
         .field("defaultMode?", "AttackMode", "Optional mode a fresh instance starts in, a handle `modes` lists. Defaults to the first listed mode.")
         .field("modeSwitchMs?", "u32", "Optional hold on new starts after a selection changes this weapon's mode, in whole milliseconds, beside recovery. Range: 0..=60000; defaults to 0.")
+        .field("quickMelee?", "QuickMeleeChoice", "What the `quick_melee` command swings while a player holds this weapon, in place of the player's own `inventory.quickMelee`: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Omitted, the player's own swings. Any weapon may name one, and weapons that name the same one share its recovery, heat and cell. Not read on a weapon while it swings as quick melee, nor by an NPC.")
         .field("impact?", "WeaponImpact", "What this weapon's shots do to the effect their target throws: `add` throws one beside it, `replace` one instead of it. Applies to contacts the weapon makes. Optional; omitted, each target throws its own. Presentation only: each peer reads it from its own content.")
         .finish();
     registry

@@ -2,7 +2,7 @@
 // which weapon a cue's shot is told to have left.
 // See: context/lib/networking.md §Host-side remote-pawn presentation
 
-use postretro_net::wire::{WireWeaponAction, WireWeaponActionKind};
+use postretro_net::wire::{WireCharge, WireWeaponAction, WireWeaponActionKind};
 
 use super::{HISTORY_TICKS, MAX_STATES, PawnWeaponTimeline};
 
@@ -20,6 +20,11 @@ fn put_away(start_tick: u32) -> Option<WireWeaponAction> {
 
 fn draw(start_tick: u32) -> Option<WireWeaponAction> {
     action(WireWeaponActionKind::Draw, start_tick)
+}
+
+fn charge(start_tick: u32) -> Option<WireWeaponAction> {
+    let kind = WireWeaponActionKind::Charge(WireCharge { lane: 0, mode: 0 });
+    action(kind, start_tick)
 }
 
 /// What is in the hand once the timeline is drawn at `tick`, and the start of what
@@ -166,6 +171,37 @@ fn a_weapon_being_put_away_fires_nothing() {
     );
     pawn.observe(104, 102, Some("pistol"), 0, None);
     assert_eq!(pawn.weapon_that_fired(103), Some("pistol"));
+}
+
+// The shot leaves on the tick the charge ends, and its cue can beat the news of that.
+#[test]
+fn a_charged_shot_is_told_from_the_weapon_that_charged() {
+    let mut pawn = PawnWeaponTimeline::default();
+    pawn.observe(100, 98, Some("rifle"), 0, None);
+    // The switch to the pistol was lost: only a draw would tell when it was in hand.
+    pawn.observe(112, 100, Some("pistol"), 0, charge(108));
+    assert_eq!(pawn.weapon_that_fired(100), Some("rifle"));
+    assert_eq!(pawn.weapon_that_fired(105), None);
+    assert_eq!(
+        pawn.weapon_that_fired(150),
+        Some("pistol"),
+        "still charging"
+    );
+    pawn.observe(152, 150, Some("pistol"), 0, None);
+    for released in [150, 151, 152, 160] {
+        assert_eq!(pawn.weapon_that_fired(released), Some("pistol"));
+    }
+}
+
+#[test]
+fn a_charge_is_drawn_from_its_own_start_and_is_no_reload() {
+    let mut pawn = PawnWeaponTimeline::default();
+    pawn.observe(100, 98, Some("rifle"), 0, None);
+    pawn.observe(104, 102, Some("rifle"), 0, charge(103));
+    assert_eq!(at(&mut pawn, 102.9), held("rifle", None));
+    assert_eq!(at(&mut pawn, 103.0), held("rifle", Some(103)));
+    assert!(pawn.in_hand().unwrap().begins_its_action());
+    assert_eq!(pawn.reload(), None);
 }
 
 #[test]

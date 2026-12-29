@@ -9,14 +9,22 @@ use crate::sim::refuse_local_wieldable_switch;
 use crate::sim::weapon_stage::finish_lowering;
 use postretro_combat_model::CarriedState;
 use postretro_entities::AmmoReserve;
-use postretro_entities::components::inventory::{Inventory, WIELDABLE_SLOT_CAPACITY};
+use postretro_entities::components::inventory::{
+    HandQuickMelee, Inventory, WIELDABLE_SLOT_CAPACITY,
+};
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::touchable::TouchableComponent;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
-use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
-use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry, Transform};
+use postretro_entities::provenance::DescriptorSpawnPath;
+use postretro_entities::registry::{EntityId, EntityRegistry};
 use postretro_scripting_core::data_descriptors::{EntityTypeDescriptor, WeaponResource};
+
+mod quick_melee;
+pub use quick_melee::refresh_quick_melee;
+pub(crate) use quick_melee::{
+    OwnQuickMelee, replace_inventory, settle_picked_up, settle_quick_melee,
+};
 
 fn seed_weapon_reserve(
     registry: &mut EntityRegistry,
@@ -74,14 +82,14 @@ pub(super) fn compose_wieldable_inventory(
     let quick_melee = pawn_descriptor
         .inventory
         .as_ref()
-        .and_then(|inventory| inventory.quick_melee.weapon());
+        .and_then(|inventory| inventory.quick_melee_weapon());
     if carried_loadout.is_none() && authored_loadout.is_none() {
         let inventory = Inventory::default();
         let _ = registry.set_component(pawn, inventory);
         return None;
     }
 
-    if let Some(carried_loadout) = carried_loadout {
+    let active_weapon = if let Some(carried_loadout) = carried_loadout {
         compose_wieldable_inventory_slots(
             registry,
             pawn,
@@ -92,7 +100,6 @@ pub(super) fn compose_wieldable_inventory(
                 .iter()
                 .enumerate()
                 .map(|(slot, canonical_name)| (slot, canonical_name.as_deref())),
-            quick_melee,
             Some(carried_loadout),
             Some(carried_loadout.active_slot),
         )
@@ -108,11 +115,13 @@ pub(super) fn compose_wieldable_inventory(
                 .take(WIELDABLE_SLOT_CAPACITY)
                 .enumerate()
                 .map(|(slot, canonical_name)| (slot, Some(canonical_name.as_str()))),
-            quick_melee,
             None,
             None,
         )
-    }
+    };
+    let own = OwnQuickMelee::Named(quick_melee);
+    quick_melee::settle_from_descriptors(registry, pawn, descriptors, own);
+    active_weapon
 }
 
 /// Compose a local inventory from explicit slot identities. A connected client
@@ -124,7 +133,8 @@ pub(super) fn compose_wieldable_inventory(
 /// a host that restored a carried selection would hold a different weapon than
 /// its owner from the first frame, and nothing would converge them. A requested
 /// slot naming no populated slot falls back to the first populated one; `None`
-/// uses the carried loadout's selection, if any.
+/// uses the carried loadout's selection, if any. Quick-melee weapons are left to
+/// [`settle_quick_melee`], by what the host says of them.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn compose_wieldable_inventory_from_slots(
     registry: &mut EntityRegistry,
@@ -132,7 +142,6 @@ pub(crate) fn compose_wieldable_inventory_from_slots(
     placement: &MapEntity,
     descriptors: &[EntityTypeDescriptor],
     slots: &[Option<String>; WIELDABLE_SLOT_CAPACITY],
-    quick_melee: Option<&str>,
     carried_loadout: Option<&CarriedState>,
     requested_active_slot: Option<usize>,
 ) -> Option<EntityId> {
@@ -145,7 +154,6 @@ pub(crate) fn compose_wieldable_inventory_from_slots(
             .iter()
             .enumerate()
             .map(|(slot, canonical_name)| (slot, canonical_name.as_deref())),
-        quick_melee,
         carried_loadout,
         requested_active_slot.or(carried_loadout.map(|loadout| loadout.active_slot)),
     )
@@ -158,15 +166,12 @@ fn compose_wieldable_inventory_slots<'a>(
     placement: &MapEntity,
     descriptors: &[EntityTypeDescriptor],
     slots: impl IntoIterator<Item = (usize, Option<&'a str>)>,
-    quick_melee: Option<&str>,
     carried_loadout: Option<&CarriedState>,
     requested_active_slot: Option<usize>,
 ) -> Option<EntityId> {
     let mut inventory = Inventory::default();
     let mut seeded_ammo_types = HashSet::new();
     let mut reserve_descriptors = Vec::new();
-    inventory.quick_melee =
-        quick_melee.and_then(|name| spawn_quick_melee(registry, placement, descriptors, name));
 
     for (slot, canonical_name) in slots {
         let Some(canonical_name) = canonical_name else {
@@ -294,82 +299,6 @@ fn spawn_owned_weapon<'d>(
     Some((weapon, descriptor))
 }
 
-fn spawn_quick_melee(
-    registry: &mut EntityRegistry,
-    placement: &MapEntity,
-    descriptors: &[EntityTypeDescriptor],
-    canonical_name: &str,
-) -> Option<EntityId> {
-    spawn_owned_weapon(
-        registry,
-        placement,
-        descriptors,
-        canonical_name,
-        "inventory quickMelee",
-    )
-    .map(|(weapon, _)| weapon)
-}
-
-/// Make the weapon named `wanted` the pawn's quick-melee one, or leave it with
-/// none. An instance of that name stays, whatever it is in the middle of.
-/// Returns the pawn's quick weapon.
-pub(crate) fn set_quick_melee(
-    registry: &mut EntityRegistry,
-    pawn: EntityId,
-    descriptors: &[EntityTypeDescriptor],
-    wanted: Option<&str>,
-) -> Option<EntityId> {
-    let mut inventory = registry.get_component::<Inventory>(pawn).ok()?.clone();
-    let held = inventory
-        .quick_melee
-        .filter(|&weapon| registry.exists(weapon));
-    let held_name = held.and_then(|weapon| {
-        let provenance = registry
-            .get_component::<DescriptorProvenance>(weapon)
-            .ok()?;
-        Some(provenance.canonical_name.as_str())
-    });
-    if held.is_some() == wanted.is_some() && held_name == wanted {
-        return held;
-    }
-    let placement = MapEntity {
-        map_ordinal: None,
-        classname: wanted.unwrap_or_default().to_string(),
-        origin: registry
-            .get_component::<Transform>(pawn)
-            .map_or(glam::Vec3::ZERO, |transform| transform.position),
-        angles: glam::Vec3::ZERO,
-        key_values: Default::default(),
-        tags: vec![],
-    };
-    inventory.quick_melee =
-        wanted.and_then(|name| spawn_quick_melee(registry, &placement, descriptors, name));
-    let quick = inventory.quick_melee;
-    let _ = registry.set_component(pawn, inventory);
-    if let Some(replaced) = held {
-        let _ = registry.despawn(replaced);
-    }
-    quick
-}
-
-/// Give each player pawn the quick-melee weapon its descriptor names now, after
-/// a mod reload. The ten wieldables stay what the player carries; this slot is
-/// the descriptor's alone.
-pub fn refresh_quick_melee(registry: &mut EntityRegistry, descriptors: &[EntityTypeDescriptor]) {
-    let players: Vec<_> = registry
-        .iter_with_kind(ComponentKind::Inventory)
-        .filter_map(|(pawn, _)| {
-            let provenance = registry.get_component::<DescriptorProvenance>(pawn).ok()?;
-            let player = find_descriptor(descriptors, &provenance.canonical_name)?;
-            Some((pawn, player.inventory.as_ref()))
-        })
-        .collect();
-    for (pawn, inventory) in players {
-        let wanted = inventory.and_then(|inventory| inventory.quick_melee.weapon());
-        set_quick_melee(registry, pawn, descriptors, wanted);
-    }
-}
-
 /// Fill one named inventory slot with a live wieldable instance.
 ///
 /// This mutation deliberately owns no acquisition policy. Callers decide
@@ -394,6 +323,7 @@ pub(crate) fn acquire_wieldable_at(
 
     let inventory_was_empty = inventory.wieldables.iter().all(Option::is_none);
     inventory.wieldables[slot] = Some(item);
+    inventory.hand_quick_melee[slot] = HandQuickMelee::Unresolved;
     if inventory_was_empty {
         inventory.active_slot = slot;
     }
@@ -430,6 +360,7 @@ pub(crate) fn acquire_wieldable(
 ///   lowest occupied slot (0 when none). Both switch fields clear because the
 ///   switch is over. No raise starts; the new active weapon keeps its holstered
 ///   Idle state, so a drop stays instant.
+/// - A quick-melee weapon only the released one named goes with it.
 pub(crate) fn release_wieldable(
     registry: &mut EntityRegistry,
     pawn: EntityId,
@@ -437,6 +368,7 @@ pub(crate) fn release_wieldable(
 ) -> Option<EntityId> {
     let mut inventory = registry.get_component::<Inventory>(pawn).cloned().ok()?;
     let item = inventory.wieldables.get_mut(slot)?.take()?;
+    inventory.hand_quick_melee[slot] = HandQuickMelee::Unresolved;
 
     // A released wieldable has no equip transition in flight. Without this, a
     // weapon released mid-lower stays `Lowering` and a later holder's active
@@ -467,7 +399,7 @@ pub(crate) fn release_wieldable(
         });
         inventory.end_switch();
         inventory.switch_origin = None;
-        registry.set_component(pawn, inventory).ok()?;
+        replace_inventory(registry, pawn, inventory).ok()?;
         return Some(item);
     }
 
@@ -478,7 +410,7 @@ pub(crate) fn release_wieldable(
     let active_slot = inventory.active_slot;
     // The target stays set here so the refusal helper recognizes the in-flight
     // switch and settles the machine state along with the fields.
-    registry.set_component(pawn, inventory).ok()?;
+    replace_inventory(registry, pawn, inventory).ok()?;
     if target_released {
         refuse_local_wieldable_switch(registry, pawn, slot, active_slot);
     }
@@ -563,6 +495,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
                 impact: None,

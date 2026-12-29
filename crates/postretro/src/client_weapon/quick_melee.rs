@@ -10,18 +10,30 @@ use postretro_foundation::{ActivationInput, ActivationToken, WeaponPlacementDesc
 use super::frame::{ClientWeaponFrame, PredictedStep, PredictedWeapon};
 use crate::weapon::execution::ActivationCommand;
 use crate::weapon::quick_melee::{
-    HandCut, HandTick, QuickMeleeTick, advance_quick_melee, cut_hand, hand_permission,
+    HandCut, HandTick, QuickInPlay, QuickMeleeTick, advance_quick_melee, cut_hand, hand_permission,
+    quick_in_play, rest_quick_melee,
 };
 use crate::weapon::{ReplicatedWeaponProjection, StartPermission};
 
-/// The local pawn's quick-melee weapon, if the host gave it one.
-fn local_quick_weapon(registry: &EntityRegistry) -> Option<EntityId> {
+/// The quick-melee weapon the local pawn runs, if its host gives the weapon in hand one.
+fn local_quick_weapon(registry: &EntityRegistry) -> Option<QuickInPlay> {
     let pawn = registry.local_player_movement_pawn()?;
-    let quick = registry
-        .get_component::<Inventory>(pawn)
-        .ok()?
-        .quick_melee?;
-    registry.exists(quick).then_some(quick)
+    let inventory = registry.get_component::<Inventory>(pawn).ok()?;
+    quick_in_play(registry, inventory).filter(|quick| registry.exists(quick.weapon))
+}
+
+/// The quick-melee weapon of the local pawn that is its host's `instance`.
+pub(crate) fn local_quick_weapon_of_host(
+    registry: &EntityRegistry,
+    instance: u32,
+) -> Option<EntityId> {
+    let pawn = registry.local_player_movement_pawn()?;
+    let inventory = registry.get_component::<Inventory>(pawn).ok()?;
+    inventory.quick_weapons().find(|&weapon| {
+        registry
+            .get_component::<WeaponComponent>(weapon)
+            .is_ok_and(|quick| quick.host_instance == Some(instance))
+    })
 }
 
 /// The execution the local pawn runs, on the weapon in hand or its quick-melee
@@ -31,7 +43,7 @@ pub(crate) fn local_live_execution(
 ) -> Option<(EntityId, ActivationToken)> {
     let hand = crate::local_active_wieldable(registry).map(|(_, weapon)| weapon);
     hand.into_iter()
-        .chain(local_quick_weapon(registry))
+        .chain(local_quick_weapon(registry).map(|quick| quick.weapon))
         .find_map(|weapon| {
             let component = registry.get_component::<WeaponComponent>(weapon).ok()?;
             Some((weapon, component.state.activation_cursor()?.token))
@@ -68,8 +80,8 @@ impl PredictedQuickMelee {
 }
 
 impl ClientWeaponFrame {
-    /// Predict the quick weapon's part of a command, before the hand's. Runs
-    /// every tick, whatever the hand holds.
+    /// Predict the quick weapons' part of a command, before the hand's: the one for the
+    /// hand runs it, and the others recover. Runs every tick, whatever the hand holds.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn predict_quick_melee(
         &mut self,
@@ -82,11 +94,6 @@ impl ClientWeaponFrame {
         fire_blocked: bool,
         projection: &ReplicatedWeaponProjection,
     ) -> PredictedQuickMelee {
-        let Some(quick) = local_quick_weapon(registry) else {
-            return PredictedQuickMelee::default();
-        };
-        let hand =
-            in_hand.and_then(|(_, weapon)| registry.get_component::<WeaponComponent>(weapon).ok());
         let tick = QuickMeleeTick {
             alive,
             vaulting: fire_blocked,
@@ -96,11 +103,27 @@ impl ClientWeaponFrame {
             hand_timer_ends: false,
             hand_lowers: step.hand_lowers,
         };
+        let in_play = local_quick_weapon(registry);
+        if let Ok(inventory) = registry.get_component::<Inventory>(pawn).cloned() {
+            let quick = in_play.map(|quick| quick.weapon);
+            rest_quick_melee(
+                registry, &inventory, quick, &command, tick, step.dt_ms, true,
+            );
+        }
+        let Some(QuickInPlay {
+            weapon: quick,
+            selected,
+        }) = in_play
+        else {
+            return PredictedQuickMelee::default();
+        };
+        let hand =
+            in_hand.and_then(|(_, weapon)| registry.get_component::<WeaponComponent>(weapon).ok());
         // The host alone runs a reload, so its projection says whether one runs.
         let reload_blocks = hand.zip(in_hand).is_some_and(|(hand, (slot, _))| {
             projection.reloads(slot) && hand.block_during_reload.unwrap_or(step.block_during_reload)
         });
-        let permission = if reload_blocks {
+        let permission = if reload_blocks || !selected {
             StartPermission::Refused
         } else {
             hand_permission(hand, tick)
@@ -148,6 +171,7 @@ impl ClientWeaponFrame {
         else {
             return PredictedQuickMelee::default();
         };
+        let projection = projection.of_quick_melee(component);
         self.settle_advance(
             component,
             PredictedWeapon {
@@ -161,7 +185,7 @@ impl ClientWeaponFrame {
             advance.activation,
             &mut command,
             cooldown_before,
-            &projection.of_quick_melee(),
+            &projection,
         );
         PredictedQuickMelee {
             hand: advance.hand,
@@ -176,7 +200,10 @@ impl ClientWeaponFrame {
         predicted: &mut crate::weapon::ClientPredictedShots,
         projection: &ReplicatedWeaponProjection,
     ) {
-        let Some((weapon, host)) = local_quick_weapon(registry).zip(projection.quick_melee) else {
+        let Some(host) = projection.quick_melee else {
+            return;
+        };
+        let Some(weapon) = local_quick_weapon_of_host(registry, host.instance) else {
             return;
         };
         let Ok(ComponentValue::Weapon(component)) =

@@ -27,7 +27,7 @@ const BAKE_FILE: &str = "exo_red.gltf";
 const BAKE_BUFFER: &str = "exo_red.bin";
 
 /// The weapons exo_red's table must cover, by canonical name.
-const EXO_RED_TABLE_WEAPONS: [&str; 14] = [
+const EXO_RED_TABLE_WEAPONS: [&str; 15] = [
     "reference_shotgun",
     "reference_pistol",
     "reference_rifle",
@@ -37,6 +37,7 @@ const EXO_RED_TABLE_WEAPONS: [&str; 14] = [
     "selector_rifle",
     "dev_blade",
     "dev_hammer",
+    "dev_fists",
     "wieldable_fixture_auto",
     "wieldable_fixture_press",
     "coop_health_weapon",

@@ -6,6 +6,7 @@ use crate::scripting::builtins::release_wieldable_for_test;
 
 mod gates;
 mod over_the_hand;
+mod per_gun;
 mod put_away;
 mod slot;
 mod with_the_hand;

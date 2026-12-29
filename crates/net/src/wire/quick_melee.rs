@@ -4,10 +4,14 @@
 
 use bitcode::{Decode, Encode};
 
-/// The owner-private state of a pawn's quick-melee weapon. It names no wieldable
-/// slot, since it sits in none.
+/// The owner-private state of one of a pawn's quick-melee weapons: the one for the
+/// weapon in its host's hand. It names no wieldable slot, since it sits in none.
 #[derive(Debug, Clone, Copy, PartialEq, Encode, Decode)]
 pub struct WireQuickMelee {
+    /// The host instance, as its row in the owner's tuning names it. Host and client
+    /// switch guns a round trip apart, so the record may be of another than the
+    /// client's present one.
+    pub instance: u32,
     /// Recovery left, in milliseconds.
     pub cooldown_ms: f32,
     pub overheated: bool,
@@ -31,6 +35,7 @@ mod tests {
     #[test]
     fn a_record_round_trips_and_an_impossible_amount_is_refused() {
         let record = WireQuickMelee {
+            instance: 41,
             cooldown_ms: 125.5,
             overheated: true,
             cell: Some(3.0),

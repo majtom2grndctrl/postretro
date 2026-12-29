@@ -13,7 +13,16 @@ pub(crate) enum Plays {
     Reload,
     Draw,
     PutAway,
+    Charge(ChargeRef),
     Strike(StrikeRef),
+}
+
+/// The charge of a weapon's action, by where the weapon authors it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ChargeRef {
+    pub(crate) action: ActivationAction,
+    /// The mode it started in, as [`StrikeRef::mode`] is.
+    pub(crate) mode: Option<u8>,
 }
 
 /// One strike of a weapon, by where the weapon lists it.
@@ -26,7 +35,8 @@ pub(crate) struct StrikeRef {
 }
 
 impl Plays {
-    /// The entry of the weapon's own `clips` that shows it. A strike has none there.
+    /// The entry of the weapon's own `clips` that shows it. A strike and a charge have
+    /// none there.
     pub(super) fn weapon_clip(self) -> Option<WeaponClipAction> {
         Some(match self {
             Self::Idle(_) => WeaponClipAction::Idle,
@@ -34,7 +44,7 @@ impl Plays {
             Self::Reload => WeaponClipAction::Reload,
             Self::Draw => WeaponClipAction::Draw,
             Self::PutAway => WeaponClipAction::PutAway,
-            Self::Strike(_) => return None,
+            Self::Charge(_) | Self::Strike(_) => return None,
         })
     }
 }

@@ -97,7 +97,7 @@ pub(super) fn resolve_capture_glows(
             content: &content,
             weapons: &WeaponStates::new(registry, None, ai.weapons(), None),
             replication: None,
-            first_person: None,
+            first_person: Default::default(),
             shots: FrameShots::default(),
             anim_time,
             limiter: None,

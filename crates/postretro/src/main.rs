@@ -6092,16 +6092,6 @@ impl App {
             return None;
         };
         let mut registry = script_ctx.registry.borrow_mut();
-        let mut command = command.clone();
-        command.firing_slot = registry
-            .local_player_movement_pawn()
-            .and_then(|pawn| {
-                registry
-                    .get_component::<postretro_entities::components::inventory::Inventory>(pawn)
-                    .ok()
-            })
-            .and_then(|inventory| u8::try_from(inventory.active_slot).ok())
-            .unwrap_or_default();
         let combined_collision = collision::moving::CombinedCollisionWorld::new(
             &self.collision_world,
             &self.kinematic_mover_colliders,
@@ -6113,7 +6103,7 @@ impl App {
             client,
             prediction,
             netcode::ClientPredictionTickContext {
-                command: &command,
+                command,
                 collision: &combined_collision,
                 replication,
                 environment_volumes: &self.environment_volumes,
@@ -7755,6 +7745,7 @@ mod tests {
         slots[0] = Some(postretro_combat_model::WieldableTuningPayload {
             canonical_name: "reference_pistol".to_string(),
             placement: host_placement.clone(),
+            quick_melee: Default::default(),
             muzzle_offset: Some(host_muzzle),
             range: 64.0,
             primary: postretro_foundation::WeaponActivationDescriptor::single(

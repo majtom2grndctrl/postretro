@@ -12,7 +12,7 @@ mod switch_declaration;
 pub(crate) use equip::client_equip_tick;
 pub(crate) use frame::{ClientWeaponFrame, PredictedStep, QueuedShot, TickAim};
 pub(crate) use pull_contacts::PullContacts;
-pub(crate) use quick_melee::local_live_execution;
+pub(crate) use quick_melee::{local_live_execution, local_quick_weapon_of_host};
 pub(crate) use reconcile::ActivationRecords;
 #[cfg(test)]
 pub(crate) use slot_resync::ACTIVE_SLOT_RESYNC_WINDOW_SECS;

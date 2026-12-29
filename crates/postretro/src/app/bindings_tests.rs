@@ -149,6 +149,7 @@ fn rifle_row() -> WieldableTuningPayload {
     WieldableTuningPayload {
         canonical_name: "rifle".to_string(),
         placement: postretro_foundation::LEGACY_WEAPON_PLACEMENT,
+        quick_melee: Default::default(),
         muzzle_offset: None,
         range: 64.0,
         primary: WeaponActivationDescriptor::single(ActivationTrigger::Press, 100.0),
@@ -445,19 +446,32 @@ fn player_with(quick_melee: QuickMeleeChoice) -> EntityTypeDescriptor {
     player
 }
 
+fn weapon_with(quick_melee: QuickMeleeChoice) -> EntityTypeDescriptor {
+    let mut rifle = entity("rifle");
+    rifle.weapon = Some(postretro_foundation::WeaponDescriptor {
+        quick_melee,
+        ..postretro_foundation::fists_weapon()
+    });
+    rifle
+}
+
 fn knife() -> QuickMeleeChoice {
     QuickMeleeChoice::Weapon("knife".to_string())
 }
 
 #[test]
-fn quick_melee_is_relevant_unless_the_player_turns_it_off_or_carries_no_inventory() {
-    for (player, relevant) in [
-        (player_with(QuickMeleeChoice::Omitted), true),
-        (player_with(knife()), true),
-        (player_with(QuickMeleeChoice::Off), false),
-        (entity("player"), false),
+fn quick_melee_is_relevant_if_a_player_has_one_or_any_weapon_names_one() {
+    use QuickMeleeChoice::{Off, Omitted};
+    for (player, weapon, relevant) in [
+        (player_with(Omitted), Omitted, true),
+        (player_with(knife()), Off, true),
+        (player_with(Off), Omitted, false),
+        (player_with(Off), Off, false),
+        (player_with(Off), knife(), true),
+        (entity("player"), Omitted, false),
     ] {
-        assert_eq!(registry_facts(&[player]).quick_melee, relevant);
+        let facts = registry_facts(&[player, weapon_with(weapon.clone())]);
+        assert_eq!(facts.quick_melee, relevant, "{weapon:?} in hand");
     }
 }
 
@@ -467,11 +481,15 @@ fn a_joined_clients_quick_melee_is_relevant_by_the_hosts_tuning_alone() {
         canonical_name: "knife".to_string(),
         ..rifle_row()
     };
-    let named = tuning_facts(&tuning_with_dash().with_quick_melee(Some(row)));
+    // Named by the pawn itself or by a gun it carries.
+    let own = Some("knife".to_string());
+    let named = tuning_facts(&tuning_with_dash().with_quick_melee(own, vec![row.clone()]));
+    let by_a_gun = tuning_facts(&tuning_with_dash().with_quick_melee(None, vec![row]));
     let none = tuning_facts(&tuning_with_dash());
     for own in [QuickMeleeChoice::Omitted, QuickMeleeChoice::Off] {
         let local = registry_facts(&[player_with(own)]);
         assert!(joined_facts(local, named).quick_melee);
+        assert!(joined_facts(local, by_a_gun).quick_melee);
         assert!(!joined_facts(local, none).quick_melee);
         assert!(joined_facts(local, none).dash, "the rest is the union");
     }
@@ -507,31 +525,31 @@ fn melee_on_v() -> ModInputBlock {
 
 #[test]
 fn only_a_mod_that_names_a_quick_melee_weapon_hears_that_a_class_has_no_input() {
+    use QuickMeleeChoice::{Off, Omitted};
     let block = melee_on_v();
-    for (choice, input, warned) in [
-        (knife(), None, vec!["keyboardMouse", "gamepad"]),
-        (knife(), Some(&block), vec!["gamepad"]),
-        (QuickMeleeChoice::Omitted, None, vec![]),
-        (QuickMeleeChoice::Omitted, Some(&block), vec![]),
-        (QuickMeleeChoice::Off, None, vec![]),
-        (QuickMeleeChoice::Off, Some(&block), vec![]),
+    for (choice, gun, input, warned) in [
+        (knife(), Omitted, None, vec!["keyboardMouse", "gamepad"]),
+        (knife(), Omitted, Some(&block), vec!["gamepad"]),
+        (Omitted, knife(), None, vec!["keyboardMouse", "gamepad"]),
+        (Omitted, Omitted, None, vec![]),
+        (Off, Omitted, None, vec![]),
     ] {
         let capture = LogCapture::start();
-        loaded(vec![player_with(choice.clone())], input);
+        let entities = vec![player_with(choice.clone()), weapon_with(gun.clone())];
+        loaded(entities, input);
         let records = capture.records();
         let warnings: Vec<_> = records
             .iter()
             .filter(|record| record.level <= log::Level::Warn)
             .map(|record| record.message.as_str())
             .collect();
-        assert_eq!(warnings.len(), warned.len(), "{choice:?}: {warnings:?}");
+        assert_eq!(
+            warnings.len(),
+            warned.len(),
+            "{choice:?}, {gun:?}: {warnings:?}"
+        );
         for (warning, class) in warnings.iter().zip(warned) {
-            for part in [
-                "input block",
-                "`quick_melee`",
-                class,
-                "`inventory.quickMelee`",
-            ] {
+            for part in ["input block", "`quick_melee`", class, "`quickMelee`"] {
                 assert!(warning.contains(part), "lacks {part}: {warning}");
             }
         }

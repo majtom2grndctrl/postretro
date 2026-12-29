@@ -6,15 +6,14 @@ use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{EntityId, EntityRegistry};
 use postretro_net::wire::WireQuickMelee;
 
-/// The quick-melee weapon of the recipient's own `pawn` as it stands. A value no
+/// The quick-melee weapon for the hand of the recipient's own `pawn` as it stands. A value no
 /// record may carry says nothing, rather than costing the client its snapshot.
 pub(crate) fn of_pawn(registry: &EntityRegistry, pawn: EntityId) -> Option<WireQuickMelee> {
-    let weapon = registry
-        .get_component::<Inventory>(pawn)
-        .ok()?
-        .quick_melee?;
-    let weapon = registry.get_component::<WeaponComponent>(weapon).ok()?;
+    let inventory = registry.get_component::<Inventory>(pawn).ok()?;
+    let entity = inventory.quick_melee()?;
+    let weapon = registry.get_component::<WeaponComponent>(entity).ok()?;
     let record = WireQuickMelee {
+        instance: entity.to_raw(),
         cooldown_ms: weapon.cooldown_remaining_ms,
         overheated: weapon.heat.is_some_and(|heat| heat.overheated),
         cell: weapon.cell.map(|cell| cell.charge),
@@ -53,7 +52,7 @@ mod tests {
         registry.set_component(quick, fists(250.0)).unwrap();
         for (owner, hand, quick_melee) in [(pawn, hand, Some(quick)), (bare, other_hand, None)] {
             let mut inventory = Inventory {
-                quick_melee,
+                own_quick_melee: quick_melee,
                 ..Default::default()
             };
             inventory.wieldables[0] = Some(hand);
@@ -62,6 +61,7 @@ mod tests {
         assert_eq!(
             of_pawn(&registry, pawn),
             Some(WireQuickMelee {
+                instance: quick.to_raw(),
                 cooldown_ms: 250.0,
                 overheated: false,
                 cell: Some(25.0),

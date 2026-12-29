@@ -6,8 +6,8 @@
 // Sizes, not times, so any profile and any machine gives the same figures:
 //   cargo test --release -p postretro-netcode --lib melee_payload_bytes_row -- --ignored --nocapture --test-threads=1
 //
-// The weapons copy the dev mod's `dev_blade`, `dev_hammer` and `dev_fists`
-// (content/dev/scripts), timed by the `hit` spans of their view clips as a host
+// The weapons copy the dev mod's `dev_blade`, `dev_hammer`, `dev_fists` and
+// `dev_punch` (content/dev/scripts), timed by the `hit` spans of their view clips as a host
 // times them. The payload carries no clip, sound or damage type, so none is here.
 
 use std::cell::Cell;
@@ -31,14 +31,19 @@ const RENET_SLICE_BYTES: usize = 1_200;
 /// A view clip's name, and its length and `hit` span in seconds.
 type Clip = (&'static str, f32, Option<(f32, f32)>);
 
-const CLIPS: [Clip; 7] = [
+const CLIPS: [Clip; 12] = [
     ("slash", 0.4, Some((0.12, 0.2))),
+    ("backslash", 0.4, Some((0.12, 0.2))),
     ("overhead", 0.6, Some((0.25, 0.33))),
-    ("rising", 0.35, Some((0.09, 0.17))),
+    ("thrust", 0.32, Some((0.08, 0.14))),
+    ("rising", 0.42, Some((0.11, 0.19))),
     ("slam", 0.8, Some((0.34, 0.43))),
     ("sweep", 0.7, None),
+    ("crush", 0.76, Some((0.17, 0.27))),
     ("jab", 0.3, Some((0.09, 0.14))),
     ("cross", 0.42, Some((0.16, 0.23))),
+    ("haymaker", 0.46, Some((0.11, 0.19))),
+    ("punch", 0.36, Some((0.11, 0.17))),
 ];
 
 /// A strike on the clip of its own name, with `more` of its fields.
@@ -71,13 +76,9 @@ fn weapon(more: Value) -> WeaponDescriptor {
 }
 
 fn dev_blade() -> WeaponDescriptor {
-    let slash = || {
-        strike(
-            "slash",
-            100,
-            json!({ "chain": { "startMs": 260, "endMs": 650 } }),
-        )
-    };
+    let chain = || json!({ "chain": { "startMs": 260, "endMs": 650 } });
+    let slash = strike("slash", 120, chain());
+    let backslash = strike("backslash", 120, chain());
     let overhead = strike(
         "overhead",
         50,
@@ -86,25 +87,57 @@ fn dev_blade() -> WeaponDescriptor {
             "knockback": { "speed": 9, "direction": { "forward": 1, "up": 0.6 } },
         }),
     );
+    let thrust = || {
+        strike(
+            "thrust",
+            25,
+            json!({
+                "reach": 3, "damage": 18, "knockback": { "speed": 1 },
+                "chain": { "startMs": 180, "endMs": 480 },
+            }),
+        )
+    };
     let rising = strike(
         "rising",
         60,
         json!({
             "damage": 35,
-            "knockback": { "speed": 7, "direction": { "forward": 0.4, "up": 1 } },
+            "knockback": { "speed": 8, "direction": { "forward": 0.3, "up": 1 } },
         }),
     );
     weapon(json!({
         "damage": 30, "range": 2.2, "knockback": { "speed": 3 },
-        "primary": press(700, vec![slash(), slash(), overhead]),
+        "primary": press(700, vec![slash, backslash, overhead]),
         "secondaryRoute": { "route": "cycle" },
         "modes": [
             { "name": "highStance", "label": "HIGH" },
-            { "name": "lowStance", "label": "LOW", "primary": press(500, vec![rising]) },
+            {
+                "name": "lowStance", "label": "LOW",
+                "primary": press(420, vec![thrust(), thrust(), rising]),
+            },
         ],
         "defaultMode": "highStance",
         "modeSwitchMs": 200,
     }))
+}
+
+/// `activation.charge.times(slope).plus(floor)`, for a strike's damage and speed.
+fn by_charge(slope: f32, floor: f32) -> Value {
+    let scale = || {
+        json!({
+            "op": "add",
+            "a": { "op": "mul", "a": { "op": "input", "name": "charge" },
+                   "b": { "op": "const", "value": slope } },
+            "b": { "op": "const", "value": floor },
+        })
+    };
+    json!({ "damage": scale(), "knockbackSpeed": scale() })
+}
+
+fn charged(recovery_ms: u32, charge: Value, step: Value) -> Value {
+    let mut activation = press(recovery_ms, vec![step]);
+    activation["charge"] = charge;
+    activation
 }
 
 fn dev_hammer() -> WeaponDescriptor {
@@ -114,6 +147,7 @@ fn dev_hammer() -> WeaponDescriptor {
         json!({
             "damage": 90,
             "knockback": { "speed": 11, "direction": { "forward": 1, "up": 0.8 } },
+            "chain": { "startMs": 560, "endMs": 1100 },
         }),
     );
     let sweep = strike(
@@ -121,10 +155,19 @@ fn dev_hammer() -> WeaponDescriptor {
         170,
         json!({ "damage": 50, "swingMs": 700, "window": { "startMs": 220, "endMs": 400 } }),
     );
+    let crush = strike(
+        "crush",
+        80,
+        json!({
+            "reach": 2.8, "damage": 160,
+            "knockback": { "speed": 18, "direction": { "forward": 1, "up": 1 } },
+            "scale": by_charge(0.75, 0.25),
+        }),
+    );
     weapon(json!({
         "damage": 50, "range": 2.6, "knockback": { "speed": 6 },
-        "primary": press(1100, vec![slam]),
-        "secondary": press(900, vec![sweep]),
+        "primary": press(1100, vec![slam, sweep]),
+        "secondary": charged(1200, json!({ "minMs": 250, "fullMs": 900 }), crush),
     }))
 }
 
@@ -139,9 +182,27 @@ fn dev_fists() -> WeaponDescriptor {
         90,
         json!({ "damage": 25, "knockback": { "speed": 5 } }),
     );
+    let haymaker = strike(
+        "haymaker",
+        110,
+        json!({
+            "damage": 75,
+            "knockback": { "speed": 12, "direction": { "forward": 1, "up": 0.4 } },
+            "scale": by_charge(0.67, 0.33),
+        }),
+    );
     weapon(json!({
-        "damage": 15, "range": 2, "knockback": { "speed": 2 },
+        "damage": 15, "range": 2, "knockback": { "speed": 2 }, "quickMelee": false,
         "primary": press(450, vec![jab, cross]),
+        "secondary": charged(600, json!({ "minMs": 150, "fullMs": 700 }), haymaker),
+    }))
+}
+
+fn dev_punch() -> WeaponDescriptor {
+    let punch = strike("punch", 90, json!({}));
+    weapon(json!({
+        "damage": 20, "range": 2, "knockback": { "speed": 4 },
+        "primary": press(500, vec![punch]),
     }))
 }
 
@@ -208,7 +269,7 @@ impl Host {
         for (slot, name) in slots.iter().enumerate() {
             inventory.wieldables[slot] = Some(self.weapon(name));
         }
-        inventory.quick_melee = quick.map(|name| self.weapon(name));
+        inventory.own_quick_melee = quick.map(|name| self.weapon(name));
         self.registry.set_component(pawn, inventory).unwrap();
         crate::tuning_payload_for_pawn(
             &self.registry,
@@ -238,6 +299,7 @@ fn melee_payload_bytes_row() {
         ("dev_blade", dev_blade()),
         ("dev_hammer", dev_hammer()),
         ("dev_fists", dev_fists()),
+        ("dev_punch", dev_punch()),
         ("fists", postretro_foundation::fists_weapon()),
     ]);
     println!(
@@ -252,11 +314,11 @@ fn melee_payload_bytes_row() {
         ("dev_hammer in a slot", &["dev_hammer"], None),
         ("dev_fists in a slot", &["dev_fists"], None),
         ("engine fists as quick melee", &[], Some("fists")),
-        ("dev_fists as quick melee", &[], Some("dev_fists")),
+        ("dev_punch as quick melee", &[], Some("dev_punch")),
         (
-            "blade, hammer, quick dev_fists",
+            "blade, hammer, quick dev_punch",
             &["dev_blade", "dev_hammer"],
-            Some("dev_fists"),
+            Some("dev_punch"),
         ),
     ];
     for (label, slots, quick) in cases {

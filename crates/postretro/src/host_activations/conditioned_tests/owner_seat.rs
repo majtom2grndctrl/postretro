@@ -115,9 +115,10 @@ impl Fixture {
         let owner = &*owner;
         let registry = self.local.borrow();
         let pawn = registry.local_player_movement_pawn();
-        // The one the view draws.
+        // The quick-melee one while the view draws it.
         let weapon = crate::local_active_wieldable(&registry).map(|(_, weapon)| weapon);
-        let weapon = owner.actions.swing_in_view().quick.or(weapon);
+        let quick = owner.actions.swing_in_view().quick;
+        let weapon = quick.map(|quick| quick.weapon).or(weapon);
         let strings = |marks: Vec<(EntityId, &str)>| -> Vec<String> {
             let marks = marks.into_iter();
             marks

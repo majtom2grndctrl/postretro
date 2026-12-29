@@ -16,6 +16,8 @@ fn full_charge() -> ActivationCharge {
         min_ms: 0.0,
         full_ms: 200.0,
         interrupted_by: None,
+        view: None,
+        body: None,
     }
 }
 

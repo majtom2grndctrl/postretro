@@ -1,4 +1,4 @@
-// What a weapon's `clips`, its strikes and its modes' poses resolve to on this machine:
+// What a weapon's `clips`, its charges, its strikes and its modes' poses resolve to here:
 // a clip, a fade and event sounds for each, and the one warning each authoring error gets.
 // See: context/lib/entity_model.md §Components (Weapon clips)
 
@@ -133,8 +133,14 @@ impl ClipLinks {
                 continue;
             };
             let loadout = inventory.loadout.iter().map(String::as_str);
-            for weapon in loadout.chain(inventory.quick_melee.weapon()) {
+            let own = inventory.quick_melee_weapon();
+            for weapon in loadout.chain(own) {
                 self.body(content, models, name, weapon);
+                let held = find_descriptor(&content.entities, weapon);
+                let held = held.and_then(|held| held.weapon.as_ref());
+                if let Some(quick) = held.and_then(|held| held.quick_melee.over(None)) {
+                    self.body(content, models, name, quick);
+                }
             }
         }
     }
@@ -266,6 +272,7 @@ fn link_body(
     let model = models.get_by_name(&mesh.model);
     let entries = Entries {
         clips: descriptor.clips.as_ref().map(|clips| &clips.body),
+        of_charge: |charge| charge.body.as_ref(),
         of_strike: |strike| strike.body.as_ref(),
         of_mode: |mode| mode.body.as_ref()?.idle.as_ref(),
     };

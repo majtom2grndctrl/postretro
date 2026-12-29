@@ -65,7 +65,7 @@ mod attack_mode_lowering;
 mod attack_strike_lowering;
 mod audio_profile;
 mod behavior_lowering;
-mod charge_interrupts;
+mod charge_block;
 mod declaration_list;
 mod effect_references;
 mod equipment_lowering;
@@ -171,7 +171,7 @@ pub(crate) use behavior_lowering::lowering_runs;
 pub(crate) use behavior_lowering::{
     lower_behavior, staggered_type_error, stance_floor_warning_scope,
 };
-pub(crate) use charge_interrupts::*;
+pub(crate) use charge_block::*;
 pub(crate) use effect_references::{emitter_component_from_json, lower_projectile_trails};
 pub(crate) use equipment_lowering::equipment_entries_from_json;
 pub use error::*;
@@ -184,7 +184,7 @@ pub(crate) use glow_block::*;
 pub(crate) use hit_declarations::HitDeclarations;
 pub use impact_block::{drain_impact_defaults_js, drain_impact_defaults_lua};
 pub(crate) use impact_block::{health_descriptor_from_json, take_weapon_impact};
-pub(crate) use inventory_block::inventory_from_json;
+pub(crate) use inventory_block::{inventory_from_json, lower_quick_melee};
 pub(crate) use life_states::*;
 pub(crate) use movement_sounds::*;
 pub use particles::{drain_particles_js, drain_particles_lua};

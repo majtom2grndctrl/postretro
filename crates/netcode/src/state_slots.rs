@@ -1004,9 +1004,10 @@ impl ClientStateApply {
     }
 
     /// Hold the newest snapshot's quick-melee record. It rides every snapshot
-    /// whole, so an absent one says the pawn has no quick weapon.
+    /// whole, so an absent one says the pawn has none for the hand its host sees.
     pub(crate) fn hold_quick_melee(&mut self, record: Option<postretro_net::wire::WireQuickMelee>) {
         self.weapon_projection.quick_melee = record.map(|record| QuickMeleeProjection {
+            instance: record.instance,
             cooldown_ms: record.cooldown_ms,
             overheated: record.overheated,
             cell: record.cell,

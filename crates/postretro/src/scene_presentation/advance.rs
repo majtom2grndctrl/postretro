@@ -227,7 +227,11 @@ fn resolve_model_glows(
         endpoint: world.net_endpoint,
         npc_weapons,
         suppressed,
-        quick: state.weapon_actions.swing_in_view().quick,
+        quick: state
+            .weapon_actions
+            .swing_in_view()
+            .quick
+            .map(|quick| quick.weapon),
         shots,
         anim_time: state.anim_time,
         limiter: &limiter,

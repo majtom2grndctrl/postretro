@@ -5,7 +5,8 @@
 use postretro_entities::{EntityTypeDescriptor, ScriptCtx};
 use postretro_foundation::{
     ActivationStepDescriptor, AttackModeRoute, FISTS_NAME, IrNode, IrValue, NumberOrIr,
-    ResolutionMode, StrikeDescriptor, StrikeSpanMs, WeaponActivationDescriptor, WeaponDescriptor,
+    QuickMeleeChoice, ResolutionMode, StrikeDescriptor, StrikeSpanMs, WeaponActivationDescriptor,
+    WeaponDescriptor,
 };
 
 use super::mod_root_test_fixtures::{ModRoot, luau_table, player_movement, reload, runtime};
@@ -123,7 +124,7 @@ fn the_melee_scripting_example_loads_to_the_same_descriptors_in_ts_and_luau() {
 
     let inventory = find(&entities, "player").inventory.as_ref().unwrap();
     assert_eq!(inventory.loadout, ["blade"]);
-    assert_eq!(inventory.quick_melee.weapon(), Some(FISTS_NAME));
+    assert_eq!(inventory.quick_melee_weapon(), Some(FISTS_NAME));
 
     let speed = find(&entities, "player").weapon_speed.as_ref().unwrap();
     assert_eq!(speed.switch, None);
@@ -178,11 +179,22 @@ fn the_luau_type_test_loads_as_a_mod() {
             .inventory
             .as_ref()
             .unwrap()
-            .quick_melee
-            .weapon()
+            .quick_melee_weapon()
     };
     assert_eq!(quick("player"), Some("club"));
     assert_eq!(quick("medic"), None);
+    let rifle = weapon(&entities, "rifle");
+    assert_eq!(
+        rifle.quick_melee,
+        QuickMeleeChoice::Weapon("club".to_string())
+    );
+    let wind_up = rifle.primary.charge.as_ref().unwrap();
+    assert_eq!(wind_up.view.as_ref().unwrap().clip, "windup");
+    assert_eq!(wind_up.body.as_ref().unwrap().state, "windup");
+    assert_eq!(
+        weapon(&entities, "relic").quick_melee,
+        QuickMeleeChoice::Off
+    );
 }
 
 /// A mod of one melee weapon per step list in `actions`, after `prelude`.
@@ -320,5 +332,33 @@ fn a_strike_without_a_name_says_how_to_give_it_one() {
     ] {
         let error = outcome.expect_err(reason);
         assert!(error.contains(reason), "{error}");
+    }
+}
+
+#[test]
+fn define_entity_refuses_a_quick_melee_that_is_no_weapon_value() {
+    for block in ["inventory", "weapon"] {
+        for choice in ["\"club\"", "true"] {
+            let ts = format!(
+                r#"import {{ defineEntity, defineMod }} from "postretro";
+const holder = defineEntity({{ canonicalName: "holder", components: {{ {block}: {{ quickMelee: {choice} }} }} }});
+export default defineMod({{ name: "Melee", id: "melee", version: "1", entities: [holder] }});
+"#
+            );
+            let luau = format!(
+                r#"local holder = defineEntity({{ canonicalName = "holder", components = {{ {block} = {{ quickMelee = {choice} }} }} }})
+return defineMod({{ name = "Melee", id = "melee", version = "1", entities = {{ holder }} }})
+"#
+            );
+            for root in [
+                ts_root(&ts),
+                ModRoot::with_script("start-script.luau", &luau),
+            ] {
+                let error = load(&root).expect_err(choice);
+                let expected =
+                    format!("components.{block}.quickMelee: pass the weapon's defineEntity value");
+                assert!(error.contains(&expected), "{choice}: {error}");
+            }
+        }
     }
 }

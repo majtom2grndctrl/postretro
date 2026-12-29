@@ -571,7 +571,7 @@ const COMMAND_IDS: &[(&str, &str)] = &[
     ),
     (
         "quick_melee",
-        "Swing the player's quick-melee weapon, whatever is in hand. Accepts only `press`. Relevant only when the player's `inventory.quickMelee` is not `false`; unbound by default.",
+        "Swing the quick melee of the weapon in hand, or else the player's own. Accepts only `press`. Relevant while a player's `inventory.quickMelee` is not `false`, or any weapon's `quickMelee` names a weapon; unbound by default.",
     ),
     (
         "reload",

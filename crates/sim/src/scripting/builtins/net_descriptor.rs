@@ -7,7 +7,9 @@ use super::data_archetype::{
     compose_wieldable_inventory_from_slots, descriptor_light_component, descriptor_mesh_component,
     find_descriptor, spawn_descriptor_instance,
 };
-use super::wieldable_inventory::{acquire_wieldable_at, release_wieldable, set_quick_melee};
+use super::wieldable_inventory::{
+    OwnQuickMelee, acquire_wieldable_at, release_wieldable, settle_quick_melee,
+};
 use postretro_combat_model::{
     CarriedState, TuningPayload, WieldableTuningPayload, restore_carried_health,
 };
@@ -248,10 +250,6 @@ pub fn materialize_net_local_wieldable_inventory_from_tuning(
             &placement,
             descriptors,
             &slots,
-            tuning
-                .quick_melee
-                .as_ref()
-                .map(|weapon| weapon.canonical_name.as_str()),
             None,
             Some(tuning.spawn_active_slot),
         );
@@ -308,13 +306,26 @@ pub fn materialize_net_local_wieldable_inventory_from_tuning(
             (None, None) => {}
         };
     }
-    let quick = tuning.quick_melee.as_ref();
-    let wanted = quick.map(|weapon| weapon.canonical_name.as_str());
-    if let Some(weapon) = set_quick_melee(registry, id, descriptors, wanted)
-        && let Some(tuning) = quick
-        && apply_net_wieldable_tuning(descriptors, registry, weapon, tuning)
-    {
-        adopt_host_attack_mode(registry, weapon, tuning);
+    let own = OwnQuickMelee::Named(tuning.quick_melee.as_deref());
+    let choices = tuning
+        .wieldables
+        .each_ref()
+        .map(|row| row.as_ref().map(|row| &row.quick_melee));
+    settle_quick_melee(registry, id, descriptors, own, choices);
+    for row in &tuning.quick_weapons {
+        let quick = registry.get_component::<Inventory>(id).ok();
+        let weapon = quick.and_then(|inventory| {
+            inventory.quick_weapons().find(|&weapon| {
+                registry
+                    .get_component::<DescriptorProvenance>(weapon)
+                    .is_ok_and(|provenance| provenance.canonical_name == row.canonical_name)
+            })
+        });
+        if let Some(weapon) = weapon
+            && apply_net_wieldable_tuning(descriptors, registry, weapon, row)
+        {
+            adopt_host_attack_mode(registry, weapon, row);
+        }
     }
 
     true
@@ -445,6 +456,8 @@ fn net_wieldable_gameplay_matches(
         // `applied_mode`.
         default_mode: _,
         mode_switch_ms,
+        // The inventory holds what it resolves to.
+        quick_melee: _,
         // Host instance identity and its mode: never gameplay tuning.
         instance: _,
         applied_mode: _,
@@ -1669,6 +1682,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
                 impact: None,
@@ -2084,6 +2098,7 @@ mod tests {
             mode_numbers: Vec::new(),
             default_mode: None,
             mode_switch_ms: 0,
+            quick_melee: Default::default(),
             instance: 0,
             applied_mode: 0,
         });
@@ -2115,6 +2130,8 @@ mod tests {
             min_ms: 200.0,
             full_ms: 1000.0,
             interrupted_by: None,
+            view: None,
+            body: None,
         });
         let token = ActivationToken {
             start_tick: 10,
@@ -2800,6 +2817,7 @@ mod tests {
             mode_numbers: Vec::new(),
             default_mode: None,
             mode_switch_ms: 0,
+            quick_melee: Default::default(),
             instance: 0,
             applied_mode: 0,
         });
@@ -2919,6 +2937,7 @@ mod tests {
             mode_numbers: Vec::new(),
             default_mode: None,
             mode_switch_ms: 0,
+            quick_melee: Default::default(),
             instance: 0,
             applied_mode: 0,
         });

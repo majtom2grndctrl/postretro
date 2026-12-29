@@ -1,7 +1,7 @@
 //! Closed authoring data for weapon actions. Runtime programs live beside the component.
 use serde::{Deserialize, Serialize};
 
-use super::StrikeDescriptor;
+use super::{BodyClipEntry, StrikeDescriptor, ViewClipEntry};
 use crate::weapon_activation::{CompiledActivation, check_duration};
 use crate::{DescriptorError, NumberOrIr, validate_sound_key};
 
@@ -21,6 +21,13 @@ pub struct ActivationCharge {
     /// every source does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interrupted_by: Option<ChargeInterrupts>,
+    /// The first-person wind-up, stretched to `full_ms` and held on its last frame
+    /// until the charge ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<ViewClipEntry>,
+    /// The wind-up on a player's body.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<BodyClipEntry>,
 }
 
 impl ActivationCharge {
@@ -178,10 +185,14 @@ impl WeaponActivationDescriptor {
             .is_some_and(|charge| !charge.interrupted_by_vault())
     }
 
-    /// Clear what each peer reads from its own content: the action's sounds and
-    /// its strikes' clips.
+    /// Clear what each peer reads from its own content: the action's sounds, and
+    /// the clips of its charge and its strikes.
     pub fn strip_local_presentation(&mut self) {
         self.sounds = None;
+        if let Some(charge) = &mut self.charge {
+            charge.view = None;
+            charge.body = None;
+        }
         for step in &mut self.steps {
             if let ActivationStepDescriptor::Strike(strike) = step {
                 strike.view = None;

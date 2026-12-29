@@ -2,9 +2,7 @@
 // off refuses starts on every fire path, judged at the start's own tick.
 // See: context/lib/networking.md §Combat authority · context/lib/movement.md §4
 
-use postretro_entities::components::inventory::{
-    FIRING_SLOT_CAPACITY, Inventory, QUICK_MELEE_SLOT,
-};
+use postretro_entities::components::inventory::{Inventory, QUICK_MELEE_SLOT, START_SLOT_CAPACITY};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::{EntityId, EntityRegistry};
@@ -139,8 +137,11 @@ impl VaultSparedCharges {
         let Ok(inventory) = registry.get_component::<Inventory>(pawn) else {
             return spared;
         };
-        for (slot, weapon) in inventory.carried() {
-            let Ok(component) = registry.get_component::<WeaponComponent>(weapon) else {
+        for slot in 0..START_SLOT_CAPACITY {
+            let weapon = inventory.weapon_by_start_slot(slot);
+            let Some(component) =
+                weapon.and_then(|weapon| registry.get_component::<WeaponComponent>(weapon).ok())
+            else {
                 continue;
             };
             // A live charge keeps the mode it started in; otherwise the applied one.
@@ -148,7 +149,7 @@ impl VaultSparedCharges {
                 .state
                 .activation_cursor()
                 .map_or(component.applied_mode, |cursor| cursor.mode);
-            let own = if slot == QUICK_MELEE_SLOT {
+            let own = if slot >= QUICK_MELEE_SLOT {
                 ActivatedWeapon::Quick
             } else {
                 ActivatedWeapon::InHand
@@ -167,18 +168,18 @@ impl VaultSparedCharges {
         spared
     }
 
-    /// Mark `firing_slot`'s `lane` action as charging through a vault.
-    pub fn with(mut self, firing_slot: u8, lane: ActivationLane) -> Self {
-        if usize::from(firing_slot) < FIRING_SLOT_CAPACITY {
-            self.0 |= Self::bit(usize::from(firing_slot), lane);
+    /// Mark `start_slot`'s `lane` action as charging through a vault.
+    pub fn with(mut self, start_slot: u8, lane: ActivationLane) -> Self {
+        if usize::from(start_slot) < START_SLOT_CAPACITY {
+            self.0 |= Self::bit(usize::from(start_slot), lane);
         }
         self
     }
 
-    /// Whether the action `firing_slot` holds on `lane` charges through a vault.
-    pub fn spares(self, firing_slot: u8, lane: ActivationLane) -> bool {
-        usize::from(firing_slot) < FIRING_SLOT_CAPACITY
-            && self.0 & Self::bit(usize::from(firing_slot), lane) != 0
+    /// Whether the action `start_slot` holds on `lane` charges through a vault.
+    pub fn spares(self, start_slot: u8, lane: ActivationLane) -> bool {
+        usize::from(start_slot) < START_SLOT_CAPACITY
+            && self.0 & Self::bit(usize::from(start_slot), lane) != 0
     }
 
     fn bit(slot: usize, lane: ActivationLane) -> u64 {
@@ -186,7 +187,7 @@ impl VaultSparedCharges {
     }
 }
 
-const _: () = assert!(FIRING_SLOT_CAPACITY * ActivationLane::COUNT <= u64::BITS as usize);
+const _: () = assert!(START_SLOT_CAPACITY * ActivationLane::COUNT <= u64::BITS as usize);
 
 /// Hold a fresh press across a blocked tick instead of letting the weapon
 /// consume it: while `blocked`, a press is remembered and hidden; on the first

@@ -10,21 +10,23 @@ use postretro_foundation::{
 
 use super::*;
 
-const HAND: usize = 0;
-const QUICK: usize = 1;
-const TICK_MS: f32 = 1000.0 / 60.0;
+pub(super) const HAND: usize = 0;
+pub(super) const QUICK: usize = 1;
+pub(super) const TICK_MS: f32 = 1000.0 / 60.0;
 
-/// The host's own pawn, a weapon in its hand and another for quick melee.
-struct Host {
-    registry: EntityRegistry,
-    pawn: EntityId,
-    weapons: [EntityId; 2],
+/// A pawn of the host's own unless `clients` owns it, a weapon in its hand and another
+/// for quick melee.
+pub(super) struct Host {
+    pub(super) registry: EntityRegistry,
+    pub(super) pawn: EntityId,
+    pub(super) weapons: [EntityId; 2],
+    pub(super) clients: MovementOwners,
     records: ReplicableSet,
     tick: u32,
 }
 
 impl Host {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let mut registry = EntityRegistry::new();
         let mut spawn = || registry.spawn(Transform::default());
         let (pawn, weapons) = (spawn(), [spawn(), spawn()]);
@@ -34,18 +36,19 @@ impl Host {
         }
         let mut inventory = Inventory::default();
         inventory.wieldables[0] = Some(weapons[HAND]);
-        inventory.quick_melee = Some(weapons[QUICK]);
+        inventory.own_quick_melee = Some(weapons[QUICK]);
         registry.set_component(pawn, inventory).unwrap();
         Self {
             registry,
             pawn,
             weapons,
+            clients: MovementOwners::default(),
             records: ReplicableSet::default(),
             tick: 100,
         }
     }
 
-    fn edit(&mut self, weapon: usize, edit: impl FnOnce(&mut WeaponComponent)) {
+    pub(super) fn edit(&mut self, weapon: usize, edit: impl FnOnce(&mut WeaponComponent)) {
         let weapon = self.weapons[weapon];
         let mut component = self
             .registry
@@ -91,11 +94,17 @@ impl Host {
                 weapon.swing = Some(swing);
             });
         }
+        self.record()
+    }
+
+    /// Close the tick with its record of the pawn, which this returns.
+    pub(super) fn record(&mut self) -> Option<WireWeaponAction> {
+        let own = self.clients.owner_of(self.pawn).is_none();
         host_record_weapon_actions(
             &self.registry,
-            &MovementOwners::default(),
+            &self.clients,
             &HostCommandQueues::default(),
-            Some(self.pawn),
+            own.then_some(self.pawn),
             &mut self.records,
             self.tick,
             TICK_MS / 1000.0,
@@ -105,13 +114,13 @@ impl Host {
     }
 
     /// The stamp of the last tick run.
-    fn stamp(&self) -> u32 {
+    pub(super) fn stamp(&self) -> u32 {
         crate::stamp_of_running_tick(self.tick - 1)
     }
 }
 
 /// The fists' punch, `length_ms` long.
-fn strike(length_ms: u32) -> CompiledStrike {
+pub(super) fn strike(length_ms: u32) -> CompiledStrike {
     let fists = fists_weapon();
     let ActivationStepDescriptor::Strike(punch) = &fists.primary.steps[0] else {
         panic!("fists strike");

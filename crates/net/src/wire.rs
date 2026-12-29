@@ -88,7 +88,8 @@ pub use teleport::{
     NO_WIRE_TELEPORTER, WireTeleportState, WireTeleporterState, teleport_yaw_is_valid,
 };
 pub use weapon_action::{
-    WireStrike, WireWeaponAction, WireWeaponActionKind, weapon_mode_at, weapon_mode_position,
+    WireCharge, WireStrike, WireWeaponAction, WireWeaponActionKind, weapon_mode_at,
+    weapon_mode_position,
 };
 
 mod control;
@@ -462,7 +463,8 @@ impl WeaponCuesMessage {
 /// Bumped to 34 for the envelope's level-scoped sky-control record.
 /// Bumped to 35 for the emitter state's rate scale.
 /// Bumped to 36 for the envelope's per-recipient quick-melee record, and on entity
-/// records the applied `weapon_mode` and the weapon action's `Strike` kind.
+/// records the applied `weapon_mode` and the weapon action's `Strike` and `Charge`
+/// kinds.
 pub const SNAPSHOT_VERSION: u16 = 36;
 
 /// The highest [`WirePresentationBinding::kind`] byte a binding may carry.
@@ -568,8 +570,8 @@ pub struct RawEntityRecord {
     /// The space this entity takes up, `None` when it takes up none. Valid only
     /// beside a `Transform`. Always `None` on tombstones.
     pub takes_up_space: Option<WireSpacedBody>,
-    /// What the pawn is doing with a weapon; `None` when no timed action runs.
-    /// A quick strike needs no weapon in hand; any other action is valid only
+    /// What the pawn is doing with a weapon; `None` when it does nothing.
+    /// A quick strike or charge needs no weapon in hand; any other action is valid only
     /// beside an `active_weapon_archetype`. A record without
     /// `PlayerMovementState` says nothing about the action, so its `None`
     /// clears nothing. Always `None` on tombstones.
@@ -813,8 +815,8 @@ pub enum ValidationError {
     WeaponActionWithoutActiveWeapon,
     /// A weapon action lasted zero milliseconds; the host records none instead.
     ZeroWeaponActionDuration,
-    /// A strike named a lane past the last one.
-    UnknownStrikeLane(u8),
+    /// A strike or a charge named a lane past the last one.
+    UnknownWeaponActionLane(u8),
     /// An applied mode rode a record that names no active weapon.
     WeaponModeWithoutActiveWeapon,
     /// A `PlayerMovementState` payload carried a non-finite float (NaN/inf) in one
@@ -972,8 +974,8 @@ impl std::fmt::Display for ValidationError {
             ValidationError::ZeroWeaponActionDuration => {
                 write!(f, "weapon action lasting zero milliseconds")
             }
-            ValidationError::UnknownStrikeLane(lane) => {
-                write!(f, "strike on unknown activation lane {lane}")
+            ValidationError::UnknownWeaponActionLane(lane) => {
+                write!(f, "weapon action on unknown activation lane {lane}")
             }
             ValidationError::WeaponModeWithoutActiveWeapon => {
                 write!(f, "weapon mode on a record without an active weapon")
@@ -1080,7 +1082,8 @@ pub struct WireMovementInput {
     pub aim_pitch: f32,
     /// Slot the client currently declares as the source of its fire intent. This
     /// is a level like `reload`, not a switch edge: a held value survives input-gap
-    /// replay and the host resolves it against the pawn's possessed inventory.
+    /// replay and the host resolves it against the pawn's possessed inventory. An
+    /// empty hand names no slot of it.
     pub firing_slot: u8,
     /// The client-resolved `assist` level (`WIRE_VERSION` 39). A level like
     /// `reload`: a gap-held command carries it. The host never derives Use

@@ -118,8 +118,8 @@ pub fn produce_owned_snapshots_with_host_aim(
         // path. A non-descriptor entity stays `None`.
         let entity_class = descriptor_entity_class(registry, id, &components);
         let active_weapon_archetype = active_weapon_archetype(registry, id, &components);
-        // Both belong to the weapon the record names, but for a quick strike's
-        // action. Only pawns have either.
+        // Both belong to the weapon the record names, but for what the quick-melee
+        // weapon does. Only pawns have either.
         let weapon_action = set
             .weapon_action(id)
             .filter(|action| active_weapon_archetype.is_some() || action.kind.is_quick());

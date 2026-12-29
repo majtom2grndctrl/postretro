@@ -142,7 +142,7 @@ Shots start where they do in play: from the player's eye on that tick, wherever 
 
 `select_slot` is a key press on the entry's own `tick`, however long the entry holds. The weapon is ready after the lower and raise times it takes in play. An empty slot, or the slot already in hand, changes nothing, and a pickup that fills the slot later is not switched to. In a mod whose number keys only move the selection (`commitOnDirectSelect: false`), it still switches. As in play, the press is lost when the player's life state forbids switching, or during a reload where the mod or the weapon sets `blockDuringReload`.
 
-`quick_melee` is a key press on the entry's own `tick` too, however long the entry holds. To swing again, set it in a later entry. It swings the weapon the player's `inventory.quickMelee` names, whatever is in hand, and needs no binding in the mod's `input` block. As in play, a press that comes while the player may not swing does nothing. See [Quick melee](scripting-reference.md#quick-melee).
+`quick_melee` is a key press on the entry's own `tick` too, however long the entry holds. To swing again, set it in a later entry. It swings what the weapon in hand names as its `quickMelee`, or else what the player's `inventory.quickMelee` names, and needs no binding in the mod's `input` block. As in play, a press that comes while the player may not swing does nothing. See [Quick melee](scripting-reference.md#quick-melee).
 
 A command whose `tick` is at or past `ticks` never runs. The engine logs a warning for it, which you see only with `RUST_LOG=warn`.
 
@@ -316,7 +316,7 @@ The view faces the way the spawn does until an `aim` turns the player. A telepor
 
 The player's view needs a player: with none, the run fails and tells you to give the capture a `camera`.
 
-With `viewmodel`, the held weapon draws where its author placed it, with the player's `arms` on it if it has grips for them. It plays its `clips` as in play, at the time they have reached on that tick. Where it has no clip, lowering, raising and a reload dip move it as in play; look lag, kicks and idle drift don't. With no weapon in hand, `viewmodel` changes nothing.
+With `viewmodel`, the held weapon draws where its author placed it, with the player's `arms` on it if it has grips for them. It plays its `clips` as in play, at the time they have reached on that tick. Where it has no clip, lowering, raising, a reload dip and a quick-melee dip move it as in play; look lag, kicks and idle drift don't. With no weapon in hand, `viewmodel` changes nothing.
 
 #### What a capture run draws and plays
 

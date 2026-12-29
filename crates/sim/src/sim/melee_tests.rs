@@ -190,6 +190,17 @@ impl Host {
         knife: Option<Value>,
         weapon_speed: Option<WeaponSpeedDescriptor>,
     ) -> Self {
+        Self::of_mod(hand, knife, weapon_speed, |_| {})
+    }
+
+    /// [`Self::armed`], in a mod whose entities `edit` changed before the player
+    /// spawned.
+    fn of_mod(
+        hand: Value,
+        knife: Option<Value>,
+        weapon_speed: Option<WeaponSpeedDescriptor>,
+        edit: impl FnOnce(&mut Vec<EntityTypeDescriptor>),
+    ) -> Self {
         let mut player = behavior_enemy_descriptor("player");
         player.mesh = None;
         player.behavior = None;
@@ -205,14 +216,14 @@ impl Host {
         {
             let mut data = ctx.data_registry.borrow_mut();
             let knife = knife.map(|knife| weapon_type("knife", knife));
-            for descriptor in [
+            let mut entities = vec![
                 player,
                 weapon_type("blade", hand),
                 weapon_type("gun", gun()),
-            ]
-            .into_iter()
-            .chain(knife)
-            {
+            ];
+            entities.extend(knife);
+            edit(&mut entities);
+            for descriptor in entities {
                 data.upsert_entity_type(descriptor);
             }
         }
@@ -237,7 +248,7 @@ impl Host {
             let slots = inventory.wieldables;
             (
                 [slots[BLADE].unwrap(), slots[GUN].unwrap()],
-                inventory.quick_melee,
+                inventory.quick_melee(),
             )
         };
         Self {

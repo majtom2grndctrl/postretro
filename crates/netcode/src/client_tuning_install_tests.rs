@@ -57,6 +57,7 @@ fn weapon(name: &str) -> EntityTypeDescriptor {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
             impact: None,
@@ -804,7 +805,7 @@ fn life_state_o14_profile_only_payload_restamps_rebuild_before_or_after_snapshot
 
 /// The quick-melee weapon's name on `pawn`, and the instance.
 fn quick_melee(registry: &EntityRegistry, pawn: EntityId) -> Option<(String, EntityId)> {
-    let weapon = inventory(registry, pawn)?.quick_melee?;
+    let weapon = inventory(registry, pawn)?.quick_melee()?;
     let provenance = registry.get_component::<DescriptorProvenance>(weapon);
     Some((provenance.unwrap().canonical_name.clone(), weapon))
 }
@@ -820,7 +821,10 @@ fn a_clients_quick_melee_is_the_weapon_the_host_names_and_never_its_own() {
             let donor = host_payload(&[(0, name)], 0, range);
             donor.wieldables[0].clone().unwrap()
         });
-        bytes(&host_payload(&HOST_SLOTS, 2, 96.0).with_quick_melee(row))
+        bytes(
+            &host_payload(&HOST_SLOTS, 2, 96.0)
+                .with_quick_melee(name.map(String::from), row.into_iter().collect()),
+        )
     };
 
     install(&mut endpoint, &mut registry, &naming(Some("rifle"), 3.0));
@@ -841,4 +845,47 @@ fn a_clients_quick_melee_is_the_weapon_the_host_names_and_never_its_own() {
     assert_eq!(quick_melee(&registry, pawn), None, "the host names none");
     assert!(!registry.exists(composed));
     assert_eq!(layout(&registry, pawn), expected_layout(&HOST_SLOTS));
+}
+
+#[test]
+fn a_client_swings_over_each_weapon_what_its_host_says_that_weapon_names() {
+    use postretro_foundation::QuickMeleeChoice;
+    let mut registry = EntityRegistry::new();
+    let mut endpoint = client_endpoint();
+    let pawn = arm(&mut endpoint, &mut registry);
+    let row = |name: &str| {
+        let donor = host_payload(&[(0, name)], 0, 3.0);
+        donor.wieldables[0].clone().unwrap()
+    };
+    // `choice` on the weapon in the first of the host's slots, "off" on the next.
+    let naming = |choice: QuickMeleeChoice, quick: Vec<_>| {
+        let mut payload = host_payload(&HOST_SLOTS, 2, 96.0);
+        let mut slots = payload.wieldables.iter_mut().flatten();
+        slots.next().unwrap().quick_melee = choice;
+        slots.next().unwrap().quick_melee = QuickMeleeChoice::Off;
+        bytes(&payload.with_quick_melee(Some(CLIENT_OWN_WEAPON.to_string()), quick))
+    };
+    let mut slots: Vec<usize> = HOST_SLOTS.iter().map(|(slot, _)| *slot).collect();
+    slots.sort_unstable();
+    let swung = |registry: &EntityRegistry, slot: usize| {
+        let weapon = inventory(registry, pawn)?.quick_melee_over_slot(slot)?;
+        let provenance = registry.get_component::<DescriptorProvenance>(weapon);
+        Some((provenance.unwrap().canonical_name.clone(), weapon))
+    };
+
+    let both = vec![row(CLIENT_OWN_WEAPON), row("rifle")];
+    let rifle = QuickMeleeChoice::Weapon("rifle".to_string());
+    install(&mut endpoint, &mut registry, &naming(rifle, both));
+    let (name, named) = swung(&registry, slots[0]).expect("the slot's own");
+    assert_eq!(name, "rifle");
+    let tuned = registry.get_component::<WeaponComponent>(named).unwrap();
+    assert_eq!(tuned.range, 3.0, "by the host's tuning");
+    assert_eq!(swung(&registry, slots[1]), None);
+    let (own, _) = swung(&registry, WIELDABLE_SLOT_CAPACITY).expect("an empty hand's");
+    assert_eq!(own, CLIENT_OWN_WEAPON);
+
+    let own_only = naming(QuickMeleeChoice::Omitted, vec![row(CLIENT_OWN_WEAPON)]);
+    install(&mut endpoint, &mut registry, &own_only);
+    assert_eq!(swung(&registry, slots[0]).unwrap().0, CLIENT_OWN_WEAPON);
+    assert!(!registry.exists(named), "nothing names it any more");
 }

@@ -51,6 +51,16 @@ impl Playback {
         }
     }
 
+    /// The share of a fitted action's time gone by `at`, and that time in seconds.
+    pub(super) fn span(&self, at: f64, tick_dt: f32) -> Option<(f32, f32)> {
+        let Pace::Fitted { total_ms, lead_ms } = self.pace else {
+            return None;
+        };
+        let elapsed_ms = elapsed_over_ticks_ms(at - self.start, tick_dt) + lead_ms;
+        let progress = (elapsed_ms / f64::from(total_ms)).clamp(0.0, 1.0);
+        Some((progress as f32, total_ms as f32 / 1000.0))
+    }
+
     pub(super) fn ran_out_by(&self, at: f64, tick_dt: f32) -> bool {
         let Pace::Fitted { total_ms, .. } = self.pace else {
             return false;

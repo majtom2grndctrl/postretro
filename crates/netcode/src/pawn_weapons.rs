@@ -51,7 +51,7 @@ pub struct PawnWeaponState {
     /// The mode that weapon applies, by its position from 1 in the weapon's own list;
     /// 0 for none.
     pub mode: u8,
-    /// What the pawn does with that weapon, or a strike of its quick-melee weapon.
+    /// What the pawn does with that weapon, or with its quick-melee weapon.
     pub action: Option<WireWeaponAction>,
     /// The first this peer heard of the pawn. It shows at once, whatever the tick.
     pub first_sight: bool,

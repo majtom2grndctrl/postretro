@@ -72,8 +72,8 @@ fn armed(hand: Value, quick: Option<Value>) -> (App, EntityId, Option<EntityId>)
     let mut inventory = Inventory::default();
     let hand = carry(hand);
     inventory.wieldables[0] = Some(hand);
-    inventory.quick_melee = quick.map(&mut carry);
-    let quick = inventory.quick_melee;
+    inventory.own_quick_melee = quick.map(&mut carry);
+    let quick = inventory.quick_melee();
     let pawn = registry.spawn(Transform::default());
     let body =
         PlayerMovementComponent::from_descriptor(&crate::mod_digest::tests::movement_descriptor());

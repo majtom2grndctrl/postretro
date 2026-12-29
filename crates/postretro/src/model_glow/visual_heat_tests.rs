@@ -77,7 +77,7 @@ fn fire(stage: &mut Stage, holder: EntityId, weapon: &str, count: usize) {
 }
 
 fn first_person(stage: &Stage) -> f32 {
-    stage.glow.first_person().unwrap().strength()
+    stage.in_hand().unwrap().strength()
 }
 
 fn near(actual: f32, expected: f32) {

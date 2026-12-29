@@ -87,3 +87,55 @@ fn shipped_hunter_stays_planted_through_its_cross() {
         "{stood:?}"
     );
 }
+
+/// Past a claw's reach by the length of a run up to it.
+const BACK: f32 = 3.0;
+
+// The dev mod lets three `melee` draws at one target at once.
+#[test]
+fn a_fourth_shipped_hunter_stays_back_until_another_dies() {
+    let floor = OpenFloor::wide();
+    let (world, nav) = (floor.collision_world(), floor.nav_graph());
+    let target = brute_home();
+    let mut shipped = Shipped::new(dev_manifest(), target);
+    // The last starts further off, so the other three have the turns.
+    let from = [Vec3::X * 6.0, Vec3::Z * 6.0, Vec3::X * -6.0, Vec3::Z * -9.0];
+    let pack = from.map(|from| {
+        let manifest = &shipped.manifest;
+        let at = target + from;
+        spawn_shipped(
+            &mut shipped.reg,
+            manifest,
+            &mut shipped.clips,
+            "shadow_hunter",
+            at,
+        )
+    });
+    let fourth = pack[3];
+    let from_target = |shipped: &Shipped, hunter| {
+        let at = shipped.reg.get_component::<Transform>(hunter).unwrap();
+        at.position.distance(target)
+    };
+
+    let ticks = |seconds: f32| (seconds / DT) as usize;
+    let mut clawed = [false; 4];
+    for tick in 0..ticks(8.0) {
+        shipped.tick_and_steer(&world, &nav);
+        for (hunter, clawed) in pack.into_iter().zip(&mut clawed) {
+            shipped.pose_rate(hunter);
+            *clawed |= shipped.path(hunter) == "claw";
+        }
+        if tick > ticks(5.0) {
+            let away = from_target(&shipped, fourth);
+            assert!(away > BACK, "tick {tick}: it stands {away} m off");
+        }
+    }
+    assert_eq!(clawed, [true, true, true, false]);
+
+    shipped.reg.despawn(pack[0]).unwrap();
+    let came = (0..ticks(3.0)).any(|_| {
+        shipped.tick_and_steer(&world, &nav);
+        shipped.path(fourth) == "claw"
+    });
+    assert!(came, "a freed turn brings it in");
+}

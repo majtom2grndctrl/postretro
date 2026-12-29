@@ -1,5 +1,5 @@
-// The host's per-tick record of what each pawn does with its active weapon, and of
-// the quick-melee swing beside it. It reads the weapon state and the host's copy of a
+// The host's per-tick record of what each pawn does with its active weapon, and with
+// its quick-melee weapon beside it. It reads the weapon state and the host's copy of a
 // client's switch, never a drawn clip, so a host that renders nothing sends the same
 // records.
 // See: context/lib/networking.md §Combat authority
@@ -10,10 +10,12 @@ use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::{EntityId, EntityRegistry};
-use postretro_foundation::{ActivationToken, activation_duration_ticks};
+use postretro_foundation::{ActivationToken, activation_duration_ticks, activation_ticks_ms};
 use postretro_net::wire::{
-    WireStrike, WireWeaponAction, WireWeaponActionKind, weapon_mode_position,
+    WireCharge, WireStrike, WireWeaponAction, WireWeaponActionKind, weapon_mode_position,
 };
+use postretro_sim::weapon::held_charge::{pawn_drops_charge, running_charge};
+use postretro_sim::weapon::quick_melee::quick_in_play;
 use postretro_sim::weapon::shown_swing::quick_swing;
 
 use crate::command_queue::{HostCommandQueues, MovementOwners, active_wieldable_for_pawn};
@@ -30,24 +32,23 @@ struct PawnAction {
     /// The weapon-state timer behind `record`; `None` for a client's put-away
     /// or draw, which its switch declaration dates.
     timer: Option<ActionTimer>,
-    /// The swing the pawn shows, whether or not `record` tells of it.
-    swing: Option<PawnSwing>,
+    activations: PawnActivations,
 }
 
-/// A swing and the tick it was first seen to have begun on. Its weapon counts the
-/// ticks of its pawn's commands, which can slip against the host's, so from then on the
-/// host's own ticks run it out. It is held past that, for as long as its weapon keeps it,
-/// so that it is not taken for another.
+/// A swing or a charge, dated by the tick it was first seen to have begun on. Its weapon
+/// counts the ticks of its pawn's commands, which can slip against the host's, so from
+/// then on the host's own ticks time it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct PawnSwing {
+struct PawnActivation {
     token: ActivationToken,
     action: WireWeaponAction,
 }
 
-impl PawnSwing {
+impl PawnActivation {
     /// The swing `pawn` shows: its quick weapon's, or that of `hand`. `previous` goes on
-    /// until another begins or something cuts it.
-    fn read(
+    /// until another begins or something cuts it. It is held past its length, for as long
+    /// as its weapon keeps it, so that it is not taken for another.
+    fn swing(
         registry: &EntityRegistry,
         pawn: EntityId,
         hand: Option<&WeaponComponent>,
@@ -72,23 +73,89 @@ impl PawnSwing {
                 },
             });
         }
-        let quick = registry.get_component::<Inventory>(pawn).ok();
-        let quick = quick
-            .and_then(|inventory| inventory.quick_melee)
-            .and_then(|quick| registry.get_component::<WeaponComponent>(quick).ok());
         let keeps = |weapon: &WeaponComponent, token| {
             weapon.swing.is_some_and(|swing| swing.token == token)
         };
         previous.filter(|previous| {
-            let mut weapons = hand.into_iter().chain(quick);
+            let mut weapons = hand.into_iter().chain(quick_weapon(registry, pawn));
             weapons.any(|weapon| keeps(weapon, previous.token))
         })
+    }
+
+    /// The charge `pawn` holds, with its quick weapon or with `hand`, full or not.
+    /// `previous` goes on while that is the one held.
+    fn charge(
+        registry: &EntityRegistry,
+        pawn: EntityId,
+        hand: Option<&WeaponComponent>,
+        previous: Option<Self>,
+        now: u32,
+    ) -> Option<Self> {
+        let mut weapons = quick_weapon(registry, pawn).into_iter().chain(hand);
+        let held = weapons.find_map(running_charge)?;
+        let inventory = registry.get_component::<Inventory>(pawn).ok()?;
+        if pawn_drops_charge(registry, pawn, inventory) {
+            return None;
+        }
+        let begun = Self {
+            token: held.token,
+            action: WireWeaponAction {
+                kind: WireWeaponActionKind::Charge(WireCharge {
+                    lane: held.token.lane as u8,
+                    mode: weapon_mode_position(held.mode),
+                }),
+                start_tick: now.wrapping_sub(held.elapsed_ticks),
+                // The whole ticks the charge fills in, not the authored time, which can
+                // end between two. Rounded down, so that it is over on the full tick
+                // and not one later.
+                duration_ms: activation_ticks_ms(held.full_ticks) as u32,
+            },
+        };
+        let same = previous.filter(|previous| previous.token == held.token);
+        Some(same.unwrap_or(begun))
     }
 
     /// Its record, through every tick its length touches.
     fn running(&self, now: u32) -> Option<WireWeaponAction> {
         let ticks = activation_duration_ticks(self.action.duration_ms as f32);
         (now.wrapping_sub(self.action.start_tick) < ticks).then_some(self.action)
+    }
+}
+
+/// The quick-melee weapon `pawn` runs, whatever it does.
+fn quick_weapon(registry: &EntityRegistry, pawn: EntityId) -> Option<&WeaponComponent> {
+    let inventory = registry.get_component::<Inventory>(pawn).ok()?;
+    let quick = quick_in_play(registry, inventory)?;
+    registry.get_component(quick.weapon).ok()
+}
+
+/// What a pawn's activations show, whether or not its record tells of it.
+#[derive(Debug, Clone, Copy, Default)]
+struct PawnActivations {
+    swing: Option<PawnActivation>,
+    charge: Option<PawnActivation>,
+}
+
+impl PawnActivations {
+    /// Those of `pawn`, with `hand` its weapon in hand, at the end of the tick stamped
+    /// `now`. `self` holds those it last showed.
+    fn next(
+        self,
+        registry: &EntityRegistry,
+        pawn: EntityId,
+        hand: Option<&WeaponComponent>,
+        now: u32,
+    ) -> Self {
+        Self {
+            swing: PawnActivation::swing(registry, pawn, hand, self.swing, now),
+            charge: PawnActivation::charge(registry, pawn, hand, self.charge, now),
+        }
+    }
+
+    /// The record of them: a running swing, else a charge for as long as it is held.
+    fn action(&self, now: u32) -> Option<WireWeaponAction> {
+        let swing = self.swing.and_then(|swing| swing.running(now));
+        swing.or(self.charge.map(|charge| charge.action))
     }
 }
 
@@ -188,8 +255,8 @@ impl WeaponActionRecords {
 
     /// `switch` is the put-away or draw a client's declared switch runs, which
     /// covers a reload it left running. A client's own weapon state is read for
-    /// its reload alone: its switch times both halves. `swing` finds the pawn's
-    /// swing from the one it last showed.
+    /// its reload alone: its switch times both halves. `activations` finds
+    /// what the pawn's activations show from what they last showed.
     #[allow(clippy::too_many_arguments)]
     fn record(
         &mut self,
@@ -197,7 +264,7 @@ impl WeaponActionRecords {
         weapon: Option<(EntityId, &WeaponComponent)>,
         client: bool,
         switch: Option<WireWeaponAction>,
-        swing: impl FnOnce(Option<PawnSwing>) -> Option<PawnSwing>,
+        activations: impl FnOnce(PawnActivations) -> PawnActivations,
         now: u32,
         tick_ms: f64,
     ) {
@@ -205,7 +272,7 @@ impl WeaponActionRecords {
             recorded: now,
             record: None,
             timer: None,
-            swing: None,
+            activations: PawnActivations::default(),
         });
         let previous = entry.timer.map(|timer| (timer, entry.recorded));
         let timer = match (switch, weapon) {
@@ -216,7 +283,7 @@ impl WeaponActionRecords {
             }
             _ => None,
         };
-        let swing = swing(entry.swing);
+        let activations = activations(entry.activations);
         let timed = timer.map(|timer| WireWeaponAction {
             kind: timer.kind,
             start_tick: timer.start,
@@ -224,11 +291,9 @@ impl WeaponActionRecords {
         });
         *entry = PawnAction {
             recorded: now,
-            record: switch
-                .or(timed)
-                .or(swing.and_then(|swing| swing.running(now))),
+            record: switch.or(timed).or(activations.action(now)),
             timer,
-            swing,
+            activations,
         };
     }
 }
@@ -261,11 +326,14 @@ pub fn host_record_weapon_actions(
             .zip(active)
             .and_then(|(client, active)| queues.switch_weapon_action(client, active));
         let hand = weapon.map(|(_, component)| component);
-        let swing = |previous| PawnSwing::read(registry, pawn, hand, previous, now);
-        records.record(pawn, weapon, client.is_some(), switch, swing, now, tick_ms);
+        let activations = |previous: PawnActivations| previous.next(registry, pawn, hand, now);
+        let client = client.is_some();
+        records.record(pawn, weapon, client, switch, activations, now, tick_ms);
     }
     records.0.retain(|_, action| action.recorded == now);
 }
 
+#[cfg(test)]
+mod charge_tests;
 #[cfg(test)]
 mod strike_tests;

@@ -10,11 +10,11 @@ use serde_json::json;
 use super::advance::{TICK_END, WeaponStep, step_weapon};
 use crate::observability::tick_loop::TICK_DT;
 use crate::scene_presentation::{KeptTick, NextTick, PresentationState, PresentationWorld};
-use crate::viewmodel::asset::drawn_viewmodel;
+use crate::viewmodel::asset::drawn_viewmodels;
 use crate::weapon_actions::machine_test_fixtures::Press;
 use crate::weapon_actions::melee_test_fixtures::*;
 
-/// What one frame draws of the weapon.
+/// What one frame draws of the weapon in hand, or of the quick-melee one while it is out.
 #[derive(Debug, Clone, PartialEq)]
 struct Shot {
     model: String,
@@ -27,7 +27,9 @@ fn shot(state: &PresentationState, ctx: &ScriptCtx) -> Shot {
     let content = ctx.data_registry.borrow();
     let pawn = crate::followed_player_pawn(&registry).unwrap();
     let quick = state.weapon_actions.swing_in_view().quick;
-    let drawn = drawn_viewmodel(&registry, pawn, &content, None, quick).unwrap();
+    let quick = quick.map(|quick| quick.weapon);
+    let [hand, quick] = drawn_viewmodels(&registry, pawn, &content, None, quick);
+    let drawn = quick.or(hand).unwrap();
     let mesh = registry.get_component::<MeshComponent>(pawn).unwrap();
     Shot {
         model: drawn.model.to_string(),

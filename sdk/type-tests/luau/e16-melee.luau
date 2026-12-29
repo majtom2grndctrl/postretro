@@ -71,6 +71,33 @@ local club = Postretro.defineEntity({
     },
   },
 })
+-- A weapon names a quick melee of its own, in force while it is in hand. Its
+-- wind-up takes the entries that `clips` takes.
+local windUp: ActivationCharge = {
+  minMs = 100,
+  fullMs = 800,
+  view = { clip = "windup", crossfadeMs = 60, events = { full = { sound = "sfx/hum", emits = "shiver" } } },
+  body = { state = "windup", events = { full = { sound = "sfx/hum" } } },
+}
+local rifle = Postretro.defineEntity({
+  canonicalName = "rifle",
+  components = {
+    weapon = {
+      resolution = "hitscan",
+      damage = 10,
+      range = 90,
+      viewmodel = "models/rifle/view.gltf",
+      primary = { trigger = "press", recoveryMs = 900, charge = windUp, steps = { activation.shot() } },
+      quickMelee = club,
+    },
+  },
+})
+local relic = Postretro.defineEntity({
+  canonicalName = "relic",
+  components = {
+    weapon = { resolution = "melee", damage = 5, range = 1, primary = combo, quickMelee = false },
+  },
+})
 local movement: PlayerMovementDescriptor = {
   capsule = { radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 },
   ground = { speed = { walk = 7, run = 11, crouch = 3 }, accel = 10, stepHeight = 0.3 },
@@ -135,5 +162,5 @@ return Postretro.defineMod({
   version = "1",
   damageTypes = { steel },
   stores = { skills },
-  entities = { blade, club, player, medic, boxer, brute },
+  entities = { blade, club, rifle, relic, player, medic, boxer, brute },
 })

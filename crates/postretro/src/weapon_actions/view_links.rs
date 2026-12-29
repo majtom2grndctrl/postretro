@@ -10,6 +10,7 @@ use postretro_entities::components::animation::DEFAULT_CROSSFADE_MS;
 use super::arms::check_release_spans;
 use super::clip_links::{LinkedClip, link_clip, warn_once};
 use super::plays::Plays;
+use super::quick_view::KnownWeapon;
 use super::track::{ActionEntry, FiredEvent, WeaponKey};
 use super::weapon_links::{Entries, WeaponLinks};
 use crate::scripting::builtins::data_archetype::find_descriptor;
@@ -34,8 +35,14 @@ pub(super) struct ViewMark {
 #[derive(Clone, Debug)]
 struct ViewLink {
     weapon: String,
-    /// `None` for a weapon with no viewmodel, which has none to read.
-    clips: Option<WeaponLinks<ViewClip>>,
+    /// `None` for a weapon with no viewmodel, which has no clips to read.
+    view: Option<View>,
+}
+
+#[derive(Clone, Debug)]
+struct View {
+    model: String,
+    clips: WeaponLinks<ViewClip>,
 }
 
 /// View clips by weapon archetype. No wielder has a part in them.
@@ -57,7 +64,7 @@ impl ViewLinks {
     ) {
         self.weapons.entry(key.0).or_insert_with(|| ViewLink {
             weapon: weapon.to_owned(),
-            clips: link_view(content, models, weapon, warned),
+            view: link_view(content, models, weapon, warned),
         });
     }
 
@@ -69,7 +76,7 @@ impl ViewLinks {
         warned: &mut HashSet<String>,
     ) {
         for link in self.weapons.values_mut() {
-            link.clips = link_view(content, models, &link.weapon, warned);
+            link.view = link_view(content, models, &link.weapon, warned);
         }
     }
 
@@ -82,10 +89,17 @@ impl ViewLinks {
         self.weapons.is_empty()
     }
 
-    /// Whether `weapon` has a viewmodel to draw.
-    pub(super) fn has_viewmodel(&self, weapon: WeaponKey) -> bool {
-        let link = self.weapons.get(&weapon.0);
-        link.is_some_and(|link| link.clips.is_some())
+    pub(super) fn known(&self, weapon: WeaponKey) -> KnownWeapon {
+        fn model(link: &ViewLink) -> Option<&str> {
+            Some(&link.view.as_ref()?.model)
+        }
+        let own = self.weapons.get(&weapon.0).and_then(model);
+        let mut links = self.weapons.iter();
+        let first = own.and_then(|own| links.find(|(_, link)| model(link) == Some(own)));
+        KnownWeapon {
+            key: weapon,
+            model: first.map(|(&key, _)| WeaponKey(key)),
+        }
     }
 
     /// What the track shows of `plays`, if `weapon` has an entry that resolved.
@@ -135,12 +149,12 @@ impl ViewLinks {
     pub(super) fn voices_reload(&self, weapon: &str, is_loaded: impl Fn(&str) -> bool) -> bool {
         let mut links = self.weapons.values();
         let link = links.find(|link| link.weapon == weapon);
-        link.and_then(|link| link.clips.as_ref()?.get(Plays::Reload))
+        link.and_then(|link| link.view.as_ref()?.clips.get(Plays::Reload))
             .is_some_and(|reload| reload.clip.sounds_with(is_loaded))
     }
 
     fn clip(&self, weapon: WeaponKey, plays: Plays) -> Option<&ViewClip> {
-        self.weapons.get(&weapon.0)?.clips.as_ref()?.get(plays)
+        self.weapons.get(&weapon.0)?.view.as_ref()?.clips.get(plays)
     }
 }
 
@@ -152,7 +166,7 @@ fn link_view(
     models: &HitZoneStore,
     weapon: &str,
     warned: &mut HashSet<String>,
-) -> Option<WeaponLinks<ViewClip>> {
+) -> Option<View> {
     let descriptor = find_descriptor(&content.entities, weapon)?
         .weapon
         .as_ref()?;
@@ -164,10 +178,11 @@ fn link_view(
     let model = models.get_by_name(viewmodel);
     let entries = Entries {
         clips: descriptor.clips.as_ref().map(|clips| &clips.view),
+        of_charge: |charge| charge.view.as_ref(),
         of_strike: |strike| strike.view.as_ref(),
         of_mode: |mode| mode.view.as_ref()?.idle.as_ref(),
     };
-    let linked = WeaponLinks::of(descriptor, &entries, "view", |entry, what| {
+    let clips = WeaponLinks::of(descriptor, &entries, "view", |entry, what| {
         if model.is_some_and(|model| !model.skinned) {
             warn_once(
                 warned,
@@ -203,5 +218,8 @@ fn link_view(
         }
         Some(ViewClip { clip, emits })
     });
-    Some(linked)
+    Some(View {
+        model: viewmodel.to_owned(),
+        clips,
+    })
 }

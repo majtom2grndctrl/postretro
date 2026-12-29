@@ -439,6 +439,8 @@ fn charge_wait_dry_silent_and_quick_melee_shots_play_no_fire() {
             min_ms: 100.0,
             full_ms: 200.0,
             interrupted_by: None,
+            view: None,
+            body: None,
         });
     })]);
     for tick in 0..30 {

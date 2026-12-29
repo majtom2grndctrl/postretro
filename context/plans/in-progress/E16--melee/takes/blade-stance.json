@@ -1,6 +1,6 @@
 {
   "map": "content/dev/maps/melee-dummies.prl",
-  "ticks": 170,
+  "ticks": 210,
   "commands": [
     {
       "tick": 0,
@@ -23,6 +23,20 @@
     },
     {
       "tick": 106
+    },
+    {
+      "tick": 117,
+      "fire": true
+    },
+    {
+      "tick": 119
+    },
+    {
+      "tick": 130,
+      "fire": true
+    },
+    {
+      "tick": 132
     }
   ],
   "capture": {
@@ -34,11 +48,11 @@
         540
       ],
       "from": 70,
-      "to": 150,
+      "to": 180,
       "slow": [
         {
           "from": 80,
-          "to": 126,
+          "to": 158,
           "factor": 3
         }
       ],

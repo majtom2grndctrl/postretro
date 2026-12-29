@@ -268,17 +268,11 @@ pub(crate) fn normalize_inventory_liveness(
 ) -> Option<(Inventory, bool)> {
     let mut inventory = registry.get_component::<Inventory>(pawn).ok()?.clone();
     let original_active = inventory.active_wieldable();
-    let mut changed = false;
-    for weapon in inventory.carried_mut() {
-        if weapon.is_some_and(|id| {
-            !registry.exists(id)
-                || registry.has_component_kind(id, postretro_entities::ComponentKind::Weapon)
-                    != Ok(true)
-        }) {
-            *weapon = None;
-            changed = true;
-        }
-    }
+    let mut changed = inventory.forget_dead(|id| {
+        registry.exists(id)
+            && registry.has_component_kind(id, postretro_entities::ComponentKind::Weapon)
+                == Ok(true)
+    });
 
     let active_is_live = inventory
         .wieldables
@@ -318,7 +312,11 @@ pub(crate) fn normalize_inventory_liveness(
     }
 
     if changed {
-        let _ = registry.set_component(pawn, inventory.clone());
+        let _ = crate::scripting::builtins::wieldable_inventory::replace_inventory(
+            registry,
+            pawn,
+            inventory.clone(),
+        );
     }
     let active_changed = inventory.active_wieldable() != original_active;
     Some((inventory, active_changed))

@@ -5,7 +5,7 @@
 
 use super::{recovery_ticks, wire_token};
 use crate::{netcode, sim};
-use postretro_entities::components::inventory::{Inventory, QUICK_MELEE_SLOT};
+use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
 use postretro_foundation::{ActivatedWeapon, ActivationId, ActivationInput, ActivationToken};
@@ -40,10 +40,14 @@ impl Shooter {
     }
 }
 
-/// What one of the pawn's two weapons runs of the command.
+/// What one of the pawn's weapons runs of the command.
 struct StartPart<'a> {
     weapon: Option<EntityId>,
-    firing_slot: u8,
+    /// The weapon's (`Inventory::quick_start_slot`).
+    start_slot: u8,
+    /// The weapon in the client's hand as it made the start, whose switch refuses one
+    /// on either weapon.
+    hand: Option<EntityId>,
     /// The hand's attack-mode press; the quick weapon has no applied mode.
     mode_press: Option<AttackModePress>,
     activation: &'a mut ActivationInput,
@@ -93,10 +97,10 @@ pub(crate) fn guard_initiation(
         queues,
         server,
         shooter,
-        command.weapon,
         StartPart {
             weapon: command.weapon,
-            firing_slot: command.command.firing_slot,
+            start_slot: command.command.firing_slot,
+            hand: command.weapon,
             mode_press: command.command.attack_mode_press,
             activation: &mut activation,
             rejected: &mut rejected,
@@ -106,8 +110,9 @@ pub(crate) fn guard_initiation(
     command.rejected_activation = rejected;
 }
 
-/// The command's quick-melee part, its start admitted or refused. Built every
-/// tick the pawn has a quick weapon, whose recovery runs whatever the hand does.
+/// The command's quick-melee part, its start admitted or refused, on the weapon the
+/// client swings: the one that the gun in its own hand names, for the host's hand may
+/// still hold the last. `None` when that gun has none.
 fn guard_quick_melee(
     registry: &mut EntityRegistry,
     allocator: &mut netcode::NetworkIdAllocator,
@@ -116,20 +121,24 @@ fn guard_quick_melee(
     shooter: Shooter,
     command: &sim::RemotePawnCommand,
 ) -> Option<sim::RemoteQuickMelee> {
-    let weapon = queues
-        .activations
-        .live_binding(shooter.client, ActivatedWeapon::Quick)
-        .map(|(_, bound)| bound)
-        .or_else(|| {
-            registry
-                .get_component::<Inventory>(shooter.pawn)
-                .ok()?
-                .quick_melee
-        });
     let mut activation = command
         .command
         .activation
         .for_weapon(ActivatedWeapon::Quick);
+    // A start may be delivered by a later command, which names a later hand.
+    let hand_slot = activation
+        .initiation
+        .and_then(|start| queues.start_hand_slot(shooter.client, start))
+        .unwrap_or(command.command.firing_slot);
+    let hand_slot = usize::from(hand_slot);
+    let inventory = registry.get_component::<Inventory>(shooter.pawn).ok();
+    let weapon = queues
+        .activations
+        .live_binding(shooter.client, ActivatedWeapon::Quick)
+        .map(|(_, bound)| bound)
+        .or_else(|| inventory?.quick_melee_over_slot(hand_slot));
+    let start_slot = inventory.map_or(0, |inventory| inventory.quick_start_slot(hand_slot));
+    let hand = inventory.and_then(|inventory| *inventory.wieldables.get(hand_slot)?);
     let mut rejected = command
         .rejected_activation
         .filter(|token| token.lane.weapon() == ActivatedWeapon::Quick);
@@ -139,10 +148,10 @@ fn guard_quick_melee(
         queues,
         server,
         shooter,
-        command.weapon,
         StartPart {
             weapon,
-            firing_slot: QUICK_MELEE_SLOT as u8,
+            start_slot: start_slot as u8,
+            hand,
             mode_press: None,
             activation: &mut activation,
             rejected: &mut rejected,
@@ -157,16 +166,14 @@ fn guard_quick_melee(
     })
 }
 
-/// Admit or refuse the start `part` carries. `hand`: the weapon in the pawn's
-/// hand, whose switch refuses a start on either weapon. Returns the aim an
-/// admitted start's shot fires along, when that is not the command's own.
+/// Admit or refuse the start `part` carries. Returns the aim an admitted start's
+/// shot fires along, when that is not the command's own.
 fn guard_start(
     registry: &mut EntityRegistry,
     allocator: &mut netcode::NetworkIdAllocator,
     queues: &mut netcode::HostCommandQueues,
     server: &mut NetServer,
     shooter: Shooter,
-    hand: Option<EntityId>,
     part: StartPart<'_>,
 ) -> Option<sim::RemoteStartAim> {
     // The lane refused a retained start: it never binds this tick's weapon, so
@@ -196,7 +203,7 @@ fn guard_start(
         Some(weapon) => queues.activation_cadence(
             shooter.client,
             weapon,
-            part.firing_slot,
+            part.start_slot,
             token.start_tick,
             continues_chain(registry, weapon, token, part.mode_press),
         ),
@@ -219,7 +226,8 @@ fn guard_start(
         || !ledger_allows
         || cadence == netcode::CadenceVerdict::Refused
         || fire_blocked
-        || hand
+        || part
+            .hand
             .is_some_and(|hand| queues.switch_start_refused(shooter.client, hand, token.start_tick))
     {
         part.activation.initiation = None;
@@ -323,9 +331,8 @@ pub(super) fn action_charges(
         })
 }
 
-/// The weapon in the firing slot a refused retained start named, if any. The
-/// delivering command may name another slot; the client applies a refusal's
-/// recovery to the start's own weapon.
+/// The weapon a refused retained start was for, if any. The delivering command may
+/// name another; the client applies a refusal's recovery to the start's own weapon.
 pub(super) fn refused_start_weapon(
     registry: &EntityRegistry,
     queues: &netcode::HostCommandQueues,
@@ -337,7 +344,7 @@ pub(super) fn refused_start_weapon(
     registry
         .get_component::<Inventory>(pawn)
         .ok()?
-        .weapon_at(usize::from(slot))
+        .weapon_by_start_slot(usize::from(slot))
 }
 
 fn reject_initiation(

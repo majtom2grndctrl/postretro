@@ -1447,6 +1447,7 @@ fn wieldable_descriptor() -> postretro_foundation::WeaponDescriptor {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        quick_melee: Default::default(),
         clips: None,
         glow: None,
         impact: None,

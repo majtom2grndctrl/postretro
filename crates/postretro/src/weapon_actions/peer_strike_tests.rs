@@ -3,8 +3,9 @@
 
 use postretro_entities::EntityId;
 use postretro_net::wire::{
-    MAX_ACTIVATION_LANE, WireStrike, WireWeaponAction, WireWeaponActionKind,
+    MAX_ACTIVATION_LANE, WireCharge, WireStrike, WireWeaponAction, WireWeaponActionKind,
 };
+use serde_json::json;
 
 use super::machine_test_fixtures::TICK;
 use super::melee_test_fixtures::*;
@@ -22,6 +23,14 @@ fn strike(lane: u8, index: u8, mode: u8, start_tick: u32, ticks: u32) -> Option<
     })
 }
 
+fn charge(lane: u8, start_tick: u32, ticks: u32) -> Option<WireWeaponAction> {
+    Some(WireWeaponAction {
+        kind: WireWeaponActionKind::Charge(WireCharge { lane, mode: 0 }),
+        start_tick,
+        duration_ms: ticks * 50 / 3,
+    })
+}
+
 /// A pawn whose class carries a blade, an axe and a rifle, and a knife for quick melee.
 struct Peer {
     rig: MeleeRig,
@@ -31,7 +40,11 @@ struct Peer {
 
 impl Peer {
     fn new() -> Self {
-        let hand = [("blade", blade()), ("axe", axe()), ("rifle", rifle())];
+        Self::with_rifle(rifle())
+    }
+
+    fn with_rifle(rifle: serde_json::Value) -> Self {
+        let hand = [("blade", blade()), ("axe", axe()), ("rifle", rifle)];
         let rig = MeleeRig::new(&hand, Some(("knife", knife())));
         Self {
             pawn: rig.rig.spawn_pawn(),
@@ -145,6 +158,49 @@ fn a_quick_strike_plays_the_classes_quick_weapon_over_any_hand() {
         let after = peer.frame(125.0).map(|(clip, _)| clip);
         assert_eq!(after, hand.map(|_| "rifle_rest"));
     }
+}
+
+/// What a body with `hand` in it shows of a quick melee, where the rifle names `quick`.
+fn quick_clip_over(quick: serde_json::Value, hand: &str) -> &'static str {
+    let mut peer = Peer::with_rifle(with(rifle(), |rifle| rifle["quickMelee"] = quick));
+    peer.timeline.observe(100, 98, Some(hand), 0, None);
+    peer.frame(100.0);
+    let swing = strike(QUICK, 0, 0, 110, STAB);
+    peer.timeline.observe(110, 108, Some(hand), 0, swing);
+    peer.clip(113.0)
+}
+
+#[test]
+fn a_quick_strike_plays_the_quick_weapon_the_one_in_hand_names() {
+    assert_eq!(quick_clip_over(json!("axe"), "rifle"), "cleave");
+    assert_eq!(
+        quick_clip_over(json!("axe"), "blade"),
+        "stab",
+        "the class's"
+    );
+    // The host's content has one that this machine's lacks.
+    assert_eq!(quick_clip_over(json!(false), "rifle"), "rifle_rest");
+}
+
+#[test]
+fn a_recorded_charge_shows_its_clip_and_holds_its_last_frame_until_let_go() {
+    let charged = with(rifle(), |rifle| {
+        rifle["primary"]["charge"] = json!({
+            "minMs": 100, "fullMs": 400, "body": { "state": "chop" },
+        });
+    });
+    let mut peer = Peer::with_rifle(charged);
+    peer.hear(100, "rifle", 0, None);
+    peer.frame(100.0);
+    let held = charge(PRIMARY, 110, 24);
+    peer.hear(110, "rifle", 0, held);
+    let drawing = peer.frame(116.0);
+    assert!(at_tick(drawing, "chop", 6.0, 24), "{drawing:?}");
+    peer.hear(150, "rifle", 0, held);
+    let full = peer.frame(170.0);
+    assert!(at_tick(full, "chop", 1.0, 1), "{full:?}");
+    peer.hear(172, "rifle", 0, None);
+    assert_eq!(peer.clip(172.0), "rifle_rest");
 }
 
 #[test]

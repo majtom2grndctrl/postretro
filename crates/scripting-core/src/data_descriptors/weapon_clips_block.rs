@@ -41,14 +41,19 @@ pub(crate) fn weapon_clips_from_value(
     if let Some((_, path)) = &view
         && !has_viewmodel
     {
-        return Err(invalid(format!(
-            "`{path}` names clips of the weapon's viewmodel; author `{WEAPON}.viewmodel` too"
-        )));
+        return Err(view_needs_viewmodel(path));
     }
     Ok(Some(WeaponClips {
         view: clip_set(view, view_entry)?,
         body: clip_set(clips.take("body"), body_entry)?,
     }))
+}
+
+/// `path` names clips of a viewmodel the weapon does not have.
+pub(super) fn view_needs_viewmodel(path: &str) -> DescriptorError {
+    invalid(format!(
+        "`{path}` names clips of the weapon's viewmodel; author `{WEAPON}.viewmodel` too"
+    ))
 }
 
 /// Judge the `clips` of the attack mode at `mode`, whose fields then cross in the

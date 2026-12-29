@@ -475,6 +475,9 @@ pub fn host_resolve_remote_commands_with_switches(
         if let Some(timing) = queues.switch_timing_mut(client) {
             repair(timing, registry, server, pawn, client, weapon_owners);
         }
+        let inventory = registry.get_component::<Inventory>(pawn);
+        let quick = inventory.map(Inventory::quick_start_slots);
+        queues.note_quick_start_slots(client, quick.unwrap_or_default());
         let mut callback = |timing: &mut HostSwitchTiming, action, frontier| {
             apply(
                 timing,

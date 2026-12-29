@@ -7,6 +7,7 @@ use crate::weapon::StartPermission;
 use crate::weapon::execution::{ActivationCommand, WeaponActivationAdvance};
 use crate::weapon::quick_melee::HandTick;
 use crate::{sim, weapon};
+use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
 use postretro_foundation::{ActivatedWeapon, ActivationToken, ShotId, WeaponPlacementDescriptor};
@@ -75,6 +76,19 @@ pub(crate) struct ClientWeaponFrame {
     /// and that start: whatever reload the host runs there ends.
     pub quick_start: Option<(EntityId, ActivationToken)>,
 }
+
+/// The slot a command names as in the local pawn's hand. An empty hand names none:
+/// the host may have put a gun in the slot by now, which this command does not fire
+/// and whose quick melee it does not swing.
+fn hand_slot(registry: &EntityRegistry, pawn: EntityId) -> u8 {
+    registry
+        .get_component::<Inventory>(pawn)
+        .ok()
+        .filter(|inventory| inventory.active_wieldable().is_some())
+        .and_then(|inventory| u8::try_from(inventory.active_slot).ok())
+        .unwrap_or(u8::MAX)
+}
+
 impl ClientWeaponFrame {
     pub fn clear(&mut self) {
         self.due.clear();
@@ -181,9 +195,7 @@ impl ClientWeaponFrame {
         self.records.advance_time(step.dt_ms);
         let pawn = registry.local_player_movement_pawn()?;
         let in_hand = crate::local_active_wieldable(registry);
-        if let Some((slot, _)) = in_hand {
-            command.firing_slot = u8::try_from(slot).ok()?;
-        }
+        command.firing_slot = hand_slot(registry, pawn);
         let alive =
             step.owner_alive && postretro_sim::weapon::pawn_gate::pawn_can_fire(registry, pawn);
         // Judged before this tick's movement is predicted: the pawn as the tick

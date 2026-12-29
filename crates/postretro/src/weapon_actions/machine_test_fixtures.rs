@@ -13,7 +13,6 @@ use postretro_entities::components::mesh::{
 };
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::weapon_speed::WeaponSpeedComponent;
-use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::data_descriptors::{InventoryDescriptor, MeshDescriptor};
 use postretro_entities::provenance::DescriptorSpawnPath;
 use postretro_entities::{
@@ -21,9 +20,9 @@ use postretro_entities::{
     WeaponEmission,
 };
 use postretro_foundation::{
-    ActivationInput, ActivationRelease, AmmoResource, BodyClipEntry, BodyClipEvent,
-    PlayerMovementComponent, ReloadStyle, ViewClipEntry, ViewClipEvent, WeaponClipAction,
-    WeaponClipSet, WeaponClips, WeaponDescriptor, WeaponResource,
+    ActivationInput, ActivationRelease, ActivationToken, AmmoResource, BodyClipEntry,
+    BodyClipEvent, PlayerMovementComponent, ReloadStyle, ViewClipEntry, ViewClipEvent,
+    WeaponClipAction, WeaponClipSet, WeaponClips, WeaponDescriptor, WeaponResource,
 };
 use postretro_model::ModelHandle;
 use postretro_model::clip_events::ClipEvent;
@@ -39,6 +38,7 @@ use crate::sound_events::ReloadReading;
 use crate::viewmodel::motion::FrameClock;
 use crate::viewmodel::test_support::weapon_viewmodel_descriptor;
 use crate::weapon::FireButtonState;
+use crate::weapon::held_charge::running_charge;
 use crate::weapon::mode_selection::AttackModeSelectorInput;
 
 pub(super) const TICK: f32 = 1.0 / 60.0;
@@ -414,14 +414,16 @@ impl MachineRig {
         registry.mark_local_player_pawn(self.pawn).unwrap();
     }
 
-    fn held_weapon_state(&self) -> WieldableState {
+    /// The charge of the weapon in hand, or else of the quick-melee one.
+    fn held_charge(&self) -> ActivationToken {
         let registry = self.ctx.registry.borrow();
         let inventory = registry.get_component::<Inventory>(self.pawn).unwrap();
-        let weapon = inventory.active_wieldable().unwrap();
-        registry
-            .get_component::<WeaponComponent>(weapon)
-            .unwrap()
-            .state
+        let weapons = [inventory.active_wieldable(), inventory.quick_melee()];
+        let mut charges = weapons.into_iter().flatten().filter_map(|weapon| {
+            let weapon = registry.get_component::<WeaponComponent>(weapon).unwrap();
+            running_charge(weapon)
+        });
+        charges.next().expect("a charge is held").token
     }
 
     pub(crate) fn edit_weapon(&self, slot: usize, edit: impl FnOnce(&mut WeaponComponent)) {
@@ -468,9 +470,8 @@ impl MachineRig {
     pub(super) fn tick(&mut self, press: Press) {
         let button = |pressed, active| FireButtonState { pressed, active };
         let firing = matches!(press, Press::Fire | Press::HoldFire);
-        let charging = (press == Press::Release).then(|| self.held_weapon_state());
-        let release = charging.map(|state| ActivationRelease {
-            token: state.activation_cursor().expect("a charge is held").token,
+        let release = (press == Press::Release).then(|| ActivationRelease {
+            token: self.held_charge(),
             release_tick: self.ticks,
         });
         let command = sim::SimCommand {

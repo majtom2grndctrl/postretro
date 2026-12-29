@@ -11,6 +11,7 @@ mod kick;
 pub(crate) mod layer;
 mod look_lag;
 pub(crate) mod offset;
+mod quick_dip;
 mod reload_dip;
 pub(crate) mod signals;
 mod switch_weight;
@@ -46,12 +47,25 @@ pub(crate) struct ResolvedClips {
     pub(crate) idle: bool,
 }
 
-/// What the pawn's strikes ask of the view beside their clips.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// What the pawn's strikes and charges ask of the view beside their clips.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct SwingInView {
-    /// The quick-melee weapon, while its swing draws it in place of the one in hand.
-    pub(crate) quick: Option<EntityId>,
-    /// Strikes this frame began that no clip shows. The drawn weapon kicks for each.
+    pub(crate) quick: Option<QuickInView>,
+    /// Strikes this frame began that no clip shows. The weapon in hand kicks for each.
+    pub(crate) bare_strikes: u32,
+}
+
+/// The quick-melee weapon while the view draws it beside the one in hand: through its
+/// swing, and through a charge ahead of one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct QuickInView {
+    pub(crate) weapon: EntityId,
+    /// How far along the swing is, or how full the charge, 0..=1.
+    pub(crate) progress: f32,
+    /// What the whole of it takes, seconds.
+    pub(crate) length_s: f32,
+    pub(crate) charges: bool,
+    /// [`SwingInView::bare_strikes`] of its own.
     pub(crate) bare_strikes: u32,
 }
 

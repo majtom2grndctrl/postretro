@@ -16,7 +16,7 @@ pub struct RelevanceFacts {
     pub magazine: bool,
     /// Any weapon declares a secondary activation.
     pub secondary: bool,
-    /// The player has a quick-melee weapon.
+    /// The player has a quick-melee weapon, or a weapon they may hold names one.
     pub quick_melee: bool,
     /// Any life-state profile declares `assistable`.
     pub assistable: bool,

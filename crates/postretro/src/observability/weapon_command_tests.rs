@@ -184,7 +184,7 @@ fn quick_melee_swings_the_quick_weapon_once_on_the_entrys_own_tick() {
         let mut registry = ctx.registry.borrow_mut();
         let mut inventory = registry.get_component::<Inventory>(pawn).cloned().unwrap();
         // The hand is left empty: only the quick weapon can hurt anyone.
-        inventory.quick_melee = inventory.wieldables[0].take();
+        inventory.own_quick_melee = inventory.wieldables[0].take();
         registry.set_component(pawn, inventory).unwrap();
     }
     let entries = json!([

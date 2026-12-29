@@ -7,6 +7,7 @@ use postretro_entities::components::wieldable_state::WieldableState;
 mod client_cuts;
 mod gates;
 mod over_the_hand;
+mod per_gun;
 mod put_away;
 mod stalled;
 mod tapped;
@@ -138,7 +139,7 @@ impl Joined {
             fixture.equip_second(&second);
         }
         let knife = fixture.equip(&weapon(knife), "knife", |inventory, weapon| {
-            inventory.quick_melee = Some(weapon);
+            inventory.own_quick_melee = Some(weapon);
         });
         let pawn = fixture.host_actors.pawn;
         {
@@ -209,7 +210,7 @@ impl Joined {
         ] {
             let mut registry = registry.borrow_mut();
             let mut inventory = registry.get_component::<Inventory>(pawn).unwrap().clone();
-            inventory.quick_melee = None;
+            inventory.own_quick_melee = None;
             registry.set_component(pawn, inventory).unwrap();
         }
     }

@@ -25,7 +25,7 @@ use crate::options::PlayerOptions;
 use crate::scripting_systems::viewmodel_render::ViewmodelDraw;
 use crate::session::Session;
 use crate::startup::lifecycle::tests::test_app;
-use crate::viewmodel::asset::drawn_viewmodel;
+use crate::viewmodel::asset::drawn_viewmodels;
 use crate::viewmodel::motion::{FrameClock, FrameInputs};
 
 /// An `App` around the world of a rig, which ticks it.
@@ -120,18 +120,20 @@ impl AppRig {
         );
         let pawn = crate::followed_player_pawn(&registry).expect("a player");
         let endpoint = session.net_endpoint.as_ref();
-        if let Some(drawn) = drawn_viewmodel(
-            &registry,
-            pawn,
-            &content,
-            endpoint,
-            presentation.weapon_actions.swing_in_view().quick,
-        ) {
+        let quick = presentation.weapon_actions.swing_in_view().quick;
+        let quick = quick.map(|quick| quick.weapon);
+        let drawn = drawn_viewmodels(&registry, pawn, &content, endpoint, quick);
+        let motion = &presentation.viewmodel_motion;
+        let offsets = [motion.offset(), motion.quick_offset()];
+        for (drawn, offset) in drawn.into_iter().zip(offsets) {
+            let Some(drawn) = drawn else {
+                continue;
+            };
             let actions = &presentation.weapon_actions;
             presentation.mesh_render.collect_viewmodel(
                 ViewmodelDraw {
                     model: drawn.model,
-                    transform: presentation.viewmodel_motion.offset().apply(Mat4::IDENTITY),
+                    transform: offset.apply(Mat4::IDENTITY),
                     seed: drawn.seed.to_raw(),
                     action: actions.view_layer(drawn.seed),
                     glow: None,

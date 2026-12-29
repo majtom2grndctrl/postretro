@@ -1614,7 +1614,7 @@ An action has `{ trigger, recoveryMs, steps, charge?, sounds?, emits? }`:
 | `trigger` | `"press" \| "hold"` | `press` starts once per fresh press. `hold` repeats after execution and recovery finish while held. A charged action requires `press`. |
 | `recoveryMs` | `number` | Shared start-gate recovery after each accepted shot or strike, in finite milliseconds `[0, 60000]`. Zero is allowed. Remaining recovery survives completion or cancellation. |
 | `steps` | `ActivationStepDescriptor[]` or `Strike[]` | At most 64 steps and 16 shots. First and last must be shots, with at least one positive wait between shots. On a melee weapon, 1 to 16 [strikes](#strikes-and-melee-weapons) instead. |
-| `charge` | `{ minMs, fullMs, interruptedBy? }` (optional) | Finite milliseconds: `0 <= minMs <= fullMs`, `0 < fullMs <= 60000`. Press starts charge; release before `minMs` cancels without spending. Other releases execute using frozen charge. Holding at full charge does not fire. `interruptedBy` is described below; with `interruptedBy.vault: false`, a release during a climb counts as made when the climb ends, so its charge is measured to that moment and a quick tap mid-climb can pass `minMs`. |
+| `charge` | `{ minMs, fullMs, interruptedBy?, view?, body? }` (optional) | Finite milliseconds: `0 <= minMs <= fullMs`, `0 < fullMs <= 60000`. Press starts charge; release before `minMs` cancels without spending. Other releases execute using frozen charge. Holding at full charge does not fire. `interruptedBy` is described below; with `interruptedBy.vault: false`, a release during a climb counts as made when the climb ends, so its charge is measured to that moment and a quick tap mid-climb can pass `minMs`. `view` and `body` name its [wind-up clips](#a-wind-up-for-a-charge). |
 | `sounds` | `{ fire?, impact? }` (optional) | Each authored field overrides the weapon's sound default for that action. A delayed impact uses its originating action's sound. |
 | `emits` | `{ activate?, impact? }` (optional) | Adds named reaction dispatch alongside each built-in event. Aliases must be non-empty, at most 256 UTF-8 bytes, and differ from `activate` or `impact` respectively. |
 
@@ -1701,6 +1701,47 @@ engine validates evaluated scales and final scaled values before spending;
 invalid values, overflow, or invalid integer ammo conversion cancel execution
 and warn once per descriptor/field. Resources are spent per accepted shot,
 never for waits or cancelled charge.
+
+#### A wind-up for a charge
+
+A charging weapon shows its `idle`. Give the `charge` clips of its own to show
+the wait instead: a hammer drawn back, a coil spinning up.
+
+```typescript
+const smash = defineStrike({ arc: 70, swingMs: 500, view: { clip: "smash" }, body: { state: "hammer_smash" } });
+
+primary: {
+  trigger: "press",
+  recoveryMs: 900,
+  charge: {
+    minMs: 200,
+    fullMs: 1000,
+    view: { clip: "windup" },         // a clip in the weapon's own viewmodel
+    body: { state: "hammer_windup" }, // a state in the player's `mesh.animations`
+  },
+  steps: [smash],
+},
+```
+
+```lua
+charge = {
+  minMs = 200,
+  fullMs = 1000,
+  view = { clip = "windup" },
+  body = { state = "hammer_windup" },
+},
+```
+
+- The clip stretches to `fullMs`, so it ends as the charge fills. It then holds
+  its last frame for as long as the button is down.
+- On release the strike's clip fades in, or a gun's `fire`. Draw its first frame
+  close to the wind-up's last. A charge that ends without firing fades back to
+  `idle`.
+- `view` and `body` are the [entries `clips` takes](#weapon-clips), events and
+  all. An event near the end can sound the full charge.
+- Any charged action takes them: on a gun or a melee weapon, `primary` or
+  `secondary`, the weapon's own or a mode's. Other players see `body`.
+- `view` needs the weapon to have a `viewmodel`.
 
 #### What interrupts a charge
 
@@ -2304,8 +2345,9 @@ before it has any art.
 A melee weapon spends its `resource`, plays its `fire` sound and runs its
 `activate` reactions once a strike, as a gun does once a shot. A charged action
 works too: the strike starts on release, and `scale` lets the charge reach it.
+Show the wait with [wind-up clips](#a-wind-up-for-a-charge).
 Both actions and every mode of a melee weapon hold strikes. For a gun that can
-also hit, use [quick melee](#quick-melee).
+also hit, give it a [quick melee](#quick-melee).
 
 #### What a swing hits
 
@@ -2415,7 +2457,8 @@ weapon. A strike with its own `reach` or `damageType` keeps it.
 #### Quick melee
 
 Quick melee swings a second weapon without putting the first one away. Every
-player with an `inventory` has it. `quickMelee` picks the weapon:
+player with an `inventory` has one. Its `quickMelee` picks the weapon, so two
+characters can hit differently:
 
 ```typescript
 import { fists } from "postretro";
@@ -2429,6 +2472,12 @@ inventory: { loadout: [rifle], quickMelee: false } // no quick melee
 `fists` comes with the SDK: 15 damage at 2 m, one short punch. Every mod has it,
 so never list it in `entities`, and never name an entity `fists`. Your own weapon
 must be a melee weapon with no `ammo`, listed in `entities` like any other.
+
+**A weapon can bring its own.** Set `quickMelee` on a weapon, and it replaces the
+player's for as long as that weapon is in hand. It takes the same values. `false`
+means the command does nothing with this weapon in hand. Left out, the player's
+own swings. A gun, a blade or a pair of gloves may each name one. NPCs never read
+it.
 
 **Bind the command.** `quick_melee` has no engine default input. Name one for
 each device in your [`input` block](#input-commands-and-the-input-block):
@@ -2445,7 +2494,7 @@ export const quickMelee = configureCommand("quick_melee", {
 export const freeShoulder = configureCommand("cycle_attack_mode_next", { gamepad: [] });
 ```
 
-A mod that sets `quickMelee` to a weapon and names no input for a device gets one
+A mod that names a `quickMelee` weapon and no input for a device gets one
 warning at load for that device. An empty list says you meant it, and logs
 nothing. Either way the controls panel lists the command, so players can bind it.
 
@@ -2454,6 +2503,8 @@ How it plays:
 - It swings the first strike of the weapon's primary action, in its default mode.
   A press inside the strike's `chain` goes on to the next.
 - It works with any weapon in hand, or none.
+- A weapon whose primary action has a `charge` winds up while the key is held, and
+  swings on release.
 - It cancels a charge without firing it, unless the action sets
   [`interruptedBy.quickMelee`](#what-interrupts-a-charge) to `false`.
 - It ends a reload, which loses its progress. A shell reload keeps the shells
@@ -2463,8 +2514,142 @@ How it plays:
 - It is refused wherever firing is: a life state without `fire`, a climb with
   `movement.vault.allowFire` off, and a weapon being lowered or raised.
 - Its weapon takes no slot. No number key, cycle, drop or pickup reaches it.
-- In first person its viewmodel shows for the swing in place of the weapon in
-  hand, in its own `placement`. With no viewmodel, the weapon in hand kicks.
+- It keeps its own recovery, heat and cell while the player carries whatever names
+  it. Two weapons that name the same one share it.
+
+**What the player sees** depends on the quick weapon's `viewmodel`:
+
+| Its `viewmodel` is | On screen |
+|---|---|
+| another model than the weapon in hand's | It is drawn beside the weapon in hand, in its own `placement`. The weapon in hand dips out of the way and comes back. |
+| the same model as the weapon in hand's | Its clips play on the weapon in hand, which stays up. |
+| left out | The weapon in hand kicks once, by its [`fireKick`](#first-person-weapon-motion). |
+
+Three recipes to copy:
+
+**A fist from off screen, while the gun dips.** Give the fist its own viewmodel.
+The dip needs nothing from you.
+
+```typescript
+// scripts/fist.ts
+import { defineEntity, defineStrike } from "postretro";
+const hook = defineStrike({ arc: 80, view: { clip: "hook" }, body: { state: "punch" } });
+export const fist = defineEntity({
+  canonicalName: "fist",
+  components: {
+    weapon: {
+      resolution: "melee",
+      damage: 15,
+      range: 1.8,
+      viewmodel: "models/fist/view.gltf",
+      primary: { trigger: "press", recoveryMs: 500, steps: [hook] },
+    },
+  },
+});
+// On the player: inventory: { loadout: [rifle], quickMelee: fist }
+```
+
+Start and end the clip with the whole arm out of view. The model appears on the
+clip's first frame and is gone after its last, so anything in view then pops. Test
+it on the widest screen and field of view you support.
+
+**A rifle butt.** Make the butt a melee weapon with its own damage and timing. Give
+it the rifle's viewmodel, and a strike that plays a clip inside it. Then name it on
+the rifle:
+
+```typescript
+// scripts/butt_rifle.ts
+import { activation, defineEntity, defineStrike } from "postretro";
+const butt = defineStrike({ arc: 60, view: { clip: "butt" }, body: { state: "rifle_butt" } });
+export const rifleButt = defineEntity({
+  canonicalName: "rifleButt",
+  components: {
+    weapon: {
+      resolution: "melee",
+      damage: 25,
+      range: 1.6,
+      viewmodel: "models/rifle/view.gltf", // the rifle's own
+      primary: { trigger: "press", recoveryMs: 600, steps: [butt] },
+    },
+  },
+});
+export const buttRifle = defineEntity({
+  canonicalName: "buttRifle",
+  components: {
+    weapon: {
+      resolution: "hitscan",
+      damage: 12,
+      range: 64,
+      viewmodel: "models/rifle/view.gltf",
+      primary: { trigger: "hold", recoveryMs: 110, steps: [activation.shot()] },
+      quickMelee: rifleButt, // list both weapons in `entities`
+    },
+  },
+});
+```
+
+```lua
+local butt = Postretro.defineStrike("butt", { arc = 60, view = { clip = "butt" }, body = { state = "rifle_butt" } })
+local rifleButt = Postretro.defineEntity({
+  canonicalName = "rifleButt",
+  components = {
+    weapon = {
+      resolution = "melee",
+      damage = 25,
+      range = 1.6,
+      viewmodel = "models/rifle/view.gltf", -- the rifle's own
+      primary = { trigger = "press", recoveryMs = 600, steps = { butt } },
+    },
+  },
+})
+-- On the rifle's weapon block: quickMelee = rifleButt
+```
+
+**An off-hand knife, with the gun kept up.** Give the knife a viewmodel that comes
+in from the free side, and tell the pistol to stay:
+
+```typescript
+// scripts/knife_pistol.ts
+import { activation, defineEntity, defineStrike, defineViewmodelMotion } from "postretro";
+const stab = defineStrike({ arc: 45, view: { clip: "stab" } });
+export const offhandKnife = defineEntity({
+  canonicalName: "offhandKnife",
+  components: {
+    weapon: {
+      resolution: "melee",
+      damage: 30,
+      range: 1.6,
+      viewmodel: "models/knife/offhand.gltf",
+      primary: { trigger: "press", recoveryMs: 450, steps: [stab] },
+    },
+  },
+});
+export const pistol = defineEntity({
+  canonicalName: "pistol",
+  components: {
+    weapon: {
+      resolution: "hitscan",
+      damage: 14,
+      range: 48,
+      viewmodel: "models/pistol/view.gltf",
+      primary: { trigger: "press", recoveryMs: 160, steps: [activation.shot()] },
+      quickMelee: offhandKnife,
+      viewmodelMotion: defineViewmodelMotion({ quickMelee: false }), // no dip
+    },
+  },
+});
+```
+
+**Make it your own.** These combine freely:
+
+- The quick weapon's strike sets the reach, arc, damage, knockback and timing. Its
+  `chain` makes a quick combo.
+- A `charge` on its primary action, with a [wind-up](#a-wind-up-for-a-charge),
+  makes a blow the player holds back.
+- [`viewmodelMotion.quickMelee`](#first-person-weapon-motion) on the weapon in hand
+  sets how it makes way: far down, tilted aside, or not at all.
+- `quickMelee` on each weapon makes the same key a butt with one gun, a blade with
+  the next, and nothing with a third.
 
 #### Strike load errors
 
@@ -2481,8 +2666,8 @@ Each of these fails load, naming the entity and the field:
 - a `window` past `swingMs`, or a `chain` that starts before `window` ends;
 - no `chain` on a strike that has another after it;
 - a `knockback` with both `direction` and `upwardBias`;
-- a `quickMelee` weapon that is not melee, spends `ammo`, or is not in
-  `entities`;
+- a `quickMelee`, a player's or a weapon's, that names a weapon which is not melee,
+  spends `ammo`, or is not in `entities`;
 - an entity of your own named `fists`.
 
 ### Switching time
@@ -2507,7 +2692,8 @@ sent it.
 
 The first-person weapon moves with what it is doing and with how the player
 moves, with no animation to author. Out of the box it lowers and raises on a
-switch, and lowers while a climb blocks fire. Everything else is off until you
+switch, lowers while a climb blocks fire, and dips while a
+[quick melee](#quick-melee) swings beside it. Everything else is off until you
 turn it on. A weapon with [clips](#weapon-clips) of its own plays those for the
 actions they cover.
 
@@ -2574,6 +2760,7 @@ out, so write `false` to turn a group off.
 |---|---|---|---|
 | `lowered` | The pose the weapon goes down to in a switch, and in a climb that blocks fire. | pose | `up` -0.5, `pitch` -15 |
 | `vault` | When the weapon goes down and comes back during a climb. `false` keeps it up. | `easeIn`, `easeOut` | on; see below |
+| `quickMelee` | How this weapon, in hand, makes way for a quick melee drawn beside it. `false` keeps it where it is. | pose, `easeIn`, `easeOut` | on: the `lowered` pose |
 | `lookLag` | The weapon trails the player's turn, then catches up. | `yaw`, `pitch`, `settleRate` | off |
 | `fireKick` | A push on every shot, which springs back. | pose, `tension` | off |
 | `landingKick` | A push when the player lands, which springs back. | pose, `tension` | off |
@@ -2589,6 +2776,7 @@ rotation turns the weapon about its own origin.
 | `positionFromCenter.right`, `.up`, `.forward` | metres | finite; default 0 |
 | `rotation.yaw`, `.pitch`, `.roll` | degrees | finite in [-180, 180]; default 0 |
 | `vault.easeIn`, `.easeOut` | share of the climb | finite in [0, 0.5] |
+| `quickMelee.easeIn`, `.easeOut` | share of the swing | finite in [0, 0.5]; default 0.3 and 0.4 |
 | `reloadDip.easeIn`, `.easeOut` | share of the reload | finite in [0, 1], together at most 1; default 0.2 |
 | `lookLag.yaw`, `.pitch` | degrees, the furthest the weapon trails | finite in [0, 90]; default 0 |
 | `settleRate`, `tension` | per second; larger settles sooner | finite in [0.1, 240]; required in its group |
@@ -2607,10 +2795,16 @@ rotation turns the weapon about its own origin.
   row's default where the player has none. The weapon takes at least 0.1 s to go
   down and to come back, or half the climb if that is shorter.
 
+- **Quick melee.** The weapon in hand is back up as the swing ends. Set
+  `positionFromCenter`, `rotation` or both to choose where it dips; with neither,
+  it goes to its `lowered` pose. While a quick melee charges, it stays down. Each
+  way takes at least 0.1 s, or half the swing if that is shorter. The group is read
+  from the weapon in hand, not from the one that swings.
+
 **What the player's settings change.** Look lag, both kicks and idle drift
-follow the view-feel scale, and reduce motion removes them. The lower and raise
-and the reload dip always play in full, because they show when the weapon cannot
-fire.
+follow the view-feel scale, and reduce motion removes them. The lower and raise,
+the quick-melee dip and the reload dip always play in full, because they show when
+the weapon cannot fire.
 
 **Co-op.** Motion is presentation: it never moves the aim, the shot or the
 third-person weapon. Each machine uses its own content's profiles. A client's
@@ -2718,7 +2912,7 @@ clips = {
 
 | Action | Plays | Length | What a `view` entry replaces |
 |---|---|---|---|
-| `idle` | whenever nothing else does, charging included | loops at its own rate | `idleDrift` |
+| `idle` | whenever nothing else does, and through a charge with no [wind-up](#a-wind-up-for-a-charge) | loops at its own rate | `idleDrift` |
 | `fire` | from each shot, `primary`, `secondary` and every mode alike; never from a strike, which [names its own clips](#what-times-a-swing) | its own; the next shot restarts it | nothing: `fireKick` still adds to it |
 | `reload` | during a reload, once per shell for a per-shell one | stretched to the reload, or the shell | `reloadDip`, and the reload sounds below |
 | `draw` | while the weapon comes up | stretched to its raise | the procedural raise |
@@ -2771,8 +2965,9 @@ change gameplay.
 
 **Load rules.** An unknown key, action or field fails load, naming the weapon and
 the path. So does an event with neither `sound` nor `emits`, an `emits` on a
-`body` event, and `clips.view` on a weapon with no `viewmodel`. A name the assets
-lack never fails load. It warns once per level, starting `[Weapon clips]`:
+`body` event, and `clips.view` or a `charge.view` on a weapon with no `viewmodel`.
+A name the assets lack never fails load. It warns once per level, starting
+`[Weapon clips]`:
 
 | Warning | What happens |
 |---|---|
@@ -2785,15 +2980,16 @@ A `body` entry is checked at level load for the weapons in the player's loadout,
 and the first time the player wields any other.
 
 **Hot reload.** An edit to `clips` applies at once, to a clip already playing too.
-An edited `viewmodel`, or an edited state in `mesh.animations`, waits for the next
+An edit to a charge's or a strike's clips shows from the next charge or swing. An
+edited `viewmodel`, or an edited state in `mesh.animations`, waits for the next
 level load.
 
 **Co-op.** Each machine plays clips from its own content, at the lengths the host
-gives. A client's own `fire`, `draw` and `putAway` start at the press. Its reload
-clip follows the host's reload, so it starts a moment after the key. A client hears
-a teammate's reload only from `body.reload` events, so give one a sound. The host
-hears a client's reload from those events too, or from the weapon's reload sounds
-when they have none that can play.
+gives. A client's own `fire`, `draw`, `putAway` and wind-up start at the press.
+Its reload clip follows the host's reload, so it starts a moment after the key. A
+client hears a teammate's reload only from `body.reload` events, so give one a
+sound. The host hears a client's reload from those events too, or from the
+weapon's reload sounds when they have none that can play.
 
 ### First-person arms
 
@@ -9450,7 +9646,7 @@ relevant while any weapon, NPC weapons included, lists two or more modes, and
 a weapon or mode has a secondary activation or an alt-fire route that can
 act (see [Attack modes](#attack-modes)). `quick_melee` is relevant while a
 player descriptor with an `inventory` leaves its `quickMelee` on, which it is by
-default. The engine gives it no default input, so
+default, or while any weapon names one. The engine gives it no default input, so
 [bind it yourself](#quick-melee).
 
 **Validation.** Each command and device class is checked on its own.

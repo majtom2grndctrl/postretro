@@ -38,7 +38,7 @@ fn numbers(value: &Value, out: &mut Vec<f32>) {
 
 /// Every key a tuning payload has. One added for a speed's source, or for a
 /// reload speed, is a change to what a client learns.
-const TUNING_KEYS: [&str; 11] = [
+const TUNING_KEYS: [&str; 12] = [
     "environment",
     "epoch",
     "life_state_names",
@@ -46,6 +46,7 @@ const TUNING_KEYS: [&str; 11] = [
     "life_state_table_revision",
     "movement",
     "quick_melee",
+    "quick_weapons",
     "spawn_active_slot",
     "weapon_attack_speed",
     "weapon_switch_speed",

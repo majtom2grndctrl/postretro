@@ -51,6 +51,15 @@ const SPREAD_FIELDS: [&str; 7] = [
     "spreadVerticalBias",
 ];
 
+/// What a weapon settles for every action it and its modes list.
+#[derive(Clone, Copy)]
+pub(crate) struct WeaponFacts {
+    /// Its `resolution` is `melee`.
+    pub melee: bool,
+    /// It names the viewmodel its first-person clips are of.
+    pub has_viewmodel: bool,
+}
+
 /// How many steps an action of the weapon may list, `melee` or not.
 pub(crate) fn check_step_count(
     path: &str,
@@ -233,16 +242,21 @@ fn json(value: &RawValue) -> Option<Value> {
     })
 }
 
-/// Drop the null fields of every strike a weapon or its modes list, and of its
-/// `knockback`: the checks here read one as omitted, and serde refuses it
-/// without a path. Only the JS bridge leaves any.
-pub(crate) fn drop_strike_nulls(weapon: &mut Value) {
+/// Drop the null fields of every strike a weapon or its modes list, of each
+/// charge's clips, and of its `knockback`: the shared checks read one as omitted,
+/// and serde refuses it without a path. Only the JS bridge leaves any.
+pub(crate) fn drop_checked_nulls(weapon: &mut Value) {
     fn of_actions(parent: &mut Value) {
         for lane in ["primary", "secondary"] {
-            let steps = parent
-                .get_mut(lane)
-                .and_then(|action| action.get_mut("steps"))
-                .and_then(Value::as_array_mut);
+            let Some(action) = parent.get_mut(lane) else {
+                continue;
+            };
+            if let Some(charge) = action.get_mut("charge") {
+                for view in ["view", "body"] {
+                    charge.get_mut(view).into_iter().for_each(drop_nulls);
+                }
+            }
+            let steps = action.get_mut("steps").and_then(Value::as_array_mut);
             steps
                 .into_iter()
                 .flatten()

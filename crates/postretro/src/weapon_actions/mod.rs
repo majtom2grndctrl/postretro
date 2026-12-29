@@ -27,6 +27,7 @@ mod host_reload;
 mod local;
 mod peers;
 mod plays;
+mod quick_view;
 mod track;
 mod view;
 mod view_links;
@@ -187,6 +188,8 @@ fn archetype(registry: &EntityRegistry, entity: EntityId) -> Option<&str> {
 
 #[cfg(test)]
 mod app_tests;
+#[cfg(test)]
+mod charge_clip_tests;
 #[cfg(test)]
 mod clip_marks_test_fixtures;
 #[cfg(test)]

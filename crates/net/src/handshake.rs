@@ -92,7 +92,7 @@ pub const PROTOCOL_ID: u32 = 0x_5052_4C48; // "PRLH"
 /// (`SNAPSHOT_VERSION` 35).
 /// A start's declared strike, a hit declaration's client tick, the quick-melee
 /// button on Input, the envelope's quick-melee record, and on entity records the
-/// applied weapon mode and the `Strike` weapon action advance it to 55
+/// applied weapon mode and the `Strike` and `Charge` weapon actions advance it to 55
 /// (`SNAPSHOT_VERSION` 36).
 pub const WIRE_VERSION: u32 = 55;
 

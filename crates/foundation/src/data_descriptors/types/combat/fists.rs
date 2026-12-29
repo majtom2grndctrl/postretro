@@ -67,6 +67,7 @@ pub fn fists_weapon() -> WeaponDescriptor {
         sounds: None,
         placement: None,
         viewmodel_motion: None,
+        quick_melee: Default::default(),
         clips: None,
         glow: None,
         muzzle_offset: None,

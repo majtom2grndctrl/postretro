@@ -15,7 +15,8 @@ pub(super) fn weapon_descriptor_from_js<'js>(
     let mut glows = WeaponGlows::default();
     if let Some(weapon) = raw.as_object() {
         viewmodel_motion = weapon_motion_from_js(weapon)?;
-        clips = weapon_clips_from_js(weapon)?;
+        let has_viewmodel = has_viewmodel_js(weapon)?;
+        clips = weapon_clips_from_js(weapon, has_viewmodel)?;
         glows = weapon_glows_from_js(weapon)?;
         validate_optional_weapon_model_paths_js(weapon)?;
         validate_optional_weapon_placement_shape_js(weapon)?;
@@ -28,8 +29,12 @@ pub(super) fn weapon_descriptor_from_js<'js>(
             Some(text) => text.to_string().map_err(js_err)? == "melee",
             None => false,
         };
-        validate_activation_shapes(weapon, "components.weapon", melee)?;
-        validate_mode_shapes(weapon, melee)?;
+        let facts = WeaponFacts {
+            melee,
+            has_viewmodel,
+        };
+        validate_activation_shapes(weapon, "components.weapon", facts)?;
+        validate_mode_shapes(weapon, facts)?;
     }
     let mut json = conv::js_to_json(ctx, raw).map_err(js_err)?;
     // Already validated from the raw value; the bridge would have dropped or
@@ -43,8 +48,9 @@ pub(super) fn weapon_descriptor_from_js<'js>(
     // Before any other lowering: a mode named in more than one place is compared as
     // authored, nulls and all.
     lower_weapon_attack_modes(&mut json)?;
-    drop_strike_nulls(&mut json);
+    drop_checked_nulls(&mut json);
     lower_projectile_trails(&mut json)?;
+    lower_quick_melee(&mut json, "components.weapon")?;
     // A `null` opt-in reads as omitted, as Luau `nil` does; serde's default
     // covers only a missing key.
     if let Some(projectile) = json.get_mut("projectile").and_then(|p| p.as_object_mut())
@@ -81,19 +87,25 @@ fn weapon_motion_from_js(
     viewmodel_motion_from_value(value, WEAPON_MOTION_PATH)
 }
 
-fn weapon_clips_from_js(weapon: &Object<'_>) -> Result<Option<WeaponClips>, DescriptorError> {
+fn weapon_clips_from_js(
+    weapon: &Object<'_>,
+    has_viewmodel: bool,
+) -> Result<Option<WeaponClips>, DescriptorError> {
     let value = own_field_from_js(
         weapon,
         WEAPON_CLIPS_KEY,
         CLIPS_BLOCK_DEPTH,
         inherited_weapon_clips,
     )?;
-    // The bridge carries only own keys, so an inherited `viewmodel` is none.
-    let viewmodel: JsValue = weapon.get("viewmodel").map_err(js_err)?;
-    let has_viewmodel = !viewmodel.is_null()
-        && !viewmodel.is_undefined()
-        && has_own_string_key_js(weapon, "viewmodel")?;
     weapon_clips_from_value(value, has_viewmodel)
+}
+
+/// The bridge carries only own keys, so an inherited `viewmodel` is none.
+fn has_viewmodel_js(weapon: &Object<'_>) -> Result<bool, DescriptorError> {
+    let viewmodel: JsValue = weapon.get("viewmodel").map_err(js_err)?;
+    Ok(!viewmodel.is_null()
+        && !viewmodel.is_undefined()
+        && has_own_string_key_js(weapon, "viewmodel")?)
 }
 
 /// Reject unsupported VM values before the JSON bridge turns them into null
@@ -176,7 +188,7 @@ fn optional_object_field_js<'js>(
 
 /// Each listed mode handle's lanes and clips get the weapon's raw-value checks;
 /// anything else in `modes` is left to lowering, which names it.
-fn validate_mode_shapes(weapon: &Object<'_>, melee: bool) -> Result<(), DescriptorError> {
+fn validate_mode_shapes(weapon: &Object<'_>, facts: WeaponFacts) -> Result<(), DescriptorError> {
     let raw: JsValue = weapon.get("modes").map_err(js_err)?;
     let Some(modes) = raw.as_array() else {
         return Ok(());
@@ -187,7 +199,7 @@ fn validate_mode_shapes(weapon: &Object<'_>, melee: bool) -> Result<(), Descript
             && let Some(mode) = raw.as_object()
         {
             let path = format!("components.weapon.modes[{index}]");
-            validate_activation_shapes(mode, &path, melee)?;
+            validate_activation_shapes(mode, &path, facts)?;
             let inherited = || inherited_key(&path, WEAPON_CLIPS_KEY);
             let clips = own_field_from_js(mode, WEAPON_CLIPS_KEY, CLIPS_BLOCK_DEPTH, inherited)?;
             check_mode_clips(clips, &path)?;
@@ -196,12 +208,11 @@ fn validate_mode_shapes(weapon: &Object<'_>, melee: bool) -> Result<(), Descript
     Ok(())
 }
 
-/// `parent` is a weapon or a mode handle; `prefix` names it. `melee`: the
-/// weapon's resolution is.
+/// `parent` is a weapon or a mode handle; `prefix` names it.
 fn validate_activation_shapes(
     parent: &Object<'_>,
     prefix: &str,
-    melee: bool,
+    facts: WeaponFacts,
 ) -> Result<(), DescriptorError> {
     for lane in ["primary", "secondary"] {
         let path = format!("{prefix}.{lane}");
@@ -217,6 +228,9 @@ fn validate_activation_shapes(
             optional_object_field_js(&action, "charge", &format!("{path}.charge"), true)?
         {
             validate_charge_interrupts_js(&charge, &path)?;
+            if let Some(charge) = raw_value_from_js(charge.into_value(), CHARGE_BLOCK_DEPTH)? {
+                check_charge(charge, &path, facts.has_viewmodel)?;
+            }
         }
         for child in ["sounds", "emits"] {
             if let Some(object) =
@@ -244,7 +258,7 @@ fn validate_activation_shapes(
                 reason: format!("`{path}.steps` must be an array"),
             });
         };
-        check_step_count(&format!("{path}.steps"), steps.len(), melee)?;
+        check_step_count(&format!("{path}.steps"), steps.len(), facts.melee)?;
         for index in 0..steps.len() {
             let raw: JsValue = steps.get(index).map_err(js_err)?;
             validate_step(raw, &format!("{path}.steps[{index}]"))?;

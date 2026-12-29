@@ -1396,6 +1396,7 @@ mod tests {
             viewmodel: viewmodel.map(str::to_string),
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
             impact: None,

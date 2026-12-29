@@ -134,9 +134,9 @@ someone holding the previous version's bundle takes.
     `docs/scripting-reference.md`.
 17. **Rename any entity of yours called `fists`, and choose your quick melee.**
     `fists` is now the SDK's own weapon, and every player with an `inventory` can
-    swing it once `quick_melee` is bound. The engine binds nothing by itself. Set
-    `inventory.quickMelee: false` for a game without it. The controls panel lists
-    the command until you do. See "Quick melee" in
+    swing it once `quick_melee` is bound. The engine binds nothing by itself. For a
+    game without it, set `inventory.quickMelee: false` and name none on a weapon. The
+    controls panel lists the command until you do. See "Quick melee" in
     `docs/scripting-reference.md`.
 18. **Fix misspelled `inventory` fields.** A key the block does not know now fails
     load, where it was ignored.
@@ -154,9 +154,14 @@ someone holding the previous version's bundle takes.
   one turn and one cooldown. See "Several hits in one clip" in
   `docs/scripting-reference.md`.
 - Quick melee. `inventory.quickMelee` names a melee weapon the player swings
-  without putting the one in hand away. Bind the new `quick_melee` command in your
-  `input` block to use it. A runspec's command entry takes `quick_melee` too. See
-  "Quick melee" in `docs/scripting-reference.md`.
+  without putting the one in hand away, and a weapon's own `quickMelee` replaces it
+  while that weapon is in hand. It can swing beside the weapon in hand, which dips by
+  `viewmodelMotion.quickMelee`, or play a clip of it, as a rifle butt does. Bind the
+  new `quick_melee` command in your `input` block to use it. A runspec's command
+  entry takes `quick_melee` too. See "Quick melee" in `docs/scripting-reference.md`.
+- Wind-up clips. An action's `charge` takes a `view` and a `body` clip, shown while
+  the button is held, on guns and melee weapons alike. See "A wind-up for a charge"
+  in `docs/scripting-reference.md`.
 - `alt_fire` in a runspec's command entry holds the secondary trigger, so a
   headless run can use a weapon's secondary action or change its mode. See
   "Commands" in `docs/agent-runs.md`.
@@ -520,9 +525,9 @@ model may need baking again (step 11).
   body. The photosensitivity limiter covers all of it. See "Model
   glow" in `docs/scripting-reference.md`. A capture scene's `model_glow` key
   stands in for a script's glow on placed props; see `docs/agent-runs.md`.
-- The first-person weapon moves. It lowers and raises on a switch, and lowers
-  while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
-  weapon and `defaultViewmodelMotion` in `defineMod`, built with
+- The first-person weapon moves. It lowers and raises on a switch, lowers while a
+  climb blocks fire and dips beside a quick melee, with nothing to author.
+  `viewmodelMotion` on a weapon and `defaultViewmodelMotion` in `defineMod`, built with
   `defineViewmodelMotion`, tune that and add look lag, fire and landing kicks,
   a reload dip and an idle drift. See "First-person weapon motion" in
   `docs/scripting-reference.md`. Look lag, the kicks and the idle drift follow

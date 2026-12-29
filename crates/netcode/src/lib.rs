@@ -437,7 +437,9 @@ use postretro_combat_model::{
 };
 #[cfg(test)]
 use postretro_entities::components::health::HealthComponent;
-use postretro_entities::components::inventory::{Inventory, WIELDABLE_SLOT_CAPACITY};
+use postretro_entities::components::inventory::{
+    HandQuickMelee, Inventory, WIELDABLE_SLOT_CAPACITY,
+};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::reactions::emitter::ContactHit;
@@ -445,7 +447,9 @@ use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, EntityTypeDescriptor, FactionRegistry,
     FactionSentimentState, FriendlyFireState, LiveFriendlyFire, SlotTable, Transform,
 };
-use postretro_foundation::{NavAgentParams, PlayerMovementComponent, WeaponPlacementDescriptor};
+use postretro_foundation::{
+    NavAgentParams, PlayerMovementComponent, QuickMeleeChoice, WeaponPlacementDescriptor,
+};
 use postretro_net::replication::ServerReplication;
 use postretro_net::timesync::{
     self, ClockEstimator, MonotonicClock, TimeSyncRequest, TimeSyncSender,
@@ -2218,6 +2222,7 @@ pub fn tuning_payload_for_pawn(
                 .and_then(|authored| authored.default_mode.clone())
                 .filter(|name| weapon.attack_modes.iter().any(|mode| &*mode.name == name)),
             mode_switch_ms: weapon.mode_switch_ms,
+            quick_melee: QuickMeleeChoice::Omitted,
             instance: weapon_id.to_raw(),
             applied_mode: postretro_scripting_core::player_slots::applied_attack_mode_number(
                 weapon,
@@ -2231,17 +2236,41 @@ pub fn tuning_payload_for_pawn(
         Some(row)
     };
     let inventory = registry.get_component::<Inventory>(pawn).ok();
-    let wieldables = std::array::from_fn(|slot| row_of(inventory?.wieldables[slot]?));
-    let quick_melee = inventory
-        .and_then(|inventory| inventory.quick_melee)
-        .and_then(row_of);
+    let quick_weapons: Vec<_> = inventory
+        .into_iter()
+        .flat_map(Inventory::quick_weapons)
+        .filter_map(row_of)
+        .collect();
+    // Only a weapon with a row: a client refuses a payload that names another.
+    let quick_name = |weapon: EntityId| {
+        let instance = weapon.to_raw();
+        let row = quick_weapons.iter().find(|row| row.instance == instance);
+        row.map(|row| row.canonical_name.clone())
+    };
+    let own_quick_melee = inventory
+        .and_then(|inventory| inventory.own_quick_melee)
+        .and_then(quick_name);
+    let wieldables = std::array::from_fn(|slot| {
+        let inventory = inventory?;
+        let mut row = row_of(inventory.wieldables[slot]?)?;
+        // As the live inventory holds it, not as authored: a client swings what its host
+        // swings.
+        row.quick_melee = match inventory.hand_quick_melee[slot] {
+            HandQuickMelee::Unresolved | HandQuickMelee::Pawns => QuickMeleeChoice::Omitted,
+            HandQuickMelee::Off => QuickMeleeChoice::Off,
+            HandQuickMelee::Weapon(weapon) => {
+                quick_name(weapon).map_or(QuickMeleeChoice::Off, QuickMeleeChoice::Weapon)
+            }
+        };
+        Some(row)
+    });
     // The composition-time selection, not the live active slot: a switch must
     // never read as changed tuning under the whole-struct dedupe.
     let spawn_active_slot = registry
         .get_component::<Inventory>(pawn)
         .map_or(0, |inventory| inventory.spawn_active_slot);
     let mut payload = TuningPayload::new(movement, wieldables, environment.clone())
-        .with_quick_melee(quick_melee)
+        .with_quick_melee(own_quick_melee, quick_weapons)
         .with_spawn_active_slot(spawn_active_slot)
         .with_weapon_switch_speed(postretro_entities::components::weapon_speed::switch_speed(
             registry, pawn,
@@ -3509,6 +3538,7 @@ mod tests {
             mode_numbers: Vec::new(),
             default_mode: None,
             mode_switch_ms: 0,
+            quick_melee: Default::default(),
             instance: 0,
             applied_mode: 0,
         });
@@ -3860,6 +3890,7 @@ mod tests {
                 viewmodel: None,
                 placement: Some(authored.clone()),
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
                 impact: None,
@@ -3958,6 +3989,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
             impact: None,
@@ -4408,6 +4440,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
             impact: None,

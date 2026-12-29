@@ -27,7 +27,7 @@ use postretro_sim::weapon::activation_prediction::advance_predicted_weapon_tick;
 use postretro_sim::weapon::execution::ActivationCommand;
 use postretro_sim::weapon::{FireButtonState, ReplicatedWeaponProjection, SlotSample};
 
-use super::{FrameShots, GlowStage, ModelGlow};
+use super::{FrameShots, GlowStage, ModelGlow, PresentedGlow};
 use crate::netcode::{NetEndpoint, NetRole, tuning_payload_for_pawn};
 use crate::scripting::builtins::net_descriptor::materialize_net_descriptor_presentation;
 use crate::scripting_systems::light_bridge::LightBridge;
@@ -297,6 +297,13 @@ impl Stage {
             panic!("a client");
         };
         state_slots.set_weapon_projection_for_test(samples);
+    }
+
+    /// The glow of the weapon in hand in the first-person view, the only one it draws.
+    pub(super) fn in_hand(&self) -> Option<PresentedGlow> {
+        let drawn: Vec<_> = self.glow.first_person.values().copied().collect();
+        assert!(drawn.len() <= 1, "{drawn:?}");
+        drawn.first().copied()
     }
 
     /// Show `weapon` in `pawn`'s third-person hand.

@@ -330,7 +330,7 @@ export type EntityTypeComponents = EntityCommonComponents & { behavior: Behavior
 export type InventoryDescriptor = {
   --- Ordered references returned by `defineEntity` for descriptors declaring a weapon block. Omission is an empty loadout.
   loadout: {WeaponEntityDescriptor}?,
-  --- The weapon the `quick_melee` command swings, whatever is in hand: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block.
+  --- This player's own quick melee, which the `quick_melee` command swings unless the weapon in hand names another: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block.
   quickMelee: QuickMeleeChoice?,
 }
 
@@ -620,6 +620,18 @@ export type ViewmodelVaultShares = {
   easeOut: number?,
 }
 
+--- The pose the weapon in hand dips to while the quick-melee weapon swings beside it, and the shares of the swing it dips and returns over. It is back up as the swing ends. With neither `positionFromCenter` nor `rotation`, it goes to the weapon's own `lowered` pose. Each ramp lasts at least 0.1 s, up to half the swing.
+export type ViewmodelQuickMelee = {
+  --- Optional offset from the weapon's placement, in metres along the camera's axes. Omit fields for 0.
+  positionFromCenter: ViewmodelMotionOffset?,
+  --- Optional turn about the weapon's own origin, in degrees. Omit fields for 0.
+  rotation: ViewmodelMotionRotation?,
+  --- Share of the swing the weapon dips over. Range: [0, 0.5]; defaults to 0.3.
+  easeIn: number?,
+  --- Share of the swing the weapon returns over. Range: [0, 0.5]; defaults to 0.4.
+  easeOut: number?,
+}
+
 --- How far the weapon trails the player's look, swinging about the camera.
 export type ViewmodelLookLag = {
   --- Largest sideways trail in degrees. Range: [0, 90]; defaults to 0.
@@ -668,6 +680,9 @@ export type ViewmodelLoweredGroup = ViewmodelMotionPose | false
 --- The vault shares, or `false` to keep the weapon up through a vault.
 export type ViewmodelVaultGroup = ViewmodelVaultShares | false
 
+--- The quick-melee dip, or `false` to keep the weapon where it is.
+export type ViewmodelQuickMeleeGroup = ViewmodelQuickMelee | false
+
 --- Look lag, or `false` for none.
 export type ViewmodelLookLagGroup = ViewmodelLookLag | false
 
@@ -680,12 +695,14 @@ export type ViewmodelReloadDipGroup = ViewmodelReloadDip | false
 --- Idle drift, or `false` for none.
 export type ViewmodelIdleDriftGroup = ViewmodelIdleDrift | false
 
---- How the first-person weapon moves, built with `defineViewmodelMotion`. Every group is optional and resolves on its own, replacing the next tier's group whole: per-instance (future) > weapon `viewmodelMotion` > character (future) > mod `defaultViewmodelMotion` > engine. Omit a group to inherit it; set it to `false` to turn its motion off. The engine lowers the weapon on a switch, and on a vault that blocks fire, and leaves every other group off. Presentation only: no group changes when a weapon may fire. Unknown keys reject content at every level.
+--- How the first-person weapon moves, built with `defineViewmodelMotion`. Every group is optional and resolves on its own, replacing the next tier's group whole: per-instance (future) > weapon `viewmodelMotion` > character (future) > mod `defaultViewmodelMotion` > engine. Omit a group to inherit it; set it to `false` to turn its motion off. The engine lowers the weapon on a switch, on a vault that blocks fire and beside a quick-melee swing, and leaves every other group off. Presentation only: no group changes when a weapon may fire. Unknown keys reject content at every level.
 export type ViewmodelMotionDescriptor = {
   --- The fully lowered pose, reached over the switch's own lower and raise times (`lowerMs` and `raiseMs` divided by the wielder's switch speed) and over the `vault` shares on a vault that blocks fire. The engine default drops the weapon 0.5 m and pitches it -15 degrees. The model swaps while fully lowered, so the pose must take the weapon out of view.
   lowered: ViewmodelLoweredGroup?,
   --- How a vault that blocks fire times the lower. A vault with `allowFire` true never lowers the weapon. `false` keeps the weapon up through a vault; fire stays blocked.
   vault: ViewmodelVaultGroup?,
+  --- How this weapon, in hand, makes way for the quick-melee weapon drawn beside it. On in every mod: with no pose of its own it goes to `lowered`. `false` keeps the weapon where it is, as for an off-hand knife beside a pistol. Read from the weapon in hand, never from the one that swings. Unused when the two share one viewmodel, or when the quick-melee weapon has none.
+  quickMelee: ViewmodelQuickMeleeGroup?,
   --- How far the weapon trails the player's look. Off unless a tier sets it.
   lookLag: ViewmodelLookLagGroup?,
   --- A kick per accepted shot. Off unless a tier sets it.
@@ -732,7 +749,7 @@ export type BodyClipEntry = {
 
 --- First-person clips by weapon action. An action with no entry keeps the motion layer's procedural stand-in.
 export type WeaponViewClips = {
-  --- Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry.
+  --- Loops at its own rate while no other entry plays, and through a charge that names no clip of its own. It also keeps playing through an action with no entry.
   idle: ViewClipEntry?,
   --- Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. A strike never plays it: a strike shows its own `view` and `body`.
   fire: ViewClipEntry?,
@@ -746,7 +763,7 @@ export type WeaponViewClips = {
 
 --- Body states by weapon action, played over the wielder's locomotion on player pawns only.
 export type WeaponBodyClips = {
-  --- Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry.
+  --- Loops at its own rate while no other entry plays, and through a charge that names no clip of its own. It also keeps playing through an action with no entry.
   idle: BodyClipEntry?,
   --- Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. A strike never plays it: a strike shows its own `view` and `body`.
   fire: BodyClipEntry?,
@@ -980,6 +997,10 @@ export type ActivationCharge = {
   fullMs: number,
   --- Optional map of what may cut the charge short before its shot fires. Omitted sources interrupt it.
   interruptedBy: ChargeInterrupts?,
+  --- First-person wind-up: a clip of the weapon's `viewmodel`, stretched to `fullMs`. It holds its last frame until the charge is released or ends; then the strike's or shot's own clip fades in. Omitted, a charging weapon shows its `idle`. Requires `viewmodel`.
+  view: ViewClipEntry?,
+  --- The same wind-up on a player's body, for other players: a state of the wielder's `mesh.animations`.
+  body: BodyClipEntry?,
 }
 
 --- What may cancel a charge that is still charging, keyed by interrupt source. Every key is optional and defaults to true; unknown keys reject content. More sources (taking damage, NPC interactions) will join this map. Once the charged shot fires, normal rules apply.
@@ -1051,7 +1072,7 @@ export type WeaponActivationDescriptor = {
   recoveryMs: number,
   --- Strike handles from `defineStrike`, 1 to 16, on a melee weapon; more than one is a combo. On any other weapon, a closed shot/wait program: at most 64 steps, 16 shots, first and last shots, positive waits between shots, and at most 60 seconds of quantized waits.
   steps: WeaponSteps,
-  --- Optional charge timing for press only. minMs may be 0 and must be <= fullMs; fullMs is positive and <= 60000.
+  --- Optional charge timing and wind-up clips, for press only. minMs may be 0 and must be <= fullMs; fullMs is positive and <= 60000.
   charge: ActivationCharge?,
   --- Optional per-action fire/impact overrides of weapon defaults.
   sounds: ActivationSounds?,
@@ -1125,6 +1146,8 @@ export type WeaponDescriptor = {
   defaultMode: AttackMode?,
   --- Optional hold on new starts after a selection changes this weapon's mode, in whole milliseconds, beside recovery. Range: 0..=60000; defaults to 0.
   modeSwitchMs: number?,
+  --- What the `quick_melee` command swings while a player holds this weapon, in place of the player's own `inventory.quickMelee`: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Omitted, the player's own swings. Any weapon may name one, and weapons that name the same one share its recovery, heat and cell. Not read on a weapon while it swings as quick melee, nor by an NPC.
+  quickMelee: QuickMeleeChoice?,
   --- What this weapon's shots do to the effect their target throws: `add` throws one beside it, `replace` one instead of it. Applies to contacts the weapon makes. Optional; omitted, each target throws its own. Presentation only: each peer reads it from its own content.
   impact: WeaponImpact?,
 }
@@ -1985,7 +2008,7 @@ export type CommandId =
   | "shoot"
   --- Secondary fire. Accepts only `press`. Relevant only when a weapon declares a secondary activation or an alt-fire selection route that can change its mode.
   | "alt_fire"
-  --- Swing the player's quick-melee weapon, whatever is in hand. Accepts only `press`. Relevant only when the player's `inventory.quickMelee` is not `false`; unbound by default.
+  --- Swing the quick melee of the weapon in hand, or else the player's own. Accepts only `press`. Relevant while a player's `inventory.quickMelee` is not `false`, or any weapon's `quickMelee` names a weapon; unbound by default.
   | "quick_melee"
   --- Reload. Relevant only when a weapon uses a magazine resource.
   | "reload"

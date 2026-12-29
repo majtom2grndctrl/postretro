@@ -1,8 +1,9 @@
-// DEV FIXTURE — the dev hammer: a slow slam that throws what it hits, and a wide
-// sweep on alt-fire. In the dev player's loadout; map-placeable by canonical name.
+// DEV FIXTURE — the dev hammer: a slow slam that throws what it hits, with a wide
+// sweep after it, and a crushing blow wound up on alt-fire. In the dev player's
+// loadout; map-placeable by canonical name.
 // See: context/lib/entity_model.md §Components (Weapon vocabulary)
 
-import { defineEntity, defineStrike, defineWeaponPlacement } from "postretro";
+import { activation, defineEntity, defineStrike, defineWeaponPlacement } from "postretro";
 import { ballistic } from "./damage-types";
 
 // Timed by the clip's `hit` span in models/hammer/view.gltf.
@@ -10,6 +11,7 @@ export const slam = defineStrike({
   arc: 60,
   damage: 90,
   knockback: { speed: 11, direction: { forward: 1, up: 0.8 } },
+  chain: { startMs: 560, endMs: 1100 },
   view: { clip: "slam" },
 });
 // The `sweep` clip has no `hit` span, on purpose: these numbers time the swing,
@@ -21,6 +23,18 @@ export const sweep = defineStrike({
   window: { startMs: 220, endMs: 400 },
   view: { clip: "sweep" },
 });
+// Let go early, it lands a quarter as hard. It starts where `windup` ends.
+export const crush = defineStrike({
+  arc: 80,
+  reach: 2.8,
+  damage: 160,
+  knockback: { speed: 18, direction: { forward: 1, up: 1 } },
+  scale: {
+    damage: activation.charge.times(0.75).plus(0.25),
+    knockbackSpeed: activation.charge.times(0.75).plus(0.25),
+  },
+  view: { clip: "crush" },
+});
 
 export const devHammerEntity = defineEntity({
   canonicalName: "dev_hammer",
@@ -31,8 +45,13 @@ export const devHammerEntity = defineEntity({
       damageType: ballistic,
       range: 2.6,
       knockback: { speed: 6 },
-      primary: { trigger: "press", recoveryMs: 1100, steps: [slam] },
-      secondary: { trigger: "press", recoveryMs: 900, steps: [sweep] },
+      primary: { trigger: "press", recoveryMs: 1100, steps: [slam, sweep] },
+      secondary: {
+        trigger: "press",
+        recoveryMs: 1200,
+        charge: { minMs: 250, fullMs: 900, view: { clip: "windup" } },
+        steps: [crush],
+      },
       viewmodel: "models/hammer/view.gltf",
       clips: { view: { idle: { clip: "idle" } } },
       placement: defineWeaponPlacement({

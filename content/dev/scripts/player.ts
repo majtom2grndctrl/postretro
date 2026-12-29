@@ -7,7 +7,7 @@ import { referenceShotgunEntity } from "./reference-shotgun";
 import { positionalSoundMovementSounds } from "./positional-sound";
 import { incendiaryRifleEntity } from "./status-hazards";
 import { devBladeEntity } from "./dev-blade";
-import { devFistsEntity } from "./dev-fists";
+import { devFistsEntity, devPunchEntity } from "./dev-fists";
 import { devHammerEntity } from "./dev-hammer";
 import { selectorRifleEntity } from "./selector-rifle";
 import {
@@ -90,13 +90,16 @@ export const playerEntity = defineEntity({
         incendiaryRifleEntity,
         // Cycles four attack modes on alt-fire (scripts/selector-rifle.ts).
         selectorRifleEntity,
-        // Swings a three-strike combo, two stances on alt-fire (scripts/dev-blade.ts).
+        // A three-strike combo in each of two stances, alt-fire to change (scripts/dev-blade.ts).
         devBladeEntity,
-        // Slams, and sweeps on alt-fire (scripts/dev-hammer.ts).
+        // Slams and sweeps, and winds up a crush on alt-fire (scripts/dev-hammer.ts).
         devHammerEntity,
+        // On 0: punches, and winds up a haymaker on alt-fire (scripts/dev-fists.ts).
+        devFistsEntity,
       ],
-      // V punches with these, whatever is in hand (scripts/dev-fists.ts).
-      quickMelee: devFistsEntity,
+      // V punches with the left hand, past any weapon in hand that names no quick
+      // melee of its own (scripts/dev-fists.ts). The rifles name their butt.
+      quickMelee: devPunchEntity,
     },
     // First-person arms, for every weapon with a grip to hold. Lowered so the
     // left arm always reaches the rifle's: at the eye it falls short of the draw.
@@ -120,6 +123,8 @@ export const playerEntity = defineEntity({
         { item: selectorRifleEntity, attachments: exoRedMount("rifle") },
         { item: devBladeEntity, attachments: { hand_r: "models/blade/exo_red.gltf" } },
         { item: devHammerEntity, attachments: { hand_r: "models/hammer/exo_red.gltf" } },
+        // Nothing to hold: the body's own hands.
+        { item: devFistsEntity, muzzleSocket: "hand_r" },
         { item: wieldableFixtureAutoEntity, attachments: exoRedMount("smg") },
         { item: wieldableFixturePressEntity, attachments: exoRedMount("shotgun") },
         { item: coopHealthWeaponEntity, attachments: exoRedMount("smg") },

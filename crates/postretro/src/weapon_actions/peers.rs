@@ -18,12 +18,14 @@ use postretro_entities::components::mesh::ActionLayer;
 use postretro_entities::{ComponentKind, ComponentValue, DataRegistry, EntityId, EntityRegistry};
 use postretro_foundation::{ActivatedWeapon, ActivationLane};
 use postretro_model::{elapsed_over_ticks_ms, ran_out};
-use postretro_net::wire::{WireStrike, WireWeaponAction, WireWeaponActionKind, weapon_mode_at};
+use postretro_net::wire::{
+    WireCharge, WireStrike, WireWeaponAction, WireWeaponActionKind, weapon_mode_at,
+};
 
 use super::clip_links::{ClipLinks, WielderKey};
-use super::plays::StrikeRef;
+use super::plays::{ChargeRef, StrikeRef};
 use super::track::{
-    ActionFact, ActionTrack, Arrival, FadePolicy, FittedAction, FittedBegin, KnownWeapon, Swing,
+    ActionFact, ActionTrack, Arrival, FadePolicy, FittedAction, FittedBegin, HeldCharge, Swing,
     WeaponKey,
 };
 use super::{WeaponActions, archetype};
@@ -95,8 +97,8 @@ struct BodyWeapon {
 #[derive(Debug, Clone, Copy)]
 enum Wielded<'a> {
     InHand(&'a str),
-    /// The one its class names. The records never name it.
-    Quick,
+    /// The one that is quick melee with this one in hand. The records never name it.
+    Quick(Option<&'a str>),
 }
 
 impl WeaponActions {
@@ -191,10 +193,7 @@ impl PeerBodies {
                 let class = presented.class;
                 let weapon = match weapon {
                     Wielded::InHand(weapon) => weapon,
-                    Wielded::Quick => {
-                        let class = find_descriptor(&content.entities, class)?;
-                        class.inventory.as_ref()?.quick_melee.weapon()?
-                    }
+                    Wielded::Quick(in_hand) => quick_weapon(content, class, in_hand)?,
                 };
                 let (wielder, key) = links.body(content, models, class, weapon);
                 Some(BodyWeapon {
@@ -249,6 +248,21 @@ impl PeerBodies {
             }
         }
         self.bodies.retain(|_, body| body.present);
+    }
+}
+
+/// The archetype `class` swings as quick melee with `in_hand` in its hand, as this
+/// machine's content has it.
+fn quick_weapon<'a>(
+    content: &'a DataRegistry,
+    class: &str,
+    in_hand: Option<&str>,
+) -> Option<&'a str> {
+    let named = |name| find_descriptor(&content.entities, name);
+    let own = || named(class)?.inventory.as_ref()?.quick_melee_weapon();
+    match in_hand.and_then(named).and_then(|it| it.weapon.as_ref()) {
+        Some(hand) => hand.quick_melee.over(own()),
+        None => own(),
     }
 }
 
@@ -343,7 +357,8 @@ impl PeerBody {
             return;
         }
         let was = std::mem::replace(&mut self.running, action);
-        let fitted = action.and_then(|action| Some((action, self.fitted(action.kind, find)?)));
+        let fitted =
+            action.and_then(|action| Some((action, self.fitted(action.kind, state, find)?)));
         let Some((action, fitted)) = fitted else {
             self.track.push(at, ActionFact::End);
             return;
@@ -371,38 +386,45 @@ impl PeerBody {
         );
     }
 
-    /// What the body plays for `kind`; `None` for a strike this machine's content has no
-    /// weapon for.
+    /// What the body plays for `kind`; `None` where this machine's content has no weapon
+    /// that does it.
     fn fitted(
         &mut self,
         kind: WireWeaponActionKind,
+        state: &PawnWeaponState,
         find: &mut impl FnMut(Wielded<'_>) -> Option<BodyWeapon>,
     ) -> Option<FittedAction> {
-        let WireStrike { lane, index, mode } = match kind {
+        let (lane, mode) = match kind {
             WireWeaponActionKind::PutAway => return Some(FittedAction::PutAway),
             WireWeaponActionKind::Draw => return Some(FittedAction::Draw),
             WireWeaponActionKind::Reload => return Some(FittedAction::Reload),
-            WireWeaponActionKind::Strike(strike) => strike,
+            WireWeaponActionKind::Strike(WireStrike { lane, mode, .. })
+            | WireWeaponActionKind::Charge(WireCharge { lane, mode }) => (lane, mode),
         };
         let lane = ActivationLane::from_tag(lane)?;
         let quick = match lane.weapon() {
             ActivatedWeapon::InHand => None,
             ActivatedWeapon::Quick => {
-                let quick = find(Wielded::Quick)?;
+                let quick = find(Wielded::Quick(state.weapon.as_deref()))?;
                 self.wielder = Some(quick.wielder);
-                Some(KnownWeapon {
-                    key: quick.key,
-                    // A body draws none.
-                    has_viewmodel: false,
-                })
+                Some(quick.key)
             }
         };
-        let strike = StrikeRef {
-            action: lane.action(),
-            mode: weapon_mode_at(mode),
-            index,
-        };
-        Some(FittedAction::Strike(Swing { strike, quick }))
+        let (action, mode) = (lane.action(), weapon_mode_at(mode));
+        Some(match kind {
+            WireWeaponActionKind::Strike(WireStrike { index, .. }) => {
+                let strike = StrikeRef {
+                    action,
+                    mode,
+                    index,
+                };
+                FittedAction::Strike(Swing { strike, quick })
+            }
+            _ => {
+                let charge = ChargeRef { action, mode };
+                FittedAction::Charge(HeldCharge { charge, quick })
+            }
+        })
     }
 
     /// Show a shot this client predicted, now, where the drawn body holds its weapon.
@@ -459,7 +481,8 @@ impl Frame {
 
 /// How many ticks later all of `was` comes as `now`, if that is what `state` says: a
 /// timer that stood still is told of as one begun later. An action that begins where
-/// the last one ran out is another, and so is every strike: nothing holds a swing.
+/// the last one ran out is another, and so is every strike and charge: nothing holds
+/// one up.
 pub(super) fn stood_still(
     was: &WireWeaponAction,
     now: &WireWeaponAction,
@@ -470,7 +493,10 @@ pub(super) fn stood_still(
     let unheard = state.stamp.saturating_sub(state.changed_after);
     let elapsed_ms = elapsed_over_ticks_ms(f64::from(ticks), tick_dt);
     (was.kind == now.kind
-        && !matches!(now.kind, WireWeaponActionKind::Strike(_))
+        && !matches!(
+            now.kind,
+            WireWeaponActionKind::Strike(_) | WireWeaponActionKind::Charge(_)
+        )
         && was.duration_ms == now.duration_ms
         && ticks <= unheard
         && !ran_out(was.duration_ms, elapsed_ms, tick_dt))

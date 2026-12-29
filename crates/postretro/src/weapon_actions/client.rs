@@ -9,7 +9,7 @@ use postretro_foundation::{ActivationToken, ReloadStyle, ResolutionMode};
 
 use super::clip_links::ClipLinks;
 use super::local::TickOutcome;
-use super::track::KnownWeapon;
+use super::quick_view::KnownWeapon;
 use super::{WeaponActions, archetype};
 use crate::client_weapon::QueuedShot;
 use crate::scripting_systems::hit_zones::HitZoneStore;
@@ -125,10 +125,7 @@ pub(super) fn view_weapon(
     weapon: EntityId,
 ) -> Option<KnownWeapon> {
     let key = links.view(content, models, archetype(registry, weapon)?);
-    Some(KnownWeapon {
-        key,
-        has_viewmodel: links.views.has_viewmodel(key),
-    })
+    Some(links.views.known(key))
 }
 
 /// Whether the host ends a shell its weapon may be loading for `shot`. A magazine reload

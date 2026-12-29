@@ -3,6 +3,7 @@
 use crate::activation_ledger::WeaponTokens;
 use crate::prediction::client_tick_le;
 use crate::sim::RemoteStartAim;
+use postretro_entities::components::inventory::QuickStartSlots;
 use postretro_foundation::{
     ActivatedWeapon, ActivationInput, ActivationLane, ActivationRelease, ActivationToken,
     DeclaredStrike,
@@ -52,7 +53,8 @@ pub(crate) struct RetainedStart {
     /// start is due once the resolved cursor reaches it and never fires ahead
     /// of its own aim.
     pub token: ActivationToken,
-    /// Firing slot the carrying command named.
+    /// Firing slot the carrying command named: the weapon in hand, over which a quick
+    /// start swings the one that weapon names.
     pub firing_slot: u8,
     /// Aim the carrying command declared, already through intake sanitization.
     /// The start's shot fires along it, whichever later command delivers it.
@@ -106,9 +108,11 @@ pub(crate) struct ActivationEdges {
     /// `(client tick, fire gate)` as each recently resolved tick started,
     /// oldest first, at most `FIRE_GATE_HISTORY` ticks.
     fire_gates: VecDeque<(u32, bool)>,
-    /// The shooter's firing-slot actions whose charge a vault spares, as of
-    /// the latest resolution (`set_vault_spared_charges`).
+    /// The shooter's actions whose charge a vault spares, as of the latest
+    /// resolution (`set_vault_spared_charges`).
     vault_spared: VaultSparedCharges,
+    /// The quick weapon each hand swings, as the latest resolution began.
+    quick_start_slots: QuickStartSlots,
 }
 impl ActivationEdges {
     /// Retain a start in intake order, received on host tick `tick`.
@@ -157,7 +161,8 @@ impl ActivationEdges {
         }
         // A closed tick recorded after the start's own: it arrives late. A
         // charge the vault spares misses only one after its known release.
-        let missed = if self.vault_spared.spares(firing_slot, token.lane) {
+        let start_slot = self.start_slot_of(token, firing_slot);
+        let missed = if self.vault_spared.spares(start_slot, token.lane) {
             self.known_release(token)
                 .and_then(|release| self.first_closed_after(release))
         } else {
@@ -227,11 +232,11 @@ impl ActivationEdges {
             None
         }
     }
-    /// Whether a retained start from `firing_slot` is due: its command tick
+    /// Whether a retained start from `start_slot` is due: its command tick
     /// has resolved, so the client stamped it before the resolving command.
-    pub fn has_due_start(&self, firing_slot: u8, resolved_tick: u32) -> bool {
+    pub fn has_due_start(&self, start_slot: u8, resolved_tick: u32) -> bool {
         self.starts.iter().any(|start| {
-            start.firing_slot == firing_slot
+            self.start_slot(start) == start_slot
                 && client_tick_le(start.token.start_tick, resolved_tick)
         })
     }
@@ -261,11 +266,27 @@ impl ActivationEdges {
             .filter_map(|edge| edge.cancel_client_tick)
             .any(|cancel| client_tick_le(cancel, client_tick))
     }
-    /// Firing slot `token`'s start named, once the lane has refused it.
+    pub fn set_quick_start_slots(&mut self, slots: QuickStartSlots) {
+        self.quick_start_slots = slots;
+    }
+
+    /// Start slot (`Inventory::quick_start_slot`) of the weapon `start` is for.
+    pub fn start_slot(&self, start: &RetainedStart) -> u8 {
+        self.start_slot_of(start.token, start.firing_slot)
+    }
+
+    fn start_slot_of(&self, token: ActivationToken, firing_slot: u8) -> u8 {
+        match token.lane.weapon() {
+            ActivatedWeapon::InHand => firing_slot,
+            ActivatedWeapon::Quick => self.quick_start_slots.over(firing_slot),
+        }
+    }
+
+    /// Start slot of the weapon `token`'s start was for, once the lane has refused it.
     pub fn refused_slot(&self, token: ActivationToken) -> Option<u8> {
         self.refused
             .filter(|(start, _)| start.token == token)
-            .map(|(start, _)| start.firing_slot)
+            .map(|(start, _)| self.start_slot(&start))
     }
     /// Why the lane refused `token`'s start, once it has.
     pub fn refusal(&self, token: ActivationToken) -> Option<LaneRefusal> {
@@ -342,7 +363,7 @@ impl ActivationEdges {
                 .filter(|&token| before(token))
         });
         for token in live.into().iter().chain(delivered.into_iter().flatten()) {
-            let slot = self.firing_slot(token);
+            let slot = self.known_start_slot(token);
             if !self.vault_spares(token, slot, client_tick) {
                 self.retain(token, None, Some(client_tick), tick);
             }
@@ -350,7 +371,7 @@ impl ActivationEdges {
         // `retain` never reads the retained starts.
         let mut starts = std::mem::take(&mut self.starts);
         for start in starts.iter_mut().filter(|start| before(start.token)) {
-            if self.vault_spares(start.token, Some(start.firing_slot), client_tick) {
+            if self.vault_spares(start.token, Some(self.start_slot(start)), client_tick) {
                 continue;
             }
             if !self.retain(start.token, None, Some(client_tick), tick) {
@@ -359,7 +380,7 @@ impl ActivationEdges {
         }
         self.starts = starts;
     }
-    /// Record which of the shooter's firing-slot actions charge through a
+    /// Record which of the shooter's actions charge through a
     /// vault, read from its inventory as this resolution starts.
     pub fn set_vault_spared_charges(&mut self, spared: VaultSparedCharges) {
         self.vault_spared = spared;
@@ -367,29 +388,29 @@ impl ActivationEdges {
     /// Whether the gate closed at client tick `closed` spares `live`, as the
     /// client spared it: the caller must not cancel it at once.
     pub fn vault_spares_live(&self, live: ActivationToken, closed: u32) -> bool {
-        self.vault_spares(live, self.firing_slot(live), closed)
+        self.vault_spares(live, self.known_start_slot(live), closed)
     }
     /// Whether a fire gate closed at client tick `closed` spares `token`'s
-    /// execution, as the client's gate did: its action, in `firing_slot`,
+    /// execution, as the client's gate did: its action, in `start_slot`,
     /// charges through a vault, and no release the client stamped before
     /// `closed` is known, so it was still charging as that tick began. The
     /// client holds a spared charge's release until the gate opens, so a
     /// release stamped at or after `closed` never fired it before the vault.
     /// An unknown slot spares nothing, as before.
-    fn vault_spares(&self, token: ActivationToken, firing_slot: Option<u8>, closed: u32) -> bool {
-        firing_slot.is_some_and(|slot| self.vault_spared.spares(slot, token.lane))
+    fn vault_spares(&self, token: ActivationToken, start_slot: Option<u8>, closed: u32) -> bool {
+        start_slot.is_some_and(|slot| self.vault_spared.spares(slot, token.lane))
             && self
                 .known_release(token)
                 .is_none_or(|release| client_tick_le(closed, release))
     }
-    /// The firing slot `token`'s start named: retained, or the start most
+    /// Start slot of the weapon `token`'s start is for: retained, or the start most
     /// recently delivered to its weapon, which is the live execution's.
-    fn firing_slot(&self, token: ActivationToken) -> Option<u8> {
+    fn known_start_slot(&self, token: ActivationToken) -> Option<u8> {
         self.starts
             .iter()
             .chain(self.delivered.iter().flatten())
             .find(|start| start.token == token)
-            .map(|start| start.firing_slot)
+            .map(|start| self.start_slot(start))
     }
     /// Client release tick of `token`'s release, received, delivered or not.
     fn known_release(&self, token: ActivationToken) -> Option<u32> {
@@ -414,7 +435,7 @@ impl ActivationEdges {
     /// intake about a buffer's depth before that tick resolves. Delivered then,
     /// it would fire the charged shot on the host mid-climb, from below the lip
     /// and along an earlier command's aim, while the client fired from the top.
-    /// The execution counts as spared when its action, in its firing slot,
+    /// The execution counts as spared when its action, in its start slot,
     /// charges through a vault and a closed gate recorded after its start is
     /// at or before the release. That gate passed over it (`vault_spares`).
     /// Every other release keeps its timing.
@@ -436,7 +457,7 @@ impl ActivationEdges {
         let held = |start: &RetainedStart| {
             let token = start.token;
             let release = self.undelivered_release(token)?;
-            let spared = self.vault_spared.spares(start.firing_slot, token.lane)
+            let spared = self.vault_spared.spares(self.start_slot(start), token.lane)
                 && self
                     .first_closed_after(token.start_tick)
                     .is_some_and(|closed| client_tick_le(closed, release));
@@ -460,6 +481,12 @@ impl ActivationEdges {
         self.delivered(token).map(|start| start.aim)
     }
 
+    /// Slot of the weapon that `token`'s client held as it started it, once the lane has
+    /// delivered it.
+    pub fn delivered_hand_slot(&self, token: ActivationToken) -> Option<u8> {
+        self.delivered(token).map(|start| start.firing_slot)
+    }
+
     pub fn delivered_teleport_yaw_stamp(&self, token: ActivationToken) -> Option<f32> {
         self.delivered(token).map(|start| start.teleport_yaw_stamp)
     }
@@ -476,7 +503,7 @@ impl ActivationEdges {
             self.retain(release.token, Some(release.release_tick), None, tick);
             let token = release.token;
             if self
-                .firing_slot(token)
+                .known_start_slot(token)
                 .is_some_and(|slot| self.vault_spared.spares(slot, token.lane))
                 && let Some(closed) = self
                     .known_release(token)

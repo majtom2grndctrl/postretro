@@ -4,14 +4,15 @@
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{DataRegistry, EntityId, EntityRegistry};
 use postretro_foundation::{
-    PlayerMovementComponent, ResolvedViewmodelMotion, ViewmodelMotionGroup, ViewmodelMotionPose,
-    resolve_viewmodel_motion,
+    PlayerMovementComponent, ResolvedViewmodelMotion, VaultPoseRow, ViewmodelMotionGroup,
+    ViewmodelMotionPose, resolve_viewmodel_motion,
 };
 
 use super::idle_drift::IdleDrift;
 use super::kick::Kick;
 use super::look_lag::LookLag;
 use super::offset::ViewmodelOffset;
+use super::quick_dip::{QuickDip, quick_shares};
 use super::reload_dip::ReloadDip;
 use super::signals::{
     Equip, EquipPhase, WeaponInHand, fire_blocking_vault, landings_of, reload_cycle, shots_by,
@@ -19,12 +20,15 @@ use super::signals::{
 };
 use super::switch_weight::SwitchWeight;
 use super::vault_lower::{VaultLower, vault_shares};
-use super::{FrameInputs, ResolvedClips};
+use super::{FrameClock, FrameInputs, ResolvedClips};
+use crate::life_state_eye::LookTurn;
+use crate::view_feel::pose::VaultViewInput;
 
 /// What an empty hand moves by: nothing new, though what already moves settles.
 const EMPTY_HAND: ResolvedViewmodelMotion = ResolvedViewmodelMotion {
     lowered: ViewmodelMotionGroup::Off,
     vault: ViewmodelMotionGroup::Off,
+    quick_melee: ViewmodelMotionGroup::Off,
     look_lag: ViewmodelMotionGroup::Off,
     fire_kick: ViewmodelMotionGroup::Off,
     landing_kick: ViewmodelMotionGroup::Off,
@@ -39,24 +43,70 @@ pub(crate) struct ViewmodelMotion {
     /// The pawn this state belongs to.
     pawn: Option<EntityId>,
     switch: SwitchWeight,
-    vault: VaultLower,
-    /// How far the weapon in hand is lowered, 0..=1, whatever lowers it.
+    /// How far the weapon in hand is lowered, 0..=1, by a switch or a vault.
     lowered_weight: f32,
+    quick_dip: QuickDip,
     reload_dip: ReloadDip,
+    idle_drift: IdleDrift,
+    hand: DrawnMotion,
+    /// The quick-melee weapon's, at rest while the view does not draw it.
+    quick: DrawnMotion,
+}
+
+/// What moves either weapon the view draws, each by its own profile.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct DrawnMotion {
+    vault: VaultLower,
     look_lag: LookLag,
     fire_kick: Kick,
     landing_kick: Kick,
-    idle_drift: IdleDrift,
     offset: ViewmodelOffset,
 }
 
+/// What one frame does to every weapon the view draws.
+#[derive(Clone, Copy)]
+struct Moves<'a> {
+    vault: Option<VaultViewInput>,
+    vault_row: Option<&'a VaultPoseRow>,
+    look: LookTurn,
+    landings: u32,
+    view_feel_scale: f32,
+    clock: FrameClock,
+}
+
+impl DrawnMotion {
+    fn vault_weight(&mut self, profile: &ResolvedViewmodelMotion, moves: Moves<'_>) -> f32 {
+        let shares = vault_shares(profile.vault, moves.vault_row);
+        self.vault.advance(moves.vault, shares, moves.clock)
+    }
+
+    /// Kick for `strikes`, lag behind the look, and set the offset over what the weapon
+    /// is doing (`action`) and the `drift` of one that does nothing.
+    fn settle(
+        &mut self,
+        profile: &ResolvedViewmodelMotion,
+        moves: Moves<'_>,
+        strikes: u32,
+        action: ViewmodelMotionPose,
+        drift: ViewmodelMotionPose,
+    ) {
+        let (scale, dt) = (moves.view_feel_scale, moves.clock.frame_dt);
+        let feel = self.fire_kick.advance(strikes, profile.fire_kick, dt)
+            + (self.landing_kick).advance(moves.landings, profile.landing_kick, dt)
+            + drift;
+        self.look_lag.advance(moves.look, profile.look_lag, dt);
+        self.offset = ViewmodelOffset::from_pose(action + feel.scaled(scale))
+            .swung(self.look_lag.swing(scale));
+    }
+}
+
 impl ViewmodelMotion {
-    /// Advance by one frame over the pawn's active weapon. Call it once per
+    /// Advance by one frame over the weapons the pawn's view draws. Call it once per
     /// frame, after the frame's ticks and whether or not a weapon is drawn, so
     /// `clock.ticks` always counts from the last call. A change of pawn starts
     /// from rest.
     ///
-    /// Weapon actions (the lower and the reload dip) always present in full:
+    /// Weapon actions (the lower and both dips) always present in full:
     /// they show what the weapon is doing. One that the weapon's own clip shows
     /// does not present at all. The rest is view feel and presents
     /// at the view-feel scale. That scale never reaches an integrator, so
@@ -89,58 +139,83 @@ impl ViewmodelMotion {
         };
 
         let hand = weapon_in_hand(registry, pawn);
-        let drawn = swing.quick.or(hand.map(|hand| hand.weapon));
-        let profile = drawn.map_or(EMPTY_HAND, |weapon| {
-            weapon_profile(registry, content, weapon)
-        });
+        let profile_of = |weapon| weapon_profile(registry, content, weapon);
+        let profile = hand.map_or(EMPTY_HAND, |hand| profile_of(hand.weapon));
+        let quick = swing.quick;
+        let movement = registry.get_component::<PlayerMovementComponent>(pawn).ok();
+        let moves = Moves {
+            // With no weapon drawn there is nothing for a vault to lower.
+            vault: (hand.is_some() || quick.is_some())
+                .then(|| fire_blocking_vault(registry, pawn, clock))
+                .flatten(),
+            vault_row: movement
+                .and_then(|movement| movement.view_feel.as_ref()?.pose.as_ref()?.vault.as_ref()),
+            look,
+            landings: landings_of(pawn, movement_events),
+            view_feel_scale,
+            clock,
+        };
 
         let stand_in = hand.map(|hand| equip_to_stand_in_for(hand, resolved_clips));
         let switch = self.switch.advance(stand_in, self.lowered_weight, clock);
-        // With no weapon in hand there is nothing for a vault to lower.
-        let vault = hand.and_then(|_| fire_blocking_vault(registry, pawn, clock));
-        let pose_row = registry
-            .get_component::<PlayerMovementComponent>(pawn)
-            .ok()
-            .and_then(|movement| movement.view_feel.as_ref()?.pose.as_ref()?.vault.as_ref());
-        let shares = vault_shares(profile.vault, pose_row);
-        let vault = self.vault.advance(vault, shares, clock);
-        self.lowered_weight = switch.max(vault);
-
-        let lowered = match profile.lowered {
-            ViewmodelMotionGroup::On(pose) => pose.scaled(self.lowered_weight),
-            ViewmodelMotionGroup::Off => ViewmodelMotionPose::default(),
+        self.lowered_weight = switch.max(self.hand.vault_weight(&profile, moves));
+        let quick_dip = self
+            .quick_dip
+            .advance(quick, quick_shares(profile.quick_melee), clock);
+        let lowered = lowered_pose(&profile);
+        let makes_way = match profile.quick_melee {
+            ViewmodelMotionGroup::On(dip) => dip.pose(lowered),
+            // What is left of the last weapon's dip.
+            ViewmodelMotionGroup::Off => lowered,
         };
 
-        let frame_dt = clock.frame_dt;
         let reload = reload_cycle(hand, host_reload, clock);
         let dip = self.reload_dip.advance(
             reload.filter(|_| !resolved_clips.reload),
             profile.reload_dip,
-            frame_dt,
+            clock.frame_dt,
         );
-
-        let kicks = shots_by(pawn, weapon_events) + swing.bare_strikes;
-        let landings = landings_of(pawn, movement_events);
         let idle = !resolved_clips.idle && reload.is_none() && hand.is_some_and(|hand| hand.idle);
-        let feel = self.fire_kick.advance(kicks, profile.fire_kick, frame_dt)
-            + self
-                .landing_kick
-                .advance(landings, profile.landing_kick, frame_dt)
-            + self.idle_drift.advance(idle, profile.idle_drift, frame_dt);
-        self.look_lag.advance(look, profile.look_lag, frame_dt);
+        let drift = (self.idle_drift).advance(idle, profile.idle_drift, clock.frame_dt);
 
-        self.offset = ViewmodelOffset::from_pose(lowered + dip + feel.scaled(view_feel_scale))
-            .swung(self.look_lag.swing(view_feel_scale));
+        // Under both, no further down than the one that has it lower.
+        let action = lowered.scaled(self.lowered_weight)
+            + makes_way.scaled(quick_dip * (1.0 - self.lowered_weight))
+            + dip;
+        let strikes = shots_by(pawn, weapon_events) + swing.bare_strikes;
+        self.hand.settle(&profile, moves, strikes, action, drift);
+
+        let Some(quick) = quick else {
+            self.quick = DrawnMotion::default();
+            return;
+        };
+        let profile = profile_of(quick.weapon);
+        let action = lowered_pose(&profile).scaled(self.quick.vault_weight(&profile, moves));
+        let at_rest = ViewmodelMotionPose::default();
+        self.quick
+            .settle(&profile, moves, quick.bare_strikes, action, at_rest);
     }
 
-    /// What this frame's weapon transform takes on top of its placement.
+    /// What this frame's transform of the weapon in hand takes on top of its placement.
     pub(crate) fn offset(&self) -> ViewmodelOffset {
-        self.offset
+        self.hand.offset
+    }
+
+    /// [`Self::offset`] of the quick-melee weapon.
+    pub(crate) fn quick_offset(&self) -> ViewmodelOffset {
+        self.quick.offset
     }
 
     #[cfg(test)]
     pub(crate) fn lowered_weight(&self) -> f32 {
         self.lowered_weight
+    }
+}
+
+fn lowered_pose(profile: &ResolvedViewmodelMotion) -> ViewmodelMotionPose {
+    match profile.lowered {
+        ViewmodelMotionGroup::On(pose) => pose,
+        ViewmodelMotionGroup::Off => ViewmodelMotionPose::default(),
     }
 }
 

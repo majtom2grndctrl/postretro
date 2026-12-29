@@ -166,6 +166,8 @@ fn a_pane_raised_mid_charge_holds_nothing() {
         min_ms: 0.0,
         full_ms: 200.0,
         interrupted_by: None,
+        view: None,
+        body: None,
     });
     maul.weapon = Some(weapon);
     let graph = clip_graph(

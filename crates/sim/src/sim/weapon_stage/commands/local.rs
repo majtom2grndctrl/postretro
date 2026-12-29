@@ -239,6 +239,9 @@ fn run_local_weapon_command_inner(
             quick.present(&mut registry, collision_world);
             quick.land(&mut registry, pawn, friendly_fire, on_impact, &mut result);
         }
+        if let Some(pawn) = pawn.filter(|_| !equip_only) {
+            weapon::shown_swing::settle_shown_swings(&mut registry, pawn, false);
+        }
         return result;
     };
     // Death and a fire-blocking vault both stop an execution in progress and

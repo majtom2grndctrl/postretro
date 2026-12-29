@@ -204,6 +204,12 @@ carry goes in the glTF's `extras`, which Blender writes from custom properties:
   character.
 - **Start `draw` and end `putAway` out of view.** The model changes on those
   frames.
+- **Start and end a quick weapon's swing out of view, arm and all.** A
+  [quick melee](scripting-reference.md#quick-melee) drawn beside the weapon in hand
+  appears on its clip's first frame and is gone after the last. Key the joint below
+  the root so the arm sits under or beside the frame at both ends, and model enough
+  arm that its cut end never shows. A clip that plays on the weapon in hand, such as
+  a rifle butt, starts and ends near that weapon's `idle` instead.
 - **A span named `release_l` or `release_r` frees that hand.** The hand leaves
   over the first quarter of the span and returns over the last, so make the span
   a little longer than the time it is away.

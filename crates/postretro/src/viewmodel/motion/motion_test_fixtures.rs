@@ -131,6 +131,7 @@ pub(crate) fn every_channel() -> ViewmodelMotionDescriptor {
         landing_kick: landing_kick(delta(0.0, -4.0), 8.0).landing_kick,
         reload_dip: reload_dip(0.2, 0.2).reload_dip,
         idle_drift: idle_drift(delta(0.03, 2.0), 1.0).idle_drift,
+        quick_melee: None,
     }
 }
 

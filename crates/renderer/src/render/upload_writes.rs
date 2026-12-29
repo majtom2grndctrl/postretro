@@ -135,7 +135,7 @@ impl ChunkedWrites {
                 encoder: None,
                 copies: 0,
                 blocks: StagingBlocks::new(),
-                zeroing: Zeroing::default(),
+                zeroing: Zeroing::new(),
                 failure: None,
             })),
             #[cfg(feature = "test-seams")]
@@ -180,12 +180,16 @@ impl ChunkedWrites {
         let _ = bytes;
     }
 
-    /// Submit every staged write and clear. An empty batch still submits: the
+    /// Submit every staged write and clear, waiting for the GPU's room first
+    /// where it zeroes (`Zeroing::wait_for_room`). An empty batch still submits: the
     /// ledger counts one a job, and wgpu frees, inside a submit, what the GPU
     /// has finished with, better here than in a frame's.
     pub(crate) fn flush(&self) {
         let (commands, zeroed) = {
             let mut batch = self.batch.borrow_mut();
+            if let Err(error) = batch.zeroing.wait_for_room(&self.device) {
+                batch.fail(error);
+            }
             batch.blocks.close();
             let copies = std::mem::take(&mut batch.copies);
             let zeroed = batch.zeroing.submitted(copies);
@@ -195,6 +199,9 @@ impl ChunkedWrites {
         flush_staged_writes(&self.queue, commands);
         {
             let mut batch = self.batch.borrow_mut();
+            if zeroed > 0 {
+                batch.zeroing.track(&self.queue);
+            }
             batch.blocks.submitted();
             // A lost device refuses the maps at once, and that fails the job.
             if let Err(error) = batch.blocks.reclaim() {

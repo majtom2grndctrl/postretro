@@ -101,6 +101,38 @@ fn zeroing_spreads_over_submits_of_a_bounded_share() {
     assert_eq!(writes.take_zero_submits(), [(MIB, 1)]);
 }
 
+// Regression: a level's pools were zeroed as fast as this thread could submit,
+// and the whole of it ran ahead of one frame's draw.
+#[test]
+fn zeroing_waits_for_the_gpu_and_a_gpu_that_never_answers_fails_one_job() {
+    let test = "zeroing_waits_for_the_gpu_and_a_gpu_that_never_answers_fails_one_job";
+    let Some(ctx) = gpu_or_skip(test) else {
+        return;
+    };
+    let writes = writer(&ctx.device, &ctx.queue);
+    // 16 MiB a layer: a submit each.
+    let pool = ctx
+        .device
+        .create_texture(&descriptor(RGBA8, extent(2048, 2048, 8)));
+    writes.zero_new_layers(&pool, 0..8);
+    writes.flush();
+    assert_eq!(writes.take_zero_submits(), [(16 * MIB, 1); 8]);
+    assert_eq!(writes.batch.borrow().zeroing.most_in_flight, 2);
+    assert_eq!(writes.take_failure(), None);
+
+    let limit = std::time::Duration::from_millis(20);
+    writes.batch.borrow_mut().zeroing.strand(limit);
+    let zero_a_layer = |layer: u32| {
+        writes.zero_new_layers(&pool, layer..layer + 1);
+        writes.flush();
+        writes.take_failure()
+    };
+    let failure = zero_a_layer(0).expect("nothing came back");
+    assert!(failure.contains("no zeroing submit came back"), "{failure}");
+    assert_eq!(zero_a_layer(1), None, "the next job waits for none of it");
+    assert_eq!(writes.take_zero_submits().len(), 2, "sent all the same");
+}
+
 // Regression: a source that failed to allocate stayed, so every retry of the
 // job copied from a buffer wgpu refuses.
 #[test]

@@ -19,7 +19,7 @@ const ALERT_MS = 500;
 const CLAW_RANGE = 1.8;
 // How near it comes before it asks for a turn, and waits when there is none.
 const PROWL_RANGE = 4;
-// Past this it runs the target down again, and its turn goes to another.
+// Past this it runs the target down again.
 const BREAK_RANGE = 5;
 // A turn that is free arrives within a tick or two.
 const TURN_WAIT_MS = 100;
@@ -41,6 +41,10 @@ const claw = defineAttack({
 });
 const LEASH_RANGE = 80;
 const RETURN_ARRIVAL_EPSILON = 1;
+const strayed = brain.distanceFromAnchor.gt(LEASH_RANGE);
+// Out of range, or up on a ledge it has no way to. Distance is over the ground alone, so
+// without the second a hunter underneath would keep a turn that another could use.
+const lostTarget = brain.targetDistance.gt(BREAK_RANGE).or(brain.targetReachable.not());
 
 export const SHADOW_HUNTER_CLASSNAME = "shadow_hunter";
 
@@ -132,11 +136,12 @@ export const shadowHunterEntity = defineEntity({
         ],
         alert: [{ to: "chase", when: brain.timeInActivityMs.ge(ALERT_MS) }],
         chase: [
-          { to: "retreat", when: brain.distanceFromAnchor.gt(LEASH_RANGE) },
-          { to: "pounce", when: brain.targetDistance.le(PROWL_RANGE) },
+          { to: "retreat", when: strayed },
+          { to: "pounce", when: brain.targetDistance.le(PROWL_RANGE).and(brain.targetReachable) },
         ],
         pounce: [
-          { to: "chase", when: brain.targetDistance.gt(BREAK_RANGE) },
+          { to: "retreat", when: strayed },
+          { to: "chase", when: lostTarget },
           {
             to: "claw",
             when: attackTurnHeld(claw).and(brain.targetDistance.le(CLAW_RANGE)),
@@ -147,7 +152,8 @@ export const shadowHunterEntity = defineEntity({
           },
         ],
         prowl: [
-          { to: "chase", when: brain.targetDistance.gt(BREAK_RANGE) },
+          { to: "retreat", when: strayed },
+          { to: "chase", when: lostTarget },
           { to: "pounce", when: attackTurnHeld(claw) },
         ],
         claw: [{ to: "pounce", when: brain.timeInActivityMs.ge(CLAW_MS) }],

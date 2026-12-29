@@ -109,7 +109,7 @@ impl ClientCommandState {
 
     /// Client tick the clock of each weapon's live execution has reached.
     fn live_horizons(&self, live: WeaponTokens) -> [Option<u32>; ActivatedWeapon::COUNT] {
-        [ActivatedWeapon::InHand, ActivatedWeapon::Quick].map(|weapon| {
+        ActivatedWeapon::ALL.map(|weapon| {
             self.cadence
                 .order_horizon(weapon, live, self.host_tick, |token| {
                     self.activation_edges.undelivered_release(token)
@@ -289,10 +289,17 @@ impl HostCommandQueues {
     }
 
     /// `client_id`'s pawn's quick weapons as this resolution begins, by the weapon in
-    /// hand. Call before resolving: a retained quick start names only that hand.
-    pub fn note_quick_start_slots(&mut self, client_id: u64, slots: QuickStartSlots) {
+    /// hand, and which start slots' charges a vault spares then. Call before resolving:
+    /// a retained quick start names only that hand, and a pickup moves both at once.
+    pub fn note_start_slots(
+        &mut self,
+        client_id: u64,
+        quick: QuickStartSlots,
+        spared: VaultSparedCharges,
+    ) {
         if let Some(state) = self.clients.get_mut(&client_id) {
-            state.activation_edges.set_quick_start_slots(slots);
+            state.activation_edges.set_quick_start_slots(quick);
+            state.activation_edges.set_vault_spared_charges(spared);
         }
     }
 
@@ -327,8 +334,9 @@ impl HostCommandQueues {
     /// `resolved_tick`: the first resolution's, when a frontier hold resolves
     /// it again. The caller judges the tick by it.
     ///
-    /// `spared`: the shooter's actions whose charge a vault does not interrupt, read from its inventory now. A closed gate passes over a
-    /// start or execution of one of them still charging, as the client's did.
+    /// `spared`: the shooter's actions whose charge a vault does not interrupt, read from
+    /// its inventory now. A closed gate passes over a start or execution of one of them
+    /// still charging, as the client's did.
     pub fn stamp_start_fire_gate(
         &mut self,
         client_id: u64,
@@ -508,6 +516,7 @@ impl HostCommandQueues {
 mod tests {
     use super::super::{HostCommandQueues, MovementOwners, ResolvedCommand, neutral_sim_command};
     use crate::activation_ledger::WeaponTokens;
+    use postretro_entities::components::inventory::{HandQuickMelee, Inventory};
     use postretro_entities::{EntityId, EntityRegistry};
     use postretro_foundation::{
         ActivatedWeapon, ActivationId, ActivationLane, ActivationProgram, ActivationStep,
@@ -1001,5 +1010,67 @@ mod tests {
                 "spared: {spared}"
             );
         }
+    }
+    // Regression: the first resolution after a pickup judged the quick weapon's new start
+    // slot by the charges spared before it, so a charge held through a vault let go a tick
+    // early.
+    #[test]
+    fn a_pickup_that_moves_the_quick_weapon_keeps_its_charge_spared() {
+        const GUN: usize = 3;
+        let mut inventory = Inventory::default();
+        inventory.wieldables[GUN] = Some(EntityId::from_raw(8));
+        inventory.hand_quick_melee[GUN] = HandQuickMelee::Weapon(EntityId::from_raw(9));
+        let mut picked_up = inventory.clone();
+        picked_up.wieldables[0] = Some(EntityId::from_raw(7));
+        picked_up.hand_quick_melee[0] = inventory.hand_quick_melee[GUN];
+        let start_slots = |inventory: &Inventory| {
+            let quick = inventory.quick_start_slots();
+            let slot = quick.over(GUN as u8);
+            let spared = VaultSparedCharges::default().with(slot, ActivationLane::Quick);
+            (quick, spared)
+        };
+        let (before, after) = (start_slots(&inventory), start_slots(&picked_up));
+        assert_ne!(before, after, "fixture: the pickup moves it");
+
+        let start = ActivationToken {
+            start_tick: 2,
+            lane: ActivationLane::Quick,
+        };
+        let wire = WireActivationToken {
+            start_tick: start.start_tick,
+            lane: start.lane as u8,
+        };
+        let mut queues = HostCommandQueues::new();
+        let resolved = lockstep(
+            &mut queues,
+            2..16,
+            |tick| {
+                let mut command = command(tick, GUN as u8, false);
+                command.activation.initiation = (tick == start.start_tick).then_some(wire);
+                command.activation.release = (tick == 10).then_some(WireActivationRelease {
+                    token: wire,
+                    release_tick: 10,
+                });
+                command
+            },
+            |queues, resolved| {
+                let tick = resolved.client_tick;
+                let (_, spared) = if tick < 9 { before } else { after };
+                if queues.stamp_start_fire_gate(CLIENT, tick, (5..9).contains(&tick), spared) {
+                    queues.close_start_fire_gate(CLIENT, tick);
+                }
+                if resolved.command.activation.initiation == Some(start) {
+                    accept_live(queues, start, true);
+                }
+                let (quick, spared) = if tick + 1 < 9 { before } else { after };
+                queues.note_start_slots(CLIENT, quick, spared);
+            },
+        );
+        let released = |resolved: &&ResolvedCommand| {
+            let release = resolved.command.activation.release;
+            release.is_some_and(|release| release.token == start)
+        };
+        let released_on = resolved.iter().find(released);
+        assert_eq!(released_on.map(|resolved| resolved.client_tick), Some(10));
     }
 }

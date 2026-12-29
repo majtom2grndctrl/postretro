@@ -156,9 +156,10 @@ someone holding the previous version's bundle takes.
 - Quick melee. `inventory.quickMelee` names a melee weapon the player swings
   without putting the one in hand away, and a weapon's own `quickMelee` replaces it
   while that weapon is in hand. It can swing beside the weapon in hand, which dips by
-  `viewmodelMotion.quickMelee`, or play a clip of it, as a rifle butt does. Bind the
-  new `quick_melee` command in your `input` block to use it. A runspec's command
-  entry takes `quick_melee` too. See "Quick melee" in `docs/scripting-reference.md`.
+  `viewmodelMotion.quickMelee`, or move that weapon by a clip or a pose, as a rifle
+  butt does. Bind the new `quick_melee` command in your `input` block to use it. A
+  runspec's command entry takes `quick_melee` too. See "Quick melee" in
+  `docs/scripting-reference.md`.
 - Wind-up clips. An action's `charge` takes a `view` and a `body` clip, shown while
   the button is held, on guns and melee weapons alike. See "A wind-up for a charge"
   in `docs/scripting-reference.md`.

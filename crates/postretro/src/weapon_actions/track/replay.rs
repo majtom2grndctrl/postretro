@@ -51,6 +51,10 @@ impl Playback {
         }
     }
 
+    pub(super) fn is_swing(&self) -> bool {
+        matches!(self.action, Plays::Strike(_))
+    }
+
     /// The share of a fitted action's time gone by `at`, and that time in seconds.
     pub(super) fn span(&self, at: f64, tick_dt: f32) -> Option<(f32, f32)> {
         let Pace::Fitted { total_ms, lead_ms } = self.pace else {
@@ -111,12 +115,16 @@ impl<'a> Replay<'_, 'a> {
         Some(pose(&entry, time))
     }
 
-    /// The tick a clip at its own rate is over on.
+    /// The tick `playback` is over on by itself. `None` for a loop.
     pub(super) fn end_of(&self, playback: &Playback) -> Option<f64> {
         let entry = self.entry(playback)?;
+        let length_ms = match playback.pace {
+            Pace::Fitted { total_ms, .. } => f64::from(total_ms),
+            Pace::Once => f64::from(entry.length) * 1000.0,
+            Pace::Looped => return None,
+        };
         let tick_ms = elapsed_over_ticks_ms(1.0, self.tick_dt);
-        (playback.pace == Pace::Once && tick_ms > 0.0)
-            .then(|| playback.start + f64::from(entry.length) * 1000.0 / tick_ms)
+        (tick_ms > 0.0).then(|| playback.start + length_ms / tick_ms)
     }
 
     /// The fade `playback` brings, no longer than it runs itself.

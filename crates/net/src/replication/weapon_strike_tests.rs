@@ -3,12 +3,12 @@
 use super::weapon_action_tests::{OBSERVER, OWNER, SHELL, pawn, receive};
 use crate::replication::{EntitySnapshot, ServerReplication};
 use crate::wire::{
-    self, EntityRecord, MAX_ACTIVATION_LANE, RawEntityRecord, ValidationError, WireCharge,
+    self, EntityRecord, QUICK_ACTIVATION_LANE, RawEntityRecord, ValidationError, WireCharge,
     WireStrike, WireWeaponAction, WireWeaponActionKind, weapon_mode_at, weapon_mode_position,
 };
 
 const PRIMARY: u8 = 0;
-const QUICK: u8 = MAX_ACTIVATION_LANE;
+const QUICK: u8 = QUICK_ACTIVATION_LANE;
 
 fn strike(lane: u8, index: u8, mode: u8) -> WireWeaponAction {
     WireWeaponAction {

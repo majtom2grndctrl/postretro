@@ -154,7 +154,7 @@ impl ClientCommandState {
     fn apply_timed_switches(&mut self, live: WeaponTokens, apply: &mut SwitchApply<'_>) {
         self.run_timed_switches(live, apply);
         if let Some(tick) = self.switches.timing.cut_tick.take() {
-            for weapon in [ActivatedWeapon::InHand, ActivatedWeapon::Quick] {
+            for weapon in ActivatedWeapon::ALL {
                 self.cuts.note(weapon, tick);
             }
         }

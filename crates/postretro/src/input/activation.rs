@@ -22,9 +22,12 @@ impl ActivationInputCapture {
                 ActivationLane::Secondary => Action::AltFire,
                 ActivationLane::Quick => Action::QuickMelee,
             });
-            self.pressed[lane.index()] |= button == ButtonState::Pressed;
-            self.released[lane.index()] |= button == ButtonState::Released;
+            self.observe_lane(lane, button);
         }
+    }
+    pub fn observe_lane(&mut self, lane: ActivationLane, button: ButtonState) {
+        self.pressed[lane.index()] |= button == ButtonState::Pressed;
+        self.released[lane.index()] |= button == ButtonState::Released;
     }
     pub fn suspend(&mut self) {
         if let Some(token) = self.active.take()

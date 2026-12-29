@@ -174,10 +174,8 @@ fn hurt_on(app: &mut App, target: EntityId, entries: serde_json::Value, ticks: u
     hurt
 }
 
-// The quick weapon repeats while its trigger is held, so a press that lasted as
-// long as its entry does would swing again.
 #[test]
-fn quick_melee_swings_the_quick_weapon_once_on_the_entrys_own_tick() {
+fn quick_melee_is_held_through_its_entry_and_works_the_quick_weapon() {
     let (mut app, pawn, target) = with_target_ahead(tap());
     {
         let ctx = script_ctx(&app);
@@ -188,10 +186,25 @@ fn quick_melee_swings_the_quick_weapon_once_on_the_entrys_own_tick() {
         registry.set_component(pawn, inventory).unwrap();
     }
     let entries = json!([
-        { "tick": 3, "quick_melee": true },
-        { "tick": 40, "quick_melee": true },
+        { "tick": 3, "quick_melee": true }, { "tick": 16 },
+        { "tick": 40, "quick_melee": true }, { "tick": 41 },
     ]);
-    assert_eq!(hurt_on(&mut app, target, entries, 60), [3, 40]);
+    assert_eq!(hurt_on(&mut app, target, entries, 60), [3, 9, 15, 40]);
+}
+
+// Regression: a charge drew back and never came down, since no command let go of it.
+#[test]
+fn letting_go_of_a_trigger_lets_its_charge_go() {
+    for (lane, trigger) in [("primary", "fire"), ("secondary", "alt_fire")] {
+        let mut weapon = tap();
+        let mut held = weapon["primary"].clone();
+        held["trigger"] = json!("press");
+        held["charge"] = json!({ "minMs": 0, "fullMs": 200 });
+        weapon[lane] = held;
+        let (mut app, _, target) = with_target_ahead(weapon);
+        let entries = json!([{ "tick": 3, trigger: true }, { "tick": 30 }]);
+        assert_eq!(hurt_on(&mut app, target, entries, 60), [30], "{trigger}");
+    }
 }
 
 #[test]

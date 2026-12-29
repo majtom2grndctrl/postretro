@@ -82,7 +82,7 @@ fn problem(row: &StrikeTimingRow) -> Option<String> {
     match row.source {
         StrikeTimingSource::Ms => None,
         StrikeTimingSource::MsClipMissing => Some(
-            "its viewmodel has no such clip, so `swingMs` and `window` time the strike".to_string(),
+            "its weapon has no viewmodel with such a clip, so `swingMs` and `window` time the strike".to_string(),
         ),
         StrikeTimingSource::MsClipLacksHit => Some(
             "the clip has no `hit` span, so `swingMs` and `window` time the strike; with neither, \

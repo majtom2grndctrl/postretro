@@ -28,7 +28,7 @@ export const cross = defineStrike({
   knockback: { speed: 5 },
   view: { clip: "cross" },
 });
-// Let go early, it lands a third as hard.
+// Let go as soon as it swings at all, it lands about half as hard.
 export const haymaker = defineStrike({
   arc: 110,
   damage: 75,

@@ -7,6 +7,9 @@ use postretro_render_data::cone_frustum::Aabb;
 
 use crate::body_line::BodyLine;
 
+/// A point this close to the eye has no line to test: nothing stands between.
+const TOUCHING: f32 = 1.0e-5;
+
 /// How far each side of the arc the host widens when it judges a declared
 /// point, and how far outside that a point may still lie. The yaw it judges by
 /// is the client's own, so this covers only the gap between where the client
@@ -77,6 +80,13 @@ impl StrikeShape {
             let along = edge * offset.dot(edge).max(0.0);
             offset.distance(along) <= ARC_POINT_SLACK
         })
+    }
+
+    /// Whether the wielder sees `point`. `clear` tests the line between two points in the
+    /// caller's world.
+    pub fn sees(&self, point: Vec3, clear: impl FnOnce(Vec3, Vec3) -> bool) -> bool {
+        let eye = self.body.eye;
+        eye.distance(point) <= TOUCHING || clear(eye, point)
     }
 
     /// The arc as convex wedges: one, or two halves past a half circle.

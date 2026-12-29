@@ -483,7 +483,7 @@ export default defineMod({
     incendiaryRifleEntity,
     // DEV FIXTURE: four attack modes cycled on alt-fire (scripts/selector-rifle.ts).
     selectorRifleEntity,
-    // DEV FIXTURE: a melee weapons and the quick melees (scripts/dev-blade.ts, dev-fists.ts,
+    // DEV FIXTURE: the melee weapons and the quick melees (scripts/dev-blade.ts, dev-fists.ts,
     // dev-hammer.ts and reference-rifle.ts).
     devBladeEntity,
     devFistsEntity,

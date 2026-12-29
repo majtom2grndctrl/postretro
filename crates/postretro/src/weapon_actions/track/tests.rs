@@ -3,7 +3,7 @@
 // See: context/lib/testing_guide.md
 
 use postretro_entities::components::mesh::{ActionBlend, ActionFrom};
-use postretro_foundation::WeaponClipAction;
+use postretro_foundation::{ActivationAction, WeaponClipAction};
 use proptest::prelude::*;
 
 use super::*;
@@ -260,6 +260,26 @@ fn a_shot_and_a_fitted_action_on_one_tick_show_the_fitted_one() {
     let clip = layer.blend().unwrap().to().unwrap();
     assert_eq!(clip.clip_index, clip_of(RIFLE, Action::PutAway));
     assert_eq!(fired, ["putAway.start"], "the shot never showed");
+}
+
+// Regression: a client's own body played no `fire` for a charged shot, since news that
+// the charge ended trails the shot it predicts.
+#[test]
+fn a_shot_ends_a_charge() {
+    let mut rig = Rig::body();
+    let charge = ChargeRef {
+        action: ActivationAction::Primary,
+        mode: None,
+    };
+    let held = FittedAction::Charge(HeldCharge {
+        charge,
+        quick: None,
+    });
+    rig.begin(10.0, held, 400);
+    rig.shoot(20.0);
+    assert_shows(rig.shown(21.0), Action::Fire, 0.01);
+    rig.end(26.0);
+    assert_shows(rig.shown(27.0), Action::Fire, 0.07);
 }
 
 #[test]

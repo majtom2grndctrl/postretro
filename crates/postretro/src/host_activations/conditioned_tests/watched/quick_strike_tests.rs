@@ -134,9 +134,11 @@ fn the_owner_draws_the_knife_for_its_swing_and_then_the_rifle_again() {
                 };
                 assert!(expected, "{into} in: {weapon:?} shows {clip:?}, {link:?}");
             }
-            let pushed = |at: usize| watched.owner.seen[at].frame.moved.w_axis.z;
-            let kick = if viewmodel { 0.0 } else { 0.05 };
-            assert!((pushed(0) - kick).abs() < 1.0e-4, "{}", pushed(0));
+            // It makes way for the knife, or shows the blow itself.
+            let height = |seen: &owner::Seen| seen.frame.moved.w_axis.y;
+            let up = height(&watched.owner.seen[0]);
+            let lowest = watched.owner.seen.iter().map(height).fold(up, f32::min);
+            assert!(up - lowest > 0.1, "{viewmodel}: {up} to {lowest}");
         }
     }
 }

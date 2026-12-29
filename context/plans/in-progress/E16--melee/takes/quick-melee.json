@@ -15,8 +15,14 @@
       "quick_melee": true
     },
     {
+      "tick": 62
+    },
+    {
       "tick": 75,
       "quick_melee": true
+    },
+    {
+      "tick": 77
     }
   ],
   "capture": {

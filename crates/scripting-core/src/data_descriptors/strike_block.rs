@@ -60,6 +60,17 @@ pub(crate) struct WeaponFacts {
     pub has_viewmodel: bool,
 }
 
+impl WeaponFacts {
+    /// For the actions of a mode, which weapons share: a clip of one's viewmodel is no
+    /// mistake on another that has none.
+    pub fn of_a_shared_mode(self) -> Self {
+        Self {
+            has_viewmodel: true,
+            ..self
+        }
+    }
+}
+
 /// How many steps an action of the weapon may list, `melee` or not.
 pub(crate) fn check_step_count(
     path: &str,

@@ -1,5 +1,6 @@
 // Guns that name a quick-melee weapon of their own, in one player's hands: which each
 // swings, and that its recovery, cell and swing are the weapon's, not the gun's.
+// See: context/lib/entity_model.md §Components (Weapon activations)
 
 use super::*;
 use crate::scripting::builtins::net_descriptor::spawn_net_slot_pawn_with_carried_loadout;

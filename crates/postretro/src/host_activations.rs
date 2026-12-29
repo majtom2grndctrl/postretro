@@ -98,7 +98,7 @@ pub(super) fn observe_lifecycle(
     } else {
         Default::default()
     };
-    for runs in [ActivatedWeapon::InHand, ActivatedWeapon::Quick] {
+    for runs in ActivatedWeapon::ALL {
         let Some((id, weapon)) = queues.activations.live_binding(client, runs) else {
             continue;
         };
@@ -252,7 +252,7 @@ fn record_activation_progress(
             .initiated
             .or_else(|| advance.attempted.map(|shot| shot.activation().token))
             .or_else(|| {
-                [ActivatedWeapon::InHand, ActivatedWeapon::Quick]
+                ActivatedWeapon::ALL
                     .into_iter()
                     .filter_map(|runs| queues.activations.live_binding(client, runs))
                     .find(|(_, bound)| *bound == progress.weapon)

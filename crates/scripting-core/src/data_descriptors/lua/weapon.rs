@@ -185,6 +185,7 @@ fn optional_table_field_lua(
 /// Each listed mode handle's lanes and clips get the weapon's raw-value checks;
 /// anything else in `modes` is left to lowering, which names it.
 fn validate_mode_shapes(weapon: &Table, facts: WeaponFacts) -> Result<(), DescriptorError> {
+    let shared = facts.of_a_shared_mode();
     let LuaValue::Table(modes) = weapon.get::<LuaValue>("modes").map_err(lua_err)? else {
         return Ok(());
     };
@@ -192,7 +193,7 @@ fn validate_mode_shapes(weapon: &Table, facts: WeaponFacts) -> Result<(), Descri
         if let LuaValue::Table(mode) = modes.get::<LuaValue>(index).map_err(lua_err)? {
             let path = format!("components.weapon.modes[{}]", index - 1);
             reject_vm_values_lua(&mode, &path)?;
-            validate_activation_shapes(&mode, &path, facts)?;
+            validate_activation_shapes(&mode, &path, shared)?;
             let inherited = || inherited_key(&path, WEAPON_CLIPS_KEY);
             let clips = own_field_from_lua(&mode, WEAPON_CLIPS_KEY, CLIPS_BLOCK_DEPTH, inherited)?;
             check_mode_clips(clips, &path)?;

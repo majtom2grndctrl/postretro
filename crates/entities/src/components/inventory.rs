@@ -28,7 +28,7 @@ pub struct Inventory {
     pub own_quick_melee: Option<EntityId>,
     /// What quick melee swings over the weapon in each wieldable slot. Two that
     /// name one weapon, or one that names the pawn's own, share its instance.
-    /// Read through [`Self::quick_melee`]: an entry outlives nothing its slot held.
+    /// Read through [`Self::quick_melee`]: an entry is ignored once its slot is empty.
     #[serde(default)]
     pub hand_quick_melee: [HandQuickMelee; WIELDABLE_SLOT_CAPACITY],
     pub active_slot: usize,

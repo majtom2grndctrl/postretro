@@ -376,7 +376,10 @@ These metadata validity gates apply:
 
 - **Movement-authority metadata** (`local_player`, `last_processed_client_tick`): valid only on records carrying `PlayerMovementState`. No other record type may carry these fields.
 - **Active-weapon metadata** (`active_weapon_archetype`): valid only on records carrying `PlayerMovementState`. `None` means no weapon is equipped.
-- **Weapon action**: an optional field with a presence flag, valid only where active-weapon metadata is, a quick strike excepted. It holds a pawn's running lower, raise, reload or melee strike: its kind, the host tick it began and its latched duration in whole milliseconds, never 0. Each shell of a per-shell reload is its own action. The tick is in the snapshot stamp's unit, as are the host ticks activation and switch accepts name; `host_ticks` owns the conversions from the host's own counter. It is state, not a cue, so a late joiner receives it and no end message can be lost. Every recipient gets it, the owning client included, whose predicted switches and shots outrank it in that client's own view. There every recorded reload of the weapon in hand plays, since the client predicts none; one the client cut and the host kept shows again. Peers place their own clip by it; shots stay on the observer cue. The NPC animation state also carries a rate scale, 1 except on a `wield` clip played at the NPC's switch speed. A client applies it with the state it came with, at that state's tick, and holds one that is not finite or out of range. A strike is named by lane, position in its action and the mode it started in; a peer finds a quick strike's weapon through the pawn's class. A strike that lasts 0 ms sends no action, only its cue. Beside the action the record holds the applied attack mode, by position in the weapon's list, so every peer draws the mode's pose.
+- **Weapon action**: an optional field with a presence flag, valid only where active-weapon metadata is, a quick weapon's strike or charge excepted. It holds a pawn's running lower, raise, reload, melee strike or held charge: its kind, the host tick it began and its latched duration in whole milliseconds, never 0. Each shell of a per-shell reload is its own action. The tick is in the snapshot stamp's unit, as are the host ticks activation and switch accepts name; `host_ticks` owns the conversions from the host's own counter. It is state, not a cue, so a late joiner receives it and no end message can be lost. Every recipient gets it, the owning client included, whose predicted switches and shots outrank it in that client's own view. There every recorded reload of the weapon in hand plays, since the client predicts none; one the client cut and the host kept shows again. Peers place their own clip by it; shots stay on the observer cue. The NPC animation state also carries a rate scale, 1 except on a `wield` clip played at the NPC's switch speed. A client applies it with the state it came with, at that state's tick, and holds one that is not finite or out of range. Beside the action the record holds the applied attack mode, by position in the weapon's list, so every peer draws the mode's pose.
+  - *Strike.* Named by lane, position in its action and the mode it started in. One that lasts 0 ms sends no action, only its cue.
+  - *Charge.* Named by lane and mode. Its duration is the time to full. The action outlasts that until a release or a cut.
+  - *Quick weapon.* The record names none. A peer finds it through the pawn's class and weapon in hand.
 - **NPC carried equipment**: an optional field with a presence flag, valid only on `descriptor:`-class records; netcode rejects the whole snapshot when another class carries it, as for misplaced active-weapon metadata. It holds the wielded weapon's canonical name (empty for none), then the carried weapons' canonical names and the worn gear names, each list sorted by name bytes with no duplicates. A false flag with any name, an unsorted or duplicated list, or a wielded name the carried list lacks is malformed. Each client composes the NPC's mounts from its own descriptors over these identities, wielded in hand and the rest holstered, as it composes a pawn's from `active_weapon_archetype`. A change draws when the render tick reaches its snapshot's tick, as enemy animation does (§Time sync); a newly materialized NPC draws its current lists at once. Absent, a client composes as for an NPC without equipment, from its own descriptors: a debug hot reload that repoints such an archetype's attack weapons reaches a client already showing the NPC only when it next materializes it. Layers, the attack gate and weapon resource state stay host-only, and the compatibility digest is unchanged: descriptors resolve locally by name.
 - **Assist facts** (`has_assist_facts` and the pair table and received required ticks it gates): valid only on a `local_player` record, empty or zero when the pawn is unflagged, and never on a despawn. Each pair radius lies in [0, 16] and each required tick count is at most 3600. The pair table is strictly ascending by network id, so no pawn has two entries; an unsorted or duplicate table fails validation.
 - **Descriptor `entity_class`**: valid on any non-despawn entity record (`FullBaseline` or `Delta`) that carries at least one finite `Transform` payload — it no longer requires `PlayerMovementState`. On despawn records, `entity_class` (and all metadata) remains invalid.
@@ -838,25 +841,28 @@ weapon, naming the weapon that began it, so the bound holds for each weapon and 
 away and back keeps that weapon's own record. A quick start's own command names the slot
 that picks its quick weapon, since the host's hand may hold another weapon by then. The
 client half applies only when the record names the same weapon in the same slot; a
-weapon with no record falls back to the host's own cooldown. After each host tick, a
-record whose weapon no longer holds its slot in that client's inventory (drop,
-hand-over, despawn) is removed, so it can never authorize again. The ticks its credit
-still owed are charged to the weapon's own host cooldown, raising it only: without that,
-a weapon leaving and returning would restart its credit chain and earn the tolerance
-again. A client that disconnects or is demoted takes its records with it, and their owed
-ticks are charged the same way on the next host tick. Each real resolution whose command
-names another slot freezes that slot's owed recovery for the tick, as the host player's
-holstered cooldown freezes, and frozen ticks do not count toward the host half, so
-switching away and back cannot clear a recovery early. A quick weapon's recovery never
-freezes. A weapon whose retained start is already due is not frozen by commands stamped
-after that start, since the client fired it before switching. The lane learns which
-weapon holds a slot only from the post-tick reconcile, so for one resolution after an
-inventory change made outside the fixed tick it judges a start against the slot's
-previous record; this is a known edge. The remote weapon stage never fires or ticks a
-weapon that has left the pawn's inventory: a start bound to one is refused with that
-weapon's remaining cooldown. A start whose pawn or weapon vanished mid-tick is refused
-too, so every delivered start reaches a terminal. A lane refusal reports the recovery of
-the weapon now in the start's own slot, or none when that slot is empty.
+weapon with no record falls back to the host's own cooldown.
+
+After each host tick, a record whose weapon no longer holds its slot in that client's
+inventory (drop, hand-over, despawn) is removed, so it can never authorize again. The
+ticks its credit still owed are charged to the weapon's own host cooldown, raising it
+only: without that, a weapon leaving and returning would restart its credit chain and
+earn the tolerance again. A client that disconnects or is demoted takes its records with
+it, and their owed ticks are charged the same way on the next host tick.
+
+Each real resolution whose command names another slot freezes that slot's owed recovery
+for the tick, as the host player's holstered cooldown freezes, and frozen ticks do not
+count toward the host half, so switching away and back cannot clear a recovery early. A
+quick weapon's recovery never freezes. A weapon whose retained start is already due is
+not frozen by commands stamped after that start, since the client fired it before
+switching. The lane learns which weapon holds a slot only from the post-tick reconcile,
+so for one resolution after an inventory change made outside the fixed tick it judges a
+start against the slot's previous record; this is a known edge. The remote weapon stage
+never fires or ticks a weapon that has left the pawn's inventory: a start bound to one
+is refused with that weapon's remaining cooldown. A start whose pawn or weapon vanished
+mid-tick is refused too, so every delivered start reaches a terminal. A lane refusal
+reports the recovery of the weapon now in the start's own slot, or none when that slot
+is empty.
 
 **Inputs keep the client's order.** Reload, use and drop presses, cancels, and weapon
 switches each name the client tick they were made on, and the host applies them in that

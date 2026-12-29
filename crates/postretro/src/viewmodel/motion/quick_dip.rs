@@ -1,4 +1,4 @@
-// How far the weapon in hand makes way for the quick-melee weapon drawn beside it, 0..=1.
+// How far the weapon in hand is into its pose for a quick melee, 0..=1.
 // See: context/lib/movement.md §1
 
 use postretro_entities::EntityId;

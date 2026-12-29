@@ -48,8 +48,8 @@ pub(crate) fn replace_inventory(
 
 /// Give `pawn` one instance of every weapon that it or a weapon it carries names for
 /// quick melee, and no other. An instance of a name still in use stays, whatever it is
-/// in the middle of and whichever weapon named it before: its recovery, heat and cell
-/// are the player's, not the gun's.
+/// in the middle of and whichever weapon named it before. One that nothing names any more
+/// goes, with its recovery, heat and cell.
 pub(crate) fn settle_quick_melee<'a>(
     registry: &mut EntityRegistry,
     pawn: EntityId,

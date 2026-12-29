@@ -838,6 +838,26 @@ fn a_clients_quick_melee_is_the_weapon_the_host_names_and_never_its_own() {
         Some((name, composed)),
         "retuned in place"
     );
+    let host_instance = |registry: &EntityRegistry| {
+        let weapon = registry.get_component::<WeaponComponent>(composed);
+        weapon.unwrap().host_instance
+    };
+    let before = host_instance(&registry).expect("the host's");
+    let mut made_anew = host_payload(&HOST_SLOTS, 2, 96.0).with_quick_melee(
+        Some("rifle".to_string()),
+        vec![
+            host_payload(&[(0, "rifle")], 0, 4.0).wieldables[0]
+                .clone()
+                .unwrap(),
+        ],
+    );
+    made_anew.quick_weapons[0].instance = before + 1;
+    install(&mut endpoint, &mut registry, &bytes(&made_anew));
+    assert_eq!(
+        host_instance(&registry),
+        Some(before + 1),
+        "one the host made anew, as when its gun is dropped and taken again"
+    );
     let retuned = registry.get_component::<WeaponComponent>(composed).unwrap();
     assert_eq!(retuned.range, 4.0);
 

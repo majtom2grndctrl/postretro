@@ -159,15 +159,16 @@ impl ViewmodelMotion {
         let stand_in = hand.map(|hand| equip_to_stand_in_for(hand, resolved_clips));
         let switch = self.switch.advance(stand_in, self.lowered_weight, clock);
         self.lowered_weight = switch.max(self.hand.vault_weight(&profile, moves));
-        let quick_dip = self
-            .quick_dip
-            .advance(quick, quick_shares(profile.quick_melee), clock);
         let lowered = lowered_pose(&profile);
-        let makes_way = match profile.quick_melee {
-            ViewmodelMotionGroup::On(dip) => dip.pose(lowered),
+        let (makes_way, posed) = match profile.quick_melee {
+            ViewmodelMotionGroup::On(dip) => (dip.pose(lowered), dip.has_pose()),
             // What is left of the last weapon's dip.
-            ViewmodelMotionGroup::Off => lowered,
+            ViewmodelMotionGroup::Off => (lowered, false),
         };
+        // It makes way for what is drawn, and stands in for what is not if told how.
+        let unseen = swing.unseen.filter(|_| posed);
+        let shares = quick_shares(profile.quick_melee);
+        let quick_dip = self.quick_dip.advance(quick.or(unseen), shares, clock);
 
         let reload = reload_cycle(hand, host_reload, clock);
         let dip = self.reload_dip.advance(
@@ -182,7 +183,11 @@ impl ViewmodelMotion {
         let action = lowered.scaled(self.lowered_weight)
             + makes_way.scaled(quick_dip * (1.0 - self.lowered_weight))
             + dip;
-        let strikes = shots_by(pawn, weapon_events) + swing.bare_strikes;
+        let kicks = match unseen {
+            Some(_) => 0,
+            None => swing.bare_strikes,
+        };
+        let strikes = shots_by(pawn, weapon_events) + kicks;
         self.hand.settle(&profile, moves, strikes, action, drift);
 
         let Some(quick) = quick else {

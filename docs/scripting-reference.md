@@ -1596,6 +1596,7 @@ defineEntity({
 | `clips` | `{ view?, body? }` (optional) | The animation clips this weapon plays by what it is doing. See [Weapon clips](#weapon-clips). |
 | `muzzleOffset` | `[number, number, number]` (optional) | Where projectiles start, in metres from the viewmodel's origin; omitted, they start at the eye. Nothing reads it from the model or its clips: see [Viewmodel muzzle offset](weapon-mounts.md#viewmodel-muzzle-offset). |
 | `viewmodelMotion` | `ViewmodelMotionDescriptor` (optional) | How the first-person weapon moves. See [First-person weapon motion](#first-person-weapon-motion). |
+| `quickMelee` | melee weapon entity or `false` (optional) | What quick melee swings while this weapon is in hand. Omitted, the player's own. See [Quick melee](#quick-melee). |
 | `impact` | `{ particles }` (optional) | What this weapon's hits add to, or throw instead of, their target's own effect: `{ add: effect }` or `{ replace: effect }`. See [Particles](particles.md#weapons). |
 | `glow` | `WeaponGlow` (optional) | What the weapon's glowing materials do, in the hand and on a character. It can follow heat, a held charge or the cell. See [Model glow](#model-glow). |
 
@@ -1741,7 +1742,8 @@ charge = {
   all. An event near the end can sound the full charge.
 - Any charged action takes them: on a gun or a melee weapon, `primary` or
   `secondary`, the weapon's own or a mode's. Other players see `body`.
-- `view` needs the weapon to have a `viewmodel`.
+- `view` on a weapon's own action needs the weapon to have a `viewmodel`. On a
+  mode's it does not, since weapons share modes; one without a `viewmodel` ignores it.
 
 #### What interrupts a charge
 
@@ -2434,7 +2436,7 @@ These never fail load. Each warns once a level, starting `[Strikes]`:
 
 | Warning | What happens |
 |---|---|
-| `its viewmodel has no such clip` | `swingMs` and `window` time the strike. A viewmodel with no skin counts as having no clips. |
+| `its weapon has no viewmodel with such a clip` | `swingMs` and `window` time the strike. A viewmodel with no skin counts as having no clips. |
 | `the clip has no hit span` | The same. With neither number, the strike lasts the clip's length and hits as it starts. |
 | `its hit span ends … after the chain opens` | The next strike waits for the span to end. |
 | `its hit span ends … after the chain closes` | No strike can follow it. Lengthen `chain`. |
@@ -2509,10 +2511,10 @@ How it plays:
   [`interruptedBy.quickMelee`](#what-interrupts-a-charge) to `false`.
 - It ends a reload, which loses its progress. A shell reload keeps the shells
   already in. A reload that blocks a switch also blocks quick melee.
-- A burst or a swing under way finishes first. The press is spent, unless it
-  comes within 150 ms of the end.
+- A burst, a swing or a weapon coming up finishes first. The press is spent, unless
+  it comes within 150 ms of the end.
 - It is refused wherever firing is: a life state without `fire`, a climb with
-  `movement.vault.allowFire` off, and a weapon being lowered or raised.
+  `movement.vault.allowFire` off, and a weapon going down.
 - Its weapon takes no slot. No number key, cycle, drop or pickup reaches it.
 - It keeps its own recovery, heat and cell while the player carries whatever names
   it. Two weapons that name the same one share it.
@@ -2523,9 +2525,13 @@ How it plays:
 |---|---|
 | another model than the weapon in hand's | It is drawn beside the weapon in hand, in its own `placement`. The weapon in hand dips out of the way and comes back. |
 | the same model as the weapon in hand's | Its clips play on the weapon in hand, which stays up. |
-| left out | The weapon in hand kicks once, by its [`fireKick`](#first-person-weapon-motion). |
+| left out | No clip. The weapon in hand shows the blow by its [`viewmodelMotion`](#first-person-weapon-motion): the pose its `quickMelee` group sets, or else one `fireKick`. |
 
-Three recipes to copy:
+`viewmodelMotion` has neither until you set one, and the SDK's `fists` have no
+model, clip or sound. So a mod that only binds the command lands a blow that nobody
+sees. Set a pose or a kick, or give the player a quick weapon of your own.
+
+Four recipes to copy:
 
 **A fist from off screen, while the gun dips.** Give the fist its own viewmodel.
 The dip needs nothing from you.
@@ -2640,6 +2646,26 @@ export const pistol = defineEntity({
 });
 ```
 
+**A butt with no clip.** Leave the `view` off the butt's strike, or the whole
+`viewmodel` off the butt. Then the gun swings into the pose you give it, and back:
+
+```typescript
+// On the rifle's weapon block:
+quickMelee: rifleButt,
+viewmodelMotion: defineViewmodelMotion({
+  quickMelee: {
+    positionFromCenter: { right: -0.15, up: 0.05, forward: 0.3 },
+    rotation: { yaw: 60, roll: -35 },
+    easeIn: 0.25, // there in the first quarter of the swing
+  },
+}),
+```
+
+**Hands.** The player's [first-person arms](#first-person-arms) follow the grips of
+each weapon drawn. A quick weapon with a grip of its own draws a second pair beside
+the pair on the gun. For one arm, model it into the quick weapon and give that no
+grip.
+
 **Make it your own.** These combine freely:
 
 - The quick weapon's strike sets the reach, arc, damage, knockback and timing. Its
@@ -2647,7 +2673,8 @@ export const pistol = defineEntity({
 - A `charge` on its primary action, with a [wind-up](#a-wind-up-for-a-charge),
   makes a blow the player holds back.
 - [`viewmodelMotion.quickMelee`](#first-person-weapon-motion) on the weapon in hand
-  sets how it makes way: far down, tilted aside, or not at all.
+  sets how it makes way: far down, tilted aside, or not at all. For a blow with no
+  model or clip to show it, the same pose is the blow.
 - `quickMelee` on each weapon makes the same key a butt with one gun, a blade with
   the next, and nothing with a third.
 
@@ -2760,7 +2787,7 @@ out, so write `false` to turn a group off.
 |---|---|---|---|
 | `lowered` | The pose the weapon goes down to in a switch, and in a climb that blocks fire. | pose | `up` -0.5, `pitch` -15 |
 | `vault` | When the weapon goes down and comes back during a climb. `false` keeps it up. | `easeIn`, `easeOut` | on; see below |
-| `quickMelee` | How this weapon, in hand, makes way for a quick melee drawn beside it. `false` keeps it where it is. | pose, `easeIn`, `easeOut` | on: the `lowered` pose |
+| `quickMelee` | How this weapon, in hand, makes way for a quick melee drawn beside it, or shows one that nothing else does. `false` keeps it where it is. | pose, `easeIn`, `easeOut` | on: the `lowered` pose |
 | `lookLag` | The weapon trails the player's turn, then catches up. | `yaw`, `pitch`, `settleRate` | off |
 | `fireKick` | A push on every shot, which springs back. | pose, `tension` | off |
 | `landingKick` | A push when the player lands, which springs back. | pose, `tension` | off |
@@ -2797,9 +2824,11 @@ rotation turns the weapon about its own origin.
 
 - **Quick melee.** The weapon in hand is back up as the swing ends. Set
   `positionFromCenter`, `rotation` or both to choose where it dips; with neither,
-  it goes to its `lowered` pose. While a quick melee charges, it stays down. Each
-  way takes at least 0.1 s, or half the swing if that is shorter. The group is read
-  from the weapon in hand, not from the one that swings.
+  it goes to its `lowered` pose. While a quick melee charges, it stays there. A quick
+  weapon with a clip in this weapon's own viewmodel moves it by that clip alone. One
+  with no clip and no other model moves it only to a pose set here, and then with no
+  `fireKick`. Each way takes at least 0.1 s, or half the swing if that is shorter. The
+  group is read from the weapon in hand, not from the one that swings.
 
 **What the player's settings change.** Look lag, both kicks and idle drift
 follow the view-feel scale, and reduce motion removes them. The lower and raise,
@@ -2965,7 +2994,8 @@ change gameplay.
 
 **Load rules.** An unknown key, action or field fails load, naming the weapon and
 the path. So does an event with neither `sound` nor `emits`, an `emits` on a
-`body` event, and `clips.view` or a `charge.view` on a weapon with no `viewmodel`.
+`body` event, and `clips.view` or a `charge.view` of a weapon's own on one with no
+`viewmodel`.
 A name the assets lack never fails load. It warns once per level, starting
 `[Weapon clips]`:
 
@@ -3013,10 +3043,11 @@ components: {
 
 The weapon leads and the hands follow. Each palm sits on the weapon's matching
 grip, `grip_l` or `grip_r`, so a hand rides a grip that a clip moves, and both
-follow the weapon through look lag, kicks and the lower. The arms draw only while
-the weapon in hand has at least one grip. A weapon with none, such as one with
-hands modelled in, shows no arms. A hand with no grip keeps the pose of the arms'
-`hold` clip, and so does every finger.
+follow the weapon through look lag, kicks and the lower. The arms draw only on a
+weapon with at least one grip. A weapon with none, such as one with hands modelled
+in, shows no arms. A [quick-melee weapon](#quick-melee) drawn beside the weapon in
+hand follows the same rule, with a pair of its own. A hand with no grip keeps the
+pose of the arms' `hold` clip, and so does every finger.
 
 A `release_l` or `release_r` span in a `view` clip takes that hand off its grip
 and has it back by the span's end. It needs no entry in `events`.

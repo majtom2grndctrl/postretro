@@ -464,7 +464,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("minMs", "f32", "Minimum held duration in milliseconds. Finite and >= 0; must be <= fullMs.")
         .field("fullMs", "f32", "Held duration giving normalized charge 1. Finite milliseconds in (0, 60000]; charge grows linearly from zero elapsed time.")
         .field("interruptedBy?", "ChargeInterrupts", "Optional map of what may cut the charge short before its shot fires. Omitted sources interrupt it.")
-        .field("view?", "ViewClipEntry", "First-person wind-up: a clip of the weapon's `viewmodel`, stretched to `fullMs`. It holds its last frame until the charge is released or ends; then the strike's or shot's own clip fades in. Omitted, a charging weapon shows its `idle`. Requires `viewmodel`.")
+        .field("view?", "ViewClipEntry", "First-person wind-up: a clip of the weapon's `viewmodel`, stretched to `fullMs`. It holds its last frame until the charge is released or ends; then the strike's or shot's own clip fades in. Omitted, a charging weapon shows its `idle`. A weapon's own action requires `viewmodel` for it; a mode's does not.")
         .field("body?", "BodyClipEntry", "The same wind-up on a player's body, for other players: a state of the wielder's `mesh.animations`.")
         .finish();
     registry

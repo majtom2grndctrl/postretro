@@ -92,6 +92,33 @@ fn a_charge_with_no_clip_keeps_the_weapons_pose() {
     }
 }
 
+// Regression: the charge cut the follow-through of the strike before it short.
+#[test]
+fn a_charge_with_no_clip_leaves_the_last_swing_to_run_out() {
+    let mut rig = charged(|blade| {
+        without(&mut blade["primary"]["charge"], "view");
+        without(&mut blade["primary"]["charge"], "body");
+    });
+    hold(&mut rig, FULL);
+    let mut frames = rig.play(Press::Release, SLASH_CHAINS);
+    frames.extend(hold(&mut rig, 20));
+    for (tick, frame) in frames.iter().enumerate() {
+        if tick < SLASH as usize {
+            assert!(
+                at_tick(frame.view, "slash", tick as f32, SLASH),
+                "{frame:?}"
+            );
+            assert!(
+                at_tick(frame.body, "slash", tick as f32, SLASH),
+                "{frame:?}"
+            );
+        } else {
+            assert_eq!(frame.view.unwrap().0, "blade_idle", "{tick}");
+            assert_eq!(frame.body.unwrap().0, "blade_idle", "{tick}");
+        }
+    }
+}
+
 #[test]
 fn a_charges_marks_sound_as_its_clip_passes_them() {
     let sounds = |view: Value| {

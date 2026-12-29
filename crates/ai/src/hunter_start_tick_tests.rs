@@ -1,4 +1,5 @@
-// When each claw of the dev shadow hunter's swing lands, and what it takes.
+// When each claw of the dev shadow hunter's swing lands and what it takes, and who of a
+// pack gets to claw.
 // See: context/lib/entity_model.md §7c (Stances and attacks)
 
 use super::*;
@@ -138,4 +139,31 @@ fn a_fourth_shipped_hunter_stays_back_until_another_dies() {
         shipped.path(fourth) == "claw"
     });
     assert!(came, "a freed turn brings it in");
+}
+
+// Regression: one that could not get up to its target prowled below with a turn to claw.
+#[test]
+fn a_shipped_hunter_takes_no_turn_on_a_target_out_of_its_way() {
+    let (world, nav) = (
+        JumpableCorral::collision_world(),
+        JumpableCorral::nav_graph(),
+    );
+    let y = brute_home().y;
+    let mut shipped = Shipped::new(dev_manifest(), Vec3::new(5.5, y, 6.0));
+    let hunter = spawn_shipped(
+        &mut shipped.reg,
+        &shipped.manifest,
+        &mut shipped.clips,
+        "shadow_hunter",
+        Vec3::new(1.5, y, 6.0),
+    );
+    let mut chased = false;
+    for _ in 0..(6.0 / DT) as usize {
+        shipped.tick_and_steer(&world, &nav);
+        shipped.pose_rate(hunter);
+        let path = shipped.path(hunter);
+        assert!(!["pounce", "prowl", "claw"].contains(&&*path), "{path}");
+        chased |= path == "chase";
+    }
+    assert!(chased);
 }

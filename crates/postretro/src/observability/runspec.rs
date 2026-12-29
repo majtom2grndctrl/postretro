@@ -15,6 +15,8 @@ use thiserror::Error;
 use postretro_entities::ComponentKind;
 #[cfg(feature = "observability")]
 use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
+#[cfg(feature = "observability")]
+use postretro_foundation::ActivationLane;
 
 #[cfg(all(feature = "observability", feature = "capture"))]
 use super::capture_run::{CaptureRequest, CaptureSection, VideoTickError};
@@ -138,13 +140,22 @@ pub(crate) struct CommandEntry {
     /// it applies on the entry's own tick alone, however long the entry holds.
     #[serde(default, deserialize_with = "select_slot")]
     pub select_slot: Option<u32>,
-    /// Swings the player's quick-melee weapon. A press, as `select_slot` is.
+    /// Quick-melee trigger held this entry, as `fire` is. Absent → not held.
     #[serde(default, deserialize_with = "quick_melee")]
     pub quick_melee: bool,
 }
 
 #[cfg(feature = "observability")]
 impl CommandEntry {
+    /// The trigger levels this entry holds, by lane.
+    pub fn held_triggers(&self) -> [bool; ActivationLane::COUNT] {
+        ActivationLane::ALL.map(|lane| match lane {
+            ActivationLane::Primary => self.fire,
+            ActivationLane::Secondary => self.alt_fire,
+            ActivationLane::Quick => self.quick_melee,
+        })
+    }
+
     /// Build the engine `MovementInput` for this command, supplying the
     /// `(pitch, yaw)` the player looks along.
     /// Centralizes the runspec-vocabulary → engine-input mapping so the driver

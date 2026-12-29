@@ -23,7 +23,7 @@ export const sweep = defineStrike({
   window: { startMs: 220, endMs: 400 },
   view: { clip: "sweep" },
 });
-// Let go early, it lands a quarter as hard. It starts where `windup` ends.
+// Let go as soon as it swings at all, it lands about half as hard. It starts where `windup` ends.
 export const crush = defineStrike({
   arc: 80,
   reach: 2.8,

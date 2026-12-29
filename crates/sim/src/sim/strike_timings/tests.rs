@@ -204,7 +204,7 @@ fn combo(clip: &str) -> Value {
 fn a_clip_that_times_a_strike_badly_warns_with_everything_that_names_it() {
     for (clip, says) in [
         ("slash", None),
-        ("nowhere", Some("no such clip")),
+        ("nowhere", Some("no viewmodel with such a clip")),
         ("bare", Some("no `hit` span")),
         ("point", Some("no `hit` span")),
         ("late", Some("after the chain opens at 300 ms")),

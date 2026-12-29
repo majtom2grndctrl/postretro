@@ -62,7 +62,8 @@ impl ActivationLane {
 }
 
 impl ActivatedWeapon {
-    pub const COUNT: usize = 2;
+    pub const ALL: [Self; 2] = [Self::InHand, Self::Quick];
+    pub const COUNT: usize = Self::ALL.len();
 
     /// Place in an array with one entry per weapon.
     pub const fn index(self) -> usize {

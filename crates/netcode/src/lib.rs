@@ -704,13 +704,17 @@ fn discard_world_less_snapshots(client: &mut NetClient) {
     drop(client.drain_presentation());
 }
 
-/// Each wieldable slot's host instance in `payload`, as the client's
-/// adoption reads it.
-fn slot_host_instances(payload: &TuningPayload) -> [Option<u32>; WIELDABLE_SLOT_CAPACITY] {
-    payload
-        .wieldables
-        .each_ref()
-        .map(|row| row.as_ref().map(|row| row.instance))
+/// The host instance in each wieldable slot of a payload, then those of its quick-melee
+/// weapons, as the client's adoption reads them.
+type HostInstances = ([Option<u32>; WIELDABLE_SLOT_CAPACITY], Vec<u32>);
+
+fn host_instances(payload: &TuningPayload) -> HostInstances {
+    let slots = payload.wieldables.each_ref();
+    let quick = payload.quick_weapons.iter().map(|row| row.instance);
+    (
+        slots.map(|row| row.as_ref().map(|row| row.instance)),
+        quick.collect(),
+    )
 }
 
 fn replace_client_tuning(

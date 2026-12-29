@@ -12,6 +12,7 @@ use postretro_net::transport::NetServer;
 use postretro_net::wire::{
     ClientSwitchDeclaration, SwitchDeclarationKind, WireWeaponAction, WireWeaponActionKind,
 };
+use postretro_sim::weapon::pawn_gate::VaultSparedCharges;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PendingLower {
@@ -477,7 +478,8 @@ pub fn host_resolve_remote_commands_with_switches(
         }
         let inventory = registry.get_component::<Inventory>(pawn);
         let quick = inventory.map(Inventory::quick_start_slots);
-        queues.note_quick_start_slots(client, quick.unwrap_or_default());
+        let spared = VaultSparedCharges::of_pawn(registry, pawn);
+        queues.note_start_slots(client, quick.unwrap_or_default(), spared);
         let mut callback = |timing: &mut HostSwitchTiming, action, frontier| {
             apply(
                 timing,

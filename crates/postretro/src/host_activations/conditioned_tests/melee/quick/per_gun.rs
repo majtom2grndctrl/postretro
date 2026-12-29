@@ -1,4 +1,5 @@
 // A client whose guns each name what quick melee swings while they are in hand.
+// See: context/lib/entity_model.md §Components (Weapon activations)
 
 use super::put_away::{select, two_guns};
 use super::*;

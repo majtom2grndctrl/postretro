@@ -27,6 +27,9 @@
     {
       "tick": 100,
       "quick_melee": true
+    },
+    {
+      "tick": 102
     }
   ],
   "capture": {

@@ -2,7 +2,9 @@
 // charge, and the mode its drawn weapon applies.
 // See: context/lib/networking.md §Wire/codec invariants
 
-use super::{ComponentPayload, MAX_ACTIVATION_LANE, RawEntityRecord, ValidationError};
+use super::{
+    ComponentPayload, MAX_ACTIVATION_LANE, QUICK_ACTIVATION_LANE, RawEntityRecord, ValidationError,
+};
 use bitcode::{Decode, Encode};
 
 /// What a pawn is doing with a weapon: its active one, but on the quick-melee lane.
@@ -62,7 +64,7 @@ impl WireWeaponActionKind {
     /// Whether the pawn's quick-melee weapon does this, which it can with no weapon
     /// in hand as well.
     pub fn is_quick(self) -> bool {
-        self.lane() == Some(MAX_ACTIVATION_LANE)
+        self.lane() == Some(QUICK_ACTIVATION_LANE)
     }
 }
 

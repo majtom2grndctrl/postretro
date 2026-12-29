@@ -6,7 +6,7 @@ use postretro_combat_model::{AuthorizedShot, MeleeShot, OpenAuthorizedShot};
 use postretro_entities::{ContactHit, EntityId, EntityRegistry, FriendlyFireVerdict};
 use postretro_foundation::PlayerMovementComponent;
 use postretro_net::wire;
-use postretro_physics::collision::{self, CollisionWorld, StopRule};
+use postretro_physics::collision::{self, StopRule};
 use postretro_sim::body_line::BodyLine;
 use postretro_sim::weapon::melee::{
     push::push_direction, shape::StrikeShape, sweep::MAX_STRIKE_VICTIMS,
@@ -19,9 +19,6 @@ use crate::{
     ActivationOutcome, HIT_RANGE_TOLERANCE, HitDeclarationResult, HostHitIngestContext,
     PendingHitDeclaration, WeaponImpact, emission, shot_verdict, verdict_lands, weapon,
 };
-
-/// A point this close to the eye has no line to test: nothing stands between.
-const TOUCHING: f32 = 1.0e-5;
 
 /// Take one tick's contacts for an open swing, or `None` when the declaration
 /// names no swing of this client's. The shot stays open: later ticks of the
@@ -173,7 +170,9 @@ fn judge(
         && point.is_finite()
         && shape.body.distance(point) <= shape.reach
         && shape.arc_admits(point)
-        && in_sight(shape.body.eye, point, context.collision_world);
+        && shape.sees(point, |eye, point| {
+            collision::line_of_sight(eye, point, context.collision_world, StopRule::Shots)
+        });
     reached.then_some(struck)
 }
 
@@ -219,8 +218,4 @@ fn hurt(
         result.damaged_pawns.push(target);
     }
     result.hit_accepted = true;
-}
-
-fn in_sight(eye: Vec3, point: Vec3, world: &CollisionWorld) -> bool {
-    eye.distance(point) <= TOUCHING || collision::line_of_sight(eye, point, world, StopRule::Shots)
 }

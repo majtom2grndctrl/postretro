@@ -1,5 +1,5 @@
 // Manual measurement: what melee adds to a player's tuning payload: a weapon
-// slot's row, and the quick-melee row. It asserts only the round trip, and
+// slot's row, and a quick weapon's row. It asserts only the round trip, and
 // prints.
 // See: context/lib/networking.md · context/lib/testing_guide.md §3 (Resource bounds)
 //
@@ -293,7 +293,7 @@ fn sizes(payload: &TuningPayload) -> (usize, usize) {
 }
 
 #[test]
-#[ignore = "manual measurement; prints a melee row's and the quick slot's payload bytes"]
+#[ignore = "manual measurement; prints a melee row's and a quick weapon's payload bytes"]
 fn melee_payload_bytes_row() {
     let mut host = Host::new(vec![
         ("dev_blade", dev_blade()),

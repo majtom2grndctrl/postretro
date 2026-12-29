@@ -104,7 +104,7 @@ The runspec is a JSON file. Unknown keys are an error, so a typo fails loudly in
 
 #### Commands
 
-Each entry takes effect on its `tick` (counted from 0) and holds until the next entry's tick, but for `aim`, `select_slot` and `quick_melee`, which act on that one tick. Ticks before the first entry get no input. List entries in strictly increasing `tick` order; a repeated or out-of-order tick is an error.
+Each entry takes effect on its `tick` (counted from 0) and holds until the next entry's tick, but for `aim` and `select_slot`, which act on that one tick. Ticks before the first entry get no input. List entries in strictly increasing `tick` order; a repeated or out-of-order tick is an error.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -115,7 +115,7 @@ Each entry takes effect on its `tick` (counted from 0) and holds until the next 
 | `alt_fire` | bool | `false` | Alt-fire held, as `fire` is. It works the weapon's secondary action, or changes its mode where alt-fire does that. |
 | `reload` | bool | `false` | Reload requested on every tick of this entry. |
 | `select_slot` | integer | none | Switches to the weapon in this slot, 1–10, as its number key does (the 0 key is slot 10). Below. |
-| `quick_melee` | bool | `false` | Swings the player's quick-melee weapon. Below. |
+| `quick_melee` | bool | `false` | Quick melee held, as `fire` is. Below. |
 
 `movement` keys:
 
@@ -142,7 +142,9 @@ Shots start where they do in play: from the player's eye on that tick, wherever 
 
 `select_slot` is a key press on the entry's own `tick`, however long the entry holds. The weapon is ready after the lower and raise times it takes in play. An empty slot, or the slot already in hand, changes nothing, and a pickup that fills the slot later is not switched to. In a mod whose number keys only move the selection (`commitOnDirectSelect: false`), it still switches. As in play, the press is lost when the player's life state forbids switching, or during a reload where the mod or the weapon sets `blockDuringReload`.
 
-`quick_melee` is a key press on the entry's own `tick` too, however long the entry holds. To swing again, set it in a later entry. It swings what the weapon in hand names as its `quickMelee`, or else what the player's `inventory.quickMelee` names, and needs no binding in the mod's `input` block. As in play, a press that comes while the player may not swing does nothing. See [Quick melee](scripting-reference.md#quick-melee).
+`fire`, `alt_fire` and `quick_melee` are let go of on the tick of the first later entry that leaves them out. That entry is what lets a [charge](scripting-reference.md#what-interrupts-a-charge) go, and what makes the next one with the key a new press. As in play, one tick takes one press: of keys that first go down together, `quick_melee` before `alt_fire` before `fire`.
+
+`quick_melee` swings what the weapon in hand names as its `quickMelee`, or else what the player's `inventory.quickMelee` names, and needs no binding in the mod's `input` block. As in play, a press that comes while the player may not swing does nothing. See [Quick melee](scripting-reference.md#quick-melee).
 
 A command whose `tick` is at or past `ticks` never runs. The engine logs a warning for it, which you see only with `RUST_LOG=warn`.
 

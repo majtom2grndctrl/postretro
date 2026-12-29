@@ -1041,7 +1041,7 @@ impl NetEndpoint {
             return;
         };
         let generation_before = *tuning_generation;
-        let instances_before = tuning.as_deref().map(slot_host_instances);
+        let instances_before = tuning.as_deref().map(host_instances);
         let pinned_revision = replication.armed_local_pawn().and_then(|armed| {
             registry
                 .get_component::<postretro_foundation::PlayerMovementComponent>(armed.entity_id)
@@ -1058,10 +1058,10 @@ impl NetEndpoint {
         // An environment-only change keeps the generation: nothing pawn-side to
         // rematerialize, and prediction reads the new level gravity next tick.
         let pawn_tuning_changed = *tuning_generation != generation_before;
-        // A resend that moves a slot's host instance (a pickup) keeps the
+        // A resend that moves only a host instance (a pickup) keeps the
         // generation, so nothing is rebuilt, yet the armed pawn still takes it
         // on arrival: the new instance adopts the host's mode.
-        let host_instances_moved = tuning.as_deref().map(slot_host_instances) != instances_before;
+        let host_instances_moved = tuning.as_deref().map(host_instances) != instances_before;
         if pawn_tuning_changed || host_instances_moved {
             if let Some(armed) = replication.armed_local_pawn() {
                 apply_installed_movement_tuning_to_armed_pawn(

@@ -11,17 +11,20 @@ use postretro_collision::EnvironmentVolumes;
 use postretro_combat_model::FluidMovementTable;
 use postretro_entities::components::weapon::{ReloadFeedbackConsumer, WeaponComponent};
 use postretro_entities::{EntityRegistry, ScriptCtx};
+use postretro_foundation::ActivationLane;
 use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 
 #[cfg(feature = "capture")]
 use super::capture_run::{CaptureRun, SimulatedTick};
 use super::commands::{
-    active_command_at, arriving_command_at, fire_button_state, neutral_movement,
+    active_command_at, arriving_command_at, fire_button_state, neutral_movement, trigger_edge,
 };
 use super::player_look::PlayerLook;
 use super::{CommandEntry, TickEventRecord};
+use crate::client_weapon::local_live_execution;
 use crate::collision::CollisionWorld;
 use crate::collision::moving::MoverCollider;
+use crate::input::ActivationInputCapture;
 use crate::kinematic_mover::MoverTickStateTable;
 use crate::nav::NavGraph;
 use crate::scene_presentation::PresentationState;
@@ -66,8 +69,10 @@ pub(super) struct TickLoop<'a> {
     touch_system: crate::sim::touch::TouchSystem,
     assist_state: crate::sim::assist::AssistState,
     player_look: PlayerLook,
-    /// The last tick's trigger levels, primary then secondary.
-    prev_held: [bool; 2],
+    /// The last tick's trigger levels, by lane.
+    prev_held: [bool; ActivationLane::COUNT],
+    /// The triggers' edges, which name the start that a release lets go of.
+    activation: ActivationInputCapture,
     /// Deferred removals report after a tick's game-logic event collection, so
     /// their progress events become observable in the following tick's dump.
     pending_death_events: Vec<String>,
@@ -102,7 +107,8 @@ impl<'a> TickLoop<'a> {
             touch_system: Default::default(),
             assist_state,
             player_look: PlayerLook::at_spawn(&inputs.script_ctx.registry.borrow()),
-            prev_held: [false; 2],
+            prev_held: [false; ActivationLane::COUNT],
+            activation: ActivationInputCapture::default(),
             pending_death_events: Vec::new(),
             events: Vec::new(),
         }
@@ -166,21 +172,23 @@ impl<'a> TickLoop<'a> {
         };
         // The triggers are held/level signals: `active` is this tick's level,
         // `pressed` is the rising edge across consecutive ticks.
-        let held = [
-            active.is_some_and(|entry| entry.fire),
-            active.is_some_and(|entry| entry.alt_fire),
-        ];
-        let [fire_button, secondary_button] =
-            std::array::from_fn(|lane| fire_button_state(held[lane], self.prev_held[lane]));
-        self.prev_held = held;
-        let quick_melee = arriving.is_some_and(|entry| entry.quick_melee);
+        let held = active.map_or([false; ActivationLane::COUNT], CommandEntry::held_triggers);
+        let was_held = std::mem::replace(&mut self.prev_held, held);
+        let [fire_button, secondary_button, quick_button] =
+            std::array::from_fn(|lane| fire_button_state(held[lane], was_held[lane]));
+        let live = local_live_execution(&registry.borrow()).map(|(_, token)| token);
+        self.activation.set_active(live);
+        for lane in ActivationLane::ALL {
+            let edge = trigger_edge(held[lane.index()], was_held[lane.index()]);
+            self.activation.observe_lane(lane, edge);
+        }
         let reload = active.map(|entry| entry.reload).unwrap_or(false);
 
         let command = SimCommand {
             input_tick: tick,
             secondary_button,
-            quick_button: fire_button_state(quick_melee, false),
-            activation: postretro_foundation::ActivationInput::default(),
+            quick_button,
+            activation: self.activation.command(tick),
             movement,
             fire_button,
             reload,

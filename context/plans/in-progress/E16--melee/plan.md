@@ -204,10 +204,10 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 79 | one kick or none by view entry | 9 | proven | pass |
 | 80 | payload and declaration bytes, lookup upkeep, tick time; run in this container, so absolute times are this machine's | 11 | measure and report | measured, no target set: *Row 80 figures* |
 | 81–84 | owner, in-engine | — | manual | outstanding, owner |
-| 85 | owner, in-engine: dev blade (slot 8), hammer (slot 9), fists on V; `takes/` holds a runspec for each | — | manual | outstanding, owner |
+| 85 | owner, in-engine: dev blade (slot 8), hammer (slot 9), fists (key 0), left punch or rifle butt on V; `takes/` holds a runspec for each | — | manual | outstanding, owner |
 | 86 | owner, from a bundle; `sdk-check` and a docs-command pass run first | — | manual | outstanding, owner |
-| 87 | a weapon's own `quickMelee`, on every seat; recovery kept across a switch | 13 | in progress | |
-| 88 | a charge's wind-up clip, owner and observer | 13 | in progress | |
+| 87 | a weapon's own `quickMelee`, on every seat; recovery kept across a switch | 13 | proven: `sim` and engine two-peer `per_gun.rs`, `netcode` `quick_lane_tests.rs`, `quick_swing_tests.rs` | pass |
+| 88 | a charge's wind-up clip, owner and observer | 13 | proven: `charge_clip_tests.rs`, `peer_strike_tests.rs`, `weapon_action_records/charge_tests.rs` | pass |
 | 89 | a fourth hunter waits for a turn | 13 | proven: `hunter_start_tick_tests.rs`, on the shipped script | pass |
 | 90 | owner, in-engine: stances, charged strikes, the gun's return | 13 | manual | outstanding, owner |
 
@@ -229,7 +229,7 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 10 | Remaining conversions, removal of contact attacks, a dev blade with a swing clip, docs and changelog | worker, content and docs | 7, 9 | done: every dev, SDK and docs attack swings a strike; `damage`, `maxRange` and `damageType` are refused by name; `dev-hammer.ts`, `dev-fists.ts`; `runtime/melee_docs_tests.rs` loads the documented examples; `takes/` re-records each clip |
 | 11 | Measurements for row 80 | integrating executor | 10 | done: four `#[ignore]`d rows that print and gate nothing; figures and commands under *Row 80 figures* |
 | 12 | Several clip moments in one attack, a swing committed through a closed aggro gate, and the dev hunter's claw across its arc | worker, AI and scripting | 11 | built: `strike_moment_tests.rs`, `committed_swing_tests.rs`, `hunter_start_tick_tests.rs` |
-| 13 | Playtest changes: a weapon's own `quickMelee` and the gun that makes way for it, wind-up clips for charges, new dev strikes and weapons, the waiting hunter | integrating executor, 4 workers | 12 | in progress |
+| 13 | Playtest changes: a weapon's own `quickMelee` and the gun that makes way for it, wind-up clips for charges, new dev strikes and weapons, the waiting hunter | integrating executor, 4 workers | 12 | done |
 
 One content gap for row 85: the body library has no melee clip, so the third-person swing needs an owner-supplied Mixamo clip, or the body shows no swing in the dev mod. The blade, fists and hammer views settle the first-person half.
 
@@ -277,11 +277,12 @@ Commands, each `cargo test --release -p <crate> --lib <row> -- --ignored --nocap
 Task 13, from the owner's first playtest.
 
 - **Fewer special rules.** A quick weapon is an ordinary weapon instance, and a gun or a character may name one. It keeps its recovery and its cell across a switch, and two guns that name one weapon share it. The weapon it swings beside moves by its own `viewmodelMotion.quickMelee`, as it does for a switch or a reload.
-- **Three looks from the quick weapon's viewmodel alone.** Another model than the hand's comes in beside it while it dips. The hand's own model plays the clip in place, as a rifle butt does. No model kicks the hand.
+- **Three looks from the quick weapon's viewmodel alone.** Another model than the hand's comes in beside it while it dips. The hand's own model plays the clip in place, as a rifle butt does. With neither, the hand moves through its own `quickMelee` pose, or kicks if it has none.
 - **Wind-ups.** A `charge` takes a `view` and a `body` clip, fitted to the time to full charge and held there. Co-op sends the charge as a weapon action, so observers and late joiners see it.
 - **Dev content.** Quick melee is a left-hand punch, and the dev rifles name a butt strike. Two fists are a weapon on key 0, with a held haymaker. The hammer gains a held crush. The blade's low stance is two quick thrusts with a longer reach, then the launching cut; it was that cut alone, on a swirl. Its high stance keeps the wide combo.
 - **Waiting enemies.** The attack budget already was the author's setting: three `melee` draws on one target in the dev mod. The hunter's script now asks for a turn before it closes in.
 - **Load warnings.** An unknown sound named by a strike, a charge or a stance's pose now warns, as one named by a weapon clip did.
+- **Runspecs let go.** A scripted run never released a trigger, so a held charge never came down. It does now, and `quick_melee` is held through its entry as `fire` is.
 
 ## Review
 
@@ -327,6 +328,35 @@ Task 13, from the owner's first playtest.
 - The test-speed commit lost no case and no assertion. A merged frame test now names each case as it runs and resets the sprite grid between cases. The testing guide's recipe demands a GPU.
 - Left as is: a renderer test shows no Vulkan driver-layer messages in its log, a side of dropping shader debug info. `wgpu`'s own validation still fails a test.
 - Swapping an NPC's weapon mid-charge, which the reviewer left untraced, is sound by reading: lowering the weapon cancels its charge, so no blow lands. No test covers it.
+
+**Round 6** (5 reviewers: 2 tracers, a contract verifier, an adversarial tester and hygiene, on task 13): one must-fix finding, a stale rule in `networking.md`. Each fix below has a test.
+
+- A quick weapon charging under the last of the hand's swing vanished as that swing ended.
+- A charge with no clip cut the follow-through of the strike before it.
+- A co-op player's own body showed no `fire` for a charged shot, since news of the charge's end trails the shot.
+- A client's record of a start could outlive its weapon, and a quick weapon made anew was not adopted.
+- `glow.byCharge` never lit on a quick weapon.
+- A `charge.view` on a shared mode refused every weapon with no `viewmodel`. A weapon's own action still does.
+- With no model and no kick authored, a quick blow showed nothing. The hand's own pose can show it now, and the docs say what to set.
+- A dev hunter under a player on a ledge held a turn it could not use. It chases without one.
+- Test hygiene: no copied fixtures or private bakes. One repeated test and one overlap went.
+- Left as is: a quick press in the last 150 ms of a punch is lost if a pickup fills an empty hand before it swings.
+
+**Architecture review** (1 solo reviewer, whole branch, at the owner's word): the placement is sound. No crate gained a dependency, and host, client and NPC share one sweep, one timing table and one weapon machine.
+
+- Fixed: the wire took the highest lane for quick melee. It names the lane now, and a `netcode` test ties the tags to the engine's lanes.
+- Fixed: the pair of weapons a pawn runs was spelled out in four places, and the sight rule for a strike in two.
+- For **dual-wield**: quick melee is a named third trigger in most layers, and one command carries one start. Triggers indexed by lane, records keyed by weapon instance and one start per weapon would drop about nine of its eighteen special cases.
+- For the next weapon kind: the host's and the local pawn's weapon commands are each one long function, and the client repeats the local order. Split them, and put the order of the hand and the quick weapon in one `sim` function.
+- For a cleanup of its own: which remote starts are legal is decided in the engine binary (`host_activations`, older than this brief), where `netcode` should own it.
+- For a fourth `resolution`: NPC weapons hold burst and swing state side by side, and `WeaponComponent` holds a strike's run as four fields.
+
+**Round 7** (1 solo reviewer, on the fixes made since round 6): one must-fix finding, brought in by a round 6 fix. Each fix below has a test.
+
+- Another player's body held a slash's last frame for as long as a charge with no clip followed it. The owner's own view did so once a dropped charge gave way to a quick melee. Such a swing now ends by its own length.
+- A quick weapon whose charge was let go too early went away in the middle of the swing that the charge began under.
+- The host judged a quick weapon's start by the charges spared before a pickup moved it. Round 6 fixed that and left it untested.
+- The typings said that a mode's `charge.view` needs a `viewmodel`. It does not.
 
 ## Gate
 

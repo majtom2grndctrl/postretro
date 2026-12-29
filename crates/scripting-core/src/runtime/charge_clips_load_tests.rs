@@ -133,14 +133,24 @@ fn a_refused_charge_field_names_its_path() {
             "is not a body event field",
         ),
     ] {
-        for (path, weapon) in every_action(&held, &charged(strike(json!({})), clips)) {
+        // One parser reads every action's charge, so one bad field proves each path.
+        let actions = every_action(&held, &charged(strike(json!({})), clips));
+        let paths = if field == "view.clip" {
+            actions.len()
+        } else {
+            1
+        };
+        for (path, weapon) in actions.into_iter().take(paths) {
             let at = format!("`components.weapon.{path}.charge.{field}`");
             rows.push((weapon, at, reason));
         }
     }
     // A view clip lives in the viewmodel; a body state plays on the wielder.
     let clips = json!({ "view": { "clip": "windup" } });
-    for (path, weapon) in every_action(&blade(json!({})), &charged(strike(json!({})), clips)) {
+    let bare = every_action(&blade(json!({})), &charged(strike(json!({})), clips));
+    let (own, shared): (Vec<_>, Vec<_>) =
+        (bare.into_iter()).partition(|(path, _)| !path.starts_with("modes"));
+    for (path, weapon) in own {
         let at = format!("`components.weapon.{path}.charge.view`");
         rows.push((weapon, at, "author `components.weapon.viewmodel` too"));
     }
@@ -150,13 +160,16 @@ fn a_refused_charge_field_names_its_path() {
             .collect(),
     );
 
+    // Weapons share a mode, so its clips suit one with a viewmodel and spare another.
     let clips = json!({ "body": { "state": "windup" } });
-    let weapon = blade(json!({ "primary": charged(strike(json!({})), clips) }));
-    every_load(
-        &[weapon_entity("blade", weapon)],
-        "a body wind-up with no viewmodel",
-        |context, outcome| {
-            outcome.unwrap_or_else(|error| panic!("{context}: {error}"));
-        },
-    );
+    let body = blade(json!({ "primary": charged(strike(json!({})), clips) }));
+    for (path, weapon) in shared.into_iter().chain([("primary", body)]) {
+        every_load(
+            &[weapon_entity("blade", weapon)],
+            path,
+            |context, outcome| {
+                outcome.unwrap_or_else(|error| panic!("{context}, no viewmodel: {error}"));
+            },
+        );
+    }
 }

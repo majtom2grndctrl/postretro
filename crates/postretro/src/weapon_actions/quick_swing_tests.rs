@@ -159,6 +159,61 @@ fn a_charged_quick_melee_stays_out_drawn_back_until_it_is_let_go() {
     assert_hand_eases(&frames);
 }
 
+// Regression: the end of the blade's swing put away the knife that was charging by then.
+#[test]
+fn a_quick_charge_outlasts_the_swing_it_began_under() {
+    let mut rig = MeleeRig::new(&[("blade", blade())], Some(("knife", charged_knife())));
+    rig.play(Press::Fire, SLASH_CHAINS);
+    let mut frames = rig.play(Press::Quick, SLASH);
+    assert_eq!(knife_frames(&frames), SLASH as usize);
+    assert!(
+        frames
+            .iter()
+            .all(|frame| knife_view(frame).unwrap().0 == "chop")
+    );
+    frames = rig.play(Press::Release, 1);
+    assert_eq!(knife_view(&frames[0]).unwrap().0, "stab");
+}
+
+#[test]
+fn a_charge_with_no_clip_let_go_too_soon_leaves_the_quick_swing_to_run_out() {
+    let knife = with(chained_knife(), |knife| {
+        knife["primary"]["charge"] = json!({ "minMs": 100, "fullMs": 333 });
+    });
+    let mut rig = MeleeRig::quick(knife);
+    rig.play(Press::Quick, 8);
+    let mut frames = rig.play(Press::Release, 7);
+    frames.extend(rig.play(Press::Quick, 1));
+    frames.extend(rig.play(Press::Release, STAB));
+    let last = frames.iter().rposition(|frame| frame.quick.is_some());
+    assert_eq!(last, Some(STAB as usize - 1), "{frames:?}");
+    for (tick, frame) in frames[..STAB as usize].iter().enumerate() {
+        let stab = at_tick(knife_view(frame), "stab", tick as f32, STAB);
+        assert!(stab, "{tick}: {frame:?}");
+    }
+    assert_hand_eases(&frames);
+}
+
+// Regression: the blade played on beside the knife, and held the slash's last frame.
+#[test]
+fn a_quick_swing_cuts_the_swing_that_a_dropped_charge_left_playing() {
+    let blade = with(blade(), |blade| {
+        without(blade, "modes");
+        blade["primary"]["charge"] = json!({ "minMs": 100, "fullMs": 400 });
+    });
+    let mut rig = MeleeRig::new(&[("blade", blade)], Some(("knife", knife())));
+    rig.play(Press::Fire, 8);
+    rig.play(Press::Release, SLASH_CHAINS);
+    rig.play(Press::Fire, 1);
+    let dropped = rig.play(Press::Release, 1);
+    assert_eq!(dropped[0].view.unwrap().0, "slash", "fixture");
+    let frames = rig.play(Press::Quick, STAB);
+    for frame in &frames {
+        assert_eq!(knife_view(frame).unwrap().0, "stab");
+        assert_eq!(frame.view.unwrap().0, "blade_idle");
+    }
+}
+
 #[test]
 fn a_charge_let_go_too_soon_puts_the_quick_weapon_away() {
     let mut rig = MeleeRig::quick(charged_knife());
@@ -201,7 +256,10 @@ fn a_shot_cuts_a_butt_short() {
 #[test]
 fn a_quick_weapon_with_no_viewmodel_leaves_the_hand_up_and_kicks_it() {
     let bare = with(knife(), |knife| without(knife, "viewmodel"));
-    let mut rig = MeleeRig::quick(bare);
+    let rifle = with(rifle(), |rifle| {
+        without(&mut rifle["viewmodelMotion"], "quickMelee");
+    });
+    let mut rig = MeleeRig::new(&[("rifle", rifle)], Some(("knife", bare)));
     rig.tick_for(30);
     rig.frame(0.0);
     let frames = rig.play(Press::Quick, STAB + 4);
@@ -212,6 +270,28 @@ fn a_quick_weapon_with_no_viewmodel_leaves_the_hand_up_and_kicks_it() {
     let shown = frames.iter().map(|frame| frame.body.unwrap().0);
     let stabs = shown.filter(|clip| *clip == "stab").count();
     assert_eq!(stabs, STAB as usize, "its body clip plays all the same");
+}
+
+/// The rifle here names a pose of its own for it. A blow with a clip in the rifle's model
+/// needs none.
+#[test]
+fn a_weapon_with_its_own_pose_swings_into_it_when_nothing_else_shows_the_blow() {
+    let mut on_the_rifle = with(knife(), |knife| knife["viewmodel"] = json!(RIFLE_VIEW));
+    without(&mut on_the_rifle["primary"]["steps"][0], "view");
+    for unseen in [
+        with(knife(), |knife| without(knife, "viewmodel")),
+        on_the_rifle,
+    ] {
+        let mut rig = MeleeRig::quick(unseen);
+        rig.tick_for(30);
+        let mut frames = vec![rig.frame(0.0)];
+        frames.extend(rig.play(Press::Quick, STAB + 1));
+        assert_eq!(knife_frames(&frames), 0);
+        assert!(frames.iter().any(|frame| frame.down > 0.99), "{frames:?}");
+        assert!(frames.iter().all(|frame| frame.kick == 0.0));
+        assert_eq!(frames.last().unwrap().down, 0.0);
+        assert_hand_eases(&frames);
+    }
 }
 
 /// One with a viewmodel and no clip for the strike is still drawn for as long, and

@@ -178,18 +178,13 @@ export const club = defineEntity({{ canonicalName: "club", components: {{ weapon
     let blade = find(&entities, "blade").weapon.as_ref().unwrap();
     assert_eq!(blade.primary.steps.len(), 3, "the three-strike combo");
     assert_eq!(blade.modes.len(), 2, "two stances");
-    let quick: Vec<String> = (0..3)
-        .map(|index| {
-            let player = find(&entities, &format!("player{index}"));
-            format!("{:?}", player.inventory.as_ref().unwrap().quick_melee)
-        })
-        .collect();
-    assert!(quick[0].contains("club"), "{quick:?}");
-    assert!(quick[1].contains("fists"), "{quick:?}");
-    assert!(
-        !quick[2].contains("club") && !quick[2].contains("fists"),
-        "{quick:?}"
-    );
+    let named = |name: &str| QuickMeleeChoice::Weapon(name.to_string());
+    let expected = [named("club"), named("fists"), QuickMeleeChoice::Off];
+    for (index, expected) in expected.into_iter().enumerate() {
+        let player = find(&entities, &format!("player{index}"));
+        let inventory = player.inventory.as_ref().unwrap();
+        assert_eq!(inventory.quick_melee, expected, "player{index}");
+    }
 }
 
 #[test]

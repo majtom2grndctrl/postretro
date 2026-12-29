@@ -51,12 +51,14 @@ pub(crate) struct ResolvedClips {
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct SwingInView {
     pub(crate) quick: Option<QuickInView>,
+    /// The quick-melee weapon while it charges or swings and nothing shows it: it draws no
+    /// model of its own, and the weapon in hand has no clip for it.
+    pub(crate) unseen: Option<QuickInView>,
     /// Strikes this frame began that no clip shows. The weapon in hand kicks for each.
     pub(crate) bare_strikes: u32,
 }
 
-/// The quick-melee weapon while the view draws it beside the one in hand: through its
-/// swing, and through a charge ahead of one.
+/// How far the quick-melee weapon is through its swing, or through a charge ahead of one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct QuickInView {
     pub(crate) weapon: EntityId,

@@ -79,6 +79,13 @@ impl QuickView {
         }
     }
 
+    /// End its charge, and leave the swing that began under to play on.
+    pub(super) fn end_charge(&mut self, at: f64) {
+        if self.out.is_some() {
+            self.track.push(at, ActionFact::ChargeEnd);
+        }
+    }
+
     /// Whether the view draws it.
     pub(super) fn is_out(&self) -> bool {
         self.track.swings() || self.track.charges()

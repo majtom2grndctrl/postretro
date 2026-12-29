@@ -1,4 +1,6 @@
-// Tests: the weapon in hand going down for the quick-melee weapon and coming back.
+// Tests: how smoothly the weapon in hand goes down for the quick-melee weapon and comes
+// back. `quick_swing_tests.rs` covers when it does.
+// See: context/lib/movement.md §1
 
 use postretro_entities::{EntityRegistry, Transform};
 
@@ -14,7 +16,6 @@ const SHARES: EaseShares = EaseShares {
 struct Run {
     dip: QuickDip,
     weapon: EntityId,
-    shares: Option<EaseShares>,
 }
 
 impl Run {
@@ -22,7 +23,6 @@ impl Run {
         Self {
             dip: QuickDip::default(),
             weapon: EntityRegistry::new().spawn(Transform::default()),
-            shares: Some(SHARES),
         }
     }
 
@@ -33,7 +33,7 @@ impl Run {
             alpha: 0.0,
             ticks: 1,
         };
-        self.dip.advance(quick, self.shares, clock)
+        self.dip.advance(quick, Some(SHARES), clock)
     }
 
     fn at(&mut self, seconds: f32, charges: bool) -> f32 {
@@ -77,16 +77,6 @@ fn a_swing_takes_the_weapon_down_and_has_it_back_as_it_ends() {
 }
 
 #[test]
-fn a_strike_chained_onto_another_finds_the_weapon_down_already() {
-    let mut run = Run::new();
-    let first = run.swing(12);
-    let down = *first.last().unwrap();
-    assert_eq!(down, 1.0);
-    let second = run.swing(12);
-    assert!(second.iter().all(|weight| *weight == 1.0), "{second:?}");
-}
-
-#[test]
 fn a_cut_swing_lets_the_weapon_back_up_at_the_release_rate() {
     let mut run = Run::new();
     let mut weights = run.swing(10);
@@ -107,12 +97,4 @@ fn a_held_charge_keeps_the_weapon_down_and_its_strike_brings_it_back() {
     assert_eq!(strike[0], 1.0);
     assert_smooth(&strike);
     assert_eq!(strike.last(), Some(&0.0));
-}
-
-#[test]
-fn a_group_turned_off_keeps_the_weapon_up() {
-    assert_eq!(quick_shares(ViewmodelMotionGroup::Off), None);
-    let mut run = Run::new();
-    run.shares = None;
-    assert!(run.swing(SWING_TICKS).iter().all(|weight| *weight == 0.0));
 }

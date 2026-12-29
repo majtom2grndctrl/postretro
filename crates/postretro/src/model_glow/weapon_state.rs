@@ -3,7 +3,7 @@
 // See: context/lib/networking.md · context/lib/rendering_pipeline.md §7.8, §9
 
 use postretro_ai::AiWeaponControllers;
-use postretro_entities::components::inventory::Inventory;
+use postretro_entities::components::inventory::{Inventory, QUICK_MELEE_SLOT};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{EntityId, EntityRegistry};
 use postretro_foundation::ActivationToken;
@@ -145,10 +145,10 @@ impl<'a> WeaponStates<'a> {
         hand.into_iter().chain(inventory.carried()).find_map(named)
     }
 
-    /// The HUD's held fraction, clearing when it does. Only the weapon in
-    /// hand's counts.
+    /// The HUD's held fraction, clearing when it does. Only the weapon in hand's
+    /// and a quick-melee one's count.
     fn pawn_charge(&self, pawn: EntityId, carried: &Carried<'_>) -> Option<f32> {
-        if carried.inventory.active_slot != carried.slot {
+        if ![carried.inventory.active_slot, QUICK_MELEE_SLOT].contains(&carried.slot) {
             return None;
         }
         held_charge::pawn_held_charge(self.registry, pawn, carried.inventory, carried.component)

@@ -13,6 +13,9 @@
     {
       "tick": 60,
       "quick_melee": true
+    },
+    {
+      "tick": 62
     }
   ],
   "capture": {

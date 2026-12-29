@@ -68,7 +68,7 @@ pub struct ViewmodelMotionDescriptor {
     pub lowered: Option<ViewmodelMotionGroup<ViewmodelMotionPose>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vault: Option<ViewmodelMotionGroup<ViewmodelVaultShares>>,
-    /// How the weapon in hand makes way while the quick-melee weapon swings.
+    /// How the weapon in hand moves while the quick-melee weapon swings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quick_melee: Option<ViewmodelMotionGroup<ViewmodelQuickMelee>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -181,7 +181,9 @@ impl ViewmodelVaultShares {
     pub const MAX_SHARE: f32 = 0.5;
 }
 
-/// The dip that clears the view for the quick-melee weapon while that swings.
+/// The dip that clears the view for the quick-melee weapon while that swings beside the
+/// weapon in hand. With a pose of its own it is also the blow itself, for a swing that
+/// neither a model nor a clip shows.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewmodelQuickMelee {
@@ -201,9 +203,14 @@ impl ViewmodelQuickMelee {
     pub const DEFAULT_EASE_IN: f32 = 0.3;
     pub const DEFAULT_EASE_OUT: f32 = 0.4;
 
-    /// The pose at full strength: its own where it sets either half, else `lowered`.
+    /// Whether it sets either half of a pose of its own.
+    pub fn has_pose(&self) -> bool {
+        self.position_from_center.is_some() || self.rotation.is_some()
+    }
+
+    /// The pose at full strength: its own if it [`has`](Self::has_pose) one, else `lowered`.
     pub fn pose(&self, lowered: ViewmodelMotionPose) -> ViewmodelMotionPose {
-        if self.position_from_center.is_none() && self.rotation.is_none() {
+        if !self.has_pose() {
             return lowered;
         }
         ViewmodelMotionPose {

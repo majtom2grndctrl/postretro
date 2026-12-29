@@ -85,7 +85,7 @@ fn play_holding(
     let resolved = (2..=last)
         .map(|tick| {
             assert!(queues.ingest(CLIENT, &command(tick, starts)));
-            queues.note_quick_start_slots(CLIENT, inventory.quick_start_slots());
+            queues.note_start_slots(CLIENT, inventory.quick_start_slots(), Default::default());
             let resolved = queues.resolve_tick(CLIENT).unwrap();
             if let Some(start) = resolved.command.activation.initiation {
                 let swings = start.lane == ActivationLane::Quick;

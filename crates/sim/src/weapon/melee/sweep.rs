@@ -16,9 +16,6 @@ use crate::sim::allegiance::ShotAllegiance;
 
 pub use postretro_entities::components::weapon::MAX_STRIKE_VICTIMS;
 
-/// A point this close to the eye has no line to test: nothing stands between.
-const TOUCHING: f32 = 1.0e-5;
-
 /// Where the wielder looks: the ray that picks a hit's zone.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AimRay {
@@ -87,8 +84,9 @@ pub fn sweep(
         .into_iter()
         // Sight costs a cast, so only as many bodies are tried as may still be hit.
         .filter(|body| {
-            eye.distance(body.point) <= TOUCHING
-                || line_of_sight_combined(eye, body.point, world, StopRule::Shots)
+            shape.sees(body.point, |eye, point| {
+                line_of_sight_combined(eye, point, world, StopRule::Shots)
+            })
         })
         .take(MAX_STRIKE_VICTIMS.saturating_sub(struck.len()))
         .map(|body| StrikeContact {

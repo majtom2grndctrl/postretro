@@ -101,19 +101,25 @@ impl WeaponView {
                 self.passed.extend(views.mark(fired));
             });
         }
-        let quick = local.quick().filter(|_| self.quick.is_out());
+        let in_view = |track: &ActionTrack| {
+            let (progress, length_s) = track.fitted_span(now, clock.tick_dt)?;
+            Some(QuickInView {
+                weapon: local.quick()?,
+                progress,
+                length_s,
+                charges: track.charges(),
+                bare_strikes: track.bare_strikes(),
+            })
+        };
+        let over_hand = self.track.quick_action();
+        let unseen = over_hand.is_some_and(|(weapon, plays)| entry(weapon, plays).is_none());
         self.swing = SwingInView {
-            quick: quick.and_then(|weapon| {
-                let track = &self.quick.track;
-                let (progress, length_s) = track.fitted_span(now, clock.tick_dt)?;
-                Some(QuickInView {
-                    weapon,
-                    progress,
-                    length_s,
-                    charges: track.charges(),
-                    bare_strikes: track.bare_strikes(),
-                })
-            }),
+            quick: self
+                .quick
+                .is_out()
+                .then(|| in_view(&self.quick.track))
+                .flatten(),
+            unseen: unseen.then(|| in_view(&self.track)).flatten(),
             bare_strikes: self.track.bare_strikes(),
         };
         let held = local.held();
@@ -121,7 +127,7 @@ impl WeaponView {
         self.resolved = held.map_or_else(ResolvedClips::default, |(_, key)| {
             views.resolved(key, local.mode())
         });
-        self.resolved.idle |= self.track.swings();
+        self.resolved.idle |= self.track.swings() || self.track.charges();
     }
 
     /// What `does` finds for each event passed, beside the pawn it passed for.

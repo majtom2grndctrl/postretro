@@ -189,6 +189,7 @@ fn optional_object_field_js<'js>(
 /// Each listed mode handle's lanes and clips get the weapon's raw-value checks;
 /// anything else in `modes` is left to lowering, which names it.
 fn validate_mode_shapes(weapon: &Object<'_>, facts: WeaponFacts) -> Result<(), DescriptorError> {
+    let shared = facts.of_a_shared_mode();
     let raw: JsValue = weapon.get("modes").map_err(js_err)?;
     let Some(modes) = raw.as_array() else {
         return Ok(());
@@ -199,7 +200,7 @@ fn validate_mode_shapes(weapon: &Object<'_>, facts: WeaponFacts) -> Result<(), D
             && let Some(mode) = raw.as_object()
         {
             let path = format!("components.weapon.modes[{index}]");
-            validate_activation_shapes(mode, &path, facts)?;
+            validate_activation_shapes(mode, &path, shared)?;
             let inherited = || inherited_key(&path, WEAPON_CLIPS_KEY);
             let clips = own_field_from_js(mode, WEAPON_CLIPS_KEY, CLIPS_BLOCK_DEPTH, inherited)?;
             check_mode_clips(clips, &path)?;

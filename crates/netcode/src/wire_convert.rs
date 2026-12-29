@@ -395,6 +395,17 @@ pub(crate) fn activation_input_from_wire(
 #[cfg(test)]
 mod activation_tests {
     use super::*;
+    use postretro_foundation::ActivationLane;
+
+    // The wire crate knows no lanes, so nothing else ties its tags to them.
+    #[test]
+    fn the_wire_names_the_engines_lanes() {
+        use postretro_net::wire::{MAX_ACTIVATION_LANE, QUICK_ACTIVATION_LANE};
+        assert_eq!(QUICK_ACTIVATION_LANE, ActivationLane::Quick as u8);
+        let last = ActivationLane::from_tag(MAX_ACTIVATION_LANE);
+        assert_eq!(last, ActivationLane::ALL.last().copied());
+    }
+
     #[test]
     fn activation_wire_rejects_unknown_lane_and_mismatched_initiation_tick() {
         let mut input = sim_command_to_input(&super::tests::sample_sim_command(), 4);

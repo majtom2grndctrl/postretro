@@ -3,7 +3,7 @@
 
 use postretro_entities::EntityId;
 use postretro_net::wire::{
-    MAX_ACTIVATION_LANE, WireCharge, WireStrike, WireWeaponAction, WireWeaponActionKind,
+    QUICK_ACTIVATION_LANE, WireCharge, WireStrike, WireWeaponAction, WireWeaponActionKind,
 };
 use serde_json::json;
 
@@ -13,7 +13,7 @@ use crate::alloc_probe::AllocSnapshot;
 use crate::netcode::{PawnWeaponTimeline, PresentedPawnWeapon};
 
 const PRIMARY: u8 = 0;
-const QUICK: u8 = MAX_ACTIVATION_LANE;
+const QUICK: u8 = QUICK_ACTIVATION_LANE;
 
 fn strike(lane: u8, index: u8, mode: u8, start_tick: u32, ticks: u32) -> Option<WireWeaponAction> {
     Some(WireWeaponAction {
@@ -201,6 +201,27 @@ fn a_recorded_charge_shows_its_clip_and_holds_its_last_frame_until_let_go() {
     assert!(at_tick(full, "chop", 1.0, 1), "{full:?}");
     peer.hear(172, "rifle", 0, None);
     assert_eq!(peer.clip(172.0), "rifle_rest");
+}
+
+// Regression: the slash held its last frame for as long as the charge was held, and on
+// after one let go too soon.
+#[test]
+fn a_recorded_charge_with_no_clip_lets_the_swing_it_began_under_run_out() {
+    // The record has the charge only once the strike is over, and may bring it late.
+    let over = 110 + SLASH;
+    for news in [over, over + 3] {
+        let mut peer = Peer::new();
+        peer.hear(100, "blade", 0, None);
+        peer.frame(100.0);
+        peer.hear(110, "blade", 0, strike(PRIMARY, 0, 0, 110, SLASH));
+        assert_eq!(peer.clip(f64::from(over - 1)), "slash");
+        peer.hear(news, "blade", 0, charge(PRIMARY, 125, 24));
+        for tick in news + 1..news + 20 {
+            assert_eq!(peer.clip(f64::from(tick)), "blade_idle", "{tick}");
+        }
+        peer.hear(news + 20, "blade", 0, None);
+        assert_eq!(peer.clip(f64::from(news + 21)), "blade_idle");
+    }
 }
 
 #[test]

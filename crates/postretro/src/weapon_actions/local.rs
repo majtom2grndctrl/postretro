@@ -5,7 +5,7 @@
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{Emitter, EntityId, EntityRegistry, WeaponEmission};
-use postretro_foundation::{ActivationToken, activation_ticks_ms};
+use postretro_foundation::{ActivatedWeapon, ActivationToken, activation_ticks_ms};
 use postretro_model::elapsed_over_ticks_ms;
 
 use super::host_reload::ViewChanges;
@@ -235,8 +235,16 @@ impl LocalWeapon {
         if charge.ends {
             tick.push(ActionFact::ChargeEnd);
         }
-        if (swing.ends || charge.ends) && tick.begins.is_none() {
-            tick.tracks.quick.end(at);
+        // Either of a swing and a charge that began as it followed through can outlast
+        // the other.
+        let swings =
+            (self.swing).is_some_and(|swing| swing.lane.weapon() == ActivatedWeapon::Quick);
+        if tick.begins.is_none() {
+            if charge.ends && swings {
+                tick.tracks.quick.end_charge(at);
+            } else if charge.ends || (swing.ends && self.charge.is_none()) {
+                tick.tracks.quick.end(at);
+            }
         }
         let same_weapon = was.zip(hand).filter(|(was, now)| was.weapon == now.weapon);
         if let Some((was, now)) = same_weapon {

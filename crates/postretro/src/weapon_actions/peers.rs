@@ -428,7 +428,8 @@ impl PeerBody {
     }
 
     /// Show a shot this client predicted, now, where the drawn body holds its weapon.
-    /// The host's records run behind it, so what one of them runs here goes on.
+    /// The host's records run behind it, so what one of them runs here goes on, but for
+    /// the charge the shot ends.
     fn predict_shot(&mut self, weapon: WeaponKey, now: f64) {
         if self.in_hand.is_some_and(|in_hand| in_hand.key == weapon) {
             self.track.push(now, ActionFact::Shot);

@@ -1128,8 +1128,10 @@ pub struct InputCommand {
     pub quick_button: WireFireButtonState,
 }
 
+/// Lane tag of quick melee, which another weapon than the one in hand runs.
+pub const QUICK_ACTIVATION_LANE: u8 = 2;
 /// Highest lane tag a token or shot id may carry: primary, secondary, quick.
-pub const MAX_ACTIVATION_LANE: u8 = 2;
+pub const MAX_ACTIVATION_LANE: u8 = QUICK_ACTIVATION_LANE;
 
 /// Explicit activation identity mirrors; unknown lane/ordinal tags reject at intake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Encode, Decode)]
@@ -4180,7 +4182,7 @@ mod tests {
         });
         assert!(round_trips(&message));
         let mut quick = weapon_cue();
-        quick.shot_id.lane = MAX_ACTIVATION_LANE;
+        quick.shot_id.lane = QUICK_ACTIVATION_LANE;
         assert!(quick.is_valid(), "quick melee's shots cue as any do");
         for lane in [MAX_ACTIVATION_LANE + 1, 255] {
             let mut cue = weapon_cue();

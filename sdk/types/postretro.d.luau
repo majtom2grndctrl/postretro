@@ -620,7 +620,7 @@ export type ViewmodelVaultShares = {
   easeOut: number?,
 }
 
---- The pose the weapon in hand dips to while the quick-melee weapon swings beside it, and the shares of the swing it dips and returns over. It is back up as the swing ends. With neither `positionFromCenter` nor `rotation`, it goes to the weapon's own `lowered` pose. Each ramp lasts at least 0.1 s, up to half the swing.
+--- The pose the weapon in hand goes to while a quick-melee weapon swings, and the shares of the swing it dips and returns over. It is back up as the swing ends. With neither `positionFromCenter` nor `rotation`, it goes to the weapon's own `lowered` pose. Each ramp lasts at least 0.1 s, up to half the swing.
 export type ViewmodelQuickMelee = {
   --- Optional offset from the weapon's placement, in metres along the camera's axes. Omit fields for 0.
   positionFromCenter: ViewmodelMotionOffset?,
@@ -701,7 +701,7 @@ export type ViewmodelMotionDescriptor = {
   lowered: ViewmodelLoweredGroup?,
   --- How a vault that blocks fire times the lower. A vault with `allowFire` true never lowers the weapon. `false` keeps the weapon up through a vault; fire stays blocked.
   vault: ViewmodelVaultGroup?,
-  --- How this weapon, in hand, makes way for the quick-melee weapon drawn beside it. On in every mod: with no pose of its own it goes to `lowered`. `false` keeps the weapon where it is, as for an off-hand knife beside a pistol. Read from the weapon in hand, never from the one that swings. Unused when the two share one viewmodel, or when the quick-melee weapon has none.
+  --- How this weapon, in hand, makes way for the quick-melee weapon drawn beside it. On in every mod: with no pose of its own it goes to `lowered`. `false` keeps the weapon where it is, as for an off-hand knife beside a pistol. Read from the weapon in hand, never from the one that swings. When the quick-melee weapon has no viewmodel, or has this weapon's own and no clip in it for the strike, this weapon moves only to a pose set here, which shows the blow in place of `fireKick`. A clip in this weapon's own viewmodel moves it alone.
   quickMelee: ViewmodelQuickMeleeGroup?,
   --- How far the weapon trails the player's look. Off unless a tier sets it.
   lookLag: ViewmodelLookLagGroup?,
@@ -997,7 +997,7 @@ export type ActivationCharge = {
   fullMs: number,
   --- Optional map of what may cut the charge short before its shot fires. Omitted sources interrupt it.
   interruptedBy: ChargeInterrupts?,
-  --- First-person wind-up: a clip of the weapon's `viewmodel`, stretched to `fullMs`. It holds its last frame until the charge is released or ends; then the strike's or shot's own clip fades in. Omitted, a charging weapon shows its `idle`. Requires `viewmodel`.
+  --- First-person wind-up: a clip of the weapon's `viewmodel`, stretched to `fullMs`. It holds its last frame until the charge is released or ends; then the strike's or shot's own clip fades in. Omitted, a charging weapon shows its `idle`. A weapon's own action requires `viewmodel` for it; a mode's does not.
   view: ViewClipEntry?,
   --- The same wind-up on a player's body, for other players: a state of the wielder's `mesh.animations`.
   body: BodyClipEntry?,

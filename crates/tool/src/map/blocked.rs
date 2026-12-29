@@ -6,21 +6,22 @@
 
 /// The reasons, each with the message it prints.
 macro_rules! reasons {
-    ($($(#[$doc:meta])* $name:ident { $($field:ident),* } => $text:literal,)*) => {
+    ($(#[$about:meta])* $reasons:ident: $($(#[$doc:meta])* $name:ident { $($field:ident),* } => $text:literal,)*) => {
+        $(#[$about])*
         #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Blocked {
+        pub(crate) enum $reasons {
             $($(#[$doc])* $name { $($field: String),* },)*
         }
 
         #[cfg(test)]
-        impl Blocked {
+        impl $reasons {
             /// One of each reason, every field holding `field`.
             pub(crate) fn each(field: &str) -> Vec<Self> {
                 vec![$(Self::$name { $($field: field.to_string()),* }),*]
             }
         }
 
-        impl std::fmt::Display for Blocked {
+        impl std::fmt::Display for $reasons {
             fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 match self {
                     $(Self::$name { $($field),* } => write!(formatter, $text),)*
@@ -30,7 +31,12 @@ macro_rules! reasons {
     };
 }
 
+pub(crate) use reasons;
+
 reasons! {
+    /// What blocks an edit over a link or a lock.
+    Blocked:
+
     /// An edit to a locked region's own entity or brush.
     LockedRegion { object, region } =>
         "{object} belongs to locked region `{region}`; no flag edits a locked region's own \
@@ -70,6 +76,12 @@ reasons! {
     PartsLink { link, copy } =>
         "the edit would leave the instances of `link:{link}` no longer copies of each other, and \
          TrenchBroom would unlink them; `unlink {copy}` first, and the edit lands there alone",
+    /// `--with-refs` in one copy, where the same reference in another reaches
+    /// something else.
+    RewritesOneCopy { object, key, link, copy } =>
+        "--with-refs would leave `{key}` of {object} unlike its copies on `link:{link}`, whose own \
+         references reach something else; `unlink {copy}` first, which then no longer follows the \
+         rest",
     /// Geometry in an instance no quarter turn or mirror reaches.
     OffAxes { link, turned } =>
         "`link:{link}` has instances turned against each other by no quarter turn or mirror along \

@@ -12,6 +12,7 @@ use super::containers::samples;
 use super::link_fixture::{quarter, rooms, turned};
 use super::linked::Links;
 use super::linked_inner_tests::{SHARED, group, lamp, nested};
+use super::refs_scope_tests::linked_stops;
 use super::tests::Bench;
 use crate::map::blocked::Blocked;
 use crate::map::fgd::Definitions;
@@ -144,6 +145,12 @@ fn case(reason: &Blocked) -> Option<Case> {
             pair(quarter()).replace("\"light\"", "\"misc_thing\""),
             "push",
             vec!["brush[0,0,0..64,32,16]:+x", "16"],
+            Past::Unlink,
+        ),
+        Blocked::RewritesOneCopy { .. } => (
+            linked_stops(&[], &[("near", "9"), ("loose", "")]),
+            "set",
+            vec!["label:near", "name=lock", "--with-refs"],
             Past::Unlink,
         ),
         Blocked::OffAxes { .. } => (

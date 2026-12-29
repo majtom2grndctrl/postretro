@@ -172,6 +172,8 @@ fn verbs_that_write_or_read_elsewhere_refuse_and_say_to_run_alone() {
         "new",
         "merge-brushes",
         "rename-texture",
+        "extract",
+        "update-prefabs",
         "find",
         "leaks",
         "check",

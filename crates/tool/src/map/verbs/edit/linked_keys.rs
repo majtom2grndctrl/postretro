@@ -10,6 +10,7 @@ use glam::DMat3;
 use crate::map::document::Entity;
 use crate::map::edit::facing;
 use crate::map::fgd::ClassUse;
+use crate::map::protected;
 
 /// The union of `_tb_protected_properties` over `copies`, one member in
 /// every instance, selected or not: a key any copy protects is left to each
@@ -18,14 +19,9 @@ use crate::map::fgd::ClassUse;
 pub(super) fn protected_keys<'d>(copies: impl Iterator<Item = &'d Entity>) -> Vec<String> {
     let mut keys: Vec<String> = Vec::new();
     for entity in copies {
-        for key in entity
-            .property("_tb_protected_properties")
-            .unwrap_or_default()
-            .split(';')
-            .filter(|key| !key.is_empty())
-        {
-            if !keys.iter().any(|held| held == key) {
-                keys.push(key.to_string());
+        for key in protected::keys(entity) {
+            if !keys.contains(&key) {
+                keys.push(key);
             }
         }
     }

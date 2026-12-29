@@ -1,20 +1,21 @@
 //! The edit verbs: `set`, `unset`, `add`, `remove`, the rigid verbs `move`,
 //! `rotate`, `mirror` and `clone`, the container verbs `group`, `layer`,
-//! `put`, `ungroup` and `unlink`, the face verbs `retexture`,
-//! `rename-texture`, `face set`, `face align` and `face copy`, and the
+//! `put`, `ungroup` and `unlink`, the prefab verbs `extract`, `place`,
+//! `update-prefabs`, `protect` and `unprotect`, the face verbs `retexture`, `rename-texture`, `face set`, `face align` and `face copy`, and the
 //! geometry verbs `brush`,
 //! `push`, `clip`, `carve`, `intersect`, which make brushes and reshape them.
 //! Each opens one map and reads the project manifest above it, resolves its
 //! selection once against the file as read, runs its operations as one
 //! transaction, reports every object it changed, and writes atomically unless
-//! `--dry-run`. `rename-texture` alone runs over many maps, each its own
-//! transaction, saved as one batch. `apply` runs a recipe of the others as
+//! `--dry-run`. `rename-texture` and `update-prefabs` run over many maps, each
+//! its own transaction, saved as one batch. `apply` runs a recipe of the others as
 //! one edit: each line plans against the map the lines before it left.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 mod add;
 mod apply;
+mod beside;
 #[cfg(test)]
 mod blocked_tests;
 mod brush;
@@ -58,9 +59,10 @@ mod linked_sync;
 mod linked_tests;
 #[cfg(test)]
 mod lock_tests;
+mod many;
 mod moves;
 #[cfg(test)]
-pub(in crate::map::verbs) mod moves_tests;
+pub(crate) mod moves_tests;
 mod names;
 mod new_face_report;
 #[cfg(test)]
@@ -69,17 +71,29 @@ mod opening;
 mod pivot;
 #[cfg(test)]
 mod pivot_tests;
+mod prefab;
 mod print;
 mod reach;
 #[cfg(test)]
 mod reach_tests;
+mod redirects;
+#[cfg(test)]
+mod redirects_tests;
 mod refs;
+#[cfg(test)]
+mod refs_order_tests;
+#[cfg(test)]
+mod refs_recipe_tests;
+#[cfg(test)]
+mod refs_scope_tests;
 #[cfg(test)]
 mod refs_tests;
 mod remove;
 #[cfg(test)]
 mod remove_tests;
 mod rename_texture;
+#[cfg(test)]
+mod rename_texture_prefab_tests;
 #[cfg(test)]
 mod rename_texture_tests;
 mod reshape;
@@ -146,6 +160,11 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
     "put",
     "ungroup",
     "unlink",
+    "place",
+    "extract",
+    "update-prefabs",
+    "protect",
+    "unprotect",
     "retexture",
     "rename-texture",
     "face",
@@ -184,12 +203,13 @@ pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
         "clone" => &["--dry-run", "--force-lock", "--linked"],
+        "protect" => &["--dry-run", "--undeclared", "--force-lock"],
+        "extract" | "update-prefabs" => &["--dry-run", "--force-lock", "--overwrite"],
         // Every other flag belongs to a line of the recipe.
         "apply" => &["--dry-run"],
         "rotate" | "mirror" | "retexture" | "rename-texture" | "face" | "brush" | "push"
-        | "clip" | "carve" | "intersect" | "group" | "layer" | "put" | "ungroup" | "unlink" => {
-            &["--dry-run", "--force-lock"]
-        }
+        | "clip" | "carve" | "intersect" | "group" | "layer" | "put" | "ungroup" | "unlink"
+        | "place" | "unprotect" => &["--dry-run", "--force-lock"],
         _ => &["--dry-run", "--force-lock", "--with-refs"],
     }
 }
@@ -212,6 +232,8 @@ pub(in crate::map::verbs) fn valued(verb: &str) -> &'static [&'static str] {
         "rotate" | "mirror" => &["--resolve", "--about", "--grid"],
         "clone" => &["--resolve", "--by", "--count", "--grid"],
         "group" => &["--resolve", "--name", "--into"],
+        "place" => &["--resolve", "--at", "--rotate", "--grid"],
+        "extract" => &["--resolve", "--name", "--pivot"],
         "layer" => &["--resolve", "--name"],
         "put" => &["--resolve", "--into"],
         "face" => &["--resolve", "--wrap"],
@@ -234,15 +256,19 @@ pub(in crate::map::verbs) fn execute(
 ) -> Result<Output, Refusal> {
     match verb {
         "rename-texture" => return rename_texture::rename_texture(&args, seams),
+        "update-prefabs" => return prefab::update::update_prefabs(&args, seams),
         "apply" => return apply::apply(&args, seams),
         _ => {}
     }
     let map = Map::named(args.take_map(verb));
+    if verb == "extract" {
+        return prefab::extract::extract(&args, &map, seams);
+    }
     let (step, read) = plan(verb, &args, &map)?.close()?;
     let (opened, opening) = map.read().expect("the verb read the map");
     let mut chain = Chain::of_one(opening, read);
     chain.take(None, step);
-    chain.finish(opened, &How::of(&args), seams)
+    chain.finish(opened, &How::of(&args), seams, None)
 }
 
 /// Plan one edit verb's work on `map`. `args` holds the words without the map.
@@ -251,7 +277,7 @@ fn plan<'a>(verb: &str, args: &Args, map: &'a Map<'_>) -> Result<Session<'a>, Re
     if !matches!(verb, "brush" | "face") {
         map.needed_by(verb)?;
     }
-    match verb {
+    let session = match verb {
         "set" => set::set(args, map),
         "unset" => set::unset(args, map),
         "add" => add::add(args, map),
@@ -265,6 +291,9 @@ fn plan<'a>(verb: &str, args: &Args, map: &'a Map<'_>) -> Result<Session<'a>, Re
         "put" => containers::put::put(args, map),
         "ungroup" => containers::ungroup::ungroup(args, map),
         "unlink" => containers::unlink::unlink(args, map),
+        "protect" => prefab::protect::protect(args, map),
+        "unprotect" => prefab::protect::unprotect(args, map),
+        "place" => prefab::place::place(args, map),
         "retexture" => retexture::retexture(args, map),
         "face" => face::face(args, map),
         "brush" => brush::brush(args, map),
@@ -273,7 +302,11 @@ fn plan<'a>(verb: &str, args: &Args, map: &'a Map<'_>) -> Result<Session<'a>, Re
         "carve" => reshape::cut::carve(args, map),
         "intersect" => reshape::cut::intersect(args, map),
         _ => Err(usage(format!("unknown map command `{verb}`"))),
-    }
+    };
+    session.map(|mut session| {
+        session.common.takes_refs = switches(verb).contains(&"--with-refs");
+        session
+    })
 }
 
 /// The objects `terms` select: one, or any number with `--all` or by

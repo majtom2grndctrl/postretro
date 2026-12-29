@@ -6,11 +6,13 @@ use std::cell::OnceCell;
 use std::path::Path;
 use std::rc::Rc;
 
+use super::refs::Settled;
 use crate::map::document::Document;
 use crate::map::edit::new_face::{NewFaces, ProjectDefaults, Resolved};
 use crate::map::fgd::Definitions;
 use crate::map::output::Failure;
 use crate::map::query::diff::textures::TextureSizes;
+use crate::map::references::References;
 use crate::map::save::{self, Opened};
 use crate::map::select::bound::Bound;
 use crate::map::verbs::input::Input;
@@ -81,6 +83,11 @@ pub(super) struct Opening {
     /// [`Opening::blank`]: stands for a map not read yet.
     pub(super) unread: bool,
     sizes: Rc<OnceCell<TextureSizes>>,
+    /// The map's references, looked up when first asked for.
+    references: OnceCell<Rc<References>>,
+    /// In a run, what each reference reached in its first map; `None` while
+    /// no edit could have turned one.
+    pub(super) settled: Option<Settled>,
 }
 
 /// A map that holds nothing.
@@ -105,6 +112,8 @@ impl Opening {
             names: Some(Bound::default()),
             unread: true,
             sizes: Rc::default(),
+            references: OnceCell::new(),
+            settled: None,
         }
     }
 
@@ -118,6 +127,8 @@ impl Opening {
             names,
             unread: false,
             sizes: Rc::clone(&self.sizes),
+            references: OnceCell::new(),
+            settled: None,
         }
     }
 
@@ -134,6 +145,23 @@ impl Opening {
 
     pub(super) fn document(&self) -> &Document {
         &self.input.maps[0].document
+    }
+
+    /// Every reference of the map, and what it reaches.
+    pub(super) fn references(&self) -> Rc<References> {
+        let look_up = || Rc::new(References::of(self.document(), &self.definitions));
+        Rc::clone(self.references.get_or_init(look_up))
+    }
+
+    /// The references, where something asked for them already.
+    pub(super) fn known_references(&self) -> Option<Rc<References>> {
+        self.references.get().cloned()
+    }
+
+    /// Hold `references`, which an edit that led here looked up.
+    pub(super) fn knows(self, references: Option<Rc<References>>) -> Self {
+        let references = references.map_or_else(OnceCell::new, OnceCell::from);
+        Self { references, ..self }
     }
 
     /// The textures the map's faces name, listed on first use.
@@ -168,6 +196,8 @@ pub(super) fn open(path: &str) -> Result<(Opened, Opening), Refusal> {
         names: None,
         unread: false,
         sizes: Rc::default(),
+        references: OnceCell::new(),
+        settled: None,
     };
     Ok((opened, opening))
 }

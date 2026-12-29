@@ -8,18 +8,21 @@ use std::path::Path;
 
 use super::args::Args;
 use super::found::{exactly_one, find_all, read_words, suggestions_json, suggestions_text};
-use super::input::{indices, loaded, path_and_terms};
+use super::input::{Loaded, indices, loaded, path_and_terms};
 use super::json::{Fields, Json};
 use super::printed;
 use super::refusal::{Refusal, usage};
 use crate::map::document::Document;
+use crate::map::fgd::Definitions;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::output::{Failure, Output};
+use crate::map::prefab::{InstanceLink, holds_instance, instance_links, prefab_of_file};
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::query::{self, kind_name};
 use crate::map::select;
 use crate::map::view::ObjectId;
+use crate::project::Project;
 
 pub(super) fn ls(args: &Args) -> Result<Output, Refusal> {
     let (path, rest) = path_and_terms(args, "ls", false)?;
@@ -33,15 +36,31 @@ pub(super) fn ls(args: &Args) -> Result<Output, Refusal> {
         .map(|map| {
             let index = Index::build(&map.document);
             let mut fields = Fields::new().with("file", map.file.as_str());
-            if let Json::Object(more) = query::ls::ls(&index).build() {
+            let instances = instances(map, &index)?;
+            if let Some(name) = prefab_of_file(Path::new(&map.file)) {
+                fields.push("prefab", query::ls::prefab(&index, &name));
+            }
+            if let Json::Object(more) = query::ls::ls(&index, &instances).build() {
                 for (key, value) in more {
                     fields.push(&key, value);
                 }
             }
-            fields.build()
+            Ok(fields.build())
         })
-        .collect();
+        .collect::<Result<_, Refusal>>()?;
     Ok(files_output(args.json, files))
+}
+
+/// Each link of `map` that holds a prefab instance.
+fn instances(map: &Loaded, index: &Index<'_>) -> Result<Vec<InstanceLink>, Refusal> {
+    let file = Path::new(&map.file);
+    if !holds_instance(&index.view) {
+        return Ok(Vec::new());
+    }
+    let project = Project::above(file)
+        .map_err(|message| Refusal::failure(Some(map.file.clone()), Failure::Refused(message)))?;
+    let definitions = Definitions::of(project.as_ref());
+    Ok(instance_links(index, file, &definitions))
 }
 
 /// `{"files":[…]}`, or each file's block in text.
@@ -403,7 +422,7 @@ pub(super) fn refs(args: &Args) -> Result<Output, Refusal> {
         query::refs::scripts_for(Path::new(&map.file), &index, &mut scripts)
             .map_err(|error| Refusal::failure(Some(map.file.clone()), Failure::Refused(error)))?;
     }
-    let lines = query::refs::script_matches(&scripts, name);
+    let lines = query::refs::ScriptLines::read(&scripts).matches(name);
     if args.json {
         let out = Fields::new()
             .with("name", name.as_str())

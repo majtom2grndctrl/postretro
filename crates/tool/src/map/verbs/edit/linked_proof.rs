@@ -16,6 +16,7 @@ use crate::map::fgd::{ClassUse, Definitions};
 use crate::map::merge::linked::{
     Motion, is_scaled_copy, match_instances_where, placed_out_of_shape,
 };
+use crate::map::protected;
 use crate::map::scope::LinkSet;
 use crate::map::view::containers::{GROUP_CLASS, GROUP_KEY, ID_KEY, parse_id};
 
@@ -229,7 +230,8 @@ fn carries(
 /// Whether `motion` turns `copy`'s facing onto `original`'s. A facing key
 /// either side lacks reads as unturned on both, so the answer does not
 /// hang on which instance comes first in the file. The key TrenchBroom
-/// turns is compared after the turn; any other facing key stays as it is.
+/// turns is compared after the turn; any other facing key stays as it is. A
+/// key either protects is each copy's own, so it says nothing of the motion.
 fn faces_alike(motion: &Motion, class: &ClassUse<'_>, copy: &Entity, original: &Entity) -> bool {
     let mut keys: Vec<String> = [copy, original]
         .into_iter()
@@ -238,6 +240,7 @@ fn faces_alike(motion: &Motion, class: &ClassUse<'_>, copy: &Entity, original: &
         .collect();
     keys.sort_unstable();
     keys.dedup();
+    let own = [copy, original].map(protected::keys).concat();
     let mut filled = copy.properties.clone();
     for key in &keys {
         if copy.property(key).is_none() {
@@ -258,7 +261,7 @@ fn faces_alike(motion: &Motion, class: &ClassUse<'_>, copy: &Entity, original: &
             .unwrap_or_else(|| facing::unturned(key))
             .to_string()
     };
-    keys.iter().all(|key| {
+    keys.iter().filter(|key| !own.contains(key)).all(|key| {
         let carried = match &turned {
             Some((turned_key, value)) if turned_key == key => value.clone(),
             _ => held(copy, key),

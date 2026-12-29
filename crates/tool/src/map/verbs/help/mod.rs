@@ -13,6 +13,7 @@ mod new;
 mod read;
 mod rigid;
 mod texture;
+mod update;
 
 const SELECTION: &str = "\
 SELECTION:

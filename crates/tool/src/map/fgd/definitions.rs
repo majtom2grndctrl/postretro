@@ -99,6 +99,11 @@ impl Definitions {
         }
     }
 
+    /// Whether the engine's own FGD declares the class `name`.
+    pub(crate) fn is_engines(&self, name: &str) -> bool {
+        engine().fgd.classes.contains_key(name)
+    }
+
     /// Close matches for a class nothing declares, nearest first.
     pub(crate) fn close_classes(&self, name: &str) -> Vec<String> {
         let known = self.fgd().classes.keys().map(String::as_str);

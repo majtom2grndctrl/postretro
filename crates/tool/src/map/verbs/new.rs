@@ -54,7 +54,7 @@ pub(super) fn new(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
 
     let fail = |failure| Refusal::failure(Some(file.to_string()), failure);
     create::check(path).map_err(|reason| fail(uncreated(reason)))?;
-    let game = game(path).map_err(|message| fail(Failure::Refused(message)))?;
+    let game = game_of(path).map_err(|message| fail(Failure::Refused(message)))?;
     let dry_run = args.switch("--dry-run");
     if !dry_run {
         create::create(path, &empty_map(&game, dialect))
@@ -100,7 +100,7 @@ fn uncreated(reason: Uncreated) -> Failure {
 }
 
 /// The TrenchBroom game of the project above `map`, which its header names.
-fn game(map: &Path) -> Result<String, String> {
+pub(super) fn game_of(map: &Path) -> Result<String, String> {
     let Some(project) = Project::above(map)? else {
         return Ok(DEFAULT_GAME.to_string());
     };
@@ -117,7 +117,7 @@ fn game(map: &Path) -> Result<String, String> {
 
 /// TrenchBroom writes `mapversion` in a Valve 220 map only, ahead of
 /// `classname`. Nothing reads the generator line, which names this tool.
-fn empty_map(game: &str, dialect: Dialect) -> String {
+pub(super) fn empty_map(game: &str, dialect: Dialect) -> String {
     let version = match dialect {
         Dialect::Valve => property_line(VERSION_KEY, VALVE_VERSION, "\n"),
         Dialect::Standard => String::new(),

@@ -200,8 +200,9 @@ struct Instance<'a> {
     brushes: Vec<Vec<BrushFaces<'a>>>,
 }
 
-struct BrushFaces<'a> {
-    planes: Vec<Plane>,
+/// A brush's faces as the proofs read them.
+pub(crate) struct BrushFaces<'a> {
+    pub(crate) planes: Vec<Plane>,
     /// The three points each face line states.
     stated: Vec<[DVec3; 3]>,
     textures: Vec<&'a str>,
@@ -237,7 +238,8 @@ impl<'a> Instance<'a> {
 }
 
 impl<'a> BrushFaces<'a> {
-    fn read(brush: &'a Brush) -> Option<Self> {
+    /// `None` when a face line states no plane.
+    pub(crate) fn read(brush: &'a Brush) -> Option<Self> {
         Some(Self {
             planes: brush
                 .faces
@@ -255,13 +257,23 @@ impl<'a> BrushFaces<'a> {
 }
 
 /// Sixteen numbers, row by row, with the translation in the fourth column.
-fn parse_placement(text: &str) -> Option<DMat4> {
+pub(crate) fn parse_placement(text: &str) -> Option<DMat4> {
     let values: Vec<f64> = text
         .split_whitespace()
         .map(|token| token.parse().ok())
         .collect::<Option<_>>()?;
     let rows: [f64; 16] = values.try_into().ok()?;
     Some(DMat4::from_cols_array(&rows).transpose())
+}
+
+/// Whether `linear` takes each axis onto an axis, at whatever scale: where it
+/// does not, corners on the grid land off it.
+pub(crate) fn is_square(linear: &DMat3) -> bool {
+    let axes = [linear.x_axis, linear.y_axis, linear.z_axis];
+    axes.iter().all(|axis| {
+        let longest = axis.abs().max_element();
+        (axis.length() - longest).abs() <= 1e-9 * longest.max(1.0)
+    })
 }
 
 /// `p → rotation * p + translation`, a rotation or mirror and a shift.
@@ -352,7 +364,7 @@ impl Motion {
     }
 
     /// The motion `placement` states, `None` where it scales or shears.
-    fn placed(placement: &DMat4) -> Option<Self> {
+    pub(crate) fn placed(placement: &DMat4) -> Option<Self> {
         is_affine(placement)
             .then(|| Self::rigid(DMat3::from_mat4(*placement), placement.w_axis.truncate()))
             .flatten()
@@ -361,7 +373,13 @@ impl Motion {
     /// Whether face `from` of `copy` lands on face `to` of `reference`, with
     /// its texture: plane on plane, or the points it states on those the
     /// other states.
-    fn carries(&self, copy: &BrushFaces, from: usize, reference: &BrushFaces, to: usize) -> bool {
+    pub(crate) fn carries(
+        &self,
+        copy: &BrushFaces,
+        from: usize,
+        reference: &BrushFaces,
+        to: usize,
+    ) -> bool {
         copy.textures[from] == reference.textures[to]
             && (self.carries_plane(&copy.planes[from], &reference.planes[to])
                 || self.carries_stated(copy, from, reference, to))

@@ -114,7 +114,7 @@ impl<'a> Copier<'a> {
             waiting: HashMap::new(),
             next_tails: HashMap::new(),
             members: HashMap::new(),
-            ids: GroupIds::of(&session.run.doc, session.opening.document()),
+            ids: GroupIds::of(session),
             inner_links: HashMap::new(),
             linked,
             copies: HashMap::new(),
@@ -539,7 +539,8 @@ fn group_node(session: &Session<'_>, container: Container) -> Option<NodeId> {
     }
 }
 
-/// Warn of each name a copy of `source` shares with it.
+/// Warn of a label a copy of `source` shares with it, and of the region it
+/// joins.
 fn warn_of_names(session: &mut Session<'_>, source: &Entity) {
     let held = |key: &str| source.property(key).filter(|value| !value.is_empty());
     if let Some(label) = held(LABEL_KEY) {
@@ -548,19 +549,13 @@ fn warn_of_names(session: &mut Session<'_>, source: &Entity) {
              one's own address"
         ));
     }
-    if let Some(name) = held(NAME_KEY) {
-        session
-            .notes
-            .warn_once(if source.classname() == REGION_CLASS {
-                format!(
-                    "warning: the copied map_region is named `{name}` too, so it joins that \
-                     region; `set` its name to part them"
-                )
-            } else {
-                format!(
-                    "warning: more than one entity now holds name `{name}`; what targets it \
-                     reaches them all"
-                )
-            });
+    // What a name shared with any other copy turns, `redirects` tells.
+    if let Some(name) = held(NAME_KEY)
+        && source.classname() == REGION_CLASS
+    {
+        session.notes.warn_once(format!(
+            "warning: the copied map_region is named `{name}` too, so it joins that region; \
+             `set` its name to part them"
+        ));
     }
 }

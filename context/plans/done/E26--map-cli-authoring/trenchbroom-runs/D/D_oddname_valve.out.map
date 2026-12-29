@@ -1,0 +1,88 @@
+// Game: Postretro
+// Format: Valve
+// Generator: TrenchBroom 2026.2 (Build v2026.2 Release Linux headless-driver)
+// entity 0
+{
+"mapversion" "220"
+"classname" "worldspawn"
+}
+// entity 1
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" ""
+"_tb_id" "1"
+"_tb_linked_group_id" "8e04269a-6873-4a53-ba4d-07d470ce5277"
+// brush 0
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) test/grid64 [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) test/grid64 [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/grid64 [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 16 16 16 ) ( 16 17 16 ) ( 17 16 16 ) test/grid64 [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 16 16 16 ) ( 17 16 16 ) ( 16 16 17 ) test/grid64 [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 16 16 16 ) ( 16 16 17 ) ( 16 17 16 ) test/grid64 [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 2
+{
+"classname" "light"
+"origin" "8 8 32"
+"light" "300"
+"_falloff_range" "512"
+"delay" "0"
+"_tb_group" "1"
+}
+// entity 3
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "lamp"
+"_tb_id" "2"
+"_tb_linked_group_id" "8e04269a-6873-4a53-ba4d-07d470ce5277"
+"_tb_transformation" "1 0 0 128 0 1 0 0 0 0 1 0 0 0 0 1"
+// brush 0
+{
+( 128 0 0 ) ( 128 1 0 ) ( 128 0 1 ) test/grid64 [ 0 -1 0 0 ] [ 0 0 -1 0 ] 270 1 1
+( 128 0 0 ) ( 128 0 1 ) ( 129 0 0 ) test/grid64 [ 1 0 0 0 ] [ 0 0 -1 0 ] 270 1 1
+( 128 0 0 ) ( 129 0 0 ) ( 128 1 0 ) test/grid64 [ -1 0 0 0 ] [ 0 -1 0 0 ] 270 1 1
+( 144 16 16 ) ( 144 17 16 ) ( 145 16 16 ) test/grid64 [ 1 0 0 0 ] [ 0 -1 0 0 ] 270 1 1
+( 144 16 16 ) ( 145 16 16 ) ( 144 16 17 ) test/grid64 [ -1 0 0 0 ] [ 0 0 -1 0 ] 270 1 1
+( 144 16 16 ) ( 144 16 17 ) ( 144 17 16 ) test/grid64 [ 0 1 0 0 ] [ 0 0 -1 0 ] 270 1 1
+}
+}
+// entity 4
+{
+"classname" "light"
+"origin" "136 8 32"
+"light" "300"
+"_falloff_range" "512"
+"delay" "0"
+"_tb_group" "2"
+}
+// entity 5
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "lamp"
+"_tb_id" "3"
+"_tb_linked_group_id" "8e04269a-6873-4a53-ba4d-07d470ce5277"
+"_tb_transformation" "1 0 0 256 0 1 0 0 0 0 1 0 0 0 0 1"
+// brush 0
+{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) test/grid64 [ 0 -1 0 0 ] [ 0 0 -1 0 ] 270 1 1
+( 256 0 0 ) ( 256 0 1 ) ( 257 0 0 ) test/grid64 [ 1 0 0 0 ] [ 0 0 -1 0 ] 270 1 1
+( 256 0 0 ) ( 257 0 0 ) ( 256 1 0 ) test/grid64 [ -1 0 0 0 ] [ 0 -1 0 0 ] 270 1 1
+( 272 16 16 ) ( 272 17 16 ) ( 273 16 16 ) test/grid64 [ 1 0 0 0 ] [ 0 -1 0 0 ] 270 1 1
+( 272 16 16 ) ( 273 16 16 ) ( 272 16 17 ) test/grid64 [ -1 0 0 0 ] [ 0 0 -1 0 ] 270 1 1
+( 272 16 16 ) ( 272 16 17 ) ( 272 17 16 ) test/grid64 [ 0 1 0 0 ] [ 0 0 -1 0 ] 270 1 1
+}
+}
+// entity 6
+{
+"classname" "light"
+"origin" "264 8 32"
+"light" "300"
+"_falloff_range" "512"
+"delay" "0"
+"_tb_group" "3"
+}

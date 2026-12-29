@@ -35,6 +35,8 @@ pub(super) struct Session<'a> {
     /// Each refuses the run; all are reported together.
     pub(super) problems: Vec<String>,
     pub(super) common: Common,
+    /// What the run was asked, but the map and the switches.
+    pub(super) words: String,
     /// `--resolve`'s note, as typed.
     resolve: Option<String>,
     /// Objects the lock test has run on, so each says its refusal or its
@@ -44,6 +46,8 @@ pub(super) struct Session<'a> {
     pub(super) pieces: Vec<(NodeId, NodeId)>,
     /// Each entity and brush a run added, with the one it is a copy of.
     pub(super) copied: HashMap<NodeId, NodeId>,
+    /// The prefab instance the run placed, by its group.
+    pub(super) placed: Option<NodeId>,
     /// A face verb's faces changed, counted for the report.
     pub(super) face_report: Option<FaceReport>,
     /// What the run's selections and options named, `--resolve` aside.
@@ -69,10 +73,12 @@ impl<'a> Session<'a> {
             notes: Notes::default(),
             problems: Vec::new(),
             common: Common::of(args),
+            words: words(args),
             resolve: args.value("--resolve").map(str::to_string),
             lock_tested: HashSet::new(),
             pieces: Vec::new(),
             copied: HashMap::new(),
+            placed: None,
             face_report: None,
             named: RefCell::default(),
         }
@@ -84,6 +90,13 @@ impl<'a> Session<'a> {
         let selected = select(&self.opening.input, &self.index, terms, Some(all))?;
         self.named.borrow_mut().extend(&selected);
         Ok(selected)
+    }
+
+    /// The one object the verb takes, for a verb with no `--all`.
+    pub(super) fn select_one(&self, terms: &[String]) -> Result<ObjectId, Refusal> {
+        let selected = select(&self.opening.input, &self.index, terms, None)?;
+        self.named.borrow_mut().extend(&selected);
+        Ok(selected[0])
     }
 
     /// The one object an option's value selects as read (`--resolve`,
@@ -188,6 +201,45 @@ impl<'a> Session<'a> {
             .collect()
     }
 
+    /// The nodes of the entities and groups the run's words chose to change,
+    /// with what a container holds. A brush or a face counts for the entity
+    /// that owns it, or the group it lies in.
+    pub(super) fn chosen(&self) -> HashSet<NodeId> {
+        let view = &self.index.view;
+        let named = self.named.borrow();
+        let named = super::remove::without_regions(&self.index, &named);
+        if named.is_empty() {
+            return HashSet::new();
+        }
+        let around = |object| view.enclosing_groups(object).next().map(ObjectId::Group);
+        // `clone` leaves what it copies as it was, and adds to what holds it.
+        let sources: HashSet<NodeId> = self.copied.values().copied().collect();
+        let (copied, named): (Vec<ObjectId>, Vec<ObjectId>) = named
+            .into_iter()
+            .partition(|&object| view.node_of(object).is_some_and(|id| sources.contains(&id)));
+        let owners = named.iter().filter_map(|&object| {
+            let brush = match object {
+                ObjectId::Face(face) => ObjectId::Brush(view.faces[face].brush),
+                brush @ ObjectId::Brush(_) => brush,
+                _ => return None,
+            };
+            view.owner_of(brush).or_else(|| around(brush))
+        });
+        let holders = copied.iter().filter_map(|&object| around(object));
+        let owners: HashSet<ObjectId> = owners.chain(holders).collect();
+        let named: HashSet<ObjectId> = named.into_iter().collect();
+        let objects = view.whole_objects().filter(|object| {
+            let mut around = view.enclosing_groups(*object).map(ObjectId::Group);
+            let layer = || self.index.layer_of(*object).map(ObjectId::Layer);
+            matches!(object, ObjectId::Entity(_) | ObjectId::Group(_))
+                && (named.contains(object)
+                    || owners.contains(object)
+                    || around.any(|group| named.contains(&group))
+                    || layer().is_some_and(|layer| named.contains(&layer)))
+        });
+        objects.filter_map(|object| view.node_of(object)).collect()
+    }
+
     /// Whether `group` of the working tree is no linked instance as read, or
     /// one the run's words named: itself, what it holds, or what holds it.
     fn names_instance(&self, view: &View<'_>, group: ObjectId) -> bool {
@@ -210,6 +262,12 @@ impl<'a> Session<'a> {
                     _ => false,
                 }
         })
+    }
+
+    /// The session of a run whose step before removed `--resolve`'s note.
+    pub(super) fn resolved(mut self) -> Self {
+        self.resolve = None;
+        self
     }
 
     /// Remove `--resolve`'s note, once: [`Session::close`] does it for a
@@ -297,12 +355,29 @@ impl Notes {
     }
 }
 
+/// The words and option values of `args`, each apart from the next.
+fn words(args: &Args) -> String {
+    let second = args.second.iter().flatten();
+    let typed = args.positionals.iter().chain(second);
+    let options = args
+        .valued
+        .iter()
+        .map(|(name, value)| format!("{name}={value}"));
+    let words: Vec<String> = typed.cloned().chain(options).collect();
+    words.join("\0")
+}
+
 /// Flags every edit verb reads for itself, one line of a recipe included.
 pub(super) struct Common {
     /// Edit objects inside locked regions, flagging each.
     pub(super) force_lock: bool,
     /// Rewrite the map references a rename leaves.
     pub(super) with_refs: bool,
+    /// Whether the verb takes `--with-refs`.
+    pub(super) takes_refs: bool,
+    /// The run is an update's: it takes no `--with-refs`, and no line beside
+    /// it mends what it breaks.
+    pub(super) rebuilds: bool,
 }
 
 impl Common {
@@ -310,6 +385,8 @@ impl Common {
         Self {
             force_lock: args.switch("--force-lock"),
             with_refs: args.switch("--with-refs"),
+            takes_refs: false,
+            rebuilds: false,
         }
     }
 }

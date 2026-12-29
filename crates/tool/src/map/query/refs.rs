@@ -18,13 +18,16 @@ use crate::project::Project;
 /// Extensions the compiler accepts for a worldspawn `data_script`.
 const DATA_SCRIPT_EXTENSIONS: [&str; 3] = ["ts", "js", "luau"];
 
-const TAGS_KEY: &str = "_tags";
+pub(crate) const TAGS_KEY: &str = "_tags";
 
-/// Whether `value` equals `name` or holds it as a space-delimited token. An
-/// empty name matches nothing; the empty tokens a doubled, leading or
-/// trailing space leaves are not tokens.
+/// The key by which a spawner tags what it spawns.
+pub(crate) const SPAWNED_TAGS_KEY: &str = "spawned_tags";
+
+/// Whether `value` is `name`, space around it aside, or holds it as a
+/// space-delimited token. An empty name matches nothing.
 pub(crate) fn holds_token(value: &str, name: &str) -> bool {
-    !name.is_empty() && (value == name || value.split(' ').any(|token| token == name))
+    !name.is_empty()
+        && (value.trim() == name || value.split_whitespace().any(|token| token == name))
 }
 
 /// The space-separated tokens of `entity`'s `_tags`.
@@ -38,11 +41,6 @@ pub(crate) fn tags(entity: &Entity) -> Vec<&str> {
 /// `entity`'s `name`, unless empty.
 pub(crate) fn name(entity: &Entity) -> Option<&str> {
     entity.property(NAME_KEY).filter(|name| !name.is_empty())
-}
-
-/// Whether `entity` answers to `token` by name or by tag.
-pub(crate) fn carries(entity: &Entity, token: &str) -> bool {
-    name(entity) == Some(token) || tags(entity).contains(&token)
 }
 
 /// Whether a key that holds a name can refer to what carries it. Not so:
@@ -238,26 +236,53 @@ pub(crate) fn holds_word(line: &str, name: &str) -> bool {
     false
 }
 
-/// Each line of each script that holds `name` as a whole word.
-pub(crate) fn script_matches(scripts: &BTreeMap<PathBuf, PathBuf>, name: &str) -> Vec<Json> {
-    let mut shown: Vec<&PathBuf> = scripts.values().collect();
-    shown.sort();
-    let mut rows = Vec::new();
-    for path in shown {
-        let Ok(text) = fs::read_to_string(path) else {
-            continue;
-        };
-        for (number, line) in text.lines().enumerate() {
-            if holds_word(line, name) {
-                rows.push(
-                    Fields::new()
-                        .with("file", path.display().to_string())
-                        .with("line", number + 1)
-                        .with("text", line.trim())
-                        .build(),
-                );
+/// The text of a map's scripts, read once for any number of names.
+pub(crate) struct ScriptLines(Vec<(PathBuf, String)>);
+
+impl ScriptLines {
+    /// One that does not read holds no name.
+    pub(crate) fn read(scripts: &BTreeMap<PathBuf, PathBuf>) -> Self {
+        let mut shown: Vec<&PathBuf> = scripts.values().collect();
+        shown.sort();
+        let read = |path: &PathBuf| Some((path.clone(), fs::read_to_string(path).ok()?));
+        Self(shown.into_iter().filter_map(read).collect())
+    }
+
+    /// Each line of each script that holds `name` as a whole word.
+    pub(crate) fn matches(&self, name: &str) -> Vec<Json> {
+        let mut rows = Vec::new();
+        for (path, text) in self.0.iter().filter(|(_, text)| text.contains(name)) {
+            for (number, line) in text.lines().enumerate() {
+                if holds_word(line, name) {
+                    rows.push(
+                        Fields::new()
+                            .with("file", path.display().to_string())
+                            .with("line", number + 1)
+                            .with("text", line.trim())
+                            .build(),
+                    );
+                }
             }
         }
+        rows
     }
-    rows
+}
+
+/// `file:line: text` of a row of [`ScriptLines::matches`].
+pub(crate) fn script_line(row: &Json) -> String {
+    let Json::Object(fields) = row else {
+        return String::new();
+    };
+    let field = |key: &str| {
+        fields
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| match value {
+                Json::Str(text) => text.clone(),
+                Json::Int(number) => number.to_string(),
+                _ => String::new(),
+            })
+            .unwrap_or_default()
+    };
+    format!("{}:{}: {}", field("file"), field("line"), field("text"))
 }

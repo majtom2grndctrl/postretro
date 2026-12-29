@@ -66,21 +66,57 @@ enum Kind {
     Mangle,
 }
 
-/// The key `turned` would write on an entity of `class` holding
-/// `properties`, and the value TrenchBroom writes there after `linear`;
-/// `None` when the transform leaves every facing key alone. `Err` when the
-/// rule cannot be pinned for the class: one no FGD declares, or one whose
-/// model is a Quake `.mdl`; or when a light's `angle`, which holds a yaw
-/// only, would point straight up or down; or when the value it would turn is
-/// not finite.
-pub(crate) fn turned(
+/// A facing as TrenchBroom reads it.
+pub(crate) struct Facing {
+    pub(crate) key: &'static str,
+    kind: Kind,
+    /// The rotation its value describes; none for an absent key.
+    pub(crate) rotation: DMat3,
+    /// Whether its value reads as a facing, as an absent key does. One that
+    /// does not turns as no turn.
+    pub(crate) reads: bool,
+}
+
+impl Facing {
+    /// The same key where its value describes `rotation`.
+    pub(crate) fn describing(&self, rotation: DMat3) -> Self {
+        Self { rotation, ..*self }
+    }
+
+    /// The yaw, pitch and roll, in degrees and not yet rounded, that
+    /// [`turned`] writes after `linear`. `None` for a light's `angle` turned
+    /// straight up or down, which it refuses.
+    pub(crate) fn angles_after(&self, linear: DMat3) -> Option<[f64; 3]> {
+        let turned = linear * self.rotation;
+        let x = (turned * DVec3::X).normalize();
+        match self.kind {
+            Kind::EulerPositivePitchDown | Kind::Mangle => Some(yaw_pitch_roll(turned)),
+            Kind::AngleUpDown if x.z.abs() > UP_OR_DOWN => Some([0.0, -90.0 * x.z.signum(), 0.0]),
+            Kind::Angle if x.truncate().length() < FLAT => None,
+            Kind::Angle | Kind::AngleUpDown => Some([x.y.atan2(x.x).to_degrees(), 0.0, 0.0]),
+        }
+    }
+}
+
+/// The rotation [`Facing::angles_after`] gives the angles of.
+pub(crate) fn of_angles([yaw, pitch, roll]: [f64; 3]) -> DMat3 {
+    roll_pitch_yaw(roll, pitch, yaw)
+}
+
+/// How far up or down an `angle` points before it reads as straight up or
+/// down.
+const UP_OR_DOWN: f64 = 0.9;
+
+/// The least of a direction that must lie on the floor for it to have a yaw.
+const FLAT: f64 = 1e-9;
+
+/// The facing a turn of an entity of `class` holding `properties` rewrites,
+/// whether it holds the key yet or not; `None` when a turn leaves every
+/// facing key alone. `Err` as [`turned`] says.
+pub(crate) fn facing(
     class: &ClassUse<'_>,
     properties: &[(String, String)],
-    linear: DMat3,
-) -> Result<Option<(String, String)>, String> {
-    if linear == DMat3::IDENTITY {
-        return Ok(None);
-    }
+) -> Result<Option<Facing>, String> {
     let classname = class.name;
     let Some(class) = class.found else {
         return Err(format!(
@@ -143,17 +179,51 @@ pub(crate) fn turned(
         .iter()
         .find(|(name, _)| name == key)
         .map(|(_, value)| value.as_str());
-    let rotation = rotation(kind, value);
+    let read = rotation(kind, value);
+    let rotation = read.unwrap_or(DMat3::IDENTITY);
     if !rotation.is_finite() {
         return Err(format!(
             "its `{key}` holds `{}`, which is not finite, so no turn can carry it; set it first",
             value.unwrap_or_default()
         ));
     }
+    Ok(Some(Facing {
+        key,
+        kind,
+        rotation,
+        reads: read.is_some(),
+    }))
+}
+
+/// The key `turned` would write on an entity of `class` holding
+/// `properties`, and the value TrenchBroom writes there after `linear`;
+/// `None` when the transform leaves every facing key alone. `Err` when the
+/// rule cannot be pinned for the class: one no FGD declares, or one whose
+/// model is a Quake `.mdl`; or when a light's `angle`, which holds a yaw
+/// only, would point straight up or down; or when the value it would turn is
+/// not finite.
+pub(crate) fn turned(
+    class: &ClassUse<'_>,
+    properties: &[(String, String)],
+    linear: DMat3,
+) -> Result<Option<(String, String)>, String> {
+    if linear == DMat3::IDENTITY {
+        return Ok(None);
+    }
+    let classname = class.name;
+    let Some(Facing {
+        key,
+        kind,
+        rotation,
+        ..
+    }) = facing(class, properties)?
+    else {
+        return Ok(None);
+    };
     let x = (linear * rotation * DVec3::X).normalize();
     let written = match kind {
-        Kind::AngleUpDown if x.z > 0.9 => "-1".to_string(),
-        Kind::AngleUpDown if x.z < -0.9 => "-2".to_string(),
+        Kind::AngleUpDown if x.z > UP_OR_DOWN => "-1".to_string(),
+        Kind::AngleUpDown if x.z < -UP_OR_DOWN => "-2".to_string(),
         Kind::Angle | Kind::AngleUpDown => angle(x).ok_or_else(|| {
             format!(
                 "`{key}` holds a yaw only, and in this instance's frame class `{classname}` would \
@@ -173,43 +243,28 @@ pub(crate) fn turned(
     Ok(Some((key.to_string(), written)))
 }
 
-/// `entityRotation`: the rotation a facing value describes.
-fn rotation(kind: Kind, value: Option<&str>) -> DMat3 {
-    let number = |text: &str| text.trim().parse::<f64>().ok();
-    let triple = || -> DVec3 {
-        let numbers: Option<Vec<f64>> = value
-            .unwrap_or_default()
-            .split_whitespace()
-            .map(|token| token.parse().ok())
-            .collect();
-        match numbers.as_deref() {
-            Some(&[a, b, c]) => DVec3::new(a, b, c),
-            _ => DVec3::ZERO,
-        }
+/// `entityRotation`: the rotation a facing value describes. `None` for one
+/// that does not read, which TrenchBroom takes for no turn.
+fn rotation(kind: Kind, value: Option<&str>) -> Option<DMat3> {
+    let Some(value) = value else {
+        return Some(DMat3::IDENTITY);
     };
-    match kind {
-        Kind::Angle | Kind::AngleUpDown => {
-            let Some(text) = value.filter(|text| !text.is_empty()) else {
-                return DMat3::IDENTITY;
-            };
-            let angle = number(text).unwrap_or(0.0);
-            if kind == Kind::AngleUpDown && angle == -1.0 {
-                // `rot_90_y_cw`: +x turns to +z.
-                return DMat3::from_cols(DVec3::Z, DVec3::Y, -DVec3::X);
-            }
-            if kind == Kind::AngleUpDown && angle == -2.0 {
-                return DMat3::from_cols(-DVec3::Z, DVec3::Y, DVec3::X);
-            }
-            DMat3::from_rotation_z(angle.to_radians())
+    let numbers: Vec<f64> = value
+        .split_whitespace()
+        .map(|token| token.parse().ok())
+        .collect::<Option<_>>()?;
+    match (kind, numbers.as_slice()) {
+        // `rot_90_y_cw`: +x turns to +z.
+        (Kind::AngleUpDown, [-1.0]) => Some(DMat3::from_cols(DVec3::Z, DVec3::Y, -DVec3::X)),
+        (Kind::AngleUpDown, [-2.0]) => Some(DMat3::from_cols(-DVec3::Z, DVec3::Y, DVec3::X)),
+        (Kind::Angle | Kind::AngleUpDown, &[angle]) => {
+            Some(DMat3::from_rotation_z(angle.to_radians()))
         }
-        Kind::EulerPositivePitchDown => {
-            let angles = triple();
-            roll_pitch_yaw(angles.z, angles.x, angles.y)
+        (Kind::EulerPositivePitchDown, &[pitch, yaw, roll]) => {
+            Some(roll_pitch_yaw(roll, pitch, yaw))
         }
-        Kind::Mangle => {
-            let angles = triple();
-            roll_pitch_yaw(angles.z, -angles.y, angles.x)
-        }
+        (Kind::Mangle, &[yaw, pitch, roll]) => Some(roll_pitch_yaw(roll, -pitch, yaw)),
+        _ => None,
     }
 }
 
@@ -267,7 +322,7 @@ fn yaw_pitch_roll(m: DMat3) -> [f64; 3] {
 /// has no yaw.
 fn angle(direction: DVec3) -> Option<String> {
     let flat = DVec3::new(direction.x, direction.y, 0.0);
-    if flat.length() < 1e-9 {
+    if flat.length() < FLAT {
         return None;
     }
     let flat = flat.normalize();
@@ -423,11 +478,9 @@ mod tests {
 
     #[test]
     fn up_and_down_angles_stay() {
-        assert_eq!(rotation(Kind::AngleUpDown, Some("-1")) * DVec3::X, DVec3::Z);
-        assert_eq!(
-            rotation(Kind::AngleUpDown, Some("-2")) * DVec3::X,
-            -DVec3::Z
-        );
+        let faces = |value| rotation(Kind::AngleUpDown, Some(value)).expect("reads") * DVec3::X;
+        assert_eq!(faces("-1"), DVec3::Z);
+        assert_eq!(faces("-2"), -DVec3::Z);
     }
 
     #[test]

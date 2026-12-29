@@ -304,6 +304,14 @@ someone holding the previous version's bundle takes.
   `<name> = <command>` names what a line adds, for later lines to select as
   `@<name>`. A refusal on any line writes nothing. See "Several edits as one"
   in `docs/map-agent-guide.md`.
+- Prefabs: a group kept in a file of its own, `prefabs/<name>.prefab.map`, to
+  place in any map of the mod. `postretro map extract` makes one from a group,
+  `place` puts an instance in a map, and `update-prefabs` brings instances up
+  to date after the prefab changes, leaving any you edited. `protect` lets each
+  instance keep its own value for a key, and `unprotect` undoes that. `ls` and
+  `check` report each instance that is out of date, edited or missing its
+  prefab. A map builds without its prefab files. See "Prefabs" in
+  `docs/map-agent-guide.md` and in `docs/level_design.md`.
 - `postretro map check <map or folder>` lists what is wrong with a map before
   it is handed on: the tool's own findings beside the compiler's refusal,
   leaks and warnings, each with what mends it. It exits 1 on an error and 0
@@ -414,6 +422,11 @@ someone holding the previous version's bundle takes.
   192 MiB of video memory at the default shadow quality. The lights that matter
   most from where the player stands keep their shadows. One past the limit still
   lights surfaces, but shines through walls and shows no beam in fog.
+- `postretro map` judges a reference by what it reaches, as a build does, not by
+  its text. A rename or removal refuses when a reference loses what it reached,
+  even if another copy of the group holds the same name, and `--with-refs`
+  rewrites those references alone. Any other edit that turns a reference to
+  another target says so. See "References" in `docs/map-agent-guide.md`.
 
 ### Fixed
 

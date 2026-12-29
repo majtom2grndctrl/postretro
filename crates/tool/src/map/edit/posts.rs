@@ -78,7 +78,7 @@ impl Posts {
 
 impl Post {
     /// The nodes it says something of.
-    fn nodes(&self) -> &[NodeId] {
+    pub(crate) fn nodes(&self) -> &[NodeId] {
         match self {
             Self::Key { entity: node, .. }
             | Self::Absent(node)

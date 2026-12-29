@@ -1,0 +1,66 @@
+// Game: Postretro
+// Format: Standard
+// Generator: TrenchBroom 2026.2 (Build v2026.2 Release Linux headless-driver)
+// entity 0
+{
+"classname" "worldspawn"
+}
+// entity 1
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "prefab:lamp@a1b2c3d4e"
+"_tb_id" "1"
+"_tb_linked_group_id" "b34449f1-d4c8-4360-85bd-8d009a41fe00"
+"_tb_transformation" "1 0 0 272 0 1 0 128 0 0 1 32 0 0 0 1"
+// brush 0
+{
+( 272 128 32 ) ( 272 129 32 ) ( 272 128 33 ) test/absent 0 0 0 1 1
+( 272 128 32 ) ( 272 128 33 ) ( 273 128 32 ) test/absent 0 0 0 1 1
+( 272 128 32 ) ( 273 128 32 ) ( 272 129 32 ) test/absent 0 0 0 1 1
+( 336 192 96 ) ( 336 193 96 ) ( 337 192 96 ) test/absent 0 0 0 1 1
+( 336 192 96 ) ( 337 192 96 ) ( 336 192 97 ) test/absent 0 0 0 1 1
+( 336 192 96 ) ( 336 192 97 ) ( 336 193 96 ) test/absent 0 0 0 1 1
+}
+// brush 1
+{
+( 352 128 32 ) ( 352 129 32 ) ( 352 128 33 ) test/grid64 -54.702515 -59.574375 30 0.5 0.5
+( 352 128 32 ) ( 352 128 33 ) ( 353 128 32 ) test/grid64 -48.11786 -11.574371 30 0.5 0.5
+( 352 128 32 ) ( 353 128 32 ) ( 352 129 32 ) test/grid64 -16.117859 -37.297493 30 0.5 0.5
+( 384 176 128 ) ( 384 177 128 ) ( 385 176 128 ) test/grid64 -16.117859 -37.297493 30 0.5 0.5
+( 384 176 128 ) ( 385 176 128 ) ( 384 176 129 ) test/grid64 -48.11786 -11.574371 30 0.5 0.5
+( 384 176 128 ) ( 384 176 129 ) ( 384 177 128 ) test/grid64 -54.702515 -59.574375 30 0.5 0.5
+}
+// brush 2
+{
+( 272 208 32 ) ( 285 229 129 ) ( 285 215 129 ) test/wide128x32 0 0 0 1 1
+( 320 208 32 ) ( 285 215 129 ) ( 301 215 129 ) test/wide128x32 -16 0 0 1 1
+( 320 248 32 ) ( 272 208 32 ) ( 320 208 32 ) test/wide128x32 -16 0 0 1 1
+( 301 229 129 ) ( 285 215 129 ) ( 285 229 129 ) test/wide128x32 -16 0 0 1 1
+( 320 248 32 ) ( 285 229 129 ) ( 272 248 32 ) test/wide128x32 -16 0 0 1 1
+( 320 248 32 ) ( 301 215 129 ) ( 301 229 129 ) test/wide128x32 0 0 0 1 1
+}
+}
+// entity 2
+{
+"classname" "prop_mesh"
+"origin" "312 168 104"
+"model" "lamp"
+"_tb_group" "1"
+}
+// entity 3
+{
+"classname" "kinematic_waypoint"
+"origin" "296 216 136"
+"name" "w1"
+"_tb_group" "1"
+}
+// entity 4
+{
+"classname" "light"
+"origin" "368 152 136"
+"light" "300"
+"_falloff_range" "512"
+"mangle" "30 -45 0"
+"_tb_group" "1"
+}

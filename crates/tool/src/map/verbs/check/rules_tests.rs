@@ -280,6 +280,13 @@ fn a_name_where_a_key_reads_tags_reaches_nothing() {
     }
 }
 
+/// A `checkpoint` no seam has as its `name` is one a script saves.
+#[test]
+fn a_checkpoint_no_seam_has_is_no_finding() {
+    let spawn = point("player_spawn", "96 96 32", &[("checkpoint", "boss_door")]);
+    assert_eq!(rules(&on_floor(&[spawn])), []);
+}
+
 /// A prefetch region finds its seam by the seam's `name`.
 #[test]
 fn a_prefetch_region_naming_a_seam_the_map_lacks_dangles() {

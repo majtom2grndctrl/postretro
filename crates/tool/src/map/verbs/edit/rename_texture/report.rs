@@ -7,6 +7,7 @@
 
 use std::fmt::Write as _;
 
+use super::super::many::{Ended, Error, strings};
 use super::super::retexture::{Retextured, faces_text};
 use crate::map::output::{Failure, Output};
 use crate::map::save::batch::Unsaved;
@@ -32,6 +33,8 @@ pub(super) struct FileReport {
     pub(super) renamed: Retextured,
     /// Faces named `<old>` that already hold `<new>` byte for byte.
     pub(super) held: usize,
+    /// Prefab instances whose names take another version; a note says so.
+    pub(super) in_step: usize,
     /// `--force-lock` flags, and faces left as they were.
     pub(super) notes: Vec<String>,
     /// About this map: a lost earlier write first, then a new name not
@@ -46,6 +49,11 @@ impl FileReport {
     /// Faces named `<old>`, case aside, renamed or not.
     pub(super) fn matched(&self) -> usize {
         self.renamed.faces() + self.held
+    }
+
+    /// Whether the run writes this map, but for `--dry-run`.
+    pub(super) fn changes(&self) -> bool {
+        self.renamed.faces() + self.in_step > 0
     }
 }
 
@@ -84,7 +92,7 @@ impl Run {
         }
         let error = self.error(outcome);
         if let Some(error) = &error {
-            stderr.push_str(&error.text);
+            stderr.push_str(&error.text());
         }
         let stdout = if self.json {
             self.json(error.as_ref())
@@ -104,16 +112,11 @@ impl Run {
         match outcome {
             Outcome::Done => None,
             Outcome::Refused(problems) => {
-                let mut message = String::from("refused; nothing written in any map");
-                let mut files: Vec<&str> = Vec::new();
-                for (at, problem) in problems {
-                    let name = self.files[*at].name.as_str();
-                    let _ = write!(message, "\n  {name}: {problem}");
-                    if !files.contains(&name) {
-                        files.push(name);
-                    }
-                }
-                Some(Error::refused(message, &files))
+                let problems: Vec<(&str, &str)> = problems
+                    .iter()
+                    .map(|(at, problem)| (self.files[*at].name.as_str(), problem.as_str()))
+                    .collect();
+                Some(Error::every_map(&problems))
             }
             Outcome::Unmatched(close) => {
                 let maps = self.files.len();
@@ -131,47 +134,15 @@ impl Run {
             Outcome::Failed(failed) => {
                 let name = self.files[failed.file].name.as_str();
                 let written: Vec<&str> = self.written().collect();
-                // The failed map's message says it was left as it was. One
-                // that ends in advice ends a sentence, so the count starts
-                // the next.
-                let stopped = if failed.message.ends_with('.') {
-                    " Stopped"
-                } else {
-                    "; stopped"
-                };
-                let mut message = format!(
-                    "{name}: {}{stopped} after writing {} of {} changed maps",
-                    failed.message,
-                    written.len(),
-                    self.changed()
-                );
-                if !written.is_empty() {
-                    let _ = write!(message, ": {}", written.join(", "));
-                }
-                // A failed write refuses, as it does in every edit verb.
-                Some(Error::refused(message, &[name]))
+                Some(Error::partway(name, failed, &written, self.changed()))
             }
-            Outcome::Unopened(name, failure) => {
-                let (code, kind, message) = match failure {
-                    Failure::Usage(message) | Failure::Input(message) => (2, "input", message),
-                    Failure::Refused(message) => (1, "refused", message),
-                };
-                let message = format!("{name}: {message}");
-                Some(Error {
-                    kind,
-                    code,
-                    ..Error::refused(message, &[name])
-                })
-            }
+            Outcome::Unopened(name, failure) => Some(Error::unopened(name, failure)),
         }
     }
 
-    /// Maps the run renames faces in, written or not.
+    /// Maps the run changes, written or not.
     fn changed(&self) -> usize {
-        self.files
-            .iter()
-            .filter(|file| file.renamed.faces() > 0)
-            .count()
+        self.files.iter().filter(|file| file.changes()).count()
     }
 
     fn written(&self) -> impl Iterator<Item = &str> {
@@ -185,7 +156,7 @@ impl Run {
     fn text(&self, outcome: &Outcome) -> String {
         let mut out = String::new();
         for file in &self.files {
-            if file.renamed.faces() == 0 {
+            if !file.changes() {
                 let _ = writeln!(out, "{}: unchanged", file.name);
             } else {
                 let status = if file.written {
@@ -195,45 +166,29 @@ impl Run {
                 } else {
                     "not written"
                 };
-                let _ = writeln!(
-                    out,
-                    "{}: renamed {} to {}; {status}",
-                    file.name,
-                    faces_text(file.renamed.faces()),
-                    self.new
-                );
+                let renamed = match file.renamed.faces() {
+                    0 => "no face to rename".to_string(),
+                    faces => format!("renamed {} to {}", faces_text(faces), self.new),
+                };
+                let _ = writeln!(out, "{}: {renamed}; {status}", file.name);
                 out.push_str(&file.renamed.rows());
             }
             for note in &file.notes {
                 let _ = writeln!(out, "note: {note}");
             }
         }
-        let written = self.written().count();
-        let maps = self.files.len();
-        match outcome {
-            Outcome::Failed(_) => {
-                let _ = writeln!(
-                    out,
-                    "Stopped after writing {written} of {} changed maps. Reopen any \
-                     written in TrenchBroom before saving there.",
-                    self.changed()
-                );
-            }
-            _ if self.dry_run => out.push_str("Dry run; no map is written.\n"),
-            _ if written == 0 => out.push_str("Nothing changed; no map is written.\n"),
-            _ => {
-                let _ = writeln!(
-                    out,
-                    "Wrote {written} of {maps} maps. Reopen them in TrenchBroom before \
-                     saving there."
-                );
-            }
-        }
+        let ended = Ended {
+            failed: matches!(outcome, Outcome::Failed(_)),
+            dry_run: self.dry_run,
+            written: self.written().count(),
+            changed: self.changed(),
+            maps: self.files.len(),
+        };
+        out.push_str(&ended.line());
         out
     }
 
     fn json(&self, error: Option<&Error>) -> String {
-        let strings = |list: &[String]| Json::Array(list.iter().cloned().map(Json::Str).collect());
         let files = self
             .files
             .iter()
@@ -254,39 +209,9 @@ impl Run {
             .with("files", Json::Array(files))
             .with("warnings", strings(&self.warnings));
         if let Some(error) = error {
-            fields.push(
-                "error",
-                Fields::new()
-                    .with("kind", error.kind)
-                    .with("message", error.message.as_str())
-                    .with("files", strings(&error.files)),
-            );
+            fields.push("error", error.json());
         }
         fields.build().to_json()
-    }
-}
-
-/// A run that refused or stopped: its kind and exit status as every edit
-/// verb gives them, its message without prefix, and the maps it names.
-struct Error {
-    /// `refused` (exit status 1) or `input` (exit status 2).
-    kind: &'static str,
-    code: i32,
-    message: String,
-    files: Vec<String>,
-    /// The message for stderr, under the tool's prefix.
-    text: String,
-}
-
-impl Error {
-    fn refused(message: String, files: &[&str]) -> Self {
-        Self {
-            kind: "refused",
-            code: 1,
-            text: format!("postretro map: {message}\n"),
-            files: files.iter().map(|file| file.to_string()).collect(),
-            message,
-        }
     }
 }
 
@@ -302,6 +227,7 @@ mod tests {
             name: name.to_string(),
             renamed,
             held: 0,
+            in_step: 0,
             notes: Vec::new(),
             warnings: Vec::new(),
             problems: Vec::new(),

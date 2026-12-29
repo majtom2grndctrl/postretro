@@ -91,7 +91,11 @@ pub(super) fn gather(
 }
 
 /// Say that `verb` takes groups and `object` is none.
-pub(super) fn not_a_group(session: &mut Session<'_>, verb: &str, object: ObjectId) {
+pub(in crate::map::verbs::edit) fn not_a_group(
+    session: &mut Session<'_>,
+    verb: &str,
+    object: ObjectId,
+) {
     let around = session.index.view.enclosing_groups(object).next();
     let way = around.map_or(String::new(), |around| {
         let around = session.describe(ObjectId::Group(around));

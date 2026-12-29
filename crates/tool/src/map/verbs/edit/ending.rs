@@ -11,7 +11,8 @@ use std::collections::HashMap;
 
 use super::face::FaceReport;
 use super::linked::Links;
-use super::refs::{self, Loss};
+use super::prefab::worked;
+use super::refs::{self, Lost};
 use super::refused;
 use super::session::{Notes, Session};
 use crate::map::blocked::Blocked;
@@ -21,7 +22,6 @@ use crate::map::edit::uv;
 use crate::map::geometry::{ON_PLANE_EPSILON, Plane};
 use crate::map::index::Index;
 use crate::map::meta::{NAME_KEY, REGION_CLASS};
-use crate::map::output::Failure;
 use crate::map::style;
 use crate::map::verbs::refusal::Refusal;
 use crate::map::view::ObjectId;
@@ -39,10 +39,14 @@ pub(super) struct Step {
     /// The map as the edit left it, what it changed read back from its text.
     pub(super) doc: Document,
     pub(super) notes: Notes,
-    /// The names and tags it took away, and the references that named them.
-    pub(super) losses: Vec<Loss>,
+    /// The names and tags it took away, and what that did to references.
+    pub(super) lost: Lost,
     pub(super) pieces: Vec<(NodeId, NodeId)>,
     pub(super) copied: HashMap<NodeId, NodeId>,
+    /// What it did in the map's groups, by its own words.
+    pub(super) worked: worked::Edit,
+    /// The prefab instance it placed.
+    pub(super) placed: Option<NodeId>,
     pub(super) face_report: Option<FaceReport>,
     /// The alignment its new faces took, by texture.
     pub(super) new_faces: Vec<(String, Resolved)>,
@@ -59,32 +63,39 @@ impl<'a> Session<'a> {
     /// close the edit into the step it makes.
     pub(super) fn close(mut self) -> Result<(Step, Read<'a>), Refusal> {
         self.resolve()?;
+        let input = &self.opening.input;
+        self.settled().map_err(|problems| refused(input, &problems))
+    }
+
+    /// [`Session::close`] for a run with no note to resolve: the problems as
+    /// they are, for one that can leave out the edit that has them.
+    pub(super) fn settled(mut self) -> Result<(Step, Read<'a>), Vec<String>> {
         self.region_names();
         self.unwritable_faces();
         self.problems.extend(self.opening.new_faces.refusals());
-        let losses = if self.problems.is_empty() {
+        let lost = if self.problems.is_empty() {
             refs::losses(&mut self)
         } else {
-            Vec::new()
+            Lost::default()
         };
         if self.problems.is_empty() {
             let parted = self.links.parted(&self.run.doc);
             self.problems.extend(parted);
         }
-        let input = &self.opening.input;
         if !self.problems.is_empty() {
-            return Err(refused(input, &self.problems));
+            return Err(self.problems);
         }
-        let doc = self.run.settle().map_err(|message| {
-            Refusal::failure(Some(input.typed.clone()), Failure::Refused(message))
-        })?;
+        let worked = worked::Edit::of(&self);
+        let doc = self.run.settle().map_err(|message| vec![message])?;
         let used = self.opening.new_faces.used();
         let step = Step {
             doc,
             notes: self.notes,
-            losses,
+            lost,
             pieces: self.pieces,
             copied: self.copied,
+            worked,
+            placed: self.placed,
             face_report: self.face_report,
             new_faces: used
                 .iter()

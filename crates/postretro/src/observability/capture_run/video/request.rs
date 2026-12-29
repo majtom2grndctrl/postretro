@@ -12,7 +12,8 @@ use super::camera_path::CameraPath;
 use super::sheet::page_size;
 use super::slow::{SlowError, SlowSpan, check_spans, slow_spans};
 use crate::capture::{ViewError, validate_resolution};
-use crate::observability::runspec::{named, present};
+use crate::json_key::named;
+use crate::observability::runspec::present;
 
 /// A video of a span of the run. It writes `output`, `sheet` or both, each path
 /// resolved against the working directory, as the runspec's `map` is.

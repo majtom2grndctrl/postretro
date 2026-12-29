@@ -11,16 +11,12 @@ use postretro_collision::EnvironmentVolumes;
 use postretro_combat_model::FluidMovementTable;
 use postretro_entities::components::weapon::{ReloadFeedbackConsumer, WeaponComponent};
 use postretro_entities::{EntityRegistry, ScriptCtx};
-use postretro_foundation::ActivationLane;
 use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 
+use super::TickEventRecord;
 #[cfg(feature = "capture")]
 use super::capture_run::{CaptureRun, SimulatedTick};
-use super::commands::{
-    active_command_at, arriving_command_at, fire_button_state, neutral_movement, trigger_edge,
-};
 use super::player_look::PlayerLook;
-use super::{CommandEntry, TickEventRecord};
 use crate::client_weapon::local_live_execution;
 use crate::collision::CollisionWorld;
 use crate::collision::moving::MoverCollider;
@@ -28,10 +24,11 @@ use crate::input::ActivationInputCapture;
 use crate::kinematic_mover::MoverTickStateTable;
 use crate::nav::NavGraph;
 use crate::scene_presentation::PresentationState;
+use crate::scripted_input::{CommandEntry, CommandTick, HeldTriggers};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
 use crate::session::ScriptingCore;
-use crate::sim::{SimCommand, TickEvents, simulate_tick_with_presentation_aim};
+use crate::sim::{TickEvents, simulate_tick_with_presentation_aim};
 
 /// Fixed game-logic tick length. Pinned to `1/60` s exactly (NOT
 /// `TICK_DURATION.as_secs_f32()`, whose rounded value diverges) so headless runs
@@ -69,8 +66,7 @@ pub(super) struct TickLoop<'a> {
     touch_system: crate::sim::touch::TouchSystem,
     assist_state: crate::sim::assist::AssistState,
     player_look: PlayerLook,
-    /// The last tick's trigger levels, by lane.
-    prev_held: [bool; ActivationLane::COUNT],
+    triggers: HeldTriggers,
     /// The triggers' edges, which name the start that a release lets go of.
     activation: ActivationInputCapture,
     /// Deferred removals report after a tick's game-logic event collection, so
@@ -107,7 +103,7 @@ impl<'a> TickLoop<'a> {
             touch_system: Default::default(),
             assist_state,
             player_look: PlayerLook::at_spawn(&inputs.script_ctx.registry.borrow()),
-            prev_held: [false; ActivationLane::COUNT],
+            triggers: HeldTriggers::default(),
             activation: ActivationInputCapture::default(),
             pending_death_events: Vec::new(),
             events: Vec::new(),
@@ -146,10 +142,7 @@ impl<'a> TickLoop<'a> {
             presentation.ghost_links.apply_pending_commands(script_ctx);
         }
         let mut death_events_for_tick = std::mem::take(&mut self.pending_death_events);
-        // Sparse command timeline: the active entry is the last one whose tick has
-        // arrived. What an entry sets once, an aim or a press, it sets as it arrives.
-        let active = active_command_at(commands, tick);
-        let arriving = arriving_command_at(commands, tick);
+        let scripted = CommandTick::at(commands, tick, &mut self.triggers);
         // Re-read every tick (a `Cell<f32>`, cheap) so a mid-run `setGravity`
         // reaction is observed the same tick as the windowed tick,
         // rather than only at level-load time.
@@ -161,51 +154,14 @@ impl<'a> TickLoop<'a> {
 
         // Movement reads the player's look as the facing, and the drawn pose of
         // their body as where they look.
-        self.player_look.begin_tick(
-            arriving.and_then(|entry| entry.aim.as_ref()),
-            &registry.borrow(),
-        );
+        self.player_look
+            .begin_tick(scripted.aim.as_ref(), &registry.borrow());
         let camera_aim = self.player_look.pitch_yaw();
-        let movement = match active {
-            Some(entry) => entry.movement_input(camera_aim),
-            None => neutral_movement(camera_aim),
-        };
-        // The triggers are held/level signals: `active` is this tick's level,
-        // `pressed` is the rising edge across consecutive ticks.
-        let held = active.map_or([false; ActivationLane::COUNT], CommandEntry::held_triggers);
-        let was_held = std::mem::replace(&mut self.prev_held, held);
-        let [fire_button, secondary_button, quick_button] =
-            std::array::from_fn(|lane| fire_button_state(held[lane], was_held[lane]));
         let live = local_live_execution(&registry.borrow()).map(|(_, token)| token);
         self.activation.set_active(live);
-        for lane in ActivationLane::ALL {
-            let edge = trigger_edge(held[lane.index()], was_held[lane.index()]);
-            self.activation.observe_lane(lane, edge);
-        }
-        let reload = active.map(|entry| entry.reload).unwrap_or(false);
+        let command = scripted.sim_command(camera_aim, tick, &mut self.activation);
 
-        let command = SimCommand {
-            input_tick: tick,
-            secondary_button,
-            quick_button,
-            activation: self.activation.command(tick),
-            movement,
-            fire_button,
-            reload,
-            firing_slot: 0,
-            // Past the number key's own policy, which may only move the selection.
-            select_slot: arriving.and_then(CommandEntry::selected_slot_index),
-            // No "use" verb in the runspec yet; headless drives no trigger stage.
-            use_pressed: false,
-            drop_pressed: false,
-            assist_held: false,
-            // No attack-mode command in the runspec: only an alt-fire route
-            // changes a mode.
-            attack_mode_selector: Default::default(),
-            attack_mode_press: None,
-        };
-
-        // The runspec has no use or drop verb.
+        // A runspec refuses a use press and has no drop verb.
         let no_player_edges = HashMap::new();
         // The mod's own declarations and live overlays, as the windowed tick reads
         // them: both borrows span the tick and end before its reactions run.

@@ -2,6 +2,7 @@
 // See: context/lib/testing_guide.md
 
 use super::*;
+use crate::scripted_input::{AimCommand, MovementCommand};
 
 fn sample_runspec() -> RunSpec {
     RunSpec {
@@ -26,6 +27,7 @@ fn sample_runspec() -> RunSpec {
                 reload: false,
                 select_slot: None,
                 quick_melee: false,
+                use_press: false,
             },
             CommandEntry {
                 tick: 30,
@@ -36,6 +38,7 @@ fn sample_runspec() -> RunSpec {
                 reload: true,
                 select_slot: Some(5),
                 quick_melee: true,
+                use_press: false,
             },
         ],
         dump: DumpSpec {
@@ -123,15 +126,6 @@ fn absent_command_fields_read_as_neutral_input() {
     assert!(!entry.quick_melee);
     assert!(!entry.reload);
     assert!(entry.select_slot.is_none());
-
-    let input = entry.movement_input((-0.5, 0.25));
-    assert_eq!(input.wish_dir, Vec2::ZERO);
-    assert!(!input.jump_pressed);
-    assert_eq!(
-        (input.facing_pitch, input.facing_yaw),
-        (-0.5, 0.25),
-        "driver-supplied facing threads through"
-    );
 }
 
 #[test]
@@ -173,9 +167,8 @@ fn resolve_component_rejects_unknown_kind() {
     );
 }
 
-// Regression: active_command_at (commands.rs) selects the active entry via a
-// reverse scan that assumes ascending ticks; an out-of-order entry was silently
-// shadowed instead of rejected.
+// Regression: a timeline's active entry is found by a reverse scan that assumes
+// ascending ticks; an out-of-order entry was silently shadowed instead of rejected.
 #[test]
 fn parse_runspec_rejects_out_of_order_command_ticks() {
     let json = r#"{
@@ -261,32 +254,6 @@ fn parse_runspec_accepts_wish_dir_at_unit_bounds() {
     }"#;
     let spec = parse_runspec(json).unwrap();
     assert_eq!(spec.commands[0].movement.wish_dir, [1.0, -1.0]);
-}
-
-// Regression: NaN.abs() > 1.0 is false, so the range check alone would let
-// a NaN wish_dir through; the is_finite check must remain. JSON has no NaN
-// literal, so this exercises validate_commands directly rather than
-// through parse_runspec's JSON layer.
-#[test]
-fn validate_commands_rejects_nan_wish_dir() {
-    let commands = vec![CommandEntry {
-        tick: 0,
-        movement: MovementCommand {
-            wish_dir: [f32::NAN, 0.0],
-            ..MovementCommand::default()
-        },
-        aim: None,
-        fire: false,
-        alt_fire: false,
-        reload: false,
-        select_slot: None,
-        quick_melee: false,
-    }];
-    let err = validate_commands(&commands).unwrap_err();
-    assert!(
-        matches!(err, RunSpecError::NonFiniteWishDir { index: 0, .. }),
-        "NaN must still be caught as non-finite, got: {err:?}"
-    );
 }
 
 fn one_command(keys: &str) -> Result<RunSpec, RunSpecError> {
@@ -453,4 +420,12 @@ fn capture_section_without_the_feature_is_refused_whatever_it_holds() {
     }
     let batch = parse_runspec(r#"{ "map": "m.prl", "ticks": 1 }"#).expect("a batch runspec");
     assert!(batch.capture.is_none());
+}
+
+// The windowed player's timeline shares the keys, and has triggers to use.
+#[test]
+fn a_use_press_is_refused_where_no_trigger_runs() {
+    assert!(one_command(r#""use": false"#).is_ok());
+    let error = one_command(r#""use": true"#).expect_err("nothing to use");
+    assert!(error.to_string().contains("commands[0].use"), "{error}");
 }

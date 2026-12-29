@@ -278,6 +278,8 @@ pub(crate) fn test_app() -> App {
         blocking_volume_outlines: Default::default(),
         #[cfg(feature = "dev-tools")]
         playback: Default::default(),
+        #[cfg(feature = "dev-tools")]
+        play_input: Default::default(),
     }
 }
 

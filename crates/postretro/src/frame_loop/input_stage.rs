@@ -27,13 +27,18 @@ pub(super) struct GameplayInput {
 /// Polls the gamepad and routes the previous frame's UI intents: text entry,
 /// sliders, focus and activations.
 pub(super) fn route_ui(app: &mut App, frame_dt: f32) -> UiRouting {
+    #[cfg(feature = "dev-tools")]
+    app.play_input_begin_frame();
     // Tail of the Input stage: poll the gamepad, BEFORE the
     // `take_ready`/`advance_frame` pair below (see `poll_gamepad`).
     // Reached only in Running (the frame loop ends a Frontend frame before
     // this stage), so the session is installed. Disjoint borrows of the
     // session group and the non-session `nav_stick_tracker`; mode-signal and
     // menu-toggle votes are collected and applied after the borrow ends.
-    let gamepad_votes = {
+    let gamepad_votes = if app.timeline_holds_input() {
+        discard_gamepad(app, frame_dt);
+        GamepadPollVotes::default()
+    } else {
         let App {
             session,
             nav_stick_tracker,
@@ -172,10 +177,11 @@ pub(super) fn gameplay_input(
     let playback_holds_input = app.playback.captures_gameplay();
     #[cfg(not(feature = "dev-tools"))]
     let playback_holds_input = false;
+    let timeline_holds_input = app.timeline_holds_input();
     if app.pending_menu_toggle {
         app.pending_menu_toggle = false;
         // A playing camera route keeps the pause menu off its measured frames.
-        if !playback_holds_input {
+        if !playback_holds_input && !timeline_holds_input {
             app.toggle_pause_menu();
         }
     } else if cancelled && !text_entry_consumed_nav {
@@ -196,11 +202,13 @@ pub(super) fn gameplay_input(
     let ui_captures_gameplay = {
         let session = app.session.as_ref().expect("running session installed");
         // A playing camera route suspends gameplay input as a held level does:
-        // the sim ticks on neutral input, so nothing moves the pawn.
-        gameplay_capture_gate_for_frame(
-            ui_captured_gameplay_at_frame_start || playback_holds_input,
-            &session.modal_stack,
-        )
+        // the sim ticks on neutral input, so nothing moves the pawn. An input
+        // timeline plays on under any UI, which nobody is there to close.
+        !timeline_holds_input
+            && gameplay_capture_gate_for_frame(
+                ui_captured_gameplay_at_frame_start || playback_holds_input,
+                &session.modal_stack,
+            )
     };
 
     // drain_look_inputs() must precede snapshot(); both touch
@@ -273,5 +281,43 @@ pub(super) fn gameplay_input(
     GameplayInput {
         snapshot: gameplay_snapshot,
         look_turn,
+    }
+}
+
+/// Polls the pad as [`poll_gamepad`] does, so its events never pile up and a
+/// rumble still ends, and lets go of all it holds.
+fn discard_gamepad(app: &mut App, frame_dt: f32) {
+    let App {
+        session,
+        nav_stick_tracker,
+        ..
+    } = app;
+    let Some(session) = session.as_mut() else {
+        return;
+    };
+    let context = session.ui_nav_context();
+    if let Some(pad) = session.gamepad_system.as_mut() {
+        let _ = pad.update(
+            &mut session.input_system,
+            nav_stick_tracker,
+            session.bindings.ui_nav(),
+            context,
+        );
+        pad.tick_rumble(frame_dt);
+    }
+    session.input_system.clear_all();
+}
+
+impl App {
+    /// A `--play-input` timeline plays the player: their own input does nothing.
+    pub(crate) fn timeline_holds_input(&self) -> bool {
+        #[cfg(feature = "dev-tools")]
+        {
+            self.play_input.holds_input()
+        }
+        #[cfg(not(feature = "dev-tools"))]
+        {
+            false
+        }
     }
 }

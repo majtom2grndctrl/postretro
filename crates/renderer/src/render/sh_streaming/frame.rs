@@ -141,6 +141,14 @@ impl ShResidencyState {
         result
     }
 
+    /// Rows the last planned frame composed, over all three passes.
+    #[cfg(feature = "dev-tools")]
+    pub(in crate::render) fn rows_composed(&self) -> u64 {
+        self.indirect_compose_diagnostics.rows_composed
+            + self.static_direct_compose_diagnostics.rows_composed
+            + self.animated_direct_compose_diagnostics.rows_composed
+    }
+
     pub(in crate::render) fn snapshot(&self) -> ShResidencySnapshot {
         let sparse_capacity = |section_id| {
             self.gpu.as_ref().map_or_else(

@@ -28,6 +28,8 @@ postretro_sim::hold_steps! {
             "crate::runtime_teleporters::apply_local_camera_turn",
             "follow_camera_to_local_pawn",
         ],
+        /// A timeline plays the local pawn, and its count never waits.
+        InputTimeline: Runs ["app.play_input_next_tick", "app.play_input_tick_ran"],
         /// Nothing held acts, so what spawns in the tick is the players'.
         PlayersSpawns: Runs ["script_ctx.registry.set_players_spawn"],
         /// The age a hit's particles are drawn at. A player's shot lands as ever.
@@ -125,9 +127,9 @@ postretro_sim::hold_steps! {
             "postretro_sim::residual_drain::drain_frame_residuals",
             "postretro_sim::teleporter_system::drain_teleport_residuals",
             "postretro_sim::seam_system::drain_seam_residuals",
+            "postretro_sim::seam_system::drain_seam_door_events",
             "dispatch_deferred_named_events_with_sequences",
             "crate::weapon_actions::run_clip_marks",
-            "postretro_sim::seam_system::drain_seam_door_events",
             "session.scripting.scheduler.drain_landings_resolving_seats",
         ],
         /// They reach the players, the screen and the session.

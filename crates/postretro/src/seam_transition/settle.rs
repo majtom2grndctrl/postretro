@@ -123,13 +123,19 @@ impl App {
     /// lights its first frame would promote. False for a key the last frame did
     /// not drive.
     pub(crate) fn held_settled(&self, key: &SettleKey) -> bool {
+        let held = self.level_loads.held();
+        let driven = held.and_then(|held| held.settle_target.as_ref());
+        driven.is_some_and(|target| target.key == *key) && self.held_level_has_settled()
+    }
+
+    /// The same for whatever the last frame drove it to; false before one did.
+    pub(crate) fn held_level_has_settled(&self) -> bool {
         self.level_loads.held().is_some_and(|held| {
-            let driven = held.settle_target.as_ref();
             let lit = |renderer: &Renderer| {
                 let set = held.bundle.set;
                 set.is_none_or(|set| renderer.held_promotions_composed(set))
             };
-            driven.is_some_and(|target| target.key == *key)
+            held.settle_target.is_some()
                 && self.settle_answer(held.bundle.set).0.settled()
                 && self.renderer.as_ref().is_none_or(lit)
         })

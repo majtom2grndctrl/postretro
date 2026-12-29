@@ -44,6 +44,8 @@ pub(super) fn begin_frame_clock(app: &mut App) -> RedrawClock {
     // CPU stage timing: frontend and early-returned frames never
     // commit. See: context/lib/rendering_pipeline.md §12
     app.cpu_timer.begin_frame(now);
+    #[cfg(feature = "dev-tools")]
+    app.open_recorded_frame(now);
     clock_at(app, now)
 }
 

@@ -15,10 +15,11 @@ use std::time::{Duration, Instant};
 
 use postretro_telemetry::{Envelope, ExitReason, Kind, RunEnd, RunStart, TELEMETRY_ENV};
 
-/// How long a launched engine may run before the test kills it. Every run
-/// here ends on its own in a few seconds; a window stalled on a sleeping or
-/// locked display would otherwise hang the suite.
-const RUN_LIMIT: Duration = Duration::from_secs(30);
+/// How long a launched engine may run before the test kills it. A run here ends
+/// on its own in a second or two, but the first of a fresh build compiles its
+/// shaders for up to 25 s on the Mac, and two launches share the machine. A
+/// window stalled on a sleeping or locked display would otherwise hang the suite.
+const RUN_LIMIT: Duration = Duration::from_secs(120);
 
 /// Runs the engine to its exit, or kills it and fails the test once it passes
 /// [`RUN_LIMIT`].

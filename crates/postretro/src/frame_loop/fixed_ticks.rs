@@ -153,6 +153,8 @@ pub(super) fn run(
                 host_tick::run(app, script_ctx, tick, &sim_cpu, times, &mut outcome);
             }
             outcome.end_tick(script_ctx);
+            #[cfg(feature = "dev-tools")]
+            app.play_input_tick_ran(&script_ctx.registry.borrow());
         }
     }
     app.frame_timing.leave_ticks();
@@ -211,7 +213,7 @@ fn held_intents(app: &mut App, snapshot: &ActionSnapshot) -> SimIntents {
 
 /// Builds one tick's command from its snapshot, claims its input tick
 /// and stages its weapon activation.
-fn build_tick_command(
+pub(super) fn build_tick_command(
     app: &mut App,
     script_ctx: &ScriptCtx,
     snapshot: &ActionSnapshot,
@@ -295,6 +297,8 @@ fn build_tick_command(
         );
         app.mover_yaw_carry_ground = local_player_ground(&registry);
     }
+    #[cfg(feature = "dev-tools")]
+    let scripted = app.play_input_next_tick(&script_ctx.registry.borrow());
     let select_slot = if tick_index == 0 {
         let (occupied, active_slot) = {
             let registry = script_ctx.registry.borrow();
@@ -346,6 +350,23 @@ fn build_tick_command(
         .activation;
     capture.set_active(active_token);
     let input_tick = input_tick.unwrap_or_else(|| capture.next_local_tick());
+    #[cfg(feature = "dev-tools")]
+    if let Some(scripted) = scripted {
+        let look = (app.camera.pitch, app.camera.yaw);
+        let command = scripted.sim_command(look, input_tick, capture);
+        if command.use_pressed
+            && let Some(pawn) = followed_player_pawn(&script_ctx.registry.borrow())
+        {
+            trigger_use_edges.insert(trigger_system::PlayerId::Local(pawn), true);
+        }
+        return TickCommand {
+            index: tick_index,
+            command,
+            has_player_pawn,
+            trigger_use_edges,
+            touch_drop_edges,
+        };
+    }
     command.input_tick = input_tick;
     // A suspension cancel latched on a zero-tick frame rides this
     // command: a cancel never takes a client tick of its own, so host

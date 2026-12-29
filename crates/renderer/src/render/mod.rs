@@ -294,6 +294,8 @@ mod renderer_first_use;
 mod renderer_fluid_frame;
 mod renderer_forward_frame;
 mod renderer_frame;
+#[cfg(feature = "dev-tools")]
+mod renderer_frame_record;
 mod renderer_full_init;
 mod renderer_geometry;
 mod renderer_glossy_floor_frame;
@@ -464,6 +466,8 @@ pub use reflection_probe_streaming::{
 };
 #[cfg(feature = "test-seams")]
 pub use renderer_first_use::ShadowWork;
+#[cfg(feature = "dev-tools")]
+pub use renderer_frame_record::{FrameCounts, FrameGpuClock};
 #[cfg(feature = "dev-tools")]
 pub use renderer_playback::{
     PlaybackDrainCounters, PlaybackPoolCounters, PlaybackStepCounters, PlaybackStreamWait,

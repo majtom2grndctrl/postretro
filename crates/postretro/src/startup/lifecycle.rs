@@ -148,6 +148,10 @@ mod lifecycle_swap_doors;
 #[cfg(test)]
 #[path = "lifecycle_swap_edge_tests.rs"]
 mod lifecycle_swap_edge_tests;
+#[cfg(test)]
+#[path = "lifecycle_swap_record_tests.rs"]
+#[cfg(feature = "dev-tools")]
+mod lifecycle_swap_record_tests;
 #[path = "lifecycle_swap_report.rs"]
 mod lifecycle_swap_report;
 #[cfg(test)]
@@ -191,16 +195,16 @@ mod seam_coop_tests;
 #[path = "seam_doorway_test_fixtures.rs"]
 mod seam_doorway_test_fixtures;
 #[cfg(test)]
-#[path = "seam_hold_tests.rs"]
-mod seam_hold_tests;
-#[cfg(test)]
-#[path = "seam_install_tests.rs"]
 #[path = "seam_event_tests.rs"]
 mod seam_event_tests;
 #[cfg(test)]
 #[path = "seam_hallway_tests.rs"]
 mod seam_hallway_tests;
 #[cfg(test)]
+#[path = "seam_hold_tests.rs"]
+mod seam_hold_tests;
+#[cfg(test)]
+#[path = "seam_install_tests.rs"]
 mod seam_install_tests;
 #[cfg(test)]
 #[path = "seam_level_change_tests.rs"]

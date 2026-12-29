@@ -13,7 +13,7 @@ use super::entries::entries;
 use crate::capture::{
     CameraPose, ViewError, default_fov_deg, fov_deg, pitch_deg, position, validate_camera, yaw_deg,
 };
-use crate::observability::runspec::named;
+use crate::json_key::named;
 
 #[derive(Debug, Error)]
 pub(in crate::observability::capture_run) enum CameraError {

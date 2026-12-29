@@ -161,7 +161,9 @@ impl Renderer {
 
         // Times only the texture request: a pending reconfigure above is
         // renderer work, while the request is where a vsync block lands.
-        let acquire_start = self.cpu_timing.is_enabled().then(std::time::Instant::now);
+        // A dev build always times it: a windowed run's frame record needs it.
+        let timed = cfg!(feature = "dev-tools") || self.cpu_timing.is_enabled();
+        let acquire_start = timed.then(std::time::Instant::now);
         let current = self
             .surface
             .as_ref()

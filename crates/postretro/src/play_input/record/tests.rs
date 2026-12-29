@@ -1,0 +1,222 @@
+// The record's lines: each frame once, what it cost, its own GPU time, and the
+// end of the run.
+// See: context/lib/testing_guide.md · context/lib/development_guide.md §6.4
+
+use std::io::Write;
+use std::sync::{Arc, Mutex};
+
+use serde_json::{Value, json};
+
+use super::super::tests::launch_with;
+use super::*;
+use crate::alloc_probe::AllocSnapshot;
+use crate::startup::lifecycle::tests::test_app;
+
+/// What a record wrote, kept to read back.
+#[derive(Clone, Default)]
+pub(crate) struct Kept(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Kept {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().write(bytes)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// `app` in play with a timeline to its end, a record of its next frames begun.
+pub(crate) fn record_frames(app: &mut App) -> Kept {
+    let kept = Kept::default();
+    let writer = RecordWriter::writing_to(kept.clone()).unwrap();
+    launch_with(app, json!({ "ticks": 9, "commands": [] }));
+    app.play_input.record = Some(FrameRecord::new("frames.jsonl".into(), writer));
+    app.boot_state = BootState::Running;
+    app.start_frame_record();
+    kept
+}
+
+/// Every line of `app`'s record, which ends here.
+pub(crate) fn lines(app: &mut App, kept: &Kept) -> Vec<Value> {
+    app.finish_frame_record().unwrap();
+    let text = String::from_utf8(kept.0.lock().unwrap().clone()).unwrap();
+    let lines = text.lines().map(serde_json::from_str);
+    lines.collect::<Result<_, _>>().unwrap()
+}
+
+/// `key` of every line.
+pub(crate) fn column(lines: &[Value], key: &str) -> Vec<Value> {
+    lines.iter().map(|line| line[key].clone()).collect()
+}
+
+fn row(frame: u64, presented: bool) -> Message {
+    Message::Frame(FrameRow {
+        frame,
+        at_ms: 0.0,
+        kind: FrameKind::Ordinary,
+        load: None,
+        ticks: 1,
+        presented,
+        interval_ms: None,
+        work_ms: Some(1.0),
+        wait_ms: Some(0.0),
+        rows_composed: None,
+        held_rows_composed: None,
+        lights_promoted: 0,
+    })
+}
+
+#[test]
+fn a_gpu_time_lands_on_its_own_frame_however_late_and_every_frame_has_one_line() {
+    let kept = Kept::default();
+    let mut writer = RecordWriter::writing_to(kept.clone()).unwrap();
+    writer.send(Message::Clock(FrameGpuClock::SubmitToDone));
+    writer.send(Message::Level("first".to_string()));
+    let frames = 600;
+    // Frame 5 had no surface. The time of frame 7 never comes, and each other
+    // one's comes three frames later.
+    for frame in 0..frames {
+        if frame == 300 {
+            writer.send(Message::Level("second".to_string()));
+        }
+        writer.send(row(frame, frame != 5));
+        if let Some(timed) = frame.checked_sub(3).filter(|timed| ![5, 7].contains(timed)) {
+            let nanos = timed * 1_000_000;
+            writer.send(Message::Gpu {
+                frame: timed,
+                nanos,
+            });
+        }
+    }
+    let written = writer.finish().unwrap();
+    assert_eq!((written.frames, written.without_gpu_time), (frames, 5));
+
+    let text = String::from_utf8(kept.0.lock().unwrap().clone()).unwrap();
+    let lines: Vec<Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    for (frame, line) in lines.iter().enumerate() {
+        assert_eq!(line["frame"], json!(frame));
+        let level = if frame < 300 { "first" } else { "second" };
+        assert_eq!(line["level"], json!(level), "{line}");
+        let (gpu_ms, gpu) = match frame {
+            5 => (Value::Null, "not_drawn"),
+            7 | 597.. => (Value::Null, "never_came"),
+            _ => (json!(frame as f64), "submit_to_done"),
+        };
+        assert_eq!((&line["gpu_ms"], &line["gpu"]), (&gpu_ms, &json!(gpu)));
+    }
+}
+
+#[test]
+fn a_line_tells_the_ticks_the_wait_and_the_time_since_the_last_present() {
+    let mut app = test_app();
+    app.active_level_source = Some(LevelSource::Catalog("first".to_string()));
+    let kept = record_frames(&mut app);
+    let ago = |ms| Instant::now() - Duration::from_millis(ms);
+    // No surface on the second frame, no time in play on the last.
+    for frame in 0..4 {
+        app.open_recorded_frame(ago(100));
+        for _ in 0..frame {
+            app.play_input.record.as_mut().unwrap().tick_ran();
+        }
+        app.play_input.note_surface_wait(Some(30_000_000));
+        if frame != 1 {
+            app.play_input.note_present(ago(20));
+        }
+        if frame == 3 {
+            app.boot_state = BootState::Loading;
+        }
+        app.close_recorded_frame();
+    }
+    let lines = lines(&mut app, &kept);
+    let told = |key| column(&lines, key);
+    assert_eq!(told("frame"), [0, 1, 2, 3]);
+    assert_eq!(told("ticks"), [0, 1, 2, 3]);
+    assert_eq!(told("presented"), [true, false, true, true]);
+    assert_eq!(told("gpu"), ["off"; 4]);
+    assert_eq!(told("level"), ["first"; 4]);
+    let last = "loading_screen";
+    assert_eq!(told("kind"), ["ordinary", "ordinary", "ordinary", last]);
+    let near = |value: &Value, ms: f64| (ms..ms + 15.0).contains(&value.as_f64().unwrap());
+    assert!(near(&lines[0]["wait_ms"], 50.0) && near(&lines[0]["work_ms"], 50.0));
+    assert!(near(&lines[1]["wait_ms"], 30.0) && near(&lines[1]["work_ms"], 70.0));
+    assert_eq!(
+        (&lines[3]["wait_ms"], &lines[3]["work_ms"]),
+        (&Value::Null, &Value::Null)
+    );
+    // From present to present, over the frame that made none.
+    let presented = told("interval_ms");
+    assert_eq!(presented[..2], [Value::Null, Value::Null]);
+    assert!(presented[2].as_f64().unwrap() >= 0.0);
+}
+
+#[test]
+fn a_warm_frame_allocates_nothing() {
+    let mut app = test_app();
+    app.active_level_source = Some(LevelSource::Catalog("first".to_string()));
+    let kept = record_frames(&mut app);
+    let frame = |app: &mut App| {
+        app.open_recorded_frame(Instant::now());
+        app.play_input.note_present(Instant::now());
+        app.close_recorded_frame();
+    };
+    (0..8).for_each(|_| frame(&mut app));
+    let probe = AllocSnapshot::arm();
+    (0..100).for_each(|_| frame(&mut app));
+    assert_eq!(probe.allocs_since(), 0);
+    assert_eq!(lines(&mut app, &kept).len(), 108);
+}
+
+#[test]
+fn a_record_opens_with_its_timeline_and_is_whole_when_the_run_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    for (hold, name) in [(false, "exits.jsonl"), (true, "holds.jsonl")] {
+        let path = dir.path().join(name);
+        let mut app = test_app();
+        app.boot_state = BootState::Running;
+        launch_with(
+            &mut app,
+            json!({ "ticks": 9, "hold": hold, "commands": [] }),
+        );
+        app.play_input.record = Some(FrameRecord::at(&path).unwrap());
+        let frame = |app: &mut App| {
+            app.open_recorded_frame(Instant::now());
+            app.play_input_begin_frame();
+            app.close_recorded_frame();
+        };
+        (0..3).for_each(|_| frame(&mut app));
+        if hold {
+            app.play_input.run = None;
+            (0..2).for_each(|_| frame(&mut app));
+        } else {
+            app.play_input_session_exits();
+            assert!(app.exit_result.is_err(), "the timeline was cut short");
+        }
+        assert!(app.play_input.record.is_none());
+        let text = std::fs::read_to_string(&path).unwrap();
+        // Not the frame that started it; of the frames past its end, the one
+        // that saw it over.
+        assert_eq!(text.lines().count(), if hold { 3 } else { 2 }, "{name}");
+        let refused = FrameRecord::at(&path).err().unwrap();
+        assert!(refused.contains(name), "{refused}");
+    }
+}
+
+#[test]
+fn a_frame_is_named_for_its_swap_first_then_for_the_load_beside_it() {
+    use FrameKind::*;
+    let kind =
+        |before, after, load, last| FrameKind::of(SwapSeen { before, after }, load, last, true);
+    let returning = Some(LoadPhase::Loading);
+    assert_eq!(kind(None, Some(2), None, Some(Held)), Swap);
+    assert_eq!(kind(Some(2), Some(2), returning, Some(Swap)), Stepper);
+    assert_eq!(kind(Some(2), None, returning, Some(Stepper)), LastStepper);
+    assert_eq!(kind(None, None, returning, Some(LastStepper)), FirstAfter);
+    assert_eq!(kind(None, None, returning, Some(FirstAfter)), Loading);
+    assert_eq!(kind(None, None, Some(LoadPhase::Queued), None), Queued);
+    assert_eq!(kind(None, None, Some(LoadPhase::Settling), None), Settling);
+    assert_eq!(kind(None, None, Some(LoadPhase::Held), None), Held);
+    assert_eq!(kind(None, None, None, None), Ordinary);
+}

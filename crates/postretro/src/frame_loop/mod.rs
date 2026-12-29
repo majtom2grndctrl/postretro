@@ -13,6 +13,8 @@ mod held_steps;
 mod host_settle;
 mod host_tick;
 mod input_stage;
+#[cfg(all(test, feature = "dev-tools"))]
+mod input_timeline_tests;
 pub(crate) mod named_drains;
 mod net_view;
 #[cfg(test)]

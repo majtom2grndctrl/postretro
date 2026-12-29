@@ -104,7 +104,7 @@ mod observability;
 // before boot constructs winit state, so this remains independent of UI.
 #[cfg(feature = "capture")]
 mod capture;
-#[cfg(any(feature = "observability", feature = "capture"))]
+#[cfg(any(feature = "observability", feature = "capture", feature = "dev-tools"))]
 mod json_key;
 mod options;
 mod os_preferences;
@@ -112,6 +112,12 @@ mod os_preferences;
 // writes a per-frame record.
 #[cfg(feature = "dev-tools")]
 mod playback;
+// `--play-input`: a scripted input timeline plays the windowed player.
+#[cfg(feature = "dev-tools")]
+mod play_input;
+// The `commands` timeline headless runs and `--play-input` share.
+#[cfg(any(feature = "observability", feature = "dev-tools"))]
+mod scripted_input;
 use postretro_sim::weapon;
 pub(crate) use postretro_sim::{
     presentation_pool, resolve_mesh_entity_bindings, resolve_mesh_entity_bindings_for_entities,
@@ -1444,6 +1450,10 @@ pub(crate) struct App {
     /// `--camera-route` playback: inactive unless the launch named a pose file.
     #[cfg(feature = "dev-tools")]
     playback: playback::Playback,
+
+    /// `--play-input`: empty unless the launch named a timeline.
+    #[cfg(feature = "dev-tools")]
+    play_input: play_input::PlayInput,
 }
 
 struct WindowState {
@@ -1977,6 +1987,10 @@ impl ApplicationHandler for App {
         _window_id: winit::window::WindowId,
         event: WindowEvent,
     ) {
+        #[cfg(feature = "dev-tools")]
+        if self.play_input.ignores(&event) {
+            return;
+        }
         // Feed every window event to egui-winit to keep its internal state
         // current (scale factor, modifier state, cursor position) regardless
         // of focus. `response.consumed` is honored only in DevTools/Menu
@@ -2216,7 +2230,12 @@ impl ApplicationHandler for App {
                     self.diagnostic_inputs.clear_modifiers();
                 }
             }
-            WindowEvent::RedrawRequested => frame_loop::redraw(self, event_loop),
+            WindowEvent::RedrawRequested => {
+                frame_loop::redraw(self, event_loop);
+                // Here, since a redraw returns from many places.
+                #[cfg(feature = "dev-tools")]
+                self.close_recorded_frame();
+            }
             // A hidden window's gap marks the playback rows that span it.
             #[cfg(feature = "dev-tools")]
             WindowEvent::Occluded(occluded) => self.playback.note_occluded(occluded),
@@ -2230,6 +2249,9 @@ impl ApplicationHandler for App {
         _device_id: DeviceId,
         event: DeviceEvent,
     ) {
+        if self.timeline_holds_input() {
+            return;
+        }
         if input::wheel_diagnostics_enabled()
             && let DeviceEvent::MouseWheel { delta } = &event
         {
@@ -2268,10 +2290,11 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        // A camera route exits here once it ends, and fails a stalled run:
+        // An input timeline and a camera route exit here once they end, and a
+        // stalled route fails:
         // a hidden window gets no redraw to check it from.
         #[cfg(feature = "dev-tools")]
-        if self.playback_about_to_wait(event_loop) {
+        if self.playback_about_to_wait(event_loop) || self.play_input_take_exit(event_loop) {
             return;
         }
         #[cfg(not(feature = "dev-tools"))]
@@ -2286,7 +2309,10 @@ impl ApplicationHandler for App {
         // written is written once, and an unfinished playback run writes its
         // record, while the level and renderer still exist.
         #[cfg(feature = "dev-tools")]
-        self.playback_session_exits();
+        {
+            self.play_input_session_exits();
+            self.playback_session_exits();
+        }
         self.exit_saves_and_teardown();
     }
 }
@@ -6331,6 +6357,7 @@ impl App {
     /// and clearing carry-over input state so keys/mouse held during the
     /// transition do not stick in the new mode.
     fn set_input_focus(&mut self, focus: InputFocus) {
+        let player_has_input = !self.timeline_holds_input();
         // Disjoint field borrows: the session group plus the non-session window
         // and diagnostic state all mutate here. No-op if the session is not yet
         // installed (focus transitions only happen post-install).
@@ -6345,7 +6372,9 @@ impl App {
         if let Some(ws) = self.window_state.as_ref() {
             match focus {
                 InputFocus::Gameplay => {
-                    input::cursor::capture_cursor(&ws.window);
+                    if player_has_input {
+                        input::cursor::capture_cursor(&ws.window);
+                    }
                 }
                 InputFocus::DevTools | InputFocus::Menu => {
                     input::cursor::release_cursor(&ws.window);

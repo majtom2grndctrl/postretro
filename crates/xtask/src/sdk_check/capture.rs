@@ -3,9 +3,10 @@
 //!
 //! The runspec sits in `runs/` and names outputs in `captures/`, both in the
 //! project root: a relative output resolves where the engine runs, never beside
-//! the runspec. Drawing needs a GPU adapter. A machine without one skips the
-//! drawing and says so; `POSTRETRO_REQUIRE_GPU` makes that a failure, as it does
-//! for the GPU tests. The refusal needs no adapter and always runs.
+//! the runspec. Drawing needs a GPU the engine accepts, and a machine without
+//! one fails. [`ALLOW_UNDRAWN`] is the exception, for a hosted runner: the
+//! drawing is skipped and said so. `POSTRETRO_REQUIRE_GPU` overrides it, as it
+//! forbids every skip. The refusal needs no adapter and always runs.
 //!
 //! See: context/lib/build_pipeline.md §SDK bundle · docs/agent-runs.md
 
@@ -31,6 +32,12 @@ const RESOLUTION: [u32; 2] = [320, 180];
 /// What the offscreen renderer reports when no adapter exists, pinned to its
 /// source by a test below.
 pub(super) const NO_ADAPTER: &str = "frame capture requires a GPU adapter";
+/// What the engine says of a GPU below its storage binding minimum, pinned to
+/// its source by a test below.
+const UNDER_MINIMUM: &str = "bytes per storage buffer binding";
+/// Set to let a machine that cannot draw pass without drawing, as a release
+/// runner whose GPU is below the minimum does.
+const ALLOW_UNDRAWN: &str = "POSTRETRO_SDK_CHECK_ALLOW_UNDRAWN";
 /// What an engine built without `observability` says to `--headless`, pinned to
 /// its source by a test below.
 const RELEASE_REFUSAL: &str = "`--headless` requires the `observability` feature";
@@ -38,7 +45,8 @@ const RELEASE_REFUSAL: &str = "`--headless` requires the `observability` feature
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum CaptureOutcome {
     Captured,
-    SkippedWithoutAdapter,
+    /// Holds what the engine said of the machine's GPU.
+    Skipped(String),
 }
 
 /// Run the capture runspec with the bundle's release engine, which must refuse
@@ -68,10 +76,14 @@ pub(super) fn check(
         .map_err(|error| format!("{label}: {error}"))?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     if !output.status.success() {
-        if stderr.contains(NO_ADAPTER) && !gpu_required() {
-            return Ok(CaptureOutcome::SkippedWithoutAdapter);
+        if cannot_draw(&stderr) && undrawn_allowed() {
+            return Ok(CaptureOutcome::Skipped(stderr.trim().to_owned()));
         }
-        return Err(format!("{label}: exited with {}:\n{stderr}", output.status));
+        return Err(format!(
+            "{label}: exited with {}:\n{stderr}{}",
+            output.status,
+            undrawn_hint(&stderr)
+        ));
     }
     eprint!("{stderr}");
     check_run(&output.stdout, project_root).map_err(|problem| format!("{label}: {problem}"))?;
@@ -98,7 +110,33 @@ fn runspec() -> Value {
 
 /// The same policy the GPU tests read: any value but empty and `0`.
 pub(super) fn gpu_required() -> bool {
-    std::env::var("POSTRETRO_REQUIRE_GPU").is_ok_and(|value| !value.is_empty() && value != "0")
+    env_set("POSTRETRO_REQUIRE_GPU")
+}
+
+/// Whether this run may pass without drawing.
+pub(super) fn undrawn_allowed() -> bool {
+    env_set(ALLOW_UNDRAWN) && !gpu_required()
+}
+
+fn env_set(name: &str) -> bool {
+    std::env::var(name).is_ok_and(|value| !value.is_empty() && value != "0")
+}
+
+/// Whether the engine refused to draw for want of a GPU it accepts. Any other
+/// failure is a failure everywhere.
+pub(super) fn cannot_draw(stderr: &str) -> bool {
+    stderr.contains(NO_ADAPTER) || stderr.contains(UNDER_MINIMUM)
+}
+
+/// What to add to a failure that the exception would have let pass.
+pub(super) fn undrawn_hint(stderr: &str) -> String {
+    if !cannot_draw(stderr) {
+        return String::new();
+    }
+    format!(
+        "\nThis machine cannot draw. Run the check on one that can; set {ALLOW_UNDRAWN}=1 only \
+         where no pass is taken as proof of drawing."
+    )
 }
 
 fn check_refusal(output: &Output) -> Result<(), String> {
@@ -187,7 +225,27 @@ mod tests {
     #[test]
     fn the_engine_messages_are_the_ones_its_source_prints() {
         assert!(read("crates/renderer/src/render/renderer_init.rs").contains(NO_ADAPTER));
+        assert!(
+            read("crates/renderer/src/render/renderer_init_resources.rs").contains(UNDER_MINIMUM)
+        );
         assert!(read("crates/postretro/src/startup/session.rs").contains(RELEASE_REFUSAL));
+    }
+
+    #[test]
+    fn only_a_missing_or_undersized_gpu_counts_as_unable_to_draw() {
+        assert!(cannot_draw(&format!("[Headless] {NO_ADAPTER}")));
+        assert!(cannot_draw(
+            "GPU adapter supports only 1073741824 bytes per storage buffer binding; this engine \
+             requires 2147483640 of a DiscreteGpu adapter"
+        ));
+        assert!(!cannot_draw("[Headless] failed to load the level"));
+        assert_eq!(undrawn_hint("[Headless] failed to load the level"), "");
+    }
+
+    /// The workflow and this check spell the exception alike.
+    #[test]
+    fn the_release_workflow_sets_the_exception_this_check_reads() {
+        assert!(read(".github/workflows/release.yml").contains(ALLOW_UNDRAWN));
     }
 
     #[test]

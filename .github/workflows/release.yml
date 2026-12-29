@@ -86,6 +86,9 @@ jobs:
             runner: macos-15
           - platform: macos-x64
             runner: macos-15-intel
+            # This runner's GPU is below the engine's minimum, so its pass
+            # proves no drawing. See build_pipeline.md §SDK release.
+            allow_undrawn: "1"
           - platform: windows-x64
             runner: windows-latest
     runs-on: ${{ matrix.runner }}
@@ -118,6 +121,8 @@ jobs:
 
       - name: sdk-check (builds and verifies dist/postretro-sdk)
         shell: bash
+        env:
+          POSTRETRO_SDK_CHECK_ALLOW_UNDRAWN: ${{ matrix.allow_undrawn }}
         run: cargo run -p xtask -- sdk-check
 
       - name: Disk after build

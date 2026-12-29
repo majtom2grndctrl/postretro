@@ -496,10 +496,9 @@ fn print_help() {
            sdk-check            Build the SDK bundle as sdk-dist does, copy it outside the\n\
                                 repository, create an external project from its starter\n\
                                 with one fixture level, bake and boot that level headless\n\
-                                with the bundle's own tools, capture it (skipped with no\n\
-                                GPU adapter unless POSTRETRO_REQUIRE_GPU is set), then run\n\
-                                the bundle's `bin/postretro dist` there and verify the\n\
-                                payload.\n\
+                                with the bundle's own tools, capture and record it (needs a\n\
+                                GPU the engine accepts), then run the bundle's\n\
+                                `bin/postretro dist` there and verify the payload.\n\
                                 Slow (debug and release engine builds); keeps its temp\n\
                                 directory on failure\n\n\
          CONTENT TOOLING:\n\

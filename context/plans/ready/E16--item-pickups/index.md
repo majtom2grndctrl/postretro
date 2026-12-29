@@ -1,12 +1,12 @@
 # E16--item-pickups
 
-Brief · resumable · Epic 16 · reads: `context/lib/entity_model.md` §2, §4, §7 · `context/lib/scripting.md` §1, §2, §5, §10, §11, §12 · `context/lib/ui.md` §3, §4, §6 · `context/lib/networking.md` §Current contract, §What gates, and what replicates instead, §Session-state ledger, §Version gates · `context/lib/build_pipeline.md` §Custom FGD · `context/lib/input.md` §2 · design intent `context/research/weapon-model.md` §2, §7, `context/research/combat-events.md` §2 · builds on `done/E16--wieldable-pickup-drop`, `done/E16--resource-grant-chokepoint`, `done/E16--per-player-currency`, `done/heat-cell-resources-contract.md`, `done/coop--character-and-run-saves` · read at 5e85878f · evidence: `research.md`
+Brief · resumable · Epic 16 · reads: `context/lib/items.md` · `context/lib/entity_model.md` §2, §4, §7 · `context/lib/scripting.md` §1, §2, §5, §10, §11, §12 · `context/lib/ui.md` §3, §4, §6 · `context/lib/networking.md` §Current contract, §What gates, and what replicates instead, §Session-state ledger, §Version gates · `context/lib/build_pipeline.md` §Custom FGD · `context/lib/input.md` §2 · design intent `context/research/weapon-model.md` §2, §7, `context/research/combat-events.md` §2 · builds on `done/E16--wieldable-pickup-drop`, `done/E16--resource-grant-chokepoint`, `done/E16--per-player-currency`, `done/heat-cell-resources-contract.md`, `done/coop--character-and-run-saves` · read at 5e85878f · evidence: `research.md`
 
 ## Problem
 Requested capability (owner): mappers place items, or points where items appear, and players take them by walking over them or pressing `use`, as the item's author chooses. Only weapons work this way today. Health, ammo, armor, cash and keys need a trigger brush, no spawner creates an item, and a taken item never returns. The rules around a pickup are missing too: a grant cannot say it changed nothing, ammo has no limit, charge that refills is locked inside one gun, nothing can refuse a player who cannot pay, and no prompt reaches the screen. A shop menu cannot sell: a button press names no player, so on a host it reaches everyone and for a guest it does nothing. Quitting saves the character and not the run, so a take can be split from what it did. The key that takes a weapon also revives a teammate, but only after a hold, so the two cannot be told apart by what is in front of the player. A player carries ten weapons by a fixed constant, and each pickup resends every weapon's stats. When done, everything carried by count (ammo, charge, cash, scrap) is one kind of thing with a limit, an item is one descriptor, and a mapper places it with one stock entity and no FGD work. A button asks and the host decides. The author chooses whether and when an item comes back, what becomes of a dropped weapon, and what quitting keeps.
 
 ## Decisions
-Marked (owner): decided by the owner in session, 2026-12-26 to 28, or a recommendation the owner accepted then. The rest are the drafter's, for the owner's sign-off.
+Marked (owner): decided by the owner in session, 2026-12-26 to 28, or a recommendation the owner accepted then. The rest are the drafter's. The owner signed off the whole, names included, on 2026-12-28.
 
 **Scope**
 - **Items, resources, transactions, asking from a menu, saving, the slot ceiling and tuning updates ship as one brief** (owner), items first. Items fill slots, move counts, cause resends and must survive a save, and a shop is the first thing a menu asks for, so each part ships with what proves it.
@@ -120,7 +120,7 @@ Marked (owner): decided by the owner in session, 2026-12-26 to 28, or a recommen
 - **A level seam closes the menus an event opened, with anything opened on top of them, and leaves the rest up, a pause menu among them** (owner). A level script's own menus still go with their level. Every other level change closes all menus, a guest's as the host's.
 
 **Non-goals**
-- Enemies dropping loot: needs its own rules for chance, scatter and cleanup. It reuses the item spawn this brief builds, and the rule for who sees an item, so that each player can have their own; roadmap entry at promotion.
+- Enemies dropping loot: needs its own rules for chance, scatter and cleanup. It reuses the item spawn this brief builds, and the rule for who sees an item, so that each player can have their own. Roadmap "Loot drops".
 - Item cards comparing stats, and per-instance rolls: augments own rolled stats. World-anchored prompts wait for those cards.
 - Health above maximum: a defense layer already models a second pool.
 - One weapon that both spends ammo and heats up. Separate blocks leave room for it; the shot gate, HUD and client prediction each assume one today.
@@ -135,7 +135,7 @@ Marked (owner): decided by the owner in session, 2026-12-26 to 28, or a recommen
 - Generating FGD classes from descriptors: `item_spawn` removes the need.
 - Changing when a pickup switches the weapon in hand: only into empty hands, or by trading.
 - A key bound to a request or a transaction, with where the player is aiming: roadmap "Mod-declared player commands", which takes the same handles. A script deciding what a press does is out too: a reaction cannot run on a client before the host answers.
-- Refusing a crossing or a movement event that changes the game: each runs on its own player's machine, so it has a button's fault, and its cure is a player event. Existing content uses them more widely than buttons, so they share a roadmap entry of their own, added at promotion.
+- Refusing a crossing or a movement event that changes the game: each runs on its own player's machine, so it has a button's fault, and its cure is a player event. Existing content uses them more widely than buttons, so they have a roadmap entry of their own.
 - Selling a weapon back: `cost` takes counts. Which copy goes, with what magazine and mode, needs rules of its own.
 - An ask that carries a value, such as a quantity: a shop declares one transaction per choice.
 - Closing a guest's menu from the host: a crossing over `inside` can close it on their own machine.
@@ -585,7 +585,7 @@ P-numbers cite the orderings pinned in `research.md` §Orderings.
 - Dropped weapons: every drop and trade passes one place that can count them; the order is by drop, not by entity age. `"dropper"` uses the per-player removal above. Restoring one places it at its saved spot, not through `resolve_drop_position`, whose search starts from a carrier. The guard against retaking is the occupant set seeded at the drop, which a level load clears.
 - Shape chosen: declared gives with a derived refusal. Strongest rival for items: `definePickup` with `when`/`do` rows, as impact policies have; more general, but every medkit would restate the full-health check. For purchases: a spend step around a list of steps, which cannot tell whether they would help.
 - The slot ceiling and tuning updates touch no item code, so they can be built alongside.
-- `research.md` §What the docs must say lists each `context/lib/` section promotion changes. The roadmap's "Mod-declared player commands" binds keys to the same handles.
+- `context/lib/items.md` holds the contract, and other `context/lib/` sections point to it with "Decided, not yet built". Landing removes those marks and folds each change into its section (`research.md` §What the docs must say). The roadmap's "Mod-declared player commands" binds keys to the same handles.
 - First slice: single player, a medkit and shells through `item_spawn`, refused when useless. It falsifies the one-function grant seam everything else rests on. Second: the plasma rifle in a player's and an enemy's hands, which falsifies spending the carrier's count through the shared executor.
 - Split first, own commit: `sim/touch.rs` (mostly tests) and `sim/tick.rs`.
 
@@ -643,5 +643,4 @@ Every message is bitcode, which fixes integer width, lengths and byte order. Tun
 - **Takes and drops (save, not wire):** a named section of the run's ledger document, a list of maps by catalog id. Each map lists the emptied points a save remembers, but for one whose enemy has been put down, by item name and authored position, so an edit elsewhere in the map disturbs no record. An entry holds its takers when the point hands out one each, and none otherwise. A taker is an enum with one variant today, a character id, the host's selected one included. Each map also lists its dropped weapons, oldest first, but for those with `keep: "never"`: item name, position, facing, magazine, mode, and the dropper when only they may see it. A weapon only its dropper may see is not saved when that player has no character. A level start of the run, other than Continue's first, removes that map's points that are not `keep_taken` and its weapons that are not `keep: "run"`. A missing section means nothing was taken or dropped. An entry matching no point, or naming no registered weapon, is dropped.
 
 ## Open questions
-- The purchase, asking, menu and dropped-weapon names in Boundary inventory, the first three tentatively approved by the owner, to confirm at sign-off. Rivals in `research.md` §Transactions, §Asking from a menu and §Dropped weapons. — owner — **blocks build**
 - How `sound` reaches other peers: an observer cue or the despawn record — **delegated**.

@@ -274,7 +274,7 @@ In co-op the run is the host's. Under `"revert"` a guest's own character still s
 Today `assist` is a `hold` beside `use`'s `press` on E, so `use` waits for key-up even with no teammate near, and a one-second hold for trading cannot join them: a key carries one hold. Choosing at key-down from who is in reach frees the hold slot. Cost: a player standing on a downed teammate cannot loot until they step away. Reading the hold first (trade past one second, revive otherwise) would make every revive start on release.
 
 ## What the docs must say
-The state docs and this brief agree on ownership: the engine owns nouns, an author owns policy, a limit moves by derivation and not by a write, per-player values read through one lookup, and only the host decides. What the docs lack is one place that says where a new piece of state belongs. `scripting.md` §5 describes each store apart, and the line between an engine count and a mod slot is only in `context/research/combat-events.md` §2. Proposed for `scripting.md` §5:
+The state docs and this brief agree on ownership: the engine owns nouns, an author owns policy, a limit moves by derivation and not by a write, per-player values read through one lookup, and only the host decides. What the docs lack is one place that says where a new piece of state belongs. `scripting.md` §5 describes each store apart, and the line between an engine count and a mod slot is only in `context/research/combat-events.md` §2. `scripting.md` §5 now holds this table, Where state belongs:
 
 | State | Home | Changed by | Seen by | Saved with |
 |---|---|---|---|---|
@@ -283,7 +283,7 @@ The state docs and this brief agree on ownership: the engine owns nouns, an auth
 | A fact about the world everyone shares: a door paid for, a wave count | store slot, `network: "shared"` | the host | everyone | the run or the world, by `persist` |
 | One machine's own: a menu page, a filter | store slot with no `network` | that machine | that machine | the world file, when `persist: true` |
 
-Sections to change at promotion, marked "decided, not yet built":
+Sections to change at landing. Promotion put the contract in `context/lib/items.md` and pointed these sections to it, marked "Decided, not yet built":
 
 | Doc | Change |
 |---|---|
@@ -298,7 +298,7 @@ Sections to change at promotion, marked "decided, not yet built":
 | `entity_model.md` §7e | A seam closes the menus an event opened, with what was opened on top, and a level script's own; a player's pause menu stays |
 | `combat-events.md` §2 | The line is what a count is for: carried and spent is a resource, progress and world facts are slots |
 
-Roadmap entries to add: loot drops from enemies; crossings and movement events that change the game. "Party ownership and co-op presentation" gains a line: items record takers, and a bot can be one.
+The roadmap holds loot drops, crossings and movement events that change the game, and weapon groups. "Party ownership and co-op presentation" says a bot can be a taker.
 
 ## Orderings
 | Id | Scenario | Ordering | Expected outcome |

@@ -1,9 +1,7 @@
-//! Test oracle: the previous push-stamping compose planner, plus equivalence
-//! and scaling tests against the pull planner. Two deliberate changes from the
-//! original. An empty full-repair scan clears the repair latch; the original
-//! cleared it only on commit, and the renderer never commits an empty plan.
-//! Pass A queues Pass-B retry work only for rows Pass B holds; the original
-//! queued every Pass-A row, which on a level without id-45 only churned.
+//! Test oracle: a slow push-stamping compose planner, plus equivalence tests
+//! against the pull planner. It stamps every stale row on every
+//! frame, and finds the rows a light or a mover reaches by reading each
+//! resident row's own lists, never an index.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,17 +17,29 @@ struct OraclePassRows<'a> {
     contributing: &'a [u32],
 }
 
+/// The lights and movers one row holds terms of, whatever is resident.
+#[derive(Debug, Clone, Default)]
+struct RowTerms {
+    static_lights: Vec<u32>,
+    animated_lights: Vec<u32>,
+    static_movers: Vec<u32>,
+    animated_movers: Vec<u32>,
+    bounce_movers: Vec<u32>,
+}
+
 struct OracleFrame<'a> {
     records_compose: bool,
     force_full_resident: bool,
     gated_rows: &'a [u32],
     indirect_rows: OraclePassRows<'a>,
-    static_direct_rows: OraclePassRows<'a>,
+    static_direct_resident: &'a [u32],
     animated_direct_rows: OraclePassRows<'a>,
     indirect_active: bool,
     animated_direct_active: bool,
     effective_static_weights: &'a [f32],
     effective_animated_weights: &'a [f32],
+    terms: &'a [RowTerms],
+    mover_changes: &'a [u32],
     controls: ComposeControlSnapshot,
 }
 
@@ -154,8 +164,8 @@ struct OraclePlanner {
     passes: [OracleStaleness; 3],
     indirect_was_active: bool,
     animated_direct_was_active: bool,
-    static_weight_bits: Option<Vec<u32>>,
-    animated_weight_bits: Option<Vec<u32>>,
+    static_weights: Option<Vec<f32>>,
+    animated_weights: Option<Vec<f32>>,
     controls: Option<ComposeControlSnapshot>,
 }
 
@@ -164,52 +174,54 @@ impl OraclePlanner {
         let mut plans: [OraclePassPlan; 3] = Default::default();
         let [indirect, static_direct, animated_direct] = &mut self.passes;
         indirect.retain_resident(frame.indirect_rows.resident);
-        static_direct.retain_resident(frame.static_direct_rows.resident);
+        static_direct.retain_resident(frame.static_direct_resident);
         animated_direct.retain_resident(frame.animated_direct_rows.resident);
 
         let controls_changed = self
             .controls
             .replace(frame.controls)
             .is_some_and(|previous| previous != frame.controls);
-        let static_weights_changed =
-            snapshot_changed(&mut self.static_weight_bits, frame.effective_static_weights);
-        let animated_weights_changed = snapshot_changed(
-            &mut self.animated_weight_bits,
-            frame.effective_animated_weights,
-        );
+        let static_moved = moved_weights(&mut self.static_weights, frame.effective_static_weights);
+        let animated_moved =
+            moved_weights(&mut self.animated_weights, frame.effective_animated_weights);
         let indirect_changed =
             frame.indirect_active || self.indirect_was_active || controls_changed;
-        let static_changed = static_weights_changed || controls_changed;
-        let animated_changed = frame.animated_direct_active
-            || self.animated_direct_was_active
-            || animated_weights_changed
-            || static_weights_changed
-            || controls_changed;
+        let animated_changed =
+            frame.animated_direct_active || self.animated_direct_was_active || controls_changed;
 
         if controls_changed {
             indirect.full_repair_pending = true;
             static_direct.full_repair_pending = true;
             animated_direct.full_repair_pending = true;
             indirect.mark_changed(frame.indirect_rows.resident.iter());
-            static_direct.mark_changed(frame.static_direct_rows.resident.iter());
+            static_direct.mark_changed(frame.static_direct_resident.iter());
             animated_direct.mark_changed(frame.animated_direct_rows.resident.iter());
         } else {
             if indirect_changed {
                 indirect.mark_changed(frame.indirect_rows.contributing.iter());
             }
-            if static_changed {
-                static_direct.mark_changed(frame.static_direct_rows.contributing.iter());
-            }
             if animated_changed {
                 animated_direct.mark_changed(frame.animated_direct_rows.contributing.iter());
             }
-            if static_weights_changed {
-                animated_direct.mark_changed(frame.static_direct_rows.contributing.iter());
-            }
         }
+        let names = |resident: &[u32], reached: &dyn Fn(&RowTerms) -> bool| -> Vec<u32> {
+            let named = |row: &u32| reached(&frame.terms[*row as usize]);
+            resident.iter().copied().filter(named).collect()
+        };
+        let any = |list: &[u32], of: &[u32]| list.iter().any(|term| of.contains(term));
+        indirect.mark_changed(&names(frame.indirect_rows.resident, &|row| {
+            any(&row.bounce_movers, frame.mover_changes)
+        }));
+        static_direct.mark_changed(&names(frame.static_direct_resident, &|row| {
+            any(&row.static_lights, &static_moved) || any(&row.static_movers, frame.mover_changes)
+        }));
+        animated_direct.mark_changed(&names(frame.animated_direct_rows.resident, &|row| {
+            any(&row.animated_lights, &animated_moved)
+                || any(&row.animated_movers, frame.mover_changes)
+        }));
         if frame.force_full_resident {
             indirect.mark_changed(frame.indirect_rows.resident.iter());
-            static_direct.mark_changed(frame.static_direct_rows.resident.iter());
+            static_direct.mark_changed(frame.static_direct_resident.iter());
             animated_direct.mark_changed(frame.animated_direct_rows.resident.iter());
         }
         self.indirect_was_active = frame.indirect_active;
@@ -224,7 +236,7 @@ impl OraclePlanner {
             &mut plans[0],
         );
         static_direct.plan_into(
-            frame.static_direct_rows.resident,
+            frame.static_direct_resident,
             frame.gated_rows,
             frame.force_full_resident,
             &mut plans[1],
@@ -248,23 +260,20 @@ impl OraclePlanner {
     }
 }
 
-fn snapshot_changed(snapshot: &mut Option<Vec<u32>>, values: &[f32]) -> bool {
-    let Some(previous) = snapshot.as_mut() else {
-        *snapshot = Some(values.iter().map(|value| value.to_bits()).collect());
-        return false;
+/// The lights whose weight differs from the last frame's, none on the first.
+fn moved_weights(last: &mut Option<Vec<f32>>, now: &[f32]) -> Vec<u32> {
+    let Some(last) = last.replace(now.to_vec()) else {
+        return Vec::new();
     };
-    let changed = previous.len() != values.len()
-        || previous
-            .iter()
-            .zip(values)
-            .any(|(&bits, value)| bits != value.to_bits());
-    previous.clear();
-    previous.extend(values.iter().map(|value| value.to_bits()));
-    changed
+    (0..now.len() as u32)
+        .filter(|&light| last[light as usize] != now[light as usize])
+        .collect()
 }
 
 mod tests {
     use super::*;
+    use crate::render::mover_channel::{GatedLightRows, MoverChannelRows, MoverRows};
+    use crate::render::sh_streaming::light_rows::DirectLightRows;
     use crate::render::sh_streaming::{AnimatedDirectShDebugOverride, DirectShDebugOverride};
     use postretro_render_cpu::frame_uniforms::LightTermMask;
 
@@ -273,6 +282,9 @@ mod tests {
         ComposePass::StaticDirect,
         ComposePass::AnimatedDirect,
     ];
+
+    /// Mover slots a harness's rows may name.
+    const MOVERS: u32 = 3;
 
     fn controls() -> ComposeControlSnapshot {
         ComposeControlSnapshot {
@@ -288,7 +300,6 @@ mod tests {
         indirect_resident: bool,
         indirect_contributing: bool,
         static_resident: bool,
-        static_contributing: bool,
         animated_resident: bool,
         animated_contributing: bool,
     }
@@ -299,17 +310,14 @@ mod tests {
                 indirect: PassMembership {
                     resident: self.indirect_resident,
                     contributing: self.indirect_contributing,
-                    upstream: false,
                 },
                 static_direct: PassMembership {
                     resident: self.static_resident,
-                    contributing: self.static_contributing,
-                    upstream: false,
+                    contributing: false,
                 },
                 animated_direct: PassMembership {
                     resident: self.animated_resident,
                     contributing: self.animated_contributing,
-                    upstream: self.static_contributing,
                 },
             }
         }
@@ -317,12 +325,11 @@ mod tests {
         /// The residency invariant the renderer maintains: each pass's
         /// contributing rows are resident for that pass, and Pass B is resident
         /// wherever Pass A is (when the level has id-45 data).
-        fn installed(indirect: bool, static_direct: bool, animated: bool) -> Self {
+        fn installed(indirect: bool, animated: bool) -> Self {
             Self {
                 indirect_resident: true,
                 indirect_contributing: indirect,
                 static_resident: true,
-                static_contributing: static_direct,
                 animated_resident: true,
                 animated_contributing: animated,
             }
@@ -338,6 +345,11 @@ mod tests {
         gated: Vec<u32>,
         static_weights: Vec<f32>,
         animated_weights: Vec<f32>,
+        terms: Vec<RowTerms>,
+        light_rows: DirectLightRows,
+        mover_rows: MoverChannelRows,
+        /// Mover slots that travel on the next frame.
+        mover_changes: Vec<u32>,
         controls: ComposeControlSnapshot,
         pull: StreamedComposePlanner,
         oracle: OraclePlanner,
@@ -388,8 +400,55 @@ mod tests {
     }
 
     impl Harness {
+        /// Every row names the one static and the one animated light.
         fn new(row_count: usize) -> Self {
+            let terms = RowTerms {
+                static_lights: vec![0],
+                animated_lights: vec![0],
+                ..RowTerms::default()
+            };
+            Self::with_terms(vec![terms; row_count], &GatedLightRows::default())
+        }
+
+        /// Row `n` holds `terms[n]`, all in the sparse families but the light
+        /// terms `gated` moves to the mover channel.
+        fn with_terms(terms: Vec<RowTerms>, gated: &GatedLightRows) -> Self {
+            let row_count = terms.len();
+            let entries = |list: fn(&RowTerms) -> &Vec<u32>, gated: &[(u32, u32)]| {
+                (0u32..)
+                    .zip(&terms)
+                    .map(|(row, terms)| {
+                        let mut lights = list(terms).clone();
+                        lights.retain(|&light| !gated.contains(&(light, row)));
+                        lights
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let light_rows = DirectLightRows::of_gated_row_lights(
+                &entries(|row| &row.static_lights, &gated.static_direct),
+                &entries(|row| &row.animated_lights, &gated.animated_direct),
+                gated,
+            );
+            let by_mover = |list: fn(&RowTerms) -> &Vec<u32>| {
+                let rows = |mover| {
+                    (0u32..)
+                        .zip(&terms)
+                        .filter(|(_, terms)| list(terms).contains(&mover))
+                        .map(|(row, _)| row)
+                        .collect()
+                };
+                MoverRows::from_sets((0..MOVERS).map(rows).collect())
+            };
             Self {
+                light_rows,
+                mover_rows: MoverChannelRows {
+                    static_by_mover: by_mover(|row| &row.static_movers),
+                    animated_by_mover: by_mover(|row| &row.animated_movers),
+                    bounce_by_mover: by_mover(|row| &row.bounce_movers),
+                    animated: Vec::new(),
+                },
+                terms,
+                mover_changes: Vec::new(),
                 rows: vec![ModelRow::default(); row_count],
                 touched: Vec::new(),
                 gated: Vec::new(),
@@ -430,7 +489,7 @@ mod tests {
             self.gated = rows.to_vec();
         }
 
-        fn lists(&self) -> [Vec<u32>; 6] {
+        fn lists(&self) -> [Vec<u32>; 5] {
             let collect = |predicate: fn(&ModelRow) -> bool| -> Vec<u32> {
                 self.rows
                     .iter()
@@ -443,14 +502,14 @@ mod tests {
                 collect(|row| row.indirect_resident),
                 collect(|row| row.indirect_contributing),
                 collect(|row| row.static_resident),
-                collect(|row| row.static_contributing),
                 collect(|row| row.animated_resident),
                 collect(|row| row.animated_contributing),
             ]
         }
 
         fn step(&mut self, step: Step, commit: Commit) {
-            let [ir, ic, sr, sc, ar, ac] = self.lists();
+            let [ir, ic, sr, ar, ac] = self.lists();
+            let mover_changes = std::mem::take(&mut self.mover_changes);
             let oracle_plans = self.oracle.plan_frame(OracleFrame {
                 records_compose: step.records,
                 force_full_resident: step.force_full,
@@ -459,10 +518,7 @@ mod tests {
                     resident: &ir,
                     contributing: &ic,
                 },
-                static_direct_rows: OraclePassRows {
-                    resident: &sr,
-                    contributing: &sc,
-                },
+                static_direct_resident: &sr,
                 animated_direct_rows: OraclePassRows {
                     resident: &ar,
                     contributing: &ac,
@@ -471,6 +527,8 @@ mod tests {
                 animated_direct_active: step.animated_active,
                 effective_static_weights: &self.static_weights,
                 effective_animated_weights: &self.animated_weights,
+                terms: &self.terms,
+                mover_changes: &mover_changes,
                 controls: self.controls,
             });
 
@@ -489,8 +547,9 @@ mod tests {
                     animated_direct_active: step.animated_active,
                     effective_static_weights: &self.static_weights,
                     effective_animated_weights: &self.animated_weights,
-                    mover_changes: &[],
-                    mover_rows: &crate::render::mover_channel::NO_MOVER_ROWS,
+                    light_rows: &self.light_rows,
+                    mover_changes: &mover_changes,
+                    mover_rows: &self.mover_rows,
                     deferred: None,
                     pending_only: false,
                     controls: self.controls,
@@ -586,7 +645,7 @@ mod tests {
 
     fn all_installed(harness: &mut Harness, rows: &[u32]) {
         for &row in rows {
-            harness.install(row, ModelRow::installed(true, true, true));
+            harness.install(row, ModelRow::installed(true, true));
         }
     }
 
@@ -603,16 +662,16 @@ mod tests {
         h.evict(3);
         h.mark_pending(2, &[0]);
         h.step(Step::recorded(), Commit::All);
-        h.install(3, ModelRow::installed(true, false, true));
+        h.install(3, ModelRow::installed(true, true));
         h.step(Step::recorded(), Commit::All);
 
         // Evict and reinstall between two plans (slot reuse into the same row).
         h.evict(4);
-        h.install(4, ModelRow::installed(false, true, false));
+        h.install(4, ModelRow::installed(false, false));
         h.step(Step::recorded(), Commit::All);
 
         // A partial eviction: row keeps base residency, loses its id-27 data.
-        h.set_row(1, ModelRow::installed(false, true, true));
+        h.set_row(1, ModelRow::installed(false, true));
         h.mark_pending(1, &[0]);
         h.step(Step::recorded().indirect(true), Commit::All);
         h.step(Step::recorded(), Commit::All);
@@ -643,11 +702,25 @@ mod tests {
 
     #[test]
     fn equivalence_promotion_ramp_and_cross_pass() {
-        let mut h = Harness::new(16);
-        h.install(0, ModelRow::installed(false, true, false));
-        h.install(1, ModelRow::installed(false, false, true));
-        h.install(2, ModelRow::installed(true, true, true));
-        h.install(3, ModelRow::installed(false, true, true));
+        let mut terms = vec![RowTerms::default(); 16];
+        for (row, named_by_static, named_by_animated) in [
+            (0, true, false),
+            (1, false, true),
+            (2, true, true),
+            (3, true, true),
+        ] {
+            let list = |named: bool| if named { vec![0] } else { Vec::new() };
+            terms[row] = RowTerms {
+                static_lights: list(named_by_static),
+                animated_lights: list(named_by_animated),
+                ..RowTerms::default()
+            };
+        }
+        let mut h = Harness::with_terms(terms, &GatedLightRows::default());
+        h.install(0, ModelRow::installed(false, false));
+        h.install(1, ModelRow::installed(false, true));
+        h.install(2, ModelRow::installed(true, true));
+        h.install(3, ModelRow::installed(false, true));
         h.gate(&[0, 1, 2]);
         h.step(Step::recorded(), Commit::All);
         for step in 1..=5 {
@@ -724,7 +797,7 @@ mod tests {
         let no_animated = ModelRow {
             animated_resident: false,
             animated_contributing: false,
-            ..ModelRow::installed(true, true, false)
+            ..ModelRow::installed(true, false)
         };
         for row in [1, 2, 3] {
             h.install(row, no_animated);
@@ -742,7 +815,7 @@ mod tests {
 
         // A row joining Pass B after the repair is not swept in by a stuck
         // latch: stale outside the gate, it waits for gate entry.
-        h.set_row(5, ModelRow::installed(true, true, true));
+        h.set_row(5, ModelRow::installed(true, true));
         h.step(Step::recorded().animated(true), Commit::All);
         assert!(h.plan.animated_direct.rows().is_empty());
         h.gate(&[1, 5]);
@@ -755,14 +828,14 @@ mod tests {
         let mut h = Harness::new(16);
         // Row 4 is base-resident only while animation is active, then gains
         // id-27/id-45 contributions without a new trigger.
-        h.install(4, ModelRow::installed(false, false, false));
-        h.install(5, ModelRow::installed(true, true, true));
+        h.install(4, ModelRow::installed(false, false));
+        h.install(5, ModelRow::installed(true, true));
         h.gate(&[4, 5]);
         h.step(Step::recorded(), Commit::All);
         h.step(Step::recorded().indirect(true).animated(true), Commit::All);
         // The one-frame tail fires before row 4 contributes.
         h.step(Step::recorded(), Commit::All);
-        h.set_row(4, ModelRow::installed(true, true, true));
+        h.set_row(4, ModelRow::installed(true, true));
         h.step(Step::recorded(), Commit::All);
         assert!(h.plan.ordered().iter().all(|plan| plan.rows().is_empty()));
         h.step(Step::recorded(), Commit::All);
@@ -770,9 +843,9 @@ mod tests {
         // rejoin: the carried lag composes on gate re-entry.
         h.gate(&[]);
         h.step(Step::recorded().indirect(true), Commit::All);
-        h.set_row(5, ModelRow::installed(false, true, true));
+        h.set_row(5, ModelRow::installed(false, true));
         h.step(Step::recorded(), Commit::All);
-        h.set_row(5, ModelRow::installed(true, true, true));
+        h.set_row(5, ModelRow::installed(true, true));
         h.step(Step::recorded(), Commit::All);
         h.gate(&[5]);
         h.step(Step::recorded(), Commit::All);
@@ -806,8 +879,8 @@ mod tests {
     #[test]
     fn equivalence_overflow_preserves_lag_from_quiet_sources() {
         let mut h = Harness::new(8);
-        h.install(2, ModelRow::installed(true, true, true));
-        h.install(3, ModelRow::installed(false, false, false));
+        h.install(2, ModelRow::installed(true, true));
+        h.install(3, ModelRow::installed(false, false));
         h.gate(&[2]);
         h.step(Step::recorded(), Commit::All);
         // Row 3 lags only through the control-change (resident) source.
@@ -846,7 +919,7 @@ mod tests {
             if rng.chance(4) {
                 return ModelRow::default();
             }
-            let row = ModelRow::installed(rng.chance(2), rng.chance(2), rng.chance(2));
+            let row = ModelRow::installed(rng.chance(2), rng.chance(2));
             if rng.chance(5) {
                 // A level without id-45 data: Pass B is never resident.
                 return ModelRow {
@@ -863,17 +936,53 @@ mod tests {
             indirect_resident: bits & 1 != 0,
             indirect_contributing: bits & 2 != 0,
             static_resident: bits & 4 != 0,
-            static_contributing: bits & 8 != 0,
             animated_resident: bits & 16 != 0,
             animated_contributing: bits & 32 != 0,
         }
     }
 
+    /// Up to three of `count` ids, each once.
+    fn random_list(rng: &mut Rng, count: u32) -> Vec<u32> {
+        let mut list: Vec<u32> = (0..rng.below(4))
+            .map(|_| rng.below(u64::from(count)) as u32)
+            .collect();
+        list.sort_unstable();
+        list.dedup();
+        list
+    }
+
     fn random_sequence(seed: u64, invariant: bool) {
         const ROWS: u32 = 24;
+        const LIGHTS: u32 = 6;
         let mut rng = Rng(seed);
-        let mut h = Harness::new(ROWS as usize);
+        let terms: Vec<RowTerms> = (0..ROWS)
+            .map(|_| RowTerms {
+                static_lights: random_list(&mut rng, LIGHTS),
+                animated_lights: random_list(&mut rng, LIGHTS),
+                static_movers: random_list(&mut rng, MOVERS),
+                animated_movers: random_list(&mut rng, MOVERS),
+                bounce_movers: random_list(&mut rng, MOVERS),
+            })
+            .collect();
+        // A third of the light terms live in the mover channel alone.
+        let mut gate_some = |list: fn(&RowTerms) -> &Vec<u32>| {
+            let mut pairs = Vec::new();
+            for (row, terms) in (0u32..).zip(&terms) {
+                pairs.extend(list(terms).iter().map(|&light| (light, row)));
+            }
+            pairs.retain(|_| rng.chance(3));
+            pairs
+        };
+        let gated = GatedLightRows {
+            static_direct: gate_some(|row| &row.static_lights),
+            animated_direct: gate_some(|row| &row.animated_lights),
+        };
+        let mut h = Harness::with_terms(terms, &gated);
+        h.static_weights = vec![0.0; LIGHTS as usize];
+        h.animated_weights = vec![1.0; LIGHTS as usize];
         let (mut planned_frames, mut repair_frames, mut lagging_frames) = (0, 0, 0);
+        // Frames whose Pass A planned some resident rows and left others.
+        let mut scoped_frames = 0;
         for frame in 0..400 {
             for _ in 0..rng.below(4) {
                 let row = rng.below(u64::from(ROWS)) as u32;
@@ -892,11 +1001,19 @@ mod tests {
                 let gated: Vec<u32> = (0..ROWS).filter(|_| rng.chance(3)).collect();
                 h.gate(&gated);
             }
-            if rng.chance(5) {
-                h.static_weights[0] = rng.below(4) as f32 * 0.25;
+            for (one_in, animated) in [(3, false), (5, false), (5, true)] {
+                if rng.chance(one_in) {
+                    let light = rng.below(u64::from(LIGHTS)) as usize;
+                    let weight = rng.below(4) as f32 * 0.25;
+                    if animated {
+                        h.animated_weights[light] = weight;
+                    } else {
+                        h.static_weights[light] = weight;
+                    }
+                }
             }
-            if rng.chance(7) {
-                h.animated_weights[0] = rng.below(4) as f32 * 0.25;
+            if rng.chance(6) {
+                h.mover_changes = random_list(&mut rng, MOVERS);
             }
             if rng.chance(25) {
                 h.controls.promotion_override.enabled = !h.controls.promotion_override.enabled;
@@ -926,12 +1043,15 @@ mod tests {
                     && static_direct.rows().is_empty()
                     && animated.rows().is_empty()),
             );
+            let resident = h.rows.iter().filter(|row| row.static_resident).count();
+            scoped_frames += usize::from((1..resident).contains(&static_direct.rows().len()));
             repair_frames += usize::from(indirect.full_repair());
             lagging_frames += usize::from(h.pull.lagging_rows(ComposePass::Indirect) > 0);
         }
         // Guard against a vacuous sequence: both planners must actually plan,
         // repair, and carry lag across frames.
         assert!(planned_frames > 100, "planned frames {planned_frames}");
+        assert!(scoped_frames > 50, "scoped frames {scoped_frames}");
         assert!(repair_frames > 0, "repair frames {repair_frames}");
         assert!(lagging_frames > 50, "lagging frames {lagging_frames}");
     }
@@ -947,150 +1067,6 @@ mod tests {
     fn equivalence_randomized_sequences_without_residency_invariant() {
         for seed in 1..=24 {
             random_sequence(0xD1B5_4A32_D192_ED03 ^ seed, false);
-        }
-    }
-
-    fn scaling_frame<'a>(
-        membership_changes: &'a [(u32, RowMembership)],
-        gated_rows: &'a [u32],
-        static_weights: &'a [f32],
-        animated_weights: &'a [f32],
-    ) -> ComposePlannerFrame<'a> {
-        ComposePlannerFrame {
-            records_compose: true,
-            force_full_resident: false,
-            gated_rows,
-            membership_changes,
-            indirect_active: true,
-            animated_direct_active: true,
-            effective_static_weights: static_weights,
-            effective_animated_weights: animated_weights,
-            mover_changes: &[],
-            mover_rows: &crate::render::mover_channel::NO_MOVER_ROWS,
-            deferred: None,
-            pending_only: false,
-            controls: controls(),
-        }
-    }
-
-    /// Commits only the passes the renderer would encode.
-    fn commit_encoded(planner: &mut StreamedComposePlanner, plan: &ComposeFramePlan) {
-        for pass in plan.ordered() {
-            if !pass.rows().is_empty() {
-                planner.commit_pass(pass);
-            }
-        }
-    }
-
-    #[test]
-    fn control_repair_on_empty_pass_does_not_rescan_every_frame() {
-        const ROWS: u32 = 1_000_000;
-        let mut planner = StreamedComposePlanner::with_row_capacity(ROWS as usize);
-        // Neither direct pass has resident rows, as on a level without
-        // direct SH.
-        let indirect_only = ModelRow {
-            indirect_resident: true,
-            indirect_contributing: true,
-            ..ModelRow::default()
-        }
-        .membership();
-        let resident: Vec<u32> = (0..1_000).map(|index| index * 997).collect();
-        let install: Vec<(u32, RowMembership)> =
-            resident.iter().map(|&row| (row, indirect_only)).collect();
-        let gated: Vec<u32> = resident.iter().copied().step_by(10).collect();
-        let static_weights = [0.0];
-        let animated_weights = [1.0];
-        let mut plan = ComposeFramePlan::default();
-        planner.plan_frame_into(
-            scaling_frame(&install, &[], &static_weights, &animated_weights),
-            &mut plan,
-        );
-        commit_encoded(&mut planner, &plan);
-
-        fn changed_frame<'a>(
-            gated_rows: &'a [u32],
-            static_weights: &'a [f32],
-            animated_weights: &'a [f32],
-        ) -> ComposePlannerFrame<'a> {
-            let mut frame = scaling_frame(&[], gated_rows, static_weights, animated_weights);
-            frame.controls.light_term_mask = LightTermMask::AMBIENT_FLOOR;
-            frame
-        }
-        planner.plan_frame_into(
-            changed_frame(&gated, &static_weights, &animated_weights),
-            &mut plan,
-        );
-        assert_eq!(plan.indirect.rows(), resident.as_slice());
-        for pass in [&plan.static_direct, &plan.animated_direct] {
-            assert!(pass.full_repair());
-            assert!(pass.rows().is_empty());
-        }
-        commit_encoded(&mut planner, &plan);
-
-        for frame_index in 0..8 {
-            planner.reset_visited_for_test();
-            planner.plan_frame_into(
-                changed_frame(&gated, &static_weights, &animated_weights),
-                &mut plan,
-            );
-            commit_encoded(&mut planner, &plan);
-            assert!(plan.ordered().iter().all(|pass| !pass.full_repair()));
-            assert_eq!(plan.indirect.rows(), gated.as_slice());
-            let bound = 3 * 4 * gated.len();
-            let visited = planner.visited_for_test();
-            assert!(
-                visited <= bound,
-                "frame {frame_index} touched {visited} rows; bound {bound}"
-            );
-        }
-    }
-
-    #[test]
-    fn per_frame_planning_scales_with_gated_and_pending_rows() {
-        const ROWS: u32 = 1_000_000;
-        let mut planner = StreamedComposePlanner::with_row_capacity(ROWS as usize);
-        let everything = ModelRow::installed(true, true, true).membership();
-        let install: Vec<(u32, RowMembership)> = (0..ROWS).map(|row| (row, everything)).collect();
-        let gated: Vec<u32> = (0..100).map(|index| 5_000 + index * 9_973).collect();
-        let static_weights = [0.0];
-        let animated_weights = [1.0];
-        let mut plan = ComposeFramePlan::default();
-        // Level-load residency: a one-time O(resident) membership install.
-        planner.plan_frame_into(
-            scaling_frame(&install, &[], &static_weights, &animated_weights),
-            &mut plan,
-        );
-        commit_encoded(&mut planner, &plan);
-        assert_eq!(planner.lagging_rows(ComposePass::Indirect), ROWS as usize);
-
-        for frame_index in 0..16u32 {
-            // A streaming drain adds a couple of pending rows per frame.
-            let pending = [frame_index * 31, frame_index * 31 + 1];
-            for pass in PASSES {
-                planner.mark_residency_rows(pass, pending);
-            }
-            planner.reset_visited_for_test();
-            planner.plan_frame_into(
-                scaling_frame(&[], &gated, &static_weights, &animated_weights),
-                &mut plan,
-            );
-            commit_encoded(&mut planner, &plan);
-            let bound = 3 * 4 * (gated.len() + pending.len());
-            let visited = planner.visited_for_test();
-            assert!(
-                visited <= bound,
-                "frame {frame_index} touched {visited} rows; bound {bound}"
-            );
-            assert_eq!(plan.indirect.rows().len(), gated.len() + pending.len());
-            assert_eq!(
-                plan.animated_direct.rows().len(),
-                gated.len() + pending.len()
-            );
-            assert_eq!(plan.static_direct.rows(), pending.as_slice());
-            assert_eq!(
-                planner.lagging_rows(ComposePass::Indirect),
-                ROWS as usize - gated.len() - pending.len()
-            );
         }
     }
 }

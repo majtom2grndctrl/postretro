@@ -143,11 +143,13 @@ impl UploadOrderSh {
         channel: Option<&postretro_level_format::mover_probe_channel::MoverProbeChannelSection>,
     ) -> Self {
         let gpu = FixtureGpu::new(device);
-        Self::on(&gpu, queue, dense_slots, map, tiles, channel, &[])
+        Self::on(&gpu, queue, dense_slots, map, tiles, channel, &[], 0)
     }
 
     /// A fixture of `gpu`'s. The animated baked light every id-27 and id-45
-    /// row of `map` names plays the first of `animations`.
+    /// row of `map` names plays the first of `animations`. The level selects
+    /// `selected_lights` static lights, light `n` in slot `n`.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn on(
         gpu: &FixtureGpu,
         queue: &wgpu::Queue,
@@ -156,8 +158,10 @@ impl UploadOrderSh {
         tiles: Option<&postretro_level_format::probe_depth_tiles::ProbeDepthTilesSection>,
         channel: Option<&postretro_level_format::mover_probe_channel::MoverProbeChannelSection>,
         animations: &[AnimationDescriptor],
+        selected_lights: usize,
     ) -> Self {
         let device = &gpu.device;
+        let selection: Vec<u32> = (0..selected_lights as u32).collect();
         let state = map.state();
         let mut ledger = crate::render::sh_residency::ShAllocationLedger::new();
         // Baked light `n` plays descriptor `n`.
@@ -167,7 +171,7 @@ impl UploadOrderSh {
                 device,
                 &crate::render::mover_channel::MoverChannelInputs {
                     section: Some(section),
-                    entity_shadow_lights: &[],
+                    entity_shadow_lights: &selection,
                     static_terms: None,
                     animated_terms: None,
                     animation_descriptor_indices: &descriptors,
@@ -206,8 +210,8 @@ impl UploadOrderSh {
         .expect("the fixture's SH volume installs");
         let weights = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("SH upload-order promotion weights"),
-            contents: &[0; 4],
-            usage: wgpu::BufferUsages::STORAGE,
+            contents: &vec![0; selected_lights.max(1) * 4],
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
         let mut fixture = Self {
             map,
@@ -265,7 +269,9 @@ impl UploadOrderSh {
             .as_mut()
             .unwrap()
             .set_span_fill_min_spans(1);
-        fixture.state.mover_channel_rows = fixture.sh.mover_channel.rows().clone();
+        fixture
+            .state
+            .set_planner_rows(&fixture.sh.mover_channel, &fixture.weights);
         fixture
     }
 
@@ -318,8 +324,10 @@ impl UploadOrderSh {
                     words.extend_from_slice(&[word(offset), entry, count]);
                     entry += count;
                 }
+                let records = 16 + rows as usize * CLUSTER_SH_SPARSE_ROW_RECORD_SIZE;
                 for entry in 0..entries {
-                    words.extend_from_slice(&[0, entry * stride, stride, 0]);
+                    let light = word(records + entry as usize * 16);
+                    words.extend_from_slice(&[light, entry * stride, stride, 0]);
                 }
                 let tile_word = u32::from(fill.sparse_tile) | (u32::from(fill.sparse_tile) << 16);
                 words.resize(words.len() + (entries * stride / 2) as usize, tile_word);

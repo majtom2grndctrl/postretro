@@ -334,17 +334,16 @@ mod tests {
             let pass = |present: bool| compose_plan::PassMembership {
                 resident: present,
                 contributing: present,
-                upstream: false,
             };
             compose_plan::RowMembership {
                 indirect: pass(indirect),
                 static_direct: pass(static_direct),
-                animated_direct: compose_plan::PassMembership {
-                    upstream: static_direct,
-                    ..pass(animated)
-                },
+                animated_direct: pass(static_direct || animated),
             }
         };
+        // Row 2 alone names the light whose weight moves.
+        let light_rows =
+            light_rows::DirectLightRows::of_row_lights(&[vec![], vec![], vec![0], vec![]], &[]);
         let membership_changes = [
             (0, membership(true, false, false)),
             (2, membership(false, true, true)),
@@ -362,6 +361,7 @@ mod tests {
             animated_direct_active: false,
             effective_static_weights: &initial_static_weights,
             effective_animated_weights: &animated_weights,
+            light_rows: &light_rows,
             mover_changes: &[],
             mover_rows: &crate::render::mover_channel::NO_MOVER_ROWS,
             deferred: None,
@@ -380,6 +380,7 @@ mod tests {
             animated_direct_active: true,
             effective_static_weights: &changed_static_weights,
             effective_animated_weights: &animated_weights,
+            light_rows: &light_rows,
             mover_changes: &[],
             mover_rows: &crate::render::mover_channel::NO_MOVER_ROWS,
             deferred: None,

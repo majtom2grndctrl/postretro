@@ -5,6 +5,7 @@ use super::*;
 use crate::render::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
 use crate::render::direct_sh_compose::DirectShDebugOverride;
 use crate::render::mover_travel::MoverTravel;
+use crate::render::renderer_types::PromotedBakedLightState;
 use crate::render::sh_streaming::ComposeInputs;
 use postretro_render_cpu::frame_uniforms::compose_uniform_data;
 
@@ -17,6 +18,11 @@ pub(super) struct FrameLight {
     /// The animation clock, in seconds.
     pub(super) time: f32,
     pub(super) movers: Vec<MoverTravel>,
+    /// Each selected static light's promotion weight; empty leaves the
+    /// fixture's zeroes.
+    pub(super) static_weights: Vec<f32>,
+    /// Each animated baked light's promotion.
+    pub(super) animated_promotions: Vec<PromotedBakedLightState>,
 }
 
 impl FrameLight {
@@ -40,6 +46,8 @@ impl FrameLight {
             },
             time: 0.0,
             movers: Vec::new(),
+            static_weights: Vec::new(),
+            animated_promotions: Vec::new(),
         }
     }
 }
@@ -144,6 +152,12 @@ impl UploadOrderSh {
         let mover_changes = channel.observe_t_changes().to_vec();
         channel.upload_t(queue);
         channel.commit_t_changes();
+        if !light.static_weights.is_empty() {
+            let bytes: Vec<u8> = (light.static_weights.iter())
+                .flat_map(|weight| weight.to_ne_bytes())
+                .collect();
+            queue.write_buffer(&self.weights, 0, &bytes);
+        }
         let animation = &self.sh.animation;
         let indirect_active = self.state.indirect_has_active_animation(animation);
         let animated_direct_active =
@@ -159,8 +173,8 @@ impl UploadOrderSh {
                         light_term_mask: mask,
                         promotion_override: promotion,
                         animated_override: animated,
-                        promoted_static_weights: &[],
-                        promoted_animated_states: &[],
+                        promoted_static_weights: &light.static_weights,
+                        promoted_animated_states: &light.animated_promotions,
                         mover_changes: &mover_changes,
                     },
                 )
@@ -192,8 +206,8 @@ impl UploadOrderSh {
                         mask,
                         promotion,
                         animated,
-                        &[],
-                        &[],
+                        &light.static_weights,
+                        &light.animated_promotions,
                         &mover_changes,
                     )
                     .expect("real streamed compose plan");
@@ -228,7 +242,7 @@ impl UploadOrderSh {
             mask,
             promotion,
             animated,
-            &[],
+            &light.animated_promotions,
             None,
             None,
         );

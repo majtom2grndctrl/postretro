@@ -108,8 +108,19 @@ pub(super) struct Harness {
 
 impl Harness {
     pub(super) fn new(map: SyntheticMap) -> Self {
-        let state = map.state();
-        Self { map, state }
+        let mut harness = Self {
+            state: map.state(),
+            map,
+        };
+        harness.index_light(&Default::default());
+        harness
+    }
+
+    /// Index the rows the map's one static and one animated light reach, the
+    /// mover channel gating `gated` as well.
+    fn index_light(&mut self, gated: &crate::render::mover_channel::GatedLightRows) {
+        self.state.direct_light_rows =
+            light_rows::DirectLightRows::of_level(&self.state.source_metadata, 1, gated);
     }
 
     pub(super) fn install(&mut self, cluster_id: u32) {
@@ -293,19 +304,18 @@ fn membership_follows_installed_entry_counts() {
     for row in ALL_ROWS {
         let entries = |section_id| map.entry_count(section_id, row) > 0;
         let expected = [
-            (ComposePass::Indirect, entries(INDIRECT_DELTA_ID), false),
-            (ComposePass::StaticDirect, entries(DIRECT_DELTA_ID), false),
+            (ComposePass::Indirect, entries(INDIRECT_DELTA_ID)),
+            // Pass A runs no curve: a weight change names its rows itself.
+            (ComposePass::StaticDirect, false),
             (
                 ComposePass::AnimatedDirect,
                 entries(ANIMATED_DIRECT_DELTA_ID),
-                entries(DIRECT_DELTA_ID),
             ),
         ];
-        for (pass, contributing, upstream) in expected {
+        for (pass, contributing) in expected {
             let membership = PassMembership {
                 resident: true,
                 contributing,
-                upstream,
             };
             assert_eq!(
                 pass_membership(state, pass, row),
@@ -427,21 +437,20 @@ fn zero_payload_records_keep_their_rows_contributing() {
 }
 
 #[test]
-fn pass_b_upstream_follows_id41_entries() {
+fn pass_b_follows_a_weight_change_to_its_id41_rows_alone() {
     let mut harness = Harness::settled(mixed_map());
-    // Only the promotion weights change. That fires Pass A's trigger and
-    // both of Pass B's: upstream (id-41 rows) and contributing (id-45 rows).
+    // Only the static light's weight changes. It reaches row 0 in Pass A, and
+    // Pass B follows; row 3's id-45 entry is another light's.
     let planned = harness.frame(Frame {
         static_weight: 0.5,
         ..Frame::idle()
     });
     assert_eq!(planned[0], Vec::<u32>::new());
     assert_eq!(planned[1], [0]);
-    // Row 0 has id-41 entries and no id-45; rows 1 and 2 have neither.
-    assert_eq!(planned[2], [0, 3]);
+    assert_eq!(planned[2], [0]);
 
-    // Outside the gate, the id-41 row lags in both direct passes and the
-    // no-entry rows lag in neither.
+    // Outside the gate the id-41 row lags in Pass A, whose rewrite brings
+    // Pass B with it, and no other row lags at all.
     let hidden = harness.frame(
         Frame {
             static_weight: 0.75,
@@ -451,20 +460,15 @@ fn pass_b_upstream_follows_id41_entries() {
     );
     assert_eq!(hidden, Planned::default());
     assert!(harness.stale(ComposePass::StaticDirect, 0));
-    assert!(harness.stale(ComposePass::AnimatedDirect, 0));
-    for row in [1, 2] {
-        assert!(!harness.stale(ComposePass::StaticDirect, row));
-        assert!(!harness.stale(ComposePass::AnimatedDirect, row));
-    }
     assert_eq!(harness.lagging(ComposePass::StaticDirect), 1);
-    assert_eq!(harness.lagging(ComposePass::AnimatedDirect), 2);
+    assert_eq!(harness.lagging(ComposePass::AnimatedDirect), 0);
 
     // On re-entry Pass A recomposes the row, then Pass B.
     let reentry = harness.frame(Frame {
         static_weight: 0.75,
         ..Frame::idle()
     });
-    assert_eq!(reentry, [vec![], vec![0], vec![0, 3]]);
+    assert_eq!(reentry, [vec![], vec![0], vec![0]]);
 }
 
 #[test]
@@ -485,8 +489,6 @@ fn pass_a_rewrite_reaches_pass_b_without_id45_entries() {
     };
     let retry = harness.frame(held.clone().gate(&[]));
     assert_eq!(retry, [vec![], vec![], vec![0]]);
-    // Row 3's failed Pass B work is ordinary lag: it waits for the gate.
-    assert_eq!(harness.frame(held.clone()), [vec![], vec![], vec![3]]);
     assert_eq!(harness.frame(held), Planned::default());
 }
 
@@ -666,10 +668,10 @@ fn deactivation_tail_plans_only_entry_carrying_rows() {
 
 /// A gated light's curve or promotion weight raises no mover trigger, yet
 /// the direct rows carrying its gated term recompose on it, as id-41/45 rows
-/// do: a promotable namespace-0 record and an animated-baked record make
-/// their rows contribute with no id-41 or id-45 entry there. A row the
-/// same mover carries for a light that never promotes stays current, and
-/// bounce rows never recompose on a light change. A t′ change, the mover
+/// do: a weight reaches the row of a promotable namespace-0 record, and a
+/// curve the row of an animated-baked one, with no id-41 or id-45 entry
+/// there. A row the same mover carries for a light that never promotes stays
+/// current, and bounce rows never recompose on a light change. A t′ change, the mover
 /// trigger, stales every row the mover carries in the passes they feed.
 #[test]
 fn a_light_change_recomposes_its_gated_direct_rows_without_a_mover_trigger() {
@@ -680,36 +682,31 @@ fn a_light_change_recomposes_its_gated_direct_rows_without_a_mover_trigger() {
         .with_empty_rows(DIRECT_DELTA_ID, &ALL_ROWS)
         .with_empty_rows(ANIMATED_DIRECT_DELTA_ID, &ALL_ROWS);
     let mut harness = Harness::new(map);
-    harness.state.mover_channel_rows = crate::render::mover_channel::tests::light_trigger_rows();
+    let (rows, gated) = crate::render::mover_channel::tests::light_trigger_rows();
+    harness.state.mover_channel_rows = rows;
+    harness.index_light(&gated);
     for cluster_id in 0..harness.map.cluster_count() {
         harness.install(cluster_id);
     }
     harness.frame(Frame::idle());
     assert_eq!(harness.frame(Frame::idle()), Planned::default());
 
-    // The real membership: row 1 contributes to Pass A (and upstream of
-    // Pass B), row 2 to Pass B; rows 0 and 3 to neither.
+    // The real membership: the animated light's curve reaches row 2 alone.
     let state = &harness.state;
     let contributing = |pass, row| pass_membership(state, pass, row).contributing;
-    assert!(contributing(ComposePass::StaticDirect, 1));
-    assert!(pass_membership(state, ComposePass::AnimatedDirect, 1).upstream);
-    assert!(contributing(ComposePass::AnimatedDirect, 2));
-    for row in [0, 3] {
-        assert!(!contributing(ComposePass::StaticDirect, row), "row {row}");
-        assert!(!contributing(ComposePass::AnimatedDirect, row), "row {row}");
-    }
     for row in ALL_ROWS {
+        assert_eq!(contributing(ComposePass::AnimatedDirect, row), row == 2);
         assert!(!contributing(ComposePass::Indirect, row), "row {row}");
     }
 
-    // A promotion weight change: Pass A recomposes the promotable row, Pass
-    // B that row upstream and the animated row; row 0 (mover 7's, a light
-    // that never promotes) and the bounce row stay current.
+    // A promotion weight change: Pass A recomposes the promotable row and
+    // Pass B follows it; row 0 (mover 7's, a light that never promotes), the
+    // animated row and the bounce row stay current.
     let weight = harness.frame(Frame {
         static_weight: 0.5,
         ..Frame::idle()
     });
-    assert_eq!(weight, [vec![], vec![1], vec![1, 2]]);
+    assert_eq!(weight, [vec![], vec![1], vec![1]]);
     // A curve change (both animated triggers), the weight held: Pass B's
     // animated row only; the bounce row stays current.
     let curve = harness.frame(Frame {

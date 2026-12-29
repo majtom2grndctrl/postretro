@@ -8,8 +8,8 @@ use postretro_level_format::mover_probe_channel::{
 };
 
 use super::layout::{
-    MoverChannelInputs, MoverChannelLayout, MoverChannelRows, NO_LIGHT, NO_STATE, TermFamily,
-    WholeTermRows,
+    GatedLightRows, MoverChannelInputs, MoverChannelLayout, MoverChannelRows, NO_LIGHT, NO_STATE,
+    TermFamily, WholeTermRows,
 };
 
 const TILE: usize = MOVER_IRRADIANCE_TILE_F16_COUNT;
@@ -218,7 +218,13 @@ fn records_lay_out_static_lights_first_with_their_light_keys_and_mover_slots() {
     assert_eq!(layout.rows().static_by_mover.rows(1), &[0]);
     assert_eq!(layout.rows().static_by_mover.rows(0), &[0]);
     assert!(layout.rows().animated_by_mover.rows(1).is_empty());
-    assert!(layout.rows().has_promotable(0));
+    let gated = layout.gated_light_rows();
+    assert_eq!(
+        gated.static_direct,
+        [(0, 0)],
+        "the bake-only light has none"
+    );
+    assert!(gated.animated_direct.is_empty());
     assert!(!layout.rows().has_animated(0));
 }
 
@@ -748,7 +754,7 @@ mod planner {
 /// by mover 7 (slot 0): row 0 a bake-only record (never promotes), row 1 a
 /// namespace-0 record whose light holds selection slot 0 (promotable), row 2
 /// an animated-baked record, and row 3 a bounce entry.
-pub(in crate::render) fn light_trigger_rows() -> MoverChannelRows {
+pub(in crate::render) fn light_trigger_rows() -> (MoverChannelRows, GatedLightRows) {
     let section = fixture_section(
         [4, 1, 1],
         &[
@@ -799,9 +805,11 @@ pub(in crate::render) fn light_trigger_rows() -> MoverChannelRows {
     .expect("the light-trigger fixture lays out");
     let mut rows = layout.rows().clone();
     rows.bounce_by_mover = super::layout::MoverRows::from_sets(vec![vec![3]]);
-    assert_eq!(rows.promotable, [1]);
     assert_eq!(rows.animated, [2]);
-    rows
+    let gated = layout.gated_light_rows().clone();
+    assert_eq!(gated.static_direct, [(0, 1)]);
+    assert_eq!(gated.animated_direct, [(0, 2)]);
+    (rows, gated)
 }
 
 mod arrival {

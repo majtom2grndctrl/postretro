@@ -1,12 +1,13 @@
 //! GPU proofs of a held level's compose: its rows compose on frames that do
 //! not draw it, a cluster turns sampleable a drain after its own, and the
 //! first frame that draws the level composes only what a light, a mover or
-//! the light terms changed.
+//! the light terms changed. In play a light whose promotion weight moves
+//! recomposes its own rows, to what composing every row writes.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
 use std::collections::BTreeSet;
 
-use postretro_level_format::mover_probe_channel::MoverProbeChannelSection;
+use postretro_level_format::mover_probe_channel::{MoverLightNamespace, MoverProbeChannelSection};
 use postretro_level_format::sh_volume::AnimationDescriptor;
 
 use super::mover_channel_tests::{channel, state as mover_at};
@@ -14,9 +15,12 @@ use super::pool_readback_test_support::read_pool;
 use super::shared_storage_tests::gpu_sampled_words;
 use super::*;
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
+use crate::render::renderer_types::{PromotedBakedLightState, PromotedShadowPoolKind};
 use crate::render::sh_indirection::decode_probe_indirection_word;
 use crate::render::sh_streaming::compose_plan::ComposePass;
-use crate::render::sh_streaming::{HELD_ROW_PASSES_BESIDE, HELD_ROW_PASSES_LOADING};
+use crate::render::sh_streaming::{
+    ANIMATED_DIRECT_DELTA_ID, DIRECT_DELTA_ID, HELD_ROW_PASSES_BESIDE, HELD_ROW_PASSES_LOADING,
+};
 use crate::render::uploads::stream_landing::LandingPolicy;
 use postretro_level_loader::ShDrainOutcome;
 
@@ -58,33 +62,46 @@ impl Gpu {
     }
 
     fn set(&self) -> Set {
-        self.held(None, &[], FrameLight::overridden(LightTermMask::ALL, true))
+        let light = FrameLight::overridden(LightTermMask::ALL, true);
+        self.held(two_rows(), None, &[], light)
     }
 
     /// Row 0 also carries a light mover 7 closes, and both rows an animated
     /// baked light, `lit` by its curve or off.
     fn set_with_moving_light(&self, lit: bool) -> Set {
-        let lamp = AnimationDescriptor {
-            period: 1.0,
-            base_color: [1.0; 3],
-            brightness: vec![0.25, 1.0, 0.5, 0.75],
-            start_active: u32::from(lit),
-            ..AnimationDescriptor::default()
-        };
         let mut light = FrameLight::new(LightTermMask::ALL);
         light.movers = vec![mover_at(1.0)];
-        self.held(Some(&channel()), &[lamp], light)
+        self.held(two_rows(), Some(&channel()), &[lamp(lit)], light)
+    }
+
+    /// Three selected static lights and two lamps, none promoted: light 0
+    /// reaches row 0, light 2 both rows, and light 1 row 1 through the mover
+    /// channel alone, half closed there. Lamp `n` reaches row `n`.
+    fn set_with_promotable_lights(&self, lit: bool) -> Set {
+        let map = two_rows()
+            .with_row_lights(DIRECT_DELTA_ID, &[&[0, 2], &[2]])
+            .with_row_lights(ANIMATED_DIRECT_DELTA_ID, &[&[0], &[1]]);
+        let mut gated = channel();
+        gated.cells[0].cell = 1;
+        gated.direct_records[0].namespace = MoverLightNamespace::StaticLight;
+        gated.direct_records[0].light_index = 1;
+        let mut light = FrameLight::new(LightTermMask::ALL);
+        light.movers = vec![mover_at(0.5)];
+        light.static_weights = vec![0.0; 3];
+        light.animated_promotions = vec![PromotedBakedLightState::default(); 2];
+        self.held(map, Some(&gated), &[lamp(lit), lamp(lit)], light)
     }
 
     fn held(
         &self,
+        map: SyntheticMap,
         channel: Option<&MoverProbeChannelSection>,
         animations: &[AnimationDescriptor],
         light: FrameLight,
     ) -> Set {
-        let map = SyntheticMap::new([8, 4, 4], [1, 1, 1]);
         let (gpu, raw) = (&self.fixtures, &self.queue);
-        let mut f = UploadOrderSh::on(gpu, raw, 128, map, None, channel, animations);
+        let selected = light.static_weights.len();
+        let mut f = UploadOrderSh::on(gpu, raw, 128, map, None, channel, animations, selected);
         f.payload_fill = FILL;
         f.state.targets.clear();
         f.state.hold_compose();
@@ -227,6 +244,22 @@ impl Set {
     }
 }
 
+/// Two clusters of one affinity row each.
+fn two_rows() -> SyntheticMap {
+    SyntheticMap::new([8, 4, 4], [1, 1, 1])
+}
+
+/// An animated baked light, `lit` by its curve or off.
+fn lamp(lit: bool) -> AnimationDescriptor {
+    AnimationDescriptor {
+        period: 1.0,
+        base_color: [1.0; 3],
+        brightness: vec![0.25, 1.0, 0.5, 0.75],
+        start_active: u32::from(lit),
+        ..AnimationDescriptor::default()
+    }
+}
+
 /// Fewer terms than [`LightTermMask::ALL`], darkening every composed atlas.
 fn dimmed() -> LightTermMask {
     let mut mask = LightTermMask::ALL;
@@ -330,6 +363,72 @@ fn a_first_drawn_frame_recomposes_every_row_the_light_terms_changed() {
         assert!(lit != dimmed, "every atlas follows the light terms");
     }
     set.assert_equals_a_full_compose();
+}
+
+/// A static light's fade, one light at a time: each frame rewrites its rows
+/// of the handoff atlas and no others, and leaves every atlas as a compose of
+/// every row would. One moved out of view is owed to the frame that sees it.
+#[test]
+fn a_fading_light_recomposes_its_own_rows_to_a_full_composes_bytes() {
+    let test = "a_fading_light_recomposes_its_own_rows_to_a_full_composes_bytes";
+    let Some(gpu) = Gpu::new(test) else {
+        return;
+    };
+    let mut set = gpu.set_with_promotable_lights(false);
+    set.settle_and_publish(HELD_ROW_PASSES_LOADING);
+    let mut before = set.composed();
+    let mut fade = |set: &mut Set, light: usize, weight: f32, rows: Vec<u32>| {
+        set.light.static_weights[light] = weight;
+        assert_eq!(set.drawn_frame(), [vec![], rows.clone(), rows]);
+        let after = set.composed();
+        assert!(before[..2] == after[..2], "bounce and the free atlas hold");
+        assert!(before[2] != after[2], "light {light} at {weight}");
+        before = after;
+        set.assert_equals_a_full_compose();
+    };
+    for (light, rows) in [(0, vec![0]), (1, vec![1]), (2, vec![0, 1])] {
+        for weight in [0.25, 0.5, 0.75] {
+            fade(&mut set, light, weight, rows.clone());
+        }
+    }
+
+    set.light.static_weights[1] = 0.0;
+    let (composed, rows) = set.frame(FrameRows::Drawn {
+        gated: false,
+        whole: false,
+    });
+    assert!(composed);
+    assert_eq!(rows, [[0u32; 0]; 3], "no row is in view");
+    fade(&mut set, 0, 1.0, vec![0, 1]);
+    assert_eq!(set.drawn_frame(), [[0u32; 0]; 3], "the fades are over");
+}
+
+/// An animated light's promotion. Dark, its weight alone names its row; lit,
+/// the curve composes every lamp's row each frame, the weight's among them.
+#[test]
+fn a_promoted_lamp_recomposes_its_row_to_a_full_composes_bytes() {
+    let test = "a_promoted_lamp_recomposes_its_row_to_a_full_composes_bytes";
+    let Some(gpu) = Gpu::new(test) else {
+        return;
+    };
+    for (lit, rows) in [(false, vec![1]), (true, vec![0, 1])] {
+        let mut set = gpu.set_with_promotable_lights(lit);
+        set.light.time = 0.3;
+        set.settle_and_publish(HELD_ROW_PASSES_LOADING);
+        set.drawn_frame();
+        let before = set.composed();
+        set.light.animated_promotions[1] = PromotedBakedLightState {
+            weight: 0.5,
+            pool_kind: Some(PromotedShadowPoolKind::Spot),
+            ..PromotedBakedLightState::default()
+        };
+        assert_eq!(
+            set.drawn_frame(),
+            [if lit { vec![0, 1] } else { vec![] }, vec![], rows]
+        );
+        assert_eq!(set.composed()[2] != before[2], lit, "lit {lit}");
+        set.assert_equals_a_full_compose();
+    }
 }
 
 /// P69: whichever pass fails, no frame samples the clusters it left

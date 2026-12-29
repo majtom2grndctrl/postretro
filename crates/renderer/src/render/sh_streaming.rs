@@ -31,7 +31,11 @@ mod compose_plan;
 #[cfg(test)]
 mod compose_plan_oracle;
 #[cfg(test)]
+mod compose_plan_scaling_tests;
+#[cfg(test)]
 pub(in crate::render) mod compose_plan_test_support;
+#[cfg(test)]
+mod compose_plan_tests;
 mod compose_prepare;
 mod compose_staleness;
 #[cfg(test)]
@@ -67,6 +71,7 @@ mod install_tests;
 mod installed_probes;
 mod landing;
 mod lifecycle;
+mod light_rows;
 mod mover_cells;
 mod node_index;
 mod out_texels;
@@ -317,6 +322,9 @@ pub(super) struct ShResidencyState {
     /// Id 57's per-mover rows and the rows whose membership the channel
     /// widens, copied from the level's channel at GPU setup.
     mover_channel_rows: crate::render::mover_channel::MoverChannelRows,
+    /// The direct rows each light's promotion weight reaches, indexed at GPU
+    /// setup from the level's metadata. Residency never changes it.
+    direct_light_rows: light_rows::DirectLightRows,
     /// Pooled channel cells whose last carrying cluster left, freed in the
     /// eviction's own upload batch (`mover_cells.rs`).
     released_mover_cells: Vec<u32>,

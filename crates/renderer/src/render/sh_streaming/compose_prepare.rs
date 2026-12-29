@@ -193,6 +193,7 @@ impl ShResidencyState {
                 animated_direct_active: inputs.animated_direct_active,
                 effective_static_weights: inputs.promoted_static_weights,
                 effective_animated_weights: &self.compose_animated_weights,
+                light_rows: &self.direct_light_rows,
                 controls: compose_plan::ComposeControlSnapshot {
                     light_term_mask: inputs.light_term_mask,
                     promotion_override: inputs.promotion_override,

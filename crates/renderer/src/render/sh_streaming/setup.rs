@@ -143,6 +143,7 @@ impl ShResidencyState {
                 }),
             compose_planner: StreamedComposePlanner::with_row_capacity(row_capacity),
             mover_channel_rows: Default::default(),
+            direct_light_rows: Default::default(),
             released_mover_cells: Vec::new(),
             mover_pool_bytes: (0, 0),
             compose_frame_plan: None,
@@ -330,8 +331,24 @@ impl ShResidencyState {
             ),
         }
         self.pool_map = Some(map);
-        self.mover_channel_rows = sh.mover_channel.rows().clone();
+        self.set_planner_rows(&sh.mover_channel, selection_weights);
         Ok(())
+    }
+
+    /// The rows each mover and each light stales, fixed for the level.
+    /// `selection_weights` holds one f32 per selection slot: the shader reads
+    /// no light past it.
+    pub(super) fn set_planner_rows(
+        &mut self,
+        channel: &crate::render::mover_channel::MoverChannelResources,
+        selection_weights: &wgpu::Buffer,
+    ) {
+        self.mover_channel_rows = channel.rows().clone();
+        self.direct_light_rows = light_rows::DirectLightRows::of_level(
+            &self.source_metadata,
+            (selection_weights.size() / size_of::<f32>() as u64) as usize,
+            channel.gated_light_rows(),
+        );
     }
 
     pub(in crate::render) fn bind_group(&self) -> Option<&wgpu::BindGroup> {

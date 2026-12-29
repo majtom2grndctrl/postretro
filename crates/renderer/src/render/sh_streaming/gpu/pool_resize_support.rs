@@ -109,7 +109,7 @@ impl Level {
         lit_rows: bool,
     ) -> Self {
         let device = &gpu.device;
-        let mut f = UploadOrderSh::on(gpu, raw, 128, map, None, None, &[]);
+        let mut f = UploadOrderSh::on(gpu, raw, 128, map, None, None, &[], 0);
         let whole = f
             .state
             .pool_map

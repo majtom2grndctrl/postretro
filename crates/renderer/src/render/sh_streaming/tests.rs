@@ -480,6 +480,7 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         direct_animation_descriptor_indices: Vec::new(),
         compose_planner: StreamedComposePlanner::with_row_capacity(ROW_SPACE),
         mover_channel_rows: Default::default(),
+        direct_light_rows: Default::default(),
         released_mover_cells: Vec::new(),
         mover_pool_bytes: (0, 0),
         compose_frame_plan: None,

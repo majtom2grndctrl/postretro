@@ -17,9 +17,9 @@ const NOT_A_WINDOWED_FRAME: &str = "\
     debug overlays; the redraw's window, preference and reload polls; drawing particles and
     other billboards, the first-person weapon and the pose an interrupted animation fades
     from; sound, a commit's level sounds included; the network
-  added: a held level's walk and its part of the streaming step, which no windowed frame
-    runs; the player healed, and pinned where a run names a place; CPU stage timing, on;
-    one fixed tick a frame, whatever the last one took
+  added: a walk of a held level that was loaded through no seam; the player healed, and
+    pinned where a run names a place; CPU stage timing, on; one fixed tick a frame, whatever
+    the last one took
   differs: a frame waits for its own GPU work, so none overlaps the next on the GPU";
 
 pub(super) const STAGES: usize = <FrameStage as StageSet>::ALL.len();
@@ -89,8 +89,9 @@ pub(super) struct FrameCost {
     pub(super) verb: f64,
     /// The retirement poll, the request drain and the load's own poll.
     pub(super) poll: f64,
-    /// The held level's camera walk.
-    pub(super) held_walk: f64,
+    /// Naming the cells the held level settles on, a walk of it included where
+    /// it was loaded through no seam.
+    pub(super) settle: f64,
     /// The seam policy's step, the fit guard's weighing in it.
     pub(super) seam: f64,
     /// What the run submits apart from the draw, and any wait for it: right
@@ -203,8 +204,8 @@ impl Rig {
         };
         // A wait for the copies is the GPU's time, not the frame's CPU work.
         let cpu = |frame: &FrameCost| frame.cpu + frame.gpu - gpu_with_copies(frame);
-        let reads: [(&str, &dyn Fn(&FrameCost) -> f64); 2] =
-            [("CPU", &cpu), ("GPU", &gpu_with_copies)];
+        type Read<'a> = &'a dyn Fn(&FrameCost) -> f64;
+        let reads: [(&str, Read<'_>); 2] = [("CPU", &cpu), ("GPU", &gpu_with_copies)];
         for (what, read) in reads {
             let mut values: Vec<f64> = frames.iter().map(|frame| read(frame)).collect();
             let over = values.iter().filter(|&&ms| ms > Self::LIMIT_MS).count();
@@ -329,7 +330,7 @@ impl Rig {
                 ("gpu", &|frame| frame.gpu),
                 ("verb", &|frame| frame.verb),
                 ("poll", &|frame| frame.poll),
-                ("held walk", &|frame| frame.held_walk),
+                ("held settle", &|frame| frame.settle),
                 ("seam", &|frame| frame.seam),
                 ("apart after verb", &|frame| frame.apart[0]),
                 ("apart after prep", &|frame| frame.apart[1]),

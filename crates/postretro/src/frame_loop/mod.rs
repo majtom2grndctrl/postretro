@@ -134,9 +134,11 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         return;
     }
 
-    // A Running frame: a load beside this level is polled once, never
-    // waited on. Its stages draw nothing here, a ready bundle is held for
-    // its caller, and a failure leaves this level Running.
+    // A Running frame: the seam the last frame picked starts its load, and a
+    // load beside this level is polled once, never waited on. Its stages draw
+    // nothing here, a ready bundle is held for its caller, and a failure leaves
+    // this level Running.
+    app.dispatch_prefetch_target();
     app.poll_beside_level_load(event_loop);
 
     drop(stage_scope);
@@ -156,7 +158,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // Handed over to `Render` when a renderer draws the frame.
     let mut prep_scope = Some(cpu_stages.scope(cpu_timing::FrameStage::RenderPrep));
     app.count_what_a_swap_drew_missing(&visible_render.visible_cells);
-    app.step_seam_pools(visible_render.stats.camera_cell);
+    app.step_seams(visible_render.stats.camera_cell);
     if app.renderer.is_some() {
         let view = FrameView {
             eye: &game.eye,
@@ -164,7 +166,8 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         };
         #[cfg(feature = "dev-tools")]
         dev_panels::record_spatial_diagnostics(app, view);
-        let prepared = render_prep::run(app, &game, None, &cpu_stages, &mut prep_scope);
+        app.settle_held_prefetch();
+        let prepared = render_prep::run(app, &game, &cpu_stages, &mut prep_scope);
         if let Err(err) = prepared {
             app.exit_result = Err(err);
             event_loop.exit();

@@ -88,6 +88,15 @@ pub(crate) struct CommitCase {
 }
 
 impl CommitCase {
+    /// The request of a load of it beside a running level.
+    pub(super) fn beside_load(&self, app: &App) -> InFlightLevelLoad {
+        let load = app.resolve_level_source(LevelSource::Path(self.map.clone()));
+        InFlightLevelLoad {
+            content_root: self.content_root.clone(),
+            ..load.expect("a path always resolves")
+        }
+    }
+
     /// The textured level whose lightmap streams: a baked wall texture,
     /// UV normalize, a collision mesh.
     pub(crate) fn textured() -> Self {

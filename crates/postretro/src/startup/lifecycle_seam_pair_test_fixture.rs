@@ -82,6 +82,8 @@ pub(super) struct Pair {
     pub(super) mirrored: Vec<u32>,
     /// The cell the held level's streaming settles on, if it does.
     pub(super) settled_on: Option<u32>,
+    /// Its frames do all play does of a seam, from [`Self::play_toward`] on.
+    played: bool,
     pub(super) ended: Vec<WeighedChange>,
     target: u64,
     /// Levels' own staging since the last change ended, for a test whose levels
@@ -103,6 +105,7 @@ impl Pair {
             eye,
             mirrored: Vec::new(),
             settled_on: None,
+            played: false,
             ended: Vec::new(),
             target: u64::MAX,
             staging: None,
@@ -184,6 +187,21 @@ impl Pair {
         (0..blocks).map(|block| controller.phase(block)).collect()
     }
 
+    /// From here the eye alone starts and stops loads: every seam leads to
+    /// `beyond`.
+    pub(super) fn play_toward(&mut self, beyond: &CommitCase) {
+        use_case(&mut self.app, beyond, |_| {});
+        let targets = &self.app.level.as_ref().unwrap().seams.seams;
+        let path = beyond.map.to_str().expect("a plain path");
+        let entries = targets
+            .iter()
+            .map(|seam| catalog_map(&seam.target, path, "Beyond", &[]));
+        let entries = entries.collect();
+        let ctx = script_ctx(&self.app);
+        ctx.data_registry.borrow_mut().replace_maps(entries);
+        self.played = true;
+    }
+
     pub(super) fn begin(&mut self, beside: &CommitCase) -> bool {
         self.begin_through(SEAM, beside)
     }
@@ -199,11 +217,9 @@ impl Pair {
         extra: impl Fn(&mut LevelPrepInputs) + 'static,
     ) -> bool {
         use_case(&mut self.app, beside, extra);
-        self.app.begin_level_load_beside(
-            beside.map.clone(),
-            beside.content_root.clone(),
-            SetBuild::ThroughSeam(Arc::from(seam)),
-        )
+        let load = beside.beside_load(&self.app);
+        self.app
+            .begin_level_load_beside(load, SetBuild::ThroughSeam(Arc::from(seam)))
     }
 
     /// Suspended, and `case` loaded in the level's place once resumed: on a
@@ -239,8 +255,12 @@ impl Pair {
         };
         let beside = self.settled_on.filter(|_| held(&self.app));
         let beside = beside.map(|cell| VisibleCells::Culled(vec![cell]));
-        running_frame_mirrored(&mut self.app, &self.exit, &cells, drawn, beside.as_ref())
-            .expect("Running");
+        let frame = if self.played {
+            running_frame_as_played(&mut self.app, &self.exit, &cells)
+        } else {
+            running_frame_mirrored(&mut self.app, &self.exit, &cells, drawn, beside.as_ref())
+        };
+        frame.expect("Running");
         let staging = self.level_staging();
         if let Some(seen) = &mut self.staging {
             seen.see(&staging, self.target);

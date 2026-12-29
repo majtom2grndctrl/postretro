@@ -13,6 +13,8 @@ use crate::streaming::request::StreamResource;
 
 #[path = "lifecycle_seam_level_test_fixture.rs"]
 mod level;
+#[path = "lifecycle_seam_prefetch_tests.rs"]
+mod prefetch;
 #[path = "lifecycle_seam_sh_tests.rs"]
 mod sh_pools;
 #[path = "lifecycle_seam_stress_pair_tests.rs"]
@@ -466,7 +468,7 @@ fn a_level_alone_regrows_its_sh_only_once_the_lightmap_pool_replaced_is_gone() {
         );
         // The seam's step by itself, ahead of the frame's: an offscreen frame
         // waits for the GPU, so by its end the pool replaced has always left.
-        walk.pair.app.step_seam_pools(REGION);
+        walk.pair.app.step_seams(REGION);
         let renderer = walk.pair.renderer();
         if renderer.lightmap_pools_change(running) == Ok(true) {
             assert_eq!(renderer.asked_sh_pool_resize(running), Ok(None));

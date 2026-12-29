@@ -8,6 +8,7 @@
 use super::lifecycle_bundle_ready::BundlePoll;
 use super::*;
 use crate::level_load::LevelLoadFailure;
+use crate::seam_transition::PrefetchEnd;
 use crate::startup::level_loads::{ActivePhase, LoadOrder};
 use crate::startup::loading_screen::{LoadingFrame, LoadingStep};
 
@@ -190,6 +191,8 @@ impl App {
         let Some(active) = self.level_loads.take_active() else {
             return false;
         };
+        self.seam_transition
+            .end_load(active.generation, PrefetchEnd::LevelGone);
         if active.error_capture_armed
             && let Some(renderer) = self.renderer.as_ref()
         {

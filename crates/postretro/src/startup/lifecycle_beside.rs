@@ -1,12 +1,11 @@
-//! Loads beside a running level: the pipeline's second commit order, a
-//! test-only seam: no production verb drives it yet, and the seamless swap and
-//! its UX are not built. The load shares the loading-screen order's
-//! machinery (its generation in `LevelLoads`, its dispatch rules, its stages,
-//! their retirement and its bundle-ready step), but nothing unloads, no loading
-//! screen starts, and nothing it credits reaches `loading.progress`. Every
-//! Running frame polls it without blocking; its checked bundle is held,
-//! streaming once a frame names its cells, until its caller commits it. Nothing
-//! here waits on a stage thread or the GPU.
+//! Loads beside a running level: the pipeline's second commit order. A player
+//! near a seam starts one (`seam_transition`). The load shares the
+//! loading-screen order's machinery (its generation in `LevelLoads`, its
+//! dispatch rules, its stages, their retirement and its bundle-ready step), but
+//! nothing unloads, no loading screen starts, and nothing it credits reaches
+//! `loading.progress`. Every Running frame polls it without blocking; its
+//! checked bundle is held, streaming the cells a swap would draw from, until its
+//! caller commits it. Nothing here waits on a stage thread or the GPU.
 //! See: context/lib/boot_sequence.md §4 · context/plans/done/level-load-pipeline/index.md (One pipeline, two commit orders, Cancellation, The commit cannot fail on level data, Progress covers the whole load) · research.md §9 (P16, P26–P28, P30, P31)
 
 use std::sync::Arc;
@@ -17,11 +16,12 @@ use postretro_render_cpu::seam_window::SeamWindow;
 use super::lifecycle_bundle_ready::BundlePoll;
 use super::*;
 use crate::level_load::LevelCommitReport;
+use crate::seam_pools::Release;
+use crate::seam_transition::PrefetchEnd;
 use crate::startup::level_loads::SetBuild;
 
 /// What one Running frame's poll found of a load beside the running level.
-// The frame loop ignores it; only tests read it, a test-only seam: no
-// production verb acts on a held bundle yet.
+// The frame loop ignores it: what follows a poll asks the load itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BesideLoadStep {
     /// No load runs beside the level.
@@ -53,7 +53,7 @@ fn entities_placed_by(world: &LevelWorld) -> usize {
 }
 
 impl App {
-    /// Start a load of `map_path` beside the Running level, under the next
+    /// Start `load` beside the Running level, under the next
     /// generation: no unload, no loading screen, `boot_state` stays
     /// `Running`. Its stages dispatch at once when nothing blocks them (a
     /// full-ready renderer, the session, an empty retirement list), else on
@@ -67,18 +67,15 @@ impl App {
     /// load if its level has no window at that seam.
     /// Returns false, starting nothing, unless a level is Running that has a
     /// window at the seam named.
-    // A test-only seam: no production verb starts one yet.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn begin_level_load_beside(
         &mut self,
-        map_path: PathBuf,
-        content_root: PathBuf,
+        load: InFlightLevelLoad,
         set_build: SetBuild,
     ) -> bool {
         if self.boot_state != BootState::Running {
             log::warn!(
                 "[Loader] a load beside a running level needs a Running level; ignoring {}",
-                map_path.display()
+                load.map_path.display()
             );
             return false;
         }
@@ -89,7 +86,7 @@ impl App {
                     log::warn!(
                         "[Loader] the running level has no window at seam `{seam}`; not loading \
                          {} beside it",
-                        map_path.display()
+                        load.map_path.display()
                     );
                     return false;
                 };
@@ -99,10 +96,6 @@ impl App {
         };
         // Only a load beside the level can be active while it runs.
         self.cancel_active_level_load();
-        let Some(mut load) = self.resolve_level_source(LevelSource::Path(map_path)) else {
-            return false;
-        };
-        load.content_root = content_root;
         // The running level's line C may still wait for its first frame's
         // present (`pending_level_log`): log it now, with the marks it has,
         // rather than let the reset below hand it this load's marks. Its
@@ -162,6 +155,10 @@ impl App {
         self.try_dispatch_level_load();
         match self.poll_active_bundle() {
             BundlePoll::Pending => BesideLoadStep::Running,
+            BundlePoll::Held if self.held_seam_lacks_a_window() => {
+                self.release_for_window(Release::NoEntryWindow);
+                BesideLoadStep::Ended
+            }
             BundlePoll::Held => {
                 self.make_room_for_held_entities();
                 BesideLoadStep::Held
@@ -171,6 +168,17 @@ impl App {
                 BesideLoadStep::Ended
             }
         }
+    }
+
+    /// The bundle was loaded through a seam its level has no window at. The
+    /// window's stage tells first where a renderer sizes pools by it.
+    fn held_seam_lacks_a_window(&self) -> bool {
+        let through_seam = self
+            .level_loads
+            .active()
+            .is_some_and(|active| matches!(active.set_build, SetBuild::ThroughSeam(_)));
+        let bundle = self.level_loads.held_bundle();
+        through_seam && bundle.is_some_and(|bundle| bundle.arrival_cells().is_none())
     }
 
     /// Grow the entity registry a step toward what the held level needs beside
@@ -219,7 +227,7 @@ impl App {
     /// retiring, and nothing else. No state change toward Frontend, no exit:
     /// the running level stays Running with its cache entries (pin P31).
     pub(in crate::startup) fn finish_beside_level_failure(&mut self, reason: &str) {
-        self.retire_active_level_load();
+        self.end_prefetch(PrefetchEnd::Failed);
         log::error!(
             "[Loader] {reason}; the load beside the running level failed and it keeps running"
         );

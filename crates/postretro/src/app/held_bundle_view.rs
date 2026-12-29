@@ -3,6 +3,7 @@
 
 use postretro_collision::EnvironmentVolumes;
 use postretro_combat_model::FluidMovementTable;
+use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::planar_reflection::PlanarPreset;
 use postretro_visibility::{PortalWalkScratch, VisibleCells};
 
@@ -11,7 +12,7 @@ use crate::App;
 use crate::level_load::BundleLevel;
 use crate::render::MoverTravel;
 use crate::render_preparation::{PlanarRenderPreparation, VisibleRenderPreparation};
-use crate::runtime_movers::spawn_travel;
+use crate::runtime_movers::{SpawnStateMovers, spawn_travel};
 use crate::scene_presentation::{prepare_mirror, seal_blocked_portals};
 use crate::startup::environment_install::{FluidTableSource, resolve_environment_volumes};
 
@@ -20,7 +21,7 @@ use crate::startup::environment_install::{FluidTableSource, resolve_environment_
 /// beside it.
 #[derive(Default)]
 pub(crate) struct BundleView {
-    /// The portals the level's movers seal at their spawn state, once walked.
+    /// The portals the level's movers seal at their spawn state, once taken.
     blocked_portals: Option<Vec<bool>>,
     /// Those movers' travel there, which lights the held level.
     mover_travel: Vec<MoverTravel>,
@@ -53,7 +54,19 @@ impl BundleView {
         &self.planar
     }
 
-    /// Each of the level's movers' travel at its spawn state, once walked.
+    /// Take the level's movers at their spawn state: what they seal, and what
+    /// they light. Once: the level is held, so none moves.
+    pub(crate) fn stand_movers(&mut self, movers: &SpawnStateMovers, world: &LevelWorld) {
+        if self.blocked_portals.is_some() {
+            return;
+        }
+        self.mover_travel = spawn_travel(movers.components(), world);
+        let mut blocked = Vec::new();
+        seal_blocked_portals(&mut blocked, Some(world), movers.components());
+        self.blocked_portals = Some(blocked);
+    }
+
+    /// Each of the level's movers' travel at its spawn state, once taken.
     pub(crate) fn mover_travel(&self) -> &[MoverTravel] {
         &self.mover_travel
     }
@@ -79,17 +92,8 @@ impl App {
         preset: Option<PlanarPreset>,
     ) -> VisibleRenderPreparation {
         self.refresh_bundle_water(bundle, held);
-        let blocked_portals = held.blocked_portals.get_or_insert_with(|| {
-            held.mover_travel =
-                spawn_travel(bundle.collision.spawn_state.components(), bundle.world);
-            let mut blocked = Vec::new();
-            seal_blocked_portals(
-                &mut blocked,
-                Some(bundle.world),
-                bundle.collision.spawn_state.components(),
-            );
-            blocked
-        });
+        held.stand_movers(&bundle.collision.spawn_state, bundle.world);
+        let blocked_portals = held.blocked_portals.as_deref().unwrap_or_default();
         let main = VisibleRenderPreparation::for_level(
             bundle.world,
             view.camera.eye_position,
@@ -144,11 +148,7 @@ impl App {
     /// selects the plane the held frames did. A bundle never walked, or whose
     /// reflecting water differs from the installed level's, leaves the
     /// install's fresh mirror.
-    pub(crate) fn adopt_bundle_mirror(
-        &mut self,
-        world: &postretro_level_loader::LevelWorld,
-        held: BundleView,
-    ) {
+    pub(crate) fn adopt_bundle_mirror(&mut self, world: &LevelWorld, held: BundleView) {
         let Some(water) = held.water else {
             return;
         };

@@ -4,8 +4,9 @@ use postretro_level_format::lightmap_pool::PerPool;
 use postretro_level_format::pool_window_cost::PoolWindow;
 use postretro_render_cpu::seam_window::{SeamWindow, SeamWindowCells};
 
-use super::super::policy::{EntryWindow, Eye, Facts, HeldLevel, ResizePolicy, Viewer};
+use super::super::policy::{EntryWindow, Facts, HeldLevel, ResizePolicy};
 use super::*;
+use crate::seam_transition::{EyeCells, Viewer};
 
 const REGION: u32 = 1;
 const OUTSIDE: u32 = 8;
@@ -464,11 +465,10 @@ fn frame(
         lightmap: grown,
         sh: None,
     };
+    let mut eyes = EyeCells::default();
+    eyes.follow([(Viewer::Local, Some(cell))]);
     let decision = policy.step(&Facts {
-        eyes: &[Eye {
-            viewer: Viewer::Local,
-            cell: Some(cell),
-        }],
+        eyes: &eyes,
         held: Some(HeldLevel {
             exit: &window(2),
             entry: EntryWindow::Known,

@@ -20,10 +20,12 @@
 //!
 //! It adds four things. Each frame owes one fixed tick, however long the last
 //! one took: a rig's frame waits for its GPU work, so on real time a slow GPU
-//! would add ticks to the CPU figure. A level held beside the running one is walked and
-//! streamed for each frame, which no windowed frame does. The player is healed
-//! before each frame, pinned where a run names a place, and leads to no level
-//! change. CPU stage timing is on.
+//! would add ticks to the CPU figure. The rig starts each load itself, where play
+//! starts one as a player nears its seam. A level held through a seam settles on
+//! that seam's cells, as in play; one loaded whole, which play never holds, is
+//! walked each frame from where it is entered, and settles on what that sees.
+//! The player is healed before each frame, pinned where a run names a place, and
+//! leads to no level change. CPU stage timing is on.
 //!
 //! Each test measures one run and prints it per phase. With
 //! `POSTRETRO_FRAME_COST_OUT` set it also appends every frame, one JSON object a
@@ -69,6 +71,7 @@ use crate::level_load::test_support::offscreen_renderer_sized_or_skip;
 use crate::local_eye::pawn_eye_position;
 use crate::render::Renderer;
 use crate::render_preparation::VisibleRenderPreparation;
+use crate::seam_transition::{SettleKey, SettleTarget};
 use crate::startup::presented_pose::PresentedPose;
 use crate::startup::start_pose::{StartPose, parse_start_pose, place_local_pawn};
 use first_use::{After, FirstUse};
@@ -160,13 +163,12 @@ struct Rig {
 /// A frame run up to its draw, and when each part of it ended.
 struct ReadyFrame {
     frame: OffscreenFrame,
-    held: Option<HeldWalk>,
     step: BesideLoadStep,
     interval: Duration,
     start: Instant,
     polled: Instant,
     verbed: Instant,
-    held_walk: Duration,
+    settle: Duration,
     seam: Duration,
     /// Submitting apart from the draw, after the verb and after render prep.
     apart: [Duration; 2],
@@ -249,8 +251,51 @@ impl Rig {
         self.beside_at = Some(pose);
     }
 
+    /// Turn a held level's streaming to its cells. One loaded through a seam
+    /// has play's own; the pose its commit is compared with is set all the same.
+    fn settle_held(&mut self) {
+        let Some((pose, view, seen)) = self.walk_held_unless_through_a_seam() else {
+            return;
+        };
+        let cells = view.planar().drawn_cells(&seen.visible_cells).clone();
+        let target = SettleTarget {
+            key: self.settle_key(0),
+            camera_cell: seen.stats.camera_cell,
+            cells,
+        };
+        self.put_back((pose, view, seen));
+        if let Some(held) = self.app.level_loads.held_mut() {
+            held.settle_target = Some(target);
+        }
+    }
+
+    fn walk_held_unless_through_a_seam(&mut self) -> Option<HeldWalk> {
+        let load = self.app.level_loads.active()?;
+        let SetBuild::ThroughSeam(name) = &load.set_build else {
+            return self.walk_held();
+        };
+        let seam = self.app.seam_stage.index_by_name(name);
+        let key = self.settle_key(seam.expect("the running level has the seam"));
+        self.app.drive_held_level(&key);
+        let pose = self
+            .beside_at
+            .or_else(|| Some(self.app.bundle_presented_pose(self.app.held_level()?)));
+        if let Some(hold) = self.app.level_loads.settle_hold_mut() {
+            hold.pose = pose;
+        }
+        None
+    }
+
+    /// The seam's cells alone: the player stands in it.
+    fn settle_key(&self, seam: u16) -> SettleKey {
+        SettleKey {
+            generation: active_generation(&self.app).expect("a load is active"),
+            seam,
+            starts: Vec::new(),
+        }
+    }
+
     fn put_back(&mut self, (pose, mut view, seen): HeldWalk) {
-        // The frame may have let go of the level.
         let Some(bundle) = self.app.level_loads.held_bundle_mut() else {
             return;
         };
@@ -302,35 +347,30 @@ impl Rig {
         }
         frame.play(app, &self.exit);
 
-        let walk_from = Instant::now();
-        let held = self.walk_held();
-        let held_walk = walk_from.elapsed();
         let seam = frame.size_pools(&mut self.app);
-        let walked = held.as_ref().map(|(_, view, seen)| (view, seen));
-        frame.prepare(&mut self.app, walked);
+        let settle_from = Instant::now();
+        self.settle_held();
+        let settle = settle_from.elapsed();
+        frame.prepare(&mut self.app);
         let app = &mut self.app;
         first_use.leave_out(app);
         let after_prep = first_use.submit_apart(app, phase, After::Prep);
         ReadyFrame {
             frame,
-            held,
             step,
             interval,
             start,
             polled,
             verbed,
-            held_walk,
+            settle,
             seam,
             apart: [after_verb, after_prep],
         }
     }
 
     /// A drawn frame's end. Its stages in milliseconds, its ticks as a count.
-    fn end(&mut self, frame: OffscreenFrame, held: Option<HeldWalk>) -> [f64; STAGES] {
+    fn end(&mut self, frame: OffscreenFrame) -> [f64; STAGES] {
         let values = frame.close(&mut self.app);
-        if let Some(walk) = held {
-            self.put_back(walk);
-        }
         // A player pinned in a seam or a trigger may ask to leave the level.
         if !self.app.level_requests.is_empty() {
             self.app.level_requests.clear();
@@ -384,7 +424,7 @@ impl Rig {
             interval: ms(ready.interval),
             verb: ms(ready.verbed - ready.polled),
             poll: ms(ready.polled - ready.start),
-            held_walk: ms(ready.held_walk),
+            settle: ms(ready.settle),
             seam: ms(ready.seam),
             apart: ready.apart.map(ms),
             weigh: None,
@@ -414,7 +454,7 @@ impl Rig {
         let passes = renderer
             .take_timed_frame_passes()
             .expect("the GPU's pass times read back");
-        let stages = self.end(ready.frame, ready.held);
+        let stages = self.end(ready.frame);
         self.frames.push(FrameCost {
             stages,
             passes,
@@ -427,7 +467,7 @@ impl Rig {
     fn skipped_frame(&mut self) {
         let ready = self.run_to_draw(Phase::CatchUp, |_| {});
         ready.frame.skip_draw(&mut self.app);
-        self.end(ready.frame, ready.held);
+        self.end(ready.frame);
     }
 
     fn frames(&mut self, phase: Phase, count: usize) {

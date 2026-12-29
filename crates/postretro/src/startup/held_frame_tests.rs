@@ -139,6 +139,8 @@ fn a_request_past_the_drain_keeps_a_decided_level_from_committing() {
 fn only_a_held_frame_drains_as_settling() {
     let held = include_str!("held_frame.rs");
     assert!(held.contains("settling: true,"));
+    let beside = include_str!("../seam_transition/settle.rs");
+    assert!(beside.contains("settling: true,"));
     let play = include_str!("../frame_loop/streaming_step.rs");
     assert!(play.contains("settling: false,"));
     let frame_loop = crate::frame_loop::source::all();
@@ -153,8 +155,8 @@ fn only_a_held_frame_drains_as_settling() {
 
 // No test runs a windowed frame, so the calls that keep two levels' pools
 // within the memory target are pinned where the frames make them: a level's
-// pools are sized and weighed ahead of its drains, the drains are told whether
-// the mirror's cells are optional, and a change that another waits on moves
+// pools are sized and weighed ahead of its drains, the level beside is told where
+// to settle and the drains whether the mirror's cells are optional, and a change that another waits on moves
 // last, on whatever they left.
 #[test]
 fn every_frame_weighs_pool_changes_before_it_drains_and_moves_an_awaited_one_last() {
@@ -165,7 +167,8 @@ fn every_frame_weighs_pool_changes_before_it_drains_and_moves_an_awaited_one_las
         found[0].0
     };
     let order = [
-        "app.step_seam_pools(visible_render.stats.camera_cell);",
+        "app.step_seams(visible_render.stats.camera_cell);",
+        "app.settle_held_prefetch();",
         "mirror_is_optional: app.seam_pools.at_window_size(),",
         ".with_optional_mirror(mirror_is_optional),",
         ".run_level_streaming_step(",

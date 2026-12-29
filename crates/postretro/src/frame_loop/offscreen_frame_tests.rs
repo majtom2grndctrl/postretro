@@ -14,7 +14,6 @@ use postretro_visibility::{CameraCullVisibility, VisibleCells};
 #[cfg(feature = "dev-tools")]
 use super::dev_panels;
 use super::prologue::{RedrawClock, commit_frame_clock};
-use super::render_prep::HeldWalk;
 use super::{FrameView, GameFrame, frame_tail, render_prep, run_game, submit};
 use crate::App;
 use crate::cpu_timing::FrameStage;
@@ -144,13 +143,14 @@ impl OffscreenFrame {
         let _scope = self.stages.scope(FrameStage::RenderPrep);
         app.count_what_a_swap_drew_missing(&self.game().visible.visible_cells);
         let started = Instant::now();
-        app.step_seam_pools(self.game().visible.stats.camera_cell);
+        app.step_seams(self.game().visible.stats.camera_cell);
         started.elapsed()
     }
 
-    /// Render prep, the level streaming in it for `held` too, then the debug
-    /// panels and the UI snapshot.
-    pub(crate) fn prepare(&self, app: &mut App, held: Option<HeldWalk<'_>>) {
+    /// Render prep, the level streaming in it for a held level's settle target
+    /// too, then the debug panels and the UI snapshot. The caller drives that
+    /// target.
+    pub(crate) fn prepare(&self, app: &mut App) {
         let game = self.game();
         let mut prep_scope = Some(self.stages.scope(FrameStage::RenderPrep));
         #[cfg(feature = "dev-tools")]
@@ -160,7 +160,7 @@ impl OffscreenFrame {
         };
         #[cfg(feature = "dev-tools")]
         dev_panels::record_spatial_diagnostics(app, view);
-        render_prep::run(app, game, held, &self.stages, &mut prep_scope)
+        render_prep::run(app, game, &self.stages, &mut prep_scope)
             .expect("the frame streams and collects");
         #[cfg(feature = "dev-tools")]
         let _ = dev_panels::run(app, &game.script_ctx, view);

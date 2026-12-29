@@ -94,6 +94,7 @@ impl StageRun {
             bundle,
             settle,
             named_when_ready,
+            settle_target: _,
         } = held;
         let CheckedLevelBundle {
             world,

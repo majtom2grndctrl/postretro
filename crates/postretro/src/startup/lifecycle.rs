@@ -189,6 +189,15 @@ mod seam_install_tests;
 #[path = "seam_level_change_tests.rs"]
 mod seam_level_change_tests;
 #[cfg(test)]
+#[path = "seam_prefetch_test_fixtures.rs"]
+mod seam_prefetch_test_fixtures;
+#[cfg(test)]
+#[path = "seam_prefetch_tests.rs"]
+mod seam_prefetch_tests;
+#[cfg(test)]
+#[path = "seam_settle_tests.rs"]
+mod seam_settle_tests;
+#[cfg(test)]
 #[path = "seam_test_fixtures.rs"]
 mod seam_test_fixtures;
 #[cfg(test)]
@@ -344,7 +353,7 @@ impl App {
         self.level_is_installed_state() && self.level.is_some()
     }
 
-    pub(super) fn resolve_level_source(&self, source: LevelSource) -> Option<InFlightLevelLoad> {
+    pub(crate) fn resolve_level_source(&self, source: LevelSource) -> Option<InFlightLevelLoad> {
         match source {
             LevelSource::Catalog(id) => {
                 let entry = {

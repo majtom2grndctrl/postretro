@@ -179,40 +179,56 @@ pub(crate) fn harvest_crossing(
     let Some(index) = stage.index_by_name(seam) else {
         return crossing;
     };
-    let Some(landmark) = stage.landmark(index) else {
-        return crossing;
-    };
-    let landmark = Landmark {
-        origin: landmark.origin,
-        yaw: landmark.yaw,
-    };
-    let local = registry.local_player_pawn();
     for &seat in seats {
         let Some(pawn) = registry.pawn_for_seat(seat) else {
             continue;
         };
-        let (Ok(movement), Ok(transform), Some(capsule)) = (
-            registry.get_component::<PlayerMovementComponent>(pawn),
-            registry.get_component::<Transform>(pawn),
-            pawn_capsule(registry, pawn),
-        ) else {
-            continue;
-        };
-        if !stage.contains(index, capsule) {
-            continue;
+        let body = (seat, pawn);
+        if let Some(motion) =
+            seat_motion(stage, index, registry, body, local_view, &mut client_view)
+        {
+            crossing.arrivals.insert(seat, motion);
         }
-        let (yaw, pitch) = if Some(pawn) == local {
-            local_view
-        } else {
-            client_view(seat, movement.teleport.accumulated_yaw)
-                .unwrap_or_else(|| (transform.rotation.to_euler(EulerRot::YXZ).0, 0.0))
-        };
-        crossing.arrivals.insert(
-            seat,
-            LandmarkRelative::capture(movement, capsule.center, yaw, pitch, landmark),
-        );
     }
     crossing
+}
+
+/// One seat's pawn read into the landmark's frame of the seam at `index`, its
+/// view chosen as [`harvest_crossing`] says. `None` for a pawn outside it.
+pub(crate) fn seat_motion(
+    stage: &SeamStage,
+    index: u16,
+    registry: &EntityRegistry,
+    (seat, pawn): (Seat, EntityId),
+    local_view: (f32, f32),
+    mut client_view: impl FnMut(Seat, f32) -> Option<(f32, f32)>,
+) -> Option<LandmarkRelative> {
+    let landmark = stage.landmark(index)?;
+    let landmark = Landmark {
+        origin: landmark.origin,
+        yaw: landmark.yaw,
+    };
+    let movement = registry
+        .get_component::<PlayerMovementComponent>(pawn)
+        .ok()?;
+    let transform = registry.get_component::<Transform>(pawn).ok()?;
+    let capsule = pawn_capsule(registry, pawn)?;
+    if !stage.contains(index, capsule) {
+        return None;
+    }
+    let (yaw, pitch) = if Some(pawn) == registry.local_player_pawn() {
+        local_view
+    } else {
+        client_view(seat, movement.teleport.accumulated_yaw)
+            .unwrap_or_else(|| (transform.rotation.to_euler(EulerRot::YXZ).0, 0.0))
+    };
+    Some(LandmarkRelative::capture(
+        movement,
+        capsule.center,
+        yaw,
+        pitch,
+        landmark,
+    ))
 }
 
 /// Why a seat's arrival placed it at a player start instead.

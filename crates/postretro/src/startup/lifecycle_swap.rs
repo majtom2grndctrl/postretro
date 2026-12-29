@@ -243,7 +243,7 @@ impl App {
 
     /// Every cell of the held level `view` draws, those its mirror does
     /// included.
-    fn held_cells_seen_from(&mut self, view: &HeldLevelView) -> Vec<u32> {
+    pub(crate) fn held_cells_seen_from(&mut self, view: &HeldLevelView) -> Vec<u32> {
         let preset = self
             .renderer
             .as_ref()

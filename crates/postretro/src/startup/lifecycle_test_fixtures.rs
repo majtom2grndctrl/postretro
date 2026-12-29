@@ -264,6 +264,8 @@ pub(crate) fn test_app() -> App {
         level_load: None,
         level_loads: Default::default(),
         seam_pools: Default::default(),
+        eye_cells: Default::default(),
+        seam_transition: Default::default(),
         stage_retirements: Default::default(),
         // Tests run the pool at width 2 whatever the machine.
         load_pool: crate::load_pool::EngineLoadPool::with_width(2),
@@ -816,6 +818,7 @@ pub(super) fn just_held(
         bundle,
         settle: crate::startup::settle_hold::SettleHold::new(Instant::now()),
         named_when_ready: false,
+        settle_target: None,
     }
 }
 

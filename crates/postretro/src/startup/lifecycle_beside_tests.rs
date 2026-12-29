@@ -45,7 +45,9 @@ mod streaming;
 mod view;
 
 pub(in super::super) use frame_fixture::{RunningFrame, running_frame};
-use frame_fixture::{running_frame_beside, running_frame_in, running_frame_mirrored};
+use frame_fixture::{
+    running_frame_as_played, running_frame_beside, running_frame_in, running_frame_mirrored,
+};
 
 /// A small skinned model with hit zones, all buffers in `data:` URIs.
 const ZONES: &str = super::super::lifecycle_commit_tests::MODEL;
@@ -155,7 +157,7 @@ fn begin_beside_building(
 ) -> u64 {
     use_case(app, case, extra);
     assert!(
-        app.begin_level_load_beside(case.map.clone(), case.content_root.clone(), set_build),
+        app.begin_level_load_beside(case.beside_load(app), set_build),
         "a Running level accepts a load beside it"
     );
     active_generation(app).expect("the load is active")
@@ -1430,6 +1432,10 @@ fn beside_path_has_no_blocking_wait() {
     let frontend = redraw
         .find("app.render_frontend_frame(event_loop, now);")
         .expect("the world-less early return");
+    // Past the frame's request drain, so a level change goes first.
+    let dispatch = redraw
+        .find("app.dispatch_prefetch_target();")
+        .expect("every Running frame starts the load the last one picked");
     let poll = redraw
         .find("app.poll_beside_level_load(event_loop);")
         .expect("every Running frame polls the beside load");
@@ -1437,7 +1443,7 @@ fn beside_path_has_no_blocking_wait() {
         .find("cpu_stages.scope(cpu_timing::FrameStage::Input)")
         .expect("the Input stage");
     assert!(
-        frontend < poll && poll < input,
+        frontend < dispatch && dispatch < poll && poll < input,
         "after Frontend, before Input"
     );
 

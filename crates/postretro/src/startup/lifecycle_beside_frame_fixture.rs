@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::runtime_movers::spawn_travel;
+use crate::startup::level_loads::HeldBundle;
 
 /// What one Running frame did.
 pub(in crate::startup::lifecycle) struct RunningFrame {
@@ -63,6 +64,37 @@ pub(super) fn running_frame_mirrored(
     drawn: &VisibleCells,
     beside: Option<&VisibleCells>,
 ) -> Option<RunningFrame> {
+    let beside = beside.map_or(Beside::Unstreamed, Beside::On);
+    running_frame_with(app, exit, cells, drawn, beside)
+}
+
+/// [`running_frame_in`] `cells`, and all play does of the level beyond a seam:
+/// the frame starts the load the last one picked, and settles a held level where
+/// the players would arrive.
+pub(super) fn running_frame_as_played(
+    app: &mut App,
+    exit: &TestExit,
+    cells: &VisibleCells,
+) -> Option<RunningFrame> {
+    running_frame_with(app, exit, cells, cells, Beside::AsPlayed)
+}
+
+/// What a frame does of the level beside the running one, past polling it.
+#[derive(Clone, Copy)]
+enum Beside<'a> {
+    Unstreamed,
+    /// It settles on these cells.
+    On(&'a VisibleCells),
+    AsPlayed,
+}
+
+fn running_frame_with(
+    app: &mut App,
+    exit: &TestExit,
+    cells: &VisibleCells,
+    drawn: &VisibleCells,
+    beside: Beside<'_>,
+) -> Option<RunningFrame> {
     app.poll_stage_retirements();
     if super::super::lifecycle_boot_state::boot_state_drains_level_requests(&app.boot_state) {
         let swap_under_way = app.swap_under_way();
@@ -71,6 +103,9 @@ pub(super) fn running_frame_mirrored(
     }
     if app.boot_state != BootState::Running {
         return None;
+    }
+    if matches!(beside, Beside::AsPlayed) {
+        app.dispatch_prefetch_target();
     }
     let step = app.poll_beside_level_load(exit);
     assert_eq!(app.boot_state, BootState::Running, "the poll keeps Running");
@@ -81,10 +116,13 @@ pub(super) fn running_frame_mirrored(
     }
     app.commit_render_extents();
     app.count_what_a_swap_drew_missing(drawn);
-    app.step_seam_pools(match cells {
+    app.step_seams(match cells {
         VisibleCells::Culled(cells) => cells.first().copied().unwrap_or(0),
         VisibleCells::DrawAll => 0,
     });
+    if matches!(beside, Beside::AsPlayed) {
+        app.settle_held_prefetch();
+    }
     let cpu = postretro_stage_timing::StageFrame::default();
     let scene_time = app.presentation.script_time;
     let (Some(world), Some(session), Some(renderer)) = (
@@ -119,7 +157,10 @@ pub(super) fn running_frame_mirrored(
     };
     let spawned;
     let mut levels = vec![level_frame(set, world, cells, drawn, false, &[][..])];
-    if let Some(cells) = beside {
+    if matches!(beside, Beside::AsPlayed) {
+        levels.extend(app.level_loads.held().and_then(HeldBundle::settle_frame));
+    }
+    if let Beside::On(cells) = beside {
         let bundle = app.level_loads.held_bundle().expect("a held bundle");
         let set = bundle.set.expect("the held bundle's set is resident");
         spawned = spawn_travel(bundle.collision.spawn_state.components(), &bundle.world);

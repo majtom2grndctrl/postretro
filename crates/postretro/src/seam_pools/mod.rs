@@ -16,6 +16,7 @@ use crate::level_load::SeamLoad;
 use crate::render::LevelSetId;
 
 use asks::AskedPools;
+pub(crate) use policy::Release;
 use policy::{EntryWindow, ResizePolicy, Want};
 use turns::{Family, Turns};
 
@@ -125,6 +126,16 @@ impl SeamPools {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn set_crossing(&mut self, crossing: Crossing) {
         self.crossing = crossing;
+    }
+
+    /// A crossing waits for the held level, or its swap is queued.
+    pub(crate) fn crosses(&self) -> bool {
+        self.crossing.wait_open || self.crossing.swap_queued
+    }
+
+    /// A crossing waits for the held level.
+    pub(crate) fn wait_open(&self) -> bool {
+        self.crossing.wait_open
     }
 
     pub(crate) fn swap_queued(&self) -> bool {

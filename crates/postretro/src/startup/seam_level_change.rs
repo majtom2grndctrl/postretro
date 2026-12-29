@@ -3,11 +3,28 @@
 //! See: context/lib/entity_model.md §7e · context/lib/boot_sequence.md §4
 
 use glam::Vec3;
+use postretro_foundation::Seat;
 use postretro_level_format::seams::SeamMode;
 
 use crate::App;
 use crate::seam_crossing::harvest_crossing;
+use crate::session::Session;
 use crate::startup::{LevelRequest, LevelSource};
+
+impl Session {
+    /// On a host, what each client's pawn faces, yaw and pitch, by its last
+    /// resolved command, given its seat and its teleport-frame yaw.
+    pub(crate) fn client_facing(&self) -> impl FnMut(Seat, f32) -> Option<(f32, f32)> + '_ {
+        let queues = match self.net_endpoint.as_ref() {
+            Some(crate::netcode::NetEndpoint::Host { command_queues, .. }) => Some(command_queues),
+            _ => None,
+        };
+        move |seat, accumulated_yaw| {
+            let client = self.seat_table.as_ref()?.client_for_seat(seat)?;
+            queues?.resolved_facing(client, accumulated_yaw)
+        }
+    }
+}
 
 impl App {
     /// A level request ran this frame: a script verb (`loadLevel`,
@@ -112,21 +129,13 @@ impl App {
             .as_ref()
             .map(crate::netcode::SeatTable::seats)
             .unwrap_or_default();
-        let queues = match session.net_endpoint.as_ref() {
-            Some(crate::netcode::NetEndpoint::Host { command_queues, .. }) => Some(command_queues),
-            _ => None,
-        };
-        let seat_table = session.seat_table.as_ref();
         let crossing = harvest_crossing(
             seam,
             &self.seam_stage,
             &registry,
             &seats,
             (self.camera.yaw, self.camera.pitch),
-            |seat, accumulated_yaw| {
-                let client = seat_table?.client_for_seat(seat)?;
-                queues?.resolved_facing(client, accumulated_yaw)
-            },
+            session.client_facing(),
         );
         log::info!(
             "[Loader] seam `{seam}` crossing: {} seat(s) arrive landmark-relative",

@@ -109,6 +109,7 @@ impl App {
             bundle: checked,
             settle: SettleHold::new(started),
             named_when_ready,
+            settle_target: None,
         }
     }
 

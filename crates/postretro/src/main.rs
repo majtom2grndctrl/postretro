@@ -130,6 +130,7 @@ mod runtime_teleporters;
 mod scene_presentation;
 mod seam_crossing;
 mod seam_pools;
+mod seam_transition;
 use postretro_sim::scripting;
 // Live session-lifetime container: all session-lifetime state (scripting core,
 // audio, net endpoint, input/UI/modal group, and their bridges and registries),
@@ -1377,6 +1378,12 @@ pub(crate) struct App {
 
     /// What size the running level's streamed pools stand at around a seam.
     seam_pools: seam_pools::SeamPools,
+
+    /// Which cell each player's eye is in this frame.
+    eye_cells: seam_transition::EyeCells,
+
+    /// The load ahead of a seam: which seam wants one, and which one runs.
+    seam_transition: seam_transition::SeamTransition,
 
     /// A connected client's last `Relevel` naming a known catalog id: the id
     /// and the host level life. A later life naming the active map reinstalls

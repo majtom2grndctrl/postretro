@@ -155,6 +155,8 @@ impl App {
         self.trigger_bindings = TriggerBindingTable::default();
         self.teleporter_bindings = Default::default();
         self.seam_stage = Default::default();
+        self.eye_cells = Default::default();
+        self.seam_transition = Default::default();
         self.seam_bindings = Default::default();
         self.presentation.ghost_links = Default::default();
         self.presentation.sky_controls = Default::default();

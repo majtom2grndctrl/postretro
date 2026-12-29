@@ -7,6 +7,7 @@ use std::sync::Arc;
 use postretro_level_loader::LevelLoadProgress;
 
 use crate::level_load::{CheckedLevelBundle, LevelLoadFailure, LevelLoadStages};
+use crate::seam_transition::SettleTarget;
 use crate::startup::InFlightLevelLoad;
 use crate::startup::settle_hold::SettleHold;
 
@@ -113,8 +114,6 @@ pub(crate) enum SetBuild {
     Parked,
     /// Once the renderer's fit guard finds room for them beside the running
     /// level: at the size of the level's window at this seam.
-    // A test-only seam: no production verb names one yet.
-    #[cfg_attr(not(test), allow(dead_code))]
     ThroughSeam(Arc<str>),
 }
 
@@ -124,13 +123,9 @@ pub(crate) enum LoadOrder {
     /// The loading-screen order: the installed level unloaded first, the
     /// loading screen up, the bundle settled behind it, then committed.
     LoadingScreen,
-    /// Beside a running level (test-only: no production verb swaps levels this
-    /// way yet): no unload,
-    /// no loading screen, no `loading.progress` credit, and the
-    /// uncaptured-error capture stays disarmed. The request's metadata waits
-    /// here until the commit installs it.
-    // A test-only seam: no production verb starts one yet.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Beside a running level: no unload, no loading screen, no
+    /// `loading.progress` credit, and the uncaptured-error capture stays
+    /// disarmed. The request's metadata waits here until the commit installs it.
     Beside(Box<InFlightLevelLoad>),
 }
 
@@ -153,6 +148,8 @@ pub(crate) struct HeldBundle {
     /// A host named the level to its clients when the bundle got ready: its
     /// commit names it no more, and a cancel withdraws the name.
     pub(crate) named_when_ready: bool,
+    /// Beside a running level, the cells it settles on.
+    pub(crate) settle_target: Option<SettleTarget>,
 }
 
 impl std::fmt::Debug for ActivePhase {
@@ -192,8 +189,6 @@ impl LevelLoads {
     /// one, under the next generation. `progress` is the load's own counter,
     /// which its stages credit and nothing reads into `loading.progress`.
     /// The caller has already cancelled any active load.
-    // A test-only seam: no production verb calls it yet.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn start_beside(
         &mut self,
         load: InFlightLevelLoad,
@@ -269,14 +264,15 @@ impl LevelLoads {
         self.active.as_ref().is_some_and(ActiveLevelLoad::is_beside)
     }
 
-    fn held(&self) -> Option<&HeldBundle> {
+    /// The checked bundle and all it settles under, once ready.
+    pub(crate) fn held(&self) -> Option<&HeldBundle> {
         match &self.active.as_ref()?.phase {
             ActivePhase::Ready(held) => Some(held),
             ActivePhase::Queued | ActivePhase::Staged(_) => None,
         }
     }
 
-    fn held_mut(&mut self) -> Option<&mut HeldBundle> {
+    pub(crate) fn held_mut(&mut self) -> Option<&mut HeldBundle> {
         match &mut self.active.as_mut()?.phase {
             ActivePhase::Ready(held) => Some(held),
             ActivePhase::Queued | ActivePhase::Staged(_) => None,

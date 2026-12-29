@@ -173,18 +173,23 @@ fn make_room(registry: &mut EntityRegistry, slots: usize) -> usize {
 }
 
 // Production change this catches: room made ahead that moves which slot a
-// spawn takes, so scripts and queries meet entities in another order.
+// spawn takes, so scripts and queries meet entities in another order. A swap's
+// placements may hold slots yet to fill as the way back makes its room.
 #[test]
 fn room_made_ahead_changes_no_id() {
     let run = |room: bool| {
         let mut registry = EntityRegistry::new();
         let first: Vec<EntityId> = (0..6).map(|n| registry.spawn(at(n as f32))).collect();
         registry.despawn(first[1]).unwrap();
+        let reserved: Vec<_> = (0..3).map(|_| registry.reserve_slot().unwrap()).collect();
         if room {
             make_room(&mut registry, 100);
         }
         registry.despawn(first[4]).unwrap();
         let mut ids: Vec<EntityId> = (0..40).map(|_| registry.spawn(at(0.0))).collect();
+        for slot in reserved {
+            ids.push(registry.spawn_reserved(slot, at(0.0), &[]));
+        }
         registry.clear_for_level_unload();
         ids.extend((0..90).map(|_| registry.spawn(at(0.0))));
         ids

@@ -40,18 +40,15 @@ fn second_seam() -> Arc<SeamWindow> {
     window(&[4, 5], &[3, 4, 5], 3)
 }
 
+/// Whose eye, and its cell; `None` in one no player can stand in.
+type Eye = (Viewer, Option<u32>);
+
 fn local(cell: impl Into<Option<u32>>) -> Eye {
-    Eye {
-        viewer: Viewer::Local,
-        cell: cell.into(),
-    }
+    (Viewer::Local, cell.into())
 }
 
 fn remote(seat: u8, cell: impl Into<Option<u32>>) -> Eye {
-    Eye {
-        viewer: Viewer::Remote(Seat(seat.into())),
-        cell: cell.into(),
-    }
+    (Viewer::Remote(Seat(seat.into())), cell.into())
 }
 
 fn need(layers: u32) -> NeedReached {
@@ -66,6 +63,7 @@ fn need(layers: u32) -> NeedReached {
 #[derive(Default)]
 struct Script {
     policy: ResizePolicy,
+    eyes: EyeCells,
     held: Option<(Arc<SeamWindow>, EntryWindow)>,
     wait_open: bool,
     swap_queued: bool,
@@ -89,8 +87,9 @@ impl Script {
 
     /// The App lets the level go as told.
     fn step_grown(&mut self, eyes: &[Eye], grown: NeedReached) -> Decision {
+        self.eyes.follow(eyes.iter().copied());
         let decision = self.policy.step(&Facts {
-            eyes,
+            eyes: &self.eyes,
             held: self.held.as_ref().map(|(exit, entry)| HeldLevel {
                 exit,
                 entry: *entry,

@@ -66,6 +66,10 @@ impl App {
         let ActivePhase::Ready(held) = active.phase else {
             unreachable!("a load holding its bundle keeps it until it commits");
         };
+        self.seam_transition.end_load(
+            active.generation,
+            crate::seam_transition::PrefetchEnd::Swapped,
+        );
         let run = StageRun::of_bundle(self, *held);
         if let LoadOrder::Beside(load) = active.order {
             self.level_load = Some(*load);

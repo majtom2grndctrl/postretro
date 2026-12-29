@@ -1,0 +1,92 @@
+# Items, Resources and Transactions
+
+> **Read this when:** working on what a player picks up, carries, spends, buys or drops: item descriptors, item points, limited counts, weapon slots, shops, menus that ask for something, or what a save keeps of a level.
+> **Key invariant:** the engine owns every count and every take; authors declare them and choose the policy. A player or a button asks, and the host decides.
+> **Status:** decided, not yet built, except where a line says otherwise. Shipped today: weapons in the world with `touchable`, auto and press pickup, drop, health, ammo and layer grants, and a ten-slot inventory.
+> **Related:** [Entity Model](./entity_model.md) §2 (weapons, components) · [Scripting](./scripting.md) §5 (state, saves), §11 (expressions), §12 (events) · [Networking](./networking.md) (tuning, ledger) · [UI](./ui.md) §4 · [Input](./input.md) §2 · [Build Pipeline](./build_pipeline.md) §Custom FGD
+
+---
+
+## 1. Resources
+
+A **resource** is a limited count that a player or an enemy carries: ammo, charge, cash, scrap. `defineResource({ max, refill })` declares it.
+
+- **Always limited.** `max` defaults to 250. There is no unlimited setting. Nothing puts a count above it: no item, grant, refill, loadout, restored save or join.
+- **Limits move by derivation.** `max`, `refill`, `health.max`, `inventory.slots` and amounts are literals or expressions under the rules a layer's capacity follows (`scripting.md` §11). When a `max` drops, the player keeps the extra until a level next starts.
+- **The engine owns the count.** Only granting, taking, spending and refilling change it. No verb sets it.
+- **Refill belongs to the count,** not to a gun: it runs whatever weapon is in hand, a delay after its carrier last spent.
+- **A weapon has `ammo` or `heat`, at most one.** `ammo` draws on a resource, through a magazine or directly. Heat stays in the weapon. Two weapons on one resource drain one count, and a dropped weapon takes none with it. `cell` retires into this.
+- **An enemy has its own count** of each resource it spends without a magazine. Where a limit reads a per-player value, an enemy reads that slot's default.
+- **A maximum-health change never heals and never kills.**
+
+Where a count belongs: `scripting.md` §5, Where state belongs.
+
+## 2. Items
+
+An item is a descriptor with `touchable`. There is no second pickup system, and a weapon in the world is still a weapon instance.
+
+- **`gives` is a closed list** of engine grants: health, a resource, a layer, a weapon, a number slot. Closed, because the engine must know beforehand whether a give would change anything. Everything else hangs off `pickedUp`.
+- **One function answers "would this change anything" and applies the change,** for items, reactions, policies and sales. Prompt, refusal and grant cannot disagree.
+- **An item that would change nothing stays.** When any part would help, every part applies, clamped, and the item is used up. `takeWhen` replaces that rule.
+- **An owned weapon stays,** unless `ifOwned` lists what it gives instead.
+- **Automatic or by button is the item's choice** (`mode`). An automatic item is checked every tick of overlap, not on entry alone.
+- **A dead player takes nothing.** No item or sale gives health to a player at zero health.
+- **`credits`** says whether one take pays the taker or everyone.
+
+**Weapon slots.** `inventory.slots` is how many weapons a player carries: 10 by default, 1 to 64 by the author, 64 the engine's ceiling. `whenFull` says whether `use` leaves a weapon or trades for it. A lower limit later drops nothing. A quick-melee weapon takes no slot and does not make its player an owner.
+
+**Enemies are never items.** One that can be picked up is still an enemy, dead or alive. No rule of an item point or a dropped weapon reaches it.
+
+## 3. Item points
+
+`item_spawn` names an item. Placing an item by classname is the same point, filled at level start. Maps say where and how often; descriptors say what.
+
+- **The point owns how it hands the item out:** when it appears, whether it returns, how many may take it, and its price. `itemSpawns` in `defineMod` sets the rule for a whole game, and a point's own key wins.
+- **`fire` is the one way an item comes back.** A timer, a kill count or a shot count are reactions that fire the point. `respawn_ms` is built in only because it is common.
+- **First player takes it,** unless `per_player` lets each take it once.
+- **Takers are recorded by character, never by connection or screen,** so rejoining earns no second item, and a bot can be a taker later. A seat's release forgets only takes whose slots went with it.
+
+**Dropped weapons** belong to no point. `droppedWieldables` says who sees one, when it despawns and how long it is remembered. A level holds at most 64 by default and removes the oldest first.
+
+## 4. Transactions
+
+`defineTransaction({ cost, gives, when, credits })` says what a player pays and gets. One definition serves a button, a vending machine and a paid door.
+
+- **All or nothing on the cost.** A player who cannot pay all of it pays none.
+- **Never sold when nothing would help.** When any part would, the sale goes through and every part applies as far as it can.
+- **A priced item follows the same rule.** Its price belongs to the place, so a bought gun that is dropped is free.
+- **What follows a purchase hangs off `transacted`,** and a refusal off `refused`.
+- **The engine never tells a UI "cannot buy".** It exposes counts, limits and prices, and the UI works it out. The host still refuses.
+
+## 5. Asking
+
+A button never does the thing. It asks for a transaction or a `definePlayerRequest()`, and the host acts on the event.
+
+- **One path.** The host's own press joins the queue a guest's arrives in. Asks run one at a time in the next tick's player-event pass, in each player's order.
+- **A guest can ask only for what some button or text entry names.**
+- **A button whose reaction would change the game is refused,** at boot or hot reload in a debug engine, before any press. It may present, change its own machine's state, run game-flow, session and save verbs, and ask.
+- **A shared slot is the host's.** A control may write one at the frontend, never in a level.
+- **`openMenu` and `showDialog` open for the players an event is about,** and travel reliably. A level seam closes menus an event opened and leaves a player's own pause menu.
+
+**Prompts are state, not a widget.** The host sends each player what their `use` and their trade press would do. A take is never predicted.
+
+**The action key.** One press of E does the first of these that applies: revive a teammate; take, buy or trade for an item; work a trigger or seam. A press that would only trade yields to a trigger or seam. The machine with the key decides on revive, at key-down.
+
+## 6. What a save keeps
+
+A run save records which points were emptied and which weapons were dropped, in a section of the ledger document keyed by map. Doors, triggers and enemies are not in it: Continue loads the level fresh.
+
+- **Quitting must not repeat a take.** A save remembers each take since the level began whose item lists something a save holds (health, a layer, a resource, a weapon, a slot with `persist`) or had a price. What the item lists counts, not what the taker had room for.
+- **Any other item returns with its level,** so a plain key is there again beside its shut door. `keep_taken` holds a take for the whole run.
+- **A take is kept or lost together with every step it ran before a `wait`,** as far as a save holds them. Load warns where a persisted write or a grant comes after one.
+- **What quitting does is the author's choice.** `saves.onQuit` is `"keep"` (default), which saves the run with the character, or `"revert"`, which saves neither. `saveRun()` saves at any moment without moving where the player returns.
+- **A quit can still split** a take that touches a `persist: true` world slot under `"revert"`, and a guest's under either rule, because a guest's character is on their own machine.
+
+**Engine or guidance.** The engine acts on what it can know for certain. What depends on an author's intent, such as whether a door should sell again after Continue, is guidance in `docs/`, never a load warning.
+
+## 7. Non-Goals
+
+- Enemy loot tables, and enemies or bots that collect items.
+- Health above maximum: a defense layer models a second pool.
+- One weapon that both spends ammo and heats up.
+- Saving a level mid-fight.

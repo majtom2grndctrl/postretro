@@ -571,8 +571,7 @@ fn advance_mover(
                 break;
             }
             if mover.target_segment == Some(mover.segment_index) {
-                mover.target_segment = None;
-                mover.completed = true;
+                end_directed_run(mover);
                 break;
             }
             if mover.mode == KinematicMoverMode::Once && at_final_endpoint(mover) {
@@ -693,8 +692,7 @@ fn handle_arrival_at_waypoint(mover: &mut KinematicMoverComponent) {
         if mover.wait_ms.is_finite() && mover.wait_ms > 0.0 {
             mover.wait_remaining_ms = mover.wait_ms;
         } else {
-            mover.target_segment = None;
-            mover.completed = true;
+            end_directed_run(mover);
         }
         return;
     }
@@ -720,6 +718,18 @@ fn handle_arrival_at_waypoint(mover: &mut KinematicMoverComponent) {
             }
         }
         _ => {}
+    }
+}
+
+/// A mover sent to the waypoint it is at has run its course. One sent home, as
+/// an auto-close sends it, ends unstarted, so its trigger can run it again.
+fn end_directed_run(mover: &mut KinematicMoverComponent) {
+    mover.target_segment = None;
+    if mover.segment_index == 0 {
+        mover.started = false;
+        mover.direction_sign = 1;
+    } else {
+        mover.completed = true;
     }
 }
 
@@ -1021,9 +1031,9 @@ mod tests {
     #[test]
     fn docked_closed_waits_for_the_tick_after_closed_arrival() {
         let mut mover = sample_mover(KinematicMoverMode::Once, 0.0);
-        // Travel the final quarter-second of the 2 m close leg. The close
-        // target makes arrival complete, but that physical arrival tick still
-        // has nonzero motion provenance and must over-draw.
+        // Travel the final quarter-second of the 2 m close leg. Arrival at the
+        // close target ends the run, but that physical arrival tick still has
+        // nonzero motion provenance and must over-draw.
         mover.segment_index = 1;
         mover.direction_sign = -1;
         mover.segment_elapsed_ms = 1_750.0;
@@ -1033,7 +1043,7 @@ mod tests {
         advance_mover_phase_one_tick(&mut mover, &mut transform, 0.25);
 
         assert_eq!(mover.segment_index, 0);
-        assert!(mover.completed);
+        assert!(!mover.started);
         assert!(
             mover.was_active_this_tick,
             "arrival remains active this tick"
@@ -1054,6 +1064,29 @@ mod tests {
             mover_is_docked_closed(&mover),
             "the first full closed-pose tick may occlude"
         );
+    }
+
+    // Regression: a door that closed itself ended completed, which `start` does
+    // nothing to, so its trigger opened it once a level.
+    #[test]
+    fn a_mover_sent_home_opens_again_on_its_next_start() {
+        for mode in [KinematicMoverMode::Once, KinematicMoverMode::PingPong] {
+            for wait_ms in [0.0, 250.0] {
+                let mut door = sample_mover(mode, wait_ms);
+                door.segment_index = 1;
+                let mut transform = transform_at(Vec3::X * 2.0);
+                travel_toward_closed_terminus(&mut door);
+                for _ in 0..12 {
+                    advance_mover_phase_one_tick(&mut door, &mut transform, 0.25);
+                }
+                assert!(!door.started && !door.completed, "{mode:?} {wait_ms}");
+                assert!(mover_is_docked_closed(&door), "{mode:?} {wait_ms}");
+
+                apply_mover_command(&mut door, &MoverCommand::Start);
+                advance_mover_phase_one_tick(&mut door, &mut transform, 0.25);
+                assert!(transform.position.x > 0.0, "{mode:?} {wait_ms}");
+            }
+        }
     }
 
     #[test]

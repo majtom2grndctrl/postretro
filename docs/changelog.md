@@ -419,6 +419,10 @@ someone holding the previous version's bundle takes.
 
 ### Fixed
 
+- **An auto-closing door opens again.** A door that `auto_close_ms` closed ignored
+  its trigger's `start` from then on. A mover sent back to its first waypoint now
+  ends unstarted, so `start` opens it each time. See "Block policy" in
+  `docs/level_design.md`.
 - An enemy whose release repeats with a burst weapon fires its burst on every
   pass. Before, it stopped once it had fired as many shots as the release has
   passes.
